@@ -10,18 +10,19 @@ android {
         applicationId = "net.gobes.nocdisplay"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         create("release") {
-            storeFile = file("../../android-app/gobesnet-release.jks")
-            storePassword = "GobesNetRelease2026!"
-            keyAlias = "gobesnet"
-            keyPassword = "GobesNetRelease2026!"
+            storeType = "JKS"
+            storeFile = file(System.getenv("GOBESNET_KEYSTORE_PATH") ?: "../gobesnet-billing-release.jks")
+            storePassword = System.getenv("GOBESNET_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("GOBESNET_KEY_ALIAS") ?: "gobesnet-billing"
+            keyPassword = System.getenv("GOBESNET_KEY_PASSWORD") ?: System.getenv("GOBESNET_KEYSTORE_PASSWORD") ?: ""
             enableV1Signing = true
             enableV2Signing = true
         }

@@ -102,7 +102,7 @@ class ServerConfigActivity : AppCompatActivity() {
         }
 
         // Quick Preset Buttons
-        binding.btnPresetGobesNet.setOnClickListener {
+        binding.btnPresetGobesnet.setOnClickListener {
             binding.etServerUrl.setText("https://billing.gobes.my.id")
             updatePreviewUrl()
             testConnection()
@@ -295,58 +295,76 @@ class ServerConfigActivity : AppCompatActivity() {
         }
     }
 
+
+    private data class ProbeResult(val baseUrl: String, val ispName: String)
+
+    /**
+     * Uji kandidat base URL (hasil normalisasi + skema alternatif) ke endpoint
+     * ping yang sama di server upstream maupun GobesNet. Mengembalikan base
+     * URL yang terbukti menjawab, atau null bila tidak ada yang terhubung.
+     */
+    private fun probeServer(rawUrl: String): ProbeResult? {
+        val client = getUnsafeOkHttpClient()
+        for (candidate in SessionManager.candidateServerUrls(rawUrl)) {
+            try {
+                val response = client.newCall(
+                    Request.Builder().url("$candidate/api/customer/ping").build()
+                ).execute()
+                val body = response.body?.string()
+                if (response.isSuccessful && !body.isNullOrBlank()) {
+                    try {
+                        val json = org.json.JSONObject(body)
+                        if (json.optBoolean("success", false)) {
+                            val isp = json.optString(
+                                "companyHeader",
+                                json.optString("ispName", json.optString("appName", ""))
+                            )
+                            if (isp.isNotBlank()) {
+                                CustomerApplication.sessionManager.saveIspName(isp)
+                            }
+                            val phone = json.optString(
+                                "companyPhone", json.optString("adminPhone", "")
+                            )
+                            if (phone.isNotBlank()) {
+                                CustomerApplication.sessionManager.saveAdminPhone(phone)
+                            }
+                            return ProbeResult(candidate, isp)
+                        }
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+        }
+        // Server lama tanpa endpoint ping: halaman root yang menjawab < 500
+        // tetap dianggap terhubung, dengan base URL hasil normalisasi.
+        val primary = SessionManager.normalizeServerUrl(rawUrl)
+        return try {
+            val rootResp = client.newCall(Request.Builder().url(primary).build()).execute()
+            if (rootResp.isSuccessful || rootResp.code < 500) ProbeResult(primary, "") else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun testConnection() {
         val rawUrl = binding.etServerUrl.text.toString().trim()
-        val base = if (rawUrl.isEmpty()) "https://billing.gobes.my.id" else rawUrl
-        val cleanBase = if (base.startsWith("http://") || base.startsWith("https://")) base else "https://$base"
-        val pingUrl = if (cleanBase.endsWith("/")) "${cleanBase}api/customer/ping" else "$cleanBase/api/customer/ping"
+        val displayBase = SessionManager.normalizeServerUrl(
+            if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl
+        )
 
-        binding.tvConnectionStatus.text = "Status:  Menghubungkan ke $cleanBase..."
+        binding.tvConnectionStatus.text = "Status:  Menghubungkan ke $displayBase..."
         binding.tvConnectionStatus.setTextColor(Color.parseColor("#38BDF8"))
 
         lifecycleScope.launch {
-            var detectedIsp = ""
-            val isSuccess = withContext(Dispatchers.IO) {
-                try {
-                    val client = getUnsafeOkHttpClient()
-                    val request = Request.Builder().url(pingUrl).build()
-                    val response = client.newCall(request).execute()
-                    if (response.isSuccessful) {
-                        val str = response.body?.string()
-                        if (!str.isNullOrBlank()) {
-                            try {
-                                val json = org.json.JSONObject(str)
-                                detectedIsp = json.optString("companyHeader", json.optString("ispName", json.optString("appName", "")))
-                                if (detectedIsp.isNotBlank()) {
-                                    CustomerApplication.sessionManager.saveIspName(detectedIsp)
-                                }
-                                val phone = json.optString("companyPhone", json.optString("adminPhone", ""))
-                                if (phone.isNotBlank()) {
-                                    CustomerApplication.sessionManager.saveAdminPhone(phone)
-                                }
-                            } catch (_: Exception) {}
-                        }
-                        true
-                    } else {
-                        val rootReq = Request.Builder().url(cleanBase).build()
-                        val rootResp = client.newCall(rootReq).execute()
-                        rootResp.isSuccessful || rootResp.code < 500
-                    }
-                } catch (_: Exception) {
-                    try {
-                        val client = getUnsafeOkHttpClient()
-                        val rootReq = Request.Builder().url(cleanBase).build()
-                        val rootResp = client.newCall(rootReq).execute()
-                        rootResp.isSuccessful || rootResp.code < 500
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
+            val result = withContext(Dispatchers.IO) {
+                probeServer(if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl)
             }
 
-            if (isSuccess) {
-                val headerNote = if (detectedIsp.isNotEmpty()) " [$detectedIsp]" else ""
-                binding.tvConnectionStatus.text = "Status:  ONLINE$headerNote"
+            if (result != null) {
+                // Tampilkan/simpan skema yang terbukti bekerja (http/https).
+                binding.etServerUrl.setText(result.baseUrl)
+                updatePreviewUrl()
+                val headerNote = if (result.ispName.isNotEmpty()) " [${result.ispName}]" else ""
+                binding.tvConnectionStatus.text = "Status:  ONLINE$headerNote (${result.baseUrl})"
                 binding.tvConnectionStatus.setTextColor(Color.parseColor("#10B981"))
             } else {
                 binding.tvConnectionStatus.text = "Status:  OFFLINE / Menunggu Jaringan (Cek URL/Koneksi)"
@@ -357,7 +375,9 @@ class ServerConfigActivity : AppCompatActivity() {
 
     private fun updatePreviewUrl() {
         val rawUrl = binding.etServerUrl.text.toString().trim()
-        val base = if (rawUrl.isEmpty()) "https://billing.gobes.my.id" else rawUrl
+        val base = SessionManager.normalizeServerUrl(
+            if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl
+        )
 
         val path = when (binding.rgPortalType.checkedRadioButtonId) {
             binding.rbAgent.id -> "/agent/login"
@@ -413,7 +433,7 @@ class ServerConfigActivity : AppCompatActivity() {
         }
 
         if (targetUrl.isNotBlank()) {
-            val cleanUrl = targetUrl.trimEnd('/')
+            val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
             binding.etServerUrl.setText(cleanUrl)
             updatePreviewUrl()
             Toast.makeText(this, "QR Code terdeteksi. Menghubungkan ke $cleanUrl...", Toast.LENGTH_SHORT).show()
@@ -423,63 +443,24 @@ class ServerConfigActivity : AppCompatActivity() {
         }
     }
 
+
     private fun testConnectionAndProceed(baseUrl: String, customerId: String?) {
         binding.tvConnectionStatus.text = "Status: Menguji koneksi ke $baseUrl..."
         binding.tvConnectionStatus.setTextColor(Color.parseColor("#38BDF8"))
 
-        val cleanBase = if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) baseUrl else "https://$baseUrl"
-        val pingUrl = "$cleanBase/api/customer/ping"
-
         lifecycleScope.launch {
-            var detectedIsp = ""
-            val isSuccess = withContext(Dispatchers.IO) {
-                try {
-                    val client = getUnsafeOkHttpClient()
-                    val request = Request.Builder().url(pingUrl).build()
-                    val response = client.newCall(request).execute()
-                    if (response.isSuccessful) {
-                        val str = response.body?.string()
-                        if (!str.isNullOrBlank()) {
-                            try {
-                                val json = JSONObject(str)
-                                detectedIsp = json.optString("companyHeader", json.optString("ispName", json.optString("appName", "")))
-                                if (detectedIsp.isNotBlank()) {
-                                    CustomerApplication.sessionManager.saveIspName(detectedIsp)
-                                }
-                                val phone = json.optString("companyPhone", json.optString("adminPhone", ""))
-                                if (phone.isNotBlank()) {
-                                    CustomerApplication.sessionManager.saveAdminPhone(phone)
-                                }
-                            } catch (_: Exception) {}
-                        }
-                        true
-                    } else {
-                        val rootReq = Request.Builder().url(cleanBase).build()
-                        val rootResp = client.newCall(rootReq).execute()
-                        rootResp.isSuccessful || rootResp.code < 500
-                    }
-                } catch (_: Exception) {
-                    try {
-                        val client = getUnsafeOkHttpClient()
-                        val rootReq = Request.Builder().url(cleanBase).build()
-                        val rootResp = client.newCall(rootReq).execute()
-                        rootResp.isSuccessful || rootResp.code < 500
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-            }
+            val result = withContext(Dispatchers.IO) { probeServer(baseUrl) }
 
-            if (isSuccess) {
-                val displayName = if (detectedIsp.isNotBlank()) detectedIsp else "Server"
+            if (result != null) {
+                val displayName = if (result.ispName.isNotBlank()) result.ispName else "Server"
                 binding.tvConnectionStatus.text = "Status: Terhubung ke $displayName"
                 binding.tvConnectionStatus.setTextColor(Color.parseColor("#10B981"))
 
-                // Simpan konfigurasi
+                // Simpan konfigurasi dengan base URL yang terbukti bekerja
                 val session = CustomerApplication.sessionManager
-                session.saveServerBaseUrl(cleanBase)
-                if (detectedIsp.isNotBlank()) {
-                    session.saveIspName(detectedIsp)
+                session.saveServerBaseUrl(result.baseUrl)
+                if (result.ispName.isNotBlank()) {
+                    session.saveIspName(result.ispName)
                 }
                 session.setFirstTimeSetup(false)
 

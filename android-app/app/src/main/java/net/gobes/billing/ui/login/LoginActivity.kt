@@ -167,7 +167,7 @@ class LoginActivity : AppCompatActivity() {
         }
 
         if (targetUrl.isNotBlank()) {
-            val cleanUrl = targetUrl.trimEnd('/')
+            val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
             CustomerApplication.sessionManager.saveServerBaseUrl(cleanUrl)
             binding.tvServerUrl.text = "Server: $cleanUrl"
 
@@ -177,11 +177,20 @@ class LoginActivity : AppCompatActivity() {
             }
 
             lifecycleScope.launch(Dispatchers.IO) {
+                // Coba base URL hasil normalisasi, lalu skema alternatifnya;
+                // simpan yang terbukti menjawab ping.
+                for (candidate in SessionManager.candidateServerUrls(cleanUrl)) {
                 try {
                     val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
-                    val req = Request.Builder().url("$cleanUrl/api/customer/ping").build()
+                    val req = Request.Builder().url("$candidate/api/customer/ping").build()
                     val resp = client.newCall(req).execute()
                     if (resp.isSuccessful) {
+                        if (candidate != cleanUrl) {
+                            CustomerApplication.sessionManager.saveServerBaseUrl(candidate)
+                            withContext(Dispatchers.Main) {
+                                binding.tvServerUrl.text = "Server: $candidate"
+                            }
+                        }
                         val body = resp.body?.string()
                         if (!body.isNullOrBlank()) {
                             val json = JSONObject(body)
@@ -197,8 +206,10 @@ class LoginActivity : AppCompatActivity() {
                                 CustomerApplication.sessionManager.saveAdminPhone(phone)
                             }
                         }
+                        break
                     }
                 } catch (_: Exception) {}
+                }
             }
 
             Toast.makeText(this, "Server berhasil diperbarui!", Toast.LENGTH_SHORT).show()

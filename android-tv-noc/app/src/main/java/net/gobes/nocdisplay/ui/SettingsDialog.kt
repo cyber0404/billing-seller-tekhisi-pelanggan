@@ -141,20 +141,54 @@ class SettingsDialog(
 
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val testUrl = if (sUrl.endsWith("/")) "${sUrl}api/noc/data" else if (sUrl.endsWith("/noc")) sUrl.replace("/noc", "/api/noc/data") else sUrl
+                        // Potong hanya suffix "/noc" di akhir path, agar URL
+                        // seperti https://noc.domain/noc tidak rusak.
+                        val trimmed = sUrl.trimEnd('/')
+                        val testUrl = when {
+                            trimmed.endsWith("/api/noc/data") -> trimmed
+                            trimmed.endsWith("/noc") -> trimmed.removeSuffix("/noc") + "/api/noc/data"
+                            else -> "$trimmed/api/noc/data"
+                        }
                         val url = java.net.URL(testUrl)
                         val conn = url.openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 4000
-                        conn.readTimeout = 4000
+                        // MikroTik yang senyap bisa membuat server menjawab
+                        // lambat; 4 detik terlalu ketat.
+                        conn.connectTimeout = 10000
+                        conn.readTimeout = 10000
                         conn.requestMethod = "GET"
                         val code = conn.responseCode
+                        val body = try {
+                            val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                            stream?.bufferedReader()?.use { it.readText() } ?: ""
+                        } catch (_: Exception) { "" }
+                        var offlineWarning = ""
+                        var serverError = ""
+                        try {
+                            val json = org.json.JSONObject(body)
+                            if (json.optBoolean("offline", false)) {
+                                offlineWarning = json.optString("warning", "MikroTik belum terhubung")
+                            }
+                            serverError = json.optString("error", json.optString("message", ""))
+                        } catch (_: Exception) {}
                         withContext(Dispatchers.Main) {
-                            if (code in 200..399) {
-                                binding.tvTestStatus.setTextColor(Color.parseColor("#10B981"))
-                                binding.tvTestStatus.text = "✓ Berhasil terhubung ke Server Web NOC (HTTP $code)!"
-                            } else {
-                                binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
-                                binding.tvTestStatus.text = "✗ Server merespon status HTTP $code"
+                            when {
+                                code in 200..399 && offlineWarning.isNotEmpty() -> {
+                                    binding.tvTestStatus.setTextColor(Color.parseColor("#F59E0B"))
+                                    binding.tvTestStatus.text =
+                                        "⚠ Server terhubung, MikroTik belum terhubung: $offlineWarning"
+                                }
+                                code in 200..399 -> {
+                                    binding.tvTestStatus.setTextColor(Color.parseColor("#10B981"))
+                                    binding.tvTestStatus.text = "✓ Berhasil terhubung ke Server Web NOC (HTTP $code)!"
+                                }
+                                else -> {
+                                    binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                                    binding.tvTestStatus.text = if (serverError.isNotEmpty()) {
+                                        "✗ Server merespon HTTP $code: $serverError"
+                                    } else {
+                                        "✗ Server merespon status HTTP $code"
+                                    }
+                                }
                             }
                         }
                     } catch (e: Exception) {

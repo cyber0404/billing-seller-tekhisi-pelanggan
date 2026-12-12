@@ -222,7 +222,7 @@ app.get('/lang/:lang', (req, res) => {
 });
 
 // Konstanta
-const VERSION = (() => { try { return fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8').trim() || '1.0.0'; } catch (_) { return '1.0.0'; } })();
+const VERSION = '2.0.0';
 
 const insertWebhookPaymentNotif = db.prepare(`
   INSERT INTO webhook_payment_notifs (service, content, parsed_amount, parsed_ok, ip, user_agent)
@@ -919,7 +919,6 @@ async function fulfillDonationOrder(settings, donationOrderId) {
   const donorName = String(ord.donor_name || 'Hamba Allah').trim();
   const donorPhone = String(ord.donor_phone || '').trim();
   const amount = Number(ord.qris_amount_unique || ord.amount || 0);
-  const activationCode = String(ord.activation_code || 'donasidulu').trim();
   const baseUrl = String(settings.app_url || '').replace(/\/+$/, '');
   const sidebarSettingsLink = `${baseUrl}/admin/sidebar-settings`;
 
@@ -928,16 +927,6 @@ async function fulfillDonationOrder(settings, donationOrderId) {
 
 Halo *${donorName}*,
 Alhamdulillah, transaksi donasi Anda sebesar *Rp ${amount.toLocaleString('id-ID')}* telah *BERHASIL DITERIMA* oleh sistem kami.
-
-🔑 *KODE AKTIVASI SIDEBAR:*
-*${activationCode}*
-
-📌 *Panduan Penggunaan Kode Aktivasi:*
-1. Buka menu *Pengaturan Sidebar* di Admin Panel:
-${sidebarSettingsLink}
-2. Masukkan password aktivasi: *${activationCode}*
-3. Ubah status menu yang diinginkan menjadi *Tampil*
-4. Klik tombol *Simpan Pengaturan Sidebar*
 
 Dukungan Anda sangat berarti bagi pengembangan aplikasi GobesNet Billing & RADIUS. Semoga rezeki Anda dilipatgandakan dan berkah selalu. Aamiin! 🤲
 
@@ -2075,8 +2064,8 @@ app.get('/manifest.webmanifest', (req, res) => {
 app.get('/admin/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
   res.send({
-    name: 'Admin Billing',
-    short_name: 'Admin',
+    name: 'GobesNet Billing Admin',
+    short_name: 'GobesNet',
     start_url: '/admin/settings?source=pwa',
     scope: '/admin/',
     display: 'standalone',
@@ -2256,6 +2245,47 @@ app.get('/broadcast', (req, res) => {
   res.redirect('/admin/whatsapp/broadcast');
 });
 
+
+// QR donasi Gobes Net terpisah dari QRIS billing. Isi donation_qris_payload
+// (string QRIS Imam) atau donation_qris_qr_url di Pengaturan/settings.json.
+// Selama kosong, halaman donasi tampil sama tetapi QR tidak ditampilkan dan
+// pesanan donasi tidak dibuat; QR upstream tidak pernah dipakai.
+function getDonationQrisConfig(settings) {
+  const enabled = settings?.donation_qris_enabled;
+  const payload = normalizeQrisPayload(String(settings?.donation_qris_payload || ''));
+  const url = String(settings?.donation_qris_qr_url || '').trim();
+  const configured = enabled !== false && enabled !== 'false' && Boolean(payload || url);
+  return { configured, payload, url };
+}
+
+app.get('/donasi/qris.jpg', async (req, res) => {
+  try {
+    const settings = getSettingsWithCache();
+    const cfg = getDonationQrisConfig(settings);
+    if (!cfg.configured) return res.status(404).send('QR donasi Gobes Net belum dipasang');
+    const amount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
+    if (cfg.payload) {
+      const qrisUtil = require('./utils/qrisUtil');
+      if (amount > 0) {
+        const jpg = await qrisUtil.buildDynamicQrisJpgBuffer(cfg.payload, amount);
+        res.set('Content-Type', 'image/jpeg');
+        res.set('Cache-Control', 'no-store');
+        return res.status(200).send(jpg);
+      }
+      const png = await QRCode.toBuffer(cfg.payload, { errorCorrectionLevel: 'M', margin: 1, width: 420, type: 'png' });
+      const img = await Jimp.read(png);
+      const jpg = await img.getBuffer('image/jpeg');
+      res.set('Content-Type', 'image/jpeg');
+      res.set('Cache-Control', 'no-store');
+      return res.status(200).send(jpg);
+    }
+    return res.redirect(cfg.url);
+  } catch (e) {
+    logger.error(`[Donasi QR] Error: ${e.message}`);
+    return res.status(404).send('QR donasi Gobes Net belum dipasang');
+  }
+});
+
 // Helper: Ensure unique nominal for donation order
 function ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, notes) {
   const base = Math.max(1000, Math.floor(Number(baseAmount) || 50000));
@@ -2265,7 +2295,7 @@ function ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, notes)
 
   const ins = db.prepare(`
     INSERT INTO public_donation_orders (donor_name, donor_phone, amount, qris_amount_unique, qris_unique_code, notes, status, activation_code)
-    VALUES (?, ?, ?, ?, ?, ?, 'pending', 'donasidulu')
+    VALUES (?, ?, ?, ?, ?, ?, 'pending', '')
   `).run(donorName || 'Hamba Allah', donorPhone, base, chosenAmount, chosenCode, notes || '');
 
   return {
@@ -2281,6 +2311,7 @@ app.get(['/donasi', '/donate', '/public/donasi'], (req, res) => {
   const settings = getSettingsWithCache();
   res.render('donate', {
     settings,
+    donationQrisConfigured: getDonationQrisConfig(settings).configured,
     company: settings.company_header || 'GobesNet Billing & RADIUS',
     lang: req.session?.lang || 'id',
     t: res.locals.t || ((k, d) => d)
@@ -2290,6 +2321,9 @@ app.get(['/donasi', '/donate', '/public/donasi'], (req, res) => {
 // Endpoint Buat Pesanan Donasi dengan Kode Unik
 app.post(['/donasi/create', '/api/donasi/create'], (req, res) => {
   try {
+    if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
+      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net belum dipasang.' });
+    }
     const { name, phone, amount, notes } = req.body || {};
     const donorName = String(name || 'Hamba Allah').trim();
     const donorPhone = String(phone || '').trim();
@@ -2307,7 +2341,7 @@ app.post(['/donasi/create', '/api/donasi/create'], (req, res) => {
       uniqueCode: result.uniqueCode,
       amountUnique: result.amountUnique,
       baseAmount: result.baseAmount,
-      qrisUrl: `/qris/static.jpg?amount=${result.amountUnique}`
+      qrisUrl: `/donasi/qris.jpg?amount=${result.amountUnique}`
     });
   } catch (e) {
     logger.error(`[Donasi Create] Error: ${e.message}`);
@@ -2327,7 +2361,7 @@ app.get(['/donasi/status/:orderId', '/api/donasi/status/:orderId'], (req, res) =
       orderId: order.id,
       status: order.status,
       paid_at: order.paid_at || null,
-      activationCode: order.status === 'paid' ? (order.activation_code || 'donasidulu') : null,
+      activationCode: order.status === 'paid' ? (order.activation_code || '') : null,
       donorName: order.donor_name,
       amountUnique: order.qris_amount_unique,
       waSent: Boolean(order.wa_sent)
@@ -2340,6 +2374,9 @@ app.get(['/donasi/status/:orderId', '/api/donasi/status/:orderId'], (req, res) =
 // Endpoint Konfirmasi Donasi & Fallback Kirim Kode Aktivasi
 app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
   try {
+    if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
+      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net belum dipasang.' });
+    }
     const { orderId, name, phone, amount, notes } = req.body || {};
     let donId = Number(orderId || 0);
     let ord = donId > 0 ? selectDonationOrderById.get(donId) : null;
@@ -2362,7 +2399,7 @@ app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
     return res.json({
       success: true,
       orderId: donId,
-      activationCode: 'donasidulu',
+      activationCode: ord.activation_code || '',
       donorName: ord.donor_name,
       donorAmount: ord.qris_amount_unique || ord.amount,
       waSent: fulfillRes.ok,
@@ -2397,8 +2434,21 @@ app.get('/app/connect', (req, res) => {
 // Mount Public & Kiosk NOC Wallboard Display (Read-Only)
 const nocService = require('./services/nocService');
 app.get(['/noc', '/display/noc'], (req, res) => {
-  const settings = getSettingsWithCache();
-  const routers = nocService.getNocRouters();
+  // Halaman wallboard harus selalu 200 walaupun MikroTik/DB belum siap;
+  // status offline ditampilkan oleh data endpoint, bukan HTTP 500.
+  let settings = {};
+  let routers = [{ id: 'settings_json', name: 'MikroTik Utama' }];
+  try {
+    settings = getSettingsWithCache() || {};
+  } catch (e) {
+    logger.error(`[NOC] getSettings error: ${e.message}`);
+  }
+  try {
+    const found = nocService.getNocRouters();
+    if (Array.isArray(found) && found.length > 0) routers = found;
+  } catch (e) {
+    logger.error(`[NOC] getNocRouters error: ${e.message}`);
+  }
   const companyName = settings.company_header || settings.company_name || 'GOBESNET';
   res.render('admin/mikrotik_display', {
     title: 'NOC Live Wallboard',
@@ -2419,7 +2469,28 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
     const data = await nocService.getNocData(routerId);
     res.json(data);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    // MikroTik belum terhubung: jawab anggun HTTP 200 dengan status jujur
+    // offline di payload. 500/503 membuat wallboard macet di overlay
+    // loading (fetch !res.ok) dan Test Koneksi APK NOC TV gagal,
+    // padahal server billing sendiri sehat dan terjangkau.
+    logger.error(`[NOC] data error: ${err.message}`);
+    res.json({
+      ok: false,
+      success: false,
+      offline: true,
+      warning: `MikroTik belum terhubung: ${err.message}`,
+      timestamp: Date.now(),
+      router: { id: req.query.routerId || 'settings_json', boardName: 'MikroTik', version: '-', cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      traffic: { wanInterface: '-', wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, history: [] },
+      interfaces: [],
+      clients: {
+        pppoe: { active: 0, offline: 0, disabled: 0, total: 0, activePercent: 0 },
+        hotspot: { active: 0, total: 0 },
+        billing: { total: 0, active: 0, suspended: 0 }
+      },
+      acs: { total: 0, online: 0, critical: 0, servers: [] },
+      security: { blockedCount: 0 }
+    });
   }
 });
 

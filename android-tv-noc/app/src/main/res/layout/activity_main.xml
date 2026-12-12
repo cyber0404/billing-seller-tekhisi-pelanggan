@@ -152,7 +152,7 @@
             android:layout_marginStart="8dp"
             android:fontFamily="sans-serif-light"
             android:letterSpacing="0.04"
-            android:text="• STB / TV WALLBOARD"
+            android:text="• STB / TV WALLBOARD • Created by Cyber 004"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />
 
