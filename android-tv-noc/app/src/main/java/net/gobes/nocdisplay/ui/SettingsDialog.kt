@@ -181,6 +181,19 @@ class SettingsDialog(
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#10B981"))
                                     binding.tvTestStatus.text = "✓ Berhasil terhubung ke Server Web NOC (HTTP $code)!"
                                 }
+                                // Server repo asli menjawab 500 JSON
+                                // {"error":"Tidak bisa konek ke MikroTik ..."}
+                                // saat MikroTik di settings server tak
+                                // terjangkau. Itu membuktikan server billing
+                                // terhubung; yang belum tersambung hanya
+                                // MikroTik-nya. Jangan tolak total: kuning,
+                                // Simpan & Terapkan tetap bisa, wallboard
+                                // tetap terbuka dan retry berkala.
+                                code in listOf(500, 503) && serverError.isNotEmpty() -> {
+                                    binding.tvTestStatus.setTextColor(Color.parseColor("#F59E0B"))
+                                    binding.tvTestStatus.text =
+                                        "⚠ Server terhubung, MikroTik belum terhubung: $serverError"
+                                }
                                 else -> {
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
                                     binding.tvTestStatus.text = if (serverError.isNotEmpty()) {
