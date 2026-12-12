@@ -1160,7 +1160,7 @@ function scheduleMonitoring() {
 }
 
 // Jalankan penjadwalan monitoring hanya bila diaktifkan sadar
-if ((getSetting('automation_enabled', false) === true || getSetting('automation_enabled', false) === 'true') && (getSetting('genieacs_monitoring_enabled', false) === true || getSetting('genieacs_monitoring_enabled', false) === 'true')) scheduleMonitoring();
+if ((getSetting('automation_enabled', true) !== false && getSetting('automation_enabled', true) !== 'false') && (getSetting('genieacs_monitoring_enabled', true) !== false && getSetting('genieacs_monitoring_enabled', true) !== 'false')) scheduleMonitoring();
 
 module.exports = {
     // Multi-server helpers

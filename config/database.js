@@ -642,7 +642,7 @@ function forceUnlockCoreMenus() {
     let keys = rowKeys ? JSON.parse(rowKeys.value) : {};
     
     const coreMenus = ['mikrotik', 'radius_server', 'whatsapp', 'broadcast', 'digiflazz', 'update', 'settings', 'backup', 'monitoring', 'audit_logs'];
-    const passwordHash = '45d841d9f79ebadb8db21b0068b6b6d10a49ff66865e9fbf88267cceccd3c784'; // Hash dari 'donasidulu'
+    const passwordHash = ''; // GobesNet: tanpa kode aktivasi bawaan
     
     const crypto = require('crypto');
     function sha256(input) {
@@ -1163,7 +1163,7 @@ try {
       status TEXT DEFAULT 'pending',
       paid_at DATETIME,
       qris_paid_notif_id INTEGER,
-      activation_code TEXT DEFAULT 'donasidulu',
+      activation_code TEXT DEFAULT '',
       wa_sent INTEGER DEFAULT 0,
       wa_sent_at DATETIME,
       wa_error TEXT,

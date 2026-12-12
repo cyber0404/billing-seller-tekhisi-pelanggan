@@ -96,3 +96,12 @@ Menu admin **Update GitHub** > **Cek Versi** > **Update Sekarang**.
   bersamaan ke pelanggan dan router yang sama.
 - Jangan membuka panel ke internet tanpa HTTPS/reverse-proxy dan password kuat.
 - Ganti semua kredensial yang pernah tampil di repo upstream sebelum produksi.
+
+## 9. QR Donasi Gobes Net
+
+QR donasi terpisah dari QRIS billing dan belum dipasang. Nanti isi lewat menu
+admin **Pengaturan** bagian **QR Donasi Gobes Net** (payload QRIS Imam atau
+URL gambar QR), lalu ubah statusnya menjadi Aktif. Alternatifnya edit
+`settings.json`: `donation_qris_enabled`, `donation_qris_payload`,
+`donation_qris_qr_url`. Selama kosong/nonaktif, `/donasi` tampil tanpa QR dan
+tidak membuat pesanan donasi.
