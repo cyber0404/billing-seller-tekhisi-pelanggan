@@ -292,12 +292,12 @@
 
             <!-- Donor WhatsApp -->
             <div class="mb-3">
-              <label class="form-label small fw-bold" style="color: #cbd5e1;">Nomor WhatsApp * (Untuk Kirim Kode Aktivasi)</label>
+              <label class="form-label small fw-bold" style="color: #cbd5e1;">Nomor WhatsApp * (Untuk Notifikasi Terima Kasih)</label>
               <div class="input-group">
                 <span class="input-group-text bg-dark border-secondary text-success"><i class="bi bi-whatsapp"></i></span>
                 <input type="tel" id="inputPhone" class="form-control form-control-custom" placeholder="Contoh: 081234567890" required>
               </div>
-              <div class="form-text small" style="color: #94a3b8;">Notifikasi ucapan terima kasih & kode aktivasi sidebar akan otomatis dikirim ke nomor ini.</div>
+              <div class="form-text small" style="color: #94a3b8;">Notifikasi ucapan terima kasih akan otomatis dikirim ke nomor ini.</div>
             </div>
 
             <!-- Notes / Prayer -->
@@ -320,7 +320,11 @@
 
             <div class="text-center p-3 rounded-4" style="background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border-color);">
               <div class="qr-container mb-3">
-                <img id="qrImage" src="/qris/static.jpg?amount=50000" alt="QRIS Donasi" onerror="handleQrError()">
+                <% if (typeof donationQrisConfigured !== 'undefined' && donationQrisConfigured) { %>
+                <img id="qrImage" src="/donasi/qris.jpg?amount=50000" alt="QRIS Donasi Gobes Net" onerror="handleQrError()">
+                <% } else { %>
+                <div id="qrImage" style="display:flex;align-items:center;justify-content:center;min-height:220px;color:#94a3b8;font-weight:700;text-align:center;padding:20px">QR donasi Gobes Net<br>belum dipasang<br><span style="font-weight:400">Donasi via DANA / WhatsApp: <a href="https://wa.me/6282316968658" target="_blank" rel="noopener">082316968658</a></span></div>
+                <% } %>
               </div>
 
               <div class="mb-3">
@@ -346,7 +350,7 @@
                   <span class="fw-bold" id="statusBoxText">Menunggu Pembayaran Masuk...</span>
                 </div>
                 <div class="small text-muted mt-1" style="color: #cbd5e1 !important; font-size: 11.5px;">
-                  Sistem otomatis mendeteksi transaksi & langsung mengirimkan kode aktivasi ke WA Anda.
+                  Sistem otomatis mendeteksi transaksi & langsung mengirimkan notifikasi terima kasih ke WA Anda.
                 </div>
               </div>
 
@@ -404,13 +408,13 @@
             Gunakan kode aktivasi di bawah ini untuk membuka menu-menu yang terkunci di sidebar Admin Panel:
           </p>
           <div class="code-box">
-            <span class="code-text" id="activationCode">donasidulu</span>
+            <span class="code-text" id="activationCode">-</span>
             <button type="button" class="btn btn-warning btn-sm fw-bold px-3 py-2 rounded-3" onclick="copyActivationCode()">
               <i class="bi bi-copy me-1"></i> Salin Kode
             </button>
           </div>
           <div class="small text-muted">
-            <i class="bi bi-check2-circle text-success me-1"></i> Masukkan kode <strong>donasidulu</strong> pada kolom <em>Password Aktivasi</em> di menu <strong>Pengaturan Sidebar</strong>, lalu ubah status menu menjadi <strong>Tampil</strong>.
+            <i class="bi bi-check2-circle text-success me-1"></i> Masukkan kode <strong>-</strong> pada kolom <em>Password Aktivasi</em> di menu <strong>Pengaturan Sidebar</strong>, lalu ubah status menu menjadi <strong>Tampil</strong>.
           </div>
         </div>
       </div>
@@ -442,7 +446,7 @@
           <div class="p-3 rounded-3 mb-3 text-start" style="background:rgba(245,158,11,0.1);border:1px dashed #f59e0b">
             <div class="small fw-bold text-warning mb-1"><i class="bi bi-key-fill me-1"></i> Kode Aktivasi Sidebar Anda:</div>
             <div class="d-flex align-items-center justify-content-between">
-              <span class="fs-4 fw-bold font-monospace text-light" id="modalCode">donasidulu</span>
+              <span class="fs-4 fw-bold font-monospace text-light" id="modalCode">-</span>
               <button class="btn btn-warning btn-sm fw-bold px-3" onclick="copyActivationCode()">
                 <i class="bi bi-copy"></i> Salin
               </button>
@@ -489,7 +493,8 @@
     async function generateQris() {
       if (isPaid) return;
       const amt = parseInt(document.getElementById('inputAmount').value, 10) || 50000;
-      const phone = document.getElementById('inputPhone').value.trim() || '081947215703';
+      const phone = document.getElementById('inputPhone').value.trim();
+      if (!phone || phone.length < 8) { document.getElementById('displayAmount').textContent = 'Rp ' + amt.toLocaleString('id-ID'); return; }
       const name = document.getElementById('inputName').value.trim() || 'Hamba Allah';
       const notes = document.getElementById('inputNotes').value.trim();
 
@@ -513,7 +518,7 @@
           }
 
           const img = document.getElementById('qrImage');
-          img.src = (data.qrisUrl || ('/qris/static.jpg?amount=' + currentAmount)) + '&t=' + Date.now();
+          img.src = (data.qrisUrl || ('/donasi/qris.jpg?amount=' + currentAmount)) + '&t=' + Date.now();
 
           startPolling(currentOrderId);
         } else {
@@ -529,7 +534,7 @@
       currentAmount = Math.max(1000, amt);
       document.getElementById('displayAmount').textContent = 'Rp ' + currentAmount.toLocaleString('id-ID');
       const img = document.getElementById('qrImage');
-      img.src = '/qris/static.jpg?amount=' + currentAmount + '&t=' + Date.now();
+      img.src = '/donasi/qris.jpg?amount=' + currentAmount + '&t=' + Date.now();
     }
 
     function startPolling(orderId) {
@@ -559,7 +564,7 @@
     }
 
     function onPaymentDetected(data) {
-      const code = data.activationCode || 'donasidulu';
+      const code = data.activationCode || '-';
       if (document.getElementById('activationCode')) document.getElementById('activationCode').textContent = code;
       if (document.getElementById('modalCode')) document.getElementById('modalCode').textContent = code;
 
@@ -569,7 +574,7 @@
         statusBox.style.background = 'rgba(16, 185, 129, 0.2)';
         statusBox.style.borderColor = 'rgba(16, 185, 129, 0.5)';
         statusBox.style.color = '#34d399';
-        statusBox.innerHTML = '<div class="d-flex align-items-center justify-content-center gap-2"><i class="bi bi-check-circle-fill fs-5"></i><span class="fw-bold fs-6">PEMBAYARAN DONASI SUKSES DITERIMA!</span></div><div class="small mt-1" style="color:#a7f3d0 !important;">Kode aktivasi telah dikirim ke WA Anda dan ditampilkan di bawah ini.</div>';
+        statusBox.innerHTML = '<div class="d-flex align-items-center justify-content-center gap-2"><i class="bi bi-check-circle-fill fs-5"></i><span class="fw-bold fs-6">PEMBAYARAN DONASI SUKSES DITERIMA!</span></div><div class="small mt-1" style="color:#a7f3d0 !important;">Notifikasi terima kasih telah dikirim ke WA Anda.</div>';
       }
 
       const placeholder = document.getElementById('activationPlaceholder');
@@ -583,7 +588,7 @@
 
       document.getElementById('modalMsg').innerHTML = 
         'Alhamdulillah, donasi dari <strong>' + (data.donorName || 'Sahabat') + '</strong> sebesar <strong>Rp ' + Number(currentAmount).toLocaleString('id-ID') + '</strong> telah berhasil diverifikasi oleh sistem.<br>' +
-        '<span class="text-success fw-bold"><i class="bi bi-whatsapp"></i> Notifikasi & kode aktivasi telah dikirim ke nomor WhatsApp Anda!</span>';
+        '<span class="text-success fw-bold"><i class="bi bi-whatsapp"></i> Notifikasi terima kasih telah dikirim ke nomor WhatsApp Anda!</span>';
       
       const modal = new bootstrap.Modal(document.getElementById('successModal'));
       modal.show();
@@ -591,7 +596,7 @@
 
     function handleQrError() {
       const img = document.getElementById('qrImage');
-      img.src = '/qris/static.jpg?t=' + Date.now();
+      img.src = '/donasi/qris.jpg?t=' + Date.now();
     }
 
     async function copyNominal() {
@@ -610,7 +615,7 @@
     }
 
     async function copyActivationCode() {
-      const code = document.getElementById('activationCode').textContent.trim() || 'donasidulu';
+      const code = document.getElementById('activationCode').textContent.trim() || '-';
       try {
         await navigator.clipboard.writeText(code);
         alert('Kode aktivasi "' + code + '" berhasil disalin!');
@@ -641,7 +646,7 @@
       const notes = document.getElementById('inputNotes').value.trim();
 
       if (!phone || phone.length < 8) {
-        alert('Silakan masukkan nomor WhatsApp yang valid untuk pengiriman kode aktivasi!');
+        alert('Silakan masukkan nomor WhatsApp yang valid untuk pengiriman notifikasi terima kasih!');
         document.getElementById('inputPhone').focus();
         return;
       }
