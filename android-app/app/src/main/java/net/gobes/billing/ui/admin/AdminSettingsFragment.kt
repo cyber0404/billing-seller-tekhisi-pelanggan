@@ -125,7 +125,7 @@ class AdminSettingsFragment : Fragment() {
         val container = binding.contentContainer
         container.removeAllViews()
 
-        val companyHeader = data.optString("company_header", "GOBESNETWORK")
+        val companyHeader = data.optString("company_header", "GOBES NET")
         val companyPhone = data.optString("company_phone", "")
         val companyAddress = data.optString("company_address", "")
         val curTimezone = data.optString("timezone", "Asia/Jakarta")
@@ -234,7 +234,7 @@ class AdminSettingsFragment : Fragment() {
 
         // Field 1: Company Header
         formLayout.addView(createFieldLabel("Nama Perusahaan / Header ISP:"))
-        etCompanyHeader = createInputField("Contoh: GOBESNETWORK", companyHeader)
+        etCompanyHeader = createInputField("Contoh: GOBES NET", companyHeader)
         formLayout.addView(etCompanyHeader)
 
         // Field 2: Company Phone
@@ -244,7 +244,7 @@ class AdminSettingsFragment : Fragment() {
 
         // Field 3: Company Address
         formLayout.addView(createFieldLabel("Alamat Kantor Operasional:"))
-        etCompanyAddress = createInputField("Contoh: Jl. Raya Indramayu No. 123", companyAddress).apply {
+        etCompanyAddress = createInputField("Contoh: Jl. Raya Utama No. 123", companyAddress).apply {
             minLines = 2
             maxLines = 4
         }

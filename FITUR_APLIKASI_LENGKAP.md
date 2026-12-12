@@ -29,7 +29,7 @@
 ## 📊 OVERVIEW SISTEM
 
 ### Informasi Dasar
-- **Nama:** GobesNet Billing Management System
+- **Nama:** RTRWNET Management & Billing System
 - **Versi:** 1.0.0
 - **Runtime:** Node.js ≥20.0.0
 - **Database:** SQLite (better-sqlite3)
@@ -568,7 +568,7 @@ Notifikasi WhatsApp konfirmasi
 1. Admin setting:
    - Host: 192.168.8.1
    - Username: billing
-   - Password: password123
+   - Password: ***
    - Port: 8711
    
 2. Di MikroTik router:
@@ -798,7 +798,7 @@ Aplikasi memiliki ACS internal ringan untuk TR-069 tanpa perlu GenieACS eksterna
   
   // Wi-Fi
   ssid: string,                   // Wi-Fi name
-  password: string,              // Wi-Fi password
+  password: string              // Wi-Fi password
   
   // VLAN
   vlan_id: number,
@@ -1281,8 +1281,8 @@ Setting di settings.json:
 {
   "whatsapp_enabled": true,
   "whatsapp_auth_folder": "auth_info_baileys",
-  "whatsapp_admin_numbers": ["081947215703", "087820851413"],
-  "company_phone": "6287820851413"
+  "whatsapp_admin_numbers": ["082316968658"],
+  "company_phone": "082316968658"
 }
 ```
 
@@ -2273,7 +2273,7 @@ Untuk detail lebih lanjut per fitur, lihat file-file:
 
 ## 🛠️ PANDUAN PEMECAHAN MASALAH & SOLUSI KENDALA SISTEM (TROUBLESHOOTING GUIDE)
 
-Bagian ini menyajikan panduan diagnosis teknis lengkap untuk menyelesaikan setiap kendala operasional yang mungkin dihadapi oleh Administrator, Teknisi Lapangan, maupun Pelanggan GobesNet.
+Bagian ini menyajikan panduan diagnosis teknis lengkap untuk menyelesaikan setiap kendala operasional yang mungkin dihadapi oleh Administrator, Teknisi Lapangan, maupun Pelanggan RTRW-Net.
 
 ---
 
@@ -2502,7 +2502,7 @@ Bagian ini menyajikan panduan diagnosis teknis lengkap untuk menyelesaikan setia
 * **Langkah Solusi Konkret:**
   1. Di MikroTik: jalankan `/radius print detail`, catat `secret`.
   2. Di server Linux: buka `/etc/freeradius/3.0/clients.conf`, pastikan IP router dan secret-nya cocok:
-     `client mikrotik { ipaddr = 192.168.8.1; secret = passwordradius123; }`
+     `client mikrotik { ipaddr = 192.168.8.1; secret = *** }`
   3. Restart FreeRADIUS: `sudo systemctl restart freeradius`.
 
 ---

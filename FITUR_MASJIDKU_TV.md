@@ -1,6 +1,6 @@
 # 🕌 Knowledge Base: MasjidKU TV (Smart Digital Signage & Jadwal Sholat Android TV)
 
-**MasjidKU TV** adalah aplikasi Android TV / STB digital signage & jadwal sholat masjid yang dikembangkan oleh **Ali Jaya Net** (Kotlin 2.0.0, Jetpack Compose for Android TV, Room SQLite Database, Media3 ExoPlayer RTSP, dan Embedded HTTP Server port `8080`).
+**MasjidKU TV** adalah aplikasi Android TV / STB digital signage & jadwal sholat masjid yang dikembangkan oleh **Gobes Net** (Kotlin 2.0.0, Jetpack Compose for Android TV, Room SQLite Database, Media3 ExoPlayer RTSP, dan Embedded HTTP Server port `8080`).
 
 ---
 

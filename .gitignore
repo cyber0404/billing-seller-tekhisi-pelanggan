@@ -1,29 +1,14 @@
-# Dependency & build
+# Dependencies
 node_modules/
-.gradle/
-.kotlin/
-build/
-android-app/.gradle/
-android-app/.kotlin/
-android-app/app/build/
-android-app/build/
-android-tv-noc/.gradle/
-android-tv-noc/.kotlin/
-android-tv-noc/app/build/
-android-tv-noc/build/
 
-# Rahasia & konfigurasi lokal
+# Environment and Secrets
 .env
 *.env
-!.env.example
-settings.json
 *.jks
 *.keystore
 local.properties
-android-app/local.properties
-android-tv-noc/local.properties
 
-# Database & data runtime (JANGAN commit)
+# Database files
 database/*.db
 database/*.db-shm
 database/*.db-wal
@@ -32,17 +17,48 @@ database.sqlite
 *.db
 *.db-shm
 *.db-wal
-data/
+
+# WhatsApp Sessions & Auth
 auth_info_baileys/
+data/wwebjs_auth/
+data/test_wwebjs_auth/
+data/wa-lid-map.json
 .wwebjs_auth/
 .wwebjs_cache/
-backups/
-.update_backup/
+
+# Android Build & Caches
+.gradle/
+.kotlin/
+build/
+android-app/.gradle/
+android-app/.kotlin/
+android-app/app/build/
+android-app/build/
+android-app/local.properties
+
+# Logs
 logs/
 *.log
 npm-debug.log*
 
-# Upload pengguna (struktur folder dipertahankan lewat .gitkeep)
+# Backups and temporary files
+backups/
+.update_backup/
+scratch/
+scratch_tz_scan.json
+temp/
+tmp/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.pptx
+
+# GobesNet: konfigurasi lokal, upload pengguna, biner rilis
+!.env.example
+settings.json
 public/uploads/*
 !public/uploads/.gitkeep
 !public/uploads/payment_proofs/
@@ -51,18 +67,5 @@ public/uploads/*
 !public/uploads/qris/.gitkeep
 !public/uploads/tickets/
 !public/uploads/tickets/.gitkeep
-
-# Biner rilis: unggah sebagai GitHub Release, bukan ke repo
 *.apk
 *.aab
-
-# Sementara / OS / IDE
-scratch/
-temp/
-tmp/
-*.bak
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-*.pptx

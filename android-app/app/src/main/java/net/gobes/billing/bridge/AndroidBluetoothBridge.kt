@@ -51,7 +51,7 @@ class AndroidBluetoothBridge(private val activity: Activity) {
                 val result = BluetoothPrinterHelper.printInvoiceReceipt(
                     deviceAddress = savedPrinterMac,
                     is80mm = is80mm,
-                    companyName = json.optString("companyName", "GOBESNETWORK"),
+                    companyName = json.optString("companyName", "GOBES NET"),
                     companyAddress = json.optString("companyAddress", ""),
                     companyPhone = json.optString("companyPhone", ""),
                     invoiceNumber = json.optString("invoiceNumber", "#INV-0000"),

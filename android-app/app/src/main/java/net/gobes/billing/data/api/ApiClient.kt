@@ -66,11 +66,9 @@ object ApiClient {
     }
 
     fun getService(): ApiService {
-        var base = CustomerApplication.sessionManager.getServerBaseUrl().trim()
-        if (!base.startsWith("http://") && !base.startsWith("https://")) {
-            base = "https://$base"
-        }
-        val cleanUrl = base.trimEnd('/') + "/"
+        // getServerBaseUrl() sudah ternormalisasi (skema + host + port saja),
+        // sama untuk server upstream maupun GobesNet.
+        val cleanUrl = CustomerApplication.sessionManager.getServerBaseUrl().trimEnd('/') + "/"
 
         if (retrofit == null || currentBaseUrl != cleanUrl) {
             currentBaseUrl = cleanUrl

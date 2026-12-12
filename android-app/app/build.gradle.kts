@@ -11,18 +11,19 @@ android {
         applicationId = "net.gobes.billing"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.2.8"
+        versionCode = 12
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         create("release") {
-            storeFile = file("../gobesnet-release.jks")
-            storePassword = "GobesNetRelease2026!"
-            keyAlias = "gobesnet"
-            keyPassword = "GobesNetRelease2026!"
+            storeType = "JKS"
+            storeFile = file(System.getenv("GOBESNET_KEYSTORE_PATH") ?: "../gobesnet-billing-release.jks")
+            storePassword = System.getenv("GOBESNET_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("GOBESNET_KEY_ALIAS") ?: "gobesnet-billing"
+            keyPassword = System.getenv("GOBESNET_KEY_PASSWORD") ?: System.getenv("GOBESNET_KEYSTORE_PASSWORD") ?: ""
             enableV1Signing = true
             enableV2Signing = true
         }
@@ -30,7 +31,7 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

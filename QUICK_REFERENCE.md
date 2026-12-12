@@ -314,10 +314,10 @@ curl http://localhost:3001/health
 
 ## 🔗 Important Links
 
-- GitHub: #
-- Author: Ali Jaya Net
-- Contact: 081947215703
-- Email: 
+- GitHub: https://github.com/cyber0404/billing-seller-tekhisi-pelanggan
+- Author: Gobes Net
+- Contact: 082316968658 (WA & DANA)
+- Email: (email resmi Gobes Net — diisi pemilik)
 
 ---
 

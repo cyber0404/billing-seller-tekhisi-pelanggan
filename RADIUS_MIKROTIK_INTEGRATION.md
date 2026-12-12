@@ -101,7 +101,7 @@ Settings: radius_enabled = "0"
 
 TAMBAH PELANGGAN:
 - Username: customer01
-- Password: pass123
+- Password: ***
 - Package: 10Mbps
 
 HASIL:
@@ -123,7 +123,7 @@ Form: is_radius = 1 (checkbox dicentang)
 
 TAMBAH PELANGGAN:
 - Username: customer02
-- Password: pass456
+- Password: ***
 - Package: 20Mbps
 
 HASIL:
@@ -144,7 +144,7 @@ Form: is_radius = 0 (checkbox TIDAK dicentang)
 
 TAMBAH PELANGGAN:
 - Username: customer03
-- Password: pass789
+- Password: ***
 - Package: 50Mbps
 
 HASIL:
@@ -257,7 +257,7 @@ Jika ada masalah dengan RADIUS:
 tail -f logs/error.log
 
 # Restart aplikasi
-pm2 restart gobesnet-billing
+pm2 restart billing-rtrw
 ```
 
 ### **Problem: "Secret tidak terupdate saat edit pelanggan"**

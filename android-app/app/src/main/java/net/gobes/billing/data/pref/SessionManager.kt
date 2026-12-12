@@ -2,7 +2,6 @@ package net.gobes.billing.data.pref
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
 
 class SessionManager(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("gobesnet_customer_prefs", Context.MODE_PRIVATE)
@@ -36,6 +35,62 @@ class SessionManager(context: Context) {
         const val PORTAL_ADMIN = "admin"
         const val PORTAL_COLLECTOR = "collector"
         const val PORTAL_CUSTOM = "custom"
+
+        /**
+         * Normalisasi alamat server yang diketik pengguna menjadi base URL
+         * "scheme://host[:port]" tanpa path/query. Berlaku untuk semua server
+         * billing yang kompatibel (upstream maupun GobesNet):
+         * - skema boleh huruf besar/kecil ("HTTP://..." tetap diterima),
+         * - path yang ikut tertempel (mis. ".../customer/login") dibuang,
+         * - tanpa skema: IP (lokal/publik), localhost, *.local, atau host
+         *   dengan port eksplisit dianggap server HTTP polos (port billing),
+         *   domain tanpa port dianggap HTTPS.
+         */
+        fun normalizeServerUrl(input: String): String {
+            var clean = input.trim().trim('"', '\'')
+            if (clean.isEmpty()) return DEFAULT_SERVER_URL
+            if (clean.startsWith("//")) clean = clean.removePrefix("//")
+
+            val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(clean)
+            val explicitScheme = schemeMatch?.groupValues?.get(1)?.lowercase()
+            val rest = if (schemeMatch != null) schemeMatch.groupValues[2] else clean
+            val authority = rest.substringBefore('/').substringBefore('?')
+                .substringBefore('#').trim().lowercase()
+            if (authority.isEmpty()) return DEFAULT_SERVER_URL
+
+            val scheme = when (explicitScheme) {
+                "http", "https" -> explicitScheme
+                else -> if (looksLikePlainHttpServer(authority)) "http" else "https"
+            }
+            return "$scheme://$authority"
+        }
+
+        private fun looksLikePlainHttpServer(authority: String): Boolean {
+            val host = authority.substringBefore(':')
+            val port = authority.substringAfter(':', "").toIntOrNull()
+            if (host == "localhost" || host.endsWith(".local")) return true
+            // Alamat IPv4 literal (lokal maupun publik) hampir selalu server
+            // billing HTTP polos di port aplikasinya, bukan HTTPS.
+            if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(host)) return true
+            // Domain dengan port eksplisit selain 443 = port aplikasi HTTP.
+            if (port != null && port != 443) return true
+            return false
+        }
+
+        /**
+         * Kandidat base URL untuk uji koneksi: hasil normalisasi, lalu skema
+         * alternatifnya. Dipakai agar alamat yang skemanya ditebak salah
+         * (mis. domain HTTP polos tanpa port) tetap bisa terhubung.
+         */
+        fun candidateServerUrls(input: String): List<String> {
+            val primary = normalizeServerUrl(input)
+            val alternate = when {
+                primary.startsWith("https://") -> "http://" + primary.removePrefix("https://")
+                primary.startsWith("http://") -> "https://" + primary.removePrefix("http://")
+                else -> primary
+            }
+            return listOf(primary, alternate).distinct()
+        }
     }
 
     fun isFirstTimeSetup(): Boolean {
@@ -98,29 +153,7 @@ class SessionManager(context: Context) {
             .apply()
     }
 
-    private fun sanitizeBaseUrl(input: String): String {
-        var clean = input.trim()
-        if (clean.isEmpty()) return DEFAULT_SERVER_URL
-
-        // If user entered protocol
-        if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
-            // Check if it's local IP or localhost -> use http
-            val isLocal = clean.startsWith("192.168.") || clean.startsWith("10.") || 
-                          clean.startsWith("127.0.") || clean.startsWith("localhost") || 
-                          clean.contains(":3000") || clean.contains(":3001") || clean.contains(":8080")
-            clean = if (isLocal) "http://$clean" else "https://$clean"
-        }
-
-        // Parse URI to separate base host and any attached path
-        try {
-            val uri = Uri.parse(clean)
-            val scheme = uri.scheme ?: "https"
-            val authority = uri.authority ?: clean
-            return "$scheme://$authority".removeSuffix("/")
-        } catch (_: Exception) {
-            return clean.removeSuffix("/")
-        }
-    }
+    private fun sanitizeBaseUrl(input: String): String = normalizeServerUrl(input)
 
     fun resetToDefault() {
         saveConfig(DEFAULT_SERVER_URL, PORTAL_CUSTOMER)
