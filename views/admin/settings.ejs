@@ -392,17 +392,17 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl"><i class="bi bi-instagram"></i> Instagram</label>
-                  <input class="fc" name="social_instagram" value="<%= settings.social_instagram || '' %>" placeholder="https://instagram.com/gobesnet">
+                  <input class="fc" name="social_instagram" value="<%= settings.social_instagram || '' %>" placeholder="https://instagram.com/">
                 </div>
                 <div class="fg">
                   <label class="fl"><i class="bi bi-facebook"></i> Facebook</label>
-                  <input class="fc" name="social_facebook" value="<%= settings.social_facebook || '' %>" placeholder="https://facebook.com/gobesnet">
+                  <input class="fc" name="social_facebook" value="<%= settings.social_facebook || '' %>" placeholder="https://facebook.com/">
                 </div>
               </div>
 
               <div class="fg">
                 <label class="fl"><i class="bi bi-tiktok"></i> TikTok</label>
-                <input class="fc" name="social_tiktok" value="<%= settings.social_tiktok || '' %>" placeholder="https://tiktok.com/@gobesnet">
+                <input class="fc" name="social_tiktok" value="<%= settings.social_tiktok || '' %>" placeholder="https://tiktok.com/@">
               </div>
             </div>
 
@@ -492,8 +492,8 @@
           </div>
           <div class="fg">
             <label class="fl">URL Publik Aplikasi (Public Base URL)</label>
-            <input class="fc" name="public_base_url" value="<%= settings.public_base_url || '' %>" placeholder="https://billing.gobesnet.net">
-            <div style="font-size:10px; color:var(--muted); margin-top:4px">Digunakan untuk menyusun tautan login pelanggan yang dikirim via WhatsApp. Contoh: <span class="mono">https://billing.gobesnet.net</span></div>
+            <input class="fc" name="public_base_url" value="<%= settings.public_base_url || '' %>" placeholder="https://billing.gobes.my.id">
+            <div style="font-size:10px; color:var(--muted); margin-top:4px">Digunakan untuk menyusun tautan login pelanggan yang dikirim via WhatsApp. Contoh: <span class="mono">https://billing.gobes.my.id</span></div>
           </div>
           <div class="fg">
             <label class="fl"><%= t('admin.settings.footer_info', 'Info Footer') %></label>
@@ -840,6 +840,31 @@
               <label class="fl">QRIS Static Payload (String)</label>
               <textarea class="fc" name="qris_static_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.qris_static_payload || '' %></textarea>
               <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diisi, sistem akan membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan). Jika kosong, sistem pakai URL gambar seperti biasa.</div>
+            </div>
+            <div style="margin-top:14px;border-top:1px dashed rgba(0,0,0,0.1);padding-top:12px">
+              <h6 style="font-size:12px; margin-bottom: 10px;">QR Donasi Gobes Net (Created by Cyber 004)</h6>
+              <div class="form-row3">
+                <div class="fg">
+                  <label class="fl">Status QR Donasi</label>
+                  <select class="fs" name="donation_qris_enabled">
+                    <option value="true" <%= (settings.donation_qris_enabled === true || settings.donation_qris_enabled === 'true') ? 'selected' : '' %>>Aktif</option>
+                    <option value="false" <%= !(settings.donation_qris_enabled === true || settings.donation_qris_enabled === 'true') ? 'selected' : '' %>>Nonaktif (belum dipasang)</option>
+                  </select>
+                </div>
+                <div class="fg">
+                  <label class="fl">URL Gambar QR Donasi Imam</label>
+                  <input class="fc" name="donation_qris_qr_url" value="<%= settings.donation_qris_qr_url || '' %>" placeholder="https://.../qr-donasi-gobesnet.png">
+                </div>
+                <div class="fg">
+                  <label class="fl">Catatan</label>
+                  <input class="fc" value="Terpisah dari QRIS billing. Kosong = QR donasi tidak ditampilkan." readonly>
+                </div>
+              </div>
+              <div class="fg" style="margin-top:10px">
+                <label class="fl">Payload QRIS Donasi Imam (String)</label>
+                <textarea class="fc" name="donation_qris_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.donation_qris_payload || '' %></textarea>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Isi payload QRIS donasi Imam di sini (atau URL gambar di atas), lalu aktifkan. Selama kosong, halaman /donasi tidak menampilkan QR apa pun.</div>
+              </div>
             </div>
             <div style="margin-top:10px">
               <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">

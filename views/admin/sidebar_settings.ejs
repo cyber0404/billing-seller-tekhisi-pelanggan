@@ -88,15 +88,15 @@
               <div class="sidebar-settings-save-grid" style="margin-top:16px">
                 <div class="fg" style="margin:0">
                   <label class="fl">Password Aktivasi (Seikhlasnya)</label>
-                  <input type="password" class="fc" name="feature_password" placeholder="Masukkan password aktivasi sebelum menyimpan" required>
-                  <div class="hint" style="margin-top:6px">Perubahan status menu sidebar hanya akan disimpan jika password aktivasi benar.</div>
+                  <input type="password" class="fc" name="feature_password" placeholder="Kosongkan bila password aktivasi belum diatur">
+                  <div class="hint" style="margin-top:6px">Password aktivasi hanya diperlukan bila hash aktivasi diatur di settings.json.</div>
                 </div>
                 <div class="hint" style="align-self:center">
-                  Belum punya password aktivasi? <a href="https://billing.gobes.my.id/donasi" target="_blank" style="color:var(--primary);font-weight:700;"><i class="bi bi-heart-fill text-danger me-1"></i> Dapatkan melalui Halaman Donasi QRIS</a> atau hubungi <strong><%= featureContactPhone %></strong>.
+                  Belum punya password aktivasi? <a href="/donasi" target="_blank" style="color:var(--primary);font-weight:700;"><i class="bi bi-heart-fill text-danger me-1"></i> Dapatkan melalui Halaman Donasi QRIS</a> atau hubungi <strong><%= featureContactPhone %></strong>.
                 </div>
               </div>
               <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap">
-                <a href="https://billing.gobes.my.id/donasi" target="_blank" class="btn btn-g">
+                <a href="/donasi" target="_blank" class="btn btn-g">
                   <i class="bi bi-heart text-danger"></i> Halaman Donasi QRIS
                 </a>
                 <button type="submit" class="btn btn-p">
@@ -122,7 +122,7 @@
           <ul style="margin:0;padding-left:18px;display:grid;gap:8px">
             <li>Status <strong>Sembunyikan</strong> akan menghilangkan menu dari sidebar dan menolak akses URL langsung.</li>
             <li>Status <strong>Kunci</strong> tetap menampilkan menu, tetapi tidak bisa dibuka sampai statusnya diubah di halaman ini.</li>
-            <li>Perubahan status menu hanya dapat disimpan setelah memasukkan password aktivasi yang benar.</li>
+            <li>Perubahan status menu hanya dapat disimpan oleh admin; password aktivasi diperlukan hanya bila diatur.</li>
           </ul>
         </div>
       </div>
