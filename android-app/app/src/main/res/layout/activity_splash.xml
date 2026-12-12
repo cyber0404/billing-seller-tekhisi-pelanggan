@@ -44,7 +44,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="24dp"
-        android:text="Gobes Net • Created by Cyber 004"
+        android:text="Versi 1.3.1 • GobesNet • Created by Cyber 004"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
         app:layout_constraintBottom_toBottomOf="parent"

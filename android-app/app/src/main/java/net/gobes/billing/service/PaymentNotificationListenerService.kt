@@ -219,6 +219,38 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    /**
+     * Ambil webhook_secret dari server yang sedang dikonfigurasi lewat
+     * endpoint settings admin yang sama di server upstream AliJaya maupun
+     * GobesNet (GET /api/customer/app/admin/settings, Bearer token admin).
+     * Tidak ada secret bawaan/hardcoded di APK: bila server belum punya
+     * secret di settings (mis. hanya diatur lewat .env MY_WEBHOOK_SECRET)
+     * atau token tidak berhak, kembalikan "" dan admin mengisi manual di
+     * menu Auto-Payment Gateway (tersimpan lokal per server).
+     */
+    private fun fetchSecretFromServer(
+        session: net.gobes.billing.data.pref.SessionManager
+    ): String {
+        val base = session.getServerBaseUrl().trimEnd('/')
+        val token = session.getAuthToken()
+        if (base.isEmpty() || token.isBlank()) return ""
+        return try {
+            val req = Request.Builder()
+                .url("$base/api/customer/app/admin/settings")
+                .addHeader("Authorization", "Bearer $token")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return ""
+                val body = resp.body?.string() ?: return ""
+                JSONObject(body).optJSONObject("data")
+                    ?.optString("webhook_secret", "")?.trim() ?: ""
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Gagal sinkron secret webhook dari server: ${e.message}")
+            ""
+        }
+    }
+
     private fun sendWebhookPayload(
         session: net.gobes.billing.data.pref.SessionManager,
         service: String,
@@ -229,35 +261,69 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     ) {
         try {
             val customUrl = session.getGatewayCustomUrl()
+            val usesConfiguredServer = customUrl.isEmpty()
             val baseUrl = if (customUrl.isNotEmpty()) customUrl else session.getServerBaseUrl().trimEnd('/')
+            if (baseUrl.isEmpty()) {
+                event.status = "⚠️ Server belum dikonfigurasi"
+                event.serverResponse = "Isi alamat server dulu di Konfigurasi Server"
+                Log.w(TAG, "Webhook dibatalkan: server belum dikonfigurasi")
+                return
+            }
             val endpoint = if (baseUrl.endsWith("/api/webhook/v1/payment-notif")) baseUrl else "$baseUrl/api/webhook/v1/payment-notif"
 
-            val secretKey = session.getGatewaySecret().ifEmpty { "gobesnet-billing-secret-key" }
-
-            val payload = JSONObject().apply {
-                put("service", service)
-                put("packageName", pkgName)
-                put("app", service)
-                put("secret_key", secretKey)
-                put("title", title)
-                put("content", content)
-                put("timestamp", System.currentTimeMillis())
+            // Secret hanya dari sinkronisasi server / isian manual admin
+            // yang tersimpan lokal; tidak ada fallback hardcoded.
+            var secretKey = session.getGatewaySecret().trim()
+            if (secretKey.isEmpty() && usesConfiguredServer) {
+                secretKey = fetchSecretFromServer(session)
+                if (secretKey.isNotEmpty()) session.setGatewaySecret(secretKey)
+            }
+            if (secretKey.isEmpty()) {
+                event.status = "⚠️ Secret webhook belum tersinkron"
+                event.serverResponse = "Buka menu Auto-Payment Gateway sebagai admin untuk sinkron secret dari server, atau isi manual"
+                Log.w(TAG, "Webhook dibatalkan: secret belum tersinkron dari server / belum diisi manual")
+                return
             }
 
-            val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-            val request = Request.Builder()
-                .url(endpoint)
-                .addHeader("Content-Type", "application/json")
-                .addHeader("x-webhook-token", secretKey)
-                .addHeader("User-Agent", "GobesNet-Android-Gateway/1.2.0")
-                .post(body)
-                .build()
+            fun attempt(secret: String): Pair<Int, String> {
+                val payload = JSONObject().apply {
+                    put("service", service)
+                    put("packageName", pkgName)
+                    put("app", service)
+                    put("secret_key", secret)
+                    put("title", title)
+                    put("content", content)
+                    put("timestamp", System.currentTimeMillis())
+                }
+                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url(endpoint)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("x-webhook-token", secret)
+                    .addHeader("User-Agent", "GobesNet-Android-Gateway/1.2.0")
+                    .post(body)
+                    .build()
+                return httpClient.newCall(request).execute().use { response ->
+                    Pair(response.code, response.body?.string() ?: "")
+                }
+            }
 
-            val response = httpClient.newCall(request).execute()
-            val respCode = response.code
-            val respBody = response.body?.string() ?: ""
+            var (respCode, respBody) = attempt(secretKey)
 
-            if (response.isSuccessful) {
+            // Secret di server mungkin baru dirotasi: sinkron ulang sekali
+            // lalu coba lagi, hanya untuk endpoint server terkonfigurasi
+            // (bukan URL custom manual).
+            if (respCode == 403 && usesConfiguredServer) {
+                val fresh = fetchSecretFromServer(session)
+                if (fresh.isNotEmpty() && fresh != secretKey) {
+                    session.setGatewaySecret(fresh)
+                    val retry = attempt(fresh)
+                    respCode = retry.first
+                    respBody = retry.second
+                }
+            }
+
+            if (respCode in 200..299) {
                 event.status = "✅ Sukses (HTTP $respCode)"
                 event.serverResponse = respBody.take(150)
                 Log.i(TAG, "Webhook dispatched successfully: HTTP $respCode - $respBody")
@@ -285,4 +351,5 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             Log.e(TAG, "Failed to send webhook: ${e.message}", e)
         }
     }
+
 }

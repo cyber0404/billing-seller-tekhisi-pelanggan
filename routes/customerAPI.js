@@ -2312,7 +2312,7 @@ router.get('/app/admin/settings', requireAdminApiAuth, (req, res) => {
         digiflazz_enabled: s.digiflazz_enabled || '0', radius_enabled: s.radius_enabled || '0',
         multi_router_mode: s.multi_router_mode || 'disabled',
         auto_isolate_enabled: s.auto_isolate_enabled || '1',
-        webhook_secret: s.webhook_secret || ''
+        webhook_secret: s.webhook_secret || process.env.MY_WEBHOOK_SECRET || ''
       }
     });
   } catch (e) {

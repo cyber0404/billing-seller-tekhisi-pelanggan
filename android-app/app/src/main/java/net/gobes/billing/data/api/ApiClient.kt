@@ -68,7 +68,11 @@ object ApiClient {
     fun getService(): ApiService {
         // getServerBaseUrl() sudah ternormalisasi (skema + host + port saja),
         // sama untuk server upstream maupun GobesNet.
-        val cleanUrl = CustomerApplication.sessionManager.getServerBaseUrl().trimEnd('/') + "/"
+        val configured = CustomerApplication.sessionManager.getServerBaseUrl().trimEnd('/')
+        // Belum dikonfigurasi (default netral kosong): placeholder lokal
+        // hanya agar Retrofit bisa dibangun; request akan gagal wajar
+        // sampai pengguna mengisi server di ServerConfigActivity.
+        val cleanUrl = if (configured.isEmpty()) "https://localhost/" else "$configured/"
 
         if (retrofit == null || currentBaseUrl != cleanUrl) {
             currentBaseUrl = cleanUrl

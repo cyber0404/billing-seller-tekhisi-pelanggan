@@ -27,7 +27,11 @@ class SessionManager(context: Context) {
         private const val KEY_GATEWAY_PACKAGES = "key_gateway_packages"
         private const val KEY_SOUNDBOX_SPEAKER_ENABLED = "key_soundbox_speaker_enabled"
 
-        const val DEFAULT_SERVER_URL = "https://billing.gobes.my.id"
+        // Netral: tidak ada server bawaan yang mengunci APK ke satu
+        // operator. Pengguna mengisi alamat server billing mana pun yang
+        // kompatibel (upstream AliJaya, GobesNet, atau server sendiri)
+        // lewat ServerConfigActivity / QR; kosong = belum dikonfigurasi.
+        const val DEFAULT_SERVER_URL = ""
 
         const val PORTAL_CUSTOMER = "customer"
         const val PORTAL_AGENT = "agent"
@@ -84,6 +88,7 @@ class SessionManager(context: Context) {
          */
         fun candidateServerUrls(input: String): List<String> {
             val primary = normalizeServerUrl(input)
+            if (primary.isEmpty()) return emptyList()
             val alternate = when {
                 primary.startsWith("https://") -> "http://" + primary.removePrefix("https://")
                 primary.startsWith("http://") -> "https://" + primary.removePrefix("http://")
@@ -145,18 +150,41 @@ class SessionManager(context: Context) {
 
     fun saveConfig(inputUrl: String, portalType: String, customPath: String = "") {
         val sanitizedBase = sanitizeBaseUrl(inputUrl)
-        prefs.edit()
-            .putBoolean(KEY_FIRST_TIME_DONE, true)
+        val previousBase = sanitizeBaseUrl(prefs.getString(KEY_SERVER_URL, "") ?: "")
+        val editor = prefs.edit()
+            .putBoolean(KEY_FIRST_TIME_DONE, sanitizedBase.isNotEmpty())
             .putString(KEY_SERVER_URL, sanitizedBase)
             .putString(KEY_PORTAL_TYPE, portalType)
             .putString(KEY_CUSTOM_PATH, customPath)
-            .apply()
+        // Secret webhook milik server lama tidak boleh ikut terkirim ke
+        // server baru: hapus sinkronisasi gateway bila server berganti.
+        // Secret server baru diambil ulang dari endpoint settings server
+        // tersebut (lihat AdminWebhookGatewayFragment) atau diisi manual.
+        // Bandingkan host:port saja: koreksi skema http<->https untuk
+        // server yang sama tidak perlu membuang sinkronisasi gateway.
+        val previousAuthority = previousBase.substringAfter("://", previousBase)
+        val newAuthority = sanitizedBase.substringAfter("://", sanitizedBase)
+        if (previousBase.isNotEmpty() && previousAuthority != newAuthority) {
+            editor.remove(KEY_GATEWAY_SECRET)
+                .remove(KEY_GATEWAY_CUSTOM_URL)
+                .putBoolean(KEY_GATEWAY_ENABLED, false)
+        }
+        editor.apply()
     }
 
     private fun sanitizeBaseUrl(input: String): String = normalizeServerUrl(input)
 
+    /** Reset netral: kosongkan server (bukan kembali ke server tertentu). */
     fun resetToDefault() {
-        saveConfig(DEFAULT_SERVER_URL, PORTAL_CUSTOMER)
+        prefs.edit()
+            .putBoolean(KEY_FIRST_TIME_DONE, false)
+            .putString(KEY_SERVER_URL, DEFAULT_SERVER_URL)
+            .putString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
+            .putString(KEY_CUSTOM_PATH, "")
+            .remove(KEY_GATEWAY_SECRET)
+            .remove(KEY_GATEWAY_CUSTOM_URL)
+            .putBoolean(KEY_GATEWAY_ENABLED, false)
+            .apply()
     }
 
     // Bluetooth Printer Preferences
@@ -180,6 +208,9 @@ class SessionManager(context: Context) {
     fun getRawAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
 
     fun getIspName(): String = prefs.getString(KEY_ISP_NAME, "ISP NETWORK") ?: "ISP NETWORK"
+
+    /** Nama ISP yang benar-benar tersimpan dari server, "" bila belum ada. */
+    fun getStoredIspName(): String = (prefs.getString(KEY_ISP_NAME, "") ?: "").trim()
     fun saveIspName(name: String) {
         if (name.isNotBlank()) {
             prefs.edit().putString(KEY_ISP_NAME, name.trim()).apply()

@@ -101,11 +101,15 @@ class ServerConfigActivity : AppCompatActivity() {
             launchQrScanner()
         }
 
-        // Quick Preset Buttons
-        binding.btnPresetGobesnet.setOnClickListener {
-            binding.etServerUrl.setText("https://billing.gobes.my.id")
+        // Quick Preset Buttons (netral, sama seperti pola upstream:
+        // satu preset domain publik + satu preset IP lokal, tanpa
+        // mengunci ke server operator tertentu)
+        binding.btnPresetPublic.setOnClickListener {
+            binding.etServerUrl.setText("https://")
+            binding.etServerUrl.setSelection(binding.etServerUrl.text.length)
+            binding.etServerUrl.requestFocus()
             updatePreviewUrl()
-            testConnection()
+            Toast.makeText(this, "Lengkapi domain server Anda, contoh: billing.domain-anda.com", Toast.LENGTH_LONG).show()
         }
 
         binding.btnPresetLocal.setOnClickListener {
@@ -145,9 +149,9 @@ class ServerConfigActivity : AppCompatActivity() {
                     val res = BluetoothPrinterHelper.printInvoiceReceipt(
                         deviceAddress = p.address,
                         is80mm = is80mm,
-                        companyName = "GOBESNETWORK",
-                        companyAddress = "Jl. Raya Utama No. 123",
-                        companyPhone = "08123456789",
+                        companyName = session.getStoredIspName().ifBlank { "Gobes Net Created by Cyber 004" },
+                        companyAddress = "Tasikmalaya",
+                        companyPhone = "082316968658",
                         invoiceNumber = "#TEST-001",
                         customerName = "Tes Cetak Struk",
                         packageName = "Paket Internet 20 Mbps",
@@ -173,7 +177,7 @@ class ServerConfigActivity : AppCompatActivity() {
         // Save Button
         binding.btnSave.setOnClickListener {
             val url = binding.etServerUrl.text.toString().trim()
-            if (url.isEmpty()) {
+            if (SessionManager.normalizeServerUrl(url).isEmpty()) {
                 Toast.makeText(this, "Alamat server tidak boleh kosong", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -219,7 +223,7 @@ class ServerConfigActivity : AppCompatActivity() {
             binding.etServerUrl.setText(SessionManager.DEFAULT_SERVER_URL)
             binding.rbCustomer.isChecked = true
             updatePreviewUrl()
-            Toast.makeText(this, "Server direset ke Default", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Server dikosongkan, silakan isi alamat server Anda", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -347,16 +351,20 @@ class ServerConfigActivity : AppCompatActivity() {
 
     private fun testConnection() {
         val rawUrl = binding.etServerUrl.text.toString().trim()
-        val displayBase = SessionManager.normalizeServerUrl(
-            if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl
-        )
+        val displayBase = SessionManager.normalizeServerUrl(rawUrl)
+        if (displayBase.isEmpty()) {
+            binding.tvConnectionStatus.text = "Status: Isi alamat server dulu"
+            binding.tvConnectionStatus.setTextColor(Color.parseColor("#EF4444"))
+            Toast.makeText(this, "Alamat server tidak boleh kosong", Toast.LENGTH_SHORT).show()
+            return
+        }
 
         binding.tvConnectionStatus.text = "Status:  Menghubungkan ke $displayBase..."
         binding.tvConnectionStatus.setTextColor(Color.parseColor("#38BDF8"))
 
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                probeServer(if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl)
+                probeServer(rawUrl)
             }
 
             if (result != null) {
@@ -375,9 +383,11 @@ class ServerConfigActivity : AppCompatActivity() {
 
     private fun updatePreviewUrl() {
         val rawUrl = binding.etServerUrl.text.toString().trim()
-        val base = SessionManager.normalizeServerUrl(
-            if (rawUrl.isEmpty()) SessionManager.DEFAULT_SERVER_URL else rawUrl
-        )
+        val base = SessionManager.normalizeServerUrl(rawUrl)
+        if (base.isEmpty()) {
+            binding.tvPreviewUrl.text = "Target: — (isi alamat server dulu)"
+            return
+        }
 
         val path = when (binding.rgPortalType.checkedRadioButtonId) {
             binding.rbAgent.id -> "/agent/login"

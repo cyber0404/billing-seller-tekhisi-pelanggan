@@ -168,7 +168,18 @@ async function buildDynamicQrisJpgBuffer(staticPayload, amount, options = {}) {
 
     const parsed = extractMerchantInfo(staticPayload);
     const mName = String(options.merchantName || getSetting('company_header', '') || parsed.merchantName || 'GOBESNET').trim().toUpperCase();
-    const mCity = String(options.merchantCity || parsed.merchantCity || 'INDRAMAYU').trim().toUpperCase();
+    // Kota merchant untuk teks kartu QRIS (payload QR sendiri tidak diubah di sini):
+    // utamakan konfigurasi pemanggil/settings bila diisi, lalu kota merchant dari
+    // payload QRIS statis (tag 60), terakhir fallback netral. Tidak ada kota
+    // bawaan daerah tertentu agar kartu tidak menampilkan kota yang salah.
+    const callerSettings = (options.settings && typeof options.settings === 'object') ? options.settings : {};
+    const configuredCity =
+      options.merchantCity || options.merchant_city || options.company_city || options.city ||
+      callerSettings.merchant_city || callerSettings.company_city ||
+      callerSettings.qris_merchant_city || callerSettings.qris_city ||
+      getSetting('merchant_city', '') || getSetting('company_city', '') ||
+      getSetting('qris_merchant_city', '') || getSetting('qris_city', '');
+    const mCity = String(configuredCity || 'TASIKMALAYA').trim().toUpperCase();
     const nmid = String(options.nmid || parsed.nmid || '').trim();
     const nmidText = nmid ? `NMID: ${nmid} • ${mCity}` : mCity;
 

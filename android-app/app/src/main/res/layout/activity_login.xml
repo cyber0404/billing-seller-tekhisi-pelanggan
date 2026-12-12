@@ -120,7 +120,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="Server: billing.gobes.my.id"
+            android:text="Server: belum dikonfigurasi"
             android:textColor="@color/text_muted"
             android:textSize="12sp" />
 

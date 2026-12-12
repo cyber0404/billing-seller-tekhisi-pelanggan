@@ -97,7 +97,7 @@
                 android:layout_height="48dp"
                 android:layout_weight="1"
                 android:background="@color/card_dark"
-                android:hint="https://billing.gobes.my.id"
+                android:hint="https://billing.domain-anda.com atau http://192.168.x.x:3001"
                 android:inputType="textUri"
                 android:padding="12dp"
                 android:textColor="@color/text_white"
@@ -133,13 +133,13 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btn_preset_gobesnet"
+                android:id="@+id/btn_preset_public"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:text="billing.gobes.my.id"
+                android:text="Domain Publik (HTTPS)"
                 android:textSize="11sp" />
 
             <Button
@@ -328,7 +328,7 @@
             android:layout_marginTop="14dp"
             android:background="#1e293b"
             android:padding="8dp"
-            android:text="Target: https://billing.gobes.my.id/customer/login"
+            android:text="Target: — (isi alamat server dulu)"
             android:textColor="@color/warning"
             android:textSize="11sp" />
 

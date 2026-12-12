@@ -2135,6 +2135,31 @@ app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/
   });
 });
 
+// Route download APK Android TV / STB (NOC Display) — disebut di android-tv-noc/README.md.
+// Terpisah dari /download/app yang khusus APK Billing pelanggan & admin.
+app.get(['/download/noc-tv.apk', '/downloads/noc-tv.apk', '/download/gobesnet-noc-tv.apk', '/downloads/gobesnet-noc-tv.apk', '/download/gobesnet-noc-tv-v1.0.0.apk', '/gobesnet-noc-tv-v1.0.0.apk'], (req, res) => {
+  const candidates = [
+    path.join(__dirname, 'public', 'downloads', 'gobesnet-noc-tv.apk'),
+    path.join(__dirname, 'public', 'downloads', 'noc-tv.apk'),
+    path.join(__dirname, 'public', 'downloads', 'gobesnet-noc-tv-v1.0.0.apk'),
+    path.join(__dirname, 'public', 'gobesnet-noc-tv-v1.0.0.apk'),
+    path.join(__dirname, 'gobesnet-noc-tv.apk'),
+    path.join(__dirname, 'gobesnet-noc-tv-v1.0.0.apk')
+  ];
+
+  const targetPath = candidates.find(p => fs.existsSync(p));
+
+  if (targetPath) {
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    return res.download(targetPath, path.basename(targetPath));
+  }
+
+  return res.status(404).json({
+    success: false,
+    message: 'APK GobesNet NOC TV belum di-upload ke server. Silakan upload file gobesnet-noc-tv.apk ke folder public/downloads/ di server (source Android TV tersedia di folder android-tv-noc dan harus dibangun serta ditandatangani sebelum dibagikan).'
+  });
+});
+
 app.get('/uploads/qris/:filename', async (req, res) => {
   const wantsHtml = () => String(req.get('accept') || '').toLowerCase().includes('text/html');
   const sendPretty = (status, title, detail) => {
