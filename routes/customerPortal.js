@@ -1231,12 +1231,13 @@ router.post('/public/voucher/create-payment', async (req, res) => {
   if (!selected) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Profile voucher tidak ditemukan'));
   if (!Number.isFinite(selected.price) || selected.price <= 0) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Harga voucher tidak valid'));
 
+  let orderId = null;
   try {
     const ins = db.prepare(`
       INSERT INTO public_voucher_orders (router_id, profile_name, validity, price, buyer_phone, status)
       VALUES (?, ?, ?, ?, ?, 'pending')
     `).run(selectedRouterId, selected.name, selected.validity || '', Math.floor(selected.price), buyerPhone);
-    const orderId = Number(ins.lastInsertRowid);
+    orderId = Number(ins.lastInsertRowid);
 
     const protocol = req.headers['x-forwarded-proto'] || req.protocol;
     const host = req.get('host');
@@ -1376,6 +1377,8 @@ router.post('/public/voucher/create-payment', async (req, res) => {
     return res.redirect(result.link);
   } catch (e) {
     logger.error('[PublicVoucher] Create payment error: ' + (e?.message || e));
+    // Jangan tinggalkan order pending yatim bila pembayaran gagal dibuat.
+    if (orderId) { try { db.prepare("DELETE FROM public_voucher_orders WHERE id = ? AND status = 'pending' AND (payment_link IS NULL OR payment_link = '')").run(orderId); } catch (_) {} }
     return res.redirect('/customer/voucher?err=' + encodeURIComponent('Gagal membuat pembayaran. Silakan coba lagi.'));
   }
 });
@@ -2809,7 +2812,8 @@ router.get('/payment/create/:invoiceId', async (req, res) => {
     }
   } catch (error) {
     logger.error(`[Payment] Create Error: ${error.message}`);
-    res.status(500).send(`Terjadi kesalahan: ${error.message}`);
+    const msg = String(error.message || 'Pembayaran belum dapat dibuat').replace(/[<>&"]/g, '');
+    res.status(503).send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pembayaran - GobesNet</title></head><body style="font-family:system-ui,sans-serif;padding:24px;max-width:560px;margin:auto"><h2>Pembayaran belum dapat dibuat</h2><p>${msg}</p><p>Silakan hubungi admin Gobes Net atau coba lagi nanti.</p><p><a href="/customer/dashboard">Kembali ke dashboard</a></p></body></html>`);
   }
 });
 

@@ -226,7 +226,7 @@ router.get('/ping', (req, res) => {
     companyPhone: adminPhone,
     adminPhone: adminPhone,
     companyAddress: settings.company_address || '',
-    logoUrl: settings.company_logo || '/img/logo-gobesnet-billing.png',
+    logoUrl: settings.company_logo || '/img/logo.png',
     appName: ispName,
     version: '1.2.0',
     timestamp: Date.now()
@@ -248,7 +248,7 @@ router.get('/info', (req, res) => {
       adminPhone: adminPhone,
       companyAddress: settings.company_address || '',
       companyEmail: settings.company_email || '',
-      logoUrl: settings.company_logo || '/img/logo-gobesnet-billing.png',
+      logoUrl: settings.company_logo || '/img/logo.png',
       operationalHours: settings.operational_hours || ''
     }
   });
@@ -270,8 +270,7 @@ router.get('/app/admin-summary', requireAdminApiAuth, (req, res) => {
     `).get(curMonth, curYear)?.total || 0;
 
     const monthlyExpense = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM cash_transactions 
-      WHERE type = 'expense'
+      SELECT COALESCE(SUM(amount), 0) as total FROM expenses
     `).get()?.total || 0;
 
     const netProfit = Math.max(0, monthlyIncome - monthlyExpense);
@@ -283,8 +282,8 @@ router.get('/app/admin-summary', requireAdminApiAuth, (req, res) => {
         netProfit: Number(netProfit),
         activeCustomers: Number(activeCust),
         totalCustomers: Number(totalCust),
-        mikrotikTraffic: '420 Mbps',
-        uptime: '99.98%'
+        mikrotikTraffic: '-',
+        uptime: '-'
       }
     });
   } catch (e) {
@@ -298,12 +297,7 @@ router.get('/app/agent-summary', requireAgentApiAuth, (req, res) => {
     success: true,
     data: {
       balance: Number(agent?.balance || 0),
-      vouchers: [
-        { id: 1, name: '1 Hari', price: 5000, validity: '24 Jam', profile: '1Hari_5k' },
-        { id: 2, name: '3 Hari', price: 10000, validity: '3 Hari', profile: '3Hari_10k' },
-        { id: 3, name: '7 Hari', price: 20000, validity: '7 Hari', profile: '7Hari_20k' },
-        { id: 4, name: '30 Hari', price: 50000, validity: '30 Hari', profile: '30Hari_50k' }
-      ]
+      vouchers: (db.prepare(`SELECT id, profile_name AS profile, profile_name AS name, price, validity FROM voucher_packages WHERE is_active = 1 ORDER BY price ASC`).all() || [])
     }
   });
 });
@@ -1329,11 +1323,14 @@ router.get('/app/admin/cash-report', requireAdminApiAuth, (req, res) => {
     `).get(curMonth, curYear)?.total || 0;
 
     const expense = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM cash_transactions WHERE type = 'expense'
+      SELECT COALESCE(SUM(amount), 0) as total FROM expenses
     `).get()?.total || 0;
 
     const recentTrx = db.prepare(`
-      SELECT id, amount, type, description, created_at FROM cash_transactions ORDER BY id DESC LIMIT 20
+      SELECT id, amount, 'expense' AS type, description, created_at FROM expenses
+      UNION ALL
+      SELECT id, amount, 'income' AS type, description, created_at FROM cash_in
+      ORDER BY created_at DESC, id DESC LIMIT 20
     `).all() || [];
 
     res.json({
@@ -2160,7 +2157,7 @@ router.get('/app/admin/routers', requireAdminApiAuth, (req, res) => {
 // ─── ADMIN NATIVE: OLT ──────────────────────────────────────────────────────
 router.get('/app/admin/olts', requireAdminApiAuth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT id, name, host, port, brand, snmp_community, is_active FROM olts ORDER BY id ASC`).all() || [];
+    const rows = db.prepare(`SELECT id, name, host, snmp_port AS port, brand, snmp_community, is_active FROM olts ORDER BY id ASC`).all() || [];
     res.json({ success: true, data: rows });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -2727,7 +2724,7 @@ router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, async (req, res) =>
 
     res.json({ success: true, data: result, total: result.length });
   } catch (e) {
-    res.status(500).json({ success: false, message: 'Gagal mengambil data PPPoE MikroTik: ' + e.message });
+    res.status(503).json({ success: false, message: 'MikroTik belum terhubung: ' + e.message, data: [] });
   }
 });
 
@@ -3001,12 +2998,12 @@ router.get('/app/tech/customers/options', requireTechApiAuth, (req, res) => {
 
     const pkgs = customerSvc.getAllPackages() || [];
     const routers = db.prepare('SELECT id, name, host FROM routers WHERE is_active = 1').all() || [];
-    let odps = db.prepare('SELECT id, name, area, total_ports, used_ports FROM odps').all() || [];
+    let odps = db.prepare('SELECT id, name, port_capacity AS total_ports, 0 AS used_ports FROM odps').all() || [];
     let areas = db.prepare('SELECT id, name FROM areas ORDER BY name ASC').all() || [];
 
     if (filter && filter.isRestricted) {
       areas = areas.filter(a => filter.areas.includes(String(a.name || '').trim().toLowerCase()));
-      odps = odps.filter(o => !o.area || filter.areas.includes(String(o.area || '').trim().toLowerCase()));
+      odps = odps; // ODP tidak punya kolom area; filter area hanya untuk daftar area
     }
 
     res.json({ success: true, data: { packages: pkgs, routers, odps, areas } });
@@ -3285,7 +3282,8 @@ router.get('/app/customer/topup/status/:id', requireCustomerApiAuth, (req, res) 
 router.get('/app/customer/ppob/catalog', (req, res) => {
   try {
     const catalog = getAgentPulsaCatalog();
-    const prods = Array.isArray(catalog.products) ? catalog.products : (Array.isArray(catalog) ? catalog : []);
+    const prods = (Array.isArray(catalog.products) ? catalog.products : (Array.isArray(catalog) ? catalog : []))
+      .map(({ price_modal, ...rest }) => rest);
     const cats = Array.isArray(catalog.categories) ? catalog.categories : [];
     res.json({
       success: true,
@@ -3785,12 +3783,12 @@ router.get('/wifi', requireCustomerApiAuth, async (req, res) => {
   res.json({
     success: true,
     data: {
-      online: liveDevice ? (liveDevice.status === 'Online') : true,
-      model: (liveDevice && (liveDevice.model || liveDevice.productClass)) || 'ONT Router',
+      online: liveDevice ? (liveDevice.status === 'Online') : false,
+      model: (liveDevice && (liveDevice.model || liveDevice.productClass)) || '-',
       ssid: realSsid,
-      rxPower: (liveDevice && liveDevice.rxPower && liveDevice.rxPower !== 'N/A') ? liveDevice.rxPower : '-21.50 dBm',
-      txPower: '2.30 dBm',
-      temperature: '42 °C',
+      rxPower: (liveDevice && liveDevice.rxPower && liveDevice.rxPower !== 'N/A') ? liveDevice.rxPower : '-',
+      txPower: (liveDevice && liveDevice.txPower && liveDevice.txPower !== 'N/A') ? liveDevice.txPower : '-',
+      temperature: (liveDevice && liveDevice.temperature && liveDevice.temperature !== 'N/A') ? liveDevice.temperature : '-',
       connectedDevices: (liveDevice && liveDevice.connectedUsers && liveDevice.connectedUsers.length) || 0
     }
   });
@@ -4171,62 +4169,8 @@ function getAgentPulsaCatalog() {
   const agentSvc = require('../services/agentService');
   let products = (agentSvc.listDigiflazzProducts ? agentSvc.listDigiflazzProducts({ limit: 3000 }) : []) || [];
   
-  if (!products || products.length === 0) {
-    const fallbackProducts = [
-      // Telkomsel
-      { sku: 'TSEL5', product_name: 'Telkomsel 5.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 5300, price_sell: 6500 },
-      { sku: 'TSEL10', product_name: 'Telkomsel 10.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 10300, price_sell: 12000 },
-      { sku: 'TSEL20', product_name: 'Telkomsel 20.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 20100, price_sell: 22000 },
-      { sku: 'TSEL25', product_name: 'Telkomsel 25.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 25000, price_sell: 27000 },
-      { sku: 'TSEL50', product_name: 'Telkomsel 50.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 49800, price_sell: 52000 },
-      { sku: 'TSEL100', product_name: 'Telkomsel 100.000', category: 'Pulsa', brand: 'Telkomsel', price_modal: 98500, price_sell: 102000 },
-      { sku: 'TDATA1', product_name: 'Telkomsel Data 1.5 GB (3 Hari)', category: 'Data', brand: 'Telkomsel', price_modal: 11000, price_sell: 13000 },
-      { sku: 'TDATA3', product_name: 'Telkomsel Data 3.5 GB (5 Hari)', category: 'Data', brand: 'Telkomsel', price_modal: 19000, price_sell: 22000 },
-      { sku: 'TDATA10', product_name: 'Telkomsel Data 10 GB (30 Hari)', category: 'Data', brand: 'Telkomsel', price_modal: 45000, price_sell: 50000 },
-
-      // Indosat
-      { sku: 'ISAT5', product_name: 'Indosat IM3 5.000', category: 'Pulsa', brand: 'Indosat', price_modal: 5400, price_sell: 6500 },
-      { sku: 'ISAT10', product_name: 'Indosat IM3 10.000', category: 'Pulsa', brand: 'Indosat', price_modal: 10400, price_sell: 12000 },
-      { sku: 'ISAT25', product_name: 'Indosat IM3 25.000', category: 'Pulsa', brand: 'Indosat', price_modal: 24800, price_sell: 27000 },
-      { sku: 'ISAT50', product_name: 'Indosat IM3 50.000', category: 'Pulsa', brand: 'Indosat', price_modal: 49500, price_sell: 52000 },
-      { sku: 'IDATA3', product_name: 'Indosat Freedom 3 GB (30 Hari)', category: 'Data', brand: 'Indosat', price_modal: 25000, price_sell: 28000 },
-      { sku: 'IDATA10', product_name: 'Indosat Freedom 10 GB (30 Hari)', category: 'Data', brand: 'Indosat', price_modal: 48000, price_sell: 53000 },
-
-      // XL & Axis
-      { sku: 'XL5', product_name: 'XL 5.000', category: 'Pulsa', brand: 'XL', price_modal: 5400, price_sell: 6500 },
-      { sku: 'XL10', product_name: 'XL 10.000', category: 'Pulsa', brand: 'XL', price_modal: 10400, price_sell: 12000 },
-      { sku: 'XL25', product_name: 'XL 25.000', category: 'Pulsa', brand: 'XL', price_modal: 24900, price_sell: 27000 },
-      { sku: 'XL50', product_name: 'XL 50.000', category: 'Pulsa', brand: 'XL', price_modal: 49600, price_sell: 52000 },
-      { sku: 'AXIS5', product_name: 'Axis 5.000', category: 'Pulsa', brand: 'Axis', price_modal: 5350, price_sell: 6500 },
-      { sku: 'AXIS10', product_name: 'Axis 10.000', category: 'Pulsa', brand: 'Axis', price_modal: 10350, price_sell: 12000 },
-      { sku: 'AXIS25', product_name: 'Axis 25.000', category: 'Pulsa', brand: 'Axis', price_modal: 24800, price_sell: 27000 },
-
-      // Tri (3) & Smartfren
-      { sku: 'TRI5', product_name: 'Tri 5.000', category: 'Pulsa', brand: 'Tri', price_modal: 5100, price_sell: 6500 },
-      { sku: 'TRI10', product_name: 'Tri 10.000', category: 'Pulsa', brand: 'Tri', price_modal: 10100, price_sell: 12000 },
-      { sku: 'TRI25', product_name: 'Tri 25.000', category: 'Pulsa', brand: 'Tri', price_modal: 24600, price_sell: 27000 },
-      { sku: 'SMART10', product_name: 'Smartfren 10.000', category: 'Pulsa', brand: 'Smartfren', price_modal: 10100, price_sell: 12000 },
-      { sku: 'SMART25', product_name: 'Smartfren 25.000', category: 'Pulsa', brand: 'Smartfren', price_modal: 24700, price_sell: 27000 },
-
-      // PLN Token Listrik
-      { sku: 'PLN20', product_name: 'Token PLN 20.000', category: 'PLN', brand: 'PLN', price_modal: 20100, price_sell: 22000 },
-      { sku: 'PLN50', product_name: 'Token PLN 50.000', category: 'PLN', brand: 'PLN', price_modal: 50100, price_sell: 52000 },
-      { sku: 'PLN100', product_name: 'Token PLN 100.000', category: 'PLN', brand: 'PLN', price_modal: 100100, price_sell: 102500 },
-      { sku: 'PLN200', product_name: 'Token PLN 200.000', category: 'PLN', brand: 'PLN', price_modal: 200100, price_sell: 203000 },
-
-      // E-Wallet (Dana, Ovo, Gopay, ShopeePay)
-      { sku: 'DANA10', product_name: 'Saldo DANA 10.000', category: 'E-Wallet', brand: 'DANA', price_modal: 10200, price_sell: 12000 },
-      { sku: 'DANA20', product_name: 'Saldo DANA 20.000', category: 'E-Wallet', brand: 'DANA', price_modal: 20200, price_sell: 22000 },
-      { sku: 'DANA50', product_name: 'Saldo DANA 50.000', category: 'E-Wallet', brand: 'DANA', price_modal: 50200, price_sell: 52500 },
-      { sku: 'OVO10', product_name: 'Saldo OVO 10.000', category: 'E-Wallet', brand: 'OVO', price_modal: 10200, price_sell: 12000 },
-      { sku: 'OVO25', product_name: 'Saldo OVO 25.000', category: 'E-Wallet', brand: 'OVO', price_modal: 25200, price_sell: 27500 },
-      { sku: 'GOPAY10', product_name: 'GoPay 10.000', category: 'E-Wallet', brand: 'GoPay', price_modal: 10200, price_sell: 12000 },
-      { sku: 'GOPAY25', product_name: 'GoPay 25.000', category: 'E-Wallet', brand: 'GoPay', price_modal: 25200, price_sell: 27500 },
-      { sku: 'SPAY10', product_name: 'ShopeePay 10.000', category: 'E-Wallet', brand: 'ShopeePay', price_modal: 10200, price_sell: 12000 },
-      { sku: 'SPAY25', product_name: 'ShopeePay 25.000', category: 'E-Wallet', brand: 'ShopeePay', price_modal: 25200, price_sell: 27500 }
-    ];
-    products = fallbackProducts;
-  }
+  // Tanpa katalog Digiflazz asli, jangan tampilkan produk karangan.
+  if (!products) products = [];
 
   const categories = Array.from(new Set(products.map(p => p.category))).filter(Boolean);
   return { categories, products };

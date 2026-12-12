@@ -3,7 +3,7 @@
  */
 const express = require('express');
 const router = express.Router();
-const { getSetting, getSettings, saveSettings, getNowLocal, getCurrentDateInTimezone, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
+const { getSetting, getSettings, getSettingsWithCache, saveSettings, getNowLocal, getCurrentDateInTimezone, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
@@ -3991,7 +3991,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   // Ambil data detail pengeluaran & pemasukan
   const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE strftime('%Y', date) = ? ORDER BY date ASC").all(yStr);
   const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE strftime('%Y', date) = ? ORDER BY date ASC").all(yStr);
-  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ? ORDER BY date ASC").all(yStr);
+  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ? ORDER BY date ASC").all(yStr);
 
   let csvContent = `Laporan Keuangan ${company()} - Tahun ${filterYear}\n\n`;
   
@@ -4598,6 +4598,8 @@ router.post('/settings', requireAdminSession, express.urlencoded({ extended: tru
 
     if (newSettings.qris_static_enabled === 'true') newSettings.qris_static_enabled = true;
     else if (newSettings.qris_static_enabled === 'false') newSettings.qris_static_enabled = false;
+    if (newSettings.donation_qris_enabled === 'true') newSettings.donation_qris_enabled = true;
+    else if (newSettings.donation_qris_enabled === 'false') newSettings.donation_qris_enabled = false;
     
     if (newSettings.tripay_enabled === 'true') newSettings.tripay_enabled = true;
     else if (newSettings.tripay_enabled === 'false') newSettings.tripay_enabled = false;
@@ -5283,6 +5285,9 @@ router.post('/api/genieacs/settings', requireAdmin, async (req, res) => {
 router.get('/api/genieacs/test', requireAdmin, async (req, res) => {
   try {
     const genieacs = require('../config/genieacs');
+    if (!String(getSetting('genieacs_url', '') || '').trim()) {
+      return res.json({ success: false, message: 'GenieACS belum dikonfigurasi (genieacs_url kosong).', deviceCount: 0 });
+    }
     const devices = await genieacs.getDevices();
     
     res.json({ 
@@ -5492,7 +5497,7 @@ router.get('/api/mikrotik/profiles', requireAdmin, async (req, res) => {
     const profiles = await mikrotikService.getPppoeProfiles(req.query.routerId);
     res.json(profiles);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(503).json({ error: 'MikroTik belum terhubung: ' + e.message });
   }
 });
 
@@ -5539,8 +5544,20 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
 
 router.get('/mikrotik/display', (req, res) => {
   const nocService = require('../services/nocService');
-  const allRouters = nocService.getNocRouters();
-  const settings = getSettings();
+  // Sama seperti /noc: wallboard harus tetap 200 walau MikroTik/DB belum siap.
+  let allRouters = [{ id: 'settings_json', name: 'MikroTik Utama' }];
+  let settings = {};
+  try {
+    const found = nocService.getNocRouters();
+    if (Array.isArray(found) && found.length > 0) allRouters = found;
+  } catch (e) {
+    logger.error('[NOC Display] getNocRouters error:', e.message);
+  }
+  try {
+    settings = getSettings() || {};
+  } catch (e) {
+    logger.error('[NOC Display] getSettings error:', e.message);
+  }
 
   res.render('admin/mikrotik_display', {
     title: 'MikroTik NOC Display',
@@ -6174,8 +6191,26 @@ router.get('/api/mikrotik/monitoring-display-data', async (req, res) => {
     const data = await nocService.getNocData(routerId);
     res.json(data);
   } catch (e) {
+    // Kelas defect sama dengan /api/noc/data: jangan 500 saat MikroTik
+    // belum terhubung; jawab 200 dengan status jujur offline di payload.
     logger.error('[NOC Display API] Error:', e.message);
-    res.status(500).json({ error: e.message });
+    res.json({
+      ok: false,
+      success: false,
+      offline: true,
+      warning: `MikroTik belum terhubung: ${e.message}`,
+      timestamp: Date.now(),
+      router: { id: routerId, boardName: 'MikroTik', version: '-', cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      traffic: { wanInterface: '-', wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, history: [] },
+      interfaces: [],
+      clients: {
+        pppoe: { active: 0, offline: 0, disabled: 0, total: 0, activePercent: 0 },
+        hotspot: { active: 0, total: 0 },
+        billing: { total: 0, active: 0, suspended: 0 }
+      },
+      acs: { total: 0, online: 0, critical: 0, servers: [] },
+      security: { blockedCount: 0 }
+    });
   }
 });
 
@@ -6922,6 +6957,9 @@ router.post('/whatsapp/auto-billing', requireAdminSession, express.urlencoded({ 
 
 router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
     try {
+      if (!getSetting('whatsapp_enabled', true)) {
+        return res.json({ connection: 'close', gateway: getSetting('wa_gateway_type', 'baileys'), enabled: false, message: 'WhatsApp dimatikan di pengaturan.' });
+      }
       const gatewayType = getSetting('wa_gateway_type', 'baileys');
       if (gatewayType === 'fonnte') {
         const token = getSetting('fonnte_token', '');
