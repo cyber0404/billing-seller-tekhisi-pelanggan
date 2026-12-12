@@ -3,14 +3,14 @@ const { getSetting, getSettings, saveSettings } = require('../config/settingsMan
 const { getAppSetting, saveAppSetting } = require('../config/database');
 
 const FEATURE_PASSWORD_HASH = ''; // GobesNet: tidak ada kode aktivasi bawaan
-const FEATURE_CONTACT_PHONE = '';
+const FEATURE_CONTACT_PHONE = '082316968658'; // kontak/donasi Gobes Net (WA & DANA)
 
 function getFeaturePasswordHash() {
   return getSetting('feature_password_hash', FEATURE_PASSWORD_HASH);
 }
 
 function getFeatureContactPhone() {
-  return getSetting('feature_contact_phone', FEATURE_CONTACT_PHONE);
+  return getSetting('feature_contact_phone', '') || getSetting('company_phone', FEATURE_CONTACT_PHONE);
 }
 
 const SETTINGS_KEY = 'sidebar_menu_states';
@@ -281,7 +281,11 @@ function getMenuDefinition(key) {
 }
 
 function isFeaturePasswordValid(password) {
-  return sha256(password) === getFeaturePasswordHash();
+  const hash = String(getFeaturePasswordHash() || '').trim();
+  // GobesNet: tanpa hash aktivasi yang dikonfigurasi, admin yang sudah login
+  // dapat menyimpan Pengaturan Sidebar (tidak ada kunci donasi upstream).
+  if (!hash) return true;
+  return sha256(password) === hash;
 }
 
 function evaluateMenuAccess(menuKey, session) {

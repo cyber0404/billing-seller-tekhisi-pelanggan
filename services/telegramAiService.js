@@ -498,7 +498,7 @@ async function callOpenAiCompatibleApi({
   }
 
   if (cleanBaseUrl.includes('openrouter.ai')) {
-    headers['HTTP-Referer'] = 'https://gobesnet.net';
+    headers['HTTP-Referer'] = 'https://billing.gobes.my.id';
     headers['X-Title'] = 'GobesNet Billing';
   }
 

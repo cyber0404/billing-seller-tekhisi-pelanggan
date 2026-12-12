@@ -1929,7 +1929,7 @@ async function getBackup(routerId = null) {
 
     const rscLines = [];
     rscLines.push(`# ===================================================`);
-    rscLines.push(`# GOBESNETNET MIKROTIK RSC BACKUP EXPORT`);
+    rscLines.push(`# GOBESNET MIKROTIK RSC BACKUP EXPORT`);
     rscLines.push(`# Router   : ${routerName} (${routerHost})`);
     rscLines.push(`# Tanggal  : ${nowStr}`);
     rscLines.push(`# Format   : RouterOS Script (.rsc) ROS7 Ready`);

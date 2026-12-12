@@ -232,8 +232,20 @@ const MAX_HISTORY_POINTS = 30;
  * Get all available routers for NOC display
  */
 function getNocRouters() {
-  const dbRouters = mikrotikService.getAllRouters();
-  const settings = getSettings();
+  // Jangan pernah melempar error: halaman /noc harus tetap tampil (200)
+  // walaupun database/router belum siap. Fallback ke router settings.json.
+  let dbRouters = [];
+  try {
+    dbRouters = mikrotikService.getAllRouters() || [];
+  } catch (e) {
+    logger.error(`[NOC Service] getAllRouters error: ${e.message}`);
+  }
+  let settings = {};
+  try {
+    settings = getSettings() || {};
+  } catch (e) {
+    logger.error(`[NOC Service] getSettings error: ${e.message}`);
+  }
   const defaultRouter = {
     id: 'settings_json',
     name: settings.mikrotik_name || 'MikroTik Utama',
@@ -243,7 +255,111 @@ function getNocRouters() {
     is_active: true
   };
 
-  return dbRouters.length > 0 ? dbRouters : [defaultRouter];
+  const routers = (Array.isArray(dbRouters) ? dbRouters : [])
+    .filter(r => r && r.id !== undefined && r.id !== null)
+    .map(r => ({ ...r, name: r.name || defaultRouter.name }));
+  return routers.length > 0 ? routers : [defaultRouter];
+}
+
+/**
+ * Payload offline/kosong dengan struktur yang sama persis seperti payload
+ * sukses, supaya wallboard (/noc) dan APK NOC TV tetap tampil anggun
+ * (status DEGRADED + peringatan) saat MikroTik belum terhubung,
+ * alih-alih HTTP 500/503 yang membuat overlay loading macet dan
+ * Test Koneksi APK gagal. Status jujur ada di ok:false/offline:true.
+ */
+async function buildOfflinePayload(effectiveRouterId, err) {
+  const now = Date.now();
+  const warning = `MikroTik belum terhubung: ${err && err.message ? err.message : 'router tidak terjangkau'}`;
+
+  // Nama router untuk ditampilkan (tanpa membocorkan kredensial).
+  let routerName = 'MikroTik';
+  try {
+    const match = getNocRouters().find(r => String(r.id) === String(effectiveRouterId));
+    if (match && match.name) routerName = String(match.name);
+  } catch (_) {}
+
+  // Statistik yang tidak bergantung MikroTik tetap diisi jujur dari DB/ACS,
+  // tetapi jangan sampai memblokir respons (APK Test Koneksi timeout 4 detik).
+  let customerStats = { total: 0, active: 0, suspended: 0 };
+  try {
+    const cRows = db.prepare('SELECT status, COUNT(*) as c FROM customers GROUP BY status').all();
+    for (const r of cRows) {
+      customerStats.total += r.c;
+      if (r.status === 'active') customerStats.active += r.c;
+      if (r.status === 'suspended' || r.status === 'isolated') customerStats.suspended += r.c;
+    }
+  } catch (_) {}
+
+  let acsStats = cachedAcsStats;
+  try {
+    acsStats = await Promise.race([
+      getAggregatedAcsStats(),
+      new Promise(resolve => setTimeout(() => resolve(cachedAcsStats), 1000))
+    ]);
+  } catch (_) {}
+
+  const hostTotalMem = os.totalmem();
+  const hostFreeMem = os.freemem();
+  const hostUsedMem = hostTotalMem - hostFreeMem;
+
+  return {
+    ok: false,
+    success: false,
+    offline: true,
+    warning,
+    timestamp: now,
+    router: {
+      id: effectiveRouterId,
+      boardName: routerName,
+      model: 'RouterBOARD',
+      version: '-',
+      architecture: '-',
+      cpuType: 'CPU',
+      cpuCount: 1,
+      cpuFrequency: 0,
+      cpuLoad: 0,
+      totalMemory: 0,
+      freeMemory: 0,
+      usedMemory: 0,
+      memoryPercent: 0,
+      totalHdd: 0,
+      freeHdd: 0,
+      usedHdd: 0,
+      hddPercent: 0,
+      uptime: '-',
+      voltage: null,
+      temperature: null
+    },
+    traffic: {
+      wanInterface: '-',
+      wanRxBps: 0,
+      wanTxBps: 0,
+      wanRxMbps: 0,
+      wanTxMbps: 0,
+      totalRxBps: 0,
+      totalTxBps: 0,
+      totalRxMbps: 0,
+      totalTxMbps: 0,
+      history: []
+    },
+    interfaces: [],
+    clients: {
+      pppoe: { active: 0, offline: 0, disabled: 0, total: 0, activePercent: 0 },
+      hotspot: { active: 0, total: 0 },
+      billing: customerStats
+    },
+    acs: acsStats,
+    security: { blockedCount: cachedBlockedCount || 0 },
+    server: {
+      nodeVersion: process.version,
+      hostUptime: Math.round(os.uptime()),
+      hostMemPercent: Number(((hostUsedMem / hostTotalMem) * 100).toFixed(1)),
+      hostMemoryUsedMb: Math.round(hostUsedMem / (1024 * 1024)),
+      hostMemoryTotalMb: Math.round(hostTotalMem / (1024 * 1024)),
+      loadAvg: os.loadavg().map(n => Number(n.toFixed(2)))
+    }
+  };
 }
 
 /**
@@ -417,7 +533,7 @@ async function getNocData(routerId = null, isUserRequest = true) {
       if (b.isWan) return 1;
       if (!a.isDynamic && b.isDynamic) return -1;
       if (a.isDynamic && !b.isDynamic) return 1;
-      return a.name.localeCompare(b.name);
+      return String(a.name || '').localeCompare(String(b.name || ''));
     });
 
     // WAN Speeds
@@ -594,15 +710,26 @@ async function getNocData(routerId = null, isUserRequest = true) {
     return payload;
   } catch (err) {
     logger.error(`[NOC Service] Failed to fetch data: ${err.message}`);
-    // If we have previous cache, return it with error notice instead of hard 500
-    if (cachedData && cachedData.payload) {
+    // If we have previous successful cache for THIS router, return it with
+    // error notice instead of hard 500.
+    if (cachedData && cachedData.payload && cachedData.payload.ok !== false
+        && cachedData._routerId === String(effectiveRouterId)) {
       return {
         ...cachedData.payload,
+        ok: false,
+        offline: true,
         cached: true,
         warning: `Koneksi MikroTik terputus: ${err.message}`
       };
     }
-    throw err;
+    // Belum pernah terhubung / router belum diatur / tidak terjangkau:
+    // jawab payload offline anggun (HTTP 200 di route), jangan throw.
+    // Throw di sini adalah root cause HTTP 500 /api/noc/data (upstream)
+    // dan kegagalan Test Koneksi APK NOC TV.
+    const offlinePayload = await buildOfflinePayload(effectiveRouterId, err);
+    cachedData = { _routerId: String(effectiveRouterId), payload: offlinePayload };
+    lastFetchTime = Date.now();
+    return offlinePayload;
   }
 }
 

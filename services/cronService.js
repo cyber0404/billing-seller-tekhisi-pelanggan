@@ -57,7 +57,7 @@ function addMessageVariation(message, index) {
 }
 
 function startCronJobs() {
-  const automationEnabled = getSetting('automation_enabled', false) === true || getSetting('automation_enabled', false) === 'true';
+  const automationEnabled = getSetting('automation_enabled', true) !== false && getSetting('automation_enabled', true) !== 'false';
   if (!automationEnabled) { logger.info('[CRON] automation_enabled=false: cron tagihan/isolir/WA/usage/FUP TIDAK dijalankan. Aktifkan sadar di settings.json setelah data & integrasi terverifikasi.'); return; }
   const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
   const cronOptions = { scheduled: true, timezone: tz };

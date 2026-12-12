@@ -27,6 +27,7 @@ const logger = winston.createLogger({
 
 const dbPath = path.join(__dirname, '../database/billing.db');
 const db = new Database(dbPath);
+try { db.function('NOW_LOCAL', () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace('T', ' ')); } catch (_) {}
 
 /**
  * Profil SNMP per brand OLT
