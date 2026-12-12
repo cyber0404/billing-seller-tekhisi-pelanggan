@@ -1059,6 +1059,281 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
+
+    /* ============================================================
+       RESPONSIVE WALLBOARD LAYOUT
+       Layar TV lebar memakai zero-scroll seperti semula. Layar
+       sempit (landscape HP ~800px) menata ulang header, KPI, dan
+       kolom menjadi bertumpuk + scroll vertikal, supaya tidak ada
+       teks terpotong, tumpang tindih, atau keluar layar.
+       ============================================================ */
+    html, body { height: 100dvh; max-height: 100dvh; }
+    .noc-container { height: 100dvh; max-height: 100dvh; width: 100%; }
+
+    /* Header: setiap seksi boleh menyusut, tidak saling menimpa */
+    .noc-header { gap: 10px; height: auto; min-height: 42px; }
+    .brand-section, .clock-section, .controls-section { min-width: 0; }
+    .brand-icon-box { flex-shrink: 0; }
+    .brand-titles { min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+    .brand-name { white-space: nowrap; }
+    .brand-sub { min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+    #board-model-badge { white-space: nowrap; }
+    .digital-clock, .digital-date { white-space: nowrap; }
+    .ctrl-select { max-width: 150px; text-overflow: ellipsis; }
+    #router-select { max-width: 190px; }
+    .btn-noc { white-space: nowrap; flex-shrink: 0; }
+
+    /* Kartu KPI: label & sub boleh membungkus, tidak terpotong */
+    .kpi-card { min-width: 0; height: auto; min-height: 60px; }
+    .kpi-head { gap: 6px; }
+    .kpi-head > span { min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
+    .kpi-head i { flex-shrink: 0; }
+    .kpi-value-row { flex-wrap: wrap; }
+    .kpi-sub {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      flex-wrap: wrap;
+      gap: 2px 6px;
+    }
+    .kpi-sub > span { min-width: 0; overflow-wrap: anywhere; }
+
+    /* Kolom & judul kartu: judul membungkus, badge turun bila sempit */
+    .noc-main > *, .col-card, .center-section { min-width: 0; }
+    /* Penjaga terakhir zero-scroll: isi kolom yang melebihi tinggi
+       layar bisa digeser di dalam kartu, bukan terpotong hilang */
+    .col-card { overflow-x: hidden; overflow-y: auto; }
+    .card-title-bar { flex-wrap: wrap; row-gap: 4px; }
+    .card-title-bar > div:first-child {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      min-width: 0;
+      overflow-wrap: break-word;
+      line-height: 1.3;
+    }
+    .card-title-bar .badge-pill { flex-shrink: 0; }
+    .gauge-box { min-width: 0; }
+    .gauge-title, .gauge-detail { text-align: center; overflow-wrap: anywhere; line-height: 1.3; }
+    .stat-bar-header { flex-wrap: wrap; gap: 2px 8px; }
+    .stat-bar-header > span { min-width: 0; overflow-wrap: break-word; }
+    .ratio-labels { flex-wrap: wrap; gap: 2px 8px; }
+    .vital-item { gap: 8px; }
+    .vital-key { min-width: 0; overflow-wrap: break-word; }
+    .vital-val { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+
+    /* Chart & tabel interface */
+    .chart-controls { flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 4px; }
+    .chart-controls .ctrl-select { max-width: min(340px, 100%); }
+    .iface-filter-tabs { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+    .tab-pill { white-space: nowrap; }
+    .iface-table-wrap { overflow-x: auto; }
+    .noc-table th, .noc-table td { overflow-wrap: break-word; }
+    .iface-name-col { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+    .iface-name-col > span { overflow-wrap: anywhere; }
+    .rate-pill { white-space: nowrap; }
+
+    /* Ticker alarm & HUD suara: teks alarm membungkus, tidak terpotong */
+    .noc-ticker-bar {
+      height: auto;
+      min-height: 24px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+      padding-bottom: 4px;
+      row-gap: 3px;
+    }
+    .ticker-track {
+      min-width: 0;
+      flex: 1 1 320px;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+      line-height: 1.45;
+    }
+    .ai-voice-hud { max-width: calc(100vw - 24px); }
+    .ai-hud-content { min-width: 0; }
+    .ai-hud-msg {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+    }
+
+    /* TV / layar sangat lebar: skala naik agar terbaca dari jauh */
+    @media (min-width: 1600px) {
+      .noc-container { padding: 12px 16px; gap: 10px; }
+      .noc-header { min-height: 50px; padding: 6px 18px; }
+      .brand-name { font-size: 17px; }
+      .brand-sub { font-size: 12px; }
+      .digital-clock { font-size: 21px; }
+      .digital-date { font-size: 12px; }
+      .ctrl-select, .btn-noc { font-size: 12px; padding-top: 6px; padding-bottom: 6px; }
+      .kpi-card { min-height: 72px; padding: 8px 14px; }
+      .kpi-head { font-size: 11px; }
+      .kpi-value { font-size: 25px; }
+      .kpi-sub { font-size: 11px; }
+      .noc-main { grid-template-columns: 280px minmax(0, 1fr) 300px; gap: 10px; }
+      .card-title-bar { font-size: 12px; }
+      .gauge-svg-wrap { width: 92px; height: 92px; }
+      .gauge-num { font-size: 18px; }
+      .vital-item, .vital-val { font-size: 12px; }
+      .noc-table { font-size: 12px; }
+      .noc-table th { font-size: 10.5px; }
+      .noc-ticker-bar { min-height: 28px; font-size: 11px; }
+    }
+
+    /* Laptop / TV kecil: tombol kontrol jadi ikon saja */
+    @media (max-width: 1500px) {
+      .controls-section .btn-noc span { display: none; }
+      .controls-section .btn-noc { padding: 5px 7px; }
+      .ctrl-select {
+        max-width: 128px;
+        font-size: 10.5px;
+        padding-left: 6px;
+        padding-right: 20px;
+      }
+      .ctrl-select-icon { right: 5px; }
+      #router-select { max-width: 168px; }
+      .col-card { gap: 6px; padding: 8px 10px; }
+      .stat-bar-box, .vitals-list { padding: 6px 8px; gap: 4px; }
+      .vital-item, .vital-val { font-size: 10.5px; }
+      .vital-val { white-space: nowrap; }
+      .col-card { gap: 5px; padding-top: 7px; padding-bottom: 7px; }
+      .card-title-bar { padding-bottom: 4px; font-size: 10.5px; }
+      .stat-bar-box, .vitals-list { gap: 3px; }
+      .stat-bar-header { font-size: 10.5px; }
+      .ratio-bar { height: 5px; }
+      .ratio-labels { font-size: 9.5px; }
+      .vital-item { line-height: 1.35; }
+      .kpi-card { padding: 5px 10px; min-height: 56px; }
+      .kpi-value { font-size: 18px; }
+      .kpi-sub { font-size: 9.5px; }
+      .badge-pill { font-size: 8.5px; }
+      /* Footer dekoratif kolom kanan: sembunyikan di layar laptop
+         agar tidak terjepit setengah terpotong (bukan data/fungsi) */
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+    }
+
+    /* Lebar menengah: tanggal & badge board (duplikat info di kartu
+       System Hardware) disembunyikan agar header tidak bertabrakan */
+    @media (max-width: 1240px) {
+      .digital-date { display: none; }
+      #board-model-badge { display: none; }
+      .brand-name { font-size: 13px; }
+      .digital-clock { font-size: 15px; }
+      .noc-main { grid-template-columns: 220px minmax(0, 1fr) 230px; }
+      .gauge-svg-wrap { width: 72px; height: 72px; }
+      .kpi-value { font-size: 18px; }
+      .kpi-head { font-size: 9px; letter-spacing: 0.3px; }
+      .noc-table { font-size: 10px; }
+      .noc-table th, .noc-table td { padding: 4px; }
+      .rate-pill { font-size: 9.5px; }
+      .col-card { gap: 6px; padding: 8px 10px; }
+      .stat-bar-box, .vitals-list { padding: 6px 8px; gap: 4px; }
+      .vital-item, .vital-val { font-size: 10.5px; }
+    }
+
+    /* Landscape HP sempit (~800-980px): tata ulang + scroll vertikal.
+       Semua kartu tetap tampil utuh dan terbaca, tidak dipaksa
+       masuk satu layar pendek sampai teksnya terpotong. */
+    @media (max-width: 980px) {
+      html, body {
+        height: auto;
+        max-height: none;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+      .noc-container {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+        padding: 8px;
+      }
+      .noc-header {
+        height: auto;
+        min-height: 0;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        row-gap: 8px;
+      }
+      .brand-section { flex: 1 1 auto; }
+      #board-model-badge { display: inline; }
+      .digital-date { display: block; }
+      .clock-section { margin-left: auto; }
+      .controls-section { flex: 1 1 100%; flex-wrap: wrap; }
+      .controls-section .ctrl-select-wrap { flex: 1 1 31%; min-width: 0; }
+      .controls-section .ctrl-select { width: 100%; max-width: none; }
+      .controls-section .btn-noc span { display: inline; }
+      .controls-section .btn-noc { padding: 5px 8px; }
+
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .kpi-card { height: auto; min-height: 66px; }
+      .kpi-card:last-child { grid-column: span 2; }
+      .kpi-head { font-size: 10px; }
+      .kpi-value { font-size: 20px; }
+
+      .noc-main {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas: "left right" "center center";
+        overflow: visible;
+        flex: none;
+      }
+      .noc-main > .col-card:first-child { grid-area: left; }
+      .center-section { grid-area: center; overflow: visible; }
+      .noc-main > .col-card:last-child { grid-area: right; }
+      .col-card { overflow: visible; }
+      .noc-main > .col-card:last-child > div:last-child { display: block; }
+      .gauge-svg-wrap { width: 80px; height: 80px; }
+      .chart-box { flex: none; height: 280px; }
+      .interfaces-box { flex: none; }
+      .iface-table-wrap { max-height: 340px; }
+
+      .noc-ticker-bar {
+        height: auto;
+        min-height: 24px;
+        flex-wrap: wrap;
+        padding: 5px 10px;
+        row-gap: 3px;
+      }
+      .ticker-track {
+        flex: 1 1 100%;
+        order: 3;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        overflow-wrap: anywhere;
+      }
+    }
+
+    /* Portrait / sangat sempit: satu kolom */
+    @media (max-width: 640px) {
+      .controls-section .ctrl-select-wrap { flex-basis: 45%; }
+      .clock-section { margin-left: 0; }
+      .digital-clock { font-size: 14px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .noc-main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "left" "center" "right";
+      }
+      .chart-controls, .iface-filter-tabs { justify-content: flex-start; }
+      .ticker-badge { border-right: none; padding-right: 0; }
+    }
+
+    /* Layar lebar tapi pendek: beri ruang vertikal, jangan potong kartu */
+    @media (max-height: 560px) and (min-width: 981px) {
+      html, body {
+        height: auto;
+        max-height: none;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+      .noc-container { height: auto; max-height: none; overflow: visible; }
+      .noc-main { overflow: visible; flex: none; min-height: 540px; }
+      .col-card { overflow: visible; }
+      .chart-box { min-height: 250px; }
+      .interfaces-box { min-height: 230px; }
+    }
   </style>
 </head>
 <body>
@@ -1117,7 +1392,7 @@
         <div class="ctrl-select-wrap">
           <select id="router-select" class="ctrl-select" onchange="switchRouter()">
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>"><%= r.name %></option>
+              <option value="<%= r.id %>"><%= r.name %><%= (r.role === 'voucher' && !String(r.name).toLowerCase().includes('voucher')) ? ' (Voucher)' : (r.role === 'pppoe' && !String(r.name).toLowerCase().includes('pppoe')) ? ' (PPPoE)' : '' %></option>
             <% }) %>
           </select>
           <i class="bi bi-chevron-down ctrl-select-icon"></i>
@@ -1222,7 +1497,7 @@
         </div>
         <div class="kpi-value-row">
           <span class="kpi-value" id="kpi-pppoe-online">0</span>
-          <span class="kpi-unit" id="kpi-pppoe-total">/ 0 Total</span>
+          <span class="kpi-unit" id="kpi-pppoe-total">/ -- terdaftar</span>
         </div>
         <div class="kpi-sparkline">
           <div class="spark-fill blue" id="pppoe-spark-fill"></div>
@@ -1236,19 +1511,19 @@
       <!-- 4. Hotspot -->
       <div class="kpi-card purple tech-frame">
         <div class="kpi-head">
-          <span>Hotspot Vouchers</span>
+          <span>Voucher Hotspot</span>
           <i class="bi bi-wifi"></i>
         </div>
         <div class="kpi-value-row">
           <span class="kpi-value" id="kpi-hotspot-active">0</span>
-          <span class="kpi-unit" id="kpi-hotspot-total">/ 0 Vouchers</span>
+          <span class="kpi-unit" id="kpi-hotspot-total">/ -- user terdaftar</span>
         </div>
         <div class="kpi-sparkline">
           <div class="spark-fill purple" id="hotspot-spark-fill"></div>
         </div>
         <div class="kpi-sub">
-          <span><i class="bi bi-people"></i> Sesi Aktif</span>
-          <span class="badge-pill" style="color:var(--purple)">RADIUS / API</span>
+          <span id="kpi-hotspot-sub"><i class="bi bi-people"></i> Sesi aktif</span>
+          <span class="badge-pill" id="kpi-hotspot-router" style="color:var(--purple)">MikroTik Voucher</span>
         </div>
       </div>
 
@@ -1386,7 +1661,7 @@
               <div class="ctrl-select-wrap">
                 <select id="interface-chart-selector" class="ctrl-select" onchange="switchChartInterface()">
                   <option value="__WAN__" selected>⭐ WAN (Trafik Utama Internet)</option>
-                  <option value="__ALL__">🌐 Semua Interface (Akumulasi Total)</option>
+                  <option value="__ALL__">🌐 Total Internet (WAN)</option>
                 </select>
                 <i class="bi bi-chevron-down ctrl-select-icon"></i>
               </div>
@@ -1457,15 +1732,15 @@
         <!-- Hotspot Ratio Box -->
         <div class="stat-bar-box">
           <div class="stat-bar-header">
-            <span><i class="bi bi-wifi" style="color:var(--purple)"></i> Hotspot Capacity</span>
+            <span><i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (MikroTik Voucher)</span>
             <span id="hotspot-ratio-num" style="color:var(--purple);font-family:'JetBrains Mono'">0%</span>
           </div>
           <div class="ratio-bar">
             <div class="ratio-fill purple" id="hotspot-bar-fill" style="width: 0%"></div>
           </div>
           <div class="ratio-labels">
-            <span id="hotspot-bar-active">Active: 0</span>
-            <span id="hotspot-bar-total">Vouchers: 0</span>
+            <span id="hotspot-bar-active">Sesi aktif: --</span>
+            <span id="hotspot-bar-total">User terdaftar: --</span>
           </div>
         </div>
 
@@ -2186,7 +2461,7 @@
           <tr>
             <td>
               <div class="iface-name-col">
-                <span class="link-led ${i.running ? 'up' : 'down'}" title="${i.running ? 'Link UP' : 'Link DOWN'}"></span>
+                <span class="link-led ${i.status === 'up' ? 'up' : 'down'}" ${i.status === 'unused' || i.status === 'disabled' ? 'style="background:var(--text-dim);box-shadow:none"' : ''} title="${i.statusLabel || (i.running ? 'Link UP' : 'Link DOWN')}"></span>
                 <span style="${i.isWan ? 'color:var(--cyan);font-weight:700' : ''}">${i.name}</span>
                 ${i.isWan ? '<span class="badge-pill" style="color:var(--cyan);border-color:var(--cyan)">WAN</span>' : ''}
                 ${i.comment ? `<span style="font-size:9.5px;color:var(--text-dim)">[${i.comment}]</span>` : ''}
@@ -2194,8 +2469,8 @@
             </td>
             <td><span class="badge-pill">${i.type}</span></td>
             <td>
-              <span style="font-size:9.5px;font-weight:700;color:${i.running ? 'var(--emerald)' : 'var(--rose)'}">
-                ${i.running ? 'UP' : (i.disabled ? 'DIS' : 'DOWN')}
+              <span style="font-size:9.5px;font-weight:700;color:${i.status === 'up' ? 'var(--emerald)' : i.status === 'down' ? 'var(--rose)' : 'var(--text-dim)'}">
+                ${i.statusLabel || (i.running ? 'UP' : (i.disabled ? 'Nonaktif' : 'LINK DOWN'))}
               </span>
             </td>
             <td style="text-align:right">
@@ -2333,7 +2608,7 @@
         renderInterfaceTable();
 
         const tr = data.traffic || {};
-        const wanName = tr.wanInterface || 'ether1-ISP';
+        const wanName = tr.wanInterface || 'belum teridentifikasi';
         lastKnownWanName = wanName;
 
         // Populate Interface Selector dropdown if not populated
@@ -2367,9 +2642,9 @@
         } else if (selectedInterface === '__ALL__') {
           currentRxBps = tr.totalRxBps || 0;
           currentTxBps = tr.totalTxBps || 0;
-          ifaceLabel = 'Semua Interface';
-          document.getElementById('kpi-rx-label').textContent = 'Download Traffic (Total)';
-          document.getElementById('kpi-tx-label').textContent = 'Upload Traffic (Total)';
+          ifaceLabel = 'Total Internet (WAN)';
+          document.getElementById('kpi-rx-label').textContent = 'Download Total Internet (WAN)';
+          document.getElementById('kpi-tx-label').textContent = 'Upload Total Internet (WAN)';
         } else {
           const matchIface = ifaces.find(i => i.name === selectedInterface);
           if (matchIface) {
@@ -2449,39 +2724,55 @@
         const acs = data.acs || {};
         const billing = cl.billing || {};
 
-        document.getElementById('kpi-pppoe-online').textContent = pppoe.active || 0;
-        document.getElementById('kpi-pppoe-total').textContent = `/ ${pppoe.total || 0} Total`;
-        document.getElementById('kpi-pppoe-offline').innerHTML = `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${pppoe.offline || 0} Offline`;
-        document.getElementById('kpi-pppoe-ratio').textContent = `${pppoe.activePercent || 0}% Active`;
+        const fmtNum = (v) => (v === null || v === undefined ? '--' : v);
+        document.getElementById('kpi-pppoe-online').textContent = fmtNum(pppoe.active);
+        document.getElementById('kpi-pppoe-total').textContent = `/ ${fmtNum(pppoe.total)} terdaftar`;
+        document.getElementById('kpi-pppoe-offline').innerHTML = `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${fmtNum(pppoe.offline)} Offline${pppoe.disabled ? ` • ${pppoe.disabled} Nonaktif` : ''}`;
+        document.getElementById('kpi-pppoe-ratio').textContent = `${fmtNum(pppoe.activePercent)}% Aktif`;
 
-        document.getElementById('kpi-hotspot-active').textContent = hotspot.active || 0;
-        document.getElementById('kpi-hotspot-total').textContent = `/ ${hotspot.total || 0} Vouchers`;
+        // Voucher selalu dari MikroTik Voucher; belum terkonfigurasi /
+        // belum terhubung tampil jujur, bukan angka hotspot MikroTik PPPoE.
+        document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
+        document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} user terdaftar`;
+        document.getElementById('kpi-hotspot-router').textContent = hotspot.routerName || 'MikroTik Voucher';
+        document.getElementById('kpi-hotspot-sub').innerHTML = hotspot.configured === false
+          ? '<i class="bi bi-exclamation-triangle"></i> MikroTik Voucher belum terkonfigurasi'
+          : hotspot.connected === false
+            ? '<i class="bi bi-exclamation-triangle"></i> MikroTik Voucher belum terhubung'
+            : hotspot.available === false
+              ? '<i class="bi bi-exclamation-triangle"></i> Data voucher belum terbaca'
+              : `<i class="bi bi-people"></i> Sesi aktif • ${fmtNum(hotspot.enabled)} user aktif`;
 
         document.getElementById('kpi-ont-summary').innerHTML = `<i class="bi bi-modem"></i> ONT: ${acs.online || 0} Online`;
         if ((acs.critical || 0) > 0) {
           document.getElementById('kpi-optical-alert').textContent = `${acs.critical} Kritis!`;
           document.getElementById('kpi-optical-alert').style.color = 'var(--rose)';
+        } else if ((acs.staleCritical || 0) > 0) {
+          document.getElementById('kpi-optical-alert').textContent = `${acs.staleCritical} Data Basi`;
+          document.getElementById('kpi-optical-alert').style.color = 'var(--amber)';
         } else {
           document.getElementById('kpi-optical-alert').textContent = 'Fiber OK';
           document.getElementById('kpi-optical-alert').style.color = 'var(--emerald)';
         }
 
-        document.getElementById('pppoe-ratio-num').textContent = `${pppoe.activePercent || 0}%`;
+        document.getElementById('pppoe-ratio-num').textContent = `${fmtNum(pppoe.activePercent)}%`;
         document.getElementById('pppoe-bar-fill').style.width = `${pppoe.activePercent || 0}%`;
-        document.getElementById('pppoe-bar-online').textContent = `Online: ${pppoe.active || 0}`;
-        document.getElementById('pppoe-bar-offline').textContent = `Offline: ${pppoe.offline || 0}`;
+        document.getElementById('pppoe-bar-online').textContent = `Online: ${fmtNum(pppoe.active)}`;
+        document.getElementById('pppoe-bar-offline').textContent = `Offline: ${fmtNum(pppoe.offline)}`;
 
-        const hotspotPercent = (hotspot.total > 0) ? Math.round(((hotspot.active || 0) / hotspot.total) * 100) : 0;
-        document.getElementById('hotspot-ratio-num').textContent = `${hotspotPercent}%`;
-        document.getElementById('hotspot-bar-fill').style.width = `${hotspotPercent}%`;
-        document.getElementById('hotspot-bar-active').textContent = `Active: ${hotspot.active || 0}`;
-        document.getElementById('hotspot-bar-total').textContent = `Vouchers: ${hotspot.total || 0}`;
+        const hotspotPercent = (hotspot.total > 0 && hotspot.activeSessions !== null && hotspot.activeSessions !== undefined)
+          ? Math.min(100, Math.round((hotspot.activeSessions / hotspot.total) * 100)) : null;
+        document.getElementById('hotspot-ratio-num').textContent = `${fmtNum(hotspotPercent)}%`;
+        document.getElementById('hotspot-bar-fill').style.width = `${hotspotPercent || 0}%`;
+        document.getElementById('hotspot-bar-active').textContent = `Sesi aktif: ${fmtNum(hotspot.activeSessions)}`;
+        document.getElementById('hotspot-bar-total').textContent = `User terdaftar: ${fmtNum(hotspot.total)}`;
 
         const ontPercent = (acs.total > 0) ? Math.round(((acs.online || 0) / acs.total) * 100) : 0;
         document.getElementById('ont-ratio-num').textContent = `${ontPercent}%`;
         document.getElementById('ont-bar-fill').style.width = `${ontPercent}%`;
         document.getElementById('ont-bar-online').textContent = `Online: ${acs.online || 0} / ${acs.total || 0}`;
-        document.getElementById('ont-bar-critical').textContent = `Kritis: ${acs.critical || 0}`;
+        document.getElementById('ont-bar-critical').textContent = `Kritis: ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}`;
+        document.getElementById('ont-bar-critical').style.color = (acs.critical || 0) > 0 ? 'var(--rose)' : (acs.staleCritical || 0) > 0 ? 'var(--amber)' : 'var(--text-dim)';
 
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
@@ -2500,7 +2791,9 @@
 
         document.getElementById('cust-active-val').textContent = `${billing.active || 0} Pelanggan`;
         document.getElementById('cust-suspended-val').textContent = `${billing.suspended || 0} Pelanggan`;
-        document.getElementById('client-total-badge').textContent = `${(pppoe.active || 0) + (hotspot.active || 0)} Sesi Aktif`;
+        document.getElementById('client-total-badge').textContent = (hotspot.activeSessions === null || hotspot.activeSessions === undefined)
+          ? `${fmtNum(pppoe.active)} PPPoE • Voucher --`
+          : `${(pppoe.active || 0) + hotspot.activeSessions} Sesi Aktif`;
         document.getElementById('sec-blocked-val').textContent = `${data.security ? (data.security.blockedCount || 0) : 0} Kali`;
 
         // Update Sparkline Fills for PPPoE, Hotspot, and Hardware
@@ -2529,7 +2822,7 @@
           if (cpuVal >= 80) {
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-cpu-fill"></i> CPU LOAD TINGGI: ${cpuVal}%</span>`);
           }
-          const downPhysical = ifaces.filter(i => !i.isDynamic && !i.disabled && !i.running);
+          const downPhysical = ifaces.filter(i => i.alarm === true);
           if (downPhysical.length > 0) {
             const downNames = downPhysical.map(i => i.name).join(', ');
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-x-octagon-fill"></i> LINK DOWN: ${downNames}</span>`);
@@ -2537,7 +2830,9 @@
           if (tickerItems.length === 0) {
             tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-shield-check"></i> Router ${r.boardName || 'MikroTik'} [${wanName}] Beroperasi Optimal</span>`);
             tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> Throughput Internet: ↓${rxFormatted.val} ${rxFormatted.unit} / ↑${txFormatted.val} ${txFormatted.unit}</span>`);
-            tickerItems.push(`<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${pppoe.active || 0} PPPoE + ${hotspot.active || 0} Hotspot Sesi Aktif</span>`);
+            tickerItems.push(hotspot.activeSessions === null || hotspot.activeSessions === undefined
+              ? `<span style="color:var(--amber)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} PPPoE Aktif • MikroTik Voucher belum terhubung</span>`
+              : `<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} PPPoE + ${hotspot.activeSessions} Voucher Sesi Aktif</span>`);
             if ((acs.online || 0) > 0) {
               tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online} ONT Fiber Online</span>`);
             }
@@ -2551,15 +2846,18 @@
 
         // 4. Automated Smart Voice Announcer Trigger
         if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {
-          // A. Interface Link Down Alert (Physical only)
-          ifaces.filter(i => !i.isDynamic && !i.disabled).forEach(i => {
+          // A. Interface Link Down Alert (hanya port terpakai; port
+          // tidak dipakai/nonaktif tidak masuk ticker maupun suara)
+          ifaces.forEach(i => {
             const wasDown = lastAnnouncerState.downIfaces.has(i.name);
-            if (!i.running && !wasDown) {
+            if (i.alarm === true && !wasDown) {
               lastAnnouncerState.downIfaces.add(i.name);
               speakNocVoice(`Peringatan: Jalur antarmuka ${i.name} terputus!`);
             } else if (i.running && wasDown) {
               lastAnnouncerState.downIfaces.delete(i.name);
               speakNocVoice(`Pemberitahuan: Jalur antarmuka ${i.name} telah pulih normal.`);
+            } else if (i.status === 'unused' || i.status === 'disabled') {
+              lastAnnouncerState.downIfaces.delete(i.name);
             }
           });
 
@@ -2570,9 +2868,12 @@
           }
 
           // C. Critical Optical Power (LOS) Alert
+          // acs.critical hanya kritis segar; kritis basi tidak bersuara.
           if ((acs.critical || 0) > lastAnnouncerState.lastCriticalAcs && (acs.critical || 0) > 0) {
             lastAnnouncerState.lastCriticalAcs = acs.critical;
             speakNocVoice(`Pemberitahuan: Terdeteksi ${acs.critical} perangkat modem dengan redaman optik kritis.`);
+          } else if ((acs.critical || 0) < lastAnnouncerState.lastCriticalAcs) {
+            lastAnnouncerState.lastCriticalAcs = acs.critical || 0;
           }
 
           // D. Security Brute Force Blocked
