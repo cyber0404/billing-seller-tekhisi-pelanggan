@@ -365,4 +365,4 @@ Managed by [Gobes Net](https://github.com/cyber0404)
 
 - Update dari GitHub: menu **Update** di panel admin (backup otomatis, data dipertahankan).
 - QR donasi: isi di **Pengaturan → QR Donasi Gobes Net**.
-- Lisensi ISC upstream dipertahankan, lihat `LICENSE` dan `NOTICE`.
+- Lisensi ISC upstream dipertahankan, lihat `LICENSE` dan `NOTICE`. Basis upstream terbaru: https://git.alijaya.com/alijayanet/billing-rtrw (HEAD 7a47954).
