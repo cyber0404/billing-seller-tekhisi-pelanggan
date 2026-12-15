@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -167,7 +168,20 @@ object SoundboxSpeakerHelper {
     ) {
         try {
             val encoded = URLEncoder.encode(cleanText, "UTF-8")
-            val ttsUrl = "$baseUrl/api/voice-assistant/tts?token=gobesnet-voice-ai-2026&text=$encoded"
+            // Server asli hanya menerima sesi web admin (cookie) atau token
+            // settings voice_api_token yang sama persis. Kirim cookie sesi
+            // web admin + Authorization + x-api-token lewat header
+            // MediaPlayer; token query hanya fallback (hasil sinkronisasi
+            // settings bila ada, else token bawaan).
+            val session = CustomerApplication.sessionManager
+            val voiceToken = VoiceApiAuth.effectiveToken(session)
+            val ttsUrl = "$baseUrl/api/voice-assistant/tts?token=" +
+                URLEncoder.encode(voiceToken, "UTF-8") + "&text=$encoded"
+            val headers = mutableMapOf("x-api-token" to voiceToken)
+            val cookie = session.getWebSessionCookie().trim()
+            if (cookie.isNotEmpty()) headers["Cookie"] = cookie
+            val authToken = session.getAuthToken().trim()
+            if (authToken.isNotEmpty()) headers["Authorization"] = "Bearer $authToken"
 
             val player = MediaPlayer().apply {
                 setAudioAttributes(
@@ -176,7 +190,7 @@ object SoundboxSpeakerHelper {
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                         .build()
                 )
-                setDataSource(ttsUrl)
+                setDataSource(context, Uri.parse(ttsUrl), headers)
                 setOnPreparedListener { mp ->
                     mp.start()
                 }

@@ -304,3 +304,49 @@ snmpget -v2c -c SNMPREAD 192.168.75.88 1.3.6.1.2.1.25.3.3.1.2.768
 | `olt_69e72ee7309fe` | OLT B | 192.168.75.77 | HA7304C | HIOSO_B2 | SNMPREAD | 4 |
 | `olt_69e72e6911857` | OLT C | 192.168.75.66 | HA7304V | HIOSO_C | public | 4 (PON2+3+4 merged di SNMP) |
 | `olt_69e72f2ba1f75` | OLT D | 192.168.75.99 | HA7304VX | HIOSO_VX | public | 4 |
+
+---
+
+## 10. Auto-Detect Merk + Type & Profil Tambahan (oltService.js)
+
+Identitas dibaca sekali bersama uptime: `sysDescr` `1.3.6.1.2.1.1.1.0`,
+`sysObjectID` `1.3.6.1.2.1.1.2.0`, `sysName` `1.3.6.1.2.1.1.5.0`.
+Merk hanya divonis dari kata kunci sysDescr/sysName (HSGQ, HIOSO, V-SOL,
+ZTE, Huawei, FiberHome, BDCOM, C-Data) atau enterprise sysObjectID yang
+unik (3902 ZTE, 2011 Huawei, 37950 VSOL, 27332 FiberHome, 34592 C-Data).
+Enterprise 25355 (Hioso/C-Data/HSGQ) dan 3320 (BDCOM/HSGQ/Hioso-B) ambigu:
+hanya jadi kandidat urutan probe, bukan vonis. Tipe PON hanya dari kata
+EPON/GPON eksplisit (HA7304 = EPON, bag.2.1). Urutan probe: merk
+terdeteksi+tipe cocok → merk terdeteksi → merk pilihan user+tipe → merk
+pilihan user → kandidat enterprise → generik → sisanya; probe OID tetap
+yang membuktikan tabel ONU benar-benar ada. Brand `auto` di form OLT
+memakai jalur ini penuh.
+
+Profil tambahan memakai tree OID yang sudah terverifikasi di dokumen ini /
+kode repo (tidak ada OID karangan baru):
+
+| Profil | Tree | Sumber |
+|--------|------|--------|
+| `HSGQ_EPON` (lama) | 3320 EPON | bag.2.4 |
+| `HSGQ_EPON_25355` | 25355 EPON + MAC `.12` + jarak meter | bag.2.1 |
+| `HSGQ_GPON` | 25355.3.3 GPON | bag.2.5 |
+| `CDATA_GPON` | 25355.3.3 GPON | bag.2.5 |
+| `BDCOM_EPON_CTC` | 3320 EPON | bag.2.4 |
+| `GENERIC_EPON_25355` / `GENERIC_GPON_25355` | 25355 / 25355.3.3 | bag.2.1/2.5 |
+
+Skala RX/TX per profil (`power_divider`): 25355 EPON float dBm langsung
+(1), 3320 (10), 25355 GPON (100), ZTE/Huawei 0.01 dBm (100), VSOL/C-Data
+EPON 0.1 dBm (10); FiberHome/BDCOM-GPON belum terverifikasi → auto-scale
+plausibilitas -50..+10 dBm. Sentinel 0/65535/32767 → `null`.
+
+Record ONU: `status/online/status_raw`, `name`, `sn/serial`, `mac`,
+`pon_port`, `onu_id`, `rx/tx` (string) + `rx_dbm/tx_dbm` (numerik),
+`distance` + `distance_m`, `firmware`, `uptime`, `offline_reason`.
+Data yang tidak tersedia = `null` (bukan `N/A`/`-`/nama/angka karangan;
+jarak tidak lagi diestimasi dari RX, alasan offline tidak ditebak).
+Bila tidak ada profil ONU yang cocok, fallback generik IF-MIB
+(`GENERIC_IFMIB`): status Online, daftar `ports` ifDescr/ifOperStatus,
+`onus_total` dkk `null`, plus `warning` jujur.
+
+Uji fixture dummy semua profil: `node scripts/test-olt-profiles.js`
+(20 profil × 3 putaran + generik + test-connection, tanpa server live).

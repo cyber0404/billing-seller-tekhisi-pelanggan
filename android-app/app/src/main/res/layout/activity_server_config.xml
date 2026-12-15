@@ -11,6 +11,14 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <ImageView
+            android:layout_width="200dp"
+            android:layout_height="66dp"
+            android:layout_marginBottom="12dp"
+            android:contentDescription="GobesNet Billing Created by Cyber 004"
+            android:scaleType="fitCenter"
+            android:src="@drawable/logo_gobesnet" />
+
         <TextView
             android:id="@+id/tv_title"
             android:layout_width="wrap_content"
@@ -139,7 +147,7 @@
                 android:layout_height="36dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:text="Domain Publik (HTTPS)"
+                android:text="www.gobes.my.id"
                 android:textSize="11sp" />
 
             <Button

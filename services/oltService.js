@@ -40,6 +40,7 @@ const BRAND_PROFILES = {
       status_table: '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
       name_table:   '1.3.6.1.4.1.25355.3.2.6.3.2.1.37',
       sn_table:     '1.3.6.1.4.1.25355.3.2.6.3.2.1.11',
+      mac_table:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.12', // OLT_OID_REFERENCE 2.1
       tx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.4',
       rx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.8',
       probe_oid:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
@@ -77,6 +78,29 @@ const BRAND_PROFILES = {
       rx_power_table: '1.3.6.1.4.1.3320.101.10.5.1.6',
       offline_reason_table: '1.3.6.1.4.1.3320.101.11.1.1.11',
       probe_oid:    '1.3.6.1.4.1.3320.101.10.1.1.26',
+    },
+    {
+      // HSGQ EPON keluarga MIB 25355 (tree sama HIOSO_EPON_C, OLT_OID_REFERENCE 2.1)
+      name: 'HSGQ_EPON_25355',
+      status_table: '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
+      name_table:   '1.3.6.1.4.1.25355.3.2.6.3.2.1.37',
+      sn_table:     '1.3.6.1.4.1.25355.3.2.6.3.2.1.11',
+      mac_table:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.12',
+      tx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.4',
+      rx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.8',
+      probe_oid:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
+      distance_table: '1.3.6.1.4.1.25355.3.2.6.3.2.1.25',
+      distance_tenths_meter: false,
+    },
+    {
+      // HSGQ GPON keluarga MIB 25355.3.3 (tree sama HIOSO_GPON, OLT_OID_REFERENCE 2.5)
+      name: 'HSGQ_GPON',
+      status_table: '1.3.6.1.4.1.25355.3.3.1.1.1.11',
+      name_table:   '1.3.6.1.4.1.25355.3.3.1.1.1.2',
+      sn_table:     '1.3.6.1.4.1.25355.3.3.1.1.1.5',
+      tx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.2',
+      rx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.1',
+      probe_oid:    '1.3.6.1.4.1.25355.3.3.1.1.1.11',
     },
   ],
   zte: [
@@ -169,6 +193,17 @@ const BRAND_PROFILES = {
       tx_power_table: '1.3.6.1.4.1.3320.101.10.3.1.3',
       rx_power_table: '1.3.6.1.4.1.3320.101.10.3.1.4',
       probe_oid:    '1.3.6.1.4.1.3320.101.10.1.1.7',
+    },
+    {
+      // BDCOM EPON tree 3320 terverifikasi OLT_OID_REFERENCE 2.4
+      name: 'BDCOM_EPON_CTC',
+      status_table: '1.3.6.1.4.1.3320.101.10.1.1.26',
+      name_table:   '1.3.6.1.4.1.3320.101.10.1.1.79',
+      sn_table:     '1.3.6.1.4.1.3320.101.10.1.1.3',
+      tx_power_table: '1.3.6.1.4.1.3320.101.10.5.1.5',
+      rx_power_table: '1.3.6.1.4.1.3320.101.10.5.1.6',
+      offline_reason_table: '1.3.6.1.4.1.3320.101.11.1.1.11',
+      probe_oid:    '1.3.6.1.4.1.3320.101.10.1.1.26',
     }
   ],
   cdata: [
@@ -180,6 +215,16 @@ const BRAND_PROFILES = {
       tx_power_table: '1.3.6.1.4.1.34592.1.3.100.12.1.1.1.20',
       rx_power_table: '1.3.6.1.4.1.34592.1.3.100.12.1.1.1.21', // 0.1 dBm
       probe_oid:    '1.3.6.1.4.1.34592.1.3.100.12.1.1.1.15',
+    },
+    {
+      // C-Data GPON tree 25355.3.3 terverifikasi OLT_OID_REFERENCE 2.5
+      name: 'CDATA_GPON',
+      status_table: '1.3.6.1.4.1.25355.3.3.1.1.1.11',
+      name_table:   '1.3.6.1.4.1.25355.3.3.1.1.1.2',
+      sn_table:     '1.3.6.1.4.1.25355.3.3.1.1.1.5',
+      tx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.2',
+      rx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.1',
+      probe_oid:    '1.3.6.1.4.1.25355.3.3.1.1.1.11',
     }
   ],
   generic: [
@@ -200,9 +245,64 @@ const BRAND_PROFILES = {
       tx_power_table: '1.3.6.1.4.1.2011.6.128.1.1.2.46.1.3',
       rx_power_table: '1.3.6.1.4.1.2011.6.128.1.1.2.46.1.4',
       probe_oid:    '1.3.6.1.4.1.2011.6.128.1.1.2.43.1.11',
+    },
+    {
+      // Generik EPON keluarga 25355 (OLT_OID_REFERENCE 2.1)
+      name: 'GENERIC_EPON_25355',
+      status_table: '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
+      name_table:   '1.3.6.1.4.1.25355.3.2.6.3.2.1.37',
+      sn_table:     '1.3.6.1.4.1.25355.3.2.6.3.2.1.11',
+      mac_table:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.12',
+      tx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.4',
+      rx_power_table: '1.3.6.1.4.1.25355.3.2.6.14.2.1.8',
+      probe_oid:    '1.3.6.1.4.1.25355.3.2.6.3.2.1.39',
+      distance_table: '1.3.6.1.4.1.25355.3.2.6.3.2.1.25',
+      distance_tenths_meter: false,
+    },
+    {
+      // Generik GPON keluarga 25355.3.3 (OLT_OID_REFERENCE 2.5)
+      name: 'GENERIC_GPON_25355',
+      status_table: '1.3.6.1.4.1.25355.3.3.1.1.1.11',
+      name_table:   '1.3.6.1.4.1.25355.3.3.1.1.1.2',
+      sn_table:     '1.3.6.1.4.1.25355.3.3.1.1.1.5',
+      tx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.2',
+      rx_power_table: '1.3.6.1.4.1.25355.3.3.1.1.4.1.1',
+      probe_oid:    '1.3.6.1.4.1.25355.3.3.1.1.1.11',
     }
   ]
 };
+
+// Metadata per profil: tipe PON + skala RX/TX mentah -> dBm.
+// power_divider null = skala tidak terverifikasi di repo, pakai auto-scale
+// plausibilitas (jangan menebak divider tetap). Sumber divider:
+// 25355 EPON float dBm langsung =1, 3320 =10, 25355 GPON =100
+// (OLT_OID_REFERENCE bag.3/6); ZTE/Huawei 0.01 dBm, VSOL/C-Data EPON
+// 0.1 dBm (komentar OID profil di atas).
+const PROFILE_META = {
+  HIOSO_EPON_C:      { pon_type: 'EPON', power_divider: 1 },
+  HIOSO_EPON_B:      { pon_type: 'EPON', power_divider: 10 },
+  HIOSO_GPON:        { pon_type: 'GPON', power_divider: 100 },
+  HSGQ_EPON:         { pon_type: 'EPON', power_divider: 10 },
+  HSGQ_EPON_25355:   { pon_type: 'EPON', power_divider: 1 },
+  HSGQ_GPON:         { pon_type: 'GPON', power_divider: 100 },
+  ZTE_GPON_C300:     { pon_type: 'GPON', power_divider: 100 },
+  ZTE_GPON_C600:     { pon_type: 'GPON', power_divider: 100 },
+  ZTE_GPON_OLD:      { pon_type: 'GPON', power_divider: 100 },
+  VSOL_EPON:         { pon_type: 'EPON', power_divider: 10 },
+  HUAWEI_GPON:       { pon_type: 'GPON', power_divider: 100 },
+  FIBERHOME_GPON:    { pon_type: 'GPON', power_divider: null },
+  BDCOM_GPON:        { pon_type: 'GPON', power_divider: null },
+  BDCOM_EPON_CTC:    { pon_type: 'EPON', power_divider: 10 },
+  CDATA_EPON:        { pon_type: 'EPON', power_divider: 10 },
+  CDATA_GPON:        { pon_type: 'GPON', power_divider: 100 },
+  GENERIC_EPON_CTC:  { pon_type: 'EPON', power_divider: 10 },
+  GENERIC_GPON_STD:  { pon_type: 'GPON', power_divider: 100 },
+  GENERIC_EPON_25355:{ pon_type: 'EPON', power_divider: 1 },
+  GENERIC_GPON_25355:{ pon_type: 'GPON', power_divider: 100 },
+};
+for (const list of Object.values(BRAND_PROFILES)) {
+  for (const prof of list) Object.assign(prof, PROFILE_META[prof.name] || { pon_type: null, power_divider: null });
+}
 
 // Nilai status yang dianggap "online" per brand
 const ONLINE_VALUES = {
@@ -331,6 +431,135 @@ const CARD_STATUS_MAP = {
   3: 'OFFLINE',
   4: 'FAILED',
   5: 'INIT',
+};
+
+// ─── AUTO-DETECT MERK + TYPE (sysDescr / sysObjectID) ───────────────────────
+// OID identitas standar SNMPv2-MIB (OLT_OID_REFERENCE bag.5.1 + sysObjectID).
+const IDENTITY_OIDS = {
+  sysDescr:    '1.3.6.1.2.1.1.1.0',
+  sysObjectId: '1.3.6.1.2.1.1.2.0',
+  sysUpTime:   '1.3.6.1.2.1.1.3.0',
+  sysName:     '1.3.6.1.2.1.1.5.0',
+};
+
+// Enterprise number (1.3.6.1.4.1.<n>) dari OID profil yang sudah ada di repo.
+// 25355 & 3320 dipakai beberapa merk (Hioso/C-Data/HSGQ, BDCOM/HSGQ/Hioso-B)
+// sehingga hanya jadi kandidat, bukan vonis merk; sysDescr yang menentukan.
+const ENTERPRISE_BRANDS = {
+  25355: ['hioso', 'cdata', 'hsgq'],
+  3320:  ['bdcom', 'hsgq', 'hioso'],
+  3902:  ['zte'],
+  2011:  ['huawei'],
+  37950: ['vsol'],
+  27332: ['fiberhome'],
+  34592: ['cdata'],
+};
+
+const BRAND_KEYWORDS = [
+  ['hsgq',      /\bhsgq\b/i],
+  ['hioso',     /\bhioso\b/i],
+  ['vsol',      /\bv[- ]?sol\b/i],
+  ['zte',       /\bzte\b/i],
+  ['huawei',    /\bhuawei\b/i],
+  ['fiberhome', /fiber\s*home/i],
+  ['bdcom',     /\bbdcom\b/i],
+  ['cdata',     /c[- ]?data/i],
+];
+
+const normalizeBrandKey = (brand) => {
+  const b = String(brand || '').trim().toLowerCase();
+  if (!b) return 'auto';
+  if (b === 'v-sol' || b === 'v_sol') return 'vsol';
+  if (b === 'c-data' || b === 'c_data') return 'cdata';
+  return b;
+};
+
+const enterpriseOfOid = (oid) => {
+  const m = String(oid || '').replace(/^iso\./, '1.').replace(/^\./, '')
+    .match(/^1\.3\.6\.1\.4\.1\.(\d+)(?:\.|$)/);
+  return m ? Number(m[1]) : null;
+};
+
+/**
+ * Deteksi merk + tipe PON dari identitas SNMP. Murni (tanpa I/O) agar bisa
+ * diuji fixture. Tidak menebak: merk hanya dari kata kunci sysDescr/sysName
+ * atau enterprise yang unik; tipe hanya dari kata EPON/GPON eksplisit
+ * (HA7304 = EPON terverifikasi OLT_OID_REFERENCE). Selain itu null.
+ */
+const detectOltIdentity = (identity = {}) => {
+  const sysDescr = identity.sysDescr != null ? String(identity.sysDescr).trim() : null;
+  const sysName  = identity.sysName != null ? String(identity.sysName).trim() : null;
+  const sysObjectId = identity.sysObjectId != null
+    ? String(identity.sysObjectId).replace(/^iso\./, '1.').replace(/^\./, '').trim() : null;
+  const text = [sysDescr, sysName].filter(Boolean).join(' ');
+
+  let brand = null;
+  let source = null;
+  for (const [key, re] of BRAND_KEYWORDS) {
+    if (re.test(text)) { brand = key; source = 'sysDescr'; break; }
+  }
+  const enterprise = enterpriseOfOid(sysObjectId);
+  const candidates = enterprise != null ? (ENTERPRISE_BRANDS[enterprise] || []) : [];
+  if (!brand && candidates.length === 1) { brand = candidates[0]; source = 'sysObjectID'; }
+
+  let ponType = null;
+  if (/\bgpon\b/i.test(text)) ponType = 'GPON';
+  else if (/\bepon\b/i.test(text) || /ha7304/i.test(text)) ponType = 'EPON';
+
+  return {
+    brand,                       // null bila tidak yakin
+    pon_type: ponType,           // null bila tidak disebut perangkat
+    candidates,                  // kandidat dari enterprise sysObjectID
+    enterprise,
+    source,                      // 'sysDescr' | 'sysObjectID' | null
+    sysDescr: sysDescr || null,
+    sysObjectId: sysObjectId || null,
+    sysName: sysName || null,
+  };
+};
+
+/**
+ * Urutkan semua profil untuk probing: merk terdeteksi + tipe cocok dulu,
+ * lalu merk terdeteksi, merk pilihan user + tipe, merk pilihan user,
+ * kandidat enterprise, generik, sisanya. Stabil di dalam tier yang sama
+ * sehingga urutan lama dipertahankan bila tidak ada identitas.
+ */
+const orderProfilesForProbe = (selectedBrand, identity) => {
+  const selected = normalizeBrandKey(selectedBrand);
+  const detected = identity && identity.brand ? identity.brand : null;
+  const ponType = identity && identity.pon_type ? identity.pon_type : null;
+  const candidates = (identity && identity.candidates) || [];
+
+  const all = [];
+  for (const [brandKey, list] of Object.entries(BRAND_PROFILES)) {
+    for (const prof of list) all.push({ ...prof, __brandKey: brandKey });
+  }
+  const tier = (prof) => {
+    const b = prof.__brandKey;
+    const ponMatch = ponType && prof.pon_type === ponType;
+    if (detected && b === detected) return ponMatch ? 0 : 1;
+    if (b === selected) return ponMatch ? 2 : 3;
+    if (candidates.includes(b)) return ponMatch ? 4 : 5;
+    if (b === 'generic') return ponMatch ? 6 : 7;
+    return ponMatch ? 8 : 9;
+  };
+  return all
+    .map((prof, i) => ({ prof, i, t: tier(prof) }))
+    .sort((a, b) => (a.t - b.t) || (a.i - b.i))
+    .map(x => x.prof);
+};
+
+// OID sistem mengikuti keluarga MIB profil aktif, bukan label merk saja:
+// mis. HSGQ tree 25355 memakai OID sistem keluarga 25355 (hioso), HSGQ
+// tree 3320 memakai OID 3320. Fallback generik = IF-MIB/HOST-RESOURCES
+// yang sudah ditangani fetchSystemMetrics.
+const systemOidsForProfile = (brandKey, profile) => {
+  const ent = enterpriseOfOid(profile && (profile.status_table || profile.probe_oid));
+  if (ent === 25355) return SYSTEM_OIDS.hioso;
+  if (ent === 3320) return SYSTEM_OIDS[brandKey] && enterpriseOfOid(SYSTEM_OIDS[brandKey].temp) === 3320
+    ? SYSTEM_OIDS[brandKey] : SYSTEM_OIDS.hsgq;
+  if (ent === 2011) return SYSTEM_OIDS.huawei;
+  return SYSTEM_OIDS[brandKey] || null;
 };
 
 // ─── DB CRUD ────────────────────────────────────────────────────────────────
@@ -794,7 +1023,8 @@ const fetchHiosoOnuDetailViaTelnet = async (olt, full = false, stats = null) => 
       return null;
     }
 
-    // Ambil optical DDM & hitung estimasi jarak untuk ONU yang Online
+    // Ambil optical DDM untuk ONU yang Online. Jarak TIDAK diestimasi dari
+    // RX (angka karangan); hanya jarak terukur dari CLI yang ditampilkan.
     const now = Date.now();
     const opticalDeadline = now + 25000; // max 25 detik
 
@@ -817,14 +1047,7 @@ const fetchHiosoOnuDetailViaTelnet = async (olt, full = false, stats = null) => 
               const rxM = ddmOut.match(/RxPower\s*:\s*([-\d\.]+)\s*dBm/i);
 
               if (txM) row.txPower = `${txM[1]} dBm`;
-              if (rxM) {
-                row.rxPower = `${rxM[1]} dBm`;
-                const rxNum = parseFloat(rxM[1]);
-                if (!isNaN(rxNum) && rxNum < 0) {
-                  const estM = Math.min(10000, Math.max(100, Math.round(((Math.abs(rxNum) - 14) / 0.35) * 100)));
-                  row.distance = estM >= 1000 ? (estM / 1000).toFixed(1) + ' km' : estM + ' m';
-                }
-              }
+              if (rxM) row.rxPower = `${rxM[1]} dBm`;
 
               HIOSO_OPTICAL_CACHE.set(cacheKey, {
                 tx: row.txPower || 'N/A',
@@ -1052,29 +1275,51 @@ const pickFirstPlausible = (candidates) => {
   return null;
 };
 
-const computeRxDbm = (brand, raw) => {
-  const signal = parseSignal(raw);
-  if (signal != null) return signal;
+/**
+ * Decode RX/TX mentah SNMP -> dBm, atau null bila tidak tersedia/tidak masuk
+ * akal (jangan mengarang angka). Urutan:
+ * 1. String float ("-18.50") = dBm final (keluarga 25355 EPON).
+ * 2. Integer + power_divider profil terverifikasi -> raw/divider.
+ * 3. Integer tanpa divider terverifikasi -> skala pertama yang plausibel
+ *    di rentang -50..+10 dBm (memperbaiki TX 208 yang dulu jadi 20.80).
+ * Sentinel 0 / 65535 / 32767 = tidak ada data -> null.
+ */
+const decodePowerDbm = (brand, raw, profile) => {
+  if (raw == null) return null;
+  const plausible = (v) => Number.isFinite(v) && v >= -50 && v <= 10;
+
+  if (typeof raw === 'string' || Buffer.isBuffer(raw)) {
+    const text = (Buffer.isBuffer(raw) ? raw.toString('utf8') : raw).replace(/\0/g, '').trim();
+    if (!text || /^(n\/?a|null|-+)$/i.test(text)) return null;
+    if (/^[+-]?\d+\.\d+$/.test(text)) {
+      const v = Number(text);
+      return plausible(v) ? v : null;
+    }
+    if (!/^[+-]?\d+$/.test(text)) return null;
+    raw = Number(text);
+  }
+  if (typeof raw === 'number' && !Number.isInteger(raw)) {
+    return plausible(raw) ? raw : null;
+  }
 
   const n = bufferToInt(raw);
-  if (n == null) return null;
-  if (n === 0 || n === 65535) return null;
+  if (n == null || n === 0 || n === 65535 || n === 32767) return null;
+  const signed = (n > 32767 && n <= 65535) ? toSigned16(n) : n;
+  if (signed == null || signed === 0) return null;
 
-  const signed = (n >= 0 && n <= 65535) ? toSigned16(n) : n;
-  if (signed == null) return null;
-
-  if (typeof signed === 'number' && signed < 0 && signed >= -60 && signed <= 10) return signed;
-
-  const ordered = brand === 'huawei'
-    ? [signed / 100, signed / 10, signed / 1000, (signed / 100) - 100, (signed / 10) - 100]
-    : [signed / 10, signed / 100, signed / 1000, (signed / 10) - 100, (signed / 100) - 100];
-
-  const picked = pickFirstPlausible(ordered);
-  if (picked != null) return picked;
-
-  const fallback = pickFirstPlausible([signed / 10, signed / 100, signed / 1000]);
-  return fallback;
+  const divider = profile && profile.power_divider;
+  if (divider) {
+    const v = signed / divider;
+    return plausible(v) ? Math.round(v * 100) / 100 : null;
+  }
+  for (const d of [1, 10, 100, 1000]) {
+    const v = signed / d;
+    if (plausible(v)) return Math.round(v * 100) / 100;
+  }
+  return null;
 };
+
+const computeRxDbm = (brand, raw, profile) => decodePowerDbm(brand, raw, profile);
 
 const safeToString = (val) => {
   if (val == null) return null;
@@ -1437,13 +1682,19 @@ const fetchHiosoSystemMetricsViaTelnet = async (olt, stats) => {
  * Ambil system metrics (temp, cpu, ram, uplink) untuk brand tertentu.
  * Mengisi field stats secara langsung.
  */
-const fetchSystemMetrics = async (session, brandKey, stats, oltOrId) => {
-  const oids = SYSTEM_OIDS[brandKey] || SYSTEM_OIDS.hioso;
+const fetchSystemMetrics = async (session, brandKey, stats, oltOrId, profile) => {
+  // Profil generik/tidak dikenal: hanya OID standar IF-MIB, suhu/CPU/RAM
+  // diisi dari ENTITY/HOST-RESOURCES-MIB di bawah bila perangkat mendukung.
+  const oids = systemOidsForProfile(brandKey, profile) || {
+    temp: null, cpu: null, ram: null,
+    uplink_rx: '1.3.6.1.2.1.31.1.1.1.6.1',
+    uplink_tx: '1.3.6.1.2.1.31.1.1.1.10.1',
+  };
   const oltId = (oltOrId && typeof oltOrId === 'object') ? oltOrId.id : oltOrId;
   try {
-    const [temp, cpu, ram, rx, tx] = await snmpGet(session, [
-      oids.temp, oids.cpu, oids.ram, oids.uplink_rx, oids.uplink_tx
-    ]);
+    const wanted = [oids.temp, oids.cpu, oids.ram, oids.uplink_rx, oids.uplink_tx];
+    const got = await snmpGet(session, wanted.map(o => o || '1.3.6.1.2.1.1.3.0'));
+    const [temp, cpu, ram, rx, tx] = wanted.map((o, i) => (o ? got[i] : null));
     const tempN = bufferToInt(temp);
     const cpuN  = bufferToInt(cpu);
     const ramN  = bufferToInt(ram);
@@ -1585,9 +1836,10 @@ const fetchUnauthOnus = async (session, profile, stats) => {
   }
 };
 
-const decodeRxPower = (brand, val) => {
-  const rx = computeRxDbm(brand, val);
-  if (rx == null) return 'N/A';
+// String dBm untuk UI lama, atau null jujur bila data tidak tersedia.
+const decodeRxPower = (brand, val, profile) => {
+  const rx = decodePowerDbm(brand, val, profile);
+  if (rx == null) return null;
   return rx.toFixed(2);
 };
 
@@ -1691,6 +1943,105 @@ function translateOfflineReason(brand, rawValue) {
   return `Kode (${valNum})`;
 }
 
+/**
+ * Uraikan index SNMP ONU -> port PON + nomor ONU.
+ * Index bertitik board.pon.onu (keluarga 25355/3320, OLT_OID_REFERENCE
+ * bag.7); index integer tunggal memakai encoding per merk yang sudah ada
+ * (decodeOltSnmpIndex). Tidak bisa diuraikan -> null, bukan tebakan.
+ */
+const parseOnuIndex = (brand, index) => {
+  const text = String(index == null ? '' : index).trim();
+  if (!text) return { pon_port: null, onu_id: null, id: null };
+  if (text.includes('.')) {
+    const parts = text.split('.').filter(Boolean).map(x => parseInt(x, 10));
+    if (parts.length >= 2 && parts.every(Number.isFinite)) {
+      const onuId = parts[parts.length - 1];
+      const ponPort = parts[parts.length - 2];
+      return { pon_port: ponPort, onu_id: onuId, id: `0/${ponPort}:${onuId}` };
+    }
+    return { pon_port: null, onu_id: null, id: null };
+  }
+  const n = parseInt(text, 10);
+  if (!Number.isFinite(n)) return { pon_port: null, onu_id: null, id: null };
+  const decoded = decodeOltSnmpIndex(brand, text);
+  const ponPort = parseInt(decoded.port, 10);
+  const onuId = parseInt(decoded.onuId, 10);
+  if (!Number.isFinite(ponPort) || !Number.isFinite(onuId) || ponPort <= 0) {
+    return { pon_port: null, onu_id: null, id: null };
+  }
+  return { pon_port: ponPort, onu_id: onuId, id: `0/${ponPort}:${onuId}` };
+};
+
+const cleanOnuText = (raw) => {
+  if (raw == null) return null;
+  const text = (Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw))
+    .replace(/\0/g, '').trim();
+  if (!text || /^(na|n\/?a|null|-+)$/i.test(text)) return null;
+  return text;
+};
+
+/**
+ * Bangun satu record ONU dari hasil walk SNMP. Field yang tidak tersedia
+ * di perangkat = null (nama/SN/MAC/RX/TX/jarak/firmware/uptime/alasan),
+ * tidak diisi nama/angka karangan. rx/tx/distance tetap string untuk UI
+ * lama; rx_dbm/tx_dbm/distance_m numerik (atau null) untuk konsumen baru.
+ */
+const buildOnuRecord = ({ brand, profile, index, statusRaw, nameRaw, snRaw, macRaw,
+                          rxRaw, txRaw, distRaw, fwRaw, upRaw, reasonRaw }) => {
+  const onlineVals = getOnlineValues(brand, profile);
+  const stInt = bufferToInt(statusRaw);
+  const stStr = statusRaw == null ? '' : String(
+    Buffer.isBuffer(statusRaw) ? statusRaw.toString('utf8') : statusRaw
+  ).trim().toLowerCase();
+  const online = stInt != null
+    ? onlineVals.includes(stInt)
+    : ['online', 'up', 'on', 'operation', 'active', 'working'].includes(stStr);
+
+  const name = cleanOnuText(nameRaw);
+  const snText = cleanOnuText(snRaw);
+  const sn = snText ? decodeSn(snRaw) : null;
+  const macText = cleanOnuText(macRaw);
+  let mac = macText ? decodeSn(macRaw) : null;
+  if (!mac && sn && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(sn)) mac = sn; // SN EPON = MAC
+
+  const rxDbm = decodePowerDbm(brand, rxRaw, profile);
+  const txDbm = decodePowerDbm(brand, txRaw, profile);
+
+  let distanceM = null;
+  const distInt = bufferToInt(distRaw);
+  if (profile && profile.distance_table && distInt != null && distInt > 0) {
+    distanceM = profile.distance_tenths_meter === false ? distInt : distInt / 10;
+  }
+
+  const firmware = cleanOnuText(fwRaw);
+  const upTicks = bufferToInt(upRaw);
+  const parsed = parseOnuIndex(brand, index);
+  const offlineReason = online ? null : translateOfflineReason(brand, reasonRaw);
+
+  return {
+    index: String(index),
+    id: parsed.id,
+    pon_port: parsed.pon_port,
+    onu_id: parsed.onu_id,
+    name,
+    sn: sn && sn !== 'N/A' ? sn : null,
+    serial: sn && sn !== 'N/A' ? sn : null,
+    mac: mac && mac !== 'N/A' ? mac : null,
+    status: online ? 'Online' : 'Offline',
+    online,
+    status_raw: stInt != null ? stInt : (stStr || null),
+    offline_reason: offlineReason || null,
+    tx: txDbm == null ? null : `${txDbm.toFixed(2)} dBm`,
+    rx: rxDbm == null ? null : `${rxDbm.toFixed(2)} dBm`,
+    tx_dbm: txDbm,
+    rx_dbm: rxDbm,
+    distance: distanceM == null ? null : `${distanceM} m`,
+    distance_m: distanceM,
+    firmware,
+    uptime: upTicks ? decodeUptime(upTicks) : null,
+  };
+};
+
 // ─── MAIN: getOltStats ────────────────────────────────────────────────────────
 
 async function limitConcurrency(tasks, limit) {
@@ -1747,6 +2098,76 @@ async function getOltStats(id, full = false) {
   return promise;
 }
 
+// Baris CLI Telnet Hioso/HSGQ -> record ONU yang sama bentuknya dengan SNMP.
+// Yang tidak terukur = null; alasan offline hanya bila CLI menyebutkannya.
+const telnetRowsToOnus = (rows, brandKey) => (rows || []).map((r) => {
+  const online = isOnlineStatus(r.status);
+  const numOrNull = (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const txDbm = numOrNull(r.txPower || r.tx);
+  const rxDbm = numOrNull(r.rxPower || r.rx);
+  let distanceM = null;
+  const distText = cleanOnuText(r.distance);
+  if (distText) {
+    const m = distText.match(/^([\d.]+)\s*(km|m)?$/i);
+    if (m) distanceM = parseFloat(m[1]) * (/km/i.test(m[2] || '') ? 1000 : 1);
+  }
+  const parsed = parseOnuIndex(brandKey, String(r.id || '').replace(/^0\//, '').replace(':', '.'));
+  const mac = r.mac ? formatSnWithColons(r.mac) : null;
+  return {
+    index: r.id || null,
+    id: r.id || parsed.id,
+    pon_port: parsed.pon_port,
+    onu_id: parsed.onu_id,
+    name: cleanOnuText(r.name),
+    sn: mac,
+    serial: mac,
+    mac,
+    status: online ? 'Online' : 'Offline',
+    online,
+    status_raw: r.rawStatus || r.status || null,
+    offline_reason: online ? null : translateOfflineReason(brandKey, r.offlineReason || null),
+    tx: txDbm == null ? null : `${txDbm.toFixed(2)} dBm`,
+    rx: rxDbm == null ? null : `${rxDbm.toFixed(2)} dBm`,
+    tx_dbm: txDbm,
+    rx_dbm: rxDbm,
+    distance: distanceM == null ? null : `${distanceM} m`,
+    distance_m: distanceM,
+    firmware: cleanOnuText(r.fwVersion),
+    uptime: cleanOnuText(r.uptime || r.onlineTime),
+  };
+});
+
+/**
+ * Fallback generik SNMP (IF-MIB standar) bila tidak ada profil ONU yang
+ * cocok: perangkat tetap dilaporkan Online + daftar port apa adanya,
+ * jumlah ONU null (tidak diketahui), bukan 0 karangan.
+ */
+const fetchGenericIfMib = async (session, stats) => {
+  const [descrMap, operMap, nameMap] = await Promise.all([
+    slowWalk(session, '1.3.6.1.2.1.2.2.1.2'),   // ifDescr
+    slowWalk(session, '1.3.6.1.2.1.2.2.1.8'),   // ifOperStatus
+    slowWalk(session, '1.3.6.1.2.1.31.1.1.1.1'), // ifName
+  ]);
+  const indices = new Set([...Object.keys(descrMap), ...Object.keys(nameMap)]);
+  stats.ports = [...indices].map(idx => ({
+    index: idx,
+    name: cleanOnuText(nameMap[idx]) || cleanOnuText(descrMap[idx]),
+    oper_status: bufferToInt(operMap[idx]) === 1 ? 'up'
+      : bufferToInt(operMap[idx]) === 2 ? 'down' : null,
+  })).sort((a, b) => String(a.index).localeCompare(String(b.index), undefined, { numeric: true }));
+  stats.activeProfile = { name: 'GENERIC_IFMIB', pon_type: null, probe_oid: null };
+  stats.profile_name = 'GENERIC_IFMIB';
+  stats.onus_total = null;
+  stats.onus_online = null;
+  stats.onus_offline = null;
+  stats.onus_weak = null;
+  stats.warning = 'Profil tabel ONU tidak dikenali; menampilkan data generik SNMP (IF-MIB). Jumlah ONU tidak diketahui.';
+  return stats;
+};
+
 async function getOltStatsInternal(id, full = false) {
   const olt = getOltById(id);
   if (!olt) return null;
@@ -1772,17 +2193,21 @@ async function getOltStatsInternal(id, full = false) {
     voltage:     'N/A',
     uplink_rx:   0,
     uplink_tx:   0,
+    // Hasil auto-detect identitas SNMP (null = belum/tidak diketahui)
+    detected_brand: null,
+    detected_pon_type: null,
+    detection_source: null,
+    profile_name: null,
+    pon_type: null,
+    sys_descr: null,
+    sys_object_id: null,
+    sys_name: null,
+    ports: [],
+    warning: null,
   };
 
   const community  = olt.snmp_community || 'public';
-  const brandKey   = (olt.brand || 'hioso').toLowerCase();
-  
-  // Gabungkan semua profil untuk deteksi otomatis jika brand yang dipilih tidak cocok
-  const selectedProfiles = (BRAND_PROFILES[brandKey] || []).map(p => ({ ...p, __brandKey: brandKey }));
-  const otherProfiles = Object.keys(BRAND_PROFILES)
-    .filter(k => k !== brandKey)
-    .reduce((acc, k) => acc.concat((BRAND_PROFILES[k] || []).map(p => ({ ...p, __brandKey: k }))), []);
-  const allAvailableProfiles = [...selectedProfiles, ...otherProfiles];
+  const brandKey   = normalizeBrandKey(olt.brand || 'hioso');
 
   const session = snmp.createSession(olt.host, community, {
     port:     olt.snmp_port || 161,
@@ -1814,15 +2239,35 @@ async function getOltStatsInternal(id, full = false) {
 
     (async () => {
       try {
-        // 1. Cek koneksi dasar (Uptime)
+        // 1. Cek koneksi dasar + identitas (uptime, sysDescr, sysObjectID, sysName)
         const uptimeVbs = await new Promise(rv => {
-          session.get(['1.3.6.1.2.1.1.3.0'], (err, vbs) => {
+          session.get([
+            IDENTITY_OIDS.sysUpTime, IDENTITY_OIDS.sysDescr,
+            IDENTITY_OIDS.sysObjectId, IDENTITY_OIDS.sysName,
+          ], (err, vbs) => {
             if (err) {
               stats.error = err.message;
               rv([]);
             } else rv(vbs);
           });
         });
+        const identityValue = (vb) => {
+          if (!vb || snmp.isVarbindError(vb) || vb.value == null) return null;
+          return Buffer.isBuffer(vb.value)
+            ? vb.value.toString('utf8').replace(/\0/g, '').trim()
+            : String(vb.value).trim();
+        };
+        const identity = detectOltIdentity({
+          sysDescr: identityValue(uptimeVbs[1]),
+          sysObjectId: identityValue(uptimeVbs[2]),
+          sysName: identityValue(uptimeVbs[3]),
+        });
+        stats.detected_brand = identity.brand;
+        stats.detected_pon_type = identity.pon_type;
+        stats.detection_source = identity.source;
+        stats.sys_descr = identity.sysDescr;
+        stats.sys_object_id = identity.sysObjectId;
+        stats.sys_name = identity.sysName;
 
         if (!uptimeVbs[0] || uptimeVbs[0].type === snmp.ObjectType.NoSuchObject || uptimeVbs[0].type === snmp.ObjectType.EndOfMibView) {
           // Telnet Fallback for HIOSO/HSGQ if SNMP is not enabled
@@ -1840,20 +2285,7 @@ async function getOltStatsInternal(id, full = false) {
               }).length;
 
               if (full) {
-                stats.onus = telnetData.map((r, idx) => ({
-                  index: r.id || idx,
-                  id: r.id || '-',
-                  name: r.name || r.mac || `ONU-${idx+1}`,
-                  sn: formatSnWithColons(r.mac) || '-',
-                  status: isOnlineStatus(r.status) ? 'Online' : 'Offline',
-                  offline_reason: isOnlineStatus(r.status) ? null : translateOfflineReason(brandKey, r.offlineReason || 'LOS / Power Off'),
-                  tx: r.txPower || r.tx || 'N/A',
-                  rx: r.rxPower || r.rx || 'N/A',
-                  distance: r.distance || '-',
-                  firmware: r.fwVersion || '-',
-                  uptime: r.uptime || r.onlineTime || '-'
-                }));
-                stats.onus = enrichOnusWithCustomerData(stats.onus);
+                stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
               }
               if (stats.cpu === 'N/A' || stats.temp === 'N/A' || stats.uptime === 'N/A') {
                 await fetchHiosoSystemMetricsViaTelnet(olt, stats);
@@ -1871,9 +2303,10 @@ async function getOltStatsInternal(id, full = false) {
         stats.uptime = decodeUptime(uptimeVbs[0].value);
         stats.status = 'Online';
 
-        // 3. Deteksi profil yang cocok
+        // 3. Deteksi profil yang cocok: identitas sysDescr/sysObjectID
+        // menentukan urutan probe, probe OID membuktikan tabelnya ada.
         let activeProfile = null;
-        for (const profile of allAvailableProfiles) {
+        for (const profile of orderProfilesForProbe(brandKey, identity)) {
           const ok = await probeOid(session, profile.probe_oid);
           if (ok) {
             activeProfile = profile;
@@ -1883,7 +2316,8 @@ async function getOltStatsInternal(id, full = false) {
 
         if (!activeProfile) {
           // Telnet Fallback if profile not matched
-          if (brandKey === 'hioso' || brandKey === 'hsgq') {
+          if (brandKey === 'hioso' || brandKey === 'hsgq'
+              || identity.brand === 'hioso' || identity.brand === 'hsgq') {
             const telnetData = await fetchHiosoOnuDetailViaTelnet(olt, full, stats);
             if (telnetData && telnetData.length > 0) {
               stats.status = 'Online';
@@ -1897,20 +2331,7 @@ async function getOltStatsInternal(id, full = false) {
               }).length;
 
               if (full) {
-                stats.onus = telnetData.map((r, idx) => ({
-                  index: r.id || idx,
-                  id: r.id || '-',
-                  name: r.name || r.mac || `ONU-${idx+1}`,
-                  sn: formatSnWithColons(r.mac) || '-',
-                  status: isOnlineStatus(r.status) ? 'Online' : 'Offline',
-                  offline_reason: isOnlineStatus(r.status) ? null : translateOfflineReason(brandKey, r.offlineReason || 'LOS / Power Off'),
-                  tx: r.txPower || r.tx || 'N/A',
-                  rx: r.rxPower || r.rx || 'N/A',
-                  distance: r.distance || '-',
-                  firmware: r.fwVersion || '-',
-                  uptime: r.uptime || r.onlineTime || '-'
-                }));
-                stats.onus = enrichOnusWithCustomerData(stats.onus);
+                stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
               }
               if (stats.cpu === 'N/A' || stats.temp === 'N/A' || stats.uptime === 'N/A') {
                 await fetchHiosoSystemMetricsViaTelnet(olt, stats);
@@ -1920,14 +2341,20 @@ async function getOltStatsInternal(id, full = false) {
             }
           }
 
-          stats.error = `Brand/Profile OID tidak cocok dengan perangkat OLT ${olt.host}. Silakan ganti Brand di menu 'Edit OLT'.`;
+          // Fallback generik SNMP: tetap Online + port IF-MIB apa adanya,
+          // jumlah ONU null (tidak diketahui), bukan error/angka karangan.
+          await fetchGenericIfMib(session, stats);
+          await fetchSystemMetrics(session, brandKey, stats, olt, null);
           safeResolve(stats);
           return;
         }
 
         const detectedBrandKey = activeProfile.__brandKey || brandKey;
         stats.activeProfile = activeProfile;
-        stats.systemOids = SYSTEM_OIDS[detectedBrandKey] || null;
+        stats.profile_name = activeProfile.name;
+        stats.pon_type = activeProfile.pon_type || null;
+        if (!stats.detected_brand) stats.detected_brand = detectedBrandKey;
+        stats.systemOids = systemOidsForProfile(detectedBrandKey, activeProfile);
         stats.cardOids = CARD_OIDS[detectedBrandKey] || null;
         stats.snmpConfig = {
           host: olt.host,
@@ -1935,10 +2362,9 @@ async function getOltStatsInternal(id, full = false) {
           community: olt.snmp_community || 'public',
           brand: olt.brand
         };
-        const onlineVals = getOnlineValues(detectedBrandKey, activeProfile);
 
         // Start system metrics concurrently
-        const systemMetricsPromise = fetchSystemMetrics(session, detectedBrandKey, stats, olt);
+        const systemMetricsPromise = fetchSystemMetrics(session, detectedBrandKey, stats, olt, activeProfile);
 
         // 4. Mode Counter (ZTE)
         if (activeProfile.is_counter) {
@@ -1963,6 +2389,7 @@ async function getOltStatsInternal(id, full = false) {
         ]);
 
         let snMap = {};
+        let macMap = {};
         let rxMap = {};
         let txMap = {};
         let distMap = {};
@@ -1985,6 +2412,9 @@ async function getOltStatsInternal(id, full = false) {
             fastTasks.push(() => fetchCardMetrics(session, detectedBrandKey, stats));
             fastTasks.push(() => fetchUnauthOnus(session, activeProfile, stats));
             fastTasks.push(() => pickSnTable(session, activeProfile).then(res => snMap = res.map || {}));
+            if (activeProfile.mac_table) {
+              fastTasks.push(() => slowWalk(session, activeProfile.mac_table).then(res => macMap = res));
+            }
             if (activeProfile.distance_table) {
               fastTasks.push(() => slowWalk(session, activeProfile.distance_table).then(res => distMap = res));
             }
@@ -2076,6 +2506,9 @@ async function getOltStatsInternal(id, full = false) {
             tasks.push(() => fetchCardMetrics(session, detectedBrandKey, stats));
             tasks.push(() => fetchUnauthOnus(session, activeProfile, stats));
             tasks.push(() => pickSnTable(session, activeProfile).then(res => snMap = res.map || {}));
+            if (activeProfile.mac_table) {
+              tasks.push(() => slowWalk(session, activeProfile.mac_table).then(res => macMap = res));
+            }
             if (activeProfile.rx_power_table) {
               tasks.push(() => slowWalk(session, activeProfile.rx_power_table).then(res => rxMap = res));
             }
@@ -2119,75 +2552,30 @@ async function getOltStatsInternal(id, full = false) {
         let weakCount = 0;
 
         for (const idx of allIndices) {
-          const stRaw = getByIdx(statusMap, idx);
-          const stInt = bufferToInt(stRaw);
-          const stStr = stRaw == null ? '' : String(stRaw).trim().toLowerCase();
-          const isUp = stInt != null
-            ? onlineVals.includes(stInt)
-            : (stStr === 'online' || stStr === 'up' || stStr === 'on' || stStr === 'operation');
+          const record = buildOnuRecord({
+            brand: detectedBrandKey,
+            profile: activeProfile,
+            index: idx,
+            statusRaw: getByIdx(statusMap, idx),
+            nameRaw: getByIdx(nameMap, idx),
+            snRaw: getByIdx(snMap, idx),
+            macRaw: getByIdx(macMap, idx),
+            rxRaw: getByIdx(rxMap, idx),
+            txRaw: getByIdx(txMap, idx),
+            distRaw: getByIdx(distMap, idx),
+            fwRaw: getByIdx(fwMap, idx),
+            upRaw: getByIdx(upMap, idx),
+            reasonRaw: getByIdx(reasonMap, idx),
+          });
 
-          const nameRaw = getByIdx(nameMap, idx);
-          // SNMP returns ONU name as Buffer (OctetString) — must decode as UTF-8
-          const nameStr = nameRaw == null
-            ? ''
-            : (Buffer.isBuffer(nameRaw)
-                ? nameRaw.toString('utf8')
-                : String(nameRaw)
-              ).replace(/\0/g, '').trim();
-          const name = nameStr || ('ONU-' + idx);
-          const snVal = getByIdx(snMap, idx);
-          const rxVal = getByIdx(rxMap, idx);
-          const txVal = getByIdx(txMap, idx);
-          const distVal = getByIdx(distMap, idx);
-          const fwVal = getByIdx(fwMap, idx);
-          const upVal = getByIdx(upMap, idx);
-
-          const sn   = snVal ? decodeSn(snVal) : '-';
-          const rx   = decodeRxPower(detectedBrandKey, rxVal);
-          const tx   = decodeRxPower(detectedBrandKey, txVal);
-          const distInt = bufferToInt(distVal);
-          let distance = '-';
-          if (activeProfile.distance_table && distInt != null && distInt > 0) {
-            const tenths = activeProfile.distance_tenths_meter !== false;
-            distance = tenths ? (distInt / 10).toFixed(1) + ' m' : `${distInt} m`;
-          }
-          const firmware = safeToString(fwVal) || '-';
-          const onuUptime = upVal ? decodeUptime(bufferToInt(upVal)) : '-';
-          const onuId = hiosoOnuIdFromIndex(idx);
-          
-          if (isUp) stats.onus_online++;
+          if (record.online) stats.onus_online++;
           else stats.onus_offline++;
-
-          if (rx !== 'N/A') {
-            const n = parseFloat(rx);
-            if (Number.isFinite(n) && n < -27) weakCount++;
-          }
-
-          if (full) {
-            const rxShown = rx === 'N/A' ? rx : rx + ' dBm';
-            const txShown = tx === 'N/A' ? tx : tx + ' dBm';
-
-            const rawReason = getByIdx(reasonMap, idx);
-            const offlineReason = translateOfflineReason(detectedBrandKey, rawReason);
-
-            onus.push({
-              index: idx,
-              id: onuId || '-',
-              name,
-              sn,
-              status: isUp ? 'Online' : 'Offline',
-              offline_reason: isUp ? null : (offlineReason || null),
-              tx: txShown,
-              rx: rxShown,
-              distance,
-              firmware,
-              uptime: onuUptime
-            });
-          }
+          if (record.rx_dbm != null && record.rx_dbm < -27) weakCount++;
+          if (full) onus.push(record);
         }
 
         stats.onus_weak = weakCount;
-        stats.onus = enrichOnusWithCustomerData(onus.sort((a, b) => a.name.localeCompare(b.name)));
+        stats.onus = enrichOnusWithCustomerData(onus.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))));
         safeResolve(stats);
       } catch (err) {
         stats.error = err.message;
@@ -2809,6 +3197,9 @@ async function configureWanViaAcs(sn, data) {
          uplink_rx: s.uplink_rx || 0,
          uplink_tx: s.uplink_tx || 0,
          error: s.error,
+         detected_brand: s.detected_brand || null,
+         profile_name: s.profile_name || null,
+         pon_type: s.pon_type || null,
          activeProfile: s.activeProfile || null,
          systemOids: s.systemOids || null,
          snmpConfig: s.snmpConfig || null
@@ -2878,7 +3269,7 @@ async function configureWanViaAcs(sn, data) {
    const host = String(data.host || '').trim();
    const snmpPort = parseInt(data.snmp_port, 10) || 161;
    const snmpCommunity = String(data.snmp_community || 'public').trim();
-   const brand = String(data.brand || 'generic').toLowerCase();
+   const brand = normalizeBrandKey(data.brand || 'auto');
    const telnetPort = parseInt(data.telnet_port, 10) || 23;
    const webUser = String(data.web_user || 'admin').trim();
    const webPassword = String(data.web_password || 'admin').trim();
@@ -2891,7 +3282,7 @@ async function configureWanViaAcs(sn, data) {
    const result = {
      success: false,
      host,
-     snmp: { ok: false, error: null, uptime: null, sysDescr: null, profile: null, onus: 0 },
+     snmp: { ok: false, error: null, uptime: null, sysDescr: null, sysObjectId: null, detectedBrand: null, detectedPonType: null, profile: null, ponType: null, onus: null },
      telnet: { ok: false, error: null },
      messages: []
    };
@@ -2906,7 +3297,10 @@ async function configureWanViaAcs(sn, data) {
      });
 
      const vbs = await new Promise((resolve) => {
-       session.get(['1.3.6.1.2.1.1.3.0'], (err, res) => {
+       session.get([
+         IDENTITY_OIDS.sysUpTime, IDENTITY_OIDS.sysDescr,
+         IDENTITY_OIDS.sysObjectId, IDENTITY_OIDS.sysName,
+       ], (err, res) => {
          if (err) resolve(null);
          else resolve(res);
        });
@@ -2915,18 +3309,29 @@ async function configureWanViaAcs(sn, data) {
      if (vbs && vbs[0] && !snmp.isVarbindError(vbs[0])) {
        result.snmp.ok = true;
        result.snmp.uptime = decodeUptime(vbs[0].value);
+       const identityValue = (vb) => {
+         if (!vb || snmp.isVarbindError(vb) || vb.value == null) return null;
+         return Buffer.isBuffer(vb.value)
+           ? vb.value.toString('utf8').replace(/\0/g, '').trim()
+           : String(vb.value).trim();
+       };
+       const identity = detectOltIdentity({
+         sysDescr: identityValue(vbs[1]),
+         sysObjectId: identityValue(vbs[2]),
+         sysName: identityValue(vbs[3]),
+       });
+       result.snmp.sysDescr = identity.sysDescr;
+       result.snmp.sysObjectId = identity.sysObjectId;
+       result.snmp.detectedBrand = identity.brand;
+       result.snmp.detectedPonType = identity.pon_type;
 
-       // Probe profile
-       const selectedProfiles = (BRAND_PROFILES[brand] || []).map(p => ({ ...p, __brandKey: brand }));
-       const otherProfiles = Object.keys(BRAND_PROFILES)
-         .filter(k => k !== brand)
-         .reduce((acc, k) => acc.concat((BRAND_PROFILES[k] || []).map(p => ({ ...p, __brandKey: k }))), []);
-       const allProfiles = [...selectedProfiles, ...otherProfiles];
-
-       for (const p of allProfiles) {
+       // Probe profil mengikuti urutan auto-detect identitas
+       for (const p of orderProfilesForProbe(brand, identity)) {
          const ok = await probeOid(session, p.probe_oid);
          if (ok) {
            result.snmp.profile = p.name;
+           result.snmp.ponType = p.pon_type || null;
+           if (!result.snmp.detectedBrand) result.snmp.detectedBrand = p.__brandKey;
            try {
              const statusMap = await slowWalk(session, p.status_table, 500);
              result.snmp.onus = Object.keys(statusMap).length;
@@ -2934,7 +3339,8 @@ async function configureWanViaAcs(sn, data) {
            break;
          }
        }
-       result.messages.push(`SNMP OK (Uptime: ${result.snmp.uptime}, Profil: ${result.snmp.profile || 'Standar'}, ${result.snmp.onus} ONU)`);
+       const onuText = result.snmp.onus == null ? 'jumlah ONU tidak diketahui' : `${result.snmp.onus} ONU`;
+       result.messages.push(`SNMP OK (Uptime: ${result.snmp.uptime}, Terdeteksi: ${(result.snmp.detectedBrand || 'tidak diketahui').toUpperCase()}${result.snmp.ponType ? ' ' + result.snmp.ponType : ''}, Profil: ${result.snmp.profile || 'Generik IF-MIB'}, ${onuText})`);
      } else {
        result.snmp.error = 'Tidak ada respon SNMP. Pastikan Service SNMP di OLT sudah Aktif dan IP/Community benar.';
      }
@@ -2962,5 +3368,12 @@ async function configureWanViaAcs(sn, data) {
 
  module.exports = {
   getAllOlts, getActiveOlts, getOltById, createOlt, updateOlt, deleteOlt, getOltStats, getAllOltsStats, testOltConnection, rebootOnu, renameOnu, authorizeOnu,
-  configureOnuWan, configureZteWanViaGoApi, configureWanViaAcs
+  configureOnuWan, configureZteWanViaGoApi, configureWanViaAcs,
+  // Untuk uji fixture SNMP dummy (scripts/test-olt-profiles.js)
+  _internals: {
+    BRAND_PROFILES, PROFILE_META, IDENTITY_OIDS,
+    detectOltIdentity, orderProfilesForProbe, normalizeBrandKey,
+    decodePowerDbm, buildOnuRecord, parseOnuIndex, telnetRowsToOnus,
+    getOnlineValues, systemOidsForProfile,
+  },
 };

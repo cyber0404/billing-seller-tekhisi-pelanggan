@@ -16,11 +16,12 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageView
-            android:layout_width="96dp"
-            android:layout_height="96dp"
+            android:layout_width="260dp"
+            android:layout_height="86dp"
             android:layout_marginBottom="20dp"
             android:contentDescription="@string/app_name"
-            android:src="@mipmap/ic_launcher" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/logo_gobesnet" />
 
         <TextView
             android:id="@+id/tv_isp_name"
@@ -44,7 +45,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="24dp"
-        android:text="Versi 1.3.1 • GobesNet • Created by Cyber 004"
+        android:text="Versi 1.3.4 • GobesNet • Created by Cyber 004"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
         app:layout_constraintBottom_toBottomOf="parent"

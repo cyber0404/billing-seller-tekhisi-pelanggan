@@ -108,6 +108,13 @@ class LoginActivity : AppCompatActivity() {
 
                     val session = CustomerApplication.sessionManager
                     session.saveAuthToken(token)
+                    // Sesi web admin untuk polling Soundbox Kasir (suara pembayaran/error/brute force)
+                    if (role == SessionManager.PORTAL_ADMIN) {
+                        val cookie = net.gobes.billing.service.SoundboxPoller.fetchWebSessionCookie(
+                            session.getServerBaseUrl(), loginId, pass
+                        )
+                        if (cookie.isNotBlank()) session.saveWebSessionCookie(cookie)
+                    }
                     session.saveConfig(session.getServerBaseUrl(), role)
 
                     if (cust != null) {

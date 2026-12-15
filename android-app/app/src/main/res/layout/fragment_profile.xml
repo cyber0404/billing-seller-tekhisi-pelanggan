@@ -140,5 +140,14 @@
             android:text=" Keluar Akun (Logout)"
             android:textColor="@color/danger" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:text="GobesNet Billing • Created by Cyber 004"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
     </LinearLayout>
 </ScrollView>

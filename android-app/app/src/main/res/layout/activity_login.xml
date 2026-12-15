@@ -13,10 +13,12 @@
         android:padding="24dp">
 
         <ImageView
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="220dp"
+            android:layout_height="73dp"
             android:layout_marginTop="20dp"
-            android:src="@mipmap/ic_launcher" />
+            android:contentDescription="GobesNet Billing Created by Cyber 004"
+            android:scaleType="fitCenter"
+            android:src="@drawable/logo_gobesnet" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -150,6 +152,15 @@
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:text="GobesNet Billing • Created by Cyber 004"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
 
     </LinearLayout>
 </ScrollView>

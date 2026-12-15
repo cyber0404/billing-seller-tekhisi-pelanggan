@@ -499,6 +499,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         setupTopBar()
+        net.gobes.billing.service.SoundboxPoller.start(this)
+    }
+
+    override fun onDestroy() {
+        net.gobes.billing.service.SoundboxPoller.stop()
+        super.onDestroy()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

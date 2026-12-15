@@ -147,6 +147,7 @@
     .brand-bdcom { background: #fdf2f8; color: #db2777; }
     .brand-fiberhome { background: #f0fdfa; color: #0d9488; }
     .brand-generic { background: #f1f5f9; color: #475569; }
+    .brand-auto { background: #ecfeff; color: #0e7490; }
 
     .spin { animation: rotate 2s linear infinite; display: inline-block; }
     @keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -482,6 +483,7 @@
             <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_port', 'SNMP Port') %></label><input type="number" name="snmp_port" class="fc" value="161"></div>
             <div class="fg"><label class="fl"><%= t('admin.olts.form.brand', 'Brand / Type') %></label>
                 <select name="brand" class="fs">
+                    <option value="auto">Auto-Detect (sysDescr / sysObjectID)</option>
                     <option value="zte">ZTE (C300 / C320 / C600)</option>
                     <option value="huawei">Huawei (MA5600 / MA5800)</option>
                     <option value="vsol">V-SOL (V1600 / V2400 EPON/GPON)</option>
@@ -530,6 +532,7 @@
             <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_port', 'SNMP Port') %></label><input type="number" name="snmp_port" id="e_snmp_port" class="fc"></div>
             <div class="fg"><label class="fl"><%= t('admin.olts.form.brand', 'Brand / Type') %></label>
                 <select name="brand" id="e_brand" class="fs">
+                    <option value="auto">Auto-Detect (sysDescr / sysObjectID)</option>
                     <option value="zte">ZTE (C300 / C320 / C600)</option>
                     <option value="huawei">Huawei (MA5600 / MA5800)</option>
                     <option value="vsol">V-SOL (V1600 / V2400 EPON/GPON)</option>
@@ -807,13 +810,15 @@ async function loadOltDashboard(id) {
       const sysOids = stats.systemOids || {};
       const cfg = stats.snmpConfig || {};
 
-      oidBrandBadge.innerText = (cfg.brand || stats.brand || 'HIOSO').toUpperCase();
+      oidBrandBadge.innerText = (stats.detected_brand || cfg.brand || stats.brand || 'HIOSO').toUpperCase();
       oidProfileName.innerText = prof.name || 'Custom SNMP';
       oidHost.innerText = cfg.host || stats.host || '-';
       oidPort.innerText = cfg.port || '161';
       oidCommunity.innerText = cfg.community || 'public';
 
       oidTableBody.innerHTML = `
+        <tr><td style="color:#94a3b8">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${(stats.detected_brand || '-').toUpperCase()}${stats.pon_type ? ' ' + stats.pon_type : ''}</code>${stats.detection_source ? ' <span style="color:#94a3b8">via ' + stats.detection_source + '</span>' : ''}</td></tr>
+        <tr><td style="color:#94a3b8">sysDescr / sysObjectID</td><td><code>${stats.sys_descr || '-'} / ${stats.sys_object_id || '-'}</code></td></tr>
         <tr><td style="color:#94a3b8">OID Probe Autodeteksi</td><td><code style="color:#4ade80">${prof.probe_oid || '-'}</code></td></tr>
         <tr><td style="color:#94a3b8">OID Tabel Status ONU</td><td><code>${prof.status_table || '-'}</code></td></tr>
         <tr><td style="color:#94a3b8">OID Tabel Nama ONU</td><td><code>${prof.name_table || '-'}</code></td></tr>

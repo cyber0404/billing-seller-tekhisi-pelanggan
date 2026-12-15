@@ -21,6 +21,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.service.SoundboxSpeakerHelper
+import net.gobes.billing.service.VoiceApiAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,6 +40,10 @@ class AdminVoiceAssistantFragment : Fragment() {
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        // Endpoint /admin/... menjawab redirect ke halaman login bila sesi
+        // tidak diterima; jangan ikuti redirect agar 302 tidak menyamar
+        // sebagai jawaban AI sukses (HTML login).
+        .followRedirects(false)
         .build()
 
     private fun getBaseUrl(): String {
@@ -413,59 +418,8 @@ class AdminVoiceAssistantFragment : Fragment() {
 
         lifecycleScope.launch {
             val response = withContext(Dispatchers.IO) {
-                try {
-                    val candidateUrls = listOf(
-                        "${getBaseUrl()}/api/voice-assistant/ask",
-                        "${getBaseUrl()}/admin/api/voice-assistant/ask"
-                    )
-                    var lastCode = 0
-                    var resultJson: JSONObject? = null
-
-                    for (url in candidateUrls) {
-                        try {
-                            val payload = JSONObject().apply {
-                                put("message", question)
-                                put("isAdmin", true)
-                            }
-                            val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-                            val request = Request.Builder()
-                                .url(url)
-                                .addHeader("Content-Type", "application/json")
-                                .addHeader("Authorization", "Bearer ${getToken()}")
-                                .addHeader("x-api-token", "gobesnet-voice-ai-2026")
-                                .post(body)
-                                .build()
-
-                            val resp = httpClient().newCall(request).execute()
-                            lastCode = resp.code
-                            val str = resp.body?.string() ?: ""
-                            if (resp.isSuccessful) {
-                                resultJson = JSONObject(str)
-                                break
-                            } else if (resp.code != 404) {
-                                resultJson = JSONObject().apply {
-                                    put("ok", false)
-                                    put("error", "Gagal menghubungi server (HTTP ${resp.code})")
-                                }
-                                break
-                            }
-                        } catch (e: Exception) {
-                            // try next endpoint if any
-                        }
-                    }
-
-                    resultJson ?: JSONObject().apply {
-                        put("ok", false)
-                        put("error", if (lastCode > 0) "Gagal menghubungi server (HTTP $lastCode)" else "Koneksi terputus")
-                    }
-                } catch (e: Exception) {
-                    JSONObject().apply {
-                        put("ok", false)
-                        put("error", e.message ?: "Koneksi terputus")
-                    }
-                }
+                askAiWithAuthRetry(question)
             }
-
             progressBar.visibility = View.GONE
 
             val isOk = response.optBoolean("ok", false)
@@ -482,6 +436,95 @@ class AdminVoiceAssistantFragment : Fragment() {
                 val err = response.optString("error", "Terjadi kesalahan saat memproses pertanyaan.")
                 addMessageBubble(isUser = false, message = "⚠️ $err")
             }
+        }
+    }
+
+
+    /**
+     * Kirim pertanyaan ke Asisten AI server. Jalur utama: cookie sesi web
+     * admin yang disimpan saat login (server asli hanya menerima sesi web
+     * admin atau token settings `voice_api_token` yang sama persis).
+     * Authorization Bearer token aplikasi dan x-api-token (hasil sinkron
+     * settings, fallback token bawaan) ikut dikirim. Kedua endpoint dicoba;
+     * bila ditolak auth (401 / redirect login), token disinkron ulang dari
+     * settings server lalu dicoba sekali lagi. Bila cookie kosong/basi,
+     * pesan jujur meminta logout-login ulang sekali agar sesi web terbentuk.
+     */
+    private fun askAiWithAuthRetry(question: String): JSONObject {
+        val session = CustomerApplication.sessionManager
+        val candidateUrls = listOf(
+            "${getBaseUrl()}/api/voice-assistant/ask",
+            "${getBaseUrl()}/admin/api/voice-assistant/ask"
+        )
+        val client = httpClient()
+
+        // Hasil satu putaran: JSON sukses, atau null + kode terakhir.
+        fun attemptAll(voiceToken: String): Pair<JSONObject?, Int> {
+            var lastCode = 0
+            for (url in candidateUrls) {
+                try {
+                    val payload = JSONObject().apply {
+                        put("message", question)
+                        put("isAdmin", true)
+                    }
+                    val body = payload.toString()
+                        .toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val builder = Request.Builder()
+                        .url(url)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Accept", "application/json")
+                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .addHeader("x-api-token", voiceToken)
+                    val cookie = session.getWebSessionCookie().trim()
+                    if (cookie.isNotEmpty()) builder.addHeader("Cookie", cookie)
+                    client.newCall(builder.post(body).build()).execute().use { resp ->
+                        lastCode = resp.code
+                        val str = resp.body?.string() ?: ""
+                        if (resp.isSuccessful) {
+                            // Sukses harus JSON berisi ok; HTML login dsb bukan sukses.
+                            val json = try { JSONObject(str) } catch (_: Exception) { null }
+                            if (json != null && json.has("ok")) return Pair(json, lastCode)
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Coba endpoint berikutnya.
+                }
+            }
+            return Pair(null, lastCode)
+        }
+
+        fun isAuthFailure(code: Int) = code == 401 || code == 403 || code in 300..399
+
+        var voiceToken = VoiceApiAuth.effectiveToken(session)
+        var (result, lastCode) = attemptAll(voiceToken)
+
+        // Ditolak auth: sinkron ulang token dari settings server (bila field
+        // voice_api_token tersedia) lalu retry sekali dengan token baru.
+        if (result == null && isAuthFailure(lastCode)) {
+            val synced = VoiceApiAuth.syncTokenFromSettings(client, getBaseUrl(), session)
+            if (synced.isNotEmpty() && synced != voiceToken) {
+                voiceToken = synced
+                val retry = attemptAll(voiceToken)
+                result = retry.first
+                lastCode = retry.second
+            }
+        }
+
+        if (result != null) return result
+
+        val error = when {
+            isAuthFailure(lastCode) && session.getWebSessionCookie().isBlank() ->
+                "Sesi web admin belum terbentuk di HP ini, jadi server menolak Asisten AI (HTTP $lastCode). " +
+                    "Silakan logout lalu login ulang sekali sebagai admin agar sesi web terbentuk, kemudian coba lagi."
+            isAuthFailure(lastCode) ->
+                "Sesi web admin tampaknya sudah kedaluwarsa, jadi server menolak Asisten AI (HTTP $lastCode). " +
+                    "Silakan logout lalu login ulang sekali sebagai admin agar sesi web diperbarui, kemudian coba lagi."
+            lastCode > 0 -> "Gagal menghubungi server (HTTP $lastCode)"
+            else -> "Koneksi terputus"
+        }
+        return JSONObject().apply {
+            put("ok", false)
+            put("error", error)
         }
     }
 

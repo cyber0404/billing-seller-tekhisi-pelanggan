@@ -26,6 +26,9 @@ class SessionManager(context: Context) {
         private const val KEY_GATEWAY_MONITOR_ALL = "key_gateway_monitor_all"
         private const val KEY_GATEWAY_PACKAGES = "key_gateway_packages"
         private const val KEY_SOUNDBOX_SPEAKER_ENABLED = "key_soundbox_speaker_enabled"
+        private const val KEY_WEB_SESSION_COOKIE = "key_web_session_cookie"
+        private const val KEY_SOUNDBOX_LAST_ID = "key_soundbox_last_id"
+        private const val KEY_VOICE_API_TOKEN = "key_voice_api_token"
 
         // Netral: tidak ada server bawaan yang mengunci APK ke satu
         // operator. Pengguna mengisi alamat server billing mana pun yang
@@ -168,6 +171,8 @@ class SessionManager(context: Context) {
             editor.remove(KEY_GATEWAY_SECRET)
                 .remove(KEY_GATEWAY_CUSTOM_URL)
                 .putBoolean(KEY_GATEWAY_ENABLED, false)
+                .remove(KEY_WEB_SESSION_COOKIE)
+                .remove(KEY_VOICE_API_TOKEN)
         }
         editor.apply()
     }
@@ -184,6 +189,8 @@ class SessionManager(context: Context) {
             .remove(KEY_GATEWAY_SECRET)
             .remove(KEY_GATEWAY_CUSTOM_URL)
             .putBoolean(KEY_GATEWAY_ENABLED, false)
+            .remove(KEY_WEB_SESSION_COOKIE)
+            .remove(KEY_VOICE_API_TOKEN)
             .apply()
     }
 
@@ -262,6 +269,8 @@ class SessionManager(context: Context) {
             .remove(KEY_CUSTOMER_ID)
             .remove(KEY_CUSTOMER_NAME)
             .remove(KEY_CUSTOMER_PHONE)
+            .remove(KEY_WEB_SESSION_COOKIE)
+            .remove(KEY_VOICE_API_TOKEN)
             .apply()
     }
 
@@ -308,4 +317,14 @@ class SessionManager(context: Context) {
     // ─── SOUNDBOX KASIR (SPEAKER REAL-TIME) ──────────────────────────────────
     fun isSoundboxSpeakerEnabled(): Boolean = prefs.getBoolean(KEY_SOUNDBOX_SPEAKER_ENABLED, true)
     fun setSoundboxSpeakerEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_SOUNDBOX_SPEAKER_ENABLED, enabled).apply()
+
+    fun getWebSessionCookie(): String = prefs.getString(KEY_WEB_SESSION_COOKIE, "") ?: ""
+    fun saveWebSessionCookie(cookie: String) = prefs.edit().putString(KEY_WEB_SESSION_COOKIE, cookie).apply()
+    /** Token Voice AI hasil sinkronisasi settings server ("" = belum). */
+    fun getVoiceApiToken(): String = prefs.getString(KEY_VOICE_API_TOKEN, "") ?: ""
+    fun saveVoiceApiToken(token: String) =
+        prefs.edit().putString(KEY_VOICE_API_TOKEN, token.trim()).apply()
+
+    fun getSoundboxLastSeenId(): Long = prefs.getLong(KEY_SOUNDBOX_LAST_ID, 0L)
+    fun saveSoundboxLastSeenId(id: Long) = prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID, id).apply()
 }

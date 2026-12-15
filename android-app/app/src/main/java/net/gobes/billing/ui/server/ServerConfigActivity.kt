@@ -101,19 +101,15 @@ class ServerConfigActivity : AppCompatActivity() {
             launchQrScanner()
         }
 
-        // Quick Preset Buttons (netral, sama seperti pola upstream:
-        // satu preset domain publik + satu preset IP lokal, tanpa
-        // mengunci ke server operator tertentu)
+        // Quick Preset Buttons: server GobesNet Imam
         binding.btnPresetPublic.setOnClickListener {
-            binding.etServerUrl.setText("https://")
-            binding.etServerUrl.setSelection(binding.etServerUrl.text.length)
-            binding.etServerUrl.requestFocus()
+            binding.etServerUrl.setText("https://www.gobes.my.id")
             updatePreviewUrl()
-            Toast.makeText(this, "Lengkapi domain server Anda, contoh: billing.domain-anda.com", Toast.LENGTH_LONG).show()
+            testConnection()
         }
 
         binding.btnPresetLocal.setOnClickListener {
-            binding.etServerUrl.setText("http://192.168.8.5:3001")
+            binding.etServerUrl.setText("http://192.168.4.53:3001")
             updatePreviewUrl()
             testConnection()
         }
