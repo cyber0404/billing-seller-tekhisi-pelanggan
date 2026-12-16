@@ -53,7 +53,7 @@
         <% } %>
       </select>
       <select class="fs" name="year" style="width:100px">
-        <% for(let y=new Date().getFullYear(); y>=2023; y--){ %>
+        <% const currentYear=new Date().getFullYear(); for(let y=currentYear+2; y>=currentYear-3; y--){ %>
         <option value="<%= y %>" <%= filterYear==y?'selected':'' %>><%= y %></option>
         <% } %>
       </select>
@@ -255,8 +255,8 @@
           <div class="fg">
             <label class="fl"><%= t('admin.billing.year', 'Tahun') %></label>
             <select class="fs" name="year" required>
-              <% for(let y=new Date().getFullYear(); y>=2023; y--){ %>
-              <option value="<%= y %>"><%= y %></option>
+              <% const currentYear=new Date().getFullYear(); for(let y=currentYear+2; y>=currentYear-3; y--){ %>
+              <option value="<%= y %>" <%= y===currentYear ? "selected" : "" %>><%= y %></option>
               <% } %>
             </select>
           </div>
