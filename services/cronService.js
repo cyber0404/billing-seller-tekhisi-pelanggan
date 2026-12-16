@@ -104,7 +104,7 @@ function startCronJobs() {
   setTimeout(() => runMonthlyInvoiceCheck('Startup Catch-up'), 10000);
 
   // 2. Isolir Otomatis setiap hari jam 02:00
-  scheduleJob('0 2 * * *', async () => {
+  const runAutoIsolate = async (mode) => {
     const now = new Date();
     const today = now.getDate();
     logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
@@ -126,6 +126,8 @@ function startCronJobs() {
 
       for (const c of batch) {
         lastId = c.id;
+        if (mode === 'prepaid' && c.package_billing_type !== 'prepaid') continue;
+        if (mode === 'postpaid' && c.package_billing_type === 'prepaid') continue;
         const isAutoIsolateEnabled = c.auto_isolate !== 0;
         if (!isAutoIsolateEnabled) continue;
 
@@ -147,7 +149,7 @@ function startCronJobs() {
         } else {
           const customerIsolirDay = c.isolate_day || 10;
           const unpaidCount = db.prepare('SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status=?').get(c.id, 'unpaid')?.cnt || 0;
-          if (today >= customerIsolirDay && unpaidCount > 0) {
+          if (today === customerIsolirDay && unpaidCount > 0) {
             try {
               logger.info(`[CRON] Isolir otomatis PASCABAYAR: ${c.name} (${c.pppoe_username || c.hotspot_username || '-'}) - Tgl Isolir: ${customerIsolirDay}`);
               await customerSvc.suspendCustomer(c.id);
@@ -165,9 +167,12 @@ function startCronJobs() {
     }
 
     logger.info(`[CRON] Selesai pengecekan isolir. Total ${isolatedCount} pelanggan baru di-isolir.`);
-  });
+  };
+  scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));
+  scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
 
   scheduleJob('0 9 * * *', async () => {
+    if (new Date().getDate() !== 28) return;
     const enabled = getSetting('whatsapp_auto_billing_enabled', false);
     const waEnabled = getSetting('whatsapp_enabled', false);
     const billingEnabled = getSetting('whatsapp_billing_to_customer_enabled', true);
@@ -275,7 +280,7 @@ function startCronJobs() {
         if (unpaidCount > 0) {
           const dueDay = Number(c.isolate_day || 0) || Number(getSetting('isolir_day', 10) || 10) || 10;
           const remind1 = dueDay - 1;
-          shouldSend = (remind1 >= 1 && day === remind1);
+          shouldSend = true;
         }
       }
 
