@@ -365,8 +365,8 @@ function convertGeminiToolsToOpenAI(declarations) {
  * Panggil Google Gemini API
  */
 async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', customerContext = null, isAdmin = false, adminContext = null, contextSource = "") {
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-  const preferredModel = getSetting('gemini_model', 'gemini-2.5-flash');
+  const models = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+  const preferredModel = getSetting('gemini_model', 'gemini-3.5-flash');
   const modelList = [preferredModel, ...models.filter(m => m !== preferredModel)];
   const systemInstruction = buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource);
 
