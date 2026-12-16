@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# GobesNet branding permanen. Hapus file ini untuk menonaktifkan hook di update.sh.
+set -u
+cd /root/billing-rtrw || exit 0
+LOG="logs/gobesnet-branding.log"
+count=0
+while IFS= read -r -d '' f; do
+if grep -Iq -E "ALIJAYA DIGITAL NETWORK|Alijaya Digital Network|ALIJAYA WEBPORTAL|ALIJAYA BILLING SYSTEM|Alijaya Billing System|Alijaya Voice AI|Tim Teknisi ISP Alijaya|ISP Alijaya|portal/aplikasi Alijaya|Alijaya Net|ALIJAYA NET|\|\| 'Alijaya'|'Alijaya_'|github.com/alijayanet/billing-rtrw" "$f"; then
+sed -i 's/ALIJAYA DIGITAL NETWORK/GOBES NET/g' "$f"
+sed -i 's/Alijaya Digital Network/Gobes Net/g' "$f"
+sed -i 's/ALIJAYA WEBPORTAL/GOBES NET WEBPORTAL/g' "$f"
+sed -i 's/ALIJAYA BILLING SYSTEM/GobesNet Billing System/g' "$f"
+sed -i 's/Alijaya Billing System/GobesNet Billing System/g' "$f"
+sed -i 's/Alijaya Voice AI/GobesNet Voice AI/g' "$f"
+sed -i 's/Tim Teknisi ISP Alijaya/Tim Teknisi ISP Gobes Net/g' "$f"
+sed -i 's/ISP Alijaya/ISP Gobes Net/g' "$f"
+sed -i 's#portal/aplikasi Alijaya#portal/aplikasi Gobes Net#g' "$f"
+sed -i 's/Alijaya Net/Gobes Net/g' "$f"
+sed -i 's/ALIJAYA NET/GOBES NET/g' "$f"
+sed -i "s/|| 'Alijaya'/|| 'Gobes Net'/g" "$f"
+sed -i "s/'Alijaya_'/'GobesNet_'/g" "$f"
+sed -i 's#https://github.com/alijayanet/billing-rtrw#https://github.com/cyber0404/billing-seller-tekhisi-pelanggan#g' "$f"
+count=$((count+1))
+[ -d logs ] && echo "$(date '+%F %T') diubah: $f" >> "$LOG"
+fi
+done < <(find views services routes utils -type f ! -name '*.bak*' -print0 2>/dev/null)
+[ -d logs ] && echo "$(date '+%F %T') selesai, file diubah: $count" >> "$LOG"
+echo "GobesNet branding selesai, file diubah: $count"
+# Setting permanen: tahun +2/-3, jatuh tempo tgl 2, isolir jam 12 sesuai TANGGAL ISOLIR, broadcast tgl 28
+python3 - <<'PY'
+import re,pathlib
+def patch(path,fn):
+ p=pathlib.Path(path)
+ if p.exists():
+  s=p.read_text(); t=fn(s)
+  if t!=s: p.write_text(t)
+def years(s):
+ s=re.sub(r"for\(let y=new Date\(\)\.getFullYear\(\)(?:\+1)?; y>=2023; y--\)","for(let y=new Date().getFullYear()+2; y>=new Date().getFullYear()-3; y--)",s)
+ return s
+for f in ["views/admin/billing.ejs","views/admin/customers.ejs","views/admin/reports.ejs"]: patch(f,years)
+patch("views/dashboard.ejs",lambda s:s.replace("Jatuh tempo tgl 20","Jatuh tempo tgl 2"))
+def cron(s):
+ s=s.replace("scheduleJob('0 12 2 * *', () => runAutoIsolate('postpaid'))","scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'))")
+ s=s.replace("today >= customerIsolirDay","today === customerIsolirDay")
+ s=s.replace("today === 2 && unpaidCount","today === customerIsolirDay && unpaidCount")
+ if "runAutoIsolate" not in s:
+  s=s.replace("scheduleJob('0 2 * * *', async () => {","const runAutoIsolate = async (mode) => {",1)
+  s=s.replace("const isAutoIsolateEnabled = c.auto_isolate !== 0;","if (mode === 'prepaid' && c.package_billing_type !== 'prepaid') continue;\n        if (mode === 'postpaid' && c.package_billing_type === 'prepaid') continue;\n        const isAutoIsolateEnabled = c.auto_isolate !== 0;",1)
+  s=s.replace("scheduleJob('0 9 * * *', async () => {","scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));\n  scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));\n  scheduleJob('0 9 * * *', async () => {",1)
+ if "getDate() !== 28" not in s:
+  s=s.replace("scheduleJob('0 9 * * *', async () => {","scheduleJob('0 9 * * *', async () => {\n    if (new Date().getDate() !== 28) return;",1)
+ s=s.replace("shouldSend = (remind1 >= 1 && day === remind1);","shouldSend = true;")
+ return s
+patch("services/cronService.js",cron)
+PY
