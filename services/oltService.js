@@ -70,6 +70,19 @@ const BRAND_PROFILES = {
   ],
   hsgq: [
     {
+      // HSGQ-E04ID EPON keluarga MIB enterprise 50224 (terbukti live 2026-12-16)
+      name: 'HSGQ_E04ID_50224',
+      status_table: '1.3.6.1.4.1.50224.3.3.2.1.3',
+      name_table:   '1.3.6.1.4.1.50224.3.3.2.1.2',
+      sn_table:     '1.3.6.1.4.1.50224.3.3.2.1.7',
+      tx_power_table: '1.3.6.1.4.1.50224.3.3.3.1.5',
+      rx_power_table: '1.3.6.1.4.1.50224.3.3.3.1.4',
+      distance_table: '1.3.6.1.4.1.50224.3.3.2.1.15',
+      distance_tenths_meter: false,
+      power_divisor: 100,
+      probe_oid:    '1.3.6.1.4.1.50224.3.3.2.1.3',
+    },
+    {
       name: 'HSGQ_EPON',
       status_table: '1.3.6.1.4.1.3320.101.10.1.1.26',
       name_table:   '1.3.6.1.4.1.3320.101.10.1.1.79',
@@ -282,6 +295,7 @@ const PROFILE_META = {
   HIOSO_EPON_C:      { pon_type: 'EPON', power_divider: 1 },
   HIOSO_EPON_B:      { pon_type: 'EPON', power_divider: 10 },
   HIOSO_GPON:        { pon_type: 'GPON', power_divider: 100 },
+  HSGQ_E04ID_50224:  { pon_type: 'EPON', power_divider: 100 },
   HSGQ_EPON:         { pon_type: 'EPON', power_divider: 10 },
   HSGQ_EPON_25355:   { pon_type: 'EPON', power_divider: 1 },
   HSGQ_GPON:         { pon_type: 'GPON', power_divider: 100 },
@@ -1243,6 +1257,7 @@ const bufferToCounterBigInt = (val) => {
 const getByIdx = (map, idx) => {
   if (!map) return undefined;
   if (map[idx] != null) return map[idx];
+  if (map[idx + '.0.0'] != null) return map[idx + '.0.0'];
 
   const keys = Object.keys(map);
   if (keys.length === 0) return undefined;
@@ -1949,7 +1964,7 @@ function translateOfflineReason(brand, rawValue) {
  * bag.7); index integer tunggal memakai encoding per merk yang sudah ada
  * (decodeOltSnmpIndex). Tidak bisa diuraikan -> null, bukan tebakan.
  */
-const parseOnuIndex = (brand, index) => {
+const parseOnuIndex = (brand, index, profile) => {
   const text = String(index == null ? '' : index).trim();
   if (!text) return { pon_port: null, onu_id: null, id: null };
   if (text.includes('.')) {
@@ -1963,6 +1978,12 @@ const parseOnuIndex = (brand, index) => {
   }
   const n = parseInt(text, 10);
   if (!Number.isFinite(n)) return { pon_port: null, onu_id: null, id: null };
+  if (profile && profile.name === 'HSGQ_E04ID_50224' && n >= 16777472) {
+    const off = n - 16777472;
+    const ponPort = Math.floor(off / 256) + 1;
+    const onuId = off - (ponPort - 1) * 256 + 1;
+    return { pon_port: ponPort, onu_id: onuId, id: `${ponPort}/${onuId}` };
+  }
   const decoded = decodeOltSnmpIndex(brand, text);
   const ponPort = parseInt(decoded.port, 10);
   const onuId = parseInt(decoded.onuId, 10);
@@ -2015,7 +2036,7 @@ const buildOnuRecord = ({ brand, profile, index, statusRaw, nameRaw, snRaw, macR
 
   const firmware = cleanOnuText(fwRaw);
   const upTicks = bufferToInt(upRaw);
-  const parsed = parseOnuIndex(brand, index);
+  const parsed = parseOnuIndex(brand, index, profile);
   const offlineReason = online ? null : translateOfflineReason(brand, reasonRaw);
 
   return {
@@ -2383,10 +2404,40 @@ async function getOltStatsInternal(id, full = false) {
         }
 
         // 5. Mode Table (Hioso, VSOL, HSGQ, etc)
-        const [statusMap, nameMap] = await Promise.all([
-          slowWalk(session, activeProfile.status_table),
-          slowWalk(session, activeProfile.name_table)
-        ]);
+        let statusMap;
+        let nameMap;
+        if (activeProfile.name === 'HSGQ_E04ID_50224') {
+          // Walk status/name E04ID mudah timeout parsial lewat latensi tinggi:
+          // sesi khusus timeout 10s, ulangi gabung maks 3x sampai tidak bertambah.
+          const walkSession = snmp.createSession(olt.host, community, {
+            port: olt.snmp_port || 161, timeout: 10000, retries: 1, version: snmp.Version2c,
+          });
+          walkSession.on('error', (err) => {
+            logger.warn(`[SNMP WalkSession Error] OLT ${olt.host}: ${err.message}`);
+          });
+          const walkFull = async (oid) => {
+            let merged = {};
+            for (let attempt = 0; attempt < 3; attempt++) {
+              const part = await slowWalk(walkSession, oid);
+              const before = Object.keys(merged).length;
+              merged = Object.assign(merged, part);
+              if (Object.keys(part).length % 20 !== 0) break;
+              if (Object.keys(merged).length === before) break;
+            }
+            return merged;
+          };
+          try {
+            statusMap = await walkFull(activeProfile.status_table);
+            nameMap = await walkFull(activeProfile.name_table);
+          } finally {
+            try { walkSession.close(); } catch (e) {}
+          }
+        } else {
+          [statusMap, nameMap] = await Promise.all([
+            slowWalk(session, activeProfile.status_table),
+            slowWalk(session, activeProfile.name_table)
+          ]);
+        }
 
         let snMap = {};
         let macMap = {};
