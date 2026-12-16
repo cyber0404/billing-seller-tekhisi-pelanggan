@@ -19,6 +19,14 @@ const customerSvc = require('./customerService.js');
 const agentSvc = require('./agentService.js');
 const { formatIndonesianPeriod, formatUnpaidInvoicesSummary } = require('./whatsappService.js');
 const telegramAi = require('./telegramAiService.js');
+function recordWaChat(direction, phone, text, status, metaId, pushName) {
+  try {
+    if (!phone || !text) return;
+    if (metaId && db.prepare('SELECT id FROM wa_chat_messages WHERE meta_message_id=? LIMIT 1').get(metaId)) return;
+    const cust = db.prepare('SELECT id,name FROM customers WHERE phone LIKE ? LIMIT 1').get('%'+String(phone).slice(-10)+'%');
+    db.prepare(`INSERT INTO wa_chat_messages (direction,gateway,sender_phone,recipient_phone,customer_id,customer_name,message_text,status,meta_message_id) VALUES (?,'baileys',?,?,?,?,?,?,?)`).run(direction, direction==='inbound'?phone:'baileys_bot', direction==='inbound'?'baileys_bot':phone, cust?.id||null, cust?.name||pushName||'Pelanggan', text, status, metaId||null);
+  } catch(e) { logger.error('recordWaChat: '+e.message); }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.join(__dirname, '..');
@@ -3816,12 +3824,14 @@ export async function startWhatsAppBot() {
               if (result && result.key && result.message) {
                 cacheSentMessage(result.key, result.message);
               }
+              recordWaChat('outbound', phone, textToSend, 'sent', result?.key?.id, m.pushName);
               logger.info(`[WA reply] Balasan berhasil dikirim ke JID: ${targetJid}`);
             } catch (sendErr) {
               logger.error('[WA reply] Gagal mengirim balasan: ' + sendErr.message);
             }
           };
 
+          recordWaChat('inbound', phone, text, 'received', m.key?.id, m.pushName);
           await processIncomingCommand({
             senderPhone: phone,
             text: text,
