@@ -53,3 +53,26 @@ def cron(s):
  return s
 patch("services/cronService.js",cron)
 PY
+# Stiker ONU permanen: putih bersih logo GN tengah (idempoten, penanda GOBESNET-STICKER-CLEAN)
+python3 - <<'PY'
+import pathlib,re
+p=pathlib.Path("views/admin/onu_stickers.ejs")
+if p.exists():
+ s=p.read_text()
+ if "GOBESNET-STICKER-CLEAN" not in s and "</head>" in s:
+  s=re.sub(r'\s*\.sticker-card::after\{content:"";position:absolute;inset:0;background:url\("/img/logo-gn\.png"\)[^}]*\}\.st-header,\.st-body,\.st-footer\{position:relative;z-index:1\}','\n',s)
+  s=s.replace("border: 1.5px solid #0b5fa5;","border: 2px solid #0b5fa5;")
+  s=s.replace("border: 0.5px dashed #cbd5e1 !important;","border: 2px solid #0b5fa5 !important;")
+  block='''  <style>
+    /* GOBESNET-STICKER-CLEAN: putih bersih, logo GN tengah, border biru penuh termasuk cetak */
+    .sticker-card{border:2px solid #0b5fa5!important;background:#fff!important;position:relative!important;overflow:hidden!important}
+    .sticker-card::after{content:"";position:absolute;inset:0;background:url("/img/logo-gn.png") center/46mm no-repeat;opacity:.34;pointer-events:none;z-index:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .st-header,.st-body,.st-footer{position:relative;z-index:2}
+    .st-company{font-size:16px!important;color:#0b5fa5!important}
+    .cust-info-box,.st-right{background:rgba(255,255,255,.72)!important}
+    .tips-box{background:rgba(255,251,235,.72)!important}
+    @media print{.sticker-card{border:2px solid #0b5fa5!important}}
+  </style>
+'''
+  p.write_text(s.replace("</head>",block+"</head>",1))
+PY
