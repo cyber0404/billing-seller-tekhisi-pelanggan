@@ -22,7 +22,7 @@
         <% } %>
       </select>
       <select class="fs" id="yearSelect" style="width:85px" onchange="filterReport()">
-        <% for(let y=new Date().getFullYear(); y>=2023; y--){ %>
+        <% for(let y=new Date().getFullYear()+2; y>=new Date().getFullYear()-3; y--){ %>
         <option value="<%= y %>" <%= filterYear==y?'selected':'' %>><%= y %></option>
         <% } %>
       </select>
