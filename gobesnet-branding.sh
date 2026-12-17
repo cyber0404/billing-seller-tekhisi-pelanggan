@@ -41,15 +41,21 @@ for f in ["views/admin/billing.ejs","views/admin/customers.ejs","views/admin/rep
 patch("views/dashboard.ejs",lambda s:s.replace("Jatuh tempo tgl 20","Jatuh tempo tgl 2"))
 def cron(s):
  s=s.replace("scheduleJob('0 12 2 * *', () => runAutoIsolate('postpaid'))","scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'))")
- s=s.replace("today >= customerIsolirDay","today === customerIsolirDay")
+ s=s.replace("today === customerIsolirDay","today >= customerIsolirDay")
  s=s.replace("today === 2 && unpaidCount","today === customerIsolirDay && unpaidCount")
  if "runAutoIsolate" not in s:
   s=s.replace("scheduleJob('0 2 * * *', async () => {","const runAutoIsolate = async (mode) => {",1)
   s=s.replace("const isAutoIsolateEnabled = c.auto_isolate !== 0;","if (mode === 'prepaid' && c.package_billing_type !== 'prepaid') continue;\n        if (mode === 'postpaid' && c.package_billing_type === 'prepaid') continue;\n        const isAutoIsolateEnabled = c.auto_isolate !== 0;",1)
   s=s.replace("scheduleJob('0 9 * * *', async () => {","scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));\n  scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));\n  scheduleJob('0 9 * * *', async () => {",1)
- if "getDate() !== 28" not in s:
-  s=s.replace("scheduleJob('0 9 * * *', async () => {","scheduleJob('0 9 * * *', async () => {\n    if (new Date().getDate() !== 28) return;",1)
+ s=s.replace("    if (new Date().getDate() !== 28) return;\n","")
+ if "gobesnet_broadcast_" not in s:
+  s=s.replace("scheduleJob('0 9 * * *', async () => {","scheduleJob('0 9 * * *', async () => {\n    const _nowBc=getCurrentDateInTimezone(); if (_nowBc.getDate() < 28) return; const _bcKey='gobesnet_broadcast_'+_nowBc.getFullYear()+'-'+String(_nowBc.getMonth()+1).padStart(2,'0'); if (db.getAppSetting(_bcKey)) return;",1)
  s=s.replace("shouldSend = (remind1 >= 1 && day === remind1);","shouldSend = true;")
+ import re as _re
+ s=_re.sub(r"SELECT COUNT\(\*\) as cnt FROM invoices WHERE customer_id=\? AND status='unpaid'(?! AND \(period_year)","SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))",s)
+ s=s.replace(".get(c.id)?.cnt",".get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1)?.cnt")
+ if "saveAppSetting(_bcKey" not in s:
+  s=s.replace("logger.info(`[CRON] Pengingat tagihan otomatis selesai:","if (sent > 0) db.saveAppSetting(_bcKey, new Date().toISOString()); logger.info(`[CRON] Pengingat tagihan otomatis selesai:",1)
  return s
 patch("services/cronService.js",cron)
 PY
