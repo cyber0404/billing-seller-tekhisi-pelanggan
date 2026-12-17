@@ -148,8 +148,8 @@ function startCronJobs() {
           }
         } else {
           const customerIsolirDay = c.isolate_day || 10;
-          const unpaidCount = db.prepare('SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status=?').get(c.id, 'unpaid')?.cnt || 0;
-          if (today === customerIsolirDay && unpaidCount > 0) {
+          const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))").get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1)?.cnt || 0;
+          if (today >= customerIsolirDay && unpaidCount > 0) {
             try {
               logger.info(`[CRON] Isolir otomatis PASCABAYAR: ${c.name} (${c.pppoe_username || c.hotspot_username || '-'}) - Tgl Isolir: ${customerIsolirDay}`);
               await customerSvc.suspendCustomer(c.id);
@@ -172,7 +172,7 @@ function startCronJobs() {
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
 
   scheduleJob('0 9 * * *', async () => {
-    if (new Date().getDate() !== 28) return;
+    const _nowBc=getCurrentDateInTimezone(); if (_nowBc.getDate() < 28) return; const _bcKey='gobesnet_broadcast_'+_nowBc.getFullYear()+'-'+String(_nowBc.getMonth()+1).padStart(2,'0'); if (db.getAppSetting(_bcKey)) return;
     const enabled = getSetting('whatsapp_auto_billing_enabled', false);
     const waEnabled = getSetting('whatsapp_enabled', false);
     const billingEnabled = getSetting('whatsapp_billing_to_customer_enabled', true);
@@ -432,7 +432,7 @@ function startCronJobs() {
       }
     }
 
-    logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
+    db.saveAppSetting(_bcKey, new Date().toISOString()); logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
   });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00
