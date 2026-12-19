@@ -789,8 +789,10 @@ function startCronJobs() {
         if (done) continue;
         const age = Number(year) - Number(String(c.birth_date).slice(0,4));
         const msg = `🎂 *Selamat Ulang Tahun, ${c.name}!*\n\nKeluarga besar Gobes Net mengucapkan selamat ulang tahun yang ke-${age}. Semoga panjang umur, sehat selalu, rezeki lancar, dan semua harapan baik terkabul. 🙏\n\nTerima kasih sudah menjadi pelanggan setia Gobes Net.`;
-        const ok = await waSvc.sendWhatsAppMessage(c.phone, msg);
-        if (ok) db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
+        try {
+          const ok = await waSvc.sendWhatsAppMessage(c.phone, msg);
+          if (ok) db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
+        } catch (e) { logger.error('[CRON-BIRTHDAY] gagal kirim ke ' + c.name + ': ' + e.message); }
       }
     } catch (e) { logger.error('[CRON-BIRTHDAY] ' + e.message); }
   });
