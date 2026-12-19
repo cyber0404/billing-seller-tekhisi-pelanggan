@@ -349,6 +349,7 @@
               <input class="fc" name="nik" placeholder="Contoh: 3201xxxxxxxxxxxx">
             </div>
             <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" type="email" placeholder="customer@example.com"></div>
+            <div class="fg"><label class="fl"><i class="bi bi-cake2"></i> Tanggal Lahir</label><input class="fc" name="birth_date" type="date"></div>
           </div>
           <div class="form-row">
             <div class="fg">
@@ -649,6 +650,7 @@
               <input class="fc" name="nik" id="e_nik" placeholder="Contoh: 3201xxxxxxxxxxxx">
             </div>
             <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" id="e_email" type="email"></div>
+            <div class="fg"><label class="fl"><i class="bi bi-cake2"></i> Tanggal Lahir</label><input class="fc" name="birth_date" id="e_birth_date" type="date"></div>
           </div>
           <div class="form-row">
             <div class="fg">
@@ -1639,6 +1641,7 @@ function editCust(idx) {
   if (document.getElementById('e_nik')) document.getElementById('e_nik').value=c.nik||'';
   document.getElementById('e_phone').value=c.phone||'';
   document.getElementById('e_email').value=c.email||'';
+  document.getElementById('e_birth_date').value=c.birth_date||'';
   document.getElementById('e_address').value=c.address||'';
   document.getElementById('e_package').value=c.package_id||'';
   document.getElementById('e_router_id').value=c.router_id||'';
