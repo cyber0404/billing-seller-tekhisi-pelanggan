@@ -249,22 +249,23 @@ class MorningBriefingService {
   }
 
   /**
-   * Mengirim briefing pagi ke Telegram Admin secara otomatis
+   * Mengirim briefing pagi ke WhatsApp Admin saja
    */
   async sendMorningBriefing() {
     try {
       logger.info('[MorningBriefing] Mempersiapkan Morning Executive Briefing...');
       const msg = await this.getFormattedBriefing();
 
-      const { sendAdminMessage } = require('./telegramBot');
-      if (typeof sendAdminMessage === 'function') {
-        const ok = await sendAdminMessage(msg);
-        if (ok) {
-          logger.info('[MorningBriefing] Berhasil mengirim Morning Executive Briefing ke Telegram Admin.');
-        } else {
-          logger.warn('[MorningBriefing] Gagal mengirim briefing ke Telegram Admin.');
-        }
+      const admins = getSetting('whatsapp_admin_numbers', []);
+      const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
+      const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
+      const { sendWhatsAppMessage } = require('./whatsappService');
+      let sent = 0;
+      for (const phone of targets) {
+        try { await sendWhatsAppMessage(phone, msg); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); }
       }
+      if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
+      else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
 
       // Bunyikan Soundbox Kasir (opsional)
       try {
@@ -272,7 +273,7 @@ class MorningBriefingService {
         soundboxSvc.queueSoundboxEvent({
           type: 'morning_briefing',
           title: 'Morning Briefing',
-          speechText: 'Selamat pagi Admin GobesNet. Laporan eksekutif pagi telah dikirim ke Telegram Anda.',
+          speechText: 'Selamat pagi Admin GobesNet. Laporan eksekutif pagi telah dikirim ke WhatsApp Anda.',
           amount: 0,
           customerName: 'System'
         });
