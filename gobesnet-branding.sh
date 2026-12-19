@@ -125,3 +125,12 @@ if p.exists():
 """
   p.write_text(s.replace(old,new))
 PY
+# Ikon PWA permanen logo Gobes Net (bukan huruf A)
+python3 - <<'PY'
+import pathlib,json
+p=pathlib.Path("public/manifest.webmanifest")
+if p.exists():
+ d=json.loads(p.read_text()); d["name"]="Portal Pelanggan Gobes Net"; d["short_name"]="Gobes Net"
+ d["icons"]=[{"src":"/img/pwa-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"/img/pwa-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+ p.write_text(json.dumps(d,indent=2)+"\n")
+PY

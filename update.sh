@@ -21,10 +21,10 @@ fi
 BRANCH="${GITHUB_UPDATE_BRANCH:-main}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="backups/update-manual-$STAMP"
-PROTECTED_ITEMS=(settings.json .env database data auth_info_baileys)
+PROTECTED_ITEMS=(settings.json .env database data auth_info_baileys public/uploads)
 mkdir -p "$BACKUP"
 for item in "${PROTECTED_ITEMS[@]}"; do
-  [ -e "$item" ] && cp -a "$item" "$BACKUP/" || true
+  if [ -e "$item" ]; then mkdir -p "$BACKUP/$(dirname "$item")"; cp -a "$item" "$BACKUP/$item"; fi
 done
 echo "Backup pra-update: $BACKUP"
 
