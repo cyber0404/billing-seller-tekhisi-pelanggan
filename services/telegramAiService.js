@@ -21,14 +21,10 @@ function loadKnowledgeBase() {
 
   try {
     const docPath = path.join(__dirname, '../FITUR_APLIKASI_LENGKAP.md');
-    const masjidDocPath = path.join(__dirname, '../FITUR_MASJIDKU_TV.md');
     let combinedDoc = '';
 
     if (fs.existsSync(docPath)) {
       combinedDoc += fs.readFileSync(docPath, 'utf8');
-    }
-    if (fs.existsSync(masjidDocPath)) {
-      combinedDoc += '\n\n' + fs.readFileSync(masjidDocPath, 'utf8');
     }
 
     if (combinedDoc.trim().length > 0) {
@@ -230,9 +226,7 @@ function buildSystemInstruction(isAdmin, customerContext, adminContext, senderNa
   const sapaan = jamWib < 11 ? 'Selamat pagi' : jamWib < 15 ? 'Selamat siang' : jamWib < 19 ? 'Selamat sore' : 'Selamat malam';
 
   if (isAdmin) {
-    return `Anda adalah asisten cerdas, serba tahu, dan handal yang mendampingi Pemilik / Administrator dalam mengelola DUA aplikasi sekaligus:
-1. "GobesNet Billing Management System" (Botlokal)
-2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)
+    return `Anda adalah asisten cerdas, serba tahu, dan handal yang mendampingi Pemilik / Administrator dalam mengelola aplikasi "GobesNet Billing Management System" (Botlokal).
 
 WAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.
 
