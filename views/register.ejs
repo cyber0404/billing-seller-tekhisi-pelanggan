@@ -246,10 +246,15 @@
                   </div>
 
                   <div>
-                    <label class="form-label"><i class="bi bi-envelope me-1"></i>Email (Opsional)</label>
-                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com">
+                    <label class="form-label"><i class="bi bi-envelope me-1"></i>Email</label>
+                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com" required>
                     <div style="font-size: 11px; color: #6c757d; margin-top: -10px; margin-bottom: 15px;">Email
                       digunakan untuk pengiriman invoice otomatis.</div>
+                  </div>
+
+                  <div>
+                    <label class="form-label"><i class="bi bi-cake2 me-1"></i>Tanggal Lahir</label>
+                    <input type="date" class="form-control" name="birth_date" required>
                   </div>
 
                   <div>
@@ -259,7 +264,7 @@
                   </div>
 
                   <div>
-                    <label class="form-label"><i class="bi bi-map me-1"></i>Lokasi di Peta (Opsional)</label>
+                    <label class="form-label"><i class="bi bi-map me-1"></i>Lokasi di Peta</label>
                     <div class="d-flex gap-2">
                       <button type="button" class="btn btn-outline-secondary w-100" style="border-radius:12px" onclick="openPicker()">
                         <i class="bi bi-geo-alt-fill me-1"></i>Pilih di Peta
