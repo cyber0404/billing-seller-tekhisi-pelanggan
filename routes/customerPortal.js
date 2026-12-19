@@ -1674,6 +1674,20 @@ router.use((req, res, next) => {
   next();
 });
 
+
+router.post('/birth-date', (req, res) => {
+  const loginId = req.session && req.session.phone;
+  if (!loginId) return res.redirect('/customer/login');
+  const profile = findCustomerProfileByLoginId(loginId);
+  const birth_date = String(req.body.birth_date || '').trim();
+  const bd = new Date(birth_date + 'T00:00:00');
+  const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
+  if (profile && birth_date && !isNaN(bd) && age >= 5 && age <= 120) {
+    require('../config/database').prepare('UPDATE customers SET birth_date=? WHERE id=?').run(birth_date, profile.id);
+  }
+  return res.redirect('/customer/dashboard');
+});
+
 router.get('/dashboard', async (req, res) => {
   // Debug logging
   logger.info(`[Dashboard] Session ID: ${req.sessionID}, Phone: ${req.session?.phone || 'TIDAK ADA'}, PPPoE: ${req.session?.pppoe_username || 'TIDAK ADA'}`);
