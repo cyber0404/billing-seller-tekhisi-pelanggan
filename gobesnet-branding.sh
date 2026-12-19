@@ -134,3 +134,23 @@ if p.exists():
  d["icons"]=[{"src":"/img/pwa-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"/img/pwa-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
  p.write_text(json.dumps(d,indent=2)+"\n")
 PY
+# Voice AI cepat + sapaan sesuai jam WIB permanen (idempoten)
+python3 - <<'PY'
+import pathlib
+p=pathlib.Path("services/telegramAiService.js")
+if p.exists():
+ s=p.read_text()
+ s=s.replace("const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];","const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];")
+ s=s.replace("getSetting('gemini_model', 'gemini-2.5-flash')","getSetting('gemini_model', 'gemini-3.1-flash-lite')")
+ s=s.replace("maxOutputTokens: 1024","maxOutputTokens: 512")
+ s=s.replace("timeout: 25000","timeout: 12000")
+ if "WAKTU SEKARANG:" not in s:
+  s=s.replace("  const knowledge = loadKnowledgeBase();\n","  const knowledge = loadKnowledgeBase();\n  const jamWib = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta', hour: 'numeric', hour12: false }));\n  const sapaan = jamWib < 11 ? 'Selamat pagi' : jamWib < 15 ? 'Selamat siang' : jamWib < 19 ? 'Selamat sore' : 'Selamat malam';\n",1)
+  s=s.replace('2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)\n','2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)\n\nWAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.\n',1)
+ p.write_text(s)
+p=pathlib.Path("views/admin/voice_assistant.ejs")
+if p.exists():
+ s=p.read_text()
+ s=s.replace("  function sendVoiceQuestion(q) {\n    if (!isInCall) {\n      startCall();\n    }\n    handleUserSpoken(q);","  function sendVoiceQuestion(q) {\n    handleUserSpoken(q);")
+ p.write_text(s)
+PY
