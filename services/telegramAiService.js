@@ -226,11 +226,15 @@ async function getAdminGlobalContext(userQuestion) {
  */
 function buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource = "") {
   const knowledge = loadKnowledgeBase();
+  const jamWib = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta', hour: 'numeric', hour12: false }));
+  const sapaan = jamWib < 11 ? 'Selamat pagi' : jamWib < 15 ? 'Selamat siang' : jamWib < 19 ? 'Selamat sore' : 'Selamat malam';
 
   if (isAdmin) {
     return `Anda adalah asisten cerdas, serba tahu, dan handal yang mendampingi Pemilik / Administrator dalam mengelola DUA aplikasi sekaligus:
 1. "GobesNet Billing Management System" (Botlokal)
 2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)
+
+WAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.
 
 PEDOMAN UTAMA & ATURAN JAWABAN:
 1. TANPA BASA-BASI / TANPA DISCLAIMER KAKU:
@@ -365,8 +369,8 @@ function convertGeminiToolsToOpenAI(declarations) {
  * Panggil Google Gemini API
  */
 async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', customerContext = null, isAdmin = false, adminContext = null, contextSource = "") {
-  const models = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
-  const preferredModel = getSetting('gemini_model', 'gemini-3.5-flash');
+  const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];
+  const preferredModel = getSetting('gemini_model', 'gemini-3.1-flash-lite');
   const modelList = [preferredModel, ...models.filter(m => m !== preferredModel)];
   const systemInstruction = buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource);
 
@@ -388,7 +392,7 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
         ],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 1024
+          maxOutputTokens: 512
         }
       };
 
@@ -402,7 +406,7 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
 
       const response = await axios.post(url, payload, {
         headers: { 'Content-Type': 'application/json' },
-        timeout: 25000
+        timeout: 12000
       });
 
       const candidate = response.data?.candidates?.[0];
