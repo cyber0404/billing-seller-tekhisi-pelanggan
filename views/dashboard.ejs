@@ -849,7 +849,15 @@
         </div>
 
         <!-- RE-SYNC / ONU POLL BUTTON -->
-        <div id="deviceSyncPanel" data-sync-in-progress="<%= customer.syncInProgress ? 'true' : 'false' %>">
+        <% if (profile && !profile.birth_date) { %>
+<div style="margin:16px;padding:16px;border-radius:16px;background:#fff7ed;border:2px solid #fb923c;color:#7c2d12">
+<b>🎂 Lengkapi Tanggal Lahir</b><br>Supaya Gobes Net bisa mengirim ucapan ulang tahun untuk Anda.
+<form method="POST" action="/customer/birth-date" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<input type="date" name="birth_date" required style="padding:10px;border-radius:10px;border:1px solid #ccc">
+<button type="submit" style="padding:10px 18px;border:0;border-radius:10px;background:#ea580c;color:#fff;font-weight:700">Simpan</button>
+</form></div>
+<% } %>
+<div id="deviceSyncPanel" data-sync-in-progress="<%= customer.syncInProgress ? 'true' : 'false' %>">
           <button type="button" id="btnDeviceRefresh" class="btn btn-outline-light btn-sm fw-bold px-3 py-2" style="border-radius:12px; border-color:rgba(99,102,241,0.4); background:rgba(15,23,42,0.6);">
             <i class="bi bi-arrow-repeat me-1"></i> Poll ONU Sekarang
           </button>
