@@ -524,8 +524,19 @@ function scheduleAutoBackup() {
           const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), 'auth_info_baileys', path.join('public','uploads')].filter(x => fs.existsSync(path.join(projectRoot, x)));
           execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
           const { sendAdminDocument } = require('./telegramBot');
-          const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
-          if (!sent) throw new Error('Telegram tidak terkirim');
+          const size = fs.statSync(tarPath).size;
+          if (size <= 45 * 1024 * 1024) {
+            const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
+            if (!sent) throw new Error('Telegram tidak terkirim');
+          } else {
+            execFileSync('split', ['-b', '45M', '-d', '-a', '3', tarPath, tarPath + '.part-']);
+            const parts = fs.readdirSync(backupDir).filter(f => f.startsWith(tarName + '.part-')).sort();
+            for (let i = 0; i < parts.length; i++) {
+              const sent = await sendAdminDocument(path.join(backupDir, parts[i]), `💾 Backup Gobes Net bagian ${i + 1}/${parts.length}: ${parts[i]}`);
+              if (!sent) throw new Error('Telegram tidak terkirim bagian ' + (i + 1));
+              fs.unlinkSync(path.join(backupDir, parts[i]));
+            }
+          }
         } catch (e) {
           logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
           try { const { sendAdminMessage } = require('./telegramBot'); await sendAdminMessage(`🚨 Backup Gobes Net gagal dikirim ke Telegram: ${e.message}`); } catch (_) {}
