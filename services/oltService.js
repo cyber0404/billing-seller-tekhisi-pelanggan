@@ -2090,10 +2090,14 @@ async function getOltStats(id, full = false) {
   const cached = statsCache.get(cacheKey);
   const cacheDuration = full ? 120000 : 10000; // 120s cache for full table, 10s for summary
 
-  if (cached && (now - cached.timestamp < cacheDuration)) {
-    logger.info(`[oltService] Returning cached stats for OLT ${id} (full: ${full})`);
+  if (cached && (now - cached.timestamp < cacheDuration)) return cached.data;
+  if (cached && !pendingPromises.has(cacheKey)) {
+    // Stale-while-revalidate: tampilkan data terakhir seketika, refresh di latar
+    const bg = (async () => { try { const r = await getOltStatsInternal(id, full); if (r && !r.error) statsCache.set(cacheKey, { data: r, timestamp: Date.now() }); } catch (_) {} finally { pendingPromises.delete(cacheKey); } })();
+    pendingPromises.set(cacheKey, bg);
     return cached.data;
   }
+  if (cached) return cached.data;
 
   if (pendingPromises.has(cacheKey)) {
     logger.info(`[oltService] Coalescing concurrent stats request for OLT ${id} (full: ${full})`);

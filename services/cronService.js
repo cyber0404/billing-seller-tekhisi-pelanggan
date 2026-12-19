@@ -760,7 +760,7 @@ function startCronJobs() {
   });
 
   // 12. Morning Executive Briefing - Laporan Pagi Otomatis (Setiap Hari Pukul 07:30 WIB)
-  scheduleJob('30 7 * * *', async () => {
+  ['30 7 * * *','0 17 * * *'].forEach(expr => scheduleJob(expr, async () => {
     try {
       const isEnabled = getSetting('morning_briefing_enabled', true);
       if (isEnabled !== false && isEnabled !== 'false') {
@@ -770,7 +770,7 @@ function startCronJobs() {
     } catch (e) {
       logger.error(`[CRON-MORNING-BRIEFING] Error: ${e.message}`);
     }
-  });
+  }));
 
   // 13. Daily Database Maintenance & Pruning (Setiap Hari Pukul 03:30 WIB)
   scheduleJob('30 3 * * *', () => {

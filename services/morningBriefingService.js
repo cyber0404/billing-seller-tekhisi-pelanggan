@@ -27,7 +27,7 @@ class MorningBriefingService {
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
       network: { activePppoe: 0, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [] },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
-      tickets: { openCount: 0, sampleTickets: [] }
+      tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
 
     // 1. KEUANGAN & INVOICE
@@ -173,6 +173,24 @@ class MorningBriefingService {
       metrics.tickets.sampleTickets = openTix;
     } catch (_) {}
 
+    try {
+      const c = db.prepare(`SELECT COUNT(*) total, SUM(status='active') active, SUM(status='suspended') suspended FROM customers`).get();
+      if (c) metrics.customers = { total: c.total||0, active: c.active||0, suspended: c.suspended||0 };
+      const t = db.prepare(`SELECT COUNT(*) count FROM tickets WHERE status IN ('closed','resolved','done') AND date(updated_at)=date('now','-1 day','localtime')`).get();
+      metrics.tickets.closedYesterday = t ? t.count : 0;
+      const nc = db.prepare(`SELECT COUNT(*) count FROM customers WHERE date(created_at)=date('now','-1 day','localtime')`).get(); metrics.newYesterday = nc ? nc.count : 0;
+    } catch (_) {}
+    try {
+      const oltSvc = require('./oltService');
+      const all = await Promise.race([oltSvc.getAllOltsStats(true), new Promise(r=>setTimeout(()=>r(null),8000))]);
+      if (all && all[0]) { const o=all[0]; const pon={}; (o.onus||[]).forEach(u=>{const k=u.pon_port||u.port||'?'; pon[k]=(pon[k]||0)+(u.status==='online'||u.online?1:0)}); metrics.olt={total:o.onus_total,online:o.onus_online,offline:o.onus_offline,weak:o.onus_weak,pon}; }
+    } catch (_) {}
+    try {
+      const os = require('os'); const fs = require('fs');
+      metrics.system.cpuLoad = os.loadavg()[0].toFixed(2);
+      metrics.system.ramUsed = Math.round((1 - os.freemem()/os.totalmem())*100) + '%';
+      const st = fs.statfsSync('/'); metrics.system.diskUsed = Math.round((1 - st.bavail/st.blocks)*100) + '%';
+    } catch (_) {}
     return metrics;
   }
 
@@ -180,63 +198,23 @@ class MorningBriefingService {
    * Format metrik menjadi pesan Markdown Telegram yang rapi dan elegan
    */
   formatBriefingMessage(m) {
-    const formatRp = (num) => 'Rp ' + Number(num || 0).toLocaleString('id-ID');
-
     const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
     const now = new Date();
     const dateStr = now.toLocaleDateString('id-ID', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const timeStr = now.toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-
-    let msg = `☀️ *MORNING EXECUTIVE BRIEFING — GOBESNET*\n`;
-    msg += `📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n\n`;
-
-    // 1. KEUANGAN
-    msg += `💰 *KEUANGAN & OMZET:*\n`;
-    msg += `• Pemasukan Kemarin: *${formatRp(m.invoices.yesterday.total)}* (${m.invoices.yesterday.count} tagihan lunas)\n`;
-    msg += `• Pemasukan Bulan Berjalan: *${formatRp(m.invoices.thisMonth.total)}* (${m.invoices.thisMonth.count} tagihan)\n`;
-    if (m.vouchers.yesterday.count > 0 || m.vouchers.thisMonth.count > 0) {
-      msg += `• Penjualan Hotspot Kemarin: *${formatRp(m.vouchers.yesterday.total)}* (${m.vouchers.yesterday.count} voucher)\n`;
-    }
-    msg += `• Tagihan Belum Terbayar: *${m.invoices.unpaid.count} Pelanggan* (${formatRp(m.invoices.unpaid.total)})\n\n`;
-
-    // 2. KESEHATAN JARINGAN & ONT
-    msg += `📡 *KESEHATAN JARINGAN & ONT:*\n`;
-    msg += `• Sesi PPPoE Online: *${m.network.activePppoe} Pelanggan Aktif*\n`;
-    msg += `• Status ONT TR-069: *${m.network.onlineAcs} Online* / ${m.network.totalAcs} Total Perangkat\n`;
-    if (m.network.criticalOptical.length > 0) {
-      msg += `• ⚠️ *Redaman Optik Kritis (≥ -27 dBm / LOS):* *${m.network.criticalOptical.length} Perangkat*\n`;
-      m.network.criticalOptical.slice(0, 4).forEach((dev, idx) => {
-        const rxLabel = dev.rx === 'LOS' ? '🔴 LOS' : `⚠️ ${dev.rx} dBm`;
-        msg += `  ${idx + 1}. *${dev.customer}* (${dev.sn}): *${rxLabel}* [ODP: ${dev.odp}]\n`;
-      });
-      if (m.network.criticalOptical.length > 4) {
-        msg += `  _...dan ${m.network.criticalOptical.length - 4} perangkat lainnya._\n`;
-      }
-    } else {
-      msg += `• Redaman Optik: *✅ Semua normal (< -27 dBm)*\n`;
-    }
-    msg += `\n`;
-
-    // 3. KEAMANAN & PENGAMANAN BRUTE FORCE
-    msg += `🛡️ *KEAMANAN SISTEM:*\n`;
-    msg += `• Auto-Block Brute Force: *${m.security.autoBlock ? '🟢 AKTIF' : '🔴 NONAKTIF (Hanya Notif)'}*\n`;
-    msg += `• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
-    msg += `• Serangan Ditangkal (24 Jam): *${m.security.attacksLast24h} kali*\n\n`;
-
-    // 4. TIKET & TUGAS LAPANGAN
-    msg += `🎫 *TIKET & GANGGUAN:*\n`;
-    if (m.tickets.openCount > 0) {
-      msg += `• Tiket Aktif/Pending: *${m.tickets.openCount} Tiket*\n`;
-      m.tickets.sampleTickets.slice(0, 3).forEach((t, idx) => {
-        msg += `  ${idx + 1}. [${t.status.toUpperCase()}] *${t.customer_name}*: ${t.subject}\n`;
-      });
-    } else {
-      msg += `• Tiket Aktif: *✅ Nihil (Tidak ada komplain terbuka)*\n`;
-    }
-
-    msg += `\n══════════════════════════════\n`;
-    msg += `_💡 Semoga hari ini penuh berkah dan jaringan selalu lancar! Anda bisa membalas chat ini untuk perintah langsung apa pun._`;
-
+    const problem = (m.network.offlineAcs > 0) || (m.network.criticalOptical.length > 0) || (m.olt && m.olt.offline > 0);
+    const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
+    let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
+    msg += `📡 *JARINGAN*\n• PPPoE Online: *${m.network.activePppoe} pelanggan*\n• ONT Online: *${m.network.onlineAcs} / ${m.network.totalAcs}*\n`;
+    if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah: *${m.olt.weak}*\n`;
+    msg += `• RX Kritis/LOS: *${m.network.criticalOptical.length}*\n`;
+    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer} (${d.sn}): ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'} [ODP: ${d.odp}]\n`; });
+    msg += `\n👥 *PELANGGAN*\n• Total: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
+    msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
+    m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject}\n`; });
+    msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
+    msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif' : '• Pantau jaringan, tidak ada tiket aktif'}\n${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
+    msg += `\n══════════════════════════════\n_Semoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏_`;
     return msg;
   }
 
@@ -249,7 +227,7 @@ class MorningBriefingService {
   }
 
   /**
-   * Mengirim briefing pagi ke WhatsApp Admin saja
+   * Mengirim briefing pagi ke Telegram Admin secara otomatis
    */
   async sendMorningBriefing() {
     try {
@@ -261,9 +239,7 @@ class MorningBriefingService {
       const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
       const { sendWhatsAppMessage } = require('./whatsappService');
       let sent = 0;
-      for (const phone of targets) {
-        try { await sendWhatsAppMessage(phone, msg); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); }
-      }
+      for (const phone of targets) { try { await sendWhatsAppMessage(phone, msg); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); } }
       if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
       else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
 
