@@ -518,11 +518,18 @@ function scheduleAutoBackup() {
         logger.info('[Backup] Scheduled backup completed successfully: ' + result.fileName);
         checkBackupCapacity(500);
         try {
+          const { execFileSync } = require('child_process');
+          const tarName = `gobesnet-backup-${getBackupTimestamp()}.tar.gz`;
+          const tarPath = path.join(backupDir, tarName);
+          const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), 'auth_info_baileys', path.join('public','uploads')].filter(x => fs.existsSync(path.join(projectRoot, x)));
+          execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
           const { sendAdminDocument } = require('./telegramBot');
-          for (const f of [result.database && result.database.fileName, result.settings && result.settings.fileName].filter(Boolean)) {
-            await sendAdminDocument(path.join(backupDir, f), `💾 Backup Gobes Net ${f}`);
-          }
-        } catch (e) { logger.warn('[Backup] Gagal kirim Telegram: ' + e.message); }
+          const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
+          if (!sent) throw new Error('Telegram tidak terkirim');
+        } catch (e) {
+          logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
+          try { const { sendAdminMessage } = require('./telegramBot'); await sendAdminMessage(`🚨 Backup Gobes Net gagal dikirim ke Telegram: ${e.message}`); } catch (_) {}
+        }
       } else {
         logger.error('[Backup] Scheduled backup failed: ' + result.error);
       }
