@@ -82,3 +82,24 @@ if p.exists():
 '''
   p.write_text(s.replace("</head>",block+"</head>",1))
 PY
+# Morning Briefing ke WhatsApp admin saja (idempoten)
+python3 - <<'PY'
+import pathlib
+p=pathlib.Path("services/morningBriefingService.js")
+if p.exists():
+ s=p.read_text()
+ if "sendAdminMessage" in s:
+  start=s.index("      const { sendAdminMessage }")
+  end=s.index("      // Bunyikan Soundbox",start)
+  new="""      const admins = getSetting('whatsapp_admin_numbers', []);
+      const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\\s]+/)).filter(Boolean);
+      const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
+      const { sendWhatsAppMessage } = require('./whatsappService');
+      let sent = 0;
+      for (const phone of targets) { try { await sendWhatsAppMessage(phone, msg); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); } }
+      if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
+      else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
+
+"""
+  p.write_text((s[:start]+new+s[end:]).replace("telah dikirim ke Telegram Anda","telah dikirim ke WhatsApp Anda"))
+PY
