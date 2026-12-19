@@ -1393,18 +1393,23 @@ router.get('/register', (req, res) => {
 router.post('/register', async (req, res) => {
   const settings = getSettingsWithCache();
   const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  const { name, phone, email, address, package_id, lat, lng } = req.body;
+  const { name, phone, email, birth_date, address, package_id, lat, lng } = req.body;
 
   try {
-    if (!name || !phone || !address || !package_id) {
-      throw new Error('Semua field wajib diisi.');
+    if (!String(name||'').trim() || !String(phone||'').trim() || !String(email||'').trim() || !birth_date || !String(address||'').trim() || !package_id || !String(lat||'').trim() || !String(lng||'').trim()) {
+      throw new Error('Semua kolom wajib diisi dengan benar, termasuk email, tanggal lahir, dan lokasi di peta.');
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) throw new Error('Email tidak valid.');
+    const bd = new Date(birth_date + 'T00:00:00');
+    const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
+    if (isNaN(bd) || age < 5 || age > 120) throw new Error('Tanggal lahir tidak valid.');
 
     // Buat pelanggan dengan status inactive (menunggu survei/pemasangan)
     customerSvc.createCustomer({
       name,
       phone,
       email,
+      birth_date,
       address,
       package_id,
       lat: String(lat || '').trim(),
