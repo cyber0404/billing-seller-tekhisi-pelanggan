@@ -1421,11 +1421,26 @@ async function sendAdminMessage(text, options = {}) {
   }
 }
 
+
+async function sendAdminDocument(filePath, caption = '') {
+  try {
+    const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '');
+    const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+    if (!targets.length) return false;
+    let activeBot = bot;
+    if (!activeBot) { const token = getSetting('telegram_bot_token', ''); if (token) activeBot = new TelegramBot(token, { request: { family: 4 } }); }
+    if (!activeBot) return false;
+    for (const t of targets) await activeBot.sendDocument(t, filePath, { caption });
+    return true;
+  } catch (err) { logger.warn('[TelegramBot] sendAdminDocument error: ' + err.message); return false; }
+}
+
 // Export for manual re-init from settings & external triggers
 module.exports = {
   initTelegram,
   sendAdminVoiceNotification,
   sendAdminMessage,
+  sendAdminDocument,
   generateTtsAudio,
   terbilang
 };

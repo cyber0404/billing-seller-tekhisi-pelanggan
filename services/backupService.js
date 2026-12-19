@@ -516,7 +516,13 @@ function scheduleAutoBackup() {
       const result = await backupAll();
       if (result.success) {
         logger.info('[Backup] Scheduled backup completed successfully: ' + result.fileName);
-        checkBackupCapacity(500); // otomatis jaga kapasitas di bawah 500MB
+        checkBackupCapacity(500);
+        try {
+          const { sendAdminDocument } = require('./telegramBot');
+          for (const f of [result.database && result.database.fileName, result.settings && result.settings.fileName].filter(Boolean)) {
+            await sendAdminDocument(path.join(backupDir, f), `💾 Backup Gobes Net ${f}`);
+          }
+        } catch (e) { logger.warn('[Backup] Gagal kirim Telegram: ' + e.message); }
       } else {
         logger.error('[Backup] Scheduled backup failed: ' + result.error);
       }
