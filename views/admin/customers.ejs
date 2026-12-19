@@ -187,6 +187,7 @@
                   <%= c.name %>
                   <i class="bi bi-info-circle-fill" style="font-size:12px;opacity:0.75;"></i>
                 </a>
+                <% if (!c.birth_date) { %><div style="font-size:11px;font-weight:700;color:#ea580c">🎂 Tanggal lahir belum lengkap</div><% } %>
                 <div style="font-size:11px;font-weight:700;color:#10b981;margin-top:2px;display:flex;align-items:center;gap:4px;" title="Saldo Dompet Pelanggan">
                   <i class="bi bi-wallet2"></i> Rp <%= Number(c.balance || 0).toLocaleString('id-ID') %>
                 </div>
