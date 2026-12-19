@@ -144,9 +144,13 @@ if p.exists():
  s=s.replace("getSetting('gemini_model', 'gemini-2.5-flash')","getSetting('gemini_model', 'gemini-3.1-flash-lite')")
  s=s.replace("maxOutputTokens: 1024","maxOutputTokens: 512")
  s=s.replace("timeout: 25000","timeout: 12000")
+ import re as _re
+ s=_re.sub(r'.*(?:Masjid|Mesjid)KU.*\n','',s)
+ s=_re.sub(r'.*masjidDocPath.*\n','',s)
+ s=s.replace('mengelola DUA aplikasi sekaligus:\n1. "GobesNet Billing Management System" (Botlokal)\n','mengelola aplikasi "GobesNet Billing Management System" (Botlokal).\n',1)
  if "WAKTU SEKARANG:" not in s:
   s=s.replace("  const knowledge = loadKnowledgeBase();\n","  const knowledge = loadKnowledgeBase();\n  const jamWib = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta', hour: 'numeric', hour12: false }));\n  const sapaan = jamWib < 11 ? 'Selamat pagi' : jamWib < 15 ? 'Selamat siang' : jamWib < 19 ? 'Selamat sore' : 'Selamat malam';\n",1)
-  s=s.replace('2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)\n','2. "MasjidKU TV" (Smart Digital Signage & Jadwal Sholat Android TV / STB, Web Remote port 8080)\n\nWAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.\n',1)
+  s=s.replace('Botlokal).\n','Botlokal).\n\nWAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.\n',1)
  p.write_text(s)
 p=pathlib.Path("views/admin/voice_assistant.ejs")
 if p.exists():
