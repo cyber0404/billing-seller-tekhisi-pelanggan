@@ -779,7 +779,9 @@ function startCronJobs() {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
       const mmdd = today.slice(5);
       const year = today.slice(0,4);
-      const rows = db.prepare("SELECT id,name,phone,birth_date FROM customers WHERE substr(birth_date,6,5)=? AND phone<>'' AND status='active'").all(mmdd);
+      const mmdds = [mmdd];
+      if (mmdd === '02-28' && new Date(Number(year),1,29).getMonth() !== 1) mmdds.push('02-29');
+      const rows = db.prepare(`SELECT id,name,phone,birth_date FROM customers WHERE substr(birth_date,6,5) IN (${mmdds.map(()=>'?').join(',')}) AND phone<>'' AND status='active'`).all(...mmdds);
       const waSvc = require('./whatsappService');
       for (const c of rows) {
         const key = `birthday_${c.id}_${year}`;
@@ -787,8 +789,8 @@ function startCronJobs() {
         if (done) continue;
         const age = Number(year) - Number(String(c.birth_date).slice(0,4));
         const msg = `🎂 *Selamat Ulang Tahun, ${c.name}!*\n\nKeluarga besar Gobes Net mengucapkan selamat ulang tahun yang ke-${age}. Semoga panjang umur, sehat selalu, rezeki lancar, dan semua harapan baik terkabul. 🙏\n\nTerima kasih sudah menjadi pelanggan setia Gobes Net.`;
-        await waSvc.sendWhatsAppMessage(c.phone, msg);
-        db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
+        const ok = await waSvc.sendWhatsAppMessage(c.phone, msg);
+        if (ok) db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
       }
     } catch (e) { logger.error('[CRON-BIRTHDAY] ' + e.message); }
   });
