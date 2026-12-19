@@ -772,6 +772,27 @@ function startCronJobs() {
     }
   }));
 
+
+  // Ucapan ulang tahun pelanggan jam 07.00, sekali setahun
+  scheduleJob('0 7 * * *', async () => {
+    try {
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      const mmdd = today.slice(5);
+      const year = today.slice(0,4);
+      const rows = db.prepare("SELECT id,name,phone,birth_date FROM customers WHERE substr(birth_date,6,5)=? AND phone<>'' AND status='active'").all(mmdd);
+      const waSvc = require('./whatsappService');
+      for (const c of rows) {
+        const key = `birthday_${c.id}_${year}`;
+        const done = db.prepare("SELECT value FROM app_settings WHERE key=?").get(key);
+        if (done) continue;
+        const age = Number(year) - Number(String(c.birth_date).slice(0,4));
+        const msg = `🎂 *Selamat Ulang Tahun, ${c.name}!*\n\nKeluarga besar Gobes Net mengucapkan selamat ulang tahun yang ke-${age}. Semoga panjang umur, sehat selalu, rezeki lancar, dan semua harapan baik terkabul. 🙏\n\nTerima kasih sudah menjadi pelanggan setia Gobes Net.`;
+        await waSvc.sendWhatsAppMessage(c.phone, msg);
+        db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
+      }
+    } catch (e) { logger.error('[CRON-BIRTHDAY] ' + e.message); }
+  });
+
   // 13. Daily Database Maintenance & Pruning (Setiap Hari Pukul 03:30 WIB)
   scheduleJob('30 3 * * *', () => {
     try {

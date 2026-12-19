@@ -179,6 +179,7 @@ class MorningBriefingService {
       const t = db.prepare(`SELECT COUNT(*) count FROM tickets WHERE status IN ('closed','resolved','done') AND date(updated_at)=date('now','-1 day','localtime')`).get();
       metrics.tickets.closedYesterday = t ? t.count : 0;
       const nc = db.prepare(`SELECT COUNT(*) count FROM customers WHERE date(created_at)=date('now','-1 day','localtime')`).get(); metrics.newYesterday = nc ? nc.count : 0;
+      try { const mmdd = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'}).slice(5); metrics.birthdays = db.prepare("SELECT name,birth_date FROM customers WHERE substr(birth_date,6,5)=? AND status='active'").all(mmdd); } catch(e) { metrics.birthdays = []; }
     } catch (_) {}
     try {
       const oltSvc = require('./oltService');
@@ -213,6 +214,7 @@ class MorningBriefingService {
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
     m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject}\n`; });
     msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
+    if (m.birthdays && m.birthdays.length) { msg += `\n🎂 *ULANG TAHUN HARI INI*\n`; m.birthdays.forEach(c=>{ msg += `• ${c.name}\n`; }); }
     msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif' : '• Pantau jaringan, tidak ada tiket aktif'}\n${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
     msg += `\n══════════════════════════════\n_Semoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏_`;
     return msg;
