@@ -1520,9 +1520,6 @@
 
   // QUICK CHIPS & MANUAL TEXT
   function sendVoiceQuestion(q) {
-    if (!isInCall) {
-      startCall();
-    }
     handleUserSpoken(q);
   }
 
