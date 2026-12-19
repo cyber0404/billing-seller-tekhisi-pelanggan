@@ -103,3 +103,25 @@ if p.exists():
 """
   p.write_text((s[:start]+new+s[end:]).replace("telah dikirim ke Telegram Anda","telah dikirim ke WhatsApp Anda"))
 PY
+# Manajemen OLT cepat: stale-while-revalidate (idempoten)
+python3 - <<'PY'
+import pathlib
+p=pathlib.Path("services/oltService.js")
+if p.exists():
+ s=p.read_text()
+ old="""  if (cached && (now - cached.timestamp < cacheDuration)) {
+    logger.info(`[oltService] Returning cached stats for OLT ${id} (full: ${full})`);
+    return cached.data;
+  }
+"""
+ if old in s:
+  new="""  if (cached && (now - cached.timestamp < cacheDuration)) return cached.data;
+  if (cached && !pendingPromises.has(cacheKey)) {
+    const bg = (async () => { try { const r = await getOltStatsInternal(id, full); if (r && !r.error) statsCache.set(cacheKey, { data: r, timestamp: Date.now() }); } catch (_) {} finally { pendingPromises.delete(cacheKey); } })();
+    pendingPromises.set(cacheKey, bg);
+    return cached.data;
+  }
+  if (cached) return cached.data;
+"""
+  p.write_text(s.replace(old,new))
+PY
