@@ -738,6 +738,7 @@ try {
 } catch (e) { /* ignore if already exists */ }
 try {
   db.exec("ALTER TABLE customers ADD COLUMN nik TEXT DEFAULT ''");
+try { db.exec("ALTER TABLE customers ADD COLUMN birth_date TEXT DEFAULT ''"); } catch(e) {}
 } catch (e) { /* ignore if already exists */ }
 try {
   db.exec("ALTER TABLE customers ADD COLUMN collector_id INTEGER REFERENCES collectors(id) ON DELETE SET NULL");
