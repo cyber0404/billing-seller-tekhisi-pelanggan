@@ -12,8 +12,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="apple-touch-icon" href="/img/logo.png">
-  <link rel="icon" href="/img/logo.png">
+  <link rel="apple-touch-icon" href="/img/pwa-512.png?v=gn20261220">
+  <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <script>
     // Tema portal: Gelap navy premium (bawaan pilihan Imam) / Terang krem / Redup, tersimpan di perangkat.
     (function () {
@@ -76,18 +76,22 @@
     /* Kepala */
     .topbar{position:sticky;top:0;z-index:60;background:var(--bg);background:color-mix(in srgb,var(--bg) 92%,transparent);
       backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-    .topbar-in{display:flex;align-items:center;gap:12px;min-height:64px}
-    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);min-height:var(--tap)}
-    .brand img{height:40px;width:auto;object-fit:contain}
-    .brand b{font-size:1.12rem;letter-spacing:.2px;white-space:nowrap}
-    .topnav{display:none;gap:2px;margin:0 auto}
-    .topnav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:.94rem;
+    .topbar-in{display:flex;align-items:center;gap:12px;min-height:64px;flex-wrap:nowrap}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);min-height:var(--tap);
+      flex:0 1 auto;min-width:0}
+    .brand img{height:40px;width:auto;object-fit:contain;flex:0 0 auto}
+    .brand b{font-size:1.12rem;letter-spacing:.2px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .topnav{display:none;gap:2px;margin:0 auto;flex:0 1 auto;min-width:0;flex-wrap:nowrap}
+    .topnav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:.94rem;flex:0 0 auto;
       padding:10px 13px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
     .topnav a:hover{background:var(--chip)}
-    .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+    /* Tombol header tidak pernah menyusut/membungkus: brand yang menyusut bila sempit */
+    .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
+    .top-actions>*{flex:0 0 auto;height:var(--tap);white-space:nowrap}
+    .topbar .btn{white-space:nowrap}
     .theme-btn{min-width:var(--tap);min-height:var(--tap);border:1px solid var(--line);background:var(--card);
-      color:var(--ink);border-radius:999px;font-size:1.05rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px}
-    .theme-btn span{font-size:.85rem;font-weight:700}
+      color:var(--ink);border-radius:999px;font-size:1.05rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;white-space:nowrap}
+    .theme-btn span{font-size:.85rem;font-weight:700;white-space:nowrap}
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--tap);
       padding:10px 20px;border-radius:999px;font-weight:700;font-size:.98rem;text-decoration:none;
       border:1px solid transparent;cursor:pointer;font-family:inherit}
@@ -272,7 +276,30 @@
       .customer-public-bottom-nav a.active{color:var(--brand);background:var(--chip)}
       #pwa-install-banner{bottom:calc(84px + env(safe-area-inset-bottom))}
       .brand b{font-size:1rem}
+      .brand img{height:auto;max-height:40px;max-width:42vw}
       .theme-btn span{display:none}.theme-btn{padding:0;width:var(--tap)}
+    }
+    /* Desktop >=992 (termasuk 1366): header kompak satu baris, Cek Tagihan/Masuk Portal/Gelap sejajar utuh.
+       Tanpa batas atas: wrap 1180 lama juga sempit di layar >1366. */
+    @media (min-width:992px){
+      .topbar .wrap{max-width:1320px}
+      .topbar-in{gap:8px}
+      .brand{gap:8px}
+      .brand img{height:32px}
+      .brand b{font-size:.98rem}
+      .topnav{gap:0}
+      .topnav a{padding:8px 8px;font-size:.88rem}
+      .top-actions{gap:6px}
+      .theme-btn{padding:0 11px}
+      .theme-btn span{font-size:.82rem}
+      .top-cta{padding:8px 14px;font-size:.92rem}
+    }
+    @media (min-width:992px) and (max-width:1199.98px){
+      .brand img{height:27px}
+      .brand b{font-size:.92rem}
+      .topnav a{padding:8px 5px;font-size:.82rem}
+      .theme-btn{padding:0 10px}
+      .top-cta{padding:8px 11px;font-size:.88rem}
     }
     @media (min-width:640px){
       .stats{grid-template-columns:repeat(4,1fr)}
@@ -321,7 +348,7 @@
   <header class="topbar">
     <div class="wrap topbar-in">
       <a class="brand" href="/customer/login" aria-label="Beranda portal pelanggan">
-        <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.style.display='none'">
+        <img src="/img/logo.png?v=gn20261220" alt="Logo <%= company %>" onerror="this.style.display='none'">
         <b><%= company %></b>
       </a>
       <nav class="topnav" aria-label="Menu portal">
@@ -365,7 +392,7 @@
         <div class="login-card">
           <div class="login-head">
             <div class="logo-ring">
-              <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.src='/favicon.ico'; this.onerror=null;">
+              <img src="/img/logo.png?v=gn20261220" alt="Logo <%= company %>" onerror="this.src='/favicon.ico'; this.onerror=null;">
             </div>
             <div>
               <h2><%= t('customer.portal_title', 'Portal Pelanggan') %></h2>
@@ -666,7 +693,7 @@
       <div class="foot-grid">
         <div>
           <a class="brand" href="/customer/login" aria-label="Beranda portal pelanggan">
-            <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.style.display='none'">
+            <img src="/img/logo.png?v=gn20261220" alt="Logo <%= company %>" onerror="this.style.display='none'">
             <b><%= company %></b>
           </a>
           <p style="color:var(--muted);max-width:320px">Penyedia layanan internet fiber optic andal dan terpercaya untuk kebutuhan konektivitas digital Anda.</p>
