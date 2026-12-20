@@ -1,0 +1,341 @@
+'use strict';
+/**
+ * Update GobesNet satu tombol.
+ *
+ * Alur: cek manifest di GitHub Imam -> backup file kode yang berubah ->
+ * download ke staging -> verifikasi sha256 + node --check -> pasang atomik ->
+ * helper terpisah restart PM2 -> health check -> rollback otomatis bila gagal.
+ *
+ * Yang TIDAK pernah disentuh: settings.json, .env, database/, data/,
+ * sesi WhatsApp (auth_info_baileys), public/uploads, backups lama.
+ * Manifest hanya boleh menyebut file di PERMANENT_FILES (allowlist di bawah),
+ * jadi manifest yang rusak/berubah tidak bisa menimpa file lain.
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
+
+const DEFAULT_RAW_BASE = 'https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main';
+const MANIFEST_NAME = 'gobesnet-update.json';
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+
+// File kode permanen GobesNet. Tambah file baru di sini + manifest bila perlu.
+const PERMANENT_FILES = [
+  'routes/adminPortal.js',
+  'routes/customerAPI.js',
+  'routes/customerPortal.js',
+  'config/database.js',
+  'services/gobesnetUpdateService.js',
+  'services/gobesnetUpdateHelper.js',
+  'services/techMonitoringService.js',
+  'services/adminNotifyService.js',
+  'services/techWaNotifyService.js',
+  'services/backupService.js',
+  'services/cronService.js',
+  'services/morningBriefingService.js',
+  'services/oltService.js',
+  'services/telegramAiService.js',
+  'services/telegramBot.js',
+  'services/customerService.js',
+  'services/whatsappBot.mjs',
+  'views/admin/update.ejs',
+  'views/admin/customers.ejs',
+  'views/admin/voice_assistant.ejs',
+  'views/dashboard.ejs',
+  'views/register.ejs',
+  'views/login.ejs',
+  'views/login_otp.ejs',
+  'views/privacy.ejs',
+  'views/contact.ejs',
+  'views/public_check_billing.ejs',
+  'views/public_voucher.ejs',
+  'gobesnet-branding.sh',
+  'public/manifest.webmanifest',
+  'public/app-version.json',
+  MANIFEST_NAME
+];
+const ALLOWLIST = new Set(PERMANENT_FILES);
+
+let running = false;
+
+function sha256(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function safeJoin(root, rel) {
+  const target = path.resolve(root, rel);
+  if (target !== root && !target.startsWith(root + path.sep)) {
+    throw new Error('Path tidak aman: ' + rel);
+  }
+  return target;
+}
+
+function validateManifest(manifest) {
+  if (!manifest || typeof manifest !== 'object') throw new Error('Manifest update tidak valid');
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+    throw new Error('Manifest update kosong');
+  }
+  const seen = new Set();
+  for (const entry of manifest.files) {
+    const rel = String(entry && entry.path || '');
+    if (!ALLOWLIST.has(rel)) throw new Error('File di manifest tidak diizinkan: ' + rel);
+    if (seen.has(rel)) throw new Error('File dobel di manifest: ' + rel);
+    seen.add(rel);
+    if (rel !== MANIFEST_NAME) {
+      if (!/^[a-f0-9]{64}$/.test(String(entry.sha256 || ''))) {
+        throw new Error('sha256 tidak valid untuk ' + rel);
+      }
+      const size = Number(entry.size);
+      if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
+        throw new Error('Ukuran tidak valid untuk ' + rel);
+      }
+    }
+  }
+  return {
+    version: String(manifest.version || '-'),
+    notes: String(manifest.notes || ''),
+    files: manifest.files
+  };
+}
+
+async function fetchBuffer(url, fetchImpl, timeoutMs) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  if (typeof doFetch !== 'function') throw new Error('fetch tidak tersedia di Node ini');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 30000);
+  try {
+    const res = await doFetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'GobesNet-Billing-Updater', 'Cache-Control': 'no-cache' }
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' saat mengambil ' + url);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) throw new Error('File kosong dari GitHub: ' + url);
+    if (buf.length > MAX_FILE_BYTES) throw new Error('File terlalu besar: ' + url);
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function readLocalManifest(root) {
+  try {
+    return validateManifest(JSON.parse(fs.readFileSync(path.join(root, MANIFEST_NAME), 'utf8')));
+  } catch (_) {
+    return null;
+  }
+}
+
+function localFileHash(root, rel) {
+  try {
+    return sha256(fs.readFileSync(safeJoin(root, rel)));
+  } catch (_) {
+    return null;
+  }
+}
+
+async function checkForUpdate(opts = {}) {
+  const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
+  const rawBase = String(opts.rawBase || process.env.GOBESNET_GITHUB_RAW_BASE || DEFAULT_RAW_BASE).replace(/\/+$/, '');
+  const manifestBuf = await fetchBuffer(rawBase + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
+  const remote = validateManifest(JSON.parse(manifestBuf.toString('utf8')));
+  const local = readLocalManifest(root);
+  const changed = [];
+  for (const entry of remote.files) {
+    if (entry.path === MANIFEST_NAME) continue;
+    if (localFileHash(root, entry.path) !== entry.sha256) changed.push(entry.path);
+  }
+  return {
+    ok: true,
+    localVersion: local ? local.version : '-',
+    remoteVersion: remote.version,
+    notes: remote.notes,
+    needsUpdate: changed.length > 0,
+    changedFiles: changed,
+    totalFiles: remote.files.length,
+    rawBase,
+    manifest: remote,
+    manifestBuffer: manifestBuf
+  };
+}
+
+function syntaxCheck(filePath) {
+  if (/\.(js|mjs|cjs)$/.test(filePath)) {
+    const r = spawnSync(process.execPath, ['--check', filePath], { encoding: 'utf8', timeout: 30000 });
+    if (r.status !== 0) {
+      throw new Error('node --check gagal untuk ' + path.basename(filePath) + ': ' +
+        String(r.stderr || r.stdout || '').trim().slice(0, 500));
+    }
+  } else if (filePath.endsWith('.json') || filePath.endsWith('.webmanifest')) {
+    JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } else if (filePath.endsWith('.ejs')) {
+    try {
+      const ejs = require('ejs');
+      ejs.compile(fs.readFileSync(filePath, 'utf8'), { filename: filePath });
+    } catch (e) {
+      if (e && e.code !== 'MODULE_NOT_FOUND') throw new Error('Template EJS rusak ' + path.basename(filePath) + ': ' + e.message);
+    }
+  }
+}
+
+function writeResult(root, result) {
+  try {
+    const dir = path.join(root, 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'gobesnet-update-last.json'), JSON.stringify(result, null, 2));
+  } catch (_) {}
+}
+
+function getLastResult(rootDir) {
+  const root = path.resolve(rootDir || path.join(__dirname, '..'));
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, 'backups', 'gobesnet-update-last.json'), 'utf8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+function restoreFromBackup(root, backupDir, installed) {
+  for (const item of installed) {
+    const target = safeJoin(root, item.path);
+    const backup = safeJoin(backupDir, item.path);
+    if (item.existed && fs.existsSync(backup)) {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(backup, target);
+    } else if (!item.existed) {
+      try { fs.unlinkSync(target); } catch (_) {}
+    }
+  }
+}
+
+async function runUpdate(opts = {}) {
+  if (running) throw new Error('Update GobesNet sedang berjalan, tunggu sebentar');
+  running = true;
+  const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupDir = path.join(root, 'backups', 'gobesnet-update-' + stamp);
+  const stagingDir = path.join(backupDir, '.staging');
+  const installed = [];
+  const log = [];
+  try {
+    const check = await checkForUpdate(opts);
+    log.push('Versi server ' + check.localVersion + ' -> GitHub ' + check.remoteVersion);
+    if (!check.needsUpdate) {
+      const result = { ok: true, status: 'latest', version: check.remoteVersion, changedFiles: [], at: new Date().toISOString(), log };
+      writeResult(root, result);
+      return result;
+    }
+
+    fs.mkdirSync(stagingDir, { recursive: true });
+    const toInstall = check.manifest.files.filter((e) => check.changedFiles.includes(e.path));
+    // Manifest dipasang paling akhir.
+    toInstall.push({ path: MANIFEST_NAME });
+
+    // 1) Backup file lama yang akan berubah (hanya file kode di allowlist).
+    for (const entry of toInstall) {
+      const target = safeJoin(root, entry.path);
+      const existed = fs.existsSync(target);
+      if (existed) {
+        const backup = safeJoin(backupDir, entry.path);
+        fs.mkdirSync(path.dirname(backup), { recursive: true });
+        fs.copyFileSync(target, backup);
+      }
+      installed.push({ path: entry.path, existed });
+    }
+    log.push('Backup kode lama: backups/gobesnet-update-' + stamp);
+
+    // 2) Download ke staging + verifikasi hash, ukuran, dan syntax.
+    for (const entry of toInstall) {
+      const buf = entry.path === MANIFEST_NAME
+        ? check.manifestBuffer
+        : await fetchBuffer(check.rawBase + '/' + entry.path, opts.fetchImpl, opts.timeoutMs);
+      if (entry.path !== MANIFEST_NAME) {
+        if (buf.length !== Number(entry.size)) throw new Error('Ukuran tidak cocok: ' + entry.path);
+        if (sha256(buf) !== entry.sha256) throw new Error('sha256 tidak cocok: ' + entry.path);
+      }
+      const staged = safeJoin(stagingDir, entry.path);
+      fs.mkdirSync(path.dirname(staged), { recursive: true });
+      fs.writeFileSync(staged, buf);
+      syntaxCheck(staged);
+      log.push('Terunduh + lolos cek: ' + entry.path);
+    }
+
+    // 3) Pasang atomik per file (rename dalam filesystem yang sama).
+    for (const entry of toInstall) {
+      const staged = safeJoin(stagingDir, entry.path);
+      const target = safeJoin(root, entry.path);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const tmp = target + '.gobesnet-tmp';
+      fs.copyFileSync(staged, tmp);
+      fs.renameSync(tmp, target);
+    }
+    log.push('Terpasang: ' + check.changedFiles.length + ' file');
+
+    // 4) Restart + health check + rollback oleh helper terpisah,
+    //    karena restart PM2 akan mematikan proses ini juga.
+    const isPm2 = process.env.pm_id !== undefined || process.env.PM2_HOME !== undefined;
+    const restartMode = opts.restartMode || (isPm2 ? 'pm2' : 'none');
+    const port = Number(opts.port || process.env.PORT || 3001);
+    const helperConfig = {
+      rootDir: root,
+      backupDir,
+      installed,
+      restartMode,
+      restartCommand: opts.restartCommand || null,
+      pm2AppName: opts.pm2AppName || process.env.PM2_APP_NAME || 'billing-rtrw',
+      healthUrl: opts.healthUrl || ('http://127.0.0.1:' + port + '/admin/login'),
+      healthTimeoutMs: opts.healthTimeoutMs || 45000,
+      version: check.remoteVersion,
+      changedFiles: check.changedFiles,
+      log
+    };
+    const configPath = path.join(backupDir, 'helper-config.json');
+    fs.writeFileSync(configPath, JSON.stringify(helperConfig, null, 2));
+
+    const pending = {
+      ok: true, status: restartMode === 'none' ? 'installed-needs-restart' : 'restarting',
+      version: check.remoteVersion, changedFiles: check.changedFiles,
+      backupDir: 'backups/gobesnet-update-' + stamp, at: new Date().toISOString(), log
+    };
+    writeResult(root, pending);
+
+    if (opts.spawnHelper !== false) {
+      const helperPath = path.join(__dirname, 'gobesnetUpdateHelper.js');
+      const child = spawn(process.execPath, [helperPath, configPath], {
+        detached: true, stdio: 'ignore', cwd: root
+      });
+      child.unref();
+      log.push(restartMode === 'none'
+        ? 'Tidak berjalan di PM2: restart aplikasi manual agar versi baru aktif'
+        : 'Restart PM2 + health check berjalan, hasil tampil di halaman ini');
+    }
+    return pending;
+  } catch (e) {
+    // Gagal sebelum/saat pasang: kembalikan file lama, server lama tetap jalan.
+    if (installed.length) {
+      try { restoreFromBackup(root, backupDir, installed); } catch (_) {}
+    }
+    const result = {
+      ok: false, status: 'failed', error: String(e && e.message || e),
+      backupDir: 'backups/gobesnet-update-' + stamp, at: new Date().toISOString(), log
+    };
+    writeResult(root, result);
+    throw Object.assign(new Error(result.error), { result });
+  } finally {
+    running = false;
+    try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+module.exports = {
+  PERMANENT_FILES,
+  MANIFEST_NAME,
+  DEFAULT_RAW_BASE,
+  validateManifest,
+  checkForUpdate,
+  runUpdate,
+  getLastResult,
+  restoreFromBackup,
+  sha256
+};
