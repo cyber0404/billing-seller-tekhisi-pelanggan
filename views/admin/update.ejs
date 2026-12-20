@@ -23,8 +23,28 @@
       </div>
     <% } %>
 
+    <div class="card mb16" style="border:2px solid var(--accent,#0b5fa5)">
+      <div class="card-hd"><h6><i class="bi bi-cloud-arrow-down-fill"></i> Update GobesNet</h6></div>
+      <div class="card-bd">
+        <p style="margin:0 0 12px;line-height:1.5">Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
+        <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
+          <% if (gobesnetLast) { %>
+            <span class="badge <%= gobesnetLast.ok ? 'badge-s' : 'badge-d' %>"><%= gobesnetLast.status %></span>
+            Versi <%= gobesnetLast.version || '-' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
+          <% } else { %>
+            Belum pernah update dari tombol ini.
+          <% } %>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="button" id="gobesnetCheckBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-arrow-repeat"></i> Cek Update</button>
+          <button type="button" id="gobesnetRunBtn" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> Update GobesNet Sekarang</button>
+        </div>
+        <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:12px 0 0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
+      </div>
+    </div>
+
     <div class="card mb16">
-      <div class="card-hd"><h6><i class="bi bi-git"></i> <%= t('admin.update.status_title', 'Status Versi') %></h6></div>
+      <div class="card-hd"><h6><i class="bi bi-git"></i> Status Versi Upstream (hati-hati)</h6></div>
       <div class="card-bd">
         <% if (info && info.error) { %>
           <div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> <%= info.error %></div>
@@ -84,6 +104,70 @@
   function confirmUpdate() {
     return confirm("<%= t('admin.update.confirm', 'Jalankan update dari GitHub sekarang? Pastikan koneksi internet aman dan aplikasi akan direstart setelah selesai.') %>");
   }
+
+  (function () {
+    var statusEl = document.getElementById('gobesnetStatus');
+    var logEl = document.getElementById('gobesnetLog');
+    var checkBtn = document.getElementById('gobesnetCheckBtn');
+    var runBtn = document.getElementById('gobesnetRunBtn');
+    function showLog(lines) {
+      if (!lines || !lines.length) return;
+      logEl.style.display = 'block';
+      logEl.textContent = lines.join('\n');
+    }
+    function setBusy(busy) { checkBtn.disabled = busy; runBtn.disabled = busy; }
+
+    checkBtn.addEventListener('click', async function () {
+      setBusy(true);
+      statusEl.textContent = 'Mengecek GitHub GobesNet...';
+      try {
+        var r = await fetch('/admin/update/gobesnet/check', { headers: { 'Accept': 'application/json' } });
+        var d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Gagal cek update');
+        statusEl.textContent = d.needsUpdate
+          ? 'Ada update ' + d.localVersion + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
+          : 'Sudah versi terbaru ' + d.remoteVersion + '.';
+        showLog(d.changedFiles);
+      } catch (e) {
+        statusEl.textContent = 'Gagal cek: ' + e.message;
+      } finally { setBusy(false); }
+    });
+
+    runBtn.addEventListener('click', async function () {
+      if (!confirm('Update GobesNet sekarang? Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.')) return;
+      setBusy(true);
+      statusEl.textContent = 'Mengunduh dan memasang update... jangan tutup halaman ini.';
+      try {
+        var body = new URLSearchParams({ token: '<%= gobesnetToken %>' });
+        var r = await fetch('/admin/update/gobesnet/run', { method: 'POST', body: body });
+        var d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Update gagal');
+        showLog(d.log);
+        if (d.status === 'latest') {
+          statusEl.textContent = 'Sudah versi terbaru ' + d.version + ', tidak ada yang diubah.';
+          setBusy(false);
+          return;
+        }
+        statusEl.textContent = 'Terpasang versi ' + d.version + ', server restart dan health check... halaman dimuat ulang otomatis.';
+        var tries = 0;
+        var poll = setInterval(async function () {
+          tries++;
+          try {
+            var sr = await fetch('/admin/update/gobesnet/status', { headers: { 'Accept': 'application/json' } });
+            var sd = await sr.json();
+            if (sd.last && (sd.last.status === 'success' || sd.last.status === 'rolled-back' || sd.last.status === 'installed-needs-restart')) {
+              clearInterval(poll);
+              location.reload();
+            }
+          } catch (e) { /* server sedang restart */ }
+          if (tries > 40) { clearInterval(poll); location.reload(); }
+        }, 3000);
+      } catch (e) {
+        statusEl.textContent = 'Update gagal, versi lama tetap dipakai: ' + e.message;
+        setBusy(false);
+      }
+    });
+  })();
 </script>
 </body>
 </html>
