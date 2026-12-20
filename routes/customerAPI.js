@@ -24,6 +24,14 @@ const QRCode = require('qrcode');
 const multer = require('multer');
 // Upload teknisi (foto lapangan/absensi/speedtest): memori, maks 10 MB/berkas.
 const techUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 12 } });
+// Notifikasi WA teknisi (absen, pengerjaan, darurat, terlambat) antre anti-dobel.
+const techWaNotify = require('../services/techWaNotifyService');
+try { techWaNotify.start(); } catch (_) {}
+// Monitoring teknisi multi-MikroTik + event online/offline (aplikasi saja).
+const techMonitoring = require('../services/techMonitoringService');
+try { techMonitoring.start(); } catch (_) {}
+const adminNotify = require('../services/adminNotifyService');
+try { adminNotify.start(); } catch (_) {}
 
 // Helper Token JWT / HMAC
 function b64urlEncode(input) {
@@ -186,6 +194,54 @@ function requireCollectorApiAuth(req, res, next) {
   next();
 }
 
+// ─── ABSEN HARIAN WAJIB TEKNISI ─────────────────────────────────────────────
+// Teknisi wajib absen masuk (foto kamera + GPS) sebelum membuka/mengerjakan
+// tugas dan laporan kegiatan. Sesudah absen pulang, akses tugas terkunci lagi.
+// Admin/owner/root/kasir TIDAK terkunci. Hanya absensi + login yang bebas.
+function techAttendanceToday(techId) {
+  return db.prepare(`
+    SELECT * FROM attendance
+    WHERE employee_type = 'technician' AND employee_id = ?
+      AND date(check_in_time) = date(NOW_LOCAL())
+    ORDER BY id DESC LIMIT 1
+  `).get(techId) || null;
+}
+function requireTechCheckedIn(req, res, next) {
+  try {
+    const role = String(req.tech?.role || '');
+    if (role !== 'tech') return next(); // admin/owner tidak terkunci
+    const techId = resolveTechId(req);
+    if (!techId) {
+      return res.status(401).json({ success: false, message: 'Akun teknisi tidak valid.' });
+    }
+    const today = techAttendanceToday(techId);
+    if (!today || today.status === 'checked_out') {
+      return res.status(403).json({
+        success: false,
+        code: 'ATTENDANCE_REQUIRED',
+        attendanceRequired: true,
+        attendanceStatus: today ? 'checked_out' : 'none',
+        message: today
+          ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
+          : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.'
+      });
+    }
+    req.techAttendance = today;
+    return next();
+  } catch (e) {
+    return res.status(500).json({ success: false, message: 'Gagal memeriksa absensi: ' + e.message });
+  }
+}
+// Gerbang untuk semua API teknisi; absensi dan login dikecualikan.
+// Tanpa mount path agar req.path utuh (mount path memotong req.path di Express).
+router.use((req, res, next) => {
+  const p = String(req.path || '');
+  const isTechPath = p === '/app/tech' || p.startsWith('/app/tech/') || p === '/tech' || p.startsWith('/tech/');
+  if (!isTechPath) return next();
+  if (p === '/tech/login' || p.startsWith('/app/tech/attendance/')) return next();
+  return requireTechApiAuth(req, res, () => requireTechCheckedIn(req, res, next));
+});
+
 function getResolvedAdminPhone(settings) {
   const s = settings || getSettingsWithCache();
   const pickFirst = (val) => {
@@ -305,7 +361,7 @@ router.get('/app/agent-summary', requireAgentApiAuth, (req, res) => {
   });
 });
 
-router.get('/app/tech-summary', requireTechApiAuth, (req, res) => {
+router.get('/app/tech-summary', requireTechApiAuth, requireTechCheckedIn, (req, res) => {
   try {
     const pendingTickets = db.prepare(`SELECT count(*) as count FROM tickets WHERE status != 'closed'`).get()?.count || 0;
     res.json({
@@ -385,6 +441,120 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
+});
+
+
+// Admin: Dashboard lengkap (omzet, belum bayar, online/offline/isolir,
+// traffic multi-MikroTik, tiket, absen teknisi, stok menipis, backup, WA)
+router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) => {
+  try {
+    const billing = billingSvc.getDashboardStats();
+    const todayRevenue = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total, COUNT(*) as c FROM invoices
+      WHERE (status = 'paid' OR status = 'lunas') AND date(paid_at) = date('now', 'localtime')
+    `).get() || {};
+    const unpaid = db.prepare(`
+      SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c,
+             COUNT(DISTINCT customer_id) AS customers
+      FROM invoices WHERE status = 'unpaid' OR status IS NULL`).get() || {};
+    const monitoring = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    const tickets = db.prepare(`
+      SELECT
+        SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
+        SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS progress_count,
+        SUM(CASE WHEN status IN ('resolved','closed') AND date(COALESCE(completed_at, updated_at)) = date('now','localtime') THEN 1 ELSE 0 END) AS done_today,
+        SUM(CASE WHEN is_emergency = 1 AND status NOT IN ('resolved','closed') THEN 1 ELSE 0 END) AS emergency_count
+      FROM tickets`).get() || {};
+    const techAttendance = db.prepare(`
+      SELECT tech.id, tech.name, tech.area,
+             att.check_in_time, att.check_out_time, att.status AS attendance_status
+      FROM technicians tech
+      LEFT JOIN attendance att ON att.id = (
+        SELECT a.id FROM attendance a
+        WHERE a.employee_type = 'technician' AND a.employee_id = tech.id
+          AND date(a.check_in_time) = date('now','localtime')
+        ORDER BY a.id DESC LIMIT 1)
+      WHERE tech.is_active = 1 ORDER BY tech.name ASC`).all() || [];
+    const lowStock = db.prepare(`
+      SELECT i.id, i.name, i.brand, i.model, i.unit, i.min_stock,
+             COALESCE(SUM(CASE WHEN s.status = 'available' THEN s.quantity ELSE 0 END), 0) AS stock
+      FROM inventory_items i
+      LEFT JOIN inventory_stock s ON s.item_id = i.id
+      GROUP BY i.id
+      HAVING stock <= i.min_stock
+      ORDER BY stock ASC, i.name ASC LIMIT 30`).all() || [];
+    const lastBackup = adminNotify.latestBackup();
+    const whatsapp = await adminNotify.getWhatsAppStatus();
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      data: {
+        serverTime: Date.now(),
+        finance: {
+          todayRevenue: Number(todayRevenue.total || 0),
+          todayPaidCount: Number(todayRevenue.c || 0),
+          thisMonth: Number(billing.thisMonth || 0),
+          totalRevenue: Number(billing.totalRevenue || 0),
+          unpaidAmount: Number(unpaid.total || 0),
+          unpaidCount: Number(unpaid.c || 0),
+          unpaidCustomers: Number(unpaid.customers || 0)
+        },
+        counts: monitoring.counts,
+        routers: monitoring.routers,
+        trafficTotal: monitoring.trafficTotal,
+        trafficHistory: monitoring.trafficHistory,
+        olt: monitoring.olt,
+        offlineLongest: monitoring.offlineLongest,
+        tickets: {
+          open: Number(tickets.open_count || 0),
+          inProgress: Number(tickets.progress_count || 0),
+          doneToday: Number(tickets.done_today || 0),
+          emergency: Number(tickets.emergency_count || 0)
+        },
+        techAttendance: techAttendance.map(t => ({
+          id: t.id, name: t.name, area: t.area,
+          status: t.attendance_status || 'belum_absen',
+          checkInTime: t.check_in_time || null,
+          checkOutTime: t.check_out_time || null
+        })),
+        techAttendanceSummary: {
+          total: techAttendance.length,
+          checkedIn: techAttendance.filter(t => t.attendance_status === 'checked_in').length,
+          checkedOut: techAttendance.filter(t => t.attendance_status === 'checked_out').length,
+          notYet: techAttendance.filter(t => !t.attendance_status).length
+        },
+        lowStock,
+        backup: lastBackup ? {
+          available: true, fileName: lastBackup.fileName, sizeBytes: lastBackup.sizeBytes,
+          modifiedTs: lastBackup.mtimeMs, ageHours: Math.round((Date.now() - lastBackup.mtimeMs) / 360000) / 10
+        } : { available: false, reason: 'Belum ada file backup ditemukan.' },
+        whatsapp,
+        latestNotificationId: adminNotify.latestNotificationId()
+      }
+    });
+  } catch (e) {
+    logger.error('[AdminDashboardFull] ' + e.message);
+    res.status(500).json({ success: false, message: e.message });
+  }
+});
+router.get('/app/admin/notifications', requireAdminApiAuth, (req, res) => {
+  try {
+    const afterId = Number(req.query.afterId) || 0;
+    res.json({
+      success: true,
+      data: adminNotify.listNotifications(afterId, Number(req.query.limit) || 100),
+      latestNotificationId: adminNotify.latestNotificationId()
+    });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.get('/app/admin/notifications/history', requireAdminApiAuth, (req, res) => {
+  try {
+    res.json({
+      success: true,
+      data: adminNotify.listNotificationHistory(Number(req.query.limit) || 100),
+      latestNotificationId: adminNotify.latestNotificationId()
+    });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 // Admin: List Paket Internet (untuk pilihan tambah/edit pelanggan)
@@ -2285,7 +2455,7 @@ router.get('/app/map', (req, res) => {
   }
 });
 
-router.get('/app/map/data', requireTechApiAuth, (req, res) => {
+router.get('/app/map/data', requireTechApiAuth, requireTechCheckedIn, (req, res) => {
   try {
     const odpSvc = require('../services/odpService');
     const customers = customerSvc.getAllCustomers();
@@ -2659,30 +2829,19 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
     const notes = String(req.body.notes || '').trim();
     if (!ticketId) return res.status(400).json({ success: false, message: 'ID Tiket tidak valid' });
 
+    const prevTicket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
     techSvc.updateTicketStatus(ticketId, techId, status, { notes });
 
-    // WhatsApp notification if resolved
-    if (status === 'resolved') {
+    // Laporan pengerjaan via antrean WA anti-dobel (admin lengkap + konsumen ringkas),
+    // hanya pada transisi pertama ke resolved agar tidak dobel.
+    if (status === 'resolved' && prevTicket && !['resolved', 'closed'].includes(String(prevTicket.status).toLowerCase())) {
       try {
-        const settings = getSettingsWithCache();
-        if (settings.whatsapp_enabled) {
-          const { sendWA } = await import('../services/whatsappBot.mjs');
-          const ticketService = require('../services/ticketService');
-          const ticket = ticketService.getTicketById(ticketId);
-          const tech = techSvc.getTechById(techId);
-
-          if (ticket && ticket.customer_phone) {
-            const waMsg = `✅ *TIKET KELUHAN SELESAI*\n\n` +
-              `🎫 *ID Tiket:* #${ticket.id}\n` +
-              `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-              `📝 *Subjek:* ${ticket.subject}\n` +
-              `🛠️ *Teknisi:* ${tech?.name || 'Teknisi Lapangan'}\n` +
-              `💬 *Catatan:* ${notes || 'Selesai diperbaiki'}\n\n` +
-              `Layanan internet Anda telah kembali normal. Terima kasih.`;
-            await sendWA(ticket.customer_phone, waMsg);
-          }
-        }
-      } catch (_) {}
+        const tech = techSvc.getTechById(techId);
+        techWaNotify.notifyTicketCompleted({
+          ticket: techTicketApi(getTechTicketRow(ticketId)),
+          techName: tech?.name || 'Teknisi Lapangan', extra: {}
+        });
+      } catch (e) { logger.warn('[TechWA] laporan pengerjaan (update): ' + e.message); }
     }
 
     res.json({ success: true, message: `Status tiket #${ticketId} berhasil diperbarui menjadi ${status.toUpperCase()}!` });
@@ -3102,9 +3261,26 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
     const { getSetting } = require('../config/settingsManager');
     const companyName = getSetting('company_header', 'GOBESNET');
     const today = attendanceSvc.getTodayAttendance('technician', techId);
+    const isAdmin = String(req.tech?.role || '') !== 'tech';
+    let dailyReportSubmitted = false;
+    try {
+      dailyReportSubmitted = !!db.prepare(
+        'SELECT id FROM tech_daily_reports WHERE technician_id = ? AND report_date = date(NOW_LOCAL()) LIMIT 1'
+      ).get(techId);
+    } catch (_) {}
+    const checkedIn = !!today && today.status !== 'checked_out';
     res.json({
       success: true,
-      data: today ? { ...today, companyName } : { status: 'none', companyName }
+      data: {
+        ...(today || { status: 'none' }),
+        companyName,
+        // Absen harian wajib: tugas terkunci sebelum check-in / sesudah check-out.
+        attendanceRequired: !isAdmin,
+        checkedIn,
+        tasksLocked: !isAdmin && !checkedIn,
+        dailyReportSubmitted,
+        checkoutRequiresDailyReport: !isAdmin
+      }
     });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -3119,9 +3295,10 @@ router.post('/app/tech/attendance/checkin', requireTechApiAuth, techUpload.singl
     const tech = actor.tech;
     const attendanceSvc = require('../services/attendanceService');
     const today = attendanceSvc.getTodayAttendance('technician', techId);
-    if (today) {
+    if (today && today.status !== 'checked_out') {
       return res.status(400).json({ success: false, message: 'Anda sudah melakukan check-in hari ini!' });
     }
+    // Sesudah check-out boleh check-in lagi (mis. salah pencet / tugas tambahan).
 
     const { note, photo } = req.body || {};
     // GPS wajib dari perangkat; koordinat kantor tidak dipakai sebagai pengganti.
@@ -3145,7 +3322,13 @@ router.post('/app/tech/attendance/checkin', requireTechApiAuth, techUpload.singl
       note: String(note || 'Check-in via APK Native Teknisi'),
       photo: photoPath
     });
-
+    try {
+      techWaNotify.notifyAttendance({
+        attendanceId: Number(result.lastInsertRowid), type: 'checkin',
+        techName: tech?.name || req.tech?.name || 'Teknisi Lapangan',
+        time: techNowLocal(), lat, lng, note: String(note || ''), photoPath
+      });
+    } catch (e) { logger.warn('[TechWA] absen masuk: ' + e.message); }
     res.json({ success: true, message: '✅ Check-in berhasil dicatat!', id: result.lastInsertRowid });
   } catch (e) {
     res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Gagal check-in: ' + e.message });
@@ -3164,6 +3347,20 @@ router.post('/app/tech/attendance/checkout', requireTechApiAuth, techUpload.sing
     }
     if (today.status === 'checked_out') {
       return res.status(400).json({ success: false, message: 'Anda sudah check-out hari ini!' });
+    }
+    // Absen pulang wajib sesudah laporan kegiatan harian terkirim ke server.
+    let dailyReport = null;
+    try {
+      dailyReport = db.prepare(
+        'SELECT id FROM tech_daily_reports WHERE technician_id = ? AND report_date = date(NOW_LOCAL()) LIMIT 1'
+      ).get(techId);
+    } catch (_) {}
+    if (!dailyReport) {
+      return res.status(403).json({
+        success: false,
+        code: 'DAILY_REPORT_REQUIRED',
+        message: 'Kirim laporan kegiatan harian dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang.'
+      });
     }
 
     const { note, photo } = req.body || {};
@@ -3185,6 +3382,16 @@ router.post('/app/tech/attendance/checkout', requireTechApiAuth, techUpload.sing
       note: String(note || 'Check-out via APK Native Teknisi'),
       photo: photoPath
     });
+    try {
+      const doneRow = db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id);
+      techWaNotify.notifyAttendance({
+        attendanceId: today.id, type: 'checkout',
+        techName: doneRow?.employee_name || req.tech?.name || 'Teknisi Lapangan',
+        time: doneRow?.check_out_time || techNowLocal(), lat, lng,
+        note: String(note || ''), photoPath,
+        durationMinutes: doneRow?.work_duration_minutes
+      });
+    } catch (e) { logger.warn('[TechWA] absen pulang: ' + e.message); }
 
     res.json({ success: true, message: '✅ Check-out berhasil dicatat! Terima kasih atas dedikasi Anda hari ini.' });
   } catch (e) {
@@ -5785,7 +5992,11 @@ function completeTicketCore(actor, ticketId, input, files) {
       return { materials, optical, speed, rating };
     });
     const extra = run();
-    return { ticket: techTicketApi(getTechTicketRow(row.id)), alreadyCompleted: false, ...extra };
+    const doneTicket = techTicketApi(getTechTicketRow(row.id));
+    try {
+      techWaNotify.notifyTicketCompleted({ ticket: doneTicket, techName: actor.tech?.name, extra });
+    } catch (e) { logger.warn('[TechWA] laporan pengerjaan: ' + e.message); }
+    return { ticket: doneTicket, alreadyCompleted: false, ...extra };
   } catch (e) {
     // Transaksi DB batal: berkas foto/tanda tangan yang sempat tertulis ikut dibersihkan.
     // (Foto duplikat dari unggahan sebelumnya tidak dihapus karena bukan milik transaksi ini:
@@ -5844,7 +6055,14 @@ function saveDailyReportCore(actor, input) {
       updated_at = (NOW_LOCAL())
   `).run(actor.techId, date, summary, String(input.obstacles || '').trim().slice(0, 3000),
     String(input.planTomorrow || input.plan_tomorrow || '').trim().slice(0, 3000), clientReportId);
-  return db.prepare('SELECT * FROM tech_daily_reports WHERE technician_id = ? AND report_date = ?').get(actor.techId, date);
+  const savedReport = db.prepare('SELECT * FROM tech_daily_reports WHERE technician_id = ? AND report_date = ?').get(actor.techId, date);
+  try {
+    techWaNotify.notifyDailyReport({
+      techId: actor.techId, techName: actor.tech?.name, report: savedReport,
+      stats: dailyReportStats(actor.techId, date)
+    });
+  } catch (e) { logger.warn('[TechWA] laporan harian: ' + e.message); }
+  return savedReport;
 }
 function dailyReportStats(techId, date) {
   const completed = db.prepare(`SELECT COUNT(*) AS c FROM tickets WHERE technician_id = ? AND status IN ('resolved','closed') AND date(COALESCE(completed_at, updated_at)) = ?`).get(techId, date).c;
@@ -6544,6 +6762,14 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
     });
     run();
     const tickets = createdIds.map(id => techTicketApi(getTechTicketRow(id)));
+    try {
+      if (createdIds.length) {
+        techWaNotify.notifyEmergency({
+          groupId, title, message, area, odpId, created: createdIds.length,
+          targetCustomers: customers.length, techName: actor.tech?.name || req.tech?.name
+        });
+      }
+    } catch (e) { logger.warn('[TechWA] darurat: ' + e.message); }
     res.status(201).json({
       success: true, duplicate: false,
       data: { groupId, created: createdIds.length, ticketIds: createdIds, tickets, skipped, targetCustomers: customers.length }
@@ -6551,6 +6777,59 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
   } catch (e) { handleTechError(res, e); }
 });
 
+
+// ── Monitoring Teknisi: dashboard multi-MikroTik, event, tiket dari offline ──
+// Gerbang absen wajib berlaku (router.use di atas): teknisi belum check-in
+// tidak bisa membuka monitoring; admin/owner tidak terkunci.
+router.get('/app/tech/monitoring', requireTechApiAuth, async (req, res) => {
+  try {
+    resolveTechActor(req);
+    const data = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: { ...data, latestEventId: techMonitoring.latestEventId() } });
+  } catch (e) { handleTechError(res, e); }
+});
+router.get('/app/tech/monitoring/events', requireTechApiAuth, (req, res) => {
+  try {
+    resolveTechActor(req);
+    const afterId = techInt(req.query.afterId) || 0;
+    const events = techMonitoring.listEvents(afterId, techInt(req.query.limit) || 100);
+    res.json({ success: true, data: events, latestEventId: techMonitoring.latestEventId() });
+  } catch (e) { handleTechError(res, e); }
+});
+router.get('/app/tech/monitoring/events/history', requireTechApiAuth, (req, res) => {
+  try {
+    resolveTechActor(req);
+    const limit = Math.min(200, Math.max(1, techInt(req.query.limit) || 100));
+    res.json({ success: true, data: techMonitoring.listEventHistory(limit), latestEventId: techMonitoring.latestEventId() });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/monitoring/ticket', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    const customerId = techInt(req.body?.customerId ?? req.body?.customer_id);
+    if (!customerId) throw techErr(400, 'customerId wajib diisi.');
+    const customer = customerSvc.getCustomerById(customerId);
+    if (!customer) throw techErr(404, 'Pelanggan tidak ditemukan.');
+    assertTechCustomerAccess(actor, customer);
+    const existing = db.prepare(
+      "SELECT id FROM tickets WHERE customer_id = ? AND status NOT IN ('resolved','closed') ORDER BY id DESC LIMIT 1"
+    ).get(customerId);
+    if (existing) {
+      return res.json({ success: true, duplicate: true, data: techTicketApi(getTechTicketRow(existing.id)),
+        message: `Pelanggan sudah punya tiket aktif #${existing.id}.` });
+    }
+    const note = String(req.body?.note || '').trim().slice(0, 1000);
+    const result = createTechTicketCore(actor, {
+      customerId,
+      subject: `Pelanggan offline: ${customer.name}`,
+      message: note || `Terdeteksi offline dari dashboard monitoring teknisi. PPPoE: ${customer.pppoe_username || '-'}, area: ${customer.area || '-'}. Mohon dicek.`,
+      priority: 'high', category: 'monitoring-offline',
+      clientTicketId: req.body?.clientTicketId ? String(req.body.clientTicketId) : ''
+    });
+    res.status(result.duplicate ? 200 : 201).json({ success: true, duplicate: result.duplicate, data: result.ticket });
+  } catch (e) { handleTechError(res, e); }
+});
 
 // ── Speedtest endpoint (download/upload/ping) ──
 // Klien mengukur waktu transfer; server hanya mengirim/menerima byte asli.
