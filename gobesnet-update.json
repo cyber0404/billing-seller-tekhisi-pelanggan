@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.20.0255",
-  "notes": "Login gelap navy premium audit publik admin",
+  "version": "2026.12.20.0309",
+  "notes": "Perbaikan cek update file baru, dashboard ONU OLT, tagihan selaras periode",
   "files": [
     {
       "path": "app-customer.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "f2809eb0f33f6342da8cff4dfa002d91c96459ac902715c33008f4e12c182175",
-      "size": 333541
+      "sha256": "4619cab61e26e0ccca3cd1688cd6f9af6dd417f86f915fed695684c7bd03eff6",
+      "size": 334887
     },
     {
       "path": "routes/customerAPI.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "404fa83b92a436b267b2060e0e65d902a30b28643a248c0b9091d8d82b1dde3f",
-      "size": 14032
+      "sha256": "f4063f17a1b53d504caf82294e1e0fb978e371aaca2ca72a8f5c7432bacfd586",
+      "size": 17456
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -164,13 +164,13 @@
     },
     {
       "path": "locales/id.json",
-      "sha256": "0c918b3454224e69fc7b5ddd3b27c849baf1b1a05df27da25608e9a29001b0f7",
-      "size": 47798
+      "sha256": "01ed300347ca209e226e84fc448a579025da27be1d24954db4a6c6982112ce66",
+      "size": 47809
     },
     {
       "path": "locales/en.json",
-      "sha256": "ee53ca52cfa6042739ed556aacf8d706a1435c2c4d2e6b6eba8caa71a271b00b",
-      "size": 46497
+      "sha256": "76b724754221963878262fc6e1f78cce879a1512f8b562b32c3b6c073168ccce",
+      "size": 46510
     },
     {
       "path": "public/css/admin.css",
@@ -189,8 +189,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "c8ba1cfa4e66a85ee13ad7d83e248be8106a001378d79f92aec802a69731c2b6",
-      "size": 65830
+      "sha256": "9d9332cc7164c6385d094359c431a6f761702eb63a1f00c57b123aadbef538a8",
+      "size": 67774
     },
     {
       "path": "views/admin/billing.ejs",
@@ -199,8 +199,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "cb460f518144d21d95a3471b1befa9e2a25c16bd9a46ad3d48bdf3356553bbe0",
-      "size": 30397
+      "sha256": "0a5b932e9a21c0d349291caf1cf6153d915fa31bbd2ca16fdd95cb38e23ee068",
+      "size": 31201
     },
     {
       "path": "public/manifest.webmanifest",
