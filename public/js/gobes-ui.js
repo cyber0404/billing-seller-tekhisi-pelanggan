@@ -6,7 +6,7 @@ function get(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}}
 function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function applyTheme(t){if(THEMES.indexOf(t)<0)t='dim';document.documentElement.dataset.theme=t;document.documentElement.classList.toggle('light-theme',t==='light');if(document.body)document.body.classList.toggle('light-theme',t==='light');set('app-theme',t);document.querySelectorAll('.gobes-theme-label').forEach(function(e){e.textContent=LABELS[t]});document.querySelectorAll('.theme-toggle-btn').forEach(function(b){b.title='Tema: '+LABELS[t]+' (pencet ganti)'});var i=document.querySelector('.theme-toggle-icon');if(i)i.className='bi '+(t==='light'?'bi-sun-fill':t==='dim'?'bi-cloud-moon-fill':'bi-moon-stars-fill')+' theme-toggle-icon';}
 function applyPalette(p){if(!PALETTES.some(function(x){return x[0]===p}))p='gobes';document.documentElement.dataset.palette=p;set('gobes-palette',p);document.querySelectorAll('.gobes-swatch').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.palette===p?'true':'false')});}
-function applyDock(on){document.documentElement.classList.toggle('gobes-dock',!!on);set('gobes-dock',on?'1':'0');document.querySelectorAll('.gobes-dock-btn').forEach(function(b){b.setAttribute('aria-pressed',on?'true':'false')});}
+function applyDock(on){document.documentElement.classList.toggle('gobes-dock',!!on);set('gobes-dock-v2',on?'1':'0');try{localStorage.removeItem('gobes-dock')}catch(e){};document.querySelectorAll('.gobes-dock-btn').forEach(function(b){b.setAttribute('aria-pressed',on?'true':'false')});}
 window.toggleAppTheme=function(){var c=document.documentElement.dataset.theme||'dim';applyTheme(THEMES[(THEMES.indexOf(c)+1)%THEMES.length]);};
 window.gobesSetPalette=applyPalette;
 window.gobesToggleDock=function(){applyDock(!document.documentElement.classList.contains('gobes-dock'));};
@@ -44,7 +44,7 @@ function injectPaletteStyle(){
 function cleanIcon(c){var m=String(c||'').match(/\bbi-[a-z0-9-]+\b/i);return 'bi '+(m?m[0]:'bi-grid');}
 function menuItems(){var seen={},out=[];document.querySelectorAll('.sb-item[href]').forEach(function(a){var span=a.querySelector('span:not(.sb-locked-badge)');var label=((span?span.textContent:a.textContent)||'').replace(/\s+/g,' ').trim();var href=a.getAttribute('href');var locked=a.classList.contains('locked')||a.getAttribute('data-locked')==='1'||/showLockedMenuNotice/.test(a.getAttribute('onclick')||'');if(!label||!href||href==='#'||locked||a.classList.contains('logout')||/logout/i.test(href)||seen[href+'|'+label])return;seen[href+'|'+label]=1;out.push({label:label,href:href,target:a.getAttribute('target')||'',icon:cleanIcon((a.querySelector('i')||{}).className)});});
  out.push({label:'Ganti tema Terang / Redup / Gelap',action:function(){window.toggleAppTheme()},icon:'bi bi-palette'});
- out.push({label:'Sidebar dock / lebar',action:function(){window.gobesToggleDock()},icon:'bi bi-layout-sidebar'});
+ out.push({label:'Sidebar mode ikon / lebar',action:function(){window.gobesToggleDock()},icon:'bi bi-layout-sidebar'});
  PALETTES.forEach(function(p){out.push({label:'Palet '+p[1],action:function(){applyPalette(p[0])},icon:'bi bi-droplet-fill'});});return out;}
 function render(q){q=(q||'').trim().toLowerCase();items=menuItems().filter(function(x){return x.label.toLowerCase().indexOf(q)>=0});sel=0;list.innerHTML=items.length?'':'<div class="gobes-palette-empty">Menu tidak ditemukan</div>';items.forEach(function(x,i){var b=document.createElement('button');b.type='button';b.className='gobes-palette-item'+(i===0?' sel':'');b.setAttribute('role','option');b.setAttribute('aria-selected',i===0?'true':'false');b.innerHTML='<span class="gobes-palette-icon"><i></i></span><span class="gobes-palette-label"></span>';b.querySelector('i').className=x.icon;b.querySelector('.gobes-palette-label').textContent=x.label;b.addEventListener('mouseenter',function(){sel=i;paintSel();});b.onclick=function(){choose(i)};list.appendChild(b);});}
 function paintSel(){list.querySelectorAll('.gobes-palette-item').forEach(function(e,i){e.classList.toggle('sel',i===sel);e.setAttribute('aria-selected',i===sel?'true':'false');if(i===sel)e.scrollIntoView({block:'nearest'});});}
@@ -54,7 +54,7 @@ function openPalette(){if(!box)return;injectPaletteStyle();lastFocus=document.ac
 function closePalette(){if(!box||!box.classList.contains('open'))return;box.classList.remove('open');document.documentElement.style.overflow='';if(lastFocus&&lastFocus.focus)lastFocus.focus();}
 window.gobesOpenPalette=openPalette;
 document.addEventListener('DOMContentLoaded',function(){
- applyTheme(get('app-theme','dim'));applyPalette(get('gobes-palette','gobes'));applyDock(get('gobes-dock','0')==='1');
+ applyTheme(get('app-theme','dim'));applyPalette(get('gobes-palette','gobes'));applyDock(get('gobes-dock-v2','0')==='1');
  document.querySelectorAll('.sb-item').forEach(function(a){var s=a.querySelector('span');if(s&&!a.title)a.title=s.textContent.trim();});
  injectPaletteStyle();
  box=document.createElement('div');box.className='gobes-palette';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Cari menu');
