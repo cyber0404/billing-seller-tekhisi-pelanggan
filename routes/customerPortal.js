@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const customerDevice = require('../services/customerDeviceService');
-const { getSettingsWithCache, getNowLocal, getCurrentTimeInfo, getNowLocalISO, formatDateLocal } = require('../config/settingsManager');
+const { getSettingsWithCache, getNowLocal, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatTimeLocal } = require('../config/settingsManager');
 const billingSvc = require('../services/billingService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const paymentSvc = require('../services/paymentService');
@@ -23,12 +23,19 @@ const qrisUtil = require('../utils/qrisUtil');
 const whatsappService = require('../services/whatsappService');
 const uniqueCodeService = require('../services/uniqueCodeService');
 const { BinaryBitmap, HybridBinarizer, RGBLuminanceSource, MultiFormatReader, BarcodeFormat, DecodeHintType } = require('@zxing/library');
-let loginRateLimiter = (req, res, next) => next();
+const _passThrough = (req, res, next) => next();
+let loginRateLimiter = _passThrough;
+let otpResendRateLimiter = _passThrough;
+let otpVerifyRateLimiter = _passThrough;
+let publicRateLimiter = _passThrough;
+let registerRateLimiter = _passThrough;
 try {
   const rlMod = require('../middleware/rateLimiter');
-  if (rlMod && typeof rlMod.loginRateLimiter === 'function') {
-    loginRateLimiter = rlMod.loginRateLimiter;
-  }
+  if (typeof rlMod.loginRateLimiter === 'function') loginRateLimiter = rlMod.loginRateLimiter;
+  if (typeof rlMod.otpResendRateLimiter === 'function') otpResendRateLimiter = rlMod.otpResendRateLimiter;
+  if (typeof rlMod.otpVerifyRateLimiter === 'function') otpVerifyRateLimiter = rlMod.otpVerifyRateLimiter;
+  if (typeof rlMod.publicRateLimiter === 'function') publicRateLimiter = rlMod.publicRateLimiter;
+  if (typeof rlMod.registerRateLimiter === 'function') registerRateLimiter = rlMod.registerRateLimiter;
 } catch (e) {}
 
 // Configure multer for customer photo uploads
@@ -191,6 +198,75 @@ function verifyPublicToken(token, secret) {
     return payload;
   } catch {
     return null;
+  }
+}
+
+// --- Auth SEBELUM multer: file tidak boleh tertulis ke disk sebelum
+//     kepemilikan (sesi pelanggan / token publik) terbukti. ---
+function sessionProfile(req) {
+  const loginId = req.session && req.session.phone;
+  if (!loginId) return null;
+  return findCustomerProfileByLoginId(loginId) ||
+    (req.session.pppoe_username ? findCustomerProfileByLoginId(req.session.pppoe_username) : null);
+}
+function requireCustomerSession(req, res, next) {
+  const profile = sessionProfile(req);
+  if (!profile) return res.redirect('/customer/login');
+  req._customerProfile = profile;
+  return next();
+}
+function requireTopupOwner(req, res, next) {
+  const profile = sessionProfile(req);
+  if (!profile) return res.redirect('/customer/login');
+  const topup = db.prepare('SELECT * FROM customer_topup_requests WHERE id = ? AND customer_id = ?')
+    .get(Number(req.params.id || 0), profile.id);
+  if (!topup) return res.redirect('/customer/topup?err=' + encodeURIComponent('Top-up tidak ditemukan'));
+  req._customerProfile = profile;
+  req._topup = topup;
+  return next();
+}
+// Bukti bayar invoice: token publik (query ?t=, karena body multipart belum
+// terparse sebelum multer) ATAU sesi pemilik invoice.
+function requireInvoiceProofAuth(req, res, next) {
+  const settings = getSettingsWithCache();
+  const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
+  const token = String(req.query.t || req.query.token || '').trim();
+  const invoiceId = Number(req.params.invoiceId || 0);
+  const inv = invoiceId > 0 ? billingSvc.getInvoiceById(invoiceId) : null;
+  if (!inv) return res.status(404).send('Tagihan tidak ditemukan');
+  if (token) {
+    const payload = verifyPublicToken(token, secret);
+    if (payload && Number(payload.invoiceId) === invoiceId && Number(inv.customer_id) === Number(payload.customerId)) {
+      req._proofPayload = payload;
+      req._proofToken = token;
+      return next();
+    }
+    return res.status(403).send('Forbidden');
+  }
+  const profile = sessionProfile(req);
+  if (profile && Number(inv.customer_id) === Number(profile.id)) {
+    req._customerProfile = profile;
+    return next();
+  }
+  return res.status(403).send('Forbidden');
+}
+function requireVoucherProofAuth(req, res, next) {
+  const settings = getSettingsWithCache();
+  const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
+  const token = String(req.query.t || req.query.token || '').trim();
+  const orderId = Number(req.params.orderId || 0);
+  const payload = token ? verifyPublicToken(token, secret) : null;
+  if (!payload || Number(payload.voucherOrderId) !== orderId) return res.status(403).send('Forbidden');
+  req._proofPayload = payload;
+  req._proofToken = token;
+  return next();
+}
+function cleanupUploadedFiles(req) {
+  const files = [];
+  if (req.file) files.push(req.file);
+  if (Array.isArray(req.files)) files.push(...req.files);
+  for (const f of files) {
+    if (f && f.path) fs.promises.unlink(f.path).catch(() => {});
   }
 }
 
@@ -604,6 +680,23 @@ function maskPhoneForOtp(phone) {
   if (digits.length < 7) return 'nomor WhatsApp terdaftar';
   return digits.slice(0, 4) + '••••' + digits.slice(-3);
 }
+function maskPhonePublic(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return digits ? '••••' : '';
+  return digits.slice(0, 4) + '••••' + digits.slice(-3);
+}
+// Regenerasi ID sesi sesudah login (anti session fixation), bahasa dipertahankan.
+function regenerateSession(req, data, cb) {
+  const lang = req.session && req.session.lang;
+  const done = () => {
+    if (lang) req.session.lang = lang;
+    Object.assign(req.session, data || {});
+    cb();
+  };
+  if (req.session && typeof req.session.regenerate === 'function') {
+    req.session.regenerate((err) => { if (err) logger.warn('[Session] regenerate gagal: ' + err.message); done(); });
+  } else done();
+}
 function otpViewLocals(req, settings, extra = {}) {
   const pending = req.session && req.session.pending_login;
   const now = Date.now();
@@ -699,11 +792,12 @@ router.get('/login', (req, res) => {
   res.render('login', { error: null, settings, packages });
 });
 
-router.get('/check-billing', async (req, res) => {
+router.get('/check-billing', publicRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
   const query = String(req.query.q || '').trim();
-  const error = String(req.query.err || '').trim() || null;
+  let error = String(req.query.err || '').trim() || null;
   const info = String(req.query.info || '').trim() || null;
+  const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
 
   let customer = null;
   let invoices = [];
@@ -714,9 +808,8 @@ router.get('/check-billing', async (req, res) => {
 
   const gateway = resolveConfiguredGateway(settings);
   if (gateway === 'qris_static') {
-    paymentChannels = [
-      { code: 'QRIS_STATIC', name: 'QRIS (Dinamis / Otomatis)', group: 'QRIS', active: true }
-    ];
+    // View sudah menampilkan radio QRIS statis sendiri; jangan dobel di sini.
+    paymentChannels = [];
   } else if (gateway === 'tripay') {
     try {
       paymentChannels = await paymentSvc.getTripayChannels();
@@ -737,47 +830,70 @@ router.get('/check-billing', async (req, res) => {
     else if (gateway === 'duitku') paymentChannels = [{ code: 'DUITKU', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
   }
 
-  if (query) {
-    customer = customerSvc.findCustomerByAny(query);
-    if (customer) {
-      const lookup = customer.pppoe_username || customer.genieacs_tag || customer.phone || String(customer.id);
-      invoices = billingSvc.getInvoicesByAny(lookup) || [];
-      unpaidInvoices = invoices.filter(i => i.status === 'unpaid');
-
-      const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
-      const exp = Date.now() + 15 * 60 * 1000;
-      invoiceTokens = unpaidInvoices.reduce((acc, inv) => {
-        acc[String(inv.id)] = signPublicToken(
-          { invoiceId: Number(inv.id), customerId: Number(inv.customer_id), lookup, exp },
-          secret
-        );
-        return acc;
-      }, {});
+  // Pilihan dari hasil pencarian nama memakai token bertanda tangan,
+  // bukan ID pelanggan mentah yang bisa ditebak berurutan.
+  const selPayload = req.query.sel ? verifyPublicToken(String(req.query.sel), secret) : null;
+  if (selPayload && Number(selPayload.checkBillingCustomerId) > 0) {
+    customer = customerSvc.getCustomerById(Number(selPayload.checkBillingCustomerId)) || null;
+  } else if (query) {
+    const digits = query.replace(/\D/g, '');
+    const phoneLike = /^\+?[\d\s.()/-]+$/.test(query);
+    if (phoneLike && digits.length < 9) {
+      // ID numerik pendek / potongan nomor: jalur enumerasi, ditolak.
+      error = error || 'Masukkan nomor WhatsApp lengkap (minimal 9 digit), ID/Tag persis pada invoice, atau nama lengkap (minimal 5 karakter).';
+    } else if (!phoneLike && !/[-_./]/.test(query) && query.replace(/\s+/g, ' ').length < 5) {
+      error = error || 'Nama terlalu pendek. Masukkan nama lengkap (minimal 5 karakter), nomor WhatsApp lengkap, atau ID/Tag persis pada invoice.';
     } else {
-      const invs = billingSvc.getInvoicesByAny(query) || [];
-      const unpaid = (Array.isArray(invs) ? invs : []).filter(i => i && i.status === 'unpaid');
-      const map = new Map();
-      for (const inv of unpaid) {
-        const customerId = Number(inv.customer_id || 0);
-        if (!Number.isFinite(customerId) || customerId <= 0) continue;
-        const prev = map.get(customerId) || {
-          customer_id: customerId,
-          customer_name: inv.customer_name || '-',
-          customer_phone: inv.customer_phone || '',
-          unpaid_count: 0,
-          total_amount: 0
-        };
-        prev.unpaid_count += 1;
-        prev.total_amount += Number(inv.amount || 0) || 0;
-        map.set(customerId, prev);
+      customer = customerSvc.findCustomerByAny(query);
+      if (!customer && !phoneLike) {
+        const invs = billingSvc.getInvoicesByAny(query) || [];
+        const unpaid = (Array.isArray(invs) ? invs : []).filter(i => i && i.status === 'unpaid');
+        const map = new Map();
+        for (const inv of unpaid) {
+          const customerId = Number(inv.customer_id || 0);
+          if (!Number.isFinite(customerId) || customerId <= 0) continue;
+          const prev = map.get(customerId) || {
+            customer_name: inv.customer_name || '-',
+            customer_phone_masked: maskPhonePublic(inv.customer_phone),
+            unpaid_count: 0,
+            total_amount: 0,
+            sel_token: signPublicToken(
+              { checkBillingCustomerId: customerId, exp: Date.now() + 15 * 60 * 1000 },
+              secret
+            )
+          };
+          prev.unpaid_count += 1;
+          prev.total_amount += Number(inv.amount || 0) || 0;
+          map.set(customerId, prev);
+        }
+        matches = Array.from(map.values())
+          .sort((a, b) => Number(b.unpaid_count || 0) - Number(a.unpaid_count || 0))
+          .slice(0, 10);
       }
-      matches = Array.from(map.values()).sort((a, b) => {
-        const au = Number(a.unpaid_count || 0);
-        const bu = Number(b.unpaid_count || 0);
-        if (au !== bu) return bu - au;
-        return String(a.customer_name || '').localeCompare(String(b.customer_name || ''), 'id');
-      });
     }
+  }
+
+  if (customer) {
+    const lookup = customer.pppoe_username || customer.genieacs_tag || customer.phone || String(customer.id);
+    invoices = billingSvc.getInvoicesByCustomerId(customer.id) || [];
+    unpaidInvoices = invoices.filter(i => i.status === 'unpaid');
+    const exp = Date.now() + 15 * 60 * 1000;
+    invoiceTokens = unpaidInvoices.reduce((acc, inv) => {
+      acc[String(inv.id)] = signPublicToken(
+        { invoiceId: Number(inv.id), customerId: Number(inv.customer_id), lookup, exp },
+        secret
+      );
+      return acc;
+    }, {});
+    // Jangan kirim nomor WA/alamat utuh ke halaman publik.
+    customer = {
+      id: customer.id,
+      name: customer.name,
+      phone_masked: maskPhonePublic(customer.phone),
+      package_name: customer.package_name || null
+    };
+    invoices = invoices.map((i) => ({ ...i, customer_phone: undefined, customer_address: undefined }));
+    unpaidInvoices = unpaidInvoices.map((i) => ({ ...i, customer_phone: undefined, customer_address: undefined }));
   }
 
   res.render('public_check_billing', {
@@ -799,7 +915,10 @@ router.get('/check-billing', async (req, res) => {
 // Bukan cache permanen — hilang saat server restart
 let _voucherLastGoodProfiles = null;
 
-router.get('/voucher', async (req, res) => {
+router.get('/voucher', publicRateLimiter, async (req, res) => {
+  // Halaman voucher memuat kode voucher: hanya boleh dibingkai origin sendiri.
+  res.set('X-Frame-Options', 'SAMEORIGIN');
+  res.set('Content-Security-Policy', "frame-ancestors 'self'");
   const settings = getSettingsWithCache();
   const error = String(req.query.err || '').trim() || null;
   const info = String(req.query.info || '').trim() || null;
@@ -1130,7 +1249,7 @@ router.get('/voucher/status/:orderId', async (req, res) => {
 });
 
 
-router.post('/public/voucher/create-payment', async (req, res) => {
+router.post('/public/voucher/create-payment', publicRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
 
   const buyerPhone = normalizeBuyerPhone(req.body.buyer_phone);
@@ -1422,22 +1541,63 @@ router.get('/register', (req, res) => {
   const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
   const requested = String(req.query.package || req.query.package_id || '').trim().toLowerCase();
   const selected = packages.find(p => String(p.id) === requested || String(p.name || '').trim().toLowerCase() === requested);
-  res.render('register', { error: null, success: null, settings, packages, selectedPackageId: selected ? selected.id : null });
+  res.render('register', { error: null, success: null, settings, packages, selectedPackageId: selected ? selected.id : null, form: {} });
 });
 
-router.post('/register', async (req, res) => {
+router.post('/register', registerRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
   const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  const { name, phone, email, birth_date, address, package_id, lat, lng } = req.body;
+  const form = {
+    name: String(req.body.name || '').trim(),
+    phone: String(req.body.phone || '').trim(),
+    email: String(req.body.email || '').trim(),
+    birth_date: String(req.body.birth_date || '').trim(),
+    address: String(req.body.address || '').trim(),
+    package_id: String(req.body.package_id || '').trim(),
+    lat: String(req.body.lat || '').trim(),
+    lng: String(req.body.lng || '').trim()
+  };
+  const { name, email, birth_date, address, package_id, lat, lng } = form;
+  let phone = form.phone;
 
   try {
-    if (!String(name||'').trim() || !String(phone||'').trim() || !String(email||'').trim() || !birth_date || !String(address||'').trim() || !package_id || !String(lat||'').trim() || !String(lng||'').trim()) {
+    if (!name || !phone || !email || !birth_date || !address || !package_id || !lat || !lng) {
       throw new Error('Semua kolom wajib diisi dengan benar, termasuk email, tanggal lahir, dan lokasi di peta.');
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) throw new Error('Email tidak valid.');
+    if (name.length < 3) throw new Error('Nama lengkap minimal 3 karakter.');
+    if (address.length < 10) throw new Error('Alamat pemasangan terlalu singkat. Sertakan RT/RW, desa, dan kecamatan.');
+    // Telepon Indonesia: 08..., 628..., atau +628... (9-15 digit total).
+    const phoneDigits = phone.replace(/[\s.()-]/g, '');
+    if (!/^(\+62|62|0)8\d{7,12}$/.test(phoneDigits)) {
+      throw new Error('Nomor WhatsApp tidak valid. Contoh yang benar: 081234567890.');
+    }
+    phone = phoneDigits.startsWith('+62') ? '0' + phoneDigits.slice(3)
+      : phoneDigits.startsWith('62') ? '0' + phoneDigits.slice(2)
+      : phoneDigits;
+    form.phone = phone;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email tidak valid.');
     const bd = new Date(birth_date + 'T00:00:00');
     const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
     if (isNaN(bd) || age < 5 || age > 120) throw new Error('Tanggal lahir tidak valid.');
+    const latNum = Number(lat);
+    const lngNum = Number(lng);
+    if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 ||
+        !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180 ||
+        (latNum === 0 && lngNum === 0)) {
+      throw new Error('Koordinat lokasi tidak valid. Pilih titik lokasi di peta atau gunakan tombol GPS.');
+    }
+    const chosenPackage = packages.find(p => String(p.id) === String(package_id));
+    if (!chosenPackage) throw new Error('Paket yang dipilih tidak tersedia. Silakan pilih paket aktif.');
+    // Duplikat: nomor WA / email yang sama tidak boleh mendaftar berkali-kali.
+    const wantedDigits = normalizeWaDigits(phone);
+    const dupRows = db.prepare('SELECT phone, email FROM customers WHERE phone LIKE ? OR lower(email) = lower(?)')
+      .all(`%${wantedDigits.slice(-9)}`, email);
+    const isDup = dupRows.some((r) =>
+      normalizeWaDigits(r.phone) === wantedDigits ||
+      String(r.email || '').trim().toLowerCase() === email.toLowerCase());
+    if (isDup) {
+      throw new Error('Nomor WhatsApp atau email ini sudah terdaftar. Bila ini nomor Anda, silakan login atau hubungi CS resmi.');
+    }
 
     // Buat pelanggan dengan status inactive (menunggu survei/pemasangan)
     customerSvc.createCustomer({
@@ -1506,9 +1666,9 @@ router.post('/register', async (req, res) => {
       } catch(e) { /* ignore */ }
     }
 
-    res.render('register', { error: null, success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', settings, packages, selectedPackageId: package_id || null });
+    res.render('register', { error: null, success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', settings, packages, selectedPackageId: package_id || null, form: {} });
   } catch (err) {
-    res.render('register', { error: err.message, success: null, settings, packages, selectedPackageId: package_id || null });
+    res.render('register', { error: err.message, success: null, settings, packages, selectedPackageId: package_id || null, form });
   }
 });
 
@@ -1629,12 +1789,10 @@ router.post('/login', loginRateLimiter, async (req, res) => {
 
   // --- DIRECT LOGIN ---
   logger.info('[Login] Login direct berhasil.');
-  req.session.phone = customerPhone; // Nomor telepon untuk findCustomerByAny()
-  req.session.pppoe_username = pppoeUsername; // PPPoE username untuk GenieACS & MikroTik
-  if (customer && customer.status === 'suspended') {
-    return res.redirect('/isolated');
-  }
-  return res.redirect('/customer/dashboard');
+  return regenerateSession(req, { phone: customerPhone, pppoe_username: pppoeUsername }, () => {
+    if (customer && customer.status === 'suspended') return res.redirect('/isolated');
+    return res.redirect('/customer/dashboard');
+  });
 });
 
 router.get('/login-otp', (req, res) => {
@@ -1643,7 +1801,7 @@ router.get('/login-otp', (req, res) => {
   res.render('login_otp', otpViewLocals(req, settings));
 });
 
-router.post('/login-otp/resend', loginRateLimiter, async (req, res) => {
+router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
   const pending = req.session.pending_login;
   if (!pending) return res.redirect('/customer/login');
@@ -1674,7 +1832,7 @@ router.post('/login-otp/resend', loginRateLimiter, async (req, res) => {
   }
 });
 
-router.post('/login-otp', loginRateLimiter, (req, res) => {
+router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   const otp = String(req.body.otp || '').trim();
   const settings = getSettingsWithCache();
   const pending = req.session.pending_login;
@@ -1689,12 +1847,13 @@ router.post('/login-otp', loginRateLimiter, (req, res) => {
   const valid = expected.length === given.length && crypto.timingSafeEqual(expected, given);
   if (valid) {
     logger.info('[Login] OTP berhasil diverifikasi.');
-    req.session.phone = pending.phone;
-    req.session.pppoe_username = pending.pppoeUsername;
-    delete req.session.pending_login;
-    const custAfterOtp = customerSvc.findCustomerByAny(pending.phone);
-    if (custAfterOtp && custAfterOtp.status === 'suspended') return res.redirect('/isolated');
-    return res.redirect('/customer/dashboard');
+    const verifiedPhone = pending.phone;
+    const verifiedPppoe = pending.pppoeUsername;
+    const custAfterOtp = customerSvc.findCustomerByAny(verifiedPhone);
+    return regenerateSession(req, { phone: verifiedPhone, pppoe_username: verifiedPppoe }, () => {
+      if (custAfterOtp && custAfterOtp.status === 'suspended') return res.redirect('/isolated');
+      return res.redirect('/customer/dashboard');
+    });
   }
   pending.attempts = (pending.attempts || 0) + 1;
   if (pending.attempts >= 5) {
@@ -1730,8 +1889,18 @@ router.post('/birth-date', (req, res) => {
   const birth_date = String(req.body.birth_date || '').trim();
   const bd = new Date(birth_date + 'T00:00:00');
   const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
-  if (profile && birth_date && !isNaN(bd) && age >= 5 && age <= 120) {
-    require('../config/database').prepare('UPDATE customers SET birth_date=? WHERE id=?').run(birth_date, profile.id);
+  if (!profile) {
+    req.session._msg = { type: 'danger', text: 'Data pelanggan tidak ditemukan. Silakan login ulang atau hubungi CS resmi.' };
+  } else if (!birth_date || isNaN(bd) || age < 5 || age > 120) {
+    req.session._msg = { type: 'danger', text: 'Tanggal lahir tidak valid. Periksa kembali tanggal yang Anda isi.' };
+  } else {
+    try {
+      db.prepare('UPDATE customers SET birth_date=? WHERE id=?').run(birth_date, profile.id);
+      req.session._msg = { type: 'success', text: 'Tanggal lahir berhasil disimpan. Terima kasih.' };
+    } catch (e) {
+      logger.error('[BirthDate] Gagal simpan: ' + e.message);
+      req.session._msg = { type: 'danger', text: 'Gagal menyimpan tanggal lahir. Silakan coba lagi.' };
+    }
   }
   return res.redirect('/customer/dashboard');
 });
@@ -1762,25 +1931,21 @@ router.get('/dashboard', async (req, res) => {
     ...(buildCustomerDeviceTokens(loginId, profile))
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
-  let deviceData = null;
-  for (const token of uniqueCandidates) {
-    try {
-      deviceData = await Promise.race([
-        getCustomerDeviceData(token),
-        new Promise(resolve => setTimeout(() => resolve(null), 5000))
-      ]);
-    } catch (e) {
-      deviceData = null;
-    }
-    if (deviceData) break;
-  }
+  // Kandidat dicoba PARALEL dengan satu batas waktu bersama (dulu berurutan
+  // 5 detik per kandidat sehingga dashboard bisa menggantung puluhan detik).
+  const deviceResults = await Promise.all(uniqueCandidates.map((token) =>
+    Promise.race([
+      Promise.resolve().then(() => getCustomerDeviceData(token)).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), 5000))
+    ])
+  ));
+  const deviceData = deviceResults.find(Boolean) || null;
   
-  const searchToken =
-    (deviceData && deviceData.pppoeUsername) ||
-    (profile && String(profile.pppoe_username || '').trim()) ||
-    loginId;
-  
-  const invoices = billingSvc.getInvoicesByAny(searchToken);
+  // Invoice pelanggan login diambil persis per customer_id, bukan pencarian
+  // LIKE token yang berpotensi mengenai pelanggan lain.
+  const invoices = profile
+    ? billingSvc.getInvoicesByCustomerId(profile.id)
+    : billingSvc.getInvoicesByAny((deviceData && deviceData.pppoeUsername) || loginId);
   
   // Ambil tiket keluhan pelanggan
   let tickets = [];
@@ -1800,7 +1965,9 @@ router.get('/dashboard', async (req, res) => {
   const settings = getSettingsWithCache();
   let paymentChannels = [];
   const gateway = resolveConfiguredGateway(settings);
-  if (gateway === 'tripay') {
+  if (gateway === 'qris_static') {
+    paymentChannels = [{ code: 'QRIS_STATIC', name: 'QRIS (Nominal Unik)', group: 'QRIS', active: true }];
+  } else if (gateway === 'tripay') {
     try {
       paymentChannels = await paymentSvc.getTripayChannels();
     } catch {
@@ -2194,11 +2361,10 @@ router.get('/api/device/sync-status', async (req, res) => {
     ...buildCustomerDeviceTokens(loginId, profile)
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
-  let deviceData = null;
-  for (const token of tokenCandidates) {
-    deviceData = await customerDevice.getCustomerDeviceData(token);
-    if (deviceData) break;
-  }
+  const syncResults = await Promise.all(tokenCandidates.map((token) =>
+    Promise.resolve().then(() => customerDevice.getCustomerDeviceData(token)).catch(() => null)
+  ));
+  const deviceData = syncResults.find(Boolean) || null;
 
   if (!deviceData) {
     return res.json({ ok: false, found: false, message: 'Perangkat tidak ditemukan.' });
@@ -2226,12 +2392,13 @@ router.post('/change-tag', async (req, res) => {
 
   if (!newTag || newTag === oldTag) {
     const data = await getCustomerDeviceData(oldTag);
-    const invoices = billingSvc.getInvoicesByAny(oldTag);
+    const ownProfile = sessionProfile(req);
+    const invoices = ownProfile ? billingSvc.getInvoicesByCustomerId(ownProfile.id) : [];
     const states = sidebarMenuSvc.getStoredMenuStates();
     const showPPOB = states['digiflazz'] === 'visible';
     return res.render('dashboard', {
       customer: data || fallbackCustomer(oldTag),
-      profile: null,
+      profile: ownProfile || null,
       invoices: invoices || [],
       tickets: [],
       settings,
@@ -2273,16 +2440,12 @@ router.post('/change-tag', async (req, res) => {
     notif = dashboardNotif(tagResult.message || 'Gagal mengubah ID/Tag pelanggan.', 'danger');
   }
   const deviceData = await getCustomerDeviceData(resolvedPhone);
-  let searchToken = resolvedPhone;
-  if (deviceData && deviceData.pppoeUsername) {
-    searchToken = deviceData.pppoeUsername;
-  }
-  const invoices = billingSvc.getInvoicesByAny(searchToken);
   const profile = customerSvc.getAllCustomers().find(c => {
     const cleanLogin = resolvedPhone.replace(/\D/g, '');
     const cleanDb = (c.phone || '').replace(/\D/g, '');
-    return cleanDb === cleanLogin || c.phone === resolvedPhone || c.pppoe_username === (deviceData ? deviceData.pppoeUsername : null);
+    return (cleanLogin.length >= 9 && cleanDb === cleanLogin) || c.phone === resolvedPhone || c.genieacs_tag === resolvedPhone || c.pppoe_username === (deviceData ? deviceData.pppoeUsername : null);
   });
+  const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
   const tickets = profile ? ticketSvc.getTicketsByCustomerId(profile.id) : [];
   const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
 
@@ -2304,6 +2467,7 @@ router.post('/change-tag', async (req, res) => {
 
 router.post('/logout', (req, res) => {
   req.session.destroy(() => {
+    res.clearCookie('customer.sid', { path: '/' });
     res.redirect('/customer/login');
   });
 });
@@ -2405,7 +2569,7 @@ router.get('/invoice/:id/print-thermal', async (req, res) => {
   }
 });
 
-router.post('/public/payment/create/:invoiceId', async (req, res) => {
+router.post('/public/payment/create/:invoiceId', publicRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
   const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
   const payload = verifyPublicToken(req.body.token, secret);
@@ -2576,16 +2740,16 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
 });
 
 // ─── TICKETS / KELUHAN ─────────────────────────────────────────────────────
-router.post('/tickets/create', uploadCustomer.array('photos', 5), async (req, res) => {
+router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('photos', 5), async (req, res) => {
   const loginId = req.session && req.session.phone;
   if (!loginId) return res.redirect('/customer/login');
   
-  const profile = findCustomerProfileByLoginId(loginId) ||
-    (req.session.pppoe_username ? findCustomerProfileByLoginId(req.session.pppoe_username) : null);
-
-  const customerId = req.body.customerId || (profile ? profile.id : null);
+  const profile = req._customerProfile || sessionProfile(req);
+  // IDOR: customerId dari body TIDAK dipercaya; selalu profil sesi sendiri.
+  const customerId = profile ? profile.id : null;
   const { subject, message } = req.body;
   if (!subject || !message || !customerId) {
+    cleanupUploadedFiles(req);
     req.session._msg = { type: 'danger', text: 'Semua field wajib diisi.' };
     return res.redirect('/customer/dashboard');
   }
@@ -2661,6 +2825,7 @@ router.post('/tickets/create', uploadCustomer.array('photos', 5), async (req, re
     // --------------------------------------------
 
   } catch (error) {
+    cleanupUploadedFiles(req);
     req.session._msg = { type: 'danger', text: 'Gagal mengirim keluhan: ' + error.message };
   }
   res.redirect('/customer/dashboard');
@@ -2890,16 +3055,12 @@ router.get('/payment/create/:invoiceId', async (req, res) => {
   }
 });
 
-router.post('/payment/proof/:invoiceId', uploadProof.single('proof'), async (req, res) => {
+router.post('/payment/proof/:invoiceId', requireInvoiceProofAuth, uploadProof.single('proof'), async (req, res) => {
   const settings = getSettingsWithCache();
   const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
-  const token = String(req.body && req.body.token ? req.body.token : '').trim();
-
-  let payload = null;
-  if (token) payload = verifyPublicToken(token, secret);
-
-  const loginId = req.session && req.session.phone;
-  const profile = payload ? null : findCustomerProfileByLoginId(loginId);
+  const token = String((req.body && req.body.token) || req._proofToken || '').trim();
+  const payload = req._proofPayload || (token ? verifyPublicToken(token, secret) : null);
+  const profile = payload ? null : (req._customerProfile || sessionProfile(req));
 
   const invoiceId = Number(req.params.invoiceId);
   if (!Number.isFinite(invoiceId) || invoiceId <= 0) return res.status(400).send('Invoice ID tidak valid');
@@ -3009,11 +3170,11 @@ router.post('/payment/proof/:invoiceId', uploadProof.single('proof'), async (req
   }
 });
 
-router.post('/voucher/proof/:orderId', uploadProof.single('proof'), async (req, res) => {
+router.post('/voucher/proof/:orderId', requireVoucherProofAuth, uploadProof.single('proof'), async (req, res) => {
   const settings = getSettingsWithCache();
   const secret = settings.session_secret || 'rahasia-portal-pelanggan-default-ganti-ini';
-  const token = String(req.body && req.body.token ? req.body.token : '').trim();
-  const payload = verifyPublicToken(token, secret);
+  const token = String((req.body && req.body.token) || req._proofToken || '').trim();
+  const payload = req._proofPayload || verifyPublicToken(token, secret);
   const orderId = Number(req.params.orderId);
   if (!Number.isFinite(orderId) || orderId <= 0) return res.status(400).send('Order ID tidak valid');
   if (!payload || Number(payload.voucherOrderId) !== orderId) return res.status(403).send('Forbidden');
@@ -3855,7 +4016,7 @@ router.get('/topup/status/:id', async (req, res) => {
 });
 
 // Upload Bukti Pembayaran Top-Up
-router.post('/topup/proof/:id', uploadProof.single('proof'), async (req, res) => {
+router.post('/topup/proof/:id', requireTopupOwner, uploadProof.single('proof'), async (req, res) => {
   try {
     if (!req.session.phone) return res.redirect('/customer/login');
     const customer = customerSvc.findCustomerByAny(req.session.phone);
@@ -3971,8 +4132,35 @@ router.post('/agent-topup/create', express.urlencoded({ extended: true }), async
   }
 });
 
+// Poll ONU sekarang: minta refresh data perangkat pelanggan sesi ini.
+router.post('/poll-onu', async (req, res) => {
+  const profile = sessionProfile(req);
+  if (!req.session || !req.session.phone) {
+    return res.status(401).json({ ok: false, message: 'Silakan login terlebih dahulu' });
+  }
+  const tokenCandidates = Array.from(new Set([
+    req.session.pppoe_username,
+    ...buildCustomerDeviceTokens(req.session.phone, profile)
+  ].map(v => String(v || '').trim()).filter(Boolean)));
+  const results = await Promise.all(tokenCandidates.map((token) =>
+    Promise.race([
+      Promise.resolve().then(() => customerDevice.requestRefresh(token, {
+        type: 'customer',
+        id: profile ? profile.id : null,
+        name: profile ? profile.name : req.session.phone,
+        ip: req.ip,
+        userAgent: req.headers['user-agent']
+      })).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), 5000))
+    ])
+  ));
+  const ok = results.find((r) => r && r.ok);
+  if (ok) return res.json({ ok: true, message: 'Permintaan poll ONU terkirim.' });
+  return res.json({ ok: false, message: 'Perangkat tidak ditemukan atau sedang offline.' });
+});
+
 // ─── RECONNECT / REFRESH INTERNET INSTAN ───────────────────────────────────
-router.post('/customer/reconnect', async (req, res) => {
+router.post(['/reconnect', '/customer/reconnect'], async (req, res) => {
   try {
     const sessionPhone = req.session.phone;
     if (!sessionPhone) {

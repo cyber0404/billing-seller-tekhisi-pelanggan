@@ -330,18 +330,19 @@ function requireSidebarMenuAccess(menuKey) {
     const access = sidebarMenuSvc.evaluateMenuAccess(menuKey, req.session);
     if (access.allowed) return next();
 
-    if (access.reason === 'hidden') {
-      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" sedang disembunyikan dari sidebar.` };
-      return res.redirect('/admin');
+    const label = access.menu ? access.menu.labelDefault : menuKey;
+    const message = access.reason === 'hidden'
+      ? `Menu "${label}" sedang disembunyikan dari sidebar.`
+      : access.reason === 'locked'
+        ? `Menu "${label}" terkunci. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk mendapatkan password.`
+        : 'Anda tidak memiliki akses ke menu ini.';
+    // Endpoint API/fetch: jawab JSON 403, jangan redirect HTML yang
+    // membuat halaman mengira sesi berakhir / data rusak.
+    if (String(req.path || '').includes('/api/') || /\/stats$/.test(String(req.path || ''))) {
+      return res.status(403).json({ ok: false, success: false, error: message, reason: access.reason });
     }
-
-    if (access.reason === 'locked') {
-      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" terkunci. Hubungi ${sidebarMenuSvc.FEATURE_CONTACT_PHONE} untuk mendapatkan password.` };
-      return res.redirect('/admin/sidebar-settings');
-    }
-
-    req.session._msg = { type: 'error', text: 'Anda tidak memiliki akses ke menu ini.' };
-    return res.redirect('/admin');
+    req.session._msg = { type: 'error', text: message };
+    return res.redirect(access.reason === 'locked' ? '/admin/sidebar-settings' : '/admin');
   };
 }
 
@@ -457,6 +458,7 @@ router.use((req, res, next) => {
   res.locals.session = req.session;
   res.locals.sidebarSections = sidebarMenuSvc.getSidebarSections(req.session);
   res.locals.sidebarBottomNavItems = sidebarMenuSvc.getBottomNavItems(req.session);
+  res.locals.assetVersion = sidebarMenuSvc.getAssetVersion();
   res.locals.settings = getSettings();
   res.locals.company = company();
   res.locals.formatDateLocal = formatDateLocal;
@@ -525,8 +527,19 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 router.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/admin/login'); });
 
 // ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
-router.get('/olts', requireAdminSession, restrictToAdmin, async (req, res) => {
-  const olts = oltSvc.getAllOlts();
+router.get('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
+  // Hanya field aman ke HTML: password/community/enable TIDAK pernah
+  // ditanam di halaman. Form edit kosong = tidak diubah (server yang
+  // mempertahankan nilai tersimpan).
+  const olts = oltSvc.getAllOlts().map((o) => ({
+    id: o.id, name: o.name, host: o.host, snmp_port: o.snmp_port,
+    brand: o.brand, description: o.description || '', is_active: o.is_active,
+    web_user: o.web_user || '', telnet_port: o.telnet_port,
+    api_base_url: o.api_base_url || '',
+    has_snmp_community: Boolean(o.snmp_community),
+    has_web_password: Boolean(o.web_password),
+    has_enable_password: Boolean(o.enable_password)
+  }));
   
   res.render('admin/olts', { 
     title: 'Manajemen OLT', 
@@ -537,7 +550,7 @@ router.get('/olts', requireAdminSession, restrictToAdmin, async (req, res) => {
   });
 });
 
-router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
     const stats = await oltSvc.getAllOltsStats(req.query.full === 'true');
     res.json(stats);
@@ -546,7 +559,7 @@ router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, async (req, 
   }
 });
 
-router.get('/olts/:id/stats', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.get('/olts/:id/stats', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
     const stats = await oltSvc.getOltStats(req.params.id, req.query.full === 'true');
     res.json(stats);
@@ -555,16 +568,28 @@ router.get('/olts/:id/stats', requireAdminSession, restrictToAdmin, async (req, 
   }
 });
 
-router.post('/olts/test-connection', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+router.post('/olts/test-connection', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.json(), async (req, res) => {
   try {
-    const result = await oltSvc.testOltConnection(req.body);
+    const payload = { ...(req.body || {}) };
+    // Edit OLT: field rahasia kosong berarti pakai yang tersimpan di
+    // server, bukan default public/admin dan bukan dikirim ke browser.
+    if (payload.id) {
+      const stored = oltSvc.getOltById(payload.id);
+      if (stored) {
+        if (!payload.snmp_community) payload.snmp_community = stored.snmp_community;
+        if (!payload.web_password) payload.web_password = stored.web_password;
+        if (!payload.enable_password) payload.enable_password = stored.enable_password;
+        if (!payload.web_user) payload.web_user = stored.web_user;
+      }
+    }
+    const result = await oltSvc.testOltConnection(payload);
     res.json(result);
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
 });
 
-router.post('/olts/:id/test-connection', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/olts/:id/test-connection', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
     const olt = oltSvc.getOltById(req.params.id);
     if (!olt) return res.status(404).json({ success: false, message: 'OLT tidak ditemukan' });
@@ -575,7 +600,7 @@ router.post('/olts/:id/test-connection', requireAdminSession, restrictToAdmin, a
   }
 });
 
-router.post('/olts/:id/onu/:index/reboot', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/olts/:id/onu/:index/reboot', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
     await oltSvc.rebootOnu(req.params.id, req.params.index);
     res.json({ success: true, message: 'Perintah reboot berhasil dikirim.' });
@@ -584,7 +609,7 @@ router.post('/olts/:id/onu/:index/reboot', requireAdminSession, restrictToAdmin,
   }
 });
 
-router.post('/olts/:id/onu/:index/rename', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/olts/:id/onu/:index/rename', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { name } = req.body;
     if (!name) throw new Error('Nama tidak boleh kosong');
@@ -595,7 +620,7 @@ router.post('/olts/:id/onu/:index/rename', requireAdminSession, restrictToAdmin,
   }
 });
 
-router.post('/olts/:id/onu/authorize', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/olts/:id/onu/authorize', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const output = await oltSvc.authorizeOnu(req.params.id, req.body);
     res.json({ success: true, message: 'Otorisasi berhasil.', output });
@@ -604,7 +629,7 @@ router.post('/olts/:id/onu/authorize', requireAdminSession, restrictToAdmin, exp
   }
 });
 
-router.post('/olts/:id/onu/configure-wan', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/olts/:id/onu/configure-wan', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { method, sn } = req.body;
     let output;
@@ -619,7 +644,7 @@ router.post('/olts/:id/onu/configure-wan', requireAdminSession, restrictToAdmin,
   }
 });
 
-router.post('/olts', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     oltSvc.createOlt(req.body);
     req.session._msg = { type: 'success', text: 'OLT berhasil ditambahkan.' };
@@ -629,7 +654,7 @@ router.post('/olts', requireAdminSession, restrictToAdmin, express.urlencoded({ 
   res.redirect('/admin/olts');
 });
 
-router.post('/olts/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/olts/:id/update', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     oltSvc.updateOlt(req.params.id, req.body);
     req.session._msg = { type: 'success', text: 'OLT berhasil diperbarui.' };
@@ -639,7 +664,7 @@ router.post('/olts/:id/update', requireAdminSession, restrictToAdmin, express.ur
   res.redirect('/admin/olts');
 });
 
-router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), (req, res) => {
   try {
     oltSvc.deleteOlt(req.params.id);
     req.session._msg = { type: 'success', text: 'OLT berhasil dihapus.' };
@@ -2662,13 +2687,13 @@ router.post('/api/vouchers/packages/:id/delete', requireAdminSession, (req, res)
 });
 
 // ─── VOUCHER ONLINE TRANSACTIONS (PUBLIC VOUCHER ORDERS) ───────────────────
-router.get('/vouchers/orders', requireAdminSession, requireSidebarMenuAccess('voucher_packages'), (req, res) => {
+router.get('/vouchers/orders', requireAdminSession, requireSidebarMenuAccess('voucher_orders'), (req, res) => {
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
   const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
   res.render('admin/vouchers_orders', {
     title: 'Riwayat Transaksi Voucher Online',
     company: company(),
-    activePage: 'voucher_packages',
+    activePage: 'voucher_orders',
     routers,
     selectedRouterId,
     msg: flashMsg(req)
@@ -3980,7 +4005,7 @@ router.get('/settings', requireAdminSession, requireSidebarMenuAccess('settings'
   });
 });
 
-router.get('/ewallet-logs', requireAdminSession, requireSidebarMenuAccess('settings'), (req, res) => {
+router.get('/ewallet-logs', requireAdminSession, requireSidebarMenuAccess('ewallet_logs'), (req, res) => {
   const settings = getSettings();
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
@@ -4250,6 +4275,27 @@ router.post('/digiflazz/products/update-price', requireAdminSession, restrictToA
   res.redirect('/admin/digiflazz');
 });
 
+// Nama PM2 + port health-check mengikuti proses yang BENAR-BENAR jalan:
+// - PM2 mengisi process.env.name dengan nama app aktual (mis. billing-rtrw)
+//   dan pm_id bila proses di bawah PM2. Settings contoh lama
+//   "gobesnet-billing" tidak boleh mengalahkan nama aktual itu.
+// - Port listen berasal dari server_port settings (app-customer.js tidak
+//   memakai env PORT), dan port aktual socket request ini adalah bukti
+//   paling kuat; global.appSettings.port sudah diperbarui sesudah listen
+//   (termasuk fallback port+1000).
+function resolveUpdateRuntime(req) {
+  const underPm2 = process.env.pm_id !== undefined;
+  const actualName = underPm2 ? String(process.env.name || '').trim() : '';
+  const configured = String(getSetting('pm2_app_name', '') || '').trim();
+  const pm2AppName = actualName
+    || (configured && configured !== 'gobesnet-billing' ? configured : 'billing-rtrw');
+  const socketPort = Number(req && req.socket && req.socket.localPort) || 0;
+  const runningPort = Number(global.appSettings && global.appSettings.port) || 0;
+  const configuredPort = Number(getSetting('server_port', 3001)) || 0;
+  const port = socketPort || runningPort || configuredPort || 3001;
+  return { pm2AppName, port };
+}
+
 router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), restrictToAdmin, (req, res) => {
   const repoRoot = path.resolve(__dirname, '..');
   if (!req.session._gobesnetUpdateToken) {
@@ -4271,7 +4317,7 @@ router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), r
 router.get('/update/gobesnet/check', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
     const check = await gobesnetUpdate.checkForUpdate({
-      pm2AppName: process.env.PM2_APP_NAME || getSetting('pm2_app_name', 'billing-rtrw')
+      pm2AppName: resolveUpdateRuntime(req).pm2AppName
     });
     const { manifest, manifestBuffer, ...safe } = check;
     res.json(safe);
@@ -4299,9 +4345,10 @@ router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, expres
     return res.status(403).json({ ok: false, gobesnetToken, error: 'Token update diperbarui, pencet Ya sekali lagi' });
   }
   try {
+    const runtime = resolveUpdateRuntime(req);
     const result = await gobesnetUpdate.runUpdate({
-      pm2AppName: process.env.PM2_APP_NAME || getSetting('pm2_app_name', 'billing-rtrw'),
-      port: Number(process.env.PORT || global.appSettings?.port || 3001)
+      pm2AppName: runtime.pm2AppName,
+      port: runtime.port
     });
     logger.info('[GobesNetUpdate] ' + result.status + ' versi ' + (result.version || '-') +
       ' oleh admin ' + (req.session.adminUser || 'admin'));
@@ -5083,7 +5130,7 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
 
   try {
     const olt = await Promise.race([
-      oltSvc.getAllOltsStats(false),
+      oltSvc.getAllOltsStats(true),
       new Promise((resolve) => setTimeout(() => resolve(null), 8000))
     ]);
     if (olt && Number(olt.onus_total) > 0) {
@@ -5103,6 +5150,10 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         offline: Number(olt.onus_offline) || 0,
         warning: Number(olt.onus_weak) || 0,
         offlineDevices,
+        cached_at: olt.cached_at || null,
+        cache_age_ms: olt.cache_age_ms ?? null,
+        stale: Boolean(olt.stale),
+        oltErrors: Array.isArray(olt.errors) ? olt.errors : [],
         acsError,
         lastUpdate: getNowLocalISO()
       });
@@ -5124,7 +5175,53 @@ router.get('/api/devices', requireAdmin, async (req, res) => {
   try {
     const { search, status, limit = 999999, offset = 0 } = req.query;
     const result = await customerDevice.listAllDevices(999999);
-    if (!result.ok) return res.json({ error: result.message });
+    if (!result.ok || !Array.isArray(result.devices) || result.devices.length === 0) {
+      // Fallback monitoring: ACS belum terbaca/kosong -> tampilkan ONU
+      // asli dari OLT (baca saja), jangan tabel kosong/error padahal
+      // data OLT ada. Kartu ringkasan tetap milik /api/stats.
+      try {
+        const olt = await Promise.race([
+          oltSvc.getAllOltsStats(true),
+          new Promise((resolve) => setTimeout(() => resolve(null), 15000))
+        ]);
+        const onus = olt && Array.isArray(olt.onus) ? olt.onus : [];
+        if (onus.length > 0) {
+          let devices = onus.map((o) => ({
+            id: 'olt:' + (o.olt_id ?? '-') + ':' + (o.index ?? o.id ?? '-'),
+            tags: [o.customer_name || o.name || o.sn || o.mac || '-'],
+            serialNumber: String(o.sn || o.mac || '-'),
+            lastInform: null, lastInformLabel: '-', lastInformAgo: '-',
+            lastSync: olt.cached_at || '', lastSyncLabel: '-', lastSyncAgo: '-',
+            syncInProgress: false, syncPendingCount: 0,
+            syncStatusLabel: olt.stale ? 'OLT (cache)' : 'OLT',
+            status: o.online === true || String(o.status || '').toLowerCase() === 'online' ? 'online' : 'offline',
+            pppoeIP: '-', pppoeUsername: String(o.customer_name || '-'),
+            rxPower: String(o.rx || '-'), uptime: String(o.uptime || '-'),
+            model: String(o.olt_name || 'OLT'), softwareVersion: '-',
+            userConnected: '-', ssid: '-',
+            acs_server_id: 'olt', acs_server_name: 'OLT',
+            source: 'OLT', olt_id: o.olt_id ?? null, olt_name: o.olt_name || null,
+            pon_port: o.pon_port ?? null, onu_id: o.onu_id ?? null,
+            offline_reason: o.offline_reason || null
+          }));
+          if (search) {
+            const q = String(search).toLowerCase();
+            devices = devices.filter((d) => JSON.stringify(d).toLowerCase().includes(q));
+          }
+          if (status && status !== 'all') devices = devices.filter((d) => d.status === status);
+          const total = devices.length;
+          const paginated = devices.slice(parseInt(offset), parseInt(offset) + parseInt(limit));
+          return res.json({
+            devices: paginated, total, limit: parseInt(limit), offset: parseInt(offset),
+            source: 'OLT', cached_at: olt.cached_at || null,
+            cache_age_ms: olt.cache_age_ms ?? null, stale: Boolean(olt.stale),
+            acsError: result.ok ? 'ACS tidak mengembalikan perangkat' : (result.message || 'ACS belum terbaca')
+          });
+        }
+      } catch (_) { /* jatuh ke error ACS di bawah */ }
+      if (!result.ok) return res.json({ error: result.message });
+      return res.json({ devices: [], total: 0, limit: parseInt(limit), offset: parseInt(offset), source: 'ACS' });
+    }
     const mikrotikService = require('../services/mikrotikService');
     const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
 
@@ -5358,11 +5455,11 @@ router.get('/mikrotik/display', (req, res) => {
   });
 });
 
-router.get('/vouchers', requireAdminSession, (req, res) => {
+router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
   const routers = mikrotikService.getAllRouters();
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
   res.render('admin/vouchers', {
-    title: 'Manajemen Voucher', company: company(), activePage: 'mikrotik',
+    title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
     routers, selectedRouterId, msg: flashMsg(req), settings: getSettings()
   });
 });
@@ -6292,7 +6389,7 @@ router.post('/whatsapp/test-fonnte', requireAdminSession, express.json(), async 
 });
 
 // LIVE CHAT ROUTES
-router.get('/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
+router.get('/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), async (req, res) => {
   const waGatewayType = getSetting('wa_gateway_type', 'baileys');
   const customers = customerSvc.getAllCustomers();
   res.render('admin/whatsapp_live_chat', {
@@ -6305,7 +6402,7 @@ router.get('/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess(
   });
 });
 
-router.get('/api/whatsapp/conversations', requireAdminSession, (req, res) => {
+router.get('/api/whatsapp/conversations', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
   try {
     const list = waSvc.getRecentConversations(50);
     res.json({ ok: true, conversations: list });
@@ -6314,7 +6411,7 @@ router.get('/api/whatsapp/conversations', requireAdminSession, (req, res) => {
   }
 });
 
-router.get('/api/whatsapp/messages', requireAdminSession, (req, res) => {
+router.get('/api/whatsapp/messages', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
   try {
     const phone = req.query.phone || '';
     const list = waSvc.getChatHistory(phone, 100);
@@ -6324,7 +6421,7 @@ router.get('/api/whatsapp/messages', requireAdminSession, (req, res) => {
   }
 });
 
-router.post('/api/whatsapp/send-direct', requireAdminSession, express.json(), async (req, res) => {
+router.post('/api/whatsapp/send-direct', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), express.json(), async (req, res) => {
   try {
     const { phone, message } = req.body;
     if (!phone || !message) return res.status(400).json({ success: false, error: 'Nomor dan pesan tidak boleh kosong' });
@@ -6450,7 +6547,7 @@ router.post('/api/soundbox/test', requireAdminSession, (req, res) => {
   }
 });
 
-router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
+router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp_templates'), async (req, res) => {
   const comp = company();
   const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${comp}`;
   
@@ -6470,13 +6567,13 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
   res.render('admin/whatsapp_templates', {
     title: 'Template Pesan WhatsApp',
     company: comp,
-    activePage: 'whatsapp',
+    activePage: 'whatsapp_templates',
     msg: flashMsg(req),
     templates
   });
 });
 
-router.post('/whatsapp/templates', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp_templates'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const {
       whatsapp_auto_billing_message,
@@ -6846,15 +6943,15 @@ router.post('/whatsapp/repair-keys', requireAdminSession, async (req, res) => {
 });
 
 // ─── ROUTERS (MULTI-ROUTER) ──────────────────────────────────────────────────
-router.get('/routers', requireAdminSession, requireSidebarMenuAccess('mikrotik'), (req, res) => {
+router.get('/routers', requireAdminSession, requireSidebarMenuAccess('routers'), (req, res) => {
   res.render('admin/routers', {
-    title: 'Manajemen Router', company: company(), activePage: 'mikrotik',
+    title: 'Manajemen Router', company: company(), activePage: 'routers',
     routers: mikrotikService.getAllRouters(), msg: flashMsg(req)
   });
 });
 
 // ─── PROMO SLIDES ─────────────────────────────────────────────────────────────
-router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('settings'), (req, res) => {
+router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo_slides'), (req, res) => {
   try {
     const slides = db.prepare(`
       SELECT * FROM promo_slides 
@@ -6874,7 +6971,7 @@ router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('setti
   }
 });
 
-router.get('/api/promo-slides/:id', requireAdminSession, (req, res) => {
+router.get('/api/promo-slides/:id', requireAdminSession, requireSidebarMenuAccess('promo_slides'), (req, res) => {
   try {
     const slide = db.prepare('SELECT * FROM promo_slides WHERE id = ?').get(Number(req.params.id));
     if (!slide) return res.status(404).json({ error: 'Slide tidak ditemukan' });
@@ -6884,7 +6981,7 @@ router.get('/api/promo-slides/:id', requireAdminSession, (req, res) => {
   }
 });
 
-router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('settings'), promoUpload.single('image'), (req, res) => {
+router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
   try {
     const { title, description, url, open_in_new_tab, sort_order, start_date, end_date, is_active } = req.body;
     
@@ -6914,7 +7011,7 @@ router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('sett
   res.redirect('/admin/promo-slides');
 });
 
-router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuAccess('settings'), promoUpload.single('image'), (req, res) => {
+router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
   try {
     const { title, description, url, open_in_new_tab, sort_order, start_date, end_date, is_active } = req.body;
     const slideId = Number(req.params.id);
@@ -6970,7 +7067,7 @@ router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuA
   res.redirect('/admin/promo-slides');
 });
 
-router.post('/promo-slides/:id/delete', requireAdminSession, requireSidebarMenuAccess('settings'), (req, res) => {
+router.post('/promo-slides/:id/delete', requireAdminSession, requireSidebarMenuAccess('promo_slides'), (req, res) => {
   try {
     const slideId = Number(req.params.id);
     
@@ -7001,7 +7098,7 @@ router.post('/promo-slides/:id/delete', requireAdminSession, requireSidebarMenuA
   res.redirect('/admin/promo-slides');
 });
 
-router.post('/routers', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/routers', requireAdminSession, requireSidebarMenuAccess('routers'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     mikrotikService.createRouter(req.body);
     req.session._msg = { type: 'success', text: `Router "${req.body.name}" berhasil ditambahkan.` };
@@ -7011,7 +7108,7 @@ router.post('/routers', requireAdminSession, express.urlencoded({ extended: true
   res.redirect('/admin/routers');
 });
 
-router.post('/routers/:id/update', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/routers/:id/update', requireAdminSession, requireSidebarMenuAccess('routers'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     mikrotikService.updateRouter(req.params.id, req.body);
     req.session._msg = { type: 'success', text: 'Router berhasil diperbarui.' };
@@ -7021,7 +7118,7 @@ router.post('/routers/:id/update', requireAdminSession, express.urlencoded({ ext
   res.redirect('/admin/routers');
 });
 
-router.post('/routers/:id/delete', requireAdminSession, (req, res) => {
+router.post('/routers/:id/delete', requireAdminSession, requireSidebarMenuAccess('routers'), (req, res) => {
   try {
     mikrotikService.deleteRouter(req.params.id);
     req.session._msg = { type: 'success', text: 'Router berhasil dihapus.' };
@@ -7591,8 +7688,11 @@ function getEffectiveOltConfig() {
   return oltConfig;
 }
 
-router.get('/onu-provision', requireAdminSession, restrictToAdmin, (req, res) => {
-  const oltConfig = getEffectiveOltConfig();
+router.get('/onu-provision', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), (req, res) => {
+  const effective = getEffectiveOltConfig();
+  // Password OLT tidak ditanam di HTML: kirim penanda tersamar saja,
+  // server menggantinya dengan nilai tersimpan saat form dikirim.
+  const oltConfig = { ...effective, password: effective.password ? '••••••' : '' };
   
   res.render('admin/onu_provision', {
     title: 'ONU Provision',
@@ -7604,9 +7704,12 @@ router.get('/onu-provision', requireAdminSession, restrictToAdmin, (req, res) =>
   });
 });
 
-router.post('/onu-provision/configure-olt', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/onu-provision/configure-olt', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    const { vendor, host, port, username, password, action } = req.body;
+    const { vendor, host, port, username, action } = req.body;
+    const password = req.body.password === '••••••'
+      ? getEffectiveOltConfig().password
+      : req.body.password;
     
     if (action === 'test') {
       // Test connection
@@ -7644,6 +7747,7 @@ router.post('/onu-provision/configure-olt', requireAdminSession, restrictToAdmin
         } catch (e) {
           logger.error('Error syncing OLT table:', e);
         }
+        oltSvc.invalidateOltStats();
         req.session._msg = { type: 'success', text: 'Konfigurasi OLT berhasil disimpan.' };
       } else {
         req.session._msg = { type: 'error', text: 'Gagal menyimpan konfigurasi OLT.' };
@@ -7656,7 +7760,7 @@ router.post('/onu-provision/configure-olt', requireAdminSession, restrictToAdmin
   res.redirect('/admin/onu-provision');
 });
 
-router.post('/onu-provision/scan-unconfigured', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+router.post('/onu-provision/scan-unconfigured', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.json(), async (req, res) => {
   try {
     const oltConfig = getEffectiveOltConfig();
     
@@ -7692,7 +7796,7 @@ router.post('/onu-provision/scan-unconfigured', requireAdminSession, restrictToA
   }
 });
 
-router.post('/onu-provision/scan-configured', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+router.post('/onu-provision/scan-configured', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.json(), async (req, res) => {
   try {
     let host = getSetting('olt_host', '');
     let olt = null;
@@ -7722,7 +7826,7 @@ router.post('/onu-provision/scan-configured', requireAdminSession, restrictToAdm
   }
 });
 
-router.post('/onu-provision/provision', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/onu-provision/provision', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const oltConfig = getEffectiveOltConfig();
     
@@ -7816,6 +7920,7 @@ router.post('/onu-provision/provision', requireAdminSession, restrictToAdmin, ex
       });
     }
     
+    oltSvc.invalidateOltStats();
     req.session._msg = { type: 'success', text: messages.join(' | ') };
   } catch (error) {
     logger.error('Provision ONU error:', error);
@@ -7825,7 +7930,7 @@ router.post('/onu-provision/provision', requireAdminSession, restrictToAdmin, ex
   res.redirect('/admin/onu-provision');
 });
 
-router.post('/onu-provision/delete', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+router.post('/onu-provision/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.json(), async (req, res) => {
   try {
     const oltConfig = getEffectiveOltConfig();
     
@@ -7846,6 +7951,7 @@ router.post('/onu-provision/delete', requireAdminSession, restrictToAdmin, expre
       });
     }
     
+    oltSvc.invalidateOltStats();
     res.json({ success: true, message: result.message });
   } catch (error) {
     logger.error('Delete ONU error:', error);
@@ -7856,7 +7962,7 @@ router.post('/onu-provision/delete', requireAdminSession, restrictToAdmin, expre
 // --- RADIUS SERVER MANAGEMENT ---
 const radiusSvc = require('../services/radiusServerService');
 
-router.get('/radius-settings', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.get('/radius-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const radiusStatus = radiusSvc.getStatus();
     const onlineSessions = radiusSvc.getOnlineSessions();
@@ -7911,7 +8017,7 @@ router.get('/radius-settings', requireAdminSession, restrictToAdmin, async (req,
   }
 });
 
-router.post('/radius-settings', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const {
       radius_enabled,
@@ -7965,7 +8071,7 @@ router.post('/radius-settings', requireAdminSession, restrictToAdmin, async (req
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/disconnect', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/disconnect', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { username, session_id, nas_ip } = req.body;
     if (!username) throw new Error('Username tidak boleh kosong');
@@ -7979,7 +8085,7 @@ router.post('/radius/disconnect', requireAdminSession, restrictToAdmin, async (r
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/clear-stale', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/clear-stale', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const result = db.prepare(`
       UPDATE radius_accounting
@@ -7994,7 +8100,7 @@ router.post('/radius/clear-stale', requireAdminSession, restrictToAdmin, async (
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/restart', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/restart', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     radiusSvc.stop();
     await new Promise(r => setTimeout(r, 500));
@@ -8007,7 +8113,7 @@ router.post('/radius/restart', requireAdminSession, restrictToAdmin, async (req,
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/nas/add', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/nas/add', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { nasname, shortname, secret, description } = req.body;
     if (!nasname || !secret) {
@@ -8037,7 +8143,7 @@ router.post('/radius/nas/add', requireAdminSession, restrictToAdmin, async (req,
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/nas/edit', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/nas/edit', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { id, nasname, shortname, secret, description, is_active } = req.body;
     if (!id || !nasname || !secret) {
@@ -8065,7 +8171,7 @@ router.post('/radius/nas/edit', requireAdminSession, restrictToAdmin, async (req
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/nas/toggle', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/nas/toggle', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { id } = req.body;
     const nas = db.prepare(`SELECT id, nasname, is_active FROM radius_nas WHERE id = ?`).get(id);
@@ -8081,7 +8187,7 @@ router.post('/radius/nas/toggle', requireAdminSession, restrictToAdmin, async (r
   res.redirect('/admin/radius-settings');
 });
 
-router.post('/radius/nas/delete', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/radius/nas/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { id } = req.body;
     db.prepare(`DELETE FROM radius_nas WHERE id = ?`).run(id);

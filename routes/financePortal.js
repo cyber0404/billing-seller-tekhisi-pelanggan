@@ -19,12 +19,37 @@ function requireAdminSession(req, res, next) {
   return res.redirect('/admin/login');
 }
 
+// Guard menu sidebar: halaman finance mengikuti kunci/sembunyi menu sendiri,
+// bukan sekadar login. Kategori pengeluaran khusus admin utama.
+function restrictToAdmin(req, res, next) {
+  if (req.session?.isAdmin) return next();
+  req.session._msg = { type: 'error', text: 'Hanya Admin yang dapat mengakses halaman ini.' };
+  return res.redirect('/admin');
+}
+function requireSidebarMenuAccess(menuKey) {
+  return (req, res, next) => {
+    const access = sidebarMenuSvc.evaluateMenuAccess(menuKey, req.session);
+    if (access.allowed) return next();
+    if (access.reason === 'locked') {
+      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" terkunci. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk mendapatkan password.` };
+      return res.redirect('/admin/sidebar-settings');
+    }
+    if (access.reason === 'hidden') {
+      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" sedang disembunyikan dari sidebar.` };
+      return res.redirect('/admin');
+    }
+    req.session._msg = { type: 'error', text: 'Anda tidak memiliki akses ke menu ini.' };
+    return res.redirect('/admin');
+  };
+}
+
 router.use(requireAdminSession);
 
 router.use((req, res, next) => {
   res.locals.session = req.session;
   res.locals.sidebarSections = sidebarMenuSvc.getSidebarSections(req.session);
   res.locals.sidebarBottomNavItems = sidebarMenuSvc.getBottomNavItems(req.session);
+  res.locals.assetVersion = sidebarMenuSvc.getAssetVersion();
   res.locals.settings = getSettings();
   res.locals.company = company();
   res.locals.lang = req.session?.lang || 'id';
@@ -34,7 +59,7 @@ router.use((req, res, next) => {
 });
 
 // ─── KATEGORI PENGELUARAN ──────────────────────────────────────────────
-router.get('/expense-categories', (req, res) => {
+router.get('/expense-categories', restrictToAdmin, requireSidebarMenuAccess('expense_categories'), (req, res) => {
   const categories = db.prepare('SELECT * FROM expense_categories ORDER BY name ASC').all();
   res.render('admin/finance/expense_categories', {
     activePage: 'expense_categories',
@@ -43,7 +68,7 @@ router.get('/expense-categories', (req, res) => {
   });
 });
 
-router.post('/expense-categories', express.urlencoded({ extended: true }), (req, res) => {
+router.post('/expense-categories', restrictToAdmin, requireSidebarMenuAccess('expense_categories'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { name, description, icon, color } = req.body;
     db.prepare(`INSERT INTO expense_categories (name, description, icon, color) VALUES (?, ?, ?, ?)`).run(name, description, icon || 'bi bi-tag', color || '#6366f1');
@@ -54,7 +79,7 @@ router.post('/expense-categories', express.urlencoded({ extended: true }), (req,
   res.redirect('/admin/finance/expense-categories');
 });
 
-router.post('/expense-categories/:id/delete', (req, res) => {
+router.post('/expense-categories/:id/delete', restrictToAdmin, requireSidebarMenuAccess('expense_categories'), (req, res) => {
   try {
     db.prepare('DELETE FROM expense_categories WHERE id = ?').run(req.params.id);
     req.session._msg = { type: 'success', text: 'Kategori berhasil dihapus' };
@@ -65,7 +90,7 @@ router.post('/expense-categories/:id/delete', (req, res) => {
 });
 
 // ─── PENGELUARAN (CASH OUT) ────────────────────────────────────────────
-router.get('/expenses', (req, res) => {
+router.get('/expenses', requireSidebarMenuAccess('expenses'), (req, res) => {
   const expenses = db.prepare(`
     SELECT e.*, c.color as category_color, c.icon as category_icon 
     FROM expenses e 
@@ -83,7 +108,7 @@ router.get('/expenses', (req, res) => {
   });
 });
 
-router.post('/expenses', express.urlencoded({ extended: true }), (req, res) => {
+router.post('/expenses', requireSidebarMenuAccess('expenses'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { date, category, amount, description, payment_method, receipt_number, vendor } = req.body;
     const cleanAmount = String(amount).replace(/[^0-9]/g, ''); // bersihkan format rupiah
@@ -101,7 +126,7 @@ router.post('/expenses', express.urlencoded({ extended: true }), (req, res) => {
   res.redirect('/admin/finance/expenses');
 });
 
-router.post('/expenses/:id/delete', (req, res) => {
+router.post('/expenses/:id/delete', requireSidebarMenuAccess('expenses'), (req, res) => {
   try {
     db.prepare('DELETE FROM expenses WHERE id = ?').run(req.params.id);
     req.session._msg = { type: 'success', text: 'Data berhasil dihapus' };
@@ -112,7 +137,7 @@ router.post('/expenses/:id/delete', (req, res) => {
 });
 
 // ─── KAS MASUK (CASH IN) ───────────────────────────────────────────────
-router.get('/cash-in', (req, res) => {
+router.get('/cash-in', requireSidebarMenuAccess('cash_in'), (req, res) => {
   const cashIn = db.prepare(`SELECT * FROM cash_in ORDER BY date DESC, id DESC LIMIT 500`).all();
   res.render('admin/finance/cash_in', {
     activePage: 'cash_in',
@@ -121,7 +146,7 @@ router.get('/cash-in', (req, res) => {
   });
 });
 
-router.post('/cash-in', express.urlencoded({ extended: true }), (req, res) => {
+router.post('/cash-in', requireSidebarMenuAccess('cash_in'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { date, category, amount, description, payment_method, receipt_number } = req.body;
     const cleanAmount = String(amount).replace(/[^0-9]/g, ''); // bersihkan format rupiah
@@ -139,7 +164,7 @@ router.post('/cash-in', express.urlencoded({ extended: true }), (req, res) => {
   res.redirect('/admin/finance/cash-in');
 });
 
-router.post('/cash-in/:id/delete', (req, res) => {
+router.post('/cash-in/:id/delete', requireSidebarMenuAccess('cash_in'), (req, res) => {
   try {
     db.prepare('DELETE FROM cash_in WHERE id = ?').run(req.params.id);
     req.session._msg = { type: 'success', text: 'Data berhasil dihapus' };
