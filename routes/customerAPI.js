@@ -707,6 +707,12 @@ function renderTemplateMessage(template, customer, invoice = null) {
     .replace(/\{\{paket\}\}/gi, pkgName)
     .replace(/\{\{tagihan\}\}/gi, fmtMoney)
     .replace(/\{\{nominal\}\}/gi, fmtMoney)
+    // {{qris_nominal}}/{{qris_qr}} terisi juga di template isolir:
+    // nominal = total tagihan yang sama dengan {{tagihan}}; QR tidak
+    // dilampirkan sebagai gambar di jalur teks ini, jadi arahkan jujur
+    // ke portal pelanggan (perilaku pembayaran/QRIS tidak diubah).
+    .replace(/\{\{qris_nominal\}\}/gi, fmtMoney)
+    .replace(/\{\{qris_qr\}\}/gi, `QRIS tersedia di portal pelanggan: ${link}`)
     .replace(/\{\{link\}\}/gi, link)
     .replace(/\{\{rincian\}\}/gi, rincian)
     .replace(/\{\{periode\}\}/gi, period)
@@ -1971,7 +1977,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
           db.prepare('UPDATE vouchers SET status = ? WHERE id = ?').run('unused', v.id);
           createdCount++;
         } catch (mErr) {
-          logger.warn(`[Batch ${batchId}] Error adding voucher ${v.code}: ${mErr.message}`);
+          logger.warn(`[Batch ${batchId}] Error adding voucher ••••${String(v.code || '').slice(-2)}: ${mErr.message}`); // kode voucher disamarkan di log
           db.prepare('UPDATE vouchers SET status = ? WHERE id = ?').run('failed', v.id);
           failedCount++;
         }

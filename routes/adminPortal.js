@@ -87,7 +87,11 @@ function defaultRoleRouterId(role) {
   try {
     const nocService = require('../services/nocService');
     const id = nocService.getRoleRouterId(role);
-    return (id === null || id === undefined || id === 'settings_json') ? null : id;
+    // 'settings_json' adalah router PPPoE nyata dari settings.json dan
+    // WAJIB diteruskan apa adanya: mengubahnya jadi null membuat
+    // getConnection(null) memilih router aktif pertama di DB, yang bisa
+    // MikroTik Voucher, sehingga data PPPoE tercampur sumbernya.
+    return (id === null || id === undefined) ? null : id;
   } catch (_) {
     return null;
   }
@@ -117,9 +121,18 @@ function pageRouterSelection(req, routers, role) {
     if (explicit > 0 && list.some(r => String(r.id) === String(explicit))) {
       return { selectedRouterId: explicit, explicitAll: false };
     }
+    // Router PPPoE dari settings.json adalah pilihan eksplisit yang sah
+    // walau tidak ada barisnya di tabel routers.
+    if (String(raw).trim() === 'settings_json' && role === 'pppoe') {
+      return { selectedRouterId: 'settings_json', explicitAll: false };
+    }
   }
   const def = defaultRoleRouterId(role);
-  const selectedRouterId = (def && list.some(r => String(r.id) === String(def)))
+  // Default peran settings_json tetap dipilih (halaman Monitoring
+  // menyisipkan entri itu ke dropdown); jangan jatuh ke router DB
+  // pertama yang bisa jadi MikroTik Voucher.
+  const selectedRouterId = (def && (list.some(r => String(r.id) === String(def)) ||
+      (def === 'settings_json' && role === 'pppoe')))
     ? def : null;
   return { selectedRouterId, explicitAll: false };
 }
@@ -137,10 +150,33 @@ function roleRouterLabels() {
     return { pppoeRouter: null, voucherRouter: null };
   }
 }
+/**
+ * Peran satu router DB untuk label sumber di Manajemen Router:
+ * 'pppoe' (PPPoE Rumahan) | 'voucher' (Hotspot Voucher) | 'dual' | null.
+ * Diambil dari resolusi peran yang sama dengan NOC/Monitoring supaya
+ * label tidak pernah berbeda antarhalaman.
+ */
+function routerRoleOf(routerId) {
+  const { pppoeRouter, voucherRouter } = roleRouterLabels();
+  const isPppoe = Boolean(pppoeRouter && String(pppoeRouter.id) === String(routerId));
+  const isVoucher = Boolean(voucherRouter && String(voucherRouter.id) === String(routerId));
+  if (isPppoe && isVoucher) return 'dual';
+  if (isPppoe) return 'pppoe';
+  if (isVoucher) return 'voucher';
+  return null;
+}
+function routerRoleLabel(role, name) {
+  const suffix = name ? ` — ${name}` : '';
+  if (role === 'pppoe') return `PPPoE${suffix}`;
+  if (role === 'voucher') return `Hotspot Voucher${suffix}`;
+  if (role === 'dual') return `PPPoE + Hotspot Voucher${suffix}`;
+  return `Router${suffix}`;
+}
 const whatsappService = require('../services/whatsappService');
 const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
+const { classifyBatchSync } = require('../utils/voucherBatchSync');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -451,6 +487,9 @@ function withoutPassword(rows) {
     delete safe.password;
     delete safe.pppoe_password;
     delete safe.hotspot_password;
+    delete safe.snmp_community;
+    delete safe.web_password;
+    delete safe.enable_password;
     return safe;
   });
 }
@@ -1585,7 +1624,7 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 // --- AGENT MANAGEMENT ---
 router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (req, res) => {
   const agents = withoutPassword(agentSvc.getAllAgents());
-  const routers = mikrotikService.getAllRouters();
+  const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
     title: 'Manajemen Agent',
     company: company(),
@@ -1642,7 +1681,19 @@ router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ exten
 router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, (req, res) => {
   const agents = withoutPassword(agentSvc.getAllAgents());
   const agentId = req.query.agentId ? Number(req.query.agentId) : null;
-  const txs = agentSvc.listAgentTransactions({ agentId, limit: 500 });
+  // Laporan admin tidak menanam kode/password voucher plaintext di HTML:
+  // cukup 2 karakter terakhir kode untuk pencocokan, password disamarkan penuh.
+  const txs = agentSvc.listAgentTransactions({ agentId, limit: 500 }).map((tx) => {
+    const safe = { ...tx };
+    const code = String(safe.voucher_code || '');
+    if (code) {
+      safe.voucher_code_masked = code.length > 4 ? '••••' + code.slice(-2) : '••••••';
+      if (safe.note && String(safe.note).includes(code)) safe.note = String(safe.note).split(code).join(safe.voucher_code_masked);
+    }
+    delete safe.voucher_code;
+    delete safe.voucher_password;
+    return safe;
+  });
   res.render('admin/agent_reports', {
     title: 'Laporan Agent',
     company: company(),
@@ -1912,8 +1963,12 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
   const customers = withoutPassword(customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea));
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages(selectedRouterId);
-  const routers = mikrotikService.getAllRouters();
-  const olts = oltSvc.getAllOlts();
+  // Hanya field aman ke HTML: password router & community/password OLT
+  // tidak pernah ditanam (routers-data JSON / dropdown).
+  const routers = mikrotikService.getAllRouters().map((r) => ({
+    id: r.id, name: r.name, host: r.host, is_active: r.is_active
+  }));
+  const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
   const odps = odpSvc.getAllOdps();
   const collectors = withoutPassword(adminSvc.getAllCollectors());
   const areas = customerSvc.getAllCustomerAreas();
@@ -2469,7 +2524,7 @@ router.post('/customers/:id/disconnect', requireAdminSession, async (req, res) =
 });
 
 // ─── EXPORT/IMPORT CUSTOMERS ──────────────────────────────────────
-router.get('/customers/export', requireAdminSession, (req, res) => {
+router.get('/customers/export', requireAdminSession, requireSidebarMenuAccess('customers'), (req, res) => {
   try {
     const customers = customerSvc.getAllCustomers();
     const data = customers.map(c => ({
@@ -2743,7 +2798,7 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
 // ─── PACKAGES ──────────────────────────────────────────────────────────────
 router.get('/packages', requireAdminSession, requireSidebarMenuAccess('packages'), (req, res) => {
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
-  const routers = mikrotikService.getAllRouters();
+  const routers = withoutPassword(mikrotikService.getAllRouters());
   const packages = customerSvc.getAllPackages(selectedRouterId);
   res.render('admin/packages', {
     title: 'Paket Internet', company: company(), activePage: 'packages',
@@ -2796,17 +2851,19 @@ router.get('/vouchers/packages', requireAdminSession, requireSidebarMenuAccess('
 
 // Sinkron paket dari profile MikroTik dibatasi 60 detik per router
 // (tombol Sinkron memakai ?sync=1 untuk memaksa sekarang).
-const voucherPackageSyncAt = new Map(); // routerId -> ts sinkron sukses terakhir
+const voucherPackageSyncAt = new Map(); // routerId -> {ts, result} sinkron sukses terakhir
 async function syncVoucherPackagesForRouter(routerId, force) {
   const rid = Number(routerId);
   if (!(rid > 0)) return { routerId: rid, ok: false, skipped: true };
-  const last = voucherPackageSyncAt.get(rid) || 0;
-  if (!force && Date.now() - last < 60000) {
-    return { routerId: rid, ok: true, cached: true };
+  const last = voucherPackageSyncAt.get(rid);
+  if (!force && last && Date.now() - last.ts < 60000) {
+    // Hasil sinkron terakhir dipertahankan (termasuk staleNames) agar
+    // peringatan profile hilang tidak lenyap hanya karena cache 60 detik.
+    return { ...last.result, ok: true, cached: true };
   }
   const profiles = await mikrotikService.getHotspotUserProfiles(rid);
   const result = syncVoucherPackagesFromProfiles(db, rid, profiles);
-  voucherPackageSyncAt.set(rid, Date.now());
+  voucherPackageSyncAt.set(rid, { ts: Date.now(), result });
   return { ...result, ok: true };
 }
 
@@ -2830,13 +2887,16 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         sync.push({ routerId: Number(rid), ok: false, error: e.message });
       }
     }
+    // Paket legacy router_id NULL tetap tampil di filter router mana pun
+    // (berlabel "Router tidak tercatat"), sama seperti batch legacy:
+    // menyembunyikannya membuat paket aktif lama tak terlihat admin.
     let rows;
     if (!explicitAll && selectedRouterId && selectedRouterId > 0) {
       rows = db.prepare(`
         SELECT vp.*, r.name AS router_name
         FROM voucher_packages vp
         LEFT JOIN routers r ON r.id = vp.router_id
-        WHERE vp.router_id = ?
+        WHERE vp.router_id = ? OR vp.router_id IS NULL
         ORDER BY vp.price ASC
       `).all(selectedRouterId);
     } else {
@@ -2847,12 +2907,26 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         ORDER BY vp.price ASC
       `).all();
     }
+    // Profile hilang dari MikroTik: tandai barisnya, jangan hapus dan
+    // jangan ubah status aktifnya — admin yang memutuskan.
+    const staleByRouter = new Map();
+    for (const x of sync) {
+      if (x && x.ok && Array.isArray(x.staleNames) && x.staleNames.length) {
+        staleByRouter.set(Number(x.routerId), new Set(x.staleNames));
+      }
+    }
     res.json({
       ok: true,
       selectedRouterId: explicitAll ? null : selectedRouterId,
       explicitAll,
       sync,
-      rows: rows.map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity) }))
+      rows: rows.map(r => ({
+        ...r,
+        router_name: r.router_name || 'Router tidak tercatat',
+        validity_label: formatVoucherValidity(r.validity),
+        profile_missing: !!(r.router_id != null
+          && staleByRouter.get(Number(r.router_id))?.has(String(r.profile_name)))
+      }))
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -3882,6 +3956,9 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
         SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
         SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -3970,6 +4047,9 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
       paid_count: invPeriod?.paid_count || 0,
       unpaid_count: invPeriod?.unpaid_count || 0,
       revenue: invPeriod?.invoice_revenue || 0,
+      unpaid_amount: Number(invPeriod?.unpaid_amount || 0),
+      other_count: Number(invPeriod?.other_count || 0),
+      other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       expense: mExpense,
@@ -4052,6 +4132,9 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
         SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
         SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -4127,6 +4210,9 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
       paid_count: invPeriod?.paid_count || 0,
       unpaid_count: invPeriod?.unpaid_count || 0,
       revenue: invPeriod?.invoice_revenue || 0,
+      unpaid_amount: Number(invPeriod?.unpaid_amount || 0),
+      other_count: Number(invPeriod?.other_count || 0),
+      other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       expense: mExpense,
@@ -4137,8 +4223,9 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   const netProfitYear = cashInYear - expensesYear;
 
   // Piutang = semua periode, sama persis dengan kartu di layar laporan.
-  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
+  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
   const pendingAmount = Number(pendingAmountRow?.t || 0);
+  const pendingCount = Number(pendingAmountRow?.c || 0);
 
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
@@ -4155,6 +4242,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     expensesYear,
     netProfitYear,
     pendingAmount,
+    pendingCount,
     activeCustomers,
     monthlyData,
     expensesByCategory,
@@ -4436,7 +4524,7 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
     params.push(category);
   }
   if (status === 'active') where.push('status = 1');
-  if (status === 'inactive') where.push('status = 0');
+  if (status === 'inactive') where.push('COALESCE(status,0) <> 1'); // sama dgn hitungan Nonaktif di stats
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const products = db.prepare(`SELECT * FROM digiflazz_products ${whereSql} ORDER BY category, brand, price_sell LIMIT 300`).all(...params);
@@ -4488,6 +4576,10 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
 });
 
 router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
+  if (!digiflazzConfigured()) {
+    req.session._msg = { type: 'error', text: 'Cek Saldo tidak tersedia: Digiflazz belum dikonfigurasi (isi Username & API Key di Pengaturan dulu).' };
+    return res.redirect('/admin/digiflazz');
+  }
   try {
     const data = await digiflazzCekSaldo();
     const depo = Number(data?.deposit || 0);
@@ -4499,6 +4591,10 @@ router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, re
 });
 
 router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
+  if (!digiflazzConfigured()) {
+    req.session._msg = { type: 'error', text: 'Sync Produk tidak tersedia: Digiflazz belum dikonfigurasi (isi Username & API Key di Pengaturan dulu).' };
+    return res.redirect('/admin/digiflazz');
+  }
   try {
     const markup = Math.max(0, Math.floor(Number(getSetting('digiflazz_markup', 0) || 0)));
     const list = await digiflazzPriceListAll();
@@ -4520,17 +4616,19 @@ router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, re
     );
 
     const run = db.transaction(() => {
-      const summary = { total: 0, inserted: 0, updated: 0, active: 0, inactive: 0, skippedNoPrice: 0 };
+      const summary = { total: 0, received: list.length, inserted: 0, updated: 0, active: 0, inactive: 0, skipped: 0 };
       for (const p of list) {
-        summary.total++;
         const sku = String(p?.buyer_sku_code || '').trim();
-        if (!sku) continue;
+        if (!sku) { summary.skipped++; continue; }
 
         const priceModal = Number(p?.price ?? p?.buyer_price ?? 0) || 0;
         if (priceModal <= 0) {
-          summary.skippedNoPrice++;
+          summary.skipped++;
           continue;
         }
+        // Total jujur = produk yang benar-benar diproses/disimpan,
+        // sehingga Total = Aktif + Nonaktif selalu klop.
+        summary.total++;
 
         const status = p?.buyer_product_status ? 1 : 0;
         if (status === 1) summary.active++;
@@ -4565,7 +4663,7 @@ router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, re
     });
 
     const s = run();
-    req.session._msg = { type: 'success', text: `Sync Digiflazz OK | Total: ${s.total} | Baru: ${s.inserted} | Update: ${s.updated} | Aktif: ${s.active} | Nonaktif: ${s.inactive} | SkipNoPrice: ${s.skippedNoPrice}` };
+    req.session._msg = { type: 'success', text: `Sync Digiflazz OK | Diterima: ${s.received} | Diproses: ${s.total} | Baru: ${s.inserted} | Update: ${s.updated} | Aktif: ${s.active} | Nonaktif: ${s.inactive} | Dilewati (tanpa SKU/harga): ${s.skipped}` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal sync produk Digiflazz: ' + (e?.message || e) };
   }
@@ -5241,7 +5339,7 @@ router.get('/monitoring', requireAdminSession, requireSidebarMenuAccess('monitor
   const performanceSummary = monitoringSvc.getPerformanceSummary();
   const dependencies = await diagnosticsSvc.checkDependencies();
   const recentErrors = diagnosticsSvc.getRecentErrors(10);
-  const settings = getSettings(); // Get current settings
+  const settings = settingsForRender(getSettings()); // secret tidak dikirim ke view
 
   res.render('admin/monitoring', {
       title: 'Monitoring Sistem',
@@ -5399,7 +5497,7 @@ router.post('/api/genieacs/settings', requireAdmin, async (req, res) => {
 
     res.json({ 
       success: true, 
-      message: 'Pengaturan GenieACS berhasil disimpan. Restart aplikasi untuk menerapkan perubahan timeout.' 
+      message: 'Pengaturan ACS berhasil disimpan. Restart aplikasi untuk menerapkan perubahan timeout.' 
     });
   } catch (error) {
     logger.error('[API] Error saving GenieACS settings:', error);
@@ -5409,23 +5507,25 @@ router.post('/api/genieacs/settings', requireAdmin, async (req, res) => {
 
 router.get('/api/genieacs/test', requireAdmin, async (req, res) => {
   try {
-    const genieacs = require('../config/genieacs');
-    if (!String(getSetting('genieacs_url', '') || '').trim()) {
-      return res.json({ success: false, message: 'GenieACS belum dikonfigurasi (genieacs_url kosong).', deviceCount: 0 });
+    // Uji SEMUA sumber ACS terkonfigurasi (bawaan/eksternal/tambahan),
+    // sama seperti dashboard & NOC. Dulu hanya genieacs_url yang dicek:
+    // bila ACS nyata terdaftar sebagai server tambahan, tes ini bilang
+    // "belum dikonfigurasi" padahal 227 modem online.
+    const result = await customerDevice.listAllDevices(999999);
+    if (!result.ok) {
+      return res.json({ success: false, message: result.message || 'ACS belum terbaca', deviceCount: 0 });
     }
-    const devices = await genieacs.getDevices();
-    
-    res.json({ 
-      success: true, 
-      message: 'Koneksi ke GenieACS berhasil!',
-      deviceCount: devices.length
+    res.json({
+      success: true,
+      message: 'Koneksi ke ACS berhasil!' +
+        (result.partial ? ` (sebagian sumber tidak terjangkau: ${(result.failedServers || []).join(', ')})` : ''),
+      deviceCount: result.devices.length,
+      partial: !!result.partial,
+      failedServers: result.failedServers || []
     });
   } catch (error) {
-    logger.error('[API] Error testing GenieACS connection:', error);
-    res.json({ 
-      success: false, 
-      message: 'Koneksi gagal: ' + error.message 
-    });
+    logger.error('[API] Error testing ACS connection:', error);
+    res.json({ success: false, message: 'Koneksi gagal: ' + error.message });
   }
 });
 
@@ -5492,6 +5592,7 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         warning: rxKnown > 0 ? weak : null,
         weakThresholdDbm: -25, criticalThresholdDbm: -27, rxKnown,
         acsTotal: result.devices.length, oltTotal,
+        acsPartial: !!result.partial, acsFailedServers: result.failedServers || [],
         oltCachedAt, oltStale,
         offlineDevices: offlineDevices.slice(0, 5),
         lastUpdate: getNowLocalISO()
@@ -5765,15 +5866,24 @@ router.get('/api/mikrotik/profiles', requireAdmin, async (req, res) => {
 
 router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
+    // User PPPoE: kosong = router PPPoE nyata (termasuk settings_json),
+    // bukan router DB pertama yang bisa MikroTik Voucher. Pilihan
+    // eksplisit dihormati apa adanya.
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
     const users = await mikrotikService.getPppoeUsers(routerId);
     if (!onlyUnused) return res.json(users);
 
-    const rows = excludeCustomerId
-      ? db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId, excludeCustomerId)
-      : db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId);
+    // Pelanggan legacy router_id NULL/0 milik router PPPoE settings.
+    const legacy = routerId === 'settings_json' || routerId === null;
+    const rows = legacy
+      ? (excludeCustomerId
+        ? db.prepare("SELECT pppoe_username FROM customers WHERE (router_id IS NULL OR router_id = 0) AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(excludeCustomerId)
+        : db.prepare("SELECT pppoe_username FROM customers WHERE (router_id IS NULL OR router_id = 0) AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all())
+      : (excludeCustomerId
+        ? db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId, excludeCustomerId)
+        : db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId));
     const used = new Set(rows.map(r => String(r.pppoe_username).trim()).filter(Boolean));
     const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name && !used.has(String(u.name).trim()));
     res.json(filtered);
@@ -5784,10 +5894,10 @@ router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
 
 // ─── MIKROTIK MONITORING ───────────────────────────────────────────────────
 router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'), (req, res) => {
-  const dbRouters = mikrotikService.getAllRouters();
+  const dbRouters = withoutPassword(mikrotikService.getAllRouters());
   const settings = getSettings();
   const settingsRouter = {
-    id: '',
+    id: 'settings_json',
     name: settings.mikrotik_host ? `MikroTik (settings.json - ${settings.mikrotik_host})` : 'MikroTik (settings.json)',
     host: settings.mikrotik_host || '',
     user: settings.mikrotik_user || '',
@@ -5795,7 +5905,20 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
     is_active: true
   };
   
-  const routers = dbRouters.length > 0 ? dbRouters : [settingsRouter];
+  const labels = roleRouterLabels();
+  const routers = dbRouters.length > 0 ? [...dbRouters] : [settingsRouter];
+  // PPPoE nyata bisa berasal dari settings.json sementara tabel routers
+  // hanya berisi MikroTik Voucher. Entri settings wajib tampil di
+  // dropdown dan terpilih sebagai default; tanpa ini halaman jatuh ke
+  // router DB pertama (Voucher) tetapi berlabel PPPoE.
+  if (labels.pppoeRouter && String(labels.pppoeRouter.id) === 'settings_json' &&
+      !routers.some(r => String(r.id) === 'settings_json')) {
+    routers.unshift({
+      ...settingsRouter,
+      id: 'settings_json',
+      name: labels.pppoeRouter.name || settings.mikrotik_name || 'MikroTik PPPoE'
+    });
+  }
   // Dropdown halaman ini = router PPPoE (secret/sesi PPPoE). Data
   // Hotspot selalu dari router Voucher nyata dan dilabeli begitu;
   // keduanya tidak dicampur dan tidak ada pilihan "Semua Router"
@@ -5805,13 +5928,16 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
   const { selectedRouterId } = pageRouterSelection(req, routers, 'pppoe');
   const activeRouterId = selectedRouterId
     ?? (routers[0] ? routers[0].id : '');
-  const labels = roleRouterLabels();
   const pppoeRouter = routers.find(r => String(r.id) === String(activeRouterId)) || labels.pppoeRouter;
 
   res.render('admin/mikrotik', {
     title: 'Monitoring MikroTik', company: company(), activePage: 'mikrotik',
     routers, activeRouterId, selectedRouterId: activeRouterId || null,
+    // pppoeRouter = router terpilih sumber data PPPoE halaman ini
+    // (label mengikuti pilihan); pppoeRoleRouter = PPPoE nyata untuk
+    // suffix peran di dropdown.
     pppoeRouter: pppoeRouter ? { id: pppoeRouter.id, name: pppoeRouter.name || null } : null,
+    pppoeRoleRouter: labels.pppoeRouter,
     voucherRouter: labels.voucherRouter,
     msg: flashMsg(req)
   });
@@ -5865,7 +5991,7 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
 });
 
 router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
-  const routers = mikrotikService.getAllRouters();
+  const routers = withoutPassword(mikrotikService.getAllRouters());
   // Default Manajemen Voucher = router Voucher/Hotspot nyata, supaya
   // profile hotspot langsung terisi. Dulu default "-- Default --"
   // (routerId kosong) menanya router PPPoE/settings lama -> profile
@@ -5959,7 +6085,7 @@ router.post('/api/webhook/payment-notif/clear', requireAdminSession, restrictToA
   }
 });
 
-router.get('/vouchers/batches/:id/print', requireAdminSession, (req, res) => {
+router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
   const batchId = Number(req.params.id);
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
@@ -6203,7 +6329,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   });
 });
 
-router.get('/vouchers/batches/:id/export.csv', requireAdminSession, (req, res) => {
+router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
   const batchId = Number(req.params.id);
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
@@ -6252,7 +6378,10 @@ router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
   // supaya batch lama tidak hilang dari daftar; total keseluruhan
   // dikembalikan agar UI jujur bila filter menyembunyikan batch lain.
   const rawRouterId = String(req.query.routerId ?? '').trim();
-  const routerId = (rawRouterId && rawRouterId !== 'all' && Number(rawRouterId) > 0)
+  if (rawRouterId && rawRouterId !== 'all' && !(Number(rawRouterId) > 0)) {
+    return res.status(400).json({ error: 'Filter router tidak valid' });
+  }
+  const routerId = (rawRouterId && rawRouterId !== 'all')
     ? Number(rawRouterId) : null;
   const rows = db.prepare(`
     SELECT
@@ -6271,6 +6400,16 @@ router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
       (SELECT COUNT(1) FROM voucher_batches) AS batches_all,
       (SELECT COUNT(1) FROM vouchers) AS vouchers_all
   `).get() || {};
+  // Total SESUAI filter (bukan hanya 200 baris pertama) agar kartu
+  // statistik dan petunjuk filter jujur walau batch sangat banyak.
+  const filtered = db.prepare(`
+    SELECT COUNT(DISTINCT b.id) AS batches_filtered,
+      COUNT(v.id) AS vouchers_filtered,
+      SUM(CASE WHEN v.used_at IS NOT NULL THEN 1 ELSE 0 END) AS used_filtered
+    FROM voucher_batches b
+    LEFT JOIN vouchers v ON v.batch_id = b.id
+    WHERE (? IS NULL OR b.router_id = ? OR b.router_id IS NULL)
+  `).get(routerId, routerId) || {};
   res.json({
     rows: rows.map(r => ({
       ...r,
@@ -6279,7 +6418,11 @@ router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
     })),
     routerId,
     batchesAll: Number(totals.batches_all || 0),
-    vouchersAll: Number(totals.vouchers_all || 0)
+    vouchersAll: Number(totals.vouchers_all || 0),
+    batchesFiltered: Number(filtered.batches_filtered || 0),
+    vouchersFiltered: Number(filtered.vouchers_filtered || 0),
+    usedFiltered: Number(filtered.used_filtered || 0),
+    truncated: Number(filtered.batches_filtered || 0) > rows.length
   });
 });
 
@@ -6304,7 +6447,16 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
     ORDER BY code ASC
     LIMIT 2000
   `).all(batchId);
-  res.json({ batch: { ...batch, validity_label: formatVoucherValidity(batch.validity) }, vouchers });
+  res.json({
+    batch: {
+      ...batch,
+      router_name: batch.router_name || 'Router tidak tercatat',
+      validity_label: formatVoucherValidity(batch.validity)
+    },
+    vouchers,
+    vouchersTotal: Number(batch.vouchers_count || 0),
+    truncated: Number(batch.vouchers_count || 0) > vouchers.length
+  });
 });
 
 router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, res) => {
@@ -6403,45 +6555,45 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
 
-    const routerId = batch.router_id ?? null;
-    const users = await mikrotikService.getHotspotUsers(routerId);
-    const byName = new Map();
-    for (const u of users) {
-      if (u?.name) byName.set(String(u.name), u);
+    // Batch legacy router_id NULL: tanya router Voucher nyata (atau
+    // router terpilih di halaman), BUKAN router bawaan/settings lama
+    // yang bisa jadi PPPoE — salah router membuat semua voucher
+    // tertandai missing. Tanpa router yang jelas, berhenti jujur.
+    const routerId = (batch.router_id !== null && batch.router_id !== undefined)
+      ? batch.router_id
+      : roleRouterIdOrDefault(req.query.routerId, 'voucher');
+    if (routerId === null || routerId === undefined || routerId === 'all') {
+      return res.status(400).json({
+        error: 'Router batch lama ini tidak tercatat dan router Voucher belum terdeteksi; pilih router Voucher dulu lalu sinkron lagi. Status voucher tidak diubah.'
+      });
     }
+    const users = await mikrotikService.getHotspotUsers(routerId);
+    const list = db.prepare('SELECT id, code, status, used_at FROM vouchers WHERE batch_id = ?').all(batchId);
+    // Kode+profile harus cocok; profile suspended/beda, user disabled,
+    // kode ganda, dan voucher used yang sudah hilang dari MikroTik
+    // tidak mengacaukan status (utils/voucherBatchSync.js).
+    const { actions, counts } = classifyBatchSync(list, users, batch.profile_name);
 
-    const list = db.prepare('SELECT id, code, used_at FROM vouchers WHERE batch_id = ?').all(batchId);
     const updSeen = db.prepare("UPDATE vouchers SET last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
     const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
-    const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=?");
-
-    let usedNew = 0;
-    let missing = 0;
+    const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL AND COALESCE(status,'') <> 'used'");
 
     const tx = db.transaction(() => {
-      for (const v of list) {
-        const u = byName.get(String(v.code));
-        if (!u) {
-          markMissing.run(v.id);
-          missing++;
-          continue;
-        }
-        const comment = String(u.comment || '');
-        const uptime = String(u.uptime || '');
-        const isUsedByComment = comment && !comment.toLowerCase().startsWith('vc') && !comment.toLowerCase().startsWith('up');
-        const isUsedByUptime = uptime && uptime !== '0s' && uptime !== '0' && uptime !== '00:00:00';
-        const usedNow = isUsedByComment || isUsedByUptime;
-        if (usedNow && !v.used_at) {
-          markUsed.run(comment, uptime, v.id);
-          usedNew++;
-        } else {
-          updSeen.run(comment, uptime, v.id);
-        }
+      for (const a of actions) {
+        if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id);
+        else if (a.action === 'missing') markMissing.run(a.id);
+        else if (a.action === 'seen') updSeen.run(a.comment, a.uptime, a.id);
+        // 'keep': status & used_at dibiarkan apa adanya.
       }
     });
     tx();
 
-    res.json({ success: true, usedNew, missing, total: list.length });
+    res.json({
+      success: true, routerId,
+      usedNew: counts.usedNew, missing: counts.missing, total: counts.total,
+      profileMismatch: counts.profileMismatch, disabled: counts.disabled,
+      duplicates: counts.duplicates, keptUsed: counts.keptUsed
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -6474,7 +6626,11 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
 });
 
 router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getPppoeSecrets(roleRouterIdOrDefault(req.query.routerId, 'pppoe'))); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const rows = await mikrotikService.getPppoeSecrets(roleRouterIdOrDefault(req.query.routerId, 'pppoe'));
+    // Password PPPoE tidak dikirim ke browser (form edit kosong = tetap).
+    res.json((rows || []).map((r) => { const safe = { ...r }; delete safe.password; return safe; }));
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/secrets', requireAdmin, express.json(), async (req, res) => {
@@ -6492,7 +6648,10 @@ router.post('/api/mikrotik/secrets/:id/delete', requireAdmin, async (req, res) =
 router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
   try {
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
-    const users = await mikrotikService.getHotspotUsers(routerId);
+    // Password hotspot (= kode voucher) tidak dikirim ke browser.
+    const users = (await mikrotikService.getHotspotUsers(routerId) || []).map((u) => {
+      const safe = { ...u }; delete safe.password; return safe;
+    });
     const labels = roleRouterLabels();
     const source = labels.voucherRouter && String(labels.voucherRouter.id) === String(routerId)
       ? labels.voucherRouter
@@ -6622,7 +6781,10 @@ router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, asyn
 
 router.get('/api/mikrotik/backup', requireAdmin, async (req, res) => {
   try {
-    const backup = await mikrotikService.getBackup(req.query.routerId);
+    // Backup mengikuti pilihan router eksplisit; kosong = PPPoE nyata,
+    // bukan router pertama (bisa Voucher) yang diam-diam ter-backup.
+    const backup = await mikrotikService.getBackup(
+      roleRouterIdOrDefault(req.query.routerId, 'pppoe'));
     res.setHeader('Content-disposition', 'attachment; filename=mikrotik_backup_' + new Date().toISOString().slice(0,10) + '.rsc');
     res.setHeader('Content-type', 'text/plain');
     res.send(backup);
@@ -7432,10 +7594,16 @@ router.get('/routers', requireAdminSession, requireSidebarMenuAccess('routers'),
   res.render('admin/routers', {
     title: 'Manajemen Router', company: company(), activePage: 'routers',
     // Password router TIDAK pernah dikirim ke HTML (form edit kosong = tetap).
-    routers: mikrotikService.getAllRouters().map((r) => ({
-      id: r.id, name: r.name, host: r.host, port: r.port, user: r.user,
-      description: r.description || '', is_active: r.is_active,
-    })), msg: flashMsg(req)
+    // role/roleLabel: label sumber PPPoE vs Hotspot Voucher yang sama
+    // dengan Monitoring/NOC, supaya kartu tidak tercampur peran.
+    routers: mikrotikService.getAllRouters().map((r) => {
+      const role = routerRoleOf(r.id);
+      return {
+        id: r.id, name: r.name, host: r.host, port: r.port, user: r.user,
+        description: r.description || '', is_active: r.is_active,
+        role, roleLabel: routerRoleLabel(role, r.name),
+      };
+    }), msg: flashMsg(req)
   });
 });
 
@@ -7672,21 +7840,23 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
       architecture: '-',
       cpuCount: 1,
       cpuFrequency: 0,
-      activePppoe: 0,
-      activeHotspot: 0,
+      // null = belum terbaca (router offline/gagal query), bukan 0 sesi.
+      activePppoe: null,
+      activeHotspot: null,
       customersCount: 0,
       error: null
     };
 
+    // Pelanggan legacy router_id NULL/0 adalah pelanggan PPPoE lama:
+    // hanya dihitung pada router berperan PPPoE (atau dual), bukan pada
+    // router pertama menurut abjad yang bisa MikroTik Voucher.
+    const role = routerRoleOf(routerId);
+    liveData.role = role;
+    liveData.roleLabel = routerRoleLabel(role, routerConfig.name);
     try {
-      const allRouters = mikrotikService.getAllRouters();
-      const firstRouter = allRouters && allRouters.length > 0 ? allRouters[0] : null;
-      let countRes;
-      if (firstRouter && Number(firstRouter.id) === Number(routerId)) {
-        countRes = db.prepare('SELECT COUNT(*) as total FROM customers WHERE router_id = ? OR router_id IS NULL OR router_id = 0').get(routerId);
-      } else {
-        countRes = db.prepare('SELECT COUNT(*) as total FROM customers WHERE router_id = ?').get(routerId);
-      }
+      const countRes = (role === 'pppoe' || role === 'dual')
+        ? db.prepare('SELECT COUNT(*) as total FROM customers WHERE router_id = ? OR router_id IS NULL OR router_id = 0').get(routerId)
+        : db.prepare('SELECT COUNT(*) as total FROM customers WHERE router_id = ?').get(routerId);
       liveData.customersCount = countRes ? countRes.total : 0;
     } catch (e) {
       liveData.customersCount = 0;
@@ -7724,6 +7894,7 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
           callerId: s['caller-id'] || s.callerId || '-'
         })) : [];
       } catch (e) {
+        liveData.activePppoe = null;
         liveData.activePppoeList = [];
       }
 
@@ -7737,6 +7908,8 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
           uptime: h.uptime || h['uptime'] || '-'
         })) : [];
       } catch (e) {
+        // Gagal membaca hotspot di router INI: jujur null, bukan 0.
+        liveData.activeHotspot = null;
         liveData.activeHotspotList = [];
       }
 
@@ -7745,7 +7918,13 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
       liveData.error = e.message;
     }
 
-    res.json({ success: true, router: routerConfig, live: liveData });
+    // Password API router tidak pernah keluar lewat JSON detail.
+    const { password: _pw, ...safeRouter } = routerConfig;
+    res.json({
+      success: true,
+      router: { ...safeRouter, role: liveData.role, roleLabel: liveData.roleLabel },
+      live: liveData
+    });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -8500,7 +8679,7 @@ router.get('/radius-settings', requireAdminSession, restrictToAdmin, requireSide
     const msg = req.session._msg || null;
     req.session._msg = null;
 
-    let detectedServerIp = '192.168.8.88';
+    let detectedServerIp = ''; // kosong = belum terdeteksi, admin isi sendiri (jangan karang IP)
     try {
       const ifaces = os.networkInterfaces();
       for (const ifaceName in ifaces) {
@@ -8510,7 +8689,7 @@ router.get('/radius-settings', requireAdminSession, restrictToAdmin, requireSide
             break;
           }
         }
-        if (detectedServerIp !== '192.168.8.88') break;
+        if (detectedServerIp) break;
       }
     } catch (e) {}
 

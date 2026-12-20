@@ -375,8 +375,8 @@ router.get('/monitoring', requireTechSession, async (req, res) => {
 router.get('/customers/new', requireTechSession, (req, res) => {
   const packages = customerSvc.getAllPackages();
   let odps = odpSvc.getAllOdps();
-  const routers = mikrotikService.getAllRouters();
-  const olts = oltSvc.getAllOlts();
+  const routers = mikrotikService.getAllRouters().map((r) => ({ id: r.id, name: r.name, host: r.host, is_active: r.is_active }));
+  const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
   const tech = techSvc.getTechById(req.session.techId);
   const areaSvc = require('../services/areaService');
   let masterAreas = areaSvc.getAllAreas();

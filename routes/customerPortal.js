@@ -3689,8 +3689,7 @@ router.get('/ppob', (req, res) => {
   const settings = getSettingsWithCache();
   
   // Debug logging
-  logger.info(`[PPOB] Session ID: ${req.sessionID}, Phone: ${req.session?.phone || 'TIDAK ADA'}`);
-  logger.info(`[PPOB] Session object: ${JSON.stringify(req.session)}`);
+  logger.info(`[PPOB] Session phone: ${req.session?.phone ? 'ada' : 'TIDAK ADA'}`); // isi session tidak dicatat di log
   
   if (!req.session.phone) {
     logger.warn('[PPOB] Session phone tidak ditemukan, redirect ke login');

@@ -70,7 +70,7 @@ function getACSServers(id = null) {
     const legacyACS = getLegacyACS();
     const legacyServer = legacyACS.acs_url ? { 
         id: 'legacy', 
-        name: 'Default ACS', 
+        name: 'ACS Eksternal (NBI)', 
         url: legacyACS.acs_url, 
         username: legacyACS.acs_user, 
         password: legacyACS.acs_pass 
@@ -89,9 +89,17 @@ function getACSServers(id = null) {
     
     const rows = db.prepare(query).all(params);
     const allServers = [];
-    if (builtinServer) allServers.push(builtinServer);
-    if (legacyServer) allServers.push(legacyServer);
-    allServers.push(...rows);
+    const seenUrls = new Set();
+    // Server yang sama terdaftar sebagai legacy + baris DB (URL sama)
+    // hanya diambil sekali, kalau tidak perangkat terhitung dobel dan
+    // total Monitoring ACS tidak selaras dengan dashboard/NOC.
+    for (const srv of [builtinServer, legacyServer, ...rows]) {
+        if (!srv) continue;
+        const key = String(srv.url || '').trim().replace(/\/+$/, '').toLowerCase();
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        allServers.push(srv);
+    }
     return allServers;
 }
 
@@ -1197,7 +1205,7 @@ function mapAcsDeviceData(d, server, sessionsMap = new Map()) {
         connected_clients: connectedClients,
         uptime: String(uptime || '-'),
         tags: tags,
-        acs_server_name: server?.name || 'Default ACS',
+        acs_server_name: server?.name || 'ACS',
         acs_server_id: server?.id || 'legacy'
     };
 }
@@ -1334,8 +1342,8 @@ router.get('/', async (req, res) => {
         const legacyACS = getLegacyACS();
         const activeSessionsMap = await mikrotikSvc.getActivePppoeSessionsMap().catch(() => new Map());
         
-        const activeServers = acsServers.length > 0 ? acsServers :
-            (legacyACS.acs_url ? [{ id: 'legacy', name: 'Default ACS', url: legacyACS.acs_url, username: legacyACS.acs_user, password: legacyACS.acs_pass }] : []);
+        const activeServers = acsServers.filter(srv =>
+            !srv.status || String(srv.status).toLowerCase() === 'active');
 
         const selectedAcsId = req.query.acs || 'all';
         const targetServers = selectedAcsId && selectedAcsId !== 'all' ? activeServers.filter(s => String(s.id) === String(selectedAcsId)) : activeServers;
@@ -1384,6 +1392,21 @@ router.get('/', async (req, res) => {
             }
         }
 
+        // Dedupe antar-server per serial (modem sama bisa ada di ACS
+        // bawaan lama + ACS eksternal nyata): total harus selaras
+        // dengan dashboard/NOC/briefing, bukan membengkak dobel.
+        {
+            const byKey = new Map();
+            for (const d of allDevices) {
+                const key = String(d.sn && d.sn !== '-' ? d.sn : d.id || '').trim().toLowerCase();
+                if (!key) continue;
+                const existing = byKey.get(key);
+                const ms = Date.parse(d.last_inform || '') || 0;
+                if (!existing || ms >= (Date.parse(existing.last_inform || '') || 0)) byKey.set(key, d);
+            }
+            allDevices = [...byKey.values()];
+        }
+
         // Enrich devices with matching customer names from Billing DB
         allDevices = enrichDevicesWithCustomerNames(allDevices);
 
@@ -1413,7 +1436,7 @@ router.get('/', async (req, res) => {
         res.render('admin/acs', {
             user: req.session,
             devices: allDevices,
-            acsServers: activeServers,
+            acsServers,
             selectedAcsId,
             searchQuery,
             pppoeProfiles,
@@ -1449,7 +1472,7 @@ router.get('/device/:deviceId', async (req, res) => {
                 clients,
                 isOnline,
                 acsId: acsId || 'legacy',
-                acsName: 'Default ACS',
+                acsName: 'ACS',
                 currentPage: 'acs_pro'
             });
         }
@@ -1539,7 +1562,7 @@ router.post('/api/servers', requireAdmin, async (req, res) => {
     }
 });
 
-// PUT /admin/acs/api/servers/legacy (Default ACS)
+// PUT /admin/acs/api/servers/legacy (ACS eksternal)
 router.put('/api/servers/legacy', requireAdmin, express.json(), async (req, res) => {
     try {
         const url = String(req.body?.url || '').trim();
@@ -1563,7 +1586,7 @@ router.put('/api/servers/legacy', requireAdmin, express.json(), async (req, res)
         const settingsPath = path.join(__dirname, '../settings.json');
         fs.writeFileSync(settingsPath, JSON.stringify(currentSettings, null, 2), 'utf8');
 
-        res.json({ success: true, message: 'Default ACS berhasil diperbarui.' });
+        res.json({ success: true, message: 'ACS eksternal berhasil diperbarui.' });
     } catch (e) {
         res.status(500).json({ success: false, message: e.message });
     }
