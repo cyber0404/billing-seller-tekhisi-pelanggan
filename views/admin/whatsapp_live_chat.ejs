@@ -58,7 +58,7 @@
     </div>
     <div class="tb-right">
       <span class="badge <%= gatewayType === 'meta' ? 'bs' : 'bp' %>">
-        <i class="bi bi-<%= gatewayType === 'meta' ? 'meta' : 'whatsapp' %>"></i> <%= gatewayType === 'meta' ? 'Meta Cloud API (Resmi)' : 'Baileys Web (Gratis)' %>
+        <i class="bi bi-<%= gatewayType === 'meta' ? 'meta' : 'whatsapp' %>"></i> <%= gatewayType === 'meta' ? 'Meta Cloud API (Resmi)' : (gatewayType === 'fonnte' ? 'Fonnte API Gateway' : 'Baileys Web (Gratis)') %>
       </span>
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
     </div>
@@ -157,7 +157,8 @@ let activePhone = '';
 async function loadConversations() {
   try {
     const res = await fetch('/admin/api/whatsapp/conversations');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
     if (data.ok) {
       conversationsData = data.conversations || [];
       renderUserList(conversationsData);
@@ -171,6 +172,10 @@ async function loadConversations() {
     }
   } catch (e) {
     console.error('Error loading conversations:', e);
+    const list = document.getElementById('userList');
+    if (list && !conversationsData.length) {
+      list.innerHTML = `<div class="text-center text-danger" style="padding:24px;">Gagal memuat percakapan: ${escapeHtml(e.message)}<br><button class="btn btn-g btn-sm" style="margin-top:8px" onclick="loadConversations()">Coba lagi</button></div>`;
+    }
   }
 }
 
@@ -188,7 +193,7 @@ function renderUserList(list) {
     const dateStr = c.created_at ? new Date(c.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
     
     return `
-      <div class="chat-user-item ${isActive}" onclick="openChat('${c.phone}', '${escapeHtml(name)}')">
+      <div class="chat-user-item ${isActive}" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(name)}" role="button" tabindex="0">
         <div class="chat-user-avatar">${initial}</div>
         <div class="chat-user-info">
           <div class="chat-user-name">${escapeHtml(name)}</div>
@@ -198,6 +203,11 @@ function renderUserList(list) {
       </div>
     `;
   }).join('');
+  container.querySelectorAll('.chat-user-item').forEach(el => {
+    const go = () => openChat(el.dataset.phone, el.dataset.name);
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
 }
 
 function filterUserList() {
@@ -218,22 +228,27 @@ function closeModal(id) {
 }
 
 function startNewChatFromModal() {
-  const phoneVal = document.getElementById('manualPhoneInput').value.trim();
-  if (!phoneVal) {
-    alert('Harap pilih pelanggan atau ketik nomor WhatsApp.');
+  const phoneVal = normalizePhone62(document.getElementById('manualPhoneInput').value);
+  if (!/^62\d{8,13}$/.test(phoneVal)) {
+    alert('Nomor WhatsApp tidak valid. Contoh: 08123456789.');
     return;
   }
   closeModal('newChatModal');
   
   // Find customer name if exists
   const selectEl = document.getElementById('selectCustomerPhone');
-  const selectedOption = Array.from(selectEl.options).find(o => o.value === phoneVal);
+  const selectedOption = Array.from(selectEl.options).find(o => normalizePhone62(o.value) === phoneVal);
   const name = selectedOption ? selectedOption.text.split(' (')[0] : phoneVal;
   
   openChat(phoneVal, name);
 }
 
+function normalizePhone62(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+}
 async function openChat(phone, name) {
+  phone = normalizePhone62(phone);
   activePhone = phone;
   document.getElementById('activePhone').value = phone;
   document.getElementById('chatHeaderTitle').innerHTML = `<i class="bi bi-person-fill"></i> ${escapeHtml(name)}`;
@@ -258,8 +273,10 @@ async function loadChatMessages(phone, showSpinner = false) {
   }
   
   try {
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
     const res = await fetch(`/admin/api/whatsapp/messages?phone=${encodeURIComponent(phone)}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
     if (data.ok) {
       const messages = data.messages || [];
       if (messages.length === 0) {
@@ -270,7 +287,7 @@ async function loadChatMessages(phone, showSpinner = false) {
       container.innerHTML = messages.map(m => {
         const isOutbound = m.direction === 'outbound';
         const timeStr = m.created_at ? new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
-        const gatewayBadge = m.gateway === 'meta' ? 'Meta API' : 'Baileys';
+        const gatewayBadge = m.gateway === 'meta' ? 'Meta API' : (m.gateway === 'fonnte' ? 'Fonnte' : 'Baileys');
         const statusIcon = m.status === 'read' ? '✓✓' : m.status === 'delivered' ? '✓✓' : '✓';
         
         return `
@@ -285,7 +302,7 @@ async function loadChatMessages(phone, showSpinner = false) {
         `;
       }).join('');
       
-      container.scrollTop = container.scrollHeight;
+      if (showSpinner || nearBottom) container.scrollTop = container.scrollHeight;
     }
   } catch (e) {
     if (showSpinner) {
@@ -340,12 +357,13 @@ async function sendChatMessage(e) {
 }
 
 function escapeHtml(str) {
-  return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   loadConversations();
   setInterval(() => {
+    if (document.hidden) return;
     loadConversations();
     if (activePhone) loadChatMessages(activePhone, false);
   }, 8000);

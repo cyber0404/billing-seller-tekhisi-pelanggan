@@ -105,6 +105,9 @@
 
     <% if (!logsOnly) { %>
     <form method="POST" action="/admin/settings">
+    <div class="alert alert-s" style="margin-bottom:16px"><i class="bi bi-shield-lock"></i>
+      Password, token, dan API key tidak ditampilkan lagi demi keamanan. Kolom secret yang dikosongkan berarti <b>tetap memakai nilai tersimpan</b>; isi hanya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya.
+    </div>
 
         <div class="card mb16">
           <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Telegram Bot (Backup Admin)') %></h6></div>
@@ -125,7 +128,7 @@
             <div class="fg">
               <label class="fl"><%= t('admin.settings.telegram.bot_token', 'Telegram Bot Token') %></label>
               <div style="display:flex;gap:8px">
-                <input class="fc" name="telegram_bot_token" value="<%= settings.telegram_bot_token || '' %>" placeholder="Dapatkan dari @BotFather">
+                <input autocomplete="new-password" type="password" class="fc" name="telegram_bot_token" value="" placeholder="Dapatkan dari @BotFather">
                 <button type="button" class="btn btn-g" onclick="syncTelegram()" title="<%= t('admin.settings.telegram.sync_title', 'Sinkronkan / Hapus Webhook Lama') %>"><i class="bi bi-arrow-repeat"></i> <%= t('admin.settings.telegram.sync', 'Sinkronkan') %></button>
               </div>
             </div>
@@ -236,7 +239,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Google Gemini API Key (Gratis)</label>
-                  <input class="fc" name="gemini_api_key" value="<%= settings.gemini_api_key || '' %>" placeholder="AIzaSy... (dapatkan dari aistudio.google.com)">
+                  <input autocomplete="new-password" type="password" class="fc" name="gemini_api_key" value="" placeholder="AIzaSy... (dapatkan dari aistudio.google.com)">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di <strong>aistudio.google.com</strong>. Auto fallback: gemini-3.5-flash / gemini-3.6-flash / gemini-3.1-flash-lite. Kosongkan jika ingin mode offline.</div>
                 </div>
               </div>
@@ -247,7 +250,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenAI API Key</label>
-                  <input class="fc" type="password" name="openai_api_key" value="<%= settings.openai_api_key || '' %>" placeholder="sk-proj-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="openai_api_key" value="" placeholder="sk-proj-...">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.openai.com/api-keys</div>
                 </div>
                 <div class="fg">
@@ -263,7 +266,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">DeepSeek API Key</label>
-                  <input class="fc" type="password" name="deepseek_api_key" value="<%= settings.deepseek_api_key || '' %>" placeholder="sk-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="deepseek_api_key" value="" placeholder="sk-...">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.deepseek.com</div>
                 </div>
                 <div class="fg">
@@ -279,7 +282,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Groq API Key (Inference Sangat Cepat)</label>
-                  <input class="fc" type="password" name="groq_api_key" value="<%= settings.groq_api_key || '' %>" placeholder="gsk_...">
+                  <input autocomplete="new-password" class="fc" type="password" name="groq_api_key" value="" placeholder="gsk_...">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di console.groq.com/keys</div>
                 </div>
                 <div class="fg">
@@ -295,7 +298,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenRouter API Key</label>
-                  <input class="fc" type="password" name="openrouter_api_key" value="<%= settings.openrouter_api_key || '' %>" placeholder="sk-or-v1-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="openrouter_api_key" value="" placeholder="sk-or-v1-...">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari openrouter.ai/keys</div>
                 </div>
                 <div class="fg">
@@ -323,7 +326,7 @@
               <div class="form-row" style="margin-top:10px">
                 <div class="fg">
                   <label class="fl">API Key (Opsional)</label>
-                  <input class="fc" type="password" name="custom_ai_api_key" value="<%= settings.custom_ai_api_key || '' %>" placeholder="Kosongkan jika Ollama lokal tanpa password/auth">
+                  <input autocomplete="new-password" class="fc" type="password" name="custom_ai_api_key" value="" placeholder="Kosong = tetap; __HAPUS__ bila Ollama lokal tanpa auth">
                 </div>
               </div>
             </div>
@@ -347,8 +350,9 @@
                 <div class="fg">
                   <label class="fl">Banner Pengumuman Portal</label>
                   <select class="fs" name="portal_banner_enabled">
-                    <option value="false" <%= !settings.portal_banner_enabled ? 'selected' : '' %>>Nonaktif</option>
-                    <option value="true" <%= settings.portal_banner_enabled ? 'selected' : '' %>>Aktif (Tampilkan di Beranda)</option>
+                    <% const bannerOn = settings.portal_banner_enabled === true || settings.portal_banner_enabled === 'true' || settings.portal_banner_enabled === 1 || settings.portal_banner_enabled === '1'; %>
+                    <option value="false" <%= !bannerOn ? 'selected' : '' %>>Nonaktif</option>
+                    <option value="true" <%= bannerOn ? 'selected' : '' %>>Aktif (Tampilkan di Beranda Login)</option>
                   </select>
                 </div>
                 <div class="fg">
@@ -637,7 +641,7 @@
               </div>
               <div class="fg">
                 <label class="fl">GenieACS Password</label>
-                <input class="fc" type="password" name="genieacs_password" value="<%= settings.genieacs_password || '' %>">
+                <input autocomplete="new-password" class="fc" type="password" name="genieacs_password" value="">
               </div>
             </div>
           </div>
@@ -686,7 +690,7 @@
             </div>
             <div class="fg">
               <label class="fl">MikroTik API Password</label>
-              <input class="fc" type="password" name="mikrotik_password" value="<%= settings.mikrotik_password || '' %>">
+              <input autocomplete="new-password" class="fc" type="password" name="mikrotik_password" value="">
             </div>
           </div>
 
@@ -697,13 +701,13 @@
             </div>
             <div class="fg">
               <label class="fl">Digiflazz API Key</label>
-              <input class="fc" type="password" name="digiflazz_api_key" value="<%= settings.digiflazz_api_key || '' %>" placeholder="api key digiflazz">
+              <input autocomplete="new-password" class="fc" type="password" name="digiflazz_api_key" value="" placeholder="api key digiflazz">
             </div>
           </div>
           <div class="form-row">
             <div class="fg">
               <label class="fl">Digiflazz Webhook Secret</label>
-              <input class="fc" name="digiflazz_webhook_secret" value="<%= settings.digiflazz_webhook_secret || '' %>" placeholder="secret untuk verifikasi webhook">
+              <input autocomplete="new-password" type="password" class="fc" name="digiflazz_webhook_secret" value="" placeholder="secret untuk verifikasi webhook">
               <div style="font-size:10px; color:var(--muted); margin-top:4px">Header yang dicek: <span class="mono">X-Hub-Signature</span> (HMAC-SHA1) dan event di <span class="mono">X-Digiflazz-Event</span>.</div>
             </div>
             <div class="fg">
@@ -741,12 +745,12 @@
             </div>
             <div class="fg">
               <label class="fl">Password Admin</label>
-              <input class="fc" type="password" name="admin_password" value="<%= settings.admin_password || '' %>">
+              <input autocomplete="new-password" class="fc" type="password" name="admin_password" value="">
             </div>
           </div>
           <div class="fg">
             <label class="fl">Admin API Key (Untuk akses luar)</label>
-            <input class="fc" name="admin_api_key" value="<%= settings.admin_api_key || '' %>">
+            <input autocomplete="new-password" type="password" class="fc" name="admin_api_key" value="">
           </div>
         </div>
 
@@ -992,11 +996,11 @@
               </div>
               <div class="fg">
                 <label class="fl">Tripay API Key</label>
-                <input class="fc" name="tripay_api_key" value="<%= settings.tripay_api_key || '' %>" type="password">
+                <input autocomplete="new-password" class="fc" name="tripay_api_key" value="" type="password">
               </div>
               <div class="fg">
                 <label class="fl">Tripay Private Key</label>
-                <input class="fc" name="tripay_private_key" value="<%= settings.tripay_private_key || '' %>" type="password">
+                <input autocomplete="new-password" class="fc" name="tripay_private_key" value="" type="password">
               </div>
             </div>
             <div class="form-row3">
@@ -1027,7 +1031,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Server Key</label>
-                <input class="fc" name="midtrans_server_key" value="<%= settings.midtrans_server_key || '' %>" type="password">
+                <input autocomplete="new-password" class="fc" name="midtrans_server_key" value="" type="password">
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Mode</label>
@@ -1052,7 +1056,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Xendit Secret API Key</label>
-                <input class="fc" name="xendit_api_key" value="<%= settings.xendit_api_key || '' %>" type="password" placeholder="xnd_development_...">
+                <input autocomplete="new-password" class="fc" name="xendit_api_key" value="" type="password" placeholder="xnd_development_...">
               </div>
             </div>
             <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Xendit menggunakan callback token yang disetting di dashboard Xendit.</div>
@@ -1075,7 +1079,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Duitku API Key</label>
-                <input class="fc" name="duitku_api_key" value="<%= settings.duitku_api_key || '' %>" type="password">
+                <input autocomplete="new-password" class="fc" name="duitku_api_key" value="" type="password">
               </div>
             </div>
             <div class="form-row2">

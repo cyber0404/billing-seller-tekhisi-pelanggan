@@ -51,16 +51,17 @@
     <!-- Big Stats -->
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
       <div class="sc s"><i class="bi bi-cash-stack sc-icon"></i>
-        <div class="sc-label"><%= t('admin.reports.total_revenue_year', 'Total Pendapatan') %> <%= filterYear %></div>
-        <div class="sc-val" style="font-size:20px">Rp <%= totalRevenue.toLocaleString('id-ID') %></div>
+        <div class="sc-label"><%= t('admin.reports.total_revenue_year', 'Pendapatan Periode Tagihan') %> <%= filterYear %></div>
+        <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(totalRevenue||0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub" style="font-size:11px">Tagihan lunas + voucher + donasi + kas manual (tanpa deposit agen)</div>
       </div>
       <div class="sc p"><i class="bi bi-receipt sc-icon"></i>
-        <div class="sc-label">Tagihan <%= selMonthLabel %></div>
-        <div class="sc-val" style="font-size:20px">Rp <%= thisMonth.toLocaleString('id-ID') %></div>
+        <div class="sc-label">Tagihan Lunas <%= selMonthLabel %> <%= filterYear %></div>
+        <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(thisMonth||0).toLocaleString('id-ID') %></div>
       </div>
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
-        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar') %></div>
-        <div class="sc-val" style="font-size:20px">Rp <%= pendingAmount.toLocaleString('id-ID') %></div>
+        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Semua Periode)') %></div>
+        <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(pendingAmount||0).toLocaleString('id-ID') %></div>
       </div>
       <div class="sc w"><i class="bi bi-people sc-icon"></i>
         <div class="sc-label"><%= t('admin.reports.active_customers_total', 'Total Pelanggan Aktif') %></div>
@@ -87,7 +88,8 @@
     </div>
 
     <!-- Chart & Monthly Table -->
-    <div style="display:grid;grid-template-columns:2fr 1fr;gap:18px">
+    <div class="reports-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:18px">
+    <style>@media(max-width:900px){.reports-grid{grid-template-columns:1fr !important}}</style>
 
       <!-- Bar Chart -->
       <div class="card">
@@ -100,7 +102,7 @@
       <!-- Top Unpaid & Expenses Breakdown -->
       <div style="display:flex;flex-direction:column;gap:18px">
         <div class="card" style="flex:1">
-          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi') %></h6></div>
+          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi (3 Teratas, Semua Periode)') %></h6></div>
           <div class="card-bd" style="padding:0">
             <% if (topUnpaid.length===0) { %>
               <div class="text-center text-muted" style="padding:24px;font-size:13px"><%= t('admin.reports.all_paid', 'Semua pelanggan sudah lunas') %></div>
@@ -109,9 +111,9 @@
             <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div style="font-size:13px;font-weight:600"><%= u.name %></div>
-                <div style="font-size:11px;color:var(--muted)"><%= u.phone %></div>
+                <div style="font-size:11px;color:var(--muted)"><%= u.phone || '-' %></div>
               </div>
-              <span class="badge bd">Rp <%= u.total_unpaid.toLocaleString('id-ID') %></span>
+              <span class="badge bd">Rp <%= Number(u.total_unpaid||0).toLocaleString('id-ID') %></span>
             </div>
             <% }) %>
           </div>
@@ -126,7 +128,7 @@
             <% if(typeof expensesByCategory !== 'undefined') expensesByCategory.forEach(c=>{ %>
             <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
               <div style="font-size:13px;font-weight:600"><i class="bi bi-tag" style="color:var(--muted);margin-right:6px"></i> <%= c.category %></div>
-              <span class="badge" style="background:rgba(239, 68, 68, 0.1);color:#ef4444">Rp <%= c.total.toLocaleString('id-ID') %></span>
+              <span class="badge" style="background:rgba(239, 68, 68, 0.1);color:#ef4444">Rp <%= Number(c.total||0).toLocaleString('id-ID') %></span>
             </div>
             <% }) %>
           </div>
@@ -146,26 +148,28 @@
               <th class="num">Pengeluaran</th>
               <th class="num">Laba / (Rugi) Bersih</th>
               <th class="num"><%= t('admin.reports.table.paid', 'Tagihan Lunas') %></th>
-              <th><%= t('admin.reports.table.pct', 'Kolektibilitas') %></th>
+              <th><%= t('admin.reports.table.pct', 'Kolektibilitas (Nominal)') %></th>
             </tr>
           </thead>
           <tbody>
           <% const mns = (lang === 'en')
             ? ['January','February','March','April','May','June','July','August','September','October','November','December']
             : ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-             let grandTotal=0, grandPaid=0, grandIncome=0, grandExpense=0, grandNet=0;
+             let grandTotal=0, grandPaid=0, grandIncome=0, grandExpense=0, grandNet=0, grandRev=0, grandAmt=0;
              monthlyData.forEach(m=>{ 
                grandTotal += m.total_invoices; 
                grandPaid += m.paid_count; 
                grandIncome += (m.income || 0);
                grandExpense += (m.expense || 0);
                grandNet += (m.net_profit || 0);
+               grandRev += Number(m.revenue || 0);
+               grandAmt += Number(m.total_amount || 0);
              }); %>
           <% if(monthlyData.length===0){ %>
             <tr><td colspan="6" class="text-center text-muted" style="padding:24px"><%= t('admin.reports.no_data_year_prefix', 'Belum ada data untuk tahun') %> <%= filterYear %></td></tr>
           <% } %>
           <% monthlyData.forEach(m=>{ 
-               const pct = m.total_invoices > 0 ? Math.round(m.paid_count / m.total_invoices * 100) : 0; 
+               const pct = Number(m.total_amount||0) > 0 ? Math.round(Number(m.revenue||0) / Number(m.total_amount||0) * 100) : 0; 
                const isSel = (typeof filterMonth !== 'undefined' && filterMonth == m.month);
           %>
             <tr style="<%= isSel ? 'background:rgba(59,130,246,0.08);font-weight:600;' : '' %>">
@@ -197,7 +201,7 @@
               <td class="num" style="color:#ef4444">-Rp <%= grandExpense.toLocaleString('id-ID') %></td>
               <td class="num" style="color:<%= grandNet >= 0 ? '#10b981' : '#ef4444' %>">Rp <%= grandNet.toLocaleString('id-ID') %></td>
               <td class="num"><%= grandPaid %> / <%= grandTotal %></td>
-              <td><%= grandTotal > 0 ? Math.round(grandPaid / grandTotal * 100) : 0 %>%</td>
+              <td><%= grandAmt > 0 ? Math.round(grandRev / grandAmt * 100) : 0 %>%</td>
             </tr>
           </tfoot>
         </table>
@@ -226,8 +230,8 @@
           <% recentPayments.forEach(p=>{ %>
             <tr>
               <td class="fw6"><%= p.customer_name %></td>
-              <td><span class="badge bm"><%= mn2[p.period_month-1] %> <%= p.period_year %></span></td>
-              <td class="num fw6" style="color:var(--success)">Rp <%= p.amount.toLocaleString('id-ID') %></td>
+              <td><span class="badge bm"><%= mn2[p.period_month-1] || '-' %> <%= p.period_year || '-' %></span></td>
+              <td class="num fw6" style="color:var(--success)">Rp <%= Number(p.amount||0).toLocaleString('id-ID') %></td>
               <td style="font-size:12px"><%= p.paid_by_name||'-' %></td>
               <td style="font-size:11px;color:var(--muted)"><%= p.paid_at ? new Date(p.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
             </tr>
@@ -240,19 +244,20 @@
 </div>
 
 <script>
-const monthLabels = JSON.parse(`<%- JSON.stringify((lang === 'en') 
-  ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] 
-  : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des']) %>`);
-const rawData = JSON.parse(`<%- JSON.stringify(chartData) %>`);
+const monthLabels = <%- JSON.stringify((lang === 'en')
+  ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+  : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des']).replace(/</g, '\\u003c') %>;
+const rawData = <%- JSON.stringify(chartData || []).replace(/</g, '\\u003c') %>;
 const labels = monthLabels;
 const incomeValues = Array(12).fill(0);
 const expenseValues = Array(12).fill(0);
 const profitValues = Array(12).fill(0);
 
 rawData.forEach(d => {
-  incomeValues[d.month - 1] = d.income || 0;
-  expenseValues[d.month - 1] = d.expense || 0;
-  profitValues[d.month - 1] = d.net_profit || 0;
+  if (!(d.month >= 1 && d.month <= 12)) return;
+  incomeValues[d.month - 1] = Number(d.income) || 0;
+  expenseValues[d.month - 1] = Number(d.expense) || 0;
+  profitValues[d.month - 1] = Number(d.net_profit) || 0;
 });
 
 new Chart(document.getElementById('revenueChart'), {

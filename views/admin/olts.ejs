@@ -738,11 +738,12 @@ function editOlt(id) {
 }
 
 function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return '0 B';
+  const b = Number(bytes);
+  if (!Number.isFinite(b) || b <= 0) return '0 B';
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(b) / Math.log(k)));
+  return parseFloat((b / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
 async function loadOltDashboard(id) {
@@ -762,7 +763,7 @@ async function loadOltDashboard(id) {
     if (stats.cached_at) {
       const cachedDate = new Date(stats.cached_at);
       const ageSec = Math.max(0, Math.round((Date.now() - cachedDate.getTime()) / 1000));
-      if (lastUpdateEl) lastUpdateEl.textContent = cachedDate.toLocaleString('id-ID');
+      if (lastUpdateEl) lastUpdateEl.textContent = isNaN(cachedDate.getTime()) ? '-' : cachedDate.toLocaleString('id-ID');
       if (dataAgeEl) dataAgeEl.textContent = '(data ' + ageSec + ' detik lalu' +
         (stats.stale ? ', cache basi — refresh latar berjalan' : '') + ')';
     } else {

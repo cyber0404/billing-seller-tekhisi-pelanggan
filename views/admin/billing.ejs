@@ -41,7 +41,7 @@
       <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %></div></div>
       <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= summary.paid.count||0 %></div><div class="sc-sub">Rp <%= (summary.paid.total||0).toLocaleString('id-ID') %></div></div>
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %></div></div>
-      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul') %></div><div class="sc-val"><%= summary.total.count>0 ? Math.round((summary.paid.count/summary.total.count)*100) : 0 %>%</div></div>
+      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= Number(summary.total.total||0)>0 ? Math.round((Number(summary.paid.total||0)/Number(summary.total.total||0))*100) : 0 %>%</div><div class="sc-sub"><%= filterMonth ? 'Periode terpilih' : 'Semua bulan' %> <%= filterYear %></div></div>
     </div>
 
     <!-- Filter -->
@@ -91,7 +91,7 @@
     <div class="card">
       <div class="card-hd">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%">
-          <h6 style="margin:0"><i class="bi bi-list-ul"></i> <%= t('admin.billing.list', 'Daftar Tagihan') %> (<%= invoices.length %>)</h6>
+          <h6 style="margin:0"><i class="bi bi-list-ul"></i> <%= t('admin.billing.list', 'Daftar Tagihan') %> (<%= invoices.length %><%= invoices.length>=300 ? ', menampilkan 300 pertama — persempit filter' : '' %>)</h6>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn btn-g btn-sm" onclick="window.print()" title="Cetak Rekap Tagihan"><i class="bi bi-printer"></i> Cetak Rekap</button>
             <span class="text-muted small" id="bulkCount">0 dipilih</span>
@@ -151,7 +151,7 @@
                 <% const mns = (lang === 'en')
                   ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
                   : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des']; %>
-                <span class="badge bm"><%= mns[inv.period_month-1] %> <%= inv.period_year %></span>
+                <span class="badge bm"><%= mns[inv.period_month-1] || '-' %> <%= inv.period_year || '-' %></span>
                 <% if (inv.status === 'unpaid' && inv.unpaidCount > 1 && inv.unpaidPeriods) { %>
                   <div style="font-size:10px;color:var(--danger);font-weight:600;margin-top:4px;line-height:1.3;">
                     Total: <%= inv.unpaidPeriods %>
@@ -160,10 +160,10 @@
               </td>
               <td style="font-size:12px;color:var(--muted)"><%= inv.package_name||'-' %></td>
               <td class="num fw6" style="color:var(--success)">
-                <div>Rp <%= inv.amount.toLocaleString('id-ID') %></div>
+                <div>Rp <%= Number(inv.amount||0).toLocaleString('id-ID') %></div>
                 <% if (inv.status === 'unpaid' && inv.unpaidCount > 1 && inv.totalUnpaidAmount) { %>
                   <div style="font-size:11px;color:var(--danger);font-weight:700;margin-top:2px">
-                    Total Akumulasi: Rp <%= inv.totalUnpaidAmount.toLocaleString('id-ID') %>
+                    Total Akumulasi: Rp <%= Number(inv.totalUnpaidAmount||0).toLocaleString('id-ID') %>
                   </div>
                 <% } %>
                 <% if (inv.status === 'unpaid' && (inv.accumulatedQrisAmount || inv.qris_amount_unique)) { %>
@@ -177,7 +177,8 @@
               </td>
               <td>
                 <% if(inv.status==='paid'){%><span class="badge bs"><i class="bi bi-check-circle-fill" style="font-size:9px"></i> <%= t('admin.billing.status.paid', 'Lunas') %></span>
-                <%}else{%><span class="badge bd"><i class="bi bi-clock-fill" style="font-size:9px"></i> <%= t('admin.billing.status.unpaid', 'Belum Bayar') %></span><%}%>
+                <%}else if(inv.status==='unpaid'){%><span class="badge bd"><i class="bi bi-clock-fill" style="font-size:9px"></i> <%= t('admin.billing.status.unpaid', 'Belum Bayar') %></span>
+                <%}else{%><span class="badge bm"><%= inv.status || 'Status tidak diketahui' %></span><%}%>
               </td>
               <td style="font-size:12px">
                 <div><%= inv.paid_by_name||'-' %></div>
@@ -191,7 +192,7 @@
                   <button class="btn btn-s btn-icon btn-sm pay-btn" title="<%= t('admin.billing.actions.mark_paid', 'Tandai Lunas') %>"
                     data-id="<%= inv.id %>"
                     data-customer-id="<%= inv.customer_id %>"
-                    data-name="<%= inv.customer_name.replace(/'/g, '&#39;') %>"
+                    data-name="<%= String(inv.customer_name || '').replace(/'/g, '&#39;') %>"
                     data-period="<%= mns[inv.period_month-1] %> <%= inv.period_year %>">
                     <i class="bi bi-check-lg"></i>
                   </button>
@@ -212,7 +213,7 @@
                   <form method="POST" action="/admin/billing/<%= inv.id %>/whatsapp" style="display:inline">
                     <button class="btn btn-icon btn-sm" style="background:#25d366;color:white" title="<%= t('admin.billing.actions.send_wa', 'Kirim Tagihan WA') %>"><i class="bi bi-whatsapp"></i></button>
                   </form>
-                <%}else{%>
+                <%}else if(inv.status==='paid'){%>
                   <a href="/admin/billing/<%= inv.id %>/print" target="_blank" class="btn btn-s btn-icon btn-sm" title="Cetak Faktur A4"><i class="bi bi-printer"></i></a>
                   <a href="/admin/billing/<%= inv.id %>/print-thermal" target="_blank" class="btn btn-p btn-icon btn-sm" title="Cetak Struk Bluetooth Thermal (58mm/80mm)"><i class="bi bi-receipt"></i></a>
                   <a href="/admin/billing/<%= inv.id %>/pdf" target="_blank" class="btn btn-g btn-icon btn-sm" title="Unduh Invoice PDF"><i class="bi bi-file-earmark-pdf"></i></a>
@@ -314,6 +315,7 @@ const LANG = "<%= lang || 'id' %>";
 const MONTHS = (LANG === "en")
   ? ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   : ['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
+function escHtml(s){return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 const I18N = {
   customerPrefix: "<%= t('admin.billing.js.customer_prefix', 'Pelanggan:') %>",
   loadingOther: "<%= t('admin.billing.loading_other_invoices', 'Loading tagihan lainnya...') %>",
@@ -371,8 +373,8 @@ document.addEventListener('click', async function(e) {
           <input type="checkbox" name="invoice_ids" value="${inv.id}" id="inv_${inv.id}" ${isCurrent ? 'checked' : ''} style="width:16px; height:16px">
           <label for="inv_${inv.id}" style="font-size:13px; cursor:pointer">
             ${I18N.periodPrefix} ${(MONTHS[inv.period_month] || '')} ${inv.period_year} 
-            <span class="text-muted">(${inv.package_name || I18N.packageFallback})</span> - 
-            <strong style="color:var(--success)">Rp ${inv.amount.toLocaleString('id-ID')}</strong>
+            <span class="text-muted">(${escHtml(inv.package_name || I18N.packageFallback)})</span> - 
+            <strong style="color:var(--success)">Rp ${Number(inv.amount||0).toLocaleString('id-ID')}</strong>
           </label>
         `;
         unpaidList.appendChild(div);
@@ -443,8 +445,8 @@ document.getElementById('bulkPayBtn')?.addEventListener('click', function() {
     div.innerHTML = `
       <input type="checkbox" name="invoice_ids" value="${id}" id="bulk_inv_${id}" checked style="width:16px; height:16px">
       <label for="bulk_inv_${id}" style="font-size:13px; cursor:pointer">
-        ${customerName ? `<strong>${customerName}</strong> • ` : ''}${I18N.periodPrefix} ${period}
-        <span class="text-muted">(${pkg || I18N.packageFallback})</span> -
+        ${customerName ? `<strong>${escHtml(customerName)}</strong> • ` : ''}${I18N.periodPrefix} ${escHtml(period)}
+        <span class="text-muted">(${escHtml(pkg || I18N.packageFallback)})</span> -
         <strong style="color:var(--success)">Rp ${amt.toLocaleString('id-ID')}</strong>
       </label>
     `;

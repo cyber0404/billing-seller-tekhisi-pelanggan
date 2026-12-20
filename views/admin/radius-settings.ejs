@@ -207,9 +207,9 @@
 
               <div class="fg">
                 <label class="fl">Global Shared Secret RADIUS</label>
-                <input type="text" name="radius_secret" class="fc" value="<%= radiusStatus.secret %>" required>
+                <input type="password" autocomplete="new-password" name="radius_secret" class="fc" value="" placeholder="Kosong = tetap pakai yang tersimpan">
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
-                  Secret default yang digunakan jika IP NAS tidak didaftarkan secara khusus.
+                  Secret default jika IP NAS tidak didaftarkan khusus. Secret tersimpan tidak ditampilkan; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
                 </small>
               </div>
             </div>
@@ -369,7 +369,7 @@
 
               <div class="fg" style="margin-bottom:0;">
                 <label class="fl">2. Script Integrasi RADIUS & Isolir di MikroTik (RouterOS Terminal)</label>
-                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Copy dan pastekan seluruh script di bawah ini ke <strong>Terminal MikroTik</strong> (IP server otomatis terisi dari IP di atas):</small>
+                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Copy script ke <strong>Terminal MikroTik</strong>, lalu ganti <code>GANTI_DENGAN_SECRET_TERSIMPAN</code> dengan secret yang sama seperti tersimpan (secret sengaja tidak ditampilkan di halaman ini):</small>
                 <textarea id="mikrotik-script-area" class="fc" rows="14" style="font-family:monospace;font-size:11px;background:var(--bg3);color:#10b981;line-height:1.4;white-space:pre;" readonly># =========================================================
 # SCRIPT SETUP OTOMATIS RADIUS BILLING & ISOLIR MIKROTIK
 # =========================================================
@@ -382,7 +382,7 @@
 
 # 3. Tambahkan Server RADIUS Billing ke MikroTik
 /radius remove [find comment="RTRW-Billing-RADIUS"]
-/radius add service=ppp address=<%= typeof serverIp !== 'undefined' ? serverIp : '192.168.8.88' %> secret="<%= radiusStatus.secret %>" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
+/radius add service=ppp address=<%= typeof serverIp !== 'undefined' ? serverIp : '192.168.8.88' %> secret="GANTI_DENGAN_SECRET_TERSIMPAN" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
 
 # 4. Tambahkan IP Address Gateway Subnet Isolir RADIUS
 /ip address remove [find comment="Gateway-Isolir-RADIUS"]
@@ -429,7 +429,7 @@
                     <tr>
                       <td><strong><%= nas.nasname %></strong></td>
                       <td><%= nas.shortname || '-' %></td>
-                      <td><code><%= nas.secret %></code></td>
+                      <td><code>••••••</code></td>
                       <td><%= nas.description || '-' %></td>
                       <td>
                         <% if (nas.is_active) { %>
@@ -638,7 +638,7 @@
         </div>
         <div class="fg">
           <label class="fl">Shared Secret Router</label>
-          <input type="text" name="secret" class="fc" placeholder="Contoh: secret123" required>
+          <input type="password" autocomplete="new-password" name="secret" class="fc" placeholder="Shared secret NAS" required>
         </div>
         <div class="fg">
           <label class="fl">Keterangan (Opsional)</label>
@@ -673,7 +673,7 @@
         </div>
         <div class="fg">
           <label class="fl">Shared Secret Router</label>
-          <input type="text" name="secret" id="edit_nas_secret" class="fc" placeholder="Contoh: secret123" required>
+          <input type="password" autocomplete="new-password" name="secret" id="edit_nas_secret" class="fc" placeholder="Kosong = tetap pakai yang tersimpan">
         </div>
         <div class="fg">
           <label class="fl">Keterangan (Opsional)</label>
@@ -722,7 +722,7 @@
     document.getElementById('edit_nas_id').value = nas.id || '';
     document.getElementById('edit_nas_nasname').value = nas.nasname || '';
     document.getElementById('edit_nas_shortname').value = nas.shortname || '';
-    document.getElementById('edit_nas_secret').value = nas.secret || '';
+    document.getElementById('edit_nas_secret').value = ''; // secret tidak ditanam di halaman; kosong = tetap
     document.getElementById('edit_nas_description').value = nas.description || '';
     document.getElementById('edit_nas_is_active').value = nas.is_active ? '1' : '0';
     showModal('editNasModal');
@@ -732,7 +732,7 @@
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
     const cleanIp = String(newIp || '').trim() || '192.168.8.88';
-    el.value = el.value.replace(/address=\S+ secret=/, 'address=' + cleanIp + ' secret=');
+    el.value = el.value.replace(/address=\S+(?= secret=)/, 'address=' + cleanIp);
   }
 
   function copyMikrotikScript() {

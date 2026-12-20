@@ -179,7 +179,7 @@
             </div>
             <div class="fg">
               <label class="fl">Password</label>
-              <input type="password" class="fc" name="password" value="<%= oltConfig?.password || '' %>" placeholder="••••••" required>
+              <input type="password" autocomplete="new-password" class="fc" name="password" value="" placeholder="<%= oltConfig?.hasPassword ? 'Kosong = tetap pakai password tersimpan' : 'Password OLT' %>">
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">

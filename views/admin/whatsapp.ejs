@@ -64,6 +64,7 @@
       <a href="/admin/whatsapp/live-chat" class="wa-tab"><i class="bi bi-chat-dots-fill"></i> Live Chat (Pesan Langsung)</a>
     </div>
 
+    <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
     <!-- PENGATURAN HYBRID GATEWAY (BAILEYS VS FONNTE VS META API) -->
     <div class="card mb16" style="padding: 20px;">
       <h6 style="margin-bottom: 15px; font-weight: 700; color: var(--primary);"><i class="bi bi-sliders"></i> Mode WhatsApp Gateway (Baileys / Fonnte / Meta API)</h6>
@@ -91,7 +92,7 @@
           <div class="form-row mb12">
             <div class="fg" style="flex: 2;">
               <label class="fl">Fonnte API Token / Device Key *</label>
-              <input class="fc" name="fonnte_token" id="fonnte_token" value="<%= currentFonnteSettings.fonnte_token || '' %>" placeholder="Paste Token Akun / Device Fonnte di sini...">
+              <input class="fc" type="password" autocomplete="new-password" name="fonnte_token" id="fonnte_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti token Fonnte">
             </div>
             <div class="fg" style="flex: 1;">
               <label class="fl">Country Code (Kode Negara)</label>
@@ -147,12 +148,12 @@
 
           <div class="fg mb12">
             <label class="fl">Meta Permanent Access Token *</label>
-            <textarea class="fc" name="meta_access_token" rows="2" placeholder="Paste Permanent Access Token Meta Graph API di sini..."><%= currentMetaSettings.meta_access_token || '' %></textarea>
+            <input class="fc" type="password" autocomplete="new-password" name="meta_access_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti Permanent Access Token Meta">
           </div>
 
           <div class="fg">
             <label class="fl">Webhook Verification Token (Verify Token)</label>
-            <input class="fc" name="meta_verify_token" value="<%= currentMetaSettings.meta_verify_token || '' %>" placeholder="Token Rahasia Webhook">
+            <input class="fc" type="password" autocomplete="new-password" name="meta_verify_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti Verify Token">
           </div>
 
           <div style="font-size: 11.5px; margin-top: 10px; background: var(--bg2); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);">
@@ -282,6 +283,9 @@
         </div>
       </form>
     </div>
+    <% } else { %>
+    <div class="alert alert-s"><i class="bi bi-shield-lock"></i> Pengaturan gateway &amp; token WhatsApp hanya untuk Admin. Kasir dapat melihat status koneksi di bawah.</div>
+    <% } %>
 
     <div class="card">
       <div class="wa-status-card">
@@ -307,6 +311,7 @@
 
         <div class="mt-5" style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px">
           <button class="btn btn-g" onclick="checkStatus()"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.whatsapp.refresh_status', 'Refresh Status') %></button>
+          <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
           <form method="POST" action="/admin/whatsapp/test-notification" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_test', 'Kirim test notifikasi WhatsApp ke admin sekarang?') %>');">
             <button class="btn btn-p"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Test Notif') %></button>
           </form>
@@ -316,6 +321,7 @@
           <form method="POST" action="/admin/whatsapp/reset" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_reset', 'Apakah Anda yakin ingin menghapus sesi WhatsApp? Anda harus scan QR ulang setelah ini.') %>')">
             <button class="btn btn-d"><i class="bi bi-trash"></i> <%= t('admin.whatsapp.reset_session', 'Hapus Sesi / Reset') %></button>
           </form>
+          <% } %>
         </div>
       </div>
     </div>

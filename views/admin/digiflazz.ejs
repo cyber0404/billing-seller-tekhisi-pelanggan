@@ -82,7 +82,7 @@
     <div class="card mb16">
       <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <h6 style="margin:0"><i class="bi bi-box-seam"></i> Produk Digiflazz</h6>
-        <div class="hint">Total: <%= Number(stats?.total || 0) %> • Aktif: <%= Number(stats?.active || 0) %> • Nonaktif: <%= Number(stats?.inactive || 0) %></div>
+        <div class="hint">Total: <%= Number(stats?.total || 0) %> • Aktif: <%= Number(stats?.active || 0) %> • Nonaktif: <%= Number(stats?.inactive || 0) %><% if (typeof filteredCount !== 'undefined' && filteredCount > products.length) { %> • Menampilkan <%= products.length %> dari <%= filteredCount %> hasil filter<% } %></div>
       </div>
       <div class="card-bd">
         <form method="GET" action="/admin/digiflazz" class="form-row" style="align-items:flex-end">
@@ -127,12 +127,12 @@
             </thead>
             <tbody>
               <% if (!products || products.length === 0) { %>
-                <tr><td colspan="7" class="text-center text-muted">Belum ada data. Klik Sync Produk.</td></tr>
+                <tr><td colspan="7" class="text-center text-muted"><%= Number(stats?.total || 0) > 0 ? 'Tidak ada produk yang cocok dengan filter.' : 'Belum ada data. Klik Sync Produk.' %></td></tr>
               <% } else { %>
                 <% products.forEach(p => { %>
                   <tr>
-                    <td class="mono"><%= p.sku %></td>
-                    <td><%= p.product_name %></td>
+                    <td class="mono" style="overflow-wrap:anywhere"><%= p.sku || '-' %></td>
+                    <td><%= p.product_name || '-' %></td>
                     <td><%= p.category || '-' %></td>
                     <td><%= p.brand || '-' %></td>
                     <td>Rp <%= Number(p.price_modal||0).toLocaleString('id-ID') %></td>
@@ -221,7 +221,7 @@
                   <tr>
                     <td class="mono">#<%= tx.id %></td>
                     <td><%= tx.created_at ? new Date(tx.created_at).toLocaleString('id-ID') : '-' %></td>
-                    <td><%= tx.agent_name %> <span class="mono">@<%= tx.agent_username %></span></td>
+                    <td><%= tx.agent_name || '-' %> <span class="mono">@<%= tx.agent_username || '-' %></span></td>
                     <td class="mono"><%= tx.digi_sku || '-' %></td>
                     <td class="mono"><%= tx.digi_target || '-' %></td>
                     <td><span class="badge <%= String(tx.digi_status||'').toLowerCase()==='success' ? 'b-s' : String(tx.digi_status||'').toLowerCase()==='failed' ? 'b-d' : 'b-w' %>"><%= String(tx.digi_status || 'pending').toUpperCase() %></span></td>

@@ -126,7 +126,7 @@
         <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Pendapatan Periode Ini') %></div>
-          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
+          <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
           <div class="sc-sub">dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> periode ini</div>
         </div>
         <div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
@@ -144,7 +144,7 @@
         <div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
           <i class="bi bi-bar-chart-line sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Sisa Periode Ini') %></div>
-          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
+          <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
           <div class="sc-sub">Total piutang semua periode Rp&nbsp;<%= Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan)</div>
         </div>
       </div>
@@ -356,7 +356,7 @@
     <div class="mh"><span class="mt"><i class="bi bi-key"></i> <%= t('admin.dashboard.edit_wifi_password', 'Ubah Password WiFi') %></span><button class="mc" onclick="closeModal('passwordModal')">&times;</button></div>
     <div class="mbody">
       <input type="hidden" id="edit-pass-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Password Baru') %></label><input class="fc" id="new-password" type="text" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
+      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Password Baru') %></label><input class="fc" id="new-password" type="password" autocomplete="new-password" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
     </div>
     <div class="mf">
       <button class="btn btn-g" onclick="closeModal('passwordModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -575,7 +575,7 @@ async function loadStats() {
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
     try {
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' +
-        new Date().toLocaleTimeString('id-ID', { timeZone: '<%= settings.timezone || "Asia/Jakarta" %>' });
+        new Date().toLocaleTimeString('id-ID', { timeZone: <%- JSON.stringify((typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta') %> });
     } catch (_) {
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' + new Date().toLocaleTimeString('id-ID');
     }
@@ -668,9 +668,10 @@ async function loadDevices() {
       }
       tbody.innerHTML = devicesData.map((d, i) => {
         const isOn = d.status === 'online';
-        const tagStr = d.tags.join(', ') || '-';
-        const lastInformStr = d.lastInform ? new Date(d.lastInform).toLocaleString('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '-';
-        const lastSyncStr = d.lastSync ? new Date(d.lastSync).toLocaleString('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : (d.lastSyncLabel || '-');
+        const tagStr = (Array.isArray(d.tags) ? d.tags.join(', ') : '') || '-';
+        const _fmtDt = (v) => { const t = v ? new Date(v) : null; return (t && !isNaN(t.getTime())) ? t.toLocaleString('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '-'; };
+        const lastInformStr = _fmtDt(d.lastInform);
+        const lastSyncStr = d.lastSync ? _fmtDt(d.lastSync) : (d.lastSyncLabel || '-');
         const syncBadge = d.syncInProgress
           ? `<div style="font-size:11px;color:var(--warning);margin-top:4px"><i class="bi bi-arrow-repeat"></i> ${escHtml(I18N.syncRunning)} (${escHtml(d.syncPendingCount || 0)})</div>`
           : `<div style="font-size:11px;color:var(--muted);margin-top:4px"><i class="bi bi-check2-circle"></i> ${escHtml(d.syncStatusLabel || '-')}</div>`;
@@ -777,7 +778,8 @@ function renderOfflineList(offlineDevices) {
 }
 
 function timeSince(date) {
-  const sec = Math.floor((Date.now() - date) / 1000);
+  const sec = Math.max(0, Math.floor((Date.now() - date) / 1000));
+  if (!Number.isFinite(sec)) return I18N.never;
   if (sec < 60) return sec + ' ' + I18N.secondsAgo;
   if (sec < 3600) return Math.floor(sec/60) + ' ' + I18N.minutesAgo;
   if (sec < 86400) return Math.floor(sec/3600) + ' ' + I18N.hoursAgo;

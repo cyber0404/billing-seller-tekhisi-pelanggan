@@ -215,7 +215,7 @@
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Username</label><input class="fc" id="s_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="s_password" type="text"></div>
+          <div class="fg"><label class="fl">Password</label><input class="fc" id="s_password" type="password" autocomplete="new-password" placeholder="Kosongkan jika tetap (saat edit)"></div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -250,7 +250,7 @@
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Name</label><input class="fc" id="h_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="h_password" type="text"></div>
+          <div class="fg"><label class="fl">Password</label><input class="fc" id="h_password" type="password" autocomplete="new-password" placeholder="Kosongkan jika tetap (saat edit)"></div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -1109,10 +1109,10 @@
     const hProfiles = hRes.ok ? await hRes.json() : [];
     
     const pSel = document.getElementById('s_profile');
-    pSel.innerHTML = pProfiles.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    pSel.innerHTML = pProfiles.map(p => `<option value="${escapeHtmlAttr(p.name)}">${escapeHtmlAttr(p.name)}</option>`).join('');
     
     const hSel = document.getElementById('h_profile');
-    hSel.innerHTML = hProfiles.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    hSel.innerHTML = hProfiles.map(p => `<option value="${escapeHtmlAttr(p.name)}">${escapeHtmlAttr(p.name)}</option>`).join('');
   }
 
   async function openAddSecret() {
@@ -1151,7 +1151,9 @@
     const remote = document.getElementById('s_remote').value.trim();
     const comment = document.getElementById('s_comment').value.trim();
 
-    const data = { name, password, service, profile };
+    if (!id && !password) { alert('Password wajib diisi untuk secret baru.'); if (submitBtn) submitBtn.disabled = false; return; }
+    const data = { name, service, profile };
+    if (password) data.password = password;
     if (local) data['local-address'] = local;
     if (remote) data['remote-address'] = remote;
     if (comment) data['comment'] = comment;
@@ -1215,7 +1217,9 @@
     const mac = document.getElementById('h_mac').value.trim();
     const comment = document.getElementById('h_comment').value.trim();
 
-    const data = { name, password, profile, server: 'all' };
+    if (!id && !password) { alert('Password wajib diisi untuk user hotspot baru.'); if (submitBtn) submitBtn.disabled = false; return; }
+    const data = { name, profile, server: 'all' };
+    if (password) data.password = password;
     if (uptime) data['limit-uptime'] = uptime;
     if (mac) data['mac-address'] = mac;
     if (comment) data['comment'] = comment;

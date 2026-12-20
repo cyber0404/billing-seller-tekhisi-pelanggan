@@ -119,22 +119,27 @@
               <% slides.forEach(s => { %>
               <tr>
                 <td><strong><%= s.id %></strong></td>
-                <td><img src="<%= s.image_path %>" style="max-width:100px; height:auto; border-radius:6px; object-fit:cover;" alt="<%= s.title %>"></td>
+                <td><% if (s.image_path) { %><img src="<%= s.image_path %>" loading="lazy" onerror="this.style.display='none'" style="max-width:100px; height:auto; border-radius:6px; object-fit:cover;" alt="<%= s.title || 'Promo' %>"><% } else { %><span class="text-muted">-</span><% } %></td>
                 <td>
                   <div style="font-weight:600;"><%= s.title || '(Tanpa Judul)' %></div>
                   <div style="font-size:12px; color:var(--muted); margin-top:4px;"><%= s.description || '-' %></div>
                   <% if (s.url) { %>
-                  <div style="font-size:11px; color:#6366f1; margin-top:4px;"><i class="bi bi-link-45deg"></i> <%= s.url %></div>
+                  <div style="font-size:11px; color:#6366f1; margin-top:4px; overflow-wrap:anywhere;"><i class="bi bi-link-45deg"></i> <%= s.url %></div>
                   <% } %>
                 </td>
-                <td><strong><%= s.sort_order %></strong></td>
+                <td><strong><%= Number(s.sort_order || 0) %></strong></td>
                 <td><%= s.start_date || '-' %></td>
                 <td><%= s.end_date || '-' %></td>
                 <td>
-                  <% if (s.is_active) { %>
-                  <span class="badge" style="background:#22c55e; color:white;"><i class="bi bi-check-circle"></i> Aktif</span>
-                  <% } else { %>
+                  <% const _today = getNowLocal().substring(0, 10); %>
+                  <% if (!s.is_active) { %>
                   <span class="badge" style="background:#666; color:white;"><i class="bi bi-x-circle"></i> Nonaktif</span>
+                  <% } else if (s.end_date && String(s.end_date).substring(0,10) < _today) { %>
+                  <span class="badge" style="background:#ef4444; color:white;"><i class="bi bi-clock-history"></i> Kadaluarsa</span>
+                  <% } else if (s.start_date && String(s.start_date).substring(0,10) > _today) { %>
+                  <span class="badge" style="background:#f59e0b; color:white;"><i class="bi bi-hourglass"></i> Belum Mulai</span>
+                  <% } else { %>
+                  <span class="badge" style="background:#22c55e; color:white;"><i class="bi bi-check-circle"></i> Aktif</span>
                   <% } %>
                 </td>
                 <td>

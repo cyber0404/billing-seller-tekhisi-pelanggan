@@ -590,9 +590,10 @@
   </div>
 </div>
 
-<script id="routers-data" type="application/json"><%- JSON.stringify(routers) %></script>
+<script id="routers-data" type="application/json"><%- JSON.stringify(routers || []).replace(/</g, '\\u003c') %></script>
 <script>
 const routersData = JSON.parse(document.getElementById('routers-data').textContent);
+function escHtml(s){return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 let currentModalRouterId = null;
 let currentModalData = null;
 
@@ -663,7 +664,7 @@ async function loadRouterLiveSummary(r) {
       const cpu = live.cpuLoad || 0;
       if (cpuLbl) cpuLbl.textContent = cpu + '%';
       if (cpuBar) {
-        cpuBar.style.width = cpu + '%';
+        cpuBar.style.width = Math.min(100, Math.max(0, Number(cpu) || 0)) + '%';
         cpuBar.className = 'rc-progress-bar ' + (cpu > 80 ? 'bg-red' : (cpu > 50 ? 'bg-yellow' : 'bg-green'));
       }
 
@@ -672,7 +673,7 @@ async function loadRouterLiveSummary(r) {
         const memPercent = Math.round((usedMem / live.totalMemory) * 100);
         if (ramLbl) ramLbl.textContent = formatBytes(usedMem) + ' / ' + formatBytes(live.totalMemory);
         if (ramBar) {
-          ramBar.style.width = memPercent + '%';
+          ramBar.style.width = Math.min(100, Math.max(0, memPercent)) + '%';
           ramBar.className = 'rc-progress-bar ' + (memPercent > 85 ? 'bg-red' : (memPercent > 65 ? 'bg-yellow' : 'bg-green'));
         }
       }
@@ -744,9 +745,9 @@ async function openLiveDetailModal(id) {
       <div class="d-flex justify-content-between align-items-center mb-3 p-3 rounded-3" style="background:linear-gradient(135deg, rgba(30,41,59,0.8) 0%, rgba(15,23,42,0.9) 100%); border:1px solid rgba(99,102,241,0.25); shadow: 0 8px 20px rgba(0,0,0,0.3);">
         <div>
           <h5 class="fw-bold text-white mb-1 d-flex align-items-center gap-2">
-            <i class="bi bi-hdd-network text-info"></i> ${r.name}
+            <i class="bi bi-hdd-network text-info"></i> ${escHtml(r.name)}
           </h5>
-          <span class="small text-muted font-monospace">${r.host}:${r.port} | User: ${r.user}</span>
+          <span class="small text-muted font-monospace">${escHtml(r.host)}:${escHtml(r.port)} | User: ${escHtml(r.user)}</span>
         </div>
         <div>
           ${l.connected 
@@ -885,7 +886,7 @@ async function openLiveDetailModal(id) {
       </div>
     `;
   } catch (e) {
-    bodyEl.innerHTML = `<div class="alert alert-d"><i class="bi bi-exclamation-triangle"></i> ${e.message}</div>`;
+    bodyEl.innerHTML = `<div class="alert alert-d"><i class="bi bi-exclamation-triangle"></i> ${escHtml(e.message)}</div>`;
   }
 }
 
@@ -987,14 +988,14 @@ async function runAutoSetupFirewallFromModal() {
     const data = await res.json();
     if (data.success) {
       statusBox.className = 'alert alert-success p-3 small mt-3';
-      statusBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> <strong>BERHASIL:</strong> ' + data.message;
+      statusBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> <strong>BERHASIL:</strong> ' + escHtml(data.message || '-');
     } else {
       statusBox.className = 'alert alert-danger p-3 small mt-3';
-      statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>GAGAL:</strong> ' + (data.error || data.message || 'Terjadi kesalahan');
+      statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>GAGAL:</strong> ' + escHtml(data.error || data.message || 'Terjadi kesalahan');
     }
   } catch (e) {
     statusBox.className = 'alert alert-danger p-3 small mt-3';
-    statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>ERROR:</strong> ' + e.message;
+    statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>ERROR:</strong> ' + escHtml(e.message);
   }
 }
 
