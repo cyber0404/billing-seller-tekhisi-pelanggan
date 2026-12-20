@@ -181,6 +181,18 @@ function requireAdmin(req, res, next) {
 
 function requireAdminSession(req, res, next) {
   if (req.session?.isAdmin || req.session?.isCashier) return next();
+  // Endpoint fetch Update GobesNet: jawab JSON 401 rinci, jangan redirect
+  // ke halaman login HTML. Sesudah restart PM2 sesi di memori hilang,
+  // redirect HTML membuat halaman gagal parse JSON dan menampilkan
+  // error generik yang membingungkan.
+  if (String(req.path || '').includes('/update/gobesnet/')) {
+    res.set('Cache-Control', 'no-store');
+    return res.status(401).json({
+      ok: false, code: 'SESSION_EXPIRED',
+      error: 'Sesi admin habis (server mungkin baru restart sesudah update). ' +
+        'Login lagi, lalu buka halaman Update untuk melihat hasil akhir.'
+    });
+  }
   return res.redirect('/admin/login');
 }
 
@@ -304,7 +316,12 @@ async function sendPaymentSuccessWA(customerPhone, customerName, periodText, amo
 function restrictToAdmin(req, res, next) {
   if (req.session?.isAdmin) return next();
   if (String(req.path || '').includes('/update/gobesnet/')) {
-    return res.status(403).json({ ok: false, error: 'Hanya Admin utama yang dapat memakai Update GobesNet.' });
+    res.set('Cache-Control', 'no-store');
+    return res.status(403).json({
+      ok: false, code: 'ADMIN_ONLY',
+      error: 'Hanya Admin utama yang dapat memakai Update GobesNet. ' +
+        'Login sebagai admin utama, lalu coba lagi.'
+    });
   }
   req.session._msg = { type: 'error', text: 'Hanya Admin yang dapat mengakses halaman ini.' };
   return res.redirect('/admin');
@@ -4296,7 +4313,13 @@ function resolveUpdateRuntime(req) {
   return { pm2AppName, port };
 }
 
+function noStoreUpdate(res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.set('Pragma', 'no-cache');
+}
+
 router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), restrictToAdmin, (req, res) => {
+  noStoreUpdate(res);
   const repoRoot = path.resolve(__dirname, '..');
   if (!req.session._gobesnetUpdateToken) {
     req.session._gobesnetUpdateToken = crypto.randomBytes(24).toString('hex');
@@ -4315,6 +4338,7 @@ router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), r
 // kasir/teknisi/seller ditolak). Cek GitHub Imam, backup, pasang file permanen,
 // restart PM2, health check, rollback otomatis. Data tidak disentuh.
 router.get('/update/gobesnet/check', requireAdminSession, restrictToAdmin, async (req, res) => {
+  noStoreUpdate(res);
   try {
     const check = await gobesnetUpdate.checkForUpdate({
       pm2AppName: resolveUpdateRuntime(req).pm2AppName
@@ -4322,15 +4346,24 @@ router.get('/update/gobesnet/check', requireAdminSession, restrictToAdmin, async
     const { manifest, manifestBuffer, ...safe } = check;
     res.json(safe);
   } catch (e) {
-    res.status(502).json({ ok: false, error: 'Gagal cek GitHub GobesNet: ' + (e?.message || e) });
+    // Pesan service sudah rinci (sumber + HTTP/jaringan per mirror);
+    // jangan diganti pesan generik.
+    logger.error('[GobesNetUpdate] Gagal cek: ' + (e?.message || e));
+    res.status(502).json({
+      ok: false, code: e?.code || 'GOBESNET_CHECK_FAILED',
+      error: 'Gagal cek GitHub GobesNet: ' + String(e?.message || e || 'penyebab tidak diketahui')
+    });
   }
 });
 
 router.get('/update/gobesnet/status', requireAdminSession, restrictToAdmin, (req, res) => {
+  noStoreUpdate(res);
+  // getLastResult merekonsiliasi status restarting basi (helper mati).
   res.json({ ok: true, last: gobesnetUpdate.getLastResult(path.resolve(__dirname, '..')) });
 });
 
 router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+  noStoreUpdate(res);
   const token = String(req.body?.token || '');
   const current = String(req.session._gobesnetUpdateToken || '');
   const tokenOk = current.length > 0 && token.length === current.length &&
@@ -4355,7 +4388,12 @@ router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, expres
     res.json({ ...result, gobesnetToken });
   } catch (e) {
     logger.error('[GobesNetUpdate] Gagal: ' + (e?.message || e));
-    res.status(500).json({ ...(e.result || { ok: false, error: String(e?.message || e) }), gobesnetToken });
+    res.status(500).json({
+      ...(e.result || {}), ok: false,
+      code: e?.code || (e.result && e.result.code) || 'GOBESNET_UPDATE_FAILED',
+      error: String((e.result && e.result.error) || e?.message || e || 'penyebab tidak diketahui'),
+      gobesnetToken
+    });
   }
 });
 
