@@ -27,9 +27,61 @@ function writeResult(root, result) {
   } catch (_) {}
 }
 
+function lockDirOf(cfg) {
+  return cfg.lockDir || path.join(cfg.rootDir, 'backups', '.gobesnet-update.lockdir');
+}
+function readLockInfo(cfg) {
+  try { return JSON.parse(fs.readFileSync(path.join(lockDirOf(cfg), 'info.json'), 'utf8')); }
+  catch (_) { return null; }
+}
+function writeLockInfo(cfg, info) {
+  const dir = lockDirOf(cfg);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, '.info.' + process.pid + '.tmp');
+  fs.writeFileSync(tmp, JSON.stringify(info, null, 2));
+  fs.renameSync(tmp, path.join(dir, 'info.json'));
+  // Sentuh mtime folder kunci agar pemeriksa kunci basi berbasis mtime
+  // (gobesnet-branding.sh) melihat heartbeat ini juga.
+  const now = new Date();
+  try { fs.utimesSync(dir, now, now); } catch (_) {}
+}
+/**
+ * Ambil alih kunci dari updater: catat pid helper + heartbeat, supaya
+ * server hasil restart tahu helper masih hidup (pid hidup + heartbeat
+ * segar) atau sudah mati (pid mati = status restarting boleh
+ * direkonsiliasi). `at` awal kunci dipertahankan.
+ */
+function claimLock(cfg) {
+  const existing = readLockInfo(cfg) || {};
+  const nowIso = new Date().toISOString();
+  writeLockInfo(cfg, {
+    ...existing,
+    pid: process.pid,
+    owner: 'helper',
+    version: cfg.version || existing.version || null,
+    at: existing.at || nowIso,
+    claimedAt: nowIso,
+    heartbeatAt: nowIso
+  });
+}
+function heartbeatLock(cfg) {
+  try {
+    const info = readLockInfo(cfg);
+    // Hanya perbarui kunci milik sendiri; kunci proses lain jangan disentuh.
+    if (!info || Number(info.pid) !== process.pid) return;
+    info.heartbeatAt = new Date().toISOString();
+    writeLockInfo(cfg, info);
+  } catch (_) {}
+}
 function releaseLock(cfg) {
-  const dir = cfg.lockDir || path.join(cfg.rootDir, 'backups', '.gobesnet-update.lockdir');
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  const dir = lockDirOf(cfg);
+  try {
+    const info = readLockInfo(cfg);
+    // Kunci sudah diambil alih update lain (kunci kita dianggap basi):
+    // jangan hapus kunci mereka.
+    if (info && Number(info.pid) > 0 && Number(info.pid) !== process.pid) return;
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (_) {}
 }
 
 function pruneBackups(cfg) {
@@ -53,6 +105,7 @@ function pruneBackups(cfg) {
 }
 
 function restart(cfg, log) {
+  heartbeatLock(cfg);
   if (cfg.restartMode === 'none') { log.push('Restart dilewati (bukan PM2)'); return true; }
   let cmd;
   if (cfg.restartMode === 'command' && Array.isArray(cfg.restartCommand) && cfg.restartCommand.length) {
@@ -65,6 +118,7 @@ function restart(cfg, log) {
   if (r.stdout) log.push(String(r.stdout).trim().slice(0, 1000));
   if (r.stderr) log.push(String(r.stderr).trim().slice(0, 1000));
   if (r.error) log.push('Restart error: ' + r.error.message);
+  heartbeatLock(cfg);
   return r.status === 0;
 }
 
@@ -80,6 +134,7 @@ async function healthCheck(cfg, log, expectedAppVersion) {
   const deadline = Date.now() + (cfg.healthTimeoutMs || 45000);
   let last = '';
   while (Date.now() < deadline) {
+    heartbeatLock(cfg);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
@@ -167,6 +222,9 @@ async function main() {
   if (!configPath) throw new Error('helper-config.json tidak diberikan');
   const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const log = Array.isArray(cfg.log) ? cfg.log.slice() : [];
+  try { claimLock(cfg); } catch (e) { log.push('Catat pid/heartbeat helper di kunci gagal: ' + e.message); }
+  const heartbeatTimer = setInterval(() => heartbeatLock(cfg), 5000);
+  if (heartbeatTimer.unref) heartbeatTimer.unref();
   try {
     // Beri waktu response HTTP tombol update terkirim sebelum restart.
     await sleep(1500);
@@ -206,6 +264,7 @@ async function main() {
     });
     pruneBackups(cfg);
   } finally {
+    clearInterval(heartbeatTimer);
     releaseLock(cfg);
   }
 }
@@ -224,4 +283,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups };
+module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups, claimLock, heartbeatLock, readLockInfo };

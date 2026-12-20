@@ -32,6 +32,18 @@ const LOCK_DIR_NAME = '.gobesnet-update.lockdir';
 // Kunci dianggap basi jauh sesudah itu, jadi klik dobel selama helper
 // bekerja selalu ditolak, tetapi kunci yatim tidak mengunci selamanya.
 const LOCK_STALE_MS = 15 * 60 * 1000;
+// Helper menulis heartbeat ke lock tiap beberapa detik. Heartbeat lebih
+// tua dari ini berarti helper macet/mati, tetapi lock baru dilepas paksa
+// sesudah LOCK_STALE_MS bila pid-nya masih hidup (jangan ganggu helper
+// yang benar-benar jalan; restart spawnSync terlama 60 detik).
+const HEARTBEAT_STALE_MS = 3 * 60 * 1000;
+// Lock versi lama tidak mencatat pid helper (pid = server lama yang mati
+// sesudah restart) padahal helper lama mungkin masih health-check /
+// rollback (maks +-3,5 menit). Beri tenggang sebelum dianggap basi.
+const LEGACY_LOCK_GRACE_MS = 5 * 60 * 1000;
+// Status restarting tanpa lock: beri waktu helper menulis hasil akhir
+// sebelum direkonsiliasi, agar tidak balapan dengan helper yang selesai.
+const RESTARTING_LOCK_MISSING_GRACE_MS = 30 * 1000;
 
 // Semua file kode aman yang ada saat ini. Generator manifest menemukan
 // file secara otomatis (discoverPermanentFiles) dan tes memastikan daftar
@@ -67,6 +79,7 @@ const PERMANENT_FILES = [
   'public/app-version.json',
   'public/css/admin.css',
   'public/css/style.css',
+  'public/favicon.ico',
   'public/img/hero.png',
   'public/img/logo-billing-rtrw.png',
   'public/img/logo-gn.png',
@@ -103,6 +116,7 @@ const PERMANENT_FILES = [
   'scripts/test-dashboard-alignment.js',
   'scripts/test-gobes-ui.js',
   'scripts/test-gobesnet-update.js',
+  'scripts/test-logo-gobesnet.js',
   'scripts/test-menu-audit.js',
   'scripts/test-olt-profiles.js',
   'services/acsServerService.js',
@@ -507,6 +521,24 @@ function encodePathForUrl(rel) {
   return String(rel).split('/').map(encodeURIComponent).join('/');
 }
 
+function describeFetchError(e, url, timeoutMs) {
+  if (e && e.name === 'AbortError') {
+    const err = new Error('Timeout ' + Math.round((timeoutMs || 30000) / 1000) +
+      ' detik saat mengambil ' + url + ' (GitHub/jaringan lambat atau tidak terjangkau)');
+    err.code = 'GOBESNET_FETCH_TIMEOUT';
+    return err;
+  }
+  const cause = e && e.cause;
+  const causeText = cause
+    ? ' [' + [cause.code, cause.message || cause].filter(Boolean).join(': ') + ']'
+    : '';
+  const base = String(e && e.message || e || 'tidak diketahui');
+  const err = new Error(base + causeText + ' saat mengambil ' + url);
+  if (e && e.status) err.status = e.status;
+  if (e && e.code) err.code = e.code;
+  return err;
+}
+
 async function fetchBuffer(url, fetchImpl, timeoutMs) {
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') throw new Error('fetch tidak tersedia di Node ini');
@@ -523,7 +555,8 @@ async function fetchBuffer(url, fetchImpl, timeoutMs) {
         headers: { 'User-Agent': 'GobesNet-Billing-Updater', 'Cache-Control': 'no-cache' }
       });
       if (!res.ok) {
-        const err = new Error('HTTP ' + res.status + ' saat mengambil ' + url);
+        const err = new Error('HTTP ' + res.status +
+          (res.statusText ? ' ' + res.statusText : '') + ' saat mengambil ' + url);
         err.status = res.status;
         throw err;
       }
@@ -536,7 +569,7 @@ async function fetchBuffer(url, fetchImpl, timeoutMs) {
       if (buf.length > MAX_FILE_BYTES) throw new Error('File terlalu besar: ' + url);
       return buf;
     } catch (e) {
-      lastError = e;
+      lastError = describeFetchError(e, url, timeoutMs);
       const status = Number(e && e.status || 0);
       if (status && status !== 429 && status < 500) break;
       if (/terlalu besar/.test(String(e && e.message || ''))) break;
@@ -585,27 +618,34 @@ async function checkForUpdate(opts = {}) {
   let remote = null;
   let manifestBuf = null;
   let rawBase = bases[0];
-  let lastError = null;
+  const failures = [];
   for (const base of bases) {
     try {
       manifestBuf = await fetchBuffer(base + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
       let parsed;
       try {
         parsed = JSON.parse(manifestBuf.toString('utf8'));
-      } catch (_) {
-        throw new Error('Manifest GitHub bukan JSON valid dari ' + base);
+      } catch (parseErr) {
+        const snippet = manifestBuf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 120);
+        throw new Error('Manifest dari ' + base + ' bukan JSON valid (' +
+          parseErr.message + '), awal respons: "' + snippet + '"');
       }
       remote = validateManifest(parsed);
       rawBase = base;
       break;
     } catch (e) {
-      lastError = e;
-      if (/tidak diizinkan|Manifest update|sha256 tidak valid|Ukuran tidak valid|File dobel|Sidik jari/.test(String(e && e.message || ''))) throw e;
+      // Mirror/CDN bisa basi atau rusak; coba sumber berikutnya dan
+      // laporkan SEMUA kegagalan rinci, bukan pesan generik.
+      failures.push(base + ' -> ' + String(e && e.message || e || 'tidak diketahui'));
     }
   }
   if (!remote) {
-    throw new Error('Tidak bisa mengambil manifest dari GitHub (' +
-      bases.length + ' sumber dicoba): ' + String(lastError && lastError.message || lastError || 'tidak diketahui'));
+    const err = new Error('Tidak bisa mengambil manifest update dari GitHub, ' +
+      bases.length + ' sumber dicoba dan semua gagal: ' + failures.join(' | ') +
+      '. Periksa koneksi internet STB dan pastikan gobesnet-update.json ' +
+      'sudah terupload paling akhir di GitHub.');
+    err.code = 'GOBESNET_MANIFEST_FETCH_FAILED';
+    throw err;
   }
   const local = readLocalManifest(root);
   const localVersion = local ? local.version : '-';
@@ -739,53 +779,196 @@ function writeResult(root, result) {
   } catch (_) {}
 }
 
-function getLastResult(rootDir) {
-  const root = path.resolve(rootDir || path.join(__dirname, '..'));
-  try {
-    return JSON.parse(fs.readFileSync(path.join(root, 'backups', 'gobesnet-update-last.json'), 'utf8'));
-  } catch (_) {
-    return null;
-  }
-}
 
 // --- Kunci anti-dobel lintas proses (service + helper + branding) ---
 function lockDirPath(root) {
   return path.join(root, 'backups', LOCK_DIR_NAME);
 }
+function isPidAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  if (n === process.pid) return true;
+  try { process.kill(n, 0); return true; }
+  catch (e) { return e && e.code === 'EPERM' ? true : false; }
+}
+function readLockInfo(root) {
+  const dir = lockDirPath(root);
+  let stat = null;
+  try { stat = fs.statSync(dir); } catch (_) { return { exists: false, dir, info: null, mtimeMs: 0 }; }
+  let info = null;
+  try { info = JSON.parse(fs.readFileSync(path.join(dir, 'info.json'), 'utf8')); } catch (_) {}
+  return { exists: true, dir, info, mtimeMs: stat.mtimeMs };
+}
+/**
+ * Keadaan kunci: running = pemilik masih bekerja (jangan diganggu),
+ * stale = pemilik terbukti mati / kunci yatim lama (boleh dilepas).
+ * Helper baru mencatat pid + heartbeatAt; lock lama hanya pid server.
+ */
+function lockState(root, opts = {}) {
+  const now = Number(opts.now) || Date.now();
+  const { exists, dir, info, mtimeMs } = readLockInfo(root);
+  if (!exists) return { exists: false, running: false, stale: false, dir, info: null };
+  const pid = info && Number(info.pid) > 0 ? Number(info.pid) : null;
+  const pidAlive = pid
+    ? (typeof opts.pidAlive === 'function' ? opts.pidAlive(pid) : isPidAlive(pid))
+    : null;
+  const atMs = info && info.at ? Date.parse(info.at) : NaN;
+  const heartbeatMs = info && info.heartbeatAt ? Date.parse(info.heartbeatAt) : NaN;
+  // mtime folder hanya cadangan bila info tidak memuat timestamp;
+  // folder baru dibuat tetapi `at` lama tetap berarti kunci basi.
+  const effectiveMs = (Number.isFinite(atMs) || Number.isFinite(heartbeatMs))
+    ? Math.max(Number.isFinite(atMs) ? atMs : 0,
+        Number.isFinite(heartbeatMs) ? heartbeatMs : 0)
+    : (mtimeMs || now);
+  const lockAgeMs = now - (Number.isFinite(atMs) ? atMs : (mtimeMs || now));
+  const effectiveAgeMs = now - effectiveMs;
+  let staleReason = '';
+  if (effectiveAgeMs > LOCK_STALE_MS) {
+    staleReason = 'kunci berumur ' + Math.round(effectiveAgeMs / 60000) +
+      ' menit tanpa heartbeat (batas ' + Math.round(LOCK_STALE_MS / 60000) + ' menit)';
+  } else if (pidAlive === false && info && info.owner === 'helper') {
+    staleReason = 'pid helper ' + pid + ' sudah mati';
+  } else if (pidAlive === false && lockAgeMs > LEGACY_LOCK_GRACE_MS) {
+    staleReason = 'pid pemilik kunci ' + pid + ' sudah mati dan kunci berumur ' +
+      Math.round(lockAgeMs / 60000) + ' menit';
+  } else if (pidAlive === null && effectiveAgeMs > LEGACY_LOCK_GRACE_MS) {
+    staleReason = 'info kunci tidak memuat pid dan berumur ' +
+      Math.round(effectiveAgeMs / 60000) + ' menit';
+  }
+  return {
+    exists: true, dir, info, pid, pidAlive,
+    owner: info && info.owner || '',
+    lockAgeMs, effectiveAgeMs,
+    heartbeatAgeMs: Number.isFinite(heartbeatMs) ? now - heartbeatMs : null,
+    stale: Boolean(staleReason), staleReason,
+    running: !staleReason
+  };
+}
+// Lepas kunci hanya bila isinya masih persis yang kita periksa, agar
+// kunci update BARU yang baru diambil proses lain tidak ikut terhapus.
+function releaseLockIfUnchanged(root, state) {
+  const current = readLockInfo(root);
+  if (!current.exists) return true;
+  const before = JSON.stringify(state && state.info || null);
+  const after = JSON.stringify(current.info || null);
+  if (before !== after) return false;
+  try { fs.rmSync(lockDirPath(root), { recursive: true, force: true }); return true; }
+  catch (_) { return false; }
+}
 function acquireLock(root, info = {}) {
   fs.mkdirSync(path.join(root, 'backups'), { recursive: true });
   const dir = lockDirPath(root);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       fs.mkdirSync(dir);
+      const nowIso = new Date().toISOString();
       fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify({
-        pid: process.pid, at: new Date().toISOString(), ...info
+        pid: process.pid, at: nowIso, heartbeatAt: nowIso, ...info
       }, null, 2));
       return dir;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      let ageMs = Infinity;
-      let owner = '';
-      try {
-        const st = fs.statSync(dir);
-        ageMs = Date.now() - st.mtimeMs;
-        const data = JSON.parse(fs.readFileSync(path.join(dir, 'info.json'), 'utf8'));
-        if (data.at) ageMs = Date.now() - Date.parse(data.at);
-        owner = data.owner || data.version || '';
-      } catch (_) {}
-      if (ageMs < LOCK_STALE_MS) {
+      const state = lockState(root);
+      if (state.running) {
         throw new Error('Update GobesNet sedang berjalan' +
-          (owner ? ' (' + owner + ')' : '') +
+          (state.owner ? ' (' + state.owner + (state.pid ? ' pid ' + state.pid : '') + ')' : '') +
           ', tunggu sampai restart + health check selesai');
       }
-      // Kunci basi (helper mati): bersihkan lalu coba sekali lagi.
-      fs.rmSync(dir, { recursive: true, force: true });
+      // Kunci basi (helper/pemilik mati): bersihkan lalu coba lagi.
+      if (!releaseLockIfUnchanged(root, state)) {
+        throw new Error('Update GobesNet sedang berjalan, tunggu sebentar');
+      }
     }
   }
   throw new Error('Update GobesNet sedang berjalan, tunggu sebentar');
 }
 function releaseLock(root) {
   try { fs.rmSync(lockDirPath(root), { recursive: true, force: true }); } catch (_) {}
+}
+// Perbarui heartbeat kunci milik proses ini (updater saat download lama).
+function touchLockHeartbeat(root) {
+  try {
+    const { exists, info } = readLockInfo(root);
+    if (!exists || !info || Number(info.pid) !== process.pid) return;
+    info.heartbeatAt = new Date().toISOString();
+    const dir = lockDirPath(root);
+    const tmp = path.join(dir, '.info.' + process.pid + '.tmp');
+    fs.writeFileSync(tmp, JSON.stringify(info, null, 2));
+    fs.renameSync(tmp, path.join(dir, 'info.json'));
+    const now = new Date();
+    fs.utimesSync(dir, now, now);
+  } catch (_) {}
+}
+
+/**
+ * Self-healing status restarting yang menetap: helper mati sebelum sempat
+ * menulis hasil akhir (atau tulisannya gagal) tidak boleh membuat UI
+ * menampilkan restarting selamanya. Rekonsiliasi HANYA bila helper
+ * terbukti tidak lagi jalan (lock hilang sesudah tenggang, atau lock
+ * basi/pid helper mati). Helper yang benar-benar jalan tidak diganggu.
+ * Versi manifest lokal sama dengan versi update dan server melayani
+ * halaman ini = success; versi beda = failed jujur + lock basi dilepas.
+ */
+function reconcileRestartingResult(root, result, opts = {}) {
+  if (!result || result.status !== 'restarting') return result;
+  const now = Number(opts.now) || Date.now();
+  const state = lockState(root, opts);
+  if (state.running) return result;
+  const startedMs = result.at ? Date.parse(result.at) : NaN;
+  const restartingAgeMs = Number.isFinite(startedMs) ? now - startedMs : Infinity;
+  if (!state.exists) {
+    const helperPid = Number(result.helperPid) > 0 ? Number(result.helperPid) : null;
+    const helperAlive = helperPid
+      ? (typeof opts.pidAlive === 'function' ? opts.pidAlive(helperPid) : isPidAlive(helperPid))
+      : null;
+    if (helperAlive && restartingAgeMs < LEGACY_LOCK_GRACE_MS) return result;
+    if (restartingAgeMs < RESTARTING_LOCK_MISSING_GRACE_MS) return result;
+  }
+  const local = readLocalManifest(root);
+  const localVersion = local ? local.version : null;
+  const sameVersion = Boolean(localVersion && result.version &&
+    (localVersion === String(result.version) ||
+     compareVersions(localVersion, result.version) === 0));
+  const reason = state.exists
+    ? 'kunci update basi (' + state.staleReason + ')'
+    : 'kunci update sudah hilang';
+  const explanation = sameVersion
+    ? 'Status restarting direkonsiliasi otomatis: ' + reason +
+      ', helper tidak lagi berjalan, manifest lokal versi ' + localVersion +
+      ' sama dengan versi update dan server melayani halaman ini, jadi update dianggap berhasil. ' +
+      'Hasil health check helper tidak tercatat; bila ragu restart PM2 manual sekali.'
+    : 'Status restarting direkonsiliasi otomatis: ' + reason +
+      ', helper tidak lagi berjalan, tetapi manifest lokal versi ' +
+      (localVersion || '(tidak terbaca)') + ' berbeda dari versi update ' +
+      (result.version || '-') + ', jadi update dinyatakan gagal. ' +
+      'Server tetap melayani versi lokal; pencet Cek Update lalu Update lagi.';
+  const reconciled = {
+    ...result,
+    ok: sameVersion,
+    status: sameVersion ? 'success' : 'failed',
+    at: new Date(now).toISOString(),
+    reconciled: true,
+    previousStatus: 'restarting',
+    restartingAt: result.at || null,
+    log: [...(Array.isArray(result.log) ? result.log : []), explanation]
+  };
+  if (sameVersion) delete reconciled.error;
+  else reconciled.error = explanation;
+  writeResult(root, reconciled);
+  if (state.exists) releaseLockIfUnchanged(root, state);
+  return reconciled;
+}
+
+function getLastResult(rootDir, opts = {}) {
+  const root = path.resolve(rootDir || path.join(__dirname, '..'));
+  let result = null;
+  try {
+    result = JSON.parse(fs.readFileSync(path.join(root, 'backups', 'gobesnet-update-last.json'), 'utf8'));
+  } catch (_) {
+    return null;
+  }
+  try { return reconcileRestartingResult(root, result, opts); }
+  catch (_) { return result; }
 }
 
 // Pangkas backup update: simpan 5 terbaru, jangan hapus yang sedang dipakai.
@@ -836,14 +1019,11 @@ async function runUpdate(opts = {}) {
   if (running) throw new Error('Update GobesNet sedang berjalan, tunggu sebentar');
   const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
   // Anti klik dobel lintas restart: helper masih restart/health-check.
+  // getLastResult merekonsiliasi restarting basi (helper mati/lock hilang)
+  // lebih dulu, jadi status lama tidak mengunci update berikutnya.
   const last = getLastResult(root);
-  if (last && last.status === 'restarting' && last.at &&
-      Date.now() - Date.parse(last.at) < LOCK_STALE_MS) {
-    // Kunci helper adalah penentu; status lama tanpa kunci berarti helper
-    // sudah selesai/mati, jadi jangan mengunci dari status saja.
-    if (fs.existsSync(lockDirPath(root))) {
-      throw new Error('Update GobesNet sedang restart, tunggu hasil health check');
-    }
+  if (last && last.status === 'restarting' && lockState(root).running) {
+    throw new Error('Update GobesNet sedang restart, tunggu hasil health check');
   }
   running = true;
   let lockHeld = false;
@@ -892,6 +1072,7 @@ async function runUpdate(opts = {}) {
 
     // 2) Download ke staging + verifikasi hash, ukuran, dan syntax.
     for (const entry of toInstall) {
+      touchLockHeartbeat(root);
       const buf = entry.path === MANIFEST_NAME
         ? check.manifestBuffer
         : await fetchBuffer(check.rawBase + '/' + encodePathForUrl(entry.path), opts.fetchImpl, opts.timeoutMs);
@@ -981,6 +1162,18 @@ async function runUpdate(opts = {}) {
       });
       child.unref();
       helperOwnsLock = true;
+      // Catat pid helper di status (helper sendiri mencatat pid+heartbeat
+      // di lock). Hanya bila status masih restarting versi ini, agar
+      // hasil akhir helper tidak tertimpa.
+      try {
+        const current = JSON.parse(fs.readFileSync(
+          path.join(root, 'backups', 'gobesnet-update-last.json'), 'utf8'));
+        if (current.status === 'restarting' && current.version === pending.version) {
+          current.helperPid = child.pid;
+          writeResult(root, current);
+          pending.helperPid = child.pid;
+        }
+      } catch (_) {}
       log.push(restartMode === 'none'
         ? 'Tidak berjalan di PM2: restart aplikasi manual agar versi baru aktif'
         : 'Restart PM2 + health check berjalan, hasil tampil di halaman ini');
@@ -1026,6 +1219,13 @@ module.exports = {
   checkForUpdate,
   runUpdate,
   getLastResult,
+  reconcileRestartingResult,
+  lockState,
+  isPidAlive,
+  HEARTBEAT_STALE_MS,
+  LEGACY_LOCK_GRACE_MS,
+  RESTARTING_LOCK_MISSING_GRACE_MS,
+  LOCK_STALE_MS,
   restoreFromBackup,
   pruneBackups,
   acquireLock,
