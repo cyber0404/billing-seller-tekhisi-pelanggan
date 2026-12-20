@@ -4286,10 +4286,18 @@ router.get('/update/gobesnet/status', requireAdminSession, restrictToAdmin, (req
 
 router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   const token = String(req.body?.token || '');
-  if (!req.session._gobesnetUpdateToken || token !== req.session._gobesnetUpdateToken) {
-    return res.status(403).json({ ok: false, error: 'Token update tidak valid, muat ulang halaman Update' });
-  }
+  const current = String(req.session._gobesnetUpdateToken || '');
+  const tokenOk = current.length > 0 && token.length === current.length &&
+    crypto.timingSafeEqual(Buffer.from(token), Buffer.from(current));
+  // Token selalu dirotasi dan token BARU dikembalikan ke halaman, sukses
+  // maupun gagal. Dulu token dirotasi sebelum update jalan tanpa memberi
+  // tahu halaman, jadi sesudah update gagal (mis. ukuran tidak cocok)
+  // pencet ulang selalu ditolak "token tidak valid" sampai reload manual.
   req.session._gobesnetUpdateToken = crypto.randomBytes(24).toString('hex');
+  const gobesnetToken = req.session._gobesnetUpdateToken;
+  if (!tokenOk) {
+    return res.status(403).json({ ok: false, gobesnetToken, error: 'Token update diperbarui, pencet Ya sekali lagi' });
+  }
   try {
     const result = await gobesnetUpdate.runUpdate({
       pm2AppName: process.env.PM2_APP_NAME || getSetting('pm2_app_name', 'billing-rtrw'),
@@ -4297,10 +4305,10 @@ router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, expres
     });
     logger.info('[GobesNetUpdate] ' + result.status + ' versi ' + (result.version || '-') +
       ' oleh admin ' + (req.session.adminUser || 'admin'));
-    res.json(result);
+    res.json({ ...result, gobesnetToken });
   } catch (e) {
     logger.error('[GobesNetUpdate] Gagal: ' + (e?.message || e));
-    res.status(500).json(e.result || { ok: false, error: String(e?.message || e) });
+    res.status(500).json({ ...(e.result || { ok: false, error: String(e?.message || e) }), gobesnetToken });
   }
 });
 
@@ -5043,17 +5051,27 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       const mikrotikService = require('../services/mikrotikService');
       const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
       let online = 0, offline = 0;
+      const offlineDevices = [];
       result.devices.forEach(d => {
         const rawUser = customerDevice.extractPppoeUser(d);
         const pppoeUser = String(rawUser || '').trim();
         const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
         const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
         if (String(mapped.status || 'offline').toLowerCase() === 'online') online++;
-        else offline++;
+        else {
+          offline++;
+          offlineDevices.push({
+            name: (Array.isArray(d._tags) && d._tags[0]) || pppoeUser || String(d._id || '-'),
+            serialNumber: String(mapped.serialNumber || '-'),
+            lastInform: d._lastInform || null
+          });
+        }
       });
+      offlineDevices.sort((a, b) => String(b.lastInform || '').localeCompare(String(a.lastInform || '')));
       return res.json({
         ok: true, source: 'ACS',
         total: result.devices.length, online, offline, warning: 0,
+        offlineDevices: offlineDevices.slice(0, 5),
         lastUpdate: getNowLocalISO()
       });
     } else {
@@ -5069,12 +5087,22 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       new Promise((resolve) => setTimeout(() => resolve(null), 8000))
     ]);
     if (olt && Number(olt.onus_total) > 0) {
+      const offlineDevices = (Array.isArray(olt.onus) ? olt.onus : [])
+        .filter((o) => o && o.online === false)
+        .slice(0, 5)
+        .map((o) => ({
+          name: o.name || o.mac || o.sn || ('PON ' + (o.pon_port ?? '-') + ' ONU ' + (o.onu_id ?? '-')),
+          serialNumber: o.sn || o.mac || '-',
+          detail: 'PON ' + (o.pon_port ?? '-') + (o.offline_reason ? ' · ' + o.offline_reason : ''),
+          lastInform: null
+        }));
       return res.json({
         ok: true, source: 'OLT',
         total: Number(olt.onus_total) || 0,
         online: Number(olt.onus_online) || 0,
         offline: Number(olt.onus_offline) || 0,
         warning: Number(olt.onus_weak) || 0,
+        offlineDevices,
         acsError,
         lastUpdate: getNowLocalISO()
       });

@@ -632,7 +632,7 @@ router.get('/tos', (req, res) => {
   const settings = getSettingsWithCache();
   res.render('tos', { 
     settings, 
-    company: settings.company_header || 'ISP Kami',
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
     isLoggedIn: !!req.session.phone 
   });
 });
@@ -642,7 +642,7 @@ router.get('/privacy', (req, res) => {
   const settings = getSettingsWithCache();
   res.render('privacy', { 
     settings, 
-    company: settings.company_header || 'ISP Kami',
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
     isLoggedIn: !!req.session.phone 
   });
 });
@@ -657,7 +657,7 @@ router.get('/about', (req, res) => {
   const settings = getSettingsWithCache();
   res.render('about', { 
     settings, 
-    company: settings.company_header || 'ISP Kami',
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
     isLoggedIn: !!req.session.phone 
   });
 });
@@ -667,7 +667,7 @@ router.get('/contact', (req, res) => {
   const settings = getSettingsWithCache();
   res.render('contact', { 
     settings, 
-    company: settings.company_header || 'ISP Kami',
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
     isLoggedIn: !!req.session.phone 
   });
 });
@@ -2359,7 +2359,7 @@ router.get('/invoice/:id/print', async (req, res) => {
     return res.render('admin/print_invoice', {
       invoice: inv,
       customer,
-      company: settings.company_header || 'GOBESNET',
+      company: String(settings.company_header || '').trim() || 'Gobes Net',
       settings,
       lang: 'id',
       t: (key, def) => def || key,
@@ -2392,7 +2392,7 @@ router.get('/invoice/:id/print-thermal', async (req, res) => {
     return res.render('collector/print_thermal', {
       invoice: inv,
       customer,
-      company: settings.company_header || 'GOBESNET',
+      company: String(settings.company_header || '').trim() || 'Gobes Net',
       settings,
       collectorName: 'Portal Pelanggan',
       formatDateLocal,
