@@ -797,6 +797,8 @@
 
     /* Peringatan merah RX terburuk + offline terlama */
     .ont-alert-box {
+      flex: 1 1 auto;
+      min-height: 0;
       border: 1px solid rgba(244,63,94,.55);
       background: linear-gradient(180deg, rgba(244,63,94,.13), rgba(244,63,94,.04));
       border-radius: 8px;
@@ -820,7 +822,10 @@
       color: #fecdd3; font-size: 9.5px; font-weight: 800;
       text-transform: uppercase; letter-spacing: .3px; margin-bottom: 3px;
     }
-    .ont-alert-list { display: flex; flex-direction: column; gap: 3px; }
+    .ont-alert-box > div:not(.ont-alert-title) {
+      display: flex; flex-direction: column; min-height: 0; flex: 1 1 0;
+    }
+    .ont-alert-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
     .ont-alert-row {
       display: grid;
       grid-template-columns: minmax(0,1fr) auto;
@@ -1166,6 +1171,9 @@
       animation: hudSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .noc-chat-panel.open { display: flex; }
+    /* Panel chat dan HUD suara sama-sama kanan bawah: HUD disembunyikan
+       selama chat terbuka agar tidak tumpang tindih. */
+    body.noc-chat-open .ai-voice-hud { display: none !important; }
     .noc-chat-head {
       display: flex;
       align-items: center;
@@ -2214,41 +2222,13 @@
 
       </div>
 
-      <!-- RIGHT COLUMN: SUBSCRIBERS, FIBER & INFRASTRUCTURE -->
+      <!-- RIGHT COLUMN: PERINGATAN ONT (RX TERBURUK + OFFLINE TERLAMA).
+           Angka PPPoE/Voucher sudah ada di kartu KPI atas, jadi panel
+           Network & Clients lama yang dobel diganti fokus peringatan. -->
       <div class="col-card tech-frame">
         <div class="card-title-bar">
-          <div><i class="bi bi-shield-check"></i> Network & Clients</div>
-          <span class="badge-pill" style="color:var(--emerald)" id="client-total-badge">-- Sesi</span>
-        </div>
-
-        <!-- PPPoE Ratio Box -->
-        <div class="stat-bar-box">
-          <div class="stat-bar-header">
-            <span id="pppoe-box-title"><i class="bi bi-ethernet" style="color:var(--blue)"></i> PPPoE (MikroTik PPPoE)</span>
-            <span id="pppoe-ratio-num" style="color:var(--cyan);font-family:'JetBrains Mono'">--%</span>
-          </div>
-          <div class="ratio-bar">
-            <div class="ratio-fill blue" id="pppoe-bar-fill" style="width: 0%"></div>
-          </div>
-          <div class="ratio-labels">
-            <span id="pppoe-bar-online">Online: --</span>
-            <span id="pppoe-bar-offline">Offline: --</span>
-          </div>
-        </div>
-
-        <!-- Hotspot Ratio Box -->
-        <div class="stat-bar-box">
-          <div class="stat-bar-header">
-            <span id="voucher-box-title"><i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (MikroTik Voucher)</span>
-            <span id="hotspot-ratio-num" style="color:var(--purple);font-family:'JetBrains Mono'">--%</span>
-          </div>
-          <div class="ratio-bar">
-            <div class="ratio-fill purple" id="hotspot-bar-fill" style="width: 0%"></div>
-          </div>
-          <div class="ratio-labels">
-            <span id="hotspot-bar-active">Sesi aktif: --</span>
-            <span id="hotspot-bar-total">User terdaftar: --</span>
-          </div>
+          <div><i class="bi bi-exclamation-triangle-fill" style="color:var(--rose)"></i> Peringatan ONT</div>
+          <span class="badge-pill" style="color:var(--rose)" id="right-ont-badge">Memuat ONT</span>
         </div>
 
         <!-- TR-069 Fiber Modems Status -->
@@ -2280,7 +2260,7 @@
             </div>
           </div>
           <div>
-            <div class="ont-alert-section-title">Offline Terlama</div>
+            <div class="ont-alert-section-title">Offline Terlama (inform terakhir &gt;15 menit)</div>
             <div class="ont-alert-list" id="ont-longest-offline-list">
               <div class="ont-alert-empty">Memuat data offline…</div>
             </div>
@@ -2489,8 +2469,17 @@
     let isNocVoiceEnabled = false;
     let isAiVoiceSpeaking = false;
     let aiVoiceAudio = new Audio();
+    // Satu jalur suara: setiap ucapan punya nomor urut. Callback lama
+    // (play() ditolak karena dipause ucapan baru, onended/onerror telat)
+    // wajib diabaikan, supaya fallback browser tidak bunyi menimpa
+    // audio server = suara dobel.
+    let aiVoiceSpeechSeq = 0;
+    let aiVoiceLastText = '';
+    let aiVoiceLastAt = 0;
     let speechRecognizer = null;
     let isListeningVoice = false;
+    let voiceRecognitionSeq = 0;
+    let voiceRecognitionTimer = null;
     let lastAnnouncerState = {
       downIfaces: new Set(),
       lastCpuAlertTime: 0,
@@ -2534,37 +2523,67 @@
         icon.style.color = '';
         text.textContent = 'AI Voice';
         hud.classList.remove('active');
+        stopNocVoiceRecognition();
         stopNocVoice();
       }
     }
 
-    // Speak AI Voice Announcement or Response
+    // Speak AI Voice Announcement or Response.
+    // SATU JALUR SAJA: audio TTS server. Suara browser hanya cadangan
+    // bila audio server BELUM sempat bunyi sama sekali; bila sudah
+    // bunyi lalu error/terputus, tidak diulang jalur lain (dobel).
     function speakNocVoice(text, onComplete) {
-      if (!isNocVoiceEnabled) return;
-      stopNocVoice();
+      const cleanText = String(text || '').trim();
+      if (!isNocVoiceEnabled || !cleanText) return;
+      const now = Date.now();
+      if (cleanText === aiVoiceLastText && now - aiVoiceLastAt < 1500) return;
+      aiVoiceLastText = cleanText;
+      aiVoiceLastAt = now;
 
+      const seq = ++aiVoiceSpeechSeq;
+      silenceNocVoiceOutputs();
       isAiVoiceSpeaking = true;
       const hud = document.getElementById('ai-voice-hud');
       const hudMsg = document.getElementById('ai-hud-msg');
       if (hud) hud.classList.add('speaking', 'active');
-      if (hudMsg) hudMsg.textContent = text;
+      if (hudMsg) hudMsg.textContent = cleanText;
 
-      // Try Google TTS via server endpoint first
-      const ttsUrl = `/api/noc/ai-voice/tts?text=${encodeURIComponent(text)}`;
-      aiVoiceAudio.src = ttsUrl;
-      aiVoiceAudio.play().then(() => {
-        aiVoiceAudio.onended = () => {
-          finishNocVoiceSpeech(onComplete);
-        };
-      }).catch(err => {
-        // Fallback to browser SpeechSynthesis
-        speakWithBrowserSpeech(text, onComplete);
-      });
+      let started = false;
+      let fallbackUsed = false;
+      const isCurrent = () => seq === aiVoiceSpeechSeq && isNocVoiceEnabled;
+      const fallbackOnce = () => {
+        if (!isCurrent() || started || fallbackUsed) return;
+        fallbackUsed = true;
+        speakWithBrowserSpeech(cleanText, seq, onComplete);
+      };
+
+      aiVoiceAudio.onplaying = () => { if (isCurrent()) started = true; };
+      aiVoiceAudio.onended = () => { if (isCurrent()) finishNocVoiceSpeech(seq, onComplete); };
+      aiVoiceAudio.onerror = () => {
+        if (!isCurrent()) return;
+        if (started) finishNocVoiceSpeech(seq, onComplete);
+        else fallbackOnce();
+      };
+      aiVoiceAudio.src = `/api/noc/ai-voice/tts?text=${encodeURIComponent(cleanText)}`;
+      const playPromise = aiVoiceAudio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // Ditolak karena dipause ucapan yang lebih baru = seq basi,
+          // abaikan. Hanya fallback bila belum bunyi dan masih ucapan ini.
+          if (isCurrent() && !started) fallbackOnce();
+        });
+      }
     }
 
-    function speakWithBrowserSpeech(text, onComplete) {
+    function speakWithBrowserSpeech(text, seq, onComplete) {
+      if (seq !== aiVoiceSpeechSeq || !isNocVoiceEnabled) return;
+      // Matikan jalur audio server dulu: tidak boleh dua-duanya bunyi.
+      try { aiVoiceAudio.pause(); } catch (_) {}
+      aiVoiceAudio.onplaying = null;
+      aiVoiceAudio.onended = null;
+      aiVoiceAudio.onerror = null;
       if (!window.speechSynthesis) {
-        finishNocVoiceSpeech(onComplete);
+        finishNocVoiceSpeech(seq, onComplete);
         return;
       }
       try {
@@ -2576,37 +2595,96 @@
         const voices = window.speechSynthesis.getVoices() || [];
         const idVoice = voices.find(v => v.lang.startsWith('id') || v.name.toLowerCase().includes('indonesia'));
         if (idVoice) u.voice = idVoice;
-
-        u.onend = () => finishNocVoiceSpeech(onComplete);
-        u.onerror = () => finishNocVoiceSpeech(onComplete);
-        window.speechSynthesis.speak(u);
+        u.onend = () => { if (seq === aiVoiceSpeechSeq) finishNocVoiceSpeech(seq, onComplete); };
+        u.onerror = () => { if (seq === aiVoiceSpeechSeq) finishNocVoiceSpeech(seq, onComplete); };
+        // Jeda kecil sesudah cancel(): Chrome bisa membatalkan ucapan
+        // baru bila speak() dipanggil di tick yang sama.
+        setTimeout(() => {
+          if (seq === aiVoiceSpeechSeq && isNocVoiceEnabled) {
+            window.speechSynthesis.speak(u);
+          }
+        }, 60);
       } catch (e) {
-        finishNocVoiceSpeech(onComplete);
+        finishNocVoiceSpeech(seq, onComplete);
       }
     }
 
-    function finishNocVoiceSpeech(onComplete) {
+    function finishNocVoiceSpeech(seq, onComplete) {
+      if (typeof seq === 'number' && seq !== aiVoiceSpeechSeq) return;
       isAiVoiceSpeaking = false;
       const hud = document.getElementById('ai-voice-hud');
       if (hud) hud.classList.remove('speaking');
       if (typeof onComplete === 'function') onComplete();
     }
 
-    function stopNocVoice() {
+    // Diamkan kedua keluaran tanpa mengubah nomor urut (dipakai sebelum
+    // ucapan baru yang sudah mengambil nomor urutnya sendiri).
+    function silenceNocVoiceOutputs() {
+      aiVoiceAudio.onplaying = null;
+      aiVoiceAudio.onended = null;
+      aiVoiceAudio.onerror = null;
       try {
         aiVoiceAudio.pause();
-        aiVoiceAudio.currentTime = 0;
+        aiVoiceAudio.removeAttribute('src');
+        aiVoiceAudio.load();
       } catch (_) {}
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
+    }
+
+    function stopNocVoice() {
+      // Naikkan nomor urut: semua callback ucapan lama jadi basi dan
+      // tidak bisa memicu fallback sesudah suara dimatikan.
+      aiVoiceSpeechSeq++;
+      aiVoiceLastText = '';
+      aiVoiceLastAt = 0;
+      silenceNocVoiceOutputs();
       isAiVoiceSpeaking = false;
       const hud = document.getElementById('ai-voice-hud');
       if (hud) hud.classList.remove('speaking');
     }
 
-    // Voice Command / Speech Recognition
+    // Voice Command / Speech Recognition.
+    // Anti macet: klik mic saat mendengarkan = berhenti; callback
+    // recognizer lama diabaikan (nomor urut); watchdog 15 detik
+    // memaksa berhenti bila onend tidak pernah datang (TV/browser).
+    function cleanupVoiceRecognition(seq) {
+      if (seq !== voiceRecognitionSeq) return;
+      if (voiceRecognitionTimer) {
+        clearTimeout(voiceRecognitionTimer);
+        voiceRecognitionTimer = null;
+      }
+      isListeningVoice = false;
+      const orb = document.getElementById('ai-orb-btn');
+      const chatMic = document.getElementById('noc-chat-mic-btn');
+      if (orb) orb.classList.remove('listening');
+      if (chatMic) chatMic.classList.remove('listening');
+    }
+
+    function stopNocVoiceRecognition() {
+      voiceRecognitionSeq++;
+      if (voiceRecognitionTimer) {
+        clearTimeout(voiceRecognitionTimer);
+        voiceRecognitionTimer = null;
+      }
+      if (speechRecognizer) {
+        try { speechRecognizer.abort(); } catch (_) {}
+        speechRecognizer = null;
+      }
+      isListeningVoice = false;
+      const orb = document.getElementById('ai-orb-btn');
+      const chatMic = document.getElementById('noc-chat-mic-btn');
+      if (orb) orb.classList.remove('listening');
+      if (chatMic) chatMic.classList.remove('listening');
+    }
+
     function startNocVoiceRecognition() {
+      if (isListeningVoice) {
+        stopNocVoiceRecognition();
+        setNocChatStatus('Mikrofon dimatikan.', '');
+        return;
+      }
       if (!isNocVoiceEnabled) {
         toggleNocVoice(true);
       }
@@ -2614,57 +2692,82 @@
 
       const SpeechRec = window.webkitSpeechRecognition || window.SpeechRecognition;
       if (!SpeechRec) {
+        openNocChat({ focusInput: false });
         setNocChatStatus('Peramban ini tidak mendukung input suara. Silakan ketik pertanyaan.', 'error');
         speakNocVoice('Peramban Anda tidak mendukung input suara.');
         return;
       }
 
+      const seq = ++voiceRecognitionSeq;
       try {
         if (speechRecognizer) {
-          speechRecognizer.abort();
+          try { speechRecognizer.abort(); } catch (_) {}
         }
-        speechRecognizer = new SpeechRec();
-        speechRecognizer.lang = 'id-ID';
-        speechRecognizer.continuous = false;
-        speechRecognizer.interimResults = false;
+        const recognizer = new SpeechRec();
+        speechRecognizer = recognizer;
+        recognizer.lang = 'id-ID';
+        recognizer.continuous = false;
+        recognizer.interimResults = false;
+        recognizer.maxAlternatives = 1;
 
         const orb = document.getElementById('ai-orb-btn');
         const hudMsg = document.getElementById('ai-hud-msg');
         const chatMic = document.getElementById('noc-chat-mic-btn');
+        let voiceResultHandled = false;
 
-        speechRecognizer.onstart = () => {
+        recognizer.onstart = () => {
+          if (seq !== voiceRecognitionSeq) return;
           isListeningVoice = true;
           if (orb) orb.classList.add('listening');
           if (chatMic) chatMic.classList.add('listening');
           if (hudMsg) hudMsg.textContent = 'Mendengarkan suara Anda...';
-          setNocChatStatus('Mendengarkan suara Anda… silakan bicara.', 'listening');
+          setNocChatStatus('Mendengarkan suara Anda… silakan bicara. Klik mic lagi untuk berhenti.', 'listening');
         };
 
-        speechRecognizer.onresult = async (event) => {
-          const transcript = event.results[0][0].transcript.trim();
+        recognizer.onresult = async (event) => {
+          if (seq !== voiceRecognitionSeq || voiceResultHandled) return;
+          voiceResultHandled = true;
+          const transcript = String(
+            event.results && event.results[0] && event.results[0][0]
+              ? event.results[0][0].transcript : '').trim();
+          cleanupVoiceRecognition(seq);
+          if (!transcript) {
+            setNocChatStatus('Tidak terdengar kata yang jelas. Coba lagi atau ketik pertanyaan.', 'error');
+            return;
+          }
           if (hudMsg) hudMsg.textContent = `"${transcript}"`;
           setNocChatStatus('', '');
-          if (transcript) await handleNocVoiceCommand(transcript);
+          await handleNocVoiceCommand(transcript);
         };
 
-        speechRecognizer.onerror = (event) => {
-          console.warn('Speech error:', event.error);
-          if (orb) orb.classList.remove('listening');
-          if (chatMic) chatMic.classList.remove('listening');
-          isListeningVoice = false;
-          if (hudMsg) hudMsg.textContent = 'Tidak mendengar suara. Coba lagi.';
-          setNocChatStatus('Tidak mendengar suara. Coba lagi atau ketik pertanyaan.', 'error');
+        recognizer.onerror = (event) => {
+          if (seq !== voiceRecognitionSeq) return;
+          cleanupVoiceRecognition(seq);
+          const code = String(event && event.error || '');
+          const message = code === 'not-allowed' || code === 'service-not-allowed'
+            ? 'Izin mikrofon ditolak. Izinkan mikrofon di peramban atau ketik pertanyaan.'
+            : code === 'audio-capture'
+              ? 'Mikrofon tidak ditemukan. Periksa mikrofon atau ketik pertanyaan.'
+              : code === 'network'
+                ? 'Layanan pengenal suara tidak terjangkau. Coba lagi atau ketik pertanyaan.'
+                : 'Tidak mendengar suara. Coba lagi atau ketik pertanyaan.';
+          if (hudMsg) hudMsg.textContent = message;
+          setNocChatStatus(message, 'error');
         };
 
-        speechRecognizer.onend = () => {
-          if (orb) orb.classList.remove('listening');
-          if (chatMic) chatMic.classList.remove('listening');
-          isListeningVoice = false;
-        };
+        recognizer.onend = () => cleanupVoiceRecognition(seq);
 
-        speechRecognizer.start();
+        voiceRecognitionTimer = setTimeout(() => {
+          if (seq !== voiceRecognitionSeq) return;
+          stopNocVoiceRecognition();
+          setNocChatStatus('Mikrofon berhenti otomatis karena tidak ada suara. Klik mic untuk mencoba lagi.', 'error');
+        }, 15000);
+
+        recognizer.start();
       } catch (e) {
+        cleanupVoiceRecognition(seq);
         console.error('Speech recognition error:', e);
+        openNocChat({ focusInput: false });
         setNocChatStatus('Mikrofon tidak bisa dimulai. Silakan ketik pertanyaan.', 'error');
       }
     }
@@ -2812,10 +2915,15 @@
       setNocChatStatus('AI sedang mengetik…', 'typing');
       const hudMsg = document.getElementById('ai-hud-msg');
       if (hudMsg && source === 'voice') hudMsg.textContent = 'Meminta jawaban AI...';
+      const controller = typeof AbortController !== 'undefined'
+        ? new AbortController() : null;
+      const fetchTimer = controller
+        ? setTimeout(() => controller.abort(), 35000) : null;
       try {
         const res = await fetch('/api/noc/ai-voice/ask', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             message: message,
             history: history,
@@ -2835,11 +2943,15 @@
         if (isNocVoiceEnabled) speakNocVoice(result.speechText || answer);
       } catch (e) {
         console.error('Chat AI ask error:', e);
-        const detail = e && e.message ? ' (' + e.message + ')' : '';
+        const timedOut = e && e.name === 'AbortError';
+        const detail = timedOut
+          ? ' (AI terlalu lama menjawab, coba lagi)'
+          : (e && e.message ? ' (' + e.message + ')' : '');
         appendNocChatMessage('error', 'Maaf, gagal menghubungi asisten AI' + detail + '. Coba lagi sebentar lagi.');
         setNocChatStatus('Gagal menghubungi asisten AI. Coba lagi.', 'error');
         if (source === 'voice') speakNocVoice('Maaf, gagal menghubungi asisten AI.');
       } finally {
+        if (fetchTimer) clearTimeout(fetchTimer);
         setNocChatBusy(false);
         // Sesudah kirim ketik, kembalikan fokus ke input bila hilang
         // (tombol Kirim sempat nonaktif). Jalur suara tidak merebut
@@ -2864,6 +2976,7 @@
         nocChatOpen = true;
         panel.hidden = false;
         panel.classList.add('open');
+        document.body.classList.add('noc-chat-open');
         if (fab) fab.setAttribute('aria-expanded', 'true');
         if (!nocChatWelcomeShown) {
           nocChatWelcomeShown = true;
@@ -2885,6 +2998,7 @@
       const fab = document.getElementById('noc-chat-toggle-btn');
       if (!panel || !nocChatOpen) return;
       nocChatOpen = false;
+      document.body.classList.remove('noc-chat-open');
       panel.classList.remove('open');
       panel.hidden = true;
       if (fab) fab.setAttribute('aria-expanded', 'false');
@@ -3627,8 +3741,12 @@
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
         const combinedKnown = Boolean(combined && combined.rateKnown);
-        const combinedRx = combinedKnown ? formatSpeed(combined.rxBps) : { val: '--', unit: '' };
-        const combinedTx = combinedKnown ? formatSpeed(combined.txBps) : { val: '--', unit: '' };
+        const combinedPartial = Boolean(combined && !combinedKnown &&
+          Number(combined.knownSourceCount || 0) > 0);
+        const combinedRx = combinedKnown ? formatSpeed(combined.rxBps)
+          : combinedPartial ? formatSpeed(combined.partialRxBps || 0) : { val: '--', unit: '' };
+        const combinedTx = combinedKnown ? formatSpeed(combined.txBps)
+          : combinedPartial ? formatSpeed(combined.partialTxBps || 0) : { val: '--', unit: '' };
         document.getElementById('combined-rx').textContent =
           `${combinedRx.val}${combinedRx.unit ? ` ${combinedRx.unit}` : ''}`;
         document.getElementById('combined-tx').textContent =
@@ -3647,7 +3765,10 @@
         document.getElementById('combined-tx-detail').textContent =
           `${sourceDetail('pppoe', 'tx')} • ${sourceDetail('voucher', 'tx')}`;
         document.getElementById('combined-source-badge').textContent = combined
-          ? (combined.complete ? `${pppoeRouterName} + ${voucherRouterName}` : 'Sebagian belum terbaca')
+          ? (combined.complete && combinedKnown
+              ? `${pppoeRouterName} + ${voucherRouterName}`
+              : combinedPartial ? 'Sebagian terbaca (satu router belum terhitung)'
+              : 'Sebagian belum terbaca')
           : 'Belum terbaca';
         document.getElementById('combined-source-badge').style.color =
           combined && combined.complete ? 'var(--cyan)' : 'var(--amber)';
@@ -3661,9 +3782,15 @@
         const monthStats = trafficStats.month || {};
         document.getElementById('combined-month').textContent = trafficStats.available
           ? formatDataBytes(monthStats.totalBytes || 0) : '--';
+        const monthNotes = [];
+        if (!trafficStats.monthComplete) monthNotes.push('sejak pencatatan aktif');
+        if (Number(monthStats.gapSeconds || 0) > 0) {
+          monthNotes.push(`celah pencatatan ${Math.round(monthStats.gapSeconds / 60)} menit tidak dihitung`);
+        }
+        if (Number(monthStats.resets || 0) > 0) monthNotes.push('counter router sempat reset');
         document.getElementById('combined-month-detail').textContent = !trafficStats.available
           ? 'Pencatatan dimulai sesudah update'
-          : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${trafficStats.monthComplete ? '' : ' • sejak pencatatan aktif'}`;
+          : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
         const capacityPercent = capacity.percent === null || capacity.percent === undefined
           ? null : Number(capacity.percent);
         const capacityFill = document.getElementById('combined-capacity-fill');
@@ -3723,6 +3850,7 @@
         let currentRxBps = null;
         let currentTxBps = null;
         let rateKnown = false;
+        let sourceExists = false;
         let ifaceLabel = '';
         let rxLabel = 'Download';
         let txLabel = 'Upload';
@@ -3733,6 +3861,7 @@
           rxLabel = 'Download (RX) dari ISP';
           txLabel = 'Upload (TX) ke ISP';
           if (wan) {
+            sourceExists = true;
             rateKnown = wan.rateKnown === true;
             currentRxBps = wan.rxBps;
             currentTxBps = wan.txBps;
@@ -3743,6 +3872,7 @@
           rxLabel = 'Download ke Pelanggan PPPoE';
           txLabel = 'Upload dari Pelanggan PPPoE';
           if (tr.pppoe) {
+            sourceExists = true;
             rateKnown = tr.pppoe.rateKnown === true;
             currentRxBps = tr.pppoe.rxBps;
             currentTxBps = tr.pppoe.txBps;
@@ -3753,6 +3883,7 @@
           rxLabel = 'Download ke Pelanggan Voucher';
           txLabel = 'Upload dari Pelanggan Voucher';
           if (tr.voucher) {
+            sourceExists = true;
             rateKnown = tr.voucher.rateKnown === true;
             currentRxBps = tr.voucher.rxBps;
             currentTxBps = tr.voucher.txBps;
@@ -3763,6 +3894,7 @@
           rxLabel = 'RX Gabungan 2 MikroTik';
           txLabel = 'TX Gabungan 2 MikroTik';
           if (tr.combined) {
+            sourceExists = true;
             rateKnown = tr.combined.rateKnown === true;
             currentRxBps = tr.combined.rxBps;
             currentTxBps = tr.combined.txBps;
@@ -3776,6 +3908,7 @@
           rxLabel = `RX Masuk: ${ifaceName}`;
           txLabel = `TX Keluar: ${ifaceName}`;
           if (matchIface) {
+            sourceExists = true;
             rateKnown = matchIface.rateKnown === true;
             currentRxBps = matchIface.rxSpeedBps;
             currentTxBps = matchIface.txSpeedBps;
@@ -3872,8 +4005,6 @@
 
         document.getElementById('kpi-pppoe-title').textContent =
           `PPPoE (${pppoe.routerName || 'MikroTik PPPoE'})`;
-        document.getElementById('pppoe-box-title').innerHTML =
-          `<i class="bi bi-ethernet" style="color:var(--blue)"></i> PPPoE (${escapeHtml(pppoe.routerName || 'MikroTik PPPoE')})`;
         document.getElementById('kpi-pppoe-online').textContent = fmtNum(pppoe.active);
         document.getElementById('kpi-pppoe-total').textContent = `/ ${fmtNum(pppoe.total)} terdaftar`;
         document.getElementById('kpi-pppoe-offline').innerHTML = pppoe.configured === false
@@ -3884,19 +4015,12 @@
               ? '<i class="bi bi-exclamation-triangle"></i> Data PPPoE belum terbaca'
               : `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${fmtNum(pppoe.offline)} Offline${pppoe.disabled ? ` • ${pppoe.disabled} Nonaktif` : ''}${pppoe.orphanActive ? ` • ${pppoe.orphanActive} tanpa secret` : ''}`;
         document.getElementById('kpi-pppoe-ratio').textContent = `${fmtPct(pppoe.activePercent)} Aktif`;
-        document.getElementById('pppoe-ratio-num').textContent = fmtPct(pppoe.activePercent);
-        document.getElementById('pppoe-bar-fill').style.width = `${pppoe.activePercent || 0}%`;
-        document.getElementById('pppoe-bar-online').textContent = `Online: ${fmtNum(pppoe.active)}`;
-        document.getElementById('pppoe-bar-offline').textContent = `Offline: ${fmtNum(pppoe.offline)}`;
 
         document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
         document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} user terdaftar`;
         document.getElementById('kpi-hotspot-router').textContent = hotspot.routerName || 'MikroTik Voucher';
         const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
         if (hotspotTitleEl) hotspotTitleEl.textContent = `Voucher (${hotspot.routerName || 'MikroTik Voucher'})`;
-        const voucherBoxTitleEl = document.getElementById('voucher-box-title');
-        if (voucherBoxTitleEl) voucherBoxTitleEl.innerHTML =
-          `<i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (${escapeHtml(hotspot.routerName || 'MikroTik Voucher')})`;
         document.getElementById('kpi-hotspot-sub').innerHTML = hotspot.configured === false
           ? '<i class="bi bi-exclamation-triangle"></i> MikroTik Voucher belum terkonfigurasi'
           : hotspot.connected === false
@@ -3904,12 +4028,6 @@
             : hotspot.available === false
               ? '<i class="bi bi-exclamation-triangle"></i> Data voucher belum terbaca'
               : `<i class="bi bi-people"></i> Sesi aktif • ${fmtNum(hotspot.activeUsers)} user online`;
-        document.getElementById('hotspot-ratio-num').textContent = fmtPct(hotspot.activePercent);
-        document.getElementById('hotspot-bar-fill').style.width = `${hotspot.activePercent || 0}%`;
-        document.getElementById('hotspot-bar-active').textContent =
-          `Sesi aktif: ${fmtNum(hotspot.activeSessions)} • User online: ${fmtNum(hotspot.activeUsers)}`;
-        document.getElementById('hotspot-bar-total').textContent =
-          `User terdaftar: ${fmtNum(hotspot.total)}${hotspot.disabled ? ` • Nonaktif: ${hotspot.disabled}` : ''}`;
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.
         // Belum dikonfigurasi / tidak terjangkau / belum ada ONT / redaman
@@ -3966,8 +4084,8 @@
         document.getElementById('ont-bar-online').textContent = acs.pending
           ? 'Online: memuat…'
           : acs.configured === false ? 'ACS belum dikonfigurasi'
-          : acs.available === false ? 'ACS belum terhubung'
-          : `Online (inform ≤15 mnt): ${acs.online || 0} / ${acs.total || 0}`;
+          : acs.available === false ? `ACS belum terhubung${acs.total ? ` • data terakhir ${acs.online || 0}/${acs.total}` : ''}`
+          : `Online (inform ≤15 mnt): ${acs.online || 0} / ${acs.total || 0}${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('ont-bar-critical').textContent = acs.available
           ? `Redaman kritis (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
           : 'Redaman kritis: --';
@@ -3994,9 +4112,9 @@
         alertCount.textContent = acs.pending ? 'Memuat'
           : acs.configured === false ? 'ACS belum diatur'
           : acs.available === false ? 'ACS offline'
-          : hasOntAlert ? `${worstRx.length} RX • ${longestOffline.length} offline` : 'Aman';
+          : hasOntAlert ? `${acs.worstRxTotal ?? worstRx.length} RX • ${acs.longestOfflineTotal ?? longestOffline.length} offline` : 'Aman';
         alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)' : 'var(--emerald)';
-        document.getElementById('ont-worst-rx-list').innerHTML = !acs.available
+        document.getElementById('ont-worst-rx-list').innerHTML = !acs.available && !worstRx.length
           ? '<div class="ont-alert-empty">Data RX belum terbaca dari ACS.</div>'
           : worstRx.length ? worstRx.map(item => `
               <div class="ont-alert-row">
@@ -4007,13 +4125,13 @@
                 <span class="ont-alert-value ${item.rx <= -30 ? '' : 'warning'}">${escapeHtml(item.rx)} dBm</span>
               </div>`).join('')
           : '<div class="ont-alert-empty">Tidak ada RX ≤ -27 dBm.</div>';
-        document.getElementById('ont-longest-offline-list').innerHTML = !acs.available
+        document.getElementById('ont-longest-offline-list').innerHTML = !acs.available && !longestOffline.length
           ? '<div class="ont-alert-empty">Data offline belum terbaca dari ACS.</div>'
           : longestOffline.length ? longestOffline.map(item => `
               <div class="ont-alert-row">
                 <div style="min-width:0">
                   <div class="ont-alert-label" title="${escapeHtml(item.label || 'ONT')}">${escapeHtml(item.label || 'ONT')}</div>
-                  <div class="ont-alert-meta">RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
+                  <div class="ont-alert-meta">sejak inform terakhir • RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
                 </div>
                 <span class="ont-alert-value">${formatAge(item.offlineMs)}</span>
               </div>`).join('')
@@ -4039,11 +4157,11 @@
           billing.available === false ? '--' : `${billing.active || 0} Pelanggan`;
         document.getElementById('cust-suspended-val').textContent =
           billing.available === false ? '--' : `${billing.suspended || 0} Pelanggan`;
-        document.getElementById('client-total-badge').textContent =
-          (pppoe.active === null || pppoe.active === undefined ||
-           hotspot.activeSessions === null || hotspot.activeSessions === undefined)
-            ? `${fmtNum(pppoe.active)} PPPoE • ${fmtNum(hotspot.activeSessions)} Voucher`
-            : `${pppoe.active + hotspot.activeSessions} Sesi Aktif`;
+        document.getElementById('right-ont-badge').textContent = acs.pending
+          ? 'Memuat ONT'
+          : acs.available === false
+            ? 'ACS offline'
+            : `${acs.online || 0}/${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('sec-blocked-val').textContent =
           data.security && data.security.available !== false
             ? `${data.security.blockedCount || 0} Kali` : '--';
