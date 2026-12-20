@@ -146,6 +146,7 @@ const PERMANENT_FILES = [
   'scripts/test-gobesnet-update.js',
   'scripts/test-logo-gobesnet.js',
   'scripts/test-menu-audit.js',
+  'scripts/test-no-white-flash.js',
   'scripts/test-olt-profiles.js',
   'scripts/test-premium-lock.js',
   'services/acsServerService.js',
