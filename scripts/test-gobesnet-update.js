@@ -408,6 +408,22 @@ async function main() {
     svc.isSafeManifestPath('public/sw.js') &&
     svc.isSafeManifestPath('.env.example') &&
     svc.isSafeManifestPath('settings.example.json'));
+  ok('bootstrap updater lama menolak .env.example dan sekelasnya',
+    !svc.isLegacyUpdaterSafePath('.env.example') &&
+    !svc.isLegacyUpdaterSafePath('.gitignore') &&
+    !svc.isLegacyUpdaterSafePath('LICENSE') &&
+    !svc.isLegacyUpdaterSafePath('public/privacy.html') &&
+    !svc.isLegacyUpdaterSafePath('public/manifest.webmanifest') &&
+    !svc.isLegacyUpdaterSafePath('.env') &&
+    !svc.isLegacyUpdaterSafePath('settings.json'));
+  ok('bootstrap updater lama menerima file inti sidebar/updater',
+    svc.isLegacyUpdaterSafePath('services/gobesnetUpdateService.js') &&
+    svc.isLegacyUpdaterSafePath('public/css/admin.css') &&
+    svc.isLegacyUpdaterSafePath('public/js/gobes-ui.js') &&
+    svc.isLegacyUpdaterSafePath('views/admin/partials/sidebar.ejs') &&
+    svc.isLegacyUpdaterSafePath('env-example.txt') &&
+    svc.isLegacyUpdaterSafePath('public/sw.js') &&
+    svc.isLegacyUpdaterSafePath('gobesnet-update.json'));
   ok('path berbahaya tetap ditolak',
     !svc.isSafeManifestPath('public/downloads/GobesNet-Billing-v144.apk') &&
     !svc.isSafeManifestPath('android-app/app/build.gradle') &&
@@ -586,6 +602,8 @@ async function main() {
   write(genRoot, 'routes/a.js', '// a\n');
   write(genRoot, 'views/a.ejs', '<p>a</p>\n');
   write(genRoot, 'public/x.html', '<p>x</p>\n');
+  write(genRoot, '.env.example', 'PORT=3001\n');
+  write(genRoot, '.gitignore', 'node_modules/\n');
   write(genRoot, 'public/downloads/GobesNet-Billing-v1.apk', 'APK');
   write(genRoot, 'android-app/x.js', '// android\n');
   write(genRoot, 'settings.json', '{"rahasia":true}');
@@ -629,6 +647,17 @@ async function main() {
   fs.unlinkSync(path.join(genRoot, 'services/big.js'));
   gen = runGen(['--root', genRoot, 'bersih', 'lagi']);
   ok('generator pulih sesudah file besar dihapus', gen.status === 0);
+  gen = runGen(['--root', genRoot, '--legacy-bootstrap', 'bootstrap', 'updater', 'lama']);
+  genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
+  ok('generator bootstrap tanpa .env.example/sekelasnya', gen.status === 0 &&
+    !genManifest.files.some((f) => f.path === '.env.example' || f.path === '.gitignore' || f.path === 'public/x.html') &&
+    genManifest.files.some((f) => f.path === 'routes/a.js') &&
+    genManifest.files.every((f) => svc.isLegacyUpdaterSafePath(f.path)));
+  gen = runGen(['--root', genRoot, 'penuh', 'lagi']);
+  genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
+  ok('generator penuh sesudah bootstrap memasukkan lagi file tertunda', gen.status === 0 &&
+    genManifest.files.some((f) => f.path === '.env.example') &&
+    genManifest.files.some((f) => f.path === 'public/x.html'));
 
   // (2) --verify-github: bandingkan manifest GitHub + timeout.
   const verifyRemote = path.join(tmp, 'verify-remote');

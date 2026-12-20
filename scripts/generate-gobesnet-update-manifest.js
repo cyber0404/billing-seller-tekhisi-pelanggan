@@ -6,6 +6,7 @@
  * Pakai:
  *   node scripts/generate-gobesnet-update-manifest.js catatan rilis bebas
  *   node scripts/generate-gobesnet-update-manifest.js --verify-github
+ *   node scripts/generate-gobesnet-update-manifest.js --legacy-bootstrap catatan
  *   node scripts/generate-gobesnet-update-manifest.js --help
  *
  * Lalu upload file yang berubah + gobesnet-update.json (paling akhir)
@@ -15,7 +16,8 @@ const fs = require('fs');
 const path = require('path');
 const {
   MANIFEST_NAME, MAX_FILE_BYTES, DEFAULT_RAW_BASE, sha256, isTextPath,
-  normalizeLineEndings, discoverPermanentFiles, compareVersions,
+  normalizeLineEndings, discoverPermanentFiles, discoverLegacyBootstrapFiles,
+  compareVersions,
   encodePathForUrl, validateManifest, readAppVersion
 } = require('../services/gobesnetUpdateService');
 
@@ -23,6 +25,7 @@ const HELP = [
   'Pemakaian:',
   '  node scripts/generate-gobesnet-update-manifest.js [catatan rilis...]',
   '  node scripts/generate-gobesnet-update-manifest.js --verify-github',
+  '  node scripts/generate-gobesnet-update-manifest.js --legacy-bootstrap [catatan...]',
   '  node scripts/generate-gobesnet-update-manifest.js --help',
   '',
   'Catatan rilis: semua kata sesudah nama script digabung jadi satu catatan.',
@@ -30,6 +33,9 @@ const HELP = [
   '  Catatan yang diawali tanda minus: pakai -- sebelum catatan.',
   '',
   'Pilihan:',
+  '  --legacy-bootstrap Manifest hanya path yang updater live lama terima',
+  '                    (tanpa .env.example dll); pakai sekali untuk bootstrap,',
+  '                    sesudah updater baru terpasang buat manifest penuh lagi.',
   '  --verify-github   Bandingkan manifest lokal dengan manifest + file di',
   '                    GitHub (tidak menulis apa pun).',
   '  --root <folder>   Folder proyek lain (untuk tes); bawaan folder ini.',
@@ -41,7 +47,7 @@ const HELP = [
 ].join('\n');
 
 function parseArgs(argv) {
-  const opts = { verifyGithub: false, root: null, notesParts: [] };
+  const opts = { verifyGithub: false, legacyBootstrap: false, root: null, notesParts: [] };
   let notesOnly = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -49,6 +55,7 @@ function parseArgs(argv) {
     if (arg === '--') { notesOnly = true; continue; }
     if (arg === '--help' || arg === '-h') return { help: true };
     if (arg === '--verify-github') { opts.verifyGithub = true; continue; }
+    if (arg === '--legacy-bootstrap') { opts.legacyBootstrap = true; continue; }
     if (arg === '--root') {
       if (!argv[i + 1]) throw new Error('--root butuh nama folder');
       opts.root = argv[++i];
@@ -58,6 +65,9 @@ function parseArgs(argv) {
       throw new Error('Pilihan tidak dikenal: ' + arg + '\n\n' + HELP);
     }
     opts.notesParts.push(arg);
+  }
+  if (opts.verifyGithub && opts.legacyBootstrap) {
+    throw new Error('--verify-github tidak bisa digabung --legacy-bootstrap\n\n' + HELP);
   }
   if (opts.verifyGithub && opts.notesParts.length) {
     throw new Error('--verify-github tidak menerima catatan rilis\n\n' + HELP);
@@ -104,11 +114,19 @@ function fingerprint(root, rel) {
   return { sha256: sha256(buf), size: buf.length };
 }
 
-function generate(root, notes) {
+function generate(root, notes, opts = {}) {
   const symlinks = [];
-  const discovered = discoverPermanentFiles(root, {
+  const discover = opts.legacyBootstrap
+    ? discoverLegacyBootstrapFiles : discoverPermanentFiles;
+  const discovered = discover(root, {
     onSymlink: (rel) => symlinks.push(rel)
   });
+  if (opts.legacyBootstrap) {
+    const full = discoverPermanentFiles(root);
+    const excluded = full.filter((rel) => !discovered.includes(rel));
+    console.log('Manifest bootstrap updater lama: ' + excluded.length +
+      ' file ditunda sampai updater baru terpasang: ' + excluded.join(', '));
+  }
   if (symlinks.length) {
     throw new Error('File symlink di folder kode ditolak: ' + symlinks.join(', '));
   }
@@ -169,7 +187,8 @@ function generate(root, notes) {
   fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n');
   fs.renameSync(tmp, target);
   console.log('gobesnet-update.json versi ' + version + ', ' +
-    manifest.files.length + ' file permanen');
+    manifest.files.length + ' file' +
+    (opts.legacyBootstrap ? ' bootstrap updater lama' : ' permanen'));
   return manifest;
 }
 
@@ -293,7 +312,7 @@ async function main() {
   if (opts.verifyGithub) {
     process.exit(await verifyGithub(root));
   }
-  generate(root, opts.notes);
+  generate(root, opts.notes, { legacyBootstrap: opts.legacyBootstrap });
 }
 
 if (require.main === module) {

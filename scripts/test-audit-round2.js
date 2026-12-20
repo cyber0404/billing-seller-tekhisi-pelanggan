@@ -12,6 +12,9 @@ ok(!read('views/admin/olts.ejs').includes('oidCommunity.innerText = cfg.communit
 const upd=read('services/gobesnetUpdateService.js'),br=read('gobesnet-branding.sh'),man=JSON.parse(read('gobesnet-update.json'));
 const permBlock=upd.slice(upd.indexOf('const PERMANENT_FILES'),upd.indexOf('];',upd.indexOf('const PERMANENT_FILES')));
 const files=[...permBlock.matchAll(/^  '([^']+)',?$/gm)].map(m=>m[1]);
-ok(br.includes('gobesnet-update.json'),'branding baca manifest');for(const f of files){ok(man.files.some(x=>x.path===f),'manifest permanen '+f)}
+ok(br.includes('gobesnet-update.json'),'branding baca manifest');
+const updSvc=require('../services/gobesnetUpdateService');
+for(const f of files){const inMan=man.files.some(x=>x.path===f);ok(inMan||!updSvc.isLegacyUpdaterSafePath(f),'manifest permanen/bootstrap aman '+f)}
+for(const x of man.files){ok(files.includes(x.path),'manifest hanya file permanen '+x.path)}
 console.log('SEMUA LULUS:',n,'pemeriksaan audit putaran 2');
 // pemeriksaan tambahan disisipkan sebelum ringkasan tidak dipakai; lihat test-audit-round3

@@ -7,6 +7,10 @@ for(const t of ['light','dim','dark'])ok('tema '+t,css.includes('html[data-theme
 ok('terang krem tidak silau',css.includes('--bg:#f4f1e8'));
 for(const p of ['gobes','samudra','daun','senja','anggur'])ok('palet '+p,css.includes('data-palette="'+p+'"')||p==='gobes');
 ok('dock desktop saja',css.includes('@media(min-width:993px)')&&css.includes('html.gobes-dock'));
+ok('sidebar lebar bawaan kunci dock v2',sb.includes("gobes-dock-v2")&&js.includes("get('gobes-dock-v2','0')")&&js.includes("removeItem('gobes-dock')")&&!sb.includes("getItem('gobes-dock')"));
+ok('sidebar kontrol tidak terpotong',sb.includes('sb-brand-head')&&sb.includes('sb-controls')&&css.includes('.sb-brand-text{flex:1 1 auto;min-width:0}')&&css.includes('.sb-controls .gobes-swatches{flex-wrap:wrap')&&css.includes('.sb-router-select{width:100%;max-width:100%;min-width:0'));
+ok('mode ikon 84px kontrol ikon utuh',css.includes('html.gobes-dock{--sw:84px}')&&css.includes('html.gobes-dock .theme-toggle-btn,html.gobes-dock .gobes-search-btn')&&css.includes('width:44px!important;height:44px')&&css.includes('html.gobes-dock .sb-item{justify-content:center'));
+ok('mode ikon HP kembali lebar',css.includes('@media(max-width:992px)')&&css.includes('html.gobes-dock .sidebar{width:260px}'));
 ok('bottom nav HP safe-area',css.includes('env(safe-area-inset-bottom)')&&sb.includes('bottom-nav'));
 ok('Ctrl+K + panah + Enter + Esc',js.includes("e.key.toLowerCase()==='k'")&&js.includes('ArrowDown')&&js.includes('Enter')&&js.includes('Escape'));
 ok('palette dari menu sidebar asli',js.includes(".sb-item[href]"));

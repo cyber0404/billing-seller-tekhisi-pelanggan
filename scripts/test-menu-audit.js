@@ -21,7 +21,7 @@ for (const t of ['light', 'dim', 'dark']) ok('tema ' + t + ' ada', css.includes(
 ok('kontras muted terang cukup', css.includes('--muted:#5b6b7f'));
 
 // Dock: tombol undock tetap terlihat saat dock aktif
-ok('dock bisa dibuka lagi', css.includes('html.gobes-dock .sb-brand>div>.gobes-tools{display:flex!important'));
+ok('dock bisa dibuka lagi', css.includes('html.gobes-dock .gobes-dock-btn') && css.includes('width:44px!important;height:44px') && sb.includes('gobes-dock-v2'));
 
 // HP: sentuh, tabel, modal, bottom nav
 ok('HP target sentuh 42px', css.includes('@media(max-width:768px)') && css.includes('.btn{min-height:42px}'));
@@ -37,7 +37,7 @@ ok('admin.css cache-bust dinamis', sb.includes('/css/admin.css?v=<%= _assetVersi
 ok('gobes-ui cache-bust dinamis', sb.includes('/js/gobes-ui.js?v=<%= _assetVersion %>'));
 ok('badge Kunci kelas tema', sb.includes('sb-locked-badge') && css.includes('html[data-theme="light"] .sb-locked-badge'));
 ok('modal terkunci ikut tema', sb.includes('background:var(--bg2);color:var(--text)') && !sb.includes('rgba(15,23,42,.98)'));
-ok('filter router ikut tema', sb.includes('background:var(--bg3)') && !sb.includes('rgba(255,255,255,0.06)'));
+ok('filter router ikut tema', sb.includes('sb-router-filter') && css.includes('.sb-router-filter{padding:8px;background:var(--bg3)') && !sb.includes('rgba(255,255,255,0.06)'));
 ok('footer sidebar ikut tema', sb.includes('color: var(--muted); font-size: 11px'));
 
 // Menu lengkap
