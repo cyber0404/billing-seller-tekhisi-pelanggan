@@ -60,12 +60,13 @@ let cachedAcsStats = {
   total: 0, online: 0, critical: 0, staleCritical: 0,
   rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [],
   onlinePercent: null,
-  configured: false, available: false, partial: false, pending: true,
-  servers: [], lastUpdated: null
+  configured: false, available: false, partial: false, pending: true, stale: false,
+  servers: [], lastUpdated: null, lastSuccessAt: null
 };
 let lastAcsFetchTime = 0;
 let isAcsFetching = false;
 const ACS_CACHE_TTL_MS = 15000; // 15 seconds cache so HTTP requests never block real-time graphs
+const ACS_STALE_GRACE_MS = 120000; // satu fetch gagal tidak langsung mengosongkan panel (anti putus-nyambung)
 const ONT_FRESH_MS = 15 * 60 * 1000; // last_inform segar <= 15 menit
 
 // ---------------------------------------------------------------------------
@@ -650,8 +651,10 @@ function tallyOntDevices(devices, now = Date.now()) {
   });
   return {
     online, critical, staleCritical, rxKnown, rxUnknown,
-    worstRx: worstRx.slice(0, 5),
-    longestOffline: longestOffline.slice(0, 5)
+    worstRx: worstRx.slice(0, 8),
+    longestOffline: longestOffline.slice(0, 8),
+    worstRxTotal: worstRx.length,
+    longestOfflineTotal: longestOffline.length
   };
 }
 
@@ -674,7 +677,7 @@ async function fetchMultiServerAcsStats() {
   const genieUrl = String(settings.genieacs_url || '').trim();
   let configured = false;
 
-  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [] };
+  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], worstRxTotal: 0, longestOfflineTotal: 0 };
   const pushServer = (name, source, total, tally, error) => {
     serversStats.push({
       name, source, configured: true, available: !error,
@@ -788,7 +791,7 @@ async function fetchMultiServerAcsStats() {
   const totals = tallyOntDevices([...deviceMap.values()], now);
   const anyAvailable = serversStats.some(srv => srv.available);
   const anyError = serversStats.some(srv => !srv.available);
-  cachedAcsStats = {
+  const candidate = {
     total: deviceMap.size,
     online: totals.online,
     critical: totals.critical,
@@ -797,15 +800,53 @@ async function fetchMultiServerAcsStats() {
     rxUnknown: totals.rxUnknown,
     worstRx: totals.worstRx,
     longestOffline: totals.longestOffline,
+    worstRxTotal: totals.worstRxTotal,
+    longestOfflineTotal: totals.longestOfflineTotal,
     onlinePercent: deviceMap.size > 0
       ? Number(((totals.online / deviceMap.size) * 100).toFixed(1)) : null,
     configured,
     available: configured && anyAvailable,
     partial: configured && anyAvailable && anyError,
     pending: false,
+    stale: false,
     servers: serversStats,
-    lastUpdated: Date.now()
+    lastUpdated: Date.now(),
+    lastSuccessAt: anyAvailable ? Date.now() : (cachedAcsStats.lastSuccessAt || null)
   };
+  // Anti putus-nyambung: satu fetch ACS gagal (timeout/sesaat) tidak
+  // boleh mengosongkan panel yang barusan sehat. Data terakhir tetap
+  // tampil berlabel basi selama masa tenggang; sesudah itu jujur
+  // offline, tetapi daftar RX/offline terakhir tidak dihapus.
+  if (configured && !anyAvailable && cachedAcsStats.available &&
+      cachedAcsStats.lastSuccessAt &&
+      Date.now() - cachedAcsStats.lastSuccessAt <= ACS_STALE_GRACE_MS) {
+    cachedAcsStats = {
+      ...cachedAcsStats,
+      partial: true,
+      stale: true,
+      pending: false,
+      servers: serversStats
+    };
+  } else if (configured && !anyAvailable && cachedAcsStats.total > 0 &&
+      cachedAcsStats.lastSuccessAt) {
+    cachedAcsStats = {
+      ...candidate,
+      total: cachedAcsStats.total,
+      online: cachedAcsStats.online,
+      critical: cachedAcsStats.critical,
+      staleCritical: cachedAcsStats.staleCritical,
+      rxKnown: cachedAcsStats.rxKnown,
+      rxUnknown: cachedAcsStats.rxUnknown,
+      worstRx: cachedAcsStats.worstRx,
+      longestOffline: cachedAcsStats.longestOffline,
+      worstRxTotal: cachedAcsStats.worstRxTotal,
+      longestOfflineTotal: cachedAcsStats.longestOfflineTotal,
+      onlinePercent: cachedAcsStats.onlinePercent,
+      stale: true
+    };
+  } else {
+    cachedAcsStats = candidate;
+  }
   lastAcsFetchTime = Date.now();
   return cachedAcsStats;
 }
@@ -971,7 +1012,7 @@ function pppoeTraffic(formattedIfaces, sessions) {
  * hotspot/voucher. Tidak teridentifikasi -> null.
  * rx = download ke klien voucher (tx interface), tx = upload dari klien.
  */
-function hotspotTraffic(formattedIfaces, hotspotServersRaw) {
+function hotspotTraffic(formattedIfaces, hotspotServersRaw, wanName = null) {
   const ifaces = formattedIfaces || [];
   const serverIfaces = [];
   for (const s of (Array.isArray(hotspotServersRaw) ? hotspotServersRaw : [])) {
@@ -983,15 +1024,23 @@ function hotspotTraffic(formattedIfaces, hotspotServersRaw) {
   }
   let names = serverIfaces;
   if (names.length === 0) {
-    names = ifaces
-      .filter(i => !i.isDynamic && /hotspot|voucher/i.test(`${i.name} ${i.comment || ''}`))
-      .map(i => i.name);
+    // Fallback nama: interface hotspot didahulukan dan uplink/WAN tidak
+    // ikut, supaya traffic voucher tidak dobel dengan traffic internet.
+    const candidates = ifaces.filter(i => !i.isDynamic && i.name !== wanName &&
+      /hotspot|voucher/i.test(`${i.name} ${i.comment || ''}`));
+    const hotspotNamed = candidates.filter(i =>
+      /hotspot/i.test(`${i.name} ${i.comment || ''}`));
+    names = (hotspotNamed.length ? hotspotNamed : candidates).map(i => i.name);
   }
   if (names.length === 0) return null;
-  const matched = ifaces.filter(i => names.includes(i.name));
+  let matched = ifaces.filter(i => names.includes(i.name));
+  // Bridge hotspot sudah mengagregasi port anggotanya; menjumlah bridge
+  // + ether anggota menghitung byte yang sama dua kali.
+  const bridges = matched.filter(i => /bridge/i.test(String(i.type || i.name || '')));
+  if (bridges.length && bridges.length < matched.length) matched = bridges;
   const rxBps = matched.reduce((sum, i) => sum + (i.txSpeedBps || 0), 0);
   const txBps = matched.reduce((sum, i) => sum + (i.rxSpeedBps || 0), 0);
-  return trafficShape(names.join(', '), rxBps, txBps, {
+  return trafficShape(matched.map(i => i.name).join(', '), rxBps, txBps, {
     rateKnown: matched.length > 0 && matched.every(i => i.rateKnown)
   });
 }
@@ -1017,8 +1066,14 @@ function combinedTraffic(sources) {
   if (!clean.length) return null;
   const rxBps = clean.reduce((sum, x) => sum + (Number(x.iface.rxSpeedBps) || 0), 0);
   const txBps = clean.reduce((sum, x) => sum + (Number(x.iface.txSpeedBps) || 0), 0);
+  const known = clean.filter(x => x.iface.rateKnown);
   return trafficShape(clean.map(x => x.iface.name).join(' + '), rxBps, txBps, {
     rateKnown: clean.every(x => x.iface.rateKnown),
+    // Jumlah sebagian yang benar-benar terhitung, untuk tampil berlabel
+    // "sebagian" saat satu router baru tersambung (bukan -- total).
+    partialRxBps: known.reduce((sum, x) => sum + (Number(x.iface.rxSpeedBps) || 0), 0),
+    partialTxBps: known.reduce((sum, x) => sum + (Number(x.iface.txSpeedBps) || 0), 0),
+    knownSourceCount: known.length,
     complete: clean.length >= 2 || Boolean(clean[0] && clean[0].dualRole),
     sourceCount: clean.length,
     sources: clean.map(x => ({
@@ -1677,7 +1732,8 @@ async function fetchNocData(effectiveRouterId) {
   const hotspotServersRes = voucherBundle && voucherBundle.results.hotspotServers;
   let voucherTr = voucherBundle && voucherBundle.connected
     ? hotspotTraffic(voucherIfaces.formatted,
-        hotspotServersRes && hotspotServersRes.ok ? hotspotServersRes.data : [])
+        hotspotServersRes && hotspotServersRes.ok ? hotspotServersRes.data : [],
+        voucherIfaces.wanName)
     : null;
   if (voucherTr) {
     voucherTr = { ...voucherTr, routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null };
@@ -1939,7 +1995,7 @@ function publicHardware(h) {
   };
 }
 function publicOntAlerts(list) {
-  return (Array.isArray(list) ? list : []).slice(0, 5).map((x) => {
+  return (Array.isArray(list) ? list : []).slice(0, 8).map((x) => {
     const raw = String((x && x.label) || 'ONT');
     const tail = raw.length > 4 ? raw.slice(-4) : raw;
     return {
@@ -1960,6 +2016,9 @@ function publicCombinedTraffic(tr) {
     rxBps: tr.rxBps ?? null, txBps: tr.txBps ?? null,
     rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
     rateKnown: tr.rateKnown !== false,
+    partialRxBps: tr.partialRxBps ?? null,
+    partialTxBps: tr.partialTxBps ?? null,
+    knownSourceCount: tr.knownSourceCount ?? null,
     complete: Boolean(tr.complete),
     sourceCount: tr.sourceCount ?? null,
     sources: (Array.isArray(tr.sources) ? tr.sources : []).map(x => ({
@@ -2039,10 +2098,13 @@ function toPublicNocData(payload) {
       rxKnown: acs.rxKnown ?? null, rxUnknown: acs.rxUnknown ?? null,
       worstRx: publicOntAlerts(acs.worstRx),
       longestOffline: publicOntAlerts(acs.longestOffline),
+      worstRxTotal: acs.worstRxTotal ?? null,
+      longestOfflineTotal: acs.longestOfflineTotal ?? null,
+      stale: Boolean(acs.stale),
       onlinePercent: acs.onlinePercent ?? null,
       configured: acs.configured !== false, available: acs.available !== false,
       partial: Boolean(acs.partial), pending: Boolean(acs.pending),
-      servers: [], lastUpdated: acs.lastUpdated || null
+      servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null
     },
     security: { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
