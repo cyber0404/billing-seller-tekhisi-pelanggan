@@ -25,7 +25,8 @@ const failedAttemptsByIp = new Map();
 const blockedIps = new Map(); // ip -> unblockTime
 const mikrotikAlertCache = new Map(); // routerId:ip -> timestamp
 const processedLogIdsByRouter = new Map(); // routerId -> Set of log IDs
-const mikrotikFailureWindow = new Map(); // routerId:ip -> { type, count, targets, service, reasons, firstAttempt, lastAttempt, ... }
+const mikrotikFailureWindow = new Map();
+const appAlertCooldown = new Map(); // ip:type -> ts alert terakhir (anti-spam WA/suara) // routerId:ip -> { type, count, targets, service, reasons, firstAttempt, lastAttempt, ... }
 
 const WINDOW_MS = 5 * 60 * 1000; // 5 menit window
 const BLOCK_DURATION_MS = 15 * 60 * 1000; // 15 menit untuk app login
@@ -194,8 +195,12 @@ class SecurityWatchdogService {
     const autoBlockEnabled = getSetting('security_auto_block_enabled', true);
     const shouldBlock = autoBlockEnabled !== false && autoBlockEnabled !== 'false';
 
-    if (record.count >= adminThreshold && !record.alerted) {
+    const alertKey = ip + ':' + type;
+    const alertCooldownMs = 60 * 60 * 1000; // maks 1 alert/jam per IP+portal
+    if (record.count >= adminThreshold && !record.alerted &&
+        now - (appAlertCooldown.get(alertKey) || 0) >= alertCooldownMs) {
       record.alerted = true;
+      appAlertCooldown.set(alertKey, now);
       if (shouldBlock) {
         blockedIps.set(ip, now + BLOCK_DURATION_MS);
       }
@@ -242,6 +247,10 @@ class SecurityWatchdogService {
       });
     }
 
+    if (record.count >= adminThreshold && shouldBlock && !this.isIpBlocked(ip)) {
+      // Alert boleh ditahan cooldown, blokir tetap jalan.
+      blockedIps.set(ip, now + BLOCK_DURATION_MS);
+    }
     return {
       allowed: !this.isIpBlocked(ip),
       attempts: record.count,

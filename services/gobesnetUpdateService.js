@@ -154,6 +154,7 @@ const PERMANENT_FILES = [
   'scripts/test-audit-fokus-b.js',
   'scripts/test-audit-fokus-c.js',
   'scripts/test-audit-lanjutan.js',
+  'scripts/test-anti-spam-notif.js',
   'scripts/test-audit-ui-typo.js',
   'scripts/test-digiflazz-log-privasi.js',
   'scripts/test-hotspot-voucher-router.js',
