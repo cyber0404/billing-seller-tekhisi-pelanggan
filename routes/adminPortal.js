@@ -3971,18 +3971,26 @@ router.get('/sidebar-settings', requireAdminSession, (req, res) => {
     msg: flashMsg(req),
     canManageSidebar: Boolean(req.session?.isAdmin),
     menuConfigs: sidebarMenuSvc.getConfigMenus(),
-    featureContactPhone: sidebarMenuSvc.getFeatureContactPhone()
+    featureContactPhone: sidebarMenuSvc.getFeatureContactPhone(),
+    premiumLock: sidebarMenuSvc.getPremiumLockInfo()
   });
 });
 
 router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const featurePassword = String(req.body.feature_password || '').trim();
-    if (!sidebarMenuSvc.isFeaturePasswordValid(featurePassword)) {
-      throw new Error(`Password aktivasi salah. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk mendapatkan password yang benar.`);
+    const menuStates = sidebarMenuSvc.sanitizeMenuStates(req.body.menu_state || {});
+    // Password donatur hanya diminta saat membuka menu premium di
+    // instalasi baru. Mengatur menu inti/menyembunyikan/mengunci lagi
+    // dan seluruh instalasi lama tidak dimintai password.
+    const change = sidebarMenuSvc.validateMenuStateChange(
+      sidebarMenuSvc.getStoredMenuStates(), menuStates);
+    if (change.requiresPassword && !sidebarMenuSvc.isFeaturePasswordValid(featurePassword)) {
+      throw new Error(sidebarMenuSvc.isFeaturePasswordConfigured()
+        ? `Password aktivasi salah. Menu premium dibuka sesudah donasi minimal Rp50.000 terverifikasi; hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} untuk password yang benar.`
+        : `Password aktivasi belum dipasang pemilik aplikasi, jadi menu premium belum bisa dibuka. Donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()}.`);
     }
 
-    const menuStates = sidebarMenuSvc.sanitizeMenuStates(req.body.menu_state || {});
     const success = sidebarMenuSvc.saveMenuStates(menuStates);
     if (!success) throw new Error('Gagal menyimpan pengaturan sidebar');
 
@@ -3994,7 +4002,7 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
         actor_type: req.session?.isAdmin ? 'admin' : 'cashier',
         actor_id: String(req.session?.adminUser || req.session?.cashierUsername || ''),
         actor_name: req.session?.adminUser || req.session?.cashierName || 'Admin',
-        details: { menuStates, password_verified: true },
+        details: { menuStates, password_verified: Boolean(change.requiresPassword) },
         ip_address: req.ip,
         user_agent: req.get('user-agent')
       });
@@ -4193,7 +4201,7 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
   });
 });
 
-router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
   try {
     const data = await digiflazzCekSaldo();
     const depo = Number(data?.deposit || 0);
@@ -4204,7 +4212,7 @@ router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, as
   res.redirect('/admin/digiflazz');
 });
 
-router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
   try {
     const markup = Math.max(0, Math.floor(Number(getSetting('digiflazz_markup', 0) || 0)));
     const list = await digiflazzPriceListAll();
@@ -4278,7 +4286,7 @@ router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, as
   res.redirect('/admin/digiflazz');
 });
 
-router.post('/digiflazz/products/update-price', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/digiflazz/products/update-price', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const sku = String(req.body.sku || '').trim();
     const priceSell = Math.max(0, Math.floor(Number(req.body.price_sell || 0) || 0));
@@ -4539,7 +4547,7 @@ router.get('/backup', requireAdminSession, requireSidebarMenuAccess('backup'), (
   });
 });
 
-router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, (req, res) => {
+router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), (req, res) => {
   try {
     const rawFileName = req.params.fileName;
     const fileName = path.basename(rawFileName);
@@ -4565,7 +4573,7 @@ router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, (
   }
 });
 
-router.post('/backup/create', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/backup/create', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { type } = req.body;
     let result;
@@ -4595,7 +4603,7 @@ router.post('/backup/create', requireAdminSession, restrictToAdmin, express.urle
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/restore', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/backup/restore', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { fileName, type } = req.body;
     let result;
@@ -4621,7 +4629,7 @@ router.post('/backup/restore', requireAdminSession, restrictToAdmin, express.url
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, upload.single('backupFile'), async (req, res) => {
+router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), upload.single('backupFile'), async (req, res) => {
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.originalname) {
@@ -4679,7 +4687,7 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, uplo
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/backup/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const rawFileName = req.body.fileName;
     const fileName = path.basename(rawFileName || '');
@@ -4702,7 +4710,7 @@ router.post('/backup/delete', requireAdminSession, restrictToAdmin, express.urle
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/cleanup', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/backup/cleanup', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { retentionDays } = req.body;
     const result = backupSvc.cleanupOldBackups(parseInt(retentionDays) || 30);
@@ -6651,12 +6659,12 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
   });
 });
 
-router.get('/api/whatsapp/broadcast-status', requireAdminSession, (req, res) => {
+router.get('/api/whatsapp/broadcast-status', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
   res.json(global.broadcastStatus);
 });
 
 // API: Pause Broadcast
-router.post('/api/whatsapp/broadcast-pause', requireAdminSession, (req, res) => {
+router.post('/api/whatsapp/broadcast-pause', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
   if (!global.broadcastStatus.active) {
     return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
   }
@@ -6666,7 +6674,7 @@ router.post('/api/whatsapp/broadcast-pause', requireAdminSession, (req, res) => 
 });
 
 // API: Resume Broadcast
-router.post('/api/whatsapp/broadcast-resume', requireAdminSession, (req, res) => {
+router.post('/api/whatsapp/broadcast-resume', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
   if (!global.broadcastStatus.active) {
     return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
   }
@@ -6676,7 +6684,7 @@ router.post('/api/whatsapp/broadcast-resume', requireAdminSession, (req, res) =>
 });
 
 // API: Stop Broadcast
-router.post('/api/whatsapp/broadcast-stop', requireAdminSession, (req, res) => {
+router.post('/api/whatsapp/broadcast-stop', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
   if (!global.broadcastStatus.active) {
     return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
   }
@@ -6686,7 +6694,7 @@ router.post('/api/whatsapp/broadcast-stop', requireAdminSession, (req, res) => {
   res.json({ ok: true, message: 'Broadcast berhasil dihentikan.' });
 });
 
-router.post('/whatsapp/broadcast', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { target, message, delay: customDelay, batchSize: customBatchSize, hourlyLimit: customHourlyLimit } = req.body;
     if (!message) throw new Error('Pesan tidak boleh kosong');
@@ -7509,7 +7517,7 @@ router.get('/payroll', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('
   req.session._msg = null;
 });
 
-router.post('/payroll/settings', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/settings', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.upsertPayrollSetting(req.body);
     req.session._msg = { type: 'success', text: 'Pengaturan gaji berhasil disimpan.' };
@@ -7519,7 +7527,7 @@ router.post('/payroll/settings', requireAdmin, restrictToAdmin, (req, res) => {
   res.redirect('/admin/payroll');
 });
 
-router.post('/payroll/generate', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/generate', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   const month = parseInt(req.body.month);
   const year = parseInt(req.body.year);
   if (!month || !year) {
@@ -7535,7 +7543,7 @@ router.post('/payroll/generate', requireAdmin, restrictToAdmin, (req, res) => {
   res.redirect(`/admin/payroll?month=${month}&year=${year}`);
 });
 
-router.post('/payroll/slip/:id/deduction', requireAdmin, restrictToAdmin, express.json(), (req, res) => {
+router.post('/payroll/slip/:id/deduction', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), express.json(), (req, res) => {
   try {
     const { other_deduction, other_deduction_note } = req.body;
     payrollSvc.updateSlipDeductions(req.params.id, other_deduction, other_deduction_note);
@@ -7545,7 +7553,7 @@ router.post('/payroll/slip/:id/deduction', requireAdmin, restrictToAdmin, expres
   }
 });
 
-router.post('/payroll/slip/:id/approve', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/slip/:id/approve', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.approveSlip(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip berhasil di-approve.' };
@@ -7555,7 +7563,7 @@ router.post('/payroll/slip/:id/approve', requireAdmin, restrictToAdmin, (req, re
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.markSlipPaid(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip ditandai lunas (paid).' };
@@ -7565,7 +7573,7 @@ router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, (req, res) 
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.deleteSlip(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip berhasil dihapus.' };
@@ -7575,7 +7583,7 @@ router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, (req, res
   res.redirect('back');
 });
 
-router.post('/payroll/bulk-approve', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/bulk-approve', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.bulkApprove(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip draft berhasil di-approve.' };
@@ -7585,7 +7593,7 @@ router.post('/payroll/bulk-approve', requireAdmin, restrictToAdmin, (req, res) =
   res.redirect('back');
 });
 
-router.post('/payroll/bulk-paid', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/bulk-paid', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.bulkMarkPaid(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip approved ditandai lunas.' };
@@ -7595,7 +7603,7 @@ router.post('/payroll/bulk-paid', requireAdmin, restrictToAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/delete-drafts', requireAdmin, restrictToAdmin, (req, res) => {
+router.post('/payroll/delete-drafts', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     payrollSvc.deleteSlipsByPeriod(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip draft dihapus.' };
@@ -7605,7 +7613,7 @@ router.post('/payroll/delete-drafts', requireAdmin, restrictToAdmin, (req, res) 
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     payrollSvc.updateSlip(req.params.id, req.body);
     req.session._msg = { type: 'success', text: 'Rincian slip gaji berhasil diperbarui.' };
@@ -7615,7 +7623,7 @@ router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, express.u
   res.redirect('back');
 });
 
-router.get('/payroll/slip/:id/json', requireAdmin, restrictToAdmin, (req, res) => {
+router.get('/payroll/slip/:id/json', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
     const slip = payrollSvc.getSlipById(req.params.id);
     if (!slip) return res.status(404).json({ success: false, message: 'Slip tidak ditemukan' });
@@ -7625,7 +7633,7 @@ router.get('/payroll/slip/:id/json', requireAdmin, restrictToAdmin, (req, res) =
   }
 });
 
-router.get('/payroll/slip/:id/print', requireAdmin, restrictToAdmin, (req, res) => {
+router.get('/payroll/slip/:id/print', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   const slip = payrollSvc.getSlipById(req.params.id);
   if (!slip) return res.status(404).send('Slip tidak ditemukan');
   
@@ -7637,7 +7645,7 @@ router.get('/payroll/slip/:id/print', requireAdmin, restrictToAdmin, (req, res) 
   });
 });
 
-router.post('/payroll/slip/:id/send-wa', requireAdmin, restrictToAdmin, async (req, res) => {
+router.post('/payroll/slip/:id/send-wa', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), async (req, res) => {
   try {
     const slip = payrollSvc.getSlipById(req.params.id);
     if (!slip) throw new Error('Slip tidak ditemukan');
