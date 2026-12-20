@@ -1,1407 +1,680 @@
 <!DOCTYPE html>
-<html lang="<%= lang || 'id' %>">
-
+<html lang="<%= lang || 'id' %>" data-theme="dim">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= settings.company_header || 'Portal ISP' %> | <%= t('customer.login_title', 'Internet Fiber Optic & Portal Pelanggan') %></title>
-
-  <!-- Preconnect to CDN for faster loading -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title><%= settings.company_header || 'Gobes Net' %> | <%= t('customer.login_title', 'Internet Fiber Optic & Portal Pelanggan') %></title>
+  <meta name="description" content="Portal pelanggan <%= settings.company_header || 'Gobes Net' %>: masuk, cek tagihan, beli voucher, dan daftar pasang baru.">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  
-  <link rel="stylesheet" href="/css/style.css">
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#16283f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="/img/logo.png">
   <link rel="icon" href="/img/logo.png">
-
+  <script>
+    // Tema portal: Terang krem / Redup (bawaan) / Gelap, tersimpan di perangkat.
+    (function () {
+      try {
+        var saved = localStorage.getItem('gobesnet_portal_theme');
+        if (saved === 'light' || saved === 'dim' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
-    :root {
-      --primary: #6366f1;
-      --primary-hover: #4f46e5;
-      --secondary: #3b82f6;
-      --accent: #06b6d4;
-      --bg-dark: #0f172a;
-      --bg-card: rgba(30, 41, 59, 0.88);
-      --bg-card-hover: rgba(30, 41, 59, 0.98);
-      --border-color: rgba(148, 163, 184, 0.22);
-      --text-light: #ffffff;
-      --text-muted-custom: #cbd5e1;
-    }
-
-    html {
-      scroll-behavior: smooth;
-    }
-
-    body {
-      background-color: var(--bg-dark);
-      background-image: 
-        radial-gradient(1200px 600px at 15% 10%, rgba(99, 102, 241, 0.22) 0%, rgba(15, 23, 42, 0) 60%),
-        radial-gradient(900px 500px at 85% 40%, rgba(59, 130, 246, 0.18) 0%, rgba(15, 23, 42, 0) 55%),
-        radial-gradient(800px 400px at 50% 85%, rgba(6, 182, 212, 0.15) 0%, rgba(15, 23, 42, 0) 50%);
-      color: var(--text-light);
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      overflow-x: hidden;
-    }
-
-    /* Force high contrast text muted on dark backgrounds */
-    .text-muted {
-      color: #cbd5e1 !important;
-    }
-    
-    .text-secondary {
-      color: #94a3b8 !important;
-    }
-
-    /* Glassmorphism Classes */
-    .glass-card {
-      background: var(--bg-card);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--border-color);
-      border-radius: 20px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-      transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease, background 0.3s ease;
-    }
-
-    .glass-card:hover {
-      background: var(--bg-card-hover);
-      border-color: rgba(99, 102, 241, 0.45);
-    }
-
-    /* Navbar */
-    .custom-navbar {
-      background: rgba(15, 23, 42, 0.94);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border-color);
-      padding: 12px 0;
-      transition: all 0.3s ease;
-    }
-
-    .navbar-brand img {
-      height: 42px;
-      width: auto;
-      object-fit: contain;
-    }
-
-    .nav-link {
-      color: #e2e8f0 !important;
-      font-weight: 500;
-      font-size: 0.95rem;
-      padding: 6px 14px !important;
-      border-radius: 8px;
-      transition: all 0.2s ease;
-    }
-
-    .nav-link:hover, .nav-link.active {
-      color: #ffffff !important;
-      background: rgba(255, 255, 255, 0.12);
-    }
-
-    .btn-portal-access {
-      background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
-      color: #fff;
-      font-weight: 600;
-      border: none;
-      border-radius: 12px;
-      padding: 8px 18px;
-      box-shadow: 0 4px 15px rgba(99, 102, 241, 0.35);
-      transition: all 0.3s ease;
-    }
-
-    .btn-portal-access:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 22px rgba(99, 102, 241, 0.5);
-      color: #fff;
-    }
-
-    /* Live Network Status Badge - High Contrast & Crisp */
-    .net-badge-base {
-      padding: 6px 14px;
-      font-size: 0.85rem;
-      letter-spacing: 0.2px;
-      transition: all 0.3s ease;
-    }
-    .net-badge-normal {
-      background: rgba(16, 185, 129, 0.16) !important;
-      border: 1px solid rgba(52, 211, 153, 0.45) !important;
-    }
-    .net-badge-normal .net-label {
-      color: #6ee7b7 !important; /* Hijau mint cerah, sangat kontras & terbaca */
-      font-weight: 700 !important;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    }
-    .net-badge-normal .pulse-dot {
-      background-color: #34d399 !important;
-      box-shadow: 0 0 10px #34d399 !important;
-    }
-
-    .net-badge-warning {
-      background: rgba(245, 158, 11, 0.16) !important;
-      border: 1px solid rgba(251, 191, 36, 0.45) !important;
-    }
-    .net-badge-warning .net-label {
-      color: #fde047 !important; /* Kuning cerah */
-      font-weight: 700 !important;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    }
-    .net-badge-warning .pulse-dot {
-      background-color: #facc15 !important;
-      box-shadow: 0 0 10px #facc15 !important;
-    }
-
-    .net-badge-danger {
-      background: rgba(239, 68, 68, 0.16) !important;
-      border: 1px solid rgba(248, 113, 113, 0.45) !important;
-    }
-    .net-badge-danger .net-label {
-      color: #fca5a5 !important; /* Merah muda cerah */
-      font-weight: 700 !important;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    }
-    .net-badge-danger .pulse-dot {
-      background-color: #f87171 !important;
-      box-shadow: 0 0 10px #f87171 !important;
-    }
-
-    /* Live Network Pulse Dot */
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      display: inline-block;
-      animation: pulseAnimation 2s infinite;
-      flex-shrink: 0;
-    }
-    @keyframes pulseAnimation {
-      0% { transform: scale(0.95); opacity: 0.8; }
-      50% { transform: scale(1.25); opacity: 1; }
-      100% { transform: scale(0.95); opacity: 0.8; }
-    }
-
-    /* Announcement Banner */
-    .portal-announcement-banner {
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      font-size: 0.92rem;
-      position: relative;
-      z-index: 1020;
-    }
-
-    /* Mobile Quick Actions Bar */
-    .mobile-action-bar {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin-bottom: 24px;
-    }
-
-    .mobile-action-item {
-      background: rgba(30, 41, 59, 0.85);
-      border: 1px solid var(--border-color);
-      border-radius: 14px;
-      padding: 12px 6px;
-      text-align: center;
-      text-decoration: none;
-      color: #ffffff;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.2s ease;
-    }
-
-    .mobile-action-item:hover, .mobile-action-item:active {
-      background: rgba(99, 102, 241, 0.3);
-      border-color: rgba(99, 102, 241, 0.6);
-      color: #ffffff;
-      transform: translateY(-2px);
-    }
-
-    .mobile-action-item i {
-      font-size: 1.35rem;
-    }
-
-    .mobile-action-item span {
-      font-size: 0.72rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    /* Hero Section */
-    .hero-section {
-      padding: 50px 0 80px;
-    }
-
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(99, 102, 241, 0.2);
-      border: 1px solid rgba(99, 102, 241, 0.4);
-      color: #c7d2fe;
-      padding: 6px 16px;
-      border-radius: 30px;
-      font-size: 0.88rem;
-      font-weight: 600;
-      margin-bottom: 20px;
-    }
-
-    .hero-title {
-      font-size: 2.8rem;
-      font-weight: 800;
-      line-height: 1.2;
-      margin-bottom: 20px;
-      color: #ffffff;
-    }
-
-    .hero-subtitle {
-      font-size: 1.1rem;
-      color: #cbd5e1 !important;
-      line-height: 1.7;
-      margin-bottom: 30px;
-    }
-
-    /* Stats / Highlights */
-    .hero-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 15px;
-      margin-top: 30px;
-    }
-
-    .stat-item {
-      background: rgba(30, 41, 59, 0.65);
-      border: 1px solid var(--border-color);
-      padding: 12px 16px;
-      border-radius: 12px;
-      text-align: center;
-    }
-
-    .stat-number {
-      font-size: 1.25rem;
-      font-weight: 700;
-      color: #c7d2fe;
-    }
-
-    .stat-label {
-      font-size: 0.8rem;
-      color: #e2e8f0;
-      font-weight: 500;
-      margin-top: 2px;
-    }
-
-    /* Login Box Container */
-    .login-card-header {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.3) 0%, rgba(59, 130, 246, 0.2) 100%);
-      padding: 24px;
-      border-bottom: 1px solid var(--border-color);
-      text-align: center;
-      border-top-left-radius: 20px;
-      border-top-right-radius: 20px;
-    }
-
-    .login-card-body {
-      padding: 28px 24px;
-    }
-
-    .form-floating {
-      margin-bottom: 18px;
-    }
-
-    .form-control {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid #475569;
-      color: #ffffff;
-      border-radius: 12px;
-      padding: 14px 18px;
-      font-size: 1rem;
-      transition: all 0.3s ease;
-    }
-
-    .form-control:focus {
-      background: rgba(15, 23, 42, 0.95);
-      border-color: var(--primary);
-      box-shadow: 0 0 0 0.25rem rgba(99, 102, 241, 0.3);
-      color: #ffffff;
-    }
-
-    .form-floating > label {
-      color: #cbd5e1;
-    }
-
-    .form-floating > .form-control:focus ~ label,
-    .form-floating > .form-control:not(:placeholder-shown) ~ label {
-      color: #c7d2fe;
-    }
-
-    .btn-submit-login {
-      background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
-      border: none;
-      border-radius: 12px;
-      padding: 14px;
-      font-size: 1rem;
-      font-weight: 600;
-      color: #ffffff;
-      width: 100%;
-      transition: all 0.3s ease;
-      box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35);
-    }
-
-    .btn-submit-login:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 12px 28px rgba(99, 102, 241, 0.5);
-      color: #ffffff;
-    }
-
-    .quick-tools-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-top: 18px;
-    }
-
-    .btn-quick-tool {
-      background: rgba(15, 23, 42, 0.6);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      color: #f1f5f9;
-      padding: 12px;
-      border-radius: 12px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      text-decoration: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      transition: all 0.2s ease;
-    }
-
-    .btn-quick-tool:hover {
-      background: rgba(99, 102, 241, 0.25);
-      border-color: rgba(99, 102, 241, 0.6);
-      color: #ffffff;
-      transform: translateY(-2px);
-    }
-
-    /* Section Styling */
-    .section-padding {
-      padding: 70px 0;
-    }
-
-    .section-title-badge {
-      display: inline-block;
-      background: rgba(59, 130, 246, 0.2);
-      border: 1px solid rgba(59, 130, 246, 0.4);
-      color: #93c5fd;
-      padding: 6px 16px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-bottom: 12px;
-    }
-
-    .section-title {
-      font-size: 2.2rem;
-      font-weight: 800;
-      color: #ffffff;
-      margin-bottom: 15px;
-    }
-
-    .section-subtitle {
-      color: #cbd5e1 !important;
-      font-size: 1.05rem;
-      max-width: 650px;
-      margin: 0 auto 45px;
-    }
-
-    /* Package Cards */
-    .pkg-card {
-      padding: 30px 24px;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      position: relative;
-    }
-
-    .pkg-badge-popular {
-      position: absolute;
-      top: -14px;
-      right: 20px;
-      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-      color: #fff;
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 4px 12px;
-      border-radius: 20px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.4);
-    }
-
-    .pkg-speed-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(99, 102, 241, 0.2);
-      color: #c7d2fe;
-      padding: 4px 14px;
-      border-radius: 8px;
-      font-size: 0.88rem;
-      font-weight: 700;
-      margin-bottom: 15px;
-      width: fit-content;
-    }
-
-    .pkg-name {
-      font-size: 1.4rem;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 8px;
-    }
-
-    .pkg-price {
-      font-size: 1.9rem;
-      font-weight: 800;
-      color: #ffffff;
-      margin-bottom: 4px;
-    }
-
-    .pkg-period {
-      font-size: 0.88rem;
-      color: #cbd5e1;
-      margin-bottom: 20px;
-    }
-
-    .pkg-features {
-      list-style: none;
-      padding: 0;
-      margin: 0 0 25px 0;
-      flex-grow: 1;
-    }
-
-    .pkg-features li {
-      padding: 8px 0;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
-      font-size: 0.95rem;
-      color: #e2e8f0;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .pkg-features li i {
-      color: #10b981;
-      font-size: 1.1rem;
-    }
-
-    .btn-pkg-action {
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #ffffff;
-      border-radius: 12px;
-      padding: 12px;
-      font-weight: 600;
-      text-decoration: none;
-      text-align: center;
-      transition: all 0.3s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-    }
-
-    .btn-pkg-action:hover {
-      background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
-      border-color: transparent;
-      color: #ffffff;
-      box-shadow: 0 8px 20px rgba(99, 102, 241, 0.4);
-    }
-
-    .btn-pkg-wa {
-      background: rgba(37, 211, 102, 0.15);
-      border: 1px solid rgba(37, 211, 102, 0.35);
-      color: #4ade80;
-      border-radius: 12px;
-      padding: 10px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      text-decoration: none;
-      text-align: center;
-      transition: all 0.2s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      margin-top: 8px;
-    }
-
-    .btn-pkg-wa:hover {
-      background: #25d366;
-      border-color: #25d366;
-      color: #ffffff;
-      box-shadow: 0 6px 18px rgba(37, 211, 102, 0.35);
-    }
-
-    /* Features Highlight Cards */
-    .feature-box {
-      padding: 28px 22px;
-      height: 100%;
-      border-radius: 18px;
-    }
-
-    .feature-icon-wrapper {
-      width: 54px;
-      height: 54px;
-      border-radius: 14px;
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.3) 0%, rgba(6, 182, 212, 0.2) 100%);
-      border: 1px solid rgba(99, 102, 241, 0.4);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.5rem;
-      color: #c7d2fe;
-      margin-bottom: 20px;
-    }
-
-    .feature-title {
-      font-size: 1.18rem;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 10px;
-    }
-
-    .feature-desc {
-      color: #cbd5e1 !important;
-      font-size: 0.94rem;
-      line-height: 1.6;
-      margin: 0;
-    }
-
-    /* Contact & Quick Service Info Cards */
-    .info-card {
-      padding: 24px;
-      border-radius: 16px;
-      display: flex;
-      align-items: flex-start;
-      gap: 16px;
-      height: 100%;
-      transition: all 0.3s ease;
-    }
-
-    .info-card h5 {
-      color: #ffffff !important;
-      font-weight: 700;
-      font-size: 1.1rem;
-    }
-
-    .info-card p, .info-card .card-text-desc {
-      color: #cbd5e1 !important;
-      font-size: 0.9rem;
-      line-height: 1.55;
-    }
-
-    .info-card-link:hover .info-card {
-      transform: translateY(-4px);
-      background: rgba(30, 41, 59, 0.98);
-      border-color: rgba(99, 102, 241, 0.5);
-      box-shadow: 0 12px 30px rgba(99, 102, 241, 0.25);
-    }
-
-    .info-icon {
-      font-size: 1.8rem;
-      color: #c7d2fe;
-      background: rgba(99, 102, 241, 0.2);
-      border: 1px solid rgba(99, 102, 241, 0.3);
-      width: 50px;
-      height: 50px;
-      border-radius: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    /* Floating WhatsApp Button */
-    .floating-wa-btn {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #25d366;
-      color: #ffffff !important;
-      border-radius: 50px;
-      padding: 12px 20px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      box-shadow: 0 10px 25px rgba(37, 211, 102, 0.4);
-      z-index: 999;
-      text-decoration: none;
-      transition: transform 0.2s, box-shadow 0.2s;
-    }
-
-    .floating-wa-btn:hover {
-      transform: translateY(-3px) scale(1.03);
-      box-shadow: 0 14px 30px rgba(37, 211, 102, 0.55);
-      color: #ffffff;
-    }
-
-    /* Social Media Pills */
-    .social-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(30, 41, 59, 0.7);
-      border: 1px solid var(--border-color);
-      color: #e2e8f0;
-      padding: 6px 14px;
-      border-radius: 30px;
-      font-size: 0.88rem;
-      text-decoration: none;
-      transition: all 0.2s ease;
-    }
-
-    .social-pill:hover {
-      background: rgba(99, 102, 241, 0.25);
-      border-color: rgba(99, 102, 241, 0.5);
-      color: #ffffff;
-      transform: translateY(-2px);
-    }
-
-    /* Footer */
-    .site-footer {
-      background: #070a12;
-      border-top: 1px solid var(--border-color);
-      padding: 60px 0 30px;
-      margin-top: 60px;
-    }
-
-    .footer-brand img {
-      height: 40px;
-      margin-bottom: 15px;
-    }
-
-    .footer-links {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-    }
-
-    .footer-links li {
-      margin-bottom: 10px;
-    }
-
-    .footer-links a {
-      color: #cbd5e1;
-      text-decoration: none;
-      font-size: 0.94rem;
-      transition: color 0.2s ease;
-    }
-
-    .footer-links a:hover {
-      color: #c7d2fe;
-    }
-
-    .footer-bottom {
-      border-top: 1px solid rgba(148, 163, 184, 0.15);
-      margin-top: 40px;
-      padding-top: 25px;
-      font-size: 0.9rem;
-      color: #cbd5e1;
-    }
-
-    /* P0/P1 login pelanggan: HP utama, desktop kedua */
-    .login-label { display:block; font-weight:700; color:#f8fafc; margin-bottom:8px; }
-    .login-help { color:#e2e8f0; font-size:.9rem; line-height:1.55; }
-    .otp-notice { background:#ecfeff; color:#164e63; border:1px solid #67e8f9; border-radius:12px; padding:12px 14px; font-weight:700; line-height:1.55; }
-    .otp-notice .otp-warning { display:block; margin-top:4px; color:#7f1d1d; font-weight:800; }
-    .remember-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-    .remember-row .form-check { min-height:44px; display:flex; align-items:center; gap:8px; margin:0; }
-    .remember-row .form-check-input { width:22px; height:22px; margin:0; flex:0 0 auto; }
-    .btn-forget-id { min-height:44px; border:0; background:transparent; color:#a5b4fc; font-weight:700; padding:8px 4px; }
-    .login-legal { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 16px; margin-top:16px; font-size:.88rem; }
-    .login-legal a { color:#c7d2fe; min-height:44px; display:inline-flex; align-items:center; }
-    .customer-public-bottom-nav { display:none; }
-    body.keyboard-open .floating-wa-btn, body.keyboard-open #pwa-install-banner, body.keyboard-open .customer-public-bottom-nav { display:none !important; }
-    .form-control::placeholder { color:#cbd5e1; opacity:1; }
-    :focus-visible { outline:3px solid #38bdf8; outline-offset:3px; }
-
-    /* Responsive Improvements */
-    @media (max-width: 991.98px) {
-      body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
-      .hero-title { font-size: 2.2rem; }
-      .hero-section { padding: 18px 0 50px; }
-      .hero-section .row { display:flex; flex-direction:column; }
-      .login-card-container { order:-1; margin-top:0; margin-bottom:30px; }
-      .mobile-action-bar { display:none; }
-      .floating-wa-btn { display:none; }
-      .section-title { font-size: 1.8rem; }
-      .customer-public-bottom-nav {
-        position:fixed; left:0; right:0; bottom:0; z-index:1040;
-        display:grid; grid-template-columns:repeat(4,1fr);
-        background:rgba(15,23,42,.97); border-top:1px solid var(--border-color);
-        padding:6px 6px calc(6px + env(safe-area-inset-bottom));
-        box-shadow:0 -10px 30px rgba(0,0,0,.35);
-      }
-      .customer-public-bottom-nav a {
-        min-height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
-        color:#e2e8f0; text-decoration:none; font-size:.78rem; font-weight:700; border-radius:12px;
-      }
-      .customer-public-bottom-nav a i { font-size:1.25rem; }
-      .customer-public-bottom-nav a.active { color:#38bdf8; background:rgba(56,189,248,.12); }
-      #pwa-install-banner { bottom:calc(82px + env(safe-area-inset-bottom)) !important; }
-    }
-
-    @media (max-width: 575.98px) {
-      .hero-title {
-        font-size: 1.8rem;
-      }
-      .login-card-body {
-        padding: 20px 16px;
-      }
-      .quick-tools-grid {
-        grid-template-columns: 1fr;
-      }
-      .hero-stats {
-        grid-template-columns: 1fr 1fr;
-      }
-      .login-card-header { padding:18px 16px; }
-      .btn-submit-login, .btn-quick-tool { min-height:52px; }
-      .hero-stats { margin-top:20px; }
+    /* ===== GobesNet Portal Pelanggan — desain sendiri, motif lengkung sinyal ===== */
+    :root{
+      --radius:20px; --radius-s:14px;
+      --tap:48px;
+      --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+    }
+    html[data-theme="light"]{
+      --bg:#f4f1e8; --bg-2:#ece5d3; --card:#fffdf7; --card-2:#f8f3e4;
+      --ink:#1c2b3a; --muted:#4d5f70; --line:#ddd3ba;
+      --brand:#0b5fa5; --brand-2:#0e7cc4; --brand-ink:#ffffff;
+      --accent:#e8a33d; --ok:#157347; --ok-bg:#e2f2e7; --warn:#92580a; --warn-bg:#fbeecd;
+      --bad:#a4232a; --bad-bg:#fbe7e4; --input-bg:#ffffff; --shadow:0 18px 40px rgba(70,58,25,.16);
+      --hero-ink:#17324e; --chip:#e9f2fa;
+    }
+    html[data-theme="dim"]{
+      --bg:#16283f; --bg-2:#10203a; --card:#1d3550; --card-2:#24405f;
+      --ink:#eef4fa; --muted:#b9cbdd; --line:#35536f;
+      --brand:#55b8f5; --brand-2:#7cc8f8; --brand-ink:#06263f;
+      --accent:#f2b04e; --ok:#5fd598; --ok-bg:#173d2c; --warn:#f6c453; --warn-bg:#42340f;
+      --bad:#ff9d94; --bad-bg:#47201d; --input-bg:#12263d; --shadow:0 18px 40px rgba(0,0,0,.35);
+      --hero-ink:#eef4fa; --chip:#24405f;
+    }
+    html[data-theme="dark"]{
+      --bg:#0a1420; --bg-2:#060d16; --card:#12202f; --card-2:#182b3f;
+      --ink:#e8f0f7; --muted:#a7bccd; --line:#24394e;
+      --brand:#3aa7ec; --brand-2:#63bdf5; --brand-ink:#041e33;
+      --accent:#f2b04e; --ok:#5fd598; --ok-bg:#123324; --warn:#f6c453; --warn-bg:#38300e;
+      --bad:#ff9d94; --bad-bg:#3d1b18; --input-bg:#0c1a29; --shadow:0 18px 40px rgba(0,0,0,.5);
+      --hero-ink:#e8f0f7; --chip:#182b3f;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);
+      -webkit-tap-highlight-color:transparent;overflow-x:hidden;line-height:1.55}
+    a{color:var(--brand)}
+    img{max-width:100%}
+    :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+    .wrap{max-width:1180px;margin:0 auto;padding:0 18px}
+    .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+    /* Kepala */
+    .topbar{position:sticky;top:0;z-index:60;background:var(--bg);background:color-mix(in srgb,var(--bg) 92%,transparent);
+      backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+    .topbar-in{display:flex;align-items:center;gap:12px;min-height:64px}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);min-height:var(--tap)}
+    .brand img{height:40px;width:auto;object-fit:contain}
+    .brand b{font-size:1.12rem;letter-spacing:.2px;white-space:nowrap}
+    .topnav{display:none;gap:2px;margin:0 auto}
+    .topnav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:.94rem;
+      padding:10px 13px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+    .topnav a:hover{background:var(--chip)}
+    .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+    .theme-btn{min-width:var(--tap);min-height:var(--tap);border:1px solid var(--line);background:var(--card);
+      color:var(--ink);border-radius:999px;font-size:1.05rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px}
+    .theme-btn span{font-size:.85rem;font-weight:700}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--tap);
+      padding:10px 20px;border-radius:999px;font-weight:700;font-size:.98rem;text-decoration:none;
+      border:1px solid transparent;cursor:pointer;font-family:inherit}
+    .btn-brand{background:var(--brand);color:var(--brand-ink)}
+    .btn-brand:hover{background:var(--brand-2)}
+    .btn-ghost{background:transparent;border-color:var(--line);color:var(--ink)}
+    .btn-ghost:hover{background:var(--chip)}
+    .btn-wa{background:#1faa55;color:#fff}
+    .btn-wa:hover{background:#178a44}
+    .top-cta{display:none}
+
+    /* Status jaringan real dari pengaturan */
+    .net-pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;
+      font-weight:700;font-size:.86rem;border:1px solid var(--line);background:var(--card)}
+    .net-pill .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--ok);
+      box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent);animation:pulse 2.2s infinite}
+    .net-pill.warn{color:var(--warn);background:var(--warn-bg)} .net-pill.warn .dot{background:var(--warn)}
+    .net-pill.bad{color:var(--bad);background:var(--bad-bg)} .net-pill.bad .dot{background:var(--bad)}
+    .net-pill.ok{color:var(--ok);background:var(--ok-bg)}
+    @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 35%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+    .announce{border-bottom:1px solid var(--line);font-size:.92rem;font-weight:600}
+    .announce .wrap{display:flex;align-items:center;gap:10px;padding-top:10px;padding-bottom:10px}
+    .announce.info{background:var(--chip)} .announce.warning{background:var(--warn-bg);color:var(--warn)}
+    .announce.danger{background:var(--bad-bg);color:var(--bad)} .announce.success{background:var(--ok-bg);color:var(--ok)}
+    .announce button{margin-left:auto;min-width:44px;min-height:44px;border:0;background:transparent;color:inherit;font-size:1.1rem;cursor:pointer}
+
+    /* Hero + login */
+    .hero{position:relative;overflow:hidden;background:linear-gradient(180deg,var(--bg-2),var(--bg))}
+    .hero-arcs{position:absolute;inset:auto -120px -260px auto;width:640px;height:640px;pointer-events:none;opacity:.5}
+    .hero-arcs circle{fill:none;stroke:var(--brand);stroke-width:1.4}
+    .hero-grid{position:relative;display:flex;flex-direction:column;gap:26px;padding:26px 0 54px}
+    .hero-copy{color:var(--hero-ink)}
+    .hero-badge{display:inline-flex;gap:8px;align-items:center;background:var(--chip);color:var(--ink);
+      border:1px solid var(--line);padding:7px 14px;border-radius:999px;font-weight:700;font-size:.86rem}
+    .hero h1{font-size:clamp(1.75rem,5.4vw,3rem);line-height:1.15;margin:16px 0 12px;font-weight:800;letter-spacing:-.4px}
+    .hero-sub{color:var(--muted);font-size:1.04rem;margin:0 0 22px;max-width:560px}
+    .hero-ctas{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:24px}
+    .hero-ctas .btn{flex:1 1 200px}
+    .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+    .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-s);padding:14px 16px}
+    .stat b{display:block;font-size:1.18rem}
+    .stat span{color:var(--muted);font-size:.86rem;font-weight:600}
+
+    /* Kartu login */
+    .login-card{background:var(--card);border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow);overflow:hidden}
+    .login-head{padding:22px 24px 0;display:flex;gap:14px;align-items:center}
+    .login-head .logo-ring{width:58px;height:58px;flex:0 0 auto;border-radius:50%;background:var(--chip);
+      border:2px solid var(--brand);display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .login-head .logo-ring img{width:44px;height:44px;object-fit:contain}
+    .login-head h2{margin:0;font-size:1.3rem}
+    .login-head p{margin:2px 0 0;color:var(--muted);font-size:.9rem;font-weight:600}
+    .login-body{padding:18px 24px 24px}
+    .login-label{display:block;font-weight:700;margin-bottom:8px}
+    .field{width:100%;min-height:56px;padding:13px 16px;font-size:16px;font-family:inherit;
+      background:var(--input-bg);color:var(--ink);border:1.5px solid var(--line);border-radius:var(--radius-s)}
+    .field::placeholder{color:var(--muted);opacity:1}
+    .field:focus{border-color:var(--brand);outline:3px solid color-mix(in srgb,var(--brand) 30%,transparent)}
+    .login-help{color:var(--muted);font-size:.9rem;margin-top:8px}
+    .login-error{color:var(--bad);font-weight:700;font-size:.92rem;margin-top:8px}
+    .remember-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px}
+    .remember-row label{min-height:44px;display:flex;align-items:center;gap:9px;font-weight:600;cursor:pointer}
+    .remember-row input{width:22px;height:22px;accent-color:var(--brand)}
+    .btn-forget-id{min-height:44px;border:0;background:transparent;color:var(--brand);font-weight:700;cursor:pointer;font-family:inherit;font-size:.92rem}
+    .secure-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+      font-size:.88rem;color:var(--muted);font-weight:600;margin:4px 0 14px}
+    .secure-row a{min-height:44px;display:inline-flex;align-items:center;font-weight:700}
+    .otp-notice{background:var(--ok-bg);color:var(--ink);border:1px solid var(--ok);
+      border-radius:var(--radius-s);padding:12px 14px;font-weight:700;line-height:1.55;margin-bottom:14px}
+    .otp-notice .otp-warning{display:block;margin-top:4px;color:var(--bad);font-weight:800}
+    .btn-submit{width:100%;min-height:56px;font-size:1.02rem}
+    .btn-submit:disabled{opacity:.65;cursor:wait}
+    .login-legal{display:flex;justify-content:center;flex-wrap:wrap;gap:2px 18px;margin-top:10px;font-size:.88rem}
+    .login-legal a{min-height:44px;display:inline-flex;align-items:center;font-weight:600}
+    .alert-error{margin-top:14px;background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad);
+      border-radius:var(--radius-s);padding:12px 14px;font-weight:700;text-align:center}
+    .quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+    .quick-tile{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;
+      background:var(--card-2);border:1px solid var(--line);border-radius:var(--radius-s);
+      color:var(--ink);text-decoration:none;font-weight:700}
+    .quick-tile:hover{border-color:var(--brand)}
+    .register-line{text-align:center;margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:.94rem}
+    .register-line a{font-weight:800}
+
+    /* Bagian umum */
+    section.block{padding:52px 0}
+    .eyebrow{display:inline-block;font-weight:800;font-size:.8rem;letter-spacing:1.6px;text-transform:uppercase;color:var(--brand)}
+    .block h2.title{font-size:clamp(1.5rem,4vw,2.1rem);margin:8px 0 8px;font-weight:800;letter-spacing:-.3px}
+    .block .sub{color:var(--muted);margin:0 0 26px;max-width:620px}
+    .center{text-align:center}.center .sub{margin-left:auto;margin-right:auto}
+
+    /* Paket geser */
+    .pkg-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
+    .pkg-nav{display:none;gap:8px}
+    .pkg-nav button{width:var(--tap);height:var(--tap);border-radius:50%;border:1px solid var(--line);
+      background:var(--card);color:var(--ink);font-size:1.1rem;cursor:pointer}
+    .pkg-track{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;
+      padding:18px 4px 14px;margin:0 -4px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+    .pkg-card{scroll-snap-align:start;flex:0 0 min(84vw,340px);background:var(--card);
+      border:1px solid var(--line);border-radius:24px;padding:26px 24px;display:flex;flex-direction:column;position:relative}
+    .pkg-card.popular{border:2px solid var(--accent)}
+    .pkg-pop{position:absolute;top:-14px;right:20px;background:var(--accent);color:#3a2703;
+      font-weight:800;font-size:.76rem;padding:5px 13px;border-radius:999px}
+    .pkg-speed{align-self:flex-start;background:var(--chip);color:var(--ink);font-weight:800;
+      padding:5px 13px;border-radius:999px;font-size:.88rem;margin-bottom:14px}
+    .pkg-name{margin:0 0 6px;font-size:1.35rem}
+    .pkg-price{font-size:1.85rem;font-weight:800;line-height:1.15}
+    .pkg-period{color:var(--muted);font-size:.88rem;margin-bottom:16px}
+    .pkg-feats{list-style:none;margin:0 0 22px;padding:0;flex:1}
+    .pkg-feats li{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:.95rem}
+    .pkg-feats i{color:var(--ok);margin-top:3px}
+    .pkg-card .btn{width:100%;margin-top:8px}
+    .pkg-empty{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:36px;text-align:center}
+    .swipe-hint{color:var(--muted);font-size:.88rem;font-weight:600;text-align:center;margin-top:2px}
+
+    /* Keunggulan & layanan */
+    .feat-grid,.svc-grid,.info-grid{display:grid;gap:14px}
+    .feat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+    .feat .ic,.svc .ic{width:52px;height:52px;border-radius:16px;background:var(--chip);
+      display:flex;align-items:center;justify-content:center;font-size:1.45rem;color:var(--brand);margin-bottom:14px}
+    .feat h3,.svc h3{margin:0 0 6px;font-size:1.08rem}
+    .feat p,.svc p{margin:0;color:var(--muted);font-size:.94rem}
+    .svc{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+      padding:22px;text-decoration:none;color:var(--ink);min-height:44px}
+    .svc:hover{border-color:var(--brand)}
+    .svc .go{color:var(--brand);font-weight:800;font-size:.9rem;display:inline-block;margin-top:12px}
+    .alt{background:var(--bg-2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+    .info-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;height:100%}
+    .info-card i.big{font-size:1.6rem;color:var(--brand);display:block;margin-bottom:10px}
+    .info-card h3{margin:0 0 5px;font-size:1rem}
+    .info-card p{margin:0;color:var(--muted);font-size:.93rem}
+    .social-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+    .social-pill{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;
+      border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);
+      text-decoration:none;font-weight:700;font-size:.9rem}
+
+    /* Kaki */
+    footer.site{border-top:1px solid var(--line);padding:44px 0 30px;background:var(--bg-2)}
+    .foot-grid{display:grid;gap:28px}
+    .foot-grid h3{margin:0 0 12px;font-size:1rem}
+    .foot-links{list-style:none;margin:0;padding:0}
+    .foot-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);text-decoration:none;font-weight:600}
+    .foot-links a:hover{color:var(--brand)}
+    .foot-bottom{border-top:1px solid var(--line);margin-top:30px;padding-top:18px;
+      display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;color:var(--muted);font-size:.9rem}
+    .credit{font-style:italic;font-size:.82rem}
+
+    /* Melayang & bawah HP */
+    .floating-wa{position:fixed;right:22px;bottom:22px;z-index:55;display:none;align-items:center;gap:8px;
+      background:#1faa55;color:#fff;text-decoration:none;font-weight:700;min-height:52px;
+      padding:12px 20px;border-radius:999px;box-shadow:0 12px 28px rgba(0,0,0,.3)}
+    .customer-public-bottom-nav{display:none}
+    #pwa-install-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:70;
+      width:min(440px,94vw);display:none}
+    .pwa-card{background:var(--card);border:1.5px solid var(--accent);border-radius:20px;box-shadow:var(--shadow);
+      padding:16px;display:flex;align-items:center;gap:14px}
+    .pwa-card .ic{width:48px;height:48px;flex:0 0 auto;border-radius:14px;background:var(--warn-bg);
+      color:var(--warn);display:flex;align-items:center;justify-content:center;font-size:1.5rem}
+    .pwa-card h3{margin:0;font-size:1rem}.pwa-card p{margin:2px 0 0;color:var(--muted);font-size:.86rem}
+    .pwa-close{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--muted);font-size:1.15rem;cursor:pointer}
+    dialog.pwa-dialog{border:1px solid var(--line);background:var(--card);color:var(--ink);
+      border-radius:24px;padding:0;width:min(520px,94vw);box-shadow:var(--shadow)}
+    dialog.pwa-dialog::backdrop{background:rgba(4,14,24,.6)}
+    .pwa-dialog-in{padding:26px}
+    .pwa-dialog h3{margin:0 0 8px;font-size:1.2rem}
+    .pwa-step{background:var(--card-2);border:1px solid var(--line);border-radius:var(--radius-s);padding:16px;margin-top:14px}
+    .pwa-step h4{margin:0 0 8px}.pwa-step ol{margin:0;padding-left:20px;color:var(--muted);font-size:.93rem}
+    .pwa-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+    body.keyboard-open .floating-wa,body.keyboard-open #pwa-install-banner,
+    body.keyboard-open .customer-public-bottom-nav{display:none !important}
+
+    @media (max-width:991.98px){
+      body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+      .login-card-container { order:-1; }
+      .hero-grid{padding-top:18px}
+      .customer-public-bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:65;display:grid;
+        grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);
+        padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -8px 24px rgba(0,0,0,.18)}
+      .customer-public-bottom-nav a{min-height:56px;display:flex;flex-direction:column;align-items:center;
+        justify-content:center;gap:2px;color:var(--muted);text-decoration:none;font-size:.78rem;font-weight:700;border-radius:12px}
+      .customer-public-bottom-nav a i{font-size:1.3rem}
+      .customer-public-bottom-nav a.active{color:var(--brand);background:var(--chip)}
+      #pwa-install-banner{bottom:calc(84px + env(safe-area-inset-bottom))}
+      .brand b{font-size:1rem}
+      .theme-btn span{display:none}.theme-btn{padding:0;width:var(--tap)}
+    }
+    @media (min-width:640px){
+      .stats{grid-template-columns:repeat(4,1fr)}
+      .feat-grid,.svc-grid{grid-template-columns:repeat(2,1fr)}
+      .info-grid{grid-template-columns:repeat(2,1fr)}
+      .foot-grid{grid-template-columns:1.4fr 1fr 1fr}
+    }
+    @media (min-width:992px){
+      .topnav{display:flex}
+      .top-cta{display:inline-flex}
+      .hero-grid{flex-direction:row;align-items:center;padding:64px 0 76px}
+      .hero-copy{flex:1.15}
+      .login-card-container{flex:1;max-width:500px}
+      .feat-grid{grid-template-columns:repeat(4,1fr)}
+      .svc-grid{grid-template-columns:repeat(4,1fr)}
+      .floating-wa{display:inline-flex}
+      .pkg-nav{display:flex}
+      .swipe-hint{display:none}
+    }
+    @media (prefers-reduced-motion:reduce){
+      html{scroll-behavior:auto}.net-pill .dot{animation:none}
     }
   </style>
 </head>
-
 <body>
+<%
+  const netStatus = settings.portal_network_status || 'normal';
+  let netPillClass = 'ok';
+  let netDefaultText = 'Semua Layanan Jaringan Normal';
+  if (netStatus === 'maintenance') { netPillClass = 'warn'; netDefaultText = 'Pemeliharaan Jaringan Terjadwal'; }
+  else if (netStatus === 'issue') { netPillClass = 'bad'; netDefaultText = 'Sedang Ada Kendala Teknis'; }
+  const netText = (settings.portal_network_status_text || '').trim() || netDefaultText;
+  const csWaDigitsRaw = String(settings.company_phone || '').replace(/\D/g, '');
+  const csWaDigits = csWaDigitsRaw.startsWith('0') ? '62' + csWaDigitsRaw.slice(1) : csWaDigitsRaw;
+  const operationalHours = settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB';
+  const company = settings.company_header || 'Gobes Net';
+%>
 
-  <% 
-    // Status Jaringan Dinamis
-    const netStatus = settings.portal_network_status || 'normal';
-    let netBadgeClass = 'net-badge-normal';
-    let netDefaultText = 'Semua Layanan Jaringan Normal';
-    if (netStatus === 'maintenance') {
-      netBadgeClass = 'net-badge-warning';
-      netDefaultText = 'Pemeliharaan Jaringan Terjadwal';
-    } else if (netStatus === 'issue') {
-      netBadgeClass = 'net-badge-danger';
-      netDefaultText = 'Sedang Ada Kendala Teknis';
-    }
-    const netText = (settings.portal_network_status_text || '').trim() || netDefaultText;
-    const csWaDigitsRaw = String(settings.company_phone || '').replace(/\D/g, '');
-    const csWaDigits = csWaDigitsRaw.startsWith('0') ? '62' + csWaDigitsRaw.slice(1) : csWaDigitsRaw;
-    const operationalHours = settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB';
-  %>
-
-  <!-- Header / Navbar Section -->
-  <nav class="navbar navbar-expand-lg sticky-top custom-navbar">
-    <div class="container">
-      <a class="navbar-brand d-flex align-items-center gap-2" href="/customer/login" aria-label="Beranda portal pelanggan">
-        <img src="/img/logo.png" alt="Logo" onerror="this.style.display='none'">
-        <span class="fw-bold fs-5 text-white"><%= settings.company_header || 'Portal ISP' %></span>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="/customer/login" aria-label="Beranda portal pelanggan">
+        <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.style.display='none'">
+        <b><%= company %></b>
       </a>
-
-      <!-- Network Status Badge in Navbar (Desktop) -->
-      <div class="d-none d-lg-inline-flex align-items-center gap-2 rounded-pill net-badge-base ms-2 <%= netBadgeClass %>">
-        <span class="pulse-dot"></span>
-        <span class="net-label"><%= netText %></span>
-      </div>
-
-      <button class="navbar-toggler border-0 text-white" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent"
-        aria-controls="navbarContent" aria-expanded="false" aria-label="Toggle navigation">
-        <i class="bi bi-list fs-2"></i>
-      </button>
-
-      <div class="collapse navbar-collapse" id="navbarContent">
-        <ul class="navbar-nav mx-auto mb-2 mb-lg-0 gap-1">
-          <li class="nav-item">
-            <a class="nav-link active" href="#hero"><i class="bi bi-house-door me-1"></i> Beranda</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#packages"><i class="bi bi-wifi me-1"></i> Paket & Tarif</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#features"><i class="bi bi-shield-check me-1"></i> Keunggulan</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#services"><i class="bi bi-grid me-1"></i> Layanan Cepat</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#contact-info"><i class="bi bi-headset me-1"></i> Informasi</a>
-          </li>
-        </ul>
-
-        <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
-          <a href="/customer/check-billing" class="btn btn-outline-light btn-sm rounded-3 px-3 py-2">
-            <i class="bi bi-receipt me-1"></i> Cek Tagihan
-          </a>
-          <a href="#login-section" class="btn btn-portal-access btn-sm">
-            <i class="bi bi-box-arrow-in-right me-1"></i> Masuk Portal
-          </a>
-        </div>
+      <nav class="topnav" aria-label="Menu portal">
+        <a href="#hero">Beranda</a>
+        <a href="#packages">Paket &amp; Tarif</a>
+        <a href="#features">Keunggulan</a>
+        <a href="#services">Layanan Cepat</a>
+        <a href="#contact-info">Informasi</a>
+      </nav>
+      <div class="top-actions">
+        <button type="button" class="theme-btn" id="themeToggle" aria-label="Ganti tema tampilan">
+          <i class="bi bi-circle-half" aria-hidden="true"></i><span id="themeLabel">Redup</span>
+        </button>
+        <a href="/customer/check-billing" class="btn btn-ghost top-cta"><i class="bi bi-receipt"></i> Cek Tagihan</a>
+        <a href="#login-section" class="btn btn-brand top-cta"><i class="bi bi-box-arrow-in-right"></i> Masuk Portal</a>
       </div>
     </div>
-  </nav>
+  </header>
 
-  <!-- Dynamic Announcement / Maintenance Banner -->
-  <% if (settings.portal_banner_enabled && settings.portal_banner_text) { 
-    const bType = settings.portal_banner_type || 'info';
-    let alertCls = 'bg-info bg-opacity-15 text-info border-info border-opacity-30';
-    let bIcon = 'bi-info-circle-fill';
-    if (bType === 'warning') {
-      alertCls = 'bg-warning bg-opacity-20 text-warning border-warning border-opacity-40';
-      bIcon = 'bi-exclamation-triangle-fill';
-    } else if (bType === 'danger') {
-      alertCls = 'bg-danger bg-opacity-20 text-danger border-danger border-opacity-40';
-      bIcon = 'bi-exclamation-octagon-fill';
-    } else if (bType === 'success') {
-      alertCls = 'bg-success bg-opacity-20 text-success border-success border-opacity-40';
-      bIcon = 'bi-megaphone-fill';
-    }
+  <% if (settings.portal_banner_enabled && settings.portal_banner_text) {
+    const bType = ['info','warning','danger','success'].includes(settings.portal_banner_type) ? settings.portal_banner_type : 'info';
+    const bIcon = { info:'bi-info-circle-fill', warning:'bi-exclamation-triangle-fill', danger:'bi-exclamation-octagon-fill', success:'bi-megaphone-fill' }[bType];
   %>
-    <div class="portal-announcement-banner border-bottom py-2 px-3 <%= alertCls %>" id="portalAnnouncement">
-      <div class="container d-flex align-items-center justify-content-between gap-3">
-        <div class="d-flex align-items-center gap-2 small fw-semibold">
-          <i class="bi <%= bIcon %> fs-6 flex-shrink-0"></i>
-          <span><%= settings.portal_banner_text %></span>
-        </div>
-        <button type="button" class="btn-close btn-close-white small flex-shrink-0" style="font-size:0.75rem;" onclick="document.getElementById('portalAnnouncement').style.display='none'"></button>
+    <div class="announce <%= bType %>" id="portalAnnouncement" role="status">
+      <div class="wrap">
+        <i class="bi <%= bIcon %>" aria-hidden="true"></i>
+        <span><%= settings.portal_banner_text %></span>
+        <button type="button" aria-label="Tutup pengumuman" onclick="document.getElementById('portalAnnouncement').style.display='none'"><i class="bi bi-x-lg"></i></button>
       </div>
     </div>
   <% } %>
 
-  <!-- Hero & Login Section -->
-  <section class="hero-section" id="hero">
-    <div class="container">
+  <section class="hero" id="hero">
+    <svg class="hero-arcs" viewBox="0 0 640 640" aria-hidden="true">
+      <circle cx="320" cy="320" r="110"/><circle cx="320" cy="320" r="180"/>
+      <circle cx="320" cy="320" r="250"/><circle cx="320" cy="320" r="315"/>
+    </svg>
+    <div class="wrap hero-grid">
 
-      <!-- Mobile Quick Actions & Status (Visible only on mobile/tablet) -->
-      <div class="d-block d-lg-none mb-4">
-        <!-- Mobile Network Status Badge -->
-        <div class="d-inline-flex align-items-center gap-2 rounded-pill net-badge-base mb-3 <%= netBadgeClass %>">
-          <span class="pulse-dot"></span>
-          <span class="net-label"><%= netText %></span>
-        </div>
-
-        <div class="mobile-action-bar">
-          <a href="#login-section" class="mobile-action-item">
-            <i class="bi bi-box-arrow-in-right text-primary"></i>
-            <span>Masuk</span>
-          </a>
-          <a href="/customer/check-billing" class="mobile-action-item">
-            <i class="bi bi-receipt text-info"></i>
-            <span>Cek Tagihan</span>
-          </a>
-          <a href="/customer/voucher" class="mobile-action-item">
-            <i class="bi bi-ticket-perforated text-warning"></i>
-            <span>Beli Voucher</span>
-          </a>
-          <a href="#packages" class="mobile-action-item">
-            <i class="bi bi-wifi text-success"></i>
-            <span>Paket</span>
-          </a>
-        </div>
-      </div>
-
-      <div class="row align-items-center">
-
-        <!-- Left Column: Company Value Proposition (Editable) -->
-        <div class="col-lg-7 mb-5 mb-lg-0">
-          <div class="hero-badge">
-            <i class="bi bi-lightning-charge-fill text-warning"></i>
-            <span><%= settings.portal_hero_badge || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
-          </div>
-
-          <h1 class="hero-title">
-            <%= settings.portal_hero_title || 'Nikmati Koneksi Internet Terbaik Tanpa Batas Kuota' %>
-          </h1>
-
-          <p class="hero-subtitle">
-            <% if (settings.portal_hero_subtitle) { %>
-              <%= settings.portal_hero_subtitle %>
-            <% } else { %>
-              Selamat datang di portal resmi <strong><%= settings.company_header || 'Portal ISP' %></strong>. Kami menyediakan jaringan internet ultra cepat, stabil, dan terjangkau untuk kebutuhan rumah tangga, bisnis, gaming, hingga hiburan keluarga Anda.
-            <% } %>
-          </p>
-
-          <div class="d-flex flex-wrap gap-3 mb-4" style="max-width: 620px;">
-            <a href="/customer/register" class="btn btn-primary btn-lg rounded-3 fw-bold px-4 py-3 shadow-lg flex-fill d-inline-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%); border: none; min-width: 240px;">
-              <i class="bi bi-person-plus-fill me-2 fs-5"></i> Daftar Pasang Baru
-            </a>
-            <a href="/customer/check-billing" class="btn btn-outline-light btn-lg rounded-3 fw-bold px-4 py-3 w-100 d-inline-flex align-items-center justify-content-center mt-1" style="border-color: rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.05);">
-              <i class="bi bi-receipt me-2 fs-5"></i> Cek Tagihan Saya
-            </a>
-          </div>
-
-          <!-- Highlight Badges (Editable) -->
-          <div class="hero-stats">
-            <div class="stat-item">
-              <div class="stat-number"><i class="bi bi-speedometer2 text-info me-1"></i> <%= settings.portal_stat_1_val || '100%' %></div>
-              <div class="stat-label"><%= settings.portal_stat_1_label || 'Fiber Optic' %></div>
+      <div class="login-card-container" id="login-section">
+        <div class="login-card">
+          <div class="login-head">
+            <div class="logo-ring">
+              <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.src='/favicon.ico'; this.onerror=null;">
             </div>
-            <div class="stat-item">
-              <div class="stat-number"><i class="bi bi-infinity text-success me-1"></i> <%= settings.portal_stat_2_val || 'No FUP' %></div>
-              <div class="stat-label"><%= settings.portal_stat_2_label || 'Bebas Kuota' %></div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-number"><i class="bi bi-shield-lock-fill text-warning me-1"></i> <%= settings.portal_stat_3_val || '99.9%' %></div>
-              <div class="stat-label"><%= settings.portal_stat_3_label || 'Uptime SLA' %></div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-number"><i class="bi bi-headset text-primary me-1"></i> <%= settings.portal_stat_4_val || 'Setiap Hari' %></div>
-              <div class="stat-label"><%= settings.portal_stat_4_label || 'Bantuan CS' %></div>
+            <div>
+              <h2><%= t('customer.portal_title', 'Portal Pelanggan') %></h2>
+              <p><%= company %></p>
             </div>
           </div>
-        </div>
+          <div class="login-body">
+            <p style="margin:0 0 14px"><span class="net-pill <%= netPillClass %>"><span class="dot"></span><%= netText %></span></p>
+            <form method="POST" action="/customer/login" id="customerLoginForm" novalidate>
+              <label class="login-label" for="phone"><i class="bi bi-person-badge"></i> <%= t('customer.id_tag', 'ID/Tag Pelanggan / No. HP') %></label>
+              <input type="text" class="field" id="phone" name="phone"
+                placeholder="Contoh: 0812xxxxxxx atau ID pada invoice" required
+                inputmode="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                aria-describedby="loginHelp loginFormatError">
+              <div id="loginHelp" class="login-help">Masukkan nomor WhatsApp terdaftar atau ID/Tag pelanggan persis seperti pada invoice.</div>
+              <div id="loginFormatError" class="login-error" role="alert" hidden></div>
 
-        <!-- Right Column: Portal Pelanggan Login Box -->
-        <div class="col-lg-5 login-card-container" id="login-section">
-          <div class="glass-card shadow-2xl">
-            <div class="login-card-header">
-              <div class="d-inline-flex align-items-center justify-content-center bg-dark bg-opacity-50 border border-secondary border-opacity-25 rounded-circle p-3 mb-2" style="width:70px; height:70px;">
-                <img src="/img/logo.png" alt="Logo" style="width:40px; height:40px; object-fit:contain;" onerror="this.src='/favicon.ico'; this.onerror=null;">
+              <div class="remember-row">
+                <label for="rememberLoginId">
+                  <input type="checkbox" id="rememberLoginId" checked> Ingat ID di perangkat ini
+                </label>
+                <button type="button" id="forgetLoginId" class="btn-forget-id" hidden>Hapus ID tersimpan</button>
               </div>
-              <h4 class="fw-bold mb-1 text-white"><%= t('customer.portal_title', 'Portal Pelanggan') %></h4>
-              <p class="small text-white opacity-75 mb-0"><%= settings.company_header || 'Portal Pelanggan' %></p>
-            </div>
+              <div id="rememberedLoginHint" class="login-help" hidden></div>
 
-            <div class="login-card-body">
-              <form method="POST" action="/customer/login" id="customerLoginForm" novalidate>
-                <label class="login-label" for="phone"><i class="bi bi-person-badge me-2"></i><%= t('customer.id_tag', 'ID/Tag Pelanggan / No. HP') %></label>
-                <input type="text" class="form-control" id="phone" name="phone"
-                  placeholder="Contoh: 0812xxxxxxx atau ID pada invoice" required
-                  inputmode="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
-                  aria-describedby="loginHelp loginFormatError">
-                <div id="loginHelp" class="login-help mt-2">Masukkan nomor WhatsApp terdaftar atau ID/Tag pelanggan persis seperti pada invoice.</div>
-                <div id="loginFormatError" class="text-warning fw-semibold small mt-2" role="alert" hidden></div>
-
-                <div class="remember-row mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="rememberLoginId" checked>
-                    <label class="form-check-label" for="rememberLoginId">Ingat ID di perangkat ini</label>
-                  </div>
-                  <button type="button" id="forgetLoginId" class="btn-forget-id" hidden>Hapus ID tersimpan</button>
-                </div>
-                <div id="rememberedLoginHint" class="login-help small" hidden></div>
-
-                <div class="d-flex justify-content-between align-items-center mb-3 small" style="color: #cbd5e1;">
-                  <span><i class="bi bi-shield-check me-1"></i> Pastikan alamat situs gobes.my.id</span>
-                  <% if (csWaDigits) { %>
-                    <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'GobesNet') + ', saya lupa ID/Tag Pelanggan atau nomor WhatsApp saya berubah. Mohon bantuannya.') %>" target="_blank" rel="noopener" class="text-decoration-none fw-semibold d-inline-flex align-items-center" style="color:#a5b4fc;min-height:44px">
-                      Lupa ID / nomor berubah?
-                    </a>
-                  <% } %>
-                </div>
-
-                <% if (settings.login_otp_enabled) { %>
-                  <div class="otp-notice mb-3" role="note">
-                    <i class="bi bi-whatsapp me-1"></i> Kode OTP akan dikirim via WhatsApp dan berlaku 5 menit.
-                    <span class="otp-warning">Jangan bagikan kode kepada siapa pun, termasuk yang mengaku petugas <%= settings.company_header || 'Gobes Net' %>.</span>
-                  </div>
+              <div class="secure-row">
+                <span><i class="bi bi-shield-check"></i> Pastikan alamat situs gobes.my.id</span>
+                <% if (csWaDigits) { %>
+                  <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya lupa ID/Tag Pelanggan atau nomor WhatsApp saya berubah. Mohon bantuannya.') %>" target="_blank" rel="noopener">Lupa ID / nomor berubah?</a>
                 <% } %>
+              </div>
 
-                <button type="submit" class="btn btn-submit-login" id="loginSubmitBtn">
-                  <i class="bi bi-whatsapp me-2"></i><%= settings.login_otp_enabled ? 'Kirim Kode OTP via WhatsApp' : t('customer.sign_in', 'Masuk Ke Portal') %>
-                </button>
-                <div class="login-legal">
-                  <a href="/customer/privacy">Kebijakan Privasi</a>
-                  <a href="/customer/tos">Syarat &amp; Ketentuan</a>
-                  <a href="/customer/refund-policy">Kebijakan Refund</a>
-                </div>
-              </form>
-
-              <% if (error) { %>
-                <div class="alert alert-danger mt-3 py-2 px-3 text-center small rounded-3 border-danger border-opacity-25 fw-semibold">
-                  <i class="bi bi-exclamation-triangle me-2"></i>
-                  <%= error === 'Nomor HP tidak valid atau belum terdaftar.' ? 'ID/Tag tidak valid atau belum terdaftar.' : error %>
+              <% if (settings.login_otp_enabled) { %>
+                <div class="otp-notice" role="note">
+                  <i class="bi bi-whatsapp"></i> Kode OTP akan dikirim via WhatsApp dan berlaku 5 menit.
+                  <span class="otp-warning">Jangan bagikan kode kepada siapa pun, termasuk yang mengaku petugas <%= company %>.</span>
                 </div>
               <% } %>
 
-              <!-- Fast Tool Shortcuts -->
-              <div class="quick-tools-grid">
-                <a href="/customer/check-billing" class="btn-quick-tool">
-                  <i class="bi bi-receipt text-info fs-5"></i> Cek Tagihan
-                </a>
-                <a href="/customer/voucher" class="btn-quick-tool">
-                  <i class="bi bi-ticket-perforated text-warning fs-5"></i> Beli Voucher
-                </a>
+              <button type="submit" class="btn btn-brand btn-submit" id="loginSubmitBtn">
+                <i class="bi bi-whatsapp"></i> <%= settings.login_otp_enabled ? 'Kirim Kode OTP via WhatsApp' : t('customer.sign_in', 'Masuk Ke Portal') %>
+              </button>
+              <div class="login-legal">
+                <a href="/customer/privacy">Kebijakan Privasi</a>
+                <a href="/customer/tos">Syarat &amp; Ketentuan</a>
+                <a href="/customer/refund-policy">Kebijakan Refund</a>
               </div>
+            </form>
 
-              <div class="text-center mt-4 pt-2 border-top border-secondary border-opacity-20">
-                <p class="mb-0 small" style="color: #cbd5e1;">
-                  <%= t('customer.not_subscribed', 'Belum berlangganan?') %>
-                  <a href="/customer/register" class="fw-bold text-decoration-none ms-1" style="color: #a5b4fc;">
-                    <%= t('customer.register_new', 'Daftar Pemasangan Baru') %> <i class="bi bi-arrow-right"></i>
-                  </a>
-                </p>
+            <% if (error) { %>
+              <div class="alert-error" role="alert">
+                <i class="bi bi-exclamation-triangle"></i>
+                <%= error === 'Nomor HP tidak valid atau belum terdaftar.' ? 'ID/Tag tidak valid atau belum terdaftar.' : error %>
               </div>
+            <% } %>
 
+            <div class="quick-grid">
+              <a href="/customer/check-billing" class="quick-tile"><i class="bi bi-receipt"></i> Cek Tagihan</a>
+              <a href="/customer/voucher" class="quick-tile"><i class="bi bi-ticket-perforated"></i> Beli Voucher</a>
             </div>
+
+            <p class="register-line">
+              <%= t('customer.not_subscribed', 'Belum berlangganan?') %>
+              <a href="/customer/register"><%= t('customer.register_new', 'Daftar Pemasangan Baru') %> <i class="bi bi-arrow-right"></i></a>
+            </p>
           </div>
         </div>
-
       </div>
+
+      <div class="hero-copy">
+        <span class="hero-badge"><i class="bi bi-lightning-charge-fill"></i> <%= settings.portal_hero_badge || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
+        <h1><%= settings.portal_hero_title || 'Nikmati Koneksi Internet Terbaik Tanpa Batas Kuota' %></h1>
+        <p class="hero-sub">
+          <% if (settings.portal_hero_subtitle) { %><%= settings.portal_hero_subtitle %>
+          <% } else { %>Selamat datang di portal resmi <strong><%= company %></strong>. Jaringan internet cepat, stabil, dan terjangkau untuk rumah, bisnis, gaming, hingga hiburan keluarga Anda.<% } %>
+        </p>
+        <div class="hero-ctas">
+          <a href="/customer/register" class="btn btn-brand"><i class="bi bi-person-plus-fill"></i> Daftar Pasang Baru</a>
+          <a href="/customer/check-billing" class="btn btn-ghost"><i class="bi bi-receipt"></i> Cek Tagihan Saya</a>
+        </div>
+        <div class="stats">
+          <div class="stat"><b><%= settings.portal_stat_1_val || '100%' %></b><span><%= settings.portal_stat_1_label || 'Fiber Optic' %></span></div>
+          <div class="stat"><b><%= settings.portal_stat_2_val || 'No FUP' %></b><span><%= settings.portal_stat_2_label || 'Bebas Kuota' %></span></div>
+          <div class="stat"><b><%= settings.portal_stat_3_val || '99.9%' %></b><span><%= settings.portal_stat_3_label || 'Uptime SLA' %></span></div>
+          <div class="stat"><b><%= settings.portal_stat_4_val || 'Setiap Hari' %></b><span><%= settings.portal_stat_4_label || 'Bantuan CS' %></span></div>
+        </div>
+      </div>
+
     </div>
   </section>
 
-  <!-- Internet Packages Section -->
-  <section class="section-padding" id="packages">
-    <div class="container">
-      <div class="text-center">
-        <span class="section-title-badge"><i class="bi bi-wifi me-1"></i> Pilihan Paket Internet</span>
-        <h2 class="section-title">Paket & Tarif Layanan Kami</h2>
-        <p class="section-subtitle">
-          Pilih kecepatan koneksi yang sesuai dengan kebutuhan aktivitas digital Anda, dari penggunaan rumah hingga kantor.
-        </p>
+  <section class="block" id="packages">
+    <div class="wrap">
+      <div class="pkg-head">
+        <div>
+          <span class="eyebrow">Pilihan Paket Internet</span>
+          <h2 class="title">Paket &amp; Tarif Layanan Kami</h2>
+          <p class="sub">Pilih kecepatan yang sesuai kebutuhan Anda, dari rumah hingga kantor. Geser untuk melihat semua paket.</p>
+        </div>
+        <div class="pkg-nav">
+          <button type="button" id="pkgPrev" aria-label="Paket sebelumnya"><i class="bi bi-chevron-left"></i></button>
+          <button type="button" id="pkgNext" aria-label="Paket berikutnya"><i class="bi bi-chevron-right"></i></button>
+        </div>
       </div>
 
       <% const pkgs = (typeof packages !== 'undefined' && Array.isArray(packages)) ? packages : []; %>
       <% if (pkgs.length === 0) { %>
-        <div class="glass-card text-center p-5 max-w-lg mx-auto">
-          <i class="bi bi-info-circle fs-1 text-info mb-3 d-block"></i>
-          <h5 class="fw-bold text-white">Belum Ada Paket Dipublikasikan</h5>
-          <p class="text-muted mb-0">Silakan hubungi customer service kami untuk informasi ketersediaan paket terkini.</p>
+        <div class="pkg-empty">
+          <i class="bi bi-info-circle" style="font-size:2rem;color:var(--brand)"></i>
+          <h3>Belum Ada Paket Dipublikasikan</h3>
+          <p style="color:var(--muted);margin:0">Silakan hubungi customer service kami untuk informasi ketersediaan paket terkini.</p>
         </div>
       <% } else { %>
         <% const list = pkgs.slice().sort((a,b) => Number(a.price||0) - Number(b.price||0)); %>
-        <div class="row g-4 justify-content-center">
+        <div class="pkg-track" id="pkgTrack" tabindex="0" aria-label="Daftar paket, geser untuk melihat">
           <% list.forEach((p, index) => { %>
-            <div class="col-md-6 col-lg-4">
-              <div class="glass-card pkg-card">
-                <% if (index === Math.floor(list.length / 2)) { %>
-                  <div class="pkg-badge-popular"><i class="bi bi-star-fill me-1"></i> Terpopuler</div>
+            <article class="pkg-card<%= index === Math.floor(list.length / 2) ? ' popular' : '' %>">
+              <% if (index === Math.floor(list.length / 2)) { %>
+                <div class="pkg-pop"><i class="bi bi-star-fill"></i> Terpopuler</div>
+              <% } %>
+              <span class="pkg-speed"><i class="bi bi-speedometer2"></i>
+                <% if (Number(p.speed_down||0) > 0) { %><%= (Number(p.speed_down||0) >= 1000) ? Math.round(Number(p.speed_down||0)/1000) + ' Mbps' : Number(p.speed_down||0) + ' Kbps' %>
+                <% } else { %>Speed High-Speed<% } %>
+              </span>
+              <h3 class="pkg-name"><%= p.name %></h3>
+              <div class="pkg-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></div>
+              <div class="pkg-period">per bulan (sudah termasuk PPN)</div>
+              <ul class="pkg-feats">
+                <li><i class="bi bi-check-circle-fill"></i> Unlimited Bandwidth tanpa FUP</li>
+                <li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li>
+                <li><i class="bi bi-check-circle-fill"></i> Latency Rendah &amp; Stabil</li>
+                <li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li>
+                <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi Responsif</li>
+                <% if (p.description) { %>
+                  <li><i class="bi bi-info-circle-fill"></i> <%= p.description %></li>
                 <% } %>
-
-                <div class="pkg-speed-tag">
-                  <i class="bi bi-speedometer2 me-1"></i>
-                  <% if (Number(p.speed_down||0) > 0) { %>
-                    <%= (Math.round(Number(p.speed_down||0)/1000) >= 1) ? Math.round(Number(p.speed_down||0)/1000) + ' Mbps' : Number(p.speed_down||0) + ' Kbps' %>
-                  <% } else { %>
-                    Speed High-Speed
-                  <% } %>
-                </div>
-
-                <h3 class="pkg-name"><%= p.name %></h3>
-
-                <div class="pkg-price">
-                  Rp <%= Number(p.price||0).toLocaleString('id-ID') %>
-                </div>
-                <div class="pkg-period">per bulan (sudah termasuk PPN)</div>
-
-                <ul class="pkg-features">
-                  <li><i class="bi bi-check-circle-fill"></i> Unlimited Bandwidth tanpa FUP</li>
-                  <li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li>
-                  <li><i class="bi bi-check-circle-fill"></i> Latency Rendah & Stabil</li>
-                  <li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li>
-                  <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi Responsif</li>
-                  <% if (p.description) { %>
-                    <li style="border:none;"><i class="bi bi-info-circle-fill text-info"></i> <%= p.description %></li>
-                  <% } %>
-                </ul>
-
-                <a href="/customer/register?package=<%= encodeURIComponent(p.name) %>" class="btn-pkg-action">
-                  <i class="bi bi-cart-plus me-1"></i> Pilih Paket Ini
+              </ul>
+              <a href="/customer/register?package=<%= encodeURIComponent(p.name) %>" class="btn btn-brand">
+                <i class="bi bi-cart-plus"></i> Pilih Paket Ini
+              </a>
+              <% if (settings.company_phone) { %>
+                <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya ingin bertanya & berlangganan Paket ' + p.name + ' (Rp ' + Number(p.price||0).toLocaleString('id-ID') + '/bln). Mohon infonya.') %>" target="_blank" rel="noopener" class="btn btn-wa">
+                  <i class="bi bi-whatsapp"></i> Tanya via WhatsApp
                 </a>
-
-                <% if (settings.company_phone) { %>
-                  <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya ingin bertanya & berlangganan Paket ' + p.name + ' (Rp ' + Number(p.price||0).toLocaleString('id-ID') + '/bln). Mohon infonya.') %>" target="_blank" rel="noopener" class="btn-pkg-wa">
-                    <i class="bi bi-whatsapp"></i> Tanya via WhatsApp
-                  </a>
-                <% } %>
-              </div>
-            </div>
+              <% } %>
+            </article>
           <% }); %>
         </div>
+        <p class="swipe-hint"><i class="bi bi-arrow-left-right"></i> Geser untuk paket lainnya</p>
       <% } %>
     </div>
   </section>
 
-  <!-- Features Highlight Section -->
-  <section class="section-padding" id="features" style="background: rgba(15, 23, 42, 0.5); border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);">
-    <div class="container">
-      <div class="text-center">
-        <span class="section-title-badge"><i class="bi bi-star me-1"></i> Keunggulan Layanan</span>
-        <h2 class="section-title">Mengapa Memilih <%= settings.company_header || 'Kami' %>?</h2>
-        <p class="section-subtitle">
-          Kami berkomitmen menghadirkan pengalaman berinternet terbaik tanpa hambatan dengan teknologi mutakhir dan pelayanan profesional.
-        </p>
+  <section class="block alt" id="features">
+    <div class="wrap">
+      <div class="center">
+        <span class="eyebrow">Keunggulan Layanan</span>
+        <h2 class="title">Mengapa Memilih <%= company %>?</h2>
+        <p class="sub">Pengalaman berinternet terbaik tanpa hambatan, dengan teknologi mutakhir dan pelayanan profesional.</p>
       </div>
-
-      <div class="row g-4">
-        <div class="col-md-6 col-lg-3">
-          <div class="glass-card feature-box">
-            <div class="feature-icon-wrapper">
-              <i class="bi bi-lightning-charge-fill text-warning"></i>
-            </div>
-            <h4 class="feature-title">Ultra Fast Fiber</h4>
-            <p class="feature-desc">
-              Jaringan 100% Fiber Optic murni menjamin kecepatan transmisi data tinggi dan respon cepat (ping rendah).
-            </p>
-          </div>
+      <div class="feat-grid">
+        <div class="feat">
+          <div class="ic"><i class="bi bi-lightning-charge-fill"></i></div>
+          <h3>Ultra Fast Fiber</h3>
+          <p>Jaringan 100% Fiber Optic murni menjamin kecepatan transmisi data tinggi dan respon cepat (ping rendah).</p>
         </div>
-
-        <div class="col-md-6 col-lg-3">
-          <div class="glass-card feature-box">
-            <div class="feature-icon-wrapper">
-              <i class="bi bi-infinity text-success"></i>
-            </div>
-            <h4 class="feature-title">True Unlimited</h4>
-            <p class="feature-desc">
-              Bebas akses internet sepuasnya tanpa batasan kuota (FUP) atau penurunan kecepatan di pertengahan bulan.
-            </p>
-          </div>
+        <div class="feat">
+          <div class="ic"><i class="bi bi-infinity"></i></div>
+          <h3>True Unlimited</h3>
+          <p>Bebas akses internet sepuasnya tanpa batasan kuota (FUP) atau penurunan kecepatan di pertengahan bulan.</p>
         </div>
-
-        <div class="col-md-6 col-lg-3">
-          <div class="glass-card feature-box">
-            <div class="feature-icon-wrapper">
-              <i class="bi bi-credit-card-2-front-fill text-info"></i>
-            </div>
-            <h4 class="feature-title">Pembayaran Instan</h4>
-            <p class="feature-desc">
-              Kemudahan cek dan bayar tagihan otomatis via QRIS Statis, Virtual Account Bank, dan E-Wallet tanpa repot.
-            </p>
-          </div>
+        <div class="feat">
+          <div class="ic"><i class="bi bi-credit-card-2-front-fill"></i></div>
+          <h3>Pembayaran Instan</h3>
+          <p>Kemudahan cek dan bayar tagihan otomatis via QRIS, Virtual Account Bank, dan E-Wallet tanpa repot.</p>
         </div>
-
-        <div class="col-md-6 col-lg-3">
-          <div class="glass-card feature-box">
-            <div class="feature-icon-wrapper">
-              <i class="bi bi-headset text-primary"></i>
-            </div>
-            <h4 class="feature-title">Customer Care Responsif</h4>
-            <p class="feature-desc">
-              Tim support teknis dan layanan pelanggan kami siap membantu kendala koneksi Anda pada jam operasional <%= operationalHours %>.
-            </p>
-          </div>
+        <div class="feat">
+          <div class="ic"><i class="bi bi-headset"></i></div>
+          <h3>Customer Care Responsif</h3>
+          <p>Tim support teknis dan layanan pelanggan kami siap membantu kendala koneksi Anda pada jam operasional <%= operationalHours %>.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Quick Services Section -->
-  <section class="section-padding" id="services">
-    <div class="container">
-      <div class="text-center">
-        <span class="section-title-badge"><i class="bi bi-grid me-1"></i> Fitur Portal</span>
-        <h2 class="section-title">Layanan Mandiri Pelanggan</h2>
-        <p class="section-subtitle">
-          Nikmati kemudahan transaksi dan pengelolaan akun internet Anda secara langsung dari portal web.
-        </p>
+  <section class="block" id="services">
+    <div class="wrap">
+      <div class="center">
+        <span class="eyebrow">Fitur Portal</span>
+        <h2 class="title">Layanan Mandiri Pelanggan</h2>
+        <p class="sub">Transaksi dan pengelolaan akun internet Anda langsung dari portal web.</p>
       </div>
-
-      <div class="row g-4 justify-content-center">
-        <div class="col-md-6 col-lg-3">
-          <a href="/customer/check-billing" class="text-decoration-none info-card-link">
-            <div class="glass-card info-card">
-              <div class="info-icon">
-                <i class="bi bi-receipt text-info fs-3"></i>
-              </div>
-              <div>
-                <h5 class="fw-bold text-white mb-1">Cek Tagihan</h5>
-                <p class="card-text-desc mb-0">Periksa status pembayaran & rincian tagihan bulanan Anda.</p>
-              </div>
-            </div>
-          </a>
-        </div>
-
-        <div class="col-md-6 col-lg-3">
-          <a href="/customer/voucher" class="text-decoration-none info-card-link">
-            <div class="glass-card info-card">
-              <div class="info-icon">
-                <i class="bi bi-ticket-perforated text-warning fs-3"></i>
-              </div>
-              <div>
-                <h5 class="fw-bold text-white mb-1">Beli Voucher</h5>
-                <p class="card-text-desc mb-0">Beli voucher hotspot Wi-Fi harian / mingguan secara otomatis.</p>
-              </div>
-            </div>
-          </a>
-        </div>
-
-        <div class="col-md-6 col-lg-3">
-          <a href="/customer/register" class="text-decoration-none info-card-link">
-            <div class="glass-card info-card">
-              <div class="info-icon">
-                <i class="bi bi-person-plus text-success fs-3"></i>
-              </div>
-              <div>
-                <h5 class="fw-bold text-white mb-1">Pasang Baru</h5>
-                <p class="card-text-desc mb-0">Daftar jaringan internet baru untuk lokasi rumah atau usaha.</p>
-              </div>
-            </div>
-          </a>
-        </div>
-
+      <div class="svc-grid">
+        <a href="/customer/check-billing" class="svc">
+          <div class="ic"><i class="bi bi-receipt"></i></div>
+          <h3>Cek Tagihan</h3>
+          <p>Periksa status pembayaran &amp; rincian tagihan bulanan Anda.</p>
+          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+        </a>
+        <a href="/customer/voucher" class="svc">
+          <div class="ic"><i class="bi bi-ticket-perforated"></i></div>
+          <h3>Beli Voucher</h3>
+          <p>Beli voucher hotspot Wi-Fi harian / mingguan secara otomatis.</p>
+          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+        </a>
+        <a href="/customer/register" class="svc">
+          <div class="ic"><i class="bi bi-person-plus"></i></div>
+          <h3>Pasang Baru</h3>
+          <p>Daftar jaringan internet baru untuk lokasi rumah atau usaha.</p>
+          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+        </a>
         <% if (settings.company_phone) { %>
-          <div class="col-md-6 col-lg-3">
-            <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="text-decoration-none info-card-link">
-              <div class="glass-card info-card">
-                <div class="info-icon">
-                  <i class="bi bi-whatsapp text-primary fs-3"></i>
-                </div>
-                <div>
-                  <h5 class="fw-bold text-white mb-1">Bantuan WA</h5>
-                  <p class="card-text-desc mb-0">Konsultasi dan bantuan teknis via WhatsApp resmi.</p>
-                </div>
-              </div>
-            </a>
-          </div>
+          <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="svc">
+            <div class="ic"><i class="bi bi-whatsapp"></i></div>
+            <h3>Bantuan WA</h3>
+            <p>Konsultasi dan bantuan teknis via WhatsApp resmi.</p>
+            <span class="go">Chat <i class="bi bi-arrow-right"></i></span>
+          </a>
         <% } %>
       </div>
     </div>
   </section>
 
-  <!-- Company Info Section -->
-  <section class="section-padding" id="contact-info" style="background: rgba(15, 23, 42, 0.7); border-top: 1px solid var(--border-color);">
-    <div class="container">
-      <div class="row g-4 align-items-center">
-        <div class="col-lg-5">
-          <span class="section-title-badge"><i class="bi bi-building me-1"></i> Informasi Perusahaan</span>
-          <h2 class="section-title mb-3"><%= settings.company_header || 'Layanan Kami' %></h2>
-          <p class="leading-relaxed" style="color: #cbd5e1;">
-            Kami siap memberikan pelayanan internet terbaik dengan kemudahan akses dan fleksibilitas tinggi. Jangan ragu untuk menghubungi layanan pelanggan kami jika memerlukan bantuan.
-          </p>
+  <section class="block alt" id="contact-info">
+    <div class="wrap">
+      <span class="eyebrow">Informasi Perusahaan</span>
+      <h2 class="title"><%= company %></h2>
+      <p class="sub">Kami siap memberikan pelayanan internet terbaik dengan kemudahan akses dan fleksibilitas tinggi. Jangan ragu menghubungi layanan pelanggan kami jika memerlukan bantuan.</p>
 
-          <% if (settings.company_address) { %>
-            <div class="d-flex align-items-start gap-3 mt-4">
-              <i class="bi bi-geo-alt fs-4" style="color: #a5b4fc;"></i>
-              <div>
-                <h6 class="fw-bold mb-1 text-white">Alamat Kantor</h6>
-                <p class="small mb-2" style="color: #cbd5e1;"><%= settings.company_address %></p>
-                <% if (settings.social_maps_url) { %>
-                  <a href="<%= settings.social_maps_url %>" target="_blank" rel="noopener" class="btn btn-outline-info btn-sm rounded-pill px-3 py-1 fw-semibold" style="font-size:0.8rem">
-                    <i class="bi bi-geo-alt-fill me-1"></i> Buka Petunjuk Maps
-                  </a>
-                <% } %>
-              </div>
-            </div>
+      <% if (settings.company_address) { %>
+        <p style="margin:0 0 18px">
+          <i class="bi bi-geo-alt" style="color:var(--brand)"></i>
+          <strong>Alamat Kantor:</strong> <%= settings.company_address %>
+          <% if (settings.social_maps_url) { %>
+            &nbsp;<a href="<%= settings.social_maps_url %>" target="_blank" rel="noopener" style="font-weight:700">Buka Petunjuk Maps</a>
           <% } %>
+        </p>
+      <% } %>
 
-          <!-- Social Media Links (if configured) -->
-          <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
-            <div class="mt-4 pt-2">
-              <h6 class="small fw-bold text-white mb-2"><i class="bi bi-share me-1 text-info"></i> Ikuti Media Sosial Kami:</h6>
-              <div class="d-flex flex-wrap gap-2">
-                <% if (settings.social_instagram) { %>
-                  <a href="<%= settings.social_instagram %>" target="_blank" rel="noopener" class="social-pill">
-                    <i class="bi bi-instagram text-danger"></i> Instagram
-                  </a>
-                <% } %>
-                <% if (settings.social_facebook) { %>
-                  <a href="<%= settings.social_facebook %>" target="_blank" rel="noopener" class="social-pill">
-                    <i class="bi bi-facebook text-primary"></i> Facebook
-                  </a>
-                <% } %>
-                <% if (settings.social_tiktok) { %>
-                  <a href="<%= settings.social_tiktok %>" target="_blank" rel="noopener" class="social-pill">
-                    <i class="bi bi-tiktok text-light"></i> TikTok
-                  </a>
-                <% } %>
-              </div>
-            </div>
-          <% } %>
+      <div class="info-grid">
+        <div class="info-card">
+          <i class="bi bi-clock-history big"></i>
+          <h3>Jam Operasional</h3>
+          <p><%= operationalHours %></p>
         </div>
-
-        <div class="col-lg-7">
-          <div class="row g-3">
-            <div class="col-sm-6">
-              <div class="glass-card p-4 h-100">
-                <i class="bi bi-clock-history fs-3 text-warning mb-2 d-block"></i>
-                <h5 class="fw-bold text-white fs-6 mb-1">Jam Operasional</h5>
-                <p class="small mb-0" style="color: #cbd5e1;"><%= operationalHours %></p>
-              </div>
-            </div>
-
-            <% if (settings.company_phone) { %>
-              <div class="col-sm-6">
-                <div class="glass-card p-4 h-100">
-                  <i class="bi bi-whatsapp fs-3 text-success mb-2 d-block"></i>
-                  <h5 class="fw-bold text-white fs-6 mb-1">WhatsApp Customer Service</h5>
-                  <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="text-decoration-none fw-bold" style="color: #a5b4fc;">
-                    <%= settings.company_phone %>
-                  </a>
-                </div>
-              </div>
-            <% } %>
-
-            <% if (settings.company_email) { %>
-              <div class="col-sm-6">
-                <div class="glass-card p-4 h-100">
-                  <i class="bi bi-envelope-at fs-3 text-info mb-2 d-block"></i>
-                  <h5 class="fw-bold text-white fs-6 mb-1">Email Resmi</h5>
-                  <a href="mailto:<%= settings.company_email %>" class="text-decoration-none fw-bold" style="color: #a5b4fc;">
-                    <%= settings.company_email %>
-                  </a>
-                </div>
-              </div>
-            <% } %>
-
-            <div class="col-sm-6">
-              <div class="glass-card p-4 h-100">
-                <i class="bi bi-shield-check fs-3 text-primary mb-2 d-block"></i>
-                <h5 class="fw-bold text-white fs-6 mb-1">Jaminan Layanan</h5>
-                <p class="small mb-0" style="color: #cbd5e1;">SLA <%= settings.portal_stat_3_val || '99.9%' %> Uptime Redundant Server Connection</p>
-              </div>
-            </div>
+        <div class="info-card">
+          <i class="bi bi-activity big"></i>
+          <h3>Status Jaringan</h3>
+          <p><span class="net-pill <%= netPillClass %>"><span class="dot"></span><%= netText %></span></p>
+        </div>
+        <% if (settings.company_phone) { %>
+          <div class="info-card">
+            <i class="bi bi-whatsapp big"></i>
+            <h3>WhatsApp Customer Service</h3>
+            <p><a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" style="font-weight:800"><%= settings.company_phone %></a></p>
           </div>
+        <% } %>
+        <% if (settings.company_email) { %>
+          <div class="info-card">
+            <i class="bi bi-envelope-at big"></i>
+            <h3>Email Resmi</h3>
+            <p><a href="mailto:<%= settings.company_email %>" style="font-weight:800"><%= settings.company_email %></a></p>
+          </div>
+        <% } %>
+        <div class="info-card">
+          <i class="bi bi-shield-check big"></i>
+          <h3>Jaminan Layanan</h3>
+          <p>SLA <%= settings.portal_stat_3_val || '99.9%' %> Uptime Redundant Server Connection</p>
         </div>
       </div>
+
+      <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
+        <div class="social-row" aria-label="Media sosial">
+          <% if (settings.social_instagram) { %>
+            <a href="<%= settings.social_instagram %>" target="_blank" rel="noopener" class="social-pill"><i class="bi bi-instagram"></i> Instagram</a>
+          <% } %>
+          <% if (settings.social_facebook) { %>
+            <a href="<%= settings.social_facebook %>" target="_blank" rel="noopener" class="social-pill"><i class="bi bi-facebook"></i> Facebook</a>
+          <% } %>
+          <% if (settings.social_tiktok) { %>
+            <a href="<%= settings.social_tiktok %>" target="_blank" rel="noopener" class="social-pill"><i class="bi bi-tiktok"></i> TikTok</a>
+          <% } %>
+        </div>
+      <% } %>
     </div>
   </section>
 
-  <!-- Floating WhatsApp Quick Support Button -->
   <% if (settings.company_phone) { %>
-    <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener" class="floating-wa-btn" title="Chat Customer Service via WhatsApp">
-      <i class="bi bi-whatsapp fs-5"></i>
-      <span>Bantuan CS</span>
+    <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener" class="floating-wa" title="Chat Customer Service via WhatsApp">
+      <i class="bi bi-whatsapp"></i><span>Bantuan CS</span>
     </a>
   <% } %>
 
-  <!-- Site Footer -->
-  <footer class="site-footer">
-    <div class="container">
-      <div class="row g-4">
-        <div class="col-lg-4">
-          <div class="footer-brand d-flex align-items-center gap-2 mb-3">
-            <img src="/img/logo.png" alt="Logo" onerror="this.style.display='none'">
-            <span class="fw-bold fs-5 text-white"><%= settings.company_header || 'Portal ISP' %></span>
-          </div>
-          <p class="small mb-3" style="color: #cbd5e1; max-width: 320px;">
-            Penyedia layanan internet fiber optic handal dan terpercaya untuk memenuhi kebutuhan konektivitas digital Anda.
-          </p>
+  <footer class="site">
+    <div class="wrap">
+      <div class="foot-grid">
+        <div>
+          <a class="brand" href="/customer/login" aria-label="Beranda portal pelanggan">
+            <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.style.display='none'">
+            <b><%= company %></b>
+          </a>
+          <p style="color:var(--muted);max-width:320px">Penyedia layanan internet fiber optic handal dan terpercaya untuk kebutuhan konektivitas digital Anda.</p>
           <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
-            <div class="d-flex align-items-center gap-3 mt-2">
-              <% if (settings.social_instagram) { %><a href="<%= settings.social_instagram %>" target="_blank" rel="noopener" class="text-white opacity-75 hover-opacity-100 fs-5"><i class="bi bi-instagram"></i></a><% } %>
-              <% if (settings.social_facebook) { %><a href="<%= settings.social_facebook %>" target="_blank" rel="noopener" class="text-white opacity-75 hover-opacity-100 fs-5"><i class="bi bi-facebook"></i></a><% } %>
-              <% if (settings.social_tiktok) { %><a href="<%= settings.social_tiktok %>" target="_blank" rel="noopener" class="text-white opacity-75 hover-opacity-100 fs-5"><i class="bi bi-tiktok"></i></a><% } %>
+            <div class="social-row">
+              <% if (settings.social_instagram) { %><a href="<%= settings.social_instagram %>" target="_blank" rel="noopener" class="social-pill" aria-label="Instagram"><i class="bi bi-instagram"></i></a><% } %>
+              <% if (settings.social_facebook) { %><a href="<%= settings.social_facebook %>" target="_blank" rel="noopener" class="social-pill" aria-label="Facebook"><i class="bi bi-facebook"></i></a><% } %>
+              <% if (settings.social_tiktok) { %><a href="<%= settings.social_tiktok %>" target="_blank" rel="noopener" class="social-pill" aria-label="TikTok"><i class="bi bi-tiktok"></i></a><% } %>
             </div>
           <% } %>
         </div>
-
-        <div class="col-6 col-lg-4">
-          <h6 class="fw-bold text-white mb-3">Tautan Portal</h6>
-          <ul class="footer-links">
-            <li><a href="#hero"><i class="bi bi-chevron-right me-1 small"></i> Beranda</a></li>
-            <li><a href="#packages"><i class="bi bi-chevron-right me-1 small"></i> Paket Internet</a></li>
-            <li><a href="/customer/check-billing"><i class="bi bi-chevron-right me-1 small"></i> Cek & Bayar Tagihan</a></li>
-            <li><a href="/customer/voucher"><i class="bi bi-chevron-right me-1 small"></i> Beli Voucher Wi-Fi</a></li>
-            <li><a href="/customer/register"><i class="bi bi-chevron-right me-1 small"></i> Pasang Baru</a></li>
+        <div>
+          <h3>Tautan Portal</h3>
+          <ul class="foot-links">
+            <li><a href="#hero">Beranda</a></li>
+            <li><a href="#packages">Paket Internet</a></li>
+            <li><a href="/customer/check-billing">Cek &amp; Bayar Tagihan</a></li>
+            <li><a href="/customer/voucher">Beli Voucher Wi-Fi</a></li>
+            <li><a href="/customer/register">Pasang Baru</a></li>
           </ul>
         </div>
-
-        <div class="col-6 col-lg-4">
-          <h6 class="fw-bold text-white mb-3">Informasi Legal</h6>
-          <ul class="footer-links">
+        <div>
+          <h3>Informasi Legal</h3>
+          <ul class="foot-links">
             <li><a href="/customer/about"><%= t('customer.footer.about', 'Tentang Kami') %></a></li>
             <li><a href="/customer/contact"><%= t('customer.footer.contact', 'Kontak Kami') %></a></li>
             <li><a href="/customer/tos"><%= t('customer.footer.tos', 'Syarat & Ketentuan') %></a></li>
@@ -1410,215 +683,203 @@
           </ul>
         </div>
       </div>
-
-      <div class="footer-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-          &copy; <%= new Date().getFullYear() %> <strong><%= settings.company_header || 'Portal ISP' %></strong>. All rights reserved.
-        </div>
-        <div class="small">
-          Portal Pelanggan Internet v2.0
-        </div>
+      <div class="foot-bottom">
+        <div>&copy; <%= new Date().getFullYear() %> <strong><%= company %></strong>. All rights reserved.</div>
+        <div>Portal Pelanggan Internet <span class="credit">Created by Cyber 004</span></div>
       </div>
     </div>
   </footer>
 
-  <!-- Floating PWA Install Banner -->
-  <div id="pwa-install-banner" class="position-fixed bottom-0 start-50 translate-middle-x p-3 mb-3" style="z-index: 9999; max-width: 92%; width: 440px; display: none;">
-    <div class="glass-card p-3 shadow-2xl border border-warning border-opacity-50 rounded-4 d-flex align-items-center justify-content-between gap-3 text-white" style="background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(16px);">
-      <div class="d-flex align-items-center gap-3">
-        <div class="bg-warning bg-opacity-20 p-2 rounded-3 text-warning border border-warning border-opacity-25 d-flex align-items-center justify-content-center" style="width: 46px; height: 46px; flex-shrink: 0;">
-          <i class="bi bi-phone-vibrate fs-3"></i>
-        </div>
-        <div>
-          <h6 class="fw-bold mb-0 text-warning">Install Aplikasi Pelanggan</h6>
-          <small class="text-slate-300" style="font-size:12px">Akses cepat & praktis tanpa perlu buka browser!</small>
-        </div>
+  <div id="pwa-install-banner" role="complementary" aria-label="Tawaran instal aplikasi">
+    <div class="pwa-card">
+      <div class="ic"><i class="bi bi-phone-vibrate"></i></div>
+      <div style="flex:1;min-width:0">
+        <h3>Install Aplikasi Pelanggan</h3>
+        <p>Akses cepat &amp; praktis tanpa perlu buka browser!</p>
       </div>
-      <div class="d-flex align-items-center gap-2">
-        <button class="btn btn-warning btn-sm fw-bold px-3 py-2 rounded-3 shadow" onclick="triggerPwaInstall()">
-          <i class="bi bi-download me-1"></i> Install
+      <button type="button" class="btn btn-brand" onclick="triggerPwaInstall()"><i class="bi bi-download"></i> Install</button>
+      <button type="button" class="pwa-close" onclick="dismissPwaBanner()" aria-label="Tutup tawaran instal aplikasi"><i class="bi bi-x-lg"></i></button>
+    </div>
+  </div>
+
+  <dialog class="pwa-dialog" id="pwaInstallModal" aria-labelledby="pwaDialogTitle">
+    <div class="pwa-dialog-in">
+      <h3 id="pwaDialogTitle"><i class="bi bi-download"></i> Cara Install Aplikasi Pelanggan</h3>
+      <p style="color:var(--muted);margin:0">Akses instan ke <strong>Portal Pelanggan <%= company %></strong> langsung dari layar utama HP / komputer Anda.</p>
+      <div class="pwa-step">
+        <h4><i class="bi bi-android2"></i> Android / Chrome / Laptop (Windows/Mac)</h4>
+        <ol>
+          <li>Klik tombol <strong>"Install Sekarang"</strong> di bawah ini.</li>
+          <li>Tekan tombol <strong>Install / Tambahkan</strong> pada jendela konfirmasi browser.</li>
+          <li>Icon aplikasi <strong>Pelanggan</strong> akan otomatis muncul di Home Screen Anda!</li>
+        </ol>
+      </div>
+      <div class="pwa-step">
+        <h4><i class="bi bi-apple"></i> iPhone / iPad (Safari)</h4>
+        <ol>
+          <li>Tekan tombol <strong>Share (Bagikan)</strong> <i class="bi bi-share"></i> di menu bawah Safari.</li>
+          <li>Geser ke bawah dan pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong> <i class="bi bi-plus-square"></i>.</li>
+          <li>Tekan <strong>Add (Tambah)</strong> di pojok kanan atas.</li>
+        </ol>
+      </div>
+      <div class="pwa-actions">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('pwaInstallModal').close()">Tutup</button>
+        <button type="button" id="modal-btn-install-direct" class="btn btn-brand" onclick="triggerPwaInstallDirect()">
+          <i class="bi bi-download"></i> Install Sekarang
         </button>
-        <button type="button" class="btn-close btn-close-white ms-1" onclick="dismissPwaBanner()" aria-label="Tutup tawaran instal aplikasi"></button>
       </div>
     </div>
-  </div>
-
-  <!-- PWA Install Modal -->
-  <div class="modal fade" id="pwaInstallModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content text-white border border-secondary border-opacity-25 shadow-2xl" style="background: #1e293b; border-radius: 16px;">
-        <div class="modal-header border-secondary border-opacity-25">
-          <h5 class="modal-title fw-bold text-warning d-flex align-items-center gap-2">
-            <i class="bi bi-download"></i> Cara Install Aplikasi Pelanggan
-          </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
-        </div>
-        <div class="modal-body p-4">
-          <p class="text-slate-300 small mb-3">
-            Nikmati akses instan ke <strong>Portal Pelanggan <%= settings.company_header || 'Portal ISP' %></strong> langsung dari layar utama HP / Komputer Anda tanpa perlu membuka browser tiap kali ingin cek tagihan/bayar!
-          </p>
-
-          <!-- Android / Chrome / Edge Instructions -->
-          <div class="p-3 mb-3 rounded-3 border border-secondary border-opacity-25 bg-dark bg-opacity-50">
-            <h6 class="fw-bold text-info mb-2"><i class="bi bi-android2 me-1"></i> Android / Chrome / Laptop (Windows/Mac)</h6>
-            <ol class="small text-slate-300 mb-0 ps-3">
-              <li class="mb-1">Klik tombol <strong>"Install Sekarang"</strong> di bawah ini.</li>
-              <li class="mb-1">Tekan tombol <strong>Install / Tambahkan</strong> pada jendela konfirmasi browser.</li>
-              <li>Icon aplikasi <strong>Pelanggan</strong> akan otomatis muncul di Home Screen Anda!</li>
-            </ol>
-          </div>
-
-          <!-- iOS Safari Instructions -->
-          <div class="p-3 rounded-3 border border-secondary border-opacity-25 bg-dark bg-opacity-50">
-            <h6 class="fw-bold text-warning mb-2"><i class="bi bi-apple me-1"></i> iPhone / iPad (Safari)</h6>
-            <ol class="small text-slate-300 mb-0 ps-3">
-              <li class="mb-1">Tekan tombol <strong>Share (Bagikan)</strong> <i class="bi bi-share text-primary"></i> di menu bawah Safari.</li>
-              <li class="mb-1">Geser ke bawah dan pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong> <i class="bi bi-plus-square text-primary"></i>.</li>
-              <li>Tekan <strong>Add (Tambah)</strong> di pojok kanan atas.</li>
-            </ol>
-          </div>
-        </div>
-        <div class="modal-footer border-secondary border-opacity-25">
-          <button type="button" id="modal-btn-install-direct" class="btn btn-warning fw-bold px-4 py-2" onclick="triggerPwaInstallDirect()">
-            <i class="bi bi-download me-1"></i> Install Sekarang
-          </button>
-          <button type="button" class="btn btn-outline-light px-4 py-2" data-bs-dismiss="modal">Tutup</button>
-        </div>
-      </div>
-    </div>
-  </div>
+  </dialog>
 
   <nav class="customer-public-bottom-nav" aria-label="Navigasi utama pelanggan">
     <a href="#login-section" class="active"><i class="bi bi-box-arrow-in-right"></i><span>Masuk</span></a>
     <a href="/customer/check-billing"><i class="bi bi-receipt"></i><span>Tagihan</span></a>
     <a href="/customer/voucher"><i class="bi bi-ticket-perforated"></i><span>Voucher</span></a>
     <% if (csWaDigits) { %>
-      <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'GobesNet') + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+      <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener"><i class="bi bi-headset"></i><span>Bantuan</span></a>
     <% } else { %>
       <a href="#contact-info"><i class="bi bi-headset"></i><span>Bantuan</span></a>
     <% } %>
   </nav>
 
-  <!-- Scripts -->
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   <script>
-    // PWA Prompt Handler
-    let deferredPwaPrompt = null;
+    // Tema Terang / Redup / Gelap
+    (function initTheme() {
+      var order = ['light', 'dim', 'dark'];
+      var labels = { light: 'Terang', dim: 'Redup', dark: 'Gelap' };
+      var icons = { light: 'bi-sun', dim: 'bi-circle-half', dark: 'bi-moon-stars' };
+      var btn = document.getElementById('themeToggle');
+      var label = document.getElementById('themeLabel');
+      function apply(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        if (label) label.textContent = labels[theme];
+        if (btn) {
+          btn.querySelector('i').className = 'bi ' + icons[theme];
+          btn.setAttribute('aria-label', 'Tema ' + labels[theme] + ', tekan untuk ganti tema');
+        }
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f1e8' : theme === 'dark' ? '#0a1420' : '#16283f');
+      }
+      var current = document.documentElement.getAttribute('data-theme') || 'dim';
+      if (order.indexOf(current) < 0) current = 'dim';
+      apply(current);
+      if (btn) btn.addEventListener('click', function () {
+        current = order[(order.indexOf(current) + 1) % order.length];
+        apply(current);
+        try { localStorage.setItem('gobesnet_portal_theme', current); } catch (e) {}
+      });
+    })();
 
-    window.addEventListener('beforeinstallprompt', (e) => {
+    // Paket geser: tombol panah desktop
+    (function initPkgNav() {
+      var track = document.getElementById('pkgTrack');
+      var prev = document.getElementById('pkgPrev');
+      var next = document.getElementById('pkgNext');
+      if (!track) return;
+      function step(dir) {
+        var card = track.querySelector('.pkg-card');
+        var w = card ? card.getBoundingClientRect().width + 16 : 320;
+        track.scrollBy({ left: dir * w, behavior: 'smooth' });
+      }
+      if (prev) prev.addEventListener('click', function () { step(-1); });
+      if (next) next.addEventListener('click', function () { step(1); });
+    })();
+
+    // PWA: satu ajakan instal, kunjungan kedua, tutup diingat 30 hari
+    var deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
       deferredPwaPrompt = e;
-
       maybeShowPwaBanner();
     });
-
     function triggerPwaInstall() {
       if (deferredPwaPrompt) {
         deferredPwaPrompt.prompt();
-        deferredPwaPrompt.userChoice.then((choiceResult) => {
-          if (choiceResult.outcome === 'accepted') {
-            dismissPwaBanner();
-          }
+        deferredPwaPrompt.userChoice.then(function (choice) {
+          if (choice.outcome === 'accepted') dismissPwaBanner();
           deferredPwaPrompt = null;
         });
       } else {
-        const modalEl = document.getElementById('pwaInstallModal');
-        if (modalEl) {
-          const bsModal = new bootstrap.Modal(modalEl);
-          bsModal.show();
-        }
+        var dlg = document.getElementById('pwaInstallModal');
+        if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
       }
     }
-
     function triggerPwaInstallDirect() {
-      if (deferredPwaPrompt) {
-        deferredPwaPrompt.prompt();
-        deferredPwaPrompt.userChoice.then((choiceResult) => {
-          if (choiceResult.outcome === 'accepted') {
-            dismissPwaBanner();
-            const modalEl = document.getElementById('pwaInstallModal');
-            if (modalEl) {
-              const instance = bootstrap.Modal.getInstance(modalEl);
-              if (instance) instance.hide();
-            }
-          }
-          deferredPwaPrompt = null;
-        });
-      }
+      if (!deferredPwaPrompt) return;
+      deferredPwaPrompt.prompt();
+      deferredPwaPrompt.userChoice.then(function (choice) {
+        if (choice.outcome === 'accepted') {
+          dismissPwaBanner();
+          var dlg = document.getElementById('pwaInstallModal');
+          if (dlg && dlg.open) dlg.close();
+        }
+        deferredPwaPrompt = null;
+      });
     }
-
     function maybeShowPwaBanner() {
-      const banner = document.getElementById('pwa-install-banner');
+      var banner = document.getElementById('pwa-install-banner');
       if (!banner || !deferredPwaPrompt || document.body.classList.contains('keyboard-open')) return;
-      const visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0');
-      const dismissedUntil = Number(localStorage.getItem('gobesnet_pwa_dismissed_until') || '0');
+      var visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0');
+      var dismissedUntil = Number(localStorage.getItem('gobesnet_pwa_dismissed_until') || '0');
       if (visits >= 2 && Date.now() > dismissedUntil) banner.style.display = 'block';
     }
     function dismissPwaBanner() {
-      const banner = document.getElementById('pwa-install-banner');
+      var banner = document.getElementById('pwa-install-banner');
       if (banner) banner.style.display = 'none';
-      localStorage.setItem('gobesnet_pwa_dismissed_until', String(Date.now() + 30 * 24 * 60 * 60 * 1000));
-      localStorage.removeItem('pwa_banner_dismissed');
+      try {
+        localStorage.setItem('gobesnet_pwa_dismissed_until', String(Date.now() + 30 * 24 * 60 * 60 * 1000));
+        localStorage.removeItem('pwa_banner_dismissed');
+      } catch (e) {}
     }
-
-    window.addEventListener('appinstalled', () => {
+    window.addEventListener('appinstalled', function () {
       dismissPwaBanner();
       deferredPwaPrompt = null;
     });
-
-    // Defer service worker registration
     if ('serviceWorker' in navigator) {
-      setTimeout(() => {
-        navigator.serviceWorker.register('/sw.js', { scope: '/customer/' }).catch(() => {});
+      setTimeout(function () {
+        navigator.serviceWorker.register('/sw.js', { scope: '/customer/' }).catch(function () {});
       }, 1500);
     }
 
-    // Auto-focus input on page load if user is near top
-    window.addEventListener('load', () => {
-      if (window.scrollY < 400) {
-        const phoneInput = document.getElementById('phone');
-        if (phoneInput && !('ontouchstart' in window)) {
-          phoneInput.focus();
-        }
-      }
-    });
-
-    // Login HP-utama: ingat ID tersamar, normalisasi, keyboard, anti dobel submit
+    // Login HP utama: ingat ID tersamar, normalisasi, keyboard dinamis, anti dobel submit
     (function initCustomerLogin() {
-      const form = document.getElementById('customerLoginForm');
-      const input = document.getElementById('phone');
-      const remember = document.getElementById('rememberLoginId');
-      const forget = document.getElementById('forgetLoginId');
-      const hint = document.getElementById('rememberedLoginHint');
-      const error = document.getElementById('loginFormatError');
-      const submit = document.getElementById('loginSubmitBtn');
+      var form = document.getElementById('customerLoginForm');
+      var input = document.getElementById('phone');
+      var remember = document.getElementById('rememberLoginId');
+      var forget = document.getElementById('forgetLoginId');
+      var hint = document.getElementById('rememberedLoginHint');
+      var error = document.getElementById('loginFormatError');
+      var submit = document.getElementById('loginSubmitBtn');
       if (!form || !input) return;
-      const KEY = 'gobesnet_last_login_id';
-      const mask = (v) => v.length <= 4 ? '••••' : v.slice(0, 3) + '••••' + v.slice(-3);
-      const saved = localStorage.getItem(KEY) || '';
+      var KEY = 'gobesnet_last_login_id';
+      function mask(v) { return v.length <= 4 ? '••••' : v.slice(0, 3) + '••••' + v.slice(-3); }
+      var saved = '';
+      try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
       if (saved) {
         input.value = saved;
         forget.hidden = false;
         hint.hidden = false;
         hint.textContent = 'ID tersimpan: ' + mask(saved);
       }
-      forget.addEventListener('click', () => {
-        localStorage.removeItem(KEY);
+      forget.addEventListener('click', function () {
+        try { localStorage.removeItem(KEY); } catch (e) {}
         input.value = '';
         forget.hidden = true;
         hint.hidden = true;
         input.focus();
       });
-      const syncKeyboard = () => {
-        const v = input.value.trim();
+      function syncKeyboard() {
+        var v = input.value.trim();
         input.inputMode = /^[+\d][\d\s.()/-]*$/.test(v) ? 'tel' : 'text';
-      };
-      input.addEventListener('input', () => { error.hidden = true; syncKeyboard(); });
-      input.addEventListener('focus', () => document.body.classList.add('keyboard-open'));
-      input.addEventListener('blur', () => setTimeout(() => document.body.classList.remove('keyboard-open'), 150));
+      }
+      input.addEventListener('input', function () { error.hidden = true; syncKeyboard(); });
+      input.addEventListener('focus', function () { document.body.classList.add('keyboard-open'); });
+      input.addEventListener('blur', function () {
+        setTimeout(function () { document.body.classList.remove('keyboard-open'); }, 150);
+      });
       syncKeyboard();
-      form.addEventListener('submit', (event) => {
-        let value = input.value.trim().replace(/[\s.()/-]+/g, '');
+      form.addEventListener('submit', function (event) {
+        var value = input.value.trim().replace(/[\s.()/-]+/g, '');
         if (/^\+62\d+$/.test(value)) value = '0' + value.slice(3);
         else if (/^62\d{8,}$/.test(value)) value = '0' + value.slice(2);
         input.value = value;
@@ -1629,36 +890,19 @@
           input.focus();
           return;
         }
-        if (remember.checked) localStorage.setItem(KEY, value);
-        else localStorage.removeItem(KEY);
+        try {
+          if (remember.checked) localStorage.setItem(KEY, value);
+          else localStorage.removeItem(KEY);
+        } catch (e) {}
         submit.disabled = true;
-        submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Mengirim…';
+        submit.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengirim…';
       });
-      const visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0') + 1;
-      localStorage.setItem('gobesnet_portal_visits', String(visits));
+      try {
+        var visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0') + 1;
+        localStorage.setItem('gobesnet_portal_visits', String(visits));
+      } catch (e) {}
+      if (!('ontouchstart' in window) && window.scrollY < 400) input.focus();
     })();
-
-    // Highlight active nav item on scroll
-    const sections = document.querySelectorAll('section[id], header[id]');
-    const navLinks = document.querySelectorAll('.nav-link');
-
-    window.addEventListener('scroll', () => {
-      let current = '';
-      sections.forEach(section => {
-        const sectionTop = section.offsetTop - 100;
-        if (pageYOffset >= sectionTop) {
-          current = section.getAttribute('id');
-        }
-      });
-
-      navLinks.forEach(link => {
-        link.classList.remove('active');
-        if (link.getAttribute('href') === `#${current}`) {
-          link.classList.add('active');
-        }
-      });
-    });
   </script>
 </body>
-
 </html>
