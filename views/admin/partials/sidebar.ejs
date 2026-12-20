@@ -80,10 +80,9 @@
   document.documentElement.setAttribute('data-palette', localStorage.getItem('gobes-palette') || 'gobes');
   document.documentElement.classList.toggle('gobes-dock', localStorage.getItem('gobes-dock-v2') === '1');
   document.documentElement.classList.toggle('light-theme', t === 'light');
-  /* Cache-bust admin.css lama (penyebab Ctrl+K/tema tampil tanpa gaya sesudah update) */
-  document.querySelectorAll('link[rel="stylesheet"][href="/css/admin.css"]').forEach(function(l){
-    l.href = '/css/admin.css?v=<%= _assetVersion %>';
-  });
+  /* admin.css sudah berversi langsung di kepala tiap halaman. Dulu href diganti
+     di sini sesudah tampil: browser memuat ulang CSS dan halaman sempat blank
+     putih saat refresh. Jangan ganti href stylesheet sesudah paint lagi. */
   /* Fallback inline mode ikon: tetap bisa kembali Mode lebar walau gobes-ui.js gagal dimuat/cache lama.
      gobes-ui.js yang sehat menimpa gobesToggleDock dengan perilaku yang sama. */
   function dockOn(){ return document.documentElement.classList.contains('gobes-dock'); }
@@ -274,7 +273,7 @@
         Menu ini sedang terkunci.
       </div>
       <div style="margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--pdim);border:1px solid var(--border);color:var(--text);font-size:13px">
-        Aktivasi premium lifetime Rp250.000 sekali donasi untuk 1 device. Verifikasi manual lewat WhatsApp dengan ID instalasi dari Pengaturan Sidebar; kode sekali pakai khusus device ini.
+        Aktivasi premium lifetime Rp250.000 sekali donasi untuk 1 device. Verifikasi manual lewat WhatsApp <strong>082316968658</strong> dengan ID instalasi dari Pengaturan Sidebar; kode sekali pakai khusus device ini.
       </div>
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
         <a href="/donasi" target="_blank" class="btn btn-p" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,#f59e0b,#d97706);border:none;color:#0f172a;font-weight:800;box-shadow:0 8px 20px rgba(245,158,11,0.35);">
