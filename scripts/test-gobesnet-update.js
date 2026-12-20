@@ -315,7 +315,9 @@ async function main() {
 
   // Simulasi klik persis script halaman dengan DOM + fetch palsu.
   const vm = require('vm');
-  const scriptMatch = updateView.match(/<script>([\s\S]*?)<\/script>/);
+  // Script tema anti-blank kini di head; ambil script yang berisi tombol update.
+  const scriptMatch = [...updateView.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .find((m) => m[1].includes('gobesnetRunBtn'));
   assert(scriptMatch, 'script halaman update ada');
   const pageScript = scriptMatch[1].replace('<%= gobesnetToken %>', 'token-fixture');
   function fakeEl(id) {

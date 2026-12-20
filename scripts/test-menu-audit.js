@@ -33,7 +33,9 @@ ok('bottom nav label tidak meluber', css.includes('.bn-item span{max-width:100%'
 // Sidebar: satu sumber tema 3 mode, cache-bust, ikut tema
 ok('sidebar tanpa theme.js 2-mode', !sb.includes('/js/theme.js'));
 ok('sidebar init tema dim default', sb.includes("['light','dim','dark']") && sb.includes("t = 'dim'"));
-ok('admin.css cache-bust dinamis', sb.includes('/css/admin.css?v=<%= _assetVersion %>') && !sb.includes('20261220-audit'));
+ok('admin.css berversi di head, sidebar tidak ganti href sesudah tampil (anti blank putih)',
+  read('views/admin/dashboard.ejs').includes("/css/admin.css<%=") &&
+  !sb.includes("/css/admin.css?v=") && !sb.includes('20261220-audit'));
 ok('gobes-ui cache-bust dinamis', sb.includes('/js/gobes-ui.js?v=<%= _assetVersion %>'));
 ok('badge Kunci kelas tema', sb.includes('sb-locked-badge') && css.includes('html[data-theme="light"] .sb-locked-badge'));
 ok('modal terkunci ikut tema', sb.includes('background:var(--bg2);color:var(--text)') && !sb.includes('rgba(15,23,42,.98)'));
