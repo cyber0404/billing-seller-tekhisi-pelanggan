@@ -2573,6 +2573,7 @@ app.get(['/noc', '/display/noc'], (req, res) => {
     company: companyName,
     routers,
     settings,
+    nocApiUrl: '/api/noc/data',
     isPublicNoc: !(req.session?.isAdmin || req.session?.isCashier),
     lang: req.session?.lang || 'id'
   });
@@ -2599,16 +2600,19 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
       offline: true,
       warning: `MikroTik belum terhubung: ${err.message}`,
       timestamp: Date.now(),
-      router: { id: req.query.routerId || 'settings_json', boardName: 'MikroTik', version: '-', cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
-      traffic: { wanInterface: '-', wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, history: [] },
+      router: { id: req.query.routerId || 'settings_json', boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      traffic: { wanInterface: null, wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, wan: null, pppoe: null, hotspot: null, voucher: null, total: null, history: [] },
       interfaces: [],
+      interfacesRouter: { id: req.query.routerId || 'settings_json', name: null, role: null },
+      pppoeInterfaces: [],
+      voucherInterfaces: [],
       clients: {
-        pppoe: { active: 0, offline: 0, disabled: 0, total: 0, activePercent: 0 },
-        hotspot: { active: 0, total: 0 },
-        billing: { total: 0, active: 0, suspended: 0 }
+        pppoe: { configured: false, connected: false, available: false, active: null, offline: null, disabled: null, total: null, activePercent: null },
+        hotspot: { configured: false, connected: false, available: false, active: null, activeSessions: null, activeUsers: null, total: null, activePercent: null },
+        billing: { total: 0, active: 0, suspended: 0, available: false }
       },
-      acs: { total: 0, online: 0, critical: 0, servers: [] },
-      security: { blockedCount: 0 }
+      acs: { total: 0, online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: false, servers: [] },
+      security: { blockedCount: 0, available: false }
     });
   }
 });
@@ -2629,7 +2633,18 @@ app.post('/api/noc/ai-voice/ask', express.json(), async (req, res) => {
     try {
       const liveData = await nocService.getNocData('settings_json');
       if (liveData) {
-        nocContext = `[DATA REAL-TIME NOC SERVER SAAT INI: Router=${liveData.router?.boardName || 'MikroTik'}, CPU=${liveData.router?.cpuLoad || 0}%, Suhu=${liveData.router?.temperature || 0}°C, Voltase=${liveData.router?.voltage || 0}V, Uptime=${liveData.router?.uptime || '-'}, Trafik_WAN=${liveData.traffic?.wanRxMbps || 0} Mbps Download / ${liveData.traffic?.wanTxMbps || 0} Mbps Upload (${liveData.traffic?.wanInterface || 'ISP'}), PPPoE_Aktif=${liveData.clients?.pppoe?.active || 0} dari total ${liveData.clients?.pppoe?.total || 0} (${liveData.clients?.pppoe?.offline || 0} offline), Hotspot_Aktif=${liveData.clients?.hotspot?.active || 0} sesi, ONT_TR069=${liveData.acs?.online || 0} online dari total ${liveData.acs?.total || 0} (${liveData.acs?.critical || 0} redaman kritis >= -27dBm), Pelanggan_Billing=${liveData.clients?.billing?.active || 0} aktif / ${liveData.clients?.billing?.suspended || 0} terisolir]. Jawablah secara singkat, padat, ramah, dan to the point untuk dibacakan oleh suara asisten NOC.`;
+        // Angka yang belum terbaca disebut belum terbaca, bukan 0; PPPoE
+        // dan Voucher disebut dengan routernya masing-masing.
+        const num = (v, suffix = '') => (v === null || v === undefined ? 'belum terbaca' : `${v}${suffix}`);
+        const wan = liveData.traffic?.wan;
+        const pppoe = liveData.clients?.pppoe || {};
+        const hotspot = liveData.clients?.hotspot || {};
+        const acs = liveData.acs || {};
+        const acsText = acs.pending ? 'ACS TR-069 masih memuat'
+          : acs.configured === false ? 'ACS TR-069 belum dikonfigurasi'
+          : acs.available === false ? 'ACS TR-069 belum terhubung'
+          : `ONT TR-069 ${acs.online || 0} online dari total ${acs.total || 0} (${acs.critical || 0} redaman kritis <= -27 dBm${acs.rxUnknown ? `, ${acs.rxUnknown} redaman belum terbaca` : ''})`;
+        nocContext = `[DATA REAL-TIME NOC SAAT INI: Router_Terpilih=${liveData.router?.name || liveData.router?.boardName || 'MikroTik'}, CPU=${liveData.router?.resourceAvailable ? num(liveData.router?.cpuLoad, '%') : 'belum terbaca'}, Suhu=${num(liveData.router?.temperature, '°C')}, Voltase=${num(liveData.router?.voltage, 'V')}, Uptime=${liveData.router?.resourceAvailable ? (liveData.router?.uptime || '-') : 'belum terbaca'}, Trafik_WAN_MikroTik_PPPoE=${wan && wan.rateKnown ? `${wan.rxMbps} Mbps Download / ${wan.txMbps} Mbps Upload (${wan.interface})` : 'belum terbaca'}, PPPoE (${pppoe.routerName || 'MikroTik PPPoE'})=${num(pppoe.active)} aktif dari total ${num(pppoe.total)} (${num(pppoe.offline)} offline), Voucher (${hotspot.routerName || 'MikroTik Voucher'})=${hotspot.configured === false ? 'belum terkonfigurasi' : `${num(hotspot.activeSessions)} sesi aktif, ${num(hotspot.activeUsers)} user online`}, ${acsText}, Pelanggan_Billing=${liveData.clients?.billing?.available === false ? 'belum terbaca' : `${liveData.clients?.billing?.active || 0} aktif / ${liveData.clients?.billing?.suspended || 0} terisolir`}${liveData.warning ? `, Peringatan=${liveData.warning}` : ''}]. Jawablah secara singkat, padat, ramah, dan to the point untuk dibacakan oleh suara asisten NOC.`;
       }
     } catch (_) {}
 
