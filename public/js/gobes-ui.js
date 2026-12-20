@@ -42,7 +42,7 @@ function injectPaletteStyle(){
  document.head.appendChild(st);
 }
 function cleanIcon(c){var m=String(c||'').match(/\bbi-[a-z0-9-]+\b/i);return 'bi '+(m?m[0]:'bi-grid');}
-function menuItems(){var seen={},out=[];document.querySelectorAll('.sb-item[href]').forEach(function(a){var span=a.querySelector('span');var label=((span?span.textContent:a.textContent)||'').replace(/\s+/g,' ').trim();var href=a.getAttribute('href');if(!label||!href||href==='#'||seen[href+'|'+label])return;seen[href+'|'+label]=1;out.push({label:label,href:href,icon:cleanIcon((a.querySelector('i')||{}).className)});});
+function menuItems(){var seen={},out=[];document.querySelectorAll('.sb-item[href]').forEach(function(a){var span=a.querySelector('span');var label=((span?span.textContent:a.textContent)||'').replace(/\s+/g,' ').trim();var href=a.getAttribute('href');if(!label||!href||href==='#'||a.classList.contains('locked')||a.classList.contains('logout')||/logout/i.test(href)||seen[href+'|'+label])return;seen[href+'|'+label]=1;out.push({label:label,href:href,icon:cleanIcon((a.querySelector('i')||{}).className)});});
  out.push({label:'Ganti tema Terang / Redup / Gelap',action:function(){window.toggleAppTheme()},icon:'bi bi-palette'});
  out.push({label:'Sidebar dock / lebar',action:function(){window.gobesToggleDock()},icon:'bi bi-layout-sidebar'});
  PALETTES.forEach(function(p){out.push({label:'Palet '+p[1],action:function(){applyPalette(p[0])},icon:'bi bi-droplet-fill'});});return out;}
