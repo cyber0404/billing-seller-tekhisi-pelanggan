@@ -4424,6 +4424,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     if (newSettings.qris_static_enabled === 'true') newSettings.qris_static_enabled = true;
     else if (newSettings.qris_static_enabled === 'false') newSettings.qris_static_enabled = false;
     if (newSettings.donation_qris_enabled === 'true') newSettings.donation_qris_enabled = true;
+    else if (newSettings.donation_qris_enabled === 'disabled') newSettings.donation_qris_enabled = 'disabled';
     else if (newSettings.donation_qris_enabled === 'false') newSettings.donation_qris_enabled = false;
     
     if (newSettings.tripay_enabled === 'true') newSettings.tripay_enabled = true;
