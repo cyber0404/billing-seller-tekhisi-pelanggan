@@ -1,8 +1,8 @@
 // Service worker portal pelanggan.
 // KEAMANAN: halaman pribadi /customer/* dan URL bertoken TIDAK PERNAH di-cache,
 // agar data pelanggan tidak tertinggal di perangkat bersama sesudah logout.
-const CACHE_NAME = 'customer-pwa-v3';
-const PRECACHE_URLS = ['/css/style.css', '/img/pwa-icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'customer-pwa-v4-gn20261220';
+const PRECACHE_URLS = ['/css/style.css', '/manifest.webmanifest', '/img/logo-gn.png?v=gn20261220', '/img/logo.png?v=gn20261220', '/img/pwa-192.png', '/img/pwa-512.png', '/img/pwa-icon.svg'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
