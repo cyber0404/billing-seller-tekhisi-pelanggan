@@ -18,6 +18,7 @@ const mikrotikService = require('./services/mikrotikService');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { scheduleAutoBackup } = require('./services/backupService');
 const uniqueCodeService = require('./services/uniqueCodeService');
+const sidebarMenuSvc = require('./services/sidebarMenuService');
 
 // Prefer IPv4 to avoid AggregateError (IPv6 timeouts) on some servers
 if (dns.setDefaultResultOrder) {
@@ -2486,7 +2487,24 @@ app.get('/app/connect', (req, res) => {
 
 // Mount Public & Kiosk NOC Wallboard Display (Read-Only)
 const nocService = require('./services/nocService');
+// Menu premium terkunci (instalasi baru) menutup wallboard/API-nya juga,
+// bukan hanya menyembunyikan menu. Instalasi lama yang menunya tampil
+// tidak berubah: wallboard publik/TV tetap jalan seperti sebelumnya.
+function premiumMenuVisible(menuKey) {
+  try { return sidebarMenuSvc.isMenuStateVisible(menuKey); } catch (_) { return false; }
+}
+function rejectLockedPremium(req, res, menuKey, label) {
+  if (premiumMenuVisible(menuKey)) return false;
+  const message = `Menu premium "${label}" terkunci. Aktivasi dengan donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} untuk password aktivasi.`;
+  if (String(req.path || '').startsWith('/api/') || String(req.path || '').endsWith('/data')) {
+    res.status(403).json({ ok: false, success: false, locked: true, error: message });
+  } else {
+    res.status(403).send(message);
+  }
+  return true;
+}
 app.get(['/noc', '/display/noc'], (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   // Halaman wallboard harus selalu 200 walaupun MikroTik/DB belum siap;
   // status offline ditampilkan oleh data endpoint, bukan HTTP 500.
   let settings = {};
@@ -2514,6 +2532,7 @@ app.get(['/noc', '/display/noc'], (req, res) => {
 });
 
 app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -2552,6 +2571,7 @@ const telegramAi = require('./services/telegramAiService');
 const voiceTts = require('./services/voiceTtsService');
 
 app.post('/api/noc/ai-voice/ask', express.json(), async (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   try {
     const rawQuestion = String(req.body.message || '').trim();
     if (!rawQuestion) {
@@ -2592,6 +2612,7 @@ app.post('/api/noc/ai-voice/ask', express.json(), async (req, res) => {
 });
 
 app.get('/api/noc/ai-voice/tts', async (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   try {
     const text = String(req.query.text || '').trim();
     if (!text) return res.status(400).send('Teks kosong');
@@ -2655,6 +2676,7 @@ function requireVoiceApiAuth(req, res, next) {
 }
 
 app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], requireVoiceApiAuth, express.json(), async (req, res) => {
+  if (rejectLockedPremium(req, res, 'voice_assistant', 'Voice AI')) return;
   try {
     const rawQuestion = String(req.body.message || '').trim();
     if (!rawQuestion) {
@@ -2687,6 +2709,7 @@ app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], require
 });
 
 app.get(['/api/voice-assistant/tts', '/admin/api/voice-assistant/tts'], requireVoiceApiAuth, async (req, res) => {
+  if (rejectLockedPremium(req, res, 'voice_assistant', 'Voice AI')) return;
   try {
     const text = String(req.query.text || '').trim();
     if (!text) {
