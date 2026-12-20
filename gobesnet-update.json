@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.20.0244",
-  "notes": "Audit menu tema dock HP avatar APK",
+  "version": "2026.12.20.0249",
+  "notes": "Perbaikan tombol Update GobesNet konfirmasi dalam halaman",
   "files": [
     {
       "path": "app-customer.js",
@@ -94,8 +94,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "9a3309921ae7508cd0caa5e2aca695460d31a7e3fa9e7af2662ea53d2aba5e20",
-      "size": 5816
+      "sha256": "7176c380853903ec47ba4a2d5ecc1ea284c0a318ce4f4ef559ab9894b8267117",
+      "size": 7456
     },
     {
       "path": "views/admin/customers.ejs",
