@@ -110,6 +110,83 @@ ok('app merchant donasi benar', app.includes('merchantName: merchant.merchantNam
 ok('QRIS pelanggan tetap settings sendiri', app.includes('settings?.qris_static_payload'));
 ok('donasi tidak memakai payload pelanggan', !/donation_qris_payload[^\n]*qris_static/.test(app));
 
+/* WA verifikasi donasi seragam 082316968658 di semua halaman:
+   tidak boleh tertimpa feature_contact_phone/company_phone instalasi lain */
+const svcWa = read('services/sidebarMenuService.js');
+ok('WA donasi konstanta Imam', svcWa.includes("const FEATURE_CONTACT_PHONE = '082316968658'"));
+ok('WA donasi tidak membaca settings perusahaan',
+  !/getFeatureContactPhone\(\) \{[\s\S]{0,400}getSetting\('(?:feature_contact_phone|company_phone)'/.test(svcWa));
+for (const [name, rel] of [
+  ['donasi', 'views/donate.ejs'],
+  ['sidebar settings', 'views/admin/sidebar_settings.ejs'],
+  ['settings admin', 'views/admin/settings.ejs'],
+  ['modal menu terkunci', 'views/admin/partials/sidebar.ejs'],
+  ['app pesan donasi', 'app-customer.js']
+]) {
+  const s = read(rel);
+  ok('WA verifikasi donasi tampil seragam: ' + name,
+    s.includes('082316968658') || s.includes('featureContactPhone'));
+}
+ok('modal terkunci nomor eksplisit', read('views/admin/partials/sidebar.ejs').includes('WhatsApp <strong>082316968658</strong>'));
+ok('settings admin nomor eksplisit', settingsView.includes('verifikasi manual lewat WhatsApp <strong>082316968658</strong>'));
+ok('donasi tanpa nomor WA verifikasi lain',
+  ![...donate.matchAll(/WhatsApp\s+(?:<[^>]+>)?(0\d{9,14})/g)].some((m) => m[1] !== '082316968658'));
+
+/* QRIS donasi vs QRIS pembayaran WiFi: BEDA, jangan tertukar */
+{
+  const customerPayload = '00020101021126570011ID.DANA.WWW011893600915300000000002090000000000303UMI51440014ID.CO.QRIS.WWW0215ID10200000000000303UMI5204737253033605802ID5912TOKO WIFI KU6011Kab. Contoh6105462616304AAAA';
+  const swapped = resolveDonationQrisConfig({
+    donation_qris_enabled: true,
+    donation_qris_payload: customerPayload,
+    qris_static_payload: customerPayload
+  });
+  ok('payload pelanggan tertukar ke donasi ditolak, pakai bawaan Imam',
+    swapped.source === 'builtin' && swapped.payload === DONATION_QRIS.payload && swapped.nmid === 'ID1020048396748');
+  const swappedUrl = resolveDonationQrisConfig({
+    donation_qris_qr_url: 'https://example.invalid/qris-wifi.png',
+    qris_static_qr_url: 'https://example.invalid/qris-wifi.png'
+  });
+  ok('URL QR pelanggan tertukar ke donasi ditolak, pakai bawaan Imam',
+    swappedUrl.source === 'builtin' && swappedUrl.payload === DONATION_QRIS.payload);
+  const distinct = resolveDonationQrisConfig({
+    donation_qris_enabled: true, qris_static_payload: customerPayload
+  });
+  ok('payload pelanggan beda tidak mengubah donasi bawaan',
+    distinct.payload === DONATION_QRIS.payload && distinct.merchantName === 'Mutiara Computer System');
+  ok('payload donasi bukan payload pelanggan contoh', DONATION_QRIS.payload !== customerPayload);
+  ok('NMID donasi tidak ada di payload pelanggan contoh', !customerPayload.includes(DONATION_QRIS.nmid));
+
+  const staticStart = app.indexOf("app.get('/qris/static.jpg'");
+  const donasiStart = app.indexOf("app.get('/donasi/qris.jpg'");
+  ok('endpoint pembayaran dan donasi terpisah', staticStart >= 0 && donasiStart > staticStart);
+  const staticRoute = app.slice(staticStart, app.indexOf("app.get('/broadcast'", staticStart));
+  const donasiRoute = app.slice(donasiStart, app.indexOf('// Helper: Ensure unique nominal', donasiStart));
+  ok('jalur pembayaran WiFi hanya qris_static_payload', staticRoute.includes('settings?.qris_static_payload'));
+  ok('jalur pembayaran WiFi tanpa batas minimum donasi', !staticRoute.includes('DONATION_QRIS'));
+  ok('jalur pembayaran WiFi tanpa payload/NMID donasi',
+    !staticRoute.includes('donationQris') && !staticRoute.includes('ID1020048396748'));
+  ok('jalur donasi hanya config donasi', donasiRoute.includes('getDonationQrisConfig(settings)') && donasiRoute.includes('cfg.payload'));
+  ok('jalur donasi tanpa qris_static pelanggan', !donasiRoute.includes('qris_static'));
+  ok('label kartu donasi jelas', donasiRoute.includes("amountLabel: 'TOTAL DONASI PREMIUM LIFETIME'"));
+
+  ok('label settings pembayaran WiFi bukan donasi',
+    settingsView.includes('QRIS Pembayaran WiFi Pelanggan') && settingsView.includes('bukan QRIS donasi'));
+  ok('label settings donasi bukan pembayaran WiFi',
+    settingsView.includes('QRIS Donasi Aktivasi Premium') && settingsView.includes('bukan pembayaran WiFi'));
+  ok('field settings donasi dan pelanggan beda nama',
+    settingsView.includes('name="donation_qris_payload"') && settingsView.includes('name="qris_static_payload"') &&
+    settingsView.includes('name="donation_qris_qr_url"') && settingsView.includes('name="qris_static_qr_url"'));
+  ok('halaman donasi label bukan pembayaran WiFi', donate.includes('Scan QRIS Donasi Aktivasi') && donate.includes('bukan pembayaran WiFi'));
+  const qrisStaticView = read('views/qris_static.ejs');
+  ok('halaman pembayaran label QRIS Pembayaran WiFi', qrisStaticView.includes('QRIS Pembayaran WiFi'));
+  ok('halaman pembayaran tanpa merchant/NMID donasi',
+    !qrisStaticView.includes('Mutiara Computer System') && !qrisStaticView.includes('ID1020048396748'));
+  for (const rel of ['routes/customerPortal.js', 'routes/customerAPI.js', 'services/paymentService.js']) {
+    const s = read(rel);
+    ok(rel + ' tanpa payload/NMID donasi', !s.includes('ID1020048396748') && !s.includes('donationQris'));
+  }
+}
+
 /* Permanen update: config, gambar, tes ini ikut manifest */
 const upd = read('services/gobesnetUpdateService.js');
 for (const rel of ['config/donationQris.js', 'public/img/qris-donasi-gobesnet.jpg', 'scripts/test-donation-qris.js'])

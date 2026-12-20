@@ -181,7 +181,7 @@ if (!nodeModules) {
     process.exit(0);`;
 
   // A) Instalasi baru: premium terkunci, inti tampil.
-  const fresh = makeFixture({});
+  const fresh = makeFixture({ settings: { feature_contact_phone: '081111111111', company_phone: '082222222222' } });
   let r = runFixture(fresh, probe);
   ok('fixture baru: profil new', r.profile === 'new');
   for (const k of EXPECTED_PREMIUM) ok('fixture baru premium terkunci: ' + k, r.states[k] === 'locked');
@@ -192,6 +192,7 @@ if (!nodeModules) {
   ok('fixture baru OLT ditolak terkunci', r.olts.allowed === false && r.olts.reason === 'locked');
   ok('fixture baru info lifetime 250000', r.info.donationMinimumIdr === 250000 && r.info.plan === 'lifetime' && r.info.activated === false);
   ok('fixture baru ID instalasi unik tampil', /^GBN(-[A-F0-9]{4}){8}$/.test(r.info.installId));
+  ok('WA verifikasi donasi seragam Imam walau settings beda', r.info.contactPhone === '082316968658');
   const freshInstallId = r.info.installId;
 
   // B) Kode device lain/salah ditolak, kode device ini sekali pakai.
