@@ -101,7 +101,8 @@ if ! curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 \
 fi
 
 # 2) Validasi manifest + buat daftar unduh (path ter-encode untuk URL).
-#    package.json beda = berhenti jelas, jangan pasang sebagian.
+#    package.json beda metadata/rentang versi boleh; dependensi runtime
+#    baru yang belum ada di server = berhenti jelas, jangan pasang sebagian.
 if ! python3 - "$TMP_DIR/gobesnet-update.json" "$TMP_DIR/files.tsv" <<'PY'
 import hashlib, json, pathlib, re, sys
 from urllib.parse import quote
@@ -154,16 +155,35 @@ for entry in files:
         print(f"ukuran tidak valid: {p}", file=sys.stderr); sys.exit(1)
     rows.append((p, sha, str(size)))
 pkg = manifest.get("packageJson")
-if pkg:
+compat = manifest.get("packageCompatibility") or {}
+if pkg or compat:
     local = pathlib.Path("package.json")
     if local.is_symlink() or not local.exists():
         print("package.json server tidak ditemukan/symlink", file=sys.stderr); sys.exit(1)
-    data = local.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    if hashlib.sha256(data).hexdigest() != pkg.get("sha256"):
-        print("package.json di GitHub berbeda dari server (dependensi berubah). "
-              "Branding berhenti: salin package.json + package-lock.json baru, "
-              "npm install --omit=dev, pm2 restart billing-rtrw, lalu jalankan lagi.",
-              file=sys.stderr); sys.exit(1)
+    raw = local.read_bytes()
+    data = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    accepted = set(compat.get("acceptedPackageJsonSha256") or [])
+    if pkg and pkg.get("sha256"):
+        accepted.add(pkg["sha256"])
+    if hashlib.sha256(data).hexdigest() not in accepted:
+        # Beda dari semua baseline dikenal: bandingkan semantik daftar
+        # dependensi runtime manifest dengan package.json server.
+        try:
+            local_pkg = json.loads(data.decode("utf-8"))
+        except Exception as e:
+            print(f"package.json server bukan JSON valid: {e}", file=sys.stderr); sys.exit(1)
+        local_deps = set((local_pkg.get("dependencies") or {}).keys())
+        required = set(compat.get("dependencyNames") or [])
+        missing = sorted(required - local_deps)
+        if missing:
+            print("package.json di GitHub menambah dependensi baru (" +
+                  ", ".join(missing) + ") yang belum ada di server. "
+                  "Branding berhenti: salin package.json + package-lock.json baru, "
+                  "npm install --omit=dev, pm2 restart billing-rtrw, lalu jalankan lagi.",
+                  file=sys.stderr); sys.exit(1)
+        if not required:
+            print("package.json server beda dan manifest tanpa data kompatibilitas. "
+                  "Branding berhenti demi keamanan.", file=sys.stderr); sys.exit(1)
 # Script ini + manifest dipasang paling akhir.
 order = {"gobesnet-branding.sh": 1, "gobesnet-update.json": 2}
 rows.sort(key=lambda r: order.get(r[0], 0))
