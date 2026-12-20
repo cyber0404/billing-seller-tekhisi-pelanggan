@@ -10,7 +10,8 @@ ok(read('services/oltService.js').includes("community: '••••••'"),'c
 ok(read('views/admin/olts.ejs').includes('readJsonSafe'),'test OLT anti HTML');
 ok(!read('views/admin/olts.ejs').includes('oidCommunity.innerText = cfg.community'),'community OLT tidak tampil');
 const upd=read('services/gobesnetUpdateService.js'),br=read('gobesnet-branding.sh'),man=JSON.parse(read('gobesnet-update.json'));
-const files=[...upd.matchAll(/^  '([^']+)',?$/gm)].map(m=>m[1]).filter(f=>f.includes('/')||/\.(js|sh|json)$/.test(f));
+const permBlock=upd.slice(upd.indexOf('const PERMANENT_FILES'),upd.indexOf('];',upd.indexOf('const PERMANENT_FILES')));
+const files=[...permBlock.matchAll(/^  '([^']+)',?$/gm)].map(m=>m[1]);
 for(const f of files){ok(br.includes('"'+f+'"'),'branding permanen '+f);ok(man.files.some(x=>x.path===f),'manifest permanen '+f)}
 console.log('SEMUA LULUS:',n,'pemeriksaan audit putaran 2');
 // pemeriksaan tambahan disisipkan sebelum ringkasan tidak dipakai; lihat test-audit-round3

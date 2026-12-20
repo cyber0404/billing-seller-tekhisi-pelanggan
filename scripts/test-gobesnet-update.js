@@ -52,7 +52,7 @@ async function main() {
   write(remote, 'gobesnet-update.json', JSON.stringify(manifest));
 
   const server = http.createServer((req, res) => {
-    const rel = decodeURIComponent(req.url.slice(1));
+    const rel = decodeURIComponent(req.url.split('?')[0].slice(1));
     const p = path.join(remote, rel);
     if (!p.startsWith(remote) || !fs.existsSync(p)) { res.writeHead(404); return res.end('no'); }
     res.end(fs.readFileSync(p));
@@ -96,6 +96,41 @@ async function main() {
     failed = false;
     try { await svc.checkForUpdate({ rootDir: root, rawBase }); } catch (_) { failed = true; }
     ok('manifest menyentuh settings.json ditolak', failed);
+
+    // Regresi gagal cek live: manifest berisi file kode BARU yang belum
+    // dikenal allowlist versi lama harus tetap lolos cek.
+    ok('file kode baru sah diterima', svc.isSafeManifestPath('services/fiturBaru.js') &&
+      svc.isSafeManifestPath('views/admin/halamanBaru.ejs') &&
+      svc.isSafeManifestPath('app-customer.js'));
+    ok('path data/rahasia tetap ditolak', !svc.isSafeManifestPath('database/billing.db') &&
+      !svc.isSafeManifestPath('.env') && !svc.isSafeManifestPath('public/uploads/foto.jpg') &&
+      !svc.isSafeManifestPath('../settings.json') && !svc.isSafeManifestPath('package.json'));
+    const newFeature = '// fitur baru\nmodule.exports = 3;\n';
+    write(remote, 'services/fiturBaru.js', newFeature);
+    manifest.files = [
+      { path: 'services/fiturBaru.js', sha256: svc.sha256(Buffer.from(newFeature)), size: Buffer.byteLength(newFeature) },
+      { path: 'gobesnet-update.json' }
+    ];
+    write(remote, 'gobesnet-update.json', JSON.stringify(manifest));
+    const checkNew = await svc.checkForUpdate({ rootDir: root, rawBase });
+    ok('cek manifest file baru tidak gagal', checkNew.needsUpdate &&
+      checkNew.changedFiles.includes('services/fiturBaru.js'));
+
+    // Mirror fallback: sumber pertama 404, sumber kedua berhasil.
+    let mirrorCalls = 0;
+    const mirrorFetch = async (url) => {
+      mirrorCalls++;
+      if (url.startsWith('http://mirror-gagal')) {
+        return { ok: false, status: 404, arrayBuffer: async () => Buffer.from('no') };
+      }
+      return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify(manifest)) };
+    };
+    const checkMirror = await svc.checkForUpdate({
+      rootDir: root, fetchImpl: mirrorFetch,
+      rawBases: ['http://mirror-gagal', 'http://mirror-ok']
+    });
+    ok('cek update fallback mirror berhasil', checkMirror.ok && mirrorCalls >= 2 &&
+      checkMirror.rawBase === 'http://mirror-ok');
     ok('settings tetap utuh', fs.readFileSync(path.join(root, 'settings.json'), 'utf8') === '{"rahasia":true}');
 
     // Syntax rusak: node --check menolak, rollback.
