@@ -1772,24 +1772,21 @@ const fetchSystemMetrics = async (session, brandKey, stats, oltOrId, profile) =>
       const seconds = 0.8;
       const wrap64 = BigInt(1) << BigInt(64);
 
-      if (first.rx != null && second.rx != null) {
-        let delta = second.rx - first.rx;
+      // Rate hanya dari delta counter yang benar-benar terbaca dua kali.
+      // Counter mentah bukan rate; delta mustahil (reset counter) = null.
+      const rateOf = (a, b) => {
+        if (a == null || b == null) return null;
+        let delta = b - a;
         if (delta < BigInt(0)) delta = delta + wrap64;
         const rate = Number(delta) / seconds;
-        stats.uplink_rx = Number.isFinite(rate) ? Math.max(0, Math.round(rate)) : 0;
-      }
-      if (first.tx != null && second.tx != null) {
-        let delta = second.tx - first.tx;
-        if (delta < BigInt(0)) delta = delta + wrap64;
-        const rate = Number(delta) / seconds;
-        stats.uplink_tx = Number.isFinite(rate) ? Math.max(0, Math.round(rate)) : 0;
-      }
-    } else {
-      const rxN = bufferToInt(rx);
-      const txN = bufferToInt(tx);
-      if (rxN != null) stats.uplink_rx = rxN;
-      if (txN != null) stats.uplink_tx = txN;
+        return Number.isFinite(rate) && rate >= 0 && rate <= 12.5e9
+          ? Math.round(rate) : null;
+      };
+      stats.uplink_rx = rateOf(first.rx, second.rx);
+      stats.uplink_tx = rateOf(first.tx, second.tx);
     }
+    // Tanpa interface uplink yang teridentifikasi, traffic tidak terukur:
+    // biarkan null (UI: "tidak terbaca dari OLT"), bukan 0 B/s palsu.
 
     if (stats.cpu === 'N/A') {
       const hrCpu = await getHrCpuPercent(session);
@@ -2123,6 +2120,26 @@ async function limitConcurrency(tasks, limit) {
   return Promise.all(results);
 }
 
+// Definisi sinyal optik yang dipakai konsisten dashboard/OLT/NOC:
+// Sinyal Lemah (warning) = Rx <= -25 dBm; Kritis (alarm NOC) = Rx <= -27 dBm
+// (subset sinyal lemah). Rx di luar rentang masuk akal (-50, 0) = tidak
+// terbaca, bukan lemah dan bukan sehat.
+const WEAK_RX_THRESHOLD_DBM = -25;
+const CRITICAL_RX_THRESHOLD_DBM = -27;
+const isWeakRx = (rx) => {
+  const n = typeof rx === 'number' ? rx : parseFloat(rx);
+  return Number.isFinite(n) && n > -50 && n < 0 && n <= WEAK_RX_THRESHOLD_DBM;
+};
+const countWeakRx = (values) => {
+  const known = (values || []).filter((v) => {
+    const n = typeof v === 'number' ? v : parseFloat(v);
+    return Number.isFinite(n) && n > -50 && n < 0;
+  });
+  // Tidak ada Rx yang terbaca = jumlah lemah tidak diketahui (null),
+  // jangan tampilkan 0 seolah semua sinyal sehat.
+  return known.length ? known.filter(isWeakRx).length : null;
+};
+
 const statsCache = new Map();
 const pendingPromises = new Map();
 statsCacheClearer = (id) => {
@@ -2147,17 +2164,18 @@ function annotateStats(data, timestamp, stale, fromCache) {
   };
 }
 
-async function getOltStats(id, full = false) {
+async function getOltStats(id, full = false, opts = {}) {
   const cacheKey = `${id}:${full}`;
   const now = Date.now();
   const cached = statsCache.get(cacheKey);
   const cacheDuration = full ? 120000 : 10000; // 120s cache for full table, 10s for summary
   const generation = statsGeneration(id);
 
-  if (cached && (now - cached.timestamp < cacheDuration)) {
+  const forceRefresh = Boolean(opts && opts.forceRefresh);
+  if (!forceRefresh && cached && (now - cached.timestamp < cacheDuration)) {
     return annotateStats(cached.data, cached.timestamp, false, true);
   }
-  if (cached && !pendingPromises.has(cacheKey)) {
+  if (!forceRefresh && cached && !pendingPromises.has(cacheKey)) {
     // Stale-while-revalidate: tampilkan data terakhir seketika, refresh di latar.
     // Hasil latar hanya disimpan bila tidak ada mutasi (invalidasi) di tengah.
     const bg = (async () => {
@@ -2171,7 +2189,7 @@ async function getOltStats(id, full = false) {
     pendingPromises.set(cacheKey, bg);
     return annotateStats(cached.data, cached.timestamp, true, true);
   }
-  if (cached) return annotateStats(cached.data, cached.timestamp, true, true);
+  if (!forceRefresh && cached) return annotateStats(cached.data, cached.timestamp, true, true);
 
   if (pendingPromises.has(cacheKey)) {
     logger.info(`[oltService] Coalescing concurrent stats request for OLT ${id} (full: ${full})`);
@@ -2283,13 +2301,16 @@ async function getOltStatsInternal(id, full = false) {
     onus_total:  0,
     onus_online: 0,
     onus_offline: 0,
-    onus_weak:   0,
+    onus_weak:   null, // diisi hanya bila Rx benar-benar terbaca
+    weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
     onus:        [],
     unauth_onus: [],
     cards:       [],
     voltage:     'N/A',
-    uplink_rx:   0,
-    uplink_tx:   0,
+    // null = traffic belum/tidak terukur dari OLT; 0 hanya bila counter
+    // benar-benar terbaca dan delta-nya 0.
+    uplink_rx:   null,
+    uplink_tx:   null,
     // Hasil auto-detect identitas SNMP (null = belum/tidak diketahui)
     detected_brand: null,
     detected_pon_type: null,
@@ -2378,10 +2399,7 @@ async function getOltStatsInternal(id, full = false) {
               stats.onus_total = telnetData.length;
               stats.onus_online = telnetData.filter(r => isOnlineStatus(r.status)).length;
               stats.onus_offline = stats.onus_total - stats.onus_online;
-              stats.onus_weak = telnetData.filter(r => {
-                const rxVal = parseFloat(r.rxPower || r.rx);
-                return Number.isFinite(rxVal) && rxVal < -27;
-              }).length;
+              stats.onus_weak = countWeakRx(telnetData.map(r => r.rxPower || r.rx));
 
               if (full) {
                 stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
@@ -2424,10 +2442,7 @@ async function getOltStatsInternal(id, full = false) {
               stats.onus_total = telnetData.length;
               stats.onus_online = telnetData.filter(r => isOnlineStatus(r.status)).length;
               stats.onus_offline = stats.onus_total - stats.onus_online;
-              stats.onus_weak = telnetData.filter(r => {
-                const rxVal = parseFloat(r.rxPower || r.rx);
-                return Number.isFinite(rxVal) && rxVal < -27;
-              }).length;
+              stats.onus_weak = countWeakRx(telnetData.map(r => r.rxPower || r.rx));
 
               if (full) {
                 stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
@@ -2475,6 +2490,7 @@ async function getOltStatsInternal(id, full = false) {
           stats.onus_online  = Object.values(onlineMap).reduce((s, v) => s + (bufferToInt(v) || 0), 0);
           stats.onus_total   = Object.values(totalMap).reduce((s, v) => s + (bufferToInt(v) || 0), 0);
           stats.onus_offline = Math.max(0, stats.onus_total - stats.onus_online);
+          stats.onus_weak = null; // mode counter tidak membaca Rx per ONU
 
           await systemMetricsPromise;
           safeResolve(stats);
@@ -2678,7 +2694,7 @@ async function getOltStatsInternal(id, full = false) {
         stats.onus_total = allIndices.size;
         
         const onus = [];
-        let weakCount = 0;
+        const rxValues = [];
 
         for (const idx of allIndices) {
           const record = buildOnuRecord({
@@ -2699,11 +2715,11 @@ async function getOltStatsInternal(id, full = false) {
 
           if (record.online) stats.onus_online++;
           else stats.onus_offline++;
-          if (record.rx_dbm != null && record.rx_dbm < -27) weakCount++;
+          if (record.rx_dbm != null) rxValues.push(record.rx_dbm);
           if (full) onus.push(record);
         }
 
-        stats.onus_weak = weakCount;
+        stats.onus_weak = full ? countWeakRx(rxValues) : null; // summary tidak walk Rx
         stats.onus = enrichOnusWithCustomerData(onus.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))));
         safeResolve(stats);
       } catch (err) {
@@ -3279,7 +3295,7 @@ async function configureOnuWanInternal(oltId, data) {
    return await telnetLoginAndRun(olt.host, olt.web_user, olt.web_password, cmds, telnetOptsFromOlt(olt));
  }
  
- async function getAllOltsStats(full = false) {
+ async function getAllOltsStats(full = false, opts = {}) {
    const olts = getActiveOlts();
    if (!olts || olts.length === 0) {
      return {
@@ -3287,7 +3303,8 @@ async function configureOnuWanInternal(oltId, data) {
        onus_total: 0,
        onus_online: 0,
        onus_offline: 0,
-       onus_weak: 0,
+       onus_weak: null,
+       weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
        onus: [],
        unauth_onus: [],
        olts_summary: [],
@@ -3297,14 +3314,15 @@ async function configureOnuWanInternal(oltId, data) {
      };
    }
 
-   const results = await Promise.all(olts.map(o => getOltStats(o.id, full)));
+   const results = await Promise.all(olts.map(o => getOltStats(o.id, full, opts)));
 
    let onus_total = 0;
    let onus_online = 0;
    let onus_offline = 0;
    let onus_weak = 0;
-   let uplink_rx = 0;
-   let uplink_tx = 0;
+   let weakKnown = true;
+   let uplink_rx = null;
+   let uplink_tx = null;
    const allOnus = [];
    const allUnauth = [];
    const olts_summary = [];
@@ -3327,7 +3345,7 @@ async function configureOnuWanInternal(oltId, data) {
          id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, brand: oltInfo.brand,
          status: 'Offline', onus_total: null, onus_online: null, onus_offline: null,
          onus_weak: null, temp: null, cpu: null, ram: null, uptime: null,
-         uplink_rx: 0, uplink_tx: 0, error: message,
+         uplink_rx: null, uplink_tx: null, error: message,
          cached_at: null, cache_age_ms: null, stale: false
        });
        continue;
@@ -3340,9 +3358,10 @@ async function configureOnuWanInternal(oltId, data) {
        onus_total += (s.onus_total || 0);
        onus_online += (s.onus_online || 0);
        onus_offline += (s.onus_offline || 0);
-       onus_weak += (s.onus_weak || 0);
-       uplink_rx += (s.uplink_rx || 0);
-       uplink_tx += (s.uplink_tx || 0);
+       if (typeof s.onus_weak === 'number') onus_weak += s.onus_weak;
+       else weakKnown = false;
+       if (typeof s.uplink_rx === 'number') uplink_rx = (uplink_rx || 0) + s.uplink_rx;
+       if (typeof s.uplink_tx === 'number') uplink_tx = (uplink_tx || 0) + s.uplink_tx;
 
        const tN = parseFloat(s.temp);
        if (Number.isFinite(tN) && tN > 0) tempValues.push(tN);
@@ -3365,8 +3384,8 @@ async function configureOnuWanInternal(oltId, data) {
          cpu: s.cpu,
          ram: s.ram,
          uptime: s.uptime,
-         uplink_rx: s.uplink_rx || 0,
-         uplink_tx: s.uplink_tx || 0,
+         uplink_rx: typeof s.uplink_rx === 'number' ? s.uplink_rx : null,
+         uplink_tx: typeof s.uplink_tx === 'number' ? s.uplink_tx : null,
          error: s.error ? maskSecret(s.error, oltInfo.snmp_community) : null,
          cached_at: s.cached_at || null,
          cache_age_ms: s.cache_age_ms ?? null,
@@ -3426,7 +3445,9 @@ async function configureOnuWanInternal(oltId, data) {
      onus_total,
      onus_online,
      onus_offline,
-     onus_weak,
+     onus_weak: weakKnown ? onus_weak : null,
+     weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
+     critical_rx_threshold_dbm: CRITICAL_RX_THRESHOLD_DBM,
      temp,
      cpu,
      ram,
@@ -3559,5 +3580,6 @@ async function configureOnuWanInternal(oltId, data) {
     detectOltIdentity, orderProfilesForProbe, normalizeBrandKey,
     decodePowerDbm, buildOnuRecord, parseOnuIndex, telnetRowsToOnus,
     getOnlineValues, systemOidsForProfile,
+    WEAK_RX_THRESHOLD_DBM, CRITICAL_RX_THRESHOLD_DBM, isWeakRx, countWeakRx,
   },
 };

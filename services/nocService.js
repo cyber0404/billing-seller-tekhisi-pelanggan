@@ -453,7 +453,9 @@ function evaluateOnt(rxRaw, lastInform, now = Date.now()) {
 function routerRoleKeyword(router) {
   const text = `${String(router.name || '')} ${String(router.description || '')}`.toLowerCase();
   const isVoucher = /voucher|hotspot/.test(text);
-  const isPppoe = /pppoe/.test(text);
+  // "Rumahan"/"Pelanggan" adalah nama MikroTik PPPoE di lapangan
+  // (selaras techMonitoringService.routerRole).
+  const isPppoe = /pppoe|rumahan|pelanggan/.test(text);
   if (isVoucher && !isPppoe) return 'voucher';
   if (isPppoe && !isVoucher) return 'pppoe';
   if (isVoucher && isPppoe) return 'dual';
@@ -517,23 +519,25 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
       pppoe = selected;
       pppoeSource = 'router-terpilih';
     } else if (String(selectedId) === 'settings_json' &&
+        pool.some(r => String(r.id) === 'settings_json') &&
         !(voucher && s.mikrotik_host && voucher.host &&
           String(voucher.host) === String(s.mikrotik_host))) {
       // Router settings adalah MikroTik utama/PPPoE, kecuali host-nya
       // sama persis dengan MikroTik Voucher (berarti router yang sama).
+      // Hanya bila entri settings memang ada di daftar router: bila
+      // getNocRouters sudah menyaringnya (router DB nyata sudah lengkap),
+      // jangan hidupkan lagi entri fiktif "MikroTik Utama" di sini.
       pppoe = { id: 'settings_json', name: s.mikrotik_name || 'MikroTik PPPoE' };
       pppoeSource = 'settings';
     } else if (pool.some(r => !voucher || String(r.id) !== String(voucher.id))) {
       pppoe = pool.find(r => !voucher || String(r.id) !== String(voucher.id));
       pppoeSource = 'router-aktif';
-    } else if (voucher) {
-      // Hanya MikroTik Voucher yang dikenal: PPPoE jujur belum
-      // terkonfigurasi, jangan ambil angka PPPoE dari router voucher.
+    } else {
+      // Hanya MikroTik Voucher yang dikenal (atau tidak ada router sama
+      // sekali): PPPoE jujur belum terkonfigurasi. Jangan mengarang
+      // router settings fiktif yang lalu tampil OFFLINE di wallboard.
       pppoe = null;
       pppoeSource = null;
-    } else {
-      pppoe = { id: 'settings_json', name: s.mikrotik_name || 'MikroTik PPPoE' };
-      pppoeSource = 'settings';
     }
   }
 
@@ -954,7 +958,7 @@ function getNocRouters() {
   }
   const defaultRouter = {
     id: 'settings_json',
-    name: settings.mikrotik_name || 'MikroTik Utama',
+    name: settings.mikrotik_name || 'MikroTik PPPoE',
     host: settings.mikrotik_host || '',
     description: '',
     is_active: true
@@ -966,30 +970,79 @@ function getNocRouters() {
     .filter(r => r && r.id !== undefined && r.id !== null)
     .map(r => ({
       id: r.id,
-      name: r.name || defaultRouter.name,
+      name: r.name || 'MikroTik',
       host: r.host || '',
       description: r.description || '',
       is_active: r.is_active
     }));
-  // Router settings (biasanya MikroTik PPPoE utama) ikut bisa dipilih bila
-  // belum terdaftar di tabel routers; bila host-nya sama dengan router DB,
-  // itu router fisik yang sama, jangan tampil dobel.
-  if (settings.mikrotik_host &&
-      !routers.some(r => String(r.host) === String(settings.mikrotik_host))) {
-    routers.unshift(defaultRouter);
-  }
+  // Router settings.json HANYA mengisi peran PPPoE yang belum ada di
+  // tabel routers. Bila router DB nyata sudah ada (mis. "Rumahan" PPPoE +
+  // "Voucher"), entri settings yang host-nya beda adalah sisa konfigurasi
+  // lama: dulu ia disisipkan paling depan sebagai "MikroTik Utama",
+  // terpilih secara default, lalu tampil OFFLINE padahal dua router asli
+  // live. Sekarang entri fiktif itu disaring keluar.
+  let usage = { voucherRouterIds: new Set(), pppoeRouterIds: new Set() };
+  try { usage = getRouterUsageHints(); } catch (_) {}
+  const activeRouters = routers.filter(r =>
+    r.is_active === undefined || toBool(r.is_active) || r.is_active === 1);
+  const evidencePool = activeRouters.length ? activeRouters : routers;
+  const hasEvidence = (role) => evidencePool.some(r => {
+    const keyword = routerRoleKeyword(r);
+    if (keyword === role || keyword === 'dual') return true;
+    const mine = role === 'voucher' ? usage.voucherRouterIds : usage.pppoeRouterIds;
+    const other = role === 'voucher' ? usage.pppoeRouterIds : usage.voucherRouterIds;
+    return mine.has(String(r.id)) && !other.has(String(r.id));
+  });
+  const explicitSettingsPppoe =
+    String(settings.noc_pppoe_router_id ?? settings.pppoe_router_id ?? '') === 'settings_json';
+  const settingsHost = String(settings.mikrotik_host || '').trim();
+  const hostMatchesDb = settingsHost !== '' &&
+    routers.some(r => String(r.host || '').trim() === settingsHost);
+  const includeSettings = explicitSettingsPppoe || routers.length === 0 ||
+    (settingsHost !== '' && !hostMatchesDb && !hasEvidence('pppoe') &&
+      ((hasEvidence('voucher') && activeRouters.length === 1) ||
+        activeRouters.length === 0));
+  if (includeSettings && !hostMatchesDb) routers.push(defaultRouter);
   const list = routers.length > 0 ? routers : [defaultRouter];
 
-  // Tandai peran PPPoE/Voucher untuk label dropdown (tanpa kredensial).
+  // Tandai peran PPPoE/Voucher untuk label dropdown (tanpa kredensial),
+  // lalu urutkan PPPoE nyata paling depan supaya pilihan default
+  // wallboard adalah router PPPoE (mis. Rumahan), bukan entri lain.
   try {
-    const roles = resolveRouterRoles(list, settings, list[0].id, getRouterUsageHints());
+    const roles = resolveRouterRoles(list, settings, list[0].id, usage);
     for (const r of list) {
       const isPppoe = roles.pppoe && String(roles.pppoe.id) === String(r.id);
       const isVoucher = roles.voucher && String(roles.voucher.id) === String(r.id);
       r.role = isPppoe && isVoucher ? 'dual' : isPppoe ? 'pppoe' : isVoucher ? 'voucher' : null;
     }
+    const rank = (r) => (r.role === 'pppoe' || r.role === 'dual') ? 0
+      : r.role === 'voucher' ? 1 : 2;
+    list.sort((a, b) => rank(a) - rank(b));
   } catch (_) {}
   return list;
+}
+
+/**
+ * ID router nyata untuk satu peran ('pppoe' | 'voucher'), untuk default
+ * halaman Monitoring/Voucher/NOC. Null bila peran itu memang belum
+ * terkonfigurasi; satu-satunya router dianggap melayani peran yang
+ * diminta (instalasi satu MikroTik).
+ */
+function getRoleRouterId(role) {
+  try {
+    const routers = getNocRouters();
+    if (!routers.length) return null;
+    let settings = {};
+    try { settings = getSettings() || {}; } catch (_) {}
+    const roles = resolveRouterRoles(
+      routers, settings, routers[0].id, getRouterUsageHints());
+    const picked = role === 'voucher' ? roles.voucher : roles.pppoe;
+    if (picked && picked.id !== undefined && picked.id !== null) return picked.id;
+    if (routers.length === 1) return routers[0].id;
+    return null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /** Bukti pemakaian router dari data billing yang sudah ada. */
@@ -1222,9 +1275,19 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
  */
 async function getNocData(routerId = null, isUserRequest = true) {
   if (isUserRequest) lastClientActivityTime = Date.now();
-  const effectiveRouterId = (routerId && routerId !== 'null' && routerId !== 'settings' && routerId !== 'settings_json')
-    ? (isNaN(Number(routerId)) ? routerId : Number(routerId))
-    : 'settings_json';
+  // Default = router PPPoE nyata (mis. Rumahan). Permintaan lama yang
+  // menyebut 'settings_json' padahal entri itu sudah disaring (router DB
+  // lengkap) juga diarahkan ke PPPoE nyata, bukan ke entri fiktif yang
+  // tampil OFFLINE. Pilihan eksplisit yang masih ada di daftar dihormati.
+  const normalizeId = (id) => (id === 'settings_json' || isNaN(Number(id))
+    ? id : Number(id));
+  let knownIds = [];
+  try { knownIds = getNocRouters().map(r => String(r.id)); } catch (_) {}
+  const requested = (routerId && routerId !== 'null' && routerId !== 'settings')
+    ? routerId : null;
+  const effectiveRouterId = (requested && knownIds.includes(String(requested)))
+    ? normalizeId(requested)
+    : normalizeId(getRoleRouterId('pppoe') ?? knownIds[0] ?? 'settings_json');
   const cacheKey = String(effectiveRouterId);
 
   const cached = cachedByRouter.get(cacheKey);
@@ -1556,12 +1619,8 @@ function ensureBackgroundSampler() {
       // selalu router settings (bisa router lain / duplikat Voucher).
       let samplerId = 'settings_json';
       try {
-        const settings = getSettings() || {};
-        const roles = resolveRouterRoles(
-          getNocRouters(), settings, 'settings_json', getRouterUsageHints());
-        if (roles.pppoe && roles.pppoe.id !== null && roles.pppoe.id !== undefined) {
-          samplerId = roles.pppoe.id;
-        }
+        const pppoeId = getRoleRouterId('pppoe');
+        if (pppoeId !== null && pppoeId !== undefined) samplerId = pppoeId;
       } catch (_) {}
       await getNocData(samplerId, false);
     } catch (_) {}
@@ -1572,6 +1631,7 @@ ensureBackgroundSampler();
 module.exports = {
   getNocRouters,
   getNocData,
+  getRoleRouterId,
   // Diekspor untuk uji fixture lokal (fungsi murni, tanpa jaringan).
   _internals: {
     toBool,

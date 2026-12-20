@@ -83,6 +83,34 @@ function clearCachedByPrefix(prefix) {
   }
 }
 
+// Anti-spam log + negative cache untuk poll monitoring (10 detik sekali,
+// CACHE_ENABLED=false). Router/menu yang sedang gagal tidak boleh
+// menulis error yang sama tiap poll dan tidak boleh ditanya ulang
+// terus-menerus: kegagalan diingat sebentar, log cukup sekali per menit.
+const failureCache = new Map(); // key -> { until, message }
+const FAILURE_CACHE_MS = 30000;
+const lastLogAt = new Map(); // key -> timestamp
+function logThrottled(key, level, message, windowMs = 60000) {
+  const now = Date.now();
+  if (now - (lastLogAt.get(key) || 0) < windowMs) return false;
+  lastLogAt.set(key, now);
+  const fn = typeof logger[level] === 'function' ? logger[level] : logger.warn;
+  fn.call(logger, message);
+  return true;
+}
+function cachedFailure(key) {
+  const hit = failureCache.get(key);
+  if (hit && Date.now() < hit.until) return hit;
+  if (hit) failureCache.delete(key);
+  return null;
+}
+function rememberFailure(key, err) {
+  failureCache.set(key, {
+    until: Date.now() + FAILURE_CACHE_MS,
+    message: err && err.message ? err.message : String(err)
+  });
+}
+
 function withTimeout(promise, timeoutMs, label) {
   const ms = Math.max(200, Number(timeoutMs) || 0);
   if (!ms) return promise;
@@ -343,13 +371,13 @@ async function getConnection(routerId = null) {
     // from crashing the process when connection is refused or drops
     if (typeof api.on === 'function') {
       api.on('error', (err) => {
-        logger.error(`[MikroTik] Connection error event (${host}): ${err?.message || err}`);
+        logThrottled(`conn-event:${host}`, 'warn', `[MikroTik] Connection error event (${host}): ${err?.message || err}`);
       });
     }
 
     if (api.rosApi && typeof api.rosApi.on === 'function') {
       api.rosApi.on('error', (err) => {
-        logger.error(`[MikroTik Raw API] Connection or parser error (${host}): ${err?.message || err}`);
+        logThrottled(`conn-raw:${host}`, 'warn', `[MikroTik Raw API] Connection or parser error (${host}): ${err?.message || err}`);
       });
     }
 
@@ -385,7 +413,7 @@ async function getConnection(routerId = null) {
         failMessage: `Tidak bisa konek ke MikroTik ${host}:${selectedPort}. ${msg}`
       });
     }
-    logger.error(`Failed to connect to MikroTik (${host}): ${err?.message || err}`);
+    logThrottled(`conn-fail:${host}`, 'warn', `Failed to connect to MikroTik (${host}): ${err?.message || err}`);
     throw err;
   }
 }
@@ -886,6 +914,8 @@ async function getHotspotActive(routerId = null) {
   const ck = cacheKey(routerId, 'hotspotActive');
   const cached = getCachedList(ck, 5000); // Increased cache from 3s to 5s for better performance
   if (cached) return cached;
+  const failed = cachedFailure(ck);
+  if (failed) throw new Error(failed.message);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -894,10 +924,12 @@ async function getHotspotActive(routerId = null) {
       5000, // 5 second timeout
       'getHotspotActive'
     );
+    failureCache.delete(ck);
     setCachedList(ck, rows);
     return rows;
   } catch (e) {
-    logger.error('Error getting active Hotspot sessions:', e.message);
+    rememberFailure(ck, e);
+    logThrottled(ck, 'warn', `Error getting active Hotspot sessions: ${e.message}`);
     throw e;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -981,6 +1013,8 @@ async function getHotspotUserProfiles(routerId = null) {
   const ck = cacheKey(routerId, 'hotspotUserProfiles');
   const cached = getCachedList(ck, 15000);
   if (cached) return cached;
+  const failed = cachedFailure(ck);
+  if (failed) throw new Error(failed.message);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -989,10 +1023,12 @@ async function getHotspotUserProfiles(routerId = null) {
     const rows = await conn.client.menu('/ip/hotspot/user/profile').get();
     const ms = Date.now() - start;
     if (ms > 1200) logger.warn(`[MikroTik] Slow /ip/hotspot/user/profile.get (${ms}ms)`);
+    failureCache.delete(ck);
     setCachedList(ck, rows);
     return rows;
   } catch (e) {
-    logger.error('Error getting Hotspot user profiles:', e);
+    rememberFailure(ck, e);
+    logThrottled(ck, 'warn', `Error getting Hotspot user profiles: ${e.message}`);
     throw e;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -1145,6 +1181,7 @@ async function getHotspotUsers(routerId = null) {
   const ck = cacheKey(routerId, 'hotspotUsers');
   const cached = getCachedList(ck, 10000); // Reduced cache to 10s for more consistent data
   if (cached) return cached;
+  if (cachedFailure(ck)) return [];
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1161,7 +1198,7 @@ async function getHotspotUsers(routerId = null) {
       );
     } catch (timeoutErr) {
       // Fallback: try without proplist if timeout occurs
-      logger.warn(`[MikroTik] Timeout with proplist for hotspot users, trying full query: ${timeoutErr.message}`);
+      logThrottled(`${ck}:proplist-timeout`, 'warn', `[MikroTik] Timeout with proplist for hotspot users, trying full query: ${timeoutErr.message}`);
       rows = await withTimeout(
         conn.client.menu('/ip/hotspot/user').get(),
         25000, // 25 second timeout for fallback
@@ -1169,10 +1206,12 @@ async function getHotspotUsers(routerId = null) {
       );
     }
     const mapped = Array.isArray(rows) ? rows.map(augmentRow) : [];
+    failureCache.delete(ck);
     setCachedList(ck, mapped);
     return mapped;
   } catch (e) {
-    logger.error('Error getting Hotspot users:', e.message);
+    rememberFailure(ck, e);
+    logThrottled(ck, 'warn', `Error getting Hotspot users: ${e.message}`);
     // Return empty array instead of throwing to prevent page crash
     return [];
   } finally {
@@ -2072,5 +2111,7 @@ module.exports = {
   ensurePppProfileIsolirAddressListHook,
   generateIsolirPortalScript,
   manageStaticIp,
-  removeStaticIp
+  removeStaticIp,
+  // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
+  _internals: { logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt }
 };

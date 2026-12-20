@@ -17,9 +17,18 @@ const KEEP_BACKUPS = 5;
 function writeResult(root, result) {
   try {
     fs.mkdirSync(path.join(root, 'backups'), { recursive: true });
-    const tmp = path.join(root, 'backups', '.gobesnet-update-last.' + process.pid + '.tmp');
-    fs.writeFileSync(tmp, JSON.stringify(result, null, 2));
+    // Sama seperti service: JSON valid berstatus+bertanggal, tmp unik,
+    // fsync, rename atomik — tidak ada file kosong/separuh tertulis.
+    const safe = (result && typeof result === 'object')
+      ? { status: 'unknown', at: new Date().toISOString(), ...result }
+      : { ok: false, status: 'unknown', at: new Date().toISOString() };
+    const body = JSON.stringify(safe, null, 2) + '\n';
+    const tmp = path.join(root, 'backups', '.gobesnet-update-last.' + process.pid + '.' +
+      crypto.randomBytes(4).toString('hex') + '.tmp');
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeSync(fd, body); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, path.join(root, 'backups', 'gobesnet-update-last.json'));
+    result = safe;
     const lines = ['[' + (result.at || new Date().toISOString()) + '] ' + result.status +
       ' versi ' + (result.version || '-') + (result.error ? ' — ' + result.error : '')]
       .concat((result.log || []).map((l) => '  ' + l));
@@ -283,4 +292,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups, claimLock, heartbeatLock, readLockInfo };
+module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups, claimLock, heartbeatLock, readLockInfo, writeResult };

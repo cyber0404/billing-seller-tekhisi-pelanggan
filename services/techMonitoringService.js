@@ -123,7 +123,7 @@ function listRouters() {
     try {
       const s = getSettingsWithCache() || {};
       if (String(s.mikrotik_host || '').trim()) {
-        list.push({ key: 'settings_json', id: 'settings_json', name: 'MikroTik Utama', host: String(s.mikrotik_host), description: '' });
+        list.push({ key: 'settings_json', id: 'settings_json', name: s.mikrotik_name || 'MikroTik PPPoE', host: String(s.mikrotik_host), description: '' });
       }
     } catch (_) {}
   }
@@ -590,7 +590,7 @@ async function fetchOlt(now) {
   return {
     available: true,
     total: stats.onus_total || 0, online: stats.onus_online || 0,
-    offline: stats.onus_offline || 0, weak: stats.onus_weak || 0,
+    offline: stats.onus_offline || 0, weak: stats.onus_weak ?? null,
     temp: stats.temp || null, cpu: stats.cpu || null, ram: stats.ram || null,
     uptime: stats.uptime || null,
     olts: (stats.olts_summary || []).map(s => ({

@@ -138,6 +138,7 @@ const PERMANENT_FILES = [
   'scripts/security-audit.sh',
   'scripts/sysadmin-upgrade.sh',
   'scripts/test-audit-dashboard-paket.js',
+  'scripts/test-audit-olt-backup-secret.js',
   'scripts/test-audit-secret-livechat-voucher.js',
   'scripts/test-noc-display.js',
   'scripts/test-admin-shell-audit.js',
@@ -154,6 +155,9 @@ const PERMANENT_FILES = [
   'scripts/test-olt-profiles.js',
   'scripts/test-premium-lock.js',
   'scripts/test-public-pages.js',
+  'scripts/test-router-radius-monitoring.js',
+  'scripts/test-ux-daftar-besar.js',
+  'scripts/test-voucher-kasir-angka.js',
   'services/acsServerService.js',
   'services/adminAiTools.js',
   'services/adminNotifyService.js',
@@ -867,9 +871,19 @@ function writeResult(root, result) {
   try {
     const dir = path.join(root, 'backups');
     fs.mkdirSync(dir, { recursive: true });
-    const tmp = path.join(dir, '.gobesnet-update-last.' + process.pid + '.tmp');
-    fs.writeFileSync(tmp, JSON.stringify(result, null, 2));
+    // Isi selalu objek JSON valid berstatus+bertanggal, ditulis ke tmp unik
+    // lalu fsync + rename atomik: pembaca tidak pernah melihat file kosong/
+    // separuh tertulis walau proses mati di tengah.
+    const safe = (result && typeof result === 'object')
+      ? { status: 'unknown', at: new Date().toISOString(), ...result }
+      : { ok: false, status: 'unknown', at: new Date().toISOString() };
+    const body = JSON.stringify(safe, null, 2) + '\n';
+    const tmp = path.join(dir, '.gobesnet-update-last.' + process.pid + '.' +
+      crypto.randomBytes(4).toString('hex') + '.tmp');
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeSync(fd, body); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, path.join(dir, 'gobesnet-update-last.json'));
+    result = safe;
     const logPath = path.join(dir, 'gobesnet-update.log');
     try {
       if (fs.statSync(logPath).size > 1024 * 1024) {
@@ -1067,10 +1081,30 @@ function reconcileRestartingResult(root, result, opts = {}) {
 function getLastResult(rootDir, opts = {}) {
   const root = path.resolve(rootDir || path.join(__dirname, '..'));
   let result = null;
+  const lastPath = path.join(root, 'backups', 'gobesnet-update-last.json');
+  let raw = null;
   try {
-    result = JSON.parse(fs.readFileSync(path.join(root, 'backups', 'gobesnet-update-last.json'), 'utf8'));
+    raw = fs.readFileSync(lastPath, 'utf8');
   } catch (_) {
-    return null;
+    return null; // belum pernah update: tidak ada file, bukan kerusakan
+  }
+  try {
+    result = JSON.parse(raw);
+    if (!result || typeof result !== 'object') throw new Error('bukan objek JSON');
+  } catch (_) {
+    // File kosong/rusak (mis. 0 KB sisa proses mati): perbaiki menjadi
+    // JSON valid berstatus unknown agar UI/backup tidak menampilkannya
+    // sebagai data rusak selamanya. Hasil update aslinya memang hilang,
+    // jadi jangan mengarang sukses/gagal.
+    result = {
+      ok: false, status: 'unknown', repaired: true,
+      error: 'File hasil update terakhir kosong/rusak dan sudah diperbaiki; ' +
+        'hasil update sebelumnya tidak tercatat. Cek versi terpasang lalu ' +
+        'pencet Cek Update bila ragu.',
+      at: new Date().toISOString(), log: []
+    };
+    writeResult(root, result);
+    return result;
   }
   try { return reconcileRestartingResult(root, result, opts); }
   catch (_) { return result; }
@@ -1324,6 +1358,7 @@ module.exports = {
   checkForUpdate,
   runUpdate,
   getLastResult,
+  writeResult,
   reconcileRestartingResult,
   lockState,
   isPidAlive,

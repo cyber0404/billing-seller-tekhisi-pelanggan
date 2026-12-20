@@ -207,7 +207,7 @@ class MorningBriefingService {
     const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
     let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
     msg += `📡 *JARINGAN*\n• PPPoE Online: *${m.network.activePppoe} pelanggan*\n• ONT Online: *${m.network.onlineAcs} / ${m.network.totalAcs}*\n`;
-    if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah: *${m.olt.weak}*\n`;
+    if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*\n`;
     msg += `• RX Kritis/LOS: *${m.network.criticalOptical.length}*\n`;
     m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer} (${d.sn}): ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'} [ODP: ${d.odp}]\n`; });
     msg += `\n👥 *PELANGGAN*\n• Total: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;

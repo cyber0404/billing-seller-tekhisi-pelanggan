@@ -337,12 +337,23 @@ async function bulkDeleteCustomers(ids) {
 }
 
 function getCustomerStats() {
+  // Definisi tunggal semua menu: total = SEMUA pelanggan (termasuk nonaktif &
+  // ditangguhkan); active = status 'active' SAJA (sama dengan filter Aktif di
+  // daftar pelanggan — dulu ditangguhkan ikut terhitung sehingga kartu Aktif
+  // tidak sama dengan daftar hasil kliknya). Rekonsiliasi:
+  // total = active + ditangguhkan + suspended + inactive + other.
+  const total        = db.prepare('SELECT COUNT(*) as c FROM customers').get().c;
+  const active       = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='active'").get().c;
+  const ditangguhkan = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='ditangguhkan'").get().c;
+  const suspended    = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='suspended'").get().c;
+  const inactive     = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='inactive'").get().c;
   return {
-    total:        db.prepare('SELECT COUNT(*) as c FROM customers').get().c,
-    active:       db.prepare("SELECT COUNT(*) as c FROM customers WHERE status IN ('active', 'ditangguhkan')").get().c,
-    ditangguhkan: db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='ditangguhkan'").get().c,
-    suspended:    db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='suspended'").get().c,
-    inactive:     db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='inactive'").get().c,
+    total,
+    active,
+    ditangguhkan,
+    suspended,
+    inactive,
+    other: Math.max(0, total - active - ditangguhkan - suspended - inactive),
   };
 }
 

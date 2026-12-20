@@ -323,6 +323,19 @@ function parseBackupTimestamp(fileName, stats) {
 }
 
 /**
+ * Klasifikasi file backup asli. Folder backups/ juga berisi file kerja
+ * updater (gobesnet-update-last.json, log, lock) yang BUKAN backup:
+ * file itu tidak boleh tampil sebagai backup settings 0 KB, tidak boleh
+ * ikut retensi/kapasitas (terhapus), dan tidak boleh direstore.
+ */
+function classifyBackupFile(fileName) {
+  const lower = String(fileName || '').toLowerCase();
+  if (/^(billing_db_|billing_backup_|uploaded_db_).+\.(db|sqlite)$/.test(lower)) return 'database';
+  if (/^(settings_|uploaded_settings_).+\.json$/.test(lower)) return 'settings';
+  return null;
+}
+
+/**
  * Daftar semua backup yang tersedia
  */
 function listBackups() {
@@ -345,16 +358,10 @@ function listBackups() {
         continue;
       }
       if (!stats.isFile()) continue;
+      if (stats.size <= 0) continue; // file kosong bukan backup yang bisa direstore
 
-      let backupType = null;
-      const lower = file.toLowerCase();
-      if (lower.endsWith('.db') || lower.endsWith('.sqlite')) {
-        backupType = 'database';
-      } else if (lower.endsWith('.json')) {
-        backupType = 'settings';
-      } else {
-        continue; // Abaikan file non-backup
-      }
+      const backupType = classifyBackupFile(file);
+      if (!backupType) continue; // file kerja updater / non-backup diabaikan
 
       const backupDate = parseBackupTimestamp(file, stats);
 
@@ -563,6 +570,7 @@ module.exports = {
   restoreDatabase,
   restoreSettings,
   listBackups,
+  classifyBackupFile,
   cleanupOldBackups,
   checkBackupCapacity,
   scheduleAutoBackup

@@ -1,6 +1,22 @@
 const db = require('../config/database');
 
 /**
+ * Nama orang yang tersimpan terkuotasi literal (mis. '"Budi"' atau "'Budi'"
+ * dari impor/tempel) dibersihkan: buang pasangan kuotasi pembungkus saja,
+ * kuotasi di tengah nama (julukan) tidak disentuh.
+ */
+function cleanPersonName(value) {
+  let s = String(value == null ? '' : value).trim();
+  while (s.length >= 2 &&
+      ((s[0] === '"' && s[s.length - 1] === '"') ||
+       (s[0] === "'" && s[s.length - 1] === "'") ||
+       (s[0] === '\u201c' && s[s.length - 1] === '\u201d'))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/**
  * TECHNICIANS
  */
 function getAllTechnicians() {
@@ -9,7 +25,7 @@ function getAllTechnicians() {
 
 function createTechnician(data) {
   const stmt = db.prepare('INSERT INTO technicians (username, password, name, phone, area) VALUES (?, ?, ?, ?, ?)');
-  return stmt.run(data.username, data.password, data.name, data.phone || '', data.area || '');
+  return stmt.run(data.username, data.password, cleanPersonName(data.name), data.phone || '', data.area || '');
 }
 
 function parseBoolInt(val, defaultVal = 0) {
@@ -23,7 +39,7 @@ function updateTechnician(id, data) {
   const submitted = String(data.password || '');
   const existing = submitted ? null : db.prepare('SELECT password FROM technicians WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE technicians SET username = ?, password = ?, name = ?, phone = ?, area = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, submitted || (existing && existing.password) || '', data.name, data.phone || '', data.area || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', data.area || '', parseBoolInt(data.is_active, 1), id);
 }
 
 function deleteTechnician(id) {
@@ -102,6 +118,7 @@ function authenticateCollector(username, password) {
 }
 
 module.exports = {
+  cleanPersonName,
   getAllTechnicians,
   createTechnician,
   updateTechnician,

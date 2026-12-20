@@ -10,6 +10,76 @@ const fs = require('fs');
 const path = require('path');
 
 /**
+ * Status ACS TR-069 dari SEMUA sumber yang benar-benar dikonfigurasi
+ * (bawaan billing, genieacs_url, server tambahan aktif), selaras dengan
+ * nocService. Dulu hanya genieacs_url yang dicek — dengan bawaan
+ * http://localhost:7557 bila kosong — sehingga halaman Monitoring
+ * menampilkan WARNING padahal ACS nyata (mis. GobesNet-ACS-Rust,
+ * 227/227 online) sehat lewat server tambahan. Satu sumber yang
+ * menjawab daftar perangkat = online; sumber basi lain tidak
+ * menurunkan status menjadi warning.
+ */
+async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
+  if (builtinEnabled) {
+    return {
+      status: 'online',
+      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`
+    };
+  }
+  const list = (Array.isArray(sources) ? sources : [])
+    .filter(s => s && String(s.url || '').trim() && String(s.url).trim() !== 'local');
+  if (list.length === 0) {
+    return { status: 'warning', message: 'ACS TR-069 belum dikonfigurasi' };
+  }
+  const seen = new Set();
+  const unique = list.filter(s => {
+    const key = String(s.url).trim().replace(/\/+$/, '');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const probes = await Promise.all(unique.map(async (s) => {
+    const baseUrl = String(s.url).trim().replace(/\/+$/, '');
+    try {
+      const config = {
+        params: { projection: '_id' },
+        timeout: 5000,
+        validateStatus: () => true
+      };
+      if (s.username && s.password) {
+        config.auth = { username: s.username, password: s.password };
+      }
+      const response = await axios.get(`${baseUrl}/devices`, config);
+      const ok = response.status === 200 && Array.isArray(response.data);
+      return {
+        name: s.name || 'ACS TR-069', ok,
+        count: ok ? response.data.length : 0,
+        httpStatus: response.status
+      };
+    } catch (err) {
+      return { name: s.name || 'ACS TR-069', ok: false, count: 0, error: err };
+    }
+  }));
+  const online = probes.filter(p => p.ok);
+  if (online.length > 0) {
+    const total = online.reduce((sum, p) => sum + p.count, 0);
+    const failed = probes.length - online.length;
+    return {
+      status: 'online',
+      message: `ACS TR-069 terhubung (${total} perangkat)` +
+        (failed > 0 ? `; ${failed} sumber lama tidak terjangkau` : '')
+    };
+  }
+  if (probes.some(p => p.httpStatus === 401 || p.httpStatus === 403)) {
+    return {
+      status: 'warning',
+      message: 'ACS TR-069 merespons tetapi autentikasi ditolak'
+    };
+  }
+  return { status: 'offline', message: 'ACS TR-069 tidak terjangkau' };
+}
+
+/**
  * Perform a full system dependency check
  */
 async function checkDependencies() {
@@ -47,61 +117,45 @@ async function checkDependencies() {
     logger.error(`[Diagnostics] MikroTik check failed: ${err.message}`);
   }
 
-  // 2. Check GenieACS
+  // 2. Check ACS TR-069 (semua sumber terkonfigurasi, tanpa mengarang
+  // localhost:7557 bila genieacs_url kosong)
   try {
     const { getSetting } = require('../config/settingsManager');
     const { isBuiltinAcsEnabled } = require('../config/genieacs');
-    
-    if (isBuiltinAcsEnabled()) {
+    const builtinEnabled = isBuiltinAcsEnabled();
+    let builtinCount = 0;
+    if (builtinEnabled) {
       const count = db.prepare('SELECT COUNT(*) as c FROM acs_devices').get();
-      results.genieacs = {
-        status: 'online',
-        message: `Built-in ACS active (${count.c} devices)`
-      };
-    } else {
-      const acsUrl = getSetting('genieacs_url', 'http://localhost:7557');
-      const username = getSetting('genieacs_username', '');
-      const password = getSetting('genieacs_password', '');
-      
-      // Try to get devices list to verify GenieACS is working
-      const devicesUrl = `${acsUrl}/devices?limit=1`;
-      const config = {
-        timeout: 5000,
-        validateStatus: (status) => status < 500 // Accept any status < 500
-      };
-      
-      if (username && password) {
-        config.auth = { username, password };
-      }
-      
-      const response = await axios.get(devicesUrl, config);
-      
-      // If we get a response (even 401), GenieACS is online
-      if (response.status === 200 || response.status === 401) {
-        results.genieacs = {
-          status: 'online',
-          message: response.status === 200 ? 'GenieACS is responding' : 'GenieACS online (auth required)'
-        };
-      } else {
-        results.genieacs = {
-          status: 'warning',
-          message: `GenieACS responding with status ${response.status}`
-        };
-      }
+      builtinCount = count ? count.c : 0;
     }
+    const sources = [];
+    const acsUrl = String(getSetting('genieacs_url', '') || '').trim();
+    if (acsUrl) {
+      sources.push({
+        name: 'ACS Eksternal (NBI)',
+        url: acsUrl,
+        username: getSetting('genieacs_username', ''),
+        password: getSetting('genieacs_password', '')
+      });
+    }
+    try {
+      const extraServers = db.prepare(
+        'SELECT * FROM genieacs_servers WHERE status = ?').all('active');
+      for (const srv of extraServers) {
+        if (srv.url && srv.url !== 'local') {
+          sources.push({
+            name: srv.name || 'ACS Tambahan',
+            url: srv.url, username: srv.username, password: srv.password
+          });
+        }
+      }
+    } catch (_) { /* tabel server tambahan belum ada */ }
+    results.genieacs = await checkAcsStatus({ builtinEnabled, builtinCount, sources });
   } catch (err) {
-    // Check if it's a connection error or timeout
-    if (err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT') {
-      results.genieacs = {
-        status: 'offline',
-        message: 'GenieACS unreachable (connection refused)'
-      };
-    } else {
-      results.genieacs = {
-        status: 'offline',
-        message: `GenieACS error: ${err.message}`
-      };
-    }
+    results.genieacs = {
+      status: 'offline',
+      message: `ACS TR-069 error: ${err.message}`
+    };
   }
 
   // 3. Check WhatsApp Gateway (using whatsappStatus from whatsappBot)
@@ -206,6 +260,7 @@ async function diagnoseCustomer(customerId) {
 
 module.exports = {
   checkDependencies,
+  checkAcsStatus,
   getRecentErrors,
   diagnoseCustomer
 };
