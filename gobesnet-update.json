@@ -1,14 +1,52 @@
 {
-  "version": "2026.12.20.211348",
-  "notes": "Manifest penuh tahap kedua logo GobesNet pilihan pertama sidebar Mode lebar status restarting cek update header login",
+  "version": "2026.12.20.213425",
+  "notes": "Perbaikan package.json beda updater sidebar Mode lebar footer logo admin",
   "appVersion": "2.0.0",
   "packageJson": {
-    "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
-    "size": 1429
+    "sha256": "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
+    "size": 1339
   },
   "packageLock": {
-    "sha256": "4e38aecd6be64861ba8d90c44956a485ecaf7b23fcc732f62e307d6025eed7c7",
-    "size": 246967
+    "sha256": "708da26f42cc97fcc44768aacfff41264305bb5ce9b9c804c70b2e41e7de63bd",
+    "size": 246923
+  },
+  "packageCompatibility": {
+    "dependencyNames": [
+      "@whiskeysockets/baileys",
+      "@zxing/library",
+      "axios",
+      "better-sqlite3",
+      "dotenv",
+      "ejs",
+      "express",
+      "express-rate-limit",
+      "express-session",
+      "jimp",
+      "jsqr",
+      "multer",
+      "net-snmp",
+      "node-cron",
+      "node-telegram-bot-api",
+      "pdfkit",
+      "pino",
+      "qrcode",
+      "qrcode-terminal",
+      "routeros-client",
+      "ssh2",
+      "winston",
+      "xlsx"
+    ],
+    "acceptedPackageJsonSha256": [
+      "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
+      "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
+      "aaa9c42747f3e9a7adf79ae52e867641552f7e1b88daf8a33396edad00abc33c",
+      "b309ec1c5a822febe11fcf4900129fca0b7b8a4e8662bafd6a1bf4ae470707fe"
+    ],
+    "acceptedPackageLockSha256": [
+      "4e38aecd6be64861ba8d90c44956a485ecaf7b23fcc732f62e307d6025eed7c7",
+      "708da26f42cc97fcc44768aacfff41264305bb5ce9b9c804c70b2e41e7de63bd",
+      "b26f3e6c70b29edf5b83397eff2b165137d1786da5141a18123e04d75f777ee7"
+    ]
   },
   "files": [
     {
@@ -108,8 +146,8 @@
     },
     {
       "path": "gobesnet-branding.sh",
-      "sha256": "bf3ffdc5ed714af9a7d40de9bb26fa367e1f5eebc97dc567f5a9b670a5d8e738",
-      "size": 28315
+      "sha256": "ee44d367c4d0456d3cce308e91943b6dadf62bddc3b34383079e7d9ead7bc04c",
+      "size": 29404
     },
     {
       "path": "gobesnet-update.json"
@@ -151,8 +189,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "d831316d18298346722c4bcf518a5ff1bad4846680806090cd53b0837c64a493",
-      "size": 38980
+      "sha256": "f7ca6279ec75964d9d2ea558719560b2caa3c503dbb5a439b7f5933425fdc164",
+      "size": 38926
     },
     {
       "path": "public/css/style.css",
@@ -301,8 +339,8 @@
     },
     {
       "path": "scripts/generate-gobesnet-update-manifest.js",
-      "sha256": "f0243f59c66bc1dc44fa9068cd55bd71fb9665a75cde2316db18e96915b8581c",
-      "size": 12772
+      "sha256": "d27a326bf0d527e0088cda4b4ab5233e2594d33ba32d82a402c15b289da8beb1",
+      "size": 15236
     },
     {
       "path": "scripts/security-audit.sh",
@@ -336,23 +374,23 @@
     },
     {
       "path": "scripts/test-gobes-ui.js",
-      "sha256": "1669da8c2e166a001b6dc225c8b290a2a170d44279a58df32080395320f372d9",
-      "size": 15927
+      "sha256": "f8d12712f55d034c3257f59a60dd09ce84c333595074a918bb76ac5f4c8aae1f",
+      "size": 16668
     },
     {
       "path": "scripts/test-gobesnet-update.js",
-      "sha256": "82f116131004914d20862960c175ed061eda1944fdc2c496236a283b46481bdb",
-      "size": 58757
+      "sha256": "e72bb7e473fcd8a79da5e6e92e75e2ad8c1141ccea62faafcb201456aa824e4e",
+      "size": 61252
     },
     {
       "path": "scripts/test-logo-gobesnet.js",
-      "sha256": "27d3f441b4c910fb3beb2798634d4b18970133ffb083d60f3e02164ed1e34b37",
-      "size": 7111
+      "sha256": "e6e5b309481d11050f760a4db179fa1674ce6af41385ba4198fac07fe8deb49d",
+      "size": 7516
     },
     {
       "path": "scripts/test-menu-audit.js",
-      "sha256": "880fc2b1ee0d776a0c357118b4a3b93174e5156f017b520107a0d86c778f7ed3",
-      "size": 6875
+      "sha256": "5de8a91382f550ee134cc44a2ceee7ced8001e9b323508d7404d495c26904fc4",
+      "size": 6922
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -441,8 +479,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "dc86cdef17234bc2bf0d70830865b634f037d44f4ecba42b41603e8d6bc9a398",
-      "size": 50352
+      "sha256": "1e0a61b8148704f87150ff9a50b9014dc6a2e0e6e58dbe46fcc37e9920f465b2",
+      "size": 55330
     },
     {
       "path": "services/inventoryService.js",
@@ -761,8 +799,8 @@
     },
     {
       "path": "views/admin/login.ejs",
-      "sha256": "a2f35dd4544ff8edcfc2c17cf6766d0b5045c6536315f1d609be9c0e0b18fb4c",
-      "size": 4529
+      "sha256": "d5a55745b7f59c2e4b36837c94ee185faab0351d08f3bde81e046f3a40d7e329",
+      "size": 4694
     },
     {
       "path": "views/admin/map.ejs",
@@ -811,8 +849,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "c0d0aebcaff209fd7a5f553e8ec6e62abf3f52e1ca84e014298c4a364c340f48",
-      "size": 20904
+      "sha256": "a407812b4ca252cdc74509687d2dcb8b6c1a1852d722e49d24aa15ad54b50ccc",
+      "size": 21855
     },
     {
       "path": "views/admin/payroll.ejs",
