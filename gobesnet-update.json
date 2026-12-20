@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.20.224106",
-  "notes": "QRIS donasi aktivasi premium Rp50.000",
+  "version": "2026.12.20.230720",
+  "notes": "Premium lifetime Rp250.000 verifikasi manual kode sekali pakai 1 device",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
@@ -76,13 +76,13 @@
     },
     {
       "path": "README.md",
-      "sha256": "57e3f40c865519cdf58122f042cd1749810476dd22464777a058e01dcc47b1e9",
-      "size": 22493
+      "sha256": "7c56a8a05f5bf7bed52149bc052a7908595f4ce07d4ba9e78f45a25b32a79a96",
+      "size": 23193
     },
     {
       "path": "app-customer.js",
-      "sha256": "663c17e7c3de0ee936263a56f7902c6f4acb691cf83dc5174a47b7ab13ea902b",
-      "size": 116006
+      "sha256": "daf3f9f55d24ba141e9cb11f0512d3b71886a4dc3afeddc4624aadd0dcfd4714",
+      "size": 118263
     },
     {
       "path": "config/customerTag.js",
@@ -91,13 +91,13 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "5eff90ab02d08854e9646e84e0b565f5e5da47e1124f29e5bc0ca0558fd39140",
-      "size": 63035
+      "sha256": "c7b0864875d52af2b6791ab28cdc2533f089f355eb882e620fe0aa3f19122243",
+      "size": 63067
     },
     {
       "path": "config/donationQris.js",
-      "sha256": "9de6b988f3ecb2afb4c32e4ae6c5933f6228d4b5d9fed073e507df35774387e1",
-      "size": 3026
+      "sha256": "986f08621b7baf6f5738c8a4c45f7aa25e36b7857ba89cdb2b86940d6101f190",
+      "size": 3163
     },
     {
       "path": "config/genieacs-commands.js",
@@ -118,6 +118,11 @@
       "path": "config/logger.js",
       "sha256": "2e61c5de06427ff7a22663fd7e619e6680e9aba9e8a40d1dc981e9de2833e34d",
       "size": 2010
+    },
+    {
+      "path": "config/premiumActivation.js",
+      "sha256": "a561c4ab4301900bbac16db432691f5e7e2f892dabd3ae688a58e735e341abb7",
+      "size": 4503
     },
     {
       "path": "config/settingsAudit.js",
@@ -141,13 +146,13 @@
     },
     {
       "path": "config/sidebarPremium.js",
-      "sha256": "1814af703f0e3aa18b94a2afdbad5cd99111ee8dc7eae1a9b5cb757932983033",
-      "size": 1510
+      "sha256": "7bf6187a025175ad6c3a951f23d23d45e60dea4b5c7938bfaf559c5e02de3680",
+      "size": 1709
     },
     {
       "path": "docs/DEPLOY-STB.md",
-      "sha256": "a7ef51c889e082eed46cd89747919b5f5fce9db334095a79b2cb53c0cc672232",
-      "size": 7234
+      "sha256": "315d3faff3e444d18c5acbf43a1c271b1f997489810fd704d29216246523d8da",
+      "size": 7887
     },
     {
       "path": "env-example.txt",
@@ -304,13 +309,13 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "1c69898f0ab3bbe4b18ad0b8eb1c859f6bf94f6aee650660899254dac5f7d22d",
-      "size": 98672
+      "sha256": "c43a6c708a51dd51388532bad114ec27fe740714fd45af975e1bf2297828749e",
+      "size": 98697
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "11ea919437b2e5d7fa5c822cd7b0b90b30298bbe097e1f966a1b3f24b9a5e878",
-      "size": 347224
+      "sha256": "ab70ce2399d07ef711019aaf0608101829ae5d40b258389962ed11affaa0b3a4",
+      "size": 347762
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,8 +339,8 @@
     },
     {
       "path": "routes/financePortal.js",
-      "sha256": "63790a486b5bf608055e04d0aa44e726cf6d01f0243755976a2f893328698ec8",
-      "size": 7879
+      "sha256": "236e3400addaa772d781a62e58bc634979b28708ddd6090167f2a8afecdf4cda",
+      "size": 7904
     },
     {
       "path": "routes/settingsAPI.js",
@@ -351,6 +356,11 @@
       "path": "routes/voucherPaymentAPI.js",
       "sha256": "822dd6cc39afba9f71ec984c0fabcf61e8715fa9491a93890995897bde8ed33e",
       "size": 6470
+    },
+    {
+      "path": "scripts/generate-activation-code.js",
+      "sha256": "fb11756b37a6f6e9ee25487a73a4fe5753466a92dee297b205a1f269b5e956e4",
+      "size": 2951
     },
     {
       "path": "scripts/generate-gobesnet-update-manifest.js",
@@ -374,8 +384,8 @@
     },
     {
       "path": "scripts/test-audit-round3.js",
-      "sha256": "185a8b3f28fcad53d72a97b0efd6b6aa02ffdc0bc55a0cbf4e581ac119d88743",
-      "size": 1974
+      "sha256": "c029833ac6e6da312b69a85553a30e4a3d8dd08a9fc70c410593d1356d15ba06",
+      "size": 2044
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
@@ -389,8 +399,8 @@
     },
     {
       "path": "scripts/test-donation-qris.js",
-      "sha256": "9e6c710271d47c8a8f886197b8f21659751febe17418d091129d92aaa362aef9",
-      "size": 7025
+      "sha256": "223b625a49d85bddf0a2ed30d1b724eafa3578b943d9272263b4321fdb5beac7",
+      "size": 8069
     },
     {
       "path": "scripts/test-gobes-ui.js",
@@ -404,8 +414,8 @@
     },
     {
       "path": "scripts/test-logo-gobesnet.js",
-      "sha256": "80b533bb206416946db75fc08686b3510de09b0f161935e70e1fb688b5703ee3",
-      "size": 8411
+      "sha256": "4b228643a898b4da676b3d853e932fffce8069291c1d4499982f3fcf1e866ea4",
+      "size": 8441
     },
     {
       "path": "scripts/test-menu-audit.js",
@@ -419,8 +429,8 @@
     },
     {
       "path": "scripts/test-premium-lock.js",
-      "sha256": "5b40b408b3ea1e89d30dbe49289818658265cfc584441f381fc6daf6798fd9e4",
-      "size": 12555
+      "sha256": "adc74708fd2c8a6829f0bb49bea3f92cad08dc93898c325eb120f65b46dce184",
+      "size": 17338
     },
     {
       "path": "services/acsServerService.js",
@@ -504,8 +514,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "1c6e299a6c8793959fb9a496b6cc45bd9e7c42155adbd0c66dcebcee3e9de50e",
-      "size": 55498
+      "sha256": "e0e99695483d144d311e96941a7de81d594c15578c9e532e9cd115c6f62eecea",
+      "size": 55572
     },
     {
       "path": "services/inventoryService.js",
@@ -589,8 +599,8 @@
     },
     {
       "path": "services/sidebarMenuService.js",
-      "sha256": "3e6ed9655d4436f959263073ed4f8a14d852d2ae705ff56a5ae2d66ce15d09f3",
-      "size": 24137
+      "sha256": "699917a7f6d383fec38bbb01b02ce6acfb56f1aa0ee890c2947f1b477babb50e",
+      "size": 26017
     },
     {
       "path": "services/soundboxService.js",
@@ -674,8 +684,8 @@
     },
     {
       "path": "settings.example.json",
-      "sha256": "98431d4fd298c432936ee599b5358ecc0e8e9f9a76b8ee83497ed6760b98389a",
-      "size": 3274
+      "sha256": "cdc06b29ee018e5ae5c707b3c7a9e9685ec2482cf2b7c88eeff9c377c8221f83",
+      "size": 3243
     },
     {
       "path": "update.sh",
@@ -874,8 +884,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "a407812b4ca252cdc74509687d2dcb8b6c1a1852d722e49d24aa15ad54b50ccc",
-      "size": 21855
+      "sha256": "772052c9f25b2db6ce276cfb7f6b7ca509abaccc1b34116cef706bb77ab6843d",
+      "size": 21959
     },
     {
       "path": "views/admin/payroll.ejs",
@@ -924,13 +934,13 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "b78ffab8e9e9c0b58b03def7eba17f096b91d8363d5405d1eca778bf0ad3518b",
-      "size": 81582
+      "sha256": "7a7db62e3aa5ca0fc406f8d20017026fbb60bc0bec771a88fa0a6235ee279b98",
+      "size": 81669
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
-      "sha256": "f8757d5b2d598c2bfdc017f262197eff80fad2efbb4e25fa88c985bd0fb0d234",
-      "size": 11447
+      "sha256": "1c1b48b1f9e8ae24e95871045015cb552d4446e13c00973098756701765d6261",
+      "size": 12686
     },
     {
       "path": "views/admin/technicians.ejs",
@@ -1049,8 +1059,8 @@
     },
     {
       "path": "views/donate.ejs",
-      "sha256": "ef98e665fd5aef047a80f211c70ad2c6bbac6bdebb1a1fabad50f192322d2a1e",
-      "size": 29792
+      "sha256": "154d744b6650b68d59070ca6b6ec3941daa7401db067df76185855777021b2e7",
+      "size": 30825
     },
     {
       "path": "views/error.ejs",
