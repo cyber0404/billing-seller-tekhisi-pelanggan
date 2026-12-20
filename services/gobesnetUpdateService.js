@@ -184,6 +184,10 @@ function writeResult(root, result) {
     const dir = path.join(root, 'backups');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'gobesnet-update-last.json'), JSON.stringify(result, null, 2));
+    const lines = ['[' + (result.at || new Date().toISOString()) + '] ' + result.status +
+      ' versi ' + (result.version || '-') + (result.error ? ' — ' + result.error : '')]
+      .concat((result.log || []).map((l) => '  ' + l));
+    fs.appendFileSync(path.join(dir, 'gobesnet-update.log'), lines.join('\n') + '\n');
   } catch (_) {}
 }
 
@@ -211,8 +215,14 @@ function restoreFromBackup(root, backupDir, installed) {
 
 async function runUpdate(opts = {}) {
   if (running) throw new Error('Update GobesNet sedang berjalan, tunggu sebentar');
-  running = true;
   const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
+  // Anti klik dobel lintas restart: helper masih restart/health-check.
+  const last = getLastResult(root);
+  if (last && last.status === 'restarting' && last.at &&
+      Date.now() - Date.parse(last.at) < 3 * 60 * 1000) {
+    throw new Error('Update GobesNet sedang restart, tunggu hasil health check');
+  }
+  running = true;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = path.join(root, 'backups', 'gobesnet-update-' + stamp);
   const stagingDir = path.join(backupDir, '.staging');

@@ -14,6 +14,10 @@ function writeResult(root, result) {
   try {
     fs.mkdirSync(path.join(root, 'backups'), { recursive: true });
     fs.writeFileSync(path.join(root, 'backups', 'gobesnet-update-last.json'), JSON.stringify(result, null, 2));
+    const lines = ['[' + (result.at || new Date().toISOString()) + '] ' + result.status +
+      ' versi ' + (result.version || '-') + (result.error ? ' — ' + result.error : '')]
+      .concat((result.log || []).map((l) => '  ' + l));
+    fs.appendFileSync(path.join(root, 'backups', 'gobesnet-update.log'), lines.join('\n') + '\n');
   } catch (_) {}
 }
 
