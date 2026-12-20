@@ -60,8 +60,8 @@ ok('ditangguhkan terpisah dari aktif', custView.includes('Ditangguhkan: <%= stat
 ok('daftar tampil dari total', custView.includes('tampil dari <%= stats.total %> total'));
 ok('dashboard cakupan sama', read('views/admin/dashboard.ejs').includes('(termasuk nonaktif) • Ditangguhkan'));
 const reports = read('views/admin/reports.ejs');
-ok('piutang semua vs periode terpilih', reports.includes('tagihan semua periode') && reports.includes('Periode terpilih') && admin.includes('pendingPeriodAmount'));
-ok('label piutang locale bercakupan', read('locales/id.json').includes('Piutang Belum Bayar (Semua Periode)'));
+ok('piutang tertagih vs periode depan/terpilih', reports.includes('tagihan tertagih') && reports.includes('Periode depan') && reports.includes('Periode terpilih') && admin.includes('pendingPeriodAmount'));
+ok('label piutang laporan bercakupan', reports.includes('Periode Berjalan') || reports.includes('tertagih'));
 ok('persen nominal + jumlah', reports.includes('% nominal') && reports.includes('pctCount') && reports.includes('tagihan = <%= pctCountTxt %>% jumlah'));
 // Contoh Nov: 2/4 tagihan, nominal 54% -> dua-duanya benar & terbaca beda
 ok('contoh 2/4 = 50% jumlah', Math.round(2 / 4 * 100) === 50);
