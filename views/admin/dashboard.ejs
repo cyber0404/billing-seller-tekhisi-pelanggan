@@ -141,6 +141,18 @@
         </div>
       </div>
       <% } %>
+      <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); %>
+      <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid">Lihat belum bayar</a></div>
+      <div class="card-bd gobes-target">
+        <div class="gobes-gauge" style="--pct:<%= _pct %>" role="img" aria-label="Terkumpul <%= _pct %> persen"><div><b><%= _pct %>%</b><small>terkumpul</small></div></div>
+        <div class="gobes-target-stats">
+          <div><small>Sudah terkumpul (periode ini)</small><b>Rp&nbsp;<%= Number(billing.periodPaid || billing.thisMonth || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Target total tagihan periode ini</small><b>Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Sisa periode ini</small><b>Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Tagihan lunas</small><b><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %></b></div>
+        </div>
+      </div></div>
+      <% } %>
 
       <!-- Row: Donut + Recent Devices -->
       <div class="dash-main-grid">
