@@ -71,7 +71,7 @@ const MENU_DEFINITIONS = [
   { key: 'inventory', section: 'service', href: '/admin/inventory', icon: 'bi bi-boxes', labelKey: 'admin.nav.inventory', labelDefault: 'Inventaris (Stok)', roles: ['admin', 'cashier'], activePages: ['inventory'] },
   { key: 'attendance', section: 'service', href: '/admin/attendance', icon: 'bi bi-calendar-check', labelKey: 'admin.nav.attendance', labelDefault: 'Absensi Karyawan', roles: ['admin', 'cashier'], activePages: ['attendance'] },
 
-  { key: 'cash_in', section: 'finance', href: '/admin/finance/cash-in', icon: 'bi bi-cash-stack', labelKey: 'admin.nav.cash_in', labelDefault: 'Kas Masuk', roles: ['admin', 'cashier'], activePages: ['cash_in'] },
+  { key: 'cash_in', section: 'finance', href: '/admin/finance/cash-in', icon: 'bi bi-cash-stack', labelKey: 'admin.nav.cash_in', labelDefault: 'Kas Masuk Lain-lain', roles: ['admin', 'cashier'], activePages: ['cash_in'] },
   { key: 'expenses', section: 'finance', href: '/admin/finance/expenses', icon: 'bi bi-wallet2', labelKey: 'admin.nav.expenses', labelDefault: 'Pengeluaran', roles: ['admin', 'cashier'], activePages: ['expenses'] },
   { key: 'expense_categories', section: 'finance', href: '/admin/finance/expense-categories', icon: 'bi bi-tags', labelKey: 'admin.nav.expense_categories', labelDefault: 'Kategori Pengeluaran', roles: ['admin'], activePages: ['expense_categories'] },
 
@@ -342,9 +342,15 @@ function getBottomNavItems(session) {
     .filter((menu) => !menu.hidden);
 }
 
-function getConfigMenus() {
+function getConfigMenus(session) {
   const states = getStoredMenuStates();
-  return MENU_DEFINITIONS.map((menu) => {
+  const sectionOrder = new Map(SECTION_DEFINITIONS.map((s, i) => [s.key, i]));
+  const ordered = MENU_DEFINITIONS
+    .map((menu, index) => ({ menu, index }))
+    .filter(({ menu }) => !session || isMenuAllowedForSession(menu, session))
+    .sort((a, b) => ((sectionOrder.get(a.menu.section) ?? 99) - (sectionOrder.get(b.menu.section) ?? 99)) || (a.index - b.index))
+    .map(({ menu }) => menu);
+  const rows = ordered.map((menu) => {
     const section = SECTION_DEFINITIONS.find((s) => s.key === menu.section);
     return {
       ...menu,
@@ -356,9 +362,18 @@ function getConfigMenus() {
           ? 'Kasir'
           : 'Admin',
       sectionLabel: section?.labelDefault || menu.section,
-      sectionLabelKey: section?.labelKey || ''
+      sectionLabelKey: section?.labelKey || '',
+      control: false
     };
   });
+  // Kontrol tetap: selalu tampil, selalu paling akhir, tidak bisa
+  // disembunyikan/dikunci. Logout sengaja tidak masuk Ctrl+K/bottom-nav
+  // agar tidak kepencet; tempatnya terakhir di sidebar/drawer.
+  rows.push(
+    { key: '__sidebar_settings', section: 'control', href: '/admin/sidebar-settings', icon: 'bi bi-layout-sidebar-inset', labelDefault: 'Pengaturan Sidebar', roles: ['admin', 'cashier'], premium: false, state: STATE_VISIBLE, roleLabel: 'Admin & Kasir (baca)', sectionLabel: 'KONTROL', sectionLabelKey: '', control: true },
+    { key: '__logout', section: 'control', href: '/admin/logout', icon: 'bi bi-box-arrow-left', labelDefault: 'Logout', roles: ['admin', 'cashier'], premium: false, state: STATE_VISIBLE, roleLabel: 'Admin & Kasir', sectionLabel: 'KONTROL', sectionLabelKey: '', control: true }
+  );
+  return rows;
 }
 
 function getMenuDefinition(key) {

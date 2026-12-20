@@ -205,7 +205,7 @@ function parseUps(rows) {
 async function fetchRouter(router, now) {
   const base = {
     key: router.key, id: router.id, name: router.name, host: router.host,
-    connected: false, error: null, role: 'campuran',
+    connected: false, pppoeQueryOk: false, hotspotQueryOk: false, error: null, role: 'campuran',
     identity: null, boardName: null, version: null, uptime: null,
     cpuLoadPercent: null, memoryUsedPercent: null, memoryTotalBytes: null, memoryFreeBytes: null,
     health: { temperatureC: null, voltageV: null, available: false },
@@ -223,19 +223,28 @@ async function fetchRouter(router, now) {
   try {
     conn = await withTimeout(mikrotikService.getConnection(router.id), 8000, `koneksi ${router.name}`);
     const menu = (path) => withTimeout(conn.client.menu(path).get(), 8000, `${router.name} ${path}`).catch(() => null);
-    const [identity, resource, health, ups, ifaces, routes, pppActive, hsActive, hsServers] = await Promise.all([
-      menu('/system/identity'), menu('/system/resource'), menu('/system/health'),
-      menu('/system/ups'), menu('/interface'), menu('/ip/route'),
-      menu('/ppp/active'), menu('/ip/hotspot/active'), menu('/ip/hotspot')
-    ]);
-    base.connected = true;
+    // Berurutan dalam satu koneksi: RouterOS API tidak aman untuk banyak
+    // perintah bersamaan (sama seperti nocService).
+    const identity = await menu('/system/identity');
+    const resource = await menu('/system/resource');
+    const health = await menu('/system/health');
+    const ups = await menu('/system/ups');
+    const ifaces = await menu('/interface');
+    const routes = await menu('/ip/route');
+    const pppActive = await menu('/ppp/active');
+    const hsActive = await menu('/ip/hotspot/active');
+    const hsServers = await menu('/ip/hotspot');
+    base.connected = Boolean((Array.isArray(identity) && identity[0]) || (Array.isArray(resource) && resource[0]));
+    base.pppoeQueryOk = Array.isArray(pppActive);
+    base.hotspotQueryOk = Array.isArray(hsActive);
     if (Array.isArray(identity) && identity[0]) base.identity = identity[0].name || null;
     const res = Array.isArray(resource) && resource[0] ? resource[0] : null;
     if (res) {
       base.boardName = res['board-name'] || res.boardName || null;
       base.version = res.version || null;
       base.uptime = res.uptime || null;
-      base.cpuLoadPercent = num(res['cpu-load'] !== undefined ? res['cpu-load'] : res.cpuLoad);
+      const _cpu = num(res['cpu-load'] !== undefined ? res['cpu-load'] : res.cpuLoad);
+      base.cpuLoadPercent = (_cpu !== null && _cpu >= 0 && _cpu <= 100) ? _cpu : null;
       base.memoryTotalBytes = num(res['total-memory'] !== undefined ? res['total-memory'] : res.totalMemory);
       base.memoryFreeBytes = num(res['free-memory'] !== undefined ? res['free-memory'] : res.freeMemory);
       if (base.memoryTotalBytes > 0 && base.memoryFreeBytes !== null) {
@@ -341,8 +350,20 @@ function processPresence(customers, onlineUsernames, opts = {}) {
   ensureTables();
   const now = Number(opts.now) || Date.now();
   const anyRouterUp = opts.anyRouterUp !== false;
+  const verifiedRouterIds = opts.verifiedRouterIds
+    ? new Set([...opts.verifiedRouterIds].map(String)) : null;
+  const allRoutersVerified = opts.allRoutersVerified !== undefined
+    ? Boolean(opts.allRoutersVerified) : verifiedRouterIds === null;
   const created = [];
   if (!anyRouterUp) return created;
+  const customerVerified = (customer, onlineUsernames) => {
+    const uname = String(customer.pppoe_username || '').trim().toLowerCase();
+    if (uname && onlineUsernames.has(uname)) return true;
+    if (customer.router_id !== null && customer.router_id !== undefined && customer.router_id !== '') {
+      return verifiedRouterIds ? verifiedRouterIds.has(String(customer.router_id)) : anyRouterUp;
+    }
+    return allRoutersVerified;
+  };
 
   const rows = db.prepare('SELECT * FROM tech_monitor_presence').all();
   const prevById = new Map(rows.map(r => [r.customer_id, r]));
@@ -364,8 +385,14 @@ function processPresence(customers, onlineUsernames, opts = {}) {
 
   const tx = db.transaction(() => {
     for (const c of customers) {
-      const state = customerState(c, onlineUsernames);
       const prev = prevById.get(c.id);
+      if (!customerVerified(c, onlineUsernames)) {
+        // Router penugasan gagal dibaca: status pelanggan belum
+        // terverifikasi. Presence lama dipertahankan, tidak diubah
+        // menjadi offline dan tidak memicu notifikasi palsu.
+        continue;
+      }
+      const state = customerState(c, onlineUsernames);
       const uname = String(c.pppoe_username || '').trim();
       if (!prev) {
         // Baseline pertama: catat tanpa event (bukan perubahan nyata).
@@ -454,46 +481,69 @@ function processPresence(customers, onlineUsernames, opts = {}) {
   return created;
 }
 
+const routerTransitionCandidates = new Map();
 function processRouterStates(routers, now) {
   ensureTables();
   const created = [];
   const rows = db.prepare('SELECT * FROM tech_monitor_router_state').all();
   const prevByKey = new Map(rows.map(r => [r.router_key, r]));
   for (const r of routers) {
-    const state = r.connected ? 'up' : 'down';
+    const observed = r.connected ? 'up' : 'down';
     const prev = prevByKey.get(r.key);
     if (!prev) {
+      // Baseline pertama tidak langsung alarm, termasuk bila down.
       db.prepare(`INSERT INTO tech_monitor_router_state (router_key, name, state, since_ts, last_seen_ts, notified_ts)
-        VALUES (?, ?, ?, ?, ?, 0)`).run(r.key, r.name, state, now, r.connected ? now : 0);
+        VALUES (?, ?, ?, ?, ?, 0)`).run(
+        r.key, r.name, observed === 'up' ? 'up' : 'unknown', now, r.connected ? now : 0);
+      if (observed === 'down') {
+        routerTransitionCandidates.set(r.key, { state: 'down', firstAt: now, scans: 1 });
+      }
       continue;
     }
-    if (prev.state !== state) {
-      if (state === 'down') {
-        const ev = {
-          dedupeKey: `router_down:${r.key}:${now}`, type: 'router_down', routerKey: r.key,
-          severity: 'critical', isMass: true, ts: now,
-          title: `🚨 MikroTik ${r.name} mati/tidak terjangkau`,
-          body: `Router ${r.name} (${r.host || '-'}) tidak merespons. ${r.error || ''}`.trim(),
-          payload: { routerKey: r.key, name: r.name }
-        };
-        if (insertEvent(ev)) created.push(ev);
-      } else if (prev.state === 'down') {
-        const dur = prev.since_ts ? fmtDuration(now - prev.since_ts) : null;
-        const ev = {
-          dedupeKey: `router_up:${r.key}:${prev.since_ts}`, type: 'router_up', routerKey: r.key,
-          severity: 'info', isMass: true, ts: now,
-          title: `🟢 MikroTik ${r.name} pulih`,
-          body: `Router ${r.name} kembali terhubung${dur ? ` sesudah mati ${dur}` : ''}.`,
-          payload: { routerKey: r.key, name: r.name }
-        };
-        if (insertEvent(ev)) created.push(ev);
+    if (prev.state === observed) {
+      routerTransitionCandidates.delete(r.key);
+      if (r.connected) {
+        db.prepare('UPDATE tech_monitor_router_state SET name=?, last_seen_ts=? WHERE router_key=?')
+          .run(r.name, now, r.key);
       }
-      db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
-        WHERE router_key=?`).run(r.name, state, now, r.connected ? now : (prev.last_seen_ts || 0), now, r.key);
-    } else if (r.connected) {
-      db.prepare('UPDATE tech_monitor_router_state SET name=?, last_seen_ts=? WHERE router_key=?')
-        .run(r.name, now, r.key);
+      continue;
     }
+    // Satu scan gagal/pulih belum cukup: wajib 2 scan berjarak >=60 detik
+    // agar flapping sesaat tidak menjadi notifikasi spam.
+    let candidate = routerTransitionCandidates.get(r.key);
+    if (!candidate || candidate.state !== observed || now - candidate.lastAt > 10 * 60 * 1000) {
+      candidate = { state: observed, firstAt: now, lastAt: now, scans: 1 };
+    } else {
+      candidate.scans += 1;
+      candidate.lastAt = now;
+    }
+    routerTransitionCandidates.set(r.key, candidate);
+    if (candidate.scans < 2 || now - candidate.firstAt < 60 * 1000) continue;
+    routerTransitionCandidates.delete(r.key);
+
+    if (observed === 'down') {
+      const ev = {
+        dedupeKey: `router_down:${r.key}:${candidate.firstAt}`, type: 'router_down', routerKey: r.key,
+        severity: 'critical', isMass: true, ts: now,
+        title: `🚨 MikroTik ${r.name} mati/tidak terjangkau terverifikasi`,
+        body: `Router ${r.name} tidak merespons pada scan berulang.`,
+        payload: { routerKey: r.key, name: r.name, verified: true }
+      };
+      if (insertEvent(ev)) created.push(ev);
+    } else if (prev.state === 'down') {
+      const dur = prev.since_ts ? fmtDuration(now - prev.since_ts) : null;
+      const ev = {
+        dedupeKey: `router_up:${r.key}:${prev.since_ts}`, type: 'router_up', routerKey: r.key,
+        severity: 'info', isMass: true, ts: now,
+        title: `🟢 MikroTik ${r.name} pulih terverifikasi`,
+        body: `Router ${r.name} kembali terhubung pada scan berulang${dur ? ` sesudah mati ${dur}` : ''}.`,
+        payload: { routerKey: r.key, name: r.name, verified: true }
+      };
+      if (insertEvent(ev)) created.push(ev);
+    }
+    db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
+      WHERE router_key=?`).run(
+      r.name, observed, candidate.firstAt, r.connected ? now : (prev.last_seen_ts || 0), now, r.key);
   }
   return created;
 }
@@ -634,15 +684,25 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       ORDER BY c.name ASC`).all() || [];
   } catch (_) { customers = []; }
 
+  const verifiedRouterIds = new Set(
+    routers.filter(r => r.pppoeQueryOk).map(r => String(r.id)));
+  const allRoutersVerified = routers.length > 0 &&
+    routers.every(r => r.pppoeQueryOk);
   const events = [
     ...processRouterStates(routers, now),
-    ...processPresence(customers, onlineUsernames, { now, anyRouterUp: anyUp })
+    ...processPresence(customers, onlineUsernames, {
+      now, anyRouterUp: anyUp, verifiedRouterIds, allRoutersVerified
+    })
   ];
 
   const presenceRows = db.prepare('SELECT * FROM tech_monitor_presence').all();
   const presenceById = new Map(presenceRows.map(r => [r.customer_id, r]));
   const users = customers.map(c => {
-    const state = anyUp ? customerState(c, onlineUsernames)
+    const uname = String(c.pppoe_username || '').trim().toLowerCase();
+    const verified = Boolean(uname && onlineUsernames.has(uname)) ||
+      (c.router_id !== null && c.router_id !== undefined && c.router_id !== ''
+        ? verifiedRouterIds.has(String(c.router_id)) : allRoutersVerified);
+    const state = verified ? customerState(c, onlineUsernames)
       : (presenceById.get(c.id) ? presenceById.get(c.id).state : 'unknown');
     const p = presenceById.get(c.id);
     const sess = sessionByUser.get(String(c.pppoe_username || '').trim().toLowerCase());
@@ -821,6 +881,7 @@ module.exports = {
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
+    routerTransitionCandidates,
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD
   }
 };

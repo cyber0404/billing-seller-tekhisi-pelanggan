@@ -235,8 +235,62 @@ function cleanupOldAuditTrail(days = 90) {
   }
 }
 
+const _loginFailThrottle = new Map();
+function maskLoginIdentifier(value, portal) {
+  const clean = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+  const digits = clean.replace(/\D/g, '');
+  if ((portal === 'customer' || portal === 'customer_api') && digits.length >= 8) {
+    return digits.slice(0, 4) + '••••' + digits.slice(-3);
+  }
+  return clean || '-';
+}
+// Audit satu percobaan login gagal. Password/OTP tidak pernah diterima
+// apalagi dicatat. throttleMs>0 untuk endpoint publik agar audit tidak
+// dibanjiri; percobaan tertahan dihitung dan dilaporkan pada baris berikut.
+function logLoginFailed({ portal = 'app', username = '', ip = '', userAgent = '', reason = 'kredensial_salah', throttleMs = 0 } = {}) {
+  try {
+    const cleanPortal = String(portal || 'app').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'app';
+    const masked = maskLoginIdentifier(username, cleanPortal);
+    const cleanIp = String(ip || '').replace(/^::ffff:/, '').slice(0, 64) || null;
+    let suppressed = 0;
+    if (throttleMs > 0) {
+      const key = cleanPortal + '|' + (cleanIp || '-') + '|' + masked.toLowerCase();
+      const now = Date.now();
+      const prev = _loginFailThrottle.get(key);
+      if (prev && now - prev.at < throttleMs) {
+        prev.suppressed++;
+        return false;
+      }
+      suppressed = prev ? prev.suppressed : 0;
+      _loginFailThrottle.set(key, { at: now, suppressed: 0 });
+      if (_loginFailThrottle.size > 5000) {
+        for (const [k, v] of _loginFailThrottle) if (now - v.at > throttleMs * 10) _loginFailThrottle.delete(k);
+      }
+    }
+    logAuditTrail({
+      action: 'LOGIN_FAILED',
+      entity_type: cleanPortal + '_login',
+      entity_id: masked,
+      actor_type: cleanPortal,
+      actor_id: masked,
+      actor_name: masked,
+      details: {
+        message: 'Login gagal (' + cleanPortal + '): ' + String(reason || 'kredensial_salah').slice(0, 80),
+        portal: cleanPortal,
+        reason: String(reason || 'kredensial_salah').slice(0, 80),
+        ...(suppressed ? { suppressed_count: suppressed } : {})
+      },
+      ip_address: cleanIp,
+      user_agent: String(userAgent || '').slice(0, 300) || null
+    });
+    return true;
+  } catch (_) { return false; }
+}
+
 module.exports = {
   redactAuditValue,
+  logLoginFailed,
+  maskLoginIdentifier,
   logAuditTrail,
   getAuditTrail,
   countAuditTrail,

@@ -342,7 +342,7 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_audit', maxIdOf('audit_trail'), now);
     if (wm !== null) {
       const rows = db.prepare(
-        `SELECT * FROM audit_trail WHERE id > ? AND (action LIKE '%BRUTE%' OR action LIKE '%LOGIN_FAIL%' OR action LIKE '%FAILED_LOGIN%')
+        `SELECT * FROM audit_trail WHERE id > ? AND action LIKE '%BRUTE%'
          ORDER BY id ASC LIMIT 100`).all(wm);
       const all = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM audit_trail').get();
       for (const r of rows) {

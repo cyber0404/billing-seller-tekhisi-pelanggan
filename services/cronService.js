@@ -81,6 +81,39 @@ function startCronJobs() {
     }
   });
 
+  // 0b. Sinkron paket voucher dari profile MikroTik tiap 15 menit, hanya
+  // router yang memang punya baris paket voucher (bukan router PPPoE).
+  // Di luar jalur pembayaran: hanya tabel voucher_packages yang disentuh,
+  // paket baru tetap Nonaktif, voucher terjual/transaksi tidak diubah.
+  let voucherSyncRunning = false;
+  const runVoucherPackageSync = async () => {
+    if (voucherSyncRunning) return;
+    voucherSyncRunning = true;
+    try {
+      const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
+      const routerIds = db.prepare(
+        'SELECT DISTINCT router_id FROM voucher_packages WHERE router_id IS NOT NULL'
+      ).all().map(r => Number(r.router_id)).filter(id => id > 0);
+      for (const rid of routerIds) {
+        try {
+          const profiles = await mikrotikService.getHotspotUserProfiles(rid);
+          const r = syncVoucherPackagesFromProfiles(db, rid, profiles);
+          if (r.updated || r.inserted || r.stale) {
+            logger.info(`[CRON] Sinkron paket voucher router ${rid}: updated=${r.updated} inserted=${r.inserted} stale=${r.stale}`);
+          }
+        } catch (e) {
+          logger.warn(`[CRON] Sinkron paket voucher router ${rid} gagal: ${e.message}`);
+        }
+      }
+    } catch (e) {
+      logger.warn(`[CRON] Sinkron paket voucher gagal: ${e.message}`);
+    } finally {
+      voucherSyncRunning = false;
+    }
+  };
+  scheduleJob('*/15 * * * *', runVoucherPackageSync);
+  setTimeout(runVoucherPackageSync, 60000);
+
   // 1. Helper Generate Tagihan Otomatis Bulanan (Idempotent & Timezone-Safe)
   const runMonthlyInvoiceCheck = (triggerLabel) => {
     const nowTz = getCurrentDateInTimezone();

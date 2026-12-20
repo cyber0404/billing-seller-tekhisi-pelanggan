@@ -845,6 +845,74 @@ async function getActivePppoeSessionsMap() {
   return sessionsMap;
 }
 
+/**
+ * Snapshot sesi PPPoE yang benar-benar terverifikasi per router.
+ * Berbeda dari getActivePppoeSessionsMap(): query gagal TIDAK diubah
+ * menjadi Map kosong/cache basi. Pemanggil notifikasi wajib memeriksa
+ * verifiedRouterIds/failedRouterIds sebelum menyimpulkan pelanggan
+ * offline, agar MikroTik tidak terjangkau tidak jadi alarm ODP palsu.
+ */
+async function getVerifiedPppoeSessionsSnapshot() {
+  let routers = getAllRouters().filter(r =>
+    r.is_active === 1 || r.is_active === '1' || r.is_active === true);
+  if (!routers.length) {
+    const settings = getSettingsWithCache() || {};
+    if (String(settings.mikrotik_host || '').trim()) {
+      routers = [{ id: 'settings_json', name: settings.mikrotik_name || 'MikroTik PPPoE' }];
+    }
+  }
+  const sessions = new Map();
+  const routerResults = [];
+  for (const router of routers) {
+    let conn = null;
+    try {
+      conn = await getConnection(router.id);
+      const rows = await withTimeout(
+        conn.client.menu('/ppp/active').get(), 10000, 'verifiedPppoeActive');
+      if (!Array.isArray(rows)) throw new Error('Respons sesi PPPoE tidak valid');
+      let count = 0;
+      for (const row of rows) {
+        const username = String(row && (row.name || row.user) || '').trim();
+        if (!username) continue;
+        count++;
+        sessions.set(username.toLowerCase(), {
+          username,
+          ip: row.address || null,
+          uptime: row.uptime || null,
+          callerId: row['caller-id'] || row.callerId || '',
+          routerId: router.id,
+          routerName: router.name || null
+        });
+      }
+      routerResults.push({
+        routerId: router.id, routerName: router.name || null,
+        verified: true, sessionCount: count, fetchedAt: Date.now(), error: null
+      });
+    } catch (err) {
+      routerResults.push({
+        routerId: router.id, routerName: router.name || null,
+        verified: false, sessionCount: null, fetchedAt: Date.now(),
+        error: 'query sesi PPPoE gagal'
+      });
+      logger.warn(`[MikroTik] Snapshot PPPoE terverifikasi gagal router ${router.name || router.id}: ${err.message}`);
+    } finally {
+      if (conn && conn.api) {
+        try { await conn.api.close(); } catch (_) {}
+      }
+    }
+  }
+  const verifiedRouterIds = routerResults.filter(r => r.verified).map(r => r.routerId);
+  const failedRouterIds = routerResults.filter(r => !r.verified).map(r => r.routerId);
+  return {
+    sessions,
+    routers: routerResults,
+    verifiedRouterIds,
+    failedRouterIds,
+    complete: routers.length > 0 && failedRouterIds.length === 0,
+    fetchedAt: Date.now()
+  };
+}
+
 let activeSessionsMapCache = { ts: 0, data: new Map() };
 
 async function getAllActiveSessionsMap(forceRefresh = false) {
@@ -2095,6 +2163,7 @@ module.exports = {
   getHotspotProfiles,
   getPppoeActive,
   getActivePppoeSessionsMap,
+  getVerifiedPppoeSessionsSnapshot,
   getAllActiveSessionsMap,
   getHotspotActive,
   getIpPools,

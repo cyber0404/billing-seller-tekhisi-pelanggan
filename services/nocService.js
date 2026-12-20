@@ -25,17 +25,27 @@
  */
 
 const os = require('os');
+const path = require('path');
 const axios = require('axios');
 const db = require('../config/database');
 const mikrotikService = require('./mikrotikService');
 const { getSetting, getSettings } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
 const cachedByRouter = new Map(); // routerId -> { payload, time }
 const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan)
 const CACHE_TTL_MS = 1000; // 1 second cache
+
+const isFixtureProcess = /[\\/]scripts[\\/]test-[^\\/]+\.js$/.test(String(process.argv[1] || ''));
+const trafficStatsStore = createTrafficStatsStore({
+  filePath: process.env.NOC_TRAFFIC_STATS_FILE ||
+    (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-traffic-stats.json'))
+});
+let lastTrafficStatsRecordAt = 0;
+let pendingTrafficPeak = null;
 
 let cachedBlockedCount = 0;
 let lastBlockedCountCheck = 0;
@@ -48,7 +58,8 @@ let lastClientActivityTime = 0;
 // dari "0 ONT" yang jujur.
 let cachedAcsStats = {
   total: 0, online: 0, critical: 0, staleCritical: 0,
-  rxKnown: 0, rxUnknown: 0, onlinePercent: null,
+  rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [],
+  onlinePercent: null,
   configured: false, available: false, partial: false, pending: true,
   servers: [], lastUpdated: null
 };
@@ -595,15 +606,53 @@ function mergeOntDevice(map, key, entry) {
 
 function tallyOntDevices(devices, now = Date.now()) {
   let online = 0, critical = 0, staleCritical = 0, rxKnown = 0, rxUnknown = 0;
+  const worstRx = [];
+  const longestOffline = [];
   for (const d of devices) {
     const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null, now);
-    if (d.online || ev.online) online++;
+    const isOnline = Boolean(d.online || ev.online);
+    if (isOnline) online++;
     if (ev.critical) critical++;
     else if (ev.staleCritical) staleCritical++;
     // "0 kritis" hanya bermakna bila redaman memang terbaca.
     if (ev.rx === null) rxUnknown++; else rxKnown++;
+    const label = String(d.label || d.serial || d.id || 'ONT').trim() || 'ONT';
+    const ageMs = d.lastInformMs ? Math.max(0, now - d.lastInformMs) : null;
+    // RX terburuk: mulai -27 dBm, -28, -29, -30, dan lebih rendah lagi.
+    if (ev.rx !== null && ev.rx <= -27) {
+      worstRx.push({
+        label,
+        rx: ev.rx,
+        online: isOnline,
+        fresh: ev.fresh,
+        lastInformMs: d.lastInformMs || null,
+        ageMs,
+        severity: ev.rx <= -30 ? 'critical' : 'warning'
+      });
+    }
+    if (!isOnline) {
+      longestOffline.push({
+        label,
+        rx: ev.rx,
+        online: false,
+        lastInformMs: d.lastInformMs || null,
+        offlineMs: ageMs,
+        offlineMinutes: ageMs === null ? null : Math.floor(ageMs / 60000)
+      });
+    }
   }
-  return { online, critical, staleCritical, rxKnown, rxUnknown };
+  worstRx.sort((a, b) => a.rx - b.rx || (b.ageMs || 0) - (a.ageMs || 0));
+  longestOffline.sort((a, b) => {
+    if (a.offlineMs === null && b.offlineMs === null) return 0;
+    if (a.offlineMs === null) return 1;
+    if (b.offlineMs === null) return -1;
+    return b.offlineMs - a.offlineMs;
+  });
+  return {
+    online, critical, staleCritical, rxKnown, rxUnknown,
+    worstRx: worstRx.slice(0, 5),
+    longestOffline: longestOffline.slice(0, 5)
+  };
 }
 
 /**
@@ -625,7 +674,7 @@ async function fetchMultiServerAcsStats() {
   const genieUrl = String(settings.genieacs_url || '').trim();
   let configured = false;
 
-  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0 };
+  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [] };
   const pushServer = (name, source, total, tally, error) => {
     serversStats.push({
       name, source, configured: true, available: !error,
@@ -647,6 +696,7 @@ async function fetchMultiServerAcsStats() {
         try { rx = extractRxFromParams(JSON.parse(r.params || '{}')); } catch (_) {}
         const informMs = r.last_inform ? new Date(r.last_inform).getTime() : NaN;
         const entry = {
+          label: String(r.serial_number || r.id || 'ONT'),
           rx,
           lastInformMs: Number.isFinite(informMs) ? informMs : null,
           online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
@@ -674,14 +724,15 @@ async function fetchMultiServerAcsStats() {
     for (const d of rows) {
       const rx = extractRxFromParams(d.VirtualParameters || {});
       const informMs = d._lastInform ? new Date(d._lastInform).getTime() : NaN;
+      const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
       const entry = {
+        label: String(sn || 'ONT'),
         rx,
         lastInformMs: Number.isFinite(informMs) ? informMs : null,
         online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
           (now - informMs) >= -5 * 60 * 1000
       };
       devices.push(entry);
-      const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
       mergeOntDevice(deviceMap, String(sn || d._id || '').trim().toLowerCase(), entry);
     }
     return tallyOntDevices(devices, now);
@@ -744,6 +795,8 @@ async function fetchMultiServerAcsStats() {
     staleCritical: totals.staleCritical,
     rxKnown: totals.rxKnown,
     rxUnknown: totals.rxUnknown,
+    worstRx: totals.worstRx,
+    longestOffline: totals.longestOffline,
     onlinePercent: deviceMap.size > 0
       ? Number(((totals.online / deviceMap.size) * 100).toFixed(1)) : null,
     configured,
@@ -941,6 +994,99 @@ function hotspotTraffic(formattedIfaces, hotspotServersRaw) {
   return trafficShape(names.join(', '), rxBps, txBps, {
     rateKnown: matched.length > 0 && matched.every(i => i.rateKnown)
   });
+}
+
+
+/**
+ * RX/TX gabungan semua MikroTik dari counter WAN/uplink tiap router:
+ * WAN MikroTik PPPoE + uplink MikroTik Voucher. Satu router fisik
+ * dual-role hanya dihitung sekali. Ini jumlah traffic yang ditangani
+ * kedua MikroTik; traffic voucher memang melewati PPPoE, jadi label UI
+ * tidak mengklaimnya sebagai total internet unik.
+ */
+function combinedTraffic(sources) {
+  const seen = new Set();
+  const clean = [];
+  for (const source of Array.isArray(sources) ? sources : []) {
+    if (!source || !source.iface) continue;
+    const key = `${source.routerId}|${source.iface.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(source);
+  }
+  if (!clean.length) return null;
+  const rxBps = clean.reduce((sum, x) => sum + (Number(x.iface.rxSpeedBps) || 0), 0);
+  const txBps = clean.reduce((sum, x) => sum + (Number(x.iface.txSpeedBps) || 0), 0);
+  return trafficShape(clean.map(x => x.iface.name).join(' + '), rxBps, txBps, {
+    rateKnown: clean.every(x => x.iface.rateKnown),
+    complete: clean.length >= 2 || Boolean(clean[0] && clean[0].dualRole),
+    sourceCount: clean.length,
+    sources: clean.map(x => ({
+      role: x.role,
+      routerId: x.routerId,
+      routerName: x.routerName || null,
+      interface: x.iface.name,
+      rxBps: Number(x.iface.rxSpeedBps) || 0,
+      txBps: Number(x.iface.txSpeedBps) || 0,
+      rxMbps: Number(((Number(x.iface.rxSpeedBps) || 0) / 1e6).toFixed(2)),
+      txMbps: Number(((Number(x.iface.txSpeedBps) || 0) / 1e6).toFixed(2)),
+      rateKnown: Boolean(x.iface.rateKnown),
+      rxBytes: Number(x.iface.bytesIn) || 0,
+      txBytes: Number(x.iface.bytesOut) || 0
+    }))
+  });
+}
+
+function trafficCapacityFromSettings(settings) {
+  const s = settings || {};
+  return {
+    rxMbps: Number(s.noc_capacity_rx_mbps) || null,
+    txMbps: Number(s.noc_capacity_tx_mbps) || null
+  };
+}
+
+function recordCombinedTraffic(combined, settings, now, force = false) {
+  const capacity = trafficCapacityFromSettings(settings);
+  if (!combined) {
+    return trafficStatsStore.summary(now, capacity, {});
+  }
+  if (combined.rateKnown &&
+      (!pendingTrafficPeak || combined.rxBps + combined.txBps >
+        pendingTrafficPeak.rxBps + pendingTrafficPeak.txBps)) {
+    pendingTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now };
+  }
+  if (!force && now - lastTrafficStatsRecordAt < 10000) {
+    return trafficStatsStore.summary(now, capacity, {
+      rxBps: combined.rateKnown ? combined.rxBps : null,
+      txBps: combined.rateKnown ? combined.txBps : null
+    });
+  }
+  lastTrafficStatsRecordAt = now;
+  const peak = pendingTrafficPeak;
+  pendingTrafficPeak = null;
+  try {
+    return trafficStatsStore.record({
+      at: now,
+      sources: combined.sources.map(x => ({
+        key: `${x.routerId}|${x.interface}`,
+        rxBytes: x.rxBytes,
+        txBytes: x.txBytes
+      })),
+      rxBps: combined.rxBps,
+      txBps: combined.txBps,
+      peakRxBps: peak ? peak.rxBps : combined.rxBps,
+      peakTxBps: peak ? peak.txBps : combined.txBps,
+      peakAt: peak ? peak.at : now,
+      rateKnown: combined.rateKnown,
+      capacity
+    });
+  } catch (err) {
+    logger.warn(`[NOC Service] statistik traffic tidak tersimpan: ${err.message}`);
+    return trafficStatsStore.summary(now, capacity, {
+      rxBps: combined.rateKnown ? combined.rxBps : null,
+      txBps: combined.rateKnown ? combined.txBps : null
+    });
+  }
 }
 
 /**
@@ -1153,6 +1299,61 @@ function bundleInterfaces(bundle, now) {
   return { formatted: formatInterfaces(raw, prev, now, wanName), wanName };
 }
 
+/**
+ * Bentuk hardware satu MikroTik dari bundle resource/health-nya sendiri.
+ * Dipakai terpisah untuk PPPoE dan Voucher agar kartu System Hardware
+ * tidak lagi hanya mengikuti router yang sedang dipilih/dirotasi.
+ */
+function shapeRouterHardware(bundle, entry, role) {
+  const routerId = entry && entry.id !== undefined ? entry.id : null;
+  const routerName = entry && entry.name ? String(entry.name) : null;
+  const connected = Boolean(bundle && bundle.connected);
+  const resourceRes = bundle && bundle.results && bundle.results.resource;
+  const res = connected && resourceRes && resourceRes.ok && resourceRes.data.length
+    ? resourceRes.data[0] : null;
+  const _cpuRaw = res ? parseNumeric(firstDefined(res, ['cpu-load', 'cpuLoad'])) : null;
+  const cpuLoad = (_cpuRaw !== null && _cpuRaw >= 0 && _cpuRaw <= 100) ? _cpuRaw : null;
+  const totalMemory = res ? toCount(firstDefined(res, ['total-memory', 'totalMemory'])) : 0;
+  const freeMemory = res ? toCount(firstDefined(res, ['free-memory', 'freeMemory'])) : 0;
+  const usedMemory = Math.max(0, totalMemory - freeMemory);
+  const totalHdd = res ? toCount(firstDefined(res, ['total-hdd-space', 'totalHddSpace'])) : 0;
+  const freeHdd = res ? toCount(firstDefined(res, ['free-hdd-space', 'freeHddSpace'])) : 0;
+  const usedHdd = Math.max(0, totalHdd - freeHdd);
+  const healthRes = bundle && bundle.results && bundle.results.health;
+  const health = parseHealth(connected && healthRes && healthRes.ok ? healthRes.data : []);
+  return {
+    id: routerId,
+    name: routerName,
+    role: role || null,
+    configured: Boolean(entry),
+    connected,
+    resourceAvailable: Boolean(res),
+    boardName: res ? String(res['board-name'] || res.boardName || routerName || 'MikroTik')
+      : (routerName || 'MikroTik'),
+    model: res ? String(res['model'] || res.model || res['board-name'] || 'RouterBOARD') : 'RouterBOARD',
+    version: res ? String(res['version'] || res.version || 'RouterOS') : '-',
+    architecture: res ? String(res['architecture-name'] || res.architectureName || '-') : '-',
+    cpuType: res ? String(res['cpu'] || res.cpu || 'CPU') : 'CPU',
+    cpuCount: res ? toCount(firstDefined(res, ['cpu-count', 'cpuCount'])) || 1 : null,
+    cpuFrequency: res ? toCount(firstDefined(res, ['cpu-frequency', 'cpuFrequency'])) : null,
+    cpuLoad,
+    cpuLoadAvailable: cpuLoad !== null,
+    totalMemory,
+    freeMemory,
+    usedMemory,
+    memoryPercent: totalMemory > 0 ? Number(((usedMemory / totalMemory) * 100).toFixed(1)) : null,
+    totalHdd,
+    freeHdd,
+    usedHdd,
+    hddPercent: totalHdd > 0 ? Number(((usedHdd / totalHdd) * 100).toFixed(1)) : null,
+    uptime: res ? String(res['uptime'] || res.uptime || '-') : '-',
+    voltage: health.voltage,
+    temperature: health.temperature,
+    voltageSource: health.voltageSource,
+    temperatureSource: health.temperatureSource
+  };
+}
+
 async function buildOfflinePayload(effectiveRouterId, err, roles) {
   const now = Date.now();
   // Detail error (bisa memuat host/IP) hanya ke log, bukan wallboard.
@@ -1207,6 +1408,10 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     warning,
     timestamp: now,
     routers: roles || { pppoe: null, voucher: null },
+    hardware: {
+      pppoe: shapeRouterHardware(null, roles && roles.pppoe, 'pppoe'),
+      voucher: shapeRouterHardware(null, roles && roles.voucher, 'voucher')
+    },
     router: {
       id: effectiveRouterId,
       name: routerName,
@@ -1219,15 +1424,16 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       cpuType: 'CPU',
       cpuCount: 1,
       cpuFrequency: 0,
-      cpuLoad: 0,
+      cpuLoad: null,
+      cpuLoadAvailable: false,
       totalMemory: 0,
       freeMemory: 0,
       usedMemory: 0,
-      memoryPercent: 0,
+      memoryPercent: null,
       totalHdd: 0,
       freeHdd: 0,
       usedHdd: 0,
-      hddPercent: 0,
+      hddPercent: null,
       uptime: '-',
       voltage: null,
       temperature: null
@@ -1246,6 +1452,9 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       pppoe: null,
       hotspot: null,
       voucher: null,
+      combined: null,
+      stats: trafficStatsStore.summary(now, trafficCapacityFromSettings(
+        (() => { try { return getSettings() || {}; } catch (_) { return {}; } })()), {}),
       total: null,
       history: []
     },
@@ -1328,8 +1537,8 @@ async function fetchNocData(effectiveRouterId) {
     for (const key of keys) needsByRouter.get(k).needs.add(key);
   };
   addNeeds(effectiveRouterId, ['resource', 'health', 'interfaces', 'routes']);
-  addNeeds(pppoeId, ['interfaces', 'routes', 'pppActive', 'pppSecrets']);
-  addNeeds(voucherId, ['interfaces', 'hotspotActive', 'hotspotUsers', 'hotspotServers']);
+  addNeeds(pppoeId, ['resource', 'health', 'interfaces', 'routes', 'pppActive', 'pppSecrets']);
+  addNeeds(voucherId, ['resource', 'health', 'interfaces', 'routes', 'hotspotActive', 'hotspotUsers', 'hotspotServers']);
 
   const bundles = new Map();
   await Promise.all([...needsByRouter.values()].map(async ({ id, needs }) => {
@@ -1376,23 +1585,6 @@ async function fetchNocData(effectiveRouterId) {
       String(voucherId) !== String(effectiveRouterId)) {
     warnings.push(`MikroTik Voucher${roles.voucher.name ? ` (${roles.voucher.name})` : ''} belum terhubung`);
   }
-
-  // --- Router utama: resource + health ---
-  const resourceRes = mainBundle && mainBundle.results.resource;
-  const res = resourceRes && resourceRes.ok && resourceRes.data.length
-    ? resourceRes.data[0] : null;
-  const cpuLoad = res ? toCount(firstDefined(res, ['cpu-load', 'cpuLoad', 'cpu'])) : 0;
-  const totalMem = res ? toCount(firstDefined(res, ['total-memory', 'totalMemory'])) : 0;
-  const freeMem = res ? toCount(firstDefined(res, ['free-memory', 'freeMemory'])) : 0;
-  const usedMem = Math.max(0, totalMem - freeMem);
-  const memPercent = totalMem > 0 ? Number(((usedMem / totalMem) * 100).toFixed(1)) : 0;
-  const totalHdd = res ? toCount(firstDefined(res, ['total-hdd-space', 'totalHddSpace'])) : 0;
-  const freeHdd = res ? toCount(firstDefined(res, ['free-hdd-space', 'freeHddSpace'])) : 0;
-  const usedHdd = Math.max(0, totalHdd - freeHdd);
-  const hddPercent = totalHdd > 0 ? Number(((usedHdd / totalHdd) * 100).toFixed(1)) : 0;
-
-  const healthRes = mainBundle && mainBundle.results.health;
-  const health = parseHealth(healthRes && healthRes.ok ? healthRes.data : []);
 
   // --- Interface per router (rate dihitung per router, tidak dicampur).
   // Satu router fisik hanya dihitung sekali per poll, walau ia sekaligus
@@ -1493,6 +1685,32 @@ async function fetchNocData(effectiveRouterId) {
     warnings.push('Interface traffic MikroTik Voucher belum teridentifikasi');
   }
 
+  const voucherWanIface = voucherIfaces.wanName
+    ? voucherIfaces.formatted.find(i => i.name === voucherIfaces.wanName) : null;
+  const dualRole = Boolean(roles.pppoe && roles.voucher &&
+    String(roles.pppoe.id) === String(roles.voucher.id));
+  const combinedTr = combinedTraffic([
+    wanIface ? {
+      role: 'pppoe', routerId: pppoeId,
+      routerName: roles.pppoe ? roles.pppoe.name : null,
+      iface: wanIface, dualRole
+    } : null,
+    voucherWanIface ? {
+      role: 'voucher', routerId: voucherId,
+      routerName: roles.voucher ? roles.voucher.name : null,
+      iface: voucherWanIface, dualRole
+    } : null
+  ]);
+  if (roles.voucher && voucherBundle && voucherBundle.connected && !voucherWanIface) {
+    warnings.push('Interface uplink MikroTik Voucher belum teridentifikasi');
+  }
+  const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
+  if (trafficStats.capacity.status === 'critical') {
+    warnings.push(`Kapasitas traffic gabungan kritis ${trafficStats.capacity.percent}%`);
+  } else if (trafficStats.capacity.status === 'warning') {
+    warnings.push(`Kapasitas traffic gabungan ${trafficStats.capacity.percent}%`);
+  }
+
   const acsStats = await getAggregatedAcsStats();
   if (acsStats.configured && !acsStats.pending && !acsStats.available) {
     warnings.push('ACS TR-069 belum terhubung');
@@ -1532,41 +1750,23 @@ async function fetchNocData(effectiveRouterId) {
       roles.voucher && String(roles.voucher.id) === String(effectiveRouterId) ? 'dual'
     : roles.pppoe && String(roles.pppoe.id) === String(effectiveRouterId) ? 'pppoe'
     : roles.voucher && String(roles.voucher.id) === String(effectiveRouterId) ? 'voucher' : null;
+  const hardware = {
+    pppoe: shapeRouterHardware(pppoeBundle, roles.pppoe, 'pppoe'),
+    voucher: shapeRouterHardware(voucherBundle, roles.voucher, 'voucher')
+  };
+  const selectedHardware = shapeRouterHardware(
+    mainBundle,
+    { id: effectiveRouterId, name: mainRouterName || null },
+    mainRole
+  );
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
     warning: warnings.length ? warnings.join(' • ') : null,
     timestamp: now,
     routers: roles,
-    router: {
-      id: effectiveRouterId,
-      name: mainRouterName || null,
-      role: mainRole,
-      connected: Boolean(mainBundle && mainBundle.connected),
-      resourceAvailable: Boolean(res),
-      boardName: res ? String(res['board-name'] || res.boardName || mainRouterName || 'MikroTik')
-        : (mainRouterName || 'MikroTik'),
-      model: res ? String(res['model'] || res.model || res['board-name'] || 'RouterBOARD') : 'RouterBOARD',
-      version: res ? String(res['version'] || res.version || 'RouterOS') : 'RouterOS',
-      architecture: res ? String(res['architecture-name'] || res.architectureName || '-') : '-',
-      cpuType: res ? String(res['cpu'] || res.cpu || 'CPU') : 'CPU',
-      cpuCount: res ? toCount(firstDefined(res, ['cpu-count', 'cpuCount'])) || 1 : 1,
-      cpuFrequency: res ? toCount(firstDefined(res, ['cpu-frequency', 'cpuFrequency'])) : 0,
-      cpuLoad,
-      totalMemory: totalMem,
-      freeMemory: freeMem,
-      usedMemory: usedMem,
-      memoryPercent: memPercent,
-      totalHdd,
-      freeHdd,
-      usedHdd,
-      hddPercent,
-      uptime: res ? String(res['uptime'] || res.uptime || '00:00:00') : '00:00:00',
-      voltage: health.voltage,
-      temperature: health.temperature,
-      voltageSource: health.voltageSource,
-      temperatureSource: health.temperatureSource
-    },
+    hardware,
+    router: selectedHardware,
     traffic: {
       wanInterface: wanTraffic ? wanTraffic.interface : null,
       wanRxBps: wanTraffic ? wanTraffic.rxBps : 0,
@@ -1583,6 +1783,8 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: pppoeTr,
       hotspot: voucherTr,
       voucher: voucherTr,
+      combined: combinedTr,
+      stats: trafficStats,
       total: wanTraffic,
       // Titik lama (layar sempat mati) tidak ditampilkan sebagai grafik kini.
       history: history.filter(pt => now - pt.time <= 120000)
@@ -1617,13 +1819,53 @@ async function fetchNocData(effectiveRouterId) {
 
 // Background sampler so traffic history is always warm and accurate while NOC is active
 let backgroundSamplerStarted = false;
+async function sampleCombinedTrafficOnly() {
+  const now = Date.now();
+  let settings = {};
+  try { settings = getSettings() || {}; } catch (_) {}
+  const roles = resolveRouterRoles(
+    getNocRouters(), settings, getRoleRouterId('pppoe'), getRouterUsageHints());
+  const entries = [
+    roles.pppoe ? { role: 'pppoe', entry: roles.pppoe } : null,
+    roles.voucher ? { role: 'voucher', entry: roles.voucher } : null
+  ].filter(Boolean);
+  const seen = new Set();
+  const sources = [];
+  for (const { role, entry } of entries) {
+    if (seen.has(String(entry.id))) continue;
+    seen.add(String(entry.id));
+    const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
+    const ifaces = bundleInterfaces(bundle, now);
+    const wan = ifaces.wanName
+      ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
+    if (wan) {
+      sources.push({
+        role, routerId: entry.id, routerName: entry.name || null, iface: wan,
+        dualRole: Boolean(roles.pppoe && roles.voucher &&
+          String(roles.pppoe.id) === String(roles.voucher.id))
+      });
+    }
+  }
+  const combined = combinedTraffic(sources);
+  if (combined) recordCombinedTraffic(combined, settings, now, true);
+  return combined;
+}
+
 function ensureBackgroundSampler() {
   if (backgroundSamplerStarted) return;
   backgroundSamplerStarted = true;
-  setInterval(async () => {
+  const timer = setInterval(async () => {
     const now = Date.now();
-    if (now - lastClientActivityTime > 2 * 60 * 1000) return;
     try {
+      if (now - lastClientActivityTime > 2 * 60 * 1000) {
+        // Layar tertutup: sampler ringan 60 detik khusus counter
+        // WAN/uplink agar puncak harian + total bulan tetap tercatat
+        // tanpa menarik ACS/OLT/client tiap 2,5 detik.
+        if (now - lastTrafficStatsRecordAt >= 60000) {
+          await sampleCombinedTrafficOnly();
+        }
+        return;
+      }
       // Hangatkan history WAN MikroTik PPPoE yang sebenarnya, bukan
       // selalu router settings (bisa router lain / duplikat Voucher).
       let samplerId = 'settings_json';
@@ -1634,12 +1876,183 @@ function ensureBackgroundSampler() {
       await getNocData(samplerId, false);
     } catch (_) {}
   }, 2500);
+  if (timer.unref) timer.unref();
 }
 ensureBackgroundSampler();
+
+// Proyeksi allowlist untuk wallboard publik/kiosk tanpa sesi admin/kasir.
+// Admin tetap menerima payload penuh. Publik tidak menerima username sesi
+// PPPoE, comment interface, MAC, detail host/Node, nama server ACS,
+// jumlah terisolir, atau hitungan blokir keamanan.
+function publicInterfaces(list) {
+  let sessionNo = 0;
+  return (Array.isArray(list) ? list : []).map((i) => {
+    const dynamic = Boolean(i && i.isDynamic);
+    if (dynamic) sessionNo++;
+    return {
+      name: dynamic ? `Sesi PPPoE ${sessionNo}` : String((i && i.name) || '-'),
+      type: dynamic ? 'pppoe-session' : String((i && i.type) || 'ether'),
+      running: Boolean(i && i.running),
+      disabled: Boolean(i && i.disabled),
+      status: (i && i.status) || null,
+      statusLabel: (i && i.statusLabel) || null,
+      inUse: Boolean(i && i.inUse),
+      alarm: Boolean(i && i.alarm),
+      comment: '',
+      mac: '',
+      isWan: Boolean(i && i.isWan),
+      isDynamic: dynamic,
+      rxSpeedBps: Number(i && i.rxSpeedBps) || 0,
+      txSpeedBps: Number(i && i.txSpeedBps) || 0,
+      rateKnown: Boolean(i && i.rateKnown)
+    };
+  });
+}
+function publicTrafficShape(tr) {
+  if (!tr || typeof tr !== 'object') return null;
+  return {
+    interface: tr.interface && !String(tr.interface).startsWith('<') ? String(tr.interface) : null,
+    rxBps: tr.rxBps ?? null, txBps: tr.txBps ?? null,
+    rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
+    rateKnown: tr.rateKnown !== false,
+    sessions: tr.sessions ?? null,
+    routerName: tr.routerName || null
+  };
+}
+function publicHardware(h) {
+  const x = h && typeof h === 'object' ? h : {};
+  return {
+    id: x.id ?? null, name: x.name || null, role: x.role || null,
+    configured: x.configured !== false && Boolean(x.id !== null && x.id !== undefined),
+    connected: Boolean(x.connected), resourceAvailable: Boolean(x.resourceAvailable),
+    boardName: 'MikroTik', model: 'RouterBOARD', version: '-',
+    architecture: '-', cpuType: 'CPU',
+    cpuCount: x.cpuCount ?? null, cpuFrequency: null,
+    cpuLoad: x.cpuLoad ?? null,
+    cpuLoadAvailable: x.cpuLoad !== null && x.cpuLoad !== undefined,
+    totalMemory: x.totalMemory ?? null, freeMemory: x.freeMemory ?? null,
+    usedMemory: x.usedMemory ?? null, memoryPercent: x.memoryPercent ?? null,
+    totalHdd: x.totalHdd ?? null, freeHdd: x.freeHdd ?? null,
+    usedHdd: x.usedHdd ?? null, hddPercent: x.hddPercent ?? null,
+    uptime: x.uptime || '-', voltage: x.voltage ?? null,
+    temperature: x.temperature ?? null
+  };
+}
+function publicOntAlerts(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 5).map((x) => {
+    const raw = String((x && x.label) || 'ONT');
+    const tail = raw.length > 4 ? raw.slice(-4) : raw;
+    return {
+      label: `ONT ••••${tail}`,
+      rx: x && x.rx !== undefined ? x.rx : null,
+      online: Boolean(x && x.online),
+      fresh: Boolean(x && x.fresh),
+      ageMs: x && x.ageMs !== undefined ? x.ageMs : null,
+      offlineMs: x && x.offlineMs !== undefined ? x.offlineMs : null,
+      offlineMinutes: x && x.offlineMinutes !== undefined ? x.offlineMinutes : null,
+      severity: x && x.severity ? x.severity : null
+    };
+  });
+}
+function publicCombinedTraffic(tr) {
+  if (!tr || typeof tr !== 'object') return null;
+  return {
+    rxBps: tr.rxBps ?? null, txBps: tr.txBps ?? null,
+    rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
+    rateKnown: tr.rateKnown !== false,
+    complete: Boolean(tr.complete),
+    sourceCount: tr.sourceCount ?? null,
+    sources: (Array.isArray(tr.sources) ? tr.sources : []).map(x => ({
+      role: x.role || null,
+      routerName: x.routerName || null,
+      rxBps: x.rxBps ?? null, txBps: x.txBps ?? null,
+      rxMbps: x.rxMbps ?? null, txMbps: x.txMbps ?? null,
+      rateKnown: x.rateKnown !== false
+    }))
+  };
+}
+function publicTrafficStats(stats) {
+  if (!stats || typeof stats !== 'object') return null;
+  return {
+    available: Boolean(stats.available),
+    startedAt: stats.startedAt || null,
+    lastRecordedAt: stats.lastRecordedAt || null,
+    monthComplete: Boolean(stats.monthComplete),
+    today: stats.today || null,
+    peakToday: stats.peakToday || null,
+    month: stats.month || null,
+    capacity: stats.capacity || null
+  };
+}
+function toPublicNocData(payload) {
+  const d = payload && typeof payload === 'object' ? payload : {};
+  const r = d.router || {};
+  const clients = d.clients || {};
+  const billing = clients.billing || {};
+  const acs = d.acs || {};
+  const traffic = d.traffic || {};
+  const role = (x) => x ? { id: x.id, name: x.name || null, role: x.role || null, source: x.source || null } : null;
+  return {
+    ok: Boolean(d.ok),
+    success: d.success !== false && Boolean(d.ok),
+    offline: Boolean(d.offline),
+    cached: Boolean(d.cached),
+    publicView: true,
+    warning: d.warning ? 'Sebagian data jaringan belum terbaca.' : null,
+    timestamp: d.timestamp || Date.now(),
+    routers: d.routers ? { pppoe: role(d.routers.pppoe), voucher: role(d.routers.voucher) } : { pppoe: null, voucher: null },
+    hardware: {
+      pppoe: publicHardware(d.hardware && d.hardware.pppoe),
+      voucher: publicHardware(d.hardware && d.hardware.voucher)
+    },
+    router: publicHardware(r),
+    traffic: {
+      wanInterface: traffic.wanInterface || null,
+      wanRxBps: traffic.wanRxBps ?? 0, wanTxBps: traffic.wanTxBps ?? 0,
+      wanRxMbps: traffic.wanRxMbps ?? 0, wanTxMbps: traffic.wanTxMbps ?? 0,
+      totalRxBps: traffic.totalRxBps ?? 0, totalTxBps: traffic.totalTxBps ?? 0,
+      totalRxMbps: traffic.totalRxMbps ?? 0, totalTxMbps: traffic.totalTxMbps ?? 0,
+      wan: publicTrafficShape(traffic.wan),
+      pppoe: publicTrafficShape(traffic.pppoe),
+      hotspot: publicTrafficShape(traffic.hotspot),
+      voucher: publicTrafficShape(traffic.voucher),
+      combined: publicCombinedTraffic(traffic.combined),
+      stats: publicTrafficStats(traffic.stats),
+      total: publicTrafficShape(traffic.total),
+      history: Array.isArray(traffic.history) ? traffic.history : []
+    },
+    interfaces: publicInterfaces(d.interfaces),
+    interfacesRouter: d.interfacesRouter
+      ? { id: d.interfacesRouter.id, name: d.interfacesRouter.name || null, role: d.interfacesRouter.role || null }
+      : { id: r.id ?? null, name: r.name || null, role: r.role || null },
+    pppoeInterfaces: publicInterfaces(d.pppoeInterfaces),
+    voucherInterfaces: publicInterfaces(d.voucherInterfaces),
+    clients: {
+      pppoe: clients.pppoe || null,
+      hotspot: clients.hotspot || null,
+      voucher: clients.voucher || clients.hotspot || null,
+      billing: { total: null, active: billing.active ?? null, suspended: null, available: billing.available !== false }
+    },
+    acs: {
+      total: acs.total ?? null, online: acs.online ?? null,
+      critical: acs.critical ?? null, staleCritical: acs.staleCritical ?? null,
+      rxKnown: acs.rxKnown ?? null, rxUnknown: acs.rxUnknown ?? null,
+      worstRx: publicOntAlerts(acs.worstRx),
+      longestOffline: publicOntAlerts(acs.longestOffline),
+      onlinePercent: acs.onlinePercent ?? null,
+      configured: acs.configured !== false, available: acs.available !== false,
+      partial: Boolean(acs.partial), pending: Boolean(acs.pending),
+      servers: [], lastUpdated: acs.lastUpdated || null
+    },
+    security: { blockedCount: null, available: false },
+    server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
+  };
+}
 
 module.exports = {
   getNocRouters,
   getNocData,
+  toPublicNocData,
   // Statistik ACS dari sumber terkonfigurasi yang sama dengan NOC
   // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
   getAcsStatsFresh: fetchMultiServerAcsStats,
@@ -1662,6 +2075,15 @@ module.exports = {
     tallyOntDevices,
     mergeOntDevice,
     bundleInterfaces,
-    settle
+    settle,
+    shapeRouterHardware,
+    combinedTraffic,
+    recordCombinedTraffic,
+    trafficStatsStore,
+    publicCombinedTraffic,
+    publicTrafficStats,
+    publicHardware,
+    toPublicNocData,
+    publicInterfaces
   }
 };

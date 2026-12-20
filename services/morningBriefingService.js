@@ -13,7 +13,8 @@
 
 const db = require('../config/database');
 const { logger } = require('../config/logger');
-const { getSetting } = require('../config/settingsManager');
+const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
+const receivablePeriod = require('../utils/receivablePeriod');
 
 class MorningBriefingService {
 
@@ -46,12 +47,9 @@ class MorningBriefingService {
       `).get();
       if (thisMonthInv) metrics.invoices.thisMonth = thisMonthInv;
 
-      const unpaidInv = db.prepare(`
-        SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total 
-        FROM invoices 
-        WHERE status = 'unpaid'
-      `).get();
-      if (unpaidInv) metrics.invoices.unpaid = unpaidInv;
+      const _split = receivablePeriod.getReceivableSplit(db, getCurrentDateInTimezone());
+      metrics.invoices.unpaid = { count: _split.dueCount, total: _split.dueAmount };
+      metrics.invoices.unpaidFuture = { count: _split.futureCount, total: _split.futureAmount };
     } catch (err) {
       logger.warn(`[MorningBriefing] Gagal query invoice: ${err.message}`);
     }

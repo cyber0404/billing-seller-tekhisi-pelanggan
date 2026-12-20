@@ -5,7 +5,7 @@ const mikrotikSvc = require('./mikrotikService');
 const axios = require('axios');
 const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
-const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds } = require('../utils/mikhmonParser');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
 const digiflazzApi = axios.create({
@@ -334,7 +334,8 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             agent_id: agentId,
             router_id: mp.router_id,
             profile_name: mp.profile_name,
-            validity: custom.validity || mp.validity,
+            validity: mp.validity,
+            validity_label: formatVoucherValidity(mp.validity),
             buy_price: Math.max(0, Number(custom.buy_price || 0)),
             sell_price: Math.max(0, Number(custom.sell_price || mp.price)),
             is_active: custom.is_active ? 1 : 0,
@@ -357,6 +358,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           router_id: mp.router_id,
           profile_name: mp.profile_name,
           validity: mp.validity || '24 Jam',
+          validity_label: formatVoucherValidity(mp.validity || '24 Jam'),
           buy_price: buyPrice,
           sell_price: sellPrice,
           is_active: 1,
@@ -372,7 +374,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
   }
 
   // Fallback jika voucher_packages masih kosong: kembalikan customPrices yang aktif
-  return (customPrices || []).filter(cp => cp && (includeInactive || cp.is_active)).map(cp => ({ ...cp, has_custom: true }));
+  return (customPrices || []).filter(cp => cp && (includeInactive || cp.is_active)).map(cp => ({ ...cp, validity_label: formatVoucherValidity(cp.validity), has_custom: true }));
 }
 
 function resetAgentHotspotPrices(agentId) {
@@ -389,6 +391,9 @@ function upsertAgentHotspotPrice(agentId, data) {
   const buyPrice = Math.max(0, Number(data.buy_price || 0) || 0);
   const sellPrice = Math.max(0, Number(data.sell_price || 0) || 0);
   const validity = String(data.validity || '').trim();
+  if (validity && !(parseVoucherValiditySeconds(validity) > 0)) {
+    throw new Error('Masa aktif tidak valid. Contoh: 12h, 1d, 7d, 4w, 4w2d.');
+  }
   const isActive = data.is_active !== undefined ? (String(data.is_active) === '1' ? 1 : 0) : 1;
 
   const existing = db

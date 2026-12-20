@@ -1,212 +1,370 @@
-/**
- * ──────────────────────────────────────────────────────────────────────────────
- * Service: Smart Outage Watchdog (Deteksi Gangguan Massal & Kabel Putus)
- * ──────────────────────────────────────────────────────────────────────────────
- * Memantau klaster ODP & Area secara proaktif:
- * - Mendeteksi jika >= 3 pelanggan di ODP/Area yang sama offline serentak.
- * - Mengirimkan peringatan dini kabel putus / mati lampu PLN ke Telegram Admin & Soundbox.
- * - Otomatis mendeteksi pemulihan (recovery) saat jalur kembali online.
- */
-
 'use strict';
+
+/**
+ * Smart Outage Watchdog — hanya gangguan massal NYATA terverifikasi.
+ *
+ * Anti notifikasi palsu/spam:
+ * - Query sesi PPPoE MikroTik gagal/basi != pelanggan offline.
+ * - Pelanggan tanpa username PPPoE, status isolir/nonaktif, router
+ *   penugasan belum terverifikasi, atau modem ACS masih online tidak
+ *   dihitung offline.
+ * - Kandidat ODP wajib >=3 pelanggan dan >=60% eligible offline,
+ *   sekurang-kurangnya 3 di antaranya terbukti online <=30 menit
+ *   sebelumnya, lalu tetap offline pada >=2 scan terverifikasi yang
+ *   berjarak >=5 menit.
+ * - Satu insiden hanya dinotifikasi sekali. Pengulangan hanya bila
+ *   memburuk nyata sesudah >=2 jam. Pulih juga wajib 2 scan.
+ * - Scan manual/AI bersifat baca-saja: tidak mengirim notifikasi dan
+ *   tidak mengubah state kandidat/insiden.
+ */
 
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 
-// Status pelacakan outage per ODP (In-Memory State)
-const activeOutages = new Map(); // odpId -> { detectedAt, offlineCount, totalCount, odpName, alertedAt }
-const recoveryAlertDebounce = new Map();
+const MIN_OFFLINE = 3;
+const MIN_OFFLINE_PERCENT = 60;
+const BASELINE_MS = 30 * 60 * 1000;
+const CONFIRM_SCANS = 2;
+const CONFIRM_MS = 5 * 60 * 1000;
+const RECOVERY_SCANS = 2;
+const RECOVERY_MS = 3 * 60 * 1000;
+const MAX_SCAN_GAP_MS = 10 * 60 * 1000;
+const REPEAT_ALERT_MS = 2 * 60 * 60 * 1000;
+
+const candidates = new Map(); // odpKey -> kandidat belum terverifikasi
+const activeOutages = new Map(); // odpKey -> insiden terkonfirmasi
+const recoveryCandidates = new Map();
+const lastSeenOnline = new Map(); // customerId -> ts
+
+function settingEnabled(key, fallback = true) {
+  const value = getSetting(key, fallback);
+  return value !== false && value !== 'false' && value !== 0 && value !== '0';
+}
+
+function baselineFromPresence() {
+  const out = new Map(lastSeenOnline);
+  try {
+    const rows = db.prepare(
+      'SELECT customer_id, last_seen_ts FROM tech_monitor_presence WHERE last_seen_ts > 0'
+    ).all() || [];
+    for (const row of rows) {
+      const ts = Number(row.last_seen_ts) || 0;
+      if (ts > (out.get(row.customer_id) || 0)) out.set(row.customer_id, ts);
+    }
+  } catch (_) {
+    // Tabel presence belum dibuat: baseline hanya dari scan proses ini.
+  }
+  return out;
+}
 
 class OutageWatchdogService {
-
-  /**
-   * Pindai semua ODP dan Area untuk mendeteksi anomali pemutusan massal
-   */
   async scanNetworkOutages(options = {}) {
-    const isManual = options.isManual || false;
+    const isManual = Boolean(options.isManual);
+    const nowMs = Number(options.now) || Date.now();
     const summary = {
       scannedOdps: 0,
+      verifiedOdps: 0,
       activeIncidents: [],
+      candidateIncidents: [],
+      unverifiedOdps: [],
       recoveredIncidents: [],
-      timestamp: new Date().toISOString()
+      sourceVerified: false,
+      timestamp: new Date(nowMs).toISOString()
     };
 
     try {
-      const isEnabled = getSetting('outage_watchdog_enabled', true);
-      if (!isManual && (isEnabled === false || isEnabled === 'false')) {
+      if (!isManual && !settingEnabled('outage_watchdog_enabled', true)) {
         return summary;
       }
 
-      // 1. Ambil data sesi PPPoE aktif dari MikroTik
-      const mt = require('./mikrotikService');
-      const activePppoeMap = await mt.getActivePppoeSessionsMap().catch(() => new Map());
+      const snapshot = options.snapshot || await require('./mikrotikService')
+        .getVerifiedPppoeSessionsSnapshot();
+      const sessions = snapshot && snapshot.sessions instanceof Map
+        ? snapshot.sessions : new Map();
+      const verifiedRouterIds = new Set(
+        (snapshot && snapshot.verifiedRouterIds || []).map(String));
+      const snapshotComplete = Boolean(snapshot && snapshot.complete);
+      summary.sourceVerified = verifiedRouterIds.size > 0;
+      summary.failedRouterIds = snapshot && snapshot.failedRouterIds || [];
 
-      // 2. Ambil data inform ACS devices
-      const acsDevs = db.prepare(`SELECT serial_number, last_inform FROM acs_devices`).all() || [];
-      const acsInformMap = new Map();
-      const nowMs = Date.now();
-      const acsOnlineThresholdMs = 15 * 60 * 1000;
+      // ACS hanya penguat/penyaring: modem yang masih inform segar tidak
+      // boleh disebut offline hanya karena sesi PPPoE tidak terlihat.
+      const acsOnline = new Set();
+      try {
+        const rows = db.prepare(
+          'SELECT serial_number, last_inform FROM acs_devices'
+        ).all() || [];
+        for (const row of rows) {
+          if (!row.serial_number) continue;
+          const lastMs = row.last_inform ? new Date(row.last_inform).getTime() : 0;
+          if (Number.isFinite(lastMs) && nowMs - lastMs <= 15 * 60 * 1000) {
+            acsOnline.add(String(row.serial_number).toUpperCase());
+          }
+        }
+      } catch (_) {}
 
-      for (const a of acsDevs) {
-        if (!a.serial_number) continue;
-        const lastMs = a.last_inform ? new Date(a.last_inform).getTime() : 0;
-        const isOnline = (nowMs - lastMs) <= acsOnlineThresholdMs;
-        acsInformMap.set(a.serial_number.toUpperCase(), isOnline);
-      }
-
-      // 3. Ambil daftar ODP aktif
-      const odps = db.prepare(`SELECT id, name, description FROM odps`).all() || [];
+      const baseline = baselineFromPresence();
+      const odps = db.prepare('SELECT id, name, description FROM odps').all() || [];
 
       for (const odp of odps) {
         summary.scannedOdps++;
         const odpKey = `odp_${odp.id}`;
-
-        // Ambil pelanggan aktif di ODP ini
         const customers = db.prepare(`
-          SELECT id, name, phone, address, pppoe_username, genieacs_tag
+          SELECT id, name, phone, address, status, router_id,
+                 pppoe_username, genieacs_tag
           FROM customers
           WHERE odp_id = ? AND status = 'active'
         `).all(odp.id) || [];
 
-        if (customers.length < 3) {
-          // Klaster terlalu kecil untuk deteksi statistik massal (minimal 3 pelanggan)
+        const onlineCustomers = [];
+        const offlineCustomers = [];
+        const unknownCustomers = [];
+
+        for (const customer of customers) {
+          const username = String(customer.pppoe_username || '').trim().toLowerCase();
+          if (!username) {
+            unknownCustomers.push(customer);
+            continue;
+          }
+          if (sessions.has(username)) {
+            onlineCustomers.push(customer);
+            if (!isManual) lastSeenOnline.set(customer.id, nowMs);
+            continue;
+          }
+          const tag = String(customer.genieacs_tag || '').trim().toUpperCase();
+          if (tag && acsOnline.has(tag)) {
+            // Modem hidup, PPPoE tidak terlihat: belum tentu ODP putus.
+            unknownCustomers.push(customer);
+            continue;
+          }
+          const assignedVerified = customer.router_id !== null &&
+            customer.router_id !== undefined && customer.router_id !== '' &&
+            verifiedRouterIds.has(String(customer.router_id));
+          const unassignedVerified = (customer.router_id === null ||
+            customer.router_id === undefined || customer.router_id === '') &&
+            snapshotComplete;
+          if (assignedVerified || unassignedVerified) {
+            offlineCustomers.push(customer);
+          } else {
+            unknownCustomers.push(customer);
+          }
+        }
+
+        const totalCount = onlineCustomers.length + offlineCustomers.length;
+        const offlineCount = offlineCustomers.length;
+        const offlinePercent = totalCount
+          ? Math.round((offlineCount / totalCount) * 100) : 0;
+        const baselineOffline = offlineCustomers.filter((customer) => {
+          const seen = baseline.get(customer.id) || 0;
+          return seen > 0 && nowMs - seen <= BASELINE_MS;
+        });
+        const incident = {
+          odpId: odp.id,
+          odpName: odp.name,
+          totalCount,
+          offlineCount,
+          offlinePercent,
+          unknownCount: unknownCustomers.length,
+          baselineOfflineCount: baselineOffline.length,
+          verified: false,
+          offlineCustomers: offlineCustomers.map((c) => ({
+            id: c.id, name: c.name, phone: c.phone || '-'
+          }))
+        };
+
+        // Ada pelanggan yang statusnya tidak bisa diverifikasi: jangan
+        // simpulkan ODP putus, jangan hapus kandidat/insiden lama, dan
+        // jangan kirim notifikasi apa pun dari scan ini.
+        if (unknownCustomers.length > 0 || totalCount < MIN_OFFLINE) {
+          if (customers.length >= MIN_OFFLINE) {
+            summary.unverifiedOdps.push({
+              odpId: odp.id,
+              odpName: odp.name,
+              totalCount,
+              offlineCount,
+              unknownCount: unknownCustomers.length,
+              reason: unknownCustomers.length
+                ? 'sebagian pelanggan/router belum terverifikasi'
+                : 'pelanggan eligible kurang dari 3'
+            });
+          }
+          const active = activeOutages.get(odpKey);
+          if (active) summary.activeIncidents.push({ ...active.incident, verified: true });
           continue;
         }
 
-        const offlineCustomers = [];
-        const onlineCustomers = [];
+        summary.verifiedOdps++;
+        const isOutageShape = offlineCount >= MIN_OFFLINE &&
+          offlinePercent >= MIN_OFFLINE_PERCENT;
 
-        for (const c of customers) {
-          let isOnline = false;
-
-          // Cek PPPoE session
-          if (c.pppoe_username && activePppoeMap.has(c.pppoe_username.toLowerCase())) {
-            isOnline = true;
+        if (isManual) {
+          const active = activeOutages.get(odpKey);
+          if (active) {
+            summary.activeIncidents.push({ ...active.incident, verified: true });
+          } else if (isOutageShape) {
+            summary.candidateIncidents.push(incident);
           }
-
-          // Cek ACS session jika ada serial number
-          if (!isOnline && c.genieacs_tag) {
-            const acsStatus = acsInformMap.get(c.genieacs_tag.toUpperCase());
-            if (acsStatus === true) isOnline = true;
-          }
-
-          if (isOnline) {
-            onlineCustomers.push(c);
-          } else {
-            offlineCustomers.push(c);
-          }
+          continue;
         }
 
-        const totalCount = customers.length;
-        const offlineCount = offlineCustomers.length;
-        const offlinePercent = Math.round((offlineCount / totalCount) * 100);
-
-        // Ambang batas gangguan massal:
-        // Minimal 3 pelanggan offline DAN minimal 50% dari total pelanggan di ODP tersebut offline
-        const isOutage = offlineCount >= 3 && offlinePercent >= 50;
-
-        if (isOutage) {
-          const incident = {
-            odpId: odp.id,
-            odpName: odp.name,
-            totalCount,
-            offlineCount,
-            offlinePercent,
-            offlineCustomers: offlineCustomers.map(c => ({ id: c.id, name: c.name, phone: c.phone || '-' }))
-          };
-          summary.activeIncidents.push(incident);
-
-          // Cek debounce notifikasi (maksimal 1 alert per 45 menit untuk ODP yang sama)
-          const existing = activeOutages.get(odpKey);
-          const lastAlertMs = existing ? existing.alertedAt : 0;
-
-          if (!existing || (nowMs - lastAlertMs > 45 * 60 * 1000)) {
-            activeOutages.set(odpKey, {
-              detectedAt: existing ? existing.detectedAt : nowMs,
-              alertedAt: nowMs,
-              odpName: odp.name,
-              offlineCount,
-              totalCount
-            });
-
-            logger.warn(`[OutageWatchdog] Terdeteksi gangguan massal di ODP ${odp.name}: ${offlineCount}/${totalCount} offline.`);
-            await this._notifyOutage(incident);
-          }
-        } else {
-          // Jika sebelumnya ODP ini tercatat outage dan sekarang sudah pulih (>= 75% online)
-          if (activeOutages.has(odpKey)) {
-            const prev = activeOutages.get(odpKey);
-            if (offlinePercent <= 25) {
-              activeOutages.delete(odpKey);
-              summary.recoveredIncidents.push({
-                odpId: odp.id,
-                odpName: odp.name,
-                totalCount,
-                onlineCount: onlineCustomers.length
-              });
-
-              logger.info(`[OutageWatchdog] ODP ${odp.name} telah pulih normal (${onlineCustomers.length}/${totalCount} online).`);
-              await this._notifyRecovery(odp.name, onlineCustomers.length, totalCount);
+        if (isOutageShape) {
+          recoveryCandidates.delete(odpKey);
+          const active = activeOutages.get(odpKey);
+          if (active) {
+            active.incident = { ...incident, verified: true };
+            active.lastSeenAt = nowMs;
+            summary.activeIncidents.push(active.incident);
+            const worsened = offlineCount >= active.notifiedOfflineCount + 3 ||
+              offlinePercent >= active.notifiedOfflinePercent + 25;
+            if (worsened && nowMs - active.alertedAt >= REPEAT_ALERT_MS) {
+              active.alertedAt = nowMs;
+              active.notifiedOfflineCount = offlineCount;
+              active.notifiedOfflinePercent = offlinePercent;
+              logger.warn(`[OutageWatchdog] Gangguan ODP ${odp.name} memburuk terverifikasi: ${offlineCount}/${totalCount} offline.`);
+              await this._notifyOutage(active.incident, true);
             }
+            continue;
           }
+
+          let candidate = candidates.get(odpKey);
+          const offlineIds = new Set(offlineCustomers.map((c) => c.id));
+          if (!candidate || nowMs - candidate.lastAt > MAX_SCAN_GAP_MS) {
+            candidate = {
+              firstAt: nowMs,
+              lastAt: nowMs,
+              scans: 1,
+              baselineIds: new Set(baselineOffline.map((c) => c.id)),
+              offlineIds
+            };
+          } else {
+            candidate.scans += 1;
+            candidate.lastAt = nowMs;
+            candidate.offlineIds = offlineIds;
+            // Baseline hanya dari awal kandidat; pelanggan yang baru
+            // offline belakangan tidak mengarang bukti transisi awal.
+          }
+          candidates.set(odpKey, candidate);
+
+          const coreBaselineStillOffline = [...candidate.baselineIds]
+            .filter((id) => offlineIds.has(id)).length;
+          incident.candidateScans = candidate.scans;
+          incident.candidateSince = candidate.firstAt;
+          incident.baselineOfflineCount = coreBaselineStillOffline;
+          const confirmed = candidate.scans >= CONFIRM_SCANS &&
+            nowMs - candidate.firstAt >= CONFIRM_MS &&
+            coreBaselineStillOffline >= MIN_OFFLINE;
+
+          if (!confirmed) {
+            summary.candidateIncidents.push(incident);
+            continue;
+          }
+
+          candidates.delete(odpKey);
+          incident.verified = true;
+          incident.detectedAt = candidate.firstAt;
+          incident.confirmedAt = nowMs;
+          activeOutages.set(odpKey, {
+            detectedAt: candidate.firstAt,
+            confirmedAt: nowMs,
+            alertedAt: nowMs,
+            lastSeenAt: nowMs,
+            notifiedOfflineCount: offlineCount,
+            notifiedOfflinePercent: offlinePercent,
+            incident
+          });
+          summary.activeIncidents.push(incident);
+          logger.warn(`[OutageWatchdog] Gangguan massal terverifikasi ODP ${odp.name}: ${offlineCount}/${totalCount} offline.`);
+          await this._notifyOutage(incident, false);
+          continue;
         }
+
+        // Scan terverifikasi tidak lagi berbentuk outage: kandidat batal.
+        candidates.delete(odpKey);
+        const active = activeOutages.get(odpKey);
+        if (!active) continue;
+        summary.activeIncidents.push({ ...active.incident, verified: true });
+
+        if (offlinePercent > 25) {
+          recoveryCandidates.delete(odpKey);
+          continue;
+        }
+        let recovery = recoveryCandidates.get(odpKey);
+        if (!recovery || nowMs - recovery.lastAt > MAX_SCAN_GAP_MS) {
+          recovery = { firstAt: nowMs, lastAt: nowMs, scans: 1 };
+        } else {
+          recovery.scans += 1;
+          recovery.lastAt = nowMs;
+        }
+        recoveryCandidates.set(odpKey, recovery);
+        if (recovery.scans < RECOVERY_SCANS ||
+            nowMs - recovery.firstAt < RECOVERY_MS) {
+          continue;
+        }
+        recoveryCandidates.delete(odpKey);
+        activeOutages.delete(odpKey);
+        // Insiden pulih tidak lagi aktif pada ringkasan scan ini.
+        summary.activeIncidents = summary.activeIncidents
+          .filter((item) => String(item.odpId) !== String(odp.id));
+        summary.recoveredIncidents.push({
+          odpId: odp.id,
+          odpName: odp.name,
+          totalCount,
+          onlineCount: onlineCustomers.length,
+          verified: true
+        });
+        logger.info(`[OutageWatchdog] ODP ${odp.name} pulih terverifikasi (${onlineCustomers.length}/${totalCount} online).`);
+        await this._notifyRecovery(odp.name, onlineCustomers.length, totalCount);
       }
     } catch (err) {
+      // Error scan = belum terverifikasi. Tidak ada notifikasi dari sini.
       logger.error(`[OutageWatchdog] Error pemindaian outage: ${err.message}`);
+      summary.error = 'pemindaian belum terverifikasi';
     }
 
     return summary;
   }
 
-  /**
-   * Kirim notifikasi darurat gangguan massal ke Telegram & Soundbox
-   */
-  async _notifyOutage(inc) {
+  async _notifyOutage(inc, worsened = false) {
     try {
-      const namesList = inc.offlineCustomers.slice(0, 8).map(c => `• ${c.name}`).join('\n');
-      const moreStr = inc.offlineCustomers.length > 8 ? `\n• _...dan ${inc.offlineCustomers.length - 8} pelanggan lainnya_` : '';
-
-      const msg = 
-        `🚨 *PERINGATAN GANGGUAN MASSAL (POTENSI KABEL PUTUS / MATI LISTRIK)*\n\n` +
-        `Sistem mendeteksi pemutusan serentak di titik distribusi jaringan:\n\n` +
+      const namesList = inc.offlineCustomers.slice(0, 8)
+        .map((c) => `• ${c.name}`).join('\n');
+      const moreStr = inc.offlineCustomers.length > 8
+        ? `\n• _...dan ${inc.offlineCustomers.length - 8} pelanggan lainnya_` : '';
+      const msg =
+        `🚨 *GANGGUAN MASSAL TERDETEKSI TERVERIFIKASI${worsened ? ' (MEMBURUK)' : ''}*\n\n` +
+        `Status sudah dikonfirmasi dari sesi PPPoE MikroTik pada scan berulang, bukan satu kali gagal baca.\n\n` +
         `📍 *Titik Distribusi:* *${inc.odpName}*\n` +
         `👥 *Pelanggan Terdampak:* *${inc.offlineCount} dari ${inc.totalCount} Pelanggan (${inc.offlinePercent}% OFFLINE)*\n` +
-        `⏱️ *Waktu Deteksi:* ${new Date().toLocaleString('id-ID')}\n\n` +
+        `⏱️ *Waktu Konfirmasi:* ${new Date(inc.confirmedAt || Date.now()).toLocaleString('id-ID')}\n\n` +
         `📋 *Daftar Pelanggan Offline:*\n${namesList}${moreStr}\n\n` +
-        `🔍 *Analisis AI:* Karena pemutusan terjadi serentak pada ODP yang sama, kemungkinan besar *kabel feeder/distribusi ODP putus*, atau terjadi *pemadaman listrik PLN lokal* di area tersebut.\n\n` +
-        `_💡 Sistem akan otomatis mengirim notifikasi pemulihan saat pelanggan kembali online._`;
+        `🔍 *Kemungkinan penyebab:* kabel feeder/distribusi ODP, splitter, atau pemadaman listrik lokal. Perlu cek fisik untuk memastikan penyebabnya.\n\n` +
+        `_Notifikasi tidak diulang selama insiden yang sama belum memburuk nyata._`;
 
-      const notifyTelegram = getSetting('telegram_notify_outage_enabled', true);
-      if (notifyTelegram !== false && notifyTelegram !== 'false') {
+      if (settingEnabled('telegram_notify_outage_enabled', true)) {
         const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') {
-          await sendAdminMessage(msg);
-        }
+        if (typeof sendAdminMessage === 'function') await sendAdminMessage(msg);
       }
-
-      // Voice Alert ke Soundbox Kasir
       try {
         const soundboxSvc = require('./soundboxService');
         soundboxSvc.queueSoundboxEvent({
           type: 'security_alert',
-          title: 'Peringatan Gangguan Massal',
-          speechText: `Peringatan darurat! Terdeteksi potensi kabel putus atau pemadaman listrik di area ODP ${inc.odpName}. ${inc.offlineCount} pelanggan terputus serentak.`,
+          title: 'Gangguan Massal Terverifikasi',
+          speechText: `Peringatan. Gangguan massal terverifikasi di area ODP ${inc.odpName}. ${inc.offlineCount} pelanggan terputus.`,
           amount: 0,
           customerName: inc.odpName
         });
       } catch (_) {}
-
-      // Catat ke Audit Trail
       this._recordAudit({
-        action: 'MASS_OUTAGE_DETECTED',
+        action: worsened ? 'MASS_OUTAGE_WORSENED' : 'MASS_OUTAGE_DETECTED',
         entity_type: 'network_odp',
         entity_id: `ODP-${inc.odpId}`,
         details: {
           odpName: inc.odpName,
           offlineCount: inc.offlineCount,
           totalCount: inc.totalCount,
-          offlinePercent: inc.offlinePercent
+          offlinePercent: inc.offlinePercent,
+          verified: true
         }
       });
     } catch (e) {
@@ -214,69 +372,64 @@ class OutageWatchdogService {
     }
   }
 
-  /**
-   * Kirim notifikasi pemulihan jalur ke Telegram & Soundbox
-   */
   async _notifyRecovery(odpName, onlineCount, totalCount) {
     try {
-      const msg = 
-        `✅ *PEMBERITAHUAN JALUR KEMBALI NORMAL (RECOVERED)*\n\n` +
-        `Jalur transmisi pada *${odpName}* telah pulih:\n\n` +
+      const msg =
+        `✅ *JALUR KEMBALI NORMAL (TERVERIFIKASI)*\n\n` +
+        `Jalur pada *${odpName}* sudah pulih pada scan berulang.\n\n` +
         `🟢 *Status:* Normal & Terhubung Kembali\n` +
         `👥 *Pelanggan Online:* *${onlineCount} dari ${totalCount} Pelanggan*\n` +
         `⏱️ *Waktu Pulih:* ${new Date().toLocaleString('id-ID')}\n\n` +
         `_Jaringan beroperasi normal kembali._`;
-
-      const notifyTelegram = getSetting('telegram_notify_outage_enabled', true);
-      if (notifyTelegram !== false && notifyTelegram !== 'false') {
+      if (settingEnabled('telegram_notify_outage_enabled', true)) {
         const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') {
-          await sendAdminMessage(msg);
-        }
+        if (typeof sendAdminMessage === 'function') await sendAdminMessage(msg);
       }
-
       try {
         const soundboxSvc = require('./soundboxService');
         soundboxSvc.queueSoundboxEvent({
           type: 'network_recovery',
           title: 'Jalur Kembali Normal',
-          speechText: `Kabar baik. Jalur distribusi pada ODP ${odpName} telah pulih dan beroperasi normal kembali.`,
+          speechText: `Kabar baik. Jalur distribusi pada ODP ${odpName} telah pulih terverifikasi.`,
           amount: 0,
           customerName: odpName
         });
       } catch (_) {}
-
       this._recordAudit({
         action: 'MASS_OUTAGE_RECOVERED',
         entity_type: 'network_odp',
         entity_id: odpName,
-        details: { odpName, onlineCount, totalCount }
+        details: { odpName, onlineCount, totalCount, verified: true }
       });
     } catch (_) {}
   }
 
-  /**
-   * Ambil ringkasan status outage aktif untuk ditampilkan ke AI
-   */
   async getOutageStatusReport() {
     const scan = await this.scanNetworkOutages({ isManual: true });
     let out = `📡 *STATUS JARINGAN & ANALISIS GANGGUAN JALUR (ODP / KABEL):*\n\n`;
     out += `• Total ODP Dipindai: *${scan.scannedOdps} ODP*\n`;
-
-    if (scan.activeIncidents.length === 0) {
-      out += `• Status Gangguan Massal: *✅ AMAN (Tidak terdeteksi pemadaman massal atau kabel putus)*\n`;
-      out += `\n_💡 Seluruh klaster ODP berjalan normal. Jika ada pelanggan offline, itu merupakan gangguan individual (mati adaptor/perangkat dimatikan)._`;
-    } else {
-      out += `• 🚨 *GANGGUAN MASSAL TERDETEKSI:* *${scan.activeIncidents.length} ODP Mengalami Masalah*\n\n`;
+    out += `• ODP Terverifikasi: *${scan.verifiedOdps} ODP*\n`;
+    if (scan.activeIncidents.length) {
+      out += `• 🚨 *GANGGUAN MASSAL TERVERIFIKASI:* *${scan.activeIncidents.length} ODP*\n\n`;
       scan.activeIncidents.forEach((inc, idx) => {
         out += `${idx + 1}. *${inc.odpName}*\n`;
         out += `   - Terdampak: *${inc.offlineCount} dari ${inc.totalCount} pelanggan (${inc.offlinePercent}% offline)*\n`;
-        out += `   - Indikasi: *Kabel feeder/distribusi ODP putus atau mati lampu wilayah*\n`;
-        out += `   - Contoh Pelanggan: ${inc.offlineCustomers.slice(0, 3).map(c => c.name).join(', ')}\n\n`;
+        out += `   - Status: *terkonfirmasi scan berulang, perlu cek fisik feeder/PLN*\n`;
+        out += `   - Contoh Pelanggan: ${inc.offlineCustomers.slice(0, 3).map((c) => c.name).join(', ')}\n\n`;
       });
-      out += `_Saran Tindakan: Kirim teknisi untuk inspeksi fisik ke tiang ODP tersebut atau pastikan PLN area sekitar tidak padam._`;
+    } else if (scan.candidateIncidents.length) {
+      out += `• ⚠️ *KANDIDAT GANGGUAN BELUM TERVERIFIKASI:* *${scan.candidateIncidents.length} ODP*\n`;
+      out += `_Belum dikirim sebagai alarm. Sistem menunggu scan terverifikasi berikutnya agar tidak menjadi notifikasi palsu._\n\n`;
+      scan.candidateIncidents.forEach((inc, idx) => {
+        out += `${idx + 1}. *${inc.odpName}*: ${inc.offlineCount}/${inc.totalCount} offline (${inc.offlinePercent}%)\n`;
+      });
+    } else if (scan.unverifiedOdps.length) {
+      out += `• ℹ️ *BELUM BISA DIVERIFIKASI:* *${scan.unverifiedOdps.length} ODP*\n`;
+      out += `_Data router/pelanggan sebagian belum terbaca, jadi sistem tidak menyimpulkan ODP putus dan tidak mengirim alarm._\n`;
+    } else {
+      out += `• Status Gangguan Massal: *✅ AMAN (tidak ada gangguan massal terverifikasi)*\n`;
+      out += `\n_💡 Jika ada pelanggan offline, itu gangguan individual atau belum memenuhi bukti gangguan massal._`;
     }
-
     return out;
   }
 
@@ -295,4 +448,27 @@ class OutageWatchdogService {
   }
 }
 
-module.exports = new OutageWatchdogService();
+const service = new OutageWatchdogService();
+service._internals = {
+  candidates,
+  activeOutages,
+  recoveryCandidates,
+  lastSeenOnline,
+  reset() {
+    candidates.clear();
+    activeOutages.clear();
+    recoveryCandidates.clear();
+    lastSeenOnline.clear();
+  },
+  constants: {
+    MIN_OFFLINE,
+    MIN_OFFLINE_PERCENT,
+    BASELINE_MS,
+    CONFIRM_SCANS,
+    CONFIRM_MS,
+    RECOVERY_SCANS,
+    RECOVERY_MS,
+    REPEAT_ALERT_MS
+  }
+};
+module.exports = service;

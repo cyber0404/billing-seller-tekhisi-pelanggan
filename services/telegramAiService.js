@@ -993,9 +993,11 @@ async function askPublicNocAi({ question, history = [], source = 'chat', nocCont
     err.code = 'AI_EMPTY_QUESTION';
     throw err;
   }
-  const safeHistory = (Array.isArray(history) ? history : [])
-    .filter(h => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
-    .slice(-8);
+  const blocked = nocAiChat.classifyBlocked(cleanQ);
+  if (blocked.blocked) {
+    return { text: blocked.reply, provider: 'policy', blocked: true, category: blocked.category };
+  }
+  const safeHistory = nocAiChat.sanitizeHistory(history);
   const systemInstructionOverride = buildNocSystemInstruction(source, nocContext);
   const maxOutputTokens = source === 'voice' ? 350 : 700;
   const provider = (getSetting('ai_provider', 'gemini') || 'gemini').toLowerCase().trim();

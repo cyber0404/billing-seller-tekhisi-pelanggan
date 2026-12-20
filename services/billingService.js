@@ -4,6 +4,7 @@
 const db = require('../config/database');
 const auditTrail = require('./auditTrailService');
 const { getCurrentDateInTimezone } = require('../config/settingsManager');
+const receivablePeriod = require('../utils/receivablePeriod');
 
 function daysInMonth(year, month1to12) {
   return new Date(year, month1to12, 0).getDate();
@@ -524,10 +525,19 @@ function getInvoiceSummary(month, year) {
   // Status selain paid/unpaid (bila ada) tidak boleh hilang dari
   // rekonsiliasi: total = paid + unpaid + other, nominal & jumlah.
   const other = { count: Number(row.other_count || 0), total: Number(row.other_amount || 0) };
+  // Dalam cakupan filter yang sama: pisahkan belum bayar periode depan
+  // (belum tertagih) dari periode berjalan & sebelumnya.
+  const curIdx = receivablePeriod.currentPeriodIndex(getCurrentDateInTimezone());
+  const splitRow = db.prepare(`SELECT
+      SUM(CASE WHEN status='unpaid' AND ${receivablePeriod.futurePeriodSql('')} THEN 1 ELSE 0 END) as future_count,
+      COALESCE(SUM(CASE WHEN status='unpaid' AND ${receivablePeriod.futurePeriodSql('')} THEN amount ELSE 0 END),0) as future_amount
+    FROM invoices WHERE ${where}`).get(curIdx, curIdx, ...args) || {};
+  const unpaidFuture = { count: Number(splitRow.future_count || 0), total: Number(splitRow.future_amount || 0) };
+  const unpaidDue = { count: unpaid.count - unpaidFuture.count, total: unpaid.total - unpaidFuture.total };
   // Persen SATU definisi di dashboard/laporan/tagihan: nominal dan
   // jumlah dipisah, 1 desimal (bukan 54,4% di satu menu, 54% di menu lain).
   const pct1 = (a, b) => b > 0 ? Math.round(a / b * 1000) / 10 : 0;
-  return { total, paid, unpaid, other,
+  return { total, paid, unpaid, unpaidDue, unpaidFuture, other,
     collectionPercent: pct1(paid.total, total.total),
     collectionCountPercent: pct1(paid.count, total.count) };
 }
@@ -550,8 +560,9 @@ function getDashboardStats() {
   const y = now.getFullYear();
   const totalRevenue  = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid'").get();
   const thisMonth     = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND period_month=? AND period_year=?").get(m, y);
-  const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
-  const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
+  const split = receivablePeriod.getReceivableSplit(db, now);
+  const pendingAmount = { t: split.allAmount };
+  const unpaidCount   = { c: split.allCount };
   // Target penagihan REAL periode berjalan: total tagihan periode ini.
   const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
   const periodTotal = Number(period?.total || 0), periodPaid = Number(period?.paid || 0);
@@ -565,6 +576,11 @@ function getDashboardStats() {
     unpaidCount:   unpaidCount.c   || 0,
     allPendingAmount: pendingAmount.t || 0,
     allUnpaidCount:   unpaidCount.c   || 0,
+    // Piutang tertagih sekarang vs periode depan (belum tertagih).
+    duePendingAmount: split.dueAmount,
+    dueUnpaidCount: split.dueCount,
+    futurePendingAmount: split.futureAmount,
+    futureUnpaidCount: split.futureCount,
     periodMonth: m, periodYear: y,
     periodTotal, periodPaid,
     periodUnpaid,
@@ -589,14 +605,23 @@ function getRecentPayments(limit = 8) {
   `).all(limit);
 }
 
-// Piutang tertinggi = nominal terbesar (bukan jumlah tagihan terbanyak).
+// Piutang tertinggi = nominal terbesar periode berjalan & sebelumnya
+// (bukan jumlah tagihan terbanyak, bukan periode depan). Periode depan
+// tetap ditampilkan terpisah per pelanggan agar rekonsiliasi utuh.
 function getTopUnpaid(limit = 5) {
+  const idx = receivablePeriod.currentPeriodIndex(getCurrentDateInTimezone());
   return db.prepare(`
-    SELECT c.name, c.phone, COUNT(*) as unpaid_count, SUM(i.amount) as total_unpaid
+    SELECT c.name, c.phone,
+      SUM(CASE WHEN ${receivablePeriod.duePeriodSql('i.')} THEN 1 ELSE 0 END) as unpaid_count,
+      COALESCE(SUM(CASE WHEN ${receivablePeriod.duePeriodSql('i.')} THEN i.amount ELSE 0 END),0) as total_unpaid,
+      SUM(CASE WHEN ${receivablePeriod.futurePeriodSql('i.')} THEN 1 ELSE 0 END) as future_unpaid_count,
+      COALESCE(SUM(CASE WHEN ${receivablePeriod.futurePeriodSql('i.')} THEN i.amount ELSE 0 END),0) as future_total_unpaid
     FROM invoices i JOIN customers c ON i.customer_id = c.id
     WHERE i.status='unpaid'
-    GROUP BY c.id ORDER BY total_unpaid DESC, unpaid_count DESC, c.name ASC LIMIT ?
-  `).all(limit);
+    GROUP BY c.id
+    HAVING total_unpaid > 0
+    ORDER BY total_unpaid DESC, unpaid_count DESC, c.name ASC LIMIT ?
+  `).all(idx, idx, idx, idx, limit);
 }
 
 function normalizePhoneDigits(v) {
