@@ -304,6 +304,9 @@ async function sendPaymentSuccessWA(customerPhone, customerName, periodText, amo
 // Middleware strictly for Admin
 function restrictToAdmin(req, res, next) {
   if (req.session?.isAdmin) return next();
+  if (String(req.path || '').includes('/update/gobesnet/')) {
+    return res.status(403).json({ ok: false, error: 'Hanya Admin utama yang dapat memakai Update GobesNet.' });
+  }
   req.session._msg = { type: 'error', text: 'Hanya Admin yang dapat mengakses halaman ini.' };
   return res.redirect('/admin');
 }

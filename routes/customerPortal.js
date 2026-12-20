@@ -147,7 +147,7 @@ function isSuspendedPortalExemptPath(reqPath) {
   ) return true;
   if (p.startsWith('/public/')) return true;
   if (p.startsWith('/payment/')) return true;
-  const staticPages = ['/tos', '/privacy', '/about', '/contact', '/check-billing', '/voucher'];
+  const staticPages = ['/tos', '/privacy', '/refund-policy', '/about', '/contact', '/check-billing', '/voucher'];
   if (staticPages.includes(p)) return true;
   return false;
 }
@@ -599,6 +599,34 @@ async function invokeRouterOsMenuCommand(menu, command, args) {
   return null;
 }
 
+function maskPhoneForOtp(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return 'nomor WhatsApp terdaftar';
+  return digits.slice(0, 4) + '••••' + digits.slice(-3);
+}
+function otpViewLocals(req, settings, extra = {}) {
+  const pending = req.session && req.session.pending_login;
+  const now = Date.now();
+  return {
+    error: null,
+    info: null,
+    settings,
+    phone: pending ? pending.phone : '',
+    maskedPhone: pending ? maskPhoneForOtp(pending.phone) : '',
+    otpExpiresIn: pending ? Math.max(0, Math.ceil((pending.expiry - now) / 1000)) : 0,
+    resendIn: pending ? Math.max(0, Math.ceil(((pending.lastSentAt || now) + 60000 - now) / 1000)) : 0,
+    ...extra
+  };
+}
+async function sendLoginOtp(settings, phone, otp) {
+  if (!settings.whatsapp_enabled) throw new Error('OTP WhatsApp sedang tidak tersedia. Silakan hubungi CS resmi.');
+  const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
+  if (whatsappStatus.connection !== 'open') throw new Error('Sistem WhatsApp sedang tidak aktif. Silakan hubungi CS resmi.');
+  const msg = `🛡️ *KODE VERIFIKASI (OTP)*\n\nKode Anda adalah: *${otp}*\n\nJangan berikan kode ini kepada siapapun, termasuk yang mengaku petugas ${settings.company_header || 'Gobes Net'}. Kode berlaku selama 5 menit.`;
+  const sent = await sendWA(phone, msg);
+  if (!sent) throw new Error('Gagal mengirim kode OTP melalui WhatsApp. Pastikan nomor Anda terdaftar di WhatsApp.');
+}
+
 // Route: Syarat & Ketentuan (TOS)
 router.get('/tos', (req, res) => {
   const settings = getSettingsWithCache();
@@ -617,6 +645,11 @@ router.get('/privacy', (req, res) => {
     company: settings.company_header || 'ISP Kami',
     isLoggedIn: !!req.session.phone 
   });
+});
+
+// Route: Kebijakan Refund (URL resmi, bukan 404 JSON)
+router.get('/refund-policy', (req, res) => {
+  return res.redirect(302, '/customer/tos#refund');
 });
 
 // Route: Tentang Kami
@@ -1387,7 +1420,9 @@ router.post('/public/voucher/create-payment', async (req, res) => {
 router.get('/register', (req, res) => {
   const settings = getSettingsWithCache();
   const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  res.render('register', { error: null, success: null, settings, packages });
+  const requested = String(req.query.package || req.query.package_id || '').trim().toLowerCase();
+  const selected = packages.find(p => String(p.id) === requested || String(p.name || '').trim().toLowerCase() === requested);
+  res.render('register', { error: null, success: null, settings, packages, selectedPackageId: selected ? selected.id : null });
 });
 
 router.post('/register', async (req, res) => {
@@ -1471,13 +1506,9 @@ router.post('/register', async (req, res) => {
       } catch(e) { /* ignore */ }
     }
 
-    res.render('register', { 
-      error: null, 
-      success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', 
-      settings, packages 
-    });
+    res.render('register', { error: null, success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', settings, packages, selectedPackageId: package_id || null });
   } catch (err) {
-    res.render('register', { error: err.message, success: null, settings, packages });
+    res.render('register', { error: err.message, success: null, settings, packages, selectedPackageId: package_id || null });
   }
 });
 
@@ -1558,7 +1589,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     logger.warn('[Login] Gagal: pelanggan tidak ditemukan.');
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
     return res.render('login', {
-      error: 'Data pelanggan tidak ditemukan. Pastikan nomor WhatsApp sudah benar.',
+      error: 'ID/No. WhatsApp belum dapat diverifikasi. Periksa kembali, atau hubungi CS resmi bila nomor berubah.',
       settings,
       packages
     });
@@ -1573,43 +1604,26 @@ router.post('/login', loginRateLimiter, async (req, res) => {
 
   // --- OTP LOGIC ---
   if (settings.login_otp_enabled) {
-    const otp = Math.floor(1000 + Math.random() * 9000).toString();
-    const expiry = Date.now() + 5 * 60 * 1000; // 5 menit
-    
-    // Simpan ke session sementara
+    const otp = String(crypto.randomInt(1000, 10000));
+    const now = Date.now();
     req.session.pending_login = {
       phone: customerPhone,
       pppoeUsername: pppoeUsername,
       otp: otp,
-      expiry: expiry
+      expiry: now + 5 * 60 * 1000,
+      attempts: 0,
+      resendCount: 0,
+      lastSentAt: now
     };
-
-    logger.info('[Login] OTP dibuat.');
-
-    // Kirim via WhatsApp
-    if (settings.whatsapp_enabled) {
-      try {
-        const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-        
-        if (whatsappStatus.connection !== 'open') {
-          throw new Error('Sistem WhatsApp sedang tidak aktif. Silakan hubungi Admin.');
-        }
-
-        const msg = `🛡️ *KODE VERIFIKASI (OTP)*\n\nKode Anda adalah: *${otp}*\n\nJangan berikan kode ini kepada siapapun. Kode berlaku selama 5 menit.`;
-        const sent = await sendWA(customerPhone, msg);
-        
-        if (!sent) {
-          throw new Error('Gagal mengirim kode OTP melalui WhatsApp. Pastikan nomor Anda terdaftar di WhatsApp.');
-        }
-
-        logger.info('[Login] OTP dikirim via WhatsApp.');
-      } catch (e) {
-        logger.error(`[Login] Gagal kirim OTP via WhatsApp: ${e.message}`);
-        const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-        return res.render('login', { error: e.message, settings, packages });
-      }
+    try {
+      await sendLoginOtp(settings, customerPhone, otp);
+      logger.info('[Login] OTP dikirim via WhatsApp.');
+    } catch (e) {
+      delete req.session.pending_login;
+      logger.error(`[Login] Gagal kirim OTP via WhatsApp: ${e.message}`);
+      const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
+      return res.render('login', { error: e.message, settings, packages });
     }
-
     return res.redirect('/customer/login-otp');
   }
 
@@ -1626,35 +1640,69 @@ router.post('/login', loginRateLimiter, async (req, res) => {
 router.get('/login-otp', (req, res) => {
   const settings = getSettingsWithCache();
   if (!req.session.pending_login) return res.redirect('/customer/login');
-  res.render('login_otp', { error: null, settings, phone: req.session.pending_login.phone });
+  res.render('login_otp', otpViewLocals(req, settings));
+});
+
+router.post('/login-otp/resend', loginRateLimiter, async (req, res) => {
+  const settings = getSettingsWithCache();
+  const pending = req.session.pending_login;
+  if (!pending) return res.redirect('/customer/login');
+  const now = Date.now();
+  if (now > pending.expiry) {
+    delete req.session.pending_login;
+    const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages });
+  }
+  if (now < (pending.lastSentAt || 0) + 60000) {
+    return res.render('login_otp', otpViewLocals(req, settings, { error: 'Tunggu sebentar sebelum meminta kode baru.' }));
+  }
+  if ((pending.resendCount || 0) >= 3) {
+    return res.render('login_otp', otpViewLocals(req, settings, { error: 'Batas kirim ulang tercapai. Silakan login kembali atau hubungi CS resmi.' }));
+  }
+  const otp = String(crypto.randomInt(1000, 10000));
+  try {
+    await sendLoginOtp(settings, pending.phone, otp);
+    pending.otp = otp;
+    pending.expiry = now + 5 * 60 * 1000;
+    pending.attempts = 0;
+    pending.resendCount = (pending.resendCount || 0) + 1;
+    pending.lastSentAt = now;
+    return res.render('login_otp', otpViewLocals(req, settings, { info: 'Kode OTP baru telah dikirim via WhatsApp.' }));
+  } catch (e) {
+    logger.error(`[Login] Gagal kirim ulang OTP: ${e.message}`);
+    return res.render('login_otp', otpViewLocals(req, settings, { error: e.message }));
+  }
 });
 
 router.post('/login-otp', loginRateLimiter, (req, res) => {
-  const { otp } = req.body;
+  const otp = String(req.body.otp || '').trim();
   const settings = getSettingsWithCache();
   const pending = req.session.pending_login;
-
   if (!pending) return res.redirect('/customer/login');
-
   if (Date.now() > pending.expiry) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
     return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages });
   }
-
-  if (otp === pending.otp) {
+  const expected = Buffer.from(String(pending.otp || ''));
+  const given = Buffer.from(otp);
+  const valid = expected.length === given.length && crypto.timingSafeEqual(expected, given);
+  if (valid) {
     logger.info('[Login] OTP berhasil diverifikasi.');
-    req.session.phone = pending.phone; // Nomor telepon customer
-    req.session.pppoe_username = pending.pppoeUsername; // PPPoE username untuk GenieACS & MikroTik
+    req.session.phone = pending.phone;
+    req.session.pppoe_username = pending.pppoeUsername;
     delete req.session.pending_login;
     const custAfterOtp = customerSvc.findCustomerByAny(pending.phone);
-    if (custAfterOtp && custAfterOtp.status === 'suspended') {
-      return res.redirect('/isolated');
-    }
+    if (custAfterOtp && custAfterOtp.status === 'suspended') return res.redirect('/isolated');
     return res.redirect('/customer/dashboard');
-  } else {
-    return res.render('login_otp', { error: 'Kode OTP salah. Silakan coba lagi.', settings, phone: pending.phone });
   }
+  pending.attempts = (pending.attempts || 0) + 1;
+  if (pending.attempts >= 5) {
+    delete req.session.pending_login;
+    const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
+    return res.render('login', { error: 'Terlalu banyak percobaan OTP. Silakan login kembali.', settings, packages });
+  }
+  return res.render('login_otp', otpViewLocals(req, settings, { error: 'Kode OTP salah. Silakan coba lagi.' }));
 });
 
 // Pelanggan terisolir: paksa halaman /isolated, kecuali cek tagihan / bayar / logout
