@@ -264,15 +264,70 @@ let sendMonitoringAlert = null;
   }
 })();
 
-// Konfigurasi GenieACS API (Legacy - untuk backward compatibility)
-const GENIEACS_URL = process.env.GENIEACS_URL || 'http://localhost:7557';
+// Konfigurasi ACS eksternal (NBI kompatibel GenieACS; servernya bisa
+// GenieACS atau GobesNet-ACS-Rust). URL legacy HANYA dipakai bila benar-benar
+// dikonfigurasi (settings genieacs_url terisi atau env GENIEACS_URL).
+// Dulu default-nya mengarang http://localhost:7557: sumber "Default ACS"
+// fiktif itu 404/gagal terus (log CustomerDevice listing failed) dan
+// membuat dashboard/monitoring tidak selaras dengan ACS nyata.
 const GENIEACS_USERNAME = process.env.GENIEACS_USERNAME;
 const GENIEACS_PASSWORD = process.env.GENIEACS_PASSWORD;
+
+function configuredLegacyAcs() {
+    const url = String(getSetting('genieacs_url', '') || '').trim() ||
+        String(process.env.GENIEACS_URL || '').trim();
+    if (!url) return null;
+    return {
+        id: 'legacy',
+        name: 'ACS Eksternal (NBI)',
+        url,
+        username: getSetting('genieacs_username', GENIEACS_USERNAME),
+        password: getSetting('genieacs_password', GENIEACS_PASSWORD),
+        status: 'active'
+    };
+}
+
+function normalizeAcsUrl(url) {
+    return String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+/** Kunci identitas perangkat antar-server: serial bila ada, selain itu _id. */
+function acsDeviceKey(device) {
+    if (!device || typeof device !== 'object') return '';
+    const serial = (device._deviceId && device._deviceId._SerialNumber) ||
+        (device.DeviceID && device.DeviceID.SerialNumber &&
+            (device.DeviceID.SerialNumber._value || device.DeviceID.SerialNumber)) ||
+        '';
+    return String(serial || device._id || '').trim().toLowerCase();
+}
+
+/**
+ * Gabung daftar perangkat antar-server ACS tanpa dobel: modem yang sama
+ * bisa muncul di ACS bawaan (baris lama) dan ACS eksternal nyata, atau di
+ * dua entri server ber-URL sama. Tanpa ini total dashboard membengkak /
+ * tidak selaras dengan NOC & briefing yang sudah dedupe per serial.
+ * Entri dengan _lastInform terbaru yang dipertahankan.
+ */
+function dedupeAcsDevices(devices) {
+    const byKey = new Map();
+    const noKey = [];
+    for (const device of (Array.isArray(devices) ? devices : [])) {
+        const key = acsDeviceKey(device);
+        if (!key) { noKey.push(device); continue; }
+        const existing = byKey.get(key);
+        if (!existing) { byKey.set(key, device); continue; }
+        const existingMs = Date.parse(existing._lastInform || '') || 0;
+        const deviceMs = Date.parse(device._lastInform || '') || 0;
+        if (deviceMs >= existingMs) byKey.set(key, device);
+    }
+    return [...byKey.values(), ...noKey];
+}
 
 // Helper: Get all ACS servers from database
 function getAllACSServers() {
     try {
         const servers = [];
+        const seenUrls = new Set();
 
         if (isBuiltinAcsEnabled()) {
             servers.push({
@@ -281,61 +336,34 @@ function getAllACSServers() {
                 url: 'local',
                 status: 'active'
             });
+            seenUrls.add('local');
         }
 
-        const legacyUrl = getSetting('genieacs_url', GENIEACS_URL);
-        const legacyUser = getSetting('genieacs_username', GENIEACS_USERNAME);
-        const legacyPass = getSetting('genieacs_password', GENIEACS_PASSWORD);
-        // Add legacy server if configured
-        if (legacyUrl) {
-            servers.push({
-                id: 'legacy',
-                name: 'Default ACS',
-                url: legacyUrl,
-                username: legacyUser,
-                password: legacyPass,
-                status: 'active'
-            });
+        const legacy = configuredLegacyAcs();
+        if (legacy) {
+            servers.push(legacy);
+            seenUrls.add(normalizeAcsUrl(legacy.url));
         }
-        
-        // Add servers from database
+
+        // Server tambahan aktif; lewati URL kosong & duplikat URL legacy
+        // (server yang sama terdaftar dua kali = perangkat terhitung dobel).
         const dbServers = db.prepare('SELECT * FROM genieacs_servers WHERE status = ?').all('active');
-        servers.push(...dbServers);
-        
+        for (const srv of dbServers) {
+            const key = normalizeAcsUrl(srv.url);
+            if (!key || seenUrls.has(key)) continue;
+            seenUrls.add(key);
+            servers.push(srv);
+        }
+
         return servers;
     } catch (error) {
-        logger.error(`[GenieACS] Error getting ACS servers: ${error.message}`);
+        logger.error(`[ACS] Error getting ACS servers: ${error.message}`);
         return [];
     }
 }
 
 // Helper: Get specific ACS server by ID
 function getACSServer(serverId) {
-    if (!serverId) {
-        if (isBuiltinAcsEnabled()) {
-            return {
-                id: 'builtin',
-                name: 'Built-in ACS',
-                url: 'local',
-                status: 'active'
-            };
-        }
-        const legacyUrl = getSetting('genieacs_url', GENIEACS_URL);
-        const legacyUser = getSetting('genieacs_username', GENIEACS_USERNAME);
-        const legacyPass = getSetting('genieacs_password', GENIEACS_PASSWORD);
-        if (legacyUrl) {
-            return {
-                id: 'legacy',
-                name: 'Default ACS',
-                url: legacyUrl,
-                username: legacyUser,
-                password: legacyPass,
-                status: 'active'
-            };
-        }
-        return null;
-    }
-
     if (serverId === 'builtin') {
         return {
             id: 'builtin',
@@ -344,30 +372,23 @@ function getACSServer(serverId) {
             status: 'active'
         };
     }
-    
+
     if (serverId === 'legacy') {
-        const legacyUrl = getSetting('genieacs_url', GENIEACS_URL);
-        const legacyUser = getSetting('genieacs_username', GENIEACS_USERNAME);
-        const legacyPass = getSetting('genieacs_password', GENIEACS_PASSWORD);
-        
-        if (legacyUrl) {
-            return {
-                id: 'legacy',
-                name: 'Default ACS',
-                url: legacyUrl,
-                username: legacyUser,
-                password: legacyPass,
-                status: 'active'
-            };
-        }
-        return null;
+        // Tanpa URL legacy terkonfigurasi, arahkan ke server ACS aktif
+        // pertama yang nyata (mis. GobesNet-ACS-Rust di genieacs_servers)
+        // alih-alih null/"Default ACS" fiktif.
+        return configuredLegacyAcs() || getAllACSServers()[0] || null;
     }
-    
+
+    if (!serverId) {
+        return getAllACSServers()[0] || null;
+    }
+
     try {
         const server = db.prepare('SELECT * FROM genieacs_servers WHERE id = ?').get(serverId);
         return server || null;
     } catch (error) {
-        logger.error(`[GenieACS] Error getting ACS server ${serverId}: ${error.message}`);
+        logger.error(`[ACS] Error getting ACS server ${serverId}: ${error.message}`);
         return null;
     }
 }
@@ -397,20 +418,6 @@ function createAxiosInstance(server) {
     
     return axios.create(config);
 }
-
-// Legacy axios instance (untuk backward compatibility)
-const axiosInstance = axios.create({
-    baseURL: GENIEACS_URL,
-    timeout: 30000,
-    auth: {
-        username: GENIEACS_USERNAME,
-        password: GENIEACS_PASSWORD
-    },
-    headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json'
-    }
-});
 
 // GenieACS API wrapper
 const genieacsApi = {
@@ -450,8 +457,9 @@ const genieacsApi = {
                 }
             }
             
-            logger.debug(`[GenieACS] Total devices found: ${allDevices.length}`);
-            return allDevices;
+            const deduped = dedupeAcsDevices(allDevices);
+            logger.debug(`[ACS] Total devices found: ${deduped.length}`);
+            return deduped;
         } catch (error) {
             logger.error(`[GenieACS] Error getting devices: ${error.message}`);
             throw error;
@@ -588,8 +596,9 @@ const genieacsApi = {
             logger.debug(`[GenieACS] Formatted parameter values count: ${parameterValues.length}`);
 
             // Get server instance
-            const server = serverId ? getACSServer(serverId) : (isBuiltinAcsEnabled() ? getACSServer('builtin') : null);
-            const instance = server ? createAxiosInstance(server) : axiosInstance;
+            const server = serverId ? getACSServer(serverId) : getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
+            const instance = createAxiosInstance(server);
 
             // Kirim task ke GenieACS
             const task = {
@@ -626,8 +635,9 @@ const genieacsApi = {
 
     async reboot(deviceId, serverId = null) {
         try {
-            const server = serverId ? getACSServer(serverId) : (isBuiltinAcsEnabled() ? getACSServer('builtin') : null);
-            const instance = server ? createAxiosInstance(server) : axiosInstance;
+            const server = serverId ? getACSServer(serverId) : getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
+            const instance = createAxiosInstance(server);
             
             const task = {
                 name: "reboot",
@@ -646,8 +656,9 @@ const genieacsApi = {
 
     async factoryReset(deviceId, serverId = null) {
         try {
-            const server = serverId ? getACSServer(serverId) : (isBuiltinAcsEnabled() ? getACSServer('builtin') : null);
-            const instance = server ? createAxiosInstance(server) : axiosInstance;
+            const server = serverId ? getACSServer(serverId) : getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
+            const instance = createAxiosInstance(server);
             
             const task = {
                 name: "factoryReset",
@@ -671,8 +682,10 @@ const genieacsApi = {
                 const response = await instance.get(`/devices/${encodeURIComponent(deviceId)}`);
                 return response.data;
             }
+            const server = getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
             const queryString = parameterNames.map(name => `query=${encodeURIComponent(name)}`).join('&');
-            const response = await axiosInstance.get(`/devices/${encodeURIComponent(deviceId)}?${queryString}`);
+            const response = await createAxiosInstance(server).get(`/devices/${encodeURIComponent(deviceId)}?${queryString}`);
             return response.data;
         } catch (error) {
             logger.error(`[GenieACS] Error getting parameters for device ${deviceId}: ${error.response?.data ? JSON.stringify(error.response.data) : error.message}`);
@@ -691,13 +704,11 @@ const genieacsApi = {
                 return response.data;
             }
             
-            // Mendapatkan device detail
-            const deviceResponse = await axios.get(`${GENIEACS_URL}/devices/${encodeURIComponent(deviceId)}`, {
-                auth: {
-                    username: GENIEACS_USERNAME,
-                    password: GENIEACS_PASSWORD
-                }
-            });
+            // Mendapatkan device detail dari ACS terkonfigurasi pertama
+            const server = getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
+            const deviceResponse = await createAxiosInstance(server)
+                .get(`/devices/${encodeURIComponent(deviceId)}`);
 
             if (!deviceResponse.data) {
                 logger.warn('[GenieACS] No device data found');
@@ -778,17 +789,14 @@ const genieacsApi = {
                 'VirtualParameters.gettemp'
             ];
 
-            // Menggunakan tasks endpoint untuk mendapatkan parameter values
-            const response = await axios.post(`${GENIEACS_URL}/tasks`, [{
+            // Menggunakan tasks endpoint ACS terkonfigurasi pertama
+            const server = getACSServer();
+            if (!server) throw new Error('ACS belum dikonfigurasi');
+            const response = await createAxiosInstance(server).post(`/tasks`, [{
                 name: "getParameterValues",
                 parameterNames: virtualParams,
                 device: deviceId
-            }], {
-                auth: {
-                    username: GENIEACS_USERNAME,
-                    password: GENIEACS_PASSWORD
-                }
-            });
+            }]);
 
             logger.debug('[GenieACS] Virtual parameters retrieved successfully');
             return response.data;
@@ -1166,6 +1174,8 @@ module.exports = {
     // Multi-server helpers
     getAllACSServers,
     getACSServer,
+    dedupeAcsDevices,
+    acsDeviceKey,
     createAxiosInstance,
     isBuiltinAcsEnabled,
     

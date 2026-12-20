@@ -349,7 +349,7 @@ function ensureDefaultSettings() {
       if (currentSettings[key] === undefined) {
         currentSettings[key] = defaultValue;
         needsSave = true;
-        logger.info(`[settings] Added missing setting: ${key} = ${defaultValue}`);
+        logger.info(`[settings] Added missing setting: ${key} = ${/(password|secret|token|api_?key|private_?key|server_?key)/i.test(key) ? '••••••' : defaultValue}`);
       }
     }
 

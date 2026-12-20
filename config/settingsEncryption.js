@@ -31,9 +31,29 @@ const SENSITIVE_FIELDS = [
   'midtrans_server_key',
   'telegram_bot_token',
   'xendit_api_key',
+  'xendit_callback_token',
   'duitku_api_key',
-  'session_secret'
+  'session_secret',
+  'webhook_secret',
+  'digiflazz_api_key',
+  'digiflazz_webhook_secret',
+  'gemini_api_key',
+  'openai_api_key',
+  'deepseek_api_key',
+  'groq_api_key',
+  'openrouter_api_key',
+  'custom_ai_api_key',
+  'fonnte_token',
+  'meta_access_token',
+  'meta_verify_token',
+  'radius_secret',
+  'olt_password',
+  'voice_api_token',
+  'qris_static_payload',
+  'donation_qris_payload'
 ];
+// Kunci secret baru di masa depan ikut tersamar walau belum masuk daftar.
+const SENSITIVE_KEY_PATTERN = /(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token|callback_?token|_token|_payload)$/i;
 
 /**
  * Encrypt value menggunakan AES-256-GCM
@@ -143,11 +163,8 @@ function decryptSettings(settings) {
  */
 function maskValue(value) {
   if (!value || typeof value !== 'string') return value;
-  if (value.length <= 8) return '****';
-  
-  const first = value.substring(0, 4);
-  const last = value.substring(value.length - 4);
-  return `${first}****${last}`;
+  // Samarkan penuh: potongan awal/akhir secret tidak ditampilkan.
+  return '••••••••';
 }
 
 /**
@@ -156,8 +173,8 @@ function maskValue(value) {
 function getMaskedSettings(settings) {
   const masked = { ...settings };
   
-  SENSITIVE_FIELDS.forEach(field => {
-    if (masked[field]) {
+  Object.keys(masked).forEach(field => {
+    if (masked[field] && isSensitiveField(field)) {
       masked[field] = maskValue(masked[field]);
     }
   });
@@ -169,7 +186,7 @@ function getMaskedSettings(settings) {
  * Check apakah field adalah sensitive
  */
 function isSensitiveField(field) {
-  return SENSITIVE_FIELDS.includes(field);
+  return SENSITIVE_FIELDS.includes(field) || SENSITIVE_KEY_PATTERN.test(String(field || ''));
 }
 
 module.exports = {

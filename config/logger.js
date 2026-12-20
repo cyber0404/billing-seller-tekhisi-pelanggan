@@ -9,9 +9,24 @@ if (!fs.existsSync(logsDir)) {
     fs.mkdirSync(logsDir, { recursive: true });
 }
 
+// Redaksi secret di semua pesan log (file + console): nilai password/token/
+// api key/secret/community/kode voucher tidak pernah tertulis plaintext,
+// termasuk bila pemanggil menanam JSON args/settings/session.
+const SENSITIVE_LOG_KEY = '(?:password|passwd|pppoe_?password|hotspot_?password|wifi_?password|secret|shared_?secret|token|access_?token|refresh_?token|api_?key|private_?key|server_?key|callback_?token|verify_?token|bot_?token|community|snmp_?community|authorization|voucher_?code|voucher_?password|activation_?serial)';
+function redactLogText(value) {
+    let text = String(value ?? '');
+    // JSON: "password":"nilai" / 'password': 'nilai'
+    text = text.replace(new RegExp('(["\']' + SENSITIVE_LOG_KEY + '["\']\\s*:\\s*)(["\'])(?:(?!\\2).)*\\2', 'gi'), '$1$2••••••$2');
+    // key=nilai / key: nilai (tanpa spasi di nilai)
+    text = text.replace(new RegExp('\\b(' + SENSITIVE_LOG_KEY + ')(\\s*[:=]\\s*)([^\\s,;\'"\\]}]+)', 'gi'), '$1$2••••••');
+    // Bearer <token>
+    text = text.replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer ••••••');
+    return text;
+}
+
 // Format untuk log
 const logFormat = winston.format.printf(({ level, message, timestamp }) => {
-    return `${timestamp} ${level}: ${message}`;
+    return `${timestamp} ${level}: ${redactLogText(message)}`;
 });
 
 // Konfigurasi logger
@@ -65,4 +80,4 @@ const logger = winston.createLogger({
     ]
 });
 
-module.exports = { logger };
+module.exports = { logger, redactLogText };
