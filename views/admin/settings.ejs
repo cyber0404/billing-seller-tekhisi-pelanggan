@@ -850,8 +850,8 @@
                 <div class="fg">
                   <label class="fl">Status QR Donasi</label>
                   <select class="fs" name="donation_qris_enabled">
-                    <option value="true" <%= (settings.donation_qris_enabled === true || settings.donation_qris_enabled === 'true') ? 'selected' : '' %>>Aktif</option>
-                    <option value="false" <%= !(settings.donation_qris_enabled === true || settings.donation_qris_enabled === 'true') ? 'selected' : '' %>>Nonaktif (belum dipasang)</option>
+                    <option value="true" <%= settings.donation_qris_enabled !== 'disabled' ? 'selected' : '' %>>Aktif (QRIS bawaan Gobes Net)</option>
+                    <option value="disabled" <%= settings.donation_qris_enabled === 'disabled' ? 'selected' : '' %>>Nonaktif</option>
                   </select>
                 </div>
                 <div class="fg">
@@ -860,13 +860,17 @@
                 </div>
                 <div class="fg">
                   <label class="fl">Catatan</label>
-                  <input class="fc" value="Terpisah dari QRIS billing. Kosong = QR donasi tidak ditampilkan." readonly>
+                  <input class="fc" value="Terpisah dari QRIS billing/pelanggan. Kosong = QRIS donasi bawaan Gobes Net." readonly>
                 </div>
               </div>
               <div class="fg" style="margin-top:10px">
                 <label class="fl">Payload QRIS Donasi Imam (String)</label>
                 <textarea class="fc" name="donation_qris_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.donation_qris_payload || '' %></textarea>
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Isi payload QRIS donasi Imam di sini (atau URL gambar di atas), lalu aktifkan. Selama kosong, halaman /donasi tidak menampilkan QR apa pun.</div>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
+              </div>
+              <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px">
+                <img src="/img/qris-donasi-gobesnet.jpg" alt="QRIS Donasi Gobes Net" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
+                <div style="font-size:12px;color:var(--muted);line-height:1.7"><strong>QRIS Donasi Aktivasi Premium</strong><br>Minimal Rp50.000 sekali donasi.<br><a href="/donasi" target="_blank">Buka halaman donasi</a></div>
               </div>
             </div>
             <div style="margin-top:10px">
