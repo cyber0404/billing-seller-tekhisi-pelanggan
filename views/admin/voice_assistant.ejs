@@ -751,7 +751,7 @@
             <!-- Photorealistic Human AI Avatar -->
             <div id="humanAvatarWrap" class="human-avatar-wrap">
               <div class="human-avatar-inner">
-                <img id="humanAvatarImg" class="human-avatar-img" src="/images/ai-avatar-female.jpg" alt="Asisten AI" />
+                <img id="humanAvatarImg" class="human-avatar-img" src="/images/ai-avatar-female.jpg" alt="Asisten AI" onerror="avatarImgGagal(this)" />
                 <div class="human-live-eq" id="humanLiveEq">
                   <span class="human-eq-bar" id="hEq1"></span>
                   <span class="human-eq-bar" id="hEq2"></span>
@@ -1219,12 +1219,22 @@
       if (robotSvg) robotSvg.style.display = 'none';
       if (humanWrap) humanWrap.style.display = 'block';
       if (humanImg) {
+        humanImg.style.display = 'block';
         humanImg.src = currentAvatarMode === 'male'
           ? '/images/ai-avatar-male.jpg'
           : '/images/ai-avatar-female.jpg';
       }
     }
   }
+  function avatarImgGagal(img) {
+    // File foto avatar belum ada di server: tampilkan Robot AI, jangan lingkaran hitam kosong.
+    if (img) img.style.display = 'none';
+    var humanWrap = document.getElementById('humanAvatarWrap');
+    var robotSvg = document.getElementById('robotAvatarSvg');
+    if (humanWrap) humanWrap.style.display = 'none';
+    if (robotSvg) robotSvg.style.display = 'block';
+  }
+  window.avatarImgGagal = avatarImgGagal;
   setAvatarMode(currentAvatarMode);
 
   // STATE CONTROLLER

@@ -242,7 +242,7 @@
                     <span class="conn-ip"><%= session.ip %></span><% if (session.type) { %> (<%= session.type.toUpperCase() %>)<% } %>
                   </div>
                 <% } else { %>
-                  <span class="badge" style="background:rgba(148,163,184,0.12);color:#94a3b8;border:1px solid rgba(148,163,184,0.25)">
+                  <span class="badge" style="background:rgba(148,163,184,0.12);color:var(--muted);border:1px solid var(--border)">
                     <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>OFFLINE
                   </span>
                   <div style="font-size:10px;color:var(--muted);margin-top:3px">Tidak Terhubung</div>
@@ -921,7 +921,7 @@
       <div class="mbody">
         <div class="alert alert-i"><i class="bi bi-info-circle"></i> <%= t('admin.customers.pay_invoice_hint', 'Untuk pembayaran di muka: pilih periode. Jika tagihan belum ada, sistem akan membuat tagihan lalu langsung menandai Lunas.') %></div>
         <div id="payInvoicePaidSummary" style="margin:-2px 0 12px 0;color:rgba(148,163,184,1);font-size:12px"></div>
-        <div id="payInvoiceTotal" style="margin:-2px 0 14px 0;padding:10px 12px;border:1px solid rgba(148,163,184,.25);border-radius:12px;background:rgba(15,23,42,0.28);font-weight:700"></div>
+        <div id="payInvoiceTotal" style="margin:-2px 0 14px 0;padding:10px 12px;border:1px solid rgba(148,163,184,.25);border-radius:12px;background:var(--bg3);font-weight:700"></div>
         <div class="fg">
           <label class="fl"><%= t('admin.customers.pay_invoice_customer', 'Pelanggan') %></label>
           <input class="fc" id="payInvoiceCustomer" readonly>
@@ -1335,7 +1335,7 @@ function viewCustDetail(idx) {
         `;
       } else {
         document.getElementById('v_online_badge').innerHTML = `
-          <span class="badge" style="background:rgba(148,163,184,0.12);color:#94a3b8;border:1px solid rgba(148,163,184,0.25);font-size:12px;padding:6px 12px">
+          <span class="badge" style="background:rgba(148,163,184,0.12);color:var(--muted);border:1px solid var(--border);font-size:12px;padding:6px 12px">
             <i class="bi bi-circle-fill" style="font-size:8px;margin-right:6px"></i>OFFLINE
           </span>
         `;
