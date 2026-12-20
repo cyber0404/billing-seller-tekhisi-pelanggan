@@ -1,4 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+/* Font Inter dimuat non-blocking dari <head> halaman admin (media=print onload).
+   @import di sini dulu menahan seluruh admin.css tampil dan ikut bikin blank. */
+html{background:#1c2739;color-scheme:dark}
+html[data-theme="dark"]{background:#0b1220}
+html[data-theme="light"]{background:#f4f1e8;color-scheme:light}
 
 :root {
   --bg:       #0d1117;
