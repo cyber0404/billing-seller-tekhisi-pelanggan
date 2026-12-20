@@ -1,0 +1,16 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.join(__dirname,'..');let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log('ok -',m)};
+const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+ok(read('middleware/errorHandler.js').includes("req.accepts(['html','json']) === 'json'"),'404 browser HTML bukan JSON');
+ok(read('app-customer.js').includes("app.get('/sitemap.xml'"),'sitemap ada');
+ok(!read('app-customer.js').includes("sf.toLowerCase().includes('rp')"),'cleanup script tidak hapus rp sembarang');
+ok(read('settings.example.json').includes('"isolir_day": 2'),'contoh isolir tgl 2');
+ok(read('services/oltService.js').includes("community: '••••••'"),'community OLT tersamar API');
+ok(read('views/admin/olts.ejs').includes('readJsonSafe'),'test OLT anti HTML');
+ok(!read('views/admin/olts.ejs').includes('oidCommunity.innerText = cfg.community'),'community OLT tidak tampil');
+const upd=read('services/gobesnetUpdateService.js'),br=read('gobesnet-branding.sh'),man=JSON.parse(read('gobesnet-update.json'));
+const files=[...upd.matchAll(/^  '([^']+)',?$/gm)].map(m=>m[1]).filter(f=>f.includes('/')||/\.(js|sh|json)$/.test(f));
+for(const f of files){ok(br.includes('"'+f+'"'),'branding permanen '+f);ok(man.files.some(x=>x.path===f),'manifest permanen '+f)}
+console.log('SEMUA LULUS:',n,'pemeriksaan audit putaran 2');
+// pemeriksaan tambahan disisipkan sebelum ringkasan tidak dipakai; lihat test-audit-round3
