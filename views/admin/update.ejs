@@ -39,6 +39,14 @@
           <button type="button" id="gobesnetCheckBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-arrow-repeat"></i> Cek Update</button>
           <button type="button" id="gobesnetRunBtn" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> Update GobesNet Sekarang</button>
         </div>
+        <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:14px;padding:16px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
+          <strong id="gobesnetConfirmTitle" style="display:block;font-size:17px;margin-bottom:6px">Update GobesNet sekarang?</strong>
+          <span id="gobesnetConfirmText" style="display:block;line-height:1.5;margin-bottom:14px">Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.</span>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" id="gobesnetConfirmBtn" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-check-circle"></i> Ya, Update Sekarang</button>
+            <button type="button" id="gobesnetCancelBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-x-circle"></i> Batal</button>
+          </div>
+        </div>
         <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:12px 0 0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
       </div>
     </div>
@@ -52,12 +60,20 @@
     var logEl = document.getElementById('gobesnetLog');
     var checkBtn = document.getElementById('gobesnetCheckBtn');
     var runBtn = document.getElementById('gobesnetRunBtn');
+    var confirmBox = document.getElementById('gobesnetConfirm');
+    var confirmBtn = document.getElementById('gobesnetConfirmBtn');
+    var cancelBtn = document.getElementById('gobesnetCancelBtn');
+    var busy = false;
     function showLog(lines) {
       if (!lines || !lines.length) return;
       logEl.style.display = 'block';
       logEl.textContent = lines.join('\n');
     }
-    function setBusy(busy) { checkBtn.disabled = busy; runBtn.disabled = busy; }
+    function setBusy(value) {
+      busy = value;
+      checkBtn.disabled = value; runBtn.disabled = value;
+      confirmBtn.disabled = value; cancelBtn.disabled = value;
+    }
 
     checkBtn.addEventListener('click', async function () {
       setBusy(true);
@@ -75,8 +91,22 @@
       } finally { setBusy(false); }
     });
 
-    runBtn.addEventListener('click', async function () {
-      if (!confirm('Update GobesNet sekarang? Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.')) return;
+    runBtn.addEventListener('click', function () {
+      if (busy) return;
+      confirmBox.style.display = 'block';
+      confirmBtn.focus();
+    });
+
+    cancelBtn.addEventListener('click', function () {
+      if (busy) return;
+      confirmBox.style.display = 'none';
+      statusEl.textContent = 'Update dibatalkan.';
+      runBtn.focus();
+    });
+
+    confirmBtn.addEventListener('click', async function () {
+      if (busy) return;
+      confirmBox.style.display = 'none';
       setBusy(true);
       statusEl.textContent = 'Mengunduh dan memasang update... jangan tutup halaman ini.';
       try {
