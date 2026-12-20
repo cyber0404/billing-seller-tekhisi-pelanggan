@@ -180,7 +180,13 @@ function initPager(tbody){
   var rows=Array.prototype.slice.call(tbody.querySelectorAll(':scope > tr'));
   var data=rows.filter(function(r){return !isPlaceholder(r);});
   var q=state.q.trim().toLowerCase();
-  var match=data.filter(function(r){return !q||r.textContent.toLowerCase().indexOf(q)>=0;});
+  /* SN/MAC boleh diketik tanpa pemisah (mis. 2c3341... untuk 2C:33:41:...). */
+  var qClean=q.replace(/[:\-.\s]/g,'');
+  var match=data.filter(function(r){
+   if(!q)return true;
+   var text=r.textContent.toLowerCase();
+   return text.indexOf(q)>=0||(qClean&&text.replace(/[:\-.\s]/g,'').indexOf(qClean)>=0);
+  });
   var pages=Math.max(1,Math.ceil(match.length/state.size));
   if(state.page>pages)state.page=pages;
   if(state.page<1)state.page=1;
