@@ -1,0 +1,79 @@
+'use strict';
+/* Audit menu 2026-12-20: tema terang/redup/gelap, dock, HP, avatar, APK, aset. */
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const root = path.resolve(__dirname, '..');
+const read = r => fs.readFileSync(path.join(root, r), 'utf8');
+let n = 0; const ok = (name, c) => { assert(c, name); n++; console.log('ok -', name); };
+
+const css = read('public/css/admin.css');
+const sb = read('views/admin/partials/sidebar.ejs');
+const voice = read('views/admin/voice_assistant.ejs');
+const cust = read('views/admin/customers.ejs');
+const app = read('app-customer.js');
+const perm = read('services/gobesnetUpdateService.js');
+const brand = read('gobesnet-branding.sh');
+const menuSvc = read('services/sidebarMenuService.js');
+
+// Tema: terang krem tidak ditimpa putih menyilaukan di blok light
+const lightBlk = css.slice(css.indexOf('LIGHT THEME COMPREHENSIVE'), css.indexOf('UNIVERSAL PRINT'));
+ok('terang krem bukan putih silau', lightBlk.includes('#f4f1e8') && !lightBlk.includes('#ffffff') && !lightBlk.includes('#f8fafc'));
+for (const t of ['light', 'dim', 'dark']) ok('tema ' + t + ' ada', css.includes('html[data-theme="' + t + '"]'));
+ok('kontras muted terang cukup', css.includes('--muted:#5b6b7f'));
+
+// Dock: tombol undock tetap terlihat saat dock aktif
+ok('dock bisa dibuka lagi', css.includes('html.gobes-dock .sb-brand>div>.gobes-tools{display:flex!important'));
+
+// HP: sentuh, tabel, modal, bottom nav
+ok('HP target sentuh 42px', css.includes('@media(max-width:768px)') && css.includes('.btn{min-height:42px}'));
+ok('HP tabel geser di kartu', css.includes('.card-bd{overflow-x:auto'));
+ok('HP modal tidak meluber', css.includes('.mb{width:calc(100vw - 20px)'));
+ok('HP sidebar maks 86vw', css.includes('.sidebar{width:min(86vw,280px)}'));
+ok('bottom nav label tidak meluber', css.includes('.bn-item span{max-width:100%'));
+
+// Sidebar: satu sumber tema 3 mode, cache-bust, ikut tema
+ok('sidebar tanpa theme.js 2-mode', !sb.includes('/js/theme.js'));
+ok('sidebar init tema dim default', sb.includes("['light','dim','dark']") && sb.includes("t = 'dim'"));
+ok('admin.css cache-bust', sb.includes('/css/admin.css?v=20261220-audit'));
+ok('gobes-ui cache-bust', sb.includes('/js/gobes-ui.js?v=20261220-audit'));
+ok('badge Kunci kelas tema', sb.includes('sb-locked-badge') && css.includes('html[data-theme="light"] .sb-locked-badge'));
+ok('modal terkunci ikut tema', sb.includes('background:var(--bg2);color:var(--text)') && !sb.includes('rgba(15,23,42,.98)'));
+ok('filter router ikut tema', sb.includes('background:var(--bg3)') && !sb.includes('rgba(255,255,255,0.06)'));
+ok('footer sidebar ikut tema', sb.includes('color: var(--muted); font-size: 11px'));
+
+// Menu lengkap
+const menus = [...menuSvc.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
+ok('42 menu sidebar terdaftar', menus.length === 42);
+ok('menu Update GobesNet ada', menus.includes('/admin/update'));
+ok('tanpa update AliJaya di menu', !menus.some(m => m.includes('alijaya')));
+
+// Avatar Voice: gambar hilang -> robot, bukan hitam kosong
+ok('avatar fallback robot', voice.includes('avatarImgGagal') && voice.includes('onerror="avatarImgGagal(this)"'));
+
+// Pelanggan ikut tema
+ok('badge pelanggan ikut tema', !cust.includes('color:#94a3b8') && cust.includes('background:var(--bg3)'));
+
+// APK unduh versi tertinggi + permanen
+ok('APK versi tertinggi dipilih', app.includes('GobesNet-Billing-v') && app.includes('versioned'));
+ok('app-customer permanen updater', perm.includes("'app-customer.js'"));
+ok('app-customer permanen branding', brand.includes('"app-customer.js"'));
+
+// Aset lokal yang dirujuk view harus ada (kecuali avatar berfallback & APK route)
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const missing = [];
+for (const f of walk(path.join(root, 'views')).filter(f => f.endsWith('.ejs'))) {
+  const s = fs.readFileSync(f, 'utf8');
+  for (const m of s.matchAll(/(?:src|href)="(\/(?:css|js|img|manifest)[^"<%?]+)/g)) {
+    if (!fs.existsSync(path.join(root, 'public', m[1]))) missing.push(m[1] + ' di ' + path.relative(root, f));
+  }
+}
+ok('aset css/js/img/manifest semua ada' + (missing.length ? ': ' + missing.join(', ') : ''), missing.length === 0);
+
+// Compile semua EJS bila tersedia
+let ejs; try { ejs = require('ejs'); } catch (_) { try { ejs = require(path.join(root, '..', '..', 'local-test', 'node_modules', 'ejs')); } catch (_) {} }
+if (ejs) {
+  const files = walk(path.join(root, 'views')).filter(f => f.endsWith('.ejs'));
+  files.forEach(f => ejs.compile(fs.readFileSync(f, 'utf8'), { filename: f }));
+  ok('compile semua EJS (' + files.length + ' file)', files.length >= 90);
+} else console.log('skip - ejs tidak tersedia');
+
+console.log('SEMUA LULUS:', n, 'pemeriksaan audit menu');
