@@ -233,34 +233,35 @@
                 </div>
               </div>
               <% } else { %>
+                <% const formData = (typeof form !== 'undefined' && form) ? form : {}; %>
                 <form method="POST" action="/customer/register">
                   <div>
                     <label class="form-label"><i class="bi bi-person me-1"></i>Nama Lengkap</label>
-                    <input type="text" class="form-control" name="name" placeholder="Contoh: Budi Santoso" required autocomplete="name"
+                    <input type="text" class="form-control" name="name" placeholder="Contoh: Budi Santoso" required autocomplete="name" value="<%= formData.name || '' %>"
                       autofocus>
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-whatsapp me-1"></i>Nomor WhatsApp Aktif</label>
-                    <input type="tel" class="form-control" name="phone" placeholder="Contoh: 081234567890" required inputmode="tel" autocomplete="tel">
+                    <input type="tel" class="form-control" name="phone" placeholder="Contoh: 081234567890" required inputmode="tel" autocomplete="tel" value="<%= formData.phone || '' %>">
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-envelope me-1"></i>Email</label>
-                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com" required autocomplete="email">
+                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com" required autocomplete="email" value="<%= formData.email || '' %>">
                     <div style="font-size: 11px; color: #6c757d; margin-top: -10px; margin-bottom: 15px;">Email
                       digunakan untuk pengiriman invoice otomatis.</div>
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-cake2 me-1"></i>Tanggal Lahir</label>
-                    <input type="date" class="form-control" name="birth_date" required>
+                    <input type="date" class="form-control" name="birth_date" required value="<%= formData.birth_date || '' %>">
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-geo-alt me-1"></i>Alamat Pemasangan</label>
                     <textarea class="form-control" name="address" rows="2" placeholder="Sertakan RT/RW, Desa, Kecamatan"
-                      required></textarea>
+                      required><%= formData.address || '' %></textarea>
                   </div>
 
                   <div>
@@ -273,10 +274,10 @@
                         <i class="bi bi-crosshair me-1"></i>GPS
                       </button>
                     </div>
-                    <input type="hidden" name="lat" id="reg_lat">
-                    <input type="hidden" name="lng" id="reg_lng">
+                    <input type="hidden" name="lat" id="reg_lat" value="<%= formData.lat || '' %>">
+                    <input type="hidden" name="lng" id="reg_lng" value="<%= formData.lng || '' %>">
                     <div class="text-muted mt-2" style="font-size: 11px;">
-                      <span id="coordText">Koordinat belum dipilih.</span>
+                      <span id="coordText"><%= (formData.lat && formData.lng) ? ('Lat: ' + formData.lat + ' • Lng: ' + formData.lng) : 'Koordinat belum dipilih. Klik Pilih di Peta atau tombol GPS.' %></span>
                     </div>
                   </div>
 
@@ -339,8 +340,13 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   <script>
-    const officeLat = Number('<%= settings.office_lat || "" %>') || -6.200000;
-    const officeLng = Number('<%= settings.office_lng || "" %>') || 106.816666;
+    const officeLatRaw = Number('<%= settings.office_lat || "" %>');
+    const officeLngRaw = Number('<%= settings.office_lng || "" %>');
+    const hasOfficeCoords = Number.isFinite(officeLatRaw) && Number.isFinite(officeLngRaw) &&
+      officeLatRaw >= -90 && officeLatRaw <= 90 && officeLngRaw >= -180 && officeLngRaw <= 180 &&
+      !(officeLatRaw === 0 && officeLngRaw === 0);
+    const officeLat = hasOfficeCoords ? officeLatRaw : -2.5;
+    const officeLng = hasOfficeCoords ? officeLngRaw : 118;
     let pickerMap, pickerMarker, pickerModal;
 
     function setCoords(lat, lng) {
@@ -355,29 +361,46 @@
       pickerModal = pickerModal || new bootstrap.Modal(document.getElementById('mapPickerModal'));
       pickerModal.show();
 
-      const latVal = parseFloat(document.getElementById('reg_lat').value) || officeLat;
-      const lngVal = parseFloat(document.getElementById('reg_lng').value) || officeLng;
+      const savedLat = parseFloat(document.getElementById('reg_lat').value);
+      const savedLng = parseFloat(document.getElementById('reg_lng').value);
+      const hasSaved = Number.isFinite(savedLat) && Number.isFinite(savedLng);
+      const latVal = hasSaved ? savedLat : officeLat;
+      const lngVal = hasSaved ? savedLng : officeLng;
+      const zoomVal = (hasSaved || hasOfficeCoords) ? 16 : 5;
 
       setTimeout(() => {
         if (!pickerMap) {
-          pickerMap = L.map('picker-map').setView([latVal, lngVal], 16);
+          pickerMap = L.map('picker-map').setView([latVal, lngVal], zoomVal);
           L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             maxZoom: 20,
             subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
           }).addTo(pickerMap);
 
-          pickerMarker = L.marker([latVal, lngVal], { draggable: true }).addTo(pickerMap);
+          pickerMarker = (hasSaved || hasOfficeCoords)
+            ? L.marker([latVal, lngVal], { draggable: true }).addTo(pickerMap)
+            : null;
+          if (!pickerMarker) {
+            document.getElementById('coordText').innerText = 'Klik titik lokasi rumah Anda pada peta, atau gunakan tombol GPS.';
+          }
           pickerMarker.on('dragend', () => {
             const p = pickerMarker.getLatLng();
             setCoords(p.lat, p.lng);
           });
           pickerMap.on('click', (e) => {
-            pickerMarker.setLatLng(e.latlng);
+            if (!pickerMarker) {
+              pickerMarker = L.marker(e.latlng, { draggable: true }).addTo(pickerMap);
+              pickerMarker.on('dragend', () => {
+                const p = pickerMarker.getLatLng();
+                setCoords(p.lat, p.lng);
+              });
+            } else {
+              pickerMarker.setLatLng(e.latlng);
+            }
             setCoords(e.latlng.lat, e.latlng.lng);
           });
         } else {
-          pickerMap.setView([latVal, lngVal], 16);
-          pickerMarker.setLatLng([latVal, lngVal]);
+          pickerMap.setView([latVal, lngVal], zoomVal);
+          if (pickerMarker && (hasSaved || hasOfficeCoords)) pickerMarker.setLatLng([latVal, lngVal]);
           pickerMap.invalidateSize();
         }
       }, 250);
@@ -391,7 +414,7 @@
         const opt = select.options[select.selectedIndex];
         if (!opt || !opt.value) { summary.hidden = true; return; }
         const speed = Number(opt.dataset.speed || 0);
-        const speedText = speed >= 1000 ? Math.round(speed / 1000) + ' Mbps' : (speed > 0 ? speed + ' Kbps' : 'kecepatan sesuai paket');
+        const speedText = speed >= 1000 ? String(speed / 1000).replace(/\.0$/, '') + ' Mbps' : (speed > 0 ? speed + ' Kbps' : 'kecepatan sesuai paket');
         summary.textContent = 'Paket dipilih: ' + opt.dataset.name + ' • ' + speedText + ' • Rp ' + Number(opt.dataset.price || 0).toLocaleString('id-ID') + '/bulan';
         summary.hidden = false;
       };
