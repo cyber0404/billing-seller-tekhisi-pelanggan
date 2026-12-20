@@ -249,7 +249,9 @@ function parseDateInTimezone(dateStr) {
   if (!dateStr) return null;
   const tz = getSetting('timezone', 'Asia/Jakarta');
   
-  const date = new Date(dateStr.replace(' ', 'T'));
+  const raw = String(dateStr).trim();
+  const naive = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw);
+  const date = new Date(raw.replace(' ', 'T') + (naive ? 'Z' : '')); // SQLite CURRENT_TIMESTAMP = UTC
   if (isNaN(date.getTime())) return null;
 
   const localDateStr = date.toLocaleString('en-US', { timeZone: tz, hourCycle: 'h23' });
