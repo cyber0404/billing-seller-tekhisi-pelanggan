@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.20.202403",
-  "notes": "Audit live 20.08: CtrlK terkunci, OLT rahasia, dashboard satu sumber, publik aman, updater file lengkap",
+  "version": "2026.12.20.205219",
+  "notes": "Bootstrap updater lama tanpa env example sidebar kiri tidak terpotong",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -11,31 +11,6 @@
     "size": 246967
   },
   "files": [
-    {
-      "path": ".env.example",
-      "sha256": "29ada352fe4a1d4e1949ebae67a37dad469a05f9a38bf52e77e770b15e28a89e",
-      "size": 907
-    },
-    {
-      "path": ".gitattributes",
-      "sha256": "a44a2f5e43742f935976a4b5648b8b0e5fefd2075b3ea79c4dbe61528e3ed7dd",
-      "size": 255
-    },
-    {
-      "path": ".gitignore",
-      "sha256": "d1b9ea0c05dc8959a54824ddaac5c67eddb9b678a69864036f3932bdd1e8812e",
-      "size": 1271
-    },
-    {
-      "path": "LICENSE",
-      "sha256": "58268faf754c5bc309254b5424ae29bea477b0ad3df6ceebbe1132a9c778c849",
-      "size": 743
-    },
-    {
-      "path": "NOTICE",
-      "sha256": "db75915a73a3c1f3d6c8b8fb3fa78bc16c9846b11a917df47a16331952862443",
-      "size": 419
-    },
     {
       "path": "README.md",
       "sha256": "fac3d73920b521ece092636b4e4f1a85d57cfe3e0a8c83527d3736fc5cb84c25",
@@ -151,8 +126,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "ebf205637c85062fe48a6123d21d05faa95bbeac8f99254a38812656cf4e0dc9",
-      "size": 32986
+      "sha256": "c47a9d04780c092b1f29e34c636a888ec78469ba9ee19c0fa7b5e92243dc1dff",
+      "size": 36485
     },
     {
       "path": "public/css/style.css",
@@ -201,8 +176,8 @@
     },
     {
       "path": "public/js/gobes-ui.js",
-      "sha256": "61d598b1a9ad71e732575947938d94044e84f91e0f01219314b847a57848f720",
-      "size": 11640
+      "sha256": "3c3b972703b84c4aff6b8afa5f5fc3ac63cc718ffda8074824b53324a3aa53ff",
+      "size": 11704
     },
     {
       "path": "public/js/soundbox.js",
@@ -210,39 +185,9 @@
       "size": 12980
     },
     {
-      "path": "public/kebijakan-privasi.html",
-      "sha256": "93284b362196f51259246aceca9b8554152dc019251345952a5ad9899a1778a1",
-      "size": 14115
-    },
-    {
-      "path": "public/manifest.webmanifest",
-      "sha256": "1773ecb4f758fa3c2d5d3dfee279b4b0f659ba5ad0f20bc0964bffb843063273",
-      "size": 482
-    },
-    {
-      "path": "public/privacy-policy.html",
-      "sha256": "93284b362196f51259246aceca9b8554152dc019251345952a5ad9899a1778a1",
-      "size": 14115
-    },
-    {
-      "path": "public/privacy.html",
-      "sha256": "d522b9961c71804809668b6453f11152e81b5ef1f352ada56f707262ada962fb",
-      "size": 14349
-    },
-    {
       "path": "public/sw.js",
       "sha256": "5db93ceaf5ab220449d8a1f2044cc920272bec5e6cad52976de5e0bcae948078",
       "size": 2073
-    },
-    {
-      "path": "public/terms-of-service.html",
-      "sha256": "8549b6171a6860b4d71350144d9565cd1bda46e6e7615106314bd8f4a6698097",
-      "size": 9941
-    },
-    {
-      "path": "public/terms.html",
-      "sha256": "86e37b07d81b3d4b92c4fb469d91ed1c537e1c69fda79a80924f8bb171d7d7fd",
-      "size": 10238
     },
     {
       "path": "routes/acsPortal.js",
@@ -296,8 +241,8 @@
     },
     {
       "path": "scripts/generate-gobesnet-update-manifest.js",
-      "sha256": "6c9862abe6163b53c5f5a7dc6b205bf75cfd23d1f17d25cee051fd3f9e78e833",
-      "size": 11576
+      "sha256": "f0243f59c66bc1dc44fa9068cd55bd71fb9665a75cde2316db18e96915b8581c",
+      "size": 12772
     },
     {
       "path": "scripts/security-audit.sh",
@@ -311,8 +256,8 @@
     },
     {
       "path": "scripts/test-audit-round2.js",
-      "sha256": "355b56a0e871659e5efdb0948c500c8ed0c6756706baadb3b00c28647a37e23a",
-      "size": 1567
+      "sha256": "3c6a0f6001ced50c833319456834994a4ef2f52ddf6d156544492b96e7d48863",
+      "size": 1789
     },
     {
       "path": "scripts/test-audit-round3.js",
@@ -331,18 +276,18 @@
     },
     {
       "path": "scripts/test-gobes-ui.js",
-      "sha256": "1c1ee1f8adf7c8577409867dde2ebecb8446d1ad59705552b62c739541932675",
-      "size": 6749
+      "sha256": "1338dc2f271e27dc074b78b3ab42b5070433152f181c91df7968f6bb073910cf",
+      "size": 7642
     },
     {
       "path": "scripts/test-gobesnet-update.js",
-      "sha256": "13fbf17300dcbdef77bba4f4f955d8f3c13b0dfc092c821591c64d57de570584",
-      "size": 44309
+      "sha256": "47464ccb2ad434ef88eac3c83a9744ccaf4a7925f2cdf7f2de99a02dc49c74d1",
+      "size": 46234
     },
     {
       "path": "scripts/test-menu-audit.js",
-      "sha256": "0d47158191ac556e390f95c228c1ba828a82b7c50bd814399c6f9cae2a08e6b3",
-      "size": 6759
+      "sha256": "880fc2b1ee0d776a0c357118b4a3b93174e5156f017b520107a0d86c778f7ed3",
+      "size": 6875
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -431,8 +376,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "2c7ef6ee4ac5e36c38c702a70ca8bfb491a0b2f93247368e240d1923bc8194de",
-      "size": 39571
+      "sha256": "74cbcc5b55e78668cb65161a6fe04ff7f79f05b3c7fd8cff18bc1e3ea7a30819",
+      "size": 40769
     },
     {
       "path": "services/inventoryService.js",
@@ -801,8 +746,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "f4a8305b007ee04031d26af346314b49bc744b62499ebc72911331e76372bbe5",
-      "size": 11403
+      "sha256": "c7ddef82e537b0991573e5b10c66cf1c08bd15989d365fe41d12fce72bd27c39",
+      "size": 11272
     },
     {
       "path": "views/admin/payroll.ejs",
