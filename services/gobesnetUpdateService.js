@@ -8,8 +8,11 @@
  *
  * Yang TIDAK pernah disentuh: settings.json, .env, database/, data/,
  * sesi WhatsApp (auth_info_baileys), public/uploads, backups lama.
- * Manifest hanya boleh menyebut file di PERMANENT_FILES (allowlist di bawah),
- * jadi manifest yang rusak/berubah tidak bisa menimpa file lain.
+ * Manifest boleh menyebut file permanen di bawah ATAU file kode baru di
+ * folder kode yang aman. Ini penting: versi lama yang hanya mengenal
+ * daftar file saat itu menolak manifest berisi file baru (cek update gagal
+ * "file tidak diizinkan") padahal file itu sah. Path data/rahasia tetap
+ * ditolak mutlak, jadi manifest rusak tidak bisa menimpa data.
  */
 const fs = require('fs');
 const path = require('path');
@@ -72,6 +75,34 @@ const PERMANENT_FILES = [
 ];
 const ALLOWLIST = new Set(PERMANENT_FILES);
 
+// Folder kode yang boleh menerima file baru dari manifest masa depan.
+const SAFE_CODE_DIRS = [
+  'routes/', 'services/', 'views/', 'config/', 'middleware/', 'utils/',
+  'locales/', 'scripts/', 'docs/', 'public/css/', 'public/js/', 'public/img/'
+];
+const SAFE_CODE_EXT = /\.(js|mjs|cjs|ejs|css|json|webmanifest|sh|md|txt|svg|png|jpe?g|webp|ico)$/i;
+// Tidak pernah boleh ditimpa update, apa pun isi manifest.
+const DENIED_PATHS = [
+  'settings.json', 'package.json', 'package-lock.json',
+  'database/', 'data/', 'auth_info_baileys/', 'backups/',
+  'public/uploads/', 'node_modules/', '.git/'
+];
+
+function isSafeManifestPath(rel) {
+  const p = String(rel || '');
+  if (!p || p.length > 240 || p.startsWith('/') || p.includes('\\') ||
+      /[\u0000-\u001f]/.test(p)) return false;
+  const parts = p.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) return false;
+  if (p === '.env' || p.startsWith('.env.') || p.endsWith('/.env')) return false;
+  if (DENIED_PATHS.some((d) => p === d || p.startsWith(d))) return false;
+  if (ALLOWLIST.has(p)) return true;
+  if (!SAFE_CODE_EXT.test(p)) return false;
+  if (SAFE_CODE_DIRS.some((d) => p.startsWith(d))) return true;
+  // File kode di root (mis. app-customer.js, gobesnet-branding.sh).
+  return parts.length === 1;
+}
+
 let running = false;
 
 function sha256(buf) {
@@ -94,7 +125,7 @@ function validateManifest(manifest) {
   const seen = new Set();
   for (const entry of manifest.files) {
     const rel = String(entry && entry.path || '');
-    if (!ALLOWLIST.has(rel)) throw new Error('File di manifest tidak diizinkan: ' + rel);
+    if (!isSafeManifestPath(rel)) throw new Error('File di manifest tidak diizinkan (path data/rahasia/tidak aman): ' + rel);
     if (seen.has(rel)) throw new Error('File dobel di manifest: ' + rel);
     seen.add(rel);
     if (rel !== MANIFEST_NAME) {
@@ -117,21 +148,38 @@ function validateManifest(manifest) {
 async function fetchBuffer(url, fetchImpl, timeoutMs) {
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') throw new Error('fetch tidak tersedia di Node ini');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 30000);
-  try {
-    const res = await doFetch(url, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'GobesNet-Billing-Updater', 'Cache-Control': 'no-cache' }
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status + ' saat mengambil ' + url);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length === 0) throw new Error('File kosong dari GitHub: ' + url);
-    if (buf.length > MAX_FILE_BYTES) throw new Error('File terlalu besar: ' + url);
-    return buf;
-  } finally {
-    clearTimeout(timer);
+  // Cache-bust: raw GitHub/CDN bisa menyajikan manifest lama beberapa menit
+  // sesudah upload, hash-nya lalu tidak cocok dengan file baru.
+  const bustUrl = url + (url.includes('?') ? '&' : '?') + 'gobesnet=' + Date.now();
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 30000);
+    try {
+      const res = await doFetch(bustUrl, {
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'GobesNet-Billing-Updater', 'Cache-Control': 'no-cache' }
+      });
+      if (!res.ok) {
+        const err = new Error('HTTP ' + res.status + ' saat mengambil ' + url);
+        err.status = res.status;
+        throw err;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length === 0) throw new Error('File kosong dari GitHub: ' + url);
+      if (buf.length > MAX_FILE_BYTES) throw new Error('File terlalu besar: ' + url);
+      return buf;
+    } catch (e) {
+      lastError = e;
+      const status = Number(e && e.status || 0);
+      // 404/403 tidak akan berubah dengan retry; jaringan/5xx/429 dicoba lagi.
+      if (status && status !== 429 && status < 500) break;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 700));
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastError || new Error('Gagal mengambil ' + url);
 }
 
 function readLocalManifest(root) {
@@ -150,11 +198,43 @@ function localFileHash(root, rel) {
   }
 }
 
+const FALLBACK_RAW_BASES = [
+  DEFAULT_RAW_BASE,
+  'https://github.com/cyber0404/billing-seller-tekhisi-pelanggan/raw/main',
+  'https://cdn.jsdelivr.net/gh/cyber0404/billing-seller-tekhisi-pelanggan@main'
+];
+
 async function checkForUpdate(opts = {}) {
   const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
-  const rawBase = String(opts.rawBase || process.env.GOBESNET_GITHUB_RAW_BASE || DEFAULT_RAW_BASE).replace(/\/+$/, '');
-  const manifestBuf = await fetchBuffer(rawBase + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
-  const remote = validateManifest(JSON.parse(manifestBuf.toString('utf8')));
+  const customBase = opts.rawBase || process.env.GOBESNET_GITHUB_RAW_BASE;
+  const bases = (opts.rawBases || (customBase ? [customBase] : FALLBACK_RAW_BASES))
+    .map((b) => String(b).replace(/\/+$/, ''));
+  let remote = null;
+  let manifestBuf = null;
+  let rawBase = bases[0];
+  let lastError = null;
+  for (const base of bases) {
+    try {
+      manifestBuf = await fetchBuffer(base + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
+      let parsed;
+      try {
+        parsed = JSON.parse(manifestBuf.toString('utf8'));
+      } catch (_) {
+        throw new Error('Manifest GitHub bukan JSON valid dari ' + base);
+      }
+      remote = validateManifest(parsed);
+      rawBase = base;
+      break;
+    } catch (e) {
+      lastError = e;
+      // Manifest tidak aman/kosong tidak akan sembuh di mirror lain.
+      if (/tidak diizinkan|Manifest update|sha256 tidak valid|Ukuran tidak valid|File dobel/.test(String(e && e.message || ''))) throw e;
+    }
+  }
+  if (!remote) {
+    throw new Error('Tidak bisa mengambil manifest dari GitHub (' +
+      bases.length + ' sumber dicoba): ' + String(lastError && lastError.message || lastError || 'tidak diketahui'));
+  }
   const local = readLocalManifest(root);
   const changed = [];
   for (const entry of remote.files) {
@@ -365,6 +445,7 @@ module.exports = {
   MANIFEST_NAME,
   DEFAULT_RAW_BASE,
   validateManifest,
+  isSafeManifestPath,
   checkForUpdate,
   runUpdate,
   getLastResult,

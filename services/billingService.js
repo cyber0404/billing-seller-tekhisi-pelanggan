@@ -532,18 +532,28 @@ function getDashboardStats() {
   const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
   const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
   // Target penagihan REAL periode berjalan: total tagihan periode ini.
-  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
+  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN status NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN status NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
   const periodTotal = Number(period?.total || 0), periodPaid = Number(period?.paid || 0);
+  const periodUnpaid = Number(period?.unpaid || 0), periodOther = Number(period?.other || 0);
   return {
     totalRevenue:  totalRevenue.t  || 0,
     thisMonth:     thisMonth.t     || 0,
+    // Semua periode (piutang total). Dashboard periode ini memakai
+    // periodUnpaid/periodUnpaidCount agar selaras dengan target periode.
     pendingAmount: pendingAmount.t || 0,
     unpaidCount:   unpaidCount.c   || 0,
+    allPendingAmount: pendingAmount.t || 0,
+    allUnpaidCount:   unpaidCount.c   || 0,
     periodMonth: m, periodYear: y,
     periodTotal, periodPaid,
-    periodUnpaid: Number(period?.unpaid || 0),
+    periodUnpaid,
+    periodOther,
     periodCount: Number(period?.count || 0),
     periodPaidCount: Number(period?.paid_count || 0),
+    periodUnpaidCount: Number(period?.unpaid_count || 0),
+    periodOtherCount: Number(period?.other_count || 0),
+    // Rekonsiliasi: lunas + belum bayar + status lain = total periode.
+    periodReconciled: periodPaid + periodUnpaid + periodOther === periodTotal,
     collectionPercent: periodTotal > 0 ? Math.min(100, Math.round(periodPaid / periodTotal * 1000) / 10) : 0,
   };
 }
