@@ -539,13 +539,16 @@ function scheduleAutoBackup() {
           }
         } catch (e) {
           logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
+          try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup gagal dikirim ke Telegram', body: e.message, speech: 'Peringatan. Backup gagal dikirim ke Telegram.' }); } catch (_) {}
           try { const { sendAdminMessage } = require('./telegramBot'); await sendAdminMessage(`🚨 Backup Gobes Net gagal dikirim ke Telegram: ${e.message}`); } catch (_) {}
         }
       } else {
         logger.error('[Backup] Scheduled backup failed: ' + result.error);
+        try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:scheduled:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: String(result.error || 'Backup terjadwal gagal.'), speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
       }
     } catch (cronErr) {
       logger.error('[Backup] Scheduled backup exception: ' + cronErr.message);
+      try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:exception:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: cronErr.message, speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
     }
   });
 

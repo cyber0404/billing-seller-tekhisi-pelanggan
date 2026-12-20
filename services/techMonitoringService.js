@@ -1,0 +1,826 @@
+/**
+ * Monitoring Teknisi GobesNet (v144)
+ * - Multi-MikroTik berapa pun: user online/offline/terisolir, traffic tiap
+ *   router + total, PPPoE/voucher terpisah, CPU/RAM/uptime, suhu/voltase
+ *   dan UPS hanya bila terbaca dari RouterOS (jujur, tidak dikarang).
+ * - OLT/ONU + RX terlemah + kapasitas/prediksi PON (asumsi diberi label).
+ * - Presence pelanggan PPPoE: offline >5 menit baru event, pulih event,
+ *   anti-dobel (dedupe_key), anti-flapping, massal = satu event.
+ * - Router mati/pulih event. Riwayat event tersimpan untuk APK.
+ * - Grafik traffic 1 jam dari sampel nyata (sampler latar 60 detik +
+ *   setiap snapshot dashboard).
+ * Semua angka dari perangkat/database asli; yang tidak terbaca = null.
+ */
+const db = require('../config/database');
+const { getSettingsWithCache } = require('../config/settingsManager');
+const { logger } = require('../config/logger');
+const mikrotikService = require('./mikrotikService');
+
+const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikasi
+const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
+const MASS_WINDOW_MS = 10 * 60 * 1000;
+const FLAP_WINDOW_MS = 24 * 60 * 60 * 1000;
+const SAMPLE_INTERVAL_MS = 60 * 1000;
+const HISTORY_MS = 60 * 60 * 1000;             // grafik 1 jam
+const PRUNE_MS = 48 * 60 * 60 * 1000;
+
+let tablesReady = false;
+function ensureTables() {
+  if (tablesReady) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tech_monitor_presence (
+      customer_id INTEGER PRIMARY KEY,
+      username TEXT DEFAULT '',
+      state TEXT NOT NULL DEFAULT 'unknown', -- online|offline|isolated|unknown
+      since_ts INTEGER NOT NULL DEFAULT 0,
+      last_seen_ts INTEGER NOT NULL DEFAULT 0,
+      offline_since_ts INTEGER NOT NULL DEFAULT 0,
+      notified_offline_ts INTEGER NOT NULL DEFAULT 0,
+      router_key TEXT DEFAULT '',
+      updated_ts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS tech_monitor_transitions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL,
+      from_state TEXT DEFAULT '',
+      to_state TEXT NOT NULL,
+      ts INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_mon_trans_cust ON tech_monitor_transitions(customer_id, ts);
+    CREATE TABLE IF NOT EXISTS tech_monitor_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dedupe_key TEXT NOT NULL UNIQUE,
+      type TEXT NOT NULL, -- user_offline|user_online|mass_offline|mass_online|router_down|router_up|pon_full
+      customer_id INTEGER,
+      router_key TEXT DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      severity TEXT NOT NULL DEFAULT 'info', -- info|warning|critical
+      is_mass INTEGER NOT NULL DEFAULT 0,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_ts INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_mon_events_ts ON tech_monitor_events(created_ts);
+    CREATE TABLE IF NOT EXISTS tech_monitor_router_state (
+      router_key TEXT PRIMARY KEY,
+      name TEXT DEFAULT '',
+      state TEXT NOT NULL DEFAULT 'unknown', -- up|down|unknown
+      since_ts INTEGER NOT NULL DEFAULT 0,
+      last_seen_ts INTEGER NOT NULL DEFAULT 0,
+      notified_ts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS tech_traffic_samples (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts INTEGER NOT NULL,
+      router_key TEXT NOT NULL,
+      rx_bps REAL, tx_bps REAL,
+      pppoe_rx_bps REAL, pppoe_tx_bps REAL,
+      voucher_rx_bps REAL, voucher_tx_bps REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_traffic_ts ON tech_traffic_samples(ts, router_key);
+  `);
+  tablesReady = true;
+}
+
+function num(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+function boolVal(v) {
+  if (v === true || v === 1) return true;
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  return s === 'true' || s === 'yes' || s === '1';
+}
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout ${ms}ms`)), ms))
+  ]);
+}
+function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d} hari ${h} jam`;
+  if (h > 0) return `${h} jam ${m} menit`;
+  if (m > 0) return `${m} menit`;
+  return `${s} detik`;
+}
+
+// ─── Router list: semua MikroTik aktif, berapa pun jumlahnya ────────────────
+function listRouters() {
+  let rows = [];
+  try {
+    rows = db.prepare('SELECT id, name, host, description, is_active FROM routers ORDER BY id ASC').all() || [];
+  } catch (_) { rows = []; }
+  const active = rows.filter(r => r.is_active === 1 || r.is_active === '1' || r.is_active === true);
+  const list = active.map(r => ({
+    key: String(r.id), id: r.id, name: r.name || `MikroTik ${r.id}`,
+    host: r.host || '', description: r.description || ''
+  }));
+  if (!list.length) {
+    try {
+      const s = getSettingsWithCache() || {};
+      if (String(s.mikrotik_host || '').trim()) {
+        list.push({ key: 'settings_json', id: 'settings_json', name: 'MikroTik Utama', host: String(s.mikrotik_host), description: '' });
+      }
+    } catch (_) {}
+  }
+  return list;
+}
+function routerRole(router, pppoeActive, hotspotActive) {
+  const text = `${router.name} ${router.description}`.toLowerCase();
+  if (/voucher|hotspot/.test(text)) return 'voucher';
+  if (/pppoe|rumahan|pelanggan/.test(text)) return 'pppoe';
+  if (hotspotActive > 0 && pppoeActive === 0) return 'voucher';
+  if (pppoeActive > 0 && hotspotActive === 0) return 'pppoe';
+  return 'campuran';
+}
+
+// ─── Traffic rate dari delta counter interface ───────────────────────────────
+const ifacePrev = new Map(); // routerKey|iface -> {rx,tx,ts}
+function rateBps(routerKey, ifaceName, rxBytes, txBytes, now) {
+  const k = `${routerKey}|${ifaceName}`;
+  const prev = ifacePrev.get(k);
+  ifacePrev.set(k, { rx: rxBytes, tx: txBytes, ts: now });
+  if (!prev || rxBytes === null || txBytes === null || prev.rx === null || prev.tx === null) {
+    return { rxBps: null, txBps: null, rateKnown: false };
+  }
+  const dt = (now - prev.ts) / 1000;
+  if (dt < 1 || dt > 3600) return { rxBps: null, txBps: null, rateKnown: false };
+  let drx = rxBytes - prev.rx, dtx = txBytes - prev.tx;
+  if (drx < 0 || dtx < 0) return { rxBps: null, txBps: null, rateKnown: false }; // counter reset
+  return { rxBps: Math.round(drx * 8 / dt), txBps: Math.round(dtx * 8 / dt), rateKnown: true };
+}
+function sumRates(list) {
+  const known = list.filter(r => r && r.rateKnown);
+  if (!known.length) return { rxBps: null, txBps: null, rateKnown: false };
+  return {
+    rxBps: known.reduce((a, r) => a + (r.rxBps || 0), 0),
+    txBps: known.reduce((a, r) => a + (r.txBps || 0), 0),
+    rateKnown: true
+  };
+}
+
+function parseHealth(rows) {
+  const out = { temperatureC: null, voltageV: null, available: false };
+  if (!Array.isArray(rows)) return out;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    // ROS6: {name:'temperature', value:'45'} ; ROS7: {temperature:'45', voltage:'24.1'}
+    const name = String(row.name || '').toLowerCase();
+    const value = row.value !== undefined ? row.value : null;
+    const pick = (keys) => {
+      for (const k of keys) if (row[k] !== undefined) return num(row[k]);
+      return null;
+    };
+    if (name.includes('temp')) out.temperatureC = num(value);
+    else if (name.includes('voltage')) out.voltageV = num(value);
+    if (out.temperatureC === null) out.temperatureC = pick(['temperature', 'cpu-temperature', 'board-temperature']);
+    if (out.voltageV === null) out.voltageV = pick(['voltage', 'psu-voltage']);
+  }
+  out.available = out.temperatureC !== null || out.voltageV !== null;
+  return out;
+}
+function parseUps(rows) {
+  if (!Array.isArray(rows) || !rows.length) {
+    return { available: false, reason: 'UPS tidak terbaca dari MikroTik (belum ada UPS terhubung/terdaftar di RouterOS).' };
+  }
+  const r = rows[0] || {};
+  return {
+    available: true,
+    name: r.name || 'UPS',
+    online: r['on-line'] !== undefined ? boolVal(r['on-line']) : (r.online !== undefined ? boolVal(r.online) : null),
+    batteryChargePercent: num(r['battery-charge'] !== undefined ? r['battery-charge'] : r.batteryCharge),
+    loadPercent: num(r['load'] !== undefined ? r['load'] : r.load),
+    runtimeLeft: r['runtime-left'] || r.runtimeLeft || null,
+    batteryVoltageV: num(r['battery-voltage'] !== undefined ? r['battery-voltage'] : r.batteryVoltage),
+    inputVoltageV: num(r['input-voltage'] !== undefined ? r['input-voltage'] : r.inputVoltage),
+    outputVoltageV: num(r['output-voltage'] !== undefined ? r['output-voltage'] : r.outputVoltage)
+  };
+}
+
+// ─── Ambil data satu router (satu koneksi, semua menu) ──────────────────────
+async function fetchRouter(router, now) {
+  const base = {
+    key: router.key, id: router.id, name: router.name, host: router.host,
+    connected: false, error: null, role: 'campuran',
+    identity: null, boardName: null, version: null, uptime: null,
+    cpuLoadPercent: null, memoryUsedPercent: null, memoryTotalBytes: null, memoryFreeBytes: null,
+    health: { temperatureC: null, voltageV: null, available: false },
+    ups: { available: false, reason: 'UPS belum terbaca.' },
+    pppoeActive: 0, hotspotActive: 0,
+    pppoeSessions: [], hotspotSessions: [],
+    traffic: {
+      wanInterface: null,
+      wan: { rxBps: null, txBps: null, rateKnown: false },
+      pppoe: { rxBps: null, txBps: null, rateKnown: false },
+      voucher: { rxBps: null, txBps: null, rateKnown: false }
+    }
+  };
+  let conn = null;
+  try {
+    conn = await withTimeout(mikrotikService.getConnection(router.id), 8000, `koneksi ${router.name}`);
+    const menu = (path) => withTimeout(conn.client.menu(path).get(), 8000, `${router.name} ${path}`).catch(() => null);
+    const [identity, resource, health, ups, ifaces, routes, pppActive, hsActive, hsServers] = await Promise.all([
+      menu('/system/identity'), menu('/system/resource'), menu('/system/health'),
+      menu('/system/ups'), menu('/interface'), menu('/ip/route'),
+      menu('/ppp/active'), menu('/ip/hotspot/active'), menu('/ip/hotspot')
+    ]);
+    base.connected = true;
+    if (Array.isArray(identity) && identity[0]) base.identity = identity[0].name || null;
+    const res = Array.isArray(resource) && resource[0] ? resource[0] : null;
+    if (res) {
+      base.boardName = res['board-name'] || res.boardName || null;
+      base.version = res.version || null;
+      base.uptime = res.uptime || null;
+      base.cpuLoadPercent = num(res['cpu-load'] !== undefined ? res['cpu-load'] : res.cpuLoad);
+      base.memoryTotalBytes = num(res['total-memory'] !== undefined ? res['total-memory'] : res.totalMemory);
+      base.memoryFreeBytes = num(res['free-memory'] !== undefined ? res['free-memory'] : res.freeMemory);
+      if (base.memoryTotalBytes > 0 && base.memoryFreeBytes !== null) {
+        base.memoryUsedPercent = Math.round(((base.memoryTotalBytes - base.memoryFreeBytes) / base.memoryTotalBytes) * 1000) / 10;
+      }
+    }
+    base.health = parseHealth(health);
+    base.ups = parseUps(ups);
+    base.pppoeSessions = (Array.isArray(pppActive) ? pppActive : []).map(s => ({
+      username: String(s.name || s.user || '').trim(),
+      address: s.address || null, uptime: s.uptime || null,
+      callerId: s['caller-id'] || s.callerId || null
+    })).filter(s => s.username);
+    base.hotspotSessions = (Array.isArray(hsActive) ? hsActive : []).map(s => ({
+      username: String(s.user || s.name || '').trim(),
+      address: s.address || null, uptime: s.uptime || null,
+      macAddress: s['mac-address'] || s.macAddress || null
+    })).filter(s => s.username);
+    base.pppoeActive = base.pppoeSessions.length;
+    base.hotspotActive = base.hotspotSessions.length;
+    base.role = routerRole(router, base.pppoeActive, base.hotspotActive);
+
+    // Traffic: WAN dari default route; PPPoE dari interface dinamis pppoe;
+    // voucher dari interface server hotspot. Terpisah, tidak dicampur.
+    const ifaceRows = Array.isArray(ifaces) ? ifaces : [];
+    const byName = new Map();
+    for (const f of ifaceRows) {
+      const name = String(f.name || '').trim();
+      if (!name) continue;
+      byName.set(name.toLowerCase(), {
+        name,
+        rx: num(f['rx-byte'] !== undefined ? f['rx-byte'] : (f['rx-bytes'] !== undefined ? f['rx-bytes'] : f.rxByte)),
+        tx: num(f['tx-byte'] !== undefined ? f['tx-byte'] : (f['tx-bytes'] !== undefined ? f['tx-bytes'] : f.txByte)),
+        type: String(f.type || '').toLowerCase(),
+        running: boolVal(f.running)
+      });
+    }
+    let wanName = null;
+    if (Array.isArray(routes)) {
+      const def = routes.find(r => String(r['dst-address'] || r.dstAddress || '') === '0.0.0.0/0' && boolVal(r.active !== undefined ? r.active : true));
+      const gw = def ? String(def['immediate-gw'] || def.immediateGw || def.gateway || '') : '';
+      const m = gw.match(/%(.+)$/) || gw.match(/^([A-Za-z][\w\-]*\d*)$/);
+      if (m && byName.has(m[1].toLowerCase())) wanName = byName.get(m[1].toLowerCase()).name;
+    }
+    if (!wanName) {
+      const guess = [...byName.values()].find(f => /^(ether1|wan|uplink|sfp1)$/i.test(f.name) && f.running)
+        || [...byName.values()].find(f => /wan|uplink/i.test(f.name));
+      if (guess) wanName = guess.name;
+    }
+    base.traffic.wanInterface = wanName;
+    if (wanName) {
+      const f = byName.get(wanName.toLowerCase());
+      base.traffic.wan = rateBps(router.key, f.name, f.rx, f.tx, now);
+    }
+    const pppoeIfaces = [...byName.values()].filter(f => /^<?pppoe-/i.test(f.name) || f.type === 'pppoe-in');
+    base.traffic.pppoe = sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now)));
+    const hsIfaceNames = new Set((Array.isArray(hsServers) ? hsServers : [])
+      .map(s => String(s.interface || '').trim().toLowerCase()).filter(Boolean));
+    const voucherIfaces = [...byName.values()].filter(f =>
+      hsIfaceNames.has(f.name.toLowerCase()) && f.name.toLowerCase() !== String(wanName || '').toLowerCase());
+    base.traffic.voucher = sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now)));
+    return base;
+  } catch (e) {
+    base.error = String(e && e.message || e || 'tidak terjangkau');
+    return base;
+  } finally {
+    if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+  }
+}
+
+// ─── Event + presence ────────────────────────────────────────────────────────
+function insertEvent(ev) {
+  ensureTables();
+  const info = db.prepare(`
+    INSERT OR IGNORE INTO tech_monitor_events
+      (dedupe_key, type, customer_id, router_key, title, body, severity, is_mass, payload_json, created_ts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(ev.dedupeKey, ev.type, ev.customerId || null, ev.routerKey || '', ev.title, ev.body,
+    ev.severity || 'info', ev.isMass ? 1 : 0, JSON.stringify(ev.payload || {}), ev.ts);
+  return info.changes > 0;
+}
+
+const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan', 'deferred']);
+function customerState(customer, onlineUsernames) {
+  const status = String(customer.status || 'active').toLowerCase();
+  if (ISOLATED.has(status)) return 'isolated';
+  if (status !== 'active') return 'unknown';
+  const uname = String(customer.pppoe_username || '').trim().toLowerCase();
+  if (!uname) return 'unknown';
+  return onlineUsernames.has(uname) ? 'online' : 'offline';
+}
+
+/**
+ * Proses presence satu snapshot. Murni terhadap DB monitor (fixture bisa
+ * memanggil langsung dengan now buatan). Mengembalikan event baru.
+ * - Router semua mati => presence tidak diubah (tidak mengarang offline massal
+ *   pelanggan; event router_down yang bicara).
+ * - Offline event hanya sesudah >5 menit offline terus-menerus.
+ * - >=MASS_THRESHOLD offline baru dalam jendela => satu event massal,
+ *   event per-user pada jendela yang sama ditekan.
+ */
+function processPresence(customers, onlineUsernames, opts = {}) {
+  ensureTables();
+  const now = Number(opts.now) || Date.now();
+  const anyRouterUp = opts.anyRouterUp !== false;
+  const created = [];
+  if (!anyRouterUp) return created;
+
+  const rows = db.prepare('SELECT * FROM tech_monitor_presence').all();
+  const prevById = new Map(rows.map(r => [r.customer_id, r]));
+  const newlyOffline = [];
+  const recovered = [];
+
+  const upsert = db.prepare(`
+    INSERT INTO tech_monitor_presence
+      (customer_id, username, state, since_ts, last_seen_ts, offline_since_ts, notified_offline_ts, router_key, updated_ts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(customer_id) DO UPDATE SET
+      username=excluded.username, state=excluded.state, since_ts=excluded.since_ts,
+      last_seen_ts=excluded.last_seen_ts, offline_since_ts=excluded.offline_since_ts,
+      notified_offline_ts=excluded.notified_offline_ts, router_key=excluded.router_key,
+      updated_ts=excluded.updated_ts
+  `);
+  const addTransition = db.prepare(
+    'INSERT INTO tech_monitor_transitions (customer_id, from_state, to_state, ts) VALUES (?, ?, ?, ?)');
+
+  const tx = db.transaction(() => {
+    for (const c of customers) {
+      const state = customerState(c, onlineUsernames);
+      const prev = prevById.get(c.id);
+      const uname = String(c.pppoe_username || '').trim();
+      if (!prev) {
+        // Baseline pertama: catat tanpa event (bukan perubahan nyata).
+        upsert.run(c.id, uname, state, now, state === 'online' ? now : 0,
+          state === 'offline' ? now : 0, 0, '', now);
+        continue;
+      }
+      const changed = prev.state !== state;
+      if (changed) addTransition.run(c.id, prev.state, state, now);
+      let offlineSince = prev.offline_since_ts || 0;
+      let notified = prev.notified_offline_ts || 0;
+      let lastSeen = prev.last_seen_ts || 0;
+      if (state === 'online') {
+        lastSeen = now;
+        if (prev.state === 'offline' && notified) recovered.push({ customer: c, offlineSince, notified });
+        offlineSince = 0; notified = 0;
+      } else if (state === 'offline') {
+        if (prev.state !== 'offline' || !offlineSince) offlineSince = now;
+        if (!notified && now - offlineSince >= OFFLINE_NOTIFY_MS) newlyOffline.push({ customer: c, offlineSince });
+      } else {
+        offlineSince = 0; notified = 0;
+      }
+      upsert.run(c.id, uname, state, changed ? now : (prev.since_ts || now), lastSeen,
+        offlineSince, notified, '', now);
+    }
+  });
+  tx();
+
+  // Massal: banyak offline baru bersamaan => satu notifikasi.
+  const recentMass = db.prepare(
+    "SELECT COUNT(*) AS c FROM tech_monitor_events WHERE type='mass_offline' AND created_ts >= ?"
+  ).get(now - MASS_WINDOW_MS).c;
+  if (newlyOffline.length >= MASS_THRESHOLD) {
+    const names = newlyOffline.slice(0, 10).map(x => x.customer.name).join(', ');
+    const ev = {
+      dedupeKey: `mass_offline:${Math.floor(now / MASS_WINDOW_MS)}`,
+      type: 'mass_offline', isMass: true, severity: 'critical', ts: now,
+      title: `🚨 Gangguan massal: ${newlyOffline.length} user offline`,
+      body: `${newlyOffline.length} pelanggan offline lebih dari 5 menit bersamaan: ${names}${newlyOffline.length > 10 ? ', …' : ''}`,
+      payload: { count: newlyOffline.length, customerIds: newlyOffline.map(x => x.customer.id) }
+    };
+    if (insertEvent(ev)) created.push(ev);
+    const mark = db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?');
+    for (const x of newlyOffline) mark.run(now, x.customer.id);
+  } else if (!recentMass) {
+    for (const x of newlyOffline) {
+      const dur = fmtDuration(now - x.offlineSince);
+      const ev = {
+        dedupeKey: `user_offline:${x.customer.id}:${x.offlineSince}`,
+        type: 'user_offline', customerId: x.customer.id, severity: 'warning', ts: now,
+        title: `🔴 ${x.customer.name} offline`,
+        body: `Pelanggan ${x.customer.name} (${x.customer.pppoe_username || '-'}) offline ${dur || ''}. Area: ${x.customer.area || '-'}.`,
+        payload: { customerId: x.customer.id, name: x.customer.name, area: x.customer.area || null, offlineSince: x.offlineSince }
+      };
+      if (insertEvent(ev)) created.push(ev);
+      db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?').run(now, x.customer.id);
+    }
+  } else {
+    // Dalam jendela massal: tandai ternotifikasi lewat event massal, jangan dobel.
+    const mark = db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?');
+    for (const x of newlyOffline) mark.run(now, x.customer.id);
+  }
+
+  if (recovered.length >= MASS_THRESHOLD) {
+    const ev = {
+      dedupeKey: `mass_online:${Math.floor(now / MASS_WINDOW_MS)}`,
+      type: 'mass_online', isMass: true, severity: 'info', ts: now,
+      title: `🟢 ${recovered.length} user pulih online`,
+      body: `${recovered.length} pelanggan yang sempat offline kini online kembali.`,
+      payload: { count: recovered.length, customerIds: recovered.map(x => x.customer.id) }
+    };
+    if (insertEvent(ev)) created.push(ev);
+  } else {
+    for (const x of recovered) {
+      const dur = x.offlineSince ? fmtDuration(now - x.offlineSince) : null;
+      const ev = {
+        dedupeKey: `user_online:${x.customer.id}:${x.offlineSince}`,
+        type: 'user_online', customerId: x.customer.id, severity: 'info', ts: now,
+        title: `🟢 ${x.customer.name} online kembali`,
+        body: `Pelanggan ${x.customer.name} pulih online${dur ? ` sesudah offline ${dur}` : ''}.`,
+        payload: { customerId: x.customer.id, name: x.customer.name, offlineSince: x.offlineSince }
+      };
+      if (insertEvent(ev)) created.push(ev);
+    }
+  }
+  return created;
+}
+
+function processRouterStates(routers, now) {
+  ensureTables();
+  const created = [];
+  const rows = db.prepare('SELECT * FROM tech_monitor_router_state').all();
+  const prevByKey = new Map(rows.map(r => [r.router_key, r]));
+  for (const r of routers) {
+    const state = r.connected ? 'up' : 'down';
+    const prev = prevByKey.get(r.key);
+    if (!prev) {
+      db.prepare(`INSERT INTO tech_monitor_router_state (router_key, name, state, since_ts, last_seen_ts, notified_ts)
+        VALUES (?, ?, ?, ?, ?, 0)`).run(r.key, r.name, state, now, r.connected ? now : 0);
+      continue;
+    }
+    if (prev.state !== state) {
+      if (state === 'down') {
+        const ev = {
+          dedupeKey: `router_down:${r.key}:${now}`, type: 'router_down', routerKey: r.key,
+          severity: 'critical', isMass: true, ts: now,
+          title: `🚨 MikroTik ${r.name} mati/tidak terjangkau`,
+          body: `Router ${r.name} (${r.host || '-'}) tidak merespons. ${r.error || ''}`.trim(),
+          payload: { routerKey: r.key, name: r.name }
+        };
+        if (insertEvent(ev)) created.push(ev);
+      } else if (prev.state === 'down') {
+        const dur = prev.since_ts ? fmtDuration(now - prev.since_ts) : null;
+        const ev = {
+          dedupeKey: `router_up:${r.key}:${prev.since_ts}`, type: 'router_up', routerKey: r.key,
+          severity: 'info', isMass: true, ts: now,
+          title: `🟢 MikroTik ${r.name} pulih`,
+          body: `Router ${r.name} kembali terhubung${dur ? ` sesudah mati ${dur}` : ''}.`,
+          payload: { routerKey: r.key, name: r.name }
+        };
+        if (insertEvent(ev)) created.push(ev);
+      }
+      db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
+        WHERE router_key=?`).run(r.name, state, now, r.connected ? now : (prev.last_seen_ts || 0), now, r.key);
+    } else if (r.connected) {
+      db.prepare('UPDATE tech_monitor_router_state SET name=?, last_seen_ts=? WHERE router_key=?')
+        .run(r.name, now, r.key);
+    }
+  }
+  return created;
+}
+
+// ─── OLT / PON ───────────────────────────────────────────────────────────────
+async function fetchOlt(now) {
+  let oltService;
+  try { oltService = require('./oltService'); } catch (_) { return { available: false, reason: 'Layanan OLT tidak tersedia.' }; }
+  let stats = null;
+  try {
+    stats = await withTimeout(oltService.getAllOltsStats(true), 25000, 'OLT');
+  } catch (e) {
+    return { available: false, reason: `OLT belum terbaca: ${e.message}` };
+  }
+  if (!stats || stats.error && !(stats.olts_summary || []).length) {
+    return { available: false, reason: (stats && stats.error) || 'Tidak ada OLT aktif.' };
+  }
+  const onus = Array.isArray(stats.onus) ? stats.onus : [];
+  const rxOf = (o) => {
+    const v = o.rx_dbm !== undefined && o.rx_dbm !== null ? Number(o.rx_dbm)
+      : parseFloat(o.rxPower || o.rx || '');
+    return Number.isFinite(v) && v < 0 && v > -60 ? v : null;
+  };
+  const weakest = onus.map(o => ({
+    name: o.name || o.customer_name || o.sn || o.mac || 'ONU',
+    customerId: o.customer_id || null, customerName: o.customer_name || null,
+    oltName: o.olt_name || null, ponPort: o.pon_port !== undefined ? o.pon_port : null,
+    rxDbm: rxOf(o), online: Boolean(o.online)
+  })).filter(o => o.rxDbm !== null).sort((a, b) => a.rxDbm - b.rxDbm).slice(0, 10);
+
+  // Kapasitas PON: hitung ONU per (OLT, PON). Kapasitas asumsi EPON 64 /
+  // GPON 128 diberi label; tipe tidak diketahui => kapasitas null jujur.
+  const summaryById = new Map((stats.olts_summary || []).map(s => [String(s.id), s]));
+  const ponMap = new Map();
+  for (const o of onus) {
+    const pon = o.pon_port;
+    if (pon === null || pon === undefined || pon === '') continue;
+    const k = `${o.olt_id || ''}|${pon}`;
+    if (!ponMap.has(k)) {
+      const sum = summaryById.get(String(o.olt_id || ''));
+      const ponType = String((sum && (sum.pon_type || sum.detected_pon_type)) || '').toLowerCase();
+      const capacity = ponType.includes('gpon') ? 128 : ponType.includes('epon') ? 64 : null;
+      ponMap.set(k, {
+        oltId: o.olt_id || null, oltName: o.olt_name || (sum && sum.name) || null,
+        ponPort: pon, ponType: ponType || null, onuCount: 0, online: 0,
+        capacity, capacityAssumed: capacity !== null
+      });
+    }
+    const p = ponMap.get(k);
+    p.onuCount++;
+    if (o.online) p.online++;
+  }
+  // Prediksi penuh: laju penambahan pelanggan per OLT/PON 30 hari dari
+  // install_date/created_at pelanggan yang terpetakan olt_id+pon_port.
+  const growth = new Map();
+  try {
+    const rows = db.prepare(`
+      SELECT olt_id, pon_port, COUNT(*) AS c FROM customers
+      WHERE olt_id IS NOT NULL AND pon_port IS NOT NULL AND pon_port != ''
+        AND date(COALESCE(install_date, created_at)) >= date('now', '-30 day')
+      GROUP BY olt_id, pon_port`).all();
+    for (const r of rows) growth.set(`${r.olt_id}|${r.pon_port}`, r.c);
+  } catch (_) {}
+  const pons = [...ponMap.values()].map(p => {
+    const added30 = growth.get(`${p.oltId}|${p.ponPort}`) || 0;
+    const free = p.capacity !== null ? Math.max(0, p.capacity - p.onuCount) : null;
+    const usedPercent = p.capacity ? Math.round(p.onuCount / p.capacity * 1000) / 10 : null;
+    let prediction = null;
+    if (free !== null && added30 > 0) {
+      const days = Math.round(free / (added30 / 30));
+      prediction = { addedLast30Days: added30, estimatedDaysToFull: days,
+        estimatedFullDate: new Date(now + days * 86400000).toISOString().slice(0, 10) };
+    } else if (free !== null) {
+      prediction = { addedLast30Days: added30, estimatedDaysToFull: null,
+        note: 'Belum ada penambahan 30 hari terakhir, prediksi belum bisa dihitung.' };
+    }
+    return { ...p, freePorts: free, usedPercent, full: free === 0, nearFull: usedPercent !== null && usedPercent >= 85, prediction };
+  }).sort((a, b) => (b.usedPercent || 0) - (a.usedPercent || 0));
+
+  // Event PON penuh/hampir penuh (sekali per hari per PON).
+  const day = new Date(now).toISOString().slice(0, 10);
+  for (const p of pons) {
+    if (p.full || p.nearFull) {
+      insertEvent({
+        dedupeKey: `pon_full:${p.oltId}:${p.ponPort}:${day}`, type: 'pon_full',
+        severity: p.full ? 'critical' : 'warning', isMass: false, ts: now,
+        title: p.full ? `🚨 PON ${p.ponPort} ${p.oltName || ''} penuh` : `⚠️ PON ${p.ponPort} ${p.oltName || ''} hampir penuh`,
+        body: `PON ${p.ponPort} terisi ${p.onuCount}/${p.capacity} ONU (${p.usedPercent}%).`,
+        payload: { oltId: p.oltId, ponPort: p.ponPort, onuCount: p.onuCount, capacity: p.capacity }
+      });
+    }
+  }
+
+  return {
+    available: true,
+    total: stats.onus_total || 0, online: stats.onus_online || 0,
+    offline: stats.onus_offline || 0, weak: stats.onus_weak || 0,
+    temp: stats.temp || null, cpu: stats.cpu || null, ram: stats.ram || null,
+    uptime: stats.uptime || null,
+    olts: (stats.olts_summary || []).map(s => ({
+      id: s.id, name: s.name, brand: s.brand, status: s.status,
+      total: s.onus_total, online: s.onus_online, offline: s.onus_offline, weak: s.onus_weak,
+      temp: s.temp || null, cpu: s.cpu || null, ram: s.ram || null, uptime: s.uptime || null,
+      error: s.error || null
+    })),
+    weakestRx: weakest,
+    pons
+  };
+}
+
+// ─── Snapshot dashboard ──────────────────────────────────────────────────────
+let snapshotCache = { ts: 0, data: null };
+let snapshotInFlight = null;
+
+async function collectSnapshot(now = Date.now(), opts = {}) {
+  ensureTables();
+  const routersCfg = listRouters();
+  const routers = await Promise.all(routersCfg.map(r => fetchRouter(r, now)));
+  const anyUp = routers.some(r => r.connected);
+
+  const onlineUsernames = new Set();
+  const sessionByUser = new Map();
+  for (const r of routers) {
+    for (const s of r.pppoeSessions) {
+      const u = s.username.toLowerCase();
+      onlineUsernames.add(u);
+      if (!sessionByUser.has(u)) sessionByUser.set(u, { ...s, routerKey: r.key, routerName: r.name });
+    }
+  }
+
+  let customers = [];
+  try {
+    customers = db.prepare(`
+      SELECT c.id, c.name, c.phone, c.address, c.area, c.status, c.pppoe_username,
+             c.router_id, c.olt_id, c.odp_id, c.pon_port, c.lat, c.lng,
+             odp.name AS odp_name, odp.lat AS odp_lat, odp.lng AS odp_lng
+      FROM customers c LEFT JOIN odps odp ON odp.id = c.odp_id
+      ORDER BY c.name ASC`).all() || [];
+  } catch (_) { customers = []; }
+
+  const events = [
+    ...processRouterStates(routers, now),
+    ...processPresence(customers, onlineUsernames, { now, anyRouterUp: anyUp })
+  ];
+
+  const presenceRows = db.prepare('SELECT * FROM tech_monitor_presence').all();
+  const presenceById = new Map(presenceRows.map(r => [r.customer_id, r]));
+  const users = customers.map(c => {
+    const state = anyUp ? customerState(c, onlineUsernames)
+      : (presenceById.get(c.id) ? presenceById.get(c.id).state : 'unknown');
+    const p = presenceById.get(c.id);
+    const sess = sessionByUser.get(String(c.pppoe_username || '').trim().toLowerCase());
+    return {
+      id: c.id, name: c.name, phone: c.phone || null, address: c.address || null,
+      area: c.area || null, status: c.status, pppoeUsername: c.pppoe_username || null,
+      routerId: c.router_id || null, oltId: c.olt_id || null, odpId: c.odp_id || null,
+      odpName: c.odp_name || null, ponPort: c.pon_port || null,
+      lat: num(c.lat), lng: num(c.lng), odpLat: num(c.odp_lat), odpLng: num(c.odp_lng),
+      state,
+      sinceTs: p ? p.since_ts : null,
+      offlineSinceTs: state === 'offline' && p ? (p.offline_since_ts || null) : null,
+      offlineDuration: state === 'offline' && p && p.offline_since_ts ? fmtDuration(now - p.offline_since_ts) : null,
+      lastSeenTs: p ? (p.last_seen_ts || null) : null,
+      session: sess ? { address: sess.address, uptime: sess.uptime, routerName: sess.routerName } : null
+    };
+  });
+  const counts = {
+    total: users.length,
+    online: users.filter(u => u.state === 'online').length,
+    offline: users.filter(u => u.state === 'offline').length,
+    isolated: users.filter(u => u.state === 'isolated').length,
+    unknown: users.filter(u => u.state === 'unknown').length,
+    pppoeActive: routers.reduce((a, r) => a + r.pppoeActive, 0),
+    voucherActive: routers.reduce((a, r) => a + r.hotspotActive, 0)
+  };
+  const offlineLongest = users.filter(u => u.state === 'offline')
+    .sort((a, b) => (a.offlineSinceTs || now) - (b.offlineSinceTs || now)).slice(0, 20);
+
+  // Sering putus-nyambung: transisi 24 jam.
+  let flapping = [];
+  try {
+    flapping = db.prepare(`
+      SELECT customer_id, COUNT(*) AS transitions FROM tech_monitor_transitions
+      WHERE ts >= ? AND to_state IN ('online','offline')
+      GROUP BY customer_id HAVING transitions >= 4 ORDER BY transitions DESC LIMIT 20
+    `).all(now - FLAP_WINDOW_MS).map(r => {
+      const u = users.find(x => x.id === r.customer_id);
+      return { customerId: r.customer_id, name: u ? u.name : `Pelanggan ${r.customer_id}`,
+        area: u ? u.area : null, state: u ? u.state : 'unknown', transitions24h: r.transitions };
+    });
+  } catch (_) {}
+
+  // Peta gangguan per area/ODP.
+  const areaMap = new Map(), odpMap = new Map();
+  for (const u of users) {
+    const ak = u.area || 'Tanpa Area';
+    if (!areaMap.has(ak)) areaMap.set(ak, { area: ak, total: 0, online: 0, offline: 0, isolated: 0, lat: null, lng: null });
+    const a = areaMap.get(ak);
+    a.total++; if (a[u.state] !== undefined) a[u.state]++;
+    if (a.lat === null && u.lat !== null && u.lng !== null) { a.lat = u.lat; a.lng = u.lng; }
+    if (u.odpId) {
+      if (!odpMap.has(u.odpId)) odpMap.set(u.odpId, { odpId: u.odpId, name: u.odpName || `ODP ${u.odpId}`,
+        total: 0, online: 0, offline: 0, isolated: 0, lat: u.odpLat, lng: u.odpLng });
+      const o = odpMap.get(u.odpId);
+      o.total++; if (o[u.state] !== undefined) o[u.state]++;
+    }
+  }
+  const outageMap = {
+    areas: [...areaMap.values()].sort((a, b) => b.offline - a.offline),
+    odps: [...odpMap.values()].sort((a, b) => b.offline - a.offline)
+  };
+
+  // Traffic total + simpan sampel grafik.
+  const totalWan = sumRates(routers.map(r => r.traffic.wan));
+  const totalPppoe = sumRates(routers.map(r => r.traffic.pppoe));
+  const totalVoucher = sumRates(routers.map(r => r.traffic.voucher));
+  try {
+    const ins = db.prepare(`INSERT INTO tech_traffic_samples
+      (ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const r of routers) {
+      if (r.connected && r.traffic.wan.rateKnown) {
+        ins.run(now, r.key, r.traffic.wan.rxBps, r.traffic.wan.txBps,
+          r.traffic.pppoe.rxBps, r.traffic.pppoe.txBps, r.traffic.voucher.rxBps, r.traffic.voucher.txBps);
+      }
+    }
+    if (totalWan.rateKnown) {
+      ins.run(now, 'total', totalWan.rxBps, totalWan.txBps,
+        totalPppoe.rxBps, totalPppoe.txBps, totalVoucher.rxBps, totalVoucher.txBps);
+    }
+    db.prepare('DELETE FROM tech_traffic_samples WHERE ts < ?').run(now - PRUNE_MS);
+    db.prepare('DELETE FROM tech_monitor_transitions WHERE ts < ?').run(now - 7 * 86400000);
+  } catch (_) {}
+  let trafficHistory = [];
+  try {
+    trafficHistory = db.prepare(`
+      SELECT ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps
+      FROM tech_traffic_samples WHERE ts >= ? ORDER BY ts ASC LIMIT 2000`).all(now - HISTORY_MS)
+      .map(r => ({ ts: r.ts, routerKey: r.router_key, rxBps: r.rx_bps, txBps: r.tx_bps,
+        pppoeRxBps: r.pppoe_rx_bps, pppoeTxBps: r.pppoe_tx_bps,
+        voucherRxBps: r.voucher_rx_bps, voucherTxBps: r.voucher_tx_bps }));
+  } catch (_) {}
+
+  const olt = opts.skipOlt ? { available: false, reason: 'OLT dilewati pada sampel latar.' } : await fetchOlt(now);
+
+  const data = {
+    serverTime: now,
+    routersConfigured: routersCfg.length,
+    anyRouterUp: anyUp,
+    counts,
+    routers: routers.map(({ pppoeSessions, hotspotSessions, ...r }) => r),
+    trafficTotal: { wan: totalWan, pppoe: totalPppoe, voucher: totalVoucher },
+    trafficHistory,
+    users,
+    offlineLongest,
+    flapping,
+    outageMap,
+    olt,
+    newEvents: events.length
+  };
+  snapshotCache = { ts: now, data };
+  return data;
+}
+
+async function getSnapshot(opts = {}) {
+  const now = Date.now();
+  if (!opts.force && snapshotCache.data && now - snapshotCache.ts < 15000) return snapshotCache.data;
+  if (snapshotInFlight) return snapshotInFlight;
+  snapshotInFlight = collectSnapshot(now, opts).finally(() => { snapshotInFlight = null; });
+  return snapshotInFlight;
+}
+
+function listEvents(afterId = 0, limit = 100) {
+  ensureTables();
+  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const rows = db.prepare(
+    'SELECT * FROM tech_monitor_events WHERE id > ? ORDER BY id ASC LIMIT ?'
+  ).all(Number(afterId) || 0, lim);
+  return rows.map(r => ({
+    id: r.id, type: r.type, customerId: r.customer_id, routerKey: r.router_key,
+    title: r.title, body: r.body, severity: r.severity, isMass: Boolean(r.is_mass),
+    payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
+    createdTs: r.created_ts
+  }));
+}
+function listEventHistory(limit = 100) {
+  ensureTables();
+  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const rows = db.prepare('SELECT * FROM tech_monitor_events ORDER BY id DESC LIMIT ?').all(lim);
+  return rows.map(r => ({
+    id: r.id, type: r.type, customerId: r.customer_id, routerKey: r.router_key,
+    title: r.title, body: r.body, severity: r.severity, isMass: Boolean(r.is_mass),
+    payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
+    createdTs: r.created_ts
+  }));
+}
+function latestEventId() {
+  ensureTables();
+  const r = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM tech_monitor_events').get();
+  return r ? r.id : 0;
+}
+
+// Sampler latar: presence/traffic tetap jalan walau APK tertutup,
+// supaya offline >5 menit dan grafik 1 jam nyata.
+let samplerStarted = false;
+function start() {
+  if (samplerStarted) return;
+  samplerStarted = true;
+  const tick = async () => {
+    try {
+      if (!listRouters().length) return;
+      await getSnapshot({ force: true, skipOlt: true });
+    } catch (e) {
+      try { logger.warn(`[TechMonitor] sampler: ${e.message}`); } catch (_) {}
+    }
+  };
+  const first = setTimeout(tick, 20000);
+  if (first.unref) first.unref();
+  const timer = setInterval(tick, SAMPLE_INTERVAL_MS);
+  if (timer.unref) timer.unref();
+}
+
+module.exports = {
+  getSnapshot, listEvents, listEventHistory, latestEventId, start,
+  _internals: {
+    ensureTables, processPresence, processRouterStates, insertEvent,
+    customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
+    OFFLINE_NOTIFY_MS, MASS_THRESHOLD
+  }
+};
