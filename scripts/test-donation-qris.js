@@ -1,0 +1,112 @@
+'use strict';
+/* Tes QRIS donasi aktivasi premium Imam (2026-12-20).
+   Membuktikan payload bawaan = QR pada gambar Imam, nominal dinamis
+   Rp50.000 + kode unik benar, halaman donasi/sidebar/settings rapi,
+   dan QRIS pembayaran pelanggan tidak disentuh. */
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+let pass = 0, fail = 0;
+function ok(name, cond) {
+  if (cond) { pass++; } else { fail++; console.log('FAIL:', name); }
+}
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+const { DONATION_QRIS, resolveDonationQrisConfig } = require(path.join(root, 'config/donationQris.js'));
+
+/* Payload bawaan persis QR gambar Imam */
+ok('merchant Mutiara Computer System', DONATION_QRIS.merchantName === 'Mutiara Computer System');
+ok('NMID cocok gambar', DONATION_QRIS.nmid === 'ID1020048396748');
+ok('kota Kab. Ciamis', DONATION_QRIS.merchantCity === 'Kab. Ciamis');
+ok('minimal Rp50.000', DONATION_QRIS.minimumIdr === 50000);
+ok('payload memuat NMID', DONATION_QRIS.payload.includes('ID1020048396748'));
+ok('payload memuat merchant', DONATION_QRIS.payload.includes('Mutiara Computer System'));
+ok('payload statis 010211', DONATION_QRIS.payload.startsWith('000201010211'));
+ok('gambar QRIS asli ada', fs.existsSync(path.join(root, 'public/img/qris-donasi-gobesnet.jpg')));
+ok('gambar QRIS asli tidak kosong', fs.statSync(path.join(root, 'public/img/qris-donasi-gobesnet.jpg')).size > 100000);
+
+/* Resolver: bawaan aktif, legacy false+kosong tetap bawaan, disabled mati,
+   payload khusus admin mengalahkan bawaan */
+for (const [name, settings, source, configured] of [
+  ['tanpa settings', {}, 'builtin', true],
+  ['settings kosong', null, 'builtin', true],
+  ['legacy false kosong', { donation_qris_enabled: false }, 'builtin', true],
+  ['aktif', { donation_qris_enabled: true }, 'builtin', true],
+  ['disabled eksplisit', { donation_qris_enabled: 'disabled' }, 'disabled', false],
+  ['custom payload', { donation_qris_enabled: true, donation_qris_payload: DONATION_QRIS.payload }, 'custom', true],
+  ['custom url', { donation_qris_qr_url: 'https://example.invalid/qr.png' }, 'custom', true],
+  ['custom tapi false', { donation_qris_enabled: false, donation_qris_payload: DONATION_QRIS.payload }, 'disabled', false]
+]) {
+  const cfg = resolveDonationQrisConfig(settings);
+  ok('resolver ' + name, cfg.source === source && cfg.configured === configured);
+}
+ok('resolver bawaan payload Imam', resolveDonationQrisConfig({}).payload === DONATION_QRIS.payload);
+
+/* Payload dinamis: nominal + CRC benar, merchant/NMID utuh.
+   qrisUtil butuh dependensi server; bila belum terpasang di mesin tes,
+   lewati bagian ini dengan catatan jujur (bukan dianggap lulus). */
+let dynamicChecked = false;
+try {
+  const qrisUtil = require(path.join(root, 'utils/qrisUtil.js'));
+  const info = qrisUtil.extractMerchantInfo(DONATION_QRIS.payload);
+  ok('extract merchant', info.merchantName === 'Mutiara Computer System');
+  ok('extract kota', info.merchantCity === 'Kab. Ciamis');
+  ok('extract NMID', info.nmid === 'ID1020048396748');
+  for (const amount of [50000, 50123, 100000]) {
+    const dyn = qrisUtil.convertStaticQrisToDynamic(DONATION_QRIS.payload, amount);
+    ok('dinamis ' + amount + ' tipe 12', dyn.startsWith('000201010212'));
+    ok('dinamis ' + amount + ' nominal', dyn.includes('54' + String(String(amount).length).padStart(2, '0') + amount));
+    const crc = qrisUtil.crc16CcittFalse(dyn.slice(0, -4)).toString(16).toUpperCase().padStart(4, '0');
+    ok('dinamis ' + amount + ' CRC', dyn.endsWith(crc));
+    ok('dinamis ' + amount + ' NMID utuh', dyn.includes('ID1020048396748'));
+  }
+  dynamicChecked = true;
+} catch (e) {
+  console.log('CATATAN: tes payload dinamis dilewati, dependensi belum ada:', e.message);
+}
+
+/* Halaman donasi selaras premium Rp50.000, tidak ada preset di bawahnya */
+const donate = read('views/donate.ejs');
+ok('donasi judul premium', donate.includes('Donasi Aktivasi Menu Premium'));
+ok('donasi minimal jelas', donate.includes('Minimal donasi aktivasi premium Rp50.000'));
+ok('donasi preset 50rb aktif', donate.includes('preset-btn active" onclick="selectPreset(50000)"'));
+ok('donasi tanpa preset 10rb', !donate.includes('selectPreset(10000)'));
+ok('donasi tanpa preset 25rb', !donate.includes('selectPreset(25000)'));
+ok('donasi input min 50000', donate.includes('min="50000"'));
+ok('donasi merchant tampil', donate.includes('donationQris.merchantName') && donate.includes('donationQris.nmid'));
+ok('donasi WA password jujur', donate.includes('password aktivasi diberikan melalui WhatsApp'));
+ok('donasi QR endpoint', donate.includes('/donasi/qris.jpg?amount=50000'));
+
+/* Sidebar settings: QR tampil rapi + merchant + tautan */
+const sidebar = read('views/admin/sidebar_settings.ejs');
+ok('sidebar QR donasi', sidebar.includes('/donasi/qris.jpg?amount=50000'));
+ok('sidebar merchant+NMID', sidebar.includes('Mutiara Computer System') && sidebar.includes('ID1020048396748'));
+ok('sidebar QRIS asli', sidebar.includes('/img/qris-donasi-gobesnet.jpg'));
+ok('sidebar responsif', sidebar.includes('minmax(min(260px,100%),1fr)') && sidebar.includes('width:min(300px,100%)'));
+ok('sidebar minimal Rp50.000', sidebar.includes('Minimal donasi Rp50.000 sekali donasi'));
+
+/* Settings: bawaan aktif, preview, disabled eksplisit */
+const settingsView = read('views/admin/settings.ejs');
+ok('settings bawaan aktif', settingsView.includes('Aktif (QRIS bawaan Gobes Net)'));
+ok('settings nonaktif disabled', settingsView.includes('value="disabled"'));
+ok('settings preview QRIS', settingsView.includes('/img/qris-donasi-gobesnet.jpg'));
+ok('settings terpisah billing', settingsView.includes('Terpisah dari QRIS billing/pelanggan'));
+const adminPortal = read('routes/adminPortal.js');
+ok('route simpan disabled', adminPortal.includes("donation_qris_enabled = 'disabled'"));
+ok('contoh settings aktif', JSON.parse(read('settings.example.json')).donation_qris_enabled === true);
+
+/* App: resolver bawaan, batas Rp50.000, QRIS pelanggan tidak disentuh */
+const app = read('app-customer.js');
+ok('app pakai config donasi', app.includes("require('./config/donationQris')"));
+ok('app batas donasi 50rb', (app.match(/DONATION_QRIS\.minimumIdr/g) || []).length >= 4);
+ok('app merchant donasi benar', app.includes('merchantName: merchant.merchantName'));
+ok('QRIS pelanggan tetap settings sendiri', app.includes('settings?.qris_static_payload'));
+ok('donasi tidak memakai payload pelanggan', !/donation_qris_payload[^\n]*qris_static/.test(app));
+
+/* Permanen update: config, gambar, tes ini ikut manifest */
+const upd = read('services/gobesnetUpdateService.js');
+for (const rel of ['config/donationQris.js', 'public/img/qris-donasi-gobesnet.jpg', 'scripts/test-donation-qris.js'])
+  ok('permanen ' + rel, upd.includes("'" + rel + "'"));
+
+console.log('test-donation-qris: ' + pass + ' lulus, ' + fail + ' gagal' +
+  (dynamicChecked ? ' (payload dinamis terverifikasi)' : ' (payload dinamis belum terverifikasi di mesin ini)'));
+process.exit(fail ? 1 : 0);
