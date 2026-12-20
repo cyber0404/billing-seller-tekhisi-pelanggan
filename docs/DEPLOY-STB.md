@@ -41,6 +41,27 @@ Edit `settings.json` sebelum start pertama:
 - Kredensial MikroTik/GenieACS/OLT/payment hanya di `settings.json`/`.env`
   di STB, tidak pernah di-commit ke GitHub.
 
+## 3b. Menu premium & donasi aktivasi
+
+Instalasi **baru** (database belum ada sebelum start pertama): menu premium
+terkunci secara bawaan — NOC Wallboard, RADIUS Server, Peta Jaringan,
+GenieACS Pro, ONU Provision, Manajemen OLT, Broadcast WhatsApp, Live Chat
+WA, Voice AI, Promo Slides, Digiflazz, Gaji & Payroll, Backup & Recovery,
+Monitoring Sistem, dan Log Aktivitas. Aktivasi dengan **donasi minimal
+Rp50.000 sekali donasi** (boleh lebih); sesudah donasi terverifikasi,
+password aktivasi diberikan lewat WhatsApp **082316968658**, lalu di menu
+**Pengaturan Sidebar** ubah menu premium menjadi **Tampil** dan simpan
+dengan password itu. Menu inti (Dashboard, MikroTik, WhatsApp, Pelanggan,
+Paket, Voucher, Tagihan/pembayaran, laporan dasar, Keluhan, Inventaris,
+Absensi, Teknisi, Kasir, Kolektor, Agent, Pengaturan, Update GobesNet)
+tetap gratis dan tidak pernah dikunci.
+
+Instalasi **lama** (database sudah ada, termasuk hasil restore backup):
+status menu dipertahankan persis, tidak ada menu yang tiba-tiba terkunci
+sesudah update. Password aktivasi tidak pernah ditulis di repo; server
+hanya menyimpan hash SHA-256-nya di `settings.json`
+(`feature_password_hash`), dipasang pemilik aplikasi.
+
 ## 4. Install dan jalankan
 
 ```bash
