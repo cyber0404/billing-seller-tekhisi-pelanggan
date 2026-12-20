@@ -548,6 +548,17 @@
           </button>
         </form>
 
+        <hr style="border-color: rgba(148,163,184,.18)">
+        <form method="POST" action="/customer/voucher/forgot" class="d-grid gap-2">
+          <div class="fw-bold"><i class="bi bi-key me-1"></i>Lupa Kode Voucher?</div>
+          <div class="muted small">Sudah bayar tetapi kode hilang/terhapus? Masukkan nomor WhatsApp saat membeli, kode akan dikirim ulang ke WhatsApp nomor tersebut. Demi keamanan kode tidak ditampilkan di halaman ini.</div>
+          <label class="muted small mb-1 fw-bold" for="forgotPhone">Nomor WhatsApp Pembeli</label>
+          <input class="form-control" id="forgotPhone" type="tel" name="buyer_phone" placeholder="Contoh: 08xxxxxxxxxx" required inputmode="tel" autocomplete="tel">
+          <button class="btn btn-outline-light btnx" type="submit">
+            <i class="bi bi-whatsapp me-1"></i> Kirim Ulang Kode ke WhatsApp
+          </button>
+        </form>
+
         <div class="pub-foot">
           &copy; <%= new Date().getFullYear() %> <%= settings.company_header || 'Gobes Net' %>
           <br><a href="/customer/about">Tentang Kami</a> &middot; <a href="/customer/contact">Kontak</a> &middot; <a href="/customer/privacy">Kebijakan Privasi</a> &middot; <a href="/customer/tos">Syarat &amp; Ketentuan</a>

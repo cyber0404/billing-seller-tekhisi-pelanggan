@@ -372,15 +372,18 @@
     </div>
   </header>
 
-  <% if (settings.portal_banner_enabled && settings.portal_banner_text) {
+  <% const bannerOn = settings.portal_banner_enabled === true || settings.portal_banner_enabled === 'true' || settings.portal_banner_enabled === 1 || settings.portal_banner_enabled === '1';
+     const bannerText = String(settings.portal_banner_text || '').trim();
+     if (bannerOn && bannerText) {
     const bType = ['info','warning','danger','success'].includes(settings.portal_banner_type) ? settings.portal_banner_type : 'info';
     const bIcon = { info:'bi-info-circle-fill', warning:'bi-exclamation-triangle-fill', danger:'bi-exclamation-octagon-fill', success:'bi-megaphone-fill' }[bType];
   %>
     <div class="announce <%= bType %>" id="portalAnnouncement" role="status">
       <div class="wrap">
         <i class="bi <%= bIcon %>" aria-hidden="true"></i>
-        <span><%= settings.portal_banner_text %></span>
-        <button type="button" aria-label="Tutup pengumuman" onclick="document.getElementById('portalAnnouncement').style.display='none'"><i class="bi bi-x-lg"></i></button>
+        <span><%= bannerText %></span>
+        <button type="button" aria-label="Tutup pengumuman" onclick="try{sessionStorage.setItem('portalBannerDismissed',document.getElementById('portalAnnouncement').dataset.bannerKey)}catch(e){}document.getElementById('portalAnnouncement').style.display='none'"><i class="bi bi-x-lg"></i></button>
+      <script>(function(){var el=document.getElementById('portalAnnouncement');if(!el)return;el.dataset.bannerKey=el.textContent.trim();try{if(sessionStorage.getItem('portalBannerDismissed')===el.dataset.bannerKey)el.style.display='none';}catch(e){}})();</script>
       </div>
     </div>
   <% } %>

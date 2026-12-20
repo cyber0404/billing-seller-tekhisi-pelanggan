@@ -160,7 +160,7 @@
   <div class="container">
     <div class="content-card">
       <div class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 px-3 py-2 rounded-pill mb-3">
-        <i class="bi bi-clock-history me-1"></i> Terakhir Diperbarui: 10 Oktober 2026
+        <i class="bi bi-clock-history me-1"></i> Terakhir Diperbarui: 21 Desember 2026
       </div>
       <p class="lead text-light mb-3">
         Kebijakan Privasi ini berlaku untuk aplikasi mobile <strong>GobesNet Billing</strong> serta portal billing resmi yang dikembangkan dan dioperasikan oleh <strong>GobesNet Digital (GOBESNET)</strong> ("Kami", "Pengembang").
@@ -183,7 +183,9 @@
       <h4><i class="bi bi-database-check"></i> 1. Informasi yang Kami Kumpulkan</h4>
       <p>Kami hanya mengumpulkan informasi terbatas yang diperlukan untuk operasional penyediaan layanan internet dan fungsi aplikasi secara aman:</p>
       <ul>
-        <li><strong>Informasi Akun & Kontak:</strong> Nama lengkap pelanggan, nomor telepon/WhatsApp aktif, alamat pemasangan koneksi internet, ID pelanggan, dan username PPPoE/Hotspot.</li>
+        <li><strong>Informasi Akun &amp; Kontak:</strong> Nama lengkap pelanggan, nomor telepon/WhatsApp aktif, alamat pemasangan koneksi internet, ID pelanggan, username PPPoE/Hotspot, serta tanggal lahir dan/atau NIK bila Anda mengisinya untuk profil dan keamanan akun.</li>
+        <li><strong>Komunikasi &amp; Bantuan:</strong> Isi pesan WhatsApp/chat bantuan, tiket keluhan, dan foto bukti kendala atau bukti pembayaran yang Anda kirimkan, agar petugas dapat menindaklanjuti.</li>
+        <li><strong>Pembelian Voucher:</strong> Nomor WhatsApp pembeli dan riwayat pesanan voucher agar kode dapat dikirim dan dikirim ulang ke nomor tersebut bila hilang.</li>
         <li><strong>Informasi Penagihan & Transaksi:</strong> Rincian tagihan bulanan, nomor invoice, paket layanan yang dipilih, tanggal jatuh tempo, dan riwayat status transaksi pembayaran melalui mitra payment gateway resmi. Kami tidak pernah mengumpulkan atau menyimpan nomor kartu kredit/debit atau PIN perbankan Anda.</li>
         <li><strong>Izin Akses Lokasi (Location - GPS):</strong>
           <br>Izin <code>ACCESS_FINE_LOCATION</code> dan <code>ACCESS_COARSE_LOCATION</code> digunakan secara terbatas untuk:
@@ -221,9 +223,10 @@
         Kami menerapkan standar pengamanan teknis dan organisasi yang ketat untuk melindungi data Anda dari akses tanpa hak, pengubahan, pengungkapan, atau pemusnahan yang tidak sah:
       </p>
       <ul>
-        <li>Seluruh transmisi data antara aplikasi Android dan server backend menggunakan enkripsi modern <strong>HTTPS / TLS 1.3</strong>.</li>
-        <li>Kata sandi dan kredensial sensitif disimpan menggunakan enkripsi hash satu arah (cryptographic hashing) di server berkeamanan tinggi.</li>
-        <li>Akses administratif ke data pengguna dibatasi hanya kepada petugas yang berwenang dengan sistem autentikasi bertingkat.</li>
+        <li>Portal diakses melalui koneksi terenkripsi <strong>HTTPS</strong> bila alamat resmi layanan dibuka dengan https; jangan masukkan data melalui alamat lain yang mengatasnamakan kami.</li>
+        <li>Password, token, dan API key tidak ditampilkan pada halaman pengaturan; kolom secret dikosongkan saat halaman dibuka dan hanya diganti bila admin mengisi nilai baru.</li>
+        <li>Akses administratif ke data pengguna dibatasi hanya kepada petugas yang berwenang sesuai perannya (admin, kasir, teknisi, kolektor), dan aktivitas penting dicatat untuk audit.</li>
+        <li>Jangan bagikan kode OTP, kode voucher, atau kata sandi WiFi Anda kepada siapa pun, termasuk yang mengaku petugas kami.</li>
       </ul>
 
       <h4><i class="bi bi-people"></i> 4. Pembagian Data kepada Pihak Ketiga</h4>
@@ -232,6 +235,9 @@
       </p>
       <p>
         Data transaksi hanya dibagikan secara terbatas dengan mitra penyedia layanan gerbang pembayaran (Payment Gateway) berizin resmi di Indonesia (seperti Tripay, Midtrans, Xendit, atau Duitku) semata-mata untuk memvalidasi dan memproses transaksi pembayaran tagihan internet yang Anda lakukan.
+      </p>
+      <p>
+        Untuk menjalankan layanan, data seperlunya juga diproses oleh penyedia yang kami pakai: WhatsApp/gateway pesan (pengiriman tagihan, OTP, voucher, dan chat bantuan), penyedia AI yang diaktifkan admin bila Anda memakai fitur chat/suara AI (isi pertanyaan yang Anda kirim), serta Telegram untuk cadangan (backup) admin. Pembagian ini hanya untuk fungsi tersebut, bukan untuk pemasaran pihak ketiga.
       </p>
 
       <h4><i class="bi bi-person-x"></i> 5. Permohonan Penghapusan Akun & Data (Account & Data Deletion)</h4>

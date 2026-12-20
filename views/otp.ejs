@@ -160,7 +160,7 @@
           <i class="bi bi-info-circle me-2"></i>
           Kode OTP telah dikirim ke nomor <strong><%= phone %></strong>
         </div>
-        <form method="POST" action="/customer/otp">
+        <form method="POST" action="/customer/login-otp">
           <input type="hidden" name="phone" value="<%= phone %>">
           <div class="form-floating">
             <input type="text" class="form-control" id="otp" name="otp" placeholder="Kode OTP" required pattern="[0-9]{<%= otp_length %>}" maxlength="<%= otp_length %>" inputmode="numeric" autocomplete="one-time-code" autofocus>
