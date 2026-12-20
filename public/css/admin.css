@@ -848,3 +848,28 @@ body,.sidebar,.mw{height:100dvh}
  html.gobes-dock .sb-footer .sb-footer-short{display:block!important;font-size:10px;line-height:1.3}
  html.gobes-dock .sb-nav{padding-bottom:12px}
 }
+
+/* ══ Audit UI 2026-12-21: overflow HP + target sentuh halaman terkait ══
+   Tabel tetap geser di dalam .tbl-wrap; halaman tidak ikut geser menyamping.
+   Target sentuh HP minimal ±40px (tombol kecil, ikon, tab WA, tutup modal,
+   kotak centang) tanpa mengubah tampilan desktop. */
+.mw,.page{min-width:0}
+@media(max-width:768px){
+ .mw{overflow-x:hidden;overflow-x:clip}
+ .page{max-width:100vw;overflow-x:hidden;overflow-x:clip}
+ .page img,.page video,.page canvas,.page svg{max-width:100%}
+ .card-hd{flex-wrap:wrap;gap:8px}
+ .card-hd h6{min-width:0;overflow-wrap:anywhere}
+ .alert{overflow-wrap:anywhere}
+ .page code{overflow-wrap:anywhere}
+ .btn-sm{min-height:40px}
+ .btn-icon{min-width:40px;min-height:40px;justify-content:center}
+ .btn-xs{min-height:36px;padding:6px 10px}
+ .mc{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+ .wa-tab{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+ .sinput{min-width:min(180px,100%)}
+ .filter-bar select,.filter-bar input,.srow select,.srow input{max-width:100%}
+ .page input[type="checkbox"],.page input[type="radio"]{width:20px!important;height:20px!important;flex:0 0 auto}
+ .mf{flex-wrap:wrap}
+ .mf .btn{flex:1 1 auto;justify-content:center}
+}
