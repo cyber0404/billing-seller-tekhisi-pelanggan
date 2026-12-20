@@ -91,7 +91,7 @@
     /* KPI Summary Cards */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 12px;
       margin-bottom: 24px;
     }
@@ -270,7 +270,7 @@
   <!-- KPI Cards -->
   <div class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-label">Total Pemasukan (Gross)</div>
+      <div class="kpi-label">Total Pemasukan (Kotor)</div>
       <div class="kpi-val income">Rp <%= Number(cashInYear || 0).toLocaleString('id-ID') %></div>
     </div>
     <div class="kpi-card">
@@ -280,6 +280,11 @@
     <div class="kpi-card">
       <div class="kpi-label">Laba Bersih (Net Profit)</div>
       <div class="kpi-val profit">Rp <%= Number(netProfitYear || 0).toLocaleString('id-ID') %></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Piutang Belum Bayar (Semua Periode)</div>
+      <div class="kpi-val expense">Rp <%= Number(pendingAmount || 0).toLocaleString('id-ID') %></div>
+      <div style="font-size:10px;color:#64748b"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan semua periode (sama dengan kartu Laporan)</div>
     </div>
   </div>
 

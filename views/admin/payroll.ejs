@@ -192,11 +192,11 @@
             </div>
             <div class="action-row">
               <% if(slip.status==='draft'){%>
-              <button type="button" class="btn btn-p btn-sm" onclick='openEditSlipModal(<%- JSON.stringify(slip) %>)'><i class="bi bi-pencil-square"></i> Edit Rincian</button>
-              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/approve" style="display:inline" onsubmit="return confirm('Approve slip ini?')"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-check-lg"></i> Approve</button></form>
+              <button type="button" class="btn btn-p btn-sm" onclick='openEditSlipModal(<%- JSON.stringify(slip) %>)'><i class="bi bi-pencil-square"></i> Ubah Rincian</button>
+              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/approve" style="display:inline" onsubmit="return confirm('Setujui slip ini?')"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-check-lg"></i> Approve</button></form>
               <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/delete" style="display:inline" onsubmit="return confirm('Hapus slip ini?')"><button type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i></button></form>
               <%}else if(slip.status==='approved'){%>
-              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/paid" style="display:inline" onsubmit="return confirm('Tandai sebagai paid?')"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Paid</button></form>
+              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/paid" style="display:inline" onsubmit="return confirm('Tandai sudah dibayar?')"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Paid</button></form>
               <%}%>
               <a href="/admin/payroll/slip/<%= slip.id %>/print" target="_blank" class="btn btn-g btn-sm"><i class="bi bi-printer"></i> Cetak</a>
               <button type="button" class="btn btn-g btn-sm" data-id="<%= slip.id %>" onclick="sendSlipWA(this.dataset.id)"><i class="bi bi-whatsapp"></i> Kirim WA</button>
@@ -240,7 +240,7 @@
 <div class="mo" id="editSlipModal" style="display:none">
   <div class="mb" style="max-width:580px">
     <div class="mb-hd">
-      <h6 id="editSlipTitle"><i class="bi bi-pencil-square"></i> Edit Rincian Slip Gaji</h6>
+      <h6 id="editSlipTitle"><i class="bi bi-pencil-square"></i> Ubah Rincian Slip Gaji</h6>
       <button class="mo-close" onclick="closeEditSlipModal()">&times;</button>
     </div>
     <form method="POST" id="editSlipForm">
@@ -349,7 +349,7 @@ function editPayroll(type, id, name){
 function closeModal(){ document.getElementById('payrollModal').style.display = 'none'; }
 
 function openEditSlipModal(slip){
-  document.getElementById('editSlipTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Edit Slip #' + slip.id + ' — ' + slip.employee_name;
+  document.getElementById('editSlipTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Ubah Slip #' + slip.id + ' — ' + slip.employee_name;
   document.getElementById('editSlipForm').action = '/admin/payroll/slip/' + slip.id + '/update';
   document.getElementById('es_emp_name').textContent = slip.employee_name;
   document.getElementById('es_emp_type').textContent = slip.employee_type.toUpperCase();
@@ -380,7 +380,7 @@ function closeEditSlipModal(){
 function sendSlipWA(id){
   if(!confirm('Kirim slip gaji via WhatsApp?')) return;
   fetch('/admin/payroll/slip/'+id+'/send-wa',{method:'POST'})
-    .then(r=>r.json()).then(d=>{alert(d.success?'✓ Terkirim':'✗ '+(d.message||'Gagal'))}).catch(e=>alert('Error: '+e.message));
+    .then(r=>r.json()).then(d=>{alert(d.success?'✓ Terkirim':'✗ '+(d.message||'Gagal'))}).catch(e=>alert('Galat: '+e.message));
 }
 
 document.getElementById('payrollModal').addEventListener('click',function(e){if(e.target===this)closeModal()});

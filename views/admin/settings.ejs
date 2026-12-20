@@ -570,9 +570,9 @@
             <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
               <div style="flex: 1 1 200px">
                 <input class="fc" type="file" id="logo_upload_file" name="logo_file" accept="image/png,image/jpeg,image/jpg,image/webp">
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Format file: PNG/JPG/WebP. Ukuran maks 2MB. Logo akan langsung di-upload dan menimpa yang lama.</div>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Format file: PNG/JPG/WebP. Ukuran maks 2MB. Logo akan langsung diunggah dan menimpa yang lama.</div>
               </div>
-              <button class="btn btn-s" type="button" id="logo_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Upload Logo</button>
+              <button class="btn btn-s" type="button" id="logo_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Unggah Logo</button>
             </div>
             <div style="margin-top:10px; display:flex; gap:12px; align-items:center;">
               <div style="font-size:10px; color:var(--muted)">Logo Saat Ini:</div>
@@ -685,7 +685,7 @@
           </div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">MikroTik API User</label>
+              <label class="fl">Pengguna API MikroTik</label>
               <input class="fc" name="mikrotik_user" value="<%= settings.mikrotik_user || '' %>">
             </div>
             <div class="fg">
@@ -814,7 +814,7 @@
 
         <!-- Payment Gateway -->
         <div class="settings-span-2">
-          <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-wallet2"></i> Pengaturan Payment Gateway</h6>
+          <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-wallet2"></i> Pengaturan Gerbang Pembayaran</h6>
           
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
@@ -884,11 +884,11 @@
             <div style="margin-top:10px">
               <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
                 <div class="fg" style="min-width:260px; flex: 1 1 260px">
-                  <label class="fl">Upload Gambar QRIS Pembayaran WiFi (opsional)</label>
+                  <label class="fl">Unggah Gambar QRIS Pembayaran WiFi (opsional)</label>
                   <input class="fc" type="file" id="qris_upload_file" name="qris_file" accept="image/png,image/jpeg,image/jpg,image/webp">
-                  <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika di-upload, sistem akan menyimpan file dan otomatis mengisi URL QRIS.</div>
+                  <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diunggah, sistem akan menyimpan file dan otomatis mengisi URL QRIS.</div>
                 </div>
-                <button class="btn btn-s" type="button" id="qris_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Upload</button>
+                <button class="btn btn-s" type="button" id="qris_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Unggah</button>
               </div>
             </div>
             <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -946,7 +946,7 @@
                   btn.disabled = true;
                   try {
                     const r = await fetch('/admin/settings/qris-upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-                    if (!r.ok) throw new Error('Upload gagal');
+                    if (!r.ok) throw new Error('Unggah gagal');
                     window.location.href = '/admin/settings';
                   } catch (e) {
                     window.location.href = '/admin/settings';
@@ -1093,7 +1093,7 @@
           </div>
 
           <div class="fg" style="margin-top: 15px;">
-            <label class="fl">Link Webhook (Copy ke Dashboard Gateway)</label>
+            <label class="fl">Link Webhook (Salin ke Dashboard Gateway)</label>
             <div style="display:flex;gap:8px">
               <input class="fc" id="webhook_url" readonly value="<%= (typeof paymentWebhookUrl !== 'undefined' && paymentWebhookUrl) ? paymentWebhookUrl : ('http://' + (settings.server_host || 'localhost') + ':' + (settings.server_port || 3001) + '/customer/payment/callback') %>">
               <button type="button" class="btn btn-g" onclick="copyWebhook()"><i class="bi bi-copy"></i></button>
@@ -1156,7 +1156,7 @@ async function syncTelegram() {
     const data = await res.json();
     if (data.success) alert(data.message);
     else alert('Gagal: ' + data.error);
-  } catch (e) { alert('Error: ' + e.message); }
+  } catch (e) { alert('Galat: ' + e.message); }
 }
 
 function escHtml(s) {
@@ -1378,17 +1378,17 @@ async function clearEwalletLogs() {
     const fd = new FormData();
     fd.append('logo_file', f);
     btn.disabled = true;
-    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Uploading...';
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengunggah...';
     try {
       const r = await fetch('/admin/settings/logo-upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-      if (!r.ok) throw new Error('Upload logo gagal');
+      if (!r.ok) throw new Error('Unggah logo gagal');
       window.location.href = '/admin/settings';
     } catch (e) {
       alert(e.message);
       window.location.href = '/admin/settings';
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-upload"></i> Upload Logo';
+      btn.innerHTML = '<i class="bi bi-upload"></i> Unggah Logo';
     }
   });
 })();

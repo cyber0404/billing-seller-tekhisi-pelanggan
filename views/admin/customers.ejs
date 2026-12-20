@@ -83,9 +83,9 @@
           <div style="font-size:10px;font-weight:800;color:var(--success);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
       </div>
-      <div class="sc w sc-clickable <%= (filterStatus === 'suspended') ? 'stat-card-active' : '' %>" onclick="filterByStatus('suspended')" title="Klik untuk filter pelanggan Disuspend">
+      <div class="sc w sc-clickable <%= (filterStatus === 'suspended') ? 'stat-card-active' : '' %>" onclick="filterByStatus('suspended')" title="Klik untuk filter pelanggan Diisolir">
         <i class="bi bi-pause-circle sc-icon"></i>
-        <div class="sc-label"><%= t('admin.customers.stats.suspended', 'Disuspend') %></div>
+        <div class="sc-label"><%= t('admin.customers.stats.suspended', 'Diisolir') %></div>
         <div class="sc-val"><%= stats.suspended %></div>
         <% if (filterStatus === 'suspended') { %>
           <div style="font-size:10px;font-weight:800;color:var(--warning);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
@@ -128,8 +128,8 @@
         <div style="display:flex;gap:8px">
           <button type="button" class="btn btn-g btn-sm" onclick="window.print()" title="Cetak Data Pelanggan"><i class="bi bi-printer"></i> Cetak</button>
           <a href="/admin/onu-stickers" class="btn btn-g btn-sm" title="Cetak Stiker Modem / ONU"><i class="bi bi-qr-code-scan"></i> Stiker ONU</a>
-          <a href="/admin/customers/export" class="btn btn-g btn-sm"><i class="bi bi-file-earmark-excel"></i> <%= t('admin.customers.export_excel', 'Export Excel') %></a>
-          <button class="btn btn-g btn-sm" onclick="openModal('importModal')"><i class="bi bi-file-earmark-arrow-up"></i> <%= t('admin.customers.import_excel', 'Import Excel') %></button>
+          <a href="/admin/customers/export" class="btn btn-g btn-sm"><i class="bi bi-file-earmark-excel"></i> <%= t('admin.customers.export_excel', 'Ekspor Excel') %></a>
+          <button class="btn btn-g btn-sm" onclick="openModal('importModal')"><i class="bi bi-file-earmark-arrow-up"></i> <%= t('admin.customers.import_excel', 'Impor Excel') %></button>
           <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg"></i> <%= t('admin.customers.add', 'Tambah Pelanggan') %></button>
         </div>
       </div>
@@ -142,7 +142,7 @@
           <select class="fs" name="status" style="width:140px" onchange="this.form.submit()">
             <option value=""><%= t('admin.customers.filter.all_status', 'Semua Status') %></option>
             <option value="active" <%= filterStatus==='active' ? 'selected':'' %>><%= t('admin.customers.filter.active', 'Aktif') %></option>
-            <option value="suspended" <%= filterStatus==='suspended' ? 'selected':'' %>><%= t('admin.customers.filter.suspended', 'Suspend') %></option>
+            <option value="suspended" <%= filterStatus==='suspended' ? 'selected':'' %>><%= t('admin.customers.filter.suspended', 'Isolir') %></option>
             <option value="inactive" <%= filterStatus==='inactive' ? 'selected':'' %>><%= t('admin.customers.filter.inactive', 'Pendaftar Baru / Nonaktif') %></option>
           </select>
           <select class="fs" name="area" style="width:160px" onchange="this.form.submit()">
@@ -268,7 +268,7 @@
               </td>
               <td>
                 <% if (c.status==='active') { %><span class="badge bs"><i class="bi bi-circle-fill" style="font-size:7px"></i><%= t('admin.customers.filter.active', 'Aktif') %></span>
-                <% } else if (c.status==='suspended') { %><span class="badge bw"><%= t('admin.customers.filter.suspended', 'Suspend') %></span>
+                <% } else if (c.status==='suspended') { %><span class="badge bw"><%= t('admin.customers.filter.suspended', 'Isolir') %></span>
                 <% } else { %><span class="badge bm"><%= t('admin.customers.filter.inactive', 'Nonaktif') %></span><% } %>
                 <div style="font-size:10px;margin-top:4px">
                   <i class="bi bi-clock-history"></i> <%= t('admin.customers.auto_isolate.label', 'Auto Isolir') %>:
@@ -357,7 +357,7 @@
               <label class="fl"><i class="bi bi-card-text"></i> NIK / No. KTP (Opsional)</label>
               <input class="fc" name="nik" placeholder="Contoh: 3201xxxxxxxxxxxx">
             </div>
-            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" type="email" placeholder="customer@example.com"></div>
+            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" type="email" placeholder="pelanggan@contoh.com"></div>
             <div class="fg"><label class="fl"><i class="bi bi-cake2"></i> Tanggal Lahir</label><input class="fc" name="birth_date" type="date"></div>
           </div>
           <div class="form-row">
@@ -417,7 +417,7 @@
             </div>
             <div class="fg">
               <label class="fl">Tag ONU (GenieACS)</label>
-              <input class="fc" name="genieacs_tag" placeholder="Sama dengan ID/User Pelanggan">
+              <input class="fc" name="genieacs_tag" placeholder="Sama dengan ID/Pengguna Pelanggan">
             </div>
           </div>
 
@@ -434,7 +434,7 @@
                   </label>
                   <label style="margin:0;display:flex;align-items:center;gap:4px;cursor:pointer;font-size:11px;font-weight:600;">
                     <input type="radio" name="pppoe_input_mode" value="manual" onchange="togglePppoeInputMode('add')">
-                    <span>Input Manual (RADIUS)</span>
+                    <span>Isi Manual (RADIUS)</span>
                   </label>
                 </div>
                 <% } else { %>
@@ -460,7 +460,7 @@
           <!-- STATIC IP -->
           <div class="form-row" id="add_static_field" style="display:none">
             <div class="fg">
-              <label class="fl">IP Address Pelanggan</label>
+              <label class="fl">Alamat IP Pelanggan</label>
               <input class="fc" name="static_ip" placeholder="Contoh: 192.168.10.10">
             </div>
           </div>
@@ -470,7 +470,7 @@
             <div class="form-row">
               <div class="fg">
                 <label class="fl">Hotspot Username</label>
-                <input class="fc" name="hotspot_username" placeholder="Contoh: user01">
+                <input class="fc" name="hotspot_username" placeholder="Contoh: pengguna01">
               </div>
               <div class="fg">
                 <label class="fl">Hotspot Password</label>
@@ -479,7 +479,7 @@
             </div>
             <div class="form-row">
               <div class="fg">
-                <label class="fl">Hotspot User Profile</label>
+                <label class="fl">Profil Pengguna Hotspot</label>
                 <input class="fc" name="hotspot_profile" list="add_hotspot_profile_list" placeholder="Pilih profile hotspot">
                 <datalist id="add_hotspot_profile_list"></datalist>
                 <div class="hint" id="add_hotspot_profile_hint"></div>
@@ -496,7 +496,7 @@
               <label class="fl">Status Akun</label>
               <select class="fs" name="status">
                 <option value="active" selected>Aktif</option>
-                <option value="suspended">Suspend / Isolir</option>
+                <option value="suspended">Isolir</option>
                 <option value="inactive">Nonaktif</option>
               </select>
             </div>
@@ -528,7 +528,7 @@
               </select>
             </div>
             <div class="fg">
-              <label class="fl">Profile Isolir / Address List</label>
+              <label class="fl">Profil Isolir / Daftar Alamat</label>
               <select class="fs" name="isolir_profile" id="add_isolir_select">
                 <option value="isolir">isolir</option>
               </select>
@@ -566,7 +566,7 @@
           <div class="form-row">
             <div class="fg"><label class="fl">Port PON / ODP</label><input class="fc" name="pon_port" placeholder="Contoh: PON 1/1, ODP-01"></div>
             <div class="fg" id="add_mac_field" style="display:none">
-              <label class="fl">MAC Address (Opsional)</label>
+              <label class="fl">Alamat MAC (Opsional)</label>
               <input class="fc" name="mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
             </div>
           </div>
@@ -619,7 +619,7 @@
 <!-- Modal Edit -->
 <div class="mo" id="editModal">
   <div class="mb" style="max-width:720px;">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Edit Pelanggan</span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Pelanggan</span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
     <form method="POST" id="editForm">
       <div class="mbody" style="max-height:75vh; overflow-y:auto; padding-right:6px;">
         
@@ -741,7 +741,7 @@
           <!-- STATIC IP -->
           <div class="form-row" id="e_static_field" style="display:none">
             <div class="fg">
-              <label class="fl">IP Address Pelanggan</label>
+              <label class="fl">Alamat IP Pelanggan</label>
               <input class="fc" name="static_ip" id="e_static_ip" placeholder="Contoh: 192.168.10.10">
             </div>
           </div>
@@ -751,7 +751,7 @@
             <div class="form-row">
               <div class="fg">
                 <label class="fl">Hotspot Username</label>
-                <input class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Contoh: user01">
+                <input class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Contoh: pengguna01">
               </div>
               <div class="fg">
                 <label class="fl">Hotspot Password</label>
@@ -760,7 +760,7 @@
             </div>
             <div class="form-row">
               <div class="fg">
-                <label class="fl">Hotspot User Profile</label>
+                <label class="fl">Profil Pengguna Hotspot</label>
                 <input class="fc" name="hotspot_profile" id="e_hotspot_profile" list="e_hotspot_profile_list" placeholder="Pilih profile hotspot">
                 <datalist id="e_hotspot_profile_list"></datalist>
                 <div class="hint" id="e_hotspot_profile_hint"></div>
@@ -777,7 +777,7 @@
               <label class="fl">Status Akun</label>
               <select class="fs" name="status" id="e_status">
                 <option value="active">Aktif</option>
-                <option value="suspended">Suspend / Isolir</option>
+                <option value="suspended">Isolir</option>
                 <option value="inactive">Nonaktif</option>
               </select>
             </div>
@@ -798,7 +798,7 @@
           </div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl"><i class="bi bi-hourglass-split text-warning me-1"></i> Masa Aktif / Expired Date (Khusus Prabayar)</label>
+              <label class="fl"><i class="bi bi-hourglass-split text-warning me-1"></i> Masa Aktif / Tanggal Kedaluwarsa (Khusus Prabayar)</label>
               <input class="fc" type="date" name="expired_at" id="e_expired_at">
               <small class="text-muted" style="font-size:10px;display:block;margin-top:2px;">Otomatis dihitung saat pasang/bayar. Bisa disesuaikan manual jika perlu.</small>
             </div>
@@ -816,7 +816,7 @@
               </select>
             </div>
             <div class="fg">
-              <label class="fl">Profile Isolir / Address List</label>
+              <label class="fl">Profil Isolir / Daftar Alamat</label>
               <select class="fs" name="isolir_profile" id="e_isolir_profile">
                 <option value="isolir">isolir</option>
               </select>
@@ -854,7 +854,7 @@
           <div class="form-row">
             <div class="fg"><label class="fl">Port PON / ODP</label><input class="fc" name="pon_port" id="e_pon_port"></div>
             <div class="fg" id="e_mac_field" style="display:none">
-              <label class="fl">MAC Address (Opsional)</label>
+              <label class="fl">Alamat MAC (Opsional)</label>
               <input class="fc" name="mac_address" id="e_mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
             </div>
           </div>
@@ -874,7 +874,7 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> Update Pelanggan</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> Perbarui Pelanggan</button>
       </div>
     </form>
   </div>
@@ -1025,7 +1025,7 @@
               <td style="width:38%;color:var(--muted);padding:6px 0">Username PPPoE / Hotspot</td>
               <td style="padding:6px 0">
                 <code id="v_username" style="font-weight:700;color:#38bdf8;font-size:13px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_username', 'Username')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_username', 'Username')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
@@ -1035,17 +1035,17 @@
               </td>
             </tr>
             <tr>
-              <td style="color:var(--muted);padding:6px 0">IP Address (Sesi / Static)</td>
+              <td style="color:var(--muted);padding:6px 0">Alamat IP (Sesi / Statis)</td>
               <td style="padding:6px 0">
                 <code id="v_ip" style="font-weight:700;color:#4ade80;font-size:13px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_ip', 'IP Address')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_ip', 'Alamat IP')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
-              <td style="color:var(--muted);padding:6px 0">MAC Address / Caller-ID</td>
+              <td style="color:var(--muted);padding:6px 0">Alamat MAC / Caller-ID</td>
               <td style="padding:6px 0">
                 <code id="v_mac" style="font-weight:700;color:#fbbf24;font-size:12px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_mac', 'MAC Address')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_mac', 'Alamat MAC')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
@@ -1057,7 +1057,7 @@
               <td id="v_conn_type" style="padding:6px 0">-</td>
             </tr>
             <tr>
-              <td style="color:var(--muted);padding:6px 0">Uptime Sesi Active</td>
+              <td style="color:var(--muted);padding:6px 0">Uptime Sesi Aktif</td>
               <td style="padding:6px 0"><strong id="v_uptime" style="color:var(--text)">-</strong></td>
             </tr>
           </table>
@@ -1100,14 +1100,14 @@
               <td style="width:38%;color:var(--muted);padding:6px 0">NIK / No. KTP</td>
               <td style="padding:6px 0">
                 <code id="v_nik" style="font-weight:700;color:var(--text);font-size:12px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_nik', 'NIK')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_nik', 'NIK')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
               <td style="width:38%;color:var(--muted);padding:6px 0">No. Telepon / WhatsApp</td>
               <td style="padding:6px 0">
                 <code id="v_phone" style="font-weight:700;color:var(--text);font-size:12px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_phone', 'No HP')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_phone', 'No HP')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
@@ -1133,7 +1133,7 @@
               <td style="color:var(--muted);padding:6px 0">Tag ONU (GenieACS)</td>
               <td style="padding:6px 0">
                 <code id="v_genieacs" style="font-weight:700;color:var(--text);font-size:12px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_genieacs', 'GenieACS Tag')"><i class="bi bi-copy"></i> Copy</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_genieacs', 'GenieACS Tag')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
@@ -1147,7 +1147,7 @@
     <div class="mf d-flex justify-content-between align-items-center">
       <form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm('Apakah Anda yakin ingin MEMUTUS koneksi aktif pelanggan ini dari MikroTik?')">
         <button type="submit" class="btn btn-d btn-sm fw-bold" style="background:#ef4444;color:#fff;border:none;padding:6px 14px">
-          <i class="bi bi-power me-1"></i> Putus Sesi Active MikroTik
+          <i class="bi bi-power me-1"></i> Putus Sesi Aktif MikroTik
         </button>
       </form>
       <button type="button" class="btn btn-g" onclick="closeModal('viewDetailModal')">Tutup</button>

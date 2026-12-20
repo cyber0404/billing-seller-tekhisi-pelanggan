@@ -80,7 +80,7 @@
             </select>
           </div>
           <div class="fg">
-            <label class="fl">Nomor WA Pengirim (Business Phone)</label>
+            <label class="fl">Nomor WA Pengirim (Telepon Bisnis)</label>
             <input class="fc" id="meta_business_phone" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
             <% if (typeof waConnectedPhone !== 'undefined' && waConnectedPhone) { %>
             <div style="font-size:11px; color:var(--muted); margin-top:4px">Terisi otomatis dari nomor sesi WhatsApp yang sedang terhubung.</div>
@@ -184,10 +184,10 @@
         if (el) {
           el.select();
           navigator.clipboard.writeText(el.value).then(() => {
-            alert('✅ Webhook URL berhasil disalin ke clipboard:\n' + el.value);
+            alert('✅ Webhook URL berhasil disalin ke papan klip:\n' + el.value);
           }).catch(() => {
             document.execCommand('copy');
-            alert('✅ Webhook URL berhasil disalin ke clipboard:\n' + el.value);
+            alert('✅ Webhook URL berhasil disalin ke papan klip:\n' + el.value);
           });
         }
       }
@@ -315,11 +315,11 @@
         <div class="mt-5" style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px">
           <button class="btn btn-g" onclick="checkStatus()"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.whatsapp.refresh_status', 'Refresh Status') %></button>
           <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
-          <form method="POST" action="/admin/whatsapp/test-notification" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_test', 'Kirim test notifikasi WhatsApp ke admin sekarang?') %>');">
+          <form method="POST" action="/admin/whatsapp/test-notification" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_test', 'Kirim uji notifikasi WhatsApp ke admin sekarang?') %>');">
             <button class="btn btn-p"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Test Notif') %></button>
           </form>
           <form method="POST" action="/admin/whatsapp/repair-keys" onsubmit="return confirm('Bersihkan cache pre-keys & sesi usang untuk mengatasi masalah pesan pending / Bad-MAC tanpa perlu scan QR ulang?');">
-            <button class="btn btn-g" style="border-color: #3b82f6; color: #2563eb;"><i class="bi bi-wrench-adjustable"></i> Perbaiki Sesi (Anti Waiting)</button>
+            <button class="btn btn-g" style="border-color: #3b82f6; color: #2563eb;"><i class="bi bi-wrench-adjustable"></i> Perbaiki Sesi (Anti Menunggu)</button>
           </form>
           <form method="POST" action="/admin/whatsapp/reset" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_reset', 'Apakah Anda yakin ingin menghapus sesi WhatsApp? Anda harus scan QR ulang setelah ini.') %>')">
             <button class="btn btn-d"><i class="bi bi-trash"></i> <%= t('admin.whatsapp.reset_session', 'Hapus Sesi / Reset') %></button>

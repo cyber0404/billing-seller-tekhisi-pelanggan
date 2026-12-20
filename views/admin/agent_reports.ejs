@@ -86,7 +86,7 @@
                       <div class="text-muted" style="font-size:11px"><%= t('admin.agent_reports.invoice_prefix', 'INV #') %><%= tx.invoice_id %> &bull; Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %></div>
                     <% } else if (tx.type === 'voucher_sale') { %>
                       <div class="fw6"><%= tx.profile_name || '-' %> <span class="text-muted" style="font-size:11px"><%= tx.router_name ? '(' + tx.router_name + ')' : '' %></span></div>
-                      <div class="text-muted" style="font-size:11px"><code><%= tx.voucher_code %></code> / <code><%= tx.voucher_password %></code></div>
+                      <div class="text-muted" style="font-size:11px">Kode voucher <code><%= tx.voucher_code_masked || '••••••' %></code> (disamarkan demi keamanan)</div>
                     <% } else { %>
                       <div class="text-muted"><%= tx.note || '-' %></div>
                     <% } %>

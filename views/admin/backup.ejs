@@ -65,13 +65,13 @@
       </div>
       <div class="sc w">
         <i class="bi bi-gear sc-icon"></i>
-        <div class="sc-label">Settings</div>
+        <div class="sc-label">Pengaturan</div>
         <div class="sc-val"><%= backups.filter(b => b.type === 'settings').length %></div>
         <div class="sc-sub">Backup pengaturan</div>
       </div>
       <div class="sc i">
         <i class="bi bi-hdd sc-icon"></i>
-        <div class="sc-label">Total Size</div>
+        <div class="sc-label">Total Ukuran</div>
         <div class="sc-val"><%= (backups.reduce((sum, b) => sum + b.sizeKB, 0) / 1024).toFixed(1) %><span style="font-size:14px"> MB</span></div>
         <div class="sc-sub">Kapasitas digunakan</div>
       </div>
@@ -88,7 +88,7 @@
               <select class="fs" name="type">
                 <option value="all">Semua (Database + Settings)</option>
                 <option value="database">Database Saja</option>
-                <option value="settings">Settings Saja</option>
+                <option value="settings">Pengaturan Saja</option>
               </select>
             </div>
             <button type="submit" class="btn btn-p w-100">
@@ -98,9 +98,9 @@
         </div>
       </div>
 
-      <!-- Upload & Restore -->
+      <!-- Unggah & Pulihkan -->
       <div class="card">
-        <div class="card-hd"><h6><i class="bi bi-upload"></i> Upload & Restore Backup</h6></div>
+        <div class="card-hd"><h6><i class="bi bi-upload"></i> Unggah & Pulihkan Backup</h6></div>
         <div class="card-bd">
           <form action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data" onsubmit="return confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan aplikasi saat ini. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')">
             <div class="fg">
@@ -109,7 +109,7 @@
               <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">File .db (database) atau .json (settings)</small>
             </div>
             <button type="submit" class="btn btn-s w-100">
-              <i class="bi bi-cloud-arrow-up"></i> Upload & Restore
+              <i class="bi bi-cloud-arrow-up"></i> Unggah & Pulihkan
             </button>
           </form>
         </div>
@@ -186,7 +186,7 @@
                   </td>
                   <td>
                     <% if (backup.type !== "update") { %><div class="backup-actions jc-fe">
-                      <a href="/admin/backup/download/<%= encodeURIComponent(backup.fileName) %>" class="btn btn-g btn-sm text-primary" title="Download Backup" download>
+                      <a href="/admin/backup/download/<%= encodeURIComponent(backup.fileName) %>" class="btn btn-g btn-sm text-primary" title="Unduh Backup" download>
                         <i class="bi bi-download"></i>
                       </a>
                       <button type="button" class="btn btn-g btn-sm text-success" onclick="restoreBackup('<%= backup.fileName %>', '<%= backup.type %>')" title="Restore">

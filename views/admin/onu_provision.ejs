@@ -301,7 +301,7 @@
                 </div>
                 <div class="fg">
                   <label class="fl">Nama ONU</label>
-                  <input type="text" class="fc" name="name" placeholder="Customer-001" required>
+                  <input type="text" class="fc" name="name" placeholder="Pelanggan-001" required>
                 </div>
                 <div class="fg">
                   <label class="fl">VLAN ID</label>
@@ -312,7 +312,7 @@
                   <input type="text" class="fc" name="bandwidth" placeholder="default" value="default">
                 </div>
                 <div class="fg">
-                  <label class="fl">ONU Type</label>
+                  <label class="fl">Tipe ONU</label>
                   <input type="text" class="fc" name="onuType" placeholder="<%= oltConfig.vendor === 'ZTE' ? 'F660' : oltConfig.vendor === 'VSOL' ? 'V2802RGW' : 'FD1104S' %>" value="<%= oltConfig.vendor === 'ZTE' ? 'F660' : oltConfig.vendor === 'VSOL' ? 'V2802RGW' : 'FD1104S' %>">
                 </div>
               </div>
@@ -341,7 +341,7 @@
                 </div>
                 <div class="fg">
                   <label class="fl">Nama ONU</label>
-                  <input type="text" class="fc" name="name" placeholder="Customer-001" required>
+                  <input type="text" class="fc" name="name" placeholder="Pelanggan-001" required>
                 </div>
                 <div class="fg">
                   <label class="fl">VLAN ID</label>
@@ -431,7 +431,7 @@
                     <i class="bi bi-router" style="font-size:20px;color:#f59e0b"></i>
                     <div>
                       <div style="font-weight:700;color:#e2e8f0">Integrasi MikroTik</div>
-                      <div class="hint" style="font-size:12px;margin-top:2px">Auto-create PPPoE secret di MikroTik</div>
+                      <div class="hint" style="font-size:12px;margin-top:2px">Buat PPPoE secret MikroTik otomatis</div>
                     </div>
                   </div>
                   <input type="checkbox" name="createMikrotikPPPoE" id="createMikrotikPPPoE" onchange="toggleMikrotikFields()" style="width:20px;height:20px;cursor:pointer">
@@ -440,7 +440,7 @@
                   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
                     <div class="fg" style="margin:0">
                       <label class="fl">PPPoE Username</label>
-                      <input type="text" class="fc" name="mikrotikPppoeUsername" placeholder="customer001@internet">
+                      <input type="text" class="fc" name="mikrotikPppoeUsername" placeholder="pelanggan001@internet">
                     </div>
                     <div class="fg" style="margin:0">
                       <label class="fl">PPPoE Password</label>
@@ -475,11 +475,11 @@
                     </div>
                     <div class="form-row2">
                       <div class="fg" style="margin:0">
-                        <label class="fl">ACS Username (Optional)</label>
+                        <label class="fl">Username ACS (Opsional)</label>
                         <input type="text" class="fc" name="tr069AcsUsername" placeholder="acs_user">
                       </div>
                       <div class="fg" style="margin:0">
-                        <label class="fl">ACS Password (Optional)</label>
+                        <label class="fl">Password ACS (Opsional)</label>
                         <input type="password" class="fc" name="tr069AcsPassword" placeholder="••••••••">
                       </div>
                     </div>
@@ -841,7 +841,7 @@ async function rebootConfiguredOnu(oltId, index) {
       alert('Gagal: ' + data.error);
     }
   } catch (error) {
-    alert('Error: ' + error.message);
+    alert('Galat: ' + error.message);
   }
 }
 
@@ -864,7 +864,7 @@ async function renameConfiguredOnu(oltId, index, oldName) {
       alert('Gagal: ' + data.error);
     }
   } catch (error) {
-    alert('Error: ' + error.message);
+    alert('Galat: ' + error.message);
   }
 }
 
@@ -889,7 +889,7 @@ async function deleteConfiguredOnu(index, sn, id) {
       alert('Gagal: ' + data.error);
     }
   } catch (error) {
-    alert('Error: ' + error.message);
+    alert('Galat: ' + error.message);
   }
 }
 </script>

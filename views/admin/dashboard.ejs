@@ -118,7 +118,7 @@
       <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div>
 
       <!-- Billing Stats -->
-      <% if (typeof billing !== 'undefined' && billing) { %>
+      <% if (typeof billing !== 'undefined' && billing) { const _pm = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py = Number(billing.periodYear || new Date().getFullYear()); const _unpaidHref = '/admin/billing?status=unpaid&month=' + _pm + '&year=' + _py; %>
       <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:20px 0 10px">
         <i class="bi bi-receipt"></i> <%= t('admin.dashboard.billing_summary_month', 'Ringkasan Billing Bulan Ini') %>
       </div>
@@ -133,9 +133,9 @@
           <i class="bi bi-people sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.active_customers', 'Pelanggan Aktif') %></div>
           <div class="sc-val"><%= custStats ? custStats.active : 0 %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %> (termasuk nonaktif) • Ditangguhkan <%= custStats ? (custStats.ditangguhkan || 0) : 0 %></div>
+          <div class="sc-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %> (termasuk nonaktif) • Ditangguhkan <%= custStats ? (custStats.ditangguhkan || 0) : 0 %> • Suspend/Isolir <%= custStats ? (custStats.suspended || 0) : 0 %></div>
         </div>
-        <div class="sc d" style="cursor:pointer" onclick="location.href='/admin/billing?status=unpaid'">
+        <div class="sc d" style="cursor:pointer" onclick="location.href='<%= _unpaidHref %>'">
           <i class="bi bi-hourglass sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.unpaid_invoices', 'Belum Bayar Periode Ini') %></div>
           <div class="sc-val"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
@@ -149,15 +149,15 @@
         </div>
       </div>
       <% } %>
-      <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); %>
-      <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid">Lihat belum bayar</a></div>
+      <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); const _pctTxt = (Math.round(_pct * 10) / 10).toString().replace('.', ','); const _pctCount = Number(billing.collectionCountPercent ?? (Number(billing.periodCount || 0) > 0 ? Math.round(Number(billing.periodPaidCount || 0) / Number(billing.periodCount) * 1000) / 10 : 0)); const _pctCountTxt = (Math.round(_pctCount * 10) / 10).toString().replace('.', ','); const _pm2 = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py2 = Number(billing.periodYear || new Date().getFullYear()); %>
+      <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid&month=<%= _pm2 %>&year=<%= _py2 %>">Lihat belum bayar periode ini</a></div>
       <div class="card-bd gobes-target">
-        <div class="gobes-gauge" style="--pct:<%= _pct %>" role="img" aria-label="Terkumpul <%= _pct %> persen"><div><b><%= _pct %>%</b><small>terkumpul</small></div></div>
+        <div class="gobes-gauge" style="--pct:<%= Math.max(0, Math.min(100, _pct)) %>" role="img" aria-label="Terkumpul <%= _pctTxt %> persen nominal"><div><b><%= _pctTxt %>%</b><small>nominal terkumpul</small></div></div>
         <div class="gobes-target-stats">
-          <div><small>Sudah terkumpul (periode ini)</small><b>Rp&nbsp;<%= Number(billing.periodPaid || billing.thisMonth || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Sudah terkumpul (periode ini)</small><b>Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></b></div>
           <div><small>Target total tagihan periode ini</small><b>Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %></b></div>
           <div><small>Sisa periode ini</small><b>Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></b></div>
-          <div><small>Tagihan lunas</small><b><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %></b></div>
+          <div><small>Tagihan lunas (jumlah)</small><b><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %> (<%= _pctCountTxt %>% jumlah)</b></div>
           <% if (Number(billing.periodOther || 0) > 0) { %><div><small>Status lain periode ini</small><b>Rp&nbsp;<%= Number(billing.periodOther).toLocaleString('id-ID') %> (<%= Number(billing.periodOtherCount || 0) %> tagihan)</b></div><% } %>
         </div>
       </div></div>
@@ -224,7 +224,7 @@
             </div>
           </div>
 
-          <!-- Top Offline Devices -->
+          <!-- Top Perangkat Offline -->
           <div class="card" style="flex:1">
             <div class="card-hd">
               <h6><i class="bi bi-exclamation-circle"></i> <%= t('admin.dashboard.latest_offline', 'ONU Offline Terbaru') %></h6>
@@ -262,8 +262,8 @@
           <option value="online"><%= t('admin.dashboard.online', 'Online') %></option>
           <option value="offline"><%= t('admin.dashboard.offline', 'Offline') %></option>
         </select>
-        <button class="btn btn-g btn-sm" onclick="openGenieACSSettings()" title="Pengaturan GenieACS">
-          <i class="bi bi-gear"></i> GenieACS
+        <button class="btn btn-g btn-sm" onclick="openGenieACSSettings()" title="Pengaturan ACS">
+          <i class="bi bi-gear"></i> ACS
         </button>
         <button class="btn btn-p btn-sm" id="btn-refresh" onclick="refreshAll()">
           <i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %>
@@ -372,7 +372,7 @@
 <div class="mo" id="genieacsModal">
   <div class="mb" style="max-width:600px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-gear"></i> Pengaturan GenieACS</span>
+      <span class="mt"><i class="bi bi-gear"></i> Pengaturan ACS</span>
       <button class="mc" onclick="closeModal('genieacsModal')">&times;</button>
     </div>
     <div class="mbody">
@@ -382,7 +382,7 @@
           <input type="number" class="fc" id="genieacs_timeout" name="genieacs_timeout" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_timeout ? settings.genieacs_timeout : 30000 %>" 
                  min="5000" max="120000" step="1000">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Timeout untuk request ke GenieACS (5000-120000 ms)</small>
+          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Timeout untuk request ke ACS (5000-120000 ms)</small>
         </div>
         
         <div class="fg">
@@ -390,7 +390,7 @@
           <input type="number" class="fc" id="genieacs_rxpower_threshold" name="genieacs_rxpower_threshold" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_rxpower_threshold ? settings.genieacs_rxpower_threshold : -27 %>" 
                  min="-40" max="-15" step="0.5">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Threshold untuk warning RX Power (-40 sampai -15 dBm)</small>
+          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Ambang peringatan RX Power (-40 sampai -15 dBm)</small>
         </div>
 
         <div class="fg">
@@ -402,13 +402,13 @@
         </div>
         
         <div class="fg">
-          <label class="fl">Monitoring Enabled</label>
+          <label class="fl">Pemantauan Aktif</label>
           <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
             <input type="checkbox" id="genieacs_monitoring_enabled" name="genieacs_monitoring_enabled" 
                    style="width:40px;height:20px;cursor:pointer"
                    <%= typeof settings !== 'undefined' && settings.genieacs_monitoring_enabled !== false ? 'checked' : '' %>>
             <label for="genieacs_monitoring_enabled" style="cursor:pointer;font-size:13px;margin:0">
-              Aktifkan monitoring otomatis RX Power & Offline Devices
+              Aktifkan monitoring otomatis RX Power & Perangkat Offline
             </label>
           </div>
         </div>
@@ -584,6 +584,7 @@ async function loadStats() {
             ? ' (selisih ' + Math.abs(d.oltTotal - d.acsTotal) + ' wajar: OLT menghitung semua ONU di PON, ACS hanya modem yang sudah inform TR-069)'
             : ' (cocok)')
         : '') +
+      (d.acsPartial ? ' • sebagian sumber ACS tidak terjangkau (' + (d.acsFailedServers || []).join(', ') + '), angka dari ACS yang menjawab' : '') +
       (d.warning === null || d.warning === undefined ? ' • Sinyal lemah belum terbaca (Rx tidak tersedia)' : '') +
       (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
@@ -1080,7 +1081,7 @@ async function saveGenieACSSettings() {
       showGenieACSMessage(result.message, 'success');
       setTimeout(() => {
         closeModal('genieacsModal');
-        showToast('Pengaturan GenieACS berhasil disimpan', 's');
+        showToast('Pengaturan ACS berhasil disimpan', 's');
       }, 1500);
     } else {
       showGenieACSMessage(result.message, 'danger');
@@ -1091,7 +1092,7 @@ async function saveGenieACSSettings() {
 }
 
 async function testGenieACSConnection() {
-  showGenieACSMessage('Testing koneksi ke GenieACS...', 'info');
+  showGenieACSMessage('Menguji koneksi ke ACS...', 'info');
 
   try {
     const response = await fetch('/admin/api/genieacs/test');

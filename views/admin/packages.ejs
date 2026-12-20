@@ -123,13 +123,13 @@
                   <div style="white-space:nowrap;font-weight:700;">
                     <span class="badge bp"><i class="bi bi-download"></i> <%= fmtSpeed(p.speed_down) %></span>
                     <% if (p.speed_down_upto && p.speed_down_upto > p.speed_down) { %>
-                      <span class="badge bs" style="font-size:10px;padding:2px 5px;">UpTo <%= fmtSpeed(p.speed_down_upto) %></span>
+                      <span class="badge bs" style="font-size:10px;padding:2px 5px;">Hingga <%= fmtSpeed(p.speed_down_upto) %></span>
                     <% } %>
                   </div>
                   <div style="white-space:nowrap;font-weight:700;margin-top:4px;">
                     <span class="badge bm"><i class="bi bi-upload"></i> <%= fmtSpeed(p.speed_up) %></span>
                     <% if (p.speed_up_upto && p.speed_up_upto > p.speed_up) { %>
-                      <span class="badge bs" style="font-size:10px;padding:2px 5px;">UpTo <%= fmtSpeed(p.speed_up_upto) %></span>
+                      <span class="badge bs" style="font-size:10px;padding:2px 5px;">Hingga <%= fmtSpeed(p.speed_up_upto) %></span>
                     <% } %>
                   </div>
                 <% } else { %><span class="text-muted">-</span><% } %>
@@ -205,17 +205,17 @@
           </div>
         </div>
 
-        <!-- Kecepatan UpTo / Maximum Burst Rate (Opsional Manual) -->
+        <!-- Kecepatan Hingga / Maximum Burst Rate (Opsional Manual) -->
         <div style="background:rgba(16,185,129,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px dashed rgba(16,185,129,0.25);">
-          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan UpTo / Max Rate (Opsional)</div>
+          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan Hingga / Max Rate (Opsional)</div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Download UpTo (Mbps)</label>
-              <input class="fc" name="speed_down_upto" id="add_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa UpTo (mis: 20)">
+              <label class="fl">Download Hingga (Mbps)</label>
+              <input class="fc" name="speed_down_upto" id="add_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
             </div>
             <div class="fg">
-              <label class="fl">Upload UpTo (Mbps)</label>
-              <input class="fc" name="speed_up_upto" id="add_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa UpTo (mis: 10)">
+              <label class="fl">Upload Hingga (Mbps)</label>
+              <input class="fc" name="speed_up_upto" id="add_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
             </div>
           </div>
           <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
@@ -376,17 +376,17 @@
           </div>
         </div>
 
-        <!-- Kecepatan UpTo (Batas Maksimum - Edit) -->
+        <!-- Kecepatan Hingga (Batas Maksimum - Edit) -->
         <div style="background:rgba(16,185,129,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px dashed rgba(16,185,129,0.25);">
-          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan UpTo / Max Rate (Opsional)</div>
+          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan Hingga / Max Rate (Opsional)</div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Download UpTo (Mbps)</label>
-              <input class="fc" name="speed_down_upto" id="e_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa UpTo (mis: 20)">
+              <label class="fl">Download Hingga (Mbps)</label>
+              <input class="fc" name="speed_down_upto" id="e_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
             </div>
             <div class="fg">
-              <label class="fl">Upload UpTo (Mbps)</label>
-              <input class="fc" name="speed_up_upto" id="e_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa UpTo (mis: 10)">
+              <label class="fl">Upload Hingga (Mbps)</label>
+              <input class="fc" name="speed_up_upto" id="e_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
             </div>
           </div>
           <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">

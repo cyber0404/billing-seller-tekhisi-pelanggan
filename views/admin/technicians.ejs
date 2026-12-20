@@ -47,7 +47,6 @@
             <tr>
               <th><%= t('admin.technicians.table.name', 'Nama') %></th>
               <th><%= t('admin.technicians.table.username', 'Username') %></th>
-              <th><%= t('admin.technicians.table.password', 'Password') %></th>
               <th><%= t('admin.technicians.table.whatsapp', 'WhatsApp') %></th>
               <th><%= t('admin.technicians.table.area', 'Area Tugas') %></th>
               <th><%= t('admin.technicians.table.status', 'Status') %></th>
@@ -56,13 +55,12 @@
           </thead>
           <tbody>
             <% if (technicians.length === 0) { %>
-              <tr><td colspan="7" class="text-center text-muted" style="padding:20px"><%= t('admin.technicians.empty', 'Belum ada data teknisi.') %></td></tr>
+              <tr><td colspan="6" class="text-center text-muted" style="padding:20px"><%= t('admin.technicians.empty', 'Belum ada data teknisi.') %></td></tr>
             <% } else { %>
             <% technicians.forEach(tech => { %>
                 <tr>
                   <td><strong><%= String(tech.name || '').trim().replace(/^(["'\u201c])(.*)(["'\u201d])$/, (m, a, b, c) => ((a === '"' && c === '"') || (a === "'" && c === "'") || (a === '\u201c' && c === '\u201d')) ? b.trim() : m) %></strong></td>
                   <td><code><%= tech.username %></code></td>
-                  <td><span class="text-muted">••••••</span></td>
                   <td><%= tech.phone || '-' %></td>
                   <td>
                     <% if (tech.area) { %>

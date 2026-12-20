@@ -247,7 +247,7 @@
             </select>
             <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="applyQuickDiscount()" title="Terapkan kalkulasi cepat ke semua baris"><i class="bi bi-magic"></i> Terapkan</button>
           </div>
-          <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="resetToMasterPrices()" title="Kembalikan semua ke harga master"><i class="bi bi-arrow-counterclockwise"></i> Reset Default</button>
+          <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="resetToMasterPrices()" title="Kembalikan semua ke harga master"><i class="bi bi-arrow-counterclockwise"></i> Atur Ulang Bawaan</button>
         </div>
       </div>
 
@@ -561,7 +561,7 @@ function saveAllAgentPrices() {
 
 function resetToMasterPrices() {
   if (!currentAgent) return;
-  if (!confirm(`Kembalikan semua harga voucher hotspot untuk agent "${currentAgent.name}" ke harga master default?`)) {
+  if (!confirm(`Kembalikan semua harga voucher hotspot untuk agent "${currentAgent.name}" ke harga master bawaan?`)) {
     return;
   }
 

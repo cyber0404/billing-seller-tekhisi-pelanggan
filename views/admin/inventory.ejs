@@ -194,7 +194,7 @@
             </select>
             <div class="sinput">
               <i class="bi bi-search"></i>
-              <input type="text" class="fc fc-sm" placeholder="Cari nama, brand, model..." id="item-search-input" onkeyup="filterItems(this.value)" value="<%= (query && query.q) ? query.q : '' %>">
+              <input type="text" class="fc fc-sm" placeholder="Cari barang: nama, merek, model..." aria-label="Cari barang" id="item-search-input" onkeyup="filterItems(this.value)" value="<%= (query && query.q) ? query.q : '' %>">
             </div>
           </div>
         </div>
@@ -318,11 +318,11 @@
             </select>
             <div class="sinput">
               <i class="bi bi-search"></i>
-              <input type="text" class="fc fc-sm" name="log_q" placeholder="Cari penerima / catatan / SN..." value="<%= (query && query.log_q) ? query.log_q : '' %>">
+              <input type="text" class="fc fc-sm" name="log_q" placeholder="Cari riwayat: penerima / catatan / SN..." aria-label="Cari riwayat stok" value="<%= (query && query.log_q) ? query.log_q : '' %>">
             </div>
             <button type="submit" class="btn btn-g btn-sm"><i class="bi bi-filter"></i> Filter</button>
             <% if (query && (query.log_q || query.log_type)) { %>
-              <a href="/admin/inventory?tab=logs" class="btn btn-g btn-sm text-danger" title="Reset Filter"><i class="bi bi-x-lg"></i></a>
+              <a href="/admin/inventory?tab=logs" class="btn btn-g btn-sm text-danger" title="Atur Ulang Filter"><i class="bi bi-x-lg"></i></a>
             <% } %>
           </form>
         </div>
@@ -433,7 +433,7 @@
                       </td>
                       <td>
                         <div class="flex jc-fe gap">
-                          <button class="btn btn-g btn-icon" onclick="openEditCategoryById(<%= cat.id %>)" title="Edit Kategori">
+                          <button class="btn btn-g btn-icon" onclick="openEditCategoryById(<%= cat.id %>)" title="Ubah Kategori">
                             <i class="bi bi-pencil"></i>
                           </button>
                           <form action="/admin/inventory/category/delete/<%= cat.id %>" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus kategori ini?');">
@@ -504,7 +504,7 @@
         </div>
         <div class="form-row">
           <div class="fg">
-            <label class="fl">Brand / Merk</label>
+            <label class="fl">Merek</label>
             <input class="fc" name="brand" id="i_brand" placeholder="Contoh: ZTE, Huawei, Belden">
           </div>
           <div class="fg">
@@ -541,7 +541,7 @@
 <div class="mo" id="modal-stock-in">
   <div class="mb" style="max-width:540px;">
     <div class="mh" style="border-bottom:2px solid #10b981;">
-      <div class="mt" style="color:#059669;"><i class="bi bi-box-arrow-in-down"></i> Input Stok Masuk (IN)</div>
+      <div class="mt" style="color:#059669;"><i class="bi bi-box-arrow-in-down"></i> Isi Stok Masuk (IN)</div>
       <button class="mc" onclick="closeModal('modal-stock-in')">&times;</button>
     </div>
     <form action="/admin/inventory/stock/add" method="POST">
@@ -565,7 +565,7 @@
           <div class="fg">
             <label class="fl">Kondisi Barang</label>
             <select class="fs" name="condition">
-              <option value="new">Baru (New)</option>
+              <option value="new">Baru</option>
               <option value="used">Bekas / Copotan Layak Pakai</option>
             </select>
           </div>
@@ -910,7 +910,7 @@
     const cat = allCategories.find(c => c.id == catId);
     if (!cat) return;
     switchTab('categories');
-    document.getElementById('cat-card-title').innerHTML = '<i class="bi bi-pencil"></i> Edit Kategori';
+    document.getElementById('cat-card-title').innerHTML = '<i class="bi bi-pencil"></i> Ubah Kategori';
     document.getElementById('cat-form').action = '/admin/inventory/category/edit/' + cat.id;
     document.getElementById('c_name').value = cat.name || '';
     document.getElementById('c_description').value = cat.description || '';

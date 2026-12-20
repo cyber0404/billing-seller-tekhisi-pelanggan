@@ -69,7 +69,7 @@
       </div>
       <div class="sc d">
         <i class="bi bi-hourglass-split sc-icon"></i>
-        <div class="sc-label">Pending / Kadaluarsa</div>
+        <div class="sc-label">Menunggu / Kedaluwarsa</div>
         <div class="sc-val" id="stat-pending">0</div>
       </div>
     </div>
@@ -91,8 +91,8 @@
             <option value="">Semua Status</option>
             <option value="fulfilled">Sukses (Fulfilled)</option>
             <option value="paid">Lunas (Paid)</option>
-            <option value="pending">Pending</option>
-            <option value="expired">Kadaluarsa</option>
+            <option value="pending">Menunggu</option>
+            <option value="expired">Kedaluwarsa</option>
           </select>
 
           <!-- Router Filter -->
@@ -106,7 +106,7 @@
           <% } %>
 
           <button class="btn btn-g btn-sm" onclick="loadOrders(1)" title="Segarkan Data">
-            <i class="bi bi-arrow-clockwise"></i> Refresh
+            <i class="bi bi-arrow-clockwise"></i> Muat Ulang
           </button>
         </div>
       </div>
@@ -199,7 +199,7 @@
         } else if (r.status === 'paid') {
           statusBadge = '<span class="badge-status badge-paid"><i class="bi bi-wallet2"></i> Lunas</span>';
         } else if (r.status === 'pending') {
-          statusBadge = '<span class="badge-status badge-pending"><i class="bi bi-hourglass-split"></i> Pending</span>';
+          statusBadge = '<span class="badge-status badge-pending"><i class="bi bi-hourglass-split"></i> Menunggu</span>';
         } else {
           statusBadge = `<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> ${r.status || 'Expired'}</span>`;
         }
@@ -292,7 +292,7 @@
         alert('Gagal mengirim WhatsApp: ' + (data.error || 'Terjadi kesalahan'));
       }
     } catch (e) {
-      alert('Error: ' + e.message);
+      alert('Galat: ' + e.message);
     }
   }
 

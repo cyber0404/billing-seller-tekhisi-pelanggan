@@ -882,7 +882,7 @@
     /* AI VOICE FLOATING HUD */
     .ai-voice-hud {
       position: fixed;
-      bottom: 12px;
+      bottom: calc(102px + env(safe-area-inset-bottom, 0px));
       right: 14px;
       background: rgba(11, 15, 31, 0.94);
       border: 1px solid rgba(0, 242, 254, 0.35);
@@ -981,6 +981,223 @@
     @keyframes soundwave {
       0% { height: 3px; }
       100% { height: 14px; }
+    }
+
+
+    /* CHAT AI NOC: tombol selalu terlihat + panel responsif TV/HP/desktop */
+    .btn-noc:focus-visible, .tab-pill:focus-visible, .ctrl-select:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+    .noc-chat-fab {
+      position: fixed;
+      right: 14px;
+      bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+      z-index: 1101;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--cyan);
+      background: linear-gradient(135deg, var(--blue), var(--purple));
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px var(--cyan-glow);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .noc-chat-fab:hover { transform: translateY(-1px); }
+    .noc-chat-fab:focus-visible, .noc-chat-panel button:focus-visible,
+    .noc-chat-panel input:focus-visible {
+      outline: 3px solid var(--cyan);
+      outline-offset: 2px;
+    }
+    .noc-chat-fab[aria-expanded="true"] { background: var(--bg-surface); color: var(--cyan); }
+
+    .noc-chat-panel {
+      position: fixed;
+      right: 14px;
+      bottom: calc(102px + env(safe-area-inset-bottom, 0px));
+      z-index: 1100;
+      width: min(430px, calc(100vw - 24px));
+      height: min(620px, calc(100dvh - 126px));
+      display: none;
+      flex-direction: column;
+      background: var(--bg-surface);
+      border: 1px solid var(--card-border-hover);
+      border-radius: 16px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 24px var(--cyan-glow);
+      overflow: hidden;
+      animation: hudSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .noc-chat-panel.open { display: flex; }
+    .noc-chat-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--card-border);
+      background: var(--card-bg);
+      flex-shrink: 0;
+    }
+    .noc-chat-head-icon {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      color: #060813; font-size: 16px;
+      box-shadow: 0 0 12px var(--cyan-glow);
+    }
+    .noc-chat-head-titles { flex: 1; min-width: 0; }
+    .noc-chat-title { font-size: 15px; font-weight: 800; color: var(--text); line-height: 1.25; }
+    .noc-chat-subtitle { font-size: 11px; color: var(--text-muted); line-height: 1.35; overflow-wrap: anywhere; }
+    .noc-chat-close {
+      flex-shrink: 0; width: 34px; height: 34px; border-radius: 8px;
+      border: 1px solid var(--card-border); background: rgba(255,255,255,0.06);
+      color: var(--text); font-size: 18px; line-height: 1; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .noc-chat-close:hover { color: var(--cyan); border-color: var(--cyan); }
+
+    .noc-chat-quick {
+      display: flex; flex-wrap: wrap; gap: 6px;
+      padding: 10px 12px 2px; flex-shrink: 0;
+    }
+    .noc-chat-chip {
+      border: 1px solid var(--card-border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-family: inherit; font-size: 12px; font-weight: 600;
+      cursor: pointer; text-align: left;
+    }
+    .noc-chat-chip:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+    .noc-chat-chip:disabled, .noc-chat-mic:disabled, .noc-chat-send:disabled {
+      opacity: 0.45; cursor: not-allowed;
+    }
+
+    .noc-chat-messages {
+      flex: 1; min-height: 0; overflow-y: auto;
+      padding: 12px; display: flex; flex-direction: column; gap: 10px;
+      scrollbar-width: thin;
+    }
+    .noc-chat-msg { display: flex; flex-direction: column; max-width: 88%; }
+    .noc-chat-msg.user { align-self: flex-end; align-items: flex-end; }
+    .noc-chat-msg.assistant, .noc-chat-msg.error { align-self: flex-start; align-items: flex-start; }
+    .noc-chat-msg-meta { font-size: 10px; font-weight: 700; color: var(--text-dim); margin: 0 4px 3px; }
+    .noc-chat-bubble {
+      padding: 9px 12px; border-radius: 14px;
+      font-size: 14px; line-height: 1.5;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .noc-chat-msg.user .noc-chat-bubble {
+      background: linear-gradient(135deg, var(--blue), var(--purple));
+      color: #ffffff; border-bottom-right-radius: 4px;
+    }
+    .noc-chat-msg.assistant .noc-chat-bubble {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--card-border);
+      color: var(--text); border-bottom-left-radius: 4px;
+    }
+    .noc-chat-msg.error .noc-chat-bubble {
+      background: var(--rose-glow);
+      border: 1px solid var(--rose);
+      color: var(--text); border-bottom-left-radius: 4px;
+    }
+
+    .noc-chat-status {
+      display: none; align-items: center; gap: 8px;
+      padding: 6px 14px; font-size: 12px; font-weight: 600;
+      color: var(--text-muted); flex-shrink: 0;
+    }
+    .noc-chat-status.show { display: flex; }
+    .noc-chat-status.error { color: var(--rose); }
+    .noc-chat-typing { display: inline-flex; gap: 3px; }
+    .noc-chat-typing span {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--cyan);
+      animation: nocChatTyping 0.9s ease-in-out infinite;
+    }
+    .noc-chat-typing span:nth-child(2) { animation-delay: 0.15s; }
+    .noc-chat-typing span:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes nocChatTyping {
+      0%, 100% { transform: translateY(0); opacity: 0.4; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    .noc-chat-form {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px 6px;
+      border-top: 1px solid var(--card-border);
+      background: var(--card-bg); flex-shrink: 0;
+    }
+    .noc-chat-input {
+      flex: 1; min-width: 0;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 11px 12px;
+      font-family: inherit; font-size: 16px;
+      outline: none;
+    }
+    .noc-chat-input::placeholder { color: var(--text-dim); }
+    .noc-chat-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan-glow); }
+    .noc-chat-mic, .noc-chat-send {
+      flex-shrink: 0; height: 44px; border-radius: 10px; cursor: pointer;
+      font-family: inherit; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .noc-chat-mic {
+      width: 44px; font-size: 17px;
+      border: 1px solid var(--card-border);
+      background: rgba(255,255,255,0.06); color: var(--cyan);
+    }
+    .noc-chat-mic:hover:not(:disabled) { border-color: var(--cyan); }
+    .noc-chat-mic.listening {
+      background: linear-gradient(135deg, #f43f5e, #f59e0b);
+      color: #ffffff; border-color: transparent;
+      animation: micPulse 0.9s infinite alternate;
+    }
+    .noc-chat-send {
+      padding: 0 16px; font-size: 14px;
+      border: 1px solid var(--cyan);
+      background: linear-gradient(135deg, var(--blue), var(--purple));
+      color: #ffffff;
+    }
+    .noc-chat-hint {
+      padding: 0 14px 10px; font-size: 10.5px; color: var(--text-dim);
+      background: var(--card-bg); flex-shrink: 0; line-height: 1.4;
+    }
+
+    /* TV / layar lebar: panel & teks lebih besar, terbaca dari jauh */
+    @media (min-width: 1600px) {
+      .noc-chat-fab { font-size: 16px; padding: 13px 22px; }
+      .noc-chat-panel { width: min(500px, calc(100vw - 32px)); height: min(700px, calc(100dvh - 140px)); }
+      .noc-chat-title { font-size: 17px; }
+      .noc-chat-subtitle { font-size: 12px; }
+      .noc-chat-chip { font-size: 13px; padding: 8px 13px; }
+      .noc-chat-bubble { font-size: 16px; }
+      .noc-chat-status { font-size: 13px; }
+      .noc-chat-send { font-size: 15px; }
+    }
+    /* HP: panel selebar layar, tetap di atas tombol Chat AI */
+    @media (max-width: 640px) {
+      .noc-chat-fab { right: 12px; bottom: calc(42px + env(safe-area-inset-bottom, 0px)); padding: 10px 16px; }
+      .noc-chat-panel {
+        left: 12px; right: 12px; width: auto;
+        bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+        height: min(72dvh, calc(100dvh - 120px));
+      }
+      .ai-voice-hud { right: 12px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+      .noc-chat-msg { max-width: 92%; }
+      .noc-chat-send { padding: 0 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .noc-chat-panel, .noc-chat-fab, .noc-chat-typing span, .noc-chat-mic.listening { animation: none; transition: none; }
     }
 
     /* BOTTOM TELEMETRY TICKER BAR */
@@ -1434,7 +1651,7 @@
         </button>
 
         <!-- Download APK Android TV -->
-        <a href="/download/noc-tv.apk" class="btn-noc" download title="Download APK Khusus Android TV / STB" style="border-color: rgba(0,242,254,0.4); color: var(--cyan);">
+        <a href="/download/noc-tv.apk" class="btn-noc" download title="Unduh APK Khusus Android TV / STB" style="border-color: rgba(0,242,254,0.4); color: var(--cyan);">
           <i class="bi bi-tv"></i>
           <span>APK TV</span>
         </a>
@@ -1459,7 +1676,7 @@
       <!-- 1. Download -->
       <div class="kpi-card cyan tech-frame">
         <div class="kpi-head">
-          <span id="kpi-rx-label">Download Traffic (RX)</span>
+          <span id="kpi-rx-label">Trafik Unduh (RX)</span>
           <i class="bi bi-arrow-down-circle"></i>
         </div>
         <div class="kpi-value-row">
@@ -1478,7 +1695,7 @@
       <!-- 2. Upload -->
       <div class="kpi-card emerald tech-frame">
         <div class="kpi-head">
-          <span id="kpi-tx-label">Upload Traffic (TX)</span>
+          <span id="kpi-tx-label">Trafik Unggah (TX)</span>
           <i class="bi bi-arrow-up-circle"></i>
         </div>
         <div class="kpi-value-row">
@@ -1543,7 +1760,7 @@
           <span class="kpi-unit" id="kpi-temp-unit">°C</span>
           <span style="font-size:13px;color:var(--text-muted);margin:0 2px">•</span>
           <span class="kpi-value" id="kpi-volt-val" style="font-size:17px">--</span>
-          <span class="kpi-unit">V</span>
+          <span class="kpi-unit" id="kpi-volt-unit">V</span>
         </div>
         <div class="kpi-sparkline">
           <div class="spark-fill amber" id="temp-spark-fill"></div>
@@ -1697,7 +1914,7 @@
               <thead>
                 <tr>
                   <th>Interface</th>
-                  <th>Type</th>
+                  <th>Tipe</th>
                   <th>Status</th>
                   <th style="text-align:right"><i class="bi bi-download"></i> RX Speed</th>
                   <th style="text-align:right"><i class="bi bi-upload"></i> TX Speed</th>
@@ -1784,7 +2001,7 @@
 
         <!-- Status Footer Info -->
         <div style="margin-top:auto;padding:6px;background:rgba(255,255,255,0.02);border:1px solid var(--card-border);border-radius:6px;font-size:9.5px;color:var(--text-dim);text-align:center;">
-          <div><i class="bi bi-clock-history"></i> High-Precision Live Polling • Zero Scroll NOC View</div>
+          <div><i class="bi bi-clock-history"></i> Pemantauan Langsung Presisi Tinggi • Tampilan NOC Tanpa Gulir</div>
         </div>
       </div>
 
@@ -1820,6 +2037,60 @@
     <button class="btn-noc" style="padding:2px 6px;font-size:10px;border-radius:4px" onclick="toggleNocVoice(false)" title="Tutup Asisten Suara">&times;</button>
   </div>
 
+
+  <!-- CHAT AI NOC: tombol selalu terlihat, tidak tergantung AI Voice ON/OFF -->
+  <button type="button" id="noc-chat-toggle-btn" class="noc-chat-fab" onclick="toggleNocChat()"
+          aria-haspopup="dialog" aria-expanded="false" aria-controls="noc-chat-panel"
+          title="Chat AI NOC (ketik atau suara) — tombol C">
+    <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
+    <span>Chat AI</span>
+  </button>
+
+  <section id="noc-chat-panel" class="noc-chat-panel" role="dialog" aria-modal="true"
+           aria-labelledby="noc-chat-title" aria-describedby="noc-chat-subtitle" hidden>
+    <div class="noc-chat-head">
+      <div class="noc-chat-head-icon" aria-hidden="true"><i class="bi bi-stars"></i></div>
+      <div class="noc-chat-head-titles">
+        <div class="noc-chat-title" id="noc-chat-title">Chat AI NOC</div>
+        <div class="noc-chat-subtitle" id="noc-chat-subtitle">
+          Tanya kondisi jaringan dengan ketik atau suara •
+          <span id="noc-chat-voice-state">Suara: OFF (jawaban teks saja)</span>
+        </div>
+      </div>
+      <button type="button" class="noc-chat-close" id="noc-chat-close-btn" onclick="closeNocChat()"
+              aria-label="Tutup Chat AI" title="Tutup (Esc)">&times;</button>
+    </div>
+
+    <div class="noc-chat-quick" role="group" aria-label="Contoh pertanyaan cepat">
+      <button type="button" class="noc-chat-chip" data-question="Bagaimana kondisi jaringan saat ini?">Kondisi jaringan</button>
+      <button type="button" class="noc-chat-chip" data-question="Berapa PPPoE dan voucher yang aktif saat ini?">PPPoE &amp; voucher</button>
+      <button type="button" class="noc-chat-chip" data-question="Bagaimana kondisi ONT dan redaman optik saat ini?">ONT &amp; redaman</button>
+      <button type="button" class="noc-chat-chip" data-question="Jelaskan secara singkat cara membaca status NOC ini.">Pertanyaan umum</button>
+    </div>
+
+    <div class="noc-chat-messages" id="noc-chat-messages" role="log" aria-live="polite"
+         aria-label="Riwayat percakapan Chat AI"></div>
+
+    <div class="noc-chat-status" id="noc-chat-status" role="status" aria-live="polite">
+      <span class="noc-chat-typing" id="noc-chat-typing" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span id="noc-chat-status-text"></span>
+    </div>
+
+    <form class="noc-chat-form" id="noc-chat-form">
+      <label for="noc-chat-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Pertanyaan untuk AI</label>
+      <input type="text" id="noc-chat-input" class="noc-chat-input" maxlength="1000"
+             placeholder="Ketik pertanyaan…" autocomplete="off" enterkeyhint="send">
+      <button type="button" class="noc-chat-mic" id="noc-chat-mic-btn" onclick="startNocVoiceRecognition()"
+              aria-label="Bicara dengan AI memakai mikrofon" title="Bicara (mikrofon)">
+        <i class="bi bi-mic-fill" aria-hidden="true"></i>
+      </button>
+      <button type="submit" class="noc-chat-send" id="noc-chat-send-btn" aria-label="Kirim pertanyaan">
+        <i class="bi bi-send-fill" aria-hidden="true"></i><span>Kirim</span>
+      </button>
+    </form>
+    <div class="noc-chat-hint">Enter: kirim • Esc: tutup • Panah/Tab: pindah fokus (remote) • Jawaban dibacakan hanya bila AI Voice ON.</div>
+  </section>
+
   <!-- Local Chart.js 4.4 with CDN Fallback -->
   <script src="/js/chart.umd.js"></script>
   <script>
@@ -1850,12 +2121,50 @@
     let chartSourceKey = '';
     let loadSeq = 0;
     let loadInFlight = false;
+    // Overlay telemetri hanya sebelum data pertama masuk; sesudah itu
+    // data yang sudah tampil tidak boleh ditimpa overlay tiap ganti/
+    // rotasi router atau poll berikutnya.
+    let hasLoadedData = false;
     const NOC_API_URL = <%- JSON.stringify(typeof nocApiUrl !== 'undefined' && nocApiUrl ? nocApiUrl : '/api/noc/data') %>;
 
     function escapeHtml(v) {
       return String(v === null || v === undefined ? '' : v)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    // Jam WIB benar walau TV/browser di zona waktu lain. hourCycle h23
+    // wajib: hour12:false saja bisa menghasilkan "24:xx" tengah malam.
+    function wibParts(date) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta', weekday: 'short',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+      }).formatToParts(date || new Date());
+      const get = (t) => (parts.find(x => x.type === t) || {}).value || '--';
+      return {
+        weekday: get('weekday'), day: get('day'), month: get('month'),
+        year: get('year'), hour: get('hour'), minute: get('minute'),
+        second: get('second')
+      };
+    }
+    function wibTimeLabel(date) {
+      const w = wibParts(date);
+      return `${w.hour}:${w.minute}:${w.second}`;
+    }
+    // Label AUTO-SYNC selalu mengikuti interval terpilih saat itu juga,
+    // tidak menunggu poll sukses berikutnya (yang bisa gagal/offline).
+    function updateAutoSyncLabel() {
+      const el = document.getElementById('noc-ticker-time');
+      if (el) {
+        el.innerHTML = `<i class="bi bi-arrow-repeat spin-slow"></i> AUTO-SYNC: ${(pollIntervalMs / 1000).toFixed(1)}s`;
+      }
+    }
+    function hideLoadingOverlay() {
+      const overlay = document.getElementById('loading-overlay');
+      if (overlay) {
+        overlay.style.opacity = '0';
+        overlay.style.pointerEvents = 'none';
+      }
     }
     function resetChartSeries() {
       chartSourceKey = '';
@@ -1906,6 +2215,7 @@
       const text = document.getElementById('ai-voice-btn-text');
       const hud = document.getElementById('ai-voice-hud');
 
+      updateNocChatVoiceState();
       if (isNocVoiceEnabled) {
         btn.classList.add('active');
         icon.className = 'bi bi-mic-fill';
@@ -2000,6 +2310,7 @@
 
       const SpeechRec = window.webkitSpeechRecognition || window.SpeechRecognition;
       if (!SpeechRec) {
+        setNocChatStatus('Peramban ini tidak mendukung input suara. Silakan ketik pertanyaan.', 'error');
         speakNocVoice('Peramban Anda tidak mendukung input suara.');
         return;
       }
@@ -2015,93 +2326,348 @@
 
         const orb = document.getElementById('ai-orb-btn');
         const hudMsg = document.getElementById('ai-hud-msg');
+        const chatMic = document.getElementById('noc-chat-mic-btn');
 
         speechRecognizer.onstart = () => {
           isListeningVoice = true;
           if (orb) orb.classList.add('listening');
+          if (chatMic) chatMic.classList.add('listening');
           if (hudMsg) hudMsg.textContent = 'Mendengarkan suara Anda...';
+          setNocChatStatus('Mendengarkan suara Anda… silakan bicara.', 'listening');
         };
 
         speechRecognizer.onresult = async (event) => {
           const transcript = event.results[0][0].transcript.trim();
           if (hudMsg) hudMsg.textContent = `"${transcript}"`;
-          await handleNocVoiceCommand(transcript);
+          setNocChatStatus('', '');
+          if (transcript) await handleNocVoiceCommand(transcript);
         };
 
         speechRecognizer.onerror = (event) => {
           console.warn('Speech error:', event.error);
           if (orb) orb.classList.remove('listening');
+          if (chatMic) chatMic.classList.remove('listening');
           isListeningVoice = false;
           if (hudMsg) hudMsg.textContent = 'Tidak mendengar suara. Coba lagi.';
+          setNocChatStatus('Tidak mendengar suara. Coba lagi atau ketik pertanyaan.', 'error');
         };
 
         speechRecognizer.onend = () => {
           if (orb) orb.classList.remove('listening');
+          if (chatMic) chatMic.classList.remove('listening');
           isListeningVoice = false;
         };
 
         speechRecognizer.start();
       } catch (e) {
         console.error('Speech recognition error:', e);
+        setNocChatStatus('Mikrofon tidak bisa dimulai. Silakan ketik pertanyaan.', 'error');
       }
     }
 
-    // Handle Quick Local Voice Commands & AI Queries
+    // Handle Quick Local Voice Commands & AI Queries.
+    // Transcript suara selalu masuk riwayat Chat AI dan jawabannya tampil
+    // sebagai teks; bunyi hanya bila AI Voice ON (suara = ON, karena
+    // startNocVoiceRecognition menyalakan AI Voice lebih dulu).
     async function handleNocVoiceCommand(text) {
-      const lower = text.toLowerCase();
-      const hudMsg = document.getElementById('ai-hud-msg');
+      const lower = text.toLowerCase().trim();
+      // Buka panel tanpa merebut fokus (remote TV tidak membuka keyboard).
+      openNocChat({ focusInput: false });
 
-      // 1. Quick Local Commands
+      // Perintah lokal: catat tanya+jawab di chat, lalu bacakan.
+      const localReply = (reply) => {
+        recordNocChatMessage('user', text);
+        recordNocChatMessage('assistant', reply);
+        speakNocVoice(reply);
+      };
+      // Filter interface hanya untuk perintah tampil, bukan pertanyaan
+      // seperti "berapa PPPoE yang aktif?" (itu dijawab AI di bawah).
+      const isShowCmd = /^(tampilkan|lihatkan|buka|filter)\b/.test(lower);
+
       if (lower.includes('layar penuh') || lower.includes('fullscreen')) {
         toggleFullscreen();
-        speakNocVoice('Mengubah mode layar penuh.');
+        localReply('Mengubah mode layar penuh.');
         return;
       }
       if (lower.includes('rotasi') || lower.includes('carousel')) {
         toggleAutoCycle();
-        speakNocVoice(isAutoCycleEnabled ? 'Rotasi router diaktifkan.' : 'Rotasi router dimatikan.');
+        localReply(isAutoCycleEnabled ? 'Rotasi router diaktifkan.' : 'Rotasi router dimatikan.');
         return;
       }
-      if (lower.includes('semua interface') || lower.includes('semua antarmuka')) {
+      if ((isShowCmd || lower.startsWith('semua')) &&
+          (lower.includes('semua interface') || lower.includes('semua antarmuka'))) {
         setIfaceFilter('all');
-        speakNocVoice('Menampilkan semua antarmuka jaringan.');
+        localReply('Menampilkan semua antarmuka jaringan.');
         return;
       }
-      if (lower.includes('physical') || lower.includes('fisik') || lower.includes('vlan')) {
+      if (isShowCmd && (lower.includes('physical') || lower.includes('fisik') || lower.includes('vlan'))) {
         setIfaceFilter('wan_phy');
-        speakNocVoice('Menampilkan antarmuka fisik dan vlan.');
+        localReply('Menampilkan antarmuka fisik dan vlan.');
         return;
       }
-      if (lower.includes('pppoe')) {
+      if ((isShowCmd && lower.includes('pppoe')) || lower === 'pppoe') {
         setIfaceFilter('pppoe');
-        speakNocVoice('Menampilkan sesi dinamis pe pe po e.');
+        localReply('Menampilkan sesi dinamis PPPoE.');
         return;
       }
-      if (lower.includes('matikan suara') || lower.includes('diam') || lower.includes('bisu')) {
+      if (lower.includes('matikan suara') || lower === 'diam' || lower === 'bisu') {
+        recordNocChatMessage('user', text);
+        recordNocChatMessage('assistant', 'AI Voice dimatikan. Chat AI tetap bisa dipakai dengan ketik.');
         toggleNocVoice(false);
         return;
       }
 
-      // 2. Query to AI Backend
-      if (hudMsg) hudMsg.textContent = 'Meminta jawaban AI...';
+      // Pertanyaan lain -> AI backend, jalur sama dengan chat ketik.
+      await sendNocChatMessage(text, 'voice');
+    }
+
+    /* ============================================================
+       CHAT AI NOC (ketik + suara, satu riwayat)
+       POST /api/noc/ai-voice/ask {message, history:[{role,content}]
+       maks 8, source:'chat'|'voice'}. Jawaban selalu tampil teks,
+       dibacakan hanya bila AI Voice ON. Semua teks dinamis memakai
+       textContent (aman XSS, tidak ada innerHTML dari data AI/user).
+       ============================================================ */
+    let nocChatHistory = [];       // {role:'user'|'assistant', content}
+    let nocChatBusy = false;
+    let nocChatOpen = false;
+    let nocChatWelcomeShown = false;
+    let nocChatReturnFocus = null;
+
+    function updateNocChatVoiceState() {
+      const el = document.getElementById('noc-chat-voice-state');
+      if (el) {
+        el.textContent = isNocVoiceEnabled
+          ? 'Suara: ON (jawaban dibacakan)'
+          : 'Suara: OFF (jawaban teks saja)';
+      }
+    }
+
+    function setNocChatStatus(text, kind) {
+      const bar = document.getElementById('noc-chat-status');
+      const label = document.getElementById('noc-chat-status-text');
+      const typing = document.getElementById('noc-chat-typing');
+      if (!bar || !label) return;
+      if (!text) {
+        bar.classList.remove('show', 'error');
+        label.textContent = '';
+        return;
+      }
+      label.textContent = text;
+      bar.classList.add('show');
+      bar.classList.toggle('error', kind === 'error');
+      if (typing) typing.style.display = kind === 'typing' ? '' : 'none';
+    }
+
+    // Tampilkan satu pesan. role: 'user' | 'assistant' | 'error'.
+    // Pesan error hanya tampil, tidak masuk riwayat yang dikirim ke AI.
+    function appendNocChatMessage(role, text) {
+      const box = document.getElementById('noc-chat-messages');
+      if (!box) return null;
+      const wrap = document.createElement('div');
+      wrap.className = 'noc-chat-msg ' + role;
+      const meta = document.createElement('div');
+      meta.className = 'noc-chat-msg-meta';
+      const who = role === 'user' ? 'Anda' : (role === 'error' ? 'Gagal' : 'AI NOC');
+      meta.textContent = who + ' • ' + wibTimeLabel(new Date()).slice(0, 5) + ' WIB';
+      const bubble = document.createElement('div');
+      bubble.className = 'noc-chat-bubble';
+      bubble.textContent = String(text === null || text === undefined ? '' : text);
+      wrap.appendChild(meta);
+      wrap.appendChild(bubble);
+      box.appendChild(wrap);
+      box.scrollTop = box.scrollHeight;
+      return wrap;
+    }
+
+    // Catat ke riwayat + tampilkan (untuk perintah lokal suara).
+    function recordNocChatMessage(role, text) {
+      nocChatHistory.push({ role: role, content: String(text) });
+      if (nocChatHistory.length > 50) nocChatHistory = nocChatHistory.slice(-50);
+      appendNocChatMessage(role, text);
+    }
+
+    function setNocChatBusy(busy) {
+      nocChatBusy = busy;
+      const panel = document.getElementById('noc-chat-panel');
+      if (panel) panel.setAttribute('aria-busy', busy ? 'true' : 'false');
+      ['noc-chat-send-btn', 'noc-chat-mic-btn'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = busy;
+      });
+      document.querySelectorAll('.noc-chat-chip').forEach((chip) => { chip.disabled = busy; });
+    }
+
+    async function sendNocChatMessage(rawText, source) {
+      const message = String(rawText || '').trim();
+      if (!message || nocChatBusy) return;
+      // Riwayat konteks: maks 8 pesan sebelum pertanyaan ini.
+      const history = nocChatHistory.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+      recordNocChatMessage('user', message);
+      setNocChatBusy(true);
+      setNocChatStatus('AI sedang mengetik…', 'typing');
+      const hudMsg = document.getElementById('ai-hud-msg');
+      if (hudMsg && source === 'voice') hudMsg.textContent = 'Meminta jawaban AI...';
       try {
         const res = await fetch('/api/noc/ai-voice/ask', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text })
+          body: JSON.stringify({
+            message: message,
+            history: history,
+            source: source === 'voice' ? 'voice' : 'chat'
+          })
         });
-        const result = await res.json();
-        if (result.ok && (result.speechText || result.text)) {
-          const toSpeak = result.speechText || result.text;
-          speakNocVoice(toSpeak);
-        } else {
-          speakNocVoice('Maaf, saya tidak dapat menemukan data tersebut saat ini.');
+        let result = null;
+        try { result = await res.json(); } catch (_) { result = null; }
+        if (!res.ok || !result || result.ok === false) {
+          throw new Error((result && result.error) || ('Server menjawab HTTP ' + res.status));
         }
+        const answer = String(result.text || result.speechText || '').trim();
+        if (!answer) throw new Error('Jawaban AI kosong.');
+        recordNocChatMessage('assistant', answer);
+        setNocChatStatus('', '');
+        // Dibacakan hanya bila AI Voice ON (speakNocVoice juga menjaga ini).
+        if (isNocVoiceEnabled) speakNocVoice(result.speechText || answer);
       } catch (e) {
-        console.error('AI voice ask error:', e);
-        speakNocVoice('Gagal menghubungi asisten AI.');
+        console.error('Chat AI ask error:', e);
+        const detail = e && e.message ? ' (' + e.message + ')' : '';
+        appendNocChatMessage('error', 'Maaf, gagal menghubungi asisten AI' + detail + '. Coba lagi sebentar lagi.');
+        setNocChatStatus('Gagal menghubungi asisten AI. Coba lagi.', 'error');
+        if (source === 'voice') speakNocVoice('Maaf, gagal menghubungi asisten AI.');
+      } finally {
+        setNocChatBusy(false);
+        // Sesudah kirim ketik, kembalikan fokus ke input bila hilang
+        // (tombol Kirim sempat nonaktif). Jalur suara tidak merebut
+        // fokus, supaya keyboard TV tidak terbuka sendiri.
+        if (nocChatOpen && source !== 'voice') {
+          const input = document.getElementById('noc-chat-input');
+          const sendBtn = document.getElementById('noc-chat-send-btn');
+          if (input && (document.activeElement === document.body ||
+                        document.activeElement === sendBtn)) {
+            input.focus({ preventScroll: true });
+          }
+        }
       }
     }
+
+    function openNocChat(opts) {
+      const panel = document.getElementById('noc-chat-panel');
+      const fab = document.getElementById('noc-chat-toggle-btn');
+      if (!panel) return;
+      if (!nocChatOpen) {
+        nocChatReturnFocus = document.activeElement;
+        nocChatOpen = true;
+        panel.hidden = false;
+        panel.classList.add('open');
+        if (fab) fab.setAttribute('aria-expanded', 'true');
+        if (!nocChatWelcomeShown) {
+          nocChatWelcomeShown = true;
+          appendNocChatMessage('assistant',
+            'Halo, saya asisten NOC. Tanya kondisi jaringan, PPPoE/voucher, ONT/redaman, atau pilih pertanyaan cepat di atas.');
+        }
+        const box = document.getElementById('noc-chat-messages');
+        if (box) box.scrollTop = box.scrollHeight;
+        updateNocChatVoiceState();
+      }
+      if (!opts || opts.focusInput !== false) {
+        const input = document.getElementById('noc-chat-input');
+        if (input) input.focus({ preventScroll: true });
+      }
+    }
+
+    function closeNocChat() {
+      const panel = document.getElementById('noc-chat-panel');
+      const fab = document.getElementById('noc-chat-toggle-btn');
+      if (!panel || !nocChatOpen) return;
+      nocChatOpen = false;
+      panel.classList.remove('open');
+      panel.hidden = true;
+      if (fab) fab.setAttribute('aria-expanded', 'false');
+      const target = (nocChatReturnFocus && document.contains(nocChatReturnFocus) &&
+                      nocChatReturnFocus !== document.body)
+        ? nocChatReturnFocus : fab;
+      nocChatReturnFocus = null;
+      if (target && target.focus) target.focus({ preventScroll: true });
+    }
+
+    function toggleNocChat(forceState) {
+      const open = typeof forceState === 'boolean' ? forceState : !nocChatOpen;
+      if (open) openNocChat(); else closeNocChat();
+    }
+
+    function nocChatFocusables() {
+      const panel = document.getElementById('noc-chat-panel');
+      if (!panel) return [];
+      // Panel hanya menerima keydown saat terbuka, jadi semua tombol/
+      // input yang tidak nonaktif di dalamnya terlihat & bisa difokus.
+      return Array.from(panel.querySelectorAll('button:not(:disabled), input:not(:disabled)'));
+    }
+
+    function initNocChat() {
+      const form = document.getElementById('noc-chat-form');
+      const input = document.getElementById('noc-chat-input');
+      const panel = document.getElementById('noc-chat-panel');
+      if (!form || !input || !panel) return;
+      updateNocChatVoiceState();
+
+      // Enter (dan tombol Kirim) mengirim; form tidak pernah reload halaman.
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = input.value;
+        if (!String(text || '').trim() || nocChatBusy) return;
+        input.value = '';
+        sendNocChatMessage(text, 'chat');
+      });
+
+      document.querySelectorAll('.noc-chat-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          if (nocChatBusy) return;
+          sendNocChatMessage(chip.getAttribute('data-question') || chip.textContent, 'chat');
+        });
+      });
+
+      // Esc menutup dari mana pun (termasuk saat mengetik); C membuka/
+      // menutup bila tidak sedang mengetik di kolom lain.
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && nocChatOpen) {
+          e.preventDefault();
+          closeNocChat();
+          return;
+        }
+        const t = e.target;
+        const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+                             t.tagName === 'SELECT' || t.isContentEditable);
+        if (!typing && (e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          toggleNocChat();
+        }
+      });
+
+      // Fokus remote/keyboard di dalam panel: Tab berputar, panah
+      // atas/bawah (dan kiri/kanan di tombol) berpindah fokus.
+      panel.addEventListener('keydown', (e) => {
+        const items = nocChatFocusables();
+        if (!items.length) return;
+        const idx = items.indexOf(document.activeElement);
+        const inInput = document.activeElement === input;
+        let next = null;
+        if (e.key === 'Tab') {
+          next = e.shiftKey
+            ? items[(idx <= 0 ? items.length : idx) - 1]
+            : items[(idx + 1) % items.length];
+        } else if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !inInput)) {
+          next = items[(idx + 1) % items.length];
+        } else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !inInput)) {
+          next = items[(idx <= 0 ? items.length : idx) - 1];
+        }
+        if (next) {
+          e.preventDefault();
+          next.focus({ preventScroll: true });
+        }
+      });
+    }
+    document.addEventListener('DOMContentLoaded', initNocChat);
 
     // Web Audio Synthesizer for Outage Alerts
     let audioCtx = null;
@@ -2174,6 +2740,7 @@
       } catch (e) {
         console.error('Failed to init chart:', e);
       }
+      updateAutoSyncLabel();
       loadData();
       startPolling();
 
@@ -2208,17 +2775,11 @@
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
       function tick() {
-        // Label WIB harus benar walau TV/browser di zona waktu lain.
-        const parts = new Intl.DateTimeFormat('en-GB', {
-          timeZone: 'Asia/Jakarta', weekday: 'short',
-          day: '2-digit', month: '2-digit', year: 'numeric',
-          hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
-        }).formatToParts(new Date());
-        const get = (t) => (parts.find(x => x.type === t) || {}).value || '--';
-        clockEl.textContent = `${get('hour')}:${get('minute')}:${get('second')} WIB`;
+        const w = wibParts(new Date());
+        clockEl.textContent = `${w.hour}:${w.minute}:${w.second} WIB`;
         const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-        const dayName = days[dayMap[get('weekday')] ?? 0];
-        dateEl.textContent = `${dayName}, ${Number(get('day'))} ${months[Number(get('month')) - 1] || ''} ${get('year')}`;
+        const dayName = days[dayMap[w.weekday] ?? 0];
+        dateEl.textContent = `${dayName}, ${Number(w.day)} ${months[Number(w.month) - 1] || ''} ${w.year}`;
       }
       tick();
       setInterval(tick, 1000);
@@ -2365,6 +2926,7 @@
     function updatePollInterval() {
       const select = document.getElementById('refresh-interval-select');
       pollIntervalMs = Number(select.value) || 2500;
+      updateAutoSyncLabel();
       startPolling();
     }
 
@@ -2385,10 +2947,19 @@
       latestPppoeInterfacesData = [];
       lastAnnouncerState.downIfaces.clear();
       renderInterfaceTable();
-      const overlay = document.getElementById('loading-overlay');
-      if (overlay) {
-        overlay.style.opacity = '1';
-        overlay.style.pointerEvents = 'auto';
+      if (!hasLoadedData) {
+        const overlay = document.getElementById('loading-overlay');
+        if (overlay) {
+          overlay.style.opacity = '1';
+          overlay.style.pointerEvents = 'auto';
+        }
+      } else {
+        // Data sudah masuk: tetap tampil, cukup penanda MEMUAT di header.
+        const pulseText = document.getElementById('header-pulse-text');
+        const pulse = document.getElementById('header-pulse');
+        if (pulseText) pulseText.textContent = 'MEMUAT';
+        if (pulse) pulse.style.color = 'var(--amber)';
+        hideLoadingOverlay();
       }
       loadData(true);
     }
@@ -2553,7 +3124,16 @@
 
       try {
         const url = `${NOC_API_URL}?routerId=${encodeURIComponent(routerId)}&_t=${now}`;
-        const res = await fetch(url);
+        // Fetch menggantung tidak boleh membekukan wallboard selamanya:
+        // batalkan sesudah 15 detik agar poll berikutnya jalan lagi.
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+        let res;
+        try {
+          res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        } finally {
+          if (abortTimer) clearTimeout(abortTimer);
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         // Respons lama (router sudah diganti / poll lebih baru jalan)
@@ -2561,11 +3141,8 @@
         if (seq !== loadSeq) return;
         if (String(document.getElementById('router-select').value) !== String(routerId)) return;
 
-        const overlay = document.getElementById('loading-overlay');
-        if (overlay) {
-          overlay.style.opacity = '0';
-          overlay.style.pointerEvents = 'none';
-        }
+        hasLoadedData = true;
+        hideLoadingOverlay();
 
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
@@ -2594,6 +3171,7 @@
 
         if (r.temperature !== null && r.temperature !== undefined && !data.offline) {
           document.getElementById('kpi-temp-val').style.fontSize = '';
+          document.getElementById('kpi-temp-unit').style.display = '';
           document.getElementById('kpi-temp-val').textContent = r.temperature;
           document.getElementById('vital-temp').textContent = `${r.temperature} °C`;
           document.getElementById('kpi-temp-val').style.color =
@@ -2601,10 +3179,13 @@
         } else {
           document.getElementById('kpi-temp-val').textContent = 'tidak terbaca';
           document.getElementById('kpi-temp-val').style.fontSize = '13px';
+          // Satuan disembunyikan: "tidak terbaca °C" terlihat seperti nilai.
+          document.getElementById('kpi-temp-unit').style.display = 'none';
           document.getElementById('vital-temp').textContent = 'tidak terbaca';
         }
         if (r.voltage !== null && r.voltage !== undefined && !data.offline) {
           document.getElementById('kpi-volt-val').style.fontSize = '17px';
+          document.getElementById('kpi-volt-unit').style.display = '';
           document.getElementById('kpi-volt-val').textContent = r.voltage;
           document.getElementById('vital-voltage').textContent = `${r.voltage} V`;
         } else {
@@ -2612,6 +3193,7 @@
           // tulis jujur, bukan "--" yang terlihat seperti nilai.
           document.getElementById('kpi-volt-val').textContent = 'tidak terbaca';
           document.getElementById('kpi-volt-val').style.fontSize = '13px';
+          document.getElementById('kpi-volt-unit').style.display = 'none';
           document.getElementById('vital-voltage').textContent = 'tidak terbaca';
         }
 
@@ -2845,7 +3427,7 @@
             chartHistory.tx.push(pt.txMbps);
           });
         } else if (rateKnown) {
-          chartHistory.labels.push(new Date().toTimeString().slice(0, 8));
+          chartHistory.labels.push(wibTimeLabel(new Date()));
           chartHistory.rx.push(Number(currentRxMbps.toFixed(2)));
           chartHistory.tx.push(Number(currentTxMbps.toFixed(2)));
         }
@@ -2952,6 +3534,11 @@
             // tetapi "Redaman OK" polos mengklaim semua modem aman.
             opticalAlert.textContent = `Redaman terbaca OK • ${acs.rxUnknown} RX belum terbaca`;
             opticalAlert.style.color = 'var(--amber)';
+          } else if (acs.partial) {
+            // Sebagian server ACS offline: modem di server itu belum
+            // masuk hitungan, jadi redaman belum bisa diklaim OK semua.
+            opticalAlert.textContent = 'Redaman sebagian belum terbaca (ACS offline)';
+            opticalAlert.style.color = 'var(--amber)';
           } else {
             opticalAlert.textContent = 'Redaman OK';
             opticalAlert.style.color = 'var(--emerald)';
@@ -3042,10 +3629,7 @@
           }
           tickerMsg.innerHTML = tickerItems.join(' &nbsp;•&nbsp; ');
         }
-        const tickerTime = document.getElementById('noc-ticker-time');
-        if (tickerTime) {
-          tickerTime.innerHTML = `<i class="bi bi-arrow-repeat spin-slow"></i> AUTO-SYNC: ${(pollIntervalMs / 1000).toFixed(1)}s`;
-        }
+        updateAutoSyncLabel();
 
         // Announcer suara: kunci alarm per router + interface.
         if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {
@@ -3084,9 +3668,9 @@
             lastAnnouncerState.lastBlockedCount = blockedCount;
           }
 
-          const curDate = new Date();
-          if (curDate.getMinutes() === 0 && curDate.getHours() !== lastAnnouncerState.lastBriefingHour) {
-            lastAnnouncerState.lastBriefingHour = curDate.getHours();
+          const wibNow = wibParts(new Date());
+          if (Number(wibNow.minute) === 0 && Number(wibNow.hour) !== lastAnnouncerState.lastBriefingHour) {
+            lastAnnouncerState.lastBriefingHour = Number(wibNow.hour);
             const parts = [];
             if (wan && wan.rateKnown) {
               const wanRx = formatSpeed(wan.rxBps);
@@ -3099,7 +3683,7 @@
               parts.push(`${hotspot.activeSessions} sesi voucher aktif`);
             }
             if (parts.length) {
-              speakNocVoice(`Laporan berkala jam ${curDate.getHours()}: ${parts.join(', ')}.`);
+              speakNocVoice(`Laporan berkala jam ${Number(wibNow.hour)} WIB: ${parts.join(', ')}.`);
             }
           }
         }
@@ -3108,11 +3692,7 @@
         console.error('NOC Load Error:', err);
         document.getElementById('header-pulse-text').textContent = 'DISCONNECTED';
         document.getElementById('header-pulse').style.color = 'var(--rose)';
-        const overlay = document.getElementById('loading-overlay');
-        if (overlay) {
-          overlay.style.opacity = '0';
-          overlay.style.pointerEvents = 'none';
-        }
+        hideLoadingOverlay();
       } finally {
         if (seq === loadSeq) loadInFlight = false;
       }

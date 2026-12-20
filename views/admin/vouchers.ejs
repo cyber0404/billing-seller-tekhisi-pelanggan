@@ -148,7 +148,7 @@
             <tr>
               <th>ID</th>
               <th><%= t('admin.vouchers.table.router', 'Router') %></th>
-              <th>Profile</th>
+              <th>Profil</th>
               <th>Qty</th>
               <th><%= t('admin.vouchers.table.used', 'Terpakai') %></th>
               <th>Status</th>
@@ -176,7 +176,7 @@
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
-            <tr><th><%= t('admin.vouchers.detail.code', 'Kode') %></th><th><%= t('admin.vouchers.detail.password', 'Password') %></th><th>Status</th><th><%= t('admin.vouchers.detail.used_at', 'Terpakai') %></th><th><%= t('admin.vouchers.detail.last_seen', 'Last Seen') %></th></tr>
+            <tr><th><%= t('admin.vouchers.detail.code', 'Kode') %></th><th><%= t('admin.vouchers.detail.password', 'Password') %></th><th>Status</th><th><%= t('admin.vouchers.detail.used_at', 'Terpakai') %></th><th><%= t('admin.vouchers.detail.last_seen', 'Terakhir Terlihat') %></th></tr>
           </thead>
           <tbody id="batchDetailList">
             <tr><td colspan="5" class="text-center text-muted"><%= t('common.loading_short', 'Memuat...') %></td></tr>
@@ -401,9 +401,11 @@
     sel.insertAdjacentHTML('beforeend', '<option value="">-- Pilih Profile --</option>');
     for (const x of filtered) {
       const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
-      sel.insertAdjacentHTML('beforeend', `<option value="${x.raw.name}">${label}</option>`);
+      sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
     }
-    document.getElementById('profileHint').innerText = '';
+    document.getElementById('profileHint').innerText = (routerId === 'all')
+      ? 'Filter Semua Router: profile yang tampil dari router Voucher bawaan, dan batch baru dibuat di router Voucher tersebut. Pilih router tertentu di atas untuk membuat batch di router lain.'
+      : '';
   }
 
   (function initPrintStyle() {
@@ -478,24 +480,29 @@
     const batches = Array.isArray(data) ? data : (Array.isArray(data.rows) ? data.rows : []);
     const list = document.getElementById('batches-list');
     const hint = document.getElementById('batchFilterHint');
+    const batchesFiltered = Number(data.batchesFiltered ?? batches.length);
+    const vouchersFiltered = Number(data.vouchersFiltered ?? batches.reduce((a, b) => a + Number(b.vouchers_count || 0), 0));
+    const usedFiltered = Number(data.usedFiltered ?? batches.reduce((a, b) => a + Number(b.used_count || 0), 0));
     if (hint) {
-      const batchesAll = Number(data.batchesAll ?? batches.length);
-      const vouchersAll = Number(data.vouchersAll ?? 0);
-      if (routerId !== 'all' && batchesAll > batches.length) {
-        hint.innerHTML = 'Filter router ini menampilkan ' + batches.length + ' dari ' + batchesAll +
-          ' batch (' + vouchersAll + ' voucher) keseluruhan. ' +
-          '<a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>';
-      } else if (batchesAll > 0) {
-        hint.textContent = 'Menampilkan ' + batches.length + ' batch • ' +
-          batches.reduce((a, b) => a + Number(b.vouchers_count || 0), 0) + ' voucher'
-          + (routerId === 'all' ? ' dari semua router.' : ' untuk router terpilih (termasuk batch lama tanpa router tercatat).');
+      const batchesAll = Number(data.batchesAll ?? batchesFiltered);
+      const vouchersAll = Number(data.vouchersAll ?? vouchersFiltered);
+      const scope = routerId === 'all' ? 'dari semua router' : 'untuk router terpilih (termasuk batch lama tanpa router tercatat)';
+      if (batchesAll > 0) {
+        let txt = 'Menampilkan ' + batches.length + ' dari ' + batchesFiltered + ' batch • ' +
+          vouchersFiltered + ' voucher ' + scope + '.';
+        if (routerId !== 'all' && batchesAll > batchesFiltered) {
+          txt += ' Keseluruhan ' + batchesAll + ' batch (' + vouchersAll + ' voucher).';
+        }
+        if (data.truncated) txt += ' Daftar dibatasi 200 batch terbaru; kartu statistik tetap menghitung semua batch sesuai filter.';
+        hint.innerHTML = esc(txt) + (routerId !== 'all' && batchesAll > batchesFiltered
+          ? ' <a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>' : '');
       } else {
         hint.textContent = '';
       }
     }
     if (!Array.isArray(batches) || batches.length === 0) {
       list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' + I18N.noBatches + '</td></tr>';
-      updateStats([]);
+      updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered });
       return;
     }
     list.innerHTML = batches.map(b => {
@@ -528,7 +535,7 @@
         </tr>
       `;
     }).join('');
-    updateStats(batches);
+    updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered });
   }
 
   async function saveVoucherTemplate() {
@@ -559,10 +566,12 @@
     reloadBatches();
   }
 
-  function updateStats(batches) {
-    const totalBatches = batches.length;
-    const totalV = batches.reduce((a, b) => a + (Number(b.vouchers_count || 0)), 0);
-    const used = batches.reduce((a, b) => a + (Number(b.used_count || 0)), 0);
+  function updateStats(batches, totals) {
+    // Kartu statistik = total sesuai filter dari server, bukan hanya
+    // baris yang tampil (daftar dibatasi 200 batch terbaru).
+    const totalBatches = Number(totals?.batchesFiltered ?? batches.length);
+    const totalV = Number(totals?.vouchersFiltered ?? batches.reduce((a, b) => a + (Number(b.vouchers_count || 0)), 0));
+    const used = Number(totals?.usedFiltered ?? batches.reduce((a, b) => a + (Number(b.used_count || 0)), 0));
     const unused = Math.max(0, totalV - used);
     document.getElementById('stat-batches').innerText = totalBatches;
     document.getElementById('stat-vouchers').innerText = totalV;
@@ -579,12 +588,15 @@
     document.getElementById('batchDetailTitle').innerText = `${I18N.detailTitlePrefix} #${data.batch.id}`;
     const meta = document.getElementById('batchDetailMeta');
     meta.innerHTML = '';
-    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-hdd-network"></i> <b>${data.batch.router_name || I18N.defaultRouterName}</b></span>`);
-    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-ticket"></i> <b>${data.batch.profile_name}</b></span>`);
-    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${data.batch.validity_label || data.batch.validity || '-'}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-hdd-network"></i> <b>${esc(data.batch.router_name || 'Router tidak tercatat')}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-ticket"></i> <b>${esc(data.batch.profile_name || '-')}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${esc(data.batch.validity_label || data.batch.validity || '-')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-cash-coin"></i> <b>Rp ${Number(data.batch.price||0).toLocaleString('id-ID')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-collection"></i> <b>${data.batch.qty_created || 0}/${data.batch.qty_total || 0}</b></span>`);
 
+    if (data.truncated) {
+      meta.insertAdjacentHTML('beforeend', `<span class="pill">Menampilkan ${Array.isArray(data.vouchers) ? data.vouchers.length : 0} dari ${Number(data.vouchersTotal || 0)} voucher (dibatasi)</span>`);
+    }
     const list = document.getElementById('batchDetailList');
     const items = Array.isArray(data.vouchers) ? data.vouchers : [];
     if (items.length === 0) {
@@ -600,11 +612,11 @@
       const stClass = st === 'used' ? 's' : (st === 'created' ? 'w' : (st === 'missing' ? 'd' : 'w'));
       return `
         <tr>
-          <td class="mono">${v.code}</td>
-          <td class="mono">${v.password}</td>
-          <td><span class="badge ${stClass}">${st}</span></td>
-          <td>${usedAt}</td>
-          <td><div class="hint">${seenAt}</div><div class="hint">${seen}</div></td>
+          <td class="mono">${esc(v.code)}</td>
+          <td class="mono">${esc(v.password)}</td>
+          <td><span class="badge ${stClass}">${esc(st)}</span></td>
+          <td>${esc(usedAt)}</td>
+          <td><div class="hint">${esc(seenAt)}</div><div class="hint">${esc(seen)}</div></td>
         </tr>
       `;
     }).join('');
@@ -619,7 +631,11 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || I18N.syncFailed);
       await reloadBatches();
-      alert(`${I18N.syncDonePrefix} ${data.usedNew || 0}, ${I18N.syncDoneMiddle} ${data.missing || 0}`);
+      let msg = `${I18N.syncDonePrefix} ${data.usedNew || 0}, ${I18N.syncDoneMiddle} ${data.missing || 0}`;
+      if (data.profileMismatch) msg += `, profile beda/suspended dibiarkan ${data.profileMismatch}`;
+      if (data.disabled) msg += `, disabled dibiarkan ${data.disabled}`;
+      if (data.duplicates) msg += `, kode ganda dilewati ${data.duplicates}`;
+      alert(msg);
     } catch (e) {
       alert(e.message);
     }

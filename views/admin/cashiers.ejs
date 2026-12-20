@@ -47,7 +47,6 @@
             <tr>
               <th><%= t('admin.cashiers.table.name', 'Nama') %></th>
               <th><%= t('admin.cashiers.table.username', 'Username') %></th>
-              <th><%= t('admin.cashiers.table.password', 'Password') %></th>
               <th><%= t('admin.cashiers.table.phone', 'No. HP') %></th>
               <th><%= t('admin.cashiers.table.status', 'Status') %></th>
               <th><%= t('admin.cashiers.table.actions', 'Aksi') %></th>
@@ -55,13 +54,12 @@
           </thead>
           <tbody>
             <% if (cashiers.length === 0) { %>
-              <tr><td colspan="6" class="text-center text-muted" style="padding:20px"><%= t('admin.cashiers.empty', 'Belum ada data kasir.') %></td></tr>
+              <tr><td colspan="5" class="text-center text-muted" style="padding:20px"><%= t('admin.cashiers.empty', 'Belum ada data kasir.') %></td></tr>
             <% } else { %>
               <% cashiers.forEach(c => { %>
                 <tr>
                   <td><strong><%= c.name %></strong></td>
                   <td><code><%= c.username %></code></td>
-                  <td><span class="text-muted">••••••</span></td>
                   <td><%= c.phone || '-' %></td>
                   <td>
                     <span class="badge <%= c.is_active ? 'bs' : 'bd' %>">

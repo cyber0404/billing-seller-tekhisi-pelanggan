@@ -205,16 +205,29 @@
         const sync = Array.isArray(data.sync) ? data.sync : [];
         const failed = sync.filter(x => x && x.ok === false);
         const changed = sync.reduce((a, x) => a + Number(x.inserted || 0) + Number(x.updated || 0), 0);
+        const staleNames = sync.flatMap(x => Array.isArray(x.staleNames) ? x.staleNames : []);
+        const emptySync = sync.length > 0 && sync.every(x => x && x.empty);
+        const parts = [];
         if (failed.length) {
-          statusEl.innerHTML = '<span style="color:var(--warning,#f59e0b)">Sinkron MikroTik belum berhasil (' +
+          parts.push('<span style="color:var(--warning,#f59e0b)">Sinkron MikroTik belum berhasil (' +
             esc(failed.map(x => x.error || 'tidak terhubung').join('; ')) +
-            ') — daftar di bawah dari data tersimpan, bisa jadi belum terbaru.</span>';
+            ') — daftar di bawah dari data tersimpan, bisa jadi belum terbaru.</span>');
+        } else if (sync.length === 0) {
+          parts.push('<span style="color:var(--warning,#f59e0b)">Belum ada router voucher yang bisa disinkronkan — daftar di bawah dari data tersimpan.</span>');
+        } else if (emptySync) {
+          parts.push('<span style="color:var(--warning,#f59e0b)">MikroTik terbaca tetapi tidak ada profile hotspot — data paket tersimpan tidak diubah.</span>');
         } else if (changed > 0) {
-          statusEl.innerHTML = '<span style="color:var(--success)">Tersinkron dari profile MikroTik: ' +
-            changed + ' paket ditambah/dikoreksi. Paket baru berstatus Nonaktif sampai diaktifkan admin.</span>';
+          parts.push('<span style="color:var(--success)">Tersinkron dari profile MikroTik: ' +
+            changed + ' paket ditambah/dikoreksi. Paket baru berstatus Nonaktif sampai diaktifkan admin; voucher yang sudah terjual tidak diubah.</span>');
         } else {
-          statusEl.textContent = 'Harga & durasi tersinkron dengan profile MikroTik.';
+          parts.push('Harga & durasi tersinkron dengan profile MikroTik.');
         }
+        if (staleNames.length) {
+          parts.push('<span style="color:var(--warning,#f59e0b)">Profile tidak ditemukan lagi di MikroTik: ' +
+            esc(staleNames.join(', ')) +
+            ' — paketnya tidak dihapus dan statusnya tidak diubah otomatis; periksa lalu nonaktifkan/hapus manual bila memang sudah tidak dipakai.</span>');
+        }
+        statusEl.innerHTML = parts.join(' ');
       }
 
       if (currentPackages.length === 0) {
@@ -229,7 +242,7 @@
         return `
           <tr>
             <td>${esc(routerName)}</td>
-            <td class="fw6">${esc(p.profile_name || '-')}</td>
+            <td class="fw6">${esc(p.profile_name || '-')}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
             <td class="fw6" style="color:var(--success)">Rp ${Number(p.price || 0).toLocaleString('id-ID')}</td>
             <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span></td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>

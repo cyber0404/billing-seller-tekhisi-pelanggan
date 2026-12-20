@@ -59,7 +59,6 @@
             <tr>
               <th>Nama</th>
               <th>Username</th>
-              <th>Password</th>
               <th>No. HP</th>
               <th>Area Tugas</th>
               <th>Status</th>
@@ -69,13 +68,12 @@
           </thead>
           <tbody>
             <% if (!collectors || collectors.length === 0) { %>
-              <tr><td colspan="8" class="text-center text-muted" style="padding:20px">Belum ada data kolektor.</td></tr>
+              <tr><td colspan="7" class="text-center text-muted" style="padding:20px">Belum ada data kolektor.</td></tr>
             <% } else { %>
               <% collectors.forEach(c => { %>
                 <tr data-mode="<%= c.auto_approve ? 'direct' : 'approval' %>" data-status="<%= c.is_active ? 'active' : 'inactive' %>">
                   <td><strong><%= c.name %></strong></td>
                   <td><code><%= c.username %></code></td>
-                  <td><span class="text-muted">••••••</span></td>
                   <td><%= c.phone || '-' %></td>
                   <td><span class="badge" style="background:rgba(99,102,241,0.15);color:#818cf8"><%= c.area ? c.area : 'Semua Area (bebas)' %></span></td>
                   <td>

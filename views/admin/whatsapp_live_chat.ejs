@@ -41,10 +41,18 @@
     .chat-input-area { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: center; background: var(--bg); }
     .chat-input-area textarea { flex: 1; height: 46px; border-radius: 8px; resize: none; padding: 10px 12px; font-size: 13px; line-height: 1.3; }
 
+    .chat-user-item { min-height: 56px; }
     @media (max-width: 768px) {
-      .chat-layout { grid-template-columns: 1fr; height: auto; }
-      .chat-inbox { height: 350px; }
-      .chat-main { height: 480px; }
+      .chat-layout { grid-template-columns: minmax(0,1fr); height: auto; }
+      .chat-inbox { height: 350px; min-width: 0; }
+      .chat-main { height: 480px; min-width: 0; }
+      .chat-main-header { flex-wrap: wrap; gap: 4px 10px; padding: 12px 14px; }
+      .chat-messages { padding: 12px; }
+      .msg-bubble { max-width: 88%; overflow-wrap: anywhere; }
+      .chat-input-area { padding: 10px; gap: 8px; }
+      .chat-input-area textarea { min-width: 0; min-height: 46px; }
+      .chat-input-area .btn { min-height: 46px; flex: 0 0 auto; }
+      .chat-inbox-header { flex-wrap: wrap; gap: 8px; }
     }
   </style>
 </head>
@@ -78,7 +86,7 @@
           <span><i class="bi bi-inbox-fill"></i> Percakapan</span>
           <div style="display:flex;gap:6px">
             <button class="btn btn-p btn-sm" onclick="openNewChatModal()" title="Mulai Chat Baru"><i class="bi bi-plus-lg"></i> Chat Baru</button>
-            <button class="btn btn-g btn-sm" onclick="loadConversations()" title="Refresh Chat"><i class="bi bi-arrow-clockwise"></i></button>
+            <button class="btn btn-g btn-sm" onclick="loadConversations()" title="Muat Ulang Chat"><i class="bi bi-arrow-clockwise"></i></button>
           </div>
         </div>
         <div class="chat-inbox-search">
@@ -101,7 +109,7 @@
         <div class="chat-messages" id="chatMessages">
           <div style="margin:auto;text-align:center;color:var(--muted)">
             <i class="bi bi-chat-text" style="font-size:48px;display:block;margin-bottom:10px;"></i>
-            Pilih pelanggan dari daftar di sebelah kiri atau klik <strong>+ Chat Baru</strong> untuk membalas/mengirim WhatsApp.
+            Pilih pelanggan dari daftar percakapan atau klik <strong>+ Chat Baru</strong> untuk membalas/mengirim WhatsApp.
           </div>
         </div>
 
@@ -132,7 +140,7 @@
           <% if (typeof customers !== 'undefined' && customers) { %>
             <% customers.forEach(c => { %>
               <% if (c.phone) { %>
-                <option value="<%= c.phone %>"><%= c.name %> (<%= c.phone %>) - <%= c.area || 'Area Default' %></option>
+                <option value="<%= c.phone %>"><%= c.name %> (<%= c.phone %>) - <%= c.area || 'Area Bawaan' %></option>
               <% } %>
             <% }) %>
           <% } %>
@@ -182,7 +190,7 @@ function renderUserList(list) {
   }
 
   container.innerHTML = list.map(c => {
-    const name = c.customer_name || c.phone;
+    const name = String(c.customer_name || c.phone || '').trim().replace(/^["'\u201c](.*)["'\u201d]$/, '$1');
     const initial = name.charAt(0).toUpperCase();
     const isActive = c.phone === activePhone ? 'active' : '';
     const dateStr = c.created_at ? new Date(c.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -345,7 +353,7 @@ async function sendChatMessage(e) {
       alert('Gagal mengirim pesan WA: ' + errDetail);
     }
   } catch (err) {
-    alert('Gagal membuat request: ' + err.message);
+    alert('Gagal mengirim permintaan: ' + err.message);
   } finally {
     sendBtn.disabled = false;
   }

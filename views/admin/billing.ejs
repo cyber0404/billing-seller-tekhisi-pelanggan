@@ -36,19 +36,24 @@
     </div>
     <% } %>
 
-    <!-- Summary Cards -->
+    <!-- Summary Cards: cakupan sama dengan filter bulan/tahun di bawah;
+         filter status/pencarian hanya menyaring daftar, bukan ringkasan. -->
+    <% const _scope = (filterMonth ? 'periode terpilih' : 'semua bulan') + ' ' + filterYear;
+       const _pctFmt = (v) => (Math.round(Number(v || 0) * 10) / 10).toString().replace('.', ',');
+       const _pctNom = Number(summary.collectionPercent ?? (Number(summary.total.total || 0) > 0 ? Math.round(Number(summary.paid.total || 0) / Number(summary.total.total) * 1000) / 10 : 0));
+       const _pctCnt = Number(summary.collectionCountPercent ?? (Number(summary.total.count || 0) > 0 ? Math.round(Number(summary.paid.count || 0) / Number(summary.total.count) * 1000) / 10 : 0)); %>
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
-      <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %> • <%= filterMonth ? 'periode terpilih' : 'semua bulan' %> <%= filterYear %> (jumlah tagihan, bisa beda dari jumlah pelanggan aktif)</div></div>
-      <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= summary.paid.count||0 %></div><div class="sc-sub">Rp <%= (summary.paid.total||0).toLocaleString('id-ID') %></div></div>
-      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %></div></div>
-      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= Number(summary.total.total||0)>0 ? Math.round((Number(summary.paid.total||0)/Number(summary.total.total||0))*100) : 0 %>%</div><div class="sc-sub"><%= filterMonth ? 'Periode terpilih' : 'Semua bulan' %> <%= filterYear %> • <%= summary.paid.count||0 %>/<%= summary.total.count||0 %> tagihan = <%= Number(summary.total.count||0)>0 ? Math.round((Number(summary.paid.count||0)/Number(summary.total.count||0))*100) : 0 %>% jumlah</div></div>
+      <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %> • <%= _scope %> (jumlah tagihan, bisa beda dari jumlah pelanggan aktif)<% if (summary.other && Number(summary.other.count || 0) > 0) { %> • status lain <%= summary.other.count %> tagihan (Rp <%= Number(summary.other.total || 0).toLocaleString('id-ID') %>)<% } %></div></div>
+      <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= summary.paid.count||0 %></div><div class="sc-sub">Rp <%= (summary.paid.total||0).toLocaleString('id-ID') %> • <%= _scope %></div></div>
+      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %> • piutang <%= _scope %> (bukan semua periode)</div></div>
+      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= _pctFmt(_pctNom) %>%</div><div class="sc-sub"><%= _scope %> • <%= summary.paid.count||0 %>/<%= summary.total.count||0 %> tagihan = <%= _pctFmt(_pctCnt) %>% jumlah</div></div>
     </div>
 
     <!-- Filter -->
     <form method="GET" action="/admin/billing" class="filter-bar">
       <div class="sinput" style="max-width:260px">
         <i class="bi bi-search"></i>
-        <input class="fc" name="search" placeholder="<%= t('admin.billing.search_placeholder', 'Cari nama / telepon...') %>" value="<%= search %>">
+        <input class="fc" id="billing-search" type="search" name="search" placeholder="<%= t('admin.billing.search_placeholder', 'Cari nama / telepon...') %>" value="<%= search %>" aria-label="Cari tagihan">
       </div>
       <select class="fs" name="month" style="width:130px">
         <option value=""><%= t('admin.billing.all_months', 'Semua Bulan') %></option>
@@ -69,9 +74,10 @@
         <option value="unpaid" <%= filterStatus==='unpaid'?'selected':'' %>><%= t('admin.billing.unpaid', 'Belum Bayar') %></option>
         <option value="paid" <%= filterStatus==='paid'?'selected':'' %>><%= t('admin.billing.paid', 'Sudah Bayar') %></option>
       </select>
-      <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-funnel"></i> <%= t('common.filter', 'Filter') %></button>
+      <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-search"></i> Cari / Filter</button>
       <a href="/admin/billing" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Reset') %></a>
     </form>
+    <div style="font-size:11px;color:var(--muted);margin:-8px 0 14px">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari / Filter</b>/Enter untuk mencari ke semua tagihan.</div>
 
     <!-- Print Header (Only visible on paper print) -->
     <div class="print-only" style="margin-bottom:14px;border-bottom:2px solid #0f172a;padding-bottom:10px">
@@ -116,7 +122,7 @@
               <th><%= t('admin.billing.table.actions', 'Aksi') %></th>
             </tr>
           </thead>
-          <tbody data-gobes-pager="tagihan">
+          <tbody data-gobes-pager="tagihan" data-gobes-pager-search="#billing-search">
           <% if (invoices.length===0) { %>
             <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.billing.empty', 'Tidak ada tagihan. Generate tagihan bulanan terlebih dahulu.') %></td></tr>
           <% } %>
@@ -318,7 +324,7 @@ const MONTHS = (LANG === "en")
 function escHtml(s){return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 const I18N = {
   customerPrefix: "<%= t('admin.billing.js.customer_prefix', 'Pelanggan:') %>",
-  loadingOther: "<%= t('admin.billing.loading_other_invoices', 'Loading tagihan lainnya...') %>",
+  loadingOther: "<%= t('admin.billing.loading_other_invoices', 'Memuat tagihan lainnya...') %>",
   periodPrefix: "<%= t('admin.billing.table.period', 'Periode') %>",
   packageFallback: "<%= t('admin.billing.js.package_fallback', 'Internet') %>",
   confirmUnisolate: "<%= t('admin.billing.confirm.unisolate_without_payment', 'Buka isolir pelanggan ini tanpa bayar?') %>",
@@ -493,7 +499,7 @@ async function sendInvoicePdfWa(invoiceId, btn) {
       alert('❌ ' + data.message);
     }
   } catch (err) {
-    alert('❌ Error: ' + err.message);
+    alert('❌ Galat: ' + err.message);
   } finally {
     btn.disabled = false;
     btn.innerHTML = oldHtml;

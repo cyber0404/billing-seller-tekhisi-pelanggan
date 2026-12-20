@@ -310,7 +310,7 @@
           <div class="row g-3">
             <div class="col-md-4">
               <div style="background:var(--bg3); padding:12px; border-radius:8px; border:1px solid var(--border);">
-                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:var(--muted);"><i class="bi bi-hdd-rack"></i> Profil & Parameter Connection</div>
+                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:var(--muted);"><i class="bi bi-hdd-rack"></i> Profil & Parameter Koneksi</div>
                 <div class="mb-1">Profil SNMP: <strong id="oid-profile-name" style="color:#38bdf8;">-</strong></div>
                 <div class="mb-1">Host OLT: <strong id="oid-host">-</strong></div>
                 <div class="mb-1">Port SNMP: <strong id="oid-port">161</strong></div>
@@ -350,7 +350,7 @@
               <thead>
                 <tr>
                   <th>SLOT</th>
-                  <th>TYPE</th>
+                  <th>TIPE</th>
                   <th>STATUS</th>
                   <th>PORTS</th>
                   <th>SERIAL</th>
@@ -377,8 +377,8 @@
               <thead>
                 <tr>
                   <th>PORT/INDEX</th>
-                  <th>SN / SERIAL NUMBER</th>
-                  <th>TYPE</th>
+                  <th>SN / NOMOR SERI</th>
+                  <th>TIPE</th>
                   <th>AKSI</th>
                 </tr>
               </thead>
@@ -405,7 +405,7 @@
           <div class="d-flex align-items-center gap-3">
             <h6 class="mb-0 fw-bold"><i class="bi bi-list-check me-2"></i> <%= t('admin.olts.onu_list_title', 'Daftar Perangkat ONU Terdaftar') %></h6>
             <div id="search-container" style="display:none;">
-              <input type="search" id="onu-search" class="fc fc-sm" placeholder="<%= t('admin.olts.search_placeholder', 'Cari ID / SN / nama...') %>" aria-label="Cari ONU" style="width: 250px; padding: 4px 12px; font-size: 12px;">
+              <input type="search" id="onu-search" class="fc fc-sm" placeholder="<%= t('admin.olts.search_placeholder', 'Cari ID / SN / nama...') %>" aria-label="Cari ONU" style="width: 250px; max-width: 100%; min-height: 40px; padding: 4px 12px; font-size: 12px;">
             </div>
           </div>
           <div class="text-muted small"><%= t('admin.olts.last_update', 'Update Terakhir') %>: <span id="last-update">-</span> <span id="data-age"></span></div>
@@ -418,7 +418,7 @@
                 <th><%= t('admin.olts.table.no', 'No') %></th>
                 <th><%= t('admin.olts.table.id', 'Id') %></th>
                 <th>Nama ONU / Pelanggan</th>
-                <th><%= t('admin.olts.table.serial', 'Serial Number') %></th>
+                <th><%= t('admin.olts.table.serial', 'Nomor Seri') %></th>
                 <th><%= t('admin.olts.table.status', 'Status') %></th>
                 <th><%= t('admin.olts.table.tx', 'TxPower') %></th>
                 <th><%= t('admin.olts.table.rx', 'RxPower') %></th>
@@ -861,9 +861,9 @@ async function loadOltDashboard(id, forceRefresh) {
 
     if (stats.is_all && stats.olts_summary && stats.olts_summary.length > 0) {
       oidInfoBox.style.display = 'block';
-      oidBrandBadge.innerText = 'MULTI OLT';
+      oidBrandBadge.innerText = 'BANYAK OLT';
       oidProfileName.innerText = 'Semua OLT (' + stats.olts_summary.length + ' Perangkat)';
-      oidHost.innerText = 'Multi-Host';
+      oidHost.innerText = 'Banyak Host';
       oidPort.innerText = '161';
       oidCommunity.innerText = '••••••';
 
@@ -875,7 +875,7 @@ async function loadOltDashboard(id, forceRefresh) {
           <tr style="border-top:2px solid var(--border); background:var(--bg3);">
             <td colspan="2" style="color:#38bdf8; font-weight:bold; padding-top:8px;">OLT #${idx+1}: ${escHtml(oSummary.name)} (${escHtml(oSummary.host)}) - Brand: ${escHtml(brand)} [${escHtml(oSummary.status)}]</td>
           </tr>
-          <tr><td>Profil SNMP Aktif</td><td><code>${escHtml(prof ? prof.name : (oSummary.error || 'Pending/No Match'))}</code></td></tr>
+          <tr><td>Profil SNMP Aktif</td><td><code>${escHtml(prof ? prof.name : (oSummary.error || 'Menunggu / Tidak Cocok'))}</code></td></tr>
           <tr><td>OID Status Table</td><td><code>${escHtml(prof ? prof.status_table : '-')}</code></td></tr>
           <tr><td>OID Name Table</td><td><code>${escHtml(prof ? prof.name_table : '-')}</code></td></tr>
           <tr><td>OID Serial Table</td><td><code>${escHtml(prof ? prof.sn_table : '-')}</code></td></tr>
@@ -891,7 +891,7 @@ async function loadOltDashboard(id, forceRefresh) {
       const cfg = stats.snmpConfig || {};
 
       oidBrandBadge.innerText = (stats.detected_brand || cfg.brand || stats.brand || 'HIOSO').toUpperCase();
-      oidProfileName.innerText = prof.name || 'Custom SNMP';
+      oidProfileName.innerText = prof.name || 'SNMP Khusus';
       oidHost.innerText = cfg.host || stats.host || '-';
       oidPort.innerText = cfg.port || '161';
       oidCommunity.innerText = '••••••';
@@ -1204,7 +1204,7 @@ async function testExistingOlt(id) {
     const data = await readJsonSafe(res);
     alert((data.success ? '✅ ' : '⚠️ ') + (data.message || 'Hasil tes koneksi selesai.'));
   } catch (e) {
-    alert('❌ Error: ' + e.message);
+    alert('❌ Galat: ' + e.message);
   } finally {
     if (overlay) overlay.style.display = 'none';
   }

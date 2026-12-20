@@ -115,7 +115,7 @@
                 <%}else{%><span class="badge bs"><%= t('admin.tickets.status.resolved', 'Selesai') %></span><%}%>
               </td>
               <td>
-                <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Update Status') %>"
+                <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Ubah Status') %>"
                   data-id="<%= ticket.id %>"
                   data-status="<%= ticket.status %>"
                   data-message="<%= ticket.message %>"
@@ -193,7 +193,7 @@
         <div class="fg">
           <label class="fl">Status Awal</label>
           <select class="fs" name="status">
-            <option value="open">Belum Ditangani (Open)</option>
+            <option value="open">Belum Ditangani</option>
             <option value="in_progress">Sedang Dikerjakan (In Progress)</option>
           </select>
         </div>
@@ -231,7 +231,7 @@
           <textarea class="fc" id="upNotes" rows="3" readonly style="background:#f8f9fa"></textarea>
         </div>
         <div class="fg">
-          <label class="fl"><%= t('admin.tickets.actions.update_status', 'Update Status') %></label>
+          <label class="fl"><%= t('admin.tickets.actions.update_status', 'Ubah Status') %></label>
           <select class="fs" name="status" id="upStatus">
             <option value="open"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></option>
             <option value="in_progress"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>

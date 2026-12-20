@@ -22,7 +22,23 @@
     html[data-theme="light"] .mtab:hover { color: #0f172a !important; background: #f1f5f9 !important; }
     html[data-theme="light"] .mtab.active { color: #ffffff !important; background: #4f46e5 !important; border-color: #4f46e5 !important; }
 
-    .settings-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; }
+    .settings-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 18px; }
+    .settings-form-grid > .card { min-width: 0; margin-bottom: 0; }
+    .settings-form-grid .card-bd, .settings-form-grid .fg { min-width: 0; }
+    .settings-form-grid .fc, .settings-form-grid .fs { max-width: 100%; min-width: 0; }
+    .settings-form-grid .fl { overflow-wrap: anywhere; }
+    .radius-card-hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .radius-card-hd h6 { min-width: 0; overflow-wrap: anywhere; }
+    .script-ip-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .script-ip-row .fc { flex: 1 1 140px; min-width: 0; }
+    .tbl-wrap { max-width: 100%; }
+    .dtbl td { overflow-wrap: anywhere; }
+    .mo .mb { width: min(560px, calc(100vw - 20px)); max-width: calc(100vw - 20px); box-sizing: border-box; }
+    @media (max-width: 1200px) {
+      /* Kartu pengaturan sempit (sidebar + grid): IP pool awal/akhir
+         bertumpuk agar alamat IP tidak terpotong. */
+      .settings-form-grid .form-row { grid-template-columns: 1fr; }
+    }
 
     /* Mobile Responsive Optimizations */
     @media (max-width: 768px) {
@@ -84,8 +100,15 @@
     }
     @media (max-width: 480px) {
       .stat-grid {
-        grid-template-columns: 1fr !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
       }
+      .sc { padding: 12px !important; min-width: 0; }
+      .sc-label { flex-wrap: wrap; }
+      .sc-val { font-size: 20px; overflow-wrap: anywhere; }
+      .sc-sub { overflow-wrap: anywhere; }
+      .page { padding: 12px !important; }
+      .card-bd { padding: 14px; }
       .topbar .tb-title span {
         max-width: 140px;
       }
@@ -137,9 +160,9 @@
         </div>
         <div class="sc-val">
           <% if (radiusStatus.running) { %>
-            <span class="badge bs"><i class="bi bi-play-circle-fill"></i> Running</span>
+            <span class="badge bs"><i class="bi bi-play-circle-fill"></i> Berjalan</span>
           <% } else { %>
-            <span class="badge bd"><i class="bi bi-stop-circle-fill"></i> Stopped</span>
+            <span class="badge bd"><i class="bi bi-stop-circle-fill"></i> Berhenti</span>
           <% } %>
         </div>
         <div class="sc-sub">UDP Auth: <%= radiusStatus.authPort %> | Acct: <%= radiusStatus.acctPort %></div>
@@ -147,16 +170,16 @@
 
       <div class="sc s">
         <i class="bi bi-wifi sc-icon"></i>
-        <div class="sc-label">User RADIUS Online</div>
+        <div class="sc-label">Pengguna RADIUS Online</div>
         <div class="sc-val"><%= onlineSessions.length %></div>
         <div class="sc-sub">Sesi Aktif Terhubung Saat Ini</div>
       </div>
 
       <div class="sc i">
         <i class="bi bi-router sc-icon"></i>
-        <div class="sc-label">NAS Router Client</div>
+        <div class="sc-label">Router NAS Terdaftar</div>
         <div class="sc-val"><%= nasList.length %></div>
-        <div class="sc-sub">Router NAS Terdaftar di Server</div>
+        <div class="sc-sub">Router yang boleh meminta autentikasi</div>
       </div>
 
       <div class="sc w">
@@ -170,7 +193,7 @@
     <!-- TABS NAVIGATION -->
     <div class="mtabs mb16">
       <button type="button" class="mtab active" id="tab-btn-online" onclick="switchTab('online')">
-        <i class="bi bi-wifi"></i> Sesi Active RADIUS (<%= onlineSessions.length %>)
+        <i class="bi bi-wifi"></i> Sesi Aktif RADIUS (<%= onlineSessions.length %>)
       </button>
       <button type="button" class="mtab" id="tab-btn-settings" onclick="switchTab('settings')">
         <i class="bi bi-sliders"></i> Pengaturan RADIUS
@@ -197,8 +220,8 @@
               <div class="fg">
                 <label class="fl">Status Service RADIUS</label>
                 <select name="radius_enabled" class="fs">
-                  <option value="1" <%= radiusStatus.enabled ? 'selected' : '' %>>Aktif (Running Background UDP Service)</option>
-                  <option value="0" <%= !radiusStatus.enabled ? 'selected' : '' %>>Non-Aktif (Disabled)</option>
+                  <option value="1" <%= radiusStatus.enabled ? 'selected' : '' %>>Aktif (layanan UDP berjalan di latar)</option>
+                  <option value="0" <%= !radiusStatus.enabled ? 'selected' : '' %>>Nonaktif</option>
                 </select>
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
                   Mendengarkan request autentikasi & accounting dari Router NAS MikroTik.
@@ -284,7 +307,7 @@
                   <option value="1" <%= (typeof radiusStatus.isolirIpPoolEnabled === 'undefined' || radiusStatus.isolirIpPoolEnabled) ? 'selected' : '' %>>Aktif - RADIUS Alokasikan IP Isolir Khusus Secara Otomatis</option>
                   <option value="0" <%= (typeof radiusStatus.isolirIpPoolEnabled !== 'undefined' && !radiusStatus.isolirIpPoolEnabled) ? 'selected' : '' %>>Non-Aktif - Hanya Kirim Mikrotik-Group / Framed-Pool</option>
                 </select>
-                <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">Pelanggan terisolir akan mendapatkan IP khusus dari subnet isolir RADIUS tanpa perlu user/pool di MikroTik.</small>
+                <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">Pelanggan terisolir akan mendapatkan IP khusus dari subnet isolir RADIUS tanpa perlu pengguna/pool di MikroTik.</small>
               </div>
 
               <div class="form-row">
@@ -297,6 +320,7 @@
                   <input type="text" name="radius_isolir_ip_pool_end" class="fc" value="<%= typeof radiusStatus.isolirIpPoolEnd !== 'undefined' ? radiusStatus.isolirIpPoolEnd : '10.10.99.254' %>" placeholder="Contoh: 10.10.99.254" required>
                 </div>
               </div>
+              <small class="text-muted" style="font-size:11px;display:block;margin:-6px 0 12px;">IP awal dan akhir harus satu subnet, awal lebih kecil dari akhir (contoh 10.10.99.2 – 10.10.99.254).</small>
 
               <div class="fg">
                 <label class="fl">Kecepatan Limit Pelanggan Terisolir (Rate-Limit)</label>
@@ -339,21 +363,23 @@
                   <input type="text" name="radius_ip_pool_end" class="fc" value="<%= typeof radiusStatus.ipPoolEnd !== 'undefined' ? radiusStatus.ipPoolEnd : '10.10.10.254' %>" placeholder="Contoh: 10.10.10.254" required>
                 </div>
               </div>
+              <small class="text-muted" style="font-size:11px;display:block;margin:-6px 0 12px;">IP awal dan akhir harus satu subnet, awal lebih kecil dari akhir (contoh 10.10.10.2 – 10.10.10.254), dan tidak bentrok dengan pool isolir.</small>
 
               <div class="fg">
-                <label class="fl">Nama Framed Pool Default (Fallback)</label>
+                <label class="fl">Nama Pool MikroTik Cadangan (Framed-Pool)</label>
                 <input type="text" name="radius_framed_pool" class="fc" value="<%= radiusStatus.framedPool %>" required>
+                <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">Hanya dipakai bila alokasi IP dinamis RADIUS di atas non-aktif; namanya harus sama persis dengan IP Pool di MikroTik.</small>
               </div>
             </div>
           </div>
 
           <!-- Card 5: Panduan Firewall Linux UFW & Script MikroTik -->
           <div class="card mb16">
-            <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div class="card-hd radius-card-hd">
               <h6 style="margin:0;"><i class="bi bi-terminal-fill"></i> Script Setup Otomatis MikroTik (RADIUS & Isolir)</h6>
-              <div style="display:flex;align-items:center;gap:8px;">
+              <div class="script-ip-row">
                 <label style="font-size:12px;margin:0;color:var(--muted);white-space:nowrap;">IP Server Billing:</label>
-                <input type="text" id="billing-ip-input" class="fc" value="<%= typeof serverIp !== 'undefined' ? serverIp : '192.168.8.88' %>" oninput="updateScriptIp(this.value)" style="width:140px;height:30px;font-size:12px;padding:3px 8px;" title="Ubah IP server jika router mengakses lewat IP lain/VPS">
+                <input type="text" id="billing-ip-input" class="fc" value="<%= typeof serverIp !== 'undefined' ? serverIp : '' %>" placeholder="Isi IP server billing" oninput="updateScriptIp(this.value)" style="width:160px;height:30px;font-size:12px;padding:3px 8px;" title="IP server billing yang bisa dihubungi router; wajib diisi bila belum terdeteksi">
                 <button type="button" class="btn btn-s btn-sm" onclick="copyMikrotikScript()"><i class="bi bi-clipboard-check"></i> Salin Script MikroTik</button>
               </div>
             </div>
@@ -369,7 +395,7 @@
 
               <div class="fg" style="margin-bottom:0;">
                 <label class="fl">2. Script Integrasi RADIUS & Isolir di MikroTik (RouterOS Terminal)</label>
-                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Copy script ke <strong>Terminal MikroTik</strong>, lalu ganti <code>GANTI_DENGAN_SECRET_TERSIMPAN</code> dengan secret yang sama seperti tersimpan (secret sengaja tidak ditampilkan di halaman ini):</small>
+                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Salin skrip ke <strong>Terminal MikroTik</strong>, lalu ganti <code>GANTI_DENGAN_SECRET_TERSIMPAN</code> dengan secret yang sama seperti tersimpan (secret sengaja tidak ditampilkan di halaman ini):</small>
                 <textarea id="mikrotik-script-area" class="fc" rows="14" style="font-family:monospace;font-size:11px;background:var(--bg3);color:#10b981;line-height:1.4;white-space:pre;" readonly># =========================================================
 # SCRIPT SETUP OTOMATIS RADIUS BILLING & ISOLIR MIKROTIK
 # =========================================================
@@ -382,7 +408,7 @@
 
 # 3. Tambahkan Server RADIUS Billing ke MikroTik
 /radius remove [find comment="RTRW-Billing-RADIUS"]
-/radius add service=ppp address=<%= typeof serverIp !== 'undefined' ? serverIp : '192.168.8.88' %> secret="GANTI_DENGAN_SECRET_TERSIMPAN" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
+/radius add service=ppp address=<%= (typeof serverIp !== 'undefined' && serverIp) ? serverIp : 'GANTI_IP_SERVER_BILLING' %> secret="GANTI_DENGAN_SECRET_TERSIMPAN" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
 
 # 4. Tambahkan IP Address Gateway Subnet Isolir RADIUS
 /ip address remove [find comment="Gateway-Isolir-RADIUS"]
@@ -406,7 +432,7 @@
     <!-- TAB 2: DAFTAR NAS CLIENTS -->
     <div id="tab-content-nas" class="tab-pane" style="display:none;">
       <div class="card mb16">
-        <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="card-hd radius-card-hd">
           <h6 style="margin:0;"><i class="bi bi-router"></i> Daftar Router NAS (Network Access Server)</h6>
           <button type="button" class="btn btn-p btn-sm" onclick="showModal('addNasModal')"><i class="bi bi-plus-lg"></i> Tambah NAS Client</button>
         </div>
@@ -415,8 +441,8 @@
             <table class="dtbl">
               <thead>
                 <tr>
-                  <th>IP Address NAS</th>
-                  <th>Nama Shortname</th>
+                  <th>Alamat IP NAS</th>
+                  <th>Nama Singkat</th>
                   <th>Shared Secret</th>
                   <th>Keterangan</th>
                   <th>Status</th>
@@ -447,11 +473,11 @@
                           </button>
                         </form>
                         <!-- Edit NAS -->
-                        <button type="button" class="btn btn-p btn-sm" onclick='openEditNasModal(<%- JSON.stringify(nas) %>)' title="Edit NAS Client">
+                        <button type="button" class="btn btn-p btn-sm" onclick="openEditNasModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(nas)) %>')))" title="Edit NAS Client">
                           <i class="bi bi-pencil"></i>
                         </button>
                         <!-- Hapus NAS -->
-                        <form action="/admin/radius/nas/delete" method="POST" onsubmit="return confirm('Hapus NAS <%= nas.nasname %>?')" style="display:inline;">
+                        <form action="/admin/radius/nas/delete" method="POST" data-confirm="Hapus NAS <%= nas.nasname %>?" onsubmit="return confirm(this.dataset.confirm)" style="display:inline;">
                           <input type="hidden" name="id" value="<%= nas.id %>">
                           <button type="submit" class="btn btn-d btn-sm" title="Hapus NAS"><i class="bi bi-trash"></i></button>
                         </form>
@@ -475,8 +501,8 @@
     <!-- TAB 3: SESI ONLINE RADIUS -->
     <div id="tab-content-online" class="tab-pane">
       <div class="card mb16">
-        <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;">
-          <h6 style="margin:0;"><i class="bi bi-wifi"></i> Sesi Aktif RADIUS (Active Connections)</h6>
+        <div class="card-hd radius-card-hd">
+          <h6 style="margin:0;"><i class="bi bi-wifi"></i> Sesi Aktif RADIUS</h6>
           <% if (onlineSessions && onlineSessions.length > 0) { %>
             <form action="/admin/radius/clear-stale" method="POST" onsubmit="return confirm('Bersihkan semua sesi aktif yang tidak ada pembaruan lebih dari 2 jam?')" style="margin:0;">
               <button type="submit" class="btn btn-w btn-sm" title="Tandai sesi yang sudah tidak ada pembaruan > 2 jam sebagai berhenti (stopped)">
@@ -492,10 +518,10 @@
                 <tr>
                   <th>Username</th>
                   <th>Nama Pelanggan</th>
-                  <th>Framed IP</th>
+                  <th>IP Pelanggan (Framed)</th>
                   <th>NAS IP</th>
-                  <th>Upload (In)</th>
-                  <th>Download (Out)</th>
+                  <th>Upload Pelanggan</th>
+                  <th>Download Pelanggan</th>
                   <th>Durasi Sesi</th>
                   <th>Waktu Update</th>
                   <th style="width:110px;text-align:right;">Aksi</th>
@@ -525,11 +551,11 @@
                       <td><code><%= stStr %></code></td>
                       <td><%= s.updated_at %></td>
                       <td style="text-align:right;white-space:nowrap;">
-                        <form action="/admin/radius/disconnect" method="POST" onsubmit="return confirm('Putuskan sesi aktif RADIUS untuk user \'<%= s.username %>\'?')" style="display:inline;">
+                        <form action="/admin/radius/disconnect" method="POST" data-confirm="Putuskan sesi aktif RADIUS untuk user <%= s.username %>?" onsubmit="return confirm(this.dataset.confirm)" style="display:inline;">
                           <input type="hidden" name="username" value="<%= s.username %>">
                           <input type="hidden" name="session_id" value="<%= s.session_id %>">
                           <input type="hidden" name="nas_ip" value="<%= s.nas_ip %>">
-                          <button type="submit" class="btn btn-d btn-sm" title="Putuskan Sesi Active RADIUS">
+                          <button type="submit" class="btn btn-d btn-sm" title="Putuskan Sesi Aktif RADIUS">
                             <i class="bi bi-power"></i> Putuskan
                           </button>
                         </form>
@@ -563,11 +589,11 @@
                   <th>Username</th>
                   <th>Session ID</th>
                   <th>NAS IP</th>
-                  <th>Status Type</th>
+                  <th>Jenis Status</th>
                   <th>Upload</th>
                   <th>Download</th>
-                  <th>Uptime</th>
-                  <th>Timestamp</th>
+                  <th>Durasi Sesi</th>
+                  <th>Waktu</th>
                 </tr>
               </thead>
               <tbody>
@@ -629,7 +655,7 @@
     <form action="/admin/radius/nas/add" method="POST">
       <div class="mbody">
         <div class="fg">
-          <label class="fl">IP Address Router NAS</label>
+          <label class="fl">Alamat IP Router NAS</label>
           <input type="text" name="nasname" class="fc" placeholder="Contoh: 192.168.88.1 atau 0.0.0.0" required>
         </div>
         <div class="fg">
@@ -664,7 +690,7 @@
       <input type="hidden" name="id" id="edit_nas_id">
       <div class="mbody">
         <div class="fg">
-          <label class="fl">IP Address Router NAS</label>
+          <label class="fl">Alamat IP Router NAS</label>
           <input type="text" name="nasname" id="edit_nas_nasname" class="fc" placeholder="Contoh: 192.168.88.1" required>
         </div>
         <div class="fg">
@@ -731,13 +757,18 @@
   function updateScriptIp(newIp) {
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
-    const cleanIp = String(newIp || '').trim() || '192.168.8.88';
+    const cleanIp = String(newIp || '').trim() || 'GANTI_IP_SERVER_BILLING';
     el.value = el.value.replace(/address=\S+(?= secret=)/, 'address=' + cleanIp);
   }
 
   function copyMikrotikScript() {
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
+    if (el.value.includes('GANTI_IP_SERVER_BILLING')) {
+      alert('Isi dulu IP Server Billing di atas — script belum bisa dipakai sebelum IP-nya benar.');
+      document.getElementById('billing-ip-input')?.focus();
+      return;
+    }
     el.select();
     navigator.clipboard.writeText(el.value).then(() => {
       alert('Script setup MikroTik & Isolir RADIUS berhasil disalin! Silakan tempelkan (paste) di Terminal MikroTik Anda.');

@@ -336,6 +336,7 @@
                 <div>
                   <h6 class="rc-name"><%= r.name %></h6>
                   <div class="rc-host"><%= r.host %>:<%= r.port %></div>
+                  <div class="rc-host" title="Peran router ini: angka PPPoE/Hotspot di kartu ini hanya dari router ini"><i class="bi bi-diagram-3"></i> <%= r.roleLabel || ('Router — ' + r.name) %></div>
                 </div>
               </div>
               <div>
@@ -378,11 +379,11 @@
               </div>
               <div class="rc-spec-box">
                 <div class="rc-spec-val text-success" id="spec-pppoe-<%= r.id %>">…</div>
-                <div class="rc-spec-lbl">PPPoE Aktif</div>
+                <div class="rc-spec-lbl">PPPoE Aktif di <%= r.name %></div>
               </div>
               <div class="rc-spec-box">
                 <div class="rc-spec-val text-warning" id="spec-hs-<%= r.id %>">…</div>
-                <div class="rc-spec-lbl">Hotspot</div>
+                <div class="rc-spec-lbl">Hotspot Voucher di <%= r.name %></div>
               </div>
             </div>
           </div>
@@ -430,7 +431,7 @@
           <% routers.forEach((r, i) => { %>
             <tr>
               <td class="text-muted"><%= i+1 %></td>
-              <td class="fw6"><%= r.name %></td>
+              <td class="fw6"><%= r.name %><div class="text-muted" style="font-size:11px;font-weight:400"><%= r.roleLabel || ('Router — ' + r.name) %></div></td>
               <td><%= r.host %></td>
               <td><%= r.port %></td>
               <td><%= r.user %></td>
@@ -470,7 +471,7 @@
     </div>
     <div class="mf">
       <button type="button" class="btn btn-g" onclick="closeModal('routerLiveModal')">Tutup</button>
-      <button type="button" id="modal-btn-refresh" class="btn btn-p" onclick="refreshCurrentModal()"><i class="bi bi-arrow-clockwise me-1"></i> Refresh Data</button>
+      <button type="button" id="modal-btn-refresh" class="btn btn-p" onclick="refreshCurrentModal()"><i class="bi bi-arrow-clockwise me-1"></i> Muat Ulang Data</button>
     </div>
   </div>
 </div>
@@ -486,10 +487,10 @@
       <!-- Tabs Header -->
       <div class="d-flex gap-2 mb-3 border-bottom pb-2">
         <button type="button" class="btn btn-sm btn-p" id="tab-btn-auto" onclick="switchIsolirTab('auto')">
-          <i class="bi bi-lightning-charge-fill me-1"></i> 1-Click Auto Setup (API)
+          <i class="bi bi-lightning-charge-fill me-1"></i> Penyiapan Otomatis 1 Klik (API)
         </button>
         <button type="button" class="btn btn-sm btn-g" id="tab-btn-script" onclick="switchIsolirTab('script')">
-          <i class="bi bi-filetype-txt me-1"></i> Copy Script RouterOS (.rsc)
+          <i class="bi bi-filetype-txt me-1"></i> Salin Skrip RouterOS (.rsc)
         </button>
       </div>
 
@@ -608,7 +609,7 @@ let currentModalRouterId = null;
 let currentModalData = null;
 
 const I18N = {
-  testConfirm: "<%= t('admin.routers.confirm.test', 'Test koneksi ke router ini?') %>",
+  testConfirm: "<%= t('admin.routers.confirm.test', 'Uji koneksi ke router ini?') %>",
   systemError: "<%= t('admin.routers.js.system_error', 'Terjadi kesalahan sistem.') %>"
 };
 
@@ -672,9 +673,10 @@ async function loadRouterLiveSummary(r) {
       }
     }
 
-    if (specCust) specCust.textContent = live.customersCount || 0;
-    if (specPppoe) specPppoe.textContent = live.activePppoe || 0;
-    if (specHs) specHs.textContent = live.activeHotspot || 0;
+    // null = belum terbaca di router ini (offline/gagal), tampil — bukan 0.
+    if (specCust) specCust.textContent = live.customersCount ?? '—';
+    if (specPppoe) specPppoe.textContent = live.activePppoe ?? '—';
+    if (specHs) specHs.textContent = live.activeHotspot ?? '—';
 
     if (!live.connected) {
       if (cpuLbl) cpuLbl.textContent = '—';
@@ -725,7 +727,7 @@ async function openLiveDetailModal(id) {
   const nameEl = document.getElementById('modal-router-name');
   const bodyEl = document.getElementById('modal-router-body');
 
-  if (nameEl) nameEl.textContent = 'Detail Router: ' + (router ? router.name : '#' + id);
+  if (nameEl) nameEl.textContent = 'Detail Router: ' + (router ? (router.roleLabel || router.name) : '#' + id);
   bodyEl.innerHTML = `
     <div class="text-center py-5 text-muted">
       <i class="bi bi-arrow-repeat spin fs-2 mb-2 d-block text-primary"></i>
@@ -773,18 +775,18 @@ async function openLiveDetailModal(id) {
       <div class="d-flex justify-content-between align-items-center mb-3 p-3 rounded-3" style="background:linear-gradient(135deg, rgba(30,41,59,0.8) 0%, rgba(15,23,42,0.9) 100%); border:1px solid rgba(99,102,241,0.25); shadow: 0 8px 20px rgba(0,0,0,0.3);">
         <div>
           <h5 class="fw-bold text-white mb-1 d-flex align-items-center gap-2">
-            <i class="bi bi-hdd-network text-info"></i> ${escHtml(r.name)}
+            <i class="bi bi-hdd-network text-info"></i> ${escHtml(r.roleLabel || r.name)}
           </h5>
           <span class="small text-muted font-monospace">${escHtml(r.host)}:${escHtml(r.port)} | User: ${escHtml(r.user)}</span>
         </div>
         <div>
           ${l.connected 
-            ? '<span class="rc-status-pill online"><span class="rc-status-dot"></span> Online / Connected</span>' 
+            ? '<span class="rc-status-pill online"><span class="rc-status-dot"></span> Online / Terhubung</span>' 
             : '<span class="rc-status-pill offline"><span class="rc-status-dot"></span> Disconnected</span>'}
         </div>
       </div>
 
-      ${l.error ? `<div class="alert alert-d mb-3"><i class="bi bi-exclamation-triangle"></i> Error: ${l.error}</div>` : ''}
+      ${l.error ? `<div class="alert alert-d mb-3"><i class="bi bi-exclamation-triangle"></i> Galat: ${l.error}</div>` : ''}
 
       <!-- Modal Internal Tabs Navigation -->
       <div class="d-flex gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
@@ -792,10 +794,10 @@ async function openLiveDetailModal(id) {
           <i class="bi bi-cpu me-1"></i> Sistem & Metrik
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-pppoe" onclick="switchModalTab('pppoe')">
-          <i class="bi bi-plug me-1"></i> PPPoE Aktif (${l.activePppoe})
+          <i class="bi bi-plug me-1"></i> PPPoE Aktif di ${escHtml(r.name)} (${l.activePppoe ?? '—'})
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-hs" onclick="switchModalTab('hs')">
-          <i class="bi bi-wifi me-1"></i> Hotspot Aktif (${l.activeHotspot})
+          <i class="bi bi-wifi me-1"></i> Hotspot Voucher di ${escHtml(r.name)} (${l.activeHotspot ?? '—'})
         </button>
       </div>
 
@@ -860,14 +862,14 @@ async function openLiveDetailModal(id) {
           </div>
           <div class="col-4">
             <div class="p-2 border border-secondary border-opacity-25 rounded-3 text-center bg-dark bg-opacity-50">
-              <span class="d-block text-muted" style="font-size:11px;">PPPoE Sesi Aktif</span>
-              <span class="fw-bold fs-5 text-success">${l.activePppoe}</span>
+              <span class="d-block text-muted" style="font-size:11px;">PPPoE Sesi Aktif di ${escHtml(r.name)}</span>
+              <span class="fw-bold fs-5 text-success">${l.activePppoe ?? '—'}</span>
             </div>
           </div>
           <div class="col-4">
             <div class="p-2 border border-secondary border-opacity-25 rounded-3 text-center bg-dark bg-opacity-50">
-              <span class="d-block text-muted" style="font-size:11px;">Hotspot User Aktif</span>
-              <span class="fw-bold fs-5 text-warning">${l.activeHotspot}</span>
+              <span class="d-block text-muted" style="font-size:11px;">Hotspot Voucher Aktif di ${escHtml(r.name)}</span>
+              <span class="fw-bold fs-5 text-warning">${l.activeHotspot ?? '—'}</span>
             </div>
           </div>
         </div>
@@ -887,7 +889,7 @@ async function openLiveDetailModal(id) {
               </tr>
             </thead>
             <tbody>
-              ${pppoeRows || '<tr><td colspan="5" class="text-center text-muted py-4">Tidak ada sesi PPPoE aktif di router ini</td></tr>'}
+              ${pppoeRows || `<tr><td colspan="5" class="text-center text-muted py-4">${l.activePppoe === null || l.activePppoe === undefined ? 'Sesi PPPoE di ' + escHtml(r.name) + ' belum terbaca' : 'Tidak ada sesi PPPoE aktif di ' + escHtml(r.name)}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -907,7 +909,7 @@ async function openLiveDetailModal(id) {
               </tr>
             </thead>
             <tbody>
-              ${hsRows || '<tr><td colspan="5" class="text-center text-muted py-4">Tidak ada pengguna Hotspot aktif di router ini</td></tr>'}
+              ${hsRows || `<tr><td colspan="5" class="text-center text-muted py-4">${l.activeHotspot === null || l.activeHotspot === undefined ? 'Hotspot Voucher di ' + escHtml(r.name) + ' belum terbaca' : 'Tidak ada pengguna Hotspot Voucher aktif di ' + escHtml(r.name)}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1032,7 +1034,7 @@ function copyIsolirScript() {
   if (!ta || !ta.value) return;
   ta.select();
   document.execCommand('copy');
-  alert('<%= t('admin.routers.isolir_script_copied', 'Script disalin ke clipboard.') %>');
+  alert('<%= t('admin.routers.isolir_script_copied', 'Skrip disalin ke papan klip.') %>');
 }
 
 // Auto load metrics for all routers on page load

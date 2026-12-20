@@ -52,7 +52,7 @@
 
         <div class="cards-grid">
             <div class="card">
-                <div class="card-header"><i class="bi bi-info-circle"></i> Device Info</div>
+                <div class="card-header"><i class="bi bi-info-circle"></i> Info Perangkat</div>
                 <div class="info-row"><span>Tag/ID</span><span style="font-weight:800;"><%= device.phone || device.id || '-' %></span></div>
                 <div class="info-row"><span>Model</span><span><%= device.model || '-' %></span></div>
                 <div class="info-row"><span>Serial Number</span><code style="color:var(--info)"><%= device.serialNumber || device.sn || '-' %></code></div>
@@ -60,8 +60,8 @@
             </div>
             <div class="card">
                 <div class="card-header"><i class="bi bi-diagram-3"></i> Network Info</div>
-                <div class="info-row"><span>PPPoE User</span><span><%= device.pppoeUsername || device.pppoeUser || '-' %></span></div>
-                <div class="info-row"><span>IP Address</span><code><%= device.pppoeIP || device.ip || '-' %></code></div>
+                <div class="info-row"><span>Pengguna PPPoE</span><span><%= device.pppoeUsername || device.pppoeUser || '-' %></span></div>
+                <div class="info-row"><span>Alamat IP</span><code><%= device.pppoeIP || device.ip || '-' %></code></div>
                 <div class="info-row">
                     <span>RX Power</span>
                     <% 
@@ -150,11 +150,11 @@
     <div class="mbody">
       <div style="background:var(--sub-bg); padding:10px 14px; border-radius:10px; margin-bottom:15px; border:1px solid var(--border); font-size:12px;">
         <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
-          <span style="color:var(--muted)">PPPoE User:</span>
+          <span style="color:var(--muted)">Pengguna PPPoE:</span>
           <code id="modalWifiPppoe" style="color:var(--primary); font-weight:700;">-</code>
         </div>
         <div style="display:flex; justify-content:space-between;">
-          <span style="color:var(--muted)">Device Token:</span>
+          <span style="color:var(--muted)">Token Perangkat:</span>
           <span id="modalWifiDeviceSn" style="font-family:monospace; font-size:11px; color:var(--muted);">-</span>
         </div>
       </div>
@@ -270,7 +270,7 @@ async function submitChangeSsid() {
             alert(data.message || 'Gagal mengubah SSID.');
         }
     } catch (e) {
-        alert('Error: ' + e.message);
+        alert('Galat: ' + e.message);
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
@@ -311,7 +311,7 @@ async function submitChangePassword() {
             alert(data.message || 'Gagal mengubah sandi WiFi.');
         }
     } catch (e) {
-        alert('Error: ' + e.message);
+        alert('Galat: ' + e.message);
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';

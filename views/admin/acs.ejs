@@ -77,7 +77,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:30px;">
             <h1 class="page-title" style="margin:0;">Monitoring ACS Modem</h1>
             <button class="btn btn-p" onclick="syncAllACS()">
-                <i class="fas fa-sync-alt"></i> Sync All ACS
+                <i class="fas fa-sync-alt"></i> Sinkronkan Semua ACS
             </button>
         </div>
 
@@ -108,7 +108,7 @@
 
         <div class="acs-box">
             <div class="tab-bar">
-                <button class="active" onclick="switchTab('devices', this)"><i class="fas fa-desktop"></i> Devices</button>
+                <button class="active" onclick="switchTab('devices', this)"><i class="fas fa-desktop"></i> Perangkat</button>
                 <button onclick="switchTab('servers', this)"><i class="fas fa-server"></i> ACS Servers</button>
             </div>
 
@@ -289,8 +289,8 @@
                                 <td><span class="acs-server-tag"><%= d.acs_server_name %></span></td>
                                 <td style="text-align: center;">
                                     <div style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
-                                        <button class="btn-action" onclick="refreshDevice('<%= d.id %>')" title="Summon / Refresh Device"><i class="fas fa-sync"></i></button>
-                                        <button class="btn-action" onclick="openAddWanModal('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>', '<%= d.sn %>', '<%= d.manufacturer || "" %>', '<%= d.model || "" %>')" title="Add WAN All-in-One"><i class="fas fa-network-wired"></i></button>
+                                        <button class="btn-action" onclick="refreshDevice('<%= d.id %>')" title="Panggil / Muat Ulang Perangkat"><i class="fas fa-sync"></i></button>
+                                        <button class="btn-action" onclick="openAddWanModal('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>', '<%= d.sn %>', '<%= d.manufacturer || "" %>', '<%= d.model || "" %>')" title="Tambah WAN Sekaligus"><i class="fas fa-network-wired"></i></button>
                                         <a href="/admin/acs/device/<%= encodeURIComponent(d.id) %>?acsId=<%= d.acs_server_id || selectedAcsId %>" class="btn-action" title="Detail Perangkat"><i class="fas fa-eye"></i></a>
                                         <button class="btn-action danger" onclick="deleteDevice('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>')" title="Hapus Perangkat"><i class="fas fa-trash"></i></button>
                                     </div>
@@ -305,17 +305,17 @@
             <div id="tab-servers" class="tab-pane">
                 <div style="display:flex; justify-content:space-between; margin-bottom:20px;">
                     <h3>Server ACS</h3>
-                    <button class="btn btn-p btn-sm" onclick="openAddServerModal()"><i class="bi bi-plus-lg"></i> Add ACS Server</button>
+                    <button class="btn btn-p btn-sm" onclick="openAddServerModal()"><i class="bi bi-plus-lg"></i> Tambah Server ACS</button>
                 </div>
                 <div class="table-container">
                     <table>
                         <thead>
                             <tr>
-                                <th>Name</th>
+                                <th>Nama</th>
                                 <th>URL</th>
                                 <th>Location</th>
                                 <th>Modem</th>
-                                <th>Action</th>
+                                <th>Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -355,11 +355,11 @@
                                                 class="btn-action"
                                                 type="button"
                                                 onclick="openEditLegacyAcsModal()"
-                                                title="Edit Default ACS"
+                                                title="Ubah ACS Bawaan"
                                             >
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <button class="btn-action danger" type="button" disabled title="Default ACS tidak bisa dihapus">
+                                            <button class="btn-action danger" type="button" disabled title="ACS eksternal bawaan pengaturan tidak bisa dihapus dari sini">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
@@ -392,11 +392,11 @@
           <strong id="modalWifiCustomer" style="color:var(--text);">-</strong>
         </div>
         <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
-          <span style="color:var(--muted)">PPPoE User:</span>
+          <span style="color:var(--muted)">Pengguna PPPoE:</span>
           <code id="modalWifiPppoe" style="color:var(--primary); font-weight:700;">-</code>
         </div>
         <div style="display:flex; justify-content:space-between;">
-          <span style="color:var(--muted)">SN / Device ID:</span>
+          <span style="color:var(--muted)">SN / ID Perangkat:</span>
           <span id="modalWifiDeviceSn" style="font-family:monospace; font-size:11px; color:var(--muted);">-</span>
         </div>
       </div>
@@ -448,11 +448,11 @@
   </div>
 </div>
 
-<!-- Unified Add WAN All-in-One Modal -->
+<!-- Unified Tambah WAN Sekaligus Modal -->
 <div class="mo" id="addWanModal">
   <div class="mb" style="max-width:650px">
     <div class="mh">
-      <span class="mt"><i class="fas fa-network-wired"></i> Provisioning All-in-One WAN</span>
+      <span class="mt"><i class="fas fa-network-wired"></i> Penyiapan WAN Sekaligus</span>
       <button class="mc" onclick="closeModal('addWanModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height: 70vh; overflow-y: auto; padding-right: 10px;">
@@ -470,7 +470,7 @@
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
             <div class="fg" style="margin: 0;">
-              <label class="fl">WAN Connection Mode</label>
+              <label class="fl">Mode Koneksi WAN</label>
               <select id="wanMode" class="fc" onchange="toggleWanModeFields()" style="height: 42px;">
                 <option value="pppoe">PPPoE (Router Mode)</option>
                 <option value="bridge">Bridge Mode</option>
@@ -495,18 +495,18 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 12px;">
                 <div class="fg" style="margin: 0;">
                   <label class="fl">Username PPPoE</label>
-                  <input type="text" id="wanPppoeUser" class="fc" placeholder="e.g. customer123">
+                  <input type="text" id="wanPppoeUser" class="fc" placeholder="Contoh: pelanggan123">
                 </div>
                 <div class="fg" style="margin: 0;">
                   <label class="fl">Password PPPoE</label>
-                  <input type="text" id="wanPppoePass" class="fc" placeholder="e.g. secretpass">
+                  <input type="text" id="wanPppoePass" class="fc" placeholder="Contoh: sandirahasia">
                 </div>
             </div>
             <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 15px; align-items: center; margin-top: 15px; padding-top: 12px; border-top: 1px dashed var(--border);">
                 <div>
                     <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); font-weight:600; cursor:pointer;">
                       <input type="checkbox" id="wanAutoMikrotik" checked style="width:18px; height:18px;" onchange="toggleMikrotikProfileField()">
-                      Auto-create PPPoE Secret di MikroTik
+                      Buat PPPoE Secret MikroTik otomatis
                     </label>
                 </div>
                 <div class="fg" style="margin: 0;" id="pppoeProfileContainer">
@@ -607,7 +607,7 @@
 
         <div id="addWanProgressBox" style="display:none; margin-top:16px; border:1px solid var(--border); border-radius:16px; padding:16px; background:rgba(59,130,246,0.04);">
             <div style="display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:8px;">
-                <strong style="font-size:13px; color:var(--text);"><i class="bi bi-diagram-3 me-1"></i>Progress Add WAN</strong>
+                <strong style="font-size:13px; color:var(--text);"><i class="bi bi-diagram-3 me-1"></i>Kemajuan Tambah WAN</strong>
                 <span id="addWanProgressBadge" class="text-primary" style="font-size:12px; font-weight:700;">Menunggu</span>
             </div>
             <div id="addWanProgressSummary" style="font-size:12px; color:var(--muted); margin-bottom:10px;">Workflow belum dimulai.</div>
@@ -629,15 +629,15 @@
 <div class="mo" id="serverModal">
   <div class="mb" style="max-width:560px">
     <div class="mh">
-      <span class="mt" id="acsServerModalTitle"><i class="bi bi-server"></i> Add ACS Server</span>
+      <span class="mt" id="acsServerModalTitle"><i class="bi bi-server"></i> Tambah Server ACS</span>
       <button class="mc" onclick="closeModal('serverModal')">&times;</button>
     </div>
     <div class="mbody">
       <form id="acsServerForm" onsubmit="saveServer(event)">
         <input type="hidden" id="sId" value="">
         <div class="fg">
-          <label class="fl">Server Name</label>
-          <input type="text" id="sName" class="fc" required placeholder="e.g. Server Pusat">
+          <label class="fl">Nama Server</label>
+          <input type="text" id="sName" class="fc" required placeholder="Contoh: Server Pusat">
         </div>
         <div class="fg">
           <label class="fl">API URL</label>
@@ -646,7 +646,7 @@
         <div class="form-row2">
           <div class="fg" style="margin:0">
             <label class="fl">Username</label>
-            <input type="text" id="sUser" class="fc" placeholder="Optional">
+            <input type="text" id="sUser" class="fc" placeholder="Opsional">
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted);font-weight:600">
               <input type="checkbox" id="sClearUser" style="width:16px;height:16px">
               Kosongkan username
@@ -654,7 +654,7 @@
           </div>
           <div class="fg" style="margin:0">
             <label class="fl">Password</label>
-            <input type="password" id="sPass" class="fc" placeholder="Optional">
+            <input type="password" id="sPass" class="fc" placeholder="Opsional">
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted);font-weight:600">
               <input type="checkbox" id="sClearPass" style="width:16px;height:16px">
               Kosongkan password
@@ -663,7 +663,7 @@
         </div>
         <div class="fg">
           <label class="fl">Location / Note</label>
-          <input type="text" id="sLoc" class="fc" placeholder="e.g. Data Center">
+          <input type="text" id="sLoc" class="fc" placeholder="Contoh: Pusat Data">
         </div>
       </form>
     </div>
@@ -695,7 +695,7 @@ document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => {
 }));
 
 function openAddServerModal() {
-    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Add ACS Server';
+    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Tambah Server ACS';
     document.getElementById('sId').value = '';
     document.getElementById('sName').value = '';
     document.getElementById('sUrl').value = '';
@@ -710,7 +710,7 @@ function openAddServerModal() {
 }
 
 function openEditServerModal(btn) {
-    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Edit ACS Server';
+    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Ubah Server ACS';
     document.getElementById('sId').value = btn.dataset.id || '';
     document.getElementById('sName').value = btn.dataset.name || '';
     document.getElementById('sUrl').value = btn.dataset.url || '';
@@ -725,11 +725,11 @@ function openEditServerModal(btn) {
 }
 
 function openEditLegacyAcsModal() {
-    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Edit Default ACS';
+    document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Ubah ACS Bawaan';
     document.getElementById('sId').value = 'legacy';
-    document.getElementById('sName').value = 'Default ACS';
-    document.getElementById('sUrl').value = '<%= (typeof settings !== "undefined" && settings.genieacs_url) ? String(settings.genieacs_url) : "" %>';
-    document.getElementById('sUser').value = '<%= (typeof settings !== "undefined" && settings.genieacs_username) ? String(settings.genieacs_username) : "" %>';
+    document.getElementById('sName').value = 'ACS Eksternal (NBI)';
+    document.getElementById('sUrl').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_url) ? String(settings.genieacs_url) : "") %>;
+    document.getElementById('sUser').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_username) ? String(settings.genieacs_username) : "") %>;
     document.getElementById('sPass').value = '';
     document.getElementById('sLoc').value = '';
     document.getElementById('sClearUser').checked = false;
@@ -781,7 +781,7 @@ async function deleteServer(id) {
     if((await res.json()).success) location.reload();
 }
 async function refreshDevice(deviceId) {
-    if(!confirm('Refresh device ' + deviceId + '?')) return;
+    if(!confirm('Muat ulang perangkat ' + deviceId + '?')) return;
     const res = await fetch('/admin/acs/api/refresh/' + encodeURIComponent(deviceId), {
         method: 'POST',
         headers: {'Content-Type':'application/json'},
@@ -931,7 +931,7 @@ function renderAddWanProgress(data) {
     list.innerHTML = tasks.map(task => {
         const status = String(task.status || 'pending');
         let statusClass = 'text-muted';
-        let statusLabel = 'Pending';
+        let statusLabel = 'Menunggu';
         if (status === 'completed') {
             statusClass = 'text-success';
             statusLabel = 'Selesai';
@@ -963,7 +963,7 @@ async function pollAddWanProgress() {
             cache: 'no-store'
         });
         const data = await res.json();
-        if (!data || !data.success) throw new Error(data && data.message ? data.message : 'Gagal membaca progress Add WAN');
+        if (!data || !data.success) throw new Error(data && data.message ? data.message : 'Gagal membaca kemajuan Tambah WAN');
 
         renderAddWanProgress(data);
 
@@ -996,7 +996,7 @@ async function pollAddWanProgress() {
     }
 }
 
-// Open modal Add WAN All-in-One and populate basic details
+// Open modal Tambah WAN Sekaligus and populate basic details
 async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
     resetAddWanProgress();
     document.getElementById('wanDeviceId').value = deviceId;
@@ -1282,7 +1282,7 @@ async function submitChangeSsid() {
             alert(data.message || 'Gagal mengubah SSID.');
         }
     } catch (e) {
-        alert('Error: ' + e.message);
+        alert('Galat: ' + e.message);
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
@@ -1323,7 +1323,7 @@ async function submitChangePassword() {
             alert(data.message || 'Gagal mengubah sandi WiFi.');
         }
     } catch (e) {
-        alert('Error: ' + e.message);
+        alert('Galat: ' + e.message);
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
