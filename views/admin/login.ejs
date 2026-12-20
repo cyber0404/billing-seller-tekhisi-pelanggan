@@ -40,16 +40,18 @@
     }
 
     .login-icon {
-      width: 64px;
-      height: 64px;
-      background: linear-gradient(135deg, var(--primary), #818cf8);
-      border-radius: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 28px;
-      margin: 0 auto 20px;
-      box-shadow: 0 10px 20px rgba(99, 102, 241, 0.3);
+      width: 88px;
+      height: 88px;
+      margin: 0 auto 16px;
+      display: block;
+    }
+
+    .login-icon img {
+      width: 88px;
+      height: 88px;
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 10px 20px rgba(2, 6, 23, 0.45));
     }
 
     .login-title {
@@ -111,7 +113,7 @@
     <div class="login-card">
       <div class="login-head">
         <div class="login-icon">
-          <i class="bi bi-shield-lock-fill"></i>
+          <img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="88" height="88">
         </div>
         <h1 class="login-title">
           <%= company %>
@@ -149,6 +151,7 @@
             </button>
           </form>
 
+          <p style="text-align:center;margin:20px 0 0;font-size:11px;color:var(--muted);overflow-wrap:anywhere">GobesNet Billing System &middot; Created by Cyber 004</p>
           <a href="/customer/login" class="back-btn">
             <i class="bi bi-arrow-left"></i> <%= t('admin.login.back_customer', 'Kembali ke Portal Pelanggan') %>
           </a>
