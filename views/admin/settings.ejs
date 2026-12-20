@@ -821,17 +821,17 @@
           </div>
 
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-bottom: 15px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Statis (Semi-Otomatis)</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Pembayaran WiFi Pelanggan — Statis (Semi-Otomatis) <span style="color:var(--muted);font-weight:400">· bukan QRIS donasi</span></h6>
             <div class="form-row3">
               <div class="fg">
-                <label class="fl">Status QRIS Statis</label>
+                <label class="fl">Status QRIS Pembayaran WiFi</label>
                 <select class="fs" name="qris_static_enabled">
                   <option value="true" <%= (settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false') ? 'selected' : '' %>>Aktif</option>
                   <option value="false" <%= (settings.qris_static_enabled === false || settings.qris_static_enabled === 'false') ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
-                <label class="fl">QRIS Static QR URL</label>
+                <label class="fl">URL Gambar QRIS Pembayaran WiFi</label>
                 <input class="fc" name="qris_static_qr_url" value="<%= settings.qris_static_qr_url || '' %>" placeholder="https://.../qris.png atau link QRIS">
               </div>
               <div class="fg">
@@ -840,12 +840,12 @@
               </div>
             </div>
             <div class="fg" style="margin-top:10px">
-              <label class="fl">QRIS Static Payload (String)</label>
+              <label class="fl">Payload QRIS Pembayaran WiFi (String)</label>
               <textarea class="fc" name="qris_static_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.qris_static_payload || '' %></textarea>
               <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diisi, sistem akan membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan). Jika kosong, sistem pakai URL gambar seperti biasa.</div>
             </div>
             <div style="margin-top:14px;border-top:1px dashed rgba(0,0,0,0.1);padding-top:12px">
-              <h6 style="font-size:12px; margin-bottom: 10px;">QR Donasi Gobes Net (Created by Cyber 004)</h6>
+              <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Donasi Aktivasi Premium Gobes Net (Created by Cyber 004) <span style="color:var(--muted);font-weight:400">· bukan pembayaran WiFi</span></h6>
               <div class="form-row3">
                 <div class="fg">
                   <label class="fl">Status QR Donasi</label>
@@ -870,13 +870,13 @@
               </div>
               <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px">
                 <img src="/img/qris-donasi-gobesnet.jpg" alt="QRIS Donasi Gobes Net" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
-                <div style="font-size:12px;color:var(--muted);line-height:1.7"><strong>QRIS Donasi Aktivasi Premium Lifetime</strong><br>Minimal Rp250.000 sekali donasi, lifetime 1 device, verifikasi manual, kode sekali pakai khusus ID instalasi.<br><a href="/donasi" target="_blank">Buka halaman donasi</a></div>
+                <div style="font-size:12px;color:var(--muted);line-height:1.7"><strong>QRIS Donasi Aktivasi Premium Lifetime</strong><br>Minimal Rp250.000 sekali donasi, lifetime 1 device, verifikasi manual lewat WhatsApp <strong>082316968658</strong>, kode sekali pakai khusus ID instalasi.<br><a href="/donasi" target="_blank">Buka halaman donasi</a></div>
               </div>
             </div>
             <div style="margin-top:10px">
               <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
                 <div class="fg" style="min-width:260px; flex: 1 1 260px">
-                  <label class="fl">Upload Gambar QRIS (opsional)</label>
+                  <label class="fl">Upload Gambar QRIS Pembayaran WiFi (opsional)</label>
                   <input class="fc" type="file" id="qris_upload_file" name="qris_file" accept="image/png,image/jpeg,image/jpg,image/webp">
                   <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika di-upload, sistem akan menyimpan file dan otomatis mengisi URL QRIS.</div>
                 </div>
