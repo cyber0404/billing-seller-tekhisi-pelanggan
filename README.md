@@ -181,20 +181,27 @@ Instalasi **baru** (database belum ada sebelum start pertama): menu premium
 terkunci secara bawaan — NOC Wallboard, RADIUS Server, Peta Jaringan,
 GenieACS Pro, ONU Provision, Manajemen OLT, Broadcast WhatsApp, Live Chat
 WA, Voice AI, Promo Slides, Digiflazz, Gaji & Payroll, Backup & Recovery,
-Monitoring Sistem, dan Log Aktivitas. Aktivasi dengan **donasi minimal
-Rp50.000 sekali donasi** (boleh lebih); sesudah donasi terverifikasi,
-password aktivasi diberikan lewat WhatsApp **082316968658**, lalu di menu
-**Pengaturan Sidebar** ubah menu premium menjadi **Tampil** dan simpan
-dengan password itu. Menu inti (Dashboard, MikroTik, WhatsApp, Pelanggan,
+Monitoring Sistem, dan Log Aktivitas. Aktivasi dengan **donasi lifetime
+minimal Rp250.000 sekali donasi** (boleh lebih), berlaku **lifetime untuk
+1 device/instalasi**. Setiap instalasi mempunyai **ID instalasi unik** di
+menu **Pengaturan Sidebar**. Donatur mengirim bukti donasi + ID instalasi
+lewat WhatsApp **082316968658** untuk **verifikasi manual**; kunci tidak
+terbuka otomatis sesudah transfer. Sesudah terverifikasi, Imam mengirim
+**kode aktivasi sekali pakai khusus ID/device itu** lewat WhatsApp.
+Donatur memasukkan kode di **Pengaturan Sidebar**, mengubah menu premium
+menjadi **Tampil**, lalu menyimpan. Kode tidak bisa dipakai ulang atau di
+device lain; sesudah aktif lifetime, kode tidak perlu dimasukkan lagi. Menu inti (Dashboard, MikroTik, WhatsApp, Pelanggan,
 Paket, Voucher, Tagihan/pembayaran, laporan dasar, Keluhan, Inventaris,
 Absensi, Teknisi, Kasir, Kolektor, Agent, Pengaturan, Update GobesNet)
 tetap gratis dan tidak pernah dikunci.
 
 Instalasi **lama** (database sudah ada, termasuk hasil restore backup):
 status menu dipertahankan persis, tidak ada menu yang tiba-tiba terkunci
-sesudah update. Password aktivasi tidak pernah ditulis di repo; server
-hanya menyimpan hash SHA-256-nya di `settings.json`
-(`feature_password_hash`), dipasang pemilik aplikasi.
+sesudah update. Kunci privat pembuat kode aktivasi hanya milik Imam di
+luar repo (APK generator khusus privat); aplikasi hanya memuat kunci
+publik pemeriksa tanda tangan kode, jadi kode tidak bisa dibuat dari isi
+repo. Generator cadangan untuk Imam: `scripts/generate-activation-code.js`
+dengan berkas kunci privat di luar repo.
 
 ### Menjalankan aplikasi
 
@@ -431,7 +438,7 @@ Managed by [Gobes Net](https://github.com/cyber0404)
 
 ## Info & donasi
 
-082316968658 — https://wa.me/6282316968658 (WA & DANA). QRIS donasi aktivasi premium sudah terpasang di halaman `/donasi` dan **Pengaturan Sidebar**: Mutiara Computer System, NMID ID1020048396748, minimal Rp50.000 sekali donasi.
+082316968658 — https://wa.me/6282316968658 (WA & DANA). QRIS donasi aktivasi premium sudah terpasang di halaman `/donasi` dan **Pengaturan Sidebar**: Mutiara Computer System, NMID ID1020048396748, lifetime minimal Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp dengan ID instalasi, kode aktivasi sekali pakai khusus device tersebut.
 
 ---
 

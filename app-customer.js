@@ -20,6 +20,7 @@ const { scheduleAutoBackup } = require('./services/backupService');
 const uniqueCodeService = require('./services/uniqueCodeService');
 const sidebarMenuSvc = require('./services/sidebarMenuService');
 const { DONATION_QRIS, resolveDonationQrisConfig } = require('./config/donationQris');
+const { formatInstallId, isValidInstallId } = require('./config/premiumActivation');
 
 // Prefer IPv4 to avoid AggregateError (IPv6 timeouts) on some servers
 if (dns.setDefaultResultOrder) {
@@ -928,7 +929,9 @@ async function fulfillDonationOrder(settings, donationOrderId) {
 `🙏 *TERIMA KASIH ATAS DONASI ANDA!*
 
 Halo *${donorName}*,
-Alhamdulillah, transaksi donasi Anda sebesar *Rp ${amount.toLocaleString('id-ID')}* telah *BERHASIL DITERIMA* oleh sistem kami.
+Alhamdulillah, donasi aktivasi premium lifetime Anda sebesar *Rp ${amount.toLocaleString('id-ID')}* telah tercatat.
+
+Aktivasi berlaku lifetime untuk 1 device dan diverifikasi MANUAL. Kirim bukti transfer + ID instalasi dari menu Pengaturan Sidebar ke WhatsApp admin; kode aktivasi sekali pakai khusus device Anda diberikan sesudah verifikasi manual. Kunci tidak terbuka otomatis.
 
 Dukungan Anda sangat berarti bagi pengembangan aplikasi GobesNet Billing & RADIUS. Semoga rezeki Anda dilipatgandakan dan berkah selalu. Aamiin! 🤲
 
@@ -2236,7 +2239,10 @@ app.get('/qris/static.jpg', async (req, res) => {
     return res.status(status).send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:system-ui,Segoe UI,Arial; margin:0; background:#0b1220; color:#e5e7eb} .wrap{max-width:520px;margin:0 auto;padding:24px} .card{background:#0f172a;border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:18px} h1{font-size:18px;margin:0 0 8px} p{margin:0 0 12px;color:#cbd5e1;line-height:1.45} a{display:inline-block;background:#1d4ed8;color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px}</style></head><body><div class="wrap"><div class="card"><h1>${title}</h1><p>${detail || ''}</p><a href="${loginLink}">Buka Portal Pelanggan</a></div></div></body></html>`);
   };
   try {
-    const amount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
+    const requestedAmount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
+    const amount = requestedAmount > 0
+      ? Math.max(DONATION_QRIS.minimumIdr, requestedAmount)
+      : 0;
     const settings = getSettingsWithCache();
     const qrisUtil = require('./utils/qrisUtil');
     let payload = qrisUtil.normalizeQrisPayload(String(settings?.qris_static_payload || ''));
@@ -2310,7 +2316,10 @@ app.get('/donasi/qris.jpg', async (req, res) => {
     const settings = getSettingsWithCache();
     const cfg = getDonationQrisConfig(settings);
     if (!cfg.configured) return res.status(404).send('QR donasi Gobes Net sedang dinonaktifkan');
-    const amount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
+    const requestedAmount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
+    const amount = requestedAmount > 0
+      ? Math.max(DONATION_QRIS.minimumIdr, requestedAmount)
+      : 0;
     if (cfg.payload) {
       const qrisUtil = require('./utils/qrisUtil');
       if (amount > 0) {
@@ -2321,7 +2330,7 @@ app.get('/donasi/qris.jpg', async (req, res) => {
         merchantName: merchant.merchantName || cfg.merchantName,
         merchantCity: merchant.merchantCity || cfg.merchantCity,
         nmid: merchant.nmid || cfg.nmid,
-        amountLabel: 'TOTAL DONASI AKTIVASI PREMIUM'
+        amountLabel: 'TOTAL DONASI PREMIUM LIFETIME'
       });
         res.set('Content-Type', 'image/jpeg');
         res.set('Cache-Control', 'no-store');
@@ -2380,11 +2389,20 @@ app.post(['/donasi/create', '/api/donasi/create'], (req, res) => {
     if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
       return res.status(503).json({ success: false, message: 'QR donasi Gobes Net sedang dinonaktifkan.' });
     }
-    const { name, phone, amount, notes } = req.body || {};
+    const { name, phone, amount, notes, installId } = req.body || {};
     const donorName = String(name || 'Hamba Allah').trim();
     const donorPhone = String(phone || '').trim();
-    const baseAmount = Math.max(DONATION_QRIS.minimumIdr, parseInt(amount, 10) || DONATION_QRIS.minimumIdr);
-    const donorNotes = String(notes || '').trim();
+    const requestedAmount = parseInt(amount, 10);
+    if (Number.isFinite(requestedAmount) && requestedAmount < DONATION_QRIS.minimumIdr) {
+      return res.status(400).json({ success: false, message: 'Donasi aktivasi premium lifetime minimal Rp250.000 untuk 1 device.' });
+    }
+    const baseAmount = Math.max(DONATION_QRIS.minimumIdr, requestedAmount || DONATION_QRIS.minimumIdr);
+    if (installId && !isValidInstallId(installId)) {
+      return res.status(400).json({ success: false, message: 'ID instalasi tidak valid. Ambil ID persis dari menu Pengaturan Sidebar.' });
+    }
+    const donorNotes = [String(notes || '').trim(),
+      installId ? 'ID Instalasi: ' + formatInstallId(installId) : '']
+      .filter(Boolean).join(' | ');
 
     if (!donorPhone || donorPhone.length < 8) {
       return res.status(400).json({ success: false, message: 'Nomor WhatsApp wajib diisi (minimal 8 digit).' });
@@ -2417,7 +2435,10 @@ app.get(['/donasi/status/:orderId', '/api/donasi/status/:orderId'], (req, res) =
       orderId: order.id,
       status: order.status,
       paid_at: order.paid_at || null,
-      activationCode: order.status === 'paid' ? (order.activation_code || '') : null,
+      // Kode aktivasi tidak pernah dibuat/ditampilkan otomatis.
+      // Imam mengirimnya lewat WhatsApp sesudah verifikasi manual.
+      activationCode: null,
+      activation: 'manual_whatsapp_lifetime_1_device',
       donorName: order.donor_name,
       amountUnique: order.qris_amount_unique,
       waSent: Boolean(order.wa_sent)
@@ -2433,24 +2454,34 @@ app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
     if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
       return res.status(503).json({ success: false, message: 'QR donasi Gobes Net sedang dinonaktifkan.' });
     }
-    const { orderId, name, phone, amount, notes } = req.body || {};
+    const { orderId, name, phone, amount, notes, installId } = req.body || {};
     let donId = Number(orderId || 0);
     let ord = donId > 0 ? selectDonationOrderById.get(donId) : null;
 
     if (!ord) {
       const donorName = String(name || 'Hamba Allah').trim();
       const donorPhone = String(phone || '').trim();
-      const baseAmount = Math.max(DONATION_QRIS.minimumIdr, parseInt(amount, 10) || DONATION_QRIS.minimumIdr);
+      const requestedAmount = parseInt(amount, 10);
+      if (Number.isFinite(requestedAmount) && requestedAmount < DONATION_QRIS.minimumIdr) {
+        return res.status(400).json({ success: false, message: 'Donasi aktivasi premium lifetime minimal Rp250.000 untuk 1 device.' });
+      }
+      if (installId && !isValidInstallId(installId)) {
+        return res.status(400).json({ success: false, message: 'ID instalasi tidak valid. Ambil ID persis dari menu Pengaturan Sidebar.' });
+      }
+      const baseAmount = Math.max(DONATION_QRIS.minimumIdr, requestedAmount || DONATION_QRIS.minimumIdr);
       if (!donorPhone || donorPhone.length < 8) {
         return res.status(400).json({ success: false, message: 'Nomor WhatsApp tidak valid' });
       }
-      const created = ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, notes);
+      const donorNotes = [String(notes || '').trim(),
+        installId ? 'ID Instalasi: ' + formatInstallId(installId) : '']
+        .filter(Boolean).join(' | ');
+      const created = ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, donorNotes);
       donId = created.orderId;
       ord = selectDonationOrderById.get(donId);
     }
 
     if (!(req.session && req.session.isAdmin) && ord.status !== 'paid') {
-      return res.json({ success:true, pending:true, orderId:donId, message:'Konfirmasi diterima, menunggu verifikasi pembayaran admin.' });
+      return res.json({ success:true, pending:true, orderId:donId, message:'Konfirmasi diterima, menunggu verifikasi manual. Kirim bukti transfer + ID instalasi lewat WhatsApp 082316968658; kode aktivasi lifetime sekali pakai khusus device Anda diberikan sesudah terverifikasi.' });
     }
     if (ord.status !== 'paid') markDonationPaid.run(null, donId);
     const fulfillRes = await fulfillDonationOrder(getSettingsWithCache(), donId);
@@ -2458,7 +2489,8 @@ app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
     return res.json({
       success: true,
       orderId: donId,
-      activationCode: ord.activation_code || '',
+      activationCode: null,
+      activation: 'manual_whatsapp_lifetime_1_device',
       donorName: ord.donor_name,
       donorAmount: ord.qris_amount_unique || ord.amount,
       waSent: fulfillRes.ok,
@@ -2500,7 +2532,8 @@ function premiumMenuVisible(menuKey) {
 }
 function rejectLockedPremium(req, res, menuKey, label) {
   if (premiumMenuVisible(menuKey)) return false;
-  const message = `Menu premium "${label}" terkunci. Aktivasi dengan donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} untuk password aktivasi.`;
+  const info = sidebarMenuSvc.getPremiumLockInfo();
+  const message = `Menu premium "${label}" terkunci. Aktivasi lifetime Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} dengan ID instalasi ${info.installId}. Kode sekali pakai khusus device ini.`;
   if (String(req.path || '').startsWith('/api/') || String(req.path || '').endsWith('/data')) {
     res.status(403).json({ ok: false, success: false, locked: true, error: message });
   } else {
