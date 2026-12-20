@@ -108,6 +108,7 @@
           <div class="sc-sub"><%= t('admin.dashboard.needs_attention', 'Perlu perhatian') %></div>
         </div>
       </div>
+      <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div>
 
       <!-- Billing Stats -->
       <% if (typeof billing !== 'undefined' && billing) { %>
@@ -117,9 +118,9 @@
       <div class="stat-grid">
         <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Pendapatan Bulan Ini') %></div>
-          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= billing.thisMonth.toLocaleString('id-ID') %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.collected', 'Sudah terkumpul') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Pendapatan Periode Ini') %></div>
+          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
+          <div class="sc-sub">dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> periode ini</div>
         </div>
         <div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
           <i class="bi bi-people sc-icon"></i>
@@ -129,15 +130,15 @@
         </div>
         <div class="sc d" style="cursor:pointer" onclick="location.href='/admin/billing?status=unpaid'">
           <i class="bi bi-hourglass sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.unpaid_invoices', 'Tagihan Belum Bayar') %></div>
-          <div class="sc-val"><%= billing.unpaidCount %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.awaiting_payment', 'Menunggu pembayaran') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.unpaid_invoices', 'Belum Bayar Periode Ini') %></div>
+          <div class="sc-val"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
+          <div class="sc-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini</div>
         </div>
         <div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
           <i class="bi bi-bar-chart-line sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Total Piutang') %></div>
-          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= billing.pendingAmount.toLocaleString('id-ID') %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.not_collected', 'Belum tertagih') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Sisa Periode Ini') %></div>
+          <div class="sc-val" style="font-size:20px">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
+          <div class="sc-sub">Total piutang semua periode Rp&nbsp;<%= Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan)</div>
         </div>
       </div>
       <% } %>
@@ -150,6 +151,7 @@
           <div><small>Target total tagihan periode ini</small><b>Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %></b></div>
           <div><small>Sisa periode ini</small><b>Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></b></div>
           <div><small>Tagihan lunas</small><b><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %></b></div>
+          <% if (Number(billing.periodOther || 0) > 0) { %><div><small>Status lain periode ini</small><b>Rp&nbsp;<%= Number(billing.periodOther).toLocaleString('id-ID') %> (<%= Number(billing.periodOtherCount || 0) %> tagihan)</b></div><% } %>
         </div>
       </div></div>
       <% } %>
@@ -519,39 +521,56 @@ document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => {
 
 // ── LOAD STATS ─────────────────────────────────────────────────
 async function loadStats() {
+  const srcEl = document.getElementById('onu-source');
   try {
     const res = await fetch('/admin/api/stats');
-    const d   = await res.json();
-    const total   = d.total   || 0;
-    const online  = d.online  || 0;
-    const offline = d.offline || 0;
+    const d   = await res.json().catch(() => ({}));
+    if (!res.ok || d.error || d.total === null || d.total === undefined) {
+      throw new Error(d.error || 'Data ONU belum terbaca');
+    }
+    const total   = Number(d.total) || 0;
+    const online  = Number(d.online) || 0;
+    const offline = Number(d.offline) || 0;
     const pct     = total > 0 ? Math.round(online / total * 100) : 0;
 
-    // Dashboard stats
     document.getElementById('stat-total').textContent   = total;
     document.getElementById('stat-online').textContent  = online;
     document.getElementById('stat-offline').textContent = offline;
     document.getElementById('stat-warning').textContent = d.warning || 0;
-
-    // Monitoring mini stats
     document.getElementById('m-total').textContent  = total;
     document.getElementById('m-online').textContent = online;
     document.getElementById('m-offline').textContent= offline;
     document.getElementById('m-pct').textContent    = pct + '%';
-
-    // Donut
     document.getElementById('donut-pct').textContent  = pct + '%';
     document.getElementById('leg-online').textContent  = online;
     document.getElementById('leg-offline').textContent = offline;
-    document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' + new Date().toLocaleTimeString('id-ID', { timeZone: '<%= settings.timezone %>' });
-
+    if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
+      (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '');
+    try {
+      document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' +
+        new Date().toLocaleTimeString('id-ID', { timeZone: '<%= settings.timezone || "Asia/Jakarta" %>' });
+    } catch (_) {
+      document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' + new Date().toLocaleTimeString('id-ID');
+    }
     updateDonut(online, offline);
-  } catch(e) { console.error('Stats error:', e); }
+  } catch(e) {
+    // Gagal baca != 0 ONU. Tampilkan — dan alasannya.
+    ['stat-total','stat-online','stat-offline','stat-warning','m-total','m-online','m-offline','leg-online','leg-offline']
+      .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
+    const pctEl = document.getElementById('donut-pct'); if (pctEl) pctEl.textContent = '—';
+    const mPct = document.getElementById('m-pct'); if (mPct) mPct.textContent = '—';
+    if (srcEl) srcEl.textContent = e.message || 'Data ONU belum terbaca dari ACS maupun OLT';
+    const lu = document.getElementById('last-update-time');
+    if (lu) lu.textContent = 'Belum terbaca';
+    console.error('Stats error:', e);
+  }
 }
 
 // ── DONUT CHART ────────────────────────────────────────────────
 function updateDonut(online, offline) {
+  if (typeof Chart === 'undefined') return;
   const ctx = document.getElementById('donutChart');
+  if (!ctx) return;
   if (donutChart) { donutChart.data.datasets[0].data = [online, offline]; donutChart.update(); return; }
   donutChart = new Chart(ctx, {
     type: 'doughnut',
