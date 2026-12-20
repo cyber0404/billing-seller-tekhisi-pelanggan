@@ -238,9 +238,9 @@
         <div class="heart-icon-badge">
           <i class="bi bi-heart-fill"></i>
         </div>
-        <h3 class="fw-bold mb-1" style="color:#f8fafc">Donasi & Dukungan Aplikasi</h3>
+        <h3 class="fw-bold mb-1" style="color:#f8fafc">Donasi Aktivasi Menu Premium</h3>
         <p class="mb-0 text-muted small" style="color:#94a3b8 !important">
-          <%= settings.company_header || 'GobesNet Billing & RADIUS System' %> • Dukung Pengembangan & Update Fitur
+          <%= settings.company_header || 'GobesNet Billing & RADIUS System' %> • Minimal Rp50.000 sekali donasi • Menu inti tetap gratis
         </p>
       </div>
 
@@ -256,22 +256,16 @@
             <!-- Preset Nominal Buttons -->
             <label class="form-label small fw-bold" style="color: #cbd5e1;">Pilih Nominal Cepat (Rp):</label>
             <div class="row g-2 mb-3">
-              <div class="col-4">
-                <button type="button" class="preset-btn" onclick="selectPreset(10000)">10.000</button>
-              </div>
-              <div class="col-4">
-                <button type="button" class="preset-btn" onclick="selectPreset(25000)">25.000</button>
-              </div>
-              <div class="col-4">
+              <div class="col-6">
                 <button type="button" class="preset-btn active" onclick="selectPreset(50000)">50.000</button>
               </div>
-              <div class="col-4">
+              <div class="col-6">
                 <button type="button" class="preset-btn" onclick="selectPreset(100000)">100.000</button>
               </div>
-              <div class="col-4">
+              <div class="col-6">
                 <button type="button" class="preset-btn" onclick="selectPreset(250000)">250.000</button>
               </div>
-              <div class="col-4">
+              <div class="col-6">
                 <button type="button" class="preset-btn" onclick="selectPreset(500000)">500.000</button>
               </div>
             </div>
@@ -281,9 +275,9 @@
               <label class="form-label small fw-bold" style="color: #cbd5e1;">Nominal Kustom (Rp) *</label>
               <div class="input-group">
                 <span class="input-group-text bg-dark border-secondary text-light fw-bold">Rp</span>
-                <input type="number" id="inputAmount" class="form-control form-control-custom" min="1000" step="1000" value="50000" placeholder="50000" required oninput="onAmountChange()">
+                <input type="number" id="inputAmount" class="form-control form-control-custom" min="50000" step="1000" value="50000" placeholder="50000" required oninput="onAmountChange()">
               </div>
-              <div class="form-text small" style="color: #94a3b8;">Minimal donasi Rp 1.000</div>
+              <div class="form-text small" style="color: #94a3b8;">Minimal donasi aktivasi premium Rp50.000 (boleh lebih)</div>
             </div>
 
             <!-- Donor Name -->
@@ -294,12 +288,12 @@
 
             <!-- Donor WhatsApp -->
             <div class="mb-3">
-              <label class="form-label small fw-bold" style="color: #cbd5e1;">Nomor WhatsApp * (Untuk Notifikasi Terima Kasih)</label>
+              <label class="form-label small fw-bold" style="color: #cbd5e1;">Nomor WhatsApp * (Untuk Password Aktivasi)</label>
               <div class="input-group">
                 <span class="input-group-text bg-dark border-secondary text-success"><i class="bi bi-whatsapp"></i></span>
                 <input type="tel" id="inputPhone" class="form-control form-control-custom" placeholder="Contoh: 081234567890" required>
               </div>
-              <div class="form-text small" style="color: #94a3b8;">Notifikasi ucapan terima kasih akan otomatis dikirim ke nomor ini.</div>
+              <div class="form-text small" style="color: #94a3b8;">Sesudah donasi terverifikasi, password aktivasi diberikan melalui WhatsApp ini / hubungi 082316968658.</div>
             </div>
 
             <!-- Notes / Prayer -->
@@ -325,10 +319,17 @@
                 <% if (typeof donationQrisConfigured !== 'undefined' && donationQrisConfigured) { %>
                 <img id="qrImage" src="/donasi/qris.jpg?amount=50000" alt="QRIS Donasi Gobes Net" onerror="handleQrError()">
                 <% } else { %>
-                <div id="qrImage" style="display:flex;align-items:center;justify-content:center;min-height:220px;color:#94a3b8;font-weight:700;text-align:center;padding:20px">QR donasi Gobes Net<br>belum dipasang<br><span style="font-weight:400">Donasi via DANA / WhatsApp: <a href="https://wa.me/6282316968658" target="_blank" rel="noopener">082316968658</a></span></div>
+                <div id="qrImage" style="display:flex;align-items:center;justify-content:center;min-height:220px;color:#94a3b8;font-weight:700;text-align:center;padding:20px">QR donasi Gobes Net<br>sedang dinonaktifkan<br><span style="font-weight:400">Donasi via DANA / WhatsApp: <a href="https://wa.me/6282316968658" target="_blank" rel="noopener">082316968658</a></span></div>
                 <% } %>
               </div>
 
+              <% if (typeof donationQris !== 'undefined' && donationQris && donationQris.merchantName) { %>
+              <div class="small mb-3" style="color:#cbd5e1">
+                <strong style="color:#f8fafc"><%= donationQris.merchantName %></strong>
+                <% if (donationQris.nmid) { %><br>NMID: <%= donationQris.nmid %><% } %>
+                <% if (donationQris.merchantCity) { %> • <%= donationQris.merchantCity %><% } %>
+              </div>
+              <% } %>
               <div class="mb-3">
                 <div class="small mb-1" style="color: #cbd5e1;">Total Nominal Transfer (Beserta Kode Unik)</div>
                 <h3 class="fw-bold text-success mb-1" id="displayAmount">Rp 50.000</h3>
@@ -352,7 +353,7 @@
                   <span class="fw-bold" id="statusBoxText">Menunggu Pembayaran Masuk...</span>
                 </div>
                 <div class="small text-muted mt-1" style="color: #cbd5e1 !important; font-size: 11.5px;">
-                  Sistem otomatis mendeteksi transaksi & langsung mengirimkan notifikasi terima kasih ke WA Anda.
+                  Sistem mendeteksi nominal unik donasi. Password aktivasi diberikan sesudah donasi terverifikasi.
                 </div>
               </div>
 
@@ -391,7 +392,7 @@
             </span>
           </div>
           <p style="color: #e2e8f0; font-size: 13.5px; line-height: 1.6; margin: 0;">
-            <i class="bi bi-info-circle text-info me-1"></i> Kode aktivasi sidebar akan <strong style="color: #38bdf8;">otomatis dikirimkan ke nomor WhatsApp Anda</strong> dan <strong style="color: #fde047;">ditampilkan di kotak ini</strong> begitu transaksi pembayaran donasi terdeteksi masuk oleh sistem.
+            <i class="bi bi-info-circle text-info me-1"></i> Donasi minimal <strong style="color:#fde047;">Rp50.000</strong> untuk aktivasi menu premium. Sesudah pembayaran terverifikasi, password aktivasi diberikan melalui WhatsApp <strong style="color:#38bdf8;">082316968658</strong>; simpan bukti pembayaran Anda.
           </p>
         </div>
 
@@ -486,7 +487,7 @@
 
     function onAmountChange() {
       const val = parseInt(document.getElementById('inputAmount').value, 10);
-      if (val && val >= 1000) {
+      if (val && val >= 50000) {
         document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
         generateQris();
       }
@@ -494,7 +495,7 @@
 
     async function generateQris() {
       if (isPaid) return;
-      const amt = parseInt(document.getElementById('inputAmount').value, 10) || 50000;
+      const amt = Math.max(50000, parseInt(document.getElementById('inputAmount').value, 10) || 50000);
       const phone = document.getElementById('inputPhone').value.trim();
       if (!phone || phone.length < 8) { document.getElementById('displayAmount').textContent = 'Rp ' + amt.toLocaleString('id-ID'); return; }
       const name = document.getElementById('inputName').value.trim() || 'Hamba Allah';
@@ -533,7 +534,7 @@
     }
 
     function fallbackGenerate(amt) {
-      currentAmount = Math.max(1000, amt);
+      currentAmount = Math.max(50000, amt);
       document.getElementById('displayAmount').textContent = 'Rp ' + currentAmount.toLocaleString('id-ID');
       const img = document.getElementById('qrImage');
       img.src = '/donasi/qris.jpg?amount=' + currentAmount + '&t=' + Date.now();
