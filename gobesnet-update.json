@@ -1,11 +1,11 @@
 {
-  "version": "2026.12.20.0122",
-  "notes": "Login P0/P1 + Update GobesNet audit anti klik dobel log",
+  "version": "2026.12.20.0133",
+  "notes": "UI GobesNet tema redup palet dock CtrlK target penagihan",
   "files": [
     {
       "path": "routes/adminPortal.js",
-      "sha256": "2a513e95f1fd6787c38120238737dc55faa5c6b2f99e5b337f9187fd8918b2ff",
-      "size": 347258
+      "sha256": "68b99b237bc1dfb871089ae0317617f769ccd3261c9d9b0815e1fe9054aaaede",
+      "size": 333195
     },
     {
       "path": "routes/customerAPI.js",
@@ -24,8 +24,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "41ea45f65626c9e77843ef7eb1162d7d2a247fd7372fa327db0f31a70bcbd204",
-      "size": 13253
+      "sha256": "8439545e89475555128fdf327ecc1d1cf6c8a0d9c1f0ddbf83da7cfc3857dca8",
+      "size": 13910
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -89,8 +89,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "983c4518e4a4afd5fefa59d2e412dba44423dd1d43b605c522c3ed09ef28ea03",
-      "size": 9724
+      "sha256": "9a3309921ae7508cd0caa5e2aca695460d31a7e3fa9e7af2662ea53d2aba5e20",
+      "size": 5816
     },
     {
       "path": "views/admin/customers.ejs",
@@ -144,8 +144,58 @@
     },
     {
       "path": "gobesnet-branding.sh",
-      "sha256": "6960261f63ab507d6b59792c554fb9cca0d53d99dbb9b4557099224a430ee9f3",
-      "size": 13897
+      "sha256": "45405bb34d04160cc5832ed054bfe5a779d4c930d131c9a8ef1c15a795d1a668",
+      "size": 14144
+    },
+    {
+      "path": "update.sh",
+      "sha256": "12508ca31f1ca10d2040c271b8fab49846d1388128dc249acf296bff48dafe53",
+      "size": 414
+    },
+    {
+      "path": "services/sidebarMenuService.js",
+      "sha256": "980e331eab16fc7d3cb47439ac631bb3d34d49834d437c0c331eb9ff1a3457d9",
+      "size": 18372
+    },
+    {
+      "path": "locales/id.json",
+      "sha256": "0c918b3454224e69fc7b5ddd3b27c849baf1b1a05df27da25608e9a29001b0f7",
+      "size": 47798
+    },
+    {
+      "path": "locales/en.json",
+      "sha256": "ee53ca52cfa6042739ed556aacf8d706a1435c2c4d2e6b6eba8caa71a271b00b",
+      "size": 46497
+    },
+    {
+      "path": "public/css/admin.css",
+      "sha256": "65072f55226ae8633917b665fff04dda64afde4ce04cbeb81012e12d16803986",
+      "size": 27057
+    },
+    {
+      "path": "public/js/gobes-ui.js",
+      "sha256": "49cb5a2ec108ee28234f1e035da4a81185dbab5a417c5fb51c1cfa3130006b61",
+      "size": 5093
+    },
+    {
+      "path": "views/admin/partials/sidebar.ejs",
+      "sha256": "e9649edc76413c5585f5c12e5c84881402d52ded3a5fae7b8fb89ecee1ff2430",
+      "size": 12431
+    },
+    {
+      "path": "views/admin/dashboard.ejs",
+      "sha256": "c8ba1cfa4e66a85ee13ad7d83e248be8106a001378d79f92aec802a69731c2b6",
+      "size": 65830
+    },
+    {
+      "path": "views/admin/billing.ejs",
+      "sha256": "88bff0265f6a420be03e9c7f609e21ac64b2daf10513e4309fcc6aa2abfa3a95",
+      "size": 28917
+    },
+    {
+      "path": "services/billingService.js",
+      "sha256": "cb460f518144d21d95a3471b1befa9e2a25c16bd9a46ad3d48bdf3356553bbe0",
+      "size": 30397
     },
     {
       "path": "public/manifest.webmanifest",
