@@ -38,7 +38,10 @@
           <% if (gobesnetLast) { %>
             <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
             <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
-            Versi <%= gobesnetLast.version || '-' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
+            <%= gobesnetLast.version ? 'Versi ' + gobesnetLast.version : 'Versi lama tetap dipakai' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
+            <% if (!['restarting','installed-needs-restart'].includes(gobesnetLast.status)) { %>
+              <button type="button" id="gobesnetDismissStatus" class="btn btn-g btn-sm" style="margin-left:8px;min-height:36px" aria-label="Tutup pemberitahuan hasil update"><i class="bi bi-x-lg"></i> Tutup</button>
+            <% } %>
           <% } else { %>
             Belum pernah update dari tombol ini.
           <% } %>
@@ -77,6 +80,20 @@
     var confirmBtn = document.getElementById('gobesnetConfirmBtn');
     var cancelBtn = document.getElementById('gobesnetCancelBtn');
     var reloginBox = document.getElementById('gobesnetRelogin');
+    // Anti-spam: hasil update yang sama (terutama gagal) hanya tampil
+    // sekali. Sesudah ditutup, banner yang sama tidak muncul lagi di
+    // kunjungan/refresh berikutnya; hasil update BARU tetap tampil.
+    var statusSignature = statusEl ? statusEl.textContent.replace(/\s+/g, ' ').trim() : '';
+    try {
+      if (statusSignature && localStorage.getItem('gobesnet-update-status-dismissed') === statusSignature) {
+        statusEl.textContent = 'Hasil update terakhir sudah ditutup. Pencet Cek Update untuk memeriksa versi terbaru.';
+      }
+    } catch (e) {}
+    var dismissBtn = document.getElementById('gobesnetDismissStatus');
+    if (dismissBtn) dismissBtn.addEventListener('click', function () {
+      try { localStorage.setItem('gobesnet-update-status-dismissed', statusSignature); } catch (e) {}
+      statusEl.textContent = 'Hasil update terakhir ditutup. Pencet Cek Update untuk memeriksa versi terbaru.';
+    });
     function showRelogin() { if (reloginBox) reloginBox.style.display = 'block'; }
     var busy = false;
     var gobesnetToken = '<%= gobesnetToken %>';

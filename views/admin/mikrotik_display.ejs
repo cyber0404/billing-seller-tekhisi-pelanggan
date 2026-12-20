@@ -4121,7 +4121,7 @@
           if (acs.available && (acs.total || 0) > 0) {
             tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0}/${acs.total} ONT TR-069 Online</span>`);
           }
-          const tickerHtml = tickerItems.join(' &nbsp;•&nbsp; ');
+          const tickerHtml = [...new Set(tickerItems)].join(' &nbsp;•&nbsp; ');
           const tickerSignature = tickerHtml.replace(/\d+(?:[.,]\d+)?/g, '#');
           if (window.__nocTickerSignature !== tickerSignature) {
             window.__nocTickerSignature = tickerSignature;
