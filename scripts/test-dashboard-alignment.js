@@ -26,4 +26,13 @@ ok('updater tetap tolak data rahasia', upd.includes("'database/'") && upd.includ
 ok('updater fallback mirror GitHub', upd.includes('FALLBACK_RAW_BASES') && upd.includes('cdn.jsdelivr.net'));
 ok('updater cache-bust manifest', upd.includes('gobesnet=') && upd.includes('Cache-Control'));
 
+ok('stats kirim daftar offline ACS+OLT', admin.includes('offlineDevices') && admin.includes("o.online === false"));
+ok('dashboard render offline dari stats', dash.includes('d.offlineDevices') && dash.includes('renderOfflineList(d.offlineDevices)'));
+ok('dashboard offline error tidak macet memuat', dash.includes('renderOfflineMessage') && dash.includes('offlineListRendered'));
+ok('dashboard fetch ada batas waktu', dash.includes('fetchJsonTimeout') && dash.includes('AbortController'));
+ok('daftar offline di-escape', dash.includes('escHtml(label)') && dash.includes('escHtml(d.serialNumber'));
+const login = read('views/login.ejs');
+ok('typo kenyaman/handal dibetulkan tampilan', login.includes("replace(/\\bkenyaman\\b/gi, 'kenyamanan')") && !login.includes('fiber optic handal'));
+ok('footer login tidak kosong', login.includes('footerInfo') && login.includes('Internet cepat, stabil, dan nyaman'));
+ok('updater normalisasi CRLF', upd.includes('verifyDownloaded') && upd.includes('normalizeLineEndings'));
 console.log('SEMUA LULUS:', n, 'pemeriksaan dashboard/update GobesNet');

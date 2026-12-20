@@ -146,6 +146,41 @@ async function main() {
     ok('syntax rusak ditolak node --check', failed);
     ok('file lama dipertahankan sesudah syntax rusak',
       fs.readFileSync(path.join(root, 'routes/adminPortal.js'), 'utf8') === newAdmin);
+  // CRLF: GitHub menyajikan CRLF, manifest LF (dan sebaliknya) harus lolos,
+  // yang terpasang versi LF. Ini regresi gagal "ukuran tidak cocok".
+  const lfContent = '<html>\n<body>halo</body>\n</html>\n';
+  const crlfContent = lfContent.replace(/\n/g, '\r\n');
+  write(remote, 'views/dashboard.ejs', crlfContent);
+  manifest.files = [
+    { path: 'views/dashboard.ejs', sha256: svc.sha256(Buffer.from(lfContent)), size: Buffer.byteLength(lfContent) },
+    { path: 'gobesnet-update.json' }
+  ];
+  write(remote, 'gobesnet-update.json', JSON.stringify(manifest));
+  const crlfResult = await svc.runUpdate({ rootDir: root, rawBase, restartMode: 'none' });
+  ok('update file CRLF dari GitHub lolos manifest LF', crlfResult.status === 'installed-needs-restart');
+  ok('file CRLF terpasang sebagai LF', fs.readFileSync(path.join(root, 'views/dashboard.ejs'), 'utf8') === lfContent);
+  const againCrlf = await svc.runUpdate({ rootDir: root, rawBase, restartMode: 'none' });
+  ok('sesudah normalisasi tidak update berulang', againCrlf.status === 'latest');
+  // Manifest CRLF, GitHub LF.
+  write(remote, 'views/dashboard.ejs', lfContent.replace('halo', 'halo2'));
+  const lf2 = lfContent.replace('halo', 'halo2');
+  const crlf2 = lf2.replace(/\n/g, '\r\n');
+  manifest.files = [
+    { path: 'views/dashboard.ejs', sha256: svc.sha256(Buffer.from(crlf2)), size: Buffer.byteLength(crlf2) },
+    { path: 'gobesnet-update.json' }
+  ];
+  write(remote, 'gobesnet-update.json', JSON.stringify(manifest));
+  await svc.runUpdate({ rootDir: root, rawBase, restartMode: 'none' });
+  ok('manifest CRLF + GitHub LF tetap terpasang LF',
+    fs.readFileSync(path.join(root, 'views/dashboard.ejs'), 'utf8') === lf2);
+  // Beda isi sungguhan: error rinci menyebut ukuran GitHub vs manifest.
+  let detailErr = '';
+  try {
+    svc.verifyDownloaded({ path: 'views/admin/update.ejs', sha256: 'a'.repeat(64), size: 9999 }, Buffer.from('abc'));
+  } catch (e) { detailErr = e.message; }
+  ok('error ukuran tidak cocok rinci', /views\/admin\/update\.ejs/.test(detailErr) &&
+    /GitHub 3 byte/.test(detailErr) && /manifest 9999 byte/.test(detailErr));
+
   } finally {
     server.close();
   }
@@ -270,10 +305,19 @@ async function main() {
     .forEach((id) => { els[id] = fakeEl(id); });
   els.gobesnetConfirm.style.display = 'none';
   let fetchCalls = [];
+  let runAttempts = 0;
   const sandbox = {
     document: { getElementById: (id) => els[id] },
     fetch: async (url, opts) => {
-      fetchCalls.push({ url, method: (opts && opts.method) || 'GET' });
+      fetchCalls.push({ url, method: (opts && opts.method) || 'GET', body: opts && opts.body ? String(opts.body) : '' });
+      if (url === '/admin/update/gobesnet/run') {
+        runAttempts++;
+        // Percobaan pertama: token lama ditolak, server kirim token baru.
+        if (runAttempts === 1) {
+          return { json: async () => ({ ok: false, gobesnetToken: 'token-baru', error: 'Token update diperbarui, pencet Ya sekali lagi' }) };
+        }
+        return { json: async () => ({ ok: true, status: 'latest', version: 'fixture', log: [], gobesnetToken: 'token-baru-2' }) };
+      }
       return { json: async () => ({ ok: true, status: 'latest', version: 'fixture', log: [] }) };
     },
     URLSearchParams, setInterval, clearInterval, location: { reload() {} }, console
@@ -288,10 +332,18 @@ async function main() {
     /dibatalkan/.test(els.gobesnetStatus.textContent));
   await els.gobesnetRunBtn.click();
   await els.gobesnetConfirmBtn.click();
-  ok('klik Ya mengirim update tepat sekali',
-    fetchCalls.length === 1 && fetchCalls[0].url === '/admin/update/gobesnet/run' &&
-    fetchCalls[0].method === 'POST' && /terbaru/.test(els.gobesnetStatus.textContent));
+  ok('token ditolak: konfirmasi dibuka lagi tanpa reload',
+    fetchCalls.length === 1 && els.gobesnetConfirm.style.display === 'block' &&
+    /Token/.test(els.gobesnetStatus.textContent));
+  await els.gobesnetConfirmBtn.click();
+  ok('pencet Ya lagi memakai token baru dari server',
+    fetchCalls.length === 2 && /token=token-baru/.test(fetchCalls[1].body) &&
+    /terbaru/.test(els.gobesnetStatus.textContent));
   ok('tombol aktif lagi sesudah selesai', els.gobesnetRunBtn.disabled === false);
+  const adminSrc = readPkg('routes/adminPortal.js');
+  ok('server mengembalikan token baru sukses+gagal',
+    (adminSrc.match(/gobesnetToken/g) || []).length >= 4 &&
+    adminSrc.includes('timingSafeEqual'));
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nSEMUA LULUS: ' + passed + ' pemeriksaan fixture Update GobesNet');
