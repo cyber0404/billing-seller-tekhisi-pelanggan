@@ -744,7 +744,7 @@ html[data-theme="light"] .sb-locked-badge{background:#fef3c7;color:#92400e}
 body,.sidebar,.mw{height:100dvh}
 .sidebar{z-index:400}.sidebar-overlay{z-index:390}
 @media(max-width:992px){.stat-grid,.stat-grid-3,.stat-grid-4{grid-template-columns:repeat(2,1fr)!important}}
-@media(max-width:768px){.gobes-dock-btn{display:none!important}}
+@media(max-width:768px){.gobes-dock-btn{display:inline-flex!important;min-width:44px;min-height:44px}}
 
 
 /* ══ Sidebar kiri tidak terpotong: lebar normal bawaan, mode ikon rapi ══ */
@@ -781,25 +781,42 @@ body,.sidebar,.mw{height:100dvh}
  html.gobes-dock .sb-lang-btn,html.gobes-dock #btnSidebarSoundbox,
  html.gobes-dock .gobes-swatches,html.gobes-dock .sb-router-filter,
  html.gobes-dock .sb-item span,html.gobes-dock .sb-locked-badge{display:none!important}
- html.gobes-dock .sb-controls{align-items:center;gap:8px}
- html.gobes-dock .sb-control-row{justify-content:center;width:100%}
- html.gobes-dock .theme-toggle-btn,html.gobes-dock .gobes-search-btn,
- html.gobes-dock .gobes-dock-btn{width:44px!important;height:44px;min-height:44px;padding:0!important;margin:0!important;justify-content:center;font-size:0!important}
- html.gobes-dock .theme-toggle-btn i,html.gobes-dock .gobes-search-btn i,
- html.gobes-dock .gobes-dock-btn i{font-size:18px!important}
+ html.gobes-dock .sb-brand>div.sb-controls{display:flex!important;flex-direction:column;align-items:center;gap:8px;visibility:visible;opacity:1}
+ html.gobes-dock .sb-controls>.sb-control-row{display:flex!important;justify-content:center;width:100%}
+ html.gobes-dock .sb-controls>.gobes-tools{display:flex!important;justify-content:center;width:100%;visibility:visible;opacity:1}
+ html.gobes-dock .theme-toggle-btn,html.gobes-dock .gobes-search-btn{display:inline-flex!important;width:44px!important;height:44px;min-width:44px;min-height:44px;padding:0!important;margin:0!important;justify-content:center;align-items:center;font-size:0!important;flex:0 0 44px}
+ html.gobes-dock .theme-toggle-btn i,html.gobes-dock .gobes-search-btn i{display:block;font-size:18px!important}
  html.gobes-dock .gobes-search-btn span,html.gobes-dock .gobes-search-btn kbd,
- html.gobes-dock .gobes-theme-label,html.gobes-dock .gobes-dock-btn span{display:none!important}
- html.gobes-dock .gobes-tools{justify-content:center;width:100%}
+ html.gobes-dock .gobes-theme-label{display:none!important}
+ /* Tombol kembali Mode lebar: selalu utuh 64x52 berlabel, tidak ikut tersembunyi */
+ html.gobes-dock .gobes-dock-btn{display:inline-flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:64px!important;height:52px;min-width:64px;min-height:52px;max-width:64px;flex:0 0 64px;padding:4px 2px!important;margin:0!important;visibility:visible;opacity:1;overflow:visible;font-size:10px!important;line-height:1.15;white-space:normal}
+ html.gobes-dock .gobes-dock-btn i{display:block;font-size:18px!important;line-height:1}
+ html.gobes-dock .gobes-dock-btn .gobes-dock-label{display:block!important;font-size:10px;font-weight:700;line-height:1.15;white-space:normal;text-align:center}
  html.gobes-dock .sb-nav{padding-top:8px}
  html.gobes-dock .sb-item{justify-content:center;padding:12px 6px;margin:2px 10px;min-height:48px;border-left:none;border-radius:12px}
  html.gobes-dock .sb-item i{font-size:19px;width:auto;flex:0 0 auto}
 }
 @media(max-width:992px){
+ /* HP/tablet tidak terkunci mode ikon: drawer lebar, label + tombol kembali tampil */
  html.gobes-dock{--sw:260px}
  html.gobes-dock .sidebar{width:260px}
  html.gobes-dock .mw{margin-left:0}
+ html.gobes-dock .sb-brand-text,html.gobes-dock .sb-section{display:block!important}
+ html.gobes-dock .sb-close{display:flex!important}
+ html.gobes-dock .sb-item span:not(.sb-locked-badge){display:block!important}
+ html.gobes-dock .gobes-swatches{display:flex!important}
+ html.gobes-dock .sb-lang-btn,html.gobes-dock #btnSidebarSoundbox{display:inline-flex!important}
+ html.gobes-dock .sb-router-filter{display:block!important}
+ html.gobes-dock .gobes-search-btn span,html.gobes-dock .gobes-theme-label{display:inline!important}
+ html.gobes-dock .gobes-dock-btn{display:inline-flex!important;min-width:44px;min-height:44px;visibility:visible;opacity:1}
+ .gobes-dock-tip{display:none!important}
 }
 @media(max-width:400px){
  html.gobes-dock .sidebar{width:min(86vw,280px)}
  .sb-brand{padding:14px}
 }
+/* Tooltip nama menu mode ikon (hover/fokus keyboard), fixed agar tidak terpotong sidebar */
+.gobes-dock-btn{min-width:44px;min-height:44px}
+.gobes-dock-tip{position:fixed;z-index:2147483001;max-width:260px;padding:8px 12px;border-radius:10px;background:var(--bg2,#24334d);color:var(--text,#eef4fb);border:1px solid var(--border,rgba(191,219,254,.25));box-shadow:0 14px 36px rgba(0,0,0,.4);font-size:13px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(-50%) translateX(-4px);transition:opacity .12s ease,transform .12s ease}
+.gobes-dock-tip.show{opacity:1;visibility:visible;transform:translateY(-50%)}
+@media(prefers-reduced-motion:reduce){.gobes-dock-tip{transition:none}}
