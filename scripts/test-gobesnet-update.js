@@ -210,6 +210,54 @@ async function main() {
     svc.PERMANENT_FILES.includes('services/sidebarMenuService.js') &&
     svc.PERMANENT_FILES.includes('locales/id.json'));
 
+  // Konfirmasi dalam halaman: dialog bawaan browser tidak dipakai.
+  ok('tidak ada dialog konfirmasi bawaan', !/\bconfirm\s*\(/.test(updateView));
+  ok('konfirmasi Ya/Batal dalam halaman ada',
+    updateView.includes('id="gobesnetConfirm"') &&
+    updateView.includes('Ya, Update Sekarang') && updateView.includes('id="gobesnetCancelBtn"'));
+
+  // Simulasi klik persis script halaman dengan DOM + fetch palsu.
+  const vm = require('vm');
+  const scriptMatch = updateView.match(/<script>([\s\S]*?)<\/script>/);
+  assert(scriptMatch, 'script halaman update ada');
+  const pageScript = scriptMatch[1].replace('<%= gobesnetToken %>', 'token-fixture');
+  function fakeEl(id) {
+    return {
+      id, style: {}, textContent: '', disabled: false, handlers: {},
+      addEventListener(type, fn) { this.handlers[type] = fn; },
+      focus() { this.focused = true; },
+      async click() { if (this.handlers.click) await this.handlers.click(); }
+    };
+  }
+  const els = {};
+  ['gobesnetStatus', 'gobesnetLog', 'gobesnetCheckBtn', 'gobesnetRunBtn',
+   'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn']
+    .forEach((id) => { els[id] = fakeEl(id); });
+  els.gobesnetConfirm.style.display = 'none';
+  let fetchCalls = [];
+  const sandbox = {
+    document: { getElementById: (id) => els[id] },
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, method: (opts && opts.method) || 'GET' });
+      return { json: async () => ({ ok: true, status: 'latest', version: 'fixture', log: [] }) };
+    },
+    URLSearchParams, setInterval, clearInterval, location: { reload() {} }, console
+  };
+  vm.runInNewContext(pageScript, sandbox);
+  await els.gobesnetRunBtn.click();
+  ok('klik Update membuka konfirmasi dalam halaman, belum mengirim',
+    els.gobesnetConfirm.style.display === 'block' && fetchCalls.length === 0);
+  await els.gobesnetCancelBtn.click();
+  ok('klik Batal menutup konfirmasi, tidak mengirim',
+    els.gobesnetConfirm.style.display === 'none' && fetchCalls.length === 0 &&
+    /dibatalkan/.test(els.gobesnetStatus.textContent));
+  await els.gobesnetRunBtn.click();
+  await els.gobesnetConfirmBtn.click();
+  ok('klik Ya mengirim update tepat sekali',
+    fetchCalls.length === 1 && fetchCalls[0].url === '/admin/update/gobesnet/run' &&
+    fetchCalls[0].method === 'POST' && /terbaru/.test(els.gobesnetStatus.textContent));
+  ok('tombol aktif lagi sesudah selesai', els.gobesnetRunBtn.disabled === false);
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nSEMUA LULUS: ' + passed + ' pemeriksaan fixture Update GobesNet');
 }
