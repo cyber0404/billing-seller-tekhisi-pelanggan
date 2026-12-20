@@ -16,14 +16,14 @@
     }
     
     .stat-card-v2 {
-      background: white;
+      background: var(--bg2);
       border-radius: 12px;
       padding: 20px;
       display: flex;
       align-items: center;
       gap: 15px;
       box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
-      border: 1px solid #e2e8f0;
+      border: 1px solid var(--border);
     }
     
     .stat-card-v2 .icon-box {
@@ -37,8 +37,8 @@
       color: white;
     }
     
-    .stat-card-v2 .details h3 { margin: 0; font-size: 24px; font-weight: 700; color: #1e293b; line-height: 1; }
-    .stat-card-v2 .details p { margin: 0; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; margin-top: 4px; }
+    .stat-card-v2 .details h3 { margin: 0; font-size: 24px; font-weight: 700; color: var(--text); line-height: 1; }
+    .stat-card-v2 .details p { margin: 0; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; margin-top: 4px; }
     
     .bg-blue { background: linear-gradient(135deg, #3b82f6, #2563eb); }
     .bg-green { background: linear-gradient(135deg, #10b981, #059669); }
@@ -46,8 +46,8 @@
     .bg-orange { background: linear-gradient(135deg, #f59e0b, #d97706); }
     
     .system-info-bar {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      background: var(--bg3);
+      border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px 20px;
       display: flex;
@@ -57,14 +57,14 @@
       font-size: 13px;
     }
     
-    .info-item { display: flex; align-items: center; gap: 8px; color: #475569; }
+    .info-item { display: flex; align-items: center; gap: 8px; color: var(--muted); }
     .info-item i { color: #3b82f6; }
     
     .olt-selector-container {
-      background: white;
+      background: var(--bg2);
       padding: 15px 20px;
       border-radius: 12px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -75,9 +75,10 @@
     .custom-select-v2 {
       padding: 8px 12px;
       border-radius: 8px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--border);
       font-weight: 600;
-      color: #1e293b;
+      color: var(--text);
+      background: var(--bg3);
       min-width: 250px;
       outline: none;
     }
@@ -85,17 +86,17 @@
     .custom-select-v2:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1); }
 
     .onu-main-card {
-      background: white;
+      background: var(--bg2);
       border-radius: 12px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid var(--border);
       overflow: hidden;
       box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
     }
     
     .onu-main-card .card-header {
       padding: 15px 20px;
-      background: #f8fafc;
-      border-bottom: 1px solid #e2e8f0;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -103,17 +104,17 @@
     
     .onu-table-v2 { width: 100%; border-collapse: collapse; }
     .onu-table-v2 th { 
-      background: #f1f5f9; 
+      background: var(--bg3); 
       padding: 12px 15px; 
       text-align: left; 
       font-size: 12px; 
       font-weight: 700; 
-      color: #475569; 
+      color: var(--muted); 
       text-transform: uppercase;
-      border-bottom: 1px solid #e2e8f0;
+      border-bottom: 1px solid var(--border);
     }
-    .onu-table-v2 td { padding: 12px 15px; border-bottom: 1px solid #f1f5f9; font-size: 13px; color: #1e293b; }
-    .onu-table-v2 tr:hover { background: #f8fafc; }
+    .onu-table-v2 td { padding: 12px 15px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text); }
+    .onu-table-v2 tr:hover { background: var(--bg3); }
     
     .status-pill-v2 {
       padding: 4px 10px;
@@ -146,7 +147,7 @@
     .brand-hsgq { background: #f5f3ff; color: #7c3aed; }
     .brand-bdcom { background: #fdf2f8; color: #db2777; }
     .brand-fiberhome { background: #f0fdfa; color: #0d9488; }
-    .brand-generic { background: #f1f5f9; color: #475569; }
+    .brand-generic { background: var(--bg3); color: var(--muted); }
     .brand-auto { background: #ecfeff; color: #0e7490; }
 
     .spin { animation: rotate 2s linear infinite; display: inline-block; }
@@ -159,13 +160,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border: 1px solid #e2e8f0;
-      background: white;
-      color: #64748b;
+      border: 1px solid var(--border);
+      background: var(--bg2);
+      color: var(--muted);
       transition: all 0.2s;
       cursor: pointer;
     }
-    .btn-action-v2:hover { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
+    .btn-action-v2:hover { background: var(--bg3); color: var(--text); border-color: var(--border); }
     .btn-reboot-v2:hover { color: #ef4444; background: #fef2f2; border-color: #fee2e2; }
     .btn-rename-v2:hover { color: #3b82f6; background: #eff6ff; border-color: #dbeafe; }
     .btn-wan-v2:hover { color: #059669; background: #ecfdf5; border-color: #d1fae5; }
@@ -174,13 +175,13 @@
     .traffic-in-v2 { color: #10b981; }
     .traffic-out-v2 { color: #3b82f6; }
 
-    .empty-state { padding: 60px 20px; text-align: center; color: #94a3b8; }
+    .empty-state { padding: 60px 20px; text-align: center; color: var(--muted); }
     .empty-state i { font-size: 48px; display: block; margin-bottom: 15px; }
 
     .loading-overlay {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(255,255,255,0.7);
+      background: var(--bg2); opacity: .92;
       backdrop-filter: blur(2px);
       display: none;
       align-items: center;
@@ -286,15 +287,15 @@
 
       <!-- OID & SNMP Info Section -->
       <div id="oid-info-container" class="onu-main-card" style="margin-top: 15px; display: none;">
-        <div class="card-header d-flex justify-content-between align-items-center" style="background:#0f172a; color:white;">
+        <div class="card-header d-flex justify-content-between align-items-center" style="background:var(--bg3); color:var(--text);">
           <h4 class="fw-bold m-0 small text-uppercase" style="color:#60a5fa;"><i class="bi bi-diagram-3"></i> Informasi OID & Profil SNMP Perangkat</h4>
           <span id="oid-brand-badge" class="brand-badge brand-hioso">-</span>
         </div>
-        <div class="p-3" style="background:#1e293b; color:#f8fafc; font-size:12px;">
+        <div class="p-3" style="background:var(--bg2); color:var(--text); font-size:12px;">
           <div class="row g-3">
             <div class="col-md-4">
-              <div style="background:#0f172a; padding:12px; border-radius:8px; border:1px solid #334155;">
-                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:#94a3b8;"><i class="bi bi-hdd-rack"></i> Profil & Parameter Connection</div>
+              <div style="background:var(--bg3); padding:12px; border-radius:8px; border:1px solid var(--border);">
+                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:var(--muted);"><i class="bi bi-hdd-rack"></i> Profil & Parameter Connection</div>
                 <div class="mb-1">Profil SNMP: <strong id="oid-profile-name" style="color:#38bdf8;">-</strong></div>
                 <div class="mb-1">Host OLT: <strong id="oid-host">-</strong></div>
                 <div class="mb-1">Port SNMP: <strong id="oid-port">161</strong></div>
@@ -302,14 +303,14 @@
               </div>
             </div>
             <div class="col-md-8">
-              <div style="background:#0f172a; padding:12px; border-radius:8px; border:1px solid #334155;">
-                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:#94a3b8;"><i class="bi bi-card-checklist"></i> Daftar OID Utama (SNMP Walk & Get)</div>
+              <div style="background:var(--bg3); padding:12px; border-radius:8px; border:1px solid var(--border);">
+                <div class="text-muted fw-bold mb-2" style="font-size:11px; text-transform:uppercase; color:var(--muted);"><i class="bi bi-card-checklist"></i> Daftar OID Utama (SNMP Walk & Get)</div>
                 <div class="table-responsive">
-                  <table class="table table-dark table-sm mb-0" style="font-family:monospace; font-size:11px; border-color:#334155;">
+                  <table class="table table-sm mb-0" style="font-family:monospace; font-size:11px; color:var(--text);">
                     <thead>
                       <tr>
-                        <th style="color:#94a3b8">Deskripsi Metrik</th>
-                        <th style="color:#94a3b8">OID Object Identifier</th>
+                        <th style="color:var(--muted)">Deskripsi Metrik</th>
+                        <th style="color:var(--muted)">OID Object Identifier</th>
                       </tr>
                     </thead>
                     <tbody id="oid-table-body">
@@ -374,6 +375,8 @@
         </div>
       </div>
 
+      <div id="olt-error-banner" class="alert alert-d" style="display:none"></div>
+
       <!-- Main ONU Table Card -->
       <div class="onu-main-card position-relative">
         <div id="loading-overlay" class="loading-overlay">
@@ -390,7 +393,7 @@
               <input type="text" id="onu-search" class="fc fc-sm" placeholder="<%= t('admin.olts.search_placeholder', 'Cari ID / SN...') %>" onkeyup="filterOnuTable()" style="width: 250px; padding: 4px 12px; font-size: 12px;">
             </div>
           </div>
-          <div class="text-muted small"><%= t('admin.olts.last_update', 'Update Terakhir') %>: <span id="last-update">-</span></div>
+          <div class="text-muted small"><%= t('admin.olts.last_update', 'Update Terakhir') %>: <span id="last-update">-</span> <span id="data-age"></span></div>
         </div>
         
         <div class="tbl-wrap" style="max-height: 600px; overflow: auto;">
@@ -672,26 +675,29 @@
   </div>
 </div>
 
-<div id="olt-data-store" data-olts='<%- JSON.stringify(olts || []) %>' style="display:none;"></div>
+<div id="olt-data-store" data-olts="<%= JSON.stringify(olts || []) %>" style="display:none;"></div>
 
 <script>
 const I18N = {
-  lang: "<%= lang || 'id' %>",
-  confirmDeleteOlt: "<%= t('admin.olts.confirm_delete', 'Hapus OLT ini?') %>",
-  serverConnectFailed: "<%= t('admin.olts.errors.server_connect_failed', 'Gagal menghubungi server') %>",
-  noOnuData: "<%= t('admin.olts.empty_no_onu', 'Tidak ada data ONU ditemukan.') %>",
-  tryAgain: "<%= t('admin.olts.actions.try_again', 'Coba Lagi') %>",
-  renamePrompt: "<%= t('admin.olts.actions.rename_prompt', 'Masukkan nama baru untuk ONU:') %>",
-  renameTitle: "<%= t('admin.olts.actions.rename', 'Ubah Nama') %>",
-  rebootTitle: "<%= t('admin.olts.actions.reboot', 'Reboot ONU') %>",
-  confirmReboot: "<%= t('admin.olts.confirm_reboot', 'Yakin ingin reboot ONU ini?') %>",
-  rebootSent: "<%= t('admin.olts.reboot_sent', 'Perintah reboot berhasil dikirim.') %>",
+  lang: <%- JSON.stringify(lang || 'id') %>,
+  confirmDeleteOlt: <%- JSON.stringify(t('admin.olts.confirm_delete', 'Hapus OLT ini?')) %>,
+  serverConnectFailed: <%- JSON.stringify(t('admin.olts.errors.server_connect_failed', 'Gagal menghubungi server')) %>,
+  noOnuData: <%- JSON.stringify(t('admin.olts.empty_no_onu', 'Tidak ada data ONU ditemukan.')) %>,
+  tryAgain: <%- JSON.stringify(t('admin.olts.actions.try_again', 'Coba Lagi')) %>,
+  renamePrompt: <%- JSON.stringify(t('admin.olts.actions.rename_prompt', 'Masukkan nama baru untuk ONU:')) %>,
+  renameTitle: <%- JSON.stringify(t('admin.olts.actions.rename', 'Ubah Nama')) %>,
+  rebootTitle: <%- JSON.stringify(t('admin.olts.actions.reboot', 'Reboot ONU')) %>,
+  confirmReboot: <%- JSON.stringify(t('admin.olts.confirm_reboot', 'Yakin ingin reboot ONU ini?')) %>,
+  rebootSent: <%- JSON.stringify(t('admin.olts.reboot_sent', 'Perintah reboot berhasil dikirim.')) %>,
   failedPrefix: "<%= t('admin.olts.failed_prefix', 'Gagal') %>: ",
   errorPrefix: "<%= t('admin.olts.error_prefix', 'Error') %>: ",
-  statusOnline: "<%= t('admin.olts.status.online', 'Online') %>",
-  statusOffline: "<%= t('admin.olts.status.offline', 'Offline') %>"
+  statusOnline: <%- JSON.stringify(t('admin.olts.status.online', 'Online')) %>,
+  statusOffline: <%- JSON.stringify(t('admin.olts.status.offline', 'Offline')) %>
 };
 
+function escHtml(v) {
+  return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 function openModal(id) { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 
@@ -705,11 +711,18 @@ function editOlt(id) {
   document.getElementById('e_host').value = olt.host;
   document.getElementById('e_snmp_port').value = olt.snmp_port;
   document.getElementById('e_brand').value = olt.brand;
-  document.getElementById('e_snmp_community').value = olt.snmp_community;
-  document.getElementById('e_web_user').value = olt.web_user || 'admin';
-  document.getElementById('e_web_password').value = olt.web_password || 'admin';
+  const communityInput = document.getElementById('e_snmp_community');
+  communityInput.value = '';
+  communityInput.placeholder = olt.has_snmp_community ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'public';
+  document.getElementById('e_web_user').value = olt.web_user || '';
+  const webPasswordInput = document.getElementById('e_web_password');
+  webPasswordInput.value = '';
+  webPasswordInput.placeholder = olt.has_web_password ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'Kosongkan jika tidak ada';
+  document.getElementById('editOltForm').dataset.oltId = olt.id;
   document.getElementById('e_telnet_port').value = olt.telnet_port != null ? olt.telnet_port : 23;
-  document.getElementById('e_enable_password').value = '';
+  const enableInput = document.getElementById('e_enable_password');
+  enableInput.value = '';
+  enableInput.placeholder = olt.has_enable_password ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'Kosongkan jika tidak diubah';
   document.getElementById('e_api_base_url').value = olt.api_base_url || '';
   document.getElementById('e_description').value = olt.description || '';
   document.getElementById('e_is_active').value = olt.is_active ? '1' : '0';
@@ -736,7 +749,34 @@ async function loadOltDashboard(id) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(I18N.serverConnectFailed);
     const stats = await res.json();
-    
+    // Penanda umur data: cache basi tidak boleh terlihat seperti data segar.
+    const lastUpdateEl = document.getElementById('last-update');
+    const dataAgeEl = document.getElementById('data-age');
+    if (stats.cached_at) {
+      const cachedDate = new Date(stats.cached_at);
+      const ageSec = Math.max(0, Math.round((Date.now() - cachedDate.getTime()) / 1000));
+      if (lastUpdateEl) lastUpdateEl.textContent = cachedDate.toLocaleString('id-ID');
+      if (dataAgeEl) dataAgeEl.textContent = '(data ' + ageSec + ' detik lalu' +
+        (stats.stale ? ', cache basi — refresh latar berjalan' : '') + ')';
+    } else {
+      if (lastUpdateEl) lastUpdateEl.textContent = new Date().toLocaleString('id-ID');
+      if (dataAgeEl) dataAgeEl.textContent = '';
+    }
+    const errorBanner = document.getElementById('olt-error-banner');
+    const perOltErrors = Array.isArray(stats.errors) && stats.errors.length
+      ? stats.errors
+      : (stats.error && !stats.is_all ? [{ name: stats.name || 'OLT', error: stats.error }] : []);
+    if (errorBanner) {
+      if (perOltErrors.length) {
+        errorBanner.style.display = 'block';
+        errorBanner.innerHTML = '<strong>Sebagian OLT belum terbaca:</strong><br>' +
+          perOltErrors.map((e) => escHtml(e.name || 'OLT') + ': ' + escHtml(e.error || '-')).join('<br>');
+      } else {
+        errorBanner.style.display = 'none';
+        errorBanner.innerHTML = '';
+      }
+    }
+
     // Update Stats Cards
     document.getElementById('stat-total-onu').innerText = stats.onus_total || 0;
     document.getElementById('stat-online-onu').innerText = stats.onus_online || 0;
@@ -792,14 +832,14 @@ async function loadOltDashboard(id) {
         const prof = oSummary.activeProfile;
         const brand = (oSummary.brand || 'N/A').toUpperCase();
         rowsHtml += `
-          <tr style="border-top:2px solid #334155; background:rgba(255,255,255,0.03);">
-            <td colspan="2" style="color:#38bdf8; font-weight:bold; padding-top:8px;">OLT #${idx+1}: ${oSummary.name} (${oSummary.host}) - Brand: ${brand} [${oSummary.status}]</td>
+          <tr style="border-top:2px solid var(--border); background:var(--bg3);">
+            <td colspan="2" style="color:#38bdf8; font-weight:bold; padding-top:8px;">OLT #${idx+1}: ${escHtml(oSummary.name)} (${escHtml(oSummary.host)}) - Brand: ${escHtml(brand)} [${escHtml(oSummary.status)}]</td>
           </tr>
-          <tr><td>Profil SNMP Aktif</td><td><code>${prof ? prof.name : (oSummary.error || 'Pending/No Match')}</code></td></tr>
-          <tr><td>OID Status Table</td><td><code>${prof ? prof.status_table : '-'}</code></td></tr>
-          <tr><td>OID Name Table</td><td><code>${prof ? prof.name_table : '-'}</code></td></tr>
-          <tr><td>OID Serial Table</td><td><code>${prof ? prof.sn_table : '-'}</code></td></tr>
-          <tr><td>OID RX Power Table</td><td><code>${prof ? (prof.rx_power_table || '-') : '-'}</code></td></tr>
+          <tr><td>Profil SNMP Aktif</td><td><code>${escHtml(prof ? prof.name : (oSummary.error || 'Pending/No Match'))}</code></td></tr>
+          <tr><td>OID Status Table</td><td><code>${escHtml(prof ? prof.status_table : '-')}</code></td></tr>
+          <tr><td>OID Name Table</td><td><code>${escHtml(prof ? prof.name_table : '-')}</code></td></tr>
+          <tr><td>OID Serial Table</td><td><code>${escHtml(prof ? prof.sn_table : '-')}</code></td></tr>
+          <tr><td>OID RX Power Table</td><td><code>${escHtml(prof ? (prof.rx_power_table || '-') : '-')}</code></td></tr>
         `;
       });
       oidTableBody.innerHTML = rowsHtml;
@@ -817,18 +857,18 @@ async function loadOltDashboard(id) {
       oidCommunity.innerText = '••••••';
 
       oidTableBody.innerHTML = `
-        <tr><td style="color:#94a3b8">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${(stats.detected_brand || '-').toUpperCase()}${stats.pon_type ? ' ' + stats.pon_type : ''}</code>${stats.detection_source ? ' <span style="color:#94a3b8">via ' + stats.detection_source + '</span>' : ''}</td></tr>
-        <tr><td style="color:#94a3b8">sysDescr / sysObjectID</td><td><code>${stats.sys_descr || '-'} / ${stats.sys_object_id || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Probe Autodeteksi</td><td><code style="color:#4ade80">${prof.probe_oid || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Status ONU</td><td><code>${prof.status_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Nama ONU</td><td><code>${prof.name_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Serial Number (SN)</td><td><code>${prof.sn_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Redaman RX Power</td><td><code>${prof.rx_power_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Redaman TX Power</td><td><code>${prof.tx_power_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Jarak ONU (Distance)</td><td><code>${prof.distance_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Tabel Alasan Offline</td><td><code>${prof.offline_reason_table || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Suhu / CPU / RAM System</td><td><code>${sysOids.temp || '-' } / ${sysOids.cpu || '-'} / ${sysOids.ram || '-'}</code></td></tr>
-        <tr><td style="color:#94a3b8">OID Traffic Uplink In / Out</td><td><code>${sysOids.uplink_rx || '-'} / ${sysOids.uplink_tx || '-'}</code></td></tr>
+        <tr><td style="color:var(--muted)">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${escHtml((stats.detected_brand || '-').toUpperCase())}${stats.pon_type ? ' ' + escHtml(stats.pon_type) : ''}</code>${stats.detection_source ? ' <span style="color:var(--muted)">via ' + escHtml(stats.detection_source) + '</span>' : ''}</td></tr>
+        <tr><td style="color:var(--muted)">sysDescr / sysObjectID</td><td><code>${escHtml(stats.sys_descr || '-')} / ${escHtml(stats.sys_object_id || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Probe Autodeteksi</td><td><code style="color:#4ade80">${escHtml(prof.probe_oid || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Status ONU</td><td><code>${escHtml(prof.status_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Nama ONU</td><td><code>${escHtml(prof.name_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Serial Number (SN)</td><td><code>${escHtml(prof.sn_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Redaman RX Power</td><td><code>${escHtml(prof.rx_power_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Redaman TX Power</td><td><code>${escHtml(prof.tx_power_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Jarak ONU (Distance)</td><td><code>${escHtml(prof.distance_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Tabel Alasan Offline</td><td><code>${escHtml(prof.offline_reason_table || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Suhu / CPU / RAM System</td><td><code>${escHtml(sysOids.temp || '-')} / ${escHtml(sysOids.cpu || '-')} / ${escHtml(sysOids.ram || '-')}</code></td></tr>
+        <tr><td style="color:var(--muted)">OID Traffic Uplink In / Out</td><td><code>${escHtml(sysOids.uplink_rx || '-')} / ${escHtml(sysOids.uplink_tx || '-')}</code></td></tr>
       `;
     } else {
       oidInfoBox.style.display = 'none';
@@ -842,13 +882,13 @@ async function loadOltDashboard(id) {
       cardBody.innerHTML = stats.cards.map(card => {
         const statusClass = card.status === 'INSERVICE' || card.status === 'ONLINE' ? 'pill-online' : 'pill-offline';
         return `<tr>
-          <td><strong>${card.index}</strong></td>
-          <td><span class="badge-v2">${card.type}</span></td>
-          <td><span class="status-pill-v2 ${statusClass}">${card.status}</span></td>
-          <td>${card.ports}</td>
-          <td><code class="sn-mac">${formatSn(card.serial)}</code></td>
-          <td>${card.cpu}</td>
-          <td>${card.ram}</td>
+          <td><strong>${escHtml(card.index)}</strong></td>
+          <td><span class="badge-v2">${escHtml(card.type)}</span></td>
+          <td><span class="status-pill-v2 ${statusClass}">${escHtml(card.status)}</span></td>
+          <td>${escHtml(card.ports)}</td>
+          <td><code class="sn-mac">${escHtml(formatSn(card.serial))}</code></td>
+          <td>${escHtml(card.cpu)}</td>
+          <td>${escHtml(card.ram)}</td>
         </tr>`;
       }).join('');
     } else {
@@ -863,11 +903,11 @@ async function loadOltDashboard(id) {
       unauthBody.innerHTML = stats.unauth_onus.map(onu => {
         const targetOltId = onu.olt_id || id;
         return `<tr>
-          <td><code class="sn-mac">${onu.id || onu.index}</code></td>
-          <td><code class="sn-mac">${formatSn(onu.sn)}</code> ${onu.olt_name ? `<span class="badge bg-secondary ms-1">${onu.olt_name}</span>` : ''}</td>
-          <td><span class="badge-v2">${onu.type}</span></td>
+          <td><code class="sn-mac">${escHtml(onu.id || onu.index)}</code></td>
+          <td><code class="sn-mac">${escHtml(formatSn(onu.sn))}</code> ${onu.olt_name ? `<span class="badge bg-secondary ms-1">${escHtml(onu.olt_name)}</span>` : ''}</td>
+          <td><span class="badge-v2">${escHtml(onu.type)}</span></td>
           <td>
-            <button class="btn btn-sm btn-p" onclick="authorizeOnuPrompt('${targetOltId}', '${onu.index}', '${onu.sn}')">
+            <button class="btn btn-sm btn-p btn-onu-authorize" data-olt-id="${escHtml(targetOltId)}" data-index="${escHtml(onu.index)}" data-sn="${escHtml(onu.sn)}">
               <i class="bi bi-check-circle"></i> Otorisasi
             </button>
           </td>
@@ -891,33 +931,33 @@ async function loadOltDashboard(id) {
         else if (rxVal < -27) rxClass = 'power-danger';
         else if (rxVal < -24) rxClass = 'power-warning';
         const targetOltId = onu.olt_id || id;
-        const oltBadge = onu.olt_name ? `<span class="badge bg-dark border border-secondary text-info me-1" style="font-size:10px">${onu.olt_name}</span>` : '';
+        const oltBadge = onu.olt_name ? `<span class="badge bg-dark border border-secondary text-info me-1" style="font-size:10px">${escHtml(onu.olt_name)}</span>` : '';
         
-        const custBadge = onu.customer_name ? `<div class="mt-1" style="font-size:11px;color:#2563eb;font-weight:600;"><i class="bi bi-person-fill"></i> ${onu.customer_name}</div>` : '';
+        const custBadge = onu.customer_name ? `<div class="mt-1" style="font-size:11px;color:var(--primary);font-weight:600;"><i class="bi bi-person-fill"></i> ${escHtml(onu.customer_name)}</div>` : '';
         
         return `<tr>
           <td>${index + 1}</td>
-          <td>${oltBadge}<code class="sn-mac">${onu.id || '-'}</code></td>
+          <td>${oltBadge}<code class="sn-mac">${escHtml(onu.id || '-')}</code></td>
           <td>
-            <strong>${onu.name || '-'}</strong>
+            <strong>${escHtml(onu.name || '-')}</strong>
             ${custBadge}
           </td>
-          <td><code class="sn-mac">${formatSn(onu.sn) || '-'}</code></td>
+          <td><code class="sn-mac">${escHtml(formatSn(onu.sn) || '-')}</code></td>
           <td>
-            <span class="status-pill-v2 ${statusClass}"><i class="bi bi-circle-fill" style="font-size:6px;"></i> ${formatStatus(statusVal) || '-'}</span>
-            ${!isOnline && onu.offline_reason ? `<div class="text-danger small mt-1" style="font-size: 11px; font-weight: 500;"><i class="bi bi-exclamation-octagon"></i> ${onu.offline_reason}</div>` : ''}
-            ${isOnline && onu.uptime && onu.uptime !== '-' && onu.uptime !== '0H0M0S' ? `<div class="text-muted small mt-1" style="font-size: 10px;"><i class="bi bi-clock"></i> ${onu.uptime}</div>` : ''}
+            <span class="status-pill-v2 ${statusClass}"><i class="bi bi-circle-fill" style="font-size:6px;"></i> ${escHtml(formatStatus(statusVal) || '-')}</span>
+            ${!isOnline && onu.offline_reason ? `<div class="text-danger small mt-1" style="font-size: 11px; font-weight: 500;"><i class="bi bi-exclamation-octagon"></i> ${escHtml(onu.offline_reason)}</div>` : ''}
+            ${isOnline && onu.uptime && onu.uptime !== '-' && onu.uptime !== '0H0M0S' ? `<div class="text-muted small mt-1" style="font-size: 10px;"><i class="bi bi-clock"></i> ${escHtml(onu.uptime)}</div>` : ''}
           </td>
-          <td><span class="power-badge">${onu.tx || 'N/A'}</span></td>
-          <td><span class="power-badge ${rxClass}">${onu.rx || 'N/A'}</span></td>
-          <td><span class="small text-muted">${onu.distance != null ? onu.distance : '-'}</span></td>
+          <td><span class="power-badge">${escHtml(onu.tx || 'N/A')}</span></td>
+          <td><span class="power-badge ${rxClass}">${escHtml(onu.rx || 'N/A')}</span></td>
+          <td><span class="small text-muted">${escHtml(onu.distance != null ? onu.distance : '-')}</span></td>
           <td style="text-align:right">
             <div class="d-flex justify-content-end gap-1">
-              <button class="btn btn-sm btn-outline-primary py-0 px-2" onclick="configureWanPrompt('${targetOltId}', '${onu.index}', '${onu.name}', '${onu.sn}')" style="font-size: 11px;">
+              <button class="btn btn-sm btn-outline-primary py-0 px-2 btn-onu-wan" data-olt-id="${escHtml(targetOltId)}" data-index="${escHtml(onu.index)}" data-name="${escHtml(onu.name || '')}" data-sn="${escHtml(onu.sn || '')}" style="font-size: 11px;">
                 <i class="bi bi-gear-fill"></i> WAN
               </button>
-              <button class="btn-action-v2 btn-rename-v2" onclick="renameOnuPrompt('${targetOltId}', '${onu.index}', '${onu.name}')" title="${I18N.renameTitle}"><i class="bi bi-pencil-square"></i></button>
-              <button class="btn-action-v2 btn-reboot-v2" onclick="rebootOnu('${targetOltId}', '${onu.index}')" title="${I18N.rebootTitle}"><i class="bi bi-arrow-clockwise"></i></button>
+              <button class="btn-action-v2 btn-rename-v2 btn-onu-rename" data-olt-id="${escHtml(targetOltId)}" data-index="${escHtml(onu.index)}" data-name="${escHtml(onu.name || '')}" title="${escHtml(I18N.renameTitle)}"><i class="bi bi-pencil-square"></i></button>
+              <button class="btn-action-v2 btn-reboot-v2 btn-onu-reboot" data-olt-id="${escHtml(targetOltId)}" data-index="${escHtml(onu.index)}" title="${escHtml(I18N.rebootTitle)}"><i class="bi bi-arrow-clockwise"></i></button>
             </div>
           </td>
         </tr>`;
@@ -927,13 +967,13 @@ async function loadOltDashboard(id) {
       tbody.innerHTML = `<tr><td colspan="9">
         <div class="empty-state">
           <i class="bi bi-exclamation-triangle"></i>
-          <p>${stats.error || I18N.noOnuData}</p>
+          <p>${escHtml(stats.error || I18N.noOnuData)}</p>
           ${stats.error ? '<button class="btn btn-sm btn-p mt-2" onclick="refreshCurrentOlt()">' + I18N.tryAgain + '</button>' : ''}
         </div>
       </td></tr>`;
     }
   } catch (e) {
-    document.getElementById('onu-table-body').innerHTML = `<tr><td colspan="9" class="text-center p-5 text-danger">${I18N.errorPrefix}${e.message}</td></tr>`;
+    document.getElementById('onu-table-body').innerHTML = `<tr><td colspan="9" class="text-center p-5 text-danger">${escHtml(I18N.errorPrefix)}${escHtml(e.message)}</td></tr>`;
   } finally {
     overlay.style.display = 'none';
   }
@@ -1159,29 +1199,40 @@ async function testFormOlt(type) {
 
   resultDiv.style.display = 'block';
   resultDiv.className = 'alert alert-i small mt-2';
-  resultDiv.innerHTML = '<i class="bi bi-hourglass-split spin"></i> Menguji koneksi SNMP & Telnet ke ' + host + '...';
+  resultDiv.innerHTML = '<i class="bi bi-hourglass-split spin"></i> Menguji koneksi SNMP & Telnet ke ' + escHtml(host) + '...';
 
   try {
     const res = await fetch('/admin/olts/test-connection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        id: isEdit ? (document.getElementById('editOltForm').dataset.oltId || null) : null,
         host, snmp_port, snmp_community, brand, web_user, web_password, telnet_port, enable_password
       })
     });
     const data = await readJsonSafe(res);
     if (data.success) {
       resultDiv.className = 'alert alert-s small mt-2';
-      resultDiv.innerHTML = '<i class="bi bi-check-circle-fill"></i> <strong>Koneksi Sukses!</strong><br>' + (data.message || 'OLT merespons.');
+      resultDiv.innerHTML = '<i class="bi bi-check-circle-fill"></i> <strong>Koneksi Sukses!</strong><br>' + escHtml(data.message || 'OLT merespons.');
     } else {
       resultDiv.className = 'alert alert-d small mt-2';
-      resultDiv.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> <strong>Koneksi Gagal:</strong><br>' + (data.message || data.error);
+      resultDiv.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> <strong>Koneksi Gagal:</strong><br>' + escHtml(data.message || data.error || '-');
     }
   } catch (e) {
     resultDiv.className = 'alert alert-d small mt-2';
-    resultDiv.innerHTML = '<i class="bi bi-x-circle-fill"></i> <strong>Error:</strong> ' + e.message;
+    resultDiv.innerHTML = '<i class="bi bi-x-circle-fill"></i> <strong>Error:</strong> ' + escHtml(e.message);
   }
 }
+
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('.btn-onu-wan,.btn-onu-rename,.btn-onu-reboot,.btn-onu-authorize');
+  if (!btn) return;
+  const { oltId, index, name, sn } = btn.dataset;
+  if (btn.classList.contains('btn-onu-wan')) configureWanPrompt(oltId, index, name || '', sn || '');
+  else if (btn.classList.contains('btn-onu-rename')) renameOnuPrompt(oltId, index, name || '');
+  else if (btn.classList.contains('btn-onu-reboot')) rebootOnu(oltId, index);
+  else if (btn.classList.contains('btn-onu-authorize')) authorizeOnuPrompt(oltId, index, sn || '');
+});
 
 document.addEventListener('DOMContentLoaded', () => {
   const selector = document.getElementById('olt-selector');
