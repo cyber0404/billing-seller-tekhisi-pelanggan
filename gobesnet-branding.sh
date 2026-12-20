@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# GobesNet branding permanen. Hapus file ini untuk menonaktifkan hook di update.sh.
+# GobesNet branding + file permanen. Update hanya lewat tombol Update GobesNet
+# dari GitHub Imam; tidak ada update upstream.
 set -u
 cd "${GOBESNET_BILLING_DIR:-/root/billing-rtrw}" || exit 0
 LOG="logs/gobesnet-branding.log"
@@ -159,7 +160,7 @@ if p.exists():
  p.write_text(s)
 PY
 
-# Update Billing v142-v144 + login pelanggan P0/P1 permanen: sesudah update upstream, pulihkan file
+# Update Billing v142-v144 + login pelanggan P0/P1 permanen: pulihkan file
 # Teknisi Lengkap + absen wajib/WA + monitoring Admin/Teknisi dari GitHub Imam.
 # Hanya file kode di daftar ini yang disentuh. Data, settings.json, .env, database,
 # dan sesi WhatsApp (auth_info_baileys) TIDAK pernah ditimpa bagian ini.
@@ -172,6 +173,10 @@ GOBESNET_PERMANENT_FILES=(
   "services/gobesnetUpdateHelper.js"
   "views/admin/update.ejs"
   "gobesnet-update.json"
+  "update.sh"
+  "services/sidebarMenuService.js"
+  "locales/id.json"
+  "locales/en.json"
   "routes/customerAPI.js"
   "routes/customerPortal.js"
   "views/login.ejs"
@@ -186,6 +191,12 @@ GOBESNET_PERMANENT_FILES=(
   "services/adminNotifyService.js"
   "services/techWaNotifyService.js"
   "services/backupService.js"
+  "public/css/admin.css"
+  "public/js/gobes-ui.js"
+  "views/admin/partials/sidebar.ejs"
+  "views/admin/dashboard.ejs"
+  "views/admin/billing.ejs"
+  "services/billingService.js"
 )
 # Node bisa terpasang lewat NVM dan belum ada di PATH shell non-interaktif.
 if ! command -v node >/dev/null 2>&1 && [ -d "${HOME:-}/.nvm/versions/node" ]; then
@@ -231,7 +242,7 @@ for _f in "${GOBESNET_PERMANENT_FILES[@]}"; do
   fi
 done
 rm -rf "$_permanent_tmp"
-echo "GobesNet permanen v142-v144 + login P0/P1 selesai, file dipulihkan: $_permanent_changed, gagal: $_permanent_failed"
+echo "GobesNet permanen selesai, file dipulihkan: $_permanent_changed, gagal: $_permanent_failed"
 [ -d logs ] && echo "$(date '+%F %T') permanen v142-v144 + login P0/P1 selesai, dipulihkan: $_permanent_changed, gagal: $_permanent_failed" >> "$LOG"
-# Gagal memulihkan harus terlihat jelas oleh pemanggil (update.sh), bukan diam.
+# Gagal memulihkan harus terlihat jelas oleh pemanggil, bukan diam.
 [ "$_permanent_failed" -eq 0 ]

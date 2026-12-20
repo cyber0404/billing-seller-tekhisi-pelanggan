@@ -122,7 +122,7 @@ Sistem manajemen ISP yang mengintegrasikan **penagihan**, **GenieACS**, **OLT (S
 
 ### Backup & pemeliharaan
 - **Backup & restore** database dari panel admin; pembersihan file backup lama.
-- **Jalur update** (halaman update + eksekusi skrip) untuk pemeliharaan server (sesuai implementasi `update.sh` / panel).
+- **Update GobesNet** satu tombol di panel admin dari GitHub GobesNet (backup, health check, rollback otomatis); tidak ada update upstream.
 
 ### Bahasa antarmuka (i18n)
 - Pilihan bahasa lewat **query `?lang=`**, sesi, atau pintasan **`/lang/:lang`**; berkas teks di folder `locales/`.
@@ -363,6 +363,6 @@ Managed by [Gobes Net](https://github.com/cyber0404)
 
 ## Catatan GobesNet
 
-- Update dari GitHub: menu **Update** di panel admin (backup otomatis, data dipertahankan).
+- Update dari GitHub GobesNet: menu **Update GobesNet** di panel admin, pencet tombolnya (backup otomatis, data dipertahankan, rollback bila gagal).
 - QR donasi: isi di **Pengaturan → QR Donasi Gobes Net**.
 - Lisensi ISC upstream dipertahankan, lihat `LICENSE` dan `NOTICE`. Basis upstream terbaru: https://git.alijaya.com/alijayanet/billing-rtrw (HEAD 7a47954).
