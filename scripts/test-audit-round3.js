@@ -16,5 +16,5 @@ ok(read('app-customer.js').includes('menunggu verifikasi pembayaran admin'),'don
 ok(read('services/whatsappBot.mjs').includes('const _dup'),'WA dedupe message id');
 ok(read('services/cronService.js').includes('if(sent>0) db.saveAppSetting(_bcKey'),'broadcast kunci hanya terkirim');
 ok(read('public/css/admin.css').includes('.d-flex{display:flex!important}'),'utilitas Bootstrap admin');
-ok(read('public/sw.js').includes('customer-pwa-v3'),'SW cache baru');
+ok(read('public/sw.js').includes('customer-pwa-v4-gn20261220'),'SW cache baru');
 console.log('SEMUA LULUS:',n,'pemeriksaan audit putaran 3');

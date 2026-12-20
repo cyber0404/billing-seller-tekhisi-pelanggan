@@ -35,7 +35,7 @@ ok('Ctrl+K target _blank dihormati',js.includes("x.target==='_blank'")&&js.inclu
 const menuSvc=read('services/sidebarMenuService.js');
 const menuCount=(menuSvc.match(/labelDefault:/g)||[]).length;
 ok('semua menu sidebar terdaftar ('+menuCount+')',menuCount>=40);
-ok('label menu dari span saja anti Kunci',js.includes("a.querySelector('span')"));
+ok('label menu dari span saja anti Kunci',js.includes("a.querySelector('span:not(.sb-locked-badge)')")&&sb.includes('data-label="<%= _itemLabel %>'));
 
 let ejs;try{ejs=require('ejs')}catch(_){try{ejs=require(path.join(root,'..','..','local-test','node_modules','ejs'))}catch(_){}}
 if(ejs){
@@ -57,4 +57,89 @@ if(ejs){
  ok('piutang semua periode hanya keterangan',dhtml.includes('Total piutang semua periode')&&dhtml.includes('999.999')&&dhtml.includes('(9 tagihan)'));
  ok('sumber ONU tampil jujur',dhtml.includes('id="onu-source"')&&dash.includes('Sumber data ONU')&&dash.includes('Gagal baca != 0 ONU'));
 }else console.log('skip - ejs tidak tersedia');
+/* Regresi: mode ikon terkunci (Imam pencet Mode ikon, tombol kembali hilang) */
+ok('gaya kritis inline anti cache lama',sb.includes('id="gobes-dock-critical"')&&sb.includes('html.gobes-dock .sb-controls>.gobes-tools{display:flex!important'));
+ok('tombol Mode lebar utuh 64x52 inline',sb.includes('width:64px!important;height:52px!important;min-width:64px!important;min-height:52px!important')&&sb.includes('.gobes-dock-label{display:block!important'));
+ok('tombol Mode lebar utuh 64x52 admin.css',css.includes('html.gobes-dock .gobes-dock-btn{display:inline-flex!important')&&css.includes('min-width:64px;min-height:52px')&&css.includes('.gobes-dock-label{display:block!important'));
+ok('kontrol ikon tema/cari tidak ikut hilang',css.includes('html.gobes-dock .sb-controls>.sb-control-row{display:flex!important')&&sb.includes('html.gobes-dock .sb-controls>.sb-control-row{display:flex!important'));
+ok('label title aria berubah Mode ikon lebar',sb.includes("on ? 'Mode lebar' : 'Mode ikon'")&&js.includes("on?'Mode lebar':'Mode ikon'")&&sb.includes('class="gobes-dock-label">Mode ikon<')&&js.includes("b.setAttribute('aria-label',label);b.title=label"));
+ok('fallback inline sebelum gobes-ui.js',sb.indexOf('window.gobesToggleDock = function()')>0&&sb.indexOf('window.gobesToggleDock = function()')<sb.indexOf('/js/gobes-ui.js?v='));
+ok('tooltip cepat hover fokus bukan title saja',sb.includes('gobes-dock-tip')&&sb.includes("addEventListener('mouseover'")&&sb.includes("addEventListener('focusin'")&&js.includes('initDockTip')&&css.includes('.gobes-dock-tip{position:fixed'));
+ok('tooltip tidak terpotong overflow sidebar',sb.includes("tip.style.left = (r.right + 10) + 'px'")&&js.includes("tip.style.left=(r.right+10)+'px'")&&sb.includes('document.body.appendChild(tip)'));
+ok('title lambat dilepas di mode ikon',sb.includes("a.removeAttribute('title')")&&js.includes("a.removeAttribute('title')"));
+ok('HP tablet tidak terkunci label tampil',sb.includes('@media(max-width:992px)')&&sb.includes('html.gobes-dock .sb-item span:not(.sb-locked-badge){display:block!important}')&&css.includes('html.gobes-dock .sb-item span:not(.sb-locked-badge){display:block!important}'));
+ok('tombol dock HP tidak disembunyikan',!css.includes('.gobes-dock-btn{display:none')&&css.includes('@media(max-width:768px){.gobes-dock-btn{display:inline-flex!important;min-width:44px;min-height:44px}}'));
+ok('menu data-label aria dari server',sb.includes('data-label="Pengaturan Sidebar"')&&sb.includes('aria-label="<%= _itemLabel %>'));
+if(ejs){
+ const t=(k,f)=>f||k;
+ const sections=[{labelDefault:'MENU',items:[{hrefResolved:'/admin',icon:'bi bi-speedometer2',labelDefault:'Dashboard',activePages:['dashboard']},{hrefResolved:'/admin/olts',icon:'bi bi-hdd',labelDefault:'OLT',activePages:[],locked:true,lockedMessage:'terkunci'}]}];
+ const html=ejs.render(sb,{company:'Gobes Net',activePage:'dashboard',t,assetVersion:'test123',sidebarSections:sections,sidebarBottomNavItems:[],multiRouterMode:false},{filename:path.join(root,'views/admin/partials/sidebar.ejs')});
+ ok('render data-label tooltip menu + terkunci',/data-label="Dashboard"\s+aria-label="Dashboard"/.test(html)&&html.includes('data-label="OLT (terkunci)"'));
+ ok('render kritis+fallback sebelum gobes-ui',html.includes('id="gobes-dock-critical"')&&html.indexOf('window.gobesToggleDock = function()')<html.indexOf('/js/gobes-ui.js?v=test123'));
+}
+/* Uji fungsional stub DOM: toggle dua arah + tooltip, inline saja dan gobes-ui.js */
+{
+ const vm=require('vm');
+ function makeEl(label){
+  const el={attrs:{},textContent:label||'',style:{},className:'',id:'',
+   classList:{_s:new Set(),add(c){this._s.add(c)},remove(c){this._s.delete(c)},contains(c){return this._s.has(c)},
+     toggle(c,f){if(f===undefined)f=!this._s.has(c);f?this._s.add(c):this._s.delete(c);return f}},
+   setAttribute(k,v){this.attrs[k]=String(v)},getAttribute(k){return k in this.attrs?this.attrs[k]:null},
+   removeAttribute(k){delete this.attrs[k]},
+   querySelector(sel){return sel.includes('gobes-dock-label')||sel==='span'?this._labelSpan||null:(sel.includes('span')?this._span||null:null)},
+   contains(){return false},getBoundingClientRect(){return{right:84,top:100,height:48}}};
+  Object.defineProperty(el,'title',{get(){return el.attrs.title||''},set(v){el.attrs.title=String(v)}});
+  return el;
+ }
+ function makeWorld(){
+  const dockLabel=makeEl('Mode ikon');
+  const dockBtn=makeEl();dockBtn._labelSpan=dockLabel;dockBtn.title='Mode ikon';
+  const itemSpan=makeEl('Pelanggan');
+  const item=makeEl();item._span=itemSpan;item.attrs['data-label']='Pelanggan';item.title='Pelanggan';
+  const handlers={};const store={};
+  const docEl=makeEl();docEl.dataset={};
+  const world={dockBtn,dockLabel,item,handlers,store,
+   ctx:{console,innerWidth:1366,
+    localStorage:{getItem:k=>(k in store?store[k]:null),setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},
+    document:{documentElement:docEl,body:{appendChild(el){world.tip=el}},createElement:()=>makeEl(),
+     querySelectorAll(sel){
+       if(sel.includes('gobes-dock-btn'))return[dockBtn];
+       if(sel==='.sb-item')return[item];
+       if(sel.includes('gobes-search-btn'))return[];
+       return[];},
+     querySelector:()=>null,
+     addEventListener:(ev,fn)=>{(handlers[ev]=handlers[ev]||[]).push(fn)}}}};
+  world.ctx.window=world.ctx;world.ctx.window.addEventListener=(ev,fn)=>{(handlers['window:'+ev]=handlers['window:'+ev]||[]).push(fn)};
+  vm.createContext(world.ctx);
+  return world;
+ }
+ // 1) Fallback inline saja (gobes-ui.js gagal dimuat): ambil skrip pertama sidebar
+ const inlineSrc=sb.match(/<script>\n([\s\S]*?)\n<\/script>/)[1].replace('<%= _assetVersion %>','test');
+ const w1=makeWorld();vm.runInContext(inlineSrc,w1.ctx);
+ (w1.handlers.DOMContentLoaded||[]).forEach(f=>f());
+ ok('fallback inline label awal Mode ikon',w1.dockLabel.textContent==='Mode ikon'&&w1.dockBtn.title==='Mode ikon');
+ w1.ctx.gobesToggleDock();
+ ok('fallback inline masuk mode ikon label Mode lebar',w1.ctx.document.documentElement.classList.contains('gobes-dock')&&w1.dockLabel.textContent==='Mode lebar'&&w1.dockBtn.title==='Mode lebar'&&w1.dockBtn.attrs['aria-label']==='Mode lebar'&&w1.dockBtn.attrs['aria-pressed']==='true'&&w1.store['gobes-dock-v2']==='1');
+ ok('fallback inline title menu dilepas mode ikon',w1.item.title===''&&w1.item.attrs['data-label']==='Pelanggan');
+ const hoverTarget={closest:sel=>sel.includes('.sb-item')?w1.item:null};
+ (w1.handlers.mouseover||[]).forEach(f=>f({target:hoverTarget}));
+ ok('tooltip hover tampil nama menu di kanan ikon',w1.tip&&w1.tip.textContent==='Pelanggan'&&w1.tip.classList.contains('show')&&w1.tip.style.left==='94px'&&w1.tip.style.top==='124px');
+ (w1.handlers.mouseout||[]).forEach(f=>f({target:hoverTarget,relatedTarget:null}));
+ ok('tooltip sembunyi saat mouse pergi',!w1.tip.classList.contains('show'));
+ (w1.handlers.focusin||[]).forEach(f=>f({target:hoverTarget}));
+ ok('tooltip fokus keyboard tampil',w1.tip.classList.contains('show')&&w1.tip.textContent==='Pelanggan');
+ w1.ctx.gobesToggleDock();
+ ok('fallback inline kembali Mode lebar label Mode ikon',!w1.ctx.document.documentElement.classList.contains('gobes-dock')&&w1.dockLabel.textContent==='Mode ikon'&&w1.dockBtn.attrs['aria-pressed']==='false'&&w1.store['gobes-dock-v2']==='0'&&w1.item.title==='Pelanggan');
+ // HP: dock tersimpan tidak mengunci (title/label tetap, toggle tetap jalan)
+ w1.ctx.innerWidth=390;w1.ctx.gobesToggleDock();
+ ok('HP dock tersimpan title tetap + bisa dimatikan',w1.item.title==='Pelanggan'&&w1.dockLabel.textContent==='Mode lebar');
+ w1.ctx.gobesToggleDock();
+ ok('HP toggle kembali lebar',w1.dockLabel.textContent==='Mode ikon');
+ // 2) gobes-ui.js sehat menimpa fallback, perilaku sama + tooltip tampil
+ const w2=makeWorld();vm.runInContext(js,w2.ctx);
+ w2.ctx.gobesToggleDock();
+ ok('gobes-ui masuk mode ikon label Mode lebar',w2.dockLabel.textContent==='Mode lebar'&&w2.dockBtn.title==='Mode lebar'&&w2.dockBtn.attrs['aria-label']==='Mode lebar'&&w2.store['gobes-dock-v2']==='1');
+ w2.ctx.gobesToggleDock();
+ ok('gobes-ui kembali Mode lebar label Mode ikon',w2.dockLabel.textContent==='Mode ikon'&&w2.dockBtn.attrs['aria-pressed']==='false'&&w2.store['gobes-dock-v2']==='0');
+}
 console.log('SEMUA LULUS:',n,'pemeriksaan UI GobesNet');

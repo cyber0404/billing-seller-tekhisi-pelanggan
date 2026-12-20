@@ -336,18 +336,23 @@ async function main() {
   const sandbox = {
     document: { getElementById: (id) => els[id] },
     fetch: async (url, opts) => {
-      fetchCalls.push({ url, method: (opts && opts.method) || 'GET', body: opts && opts.body ? String(opts.body) : '' });
+      fetchCalls.push({ url, method: (opts && opts.method) || 'GET', cache: opts && opts.cache, body: opts && opts.body ? String(opts.body) : '' });
+      const jsonRes = (status, data) => ({
+        ok: status >= 200 && status < 300, status, url,
+        text: async () => JSON.stringify(data),
+        json: async () => data
+      });
       if (url === '/admin/update/gobesnet/run') {
         runAttempts++;
         // Percobaan pertama: token lama ditolak, server kirim token baru.
         if (runAttempts === 1) {
-          return { json: async () => ({ ok: false, gobesnetToken: 'token-baru', error: 'Token update diperbarui, pencet Ya sekali lagi' }) };
+          return jsonRes(403, { ok: false, gobesnetToken: 'token-baru', error: 'Token update diperbarui, pencet Ya sekali lagi' });
         }
-        return { json: async () => ({ ok: true, status: 'latest', version: 'fixture', log: [], gobesnetToken: 'token-baru-2' }) };
+        return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [], gobesnetToken: 'token-baru-2' });
       }
-      return { json: async () => ({ ok: true, status: 'latest', version: 'fixture', log: [] }) };
+      return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [] });
     },
-    URLSearchParams, setInterval, clearInterval, location: { reload() {} }, console
+    URLSearchParams, setInterval, clearInterval, setTimeout, location: { reload() {} }, console
   };
   vm.runInNewContext(pageScript, sandbox);
   await els.gobesnetRunBtn.click();
@@ -828,6 +833,242 @@ async function main() {
   const gitignore = readPkg('.gitignore');
   ok('.gitignore pengecualian public/downloads/*.apk',
     gitignore.indexOf('!public/downloads/*.apk') > gitignore.indexOf('*.apk'));
+
+
+  // ===== Self-healing restarting basi + error cek rinci (2026-12-20) =====
+  // Pid yang pasti mati: anak proses yang sudah selesai dan di-reap.
+  const deadPid = await new Promise((resolve, reject) => {
+    const child = spawnAsync(process.execPath, ['-e', 'process.exit(0)']);
+    child.on('error', reject);
+    child.on('close', () => resolve(child.pid));
+  });
+  ok('pid anak selesai terdeteksi mati', svc.isPidAlive(deadPid) === false &&
+    svc.isPidAlive(process.pid) === true);
+
+  function restartingFixture(name, { localVersion, resultVersion, ageMs, lock }) {
+    const rRoot = path.join(tmp, name);
+    write(rRoot, 'package.json', pkgContent);
+    write(rRoot, 'gobesnet-update.json', JSON.stringify({
+      version: localVersion, notes: 'fixture', packageJson: pkgFp,
+      files: [{ path: 'gobesnet-update.json' }]
+    }));
+    write(rRoot, 'backups/gobesnet-update-last.json', JSON.stringify({
+      ok: true, status: 'restarting', version: resultVersion,
+      changedFiles: ['routes/a.js'],
+      at: new Date(Date.now() - ageMs).toISOString(), log: ['Terpasang: 1 file']
+    }));
+    if (lock) {
+      const lockDir = path.join(rRoot, 'backups', '.gobesnet-update.lockdir');
+      fs.mkdirSync(lockDir, { recursive: true });
+      fs.writeFileSync(path.join(lockDir, 'info.json'), JSON.stringify(lock));
+    }
+    return rRoot;
+  }
+  const lockDirOf = (rRoot) => path.join(rRoot, 'backups', '.gobesnet-update.lockdir');
+  const persisted = (rRoot) => JSON.parse(
+    fs.readFileSync(path.join(rRoot, 'backups', 'gobesnet-update-last.json'), 'utf8'));
+
+  // Lock hilang + versi manifest sama + sudah lewat tenggang = success.
+  let rRoot = restartingFixture('recon-success', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 10 * 60000, lock: null
+  });
+  let recon = svc.getLastResult(rRoot);
+  ok('restarting basi lock hilang versi sama = success terekonsiliasi',
+    recon.status === 'success' && recon.ok === true && recon.reconciled === true &&
+    persisted(rRoot).status === 'success' &&
+    recon.log.some((l) => /direkonsiliasi/.test(l)));
+  ok('rekonsiliasi tidak berulang sesudah success',
+    svc.getLastResult(rRoot).status === 'success' &&
+    persisted(rRoot).log.filter((l) => /direkonsiliasi/.test(l)).length === 1);
+
+  // Lock hilang + versi beda = failed jujur rinci.
+  rRoot = restartingFixture('recon-failed', {
+    localVersion: '2026.12.20.025500', resultVersion: '2026.12.20.033400',
+    ageMs: 10 * 60000, lock: null
+  });
+  recon = svc.getLastResult(rRoot);
+  ok('restarting basi versi beda = failed jujur rinci',
+    recon.status === 'failed' && recon.ok === false &&
+    /2026\.12\.20\.025500/.test(recon.error) && /2026\.12\.20\.033400/.test(recon.error) &&
+    persisted(rRoot).status === 'failed');
+
+  // Baru restarting + lock hilang sesaat: jangan balapan dengan helper.
+  rRoot = restartingFixture('recon-grace', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 5000, lock: null
+  });
+  ok('restarting segar lock hilang belum direkonsiliasi (tenggang)',
+    svc.getLastResult(rRoot).status === 'restarting');
+
+  // Pid helper mati di lock (heartbeat baru sekalipun) = rekonsiliasi +
+  // lock basi dilepas.
+  rRoot = restartingFixture('recon-dead-helper', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 60000,
+    lock: { pid: deadPid, owner: 'helper', version: '2026.12.20.033400',
+      at: new Date(Date.now() - 60000).toISOString(),
+      heartbeatAt: new Date().toISOString() }
+  });
+  recon = svc.getLastResult(rRoot);
+  ok('pid helper mati = success + lock basi dilepas',
+    recon.status === 'success' && !fs.existsSync(lockDirOf(rRoot)) &&
+    recon.log.some((l) => /pid helper/.test(l)));
+
+  // Helper benar-benar jalan (pid hidup + heartbeat segar): jangan ganggu.
+  rRoot = restartingFixture('recon-alive-helper', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 10 * 60000,
+    lock: { pid: process.pid, owner: 'helper', version: '2026.12.20.033400',
+      at: new Date(Date.now() - 60000).toISOString(),
+      heartbeatAt: new Date().toISOString() }
+  });
+  recon = svc.getLastResult(rRoot);
+  ok('helper hidup heartbeat segar tidak diganggu',
+    recon.status === 'restarting' && fs.existsSync(lockDirOf(rRoot)));
+
+  // Lock legacy: pid server lama mati tetapi umur <5 menit, helper lama
+  // mungkin masih health-check -> tunggu. Lewat 5 menit -> rekonsiliasi.
+  rRoot = restartingFixture('recon-legacy-young', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 60000,
+    lock: { pid: deadPid, owner: 'updater', at: new Date(Date.now() - 60000).toISOString() }
+  });
+  ok('lock legacy muda tidak diganggu (helper lama mungkin jalan)',
+    svc.getLastResult(rRoot).status === 'restarting' && fs.existsSync(lockDirOf(rRoot)));
+  rRoot = restartingFixture('recon-legacy-old', {
+    localVersion: '2026.12.20.033400', resultVersion: '2026.12.20.033400',
+    ageMs: 10 * 60000,
+    lock: { pid: deadPid, owner: 'updater', at: new Date(Date.now() - 10 * 60000).toISOString() }
+  });
+  recon = svc.getLastResult(rRoot);
+  ok('lock legacy tua pid mati = direkonsiliasi + lock dilepas',
+    recon.status === 'success' && !fs.existsSync(lockDirOf(rRoot)));
+
+  // Kunci helper mati tidak mengunci update berikutnya 15 menit.
+  const deadLockRoot = path.join(tmp, 'dead-lock');
+  fs.mkdirSync(path.join(deadLockRoot, 'backups', '.gobesnet-update.lockdir'), { recursive: true });
+  fs.writeFileSync(path.join(deadLockRoot, 'backups', '.gobesnet-update.lockdir', 'info.json'),
+    JSON.stringify({ pid: deadPid, owner: 'helper', at: new Date().toISOString(),
+      heartbeatAt: new Date().toISOString() }));
+  svc.acquireLock(deadLockRoot, { owner: 'updater' });
+  const acquired = JSON.parse(fs.readFileSync(
+    path.join(deadLockRoot, 'backups', '.gobesnet-update.lockdir', 'info.json'), 'utf8'));
+  ok('kunci helper mati dibersihkan, kunci baru catat pid+heartbeat',
+    acquired.pid === process.pid && Boolean(acquired.heartbeatAt));
+  svc.releaseLock(deadLockRoot);
+
+  // Helper claim/heartbeat/release guard.
+  const helper = require('../services/gobesnetUpdateHelper');
+  const hCfgRoot = path.join(tmp, 'helper-claim');
+  const hCfg = { rootDir: hCfgRoot, version: '2099.01.01.0000',
+    lockDir: path.join(hCfgRoot, 'backups', '.gobesnet-update.lockdir') };
+  fs.mkdirSync(hCfg.lockDir, { recursive: true });
+  fs.writeFileSync(path.join(hCfg.lockDir, 'info.json'),
+    JSON.stringify({ pid: 1, owner: 'updater', at: '2026-12-20T00:00:00.000Z' }));
+  helper.claimLock(hCfg);
+  let lockInfo = helper.readLockInfo(hCfg);
+  ok('helper claim lock: pid helper + heartbeat, at awal dipertahankan',
+    lockInfo.pid === process.pid && lockInfo.owner === 'helper' &&
+    Boolean(lockInfo.heartbeatAt) && lockInfo.at === '2026-12-20T00:00:00.000Z');
+  const firstHeartbeat = lockInfo.heartbeatAt;
+  await new Promise((r) => setTimeout(r, 10));
+  helper.heartbeatLock(hCfg);
+  lockInfo = helper.readLockInfo(hCfg);
+  ok('helper heartbeat memperbarui lock', lockInfo.heartbeatAt >= firstHeartbeat);
+  fs.writeFileSync(path.join(hCfg.lockDir, 'info.json'),
+    JSON.stringify({ ...lockInfo, pid: 1, owner: 'updater' }));
+  helper.releaseLock(hCfg);
+  ok('helper tidak menghapus kunci milik proses lain', fs.existsSync(hCfg.lockDir));
+  fs.writeFileSync(path.join(hCfg.lockDir, 'info.json'),
+    JSON.stringify({ ...lockInfo, pid: process.pid, owner: 'helper' }));
+  helper.releaseLock(hCfg);
+  ok('helper melepas kunci miliknya sendiri', !fs.existsSync(hCfg.lockDir));
+
+  // Cek update gagal: error rinci semua mirror, bukan generik.
+  const failFetch = async (url) => {
+    if (url.startsWith('http://mirror-404')) {
+      return { ok: false, status: 404, statusText: 'Not Found',
+        headers: { get: () => null }, arrayBuffer: async () => Buffer.from('no') };
+    }
+    const cause = new Error('connect ECONNREFUSED 127.0.0.1:443');
+    cause.code = 'ECONNREFUSED';
+    throw Object.assign(new TypeError('fetch failed'), { cause });
+  };
+  let checkErr = '';
+  try {
+    await svc.checkForUpdate({ rootDir: root2, fetchImpl: failFetch,
+      rawBases: ['http://mirror-404', 'http://mirror-mati'] });
+  } catch (e) { checkErr = e.message; }
+  ok('gagal cek rinci: semua mirror + HTTP + cause jaringan',
+    /mirror-404/.test(checkErr) && /HTTP 404/.test(checkErr) &&
+    /mirror-mati/.test(checkErr) && /ECONNREFUSED/.test(checkErr) &&
+    checkErr !== 'Gagal cek update');
+  // Manifest rusak di mirror pertama, mirror kedua sehat: tetap berhasil.
+  const badThenGoodFetch = async (url) => {
+    if (url.startsWith('http://mirror-rusak')) {
+      return { ok: true, status: 200, headers: { get: () => null },
+        arrayBuffer: async () => Buffer.from('<html>502 Bad Gateway</html>') };
+    }
+    return { ok: true, status: 200, headers: { get: () => null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify(remote2Manifest)) };
+  };
+  const mirrorRecovered = await svc.checkForUpdate({ rootDir: root2,
+    fetchImpl: badThenGoodFetch, rawBases: ['http://mirror-rusak', 'http://mirror-sehat'] });
+  ok('manifest non-JSON mirror pertama, mirror kedua dipakai',
+    mirrorRecovered.ok && mirrorRecovered.rawBase === 'http://mirror-sehat');
+
+  // Route: sesi habis JSON 401 + no-store + error cek tidak generik.
+  ok('route sesi habis endpoint update = JSON 401 rinci',
+    adminSrc.includes('SESSION_EXPIRED') && adminSrc.includes('Sesi admin habis'));
+  ok('route update cache no-store', adminSrc.includes("no-store, no-cache, must-revalidate") &&
+    (adminSrc.match(/noStoreUpdate\(res\)/g) || []).length >= 4);
+  ok('route cek error rinci berkode', adminSrc.includes('GOBESNET_CHECK_FAILED') &&
+    adminSrc.includes('Gagal cek GitHub GobesNet: '));
+
+  // UI: non-JSON/sesi habis/error server tampil rinci, fetch no-store.
+  function makeUpdatePage(fetchImpl) {
+    const pageEls = {};
+    ['gobesnetStatus', 'gobesnetLog', 'gobesnetCheckBtn', 'gobesnetRunBtn',
+     'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn']
+      .forEach((id) => { pageEls[id] = fakeEl(id); });
+    pageEls.gobesnetConfirm.style.display = 'none';
+    const calls = [];
+    vm.runInNewContext(pageScript, {
+      document: { getElementById: (id) => pageEls[id] },
+      fetch: async (url, opts) => { calls.push({ url, opts }); return fetchImpl(url, opts); },
+      URLSearchParams, setInterval, clearInterval, setTimeout,
+      location: { reload() {} }, console
+    });
+    return { els: pageEls, calls };
+  }
+  const htmlRes = (status, url, body) => ({ ok: status < 300, status, url, text: async () => body });
+  const jsonRes2 = (status, url, data) => ({ ok: status < 300, status, url, text: async () => JSON.stringify(data) });
+
+  let page = makeUpdatePage(async (url) =>
+    htmlRes(200, 'http://stb/admin/login', '<html><body>Login Admin</body></html>'));
+  await page.els.gobesnetCheckBtn.click();
+  ok('UI cek sesi habis (HTML login) tampil rinci, bukan generik',
+    /Sesi admin habis/.test(page.els.gobesnetStatus.textContent) &&
+    /HTTP 200/.test(page.els.gobesnetStatus.textContent) &&
+    page.calls[0].opts.cache === 'no-store');
+  page = makeUpdatePage(async (url) =>
+    jsonRes2(502, url, { ok: false, error: 'Gagal cek GitHub GobesNet: HTTP 404 saat mengambil manifest' }));
+  await page.els.gobesnetCheckBtn.click();
+  ok('UI cek error server rinci ditampilkan apa adanya',
+    /HTTP 404 saat mengambil manifest/.test(page.els.gobesnetStatus.textContent));
+  page = makeUpdatePage(async (url) => htmlRes(502, url, 'Bad Gateway dari proxy'));
+  await page.els.gobesnetCheckBtn.click();
+  ok('UI cek non-JSON tampil HTTP + cuplikan respons',
+    /bukan JSON \(HTTP 502/.test(page.els.gobesnetStatus.textContent) &&
+    /Bad Gateway dari proxy/.test(page.els.gobesnetStatus.textContent));
+  page = makeUpdatePage(async () => { throw new TypeError('Failed to fetch'); });
+  await page.els.gobesnetCheckBtn.click();
+  ok('UI cek jaringan putus tampil rinci',
+    /Tidak bisa menghubungi server/.test(page.els.gobesnetStatus.textContent) &&
+    /Failed to fetch/.test(page.els.gobesnetStatus.textContent));
+  ok('UI tidak punya pesan generik Gagal cek update',
+    !updateView.includes("'Gagal cek update'") && updateView.includes("cache: 'no-store'"));
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nSEMUA LULUS: ' + passed + ' pemeriksaan fixture Update GobesNet');
