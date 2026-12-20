@@ -81,11 +81,15 @@
                         <td><span class="hint"><%= menu.sectionLabelKey ? t(menu.sectionLabelKey, menu.sectionLabel) : menu.sectionLabel %></span></td>
                         <td><span class="hint"><%= menu.roleLabel %></span></td>
                         <td style="min-width:180px">
+                          <% if (menu.control) { %>
+                            <span class="hint">Selalu tampil • paling akhir</span>
+                          <% } else { %>
                           <select class="fs" name="menu_state[<%= menu.key %>]">
                             <option value="visible" <%= menu.state === 'visible' ? 'selected' : '' %>>Tampil</option>
                             <option value="hidden" <%= menu.state === 'hidden' ? 'selected' : '' %>>Sembunyikan</option>
                             <option value="locked" <%= menu.state === 'locked' ? 'selected' : '' %>>Kunci</option>
                           </select>
+                          <% } %>
                         </td>
                       </tr>
                     <% }) %>
