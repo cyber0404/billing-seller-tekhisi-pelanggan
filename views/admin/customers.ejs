@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -9,7 +13,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .usage-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin: 4px 0; overflow: hidden; width: 100px; }
     .usage-fill { height: 100%; width: var(--p, 0%); background: var(--b, var(--primary)); transition: width 0.3s; }
