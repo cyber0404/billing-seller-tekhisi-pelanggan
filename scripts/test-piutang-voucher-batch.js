@@ -171,9 +171,9 @@ ok('laporan belum bayar per bulan', reports.includes('unpaid_amount') && reports
 ok('laporan top piutang jumlah tagihan', reports.includes('tagihan belum bayar'));
 ok('laporan suspend terpisah', reports.includes('Suspend/Isolir') && reports.includes('customerStats.suspended'));
 const print = read('views/admin/reports_print.ejs');
-ok('cetak piutang semua periode', print.includes('Piutang Belum Bayar (Semua Periode)') && print.includes('pendingCount'));
+ok('cetak piutang tertagih + periode depan', print.includes('Piutang Belum Bayar (Periode Berjalan') && print.includes('pendingFutureCount'));
 const billingView = read('views/admin/billing.ejs');
-ok('tagihan piutang bercakupan filter', billingView.includes('piutang <%= _scope %> (bukan semua periode)'));
+ok('tagihan piutang bercakupan filter + periode depan', billingView.includes('piutang <%= _scope %>') && billingView.includes('termasuk periode depan'));
 ok('tagihan persen dari ringkasan server', billingView.includes('summary.collectionPercent') && billingView.includes('summary.collectionCountPercent'));
 const portal = read('routes/adminPortal.js');
 ok('paket legacy tampil di filter', portal.includes('WHERE vp.router_id = ? OR vp.router_id IS NULL'));
@@ -220,7 +220,7 @@ if (ejs) {
       collectionPercent: 54.4, collectionCountPercent: 50 } },
     { filename: path.join(root, 'views/admin/billing.ejs') });
   ok('render tagihan 54,4% sama dashboard', billHtml.includes('54,4%') && billHtml.includes('50% jumlah'));
-  ok('render tagihan cakupan piutang', billHtml.includes('piutang periode terpilih 2026 (bukan semua periode)'));
+  ok('render tagihan cakupan piutang', billHtml.includes('piutang periode terpilih 2026'));
   const repHtml = ejs.render(reports, { ...base, filterYear: 2026, filterMonth: 12,
     totalRevenue: 544000, thisMonth: 544000, pendingAmount: 900000, pendingCount: 5,
     pendingPeriodAmount: 456000, pendingPeriodCount: 2, activeCustomers: 10,
@@ -240,7 +240,7 @@ if (ejs) {
     activeCustomers: 10, monthlyData: [], expensesByCategory: [],
     formatDateLocal: () => '', getNowLocal: () => '2026-12-21' },
     { filename: path.join(root, 'views/admin/reports_print.ejs') });
-  ok('render cetak piutang sama layar', printHtml.includes('900.000') && printHtml.includes('5 tagihan semua periode'));
+  ok('render cetak piutang sama layar', printHtml.includes('900.000') && printHtml.includes('5 tagihan tertagih'));
 } else console.log('skip - ejs tidak tersedia');
 
 console.log('\n' + n + ' tes lulus');
