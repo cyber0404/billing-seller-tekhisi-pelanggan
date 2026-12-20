@@ -1,70 +1,306 @@
 'use strict';
 /**
- * Buat ulang gobesnet-update.json sesudah mengedit file permanen GobesNet.
- * Pakai: node scripts/generate-gobesnet-update-manifest.js "catatan rilis"
- * Lalu upload file yang berubah + gobesnet-update.json ke GitHub Imam.
- * Imam tinggal pencet tombol Update GobesNet di menu Update.
+ * Buat ulang gobesnet-update.json sesudah mengedit file kode GobesNet.
+ * File permanen ditemukan otomatis (semua kode aman), tidak ada daftar manual.
+ *
+ * Pakai:
+ *   node scripts/generate-gobesnet-update-manifest.js catatan rilis bebas
+ *   node scripts/generate-gobesnet-update-manifest.js --verify-github
+ *   node scripts/generate-gobesnet-update-manifest.js --help
+ *
+ * Lalu upload file yang berubah + gobesnet-update.json (paling akhir)
+ * ke GitHub Imam. Imam tinggal pencet tombol Update GobesNet.
  */
 const fs = require('fs');
 const path = require('path');
-const { PERMANENT_FILES, MANIFEST_NAME, sha256, isTextPath, normalizeLineEndings } = require('../services/gobesnetUpdateService');
+const {
+  MANIFEST_NAME, MAX_FILE_BYTES, DEFAULT_RAW_BASE, sha256, isTextPath,
+  normalizeLineEndings, discoverPermanentFiles, compareVersions,
+  encodePathForUrl, validateManifest, readAppVersion
+} = require('../services/gobesnetUpdateService');
 
-const root = path.resolve(__dirname, '..');
-const now = new Date();
-const version = [
-  now.getFullYear(),
-  String(now.getMonth() + 1).padStart(2, '0'),
-  String(now.getDate()).padStart(2, '0'),
-  String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0')
-].join('.');
+const HELP = [
+  'Pemakaian:',
+  '  node scripts/generate-gobesnet-update-manifest.js [catatan rilis...]',
+  '  node scripts/generate-gobesnet-update-manifest.js --verify-github',
+  '  node scripts/generate-gobesnet-update-manifest.js --help',
+  '',
+  'Catatan rilis: semua kata sesudah nama script digabung jadi satu catatan.',
+  '  Contoh: ...js perbaikan login pelanggan  -> notes "perbaikan login pelanggan"',
+  '  Catatan yang diawali tanda minus: pakai -- sebelum catatan.',
+  '',
+  'Pilihan:',
+  '  --verify-github   Bandingkan manifest lokal dengan manifest + file di',
+  '                    GitHub (tidak menulis apa pun).',
+  '  --root <folder>   Folder proyek lain (untuk tes); bawaan folder ini.',
+  '  --help, -h        Tampilkan bantuan ini (tidak menulis apa pun).',
+  '',
+  'Lingkungan:',
+  '  GOBESNET_GITHUB_RAW_BASE  Alamat raw GitHub untuk --verify-github.',
+  '  GOBESNET_VERIFY_TIMEOUT_MS Batas waktu per file saat verifikasi (ms).'
+].join('\n');
 
-const verifyOnly = process.argv.includes('--verify-github');
-const files = [];
-for (const rel of verifyOnly ? [] : PERMANENT_FILES) {
-  if (rel === MANIFEST_NAME) { files.push({ path: rel }); continue; }
-  let buf = fs.readFileSync(path.join(root, rel));
-  // Manifest selalu dihitung dari versi LF. File lokal CRLF ditulis ulang
-  // ke LF agar lokal = manifest = GitHub raw (penyebab gagal ukuran cocok).
-  if (isTextPath(rel)) {
-    const lf = normalizeLineEndings(buf);
-    if (!lf.equals(buf)) { fs.writeFileSync(path.join(root, rel), lf); console.log('CRLF -> LF:', rel); buf = lf; }
+function parseArgs(argv) {
+  const opts = { verifyGithub: false, root: null, notesParts: [] };
+  let notesOnly = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (notesOnly) { opts.notesParts.push(arg); continue; }
+    if (arg === '--') { notesOnly = true; continue; }
+    if (arg === '--help' || arg === '-h') return { help: true };
+    if (arg === '--verify-github') { opts.verifyGithub = true; continue; }
+    if (arg === '--root') {
+      if (!argv[i + 1]) throw new Error('--root butuh nama folder');
+      opts.root = argv[++i];
+      continue;
+    }
+    if (arg.startsWith('-')) {
+      throw new Error('Pilihan tidak dikenal: ' + arg + '\n\n' + HELP);
+    }
+    opts.notesParts.push(arg);
   }
-  files.push({ path: rel, sha256: sha256(buf), size: buf.length });
+  if (opts.verifyGithub && opts.notesParts.length) {
+    throw new Error('--verify-github tidak menerima catatan rilis\n\n' + HELP);
+  }
+  opts.notes = opts.notesParts.join(' ').trim() || 'Update GobesNet';
+  return opts;
 }
 
-let manifest;
-if (verifyOnly) {
-  manifest = JSON.parse(fs.readFileSync(path.join(root, MANIFEST_NAME), 'utf8'));
-  files.push(...manifest.files);
-  console.log('Verifikasi manifest versi ' + manifest.version + ' terhadap GitHub raw...');
-} else {
-  manifest = {
+// Versi dari jam Asia/Jakarta sampai detik: 2026.12.20.201245
+function jakartaVersion(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false
+  }).formatToParts(now).reduce((acc, p) => { acc[p.type] = p.value; return acc; }, {});
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  return [parts.year, parts.month, parts.day,
+    hour + parts.minute + parts.second].join('.');
+}
+
+// Anti mundur: versi baru tidak boleh <= versi manifest yang sudah ada,
+// walau jam mesin salah/bergeser. Naikkan segmen terakhir versi lama.
+function nextVersion(candidate, existingVersion) {
+  const cmp = compareVersions(candidate, existingVersion);
+  if (cmp === null || cmp > 0) return candidate;
+  const parts = String(existingVersion).split('.').map(Number);
+  parts[parts.length - 1] += 1;
+  return parts.map((n, i) => i === parts.length - 1 && parts.length >= 4
+    ? String(n).padStart(6, '0')
+    : String(n).padStart(i === 0 ? 4 : 2, '0')).join('.');
+}
+
+function readExistingManifest(root) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, MANIFEST_NAME), 'utf8'));
+  } catch (_) { return null; }
+}
+
+function fingerprint(root, rel) {
+  const abs = path.join(root, rel);
+  const st = fs.lstatSync(abs);
+  if (st.isSymbolicLink()) throw new Error(rel + ' berupa symlink, ditolak');
+  const buf = normalizeLineEndings(fs.readFileSync(abs));
+  return { sha256: sha256(buf), size: buf.length };
+}
+
+function generate(root, notes) {
+  const symlinks = [];
+  const discovered = discoverPermanentFiles(root, {
+    onSymlink: (rel) => symlinks.push(rel)
+  });
+  if (symlinks.length) {
+    throw new Error('File symlink di folder kode ditolak: ' + symlinks.join(', '));
+  }
+  if (!discovered.includes(MANIFEST_NAME)) discovered.push(MANIFEST_NAME);
+  discovered.sort();
+
+  // Baca + validasi SEMUA dulu; belum ada yang ditulis bila ada yang gagal.
+  const planned = [];
+  const tooBig = [];
+  for (const rel of discovered) {
+    if (rel === MANIFEST_NAME) { planned.push({ rel, entry: { path: rel } }); continue; }
+    const abs = path.join(root, rel);
+    let buf = fs.readFileSync(abs);
+    const original = buf;
+    if (isTextPath(rel)) buf = normalizeLineEndings(buf);
+    if (buf.length === 0) throw new Error('File kosong tidak boleh masuk manifest: ' + rel);
+    if (buf.length > MAX_FILE_BYTES) {
+      tooBig.push(rel + ' (' + buf.length + ' byte > ' + MAX_FILE_BYTES + ')');
+      continue;
+    }
+    planned.push({
+      rel, abs, buf, needsLf: !buf.equals(original),
+      entry: { path: rel, sha256: sha256(buf), size: buf.length }
+    });
+  }
+  if (tooBig.length) {
+    throw new Error('File melebihi batas ' + MAX_FILE_BYTES + ' byte, manifest tidak ditulis:\n  ' +
+      tooBig.join('\n  '));
+  }
+  const packageJson = fingerprint(root, 'package.json');
+  let packageLock = null;
+  try { packageLock = fingerprint(root, 'package-lock.json'); } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+
+  const existing = readExistingManifest(root);
+  const version = nextVersion(jakartaVersion(), existing && existing.version);
+
+  // Manifest selalu dihitung dari versi LF; file lokal CRLF ditulis ulang
+  // ke LF agar lokal = manifest = GitHub raw.
+  for (const item of planned) {
+    if (item.needsLf) {
+      fs.writeFileSync(item.abs, item.buf);
+      console.log('CRLF -> LF:', item.rel);
+    }
+  }
+  const manifest = {
     version,
-    notes: process.argv[2] || 'Update GobesNet',
-    files
+    notes,
+    appVersion: readAppVersion(root),
+    packageJson,
+    ...(packageLock ? { packageLock } : {}),
+    files: planned.map((item) => item.entry)
   };
-  fs.writeFileSync(path.join(root, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + '\n');
-  console.log('gobesnet-update.json versi ' + version + ', ' + files.length + ' file permanen');
+  validateManifest(manifest);
+  const target = path.join(root, MANIFEST_NAME);
+  const tmp = target + '.tmp-' + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n');
+  fs.renameSync(tmp, target);
+  console.log('gobesnet-update.json versi ' + version + ', ' +
+    manifest.files.length + ' file permanen');
+  return manifest;
 }
 
-// Verifikasi sesudah upload: node scripts/generate-gobesnet-update-manifest.js --verify-github
-// Membandingkan manifest lokal dengan GitHub raw; gagal bila ada file yang
-// belum terupload / beda isi (manifest jangan diupload sebelum file-nya).
-if (process.argv.includes('--verify-github')) {
-  (async () => {
-    const base = 'https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main';
-    let bad = 0;
-    for (const f of files) {
-      if (f.path === MANIFEST_NAME) continue;
-      const res = await fetch(base + '/' + f.path + '?gobesnet=' + Date.now());
-      if (!res.ok) { console.log('BELUM ADA DI GITHUB:', f.path, 'HTTP', res.status); bad++; continue; }
-      let buf = Buffer.from(await res.arrayBuffer());
-      if (isTextPath(f.path)) buf = normalizeLineEndings(buf);
-      if (buf.length !== f.size || sha256(buf) !== f.sha256) {
-        console.log('BEDA DARI MANIFEST:', f.path, 'github', buf.length, 'manifest', f.size); bad++;
+async function fetchWithTimeout(url, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'GobesNet-Billing-Updater', 'Cache-Control': 'no-cache' }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyGithub(root) {
+  const localRaw = readExistingManifest(root);
+  if (!localRaw) throw new Error('Manifest lokal tidak ada/rusak: ' + MANIFEST_NAME);
+  const local = validateManifest(localRaw);
+  const base = String(process.env.GOBESNET_GITHUB_RAW_BASE || DEFAULT_RAW_BASE)
+    .replace(/\/+$/, '');
+  const timeoutMs = Number(process.env.GOBESNET_VERIFY_TIMEOUT_MS) || 15000;
+  let bad = 0;
+  const fail = (msg) => { console.log(msg); bad++; };
+
+  console.log('Verifikasi manifest versi ' + local.version + ' terhadap ' + base + ' ...');
+
+  // 1) Manifest GitHub harus sama dengan manifest lokal.
+  try {
+    const res = await fetchWithTimeout(
+      base + '/' + MANIFEST_NAME + '?gobesnet=' + Date.now(), timeoutMs);
+    if (!res.ok) {
+      fail('MANIFEST BELUM ADA DI GITHUB: HTTP ' + res.status);
+    } else {
+      const remote = validateManifest(JSON.parse(await res.text()));
+      if (remote.version !== local.version) {
+        fail('VERSI MANIFEST BEDA: GitHub ' + remote.version + ', lokal ' + local.version);
+      }
+      const remoteByPath = new Map(remote.files.map((f) => [f.path, f]));
+      for (const f of local.files) {
+        const r = remoteByPath.get(f.path);
+        if (!r) { fail('TIDAK ADA DI MANIFEST GITHUB: ' + f.path); continue; }
+        if (f.path !== MANIFEST_NAME && (r.sha256 !== f.sha256 || r.size !== f.size)) {
+          fail('MANIFEST GITHUB BEDA ISI: ' + f.path);
+        }
+        remoteByPath.delete(f.path);
+      }
+      for (const extra of remoteByPath.keys()) {
+        fail('MANIFEST GITHUB PUNYA FILE EKSTRA: ' + extra);
+      }
+      if (local.packageJson && (!remote.packageJson ||
+          remote.packageJson.sha256 !== local.packageJson.sha256)) {
+        fail('SIDIK JARI package.json BEDA antara manifest lokal dan GitHub');
       }
     }
-    console.log(bad ? ('GAGAL: ' + bad + ' file belum sama dengan GitHub') : 'OK: semua file manifest sama dengan GitHub raw');
-    process.exit(bad ? 1 : 0);
-  })().catch((e) => { console.error(e); process.exit(1); });
+  } catch (e) {
+    fail('GAGAL AMBIL MANIFEST GITHUB: ' + String(e && e.message || e));
+  }
+
+  // 2) Setiap file di GitHub harus sama hash+ukuran dengan manifest.
+  const queue = local.files.filter((f) => f.path !== MANIFEST_NAME);
+  let index = 0;
+  async function worker() {
+    while (index < queue.length) {
+      const f = queue[index++];
+      try {
+        const res = await fetchWithTimeout(
+          base + '/' + encodePathForUrl(f.path) + '?gobesnet=' + Date.now(), timeoutMs);
+        if (!res.ok) { fail('BELUM ADA DI GITHUB: ' + f.path + ' HTTP ' + res.status); continue; }
+        let buf = Buffer.from(await res.arrayBuffer());
+        if (isTextPath(f.path)) buf = normalizeLineEndings(buf);
+        if (buf.length !== f.size || sha256(buf) !== f.sha256) {
+          fail('BEDA DARI MANIFEST: ' + f.path + ' github ' + buf.length +
+            ' byte, manifest ' + f.size + ' byte');
+        }
+      } catch (e) {
+        fail('GAGAL AMBIL DARI GITHUB: ' + f.path + ' (' +
+          String(e && e.message || e) + ')');
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, queue.length) }, worker));
+
+  // 3) package.json GitHub harus sama dengan sidik jari manifest.
+  if (local.packageJson) {
+    try {
+      const res = await fetchWithTimeout(
+        base + '/package.json?gobesnet=' + Date.now(), timeoutMs);
+      if (!res.ok) fail('package.json BELUM ADA DI GITHUB: HTTP ' + res.status);
+      else {
+        const buf = normalizeLineEndings(Buffer.from(await res.arrayBuffer()));
+        if (sha256(buf) !== local.packageJson.sha256) {
+          fail('package.json GITHUB BEDA dari sidik jari manifest');
+        }
+      }
+    } catch (e) {
+      fail('GAGAL AMBIL package.json GITHUB: ' + String(e && e.message || e));
+    }
+  }
+
+  console.log(bad
+    ? ('GAGAL: ' + bad + ' masalah, GitHub belum sama dengan manifest lokal')
+    : 'OK: manifest + semua file sama dengan GitHub raw');
+  return bad ? 1 : 0;
 }
+
+async function main() {
+  let opts;
+  try {
+    opts = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    console.error(String(e && e.message || e));
+    process.exit(2);
+  }
+  if (opts.help) {
+    console.log(HELP);
+    return;
+  }
+  const root = path.resolve(opts.root || path.join(__dirname, '..'));
+  if (opts.verifyGithub) {
+    process.exit(await verifyGithub(root));
+  }
+  generate(root, opts.notes);
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error('GAGAL:', String(e && e.message || e));
+    process.exit(1);
+  });
+}
+
+module.exports = { parseArgs, jakartaVersion, nextVersion, generate, verifyGithub };

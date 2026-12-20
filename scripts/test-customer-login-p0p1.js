@@ -38,13 +38,13 @@ ok('paket register terpilih + ringkasan', register.includes('selectedPackageId')
 ok('OTP crypto + attempts + resend limit', routes.includes('crypto.randomInt') && routes.includes('pending.attempts >= 5') && routes.includes('resendCount'));
 ok('OTP fail-closed WA mati', routes.includes('OTP WhatsApp sedang tidak tersedia'));
 ok('nomor OTP tersamar', routes.includes('maskPhoneForOtp') && otp.includes('maskedPhone'));
-ok('privacy CS dinamis, pengembang terpisah', privacy.includes('settings.company_phone') && privacy.includes('Kontak Pengembang'));
+ok('privacy CS dinamis, pengembang terpisah', privacy.includes('settingsSafe.company_phone') && privacy.includes('Kontak Pengembang'));
 ok('contact tanpa identitas karangan', !contact.includes('Jl. Utama ISP No. 123') && !contact.includes('support@${company'));
 for (const rel of ['views/login.ejs', 'views/login_otp.ejs', 'views/privacy.ejs', 'views/contact.ejs', 'gobesnet-branding.sh']) {
   ok('permanen manifest ' + rel, permanent.includes("'" + rel + "'"));
 }
 for (const rel of ['routes/customerPortal.js', 'views/login.ejs', 'views/login_otp.ejs', 'views/register.ejs', 'views/privacy.ejs', 'views/contact.ejs']) {
-  ok('permanen branding ' + rel, branding.includes('"' + rel + '"'));
+  ok('permanen branding via manifest ' + rel, branding.includes('gobesnet-update.json') && permanent.includes("'" + rel + "'"));
 }
 ok('branding syntax hanya JS', branding.includes('*.js|*.mjs'));
 
@@ -86,7 +86,7 @@ ok('bawaan gelap navy premium pilihan tengah', login.includes('<html lang="<%= l
 ok('paket geser snap + panah', login.includes('pkg-track') && login.includes('scroll-snap-type:x mandatory') && login.includes('pkgPrev') && login.includes('pkgNext'));
 ok('status jaringan real dari settings', login.includes('portal_network_status') && login.includes('net-pill'));
 ok('tanpa bootstrap css/js, dialog PWA sendiri', !login.includes('bootstrap.min.css') && !login.includes('bootstrap.bundle') && login.includes('<dialog'));
-ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portal_stat_1_val', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
+ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portalStats', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
 ok('login DOM sebelum hero copy (HP login atas)', login.indexOf('class="login-card-container"') < login.indexOf('class="hero-copy"'));
 if (ejs) {
   const t2 = (key, fallback) => fallback || key;
@@ -97,4 +97,118 @@ if (ejs) {
   const html3 = ejs.render(login, { settings: { company_header: 'GOBES NET', company_phone: '0812-3456-7890', login_otp_enabled: true }, packages: [{ name: 'A', price: 100000, speed_down: 10000 }, { name: 'B', price: 200000, speed_down: 500 }], error: null, lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
   ok('render 2 paket geser + harga + kecepatan', html3.includes('pkgTrack') && html3.includes('10 Mbps') && html3.includes('500 Kbps') && html3.includes('200.000'));
 }
+
+// ── Regresi bug publik/pelanggan (13 kelompok temuan) ──
+const appCustomer = read('app-customer.js');
+const dashboard = read('views/dashboard.ejs');
+const checkBilling = read('views/public_check_billing.ejs');
+const voucher = read('views/public_voucher.ejs');
+const qrisStatic = read('views/qris_static.ejs');
+const isolated = read('views/isolated.ejs');
+const sw = read('public/sw.js');
+const rateLimiter = read('middleware/rateLimiter.js');
+const billingSvcSrc = read('services/billingService.js');
+const customerSvcSrc = read('services/customerService.js');
+const privacyHtml = read('public/privacy.html');
+const termsHtml = read('public/terms.html');
+
+ok('privacy-policy render dengan settings (bukan 500)', appCustomer.includes("app.get(['/privacy-policy'") && appCustomer.includes('settings,') && !appCustomer.includes("'/privacy.html'], (req, res) => {\n  const { getSetting }"));
+ok('privacy.html/terms.html basi diarahkan dinamis', appCustomer.includes("res.redirect(302, '/privacy-policy')") && appCustomer.includes("res.redirect(302, '/terms-of-service')"));
+ok('static tanpa placeholder/nomor hardcode', !privacyHtml.includes('diisi pemilik') && !termsHtml.includes('diisi pemilik') && !privacyHtml.includes('082316968658') && !termsHtml.includes('0823-1696-8658'));
+ok('terms jatuh tempo bukan tgl 20', !termsHtml.includes('tanggal <strong>20'));
+ok('cek tagihan WA tersamar + token pilihan', checkBilling.includes('phone_masked') && checkBilling.includes('sel_token') && !checkBilling.includes('customer_phone %>') && routes.includes('maskPhonePublic'));
+ok('cek tagihan tolak ID pendek/nama pendek + rate limit', routes.includes("router.get('/check-billing', publicRateLimiter") && routes.includes('digits.length < 9') && routes.includes('minimal 5 karakter'));
+ok('pencarian nama min 5 + escape LIKE + limit 50', billingSvcSrc.includes('keyword.length < 5') && billingSvcSrc.includes('escapeLike') && billingSvcSrc.includes('LIMIT 50'));
+ok('telepon cocok persis ternormalisasi', billingSvcSrc.includes('normalizePhoneDigits(r.phone) === wanted') && customerSvcSrc.includes('normalizePhoneDigits(r.phone) === wanted'));
+ok('hero bayar nominal invoice tertua + label sisa', dashboard.includes('payInvoiceAmount') && dashboard.includes('sisa tunggakan lain') && !dashboard.includes("openPaymentModal('<%= latestUnpaid.id %>', '<%= totalUnpaidAmount %>')"));
+ok('tiket tanpa customerId body (IDOR)', !dashboard.includes('name="customerId"') && routes.includes('customerId dari body TIDAK dipercaya'));
+ok('auth sebelum multer semua upload', ['requireCustomerSession, uploadCustomer', 'requireInvoiceProofAuth, uploadProof', 'requireVoucherProofAuth, uploadProof', 'requireTopupOwner, uploadProof'].every((x) => routes.includes(x)));
+ok('SW v3 tanpa cache pribadi/token + logout clear', sw.includes("customer-pwa-v3") && sw.includes('CLEAR_PRIVATE_CACHE') && !sw.includes("'/customer/login'") && dashboard.includes('clearPrivateCache()') && routes.includes("clearCookie('customer.sid'"));
+ok('reconnect tidak dobel + poll-onu ada + formatTimeLocal impor', routes.includes("router.post(['/reconnect'") && routes.includes("router.post('/poll-onu'") && routes.includes('formatDateLocal, formatTimeLocal'));
+ok('triggerPwaInstall dashboard ada', dashboard.includes('function triggerPwaInstall()'));
+ok('QRIS tidak dobel + fee jujur', checkBilling.includes('feeKnown') && !checkBilling.includes('>Gratis<') && voucher.includes("['QRIS','QRIS_STATIC']"));
+ok('voucher paket+metode terpilih, tanpa metode nonaktif', voucher.includes("'checked required'") && voucher.includes('noPaymentMethod') && voucher.includes('Metode pembayaran belum tersedia'));
+ok('dashboard tanpa VA palsu', !dashboard.includes('Virtual Account / Transfer Bank') && dashboard.includes('Metode pembayaran online belum tersedia'));
+ok('register limiter+duplikat+validasi+repopulasi', routes.includes("router.post('/register', registerRateLimiter") && routes.includes('sudah terdaftar') && routes.includes('Koordinat lokasi tidak valid') && register.includes('formData.name'));
+ok('register peta tanpa Jakarta diam-diam', !register.includes('-6.200000') && register.includes('hasOfficeCoords'));
+ok('kecepatan 1500Kbps jadi 1.5Mbps', login.includes("replace(/\\.0$/, '') + ' Mbps'") && register.includes("replace(/\\.0$/, '') + ' Mbps'") && !login.includes('Math.round(Number(p.speed_down'));
+ok('contact hanya CS resmi + wa 62 + mailto', !contact.includes('whatsapp_admin_numbers') && contact.includes("waDigits.startsWith('0')") && contact.includes('mailto:'));
+ok('isolated wa.me 0->62', isolated.includes("replace(/^0/, '62')"));
+ok('login tag strip/titik utuh', login.includes('raw.replace(/\\D/g') && !login.includes("input.value.trim().replace(/[\\s.()/-]+/g, '')"));
+ok('ingat ID tersamar + tidak tercentang', !login.includes('id="rememberLoginId" checked') && login.includes('localStorage.setItem(KEY, mask(value))') && !login.includes('input.value = saved'));
+ok('klaim hanya dari settings', !login.includes("|| '99.9%'") && login.includes('portal_price_includes_tax') && login.includes('portal_free_modem') && login.includes('portalStats'));
+ok('banner iOS terjangkau', login.includes('isIosDevice') && login.includes('setTimeout(maybeShowPwaBanner'));
+ok('OTP kontras + limiter pisah + regenerate', !otp.includes('text-secondary') && routes.includes('otpResendRateLimiter') && routes.includes('otpVerifyRateLimiter') && routes.includes('regenerateSession'));
+ok('postMessage origin sendiri + frame header + gateway settings', !voucher.includes("}, '*')") && !qrisStatic.includes("}, '*')") && routes.includes('frame-ancestors') && voucher.includes('hotspot_gateway'));
+ok('dashboard tanpa karangan -20/PPPoE Active/ISOLIR inactive', !dashboard.includes("'-20 dBm'") && !dashboard.includes("'PPPoE Active'") && dashboard.includes('BELUM AKTIF'));
+ok('jatuh tempo tgl 2 + mata sandi palsu hilang', !dashboard.includes('Tgl 20') && !dashboard.includes('togglePassVisibility'));
+ok('popup lahir error tampil', dashboard.includes('birthDateError') && routes.includes('Tanggal lahir tidak valid. Periksa kembali'));
+ok('invoice dashboard per customer_id + kandidat paralel', routes.includes('getInvoicesByCustomerId(profile.id)') && routes.includes('Kandidat dicoba PARALEL'));
+ok('rate limiter terpisah + fallback', ['loginRateLimiter','otpResendRateLimiter','otpVerifyRateLimiter','publicRateLimiter','registerRateLimiter'].every((x) => rateLimiter.includes(x)));
+
+if (ejs) {
+  const t3 = (key, fallback) => fallback || key;
+  const baseSettings = { company_header: 'GOBES NET', company_phone: '081234567890', company_email: 'cs@example.id', operational_hours: '08.00-20.00' };
+  // privacy tanpa settings tidak 500
+  const privNoSettings = ejs.render(privacy, { company: 'GOBES NET', isLoggedIn: false, lang: 'id', t: t3 }, { filename: path.join(root, 'views/privacy.ejs') });
+  ok('render privacy tanpa settings tidak error', privNoSettings.includes('Kebijakan Privasi'));
+  // cek tagihan: WA tersamar, QRIS tunggal, tanpa Gratis
+  const cbHtml = ejs.render(checkBilling, {
+    settings: { ...baseSettings, qris_static_payload: '000201', qris_static_enabled: true },
+    query: '081234567890', lang: 'id', t: t3, error: null, info: null,
+    customer: { id: 7, name: 'Uji', phone_masked: '0812••••890', package_name: 'Paket A' },
+    invoices: [], unpaidInvoices: [{ id: 11, period_month: 12, period_year: 2026, amount: 150000, status: 'unpaid' }],
+    invoiceTokens: { '11': 'tok' }, matches: [],
+    paymentChannels: [{ code: 'QRIS_STATIC', name: 'QRIS dobel', group: 'QRIS' }, { code: 'BCAVA', name: 'BCA VA', group: 'Virtual Account' }]
+  }, { filename: path.join(root, 'views/public_check_billing.ejs') });
+  ok('render cek tagihan mask + QRIS tunggal + tanpa Gratis', cbHtml.includes('WA: 0812••••890') && !cbHtml.includes('WA: 081234567890') && (cbHtml.match(/value="QRIS_STATIC"/g) || []).length === 1 && !cbHtml.includes('QRIS dobel') && !cbHtml.includes('>Gratis<'));
+  // contact: wa 62 + mailto, tanpa nomor admin
+  const contactHtml = ejs.render(contact, { settings: baseSettings, company: 'GOBES NET', isLoggedIn: false, lang: 'id', t: t3 }, { filename: path.join(root, 'views/contact.ejs') });
+  ok('render contact wa62 + mailto', contactHtml.includes('wa.me/6281234567890') && contactHtml.includes('mailto:cs@example.id'));
+  // voucher: paket+metode checked, gateway settings
+  const voucherHtml = ejs.render(voucher, {
+    settings: { ...baseSettings, hotspot_gateway: '192.168.10.1', qris_static_payload: '000201', qris_static_enabled: true },
+    gateway: 'tripay', profiles: [{ name: '1 Hari', price: 5000, validity: '1d' }],
+    paymentChannels: [{ code: 'QRIS', name: 'QRIS', group: 'QRIS' }, { code: 'DANA', name: 'DANA', group: 'E-Wallet', total_fee: { percent: 1.5 } }],
+    order: { id: 3, status: 'fulfilled', profile_name: '1 Hari', validity: '1d', price: 5000, buyer_phone: '62812', voucher_code: 'ABC', voucher_password: 'ABC', wa_sent: 1 },
+    orderToken: 'tok', error: null, info: null, lang: 'id', t: t3
+  }, { filename: path.join(root, 'views/public_voucher.ejs') });
+  ok('render voucher checked + gateway settings + origin sendiri', voucherHtml.includes('checked required') && voucherHtml.includes('192.168.10.1') && voucherHtml.includes('window.location.origin') && !voucherHtml.includes('10.0.0.1'));
+  // dashboard: hero 2 invoice, inactive, qris_static tanpa VA
+  const dashHtml = ejs.render(dashboard, {
+    settings: { ...baseSettings, qris_static_payload: '000201', qris_static_enabled: true },
+    customer: { status: 'Offline', rxPower: '-', pppoeUsername: '', ssid: 'WiFiUji', model: '-', totalAssociations: 0, phone: '0812', id: 1, tags: [] },
+    profile: { id: 7, name: 'Uji', status: 'inactive', birth_date: '1990-01-01', pppoe_username: 'uji@pppoe', genieacs_tag: 'TAG-1.2', phone: '081234567890' },
+    invoices: [
+      { id: 22, period_month: 12, period_year: 2026, amount: 150000, status: 'unpaid', package_name: 'A' },
+      { id: 21, period_month: 11, period_year: 2026, amount: 150000, status: 'unpaid', package_name: 'A' }
+    ],
+    tickets: [], paymentChannels: [{ code: 'QRIS_STATIC', name: 'QRIS (Nominal Unik)', group: 'QRIS' }],
+    trafficMaxDownMbps: 10, trafficMaxUpMbps: 10, connectedUsers: [], customerBalance: 0,
+    isLoggedIn: true, showPPOB: false, notif: null, lang: 'id', t: t3
+  }, { filename: path.join(root, 'views/dashboard.ejs') });
+  ok('render dashboard hero per invoice + sisa + BELUM AKTIF', dashHtml.includes("openPaymentModal('21', '150000')") && dashHtml.includes('sisa tunggakan lain Rp 150.000') && dashHtml.includes('BELUM AKTIF') && !dashHtml.includes('ISOLIR'));
+  ok('render dashboard tanpa karangan/VA palsu', !dashHtml.includes('-20 dBm') && !dashHtml.includes('PPPoE Active') && !dashHtml.includes('Virtual Account / Transfer Bank') && dashHtml.includes('belum terbaca'));
+  // register repopulasi
+  const regHtml2 = ejs.render(register, {
+    settings: baseSettings, packages: [{ id: 4, name: '4-GOLD', price: 150000, speed_down: 1500, is_active: 1 }],
+    error: 'Uji error', success: null, selectedPackageId: 4,
+    form: { name: 'Budi Uji', phone: '081234567890', email: 'budi@example.id', birth_date: '1990-01-01', address: 'RT 01 Desa Uji', lat: '-7.1', lng: '109.2' }
+  }, { filename: path.join(root, 'views/register.ejs') });
+  ok('render register repopulasi isian', regHtml2.includes('value="Budi Uji"') && regHtml2.includes('RT 01 Desa Uji') && regHtml2.includes('value="-7.1"'));
+  // login tanpa klaim karangan + kecepatan desimal
+  const loginHtml2 = ejs.render(login, {
+    settings: { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false },
+    packages: [{ name: 'Hemat', price: 100000, speed_down: 1500 }], error: null, lang: 'id', t: t3
+  }, { filename: path.join(root, 'views/login.ejs') });
+  ok('render login 1.5Mbps tanpa PPN/dedicated/modem/SLA karangan', loginHtml2.includes('1.5 Mbps') && !loginHtml2.includes('sudah termasuk PPN') && !loginHtml2.includes('Dedicated') && !loginHtml2.includes('Gratis Sewa Modem') && !loginHtml2.includes('99.9%'));
+  // isolated wa 62
+  const isoHtml = ejs.render(isolated, {
+    company: 'GOBES NET', adminPhone: '081234567890', address: '', customer: { name: 'Uji' },
+    invoices: [{ id: 11, amount: 150000, period_month: 12, period_year: 2026, publicToken: 'tok' }], searchQuery: '', clientIp: '', activeGateway: 'qris_static', settings: baseSettings,
+    hasUnpaidInvoices: true, lang: 'id', t: t3
+  }, { filename: path.join(root, 'views/isolated.ejs') });
+  ok('render isolated wa62', isoHtml.includes('wa.me/6281234567890'));
+}
+
 console.log('SEMUA LULUS:', passed, 'pemeriksaan login pelanggan P0/P1');
