@@ -1,9 +1,8 @@
-const CACHE_NAME = 'customer-pwa-v1';
+const CACHE_NAME = 'customer-pwa-v2';
 const PRECACHE_URLS = [
   '/css/style.css',
   '/img/hero.png',
   '/img/pwa-icon.svg',
-  '/img/hero.png',
   '/customer/login',
   '/customer/register',
   '/customer/tos',
@@ -78,5 +77,5 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(networkFirst(req));
+  // Selain pelanggan/aset statis (mis. /admin) jangan di-cache: data terautentikasi.
 });
