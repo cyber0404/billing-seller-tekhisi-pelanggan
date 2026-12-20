@@ -22,6 +22,7 @@ const Jimp = _jimpMod.Jimp || _jimpMod;
 const qrisUtil = require('../utils/qrisUtil');
 const whatsappService = require('../services/whatsappService');
 const uniqueCodeService = require('../services/uniqueCodeService');
+const auditTrail = require('../services/auditTrailService');
 const { BinaryBitmap, HybridBinarizer, RGBLuminanceSource, MultiFormatReader, BarcodeFormat, DecodeHintType } = require('@zxing/library');
 const _passThrough = (req, res, next) => next();
 let loginRateLimiter = _passThrough;
@@ -1205,7 +1206,7 @@ router.get('/voucher/qris/:orderId', async (req, res) => {
       info: null,
       kind: 'voucher',
       invoiceId: Number(orderId),
-      periodText: `${order.profile_name || ''}${order.validity ? ' • ' + String(order.validity) : ''}`,
+      periodText: `${order.profile_name || ''}${order.validity ? ' • ' + formatVoucherValidity(order.validity) : ''}`,
       customerName: order.buyer_phone ? `WA: ${order.buyer_phone}` : 'Pembeli Voucher',
       amountUnique,
       uniqueCode,
@@ -1277,7 +1278,7 @@ router.post('/voucher/forgot', publicRateLimiter, async (req, res) => {
       if (order && waOn) {
         const msg =
           `🎫 *KIRIM ULANG VOUCHER HOTSPOT*\n\n` +
-          `📦 Paket: *${order.profile_name}* (${order.validity || '-'})\n\n` +
+          `📦 Paket: *${order.profile_name}* (${formatVoucherValidity(order.validity)})\n\n` +
           `👤 User: *${order.voucher_code}*\n` +
           `🔑 Pass: *${order.voucher_password || order.voucher_code}*\n\n` +
           `Terima kasih telah menggunakan layanan kami.`;
@@ -1792,6 +1793,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
   // 3. Tahap 3: Verifikasi Akhir
   if (!device && !customer) {
     logger.warn('[Login] Gagal: pelanggan tidak ditemukan.');
+    auditTrail.logLoginFailed({ portal: 'customer', username: phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'id_tidak_ditemukan', throttleMs: 60000 });
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
     return res.render('login', {
       error: 'ID/No. WhatsApp belum dapat diverifikasi. Periksa kembali, atau hubungi CS resmi bila nomor berubah.',
@@ -1883,6 +1885,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   const pending = req.session.pending_login;
   if (!pending) return res.redirect('/customer/login');
   if (Date.now() > pending.expiry) {
+    auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'otp_kedaluwarsa', throttleMs: 60000 });
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
     return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages });
@@ -1901,6 +1904,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
     });
   }
   pending.attempts = (pending.attempts || 0) + 1;
+  auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: pending.attempts >= 5 ? 'otp_terlalu_banyak_percobaan' : 'otp_salah', throttleMs: 60000 });
   if (pending.attempts >= 5) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
@@ -3254,7 +3258,7 @@ router.post('/voucher/proof/:orderId', requireVoucherProofAuth, uploadProof.sing
           const msg =
             `🎫 *KONFIRMASI PEMBAYARAN VOUCHER (QRIS STATIS)*\n\n` +
             `🧾 *Order:* VOUCHER-${orderId}\n` +
-            `📦 *Paket:* ${order.profile_name || '-'}${order.validity ? ' (' + order.validity + ')' : ''}\n` +
+            `📦 *Paket:* ${order.profile_name || '-'}${order.validity ? ' (' + formatVoucherValidity(order.validity) + ')' : ''}\n` +
             `💰 *Nominal:* Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${String(uniqueCode).padStart(3, '0')})\n` +
             `📞 *WA Pembeli:* ${order.buyer_phone || '-'}\n` +
             `📎 *Bukti:* ${proofUrl}\n`;
@@ -3273,7 +3277,7 @@ router.post('/voucher/proof/:orderId', requireVoucherProofAuth, uploadProof.sing
       info: 'Bukti transfer berhasil diupload. Menunggu verifikasi/auto-detect notifikasi.',
       kind: 'voucher',
       invoiceId: Number(orderId),
-      periodText: `${order.profile_name || ''}${order.validity ? ' • ' + String(order.validity) : ''}`,
+      periodText: `${order.profile_name || ''}${order.validity ? ' • ' + formatVoucherValidity(order.validity) : ''}`,
       customerName: order.buyer_phone ? `WA: ${order.buyer_phone}` : 'Pembeli Voucher',
       amountUnique,
       uniqueCode,
@@ -3577,7 +3581,7 @@ router.post('/payment/callback', express.json({
               const msg =
                 `🎫 *VOUCHER HOTSPOT*\n\n` +
                 `✅ Pembayaran diterima via *${gateway}*\n` +
-                `📦 Paket: *${fresh.profile_name}* (${fresh.validity || '-'})\n` +
+                `📦 Paket: *${fresh.profile_name}* (${formatVoucherValidity(fresh.validity)})\n` +
                 `💰 Harga: Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}\n\n` +
                 `👤 User: *${created.code}*\n` +
                 `🔑 Pass: *${created.pass}*\n\n` +

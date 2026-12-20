@@ -6,6 +6,8 @@ const db = require('../config/database');
 const billingSvc = require('../services/billingService');
 const customerSvc = require('../services/customerService');
 const adminSvc = require('../services/adminService');
+const auditTrail = require('../services/auditTrailService');
+const receivablePeriod = require('../utils/receivablePeriod');
 const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const whatsappService = require('../services/whatsappService');
@@ -61,6 +63,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
     req.session.collectorArea = collector.area || '';
     return res.redirect('/collector');
   }
+  auditTrail.logLoginFailed({ portal: 'collector', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah' });
   return res.render('collector/login', { title: 'Login Kolektor', company: company(), error: 'Username atau password salah!' });
 });
 
@@ -227,7 +230,7 @@ router.get('/', requireCollectorSession, (req, res) => {
     q += `
       AND c.id IN (
         SELECT customer_id FROM invoices
-        WHERE status='unpaid'
+        WHERE status='unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
         GROUP BY customer_id
         HAVING COUNT(1) > 1
       )
@@ -272,7 +275,7 @@ router.get('/', requireCollectorSession, (req, res) => {
       SELECT i.customer_id, COUNT(1) as cnt, SUM(i.amount) as total_amount
       FROM invoices i
       JOIN customers c ON i.customer_id = c.id
-      WHERE i.status='unpaid'
+      WHERE i.status='unpaid' AND (i.period_year*12+i.period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
         AND ${collectorWhere}
       GROUP BY i.customer_id
       HAVING COUNT(1) > 1

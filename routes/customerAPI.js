@@ -6,7 +6,11 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const db = require('../config/database');
-const { getSetting, getSettingsWithCache } = require('../config/settingsManager');
+const { getSetting, getSettingsWithCache, getNowLocal } = require('../config/settingsManager');
+const { validateFinanceEntry } = require('../utils/financeValidation');
+const ewalletLog = require('../utils/ewalletLog');
+const auditTrail = require('../services/auditTrailService');
+const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerDevice = require('../services/customerDeviceService');
@@ -360,7 +364,7 @@ router.get('/app/agent-summary', requireAgentApiAuth, (req, res) => {
     success: true,
     data: {
       balance: Number(agent?.balance || 0),
-      vouchers: (db.prepare(`SELECT id, profile_name AS profile, profile_name AS name, price, validity FROM voucher_packages WHERE is_active = 1 ORDER BY price ASC`).all() || [])
+      vouchers: (db.prepare(`SELECT id, profile_name AS profile, profile_name AS name, price, validity FROM voucher_packages WHERE is_active = 1 ORDER BY price ASC`).all() || []).map((v) => ({ ...v, validity_label: formatVoucherValidity(v.validity) }))
     }
   });
 });
@@ -425,8 +429,12 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
           thisMonth: Number(billing.thisMonth || 0),
           totalRevenue: Number(billing.totalRevenue || 0),
           todayRevenue: Number(todayRevenue || 0),
-          pendingAmount: Number(billing.pendingAmount || 0),
-          unpaidCount: Number(billing.unpaidCount || 0)
+          pendingAmount: Number(billing.duePendingAmount ?? billing.pendingAmount ?? 0),
+          unpaidCount: Number(billing.dueUnpaidCount ?? billing.unpaidCount ?? 0),
+          futurePendingAmount: Number(billing.futurePendingAmount || 0),
+          futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
+          allPendingAmount: Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0),
+          allUnpaidCount: Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0)
         },
         custStats: {
           total: Number(custStats.total || 0),
@@ -460,7 +468,7 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
     const unpaid = db.prepare(`
       SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c,
              COUNT(DISTINCT customer_id) AS customers
-      FROM invoices WHERE status = 'unpaid' OR status IS NULL`).get() || {};
+      FROM invoices WHERE status = 'unpaid'`).get() || {};
     const monitoring = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
     const tickets = db.prepare(`
       SELECT
@@ -499,8 +507,12 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
           todayPaidCount: Number(todayRevenue.c || 0),
           thisMonth: Number(billing.thisMonth || 0),
           totalRevenue: Number(billing.totalRevenue || 0),
-          unpaidAmount: Number(unpaid.total || 0),
-          unpaidCount: Number(unpaid.c || 0),
+          unpaidAmount: Number(billing.duePendingAmount ?? unpaid.total ?? 0),
+          unpaidCount: Number(billing.dueUnpaidCount ?? unpaid.c ?? 0),
+          futureUnpaidAmount: Number(billing.futurePendingAmount || 0),
+          futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
+          allUnpaidAmount: Number(billing.allPendingAmount ?? unpaid.total ?? 0),
+          allUnpaidCount: Number(billing.allUnpaidCount ?? unpaid.c ?? 0),
           unpaidCustomers: Number(unpaid.customers || 0)
         },
         counts: monitoring.counts,
@@ -1510,7 +1522,8 @@ router.get('/app/admin/cash-report', requireAdminApiAuth, (req, res) => {
 
     const expense = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM expenses
-    `).get()?.total || 0;
+      WHERE strftime('%m', date) = ? AND strftime('%Y', date) = ?
+    `).get(String(curMonth).padStart(2, '0'), String(curYear))?.total || 0;
 
     const recentTrx = db.prepare(`
       SELECT id, amount, 'expense' AS type, description, created_at FROM expenses
@@ -1525,7 +1538,8 @@ router.get('/app/admin/cash-report', requireAdminApiAuth, (req, res) => {
         month: `${curMonth}/${curYear}`,
         income: Number(income),
         expense: Number(expense),
-        balance: Math.max(0, Number(income) - Number(expense)),
+        balance: Number(income) - Number(expense),
+        definition: 'Pendapatan tagihan lunas periode ini (bukan kas masuk riil Laporan Keuangan); pengeluaran bulan ini. Kas manual lain-lain ada di menu Kas Masuk Lain-lain.',
         recentTransactions: recentTrx
       }
     });
@@ -1674,10 +1688,13 @@ router.get('/app/admin/expenses', requireAdminApiAuth, (req, res) => {
 
 router.post('/app/admin/expenses/create', requireAdminApiAuth, (req, res) => {
   try {
-    const { date, category, amount, description, vendor, payment_method } = req.body;
-    if (!category || !amount) return res.status(400).json({ success: false, message: 'Kategori dan nominal wajib diisi' });
-    db.prepare(`INSERT INTO expenses (date, category, amount, description, vendor, payment_method, recorded_by_role) VALUES (?, ?, ?, ?, ?, ?, 'admin')`)
-      .run(date || new Date().toISOString().slice(0, 10), category, Number(amount), description || '', vendor || '', payment_method || 'cash');
+    const categories = db.prepare('SELECT name FROM expense_categories').all().map(r => r.name);
+    const v = validateFinanceEntry(
+      { ...req.body, date: req.body?.date || getNowLocal().substring(0, 10) },
+      { today: getNowLocal().substring(0, 10), categories, label: 'pengeluaran' });
+    if (!v.ok) return res.status(400).json({ success: false, message: v.error, code: v.code || null });
+    db.prepare(`INSERT INTO expenses (date, category, amount, description, vendor, payment_method, recorded_by_role, recorded_by_name) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'Admin')`)
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description, v.value.vendor, v.value.payment_method);
     res.json({ success: true, message: 'Pengeluaran berhasil dicatat' });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -2059,7 +2076,7 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, async (req, res)
     msg += `--------------------------------\n`;
     msg += `🏢 *${companyName}*\n`;
     msg += `📦 *Paket:* ${profile || 'Hotspot'}\n`;
-    if (validity && validity !== '-') msg += `⏱️ *Masa Aktif:* ${validity}\n`;
+    if (validity && validity !== '-') msg += `⏱️ *Masa Aktif:* ${formatVoucherValidity(validity)}\n`;
     if (price) msg += `💰 *Tarif:* ${price}\n\n`;
 
     if (isSame) {
@@ -2111,7 +2128,7 @@ router.get('/app/admin/vouchers/batch/:id/print', (req, res) => {
     let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
     if (hotspotDns === 'wifi.id') hotspotDns = '';
     const priceText = Number(batch.price || 0).toLocaleString('id-ID');
-    const validityText = batch.validity || '-';
+    const validityText = batch.validity ? formatVoucherValidity(batch.validity) : '-';
 
     const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
@@ -2537,12 +2554,12 @@ router.post('/app/admin/settings/update', requireAdminApiAuth, requireAdminOnlyA
 router.get('/app/admin/webhook/logs', requireAdminApiAuth, (req, res) => {
   try {
     const logs = db.prepare(`
-      SELECT id, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, created_at
+      SELECT id, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, matched_topup_request_id, created_at
       FROM webhook_payment_notifs
       ORDER BY id DESC
       LIMIT 20
     `).all();
-    res.json({ success: true, data: logs || [] });
+    res.json({ success: true, data: (logs || []).map((r) => ewalletLog.decorateEwalletLog(r)) });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -3829,6 +3846,7 @@ router.post('/auth/login', (req, res) => {
     }
 
     if (!passMatched) {
+      auditTrail.logLoginFailed({ portal: 'customer_api', username: inputUser, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
       return res.status(401).json({
         success: false,
         message: 'Password / PIN yang Anda masukkan salah.'
@@ -3861,6 +3879,7 @@ router.post('/auth/login', (req, res) => {
   }
 
   // Not matched anywhere
+  auditTrail.logLoginFailed({ portal: 'api', username: inputUser, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
   return res.status(401).json({
     success: false,
     message: 'Username / No. WA atau Password salah. Periksa kembali akun Anda.'
@@ -4258,7 +4277,10 @@ router.post('/tech/login', express.json(), (req, res) => {
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username dan password harus diisi' });
     const techSvc = require('../services/techService');
     const tech = techSvc.authenticate ? techSvc.authenticate(username, password) : null;
-    if (!tech) return res.status(401).json({ success: false, message: 'Username atau password salah' });
+    if (!tech) {
+      auditTrail.logLoginFailed({ portal: 'technician_api', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+      return res.status(401).json({ success: false, message: 'Username atau password salah' });
+    }
     const secret = getApiSecret();
     const payload = { techId: tech.id, name: tech.name, phone: tech.phone, role: 'tech', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
     const body = b64urlEncode(JSON.stringify(payload));
@@ -4380,7 +4402,10 @@ router.post('/agent/login', express.json(), (req, res) => {
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username dan password harus diisi' });
     const agentSvc = require('../services/agentService');
     const agent = agentSvc.authenticate ? agentSvc.authenticate(username, password) : null;
-    if (!agent) return res.status(401).json({ success: false, message: 'Username atau password salah' });
+    if (!agent) {
+      auditTrail.logLoginFailed({ portal: 'agent_api', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+      return res.status(401).json({ success: false, message: 'Username atau password salah' });
+    }
     const secret = getApiSecret();
     const payload = { agentId: agent.id, name: agent.name, phone: agent.phone || '', role: 'agent', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
     const body = b64urlEncode(JSON.stringify(payload));

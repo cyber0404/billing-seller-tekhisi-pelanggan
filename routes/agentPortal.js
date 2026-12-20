@@ -10,6 +10,7 @@ const whatsappService = require('../services/whatsappService');
 const qrisUtil = require('../utils/qrisUtil');
 const db = require('../config/database');
 const securityWatchdog = require('../services/securityWatchdogService');
+const { formatVoucherValidity } = require('../utils/mikhmonParser');
 
 function isEnabledFlag(val) {
   if (val === true || val === 1) return true;
@@ -528,7 +529,7 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
           const msg =
             `🎫 *VOUCHER HOTSPOT*\n\n` +
             `📦 *Paket:* ${result.receipt.profile}\n` +
-            `${result.receipt.validity ? `⏱️ *Masa Aktif:* ${result.receipt.validity}\n` : ''}` +
+            `${result.receipt.validity ? `⏱️ *Masa Aktif:* ${formatVoucherValidity(result.receipt.validity)}\n` : ''}` +
             `👤 *User:* ${result.receipt.code}\n` +
             `🔑 *Pass:* ${result.receipt.password}\n` +
             `💰 *Harga:* Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}\n\n` +
@@ -545,6 +546,7 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
       created_at: new Date().toISOString(),
       profile: result.receipt.profile,
       validity: result.receipt.validity,
+      validity_label: formatVoucherValidity(result.receipt.validity),
       code: result.receipt.code,
       password: result.receipt.password,
       sell_price: Number(result.receipt.sell_price || 0),

@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../config/database');
 const { getSetting, getSettings, getNowLocal, formatDateLocal } = require('../config/settingsManager');
 const sidebarMenuSvc = require('../services/sidebarMenuService');
+const { validateFinanceEntry } = require('../utils/financeValidation');
 
 // Helper untuk menampilkan notifikasi sukses/error
 function flashMsg(req) {
@@ -113,24 +114,24 @@ router.get('/expenses', requireSidebarMenuAccess('expenses'), (req, res) => {
     totalAll: Number(totals?.total_all || 0),
     totalThisMonth: Number(totals?.total_month || 0),
     totalCount: Number(totals?.total_count || 0),
+    suspectCount: Number(db.prepare("SELECT COUNT(*) AS c FROM expenses WHERE amount < 1000 OR TRIM(COALESCE(description,'')) = ''").get()?.c || 0),
     msg: flashMsg(req)
   });
 });
 
 router.post('/expenses', requireSidebarMenuAccess('expenses'), express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const { date, category, amount, description, payment_method, receipt_number, vendor } = req.body;
-    const cleanAmount = String(amount ?? '').replace(/[^0-9]/g, ''); // bersihkan format rupiah
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new Error('Tanggal pengeluaran tidak valid');
-    if (!String(category || '').trim()) throw new Error('Kategori wajib dipilih');
-    if (!cleanAmount || Number(cleanAmount) <= 0) throw new Error('Nominal pengeluaran harus lebih dari 0');
-    if (!String(description || '').trim()) throw new Error('Deskripsi wajib diisi');
+    const categories = db.prepare('SELECT name FROM expense_categories').all().map(r => r.name);
+    const v = validateFinanceEntry(req.body, {
+      today: getNowLocal().substring(0, 10), categories, label: 'pengeluaran',
+    });
+    if (!v.ok) throw new Error(v.error);
     const recorded_by_name = req.session.cashierName ? `Kasir ${req.session.cashierName}` : 'Admin';
-    
     db.prepare(`
-      INSERT INTO expenses (date, category, amount, description, payment_method, receipt_number, vendor, recorded_by_name) 
+      INSERT INTO expenses (date, category, amount, description, payment_method, receipt_number, vendor, recorded_by_name)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(date, category, cleanAmount, description, payment_method, receipt_number, vendor, recorded_by_name);
+    `).run(v.value.date, v.value.category, v.value.amount, v.value.description,
+      v.value.payment_method, v.value.receipt_number, v.value.vendor, recorded_by_name);
     
     req.session._msg = { type: 'success', text: 'Pengeluaran berhasil dicatat' };
   } catch(e) {
@@ -152,27 +153,41 @@ router.post('/expenses/:id/delete', requireSidebarMenuAccess('expenses'), (req, 
 // ─── KAS MASUK (CASH IN) ───────────────────────────────────────────────
 router.get('/cash-in', requireSidebarMenuAccess('cash_in'), (req, res) => {
   const cashIn = db.prepare(`SELECT * FROM cash_in ORDER BY date DESC, id DESC LIMIT 500`).all();
+  // Total SQL penuh (daftar tampil dibatasi 500, total tidak ikut terpotong).
+  const totals = db.prepare(`
+    SELECT COALESCE(SUM(amount),0) AS total_all,
+           COALESCE(SUM(CASE WHEN strftime('%Y-%m', date) = strftime('%Y-%m', NOW_LOCAL()) THEN amount ELSE 0 END),0) AS total_month,
+           COUNT(*) AS total_count
+    FROM cash_in`).get();
   res.render('admin/finance/cash_in', {
     activePage: 'cash_in',
     cashIn,
+    totalAll: Number(totals?.total_all || 0),
+    totalThisMonth: Number(totals?.total_month || 0),
+    totalCount: Number(totals?.total_count || 0),
+    suspectCount: Number(db.prepare("SELECT COUNT(*) AS c FROM cash_in WHERE amount < 1000 OR TRIM(COALESCE(description,'')) = ''").get()?.c || 0),
     msg: flashMsg(req)
   });
 });
 
 router.post('/cash-in', requireSidebarMenuAccess('cash_in'), express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const { date, category, amount, description, payment_method, receipt_number } = req.body;
-    const cleanAmount = String(amount).replace(/[^0-9]/g, ''); // bersihkan format rupiah
+    const v = validateFinanceEntry(req.body, {
+      today: getNowLocal().substring(0, 10),
+      categories: ['Modal Usaha', 'Penjualan Aset', 'Jasa Lainnya', 'Lain-lain'],
+      label: 'kas masuk',
+    });
+    if (!v.ok) throw new Error(v.error);
     const recorded_by_name = req.session.cashierName ? `Kasir ${req.session.cashierName}` : 'Admin';
-    
     db.prepare(`
-      INSERT INTO cash_in (date, category, amount, description, payment_method, receipt_number, recorded_by_name) 
+      INSERT INTO cash_in (date, category, amount, description, payment_method, receipt_number, recorded_by_name)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(date, category, cleanAmount, description, payment_method, receipt_number, recorded_by_name);
+    `).run(v.value.date, v.value.category, v.value.amount, v.value.description,
+      v.value.payment_method, v.value.receipt_number, recorded_by_name);
     
-    req.session._msg = { type: 'success', text: 'Kas Masuk berhasil dicatat' };
+    req.session._msg = { type: 'success', text: 'Kas Masuk Lain-lain (Non-Billing) berhasil dicatat' };
   } catch(e) {
-    req.session._msg = { type: 'error', text: 'Gagal mencatat Kas Masuk: ' + e.message };
+    req.session._msg = { type: 'error', text: 'Gagal mencatat Kas Masuk Lain-lain: ' + e.message };
   }
   res.redirect('/admin/finance/cash-in');
 });

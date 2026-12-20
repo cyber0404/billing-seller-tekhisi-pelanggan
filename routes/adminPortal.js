@@ -9,6 +9,9 @@ const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
 const customerSvc = require('../services/customerService');
 const billingSvc = require('../services/billingService');
+const receivablePeriod = require('../utils/receivablePeriod');
+const ewalletLog = require('../utils/ewalletLog');
+const anomalyHealthSvc = require('../services/anomalyHealthService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const mikrotikService = require('../services/mikrotikService');
 const adminSvc = require('../services/adminService');
@@ -173,7 +176,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
@@ -2924,6 +2927,7 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         ...r,
         router_name: r.router_name || 'Router tidak tercatat',
         validity_label: formatVoucherValidity(r.validity),
+        duration_mismatch: voucherNameDurationMismatch(r.profile_name, r.validity),
         profile_missing: !!(r.router_id != null
           && staleByRouter.get(Number(r.router_id))?.has(String(r.profile_name)))
       }))
@@ -2944,9 +2948,12 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     const router = db.prepare('SELECT id FROM routers WHERE id = ? LIMIT 1').get(Number(router_id));
     if (!router) return res.status(400).json({ ok: false, error: 'Router tidak ditemukan di database' });
     
-    if (!profile_name) return res.status(400).json({ ok: false, error: 'Nama profil wajib diisi' });
-    if (!price || Number(price) <= 0) return res.status(400).json({ ok: false, error: 'Harga harus lebih besar dari 0' });
-    if (!validity) return res.status(400).json({ ok: false, error: 'Durasi/masa aktif wajib diisi' });
+    const profileName = String(profile_name || '').trim();
+    if (!profileName) return res.status(400).json({ ok: false, error: 'Nama profil wajib diisi' });
+    if (!price || !(Number(price) > 0) || !Number.isFinite(Number(price))) return res.status(400).json({ ok: false, error: 'Harga harus lebih besar dari 0' });
+    const validityText = String(validity || '').trim();
+    if (!validityText) return res.status(400).json({ ok: false, error: 'Durasi/masa aktif wajib diisi' });
+    if (!(parseVoucherValiditySeconds(validityText) > 0)) return res.status(400).json({ ok: false, error: 'Durasi tidak terbaca. Contoh yang benar: 12h, 1d, 7d, 4w, 4w2d' });
 
     const rId = router_id ? Number(router_id) : null;
     const prc = Math.floor(Number(price));
@@ -2966,7 +2973,7 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
         updated_at=(NOW_LOCAL())
     `);
     
-    stmt.run(rId, profile_name, prc, String(validity).trim(), String(prefix || '').trim(), len, charset || 'mixed', act);
+    stmt.run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act);
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -3098,7 +3105,7 @@ router.post('/api/vouchers/orders/:id/resend-wa', requireAdminSession, async (re
     const msg =
       `🎫 *KIRIM ULANG VOUCHER HOTSPOT*\n\n` +
       `✅ Pembayaran diterima via *${gateway}*\n` +
-      `📦 Paket: *${order.profile_name}* (${order.validity || '-'})\n` +
+      `📦 Paket: *${order.profile_name}* (${formatVoucherValidity(order.validity)})\n` +
       `💰 Harga: Rp ${Number(order.price || 0).toLocaleString('id-ID')}\n\n` +
       `👤 User: *${order.voucher_code}*\n` +
       `🔑 Pass: *${order.voucher_password || order.voucher_code}*\n\n` +
@@ -3133,7 +3140,8 @@ router.get('/billing', requireAdminSession, requireSidebarMenuAccess('billing'),
   const invoices = billingSvc.getAllInvoices({ month: filterMonth, year: filterYear, status: filterStatus, search });
   res.render('admin/billing', {
     title: 'Tagihan', company: company(), activePage: 'billing',
-    invoices, summary, filterMonth, filterYear: parseInt(filterYear), filterStatus, search, msg: flashMsg(req)
+    invoices, summary, filterMonth, filterYear: parseInt(filterYear), filterStatus, search, msg: flashMsg(req),
+    currentPeriodIndex: receivablePeriod.currentPeriodIndex(getCurrentDateInTimezone())
   });
 });
 
@@ -4052,6 +4060,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
       other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
+      cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
       expense: mExpense,
       net_profit: mNetProfit
     });
@@ -4075,9 +4084,13 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   // Piutang SEMUA periode (bukan hanya bulan terpilih) — label di layar
   // wajib menyebut cakupan ini, plus angka periode terpilih pembandingnya,
   // agar tidak terkesan jauh dari sisa tagihan bulan berjalan di dashboard.
-  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
-  const pendingAmount = Number(pendingAmountRow?.t || 0);
-  const pendingCount = Number(pendingAmountRow?.c || 0);
+  const _split = receivablePeriod.getReceivableSplit(db, getCurrentDateInTimezone());
+  const pendingAmount = _split.dueAmount;
+  const pendingCount = _split.dueCount;
+  const pendingFutureAmount = _split.futureAmount;
+  const pendingFutureCount = _split.futureCount;
+  const pendingAllAmount = _split.allAmount;
+  const pendingAllCount = _split.allCount;
   const pendingPeriodRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid' AND period_month = ? AND period_year = ?").get(filterMonth, filterYear);
   const pendingPeriodAmount = Number(pendingPeriodRow?.t || 0);
   const pendingPeriodCount = Number(pendingPeriodRow?.c || 0);
@@ -4096,12 +4109,22 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     thisMonth,
     pendingAmount,
     pendingCount,
+    pendingFutureAmount,
+    pendingFutureCount,
+    pendingAllAmount,
+    pendingAllCount,
     pendingPeriodAmount,
     pendingPeriodCount,
     activeCustomers,
     customerStats,
     agentDepositYear,
     customCashInYear,
+    revenueYearDirect,
+    voucherYear,
+    donationYear,
+    cashComponentsYear: { direct: revenueYearDirect, agent_topup: agentDepositYear, voucher: voucherYear, donation: donationYear, manual: customCashInYear },
+    cashComponentsMonth: selectedMonthObj.cash_components || { direct: 0, agent_topup: 0, voucher: 0, donation: 0, manual: 0 },
+    weeklyReport: anomalyHealthSvc.getWeeklyReport(getCurrentDateInTimezone()),
     cashInYear,
     cashInThisMonth,
     expensesYear,
@@ -4215,17 +4238,29 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
       other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
+      cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
       expense: mExpense,
       net_profit: mNetProfit
     });
   }
 
   const netProfitYear = cashInYear - expensesYear;
+  const cashComponentsYear = monthlyData.reduce((acc, m) => {
+    const c = m.cash_components || {};
+    acc.direct += Number(c.direct || 0); acc.agent_topup += Number(c.agent_topup || 0);
+    acc.voucher += Number(c.voucher || 0); acc.donation += Number(c.donation || 0);
+    acc.manual += Number(c.manual || 0); return acc;
+  }, { direct: 0, agent_topup: 0, voucher: 0, donation: 0, manual: 0 });
 
-  // Piutang = semua periode, sama persis dengan kartu di layar laporan.
-  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
-  const pendingAmount = Number(pendingAmountRow?.t || 0);
-  const pendingCount = Number(pendingAmountRow?.c || 0);
+  // Piutang tertagih = periode berjalan & sebelumnya, sama persis dengan
+  // kartu di layar laporan; periode depan dicetak terpisah.
+  const _splitPrint = receivablePeriod.getReceivableSplit(db, getCurrentDateInTimezone());
+  const pendingAmount = _splitPrint.dueAmount;
+  const pendingCount = _splitPrint.dueCount;
+  const pendingFutureAmount = _splitPrint.futureAmount;
+  const pendingFutureCount = _splitPrint.futureCount;
+  const pendingAllAmount = _splitPrint.allAmount;
+  const pendingAllCount = _splitPrint.allCount;
 
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
@@ -4243,8 +4278,14 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     netProfitYear,
     pendingAmount,
     pendingCount,
+    pendingFutureAmount,
+    pendingFutureCount,
+    pendingAllAmount,
+    pendingAllCount,
     activeCustomers,
     monthlyData,
+    cashComponentsYear,
+    weeklyReport: anomalyHealthSvc.getWeeklyReport(getCurrentDateInTimezone()),
     expensesByCategory,
     formatDateLocal,
     getNowLocal
@@ -4268,6 +4309,18 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   };
   let csvContent = `Laporan Keuangan ${company()} - Tahun ${filterYear}\n`;
   csvContent += 'Catatan: berkas ini berisi rincian pengeluaran, kas masuk manual, dan voucher. Ringkasan kas masuk/laba ada di halaman Laporan.\n\n';
+  // Ringkasan 5 komponen Kas Masuk Riil (definisi sama dengan Laporan):
+  const _sumYear = (sql) => Number(db.prepare(sql).get(yStr)?.t || 0);
+  const _comp = {
+    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
+    agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND strftime('%Y', created_at) = ?"),
+    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ?"),
+    donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ?"),
+    manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE strftime('%Y', date) = ?"),
+  };
+  csvContent += '=== RINGKASAN KAS MASUK RIIL ===\nKomponen,Nominal\n';
+  csvContent += `Tagihan langsung,${_comp.direct}\nTopup saldo Agent,${_comp.agent_topup}\nVoucher online,${_comp.voucher}\nDonasi online,${_comp.donation}\nKas manual lain-lain,${_comp.manual}\n`;
+  csvContent += `TOTAL KAS MASUK RIIL,${_comp.direct + _comp.agent_topup + _comp.voucher + _comp.donation + _comp.manual}\n\n`;
   
   csvContent += "=== DATA PENGELUARAN ===\nTanggal,Kategori,Nominal,Deskripsi\n";
   let csvExpTotal = 0;
@@ -4308,7 +4361,7 @@ router.get('/sidebar-settings', requireAdminSession, (req, res) => {
     activePage: 'sidebar_settings',
     msg: flashMsg(req),
     canManageSidebar: Boolean(req.session?.isAdmin),
-    menuConfigs: sidebarMenuSvc.getConfigMenus(),
+    menuConfigs: sidebarMenuSvc.getConfigMenus(req.session),
     featureContactPhone: sidebarMenuSvc.getFeatureContactPhone(),
     premiumLock: sidebarMenuSvc.getPremiumLockInfo()
   });
@@ -5337,6 +5390,8 @@ router.get('/audit-logs', requireAdminSession, requireSidebarMenuAccess('audit_l
 router.get('/monitoring', requireAdminSession, requireSidebarMenuAccess('monitoring'), restrictToAdmin, async (req, res) => {
   const healthStatus = monitoringSvc.getHealthStatus();
   const performanceSummary = monitoringSvc.getPerformanceSummary();
+  const anomalyHealth = anomalyHealthSvc.getAnomalies();
+  const healthChecks = anomalyHealthSvc.getHealthChecks(healthStatus);
   const dependencies = await diagnosticsSvc.checkDependencies();
   const recentErrors = diagnosticsSvc.getRecentErrors(10);
   const settings = settingsForRender(getSettings()); // secret tidak dikirim ke view
@@ -5347,6 +5402,9 @@ router.get('/monitoring', requireAdminSession, requireSidebarMenuAccess('monitor
       activePage: 'monitoring',
       healthStatus,
       performanceSummary,
+      anomalies: anomalyHealth.anomalies,
+      backupHealth: anomalyHealth.backup,
+      healthChecks,
       dependencies,
       recentErrors,
       settings // Pass settings to view
@@ -5547,13 +5605,14 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       // Sinyal Lemah (warning) = Rx <= -25 dBm, sama dengan halaman OLT;
       // kritis alarm NOC = Rx <= -27 dBm. Rx tak terbaca tidak dihitung
       // sehat: warning null bila tidak ada satu pun Rx yang terbaca.
-      let weak = 0, rxKnown = 0;
+      let weak = 0, rxKnown = 0, losCount = 0;
       const offlineDevices = [];
       result.devices.forEach(d => {
         const rawUser = customerDevice.extractPppoeUser(d);
         const pppoeUser = String(rawUser || '').trim();
         const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
         const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
+        if (String(mapped.rxPower || '').trim().toUpperCase() === 'LOS') losCount++;
         const rx = parseFloat(mapped.rxPower);
         if (Number.isFinite(rx) && rx > -50 && rx < 0) {
           rxKnown++;
@@ -5575,15 +5634,20 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       // Selisih OLT vs ACS wajar: OLT menghitung semua ONU di PON, ACS
       // hanya modem yang sudah inform TR-069.
       let oltTotal = null, oltCachedAt = null, oltStale = false;
+      let oltCompareStatus = 'unread'; // ok | partial | unread
+      let oltCompareErrors = 0;
       try {
         const olt = await Promise.race([
           oltSvc.getAllOltsStats(true),
           new Promise((resolve) => setTimeout(() => resolve(null), 2500))
         ]);
-        if (olt && !olt.error && Number.isFinite(Number(olt.onus_total))) {
+        if (olt && olt.onus_total !== null && olt.onus_total !== undefined
+            && Number.isFinite(Number(olt.onus_total))) {
           oltTotal = Number(olt.onus_total);
           oltCachedAt = olt.cached_at || null;
           oltStale = Boolean(olt.stale);
+          oltCompareErrors = Array.isArray(olt.errors) ? olt.errors.length : 0;
+          oltCompareStatus = (olt.error || oltCompareErrors > 0) ? 'partial' : 'ok';
         }
       } catch (_) {}
       return res.json({
@@ -5591,9 +5655,11 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         total: result.devices.length, online, offline,
         warning: rxKnown > 0 ? weak : null,
         weakThresholdDbm: -25, criticalThresholdDbm: -27, rxKnown,
+        rxUnknown: Math.max(0, result.devices.length - rxKnown), losCount,
         acsTotal: result.devices.length, oltTotal,
         acsPartial: !!result.partial, acsFailedServers: result.failedServers || [],
-        oltCachedAt, oltStale,
+        oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
+        oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
         offlineDevices: offlineDevices.slice(0, 5),
         lastUpdate: getNowLocalISO()
       });
@@ -5619,6 +5685,12 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
           detail: 'PON ' + (o.pon_port ?? '-') + (o.offline_reason ? ' · ' + o.offline_reason : ''),
           lastInform: null
         }));
+      const _onus = Array.isArray(olt.onus) ? olt.onus : [];
+      const _rxKnown = _onus.filter(o => {
+        const n = Number(o && (o.rx_dbm !== undefined && o.rx_dbm !== null ? o.rx_dbm : parseFloat(o.rx)));
+        return Number.isFinite(n) && n > -50 && n < 0;
+      }).length;
+      const _los = _onus.filter(o => /los/i.test(String((o && (o.offline_reason || o.status_raw || o.rx)) || ''))).length;
       return res.json({
         ok: true, source: 'OLT',
         total: Number(olt.onus_total) || 0,
@@ -5626,6 +5698,9 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         offline: Number(olt.onus_offline) || 0,
         warning: (olt.onus_weak === null || olt.onus_weak === undefined) ? null : Number(olt.onus_weak),
         weakThresholdDbm: -25, criticalThresholdDbm: -27,
+        rxKnown: _onus.length ? _rxKnown : null,
+        rxUnknown: _onus.length ? Math.max(0, (Number(olt.onus_total) || _onus.length) - _rxKnown) : null,
+        losCount: _los,
         acsTotal: null, oltTotal: Number(olt.onus_total) || 0,
         offlineDevices,
         cached_at: olt.cached_at || null,
@@ -5981,9 +6056,9 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
   res.render('admin/mikrotik_display', {
     title: 'MikroTik NOC Display',
     company: company(),
-    routers: allRouters,
+    routers: (allRouters || []).map((r) => ({ id: r.id, name: r.name, role: r.role || null })),
     msg: flashMsg(req),
-    settings,
+    settings: {},
     isPublicNoc: false,
     nocApiUrl: '/admin/api/mikrotik/monitoring-display-data',
     lang: req.session?.lang || 'id'
@@ -6043,12 +6118,15 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 200));
     const service = String(req.query.service || '').trim();
     const q = String(req.query.q || '').trim();
+    const statusRaw = String(req.query.status || 'pembayaran').trim();
+    const status = ['semua','pembayaran','tercocok','belum_cocok','bukan_pembayaran'].includes(statusRaw) ? statusRaw : 'pembayaran';
 
     const where = [];
     const params = [];
+    if (status !== 'semua') where.push(ewalletLog.STATUS_SQL[status]);
     if (service) {
-      where.push('service = ?');
-      params.push(service);
+      where.push('service LIKE ?');
+      params.push(`%${service}%`);
     }
     if (q) {
       where.push('(content LIKE ? OR service LIKE ?)');
@@ -6056,7 +6134,7 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     }
 
     const sql = `
-      SELECT id, created_at, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, ip
+      SELECT id, created_at, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, matched_topup_request_id, ip
       FROM webhook_payment_notifs
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY id DESC
@@ -6064,13 +6142,21 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     `;
     const rows = db.prepare(sql).all(...params, limit);
 
+    const counts = {};
+    for (const key of ['pembayaran','tercocok','belum_cocok','bukan_pembayaran']) {
+      try {
+        counts[key] = Number(db.prepare(`SELECT COUNT(*) AS c FROM webhook_payment_notifs WHERE ${ewalletLog.STATUS_SQL[key]}`).get().c || 0);
+      } catch (_) { counts[key] = null; }
+    }
+    try { counts.semua = Number(db.prepare('SELECT COUNT(*) AS c FROM webhook_payment_notifs').get().c || 0); }
+    catch (_) { counts.semua = null; }
     // Convert created_at to local timezone
-    const rowsWithLocalTime = rows.map(row => ({
+    const rowsWithLocalTime = rows.map(row => ewalletLog.decorateEwalletLog({
       ...row,
       created_at: row.created_at ? formatDateLocal(row.created_at, 'YYYY-MM-DD HH:mm:ss') : null
     }));
 
-    res.json({ ok: true, rows: rowsWithLocalTime });
+    res.json({ ok: true, status, counts, rows: rowsWithLocalTime });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -6697,9 +6783,9 @@ router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, re
       ok: false,
       success: false,
       offline: true,
-      warning: `MikroTik belum terhubung: ${e.message}`,
+      warning: 'MikroTik belum terhubung.',
       timestamp: Date.now(),
-      router: { id: routerId, boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      router: { id: routerId, boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: null, cpuLoadAvailable: false, memoryPercent: null, hddPercent: null, uptime: '-', voltage: null, temperature: null },
       traffic: { wanInterface: null, wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, wan: null, pppoe: null, hotspot: null, voucher: null, total: null, history: [] },
       interfaces: [],
       interfacesRouter: { id: routerId, name: null, role: null },
@@ -7831,7 +7917,8 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
       identity: routerConfig.name || 'MikroTik',
       version: '-',
       boardName: '-',
-      cpuLoad: 0,
+      cpuLoad: null,
+      resourceAvailable: false,
       freeMemory: 0,
       totalMemory: 0,
       freeHdd: 0,
@@ -7866,7 +7953,9 @@ router.get('/api/routers/:id/details', requireAdmin, async (req, res) => {
       const resource = await mikrotikService.getSystemResource(routerId);
       if (resource) {
         liveData.connected = true;
-        liveData.cpuLoad = parseInt(resource['cpu-load'] || resource.cpuLoad || 0);
+        liveData.resourceAvailable = true;
+        const _cpu = Number(resource['cpu-load'] !== undefined ? resource['cpu-load'] : resource.cpuLoad);
+        liveData.cpuLoad = (Number.isFinite(_cpu) && _cpu >= 0 && _cpu <= 100) ? Math.round(_cpu) : null;
         liveData.freeMemory = parseInt(resource['free-memory'] || resource.freeMemory || 0);
         liveData.totalMemory = parseInt(resource['total-memory'] || resource.totalMemory || 0);
         liveData.freeHdd = parseInt(resource['free-hdd-space'] || resource.freeHddSpace || 0);
