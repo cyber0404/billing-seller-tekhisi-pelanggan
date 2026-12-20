@@ -1,0 +1,11 @@
+# File teks selalu LF di repo: manifest update dihitung dari LF,
+# CRLF membuat ukuran/hash tidak cocok saat tombol Update jalan.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.apk binary
+*.aab binary
+*.jks binary
