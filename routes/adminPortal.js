@@ -77,6 +77,7 @@ const QRCode = require('qrcode');
 const acsPortal = require('./acsPortal');
 const { uploadAttendance, removeAttendanceFile } = require('../middleware/attendanceUpload');
 const telegramAi = require('../services/telegramAiService');
+const gobesnetUpdate = require('../services/gobesnetUpdateService');
 const voiceTts = require('../services/voiceTtsService');
 const securityWatchdog = require('../services/securityWatchdogService');
 
@@ -4350,14 +4351,58 @@ router.post('/digiflazz/products/update-price', requireAdminSession, restrictToA
 router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), restrictToAdmin, (req, res) => {
   const repoRoot = path.resolve(__dirname, '..');
   const info = getUpdateInfo(repoRoot);
+  if (!req.session._gobesnetUpdateToken) {
+    req.session._gobesnetUpdateToken = crypto.randomBytes(24).toString('hex');
+  }
   res.render('admin/update', {
     title: 'Update Aplikasi',
     company: company(),
     activePage: 'update',
     msg: flashMsg(req),
     info,
-    log: popUpdateLog(req)
+    log: popUpdateLog(req),
+    gobesnetToken: req.session._gobesnetUpdateToken,
+    gobesnetLast: gobesnetUpdate.getLastResult(repoRoot)
   });
+});
+
+// Update GobesNet satu tombol: khusus admin utama (restrictToAdmin = isAdmin,
+// kasir/teknisi/seller ditolak). Cek GitHub Imam, backup, pasang file permanen,
+// restart PM2, health check, rollback otomatis. Data tidak disentuh.
+router.get('/update/gobesnet/check', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const check = await gobesnetUpdate.checkForUpdate({
+      pm2AppName: process.env.PM2_APP_NAME || getSetting('pm2_app_name', 'billing-rtrw')
+    });
+    const { manifest, manifestBuffer, ...safe } = check;
+    res.json(safe);
+  } catch (e) {
+    res.status(502).json({ ok: false, error: 'Gagal cek GitHub GobesNet: ' + (e?.message || e) });
+  }
+});
+
+router.get('/update/gobesnet/status', requireAdminSession, restrictToAdmin, (req, res) => {
+  res.json({ ok: true, last: gobesnetUpdate.getLastResult(path.resolve(__dirname, '..')) });
+});
+
+router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+  const token = String(req.body?.token || '');
+  if (!req.session._gobesnetUpdateToken || token !== req.session._gobesnetUpdateToken) {
+    return res.status(403).json({ ok: false, error: 'Token update tidak valid, muat ulang halaman Update' });
+  }
+  req.session._gobesnetUpdateToken = crypto.randomBytes(24).toString('hex');
+  try {
+    const result = await gobesnetUpdate.runUpdate({
+      pm2AppName: process.env.PM2_APP_NAME || getSetting('pm2_app_name', 'billing-rtrw'),
+      port: Number(process.env.PORT || global.appSettings?.port || 3001)
+    });
+    logger.info('[GobesNetUpdate] ' + result.status + ' versi ' + (result.version || '-') +
+      ' oleh admin ' + (req.session.adminUser || 'admin'));
+    res.json(result);
+  } catch (e) {
+    logger.error('[GobesNetUpdate] Gagal: ' + (e?.message || e));
+    res.status(500).json(e.result || { ok: false, error: String(e?.message || e) });
+  }
 });
 
 router.post('/update/run', requireAdminSession, restrictToAdmin, (req, res) => {
