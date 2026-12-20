@@ -302,9 +302,10 @@
                           type: 'VOUCHER_AUTO_LOGIN',
                           username: u,
                           password: p
-                        }, '*');
+                        }, window.location.origin);
                       } else {
-                        window.location.href = 'http://10.0.0.1/login?username=' + encodeURIComponent(u) + '&password=' + encodeURIComponent(p);
+                        var gw = <%- JSON.stringify(String(settings.hotspot_gateway || settings.hotspot_dns || settings.hotspot_login_host || '10.0.0.1').replace(/^https?:\/\//, '').replace(/\/.*$/, '')) %>;
+                        window.location.href = 'http://' + gw + '/login?username=' + encodeURIComponent(u) + '&password=' + encodeURIComponent(p);
                       }
                     }
                     if (window.parent && window.parent !== window) {
@@ -358,7 +359,7 @@
                       name="profile_name"
                       id="vprofile_<%= idx %>"
                       value="<%= p.name %>"
-                      <%= idx === 0 ? 'required' : '' %>
+                      <%= idx === 0 ? 'checked required' : '' %>
                     >
                     <label class="voucher-card" for="vprofile_<%= idx %>">
                       <div class="voucher-title">
@@ -381,21 +382,7 @@
                 const isQrisStatic = (typeof gateway !== 'undefined' && gateway === 'qris_static') || (!gateway && hasStaticQris);
               %>
               <% if (!hasStaticQris && (!paymentChannels || paymentChannels.length === 0)) { %>
-                <input type="hidden" name="method" value="QRIS">
-                <div class="payment-methods-grid mt-1">
-                  <div class="pay-method-item" style="cursor: default">
-                    <div class="p-icon"><i class="bi bi-qr-code-scan"></i></div>
-                    <div class="p-info">
-                      <span class="p-name">QRIS / E-Wallet</span>
-                      <span class="p-sub">
-                        <span class="p-chip">DANA</span>
-                        <span class="p-chip">OVO</span>
-                        <span class="p-chip">ShopeePay</span>
-                        <span class="p-chip">LinkAja</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                <div class="alert alert-warning mt-1 mb-0">Metode pembayaran belum tersedia saat ini. Silakan coba lagi nanti atau hubungi CS resmi.</div>
               <% } else if (isQrisStatic) { %>
                 <!-- Mode QRIS Statis: Hanya gunakan QRIS Nominal Unik saja -->
                 <div class="payment-methods-grid mt-1">
@@ -430,6 +417,7 @@
                       name="method"
                       id="pm_static"
                       value="QRIS_STATIC"
+                      checked
                       style="position:absolute;opacity:0;pointer-events:none"
                     >
                     <label class="pay-method-item" for="pm_static">
@@ -442,7 +430,7 @@
                       </div>
                     </label>
                   <% } %>
-                  <% (paymentChannels || []).forEach((ch, idx) => {
+                  <% (paymentChannels || []).filter((ch) => !(hasStaticQris && ['QRIS','QRIS_STATIC'].includes(String(ch.code || '').toUpperCase()))).forEach((ch, idx) => {
                     const code = String(ch.code || '').toUpperCase();
                     const name = ch.name || code;
                     const group = String(ch.group || '').toLowerCase();
@@ -496,9 +484,9 @@
                       </div>
                       <div class="p-info">
                         <span class="p-name"><%= name %></span>
-                        <% if (ch.total_fee && ch.total_fee.flat) { %>
+                        <% if (ch.total_fee && (ch.total_fee.flat || ch.total_fee.percent)) { %>
                           <span class="p-sub">
-                            <span class="p-chip">Fee: Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %></span>
+                            <span class="p-chip">Fee: <% if (ch.total_fee.percent) { %><%= ch.total_fee.percent %>%<% } %><% if (ch.total_fee.flat) { %><%= ch.total_fee.percent ? ' + ' : '' %>Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %><% } %></span>
                           </span>
                         <% } %>
                       </div>
@@ -522,7 +510,8 @@
             </label>
           </div>
 
-          <button class="btn btn-primary btnx mt-2" type="submit" <%= (!profiles || profiles.length === 0) ? 'disabled' : '' %>>
+          <% const noPaymentMethod = !hasStaticQris && (!paymentChannels || paymentChannels.length === 0); %>
+          <button class="btn btn-primary btnx mt-2" type="submit" <%= (!profiles || profiles.length === 0 || noPaymentMethod) ? 'disabled' : '' %>>
             <i class="bi bi-credit-card me-1"></i> Bayar & Buat Voucher
           </button>
         </form>

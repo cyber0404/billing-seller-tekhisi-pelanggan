@@ -146,7 +146,8 @@
               <div class="fw-bold">Konfirmasi Pembayaran</div>
               <div class="muted small">Jika pembayaran belum otomatis terdeteksi, kirim bukti transfer ke admin.</div>
 
-              <% const proofAction = String(proofActionUrl || `/customer/payment/proof/${invoiceId}`); %>
+              <% const proofActionBase = String(proofActionUrl || `/customer/payment/proof/${invoiceId}`);
+                 const proofAction = publicToken ? proofActionBase + (proofActionBase.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(publicToken) : proofActionBase; %>
               <form method="POST" action="<%= proofAction %>" enctype="multipart/form-data" class="d-flex flex-column gap-2">
                 <% if (publicToken) { %>
                   <input type="hidden" name="token" value="<%= publicToken %>">
@@ -309,7 +310,7 @@
                 type: 'VOUCHER_AUTO_LOGIN',
                 username: data.voucher_code,
                 password: data.voucher_code
-              }, '*');
+              }, window.location.origin);
             }
             var backUrl = <%- JSON.stringify(String(backUrl || '')) %>;
             if (backUrl) {
