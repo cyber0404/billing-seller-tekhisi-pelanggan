@@ -196,6 +196,7 @@ async function buildDynamicQrisJpgBuffer(staticPayload, amount, options = {}) {
     }).format(new Date()) + ' WIB');
 
     const formattedAmount = 'Rp ' + Number(amount || 0).toLocaleString('id-ID');
+    const amountLabel = String(options.amountLabel || 'TOTAL TAGIHAN PEMBAYARAN').trim().toUpperCase();
 
     // Generate high-resolution QR Code
     const qrDataUrl = await QRCode.toDataURL(dynamic, {
@@ -238,7 +239,7 @@ async function buildDynamicQrisJpgBuffer(staticPayload, amount, options = {}) {
 
       <!-- Amount Container Box -->
       <rect x="65" y="708" width="590" height="126" rx="20" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1.5"/>
-      <text x="360" y="748" font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#64748B" text-anchor="middle" letter-spacing="0.5">TOTAL TAGIHAN PEMBAYARAN</text>
+      <text x="360" y="748" font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#64748B" text-anchor="middle" letter-spacing="0.5">${escapeXml(amountLabel)}</text>
       <text x="360" y="805" font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="900" fill="#D32F2F" text-anchor="middle">${escapeXml(formattedAmount)}</text>
 
       <!-- Customer / Invoice Details -->
