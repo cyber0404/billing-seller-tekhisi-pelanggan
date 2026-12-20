@@ -772,7 +772,7 @@
         <% } %>
 
         <!-- RECONNECT INTERNET INSTAN -->
-        <form method="POST" action="/customer/reconnect" class="d-inline" title="Refresh & Re-connect Internet Instan">
+        <form method="POST" action="/customer/reconnect" class="d-inline" title="Muat Ulang & Sambung Ulang Internet Instan">
           <button type="submit" class="btn btn-success btn-sm fw-bold d-inline-flex align-items-center gap-1 shadow-sm" style="border-radius:10px; padding: 6px 12px; font-size:12px;">
             <i class="bi bi-arrow-repeat"></i> Re-Connect
           </button>
@@ -794,7 +794,7 @@
       <% var nClass = 'alert-' + (notif.type === 'danger' ? 'danger' : notif.type === 'warning' ? 'warning' : notif.type === 'info' ? 'info' : 'success'); %>
       <div class="alert <%= nClass %> alert-dismissible fade show" role="alert" id="notif-alert">
         <i class="bi bi-info-circle me-2"></i> <%= notif.text %>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
       </div>
       <script>setTimeout(() => { var a = document.getElementById('notif-alert'); if (a) a.classList.remove('show'); }, 4000);</script>
     <% } %>
@@ -983,7 +983,7 @@
                 <div class="stat-icon people">
                   <i class="bi bi-laptop"></i>
                 </div>
-                <div class="stat-label">User Terhubung</div>
+                <div class="stat-label">Pengguna Terhubung</div>
                 <div class="stat-value"><%= customer.totalAssociations || 0 %> User</div>
               </div>
             </div>
@@ -1016,7 +1016,7 @@
                         <div style="font-size:10px; color:#94a3b8;"><%= u.ip || '-' %> | <%= u.mac || '-' %></div>
                       </div>
                     </div>
-                    <span class="badge bg-success" style="font-size:9px;">Active</span>
+                    <span class="badge bg-success" style="font-size:9px;">Aktif</span>
                   </div>
                 <% }) %>
               </div>
@@ -1255,7 +1255,7 @@
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(99,102,241,0.3); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
           <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-credit-card-2-front me-2 text-warning fs-4"></i>Pilihan Metode Pembayaran</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <div class="modal-body p-4">
           <!-- AMOUNT DISPLAY CARD -->
@@ -1328,7 +1328,7 @@
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(6,182,212,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
           <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-wifi me-2 text-info fs-4"></i>Ubah Nama WiFi (SSID)</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/change-ssid" method="POST">
           <div class="modal-body p-4">
@@ -1353,7 +1353,7 @@
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(16,185,129,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
           <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-shield-lock me-2 text-success fs-4"></i>Ubah Password WiFi</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/change-password" method="POST">
           <div class="modal-body p-4">
@@ -1378,7 +1378,7 @@
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(245,158,11,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
           <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-arrow-clockwise me-2 text-warning fs-4"></i>Reboot Router / Modem</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/reboot" method="POST">
           <div class="modal-body p-4 text-center">
@@ -1403,7 +1403,7 @@
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(168,85,247,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
           <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-headset me-2 text-purple fs-4" style="color:#a855f7;"></i>Buat Tiket Keluhan Baru</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/tickets/create" method="POST" enctype="multipart/form-data">
           <div class="modal-body p-4">
