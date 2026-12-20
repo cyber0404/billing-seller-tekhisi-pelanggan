@@ -84,4 +84,73 @@ function parseMikhmonOnLogin(script) {
   return null;
 }
 
-module.exports = { parseMikhmonOnLogin };
+/**
+ * Formatter durasi voucher SATU-SATUNYA untuk semua tampilan (Paket Voucher,
+ * Manajemen MikroTik, riwayat transaksi, cetak voucher). Nilai validity mentah
+ * tidak diubah — hanya labelnya yang dibuat jujur & sebanding:
+ *   '4w'    -> '28 hari (4w)'      (bukan dibaca seolah 4 hari/7 hari)
+ *   '4w2d'  -> '30 hari (4w2d)'
+ *   '7d'    -> '7 hari (7d)'
+ *   '12h'   -> '12 jam (12h)'
+ *   '1d12h' -> '1 hari 12 jam (1d12h)'
+ * Format MikroTik majemuk (w/d/h/m/s, mis. '1w2d03:04:05') dan kata
+ * Indonesia ('7 hari', '12 jam') didukung. Nilai tak dikenal dikembalikan
+ * apa adanya agar tidak mengarang durasi.
+ *
+ * @param {string} validity
+ * @param {{withRaw?: boolean}} [opts] withRaw=false untuk cetak voucher (sempit)
+ * @returns {string}
+ */
+function parseVoucherValiditySeconds(validity) {
+  const raw = String(validity == null ? '' : validity).trim().toLowerCase();
+  if (!raw) return null;
+  // Normalisasi kata Indonesia ke token MikroTik.
+  const s = raw
+    .replace(/(\d+)\s*minggu/g, '$1w')
+    .replace(/(\d+)\s*hari/g, '$1d')
+    .replace(/(\d+)\s*jam/g, '$1h')
+    .replace(/(\d+)\s*menit/g, '$1m')
+    .replace(/(\d+)\s*detik/g, '$1s')
+    .replace(/\s+/g, '');
+  const unitSec = { w: 7 * 86400, d: 86400, h: 3600, m: 60, s: 1 };
+  let rest = s;
+  let total = 0;
+  let matched = false;
+  let m;
+  while ((m = rest.match(/^(\d+)([wdhms])/))) {
+    total += Number(m[1]) * unitSec[m[2]];
+    rest = rest.slice(m[0].length);
+    matched = true;
+  }
+  // Sisa format jam MikroTik HH:MM:SS (mis. '4w2d00:00:00' atau '00:30:00').
+  if (rest) {
+    const clock = rest.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+    if (!clock) return null;
+    total += Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+    matched = true;
+  }
+  return matched ? total : null;
+}
+
+function formatVoucherValidity(validity, opts) {
+  const raw = String(validity == null ? '' : validity).trim();
+  if (!raw) return '-';
+  const total = parseVoucherValiditySeconds(raw);
+  if (total == null) return raw; // tak dikenal: tampil apa adanya, jangan dikarang
+  if (total === 0) return '0 detik' + (opts && opts.withRaw === false ? '' : ` (${raw})`);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const parts = [];
+  if (days) parts.push(`${days} hari`);
+  if (hours) parts.push(`${hours} jam`);
+  if (minutes) parts.push(`${minutes} menit`);
+  if (seconds) parts.push(`${seconds} detik`);
+  const label = parts.join(' ');
+  if (opts && opts.withRaw === false) return label;
+  // Hindari dobel bila nilai mentah sudah berupa label yang sama ('7 hari').
+  return label.toLowerCase() === raw.toLowerCase() ? label : `${label} (${raw})`;
+}
+
+module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity };
