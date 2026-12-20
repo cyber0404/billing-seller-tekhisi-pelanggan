@@ -2,13 +2,16 @@
 /*
  * Kebijakan menu premium GobesNet (keputusan Imam 2026-12-20):
  * - Instalasi BARU: menu premium di bawah ini terkunci secara bawaan.
- * - Aktivasi: donasi minimal Rp50.000 sekali donasi (boleh lebih),
- *   password aktivasi diberikan lewat WhatsApp sesudah donasi terverifikasi.
+ * - Aktivasi: donasi minimal Rp250.000 sekali donasi (boleh lebih),
+ *   berlaku lifetime untuk 1 device/instalasi. Verifikasi MANUAL oleh
+ *   Imam lewat WhatsApp; kode aktivasi sekali pakai khusus ID instalasi
+ *   device itu (lihat config/premiumActivation.js), tidak terbuka
+ *   otomatis sesudah transfer dan tidak bisa dipakai device lain.
  * - Instalasi LAMA (database sudah ada sebelum fitur ini): menu tidak
  *   berubah sama sekali, tidak ada yang tiba-tiba terkunci.
  * - Menu inti dan pembayaran TIDAK PERNAH masuk daftar ini.
- * Password aktivasi sendiri tidak pernah ditulis di repo; yang disimpan
- * hanya hash SHA-256-nya di settings.json server (feature_password_hash).
+ * Kunci privat pembuat kode hanya milik Imam di luar repo (APK generator
+ * privat); aplikasi hanya memuat kunci publik pemeriksa tanda tangan.
  */
 const PREMIUM_MENU_KEYS = Object.freeze([
   'noc_wallboard',
@@ -28,7 +31,7 @@ const PREMIUM_MENU_KEYS = Object.freeze([
   'audit_logs'
 ]);
 
-const DONATION_MINIMUM_IDR = 50000;
+const DONATION_MINIMUM_IDR = 250000;
 
 // Penentu profil instalasi, murni dan dapat dites tanpa database:
 // database yang sudah ada sebelum start pertama (termasuk hasil restore

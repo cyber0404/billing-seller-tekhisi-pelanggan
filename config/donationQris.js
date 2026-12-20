@@ -7,7 +7,9 @@
  * tidak pernah diganti file ini. Payload di bawah dibaca langsung dari
  * gambar QRIS yang diberikan Imam pada 2026-12-20 (merchant Mutiara
  * Computer System, NMID ID1020048396748, Kab. Ciamis), sehingga nominal
- * donasi Rp50.000 + kode unik bisa terisi otomatis saat dipindai.
+ * donasi lifetime Rp250.000 + kode unik bisa terisi otomatis saat dipindai.
+ * Nominal unik hanya membantu mengenali transfer; aktivasi tetap
+ * verifikasi manual dan kode sekali pakai khusus 1 device.
  *
  * Pengaturan lama `donation_qris_enabled: false` dengan payload/URL kosong
  * berarti "belum dipasang" pada versi sebelumnya, jadi sekarang memakai
@@ -16,7 +18,7 @@
  * khusus yang diisi admin tetap dihormati dan mengalahkan bawaan.
  */
 const DONATION_QRIS = Object.freeze({
-  minimumIdr: 50000,
+  minimumIdr: 250000,
   merchantName: 'Mutiara Computer System',
   merchantCity: 'Kab. Ciamis',
   nmid: 'ID1020048396748',

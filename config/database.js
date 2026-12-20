@@ -634,7 +634,7 @@ db.exec(`
 
 
 /**
- * Kunci menu premium donasi Rp50.000 — HANYA untuk instalasi baru.
+ * Kunci menu premium donasi lifetime Rp250.000 — HANYA instalasi baru.
  *
  * Sekali jalan saat penanda profil belum ada:
  * - Instalasi baru (database belum ada sebelum start pertama): menu
@@ -714,7 +714,7 @@ function initializeSidebarPremiumLock() {
       initializedAt: now
     });
     console.log(profile === 'new'
-      ? '[DB] Instalasi baru: menu premium terkunci, aktivasi donasi minimal Rp50.000.'
+      ? '[DB] Instalasi baru: menu premium terkunci, aktivasi lifetime donasi minimal Rp250.000 verifikasi manual.'
       : '[DB] Instalasi lama terdeteksi: status menu dipertahankan, tidak ada menu yang dikunci.');
   } catch (e) {
     // Gagal inisialisasi tidak boleh menjatuhkan server pembayaran;
