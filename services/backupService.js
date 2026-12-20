@@ -216,7 +216,7 @@ async function restoreDatabase(backupFileName) {
       setTimeout(() => {
         try {
           const { spawn } = require('child_process');
-          spawn('pm2', ['reload', 'billing'], { detached: true, stdio: 'ignore' }).unref();
+          spawn('pm2', ['reload', process.env.PM2_APP_NAME || 'billing-rtrw'], { detached: true, stdio: 'ignore' }).unref();
         } catch (_) {}
       }, 1500);
     }
@@ -502,10 +502,10 @@ function checkBackupCapacity(maxSizeMB = 500) {
  */
 function scheduleAutoBackup() {
   const nodeCron = require('node-cron');
-  const enabled = getSetting('auto_backup_enabled', true);
+  const enabled = getSetting('auto_backup_enabled', true); const enabledBool = enabled===true||enabled===1||enabled==='1'||enabled==='true';
   const schedule = getSetting('auto_backup_schedule', '0 2 * * *'); // Default jam 2 pagi setiap hari
 
-  if (!enabled) {
+  if (!enabledBool) {
     logger.info('[Backup] Auto backup disabled');
     return;
   }
@@ -537,6 +537,7 @@ function scheduleAutoBackup() {
               fs.unlinkSync(path.join(backupDir, parts[i]));
             }
           }
+          try { fs.unlinkSync(tarPath); } catch (_) {}
         } catch (e) {
           logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
           try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup gagal dikirim ke Telegram', body: e.message, speech: 'Peringatan. Backup gagal dikirim ke Telegram.' }); } catch (_) {}
@@ -550,7 +551,7 @@ function scheduleAutoBackup() {
       logger.error('[Backup] Scheduled backup exception: ' + cronErr.message);
       try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:exception:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: cronErr.message, speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
     }
-  });
+  }, { timezone: getSetting('timezone','Asia/Jakarta') });
 
   logger.info(`[Backup] Auto backup scheduled: ${schedule}`);
 }

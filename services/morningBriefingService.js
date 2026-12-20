@@ -241,7 +241,7 @@ class MorningBriefingService {
       const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
       const { sendWhatsAppMessage } = require('./whatsappService');
       let sent = 0;
-      for (const phone of targets) { try { await sendWhatsAppMessage(phone, msg); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); } }
+      for (const phone of [...new Set(targets)]) { try { const r=await sendWhatsAppMessage(phone, msg); if(r===false||r?.success===false) throw new Error(r?.message||'WA gagal'); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); } }
       if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
       else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
 
@@ -251,13 +251,13 @@ class MorningBriefingService {
         soundboxSvc.queueSoundboxEvent({
           type: 'morning_briefing',
           title: 'Morning Briefing',
-          speechText: 'Selamat pagi Admin GobesNet. Laporan eksekutif pagi telah dikirim ke WhatsApp Anda.',
+          speechText: sent ? 'Laporan eksekutif GobesNet telah dikirim ke WhatsApp Anda.' : 'Laporan eksekutif GobesNet gagal dikirim ke WhatsApp.',
           amount: 0,
           customerName: 'System'
         });
       } catch (_) {}
 
-      return true;
+      return sent>0;
     } catch (err) {
       logger.error(`[MorningBriefing] Error eksekusi briefing: ${err.message}`);
       return false;

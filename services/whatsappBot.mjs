@@ -4062,6 +4062,8 @@ export async function startWhatsAppBot() {
             }
           };
 
+          const _dup = m.key?.id ? (()=>{try{return !!db.prepare("SELECT id FROM wa_chat_messages WHERE meta_message_id=? AND direction='inbound'").get(m.key.id)}catch(_){return false}})() : false;
+          if (_dup) continue;
           recordWaChat('inbound', phone, text, 'received', m.key?.id, m.pushName);
           await processIncomingCommand({
             senderPhone: phone,

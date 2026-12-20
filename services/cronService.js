@@ -105,7 +105,7 @@ function startCronJobs() {
 
   // 2. Isolir Otomatis setiap hari jam 02:00
   const runAutoIsolate = async (mode) => {
-    const now = new Date();
+    const now = getCurrentDateInTimezone();
     const today = now.getDate();
     logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
 
@@ -147,7 +147,7 @@ function startCronJobs() {
             }
           }
         } else {
-          const customerIsolirDay = c.isolate_day || 10;
+          const _lastDay=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(); const customerIsolirDay=Math.min(Number(c.isolate_day||getSetting('isolir_day',2)||2),_lastDay);
           const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))").get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1)?.cnt || 0;
           if (today >= customerIsolirDay && unpaidCount > 0) {
             try {
@@ -278,7 +278,7 @@ function startCronJobs() {
       } else {
         const unpaidCount = Number(c.unpaid_count || 0) || 0;
         if (unpaidCount > 0) {
-          const dueDay = Number(c.isolate_day || 0) || Number(getSetting('isolir_day', 10) || 10) || 10;
+          const dueDay = Number(c.isolate_day || 0) || Number(getSetting('isolir_day', 2) || 2) || 2;
           const remind1 = dueDay - 1;
           shouldSend = true;
         }
@@ -432,7 +432,7 @@ function startCronJobs() {
       }
     }
 
-    db.saveAppSetting(_bcKey, new Date().toISOString()); logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
+    if(sent>0) db.saveAppSetting(_bcKey, new Date().toISOString()); logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
   });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00

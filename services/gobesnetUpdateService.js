@@ -64,6 +64,10 @@ const PERMANENT_FILES = [
   'services/billingService.js',
   'public/manifest.webmanifest',
   'public/app-version.json',
+  'middleware/errorHandler.js',
+  'views/admin/olts.ejs',
+  'views/admin/map.ejs',
+  'public/sw.js',
   MANIFEST_NAME
 ];
 const ALLOWLIST = new Set(PERMANENT_FILES);

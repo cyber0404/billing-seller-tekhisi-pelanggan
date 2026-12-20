@@ -2384,7 +2384,7 @@ async function getOltStatsInternal(id, full = false) {
         stats.snmpConfig = {
           host: olt.host,
           port: olt.snmp_port || 161,
-          community: olt.snmp_community || 'public',
+          community: '••••••',
           brand: olt.brand
         };
 
