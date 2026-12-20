@@ -2112,7 +2112,17 @@ app.use('/uploads', (req, res, next) => {
 // (kontak perusahaan dari settings). Arahkan ke route dinamis di bawah.
 app.get('/privacy.html', (req, res) => res.redirect(302, '/privacy-policy'));
 app.get('/terms.html', (req, res) => res.redirect(302, '/terms-of-service'));
-app.use(express.static(path.join(__dirname, 'public')));
+// Aset berversi (?v=...) boleh di-cache lama: URL berubah tiap update, jadi
+// refresh tidak perlu memuat ulang CSS/JS/gambar (penyebab blank sesaat).
+// Aset tanpa versi tetap revalidasi seperti semula agar tidak basi.
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    const url = res.req && res.req.originalUrl ? res.req.originalUrl : '';
+    if (/[?&]v=/.test(url) && /\.(css|js|png|jpe?g|svg|ico|webp|woff2?)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  }
+}));
 
 // Route: Kebijakan Privasi (Privacy Policy) untuk Google Play Store
 app.get(['/privacy-policy', '/privacy', '/kebijakan-privasi'], (req, res) => {
