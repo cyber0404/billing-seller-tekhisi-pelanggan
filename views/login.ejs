@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>" data-theme="dark">
 <head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#071426;color-scheme:dark}html[data-theme="dim"]{background:#16283f}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('gobesnet_portal_theme');if(['light','dim','dark'].indexOf(t)<0)t='dark';var d=document.documentElement;if(d)d.setAttribute('data-theme',t);}catch(e){try{document.documentElement.setAttribute('data-theme','dark');}catch(_){}}})();</script>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
