@@ -49,8 +49,8 @@ const auditView = read('views/admin/audit_logs.ejs');
 ok('log aktivitas label manusiawi', auditView.includes("admin_login: 'Login Admin'") && auditView.includes("gobesnet_update: 'Update GobesNet'") && auditView.includes('log.details.message'));
 
 const adminSvc = read('services/adminService.js');
-ok('nama teknisi dibersihkan saat simpan', adminSvc.includes('cleanPersonName(data.name)') &&
-  (adminSvc.match(/cleanPersonName\(data\.name\)/g) || []).length === 2);
+ok('nama staf dibersihkan saat simpan (teknisi+kasir+kolektor)', adminSvc.includes('cleanPersonName(data.name)') &&
+  (adminSvc.match(/cleanPersonName\(data\.name\)/g) || []).length === 6);
 const techView = read('views/admin/technicians.ejs');
 ok('nama teknisi tampil+edit bersih', !techView.includes('<strong><%= tech.name %></strong>') &&
   techView.includes("document.getElementById('e-name').value = String(t.name || '')"));

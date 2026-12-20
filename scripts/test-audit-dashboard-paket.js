@@ -39,7 +39,7 @@ ok('edit secret password kosong tidak menimpa', mikSvc.includes('if (!String(saf
 // Tagihan tampilan/filter (perilaku pembayaran tidak diubah)
 ok('filter tagihan divalidasi', admin.includes("['all', 'paid', 'unpaid'].includes") && admin.includes('getInvoiceSummary(filterMonth || null, filterYear)'));
 ok('ringkasan semua bulan = setahun', billSvc.includes("hasMonth ? 'period_month=? AND period_year=?' : 'period_year=?'"));
-ok('persen terkumpul nominal', billing.includes('Number(summary.paid.total||0)/Number(summary.total.total||0)'));
+ok('persen terkumpul nominal', billing.includes('summary.collectionPercent') && billSvc.includes('collectionPercent: pct1(paid.total, total.total)'));
 ok('status lain bukan belum bayar', billing.includes("inv.status || 'Status tidak diketahui'"));
 ok('nama pelanggan bulk di-escape', billing.includes('escHtml(customerName)') && billing.includes('escHtml(inv.package_name'));
 ok('daftar 300 diberi keterangan', billing.includes('menampilkan 300 pertama'));
@@ -70,7 +70,7 @@ ok('payment_method null bukan NULL', expenses.includes("item.payment_method ? St
 // Promo
 ok('url promo divalidasi', admin.includes('validatePromoInput') && admin.includes('Link promo harus diawali'));
 ok('hapus gambar promo terkurung folder', admin.includes('promoImageFilePath'));
-ok('status promo kadaluarsa/belum mulai', promo.includes('Kadaluarsa') && promo.includes('Belum Mulai'));
+ok('status promo kedaluwarsa/belum mulai', promo.includes('Kedaluwarsa') && promo.includes('Belum Mulai'));
 
 // Paket
 ok('kecepatan paket jujur Kbps/Mbps', packages.includes('fmtSpeed') && packages.includes("' Kbps'"));

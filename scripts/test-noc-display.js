@@ -410,7 +410,7 @@ async function main() {
     'data NOC admin wajib auth');
   ok(adminPortal.includes('rejectLockedNocAdmin') && appCustomer.includes('rejectLockedPremium'),
     'gerbang premium NOC konsisten admin/publik');
-  ok(appCustomer.includes('redaman kritis <= -27 dBm'), 'tanda kritis redaman benar di konteks AI');
+  ok((appCustomer + fs.readFileSync(path.join(root, 'utils/nocAiChat.js'), 'utf8')).includes('redaman kritis <= -27 dBm'), 'tanda kritis redaman benar di konteks AI');
   ok(!appCustomer.includes('redaman kritis >= -27dBm'), 'tanda kritis lama yang terbalik hilang');
 
   // Sintaks JS view (tag EJS diganti nilai contoh) + compile EJS bila ada.

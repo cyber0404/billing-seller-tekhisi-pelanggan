@@ -129,9 +129,10 @@ ok('provision label Port SSH bawaan 22 + peringatan 23=Telnet',
 
 // ── Template WA isolir qris ───────────────────────────────────────────────
 const tmpl = read('views/admin/whatsapp_templates.ejs');
-ok('template isolir daftar variabel lengkap + catatan qris',
+ok('template isolir daftar variabel lengkap + qris terisi',
   tmpl.includes('Variabel yang terisi di template isolir') &&
-  tmpl.includes('{{qris_nominal}}') && tmpl.includes('tidak terisi otomatis pada template isolir'));
+  tmpl.includes('<b>{{qris_nominal}}</b>, <b>{{qris_qr}}</b>') &&
+  !tmpl.includes('tidak terisi otomatis pada template isolir'));
 
 // ── Live Chat tidak auto-open ─────────────────────────────────────────────
 const live = read('views/admin/whatsapp_live_chat.ejs');

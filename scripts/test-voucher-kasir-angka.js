@@ -62,11 +62,11 @@ ok('dashboard cakupan sama', read('views/admin/dashboard.ejs').includes('(termas
 const reports = read('views/admin/reports.ejs');
 ok('piutang semua vs periode terpilih', reports.includes('tagihan semua periode') && reports.includes('Periode terpilih') && admin.includes('pendingPeriodAmount'));
 ok('label piutang locale bercakupan', read('locales/id.json').includes('Piutang Belum Bayar (Semua Periode)'));
-ok('persen nominal + jumlah', reports.includes('% nominal') && reports.includes('pctCount') && reports.includes('tagihan = <%= pctCount %>%'));
+ok('persen nominal + jumlah', reports.includes('% nominal') && reports.includes('pctCount') && reports.includes('tagihan = <%= pctCountTxt %>% jumlah'));
 // Contoh Nov: 2/4 tagihan, nominal 54% -> dua-duanya benar & terbaca beda
 ok('contoh 2/4 = 50% jumlah', Math.round(2 / 4 * 100) === 50);
 const billing = read('views/admin/billing.ejs');
 ok('tagihan dilabeli jumlah tagihan+periode', billing.includes('jumlah tagihan, bisa beda dari jumlah pelanggan aktif'));
-ok('persen tagihan nominal+jumlah', billing.includes('% jumlah') && read('locales/id.json').includes('% Terkumpul (Nominal)'));
+ok('persen tagihan nominal+jumlah', billing.includes('% jumlah') && billing.includes('summary.collectionPercent') && read('locales/id.json').includes('% Terkumpul (Nominal)'));
 
 console.log('SEMUA LULUS:', n, 'pemeriksaan voucher/kasir/angka GobesNet');
