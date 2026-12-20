@@ -38,8 +38,15 @@ function cleanPayload(raw) {
 function resolveDonationQrisConfig(settings) {
   const cfg = settings && typeof settings === 'object' ? settings : {};
   const enabled = cfg.donation_qris_enabled;
-  const customPayload = cleanPayload(cfg.donation_qris_payload);
-  const customUrl = String(cfg.donation_qris_qr_url || '').trim();
+  let customPayload = cleanPayload(cfg.donation_qris_payload);
+  let customUrl = String(cfg.donation_qris_qr_url || '').trim();
+  // Anti-tertukar: payload/URL yang persis sama dengan QRIS pembayaran
+  // WiFi pelanggan (qris_static_*) tidak dipakai untuk donasi; kembali
+  // ke QRIS donasi bawaan Imam.
+  const customerPayload = cleanPayload(cfg.qris_static_payload);
+  const customerUrl = String(cfg.qris_static_qr_url || '').trim();
+  if (customPayload && customerPayload && customPayload === customerPayload) customPayload = '';
+  if (customUrl && customerUrl && customUrl === customerUrl) customUrl = '';
   const hasCustom = Boolean(customPayload || customUrl);
 
   if (enabled === 'disabled' || ((enabled === false || enabled === 'false') && hasCustom)) {
