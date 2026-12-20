@@ -31,17 +31,27 @@ const mikrotikService = require('./mikrotikService');
 const { getSetting, getSettings } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 
-// Cache to prevent hammering MikroTik when multiple screens/tabs are open
-let cachedData = null;
-let lastFetchTime = 0;
+// Cache per router terpilih: sampler latar (settings_json) tidak boleh
+// mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
+const cachedByRouter = new Map(); // routerId -> { payload, time }
+const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan)
 const CACHE_TTL_MS = 1000; // 1 second cache
 
 let cachedBlockedCount = 0;
 let lastBlockedCountCheck = 0;
 let lastClientActivityTime = 0;
 
-// Multi-server TR-069 ACS cache (Built-in ACS, GenieACS API 7557 & Multi-servers)
-let cachedAcsStats = { total: 0, online: 0, critical: 0, staleCritical: 0, servers: [] };
+// Cache ACS TR-069. Sumber hanya yang benar-benar dikonfigurasi:
+// ACS bawaan billing (use_builtin_acs), ACS eksternal NBI (genieacs_url,
+// bisa GenieACS maupun GobesNet-ACS-Rust), dan server tambahan aktif.
+// configured/available membedakan "belum dikonfigurasi / tidak terjangkau"
+// dari "0 ONT" yang jujur.
+let cachedAcsStats = {
+  total: 0, online: 0, critical: 0, staleCritical: 0,
+  rxKnown: 0, rxUnknown: 0, onlinePercent: null,
+  configured: false, available: false, partial: false, pending: true,
+  servers: [], lastUpdated: null
+};
 let lastAcsFetchTime = 0;
 let isAcsFetching = false;
 const ACS_CACHE_TTL_MS = 15000; // 15 seconds cache so HTTP requests never block real-time graphs
@@ -245,6 +255,9 @@ function classifyInterface(raw, opts = {}) {
 function detectWanInterface(routesRaw, interfacesRaw) {
   const ifaces = Array.isArray(interfacesRaw) ? interfacesRaw : [];
   const names = new Set(ifaces.map(i => String(i.name || '')));
+  // routesRaw null = query route gagal: WAN jujur belum teridentifikasi,
+  // jangan menebak dari nama interface.
+  if (routesRaw === null || routesRaw === undefined) return null;
   const routes = Array.isArray(routesRaw) ? routesRaw : [];
 
   const ifaceFromRoute = (r) => {
@@ -270,21 +283,22 @@ function detectWanInterface(routesRaw, interfacesRaw) {
       if (activeA !== activeB) return activeA - activeB;
       return toCount(a.distance) - toCount(b.distance);
     });
-  for (const r of defaults) {
-    // Route tidak aktif hanya dipakai bila tidak ada yang aktif sama sekali;
-    // urutan sort di atas sudah menaruh yang aktif duluan.
+  // Route default tidak aktif hanya bukti bila tidak ada default aktif
+  // sama sekali; jangan melompat ke route mati saat route aktifnya ada
+  // tetapi interface-nya tidak terbaca (itu WAN belum teridentifikasi).
+  const activeDefaults = defaults.filter(r => toBool(r.active));
+  for (const r of (activeDefaults.length ? activeDefaults : defaults)) {
     const found = ifaceFromRoute(r);
     if (found) return found;
   }
 
-  for (const i of ifaces) {
-    const name = String(i.name || '').toLowerCase();
-    const comment = String(i.comment || '').toLowerCase();
-    if (name.includes('isp') || name.includes('wan') || name.includes('uplink') ||
-        comment.includes('isp') || comment.includes('wan') || comment.includes('uplink')) {
-      return i.name;
-    }
-  }
+  const keyword = /(^|[^a-z0-9])(isp|wan|uplink)([^a-z0-9]|$)/;
+  const candidates = ifaces.filter(i =>
+    !toBool(i.disabled) && !isPppoeSessionInterface(i) &&
+    keyword.test(`${String(i.name || '')} ${String(i.comment || '')}`.toLowerCase()));
+  const running = candidates.find(i => toBool(i.running));
+  if (running) return running.name;
+  if (candidates.length) return candidates[0].name;
   return null;
 }
 
@@ -358,8 +372,10 @@ function summarizePppoe(activeRes, secretsRes, meta = {}) {
         if (!toBool(s.disabled) && !users.has(String(s.name || '').trim())) offline++;
       }
       base.offline = offline;
-      base.activePercent = base.total > 0
-        ? Number(((base.active / base.total) * 100).toFixed(1)) : 0;
+      // Persen dari secret yang tidak nonaktif: secret disabled memang
+      // tidak diharapkan online, jadi tidak menekan rasio.
+      base.activePercent = base.enabled > 0
+        ? Number(((base.active / base.enabled) * 100).toFixed(1)) : null;
     }
   }
   return base;
@@ -378,7 +394,7 @@ function summarizeHotspot(activeRes, usersRes, meta = {}) {
     routerId: meta.routerId !== undefined ? meta.routerId : null,
     routerName: meta.routerName || null,
     active: null, activeSessions: null, activeUsers: null,
-    total: null, enabled: null, disabled: null
+    total: null, enabled: null, disabled: null, activePercent: null
   };
   if (meta.configured === false || meta.connected === false) {
     base.available = false;
@@ -398,6 +414,12 @@ function summarizeHotspot(activeRes, usersRes, meta = {}) {
     base.total = rows.length;
     base.disabled = disabled;
     base.enabled = rows.length - disabled;
+  }
+  // Rasio dari user unik yang online / user tidak nonaktif, bukan sesi
+  // (satu user bisa banyak sesi sehingga sesi/total bisa >100%).
+  if (base.activeUsers !== null && base.enabled > 0) {
+    base.activePercent = Math.min(100,
+      Number(((base.activeUsers / base.enabled) * 100).toFixed(1)));
   }
   return base;
 }
@@ -434,6 +456,7 @@ function routerRoleKeyword(router) {
   const isPppoe = /pppoe/.test(text);
   if (isVoucher && !isPppoe) return 'voucher';
   if (isPppoe && !isVoucher) return 'pppoe';
+  if (isVoucher && isPppoe) return 'dual';
   return null;
 }
 
@@ -479,18 +502,35 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
     voucherSource = null;
   }
 
+  // Satu-satunya router dan namanya jelas dua peran ("PPPoE + Voucher"):
+  // memang satu MikroTik melayani keduanya, bukan pencampuran dua router.
+  if (pool.length === 1 && routerRoleKeyword(pool[0]) === 'dual' &&
+      !explicitPppoe && !explicitVoucher) {
+    pppoe = pool[0]; pppoeSource = 'nama-router';
+    voucher = pool[0]; voucherSource = 'nama-router';
+  }
+
   if (!pppoe) {
     // Router terpilih / settings adalah tampilan utama = PPPoE secara bawaan,
     // kecuali router terpilih itu sendiri jelas MikroTik Voucher.
     if (selected && (!voucher || String(selected.id) !== String(voucher.id))) {
       pppoe = selected;
       pppoeSource = 'router-terpilih';
-    } else if (!selected || String(selectedId) === 'settings_json') {
+    } else if (String(selectedId) === 'settings_json' &&
+        !(voucher && s.mikrotik_host && voucher.host &&
+          String(voucher.host) === String(s.mikrotik_host))) {
+      // Router settings adalah MikroTik utama/PPPoE, kecuali host-nya
+      // sama persis dengan MikroTik Voucher (berarti router yang sama).
       pppoe = { id: 'settings_json', name: s.mikrotik_name || 'MikroTik PPPoE' };
       pppoeSource = 'settings';
-    } else if (pool.length) {
-      pppoe = pool.find(r => !voucher || String(r.id) !== String(voucher.id)) || pool[0];
+    } else if (pool.some(r => !voucher || String(r.id) !== String(voucher.id))) {
+      pppoe = pool.find(r => !voucher || String(r.id) !== String(voucher.id));
       pppoeSource = 'router-aktif';
+    } else if (voucher) {
+      // Hanya MikroTik Voucher yang dikenal: PPPoE jujur belum
+      // terkonfigurasi, jangan ambil angka PPPoE dari router voucher.
+      pppoe = null;
+      pppoeSource = null;
     } else {
       pppoe = { id: 'settings_json', name: s.mikrotik_name || 'MikroTik PPPoE' };
       pppoeSource = 'settings';
@@ -545,57 +585,82 @@ function mergeOntDevice(map, key, entry) {
 }
 
 function tallyOntDevices(devices, now = Date.now()) {
-  let online = 0, critical = 0, staleCritical = 0;
+  let online = 0, critical = 0, staleCritical = 0, rxKnown = 0, rxUnknown = 0;
   for (const d of devices) {
     const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null, now);
     if (d.online || ev.online) online++;
     if (ev.critical) critical++;
     else if (ev.staleCritical) staleCritical++;
+    // "0 kritis" hanya bermakna bila redaman memang terbaca.
+    if (ev.rx === null) rxUnknown++; else rxKnown++;
   }
-  return { online, critical, staleCritical };
+  return { online, critical, staleCritical, rxKnown, rxUnknown };
 }
 
 /**
- * Fetch and aggregate TR-069 device statistics across:
- * 1. Local Built-in ACS (acs_devices table)
- * 2. Default GenieACS (API 7557 via genieacs_url)
- * 3. Active multi-servers from genieacs_servers table
+ * Statistik ONT TR-069 dari sumber yang benar-benar dikonfigurasi:
+ * 1. ACS bawaan billing, HANYA bila use_builtin_acs aktif (baris lama di
+ *    acs_devices saat ACS eksternal dipakai tidak ikut dihitung).
+ * 2. ACS eksternal via genieacs_url (NBI kompatibel GenieACS; servernya
+ *    bisa GenieACS atau GobesNet-ACS-Rust, jadi labelnya netral).
+ * 3. Server ACS tambahan aktif di genieacs_servers (nama sesuai konfigurasi).
+ * Kegagalan satu sumber ditandai available:false, bukan 0 ONT.
  */
 async function fetchMultiServerAcsStats() {
   const now = Date.now();
   const deviceMap = new Map();
   const serversStats = [];
-  const settings = getSettings();
+  const settings = getSettings() || {};
+  const builtinEnabled = settings.use_builtin_acs === true ||
+    settings.use_builtin_acs === 'true';
+  const genieUrl = String(settings.genieacs_url || '').trim();
+  let configured = false;
 
-  // 1. Built-in ACS (Local SQLite acs_devices)
-  try {
-    const rows = db.prepare('SELECT id, serial_number, last_inform, params FROM acs_devices').all();
-    const devices = [];
-    for (const r of rows) {
-      let rx = null;
-      try { rx = extractRxFromParams(JSON.parse(r.params || '{}')); } catch (_) {}
-      const informMs = r.last_inform ? new Date(r.last_inform).getTime() : NaN;
-      const entry = {
-        rx,
-        lastInformMs: Number.isFinite(informMs) ? informMs : null,
-        online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS
-      };
-      devices.push(entry);
-      mergeOntDevice(deviceMap, String(r.serial_number || r.id || '').trim().toLowerCase(), entry);
-    }
-    const t = tallyOntDevices(devices, now);
-    serversStats.push({ name: 'Built-in ACS', total: rows.length, ...t });
-  } catch (e) {
-    logger.debug(`[NOC Service] Built-in ACS stats error: ${e.message}`);
-  }
-
-  const fetchGenie = async (baseUrlRaw, auth, projection) => {
-    const baseUrl = String(baseUrlRaw).replace(/\/+$/, '');
-    const res = await axios.get(`${baseUrl}/devices`, { params: { projection }, auth, timeout: 4500 });
-    return Array.isArray(res.data) ? res.data : [];
+  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0 };
+  const pushServer = (name, source, total, tally, error) => {
+    serversStats.push({
+      name, source, configured: true, available: !error,
+      total, ...tally,
+      // Pesan error mentah bisa memuat URL/IP internal; wallboard publik
+      // cukup tahu sumbernya tidak terjangkau (detail ada di log server).
+      ...(error ? { error: 'tidak terjangkau' } : {})
+    });
   };
 
-  const ingestGenie = (rows, serverName) => {
+  // 1. ACS bawaan billing
+  if (builtinEnabled) {
+    configured = true;
+    try {
+      const rows = db.prepare('SELECT id, serial_number, last_inform, params FROM acs_devices').all();
+      const devices = [];
+      for (const r of rows) {
+        let rx = null;
+        try { rx = extractRxFromParams(JSON.parse(r.params || '{}')); } catch (_) {}
+        const informMs = r.last_inform ? new Date(r.last_inform).getTime() : NaN;
+        const entry = {
+          rx,
+          lastInformMs: Number.isFinite(informMs) ? informMs : null,
+          online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
+            (now - informMs) >= -5 * 60 * 1000
+        };
+        devices.push(entry);
+        mergeOntDevice(deviceMap, String(r.serial_number || r.id || '').trim().toLowerCase(), entry);
+      }
+      pushServer('ACS Bawaan Billing', 'builtin', rows.length, tallyOntDevices(devices, now));
+    } catch (e) {
+      logger.debug(`[NOC Service] Built-in ACS stats error: ${e.message}`);
+      pushServer('ACS Bawaan Billing', 'builtin', 0, emptyTally, e);
+    }
+  }
+
+  const fetchNbi = async (baseUrlRaw, auth, projection) => {
+    const baseUrl = String(baseUrlRaw).replace(/\/+$/, '');
+    const res = await axios.get(`${baseUrl}/devices`, { params: { projection }, auth, timeout: 4500 });
+    if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
+    return res.data;
+  };
+
+  const ingestNbi = (rows) => {
     const devices = [];
     for (const d of rows) {
       const rx = extractRxFromParams(d.VirtualParameters || {});
@@ -603,61 +668,79 @@ async function fetchMultiServerAcsStats() {
       const entry = {
         rx,
         lastInformMs: Number.isFinite(informMs) ? informMs : null,
-        online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS
+        online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
+          (now - informMs) >= -5 * 60 * 1000
       };
       devices.push(entry);
       const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
       mergeOntDevice(deviceMap, String(sn || d._id || '').trim().toLowerCase(), entry);
     }
-    const t = tallyOntDevices(devices, now);
-    serversStats.push({ name: serverName, total: rows.length, ...t });
+    return tallyOntDevices(devices, now);
   };
 
-  // 2. Default GenieACS (API 7557 via genieacs_url)
-  const genieUrl = settings.genieacs_url || '';
+  // 2+3. ACS eksternal + server tambahan, paralel agar satu server lambat
+  // tidak menunda yang lain.
+  const jobs = [];
   if (genieUrl) {
-    try {
-      const auth = (settings.genieacs_username && settings.genieacs_password) ? {
-        username: settings.genieacs_username,
-        password: settings.genieacs_password
-      } : undefined;
-      const rows = await fetchGenie(genieUrl, auth,
-        '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters.RXPower,VirtualParameters.redaman,VirtualParameters.rx_power,VirtualParameters.RxPower,VirtualParameters.optical_rx_power');
-      ingestGenie(rows, 'GenieACS (7557)');
-    } catch (e) {
-      logger.debug(`[NOC Service] GenieACS 7557 error: ${e.message}`);
-      serversStats.push({ name: 'GenieACS (7557)', total: 0, online: 0, critical: 0, staleCritical: 0, error: e.message });
-    }
+    configured = true;
+    jobs.push((async () => {
+      try {
+        const auth = (settings.genieacs_username && settings.genieacs_password) ? {
+          username: settings.genieacs_username,
+          password: settings.genieacs_password
+        } : undefined;
+        const rows = await fetchNbi(genieUrl, auth,
+          '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters.RXPower,VirtualParameters.redaman,VirtualParameters.rx_power,VirtualParameters.RxPower,VirtualParameters.optical_rx_power');
+        pushServer('ACS Eksternal (NBI)', 'external', rows.length, ingestNbi(rows));
+      } catch (e) {
+        logger.debug(`[NOC Service] ACS eksternal error: ${e.message}`);
+        pushServer('ACS Eksternal (NBI)', 'external', 0, emptyTally, e);
+      }
+    })());
   }
 
-  // 3. Multi-server from genieacs_servers table
   try {
     const extraServers = db.prepare('SELECT * FROM genieacs_servers WHERE status = ?').all('active');
-    for (const s of extraServers) {
-      if (!s.url || s.url === 'local' ||
-          s.url.replace(/\/+$/, '') === (genieUrl || '').replace(/\/+$/, '')) {
+    for (const srv of extraServers) {
+      if (!srv.url || srv.url === 'local' ||
+          srv.url.replace(/\/+$/, '') === genieUrl.replace(/\/+$/, '')) {
         continue;
       }
-      try {
-        const auth = (s.username && s.password)
-          ? { username: s.username, password: s.password } : undefined;
-        const rows = await fetchGenie(s.url, auth,
-          '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters');
-        ingestGenie(rows, s.name);
-      } catch (err) {
-        serversStats.push({ name: s.name, total: 0, online: 0, critical: 0, staleCritical: 0, error: err.message });
-      }
+      configured = true;
+      jobs.push((async () => {
+        try {
+          const auth = (srv.username && srv.password)
+            ? { username: srv.username, password: srv.password } : undefined;
+          const rows = await fetchNbi(srv.url, auth,
+            '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters');
+          pushServer(srv.name || 'ACS Tambahan', 'multi', rows.length, ingestNbi(rows));
+        } catch (err) {
+          logger.debug(`[NOC Service] ACS tambahan ${srv.name} error: ${err.message}`);
+          pushServer(srv.name || 'ACS Tambahan', 'multi', 0, emptyTally, err);
+        }
+      })());
     }
   } catch (e) {
     logger.debug(`[NOC Service] Multi-server query error: ${e.message}`);
   }
+  await Promise.all(jobs);
 
   const totals = tallyOntDevices([...deviceMap.values()], now);
+  const anyAvailable = serversStats.some(srv => srv.available);
+  const anyError = serversStats.some(srv => !srv.available);
   cachedAcsStats = {
     total: deviceMap.size,
     online: totals.online,
     critical: totals.critical,
     staleCritical: totals.staleCritical,
+    rxKnown: totals.rxKnown,
+    rxUnknown: totals.rxUnknown,
+    onlinePercent: deviceMap.size > 0
+      ? Number(((totals.online / deviceMap.size) * 100).toFixed(1)) : null,
+    configured,
+    available: configured && anyAvailable,
+    partial: configured && anyAvailable && anyError,
+    pending: false,
     servers: serversStats,
     lastUpdated: Date.now()
   };
@@ -672,7 +755,12 @@ async function getAggregatedAcsStats() {
     fetchMultiServerAcsStats().catch(() => {}).finally(() => { isAcsFetching = false; });
   }
   if (lastAcsFetchTime === 0) {
-    try { await fetchMultiServerAcsStats(); } catch (_) {}
+    // Tunggu sebentar saja: ACS lambat tidak boleh menahan grafik traffic.
+    // Payload ditandai pending, bukan "0 ONT / tidak terhubung".
+    await Promise.race([
+      (async () => { while (isAcsFetching) await new Promise(r => setTimeout(r, 50)); })(),
+      new Promise(resolve => setTimeout(resolve, 1500))
+    ]);
   }
   return cachedAcsStats;
 }
@@ -703,19 +791,35 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     let rxSpeedBps = 0;
     let txSpeedBps = 0;
     let rateKnown = false;
+    let keepPrevSample = false;
     if (prev && prev.time < now) {
       const deltaSec = (now - prev.time) / 1000;
-      if (deltaSec > 0.3 && deltaSec < 20 &&
-          cls.bytesIn >= prev.bytesIn && cls.bytesOut >= prev.bytesOut) {
+      const countersOk = cls.bytesIn >= prev.bytesIn && cls.bytesOut >= prev.bytesOut;
+      if (deltaSec > 0.3 && deltaSec < 20 && countersOk) {
         rxSpeedBps = Math.round(((cls.bytesIn - prev.bytesIn) * 8) / deltaSec);
         txSpeedBps = Math.round(((cls.bytesOut - prev.bytesOut) * 8) / deltaSec);
         rateKnown = true;
+      } else if (deltaSec <= 0.3 && countersOk) {
+        // Poll bersamaan (dua layar / sampler + layar): jangan timpa
+        // sampel acuan, tampilkan rate terakhir yang benar-benar terhitung
+        // agar poll berikutnya tetap punya jendela delta yang cukup.
+        keepPrevSample = true;
+        rxSpeedBps = prev.rxSpeedBps || 0;
+        txSpeedBps = prev.txSpeedBps || 0;
+        rateKnown = Boolean(prev.rateKnown);
       }
+      // Counter reset (router reboot / sesi baru) atau jeda >= 20 detik:
+      // rate belum diketahui, sampel baru jadi acuan berikutnya.
     }
-    prevSamples.set(i.name, {
-      bytesIn: cls.bytesIn, bytesOut: cls.bytesOut, running: cls.running,
-      runningEver: Boolean(cls.running || (prev && prev.runningEver)), time: now
-    });
+    if (!keepPrevSample) {
+      prevSamples.set(i.name, {
+        bytesIn: cls.bytesIn, bytesOut: cls.bytesOut, running: cls.running,
+        runningEver: Boolean(cls.running || (prev && prev.runningEver)), time: now,
+        rxSpeedBps, txSpeedBps, rateKnown
+      });
+    } else if (cls.running && prev && !prev.runningEver) {
+      prev.runningEver = true;
+    }
 
     return {
       name: i.name,
@@ -745,6 +849,13 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
       lastLinkUpTime: cls.lastLinkUpTime
     };
   });
+
+  // Sesi PPPoE dinamis berganti terus: buang acuan interface yang sudah
+  // tidak ada agar map tidak tumbuh tanpa batas.
+  const currentNames = new Set(list.map(i => i.name));
+  for (const name of [...prevSamples.keys()]) {
+    if (!currentNames.has(name)) prevSamples.delete(name);
+  }
 
   formatted.sort((a, b) => {
     if (a.isWan) return -1;
@@ -781,9 +892,14 @@ function pppoeTraffic(formattedIfaces, sessions) {
   }
   const rxBps = dynamic.reduce((sum, i) => sum + (i.txSpeedBps || 0), 0);
   const txBps = dynamic.reduce((sum, i) => sum + (i.rxSpeedBps || 0), 0);
+  // Jumlah hanya jujur bila semua sesi terhitung; sebagian belum diketahui
+  // atau interface sesi kurang dari sesi aktif -> rateKnown false.
+  const complete = dynamic.every(i => i.rateKnown) &&
+    (sessions === null || sessions === undefined || dynamic.length >= sessions);
   return trafficShape('pppoe-in', rxBps, txBps, {
     sessions: dynamic.length,
-    rateKnown: dynamic.some(i => i.rateKnown)
+    expectedSessions: sessions === undefined ? null : sessions,
+    rateKnown: complete
   });
 }
 
@@ -814,7 +930,7 @@ function hotspotTraffic(formattedIfaces, hotspotServersRaw) {
   const rxBps = matched.reduce((sum, i) => sum + (i.txSpeedBps || 0), 0);
   const txBps = matched.reduce((sum, i) => sum + (i.rxSpeedBps || 0), 0);
   return trafficShape(names.join(', '), rxBps, txBps, {
-    rateKnown: matched.some(i => i.rateKnown)
+    rateKnown: matched.length > 0 && matched.every(i => i.rateKnown)
   });
 }
 
@@ -839,23 +955,38 @@ function getNocRouters() {
   const defaultRouter = {
     id: 'settings_json',
     name: settings.mikrotik_name || 'MikroTik Utama',
-    host: settings.mikrotik_host || '192.168.8.1',
-    user: settings.mikrotik_user || 'admin',
-    port: settings.mikrotik_port || 8728,
+    host: settings.mikrotik_host || '',
+    description: '',
     is_active: true
   };
 
+  // Hanya field aman yang keluar dari service ini: baris routers memuat
+  // password API MikroTik dan tidak boleh ikut ke view/payload NOC.
   const routers = (Array.isArray(dbRouters) ? dbRouters : [])
     .filter(r => r && r.id !== undefined && r.id !== null)
-    .map(r => ({ ...r, name: r.name || defaultRouter.name }));
+    .map(r => ({
+      id: r.id,
+      name: r.name || defaultRouter.name,
+      host: r.host || '',
+      description: r.description || '',
+      is_active: r.is_active
+    }));
+  // Router settings (biasanya MikroTik PPPoE utama) ikut bisa dipilih bila
+  // belum terdaftar di tabel routers; bila host-nya sama dengan router DB,
+  // itu router fisik yang sama, jangan tampil dobel.
+  if (settings.mikrotik_host &&
+      !routers.some(r => String(r.host) === String(settings.mikrotik_host))) {
+    routers.unshift(defaultRouter);
+  }
   const list = routers.length > 0 ? routers : [defaultRouter];
 
   // Tandai peran PPPoE/Voucher untuk label dropdown (tanpa kredensial).
   try {
     const roles = resolveRouterRoles(list, settings, list[0].id, getRouterUsageHints());
     for (const r of list) {
-      r.role = roles.pppoe && String(roles.pppoe.id) === String(r.id) ? 'pppoe'
-        : roles.voucher && String(roles.voucher.id) === String(r.id) ? 'voucher' : null;
+      const isPppoe = roles.pppoe && String(roles.pppoe.id) === String(r.id);
+      const isVoucher = roles.voucher && String(roles.voucher.id) === String(r.id);
+      r.role = isPppoe && isVoucher ? 'dual' : isPppoe ? 'pppoe' : isVoucher ? 'voucher' : null;
     }
   } catch (_) {}
   return list;
@@ -948,9 +1079,13 @@ async function fetchRouterBundle(routerId, needs) {
 function bundleInterfaces(bundle, now) {
   if (!bundle || !bundle.connected) return { formatted: [], wanName: null };
   const ifaceRes = bundle.results.interfaces;
-  const raw = ifaceRes && ifaceRes.ok ? ifaceRes.data : [];
+  if (!ifaceRes || !ifaceRes.ok) {
+    // Query interface gagal sesaat: jangan hapus sampel acuan rate.
+    return { formatted: [], wanName: null };
+  }
+  const raw = ifaceRes.data;
   const routeRes = bundle.results.routes;
-  const wanName = detectWanInterface(routeRes && routeRes.ok ? routeRes.data : [], raw);
+  const wanName = detectWanInterface(routeRes && routeRes.ok ? routeRes.data : null, raw);
   const key = String(bundle.routerId);
   let prev = previousTrafficSamples.get(key);
   if (!prev) {
@@ -962,7 +1097,9 @@ function bundleInterfaces(bundle, now) {
 
 async function buildOfflinePayload(effectiveRouterId, err, roles) {
   const now = Date.now();
-  const warning = `MikroTik belum terhubung: ${err && err.message ? err.message : 'router tidak terjangkau'}`;
+  // Detail error (bisa memuat host/IP) hanya ke log, bukan wallboard.
+  if (err && err.message) logger.error(`[NOC Service] offline: ${err.message}`);
+  const warning = 'MikroTik belum terhubung';
 
   let routerName = 'MikroTik';
   try {
@@ -970,7 +1107,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     if (match && match.name) routerName = String(match.name);
   } catch (_) {}
 
-  let customerStats = { total: 0, active: 0, suspended: 0 };
+  let customerStats = { total: 0, active: 0, suspended: 0, available: false };
   try {
     const cRows = db.prepare('SELECT status, COUNT(*) as c FROM customers GROUP BY status').all();
     for (const r of cRows) {
@@ -978,6 +1115,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       if (r.status === 'active') customerStats.active += r.c;
       if (r.status === 'suspended' || r.status === 'isolated') customerStats.suspended += r.c;
     }
+    customerStats.available = true;
   } catch (_) {}
 
   let acsStats = cachedAcsStats;
@@ -992,9 +1130,10 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
   const hostFreeMem = os.freemem();
   const hostUsedMem = hostTotalMem - hostFreeMem;
   const pppoe = summarizePppoe(null, null, {
+    configured: Boolean(roles && roles.pppoe),
     connected: false,
-    routerId: roles && roles.pppoe ? roles.pppoe.id : effectiveRouterId,
-    routerName: roles && roles.pppoe ? roles.pppoe.name : routerName
+    routerId: roles && roles.pppoe ? roles.pppoe.id : null,
+    routerName: roles && roles.pppoe ? roles.pppoe.name : null
   });
   const hotspot = summarizeHotspot(null, null, {
     configured: Boolean(roles && roles.voucher),
@@ -1012,6 +1151,9 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     routers: roles || { pppoe: null, voucher: null },
     router: {
       id: effectiveRouterId,
+      name: routerName,
+      connected: false,
+      resourceAvailable: false,
       boardName: routerName,
       model: 'RouterBOARD',
       version: '-',
@@ -1050,6 +1192,9 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       history: []
     },
     interfaces: [],
+    interfacesRouter: { id: effectiveRouterId, name: routerName, role: null },
+    pppoeInterfaces: [],
+    voucherInterfaces: [],
     clients: {
       pppoe,
       hotspot,
@@ -1057,7 +1202,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       billing: customerStats
     },
     acs: acsStats,
-    security: { blockedCount: cachedBlockedCount || 0 },
+    security: { blockedCount: cachedBlockedCount || 0, available: false },
     server: {
       nodeVersion: process.version,
       hostUptime: Math.round(os.uptime()),
@@ -1080,18 +1225,30 @@ async function getNocData(routerId = null, isUserRequest = true) {
   const effectiveRouterId = (routerId && routerId !== 'null' && routerId !== 'settings' && routerId !== 'settings_json')
     ? (isNaN(Number(routerId)) ? routerId : Number(routerId))
     : 'settings_json';
+  const cacheKey = String(effectiveRouterId);
 
-  const now = Date.now();
-  if (cachedData && cachedData._routerId === String(effectiveRouterId) &&
-      (now - lastFetchTime < CACHE_TTL_MS)) {
-    return cachedData.payload;
+  const cached = cachedByRouter.get(cacheKey);
+  if (cached && (Date.now() - cached.time < CACHE_TTL_MS)) {
+    return cached.payload;
   }
+  // Poll bersamaan untuk router yang sama berbagi satu fetch, supaya
+  // delta counter traffic tidak terbelah antar layar/sampler.
+  if (pendingByRouter.has(cacheKey)) return pendingByRouter.get(cacheKey);
+  const pending = fetchNocData(effectiveRouterId)
+    .finally(() => pendingByRouter.delete(cacheKey));
+  pendingByRouter.set(cacheKey, pending);
+  return pending;
+}
+
+async function fetchNocData(effectiveRouterId) {
+  const cacheKey = String(effectiveRouterId);
+  const now = Date.now();
 
   let settings = {};
   try { settings = getSettings() || {}; } catch (_) {}
   const allRouters = getNocRouters();
   const roles = resolveRouterRoles(allRouters, settings, effectiveRouterId, getRouterUsageHints());
-  const pppoeId = roles.pppoe ? roles.pppoe.id : effectiveRouterId;
+  const pppoeId = roles.pppoe ? roles.pppoe.id : null;
   const voucherId = roles.voucher ? roles.voucher.id : null;
 
   // Kebutuhan query per router (digabung bila router yang sama).
@@ -1111,41 +1268,45 @@ async function getNocData(routerId = null, isUserRequest = true) {
     bundles.set(String(id), await fetchRouterBundle(id, [...needs]));
   }));
   const mainBundle = bundles.get(String(effectiveRouterId));
-  const pppoeBundle = bundles.get(String(pppoeId));
+  const pppoeBundle = pppoeId !== null ? bundles.get(String(pppoeId)) : null;
   const voucherBundle = voucherId !== null ? bundles.get(String(voucherId)) : null;
 
   const anyConnected = [...bundles.values()].some(b => b.connected);
   if (!anyConnected) {
     const errMsg = (mainBundle && mainBundle.error) || 'router tidak terjangkau';
     logger.error(`[NOC Service] Failed to fetch data: ${errMsg}`);
-    if (cachedData && cachedData.payload && cachedData.payload.ok !== false &&
-        cachedData._routerId === String(effectiveRouterId)) {
+    const stale = cachedByRouter.get(cacheKey);
+    if (stale && stale.payload && stale.payload.ok !== false) {
       return {
-        ...cachedData.payload,
+        ...stale.payload,
         ok: false,
         offline: true,
         cached: true,
-        warning: `Koneksi MikroTik terputus: ${errMsg}`
+        warning: 'Koneksi MikroTik terputus (menampilkan data terakhir)'
       };
     }
     const offlinePayload = await buildOfflinePayload(
       effectiveRouterId, new Error(errMsg), roles);
-    cachedData = { _routerId: String(effectiveRouterId), payload: offlinePayload };
-    lastFetchTime = Date.now();
+    cachedByRouter.set(cacheKey, { payload: offlinePayload, time: Date.now() });
     return offlinePayload;
   }
 
+  // Warning untuk wallboard: sebut router/perannya, tanpa host/IP/error mentah.
   const warnings = [];
+  const mainRouterEntry = allRouters.find(r => String(r.id) === String(effectiveRouterId));
   if (mainBundle && !mainBundle.connected) {
-    warnings.push(`Router utama belum terhubung: ${mainBundle.error}`);
+    warnings.push(`Router terpilih${mainRouterEntry && mainRouterEntry.name ? ` (${mainRouterEntry.name})` : ''} belum terhubung`);
   }
-  if (pppoeBundle && !pppoeBundle.connected && String(pppoeId) !== String(effectiveRouterId)) {
-    warnings.push(`MikroTik PPPoE belum terhubung: ${pppoeBundle.error}`);
+  if (!roles.pppoe) {
+    warnings.push('MikroTik PPPoE belum terkonfigurasi');
+  } else if (pppoeBundle && !pppoeBundle.connected && String(pppoeId) !== String(effectiveRouterId)) {
+    warnings.push(`MikroTik PPPoE${roles.pppoe.name ? ` (${roles.pppoe.name})` : ''} belum terhubung`);
   }
   if (!roles.voucher) {
-    warnings.push('MikroTik Voucher belum terkonfigurasi');
-  } else if (voucherBundle && !voucherBundle.connected) {
-    warnings.push(`MikroTik Voucher belum terhubung: ${voucherBundle.error}`);
+    warnings.push('MikroTik Voucher belum terkonfigurasi/nonaktif');
+  } else if (voucherBundle && !voucherBundle.connected &&
+      String(voucherId) !== String(effectiveRouterId)) {
+    warnings.push(`MikroTik Voucher${roles.voucher.name ? ` (${roles.voucher.name})` : ''} belum terhubung`);
   }
 
   // --- Router utama: resource + health ---
@@ -1165,24 +1326,41 @@ async function getNocData(routerId = null, isUserRequest = true) {
   const healthRes = mainBundle && mainBundle.results.health;
   const health = parseHealth(healthRes && healthRes.ok ? healthRes.data : []);
 
-  // --- Interface per router (rate dihitung per router, tidak dicampur) ---
-  const mainIfaces = bundleInterfaces(mainBundle, now);
-  const pppoeIfaces = String(pppoeId) === String(effectiveRouterId)
-    ? mainIfaces : bundleInterfaces(pppoeBundle, now);
-  const voucherIfaces = voucherBundle ? bundleInterfaces(voucherBundle, now)
-    : { formatted: [], wanName: null };
+  // --- Interface per router (rate dihitung per router, tidak dicampur).
+  // Satu router fisik hanya dihitung sekali per poll, walau ia sekaligus
+  // router terpilih + PPPoE + Voucher; hitung ulang akan menimpa sampel
+  // acuan dan membuat rate jadi 0/belum diketahui. ---
+  const ifacesByRouter = new Map();
+  const ifacesFor = (id, bundle) => {
+    if (id === null || id === undefined || !bundle) {
+      return { formatted: [], wanName: null };
+    }
+    const k = String(id);
+    if (!ifacesByRouter.has(k)) ifacesByRouter.set(k, bundleInterfaces(bundle, now));
+    return ifacesByRouter.get(k);
+  };
+  const mainIfaces = ifacesFor(effectiveRouterId, mainBundle);
+  const pppoeIfaces = ifacesFor(pppoeId, pppoeBundle);
+  const voucherIfaces = ifacesFor(voucherId, voucherBundle);
 
   // WAN dari MikroTik PPPoE (uplink utama); bila router utama adalah
   // MikroTik PPPoE, sama dengan interface matrix yang ditampilkan.
   const wanIface = pppoeIfaces.wanName
     ? pppoeIfaces.formatted.find(i => i.name === pppoeIfaces.wanName) : null;
   const wanTraffic = wanIface
-    ? trafficShape(wanIface.name, wanIface.rxSpeedBps, wanIface.txSpeedBps,
-        { rateKnown: wanIface.rateKnown })
+    ? trafficShape(wanIface.name, wanIface.rxSpeedBps, wanIface.txSpeedBps, {
+        rateKnown: wanIface.rateKnown,
+        routerId: pppoeId,
+        routerName: roles.pppoe ? roles.pppoe.name : null
+      })
     : null;
+  if (roles.pppoe && pppoeBundle && pppoeBundle.connected && !wanTraffic) {
+    warnings.push('Interface WAN MikroTik PPPoE belum teridentifikasi');
+  }
 
-  // History hanya sampel WAN nyata (rate terhitung dari delta counter).
-  const historyKey = String(pppoeId);
+  // History hanya sampel WAN nyata, terpisah per router PPPoE + interface
+  // WAN-nya; ganti interface tidak mencampur grafik lama.
+  const historyKey = `${pppoeId}|${wanTraffic ? wanTraffic.interface : '-'}`;
   let history = trafficWaveHistory.get(historyKey);
   if (!history) {
     history = [];
@@ -1194,6 +1372,8 @@ async function getNocData(routerId = null, isUserRequest = true) {
       history.push({
         time: now,
         label: new Date(now).toTimeString().slice(0, 8),
+        interface: wanTraffic.interface,
+        routerId: pppoeId,
         rxMbps: wanTraffic.rxMbps,
         txMbps: wanTraffic.txMbps
       });
@@ -1206,6 +1386,7 @@ async function getNocData(routerId = null, isUserRequest = true) {
     pppoeBundle ? pppoeBundle.results.pppActive : null,
     pppoeBundle ? pppoeBundle.results.pppSecrets : null,
     {
+      configured: Boolean(roles.pppoe),
       connected: Boolean(pppoeBundle && pppoeBundle.connected),
       routerId: pppoeId,
       routerName: roles.pppoe ? roles.pppoe.name : null
@@ -1224,18 +1405,31 @@ async function getNocData(routerId = null, isUserRequest = true) {
 
   // --- Traffic terpisah: WAN / PPPoE / Voucher (total = WAN, bukan
   // penjumlahan semua interface yang mencampur arah dan peran) ---
-  const pppoeTr = pppoeBundle && pppoeBundle.connected
+  let pppoeTr = pppoeBundle && pppoeBundle.connected
     ? pppoeTraffic(pppoeIfaces.formatted, pppoeClients.sessions) : null;
+  if (pppoeTr) {
+    pppoeTr = { ...pppoeTr, routerId: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null };
+  }
   const hotspotServersRes = voucherBundle && voucherBundle.results.hotspotServers;
-  const voucherTr = voucherBundle && voucherBundle.connected
+  let voucherTr = voucherBundle && voucherBundle.connected
     ? hotspotTraffic(voucherIfaces.formatted,
         hotspotServersRes && hotspotServersRes.ok ? hotspotServersRes.data : [])
     : null;
+  if (voucherTr) {
+    voucherTr = { ...voucherTr, routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null };
+  } else if (roles.voucher && voucherBundle && voucherBundle.connected) {
+    warnings.push('Interface traffic MikroTik Voucher belum teridentifikasi');
+  }
 
   const acsStats = await getAggregatedAcsStats();
+  if (acsStats.configured && !acsStats.pending && !acsStats.available) {
+    warnings.push('ACS TR-069 belum terhubung');
+  } else if (acsStats.partial) {
+    warnings.push('Sebagian server ACS TR-069 belum terhubung');
+  }
 
-  let customerStats = { total: 0, active: 0, suspended: 0 };
-  let securityStats = { blockedCount: 0 };
+  let customerStats = { total: 0, active: 0, suspended: 0, available: false };
+  let securityStats = { blockedCount: cachedBlockedCount || 0, available: false };
   try {
     const cRows = db.prepare('SELECT status, COUNT(*) as c FROM customers GROUP BY status').all();
     for (const r of cRows) {
@@ -1250,7 +1444,9 @@ async function getNocData(routerId = null, isUserRequest = true) {
         lastBlockedCountCheck = now;
       }
       securityStats.blockedCount = cachedBlockedCount;
+      securityStats.available = true;
     } catch (_) {}
+    customerStats.available = true;
   } catch (dbErr) {
     logger.debug(`[NOC Service] DB query error: ${dbErr.message}`);
   }
@@ -1260,6 +1456,10 @@ async function getNocData(routerId = null, isUserRequest = true) {
   const hostUsedMem = hostTotalMem - hostFreeMem;
 
   const mainRouterName = (allRouters.find(r => String(r.id) === String(effectiveRouterId)) || {}).name;
+  const mainRole = roles.pppoe && String(roles.pppoe.id) === String(effectiveRouterId) &&
+      roles.voucher && String(roles.voucher.id) === String(effectiveRouterId) ? 'dual'
+    : roles.pppoe && String(roles.pppoe.id) === String(effectiveRouterId) ? 'pppoe'
+    : roles.voucher && String(roles.voucher.id) === String(effectiveRouterId) ? 'voucher' : null;
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
@@ -1269,6 +1469,9 @@ async function getNocData(routerId = null, isUserRequest = true) {
     router: {
       id: effectiveRouterId,
       name: mainRouterName || null,
+      role: mainRole,
+      connected: Boolean(mainBundle && mainBundle.connected),
+      resourceAvailable: Boolean(res),
       boardName: res ? String(res['board-name'] || res.boardName || mainRouterName || 'MikroTik')
         : (mainRouterName || 'MikroTik'),
       model: res ? String(res['model'] || res.model || res['board-name'] || 'RouterBOARD') : 'RouterBOARD',
@@ -1309,9 +1512,15 @@ async function getNocData(routerId = null, isUserRequest = true) {
       hotspot: voucherTr,
       voucher: voucherTr,
       total: wanTraffic,
-      history: history.slice()
+      // Titik lama (layar sempat mati) tidak ditampilkan sebagai grafik kini.
+      history: history.filter(pt => now - pt.time <= 120000)
     },
     interfaces: mainIfaces.formatted,
+    interfacesRouter: { id: effectiveRouterId, name: mainRouterName || null, role: mainRole },
+    // Interface router peran lain hanya dikirim bila bukan router terpilih
+    // (tab PPPoE Dynamic tetap dari MikroTik PPPoE walau layar di Voucher).
+    pppoeInterfaces: String(pppoeId) === String(effectiveRouterId) ? [] : pppoeIfaces.formatted,
+    voucherInterfaces: String(voucherId) === String(effectiveRouterId) ? [] : voucherIfaces.formatted,
     clients: {
       pppoe: pppoeClients,
       hotspot: hotspotClients,
@@ -1330,8 +1539,7 @@ async function getNocData(routerId = null, isUserRequest = true) {
     }
   };
 
-  cachedData = { _routerId: String(effectiveRouterId), payload };
-  lastFetchTime = now;
+  cachedByRouter.set(cacheKey, { payload, time: Date.now() });
   return payload;
 }
 
@@ -1344,7 +1552,18 @@ function ensureBackgroundSampler() {
     const now = Date.now();
     if (now - lastClientActivityTime > 2 * 60 * 1000) return;
     try {
-      await getNocData('settings_json', false);
+      // Hangatkan history WAN MikroTik PPPoE yang sebenarnya, bukan
+      // selalu router settings (bisa router lain / duplikat Voucher).
+      let samplerId = 'settings_json';
+      try {
+        const settings = getSettings() || {};
+        const roles = resolveRouterRoles(
+          getNocRouters(), settings, 'settings_json', getRouterUsageHints());
+        if (roles.pppoe && roles.pppoe.id !== null && roles.pppoe.id !== undefined) {
+          samplerId = roles.pppoe.id;
+        }
+      } catch (_) {}
+      await getNocData(samplerId, false);
     } catch (_) {}
   }, 2500);
 }
@@ -1368,6 +1587,9 @@ module.exports = {
     formatInterfaces,
     pppoeTraffic,
     hotspotTraffic,
+    tallyOntDevices,
+    mergeOntDevice,
+    bundleInterfaces,
     settle
   }
 };

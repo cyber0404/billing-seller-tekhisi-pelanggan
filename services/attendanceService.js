@@ -208,7 +208,7 @@ function getTodayAllAttendance() {
 
 // Get attendance statistics for admin
 function getAttendanceStats(date = null) {
-  const dateFilter = date ? `date(check_in_time) = date('${date}')` : `date(check_in_time) = date(NOW_LOCAL())`;
+  const dateFilter = date ? 'date(check_in_time) = date(?)' : 'date(check_in_time) = date(NOW_LOCAL())';
   
   const stmt = db.prepare(`
     SELECT 
@@ -220,8 +220,8 @@ function getAttendanceStats(date = null) {
     WHERE ${dateFilter}
     GROUP BY employee_type
   `);
-  
-  return stmt.all();
+
+  return date ? stmt.all(date) : stmt.all();
 }
 
 // Check if employee has checked in today
@@ -232,7 +232,7 @@ function hasCheckedInToday(employeeType, employeeId) {
 
 // Get late check-ins (after 8:30 AM)
 function getLateCheckIns(date = null) {
-  const dateFilter = date ? `date(check_in_time) = date('${date}')` : `date(check_in_time) = date(NOW_LOCAL())`;
+  const dateFilter = date ? 'date(check_in_time) = date(?)' : 'date(check_in_time) = date(NOW_LOCAL())';
   
   const stmt = db.prepare(`
     SELECT * FROM attendance 
@@ -240,13 +240,13 @@ function getLateCheckIns(date = null) {
       AND time(check_in_time) > '08:30:00'
     ORDER BY check_in_time DESC
   `);
-  
-  return stmt.all();
+
+  return date ? stmt.all(date) : stmt.all();
 }
 
 // Get employees who haven't checked out
 function getNotCheckedOut(date = null) {
-  const dateFilter = date ? `date(check_in_time) = date('${date}')` : `date(check_in_time) = date(NOW_LOCAL())`;
+  const dateFilter = date ? 'date(check_in_time) = date(?)' : 'date(check_in_time) = date(NOW_LOCAL())';
   
   const stmt = db.prepare(`
     SELECT * FROM attendance 
@@ -254,8 +254,8 @@ function getNotCheckedOut(date = null) {
       AND status = 'checked_in'
     ORDER BY check_in_time DESC
   `);
-  
-  return stmt.all();
+
+  return date ? stmt.all(date) : stmt.all();
 }
 
 // Delete attendance record (admin only)

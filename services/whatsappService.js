@@ -79,11 +79,14 @@ function getChatHistory(phone, limit = 50) {
   const normalized = metaWAService.normalizePhone(phone);
   if (!normalized) return [];
 
+  // Ambil pesan TERBARU (bukan 100 tertua), tampil urut lama -> baru.
   const rows = db.prepare(`
-    SELECT * FROM wa_chat_messages
-    WHERE sender_phone LIKE ? OR recipient_phone LIKE ? OR sender_phone LIKE ? OR recipient_phone LIKE ?
-    ORDER BY id ASC
-    LIMIT ?
+    SELECT * FROM (
+      SELECT * FROM wa_chat_messages
+      WHERE sender_phone LIKE ? OR recipient_phone LIKE ? OR sender_phone LIKE ? OR recipient_phone LIKE ?
+      ORDER BY id DESC
+      LIMIT ?
+    ) ORDER BY id ASC
   `).all(`%${normalized.slice(-8)}%`, `%${normalized.slice(-8)}%`, `%${normalized}%`, `%${normalized}%`, Number(limit) || 50);
 
   return rows || [];

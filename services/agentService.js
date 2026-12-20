@@ -247,7 +247,7 @@ function updateAgent(id, data) {
 
   const next = {
     username: String(data.username ?? existing.username).trim(),
-    password: String(data.password ?? existing.password),
+    password: String(data.password || '').trim() || existing.password,
     name: String(data.name ?? existing.name).trim(),
     phone: String(data.phone ?? existing.phone).trim(),
     billing_fee: Math.max(0, Number(data.billing_fee ?? existing.billing_fee) || 0),

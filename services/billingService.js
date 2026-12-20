@@ -287,8 +287,8 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
   if (year)   { q += ' AND i.period_year=?';  params.push(parseInt(year)); }
   if (status && status !== 'all') { q += ' AND i.status=?'; params.push(status); }
   if (search) {
-    q += ' AND (c.name LIKE ? OR c.phone LIKE ? OR c.genieacs_tag LIKE ?)';
-    const s = `%${search}%`;
+    q += " AND (c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.genieacs_tag LIKE ? ESCAPE '\\')";
+    const s = `%${String(search).replace(/[\\%_]/g, (ch) => '\\' + ch)}%`;
     params.push(s, s, s);
   }
   q += ` ORDER BY i.period_year DESC, i.period_month DESC, c.name ASC LIMIT ${parseInt(limit)}`;
@@ -505,9 +505,14 @@ function deleteInvoice(id, actor = null) {
 }
 
 function getInvoiceSummary(month, year) {
-  const total  = db.prepare('SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=?').get(month, year);
-  const paid   = db.prepare("SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=? AND status='paid'").get(month, year);
-  const unpaid = db.prepare("SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=? AND status='unpaid'").get(month, year);
+  // month kosong = ringkasan setahun penuh, selaras filter "Semua Bulan"
+  // di daftar tagihan (dulu ringkasan diam-diam memakai bulan berjalan).
+  const hasMonth = Number(month) >= 1 && Number(month) <= 12;
+  const where = hasMonth ? 'period_month=? AND period_year=?' : 'period_year=?';
+  const args = hasMonth ? [Number(month), Number(year)] : [Number(year)];
+  const total  = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where}`).get(...args);
+  const paid   = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where} AND status='paid'`).get(...args);
+  const unpaid = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where} AND status='unpaid'`).get(...args);
   return { total, paid, unpaid };
 }
 
@@ -532,7 +537,7 @@ function getDashboardStats() {
   const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
   const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
   // Target penagihan REAL periode berjalan: total tagihan periode ini.
-  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN status NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN status NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
+  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
   const periodTotal = Number(period?.total || 0), periodPaid = Number(period?.paid || 0);
   const periodUnpaid = Number(period?.unpaid || 0), periodOther = Number(period?.other || 0);
   return {

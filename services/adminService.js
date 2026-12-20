@@ -20,8 +20,10 @@ function parseBoolInt(val, defaultVal = 0) {
 }
 
 function updateTechnician(id, data) {
+  const submitted = String(data.password || '');
+  const existing = submitted ? null : db.prepare('SELECT password FROM technicians WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE technicians SET username = ?, password = ?, name = ?, phone = ?, area = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, data.password, data.name, data.phone || '', data.area || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', data.name, data.phone || '', data.area || '', parseBoolInt(data.is_active, 1), id);
 }
 
 function deleteTechnician(id) {
@@ -41,8 +43,10 @@ function createCashier(data) {
 }
 
 function updateCashier(id, data) {
+  const submitted = String(data.password || '');
+  const existing = submitted ? null : db.prepare('SELECT password FROM cashiers WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE cashiers SET username = ?, password = ?, name = ?, phone = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, data.password, data.name, data.phone || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', data.name, data.phone || '', parseBoolInt(data.is_active, 1), id);
 }
 
 function deleteCashier(id) {
@@ -73,10 +77,13 @@ function createCollector(data) {
 }
 
 function updateCollector(id, data) {
+  // Password tidak ditanam di halaman edit: kosong = password tersimpan tetap.
+  const submitted = String(data.password || '');
+  const existing = submitted ? null : db.prepare('SELECT password FROM collectors WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE collectors SET username = ?, password = ?, name = ?, phone = ?, area = ?, is_active = ?, auto_approve = ? WHERE id = ?');
   return stmt.run(
     String(data.username || '').trim(),
-    String(data.password || ''),
+    submitted || (existing && existing.password) || '',
     String(data.name || '').trim(),
     String(data.phone || '').trim(),
     String(data.area || '').trim(),

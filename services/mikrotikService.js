@@ -646,7 +646,11 @@ async function updatePppoeSecret(id, data, routerId = null) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    const res = await conn.client.menu('/ppp/secret').set(data, id);
+    // Daftar secret tidak mengambil password (proplist), form edit kosong
+    // berarti password tetap — jangan timpa jadi kosong di MikroTik.
+    const safe = { ...(data || {}) };
+    if (!String(safe.password || '')) delete safe.password;
+    const res = await conn.client.menu('/ppp/secret').set(safe, id);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
     return res;
@@ -1199,7 +1203,9 @@ async function updateHotspotUser(id, data, routerId = null) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    const res = await conn.client.menu('/ip/hotspot/user').set(data, id);
+    const safe = { ...(data || {}) };
+    if (!String(safe.password || '')) delete safe.password;
+    const res = await conn.client.menu('/ip/hotspot/user').set(safe, id);
     listCache.delete(cacheKey(routerId, 'hotspotUsers'));
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
     return res;
