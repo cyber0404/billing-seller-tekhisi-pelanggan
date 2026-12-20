@@ -1631,6 +1631,9 @@ ensureBackgroundSampler();
 module.exports = {
   getNocRouters,
   getNocData,
+  // Statistik ACS dari sumber terkonfigurasi yang sama dengan NOC
+  // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
+  getAcsStatsFresh: fetchMultiServerAcsStats,
   getRoleRouterId,
   // Diekspor untuk uji fixture lokal (fungsi murni, tanpa jaringan).
   _internals: {

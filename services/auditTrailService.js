@@ -140,6 +140,7 @@ function getAuditTrail(filters = {}) {
 /**
  * Ambil statistik audit trail
  */
+function countAuditTrail(filters={}){try{let q='SELECT COUNT(*) c FROM audit_trail WHERE 1=1';const p=[];for(const k of ['action','entity_type','actor_type','actor_id'])if(filters[k]){q+=' AND '+k+' = ?';p.push(filters[k]);}return db.prepare(q).get(...p).c;}catch(e){return 0;}}
 function getAuditStats() {
   try {
     const stats = {
@@ -218,6 +219,7 @@ function cleanupOldAuditTrail(days = 90) {
 module.exports = {
   logAuditTrail,
   getAuditTrail,
+  countAuditTrail,
   getAuditStats,
   cleanupOldAuditTrail
 };

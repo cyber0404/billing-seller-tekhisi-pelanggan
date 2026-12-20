@@ -42,7 +42,7 @@ function loadKnowledgeBase() {
 
   // Fallback ringkasan jika file tidak terbaca
   cachedKnowledge = `
-Aplikasi: GobesNet Billing Management System (Botlokal Customer Portal)
+Aplikasi: GobesNet Billing Management System
 Tech Stack: Node.js (>=20.0.0), Express.js, SQLite (better-sqlite3), EJS, Baileys WA, RouterOS API, SNMP OLT, GenieACS TR-069.
 Fitur Utama:
 1. Billing & Invoicing: Auto generate invoice tiap tanggal billing, reminder WA otomatis (H-3, H-1, saat tempo), auto isolir jika jatuh tempo, denda telat, kode unik nominal pembayaran.
@@ -226,7 +226,7 @@ function buildSystemInstruction(isAdmin, customerContext, adminContext, senderNa
   const sapaan = jamWib < 11 ? 'Selamat pagi' : jamWib < 15 ? 'Selamat siang' : jamWib < 19 ? 'Selamat sore' : 'Selamat malam';
 
   if (isAdmin) {
-    return `Anda adalah asisten cerdas, serba tahu, dan handal yang mendampingi Pemilik / Administrator dalam mengelola aplikasi "GobesNet Billing Management System" (Botlokal).
+    return `Anda adalah asisten cerdas, serba tahu, dan handal yang mendampingi Pemilik / Administrator dalam mengelola aplikasi "GobesNet Billing Management System".
 
 WAKTU SEKARANG: ${sapaan} (WIB). Sapaan wajib mengikuti waktu ini, jangan salah pagi/siang/sore/malam.
 
@@ -304,7 +304,7 @@ Jika pelanggan bertanya mengenai sisa tagihan, status pembayaran, jumlah uang ya
 `;
   }
 
-  return `Anda adalah asisten cerdas, ramah, dan solutif untuk komunitas dan layanan pelanggan "GobesNet Billing Management System" (Botlokal).
+  return `Anda adalah asisten cerdas, ramah, dan solutif untuk komunitas dan layanan pelanggan "GobesNet Billing Management System".
 
 PEDOMAN UTAMA & ATURAN JAWABAN:
 1. TANPA BASA-BASI KAKU:

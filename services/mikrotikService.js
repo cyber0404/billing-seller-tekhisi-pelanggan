@@ -7,6 +7,7 @@ const { RouterOSClient } = require('routeros-client');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const db = require('../config/database');
+const { normalizeHotspotUser, normalizeHotspotActive } = require('../utils/hotspotUserList');
 
 // Runtime patches for node-routeros to prevent uncaught exceptions under RouterOS v7
 try {
@@ -54,6 +55,16 @@ try {
 
 const connectionProbeCache = new Map();
 const listCache = new Map();
+// Daftar hotspot user bisa ribuan (5100+): cache 10 detik + satu fetch
+// bersama untuk poll bersamaan, supaya halaman/auto-refresh tidak
+// menanya MikroTik Voucher berulang-ulang sampai macet. Mutasi user
+// menghapus cache ini (invalidateHotspotUsersCache).
+const hotspotUsersCache = new Map(); // key -> { ts, data }
+const hotspotUsersPending = new Map(); // key -> Promise
+const HOTSPOT_USERS_CACHE_MS = 10000;
+function invalidateHotspotUsersCache(routerId) {
+  hotspotUsersCache.delete(cacheKey(routerId, 'hotspotUsers'));
+}
 
 // CACHE DISABLED untuk data yang selalu akurat
 const CACHE_ENABLED = false; // Set false untuk disable cache
@@ -925,8 +936,9 @@ async function getHotspotActive(routerId = null) {
       'getHotspotActive'
     );
     failureCache.delete(ck);
-    setCachedList(ck, rows);
-    return rows;
+    const mapped = (Array.isArray(rows) ? rows : []).map(normalizeHotspotActive);
+    setCachedList(ck, mapped);
+    return mapped;
   } catch (e) {
     rememberFailure(ck, e);
     logThrottled(ck, 'warn', `Error getting active Hotspot sessions: ${e.message}`);
@@ -1179,50 +1191,44 @@ async function deleteHotspotUserProfile(id, routerId = null) {
 
 async function getHotspotUsers(routerId = null) {
   const ck = cacheKey(routerId, 'hotspotUsers');
-  const cached = getCachedList(ck, 10000); // Reduced cache to 10s for more consistent data
-  if (cached) return cached;
-  if (cachedFailure(ck)) return [];
-  let conn = null;
-  try {
-    conn = await getConnection(routerId);
-    // Use proplist to only fetch needed fields for better performance
-    let rows;
+  const hit = hotspotUsersCache.get(ck);
+  if (hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
+  if (hotspotUsersPending.has(ck)) return hotspotUsersPending.get(ck);
+  const failed = cachedFailure(ck);
+  if (failed) throw new Error(failed.message);
+  const pending = (async () => {
+    let conn = null;
     try {
-      rows = await withTimeout(
+      conn = await getConnection(routerId);
+      // Proplist hanya kolom yang ditampilkan/dipakai; tanpa fallback
+      // query penuh (lebih berat) dan tanpa menelan error jadi [] —
+      // [] palsu membuat UI bilang kosong dan sync batch menandai
+      // semua voucher missing.
+      const rows = await withTimeout(
         conn.api.send([
           '/ip/hotspot/user/print',
-          '=.proplist=.id,name,profile,mac-address,disabled,comment'
+          '=.proplist=.id,name,profile,address,limit-uptime,mac-address,disabled,comment,uptime'
         ]),
-        20000, // Increased timeout to 20s for very slow routers
+        20000,
         'getHotspotUsers'
       );
-    } catch (timeoutErr) {
-      // Fallback: try without proplist if timeout occurs
-      logThrottled(`${ck}:proplist-timeout`, 'warn', `[MikroTik] Timeout with proplist for hotspot users, trying full query: ${timeoutErr.message}`);
-      rows = await withTimeout(
-        conn.client.menu('/ip/hotspot/user').get(),
-        25000, // 25 second timeout for fallback
-        'getHotspotUsers-fallback'
-      );
-    }
-    const mapped = Array.isArray(rows) ? rows.map(augmentRow) : [];
-    failureCache.delete(ck);
-    setCachedList(ck, mapped);
-    return mapped;
-  } catch (e) {
-    rememberFailure(ck, e);
-    logThrottled(ck, 'warn', `Error getting Hotspot users: ${e.message}`);
-    // Return empty array instead of throwing to prevent page crash
-    return [];
-  } finally {
-    if (conn && conn.api) {
-      try {
-        conn.api.close();
-      } catch (closeErr) {
-        // Ignore close errors
+      const mapped = (Array.isArray(rows) ? rows : []).map(normalizeHotspotUser);
+      failureCache.delete(ck);
+      hotspotUsersCache.set(ck, { ts: Date.now(), data: mapped });
+      return mapped;
+    } catch (e) {
+      rememberFailure(ck, e);
+      logThrottled(ck, 'warn', `Error getting Hotspot users: ${e.message}`);
+      throw e;
+    } finally {
+      hotspotUsersPending.delete(ck);
+      if (conn && conn.api) {
+        try { conn.api.close(); } catch (closeErr) {}
       }
     }
-  }
+  })();
+  hotspotUsersPending.set(ck, pending);
+  return pending;
 }
 
 async function addHotspotUser(data, routerId = null) {
@@ -1230,7 +1236,7 @@ async function addHotspotUser(data, routerId = null) {
   try {
     conn = await getConnection(routerId);
     const res = await conn.client.menu('/ip/hotspot/user').add(data);
-    listCache.delete(cacheKey(routerId, 'hotspotUsers'));
+    invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
     return res;
   } finally {
@@ -1245,7 +1251,7 @@ async function updateHotspotUser(id, data, routerId = null) {
     const safe = { ...(data || {}) };
     if (!String(safe.password || '')) delete safe.password;
     const res = await conn.client.menu('/ip/hotspot/user').set(safe, id);
-    listCache.delete(cacheKey(routerId, 'hotspotUsers'));
+    invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
     return res;
   } finally {
@@ -1258,7 +1264,7 @@ async function deleteHotspotUser(id, routerId = null) {
   try {
     conn = await getConnection(routerId);
     const res = await conn.client.menu('/ip/hotspot/user').remove(id);
-    listCache.delete(cacheKey(routerId, 'hotspotUsers'));
+    invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
     return res;
   } finally {
@@ -1295,7 +1301,7 @@ async function setHotspotUserDisabled(username, disabled, routerId = null) {
     const id = row ? (row['.id'] || row.id) : null;
     if (!id) throw new Error('ID hotspot user tidak ditemukan');
     await userMenu.set({ disabled: disabled ? 'true' : 'false' }, id);
-    listCache.delete(cacheKey(routerId, 'hotspotUsers'));
+    invalidateHotspotUsersCache(routerId);
     if (disabled) {
       try {
         const sessions = await conn.client.menu('/ip/hotspot/active').where('user', normalizedUsername).get();
@@ -1345,7 +1351,7 @@ async function upsertHotspotUser(data, routerId = null) {
       await userMenu.add(addPayload);
     }
 
-    listCache.delete(cacheKey(routerId, 'hotspotUsers'));
+    invalidateHotspotUsersCache(routerId);
     if (disabled) {
       try {
         const sessions = await conn.client.menu('/ip/hotspot/active').where('user', username).get();

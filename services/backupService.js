@@ -357,6 +357,7 @@ function listBackups() {
       } catch (_) {
         continue;
       }
+      if (stats.isDirectory()) { if (/^gobesnet-update-/.test(file)) { let sz=0; const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name); if(e.isDirectory())walk(p); else if(e.isFile())sz+=fs.statSync(p).size;}}; try{walk(filePath);}catch(_){} backups.push({fileName:file,type:'update',size:sz,sizeKB:Math.round(sz/1024),created:stats.mtime,createdDate:stats.mtime,modified:stats.mtime,restorable:false}); } continue; }
       if (!stats.isFile()) continue;
       if (stats.size <= 0) continue; // file kosong bukan backup yang bisa direstore
 

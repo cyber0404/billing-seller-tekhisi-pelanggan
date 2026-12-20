@@ -25,7 +25,7 @@ class MorningBriefingService {
       timestamp: new Date(),
       invoices: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
-      network: { activePppoe: 0, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [] },
+      network: { activePppoe: 0, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
       tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
@@ -83,57 +83,25 @@ class MorningBriefingService {
     }
 
     try {
-      const acsDevs = db.prepare(`
-        SELECT a.id, a.serial_number, a.manufacturer, a.params, a.last_inform,
-               c.name as customer_name, c.address as customer_address, o.name as odp_name
-        FROM acs_devices a
-        LEFT JOIN customers c ON (c.genieacs_tag = a.serial_number OR a.tags LIKE '%' || c.name || '%')
-        LEFT JOIN odps o ON c.odp_id = o.id
-      `).all() || [];
-
-      metrics.network.totalAcs = acsDevs.length;
-      const nowMs = Date.now();
-      const onlineThresholdMs = 15 * 60 * 1000; // 15 menit
-
-      for (const d of acsDevs) {
-        const lastMs = d.last_inform ? new Date(d.last_inform).getTime() : 0;
-        const isOnline = (nowMs - lastMs) <= onlineThresholdMs;
-        if (isOnline) {
-          metrics.network.onlineAcs++;
-        } else {
-          metrics.network.offlineAcs++;
-        }
-
-        // Ekstraksi Redaman Optik (RX Power)
-        let params = {};
-        try { params = JSON.parse(d.params || '{}'); } catch (_) {}
-        let rxVal = null;
-        for (const [k, v] of Object.entries(params)) {
-          if (k.toLowerCase().includes('rxpower') || k.toLowerCase().includes('redaman') || k.toLowerCase().includes('opticalsignallevel')) {
-            const val = typeof v === 'object' ? (v._value !== undefined ? v._value : v) : v;
-            if (val !== undefined && val !== null && val !== '' && val !== '-') {
-              const raw = parseFloat(val);
-              if (!isNaN(raw)) {
-                if (raw === 0 || raw >= 65535) rxVal = 'LOS';
-                else if (raw < 0 && raw > -50) rxVal = raw;
-                else if (raw <= -50) rxVal = raw / 100;
-                else if (raw > 0) rxVal = Math.round((30 + (Math.log10(raw * 1e-7) * 10)) * 100) / 100;
-                break;
-              }
-            }
-          }
-        }
-
-        if (rxVal === 'LOS' || (typeof rxVal === 'number' && rxVal <= -27)) {
-          metrics.network.criticalOptical.push({
-            id: d.id,
-            sn: d.serial_number,
-            manufacturer: d.manufacturer || 'ONT',
-            rx: rxVal,
-            customer: d.customer_name || 'Belum di-bind',
-            odp: d.odp_name || '-'
-          });
-        }
+      // Sumber ONT yang benar = ACS terkonfigurasi yang sama dengan NOC
+      // (ACS eksternal/additional/builtin aktif). Tabel acs_devices lokal
+      // TIDAK dipakai: saat ACS eksternal (GobesNet-ACS-Rust) yang hidup,
+      // baris lokal basi menghasilkan angka salah seperti ONT 0/4.
+      const nocSvc = require('./nocService');
+      const acs = await Promise.race([
+        nocSvc.getAcsStatsFresh(),
+        new Promise(r => setTimeout(() => r(null), 8000))
+      ]);
+      if (acs) {
+        metrics.network.acsConfigured = !!acs.configured;
+        metrics.network.acsAvailable = !!acs.available;
+        metrics.network.acsPartial = !!acs.partial;
+        metrics.network.totalAcs = acs.total || 0;
+        metrics.network.onlineAcs = acs.online || 0;
+        metrics.network.offlineAcs = Math.max(0, (acs.total || 0) - (acs.online || 0));
+        metrics.network.criticalCount = acs.critical || 0;
+        metrics.network.staleCritical = acs.staleCritical || 0;
+        metrics.network.rxUnknown = acs.rxUnknown || 0;
       }
     } catch (err) {
       logger.warn(`[MorningBriefing] Gagal analisis perangkat ACS: ${err.message}`);
@@ -203,12 +171,16 @@ class MorningBriefingService {
     const now = new Date();
     const dateStr = now.toLocaleDateString('id-ID', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const timeStr = now.toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-    const problem = (m.network.offlineAcs > 0) || (m.network.criticalOptical.length > 0) || (m.olt && m.olt.offline > 0);
+    const problem = (m.network.acsConfigured && !m.network.acsAvailable) || (m.network.offlineAcs > 0) || ((m.network.criticalCount || m.network.criticalOptical.length) > 0) || (m.olt && m.olt.offline > 0);
     const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
     let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
-    msg += `📡 *JARINGAN*\n• PPPoE Online: *${m.network.activePppoe} pelanggan*\n• ONT Online: *${m.network.onlineAcs} / ${m.network.totalAcs}*\n`;
+    msg += `📡 *JARINGAN*\n• PPPoE Online: *${m.network.activePppoe} pelanggan*\n`;
+    if (!m.network.acsConfigured) msg += `• ONT (ACS): *belum dikonfigurasi*\n`;
+    else if (!m.network.acsAvailable) msg += `• ONT (ACS): *tidak terbaca (ACS belum terhubung)*\n`;
+    else msg += `• ONT Online (ACS, inform TR-069): *${m.network.onlineAcs} / ${m.network.totalAcs}*${m.network.acsPartial ? ' (sebagian ACS offline)' : ''}\n`;
     if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*\n`;
-    msg += `• RX Kritis/LOS: *${m.network.criticalOptical.length}*\n`;
+    if (m.network.acsAvailable && m.olt && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
+    msg += `• RX Kritis/LOS: *${m.network.criticalCount || m.network.criticalOptical.length}*${m.network.staleCritical ? ` (data basi: ${m.network.staleCritical})` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
     m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer} (${d.sn}): ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'} [ODP: ${d.odp}]\n`; });
     msg += `\n👥 *PELANGGAN*\n• Total: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;

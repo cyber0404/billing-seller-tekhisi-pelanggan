@@ -72,8 +72,44 @@ function deleteArea(id) {
   return db.prepare('DELETE FROM areas WHERE id = ?').run(id);
 }
 
+/**
+ * Rekonsiliasi area: pelanggan/kolektor yang areanya kosong atau tidak
+ * ada di master area tidak boleh hilang dari hitungan (mis. total area
+ * 156 dari 157 pelanggan — 1 tanpa area harus tampil apa adanya).
+ * Kolektor area kosong berarti "Semua Area / Bebas" (sesuai form
+ * kolektor), dipisah dari area teks yang tidak dikenal master.
+ */
+function getAreaReconciliation() {
+  const one = (sql) => { try { return db.prepare(sql).get() || {}; } catch (_) { return {}; } };
+  const cust = one(`
+    SELECT COUNT(*) AS total,
+      SUM(CASE WHEN area IS NULL OR TRIM(area) = '' THEN 1 ELSE 0 END) AS empty_area,
+      SUM(CASE WHEN area IS NOT NULL AND TRIM(area) != '' AND NOT EXISTS
+        (SELECT 1 FROM areas a WHERE LOWER(TRIM(a.name)) = LOWER(TRIM(customers.area)))
+        THEN 1 ELSE 0 END) AS unknown_area
+    FROM customers`);
+  const col = one(`
+    SELECT COUNT(*) AS total,
+      SUM(CASE WHEN area IS NULL OR TRIM(area) = '' THEN 1 ELSE 0 END) AS empty_area,
+      SUM(CASE WHEN area IS NOT NULL AND TRIM(area) != '' AND NOT EXISTS
+        (SELECT 1 FROM areas a WHERE LOWER(TRIM(a.name)) = LOWER(TRIM(collectors.area)))
+        THEN 1 ELSE 0 END) AS unknown_area
+    FROM collectors`);
+  const num = (v) => Number(v || 0);
+  return {
+    customersTotal: num(cust.total),
+    customersEmptyArea: num(cust.empty_area),
+    customersUnknownArea: num(cust.unknown_area),
+    customersWithoutArea: num(cust.empty_area) + num(cust.unknown_area),
+    collectorsTotal: num(col.total),
+    collectorsAllAreas: num(col.empty_area),
+    collectorsUnknownArea: num(col.unknown_area),
+  };
+}
+
 module.exports = {
   getAllAreas,
+  getAreaReconciliation,
   getAreaById,
   createArea,
   updateArea,

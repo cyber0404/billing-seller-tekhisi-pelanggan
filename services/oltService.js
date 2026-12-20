@@ -1620,6 +1620,30 @@ const autoPickUplinkIfIndex = async (session) => {
 
 const uplinkCache = new Map();
 
+/**
+ * Rate traffic uplink dari delta counter dua kali baca.
+ * null = tidak terbaca, BUKAN 0: counter kosong, delta mustahil
+ * (reset/wrap), atau delta tepat 0 dalam jendela ukur (counter tidak
+ * bergerak — pada OLT ber-ONU online itu berarti counter arah tersebut
+ * tidak ter-update/tidak disediakan, bukan bukti traffic keluar 0).
+ */
+function uplinkTrafficRates(first, second, seconds) {
+  const wrap64 = BigInt(1) << BigInt(64);
+  const rateOf = (a, b) => {
+    if (a == null || b == null || !(seconds > 0)) return null;
+    let delta = b - a;
+    if (delta < BigInt(0)) delta = delta + wrap64;
+    if (delta === BigInt(0)) return null;
+    const rate = Number(delta) / seconds;
+    return Number.isFinite(rate) && rate > 0 && rate <= 12.5e9
+      ? Math.round(rate) : null;
+  };
+  return {
+    rx: rateOf(first && first.rx, second && second.rx),
+    tx: rateOf(first && first.tx, second && second.tx),
+  };
+}
+
 const pickUplinkIfIndexByTraffic = async (session, oltId) => {
   if (oltId) {
     const now = Date.now();
@@ -1661,7 +1685,10 @@ const pickUplinkIfIndexByTraffic = async (session, oltId) => {
     if (!best || sum > best.sum) best = { idx: c.idx, sum };
   }
 
-  const ifIndex = best?.idx || candidates[0].idx;
+  // Tidak ada kandidat yang counter-nya bergerak = uplink belum
+  // teridentifikasi. Jangan menebak kandidat pertama: hasilnya
+  // traffic 0 palsu. null membuat UI jujur "tidak terbaca dari OLT".
+  const ifIndex = best?.idx || null;
   if (oltId && ifIndex) {
     uplinkCache.set(oltId, { ifIndex, timestamp: Date.now() });
   }
@@ -1769,21 +1796,11 @@ const fetchSystemMetrics = async (session, brandKey, stats, oltOrId, profile) =>
       await new Promise(rv => setTimeout(rv, 800));
       const second = await readInterfaceOctets(session, ifIndex);
 
-      const seconds = 0.8;
-      const wrap64 = BigInt(1) << BigInt(64);
-
       // Rate hanya dari delta counter yang benar-benar terbaca dua kali.
-      // Counter mentah bukan rate; delta mustahil (reset counter) = null.
-      const rateOf = (a, b) => {
-        if (a == null || b == null) return null;
-        let delta = b - a;
-        if (delta < BigInt(0)) delta = delta + wrap64;
-        const rate = Number(delta) / seconds;
-        return Number.isFinite(rate) && rate >= 0 && rate <= 12.5e9
-          ? Math.round(rate) : null;
-      };
-      stats.uplink_rx = rateOf(first.rx, second.rx);
-      stats.uplink_tx = rateOf(first.tx, second.tx);
+      // Counter mentah bukan rate; delta 0/mustahil = null (tidak terbaca).
+      const rates = uplinkTrafficRates(first, second, 0.8);
+      stats.uplink_rx = rates.rx;
+      stats.uplink_tx = rates.tx;
     }
     // Tanpa interface uplink yang teridentifikasi, traffic tidak terukur:
     // biarkan null (UI: "tidak terbaca dari OLT"), bukan 0 B/s palsu.
@@ -2307,8 +2324,8 @@ async function getOltStatsInternal(id, full = false) {
     unauth_onus: [],
     cards:       [],
     voltage:     'N/A',
-    // null = traffic belum/tidak terukur dari OLT; 0 hanya bila counter
-    // benar-benar terbaca dan delta-nya 0.
+    // null = traffic belum/tidak terukur dari OLT (termasuk delta counter
+    // tepat 0); tidak pernah 0 palsu.
     uplink_rx:   null,
     uplink_tx:   null,
     // Hasil auto-detect identitas SNMP (null = belum/tidak diketahui)
@@ -3581,5 +3598,6 @@ async function configureOnuWanInternal(oltId, data) {
     decodePowerDbm, buildOnuRecord, parseOnuIndex, telnetRowsToOnus,
     getOnlineValues, systemOidsForProfile,
     WEAK_RX_THRESHOLD_DBM, CRITICAL_RX_THRESHOLD_DBM, isWeakRx, countWeakRx,
+    uplinkTrafficRates,
   },
 };

@@ -206,7 +206,7 @@ function getRecentErrors(limit = 10) {
 
     const content = fs.readFileSync(logPath, 'utf8');
     const lines = content.split('\n').filter(line => line.trim() !== '');
-    return lines.slice(-limit).reverse();
+    const seen=new Map(); for(const line of lines.slice(-200).reverse()){const key=line.replace(/^\S+\s+\S+\s*/,'').replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?/g,''); if(seen.has(key))seen.get(key).n++; else seen.set(key,{line,n:1}); if(seen.size>=limit)break;} return [...seen.values()].map(x=>x.n>1?x.line+' (berulang '+x.n+'x)':x.line);
   } catch (err) {
     return [`Error reading log: ${err.message}`];
   }
