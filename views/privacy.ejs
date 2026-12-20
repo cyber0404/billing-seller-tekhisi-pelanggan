@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
+<% const settingsSafe = (typeof settings !== 'undefined' && settings) ? settings : {}; %>
 
 <head>
   <meta charset="UTF-8">
@@ -251,12 +252,12 @@
         <p class="mb-1"><strong>ID Paket Aplikasi (Package Name):</strong> <code>net.gobes.billing</code></p>
         <p class="mb-1"><strong>Nama Akun Pengembang (Developer):</strong> GobesNet Digital (GOBESNET)</p>
         <p class="mb-1"><strong>Entitas Penyedia Layanan:</strong> GOBESNET (GobesNet Digital)</p>
-        <% const csDigitsRaw = String(settings.company_phone || '').replace(/\D/g, ''); const csDigits = csDigitsRaw.startsWith('0') ? '62' + csDigitsRaw.slice(1) : csDigitsRaw; %>
-        <p class="mb-1"><strong>Alamat Kantor:</strong> <%= settings.company_address || 'Alamat resmi tercantum pada portal pelanggan' %></p>
-        <p class="mb-1"><strong>Email Dukungan:</strong> <% if (settings.company_email) { %><a href="mailto:<%= settings.company_email %>" class="text-info"><%= settings.company_email %></a><% } else { %>hubungi WhatsApp CS resmi<% } %></p>
-        <p class="mb-1"><strong>WhatsApp CS Layanan:</strong> <% if (csDigits) { %><a href="https://wa.me/<%= csDigits %>" class="text-info" target="_blank" rel="noopener"><%= settings.company_phone %></a><% } else { %>nomor resmi tercantum pada portal pelanggan<% } %></p>
+        <% const csDigitsRaw = String(settingsSafe.company_phone || '').replace(/\D/g, ''); const csDigits = csDigitsRaw.startsWith('0') ? '62' + csDigitsRaw.slice(1) : csDigitsRaw; %>
+        <p class="mb-1"><strong>Alamat Kantor:</strong> <%= settingsSafe.company_address || 'Alamat resmi tercantum pada portal pelanggan' %></p>
+        <p class="mb-1"><strong>Email Dukungan:</strong> <% if (settingsSafe.company_email) { %><a href="mailto:<%= settingsSafe.company_email %>" class="text-info"><%= settingsSafe.company_email %></a><% } else { %>hubungi WhatsApp CS resmi<% } %></p>
+        <p class="mb-1"><strong>WhatsApp CS Layanan:</strong> <% if (csDigits) { %><a href="https://wa.me/<%= csDigits %>" class="text-info" target="_blank" rel="noopener"><%= settingsSafe.company_phone %></a><% } else { %>nomor resmi tercantum pada portal pelanggan<% } %></p>
         <p class="mb-1"><strong>Kontak Pengembang:</strong> WhatsApp <a href="https://wa.me/6282316968658" class="text-info" target="_blank" rel="noopener">082316968658</a></p>
-        <p class="mb-0"><strong>Jam Operasional CS:</strong> <%= settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB' %></p>
+        <p class="mb-0"><strong>Jam Operasional CS:</strong> <%= settingsSafe.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB' %></p>
       </div>
 
       <div class="mt-5 text-center">

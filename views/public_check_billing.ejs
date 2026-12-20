@@ -82,7 +82,7 @@
         <form method="GET" action="/customer/check-billing" class="mb-3">
           <div class="row g-2 align-items-center">
             <div class="col-12 col-md-8">
-              <input class="form-control" name="q" value="<%= query || '' %>" placeholder="Masukkan nama / username / nomor / ID pelanggan" required>
+              <input class="form-control" name="q" value="<%= query || '' %>" placeholder="Nomor WhatsApp lengkap / ID-Tag invoice / nama lengkap" required>
             </div>
             <div class="col-12 col-md-4 d-grid">
               <button class="btn btn-primary btnx" type="submit">
@@ -91,7 +91,7 @@
             </div>
           </div>
           <div class="muted small mt-2">
-            Bisa pakai: Nama pelanggan, Nomor WhatsApp, PPPoE Username, GenieACS Tag, atau ID pelanggan.
+            Bisa pakai: nomor WhatsApp lengkap, PPPoE Username / ID-Tag persis pada invoice, atau nama lengkap (minimal 5 karakter).
           </div>
         </form>
 
@@ -131,13 +131,13 @@
                     <td>
                       <div class="fw-semibold"><%= m.customer_name %></div>
                       <div class="muted small">
-                        ID: <%= m.customer_id %><% if (m.customer_phone) { %> • WA: <%= m.customer_phone %><% } %>
+<% if (m.customer_phone_masked) { %>WA: <%= m.customer_phone_masked %><% } %>
                       </div>
                     </td>
                     <td class="text-end fw-semibold"><%= Number(m.unpaid_count || 0) %></td>
                     <td class="text-end fw-semibold">Rp <%= Number(m.total_amount || 0).toLocaleString('id-ID') %></td>
                     <td class="text-end">
-                      <a class="btn btn-outline-light btn-sm btnx" href="/customer/check-billing?q=<%= encodeURIComponent(String(m.customer_id)) %>">
+                      <a class="btn btn-outline-light btn-sm btnx" href="/customer/check-billing?sel=<%= encodeURIComponent(String(m.sel_token || '')) %>">
                         Lihat
                       </a>
                     </td>
@@ -154,8 +154,7 @@
               <div>
                 <div class="fw-bold"><%= customer.name %></div>
                 <div class="muted small">
-                  ID: <%= customer.id %>
-                  <% if (customer.phone) { %> • WA: <%= customer.phone %><% } %>
+<% if (customer.phone_masked) { %>WA: <%= customer.phone_masked %><% } %>
                   <% if (customer.package_name) { %> • Paket: <%= customer.package_name %><% } %>
                 </div>
               </div>
@@ -254,10 +253,11 @@
                           </div>
                         </label>
                       <% } %>
-                      <% paymentChannels.forEach((ch, idx) => {
+                      <% paymentChannels.filter((ch) => !(hasStaticQris && ['QRIS','QRIS_STATIC'].includes(String(ch.code || '').toUpperCase()))).forEach((ch, idx) => {
                         const code = String(ch.code || '').toUpperCase();
                         const name = String(ch.name || code);
                         const group = String(ch.group || '').toLowerCase();
+                        const feeKnown = !!(ch.total_fee && (ch.total_fee.flat != null || ch.total_fee.percent != null));
                         const fee = Number(ch.total_fee?.flat || 0);
                         const feePercent = Number(ch.total_fee?.percent || 0);
                         const iconUrl = String(ch.icon_url || '');
@@ -321,8 +321,8 @@
                                       <%= feePercent > 0 ? ' + ' : '+' %>Rp <%= fee.toLocaleString('id-ID') %>
                                     <% } %>
                                   </span>
-                                <% } else { %>
-                                  <span class="p-chip">Gratis</span>
+                                <% } else if (feeKnown) { %>
+                                  <span class="p-chip">Tanpa biaya tambahan</span>
                                 <% } %>
                                 <% if (ch.active === false) { %>
                                   <span class="p-chip" style="background: rgba(248, 81, 73, .12); color:#fca5a5">Nonaktif</span>
