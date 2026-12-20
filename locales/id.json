@@ -5,8 +5,8 @@
     "login": "Login",
     "search": "Cari",
     "filter": "Filter",
-    "reset": "Reset",
-    "refresh": "Refresh",
+    "reset": "Atur Ulang",
+    "refresh": "Muat Ulang",
     "loading": "Memuat data...",
     "loading_short": "Memuat...",
     "all_status": "Semua Status",
@@ -21,19 +21,19 @@
     "cancel": "Batal",
     "back_to": "Kembali ke",
     "portal": "Portal",
-    "edit": "Edit",
+    "edit": "Ubah",
     "delete": "Hapus",
     "save": "Simpan",
     "add": "Tambah",
     "actions": "Aksi",
     "copy_link": "Salin Link",
-    "logout": "Logout",
+    "logout": "Keluar",
     "language": "Bahasa"
   },
   "admin": {
-    "panel": "Admin Panel",
+    "panel": "Panel Admin",
     "login": {
-      "subtitle": "Administrator Portal",
+      "subtitle": "Portal Administrator",
       "username": "Username",
       "password": "Password",
       "sign_in": "Masuk Sekarang",
@@ -44,7 +44,7 @@
       "cashier": "Kasir"
     },
     "dashboard": {
-      "live_update": "Live Update",
+      "live_update": "Pembaruan Langsung",
       "portal_link": "Link Portal Pelanggan",
       "monitoring_onu": "Monitoring ONU",
       "onu_status_title": "Status ONU",
@@ -54,7 +54,7 @@
       "active_now": "Aktif saat ini",
       "offline": "Offline",
       "no_response": "Tidak merespons",
-      "warning": "Warning",
+      "warning": "Peringatan",
       "needs_attention": "Perlu perhatian",
       "billing_summary_month": "Ringkasan Billing Periode Ini",
       "revenue_month": "Pendapatan Periode Ini",
@@ -72,11 +72,11 @@
       "qa_create_invoice": "Buat Tagihan",
       "qa_reports": "Laporan",
       "qa_monitor_onu": "Monitor ONU",
-      "qa_bulk": "Bulk Config",
+      "qa_bulk": "Konfigurasi Massal",
       "latest_offline": "ONU Offline Terbaru",
       "uptime": "Uptime",
       "search_placeholder": "Cari tag, SN, atau username pppoe...",
-      "realtime": "Realtime Monitoring",
+      "realtime": "Pemantauan Real-Time",
       "onu_device_list": "Daftar Perangkat ONU",
       "loading_onu": "Memuat data ONU...",
       "loading_devices": "Memuat perangkat...",
@@ -95,7 +95,7 @@
       "new_password": "Password Baru",
       "new_password_placeholder": "Minimal 8 karakter",
       "devices_suffix": "perangkat",
-      "update_prefix": "Update:",
+      "update_prefix": "Pembaruan:",
       "all_onu_online": "Semua ONU online!",
       "never": "Tidak pernah",
       "seconds_ago": "detik lalu",
@@ -106,8 +106,8 @@
       "reboot_sent": "Reboot terkirim",
       "load_failed": "Gagal memuat data",
       "no_devices_found": "Tidak ada perangkat ditemukan",
-      "onu_device_fallback": "ONU Device",
-      "no_ip": "No IP",
+      "onu_device_fallback": "Perangkat ONU",
+      "no_ip": "Tanpa IP",
       "connected_suffix": "dev tersambung",
       "edit_password": "Ubah Password",
       "reboot": "Reboot",
@@ -126,25 +126,25 @@
         "tag": "Tag",
         "status": "Status",
         "ssid": "SSID",
-        "serial": "Serial",
+        "serial": "Nomor Seri",
         "model": "Model",
-        "software": "SW Version",
-        "pppoe_user": "PPPoE User",
+        "software": "Versi Perangkat Lunak",
+        "pppoe_user": "Pengguna PPPoE",
         "ip": "IP",
         "rx_power": "RX Power",
         "uptime": "Uptime",
-        "last_inform": "Last Inform",
+        "last_inform": "Inform Terakhir",
         "user_conn": "User Conn."
       }
     },
     "mikrotik": {
-      "default_router": "-- Default Router --",
+      "default_router": "-- Router Bawaan --",
       "backup_rsc": "Backup RSC",
       "search_placeholder": "Cari...",
       "stats": {
         "pppoe_online": "PPPoE Online",
         "hotspot_online": "Hotspot Online",
-        "total_secrets": "Total Secrets",
+        "total_secrets": "Total Secret",
         "total_hotspot": "Total Hotspot"
       },
       "nav": {
@@ -173,7 +173,7 @@
         "payroll": "Gaji Karyawan",
         "cashier_attendance": "Absensi Saya",
         "collectors": "Kolektor",
-        "backup": "Backup & Recovery",
+        "backup": "Backup & Pemulihan",
         "monitoring": "Monitoring Sistem",
         "audit_logs": "Log Aktivitas"
       },
@@ -187,9 +187,9 @@
       },
       "tabs": {
         "pppoe_secrets": "PPPoE Secrets",
-        "hotspot_users": "Hotspot Users",
-        "pppoe_profiles": "PPPoE Profiles",
-        "hotspot_profiles": "Hotspot Profiles"
+        "hotspot_users": "Pengguna Hotspot",
+        "pppoe_profiles": "Profil PPPoE",
+        "hotspot_profiles": "Profil Hotspot"
       },
       "pppoe": {
         "title": "Daftar PPPoE Secrets"
@@ -207,15 +207,15 @@
       },
       "actions": {
         "add_secret": "Tambah Secret",
-        "edit_secret": "Edit Secret",
+        "edit_secret": "Ubah Secret",
         "add_user": "Tambah User",
         "add_profile": "Tambah Profile",
         "add_hotspot_user": "Tambah User Hotspot",
         "edit_hotspot_user": "Edit User Hotspot",
         "add_pppoe_profile": "Tambah PPPoE Profile",
-        "edit_pppoe_profile": "Edit PPPoE Profile",
+        "edit_pppoe_profile": "Ubah Profil PPPoE",
         "add_hotspot_profile": "Tambah Hotspot Profile",
-        "edit_hotspot_profile": "Edit Hotspot Profile"
+        "edit_hotspot_profile": "Ubah Profil Hotspot"
       },
       "confirm": {
         "delete_secret": "Hapus secret ini?",
@@ -234,11 +234,11 @@
       "status": {
         "online": "Online",
         "offline": "Offline",
-        "disabled": "Disabled"
+        "disabled": "Nonaktif"
       }
     },
     "vouchers": {
-      "default_router": "-- Default Router --",
+      "default_router": "-- Router Bawaan --",
       "stats": {
         "batches": "Batch",
         "vouchers": "Voucher",
@@ -247,18 +247,18 @@
       },
       "create": {
         "title": "Buat Voucher Batch",
-        "profile": "Hotspot User Profile",
+        "profile": "Profil Pengguna Hotspot",
         "qty": "Jumlah",
         "price": "Harga (Rp)",
         "mode": "Mode",
-        "mode_voucher": "Voucher (User=Pass)",
+        "mode_voucher": "Voucher (Pengguna=Sandi)",
         "mode_member": "Member (User & Pass Beda)",
         "charset": "Karakter",
         "charset_numbers": "Hanya Angka",
         "charset_letters": "Hanya Huruf (Kecil)",
         "charset_mixed": "Huruf & Angka",
         "length": "Panjang",
-        "prefix": "Prefix",
+        "prefix": "Awalan",
         "create_btn": "Buat",
         "hint_default": "Durasi diambil dari metadata profile. Harga bisa diisi manual (kalau kosong akan pakai dari profile)."
       },
@@ -275,11 +275,11 @@
         "code": "Kode",
         "password": "Password",
         "used_at": "Terpakai",
-        "last_seen": "Last Seen"
+        "last_seen": "Terakhir Terlihat"
       },
       "actions": {
-        "sync": "Sync",
-        "print": "Print",
+        "sync": "Sinkronkan",
+        "print": "Cetak",
         "csv": "CSV"
       },
       "js": {
@@ -294,13 +294,13 @@
         "batch_created_prefix": "Batch",
         "batch_created_suffix": "dibuat. Sistem sedang membuat voucher di MikroTik.",
         "no_batches": "Belum ada batch voucher.",
-        "default_router": "Default",
+        "default_router": "Bawaan",
         "detail_failed": "Gagal mengambil detail",
         "detail_title_prefix": "Detail Batch",
         "no_vouchers": "Tidak ada voucher.",
         "sync_failed": "Gagal sync",
         "sync_done_prefix": "Sync selesai. Used baru:",
-        "sync_done_middle": "Missing:",
+        "sync_done_middle": "Tidak ada:",
         "delete_creating_warn": "Batch sedang diproses. Tunggu sampai statusnya selesai, lalu coba hapus lagi.",
         "delete_confirm_prefix": "Hapus Batch",
         "delete_confirm_line1": "- Data voucher batch ini akan dihapus dari sistem.",
@@ -339,8 +339,8 @@
       "actions": {
         "test": "Test Koneksi",
         "save": "Simpan Router",
-        "edit_title": "Edit Router",
-        "update": "Update Router"
+        "edit_title": "Ubah Router",
+        "update": "Perbarui Router"
       },
       "confirm": {
         "delete": "Hapus router ini?",
@@ -371,7 +371,7 @@
         "status": "Status"
       },
       "actions": {
-        "update_status": "Update Status",
+        "update_status": "Ubah Status",
         "save_changes": "Simpan Perubahan"
       },
       "confirm": {
@@ -393,7 +393,7 @@
       "connected_title": "WhatsApp Terhubung",
       "connected_as": "Terhubung sebagai:",
       "last_updated": "Terakhir diperbarui:",
-      "refresh_status": "Refresh Status",
+      "refresh_status": "Muat Ulang Status",
       "reset_session": "Hapus Sesi / Reset",
       "test_notification": "Kirim Test Notif",
       "confirm_test": "Kirim test notifikasi WhatsApp ke admin sekarang?",
@@ -402,7 +402,7 @@
       "desc_qr": "Sesi tidak ditemukan atau kedaluwarsa.",
       "disconnected_prefix": "Terputus",
       "desc_off": "Bot WhatsApp sedang offline atau sedang mencoba menghubungkan ulang.",
-      "device_fallback": "Device",
+      "device_fallback": "Perangkat",
       "wait_qr_lib": "Menunggu library QR Code...",
       "qr_fail": "Gagal memproses QR Code. Silakan cek konsol browser."
     },
@@ -531,20 +531,20 @@
       "manage_title": "Manajemen Pelanggan",
       "list": "Daftar Pelanggan",
       "add": "Tambah Pelanggan",
-      "export_excel": "Export Excel",
-      "import_excel": "Import Excel",
+      "export_excel": "Ekspor Excel",
+      "import_excel": "Impor Excel",
       "search_placeholder": "Cari nama, telepon, tag...",
       "empty": "Belum ada pelanggan",
       "stats": {
         "total": "Total",
         "active": "Aktif",
-        "suspended": "Disuspend",
+        "suspended": "Diisolir",
         "inactive": "Pendaftar Baru (Nonaktif)"
       },
       "filter": {
         "all_status": "Semua Status",
         "active": "Aktif",
-        "suspended": "Suspend",
+        "suspended": "Isolir",
         "inactive": "Pendaftar Baru / Nonaktif"
       },
       "table": {
@@ -558,7 +558,7 @@
       },
       "auto_isolate": {
         "label": "Auto Isolir",
-        "off": "OFF",
+        "off": "NONAKTIF",
         "date_prefix": "Tgl "
       },
       "unpaid_suffix": "tagihan",
@@ -571,7 +571,7 @@
       "generate_invoice_title": "Generate Tagihan (Pelanggan)",
       "generate_invoice_hint": "Tagihan hanya dibuat untuk pelanggan yang dipilih. Jika sudah ada, tidak akan dibuat ulang.",
       "generate_invoice_customer": "Pelanggan",
-      "generate_invoice_btn": "Generate",
+      "generate_invoice_btn": "Buat Tagihan",
       "pay_invoice_title": "Bayar Tagihan (Pelanggan)",
       "pay_invoice_hint": "Untuk pembayaran di muka: pilih periode. Jika tagihan belum ada, sistem akan membuat tagihan lalu langsung menandai Lunas.",
       "pay_invoice_customer": "Pelanggan",
@@ -605,7 +605,7 @@
       },
       "modal": {
         "add_title": "Tambah Agent Baru",
-        "edit_title": "Edit Agent"
+        "edit_title": "Ubah Agen"
       },
       "form": {
         "name": "Nama",
@@ -629,7 +629,7 @@
         "agent": "Agent",
         "add_update": "Tambah / Update Harga",
         "router": "Router",
-        "default_router": "(Default)",
+        "default_router": "(Bawaan)",
         "profile": "Profile Hotspot",
         "choose_profile": "Pilih profile",
         "validity": "Validitas",
@@ -641,7 +641,7 @@
         "active_list": "Harga Aktif",
         "table": {
           "router": "Router",
-          "profile": "Profile",
+          "profile": "Profil",
           "validity": "Validitas",
           "buy": "Beli",
           "sell": "Jual",
@@ -669,7 +669,7 @@
         "topup": "TOPUP",
         "invoice": "TAGIHAN",
         "voucher": "VOUCHER",
-        "adjust": "ADJUST"
+        "adjust": "PENYESUAIAN"
       },
       "table": {
         "time": "Waktu",
@@ -678,7 +678,7 @@
         "detail": "Detail",
         "deduct": "Potong Saldo",
         "sell": "Harga Jual",
-        "fee": "Fee/Profit",
+        "fee": "Komisi/Keuntungan",
         "balance_after": "Saldo Akhir"
       }
     },
@@ -744,7 +744,7 @@
       "add": "Tambah OLT",
       "select_label": "Pilih Perangkat OLT:",
       "no_data": "Tidak ada data OLT",
-      "refresh_data": "Refresh Data",
+      "refresh_data": "Muat Ulang Data",
       "loading": "Mengambil Data OLT...",
       "onu_list_title": "Daftar Perangkat ONU Terdaftar",
       "search_placeholder": "Cari ID / SN...",
@@ -754,7 +754,7 @@
       "confirm_reboot": "Yakin ingin reboot ONU ini?",
       "reboot_sent": "Perintah reboot berhasil dikirim.",
       "failed_prefix": "Gagal",
-      "error_prefix": "Error",
+      "error_prefix": "Galat",
       "status": {
         "online": "Online",
         "offline": "Offline"
@@ -776,7 +776,7 @@
       "table": {
         "no": "No",
         "id": "ID",
-        "serial": "Serial Number",
+        "serial": "Nomor Seri",
         "status": "Status",
         "tx": "TxPower",
         "rx": "RxPower",
@@ -787,7 +787,7 @@
         "table": {
           "name": "Nama OLT",
           "host": "Host / IP",
-          "brand": "Brand",
+          "brand": "Merek",
           "status": "Status",
           "actions": "Aksi"
         }
@@ -803,14 +803,14 @@
       "form": {
         "name": "Nama OLT",
         "name_placeholder": "Contoh: OLT Pusat",
-        "host": "IP Address / Host",
+        "host": "Alamat IP / Host",
         "snmp_port": "SNMP Port",
-        "brand": "Brand / Type",
+        "brand": "Merek / Tipe",
         "snmp_community": "SNMP Community",
-        "web_user_optional": "Login User (Optional)",
-        "web_password_optional": "Login Pass (Optional)",
-        "web_user": "Login User",
-        "web_password": "Login Pass",
+        "web_user_optional": "Pengguna Login Web (Opsional)",
+        "web_password_optional": "Password Login Web (Opsional)",
+        "web_user": "Pengguna Login Web",
+        "web_password": "Password Login Web",
         "description": "Deskripsi / Lokasi",
         "monitoring_status": "Status Monitoring"
       },
@@ -843,15 +843,15 @@
       },
       "edit_modal": {
         "title": "Edit Data ODP",
-        "update": "Update ODP"
+        "update": "Perbarui ODP"
       },
       "form": {
         "name": "Nama ODP",
         "name_placeholder": "Contoh: ODP-A-01",
         "pick_location": "Pilih Lokasi di Peta",
         "adjust_location": "Sesuaikan Lokasi di Peta",
-        "lat": "Latitude",
-        "lng": "Longitude",
+        "lat": "Lintang",
+        "lng": "Bujur",
         "tips": "*Tips: Geser marker atau klik pada peta untuk menentukan posisi presisi",
         "description": "Deskripsi"
       },
@@ -886,7 +886,7 @@
       "payment_title": "Pembayaran Tagihan Internet",
       "period": "Periode",
       "package": "Paket",
-      "package_fallback": "Internet Service",
+      "package_fallback": "Layanan Internet",
       "total_paid": "TOTAL BAYAR",
       "paid": "LUNAS",
       "manager": "Manajer",
@@ -908,7 +908,7 @@
       "list": "Daftar Paket",
       "add": "Tambah Paket",
       "edit": "Edit Paket",
-      "update": "Update",
+      "update": "Perbarui",
       "empty": "Belum ada paket. Tambah paket pertama!",
       "customers_suffix": "pelanggan",
       "table": {
@@ -1063,7 +1063,7 @@
       "device_status": "Status Perangkat",
       "current_ssid": "SSID Saat Ini",
       "software_version": "Versi Software",
-      "last_inform": "Last Inform",
+      "last_inform": "Inform Terakhir",
       "rx_power": "RX Power",
       "pppoe_ip": "PPPoE IP",
       "pppoe_username": "PPPoE Username",
@@ -1114,10 +1114,10 @@
     },
     "devices": {
       "title": "Perangkat Terhubung",
-      "hostname": "Hostname",
+      "hostname": "Nama Host",
       "ip": "IP",
       "mac": "MAC",
-      "interface": "Interface",
+      "interface": "Antarmuka",
       "status": "Status",
       "online": "Online",
       "offline": "Offline",
@@ -1215,10 +1215,10 @@
         "title": "Hubungi Kami",
         "subtitle": "Kami siap membantu setiap kendala internet Anda.",
         "p1": "Tim support kami tersedia untuk melayani pertanyaan teknis, bantuan pembayaran, atau informasi pemasangan baru.",
-        "whatsapp_title": "WhatsApp Support",
+        "whatsapp_title": "Bantuan WhatsApp",
         "whatsapp_fallback": "Hubungi WhatsApp Kami",
         "fast_response": "Respon Cepat",
-        "email_title": "Email Support",
+        "email_title": "Bantuan Email",
         "hours_title": "Jam Operasional",
         "address_title": "Alamat Kantor",
         "footer_tagline": "Kepuasan Pelanggan adalah Kebanggaan Kami"
@@ -1234,7 +1234,7 @@
     "username_placeholder": "Masukkan username",
     "password_placeholder": "Masukkan password",
     "sign_in": "Masuk",
-    "logout": "Logout",
+    "logout": "Keluar",
     "nav": {
       "home": "Beranda",
       "billing": "Tagihan",
@@ -1257,12 +1257,12 @@
     "amount": "Nominal",
     "package": "Paket",
     "validity": "Masa Aktif",
-    "user": "User",
-    "pass": "Pass",
+    "user": "Pengguna",
+    "pass": "Sandi",
     "price": "Harga",
-    "profit": "Profit",
+    "profit": "Keuntungan",
     "cut_balance": "Potong Saldo",
-    "fee": "Fee",
+    "fee": "Komisi",
     "whatsapp": "WhatsApp",
     "wa_sent": "Terkirim",
     "wa_not_sent": "Tidak terkirim",
@@ -1276,7 +1276,7 @@
     "note_optional": "Catatan (opsional)",
     "process_pay_prefix": "Proses Bayar",
     "sell_voucher": "Jual Voucher Hotspot",
-    "instant": "Instant",
+    "instant": "Instan",
     "no_voucher_profiles": "Belum ada profile voucher untuk agent ini. Minta admin mengatur harga & profile.",
     "buyer_phone_optional": "No WhatsApp pembeli (opsional)",
     "choose_voucher": "Pilih paket voucher",
