@@ -461,7 +461,7 @@
           </div>
           <div class="cust-row">
             <span class="label">No. Telepon</span>
-            <span class="val"><%= customer.phone %></span>
+            <span class="val"><%= String(customer.phone || '').replace(/\D/g, '').replace(/^(\d{4})\d+(\d{3})$/, '$1••••$2') %></span>
           </div>
           <% if (customer.package_name) { %>
             <div class="cust-row">
@@ -536,7 +536,7 @@
 
         <!-- WhatsApp CS -->
         <% if (adminPhone) { %>
-          <a href="https://wa.me/<%= adminPhone.replace(/\D/g, '') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20layanan%20saya%20terisolir%20(Nama:%20<%= encodeURIComponent(customer.name) %>).%20Mohon%20bantuannya." class="btn btn-wa" target="_blank">
+          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20layanan%20saya%20terisolir%20(Nama:%20<%= encodeURIComponent(customer.name) %>).%20Mohon%20bantuannya." class="btn btn-wa" target="_blank">
             <i class="bi bi-whatsapp"></i> Hubungi Admin via WhatsApp
           </a>
         <% } %>
@@ -573,7 +573,7 @@
         </div>
 
         <% if (adminPhone) { %>
-          <a href="https://wa.me/<%= adminPhone.replace(/\D/g, '') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan." class="btn btn-wa" target="_blank">
+          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan." class="btn btn-wa" target="_blank">
             <i class="bi bi-whatsapp"></i> Hubungi Customer Service
           </a>
         <% } %>

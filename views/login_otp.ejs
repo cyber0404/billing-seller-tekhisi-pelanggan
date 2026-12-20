@@ -96,7 +96,7 @@
                     <i class="bi bi-shield-lock-fill text-primary" style="font-size: 3rem;"></i>
                 </div>
                 <h2 class="fw-bold">Verifikasi OTP</h2>
-                <p class="text-secondary">Kode verifikasi telah dikirim ke nomor WhatsApp Anda: <br><strong>
+                <p style="color:#e2e8f0">Kode verifikasi telah dikirim ke nomor WhatsApp Anda: <br><strong>
                         <%= typeof maskedPhone !== 'undefined' && maskedPhone ? maskedPhone : phone %>
                     </strong></p>
                 <p class="small" style="color:#e2e8f0">Kode berlaku <strong id="otpCountdown">5:00</strong> menit.</p>
@@ -115,7 +115,7 @@
 
                     <form action="/customer/login-otp" method="POST">
                         <div class="mb-4">
-                            <label for="otp" class="form-label text-secondary small text-uppercase fw-bold">Masukkan 4
+                            <label for="otp" class="form-label small text-uppercase fw-bold" style="color:#e2e8f0">Masukkan 4
                                 Digit Kode OTP</label>
                             <input type="text" class="form-control otp-input" id="otp" name="otp" maxlength="4"
                                 pattern="[0-9]{4}" required autocomplete="one-time-code" inputmode="numeric" autofocus placeholder="0000" aria-describedby="otpHelp">
@@ -133,7 +133,7 @@
                         </button>
                     </form>
                     <div class="text-center">
-                        <a href="/customer/login" class="text-secondary text-decoration-none small d-inline-flex align-items-center" style="min-height:44px">
+                        <a href="/customer/login" class="text-decoration-none small d-inline-flex align-items-center" style="color:#cbd5e1;min-height:44px">
                             <i class="bi bi-arrow-left me-1"></i> Kembali ke Login
                         </a>
                     </div>

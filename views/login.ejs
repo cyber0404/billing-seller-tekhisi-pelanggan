@@ -385,7 +385,7 @@
 
               <div class="remember-row">
                 <label for="rememberLoginId">
-                  <input type="checkbox" id="rememberLoginId" checked> Ingat ID di perangkat ini
+                  <input type="checkbox" id="rememberLoginId"> Ingat ID tersamar di perangkat ini
                 </label>
                 <button type="button" id="forgetLoginId" class="btn-forget-id" hidden>Hapus ID tersimpan</button>
               </div>
@@ -446,12 +446,12 @@
           <a href="/customer/register" class="btn btn-brand"><i class="bi bi-person-plus-fill"></i> Daftar Pasang Baru</a>
           <a href="/customer/check-billing" class="btn btn-ghost"><i class="bi bi-receipt"></i> Cek Tagihan Saya</a>
         </div>
+        <% const portalStats = [1,2,3,4].map((n) => ({ val: String(settings['portal_stat_' + n + '_val'] || '').trim(), label: String(settings['portal_stat_' + n + '_label'] || '').trim() })).filter((x) => x.val); %>
+        <% if (portalStats.length) { %>
         <div class="stats">
-          <div class="stat"><b><%= settings.portal_stat_1_val || '100%' %></b><span><%= settings.portal_stat_1_label || 'Fiber Optic' %></span></div>
-          <div class="stat"><b><%= settings.portal_stat_2_val || 'No FUP' %></b><span><%= settings.portal_stat_2_label || 'Bebas Kuota' %></span></div>
-          <div class="stat"><b><%= settings.portal_stat_3_val || '99.9%' %></b><span><%= settings.portal_stat_3_label || 'Uptime SLA' %></span></div>
-          <div class="stat"><b><%= settings.portal_stat_4_val || 'Setiap Hari' %></b><span><%= settings.portal_stat_4_label || 'Bantuan CS' %></span></div>
+          <% portalStats.forEach((x) => { %><div class="stat"><b><%= x.val %></b><span><%= x.label %></span></div><% }) %>
         </div>
+        <% } %>
       </div>
 
     </div>
@@ -487,17 +487,17 @@
                 <div class="pkg-pop"><i class="bi bi-star-fill"></i> Terpopuler</div>
               <% } %>
               <span class="pkg-speed"><i class="bi bi-speedometer2"></i>
-                <% if (Number(p.speed_down||0) > 0) { %><%= (Number(p.speed_down||0) >= 1000) ? Math.round(Number(p.speed_down||0)/1000) + ' Mbps' : Number(p.speed_down||0) + ' Kbps' %>
+                <% if (Number(p.speed_down||0) > 0) { %><%= (Number(p.speed_down||0) >= 1000) ? String(Number(p.speed_down||0)/1000).replace(/\.0$/, '') + ' Mbps' : Number(p.speed_down||0) + ' Kbps' %>
                 <% } else { %>Speed High-Speed<% } %>
               </span>
               <h3 class="pkg-name"><%= p.name %></h3>
               <div class="pkg-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></div>
-              <div class="pkg-period">per bulan (sudah termasuk PPN)</div>
+              <div class="pkg-period">per bulan<%= (p.use_ppn || settings.portal_price_includes_tax) ? ' (sudah termasuk PPN)' : '' %></div>
               <ul class="pkg-feats">
                 <li><i class="bi bi-check-circle-fill"></i> Unlimited Bandwidth tanpa FUP</li>
-                <li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li>
+                <% if (settings.portal_dedicated_fiber) { %><li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li><% } %>
                 <li><i class="bi bi-check-circle-fill"></i> Latency Rendah &amp; Stabil</li>
-                <li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li>
+                <% if (settings.portal_free_modem) { %><li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li><% } %>
                 <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi Responsif</li>
                 <% if (p.description) { %>
                   <li><i class="bi bi-info-circle-fill"></i> <%= p.description %></li>
@@ -630,11 +630,13 @@
             <p><a href="mailto:<%= settings.company_email %>" style="font-weight:800"><%= settings.company_email %></a></p>
           </div>
         <% } %>
+        <% if (settings.portal_stat_3_val) { %>
         <div class="info-card">
           <i class="bi bi-shield-check big"></i>
           <h3>Jaminan Layanan</h3>
-          <p>SLA <%= settings.portal_stat_3_val || '99.9%' %> Uptime Redundant Server Connection</p>
+          <p>SLA <%= settings.portal_stat_3_val %> <%= settings.portal_stat_3_label || '' %></p>
         </div>
+        <% } %>
       </div>
 
       <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
@@ -831,9 +833,14 @@
         deferredPwaPrompt = null;
       });
     }
+    function isIosDevice() {
+      return /iphone|ipad|ipod/i.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
     function maybeShowPwaBanner() {
       var banner = document.getElementById('pwa-install-banner');
-      if (!banner || !deferredPwaPrompt || document.body.classList.contains('keyboard-open')) return;
+      var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+      if (!banner || standalone || (!deferredPwaPrompt && !isIosDevice()) || document.body.classList.contains('keyboard-open')) return;
       var visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0');
       var dismissedUntil = Number(localStorage.getItem('gobesnet_pwa_dismissed_until') || '0');
       if (visits >= 2 && Date.now() > dismissedUntil) banner.style.display = 'block';
@@ -855,6 +862,8 @@
         navigator.serviceWorker.register('/sw.js', { scope: '/customer/' }).catch(function () {});
       }, 1500);
     }
+    // iOS tidak mengirim beforeinstallprompt: tampilkan banner dari kunjungan kedua.
+    setTimeout(maybeShowPwaBanner, 1600);
 
     // Login HP utama: ingat ID tersamar, normalisasi, keyboard dinamis, anti dobel submit
     (function initCustomerLogin() {
@@ -871,10 +880,12 @@
       var saved = '';
       try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
       if (saved) {
-        input.value = saved;
+        // Hanya bentuk tersamar yang disimpan; data lama utuh langsung ditimpa.
+        var maskedSaved = saved.indexOf('•') >= 0 ? saved : mask(saved);
+        try { localStorage.setItem(KEY, maskedSaved); } catch (e) {}
         forget.hidden = false;
         hint.hidden = false;
-        hint.textContent = 'ID tersimpan: ' + mask(saved);
+        hint.textContent = 'ID tersimpan: ' + maskedSaved + ' (ketik ulang ID lengkap untuk masuk)';
       }
       forget.addEventListener('click', function () {
         try { localStorage.removeItem(KEY); } catch (e) {}
@@ -894,9 +905,13 @@
       });
       syncKeyboard();
       form.addEventListener('submit', function (event) {
-        var value = input.value.trim().replace(/[\s.()/-]+/g, '');
-        if (/^\+62\d+$/.test(value)) value = '0' + value.slice(3);
-        else if (/^62\d{8,}$/.test(value)) value = '0' + value.slice(2);
+        var raw = input.value.trim();
+        var value = raw;
+        if (/^\+?[\d\s.()/-]+$/.test(raw) && raw.replace(/\D/g, '').length >= 9) {
+          value = raw.replace(/[\s.()-]+/g, '');
+          if (/^\+62\d+$/.test(value)) value = '0' + value.slice(3);
+          else if (/^62\d{8,}$/.test(value)) value = '0' + value.slice(2);
+        }
         input.value = value;
         if (!value || value.length < 3) {
           event.preventDefault();
@@ -906,7 +921,7 @@
           return;
         }
         try {
-          if (remember.checked) localStorage.setItem(KEY, value);
+          if (remember.checked) localStorage.setItem(KEY, mask(value));
           else localStorage.removeItem(KEY);
         } catch (e) {}
         submit.disabled = true;
