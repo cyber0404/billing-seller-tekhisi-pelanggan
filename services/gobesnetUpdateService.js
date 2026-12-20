@@ -109,6 +109,45 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+// GitHub (upload web dari Windows / git autocrlf) bisa menyimpan file teks
+// dengan CRLF sedangkan manifest dihitung dari file LF, atau sebaliknya.
+// Isinya sama, tetapi ukuran + sha256 beda -> update gagal "ukuran tidak
+// cocok" (terbukti views/dashboard.ejs). Untuk file teks, perbedaan akhir
+// baris saja diterima dan yang dipasang selalu versi LF.
+const TEXT_EXT = /\.(js|mjs|cjs|ejs|css|json|webmanifest|sh|md|txt|svg|html?)$/i;
+function isTextPath(rel) { return TEXT_EXT.test(String(rel || '')); }
+function normalizeLineEndings(buf) {
+  return Buffer.from(buf.toString('utf8').replace(/\r\n?/g, '\n'), 'utf8');
+}
+function expandLineEndings(buf) {
+  return Buffer.from(normalizeLineEndings(buf).toString('utf8').replace(/\n/g, '\r\n'), 'utf8');
+}
+// Kembalikan buffer yang akan dipasang, atau lempar error rinci.
+function verifyDownloaded(entry, buf) {
+  const size = Number(entry.size);
+  if (buf.length === size && sha256(buf) === entry.sha256) return { buf, normalized: false };
+  if (isTextPath(entry.path)) {
+    const lf = normalizeLineEndings(buf);
+    if (lf.length === size && sha256(lf) === entry.sha256) return { buf: lf, normalized: true };
+    // Manifest terhitung dari file CRLF, GitHub menyajikan LF: isi sama,
+    // pasang versi LF yang bersih.
+    const crlf = expandLineEndings(buf);
+    if (crlf.length === size && sha256(crlf) === entry.sha256) return { buf: lf, normalized: true };
+  }
+  throw new Error('Ukuran/hash tidak cocok: ' + entry.path +
+    ' (GitHub ' + buf.length + ' byte sha256 ' + sha256(buf).slice(0, 12) +
+    '…, manifest ' + size + ' byte sha256 ' + String(entry.sha256).slice(0, 12) +
+    '…). File di GitHub belum sama dengan manifest: upload ulang file ini, manifest paling akhir.');
+}
+function localMatchesManifest(root, entry) {
+  let buf;
+  try { buf = fs.readFileSync(safeJoin(root, entry.path)); } catch (_) { return false; }
+  if (sha256(buf) === entry.sha256) return true;
+  if (!isTextPath(entry.path)) return false;
+  return sha256(normalizeLineEndings(buf)) === entry.sha256 ||
+    sha256(expandLineEndings(buf)) === entry.sha256;
+}
+
 function safeJoin(root, rel) {
   const target = path.resolve(root, rel);
   if (target !== root && !target.startsWith(root + path.sep)) {
@@ -190,14 +229,6 @@ function readLocalManifest(root) {
   }
 }
 
-function localFileHash(root, rel) {
-  try {
-    return sha256(fs.readFileSync(safeJoin(root, rel)));
-  } catch (_) {
-    return null;
-  }
-}
-
 const FALLBACK_RAW_BASES = [
   DEFAULT_RAW_BASE,
   'https://github.com/cyber0404/billing-seller-tekhisi-pelanggan/raw/main',
@@ -239,7 +270,7 @@ async function checkForUpdate(opts = {}) {
   const changed = [];
   for (const entry of remote.files) {
     if (entry.path === MANIFEST_NAME) continue;
-    if (localFileHash(root, entry.path) !== entry.sha256) changed.push(entry.path);
+    if (!localMatchesManifest(root, entry)) changed.push(entry.path);
   }
   return {
     ok: true,
@@ -362,13 +393,15 @@ async function runUpdate(opts = {}) {
       const buf = entry.path === MANIFEST_NAME
         ? check.manifestBuffer
         : await fetchBuffer(check.rawBase + '/' + entry.path, opts.fetchImpl, opts.timeoutMs);
+      let installBuf = buf;
       if (entry.path !== MANIFEST_NAME) {
-        if (buf.length !== Number(entry.size)) throw new Error('Ukuran tidak cocok: ' + entry.path);
-        if (sha256(buf) !== entry.sha256) throw new Error('sha256 tidak cocok: ' + entry.path);
+        const verified = verifyDownloaded(entry, buf);
+        installBuf = verified.buf;
+        if (verified.normalized) log.push('Akhir baris dinormalkan ke LF: ' + entry.path);
       }
       const staged = safeJoin(stagingDir, entry.path);
       fs.mkdirSync(path.dirname(staged), { recursive: true });
-      fs.writeFileSync(staged, buf);
+      fs.writeFileSync(staged, installBuf);
       syntaxCheck(staged);
       log.push('Terunduh + lolos cek: ' + entry.path);
     }
@@ -450,5 +483,9 @@ module.exports = {
   runUpdate,
   getLastResult,
   restoreFromBackup,
-  sha256
+  sha256,
+  isTextPath,
+  normalizeLineEndings,
+  verifyDownloaded,
+  localMatchesManifest
 };
