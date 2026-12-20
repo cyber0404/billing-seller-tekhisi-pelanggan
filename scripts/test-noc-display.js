@@ -1,0 +1,446 @@
+'use strict';
+/**
+ * Uji fixture NOC display (services/nocService.js + mikrotik_display.ejs).
+ * MikroTik PPPoE & Voucher, ACS, dan DB di-stub: tidak menyentuh server
+ * live, pembayaran, atau manifest update.
+ * Jalankan: node scripts/test-noc-display.js
+ */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+const vm = require('vm');
+
+const root = path.resolve(__dirname, '..');
+let checks = 0;
+const eq = (actual, expected, msg) => {
+  checks++; assert.strictEqual(actual, expected, `${msg}: ${actual} !== ${expected}`);
+};
+const ok = (cond, msg) => { checks++; assert.ok(cond, msg); };
+
+// ─── Fixture state (diubah antar skenario) ──────────────────────────────────
+let settings = {};
+let axiosBehavior = async () => ({ data: [] });
+let acsDeviceRows = [];
+let extraAcsServers = [];
+let counters = { wanRx: 1_000_000, wanTx: 500_000, ppp1Tx: 200_000, ppp1Rx: 50_000, hsTx: 300_000, hsRx: 60_000 };
+
+const dbStub = {
+  prepare(sql) {
+    const q = String(sql);
+    return {
+      all() {
+        if (q.includes('voucher_batches') || q.includes('FROM vouchers') ||
+            q.includes('voucher_packages') || q.includes("connection_type = 'hotspot'")) {
+          return [{ router_id: 2 }];
+        }
+        if (q.includes('pppoe_username')) return [{ router_id: 1 }];
+        if (q.includes('GROUP BY status')) {
+          return [{ status: 'active', c: 10 }, { status: 'suspended', c: 2 }];
+        }
+        if (q.includes('FROM acs_devices')) return acsDeviceRows;
+        if (q.includes('FROM genieacs_servers')) return extraAcsServers;
+        return [];
+      },
+      get() {
+        if (q.includes('audit_trail')) return { c: 3 };
+        return undefined;
+      },
+      run() { return { changes: 1 }; }
+    };
+  }
+};
+
+function pppoeFixture() {
+  return {
+    '/system/resource': [{
+      'board-name': 'RB5009', version: '7.15', 'cpu-load': '12',
+      'total-memory': '1073741824', 'free-memory': '536870912',
+      'total-hdd-space': '1073741824', 'free-hdd-space': '536870912',
+      uptime: '1w2d', 'cpu-count': '4', 'cpu-frequency': '1400'
+    }],
+    '/system/health': [
+      { name: 'voltage', value: '24.1', type: 'V' },
+      { name: 'cpu-temperature', value: '47', type: 'C' }
+    ],
+    '/interface': [
+      { name: 'ether1-ISP', type: 'ether', running: 'true', disabled: 'false',
+        'rx-byte': String(counters.wanRx), 'tx-byte': String(counters.wanTx),
+        'rx-packet': '1000', 'tx-packet': '900' },
+      { name: 'ether2-LAN', type: 'ether', running: 'true', disabled: 'false',
+        'rx-byte': '800000', 'tx-byte': '900000', 'rx-packet': '10', 'tx-packet': '10' },
+      { name: '<pppoe-user1>', type: 'pppoe-in', running: 'true', disabled: 'false',
+        'rx-byte': String(counters.ppp1Rx), 'tx-byte': String(counters.ppp1Tx) },
+      { name: '<pppoe-user2>', type: 'pppoe-in', running: 'true', disabled: 'false',
+        'rx-byte': '40000', 'tx-byte': '150000' },
+      { name: 'ether9', type: 'ether', running: 'false', disabled: 'false',
+        'rx-byte': '0', 'tx-byte': '0', 'rx-packet': '0', 'tx-packet': '0' }
+    ],
+    '/ip/route': [{
+      'dst-address': '0.0.0.0/0', 'immediate-gw': '203.0.113.1%ether1-ISP',
+      active: 'true', disabled: 'false', distance: '1'
+    }],
+    '/ppp/active': [
+      { name: 'user1', service: 'pppoe' },
+      { name: 'user2', service: 'pppoe' },
+      { name: 'user2', service: 'pppoe' },
+      { name: 'asing', service: 'pppoe' },
+      { name: 'vpn1', service: 'l2tp' }
+    ],
+    '/ppp/secret': [
+      { name: 'user1', service: 'pppoe', disabled: 'false' },
+      { name: 'user2', service: 'pppoe', disabled: 'false' },
+      { name: 'user3', service: 'pppoe', disabled: 'false' },
+      { name: 'user4', service: 'pppoe', disabled: 'true' }
+    ]
+  };
+}
+
+function voucherFixture() {
+  return {
+    '/system/resource': [{
+      'board-name': 'RB750', version: '6.49', 'cpu-load': '20',
+      'total-memory': '268435456', 'free-memory': '134217728',
+      'total-hdd-space': '16777216', 'free-hdd-space': '8388608',
+      uptime: '3d', 'cpu-count': '1', 'cpu-frequency': '880'
+    }],
+    '/system/health': [{ voltage: '23.9', temperature: '44' }],
+    '/interface': [
+      { name: 'ether1', type: 'ether', running: 'true', disabled: 'false',
+        comment: 'ke PPPoE', 'rx-byte': '700000', 'tx-byte': '650000' },
+      { name: 'bridge-hotspot', type: 'bridge', running: 'true', disabled: 'false',
+        comment: 'hotspot voucher', 'rx-byte': String(counters.hsRx), 'tx-byte': String(counters.hsTx) }
+    ],
+    '/ip/route': [],
+    '/ip/hotspot/active': [
+      { user: 'voc1' }, { user: 'voc1' }, { user: 'voc2' }
+    ],
+    '/ip/hotspot/user': [
+      { name: 'voc1', disabled: 'false' },
+      { name: 'voc2', disabled: 'false' },
+      { name: 'voc3', disabled: 'false' },
+      { name: 'voc4', disabled: 'true' }
+    ],
+    '/ip/hotspot': [{ name: 'hotspot1', interface: 'bridge-hotspot', disabled: 'false' }]
+  };
+}
+
+const mikrotikStub = {
+  getAllRouters() {
+    return [
+      { id: 1, name: 'Router PPPoE', host: '10.0.0.1', user: 'admin', password: 'rahasia-pppoe', is_active: 1 },
+      { id: 2, name: 'Router Voucher', host: '10.0.0.2', user: 'admin', password: 'rahasia-voucher', is_active: 1 }
+    ];
+  },
+  async getConnection(routerId) {
+    const fixture = String(routerId) === '2' ? voucherFixture() : pppoeFixture();
+    return {
+      api: {
+        async send(words) {
+          const menuPath = String(words[0]).replace(/\/print$/, '');
+          return fixture[menuPath] || [];
+        },
+        async close() {}
+      },
+      client: {
+        menu(menuPath) {
+          return { get: async () => fixture[menuPath] || [] };
+        }
+      }
+    };
+  }
+};
+
+const origLoad = Module._load;
+Module._load = function (request, ...args) {
+  if (request === 'axios') return { get: (...a) => axiosBehavior(...a) };
+  if (request.endsWith('config/database')) return dbStub;
+  if (request.endsWith('services/mikrotikService') || request === './mikrotikService') return mikrotikStub;
+  if (request.endsWith('config/settingsManager')) {
+    return { getSetting: (k, d) => (settings[k] !== undefined ? settings[k] : d), getSettings: () => settings };
+  }
+  if (request.endsWith('config/logger')) {
+    return { logger: { info() {}, warn() {}, error() {}, debug() {} } };
+  }
+  return origLoad.call(this, request, ...args);
+};
+
+function freshNocService() {
+  const svcPath = require.resolve(path.join(root, 'services/nocService.js'));
+  delete require.cache[svcPath];
+  return require(svcPath);
+}
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function main() {
+  // ─── Skenario utama: PPPoE + Voucher terpisah, ACS eksternal ────────────
+  const now = Date.now();
+  settings = {
+    mikrotik_host: '10.0.0.1', mikrotik_name: 'Router PPPoE',
+    use_builtin_acs: false, genieacs_url: 'http://acs.local:7557'
+  };
+  // Baris ACS bawaan basi: tidak boleh ikut dihitung saat builtin mati.
+  acsDeviceRows = [{
+    id: 'lama', serial_number: 'SN-LAMA', last_inform: new Date(now).toISOString(),
+    params: JSON.stringify({ RXPower: -30 })
+  }];
+  axiosBehavior = async () => ({
+    data: [
+      { _id: 'a', _lastInform: new Date(now - 60_000).toISOString(),
+        _deviceId: { _SerialNumber: 'SN-A' }, VirtualParameters: { RXPower: { _value: -28 } } },
+      { _id: 'b', _lastInform: new Date(now - 60_000).toISOString(),
+        _deviceId: { _SerialNumber: 'SN-B' }, VirtualParameters: { RXPower: { _value: -20 } } },
+      { _id: 'c', _lastInform: new Date(now - 60 * 60_000).toISOString(),
+        _deviceId: { _SerialNumber: 'SN-C' }, VirtualParameters: { RXPower: { _value: -29 } } },
+      { _id: 'd', _lastInform: new Date(now - 60_000).toISOString(),
+        _deviceId: { _SerialNumber: 'SN-D' }, VirtualParameters: {} }
+    ]
+  });
+
+  const noc = freshNocService();
+  const I = noc._internals;
+
+  const routers = noc.getNocRouters();
+  eq(routers.length, 2, 'router settings duplikat host tidak tampil dobel');
+  ok(routers.every(r => !('password' in r) && !('user' in r)), 'kredensial router tidak keluar dari getNocRouters');
+  eq(routers.find(r => r.id === 1).role, 'pppoe', 'peran router PPPoE');
+  eq(routers.find(r => r.id === 2).role, 'voucher', 'peran router Voucher');
+
+  // Peran: jangan pernah ambil PPPoE dari router voucher.
+  let roles = I.resolveRouterRoles(
+    [{ id: 2, name: 'Router Voucher', host: '10.0.0.2', is_active: 1 }], {}, 2, {});
+  eq(roles.pppoe, null, 'hanya voucher dikenal -> PPPoE belum terkonfigurasi');
+  eq(roles.voucher.id, 2, 'voucher tetap voucher');
+  roles = I.resolveRouterRoles(
+    [{ id: 9, name: 'PPPoE + Voucher', is_active: 1 }], {}, 9, {});
+  eq(roles.pppoe.id, 9, 'satu router dual-role PPPoE');
+  eq(roles.voucher.id, 9, 'satu router dual-role Voucher');
+  roles = I.resolveRouterRoles(
+    [{ id: 2, name: 'Router Voucher', host: '10.0.0.2', is_active: 1 }],
+    { mikrotik_host: '10.0.0.2' }, 'settings_json', {});
+  eq(roles.pppoe, null, 'host settings sama dengan voucher -> bukan PPPoE');
+
+  // Ringkasan klien.
+  const ppp = I.summarizePppoe(
+    { ok: true, data: [{ name: 'u1', service: 'pppoe' }, { name: 'u2', service: 'pppoe' }, { name: 'x', service: 'pppoe' }] },
+    { ok: true, data: [
+      { name: 'u1', service: 'pppoe', disabled: 'false' },
+      { name: 'u2', service: 'pppoe', disabled: 'false' },
+      { name: 'u3', service: 'pppoe', disabled: 'false' },
+      { name: 'u4', service: 'pppoe', disabled: 'true' }
+    ] }, {});
+  eq(ppp.active, 2, 'PPPoE aktif cocok secret');
+  eq(ppp.orphanActive, 1, 'PPPoE aktif tanpa secret terpisah');
+  eq(ppp.offline, 1, 'PPPoE offline dari secret aktif');
+  eq(ppp.activePercent, 66.7, 'persen PPPoE dari secret tidak nonaktif');
+  const hs = I.summarizeHotspot(
+    { ok: true, data: [{ user: 'v1' }, { user: 'v1' }, { user: 'v2' }] },
+    { ok: true, data: [
+      { name: 'v1', disabled: 'false' }, { name: 'v2', disabled: 'false' },
+      { name: 'v3', disabled: 'false' }, { name: 'v4', disabled: 'true' }
+    ] }, {});
+  eq(hs.activeSessions, 3, 'sesi voucher');
+  eq(hs.activeUsers, 2, 'user voucher online unik');
+  eq(hs.activePercent, 66.7, 'persen voucher dari user unik, bukan sesi');
+
+  // Deteksi WAN.
+  eq(I.detectWanInterface(
+    [{ 'dst-address': '0.0.0.0/0', 'immediate-gw': '1.1.1.1%ether2', active: 'false', distance: '1' },
+     { 'dst-address': '0.0.0.0/0', 'immediate-gw': '2.2.2.2%ether1-ISP', active: 'true', distance: '2' }],
+    [{ name: 'ether1-ISP' }, { name: 'ether2' }]),
+    'ether1-ISP', 'WAN dari default route aktif, bukan route mati');
+  eq(I.detectWanInterface([], [{ name: 'wanita-ether', running: 'true' }]),
+    null, 'kata wan di dalam kata lain bukan WAN');
+  eq(I.detectWanInterface(null, [{ name: 'ether1-ISP', running: 'true' }]),
+    null, 'query route gagal -> WAN belum teridentifikasi, bukan tebakan nama');
+  const bundleOk = (rx) => ({
+    routerId: 'fixture-router', connected: true,
+    results: {
+      interfaces: { ok: true, data: [{ name: 'ether1-ISP', type: 'ether', running: 'true', 'rx-byte': String(rx), 'tx-byte': '0' }] },
+      routes: { ok: true, data: [{ 'dst-address': '0.0.0.0/0', 'immediate-gw': '1.1.1.1%ether1-ISP', active: 'true' }] }
+    }
+  });
+  I.bundleInterfaces(bundleOk(1_000_000), 100_000);
+  I.bundleInterfaces({ routerId: 'fixture-router', connected: true,
+    results: { interfaces: { ok: false, data: null }, routes: { ok: false, data: null } } }, 102_000);
+  const afterFail = I.bundleInterfaces(bundleOk(2_000_000), 104_000);
+  eq(afterFail.formatted[0].rateKnown, true, 'query interface gagal sesaat tidak menghapus acuan rate');
+
+  // Rate interface: sampel pertama belum diketahui, lalu delta persis,
+  // poll bersamaan tidak merusak acuan, counter reset belum diketahui.
+  const prev = new Map();
+  const iface = (rx, tx, name = 'ether1-ISP') => [{
+    name, type: 'ether', running: 'true', disabled: 'false',
+    'rx-byte': String(rx), 'tx-byte': String(tx)
+  }];
+  let fmt = I.formatInterfaces(iface(1_000_000, 500_000), prev, 10_000, 'ether1-ISP');
+  eq(fmt[0].rateKnown, false, 'sampel pertama rate belum diketahui');
+  fmt = I.formatInterfaces(iface(2_000_000, 750_000), prev, 12_000, 'ether1-ISP');
+  eq(fmt[0].rateKnown, true, 'sampel kedua rate diketahui');
+  eq(fmt[0].rxSpeedBps, 4_000_000, 'RX bps dari delta counter 2 detik');
+  eq(fmt[0].txSpeedBps, 1_000_000, 'TX bps dari delta counter 2 detik');
+  fmt = I.formatInterfaces(iface(2_100_000, 760_000), prev, 12_100, 'ether1-ISP');
+  eq(fmt[0].rateKnown, true, 'poll bersamaan mempertahankan rate terakhir');
+  eq(fmt[0].rxSpeedBps, 4_000_000, 'poll bersamaan tidak mengarang rate baru');
+  fmt = I.formatInterfaces(iface(3_000_000, 1_000_000), prev, 14_000, 'ether1-ISP');
+  eq(fmt[0].rxSpeedBps, 4_000_000, 'acuan delta tetap sampel sebelum poll bersamaan');
+  fmt = I.formatInterfaces(iface(10, 10), prev, 16_000, 'ether1-ISP');
+  eq(fmt[0].rateKnown, false, 'counter reset rate belum diketahui');
+  I.formatInterfaces(iface(20, 20, 'ether2'), prev, 18_000, null);
+  ok(!prev.has('ether1-ISP'), 'acuan interface hilang dibuang');
+
+  // Traffic agregat: arah pelanggan + kelengkapan.
+  const dyn = [
+    { isDynamic: true, rxSpeedBps: 100, txSpeedBps: 400, rateKnown: true },
+    { isDynamic: true, rxSpeedBps: 50, txSpeedBps: 200, rateKnown: false }
+  ];
+  let tr = I.pppoeTraffic(dyn, 2);
+  eq(tr.rxBps, 600, 'download PPPoE = TX interface sesi');
+  eq(tr.txBps, 150, 'upload PPPoE = RX interface sesi');
+  eq(tr.rateKnown, false, 'sebagian sesi belum diketahui -> agregat belum diketahui');
+  tr = I.hotspotTraffic(
+    [{ name: 'bridge-hotspot', isDynamic: false, comment: '', rxSpeedBps: 80, txSpeedBps: 320, rateKnown: true }],
+    [{ interface: 'bridge-hotspot', disabled: 'false' }]);
+  eq(tr.rxBps, 320, 'download voucher = TX interface hotspot');
+  eq(tr.interface, 'bridge-hotspot', 'interface voucher dari server hotspot');
+
+  // ONT tally.
+  const tally = I.tallyOntDevices([
+    { rx: -28, lastInformMs: now - 60_000, online: true },
+    { rx: -29, lastInformMs: now - 3600_000, online: false },
+    { rx: null, lastInformMs: now - 60_000, online: true }
+  ], now);
+  eq(tally.critical, 1, 'kritis segar saja yang alarm');
+  eq(tally.staleCritical, 1, 'kritis basi terpisah');
+  eq(tally.rxUnknown, 1, 'RX belum terbaca dihitung');
+
+  // Payload saat layar memilih MikroTik Voucher: angka PPPoE/WAN tetap
+  // dari MikroTik PPPoE, voucher dari MikroTik Voucher.
+  const dataVoucher = await noc.getNocData(2);
+  eq(dataVoucher.clients.pppoe.routerName, 'Router PPPoE', 'PPPoE berlabel router PPPoE');
+  eq(dataVoucher.clients.pppoe.active, 2, 'PPPoE aktif dari router PPPoE walau layar di Voucher');
+  eq(dataVoucher.clients.pppoe.sessions, 4, 'sesi PPPoE tanpa l2tp');
+  eq(dataVoucher.clients.hotspot.routerName, 'Router Voucher', 'voucher berlabel router Voucher');
+  eq(dataVoucher.clients.hotspot.activeSessions, 3, 'sesi voucher dari router Voucher');
+  eq(dataVoucher.traffic.wanInterface, 'ether1-ISP', 'WAN dari MikroTik PPPoE');
+  eq(dataVoucher.traffic.wan.routerName, 'Router PPPoE', 'traffic WAN berlabel router PPPoE');
+  eq(dataVoucher.traffic.voucher.interface, 'bridge-hotspot', 'traffic voucher interface hotspot');
+  eq(dataVoucher.traffic.voucher.routerName, 'Router Voucher', 'traffic voucher berlabel router Voucher');
+  ok(dataVoucher.interfaces.some(i => i.name === 'bridge-hotspot'), 'matrix interface router terpilih (Voucher)');
+  ok(dataVoucher.pppoeInterfaces.some(i => i.name === '<pppoe-user1>'), 'interface sesi PPPoE tetap dari router PPPoE');
+  eq(dataVoucher.acs.configured, true, 'ACS eksternal terkonfigurasi');
+  eq(dataVoucher.acs.available, true, 'ACS eksternal tersedia');
+  eq(dataVoucher.acs.total, 4, 'baris ACS bawaan basi tidak ikut saat builtin mati');
+  eq(dataVoucher.acs.critical, 1, 'ACS kritis segar');
+  eq(dataVoucher.acs.staleCritical, 1, 'ACS kritis basi');
+  eq(dataVoucher.acs.rxUnknown, 1, 'ACS RX belum terbaca');
+  eq(dataVoucher.acs.servers[0].name, 'ACS Eksternal (NBI)', 'label ACS eksternal netral, bukan klaim GenieACS');
+  eq(dataVoucher.warning, null, 'tanpa peringatan saat semua sumber terbaca');
+
+  // Rate WAN nyata sesudah counter naik + cache 1 detik lewat.
+  counters = { ...counters, wanRx: counters.wanRx + 2_500_000, wanTx: counters.wanTx + 625_000,
+    ppp1Tx: counters.ppp1Tx + 100_000, hsTx: counters.hsTx + 50_000 };
+  await sleep(1150);
+  const dataPppoe = await noc.getNocData(1);
+  eq(dataPppoe.traffic.wan.rateKnown, true, 'rate WAN diketahui dari delta counter');
+  ok(dataPppoe.traffic.wan.rxMbps > 5, 'download WAN masuk akal dari fixture');
+  ok(dataPppoe.traffic.history.length >= 1 &&
+     dataPppoe.traffic.history.every(pt => pt.interface === 'ether1-ISP'),
+     'history grafik hanya WAN yang sama');
+  eq(dataPppoe.router.resourceAvailable, true, 'resource router terbaca');
+  eq(dataPppoe.router.temperature, 47, 'suhu RouterOS 7 terbaca');
+  eq(dataPppoe.router.voltage, 24.1, 'voltase RouterOS 7 terbaca');
+  const unused = dataPppoe.interfaces.find(i => i.name === 'ether9');
+  eq(unused.status, 'unused', 'port kosong tidak alarm');
+  eq(unused.alarm, false, 'port kosong tanpa alarm');
+
+  // ─── ACS bawaan aktif ────────────────────────────────────────────────────
+  settings = { mikrotik_host: '10.0.0.1', use_builtin_acs: true, genieacs_url: '' };
+  acsDeviceRows = [
+    { id: '1', serial_number: 'SN-1', last_inform: new Date(now - 60_000).toISOString(),
+      params: JSON.stringify({ RXPower: -21 }) },
+    { id: '2', serial_number: 'SN-2', last_inform: new Date(now - 3600_000).toISOString(),
+      params: JSON.stringify({ RXPower: -22 }) }
+  ];
+  const nocBuiltin = freshNocService();
+  const dataBuiltin = await nocBuiltin.getNocData(1);
+  eq(dataBuiltin.acs.servers[0].name, 'ACS Bawaan Billing', 'label ACS bawaan jujur');
+  eq(dataBuiltin.acs.total, 2, 'ACS bawaan dihitung saat aktif');
+  eq(dataBuiltin.acs.online, 1, 'online ACS bawaan dari last_inform segar');
+
+  // ─── ACS belum dikonfigurasi / tidak terjangkau ─────────────────────────
+  settings = { mikrotik_host: '10.0.0.1', use_builtin_acs: false, genieacs_url: '' };
+  acsDeviceRows = [];
+  const nocNoAcs = freshNocService();
+  const dataNoAcs = await nocNoAcs.getNocData(1);
+  eq(dataNoAcs.acs.configured, false, 'ACS belum dikonfigurasi ditandai');
+  eq(dataNoAcs.acs.available, false, 'ACS belum dikonfigurasi bukan 0 ONT sehat');
+  eq(dataNoAcs.acs.onlinePercent, null, 'persen ONT null saat ACS tidak ada');
+
+  settings = { mikrotik_host: '10.0.0.1', use_builtin_acs: false, genieacs_url: 'http://acs.local:7557' };
+  axiosBehavior = async () => { throw new Error('connect ECONNREFUSED 10.9.9.9:7557'); };
+  const nocDownAcs = freshNocService();
+  const dataDownAcs = await nocDownAcs.getNocData(1);
+  eq(dataDownAcs.acs.configured, true, 'ACS terkonfigurasi walau down');
+  eq(dataDownAcs.acs.available, false, 'ACS down ditandai tidak tersedia');
+  eq(dataDownAcs.acs.servers[0].error, 'tidak terjangkau', 'error ACS tanpa IP internal');
+  ok(String(dataDownAcs.warning || '').includes('ACS TR-069 belum terhubung'),
+    'peringatan ACS down tampil');
+
+  // ─── View + route (statis) ───────────────────────────────────────────────
+  const view = fs.readFileSync(path.join(root, 'views/admin/mikrotik_display.ejs'), 'utf8');
+  const adminPortal = fs.readFileSync(path.join(root, 'routes/adminPortal.js'), 'utf8');
+  const appCustomer = fs.readFileSync(path.join(root, 'app-customer.js'), 'utf8');
+  ok(!view.includes('__ALL__'), 'opsi Total Internet duplikat WAN dihapus');
+  ok(!view.includes('ether1-ISP'), 'nama WAN tidak di-hardcode di view');
+  ok(view.includes("addOption('__PPPOE__'") && view.includes("addOption('__VOUCHER__'"),
+    'grafik punya pilihan traffic PPPoE dan Voucher terpisah');
+  ok(view.includes('newSelectorKey !== selectorKey'), 'selector interface dibangun ulang per router');
+  ok(view.includes('escapeHtml(i.name)') && view.includes('escapeHtml(data.warning)'),
+    'nama interface/peringatan di-escape');
+  ok(view.includes('ACS TR-069 belum dikonfigurasi') && view.includes('Redaman belum terbaca'),
+    'label ACS jujur di view');
+  ok(!view.includes('>Fiber OK<') && !view.includes('100% Active'),
+    'placeholder sehat palsu dihapus');
+  ok(view.includes('nocApiUrl'), 'view memakai endpoint data sesuai route');
+  ok(adminPortal.includes("router.get('/mikrotik/display', requireAdminSession"),
+    'display admin wajib sesi');
+  ok(adminPortal.includes("'/api/mikrotik/monitoring-display-data', requireAdmin"),
+    'data NOC admin wajib auth');
+  ok(adminPortal.includes('rejectLockedNocAdmin') && appCustomer.includes('rejectLockedPremium'),
+    'gerbang premium NOC konsisten admin/publik');
+  ok(appCustomer.includes('redaman kritis <= -27 dBm'), 'tanda kritis redaman benar di konteks AI');
+  ok(!appCustomer.includes('redaman kritis >= -27dBm'), 'tanda kritis lama yang terbalik hilang');
+
+  // Sintaks JS view (tag EJS diganti nilai contoh) + compile EJS bila ada.
+  const scripts = [...view.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  ok(scripts.length >= 2, 'script view ditemukan');
+  for (const code of scripts) {
+    const cleaned = code.replace(/<%-[\s\S]*?%>/g, "'/api/noc/data'");
+    new vm.Script(cleaned); checks++;
+  }
+  let ejs = null;
+  try { ejs = require('ejs'); } catch (_) {
+    try { ejs = require(path.join(root, '..', '..', 'local-test', 'node_modules', 'ejs')); } catch (_) {}
+  }
+  if (ejs) {
+    const html = ejs.render(view, {
+      title: 'NOC', company: 'Gobes Net', lang: 'id',
+      routers: [{ id: 1, name: 'Router PPPoE', role: 'pppoe' }, { id: 2, name: 'Router Voucher', role: 'voucher' }],
+      settings: {}, isPublicNoc: false, nocApiUrl: '/admin/api/mikrotik/monitoring-display-data'
+    }, { filename: path.join(root, 'views/admin/mikrotik_display.ejs') });
+    ok(html.includes('/admin/api/mikrotik/monitoring-display-data'), 'render EJS memakai endpoint admin');
+    ok(html.includes('Router PPPoE') && html.includes('Router Voucher'), 'render EJS daftar router berlabel peran');
+  } else {
+    console.log('skip - ejs tidak tersedia untuk render view');
+  }
+
+  console.log(`OK test-noc-display: ${checks} checks`);
+  process.exit(0);
+}
+
+main().catch(err => {
+  console.error('FAIL test-noc-display:', err && err.stack || err);
+  process.exit(1);
+});

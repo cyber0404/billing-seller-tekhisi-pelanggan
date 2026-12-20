@@ -50,7 +50,7 @@ ok('dashboard XSS perangkat di-escape', dash.includes('escHtml(tagStr)') && dash
 ok('olts XSS tabel+rename data-attr', oltsView.includes('escHtml(onu.name') && oltsView.includes('btn-onu-rename') && !oltsView.includes("renameOnuPrompt('${"));
 ok('olts data aman tanpa rahasia', admin.includes('has_snmp_community') && !oltsView.includes('olt.web_password') && !oltsView.includes('olt.snmp_community'));
 ok('olts data-olts encode atribut aman', oltsView.includes('data-olts="<%= JSON.stringify(olts || []) %>"'));
-ok('password onu-provision tersamar di HTML', admin.includes("password: effective.password ? '••••••' : ''"));
+ok('password onu-provision tersamar di HTML', admin.includes("password: '', hasPassword: !!effective.password"));
 ok('community tidak bocor di error', !oltSvc.includes("Community string ('${community}')") && oltSvc.includes('maskSecret(data.error, community)'));
 ok('OLT cache umur+stale', oltSvc.includes('cached_at') && oltSvc.includes('cache_age_ms') && oltSvc.includes('stale: Boolean(stale)') && oltsView.includes('data-age'));
 ok('OLT mutasi invalidasi cache', oltSvc.includes('invalidateOltStats(id)') && oltSvc.includes('finally { invalidateOltStats(oltId); }'));
