@@ -7,7 +7,7 @@ const pdfSvc = require('../services/pdfInvoiceService');
 const paymentSvc = require('../services/paymentService');
 const customerSvc = require('../services/customerService');
 const mikrotikService = require('../services/mikrotikService');
-const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
 const crypto = require('crypto');
@@ -1165,9 +1165,9 @@ router.get('/voucher', publicRateLimiter, async (req, res) => {
   res.render('public_voucher', {
     settings,
     gateway,
-    profiles,
+    profiles: (profiles || []).map(p => ({ ...p, validity_label: formatVoucherValidity(p.validity) })),
     paymentChannels,
-    order,
+    order: order ? { ...order, validity_label: formatVoucherValidity(order.validity) } : order,
     orderToken,
     error,
     info

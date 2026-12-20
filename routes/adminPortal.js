@@ -58,8 +58,48 @@ const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
 const auditSvc = require('../services/auditTrailService');
+// Log Aktivitas untuk kejadian penting admin (login, update). Pemanggil
+// hanya menyerahkan field aman (status/versi/pesan); password, token, dan
+// secret lain tidak pernah dicatat. Kegagalan mencatat tidak menggagalkan aksi.
+function logAdminActivity(req, action, entityType, actorName, details) {
+  try {
+    auditSvc.logAuditTrail({
+      action,
+      entity_type: entityType,
+      entity_id: null,
+      actor_type: 'admin',
+      actor_id: String(actorName || 'admin').slice(0, 80),
+      actor_name: String(actorName || 'Admin').slice(0, 80),
+      details: details || null,
+      ip_address: req.ip || req.connection?.remoteAddress || null,
+      user_agent: String(req.get?.('user-agent') || '').slice(0, 300) || null
+    });
+  } catch (_) {}
+}
+/**
+ * Router default nyata untuk satu peran ('pppoe' | 'voucher').
+ * Tanpa ini halaman Monitoring/Voucher jatuh ke "-- Default --" yang
+ * diteruskan sebagai routerId kosong ke MikroTik pertama/settings lama:
+ * profile hotspot kosong dan sesi hotspot error berulang karena yang
+ * ditanya router PPPoE, bukan router Voucher.
+ */
+function defaultRoleRouterId(role) {
+  try {
+    const nocService = require('../services/nocService');
+    const id = nocService.getRoleRouterId(role);
+    return (id === null || id === undefined || id === 'settings_json') ? null : id;
+  } catch (_) {
+    return null;
+  }
+}
+/** routerId query kosong -> router peran terkait; eksplisit dihormati. */
+function roleRouterIdOrDefault(rawRouterId, role) {
+  const raw = String(rawRouterId ?? '').trim();
+  if (raw && raw !== 'null' && raw !== 'undefined') return rawRouterId;
+  return defaultRoleRouterId(role);
+}
 const whatsappService = require('../services/whatsappService');
-const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -190,7 +230,8 @@ function requireAdminSession(req, res, next) {
     return res.status(401).json({
       ok: false, code: 'SESSION_EXPIRED',
       error: 'Sesi admin habis (server mungkin baru restart sesudah update). ' +
-        'Login lagi, lalu buka halaman Update untuk melihat hasil akhir.'
+        'Ini bukan tanda update gagal: login lagi, lalu buka halaman Update ' +
+        'untuk melihat status akhir (Berhasil + versi) sebelum update lagi.'
     });
   }
   return res.redirect('/admin/login');
@@ -340,7 +381,10 @@ const SECRET_SETTING_KEYS = [
   'midtrans_server_key', 'xendit_api_key', 'xendit_callback_token',
   'duitku_api_key', 'session_secret', 'webhook_secret', 'voice_api_token',
   'fonnte_token', 'meta_access_token', 'meta_verify_token', 'radius_secret',
-  'olt_password'
+  'olt_password',
+  // Payload QRIS: dimask di halaman Pengaturan (tidak ditanam di HTML);
+  // kosong = tetap memakai payload tersimpan, __HAPUS__ = mengosongkan.
+  'qris_static_payload', 'donation_qris_payload'
 ];
 function settingsForRender(settings) {
   const safe = { ...(settings || {}) };
@@ -555,6 +599,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   const configuredAdminPassword = String(getSetting('admin_password', '') || '');
   if (configuredAdminPassword && username === getSetting('admin_username', 'admin') && password === configuredAdminPassword) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'admin', username, ip, success: true });
+    logAdminActivity(req, 'LOGIN', 'admin_login', username, { message: 'Login admin berhasil' });
     req.session.isAdmin = true;
     req.session.adminUser = username;
     return res.redirect('/admin');
@@ -610,7 +655,7 @@ router.get('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAcce
 
 router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
-    const stats = await oltSvc.getAllOltsStats(req.query.full === 'true');
+    const stats = await oltSvc.getAllOltsStats(req.query.full === 'true', { forceRefresh: req.query.refresh === '1' });
     res.json(stats);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -619,7 +664,7 @@ router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, requireSideb
 
 router.get('/olts/:id/stats', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
   try {
-    const stats = await oltSvc.getOltStats(req.params.id, req.query.full === 'true');
+    const stats = await oltSvc.getOltStats(req.params.id, req.query.full === 'true', { forceRefresh: req.query.refresh === '1' });
     res.json(stats);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1353,6 +1398,18 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     ? (`Kasir ${(String(selectedCashier.name || '').trim())}` + (String(selectedCashier.username || '').trim() ? ` (@${String(selectedCashier.username).trim()})` : '')).trim()
     : null;
 
+  // Filter tanggal server-side (baca saja): format YYYY-MM-DD valid saja yang
+  // dipakai; terbalik ditukar agar rentang tetap masuk akal, bukan kosong diam-diam.
+  const validDate = (v) => {
+    const t = String(v || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
+    const d = new Date(t + 'T00:00:00');
+    return (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t) ? t : '';
+  };
+  let dateFrom = validDate(req.query.dateFrom);
+  let dateTo = validDate(req.query.dateTo);
+  if (dateFrom && dateTo && dateFrom > dateTo) { const tmp = dateFrom; dateFrom = dateTo; dateTo = tmp; }
+
   const invWhere = [];
   const invParams = [];
   invWhere.push(`i.status='paid'`);
@@ -1361,6 +1418,8 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     invWhere.push(`i.paid_by_name = ?`);
     invParams.push(paidByExact);
   }
+  if (dateFrom) { invWhere.push(`date(i.paid_at) >= date(?)`); invParams.push(dateFrom); }
+  if (dateTo) { invWhere.push(`date(i.paid_at) <= date(?)`); invParams.push(dateTo); }
 
   const invoiceRows = db.prepare(`
     SELECT i.id as ref_id,
@@ -1401,6 +1460,8 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     topupWhere.push(`t.note LIKE ?`);
     topupParams.push(`${paidByExact}:%`);
   }
+  if (dateFrom) { topupWhere.push(`date(t.created_at) >= date(?)`); topupParams.push(dateFrom); }
+  if (dateTo) { topupWhere.push(`date(t.created_at) <= date(?)`); topupParams.push(dateTo); }
 
   const topupRows = db.prepare(`
     SELECT t.id as ref_id,
@@ -1462,6 +1523,9 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     activePage: 'cashiers_reports',
     cashiers: safeCashiers,
     cashierId: cashierId || '',
+    dateFrom,
+    dateTo,
+    cashierLocked: Boolean(isCashier && !isAdmin),
     paidByExact: paidByExact || '',
     rows,
     summary: {
@@ -1577,7 +1641,7 @@ router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
         router_id: agent.router_id,
         router_name: agent.router_name
       },
-      prices: rows
+      prices: (rows || []).map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity) }))
     });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -2705,7 +2769,7 @@ router.get('/api/vouchers/packages', requireAdminSession, (req, res) => {
         ORDER BY vp.price ASC
       `).all();
     }
-    res.json({ ok: true, rows });
+    res.json({ ok: true, rows: rows.map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity) })) });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -2834,6 +2898,8 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
       const displayDate = r.paid_at || r.created_at;
       return {
         ...r,
+        validity_label: formatVoucherValidity(r.validity),
+        router_name: (r.router_name && String(r.router_name).trim()) ? r.router_name : 'Router tidak tercatat',
         created_at: r.created_at ? formatDateLocal(r.created_at, 'YYYY-MM-DD HH:mm:ss') : null,
         paid_at: r.paid_at ? formatDateLocal(r.paid_at, 'YYYY-MM-DD HH:mm:ss') : null,
         fulfilled_at: r.fulfilled_at ? formatDateLocal(r.fulfilled_at, 'YYYY-MM-DD HH:mm:ss') : null,
@@ -3706,7 +3772,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   const filterMonth = (_rm >= 1 && _rm <= 12) ? _rm : (filterYear === now.getFullYear() ? (now.getMonth() + 1) : 1);
   const recentPayments = billingSvc.getRecentPayments(10);
   const topUnpaid = billingSvc.getTopUnpaid(5);
-  const activeCustomers = customerSvc.getCustomerStats().active;
+  const customerStats = customerSvc.getCustomerStats();
+  const activeCustomers = customerStats.active;
 
   const yStr = String(filterYear);
 
@@ -3840,8 +3907,15 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
 
   const netProfitYear = cashInYear - expensesYear;
 
-  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
+  // Piutang SEMUA periode (bukan hanya bulan terpilih) — label di layar
+  // wajib menyebut cakupan ini, plus angka periode terpilih pembandingnya,
+  // agar tidak terkesan jauh dari sisa tagihan bulan berjalan di dashboard.
+  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
   const pendingAmount = Number(pendingAmountRow?.t || 0);
+  const pendingCount = Number(pendingAmountRow?.c || 0);
+  const pendingPeriodRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid' AND period_month = ? AND period_year = ?").get(filterMonth, filterYear);
+  const pendingPeriodAmount = Number(pendingPeriodRow?.t || 0);
+  const pendingPeriodCount = Number(pendingPeriodRow?.c || 0);
 
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
@@ -3856,7 +3930,11 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     totalRevenue,
     thisMonth,
     pendingAmount,
+    pendingCount,
+    pendingPeriodAmount,
+    pendingPeriodCount,
     activeCustomers,
+    customerStats,
     agentDepositYear,
     customCashInYear,
     cashInYear,
@@ -4114,7 +4192,8 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
 });
 
 router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
-  const settings = settingsForRender(getSettings());
+  const rawSettings = getSettings();
+  const settings = settingsForRender(rawSettings);
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -4124,7 +4203,27 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     title: 'Pengaturan Sistem', company: company(), activePage: 'settings',
     settings, msg: flashMsg(req),
     digiflazzWebhookUrl,
-    paymentWebhookUrl
+    paymentWebhookUrl,
+    qrisStaticPayloadSaved: Boolean(String(rawSettings.qris_static_payload || '').trim()),
+    donationQrisPayloadSaved: Boolean(String(rawSettings.donation_qris_payload || '').trim())
+  });
+});
+
+// URL webhook MacroDroid lengkap (berisi secret_key) TIDAK ditanam di HTML.
+// Tombol salin mengambilnya dari endpoint admin terautentikasi ini sesaat
+// sebelum menyalin; respons no-store agar tidak mengendap di cache.
+router.get('/api/settings/macro-webhook-url', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const secret = String(getSetting('webhook_secret', '') || process.env.MY_WEBHOOK_SECRET || '').trim();
+  if (!secret) {
+    return res.status(404).json({ ok: false, error: 'Secret webhook belum dikonfigurasi di server.' });
+  }
+  const settings = getSettings();
+  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+  const base = String(settings.public_base_url || settings.app_url || `${protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  return res.json({
+    ok: true,
+    url: base + '/api/webhook/v1/payment-notif?secret_key=' + encodeURIComponent(secret)
   });
 });
 
@@ -4495,9 +4594,21 @@ router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, expres
     });
     logger.info('[GobesNetUpdate] ' + result.status + ' versi ' + (result.version || '-') +
       ' oleh admin ' + (req.session.adminUser || 'admin'));
+    logAdminActivity(req, 'UPDATE', 'gobesnet_update', req.session.adminUser || 'admin', {
+      message: 'Update GobesNet: ' + String(result.status || '-') +
+        (result.version ? ' (versi ' + result.version + ')' : ''),
+      status: String(result.status || '-'),
+      version: result.version || null
+    });
     res.json({ ...result, gobesnetToken });
   } catch (e) {
     logger.error('[GobesNetUpdate] Gagal: ' + (e?.message || e));
+    logAdminActivity(req, 'UPDATE', 'gobesnet_update', req.session.adminUser || 'admin', {
+      message: 'Update GobesNet gagal: ' +
+        String((e.result && e.result.error) || e?.message || e || 'penyebab tidak diketahui').slice(0, 300),
+      status: String((e.result && e.result.status) || 'failed'),
+      version: (e.result && e.result.version) || null
+    });
     res.status(500).json({
       ...(e.result || {}), ok: false,
       code: e?.code || (e.result && e.result.code) || 'GOBESNET_UPDATE_FAILED',
@@ -5247,12 +5358,21 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       const mikrotikService = require('../services/mikrotikService');
       const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
       let online = 0, offline = 0;
+      // Sinyal Lemah (warning) = Rx <= -25 dBm, sama dengan halaman OLT;
+      // kritis alarm NOC = Rx <= -27 dBm. Rx tak terbaca tidak dihitung
+      // sehat: warning null bila tidak ada satu pun Rx yang terbaca.
+      let weak = 0, rxKnown = 0;
       const offlineDevices = [];
       result.devices.forEach(d => {
         const rawUser = customerDevice.extractPppoeUser(d);
         const pppoeUser = String(rawUser || '').trim();
         const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
         const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
+        const rx = parseFloat(mapped.rxPower);
+        if (Number.isFinite(rx) && rx > -50 && rx < 0) {
+          rxKnown++;
+          if (rx <= -25) weak++;
+        }
         if (String(mapped.status || 'offline').toLowerCase() === 'online') online++;
         else {
           offline++;
@@ -5264,9 +5384,29 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         }
       });
       offlineDevices.sort((a, b) => String(b.lastInform || '').localeCompare(String(a.lastInform || '')));
+      // Pembanding total OLT (cache hangat = seketika; dingin = dibiarkan
+      // menghangat di latar, dashboard tidak ditahan walk SNMP penuh).
+      // Selisih OLT vs ACS wajar: OLT menghitung semua ONU di PON, ACS
+      // hanya modem yang sudah inform TR-069.
+      let oltTotal = null, oltCachedAt = null, oltStale = false;
+      try {
+        const olt = await Promise.race([
+          oltSvc.getAllOltsStats(true),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+        ]);
+        if (olt && !olt.error && Number.isFinite(Number(olt.onus_total))) {
+          oltTotal = Number(olt.onus_total);
+          oltCachedAt = olt.cached_at || null;
+          oltStale = Boolean(olt.stale);
+        }
+      } catch (_) {}
       return res.json({
         ok: true, source: 'ACS',
-        total: result.devices.length, online, offline, warning: 0,
+        total: result.devices.length, online, offline,
+        warning: rxKnown > 0 ? weak : null,
+        weakThresholdDbm: -25, criticalThresholdDbm: -27, rxKnown,
+        acsTotal: result.devices.length, oltTotal,
+        oltCachedAt, oltStale,
         offlineDevices: offlineDevices.slice(0, 5),
         lastUpdate: getNowLocalISO()
       });
@@ -5297,7 +5437,9 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         total: Number(olt.onus_total) || 0,
         online: Number(olt.onus_online) || 0,
         offline: Number(olt.onus_offline) || 0,
-        warning: Number(olt.onus_weak) || 0,
+        warning: (olt.onus_weak === null || olt.onus_weak === undefined) ? null : Number(olt.onus_weak),
+        weakThresholdDbm: -25, criticalThresholdDbm: -27,
+        acsTotal: null, oltTotal: Number(olt.onus_total) || 0,
         offlineDevices,
         cached_at: olt.cached_at || null,
         cache_age_ms: olt.cache_age_ms ?? null,
@@ -5568,11 +5710,21 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
   };
   
   const routers = dbRouters.length > 0 ? dbRouters : [settingsRouter];
-  const activeRouterId = req.selectedRouterId || (routers[0] ? routers[0].id : '');
+  // Default Monitoring = router PPPoE nyata (mis. Rumahan), bukan
+  // "-- Default / Semua Router --" dan bukan urutan abjad pertama.
+  // Pilihan eksplisit (?router_id=) tetap dihormati; sesi lama dari
+  // halaman lain tidak menggeser default peran halaman ini.
+  const explicitRouterId = req.query.router_id ? Number(req.query.router_id) : null;
+  const defaultPppoeId = defaultRoleRouterId('pppoe');
+  const activeRouterId = (explicitRouterId && routers.some(r => String(r.id) === String(explicitRouterId)))
+    ? explicitRouterId
+    : (defaultPppoeId && routers.some(r => String(r.id) === String(defaultPppoeId)))
+      ? defaultPppoeId
+      : (routers[0] ? routers[0].id : '');
 
   res.render('admin/mikrotik', {
     title: 'Monitoring MikroTik', company: company(), activePage: 'mikrotik',
-    routers, activeRouterId, selectedRouterId: req.selectedRouterId, msg: flashMsg(req)
+    routers, activeRouterId, selectedRouterId: activeRouterId || null, msg: flashMsg(req)
   });
 });
 
@@ -5597,7 +5749,7 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
   if (rejectLockedNocAdmin(req, res)) return;
   const nocService = require('../services/nocService');
   // Sama seperti /noc: wallboard harus tetap 200 walau MikroTik/DB belum siap.
-  let allRouters = [{ id: 'settings_json', name: 'MikroTik Utama' }];
+  let allRouters = [{ id: 'settings_json', name: 'MikroTik PPPoE' }];
   let settings = {};
   try {
     const found = nocService.getNocRouters();
@@ -5625,7 +5777,18 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
 
 router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
   const routers = mikrotikService.getAllRouters();
-  const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
+  // Default Manajemen Voucher = router Voucher/Hotspot nyata, supaya
+  // profile hotspot langsung terisi. Dulu default "-- Default --"
+  // (routerId kosong) menanya router PPPoE/settings lama -> profile
+  // kosong. Pilihan eksplisit ?router_id= dihormati; sesi dari halaman
+  // lain (mis. Monitoring PPPoE) tidak menggeser default ini.
+  const explicitRouterId = req.query.router_id ? Number(req.query.router_id) : null;
+  const defaultVoucherId = defaultRoleRouterId('voucher');
+  const selectedRouterId = (explicitRouterId && routers.some(r => String(r.id) === String(explicitRouterId)))
+    ? explicitRouterId
+    : (defaultVoucherId && routers.some(r => String(r.id) === String(defaultVoucherId)))
+      ? defaultVoucherId
+      : null;
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
     routers, selectedRouterId, msg: flashMsg(req), settings: settingsForRender(getSettings())
@@ -5752,13 +5915,9 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, (req, res) => {
     return out;
   };
 
-  const formatValidity = (v) => {
-    if (!v) return '-';
-    const s = String(v).trim();
-    const mDay = s.match(/^(\d+)\s*d$/i);
-    if (mDay) return `${Number(mDay[1])} hari`;
-    return s;
-  };
+  // Satu formatter durasi untuk semua tampilan (utils/mikhmonParser.js):
+  // '4w' terbaca '28 hari', bukan mentah yang mudah salah tafsir.
+  const formatValidity = (v) => formatVoucherValidity(v, { withRaw: false });
 
   let renderedHtml = '';
   let templateError = '';
@@ -5950,7 +6109,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     title: 'Cetak Voucher',
     company: company(),
     settings,
-    batch,
+    batch: { ...batch, validity_label: formatVoucherValidity(batch.validity, { withRaw: false }) },
     vouchers,
     style: finalStyle,
     renderedHtml,
@@ -6015,7 +6174,7 @@ router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
     ORDER BY b.id DESC
     LIMIT 200
   `).all(routerId, routerId);
-  res.json(rows);
+  res.json(rows.map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity) })));
 });
 
 router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
@@ -6039,7 +6198,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
     ORDER BY code ASC
     LIMIT 2000
   `).all(batchId);
-  res.json({ batch, vouchers });
+  res.json({ batch: { ...batch, validity_label: formatVoucherValidity(batch.validity) }, vouchers });
 });
 
 router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, res) => {
@@ -6222,25 +6381,25 @@ router.post('/api/mikrotik/secrets/:id/delete', requireAdmin, async (req, res) =
 });
 
 router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getHotspotUsers(req.query.routerId)); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { res.json(await mikrotikService.getHotspotUsers(roleRouterIdOrDefault(req.query.routerId, 'voucher'))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/hotspot-users', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addHotspotUser(req.body, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.addHotspotUser(req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/hotspot-users/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updateHotspotUser(req.params.id, req.body, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.updateHotspotUser(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/hotspot-users/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deleteHotspotUser(req.params.id, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.deleteHotspotUser(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, res) => {
   if (rejectLockedNocAdmin(req, res)) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  const routerId = req.query.routerId || 'settings_json';
+  const routerId = req.query.routerId || null; // kosong = default PPPoE nyata di nocService
   try {
     const nocService = require('../services/nocService');
     const data = await nocService.getNocData(routerId);
@@ -6273,7 +6432,7 @@ router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, re
 });
 
 router.get('/api/mikrotik/hotspot-profiles', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getHotspotProfiles(req.query.routerId)); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { res.json(await mikrotikService.getHotspotProfiles(roleRouterIdOrDefault(req.query.routerId, 'voucher'))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/active-pppoe', requireAdmin, async (req, res) => {
@@ -6281,7 +6440,7 @@ router.get('/api/mikrotik/active-pppoe', requireAdmin, async (req, res) => {
 });
 
 router.get('/api/mikrotik/active-hotspot', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getHotspotActive(req.query.routerId)); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { res.json(await mikrotikService.getHotspotActive(roleRouterIdOrDefault(req.query.routerId, 'voucher'))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/ip-pools', requireAdmin, async (req, res) => {
@@ -6302,15 +6461,23 @@ router.post('/api/mikrotik/pppoe-profiles/:id/delete', requireAdmin, async (req,
 // Hotspot User Profiles CRUD
 router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res) => {
   try {
-    const rows = await mikrotikService.getHotspotUserProfiles(req.query.routerId);
-    res.json((Array.isArray(rows) ? rows : []).map((r) => ({ ...r, id: r.id || r['.id'] })));
+    const rows = await mikrotikService.getHotspotUserProfiles(roleRouterIdOrDefault(req.query.routerId, 'voucher'));
+    res.json((Array.isArray(rows) ? rows : []).map((r) => {
+      const meta = parseMikhmonOnLogin(r.onLogin || r['on-login'] || '');
+      return {
+        ...r,
+        id: r.id || r['.id'],
+        validity_label: meta && meta.validity ? formatVoucherValidity(meta.validity) : '',
+        session_timeout_label: r.sessionTimeout ? formatVoucherValidity(r.sessionTimeout) : ''
+      };
+    }));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 router.get('/api/mikrotik/hotspot-user-profiles/:id', requireAdmin, async (req, res) => {
   try {
-    const row = await mikrotikService.getHotspotUserProfileById(req.params.id, req.query.routerId);
+    const row = await mikrotikService.getHotspotUserProfileById(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher'));
     if (!row) return res.status(404).json({ error: 'Profile tidak ditemukan' });
     return res.json({ ok: true, row });
   } catch (e) {
@@ -6318,13 +6485,13 @@ router.get('/api/mikrotik/hotspot-user-profiles/:id', requireAdmin, async (req, 
   }
 });
 router.post('/api/mikrotik/hotspot-user-profiles', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addHotspotUserProfile(req.body, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.addHotspotUserProfile(req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updateHotspotUserProfile(req.params.id, req.body, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.updateHotspotUserProfile(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deleteHotspotUserProfile(req.params.id, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.deleteHotspotUserProfile(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/backup', requireAdmin, async (req, res) => {
@@ -6459,10 +6626,23 @@ const waSvc = require('../services/whatsappService');
 
 router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
   const waGatewayType = getSetting('wa_gateway_type', 'baileys');
+  // Nomor WA Pengirim kosong padahal sesi terhubung: isi dari nomor sesi
+  // yang sedang terhubung (Baileys), bukan dibiarkan kosong membingungkan.
+  let waConnectedPhone = '';
+  if (!String(getSetting('meta_business_phone', '') || '').trim() && waGatewayType === 'baileys') {
+    try {
+      const { whatsappStatus } = await import('../services/whatsappBot.mjs');
+      if (whatsappStatus && whatsappStatus.connection === 'open') {
+        const raw = String(whatsappStatus.phoneNumber || whatsappStatus.user?.id || '');
+        const digits = raw.split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (digits.length >= 8) waConnectedPhone = digits;
+      }
+    } catch (_) {}
+  }
   const metaSettings = {
     meta_phone_number_id: getSetting('meta_phone_number_id', ''),
     meta_waba_id: getSetting('meta_waba_id', ''),
-    meta_business_phone: getSetting('meta_business_phone', '')
+    meta_business_phone: getSetting('meta_business_phone', '') || waConnectedPhone
   };
   const fonnteSettings = {
     fonnte_api_url: getSetting('fonnte_api_url', 'https://api.fonnte.com/send'),
@@ -6478,6 +6658,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     msg: flashMsg(req),
     waGatewayType,
     metaSettings,
+    waConnectedPhone,
     fonnteSettings,
     whatsappAiMode,
     isAdmin: !!req.session?.isAdmin,
