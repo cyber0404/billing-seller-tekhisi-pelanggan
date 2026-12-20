@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.053231",
-  "notes": "audit lanjutan bruteforce semua admin teknisi NOC hardware dua MikroTik RX terburuk offline terlama RX TX gabungan puncak total bulan kapasitas running text pelan link down merah hapus notifikasi fake spam ODP hanya gangguan nyata terverifikasi manifest disamakan GitHub hapus spam notif banner update gagal berulang",
+  "version": "2026.12.21.063657",
+  "notes": "NOC anti flap ACS panel RX offline mic chat traffic voucher total bulan suara satu jalur",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
@@ -389,8 +389,8 @@
     },
     {
       "path": "scripts/test-anti-spam-notif.js",
-      "sha256": "b3c004a9ef75a17853aa730a6b4baed4abb8c3ee9ceed6ff0ab6e705fbdab1fb",
-      "size": 2039
+      "sha256": "55ee3612ff76afb8049b6ad6c40eebf4a5168ce7c64a502202b98a160f494307",
+      "size": 2720
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "scripts/test-noc-display.js",
-      "sha256": "79dbec5140c16a382cd3741281f88a0be1f2e741177e870809d2910495a70a13",
-      "size": 29774
+      "sha256": "8ca72688cf8868b58c3bbd1435a6a6ce5415f7f5fe463ec218e6c612d52ec5dd",
+      "size": 32885
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -659,8 +659,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "abcb57bd9040e8ecd66c7f593f532e0bbcafc8cdbfd21b22644fa0523da839e6",
-      "size": 85090
+      "sha256": "4083782c5f991538b0a997d315b6db696cef16d6a715e54f7ea36a708ad128b1",
+      "size": 88294
     },
     {
       "path": "services/odpService.js",
@@ -829,13 +829,13 @@
     },
     {
       "path": "utils/nocAiChat.js",
-      "sha256": "ad06a2b29d3948916709e0969ef3cf2c388585b6e28a65ff529d96011e5a502d",
-      "size": 26680
+      "sha256": "6b95e447a5bb75b86f159de4f43aed35d305b9c9376b341630a9e92b3b2039fc",
+      "size": 27356
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "e515188617b500234be08d0fb1976d01ae0d0b67ae8f0d374960022b0ace4995",
-      "size": 9275
+      "sha256": "8eb29cd651e4225fa1317292e710e19e1ce18c1904a1bb9bbea0c7c42308841f",
+      "size": 10489
     },
     {
       "path": "utils/qrisUtil.js",
@@ -1014,8 +1014,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "4a19a1a99a02901d1eef12e79f7e40cdc9be1ec870b29184fb218dd5012d1758",
-      "size": 174992
+      "sha256": "f8e015d32c86a4e284a304bdf386377436fc30a9185b807ad28a978944aefc06",
+      "size": 180064
     },
     {
       "path": "views/admin/monitoring.ejs",
