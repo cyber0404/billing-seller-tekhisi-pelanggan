@@ -5030,30 +5030,66 @@ router.get('/api/genieacs/test', requireAdmin, async (req, res) => {
 
 // ─── API ROUTES (existing) ──────────────────────────────────────────────────
 router.get('/api/stats', requireAdmin, async (req, res) => {
+  // Dashboard ONU: utamakan ACS. Bila ACS gagal/kosong (mis. Default ACS
+  // 404), pakai data OLT asli. Bila dua-duanya belum terbaca, jawab
+  // total:null + error jujur — JANGAN 0, karena 0 terbaca seolah memang
+  // tidak ada ONU padahal sumbernya yang gagal.
+  let acsError = null;
   try {
     const result = await customerDevice.listAllDevices(999999);
-    if (!result.ok) return res.json({ error: result.message });
-    const mikrotikService = require('../services/mikrotikService');
-    const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
-
-    const devices = result.devices;
-    const total = devices.length;
-    let online = 0, offline = 0;
-
-    devices.forEach(d => {
-      const rawUser = customerDevice.extractPppoeUser(d);
-      const pppoeUser = String(rawUser || '').trim();
-      const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
-      const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
-      const status = String(mapped.status || 'offline').toLowerCase();
-      if (status === 'online') online++;
-      else offline++;
-    });
-
-    res.json({ total, online, offline, warning: 0, lastUpdate: getNowLocalISO() });
+    if (!result.ok) {
+      acsError = result.message || 'ACS belum terbaca';
+    } else if (result.devices.length > 0) {
+      const mikrotikService = require('../services/mikrotikService');
+      const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
+      let online = 0, offline = 0;
+      result.devices.forEach(d => {
+        const rawUser = customerDevice.extractPppoeUser(d);
+        const pppoeUser = String(rawUser || '').trim();
+        const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
+        const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
+        if (String(mapped.status || 'offline').toLowerCase() === 'online') online++;
+        else offline++;
+      });
+      return res.json({
+        ok: true, source: 'ACS',
+        total: result.devices.length, online, offline, warning: 0,
+        lastUpdate: getNowLocalISO()
+      });
+    } else {
+      acsError = 'ACS tidak mengembalikan perangkat';
+    }
   } catch (e) {
-    res.status(500).json({ error: 'Failed to get stats', detail: e.message });
+    acsError = e.message;
   }
+
+  try {
+    const olt = await Promise.race([
+      oltSvc.getAllOltsStats(false),
+      new Promise((resolve) => setTimeout(() => resolve(null), 8000))
+    ]);
+    if (olt && Number(olt.onus_total) > 0) {
+      return res.json({
+        ok: true, source: 'OLT',
+        total: Number(olt.onus_total) || 0,
+        online: Number(olt.onus_online) || 0,
+        offline: Number(olt.onus_offline) || 0,
+        warning: Number(olt.onus_weak) || 0,
+        acsError,
+        lastUpdate: getNowLocalISO()
+      });
+    }
+    if (olt && olt.error) acsError = (acsError ? acsError + '; ' : '') + 'OLT: ' + olt.error;
+  } catch (e) {
+    acsError = (acsError ? acsError + '; ' : '') + 'OLT: ' + e.message;
+  }
+
+  return res.status(502).json({
+    ok: false, source: null,
+    total: null, online: null, offline: null, warning: null,
+    error: 'Data ONU belum terbaca dari ACS maupun OLT' + (acsError ? ' (' + acsError + ')' : ''),
+    lastUpdate: getNowLocalISO()
+  });
 });
 
 router.get('/api/devices', requireAdmin, async (req, res) => {
