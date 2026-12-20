@@ -1,0 +1,10 @@
+const fs=require('fs'),path=require('path');const R=path.join(__dirname,'..');let n=0;const ok=(c,m)=>{n++;if(!c)throw new Error(m)};
+const read=p=>fs.readFileSync(path.join(R,p),'utf8');
+ok(!read('views/admin/radius-settings.ejs').includes('Rejek'),'Rejek');
+ok(read('views/admin/radius-settings.ejs').includes('Contoh: 10.10.10.2'),'placeholder contoh');
+ok(read('config/settingsManager.js').includes("naive ? 'Z'"),'UTC naive');
+ok(read('views/admin/audit_logs.ejs').includes('Waktu (WIB)')&&read('views/admin/audit_logs.ejs').includes('totalPages'),'audit pager WIB');
+ok(read('services/backupService.js').includes("type:'update'"),'backup update terlihat');
+ok(read('views/admin/monitoring.ejs').includes('performanceSummary.period.samples %> Sample'),'sample dinamis');
+ok(read('services/diagnosticsService.js').includes('berulang'),'error dedupe');
+console.log('test-audit-fokus-b lulus',n);

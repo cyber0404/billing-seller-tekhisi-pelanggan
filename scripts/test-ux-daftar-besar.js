@@ -20,12 +20,14 @@ for (const [file, label] of [
   ['views/admin/billing.ejs', 'tagihan'],
   ['views/admin/agent_reports.ejs', 'transaksi agent'],
   ['views/admin/mikrotik.ejs', 'PPPoE secret'],
-  ['views/admin/mikrotik.ejs', 'hotspot user'],
 ]) ok('pager ' + file + ' ' + label, read(file).includes('data-gobes-pager="' + label + '"'));
+// Hotspot user: pagination server-side (5100 baris tidak dirender semua)
+ok('pager hotspot server-side', read('views/admin/mikrotik.ejs').includes('id="hotspot-pager-info"') &&
+  !read('views/admin/mikrotik.ejs').includes('data-gobes-pager="hotspot user"'));
 
 const mik = read('views/admin/mikrotik.ejs');
 ok('cari MikroTik dipakai pager (bukan filterTable lama)',
-  mik.includes('data-gobes-pager-search="#pppoe-search"') && mik.includes('data-gobes-pager-search="#hotspot-search"') &&
+  mik.includes('data-gobes-pager-search="#pppoe-search"') && mik.includes("getElementById('hotspot-search')") &&
   !mik.includes("filterTable('pppoe-list'") && !mik.includes("filterTable('hotspot-list'"));
 ok('Memperbarui tidak absolute tertutup NOC',
   !mik.includes('id="refresh-indicator" style="position:absolute') && mik.includes('Memperbarui data MikroTik…'));
