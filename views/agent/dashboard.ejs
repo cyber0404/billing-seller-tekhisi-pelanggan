@@ -974,7 +974,7 @@
                         </div>
                         <div style="min-width:0">
                           <div class="t1"><%= meta.title %></div>
-                          <div class="t2"><%= info.brandCount %> Brand • <%= info.productCount %> Produk</div>
+                          <div class="t2"><%= info.brandCount %> Merek • <%= info.productCount %> Produk</div>
                         </div>
                       </div>
                     </div>
@@ -986,14 +986,14 @@
             <div class="d-flex align-items-center justify-content-between mb-2" id="df_brandHeader" style="display:none">
               <div>
                 <div class="fw-bold" id="df_selectedCategoryName"></div>
-                <div class="t2">Pilih provider/brand</div>
+                <div class="t2">Pilih penyedia/merek</div>
               </div>
               <button type="button" class="btn-mini" onclick="df_showCategories()">Ganti Kategori</button>
             </div>
 
             <div class="mb-3" id="df_searchBox" style="display:none">
               <div class="d-flex gap-2" style="align-items:stretch">
-                <input type="text" id="df_brandSearch" class="form-control" placeholder="Cari Provider atau Brand...">
+                <input type="text" id="df_brandSearch" class="form-control" placeholder="Cari Penyedia atau Merek...">
                 <button class="btn-ghost" type="button" onclick="df_applyFilters()" style="min-width:84px"><i class="bi bi-search"></i></button>
               </div>
             </div>
@@ -1015,7 +1015,7 @@
               <div class="d-flex align-items-center mb-3">
                 <button class="btn-mini me-2" type="button" onclick="df_hideNominals()"><i class="bi bi-arrow-left"></i></button>
                 <div>
-                  <div class="fw-bold" id="df_selectedBrandName">Brand</div>
+                  <div class="fw-bold" id="df_selectedBrandName">Merek</div>
                   <div class="t2">Pilih nominal produk</div>
                 </div>
               </div>
