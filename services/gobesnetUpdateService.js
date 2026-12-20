@@ -51,6 +51,10 @@ const PERMANENT_FILES = [
   'views/public_check_billing.ejs',
   'views/public_voucher.ejs',
   'gobesnet-branding.sh',
+  'update.sh',
+  'services/sidebarMenuService.js',
+  'locales/id.json',
+  'locales/en.json',
   'public/manifest.webmanifest',
   'public/app-version.json',
   MANIFEST_NAME
@@ -165,6 +169,13 @@ function syntaxCheck(filePath) {
     const r = spawnSync(process.execPath, ['--check', filePath], { encoding: 'utf8', timeout: 30000 });
     if (r.status !== 0) {
       throw new Error('node --check gagal untuk ' + path.basename(filePath) + ': ' +
+        String(r.stderr || r.stdout || '').trim().slice(0, 500));
+    }
+  } else if (filePath.endsWith('.sh')) {
+    const r = spawnSync('bash', ['-n', filePath], { encoding: 'utf8', timeout: 30000 });
+    if (r.error && r.error.code !== 'ENOENT') throw r.error;
+    if (!r.error && r.status !== 0) {
+      throw new Error('bash -n gagal untuk ' + path.basename(filePath) + ': ' +
         String(r.stderr || r.stdout || '').trim().slice(0, 500));
     }
   } else if (filePath.endsWith('.json') || filePath.endsWith('.webmanifest')) {
