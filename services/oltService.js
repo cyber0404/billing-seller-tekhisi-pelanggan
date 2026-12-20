@@ -576,6 +576,34 @@ const systemOidsForProfile = (brandKey, profile) => {
   return SYSTEM_OIDS[brandKey] || null;
 };
 
+
+// ─── Keamanan & cache ───────────────────────────────────────────────────────
+// Community/password tidak boleh bocor lewat pesan error ke UI/log respons.
+function maskSecret(text, secret) {
+  let out = String(text == null ? '' : text);
+  const value = String(secret || '');
+  if (value && value !== 'public') out = out.split(value).join('••••••');
+  return out;
+}
+const statsCacheGenerations = new Map();
+let statsCacheClearer = null;
+function invalidateOltStats(id) {
+  if (id === undefined || id === null || id === '') {
+    for (const key of [...statsCacheGenerations.keys()]) {
+      statsCacheGenerations.set(key, (statsCacheGenerations.get(key) || 0) + 1);
+    }
+    statsCacheGenerations.set('*', (statsCacheGenerations.get('*') || 0) + 1);
+    if (statsCacheClearer) statsCacheClearer(null);
+    return;
+  }
+  const key = String(id);
+  statsCacheGenerations.set(key, (statsCacheGenerations.get(key) || 0) + 1);
+  if (statsCacheClearer) statsCacheClearer(key);
+}
+function statsGeneration(id) {
+  return (statsCacheGenerations.get(String(id)) || 0) + (statsCacheGenerations.get('*') || 0);
+}
+
 // ─── DB CRUD ────────────────────────────────────────────────────────────────
 
 function getAllOlts() {
@@ -591,6 +619,11 @@ function getOltById(id) {
 }
 
 function createOlt(data) {
+  const result = createOltRow(data);
+  invalidateOltStats();
+  return result;
+}
+function createOltRow(data) {
   const apiBase = String(data.api_base_url || '').trim();
   const telnetPort = parseInt(data.telnet_port, 10);
   const stmt = db.prepare(`
@@ -604,7 +637,7 @@ function createOlt(data) {
     data.snmp_port || 161,
     data.brand || 'hioso',
     data.description || '',
-    data.is_active !== undefined ? data.is_active : 1,
+    data.is_active === undefined ? 1 : (data.is_active === 1 || data.is_active === '1' || data.is_active === true ? 1 : 0),
     data.web_user || '',
     data.web_password || '',
     apiBase || null,
@@ -614,6 +647,11 @@ function createOlt(data) {
 }
 
 function updateOlt(id, data) {
+  const result = updateOltRow(id, data);
+  invalidateOltStats(id);
+  return result;
+}
+function updateOltRow(id, data) {
   const prev = getOltById(id);
   const apiBase = String(data.api_base_url || '').trim();
   const telnetPort = parseInt(data.telnet_port, 10);
@@ -628,13 +666,15 @@ function updateOlt(id, data) {
   return stmt.run(
     data.name,
     data.host,
-    data.snmp_community,
+    // Kosong = tidak diubah: form edit tidak lagi menerima community/
+    // password tersimpan dari server, jadi kosong tidak boleh menghapusnya.
+    String(data.snmp_community || '').length ? data.snmp_community : ((prev && prev.snmp_community) || 'public'),
     data.snmp_port,
     data.brand,
     data.description,
-    data.is_active ? 1 : 0,
+    (data.is_active === 1 || data.is_active === '1' || data.is_active === true) ? 1 : 0,
     data.web_user || '',
-    data.web_password || '',
+    String(data.web_password || '').length ? data.web_password : ((prev && prev.web_password) || ''),
     apiBase || null,
     Number.isFinite(telnetPort) && telnetPort > 0 ? telnetPort : 23,
     enablePass,
@@ -643,7 +683,9 @@ function updateOlt(id, data) {
 }
 
 function deleteOlt(id) {
-  return db.prepare('DELETE FROM olts WHERE id = ?').run(id);
+  const result = db.prepare('DELETE FROM olts WHERE id = ?').run(id);
+  invalidateOltStats(id);
+  return result;
 }
 
 // ─── SNMP HELPERS ────────────────────────────────────────────────────────────
@@ -2083,21 +2125,53 @@ async function limitConcurrency(tasks, limit) {
 
 const statsCache = new Map();
 const pendingPromises = new Map();
+statsCacheClearer = (id) => {
+  if (id === null) { statsCache.clear(); return; }
+  for (const key of [...statsCache.keys()]) {
+    if (key.startsWith(String(id) + ':')) statsCache.delete(key);
+  }
+};
+
+// Setiap hasil diberi penanda umur data: cached_at (kapan data diambil),
+// cache_age_ms, stale (melewati TTL / sedang refresh latar), from_cache.
+// UI wajib menampilkan umur ini agar cache basi tidak terlihat segar.
+function annotateStats(data, timestamp, stale, fromCache) {
+  if (!data || typeof data !== 'object') return data;
+  const age = Math.max(0, Date.now() - timestamp);
+  return {
+    ...data,
+    cached_at: new Date(timestamp).toISOString(),
+    cache_age_ms: age,
+    stale: Boolean(stale),
+    from_cache: Boolean(fromCache)
+  };
+}
 
 async function getOltStats(id, full = false) {
   const cacheKey = `${id}:${full}`;
   const now = Date.now();
   const cached = statsCache.get(cacheKey);
   const cacheDuration = full ? 120000 : 10000; // 120s cache for full table, 10s for summary
+  const generation = statsGeneration(id);
 
-  if (cached && (now - cached.timestamp < cacheDuration)) return cached.data;
-  if (cached && !pendingPromises.has(cacheKey)) {
-    // Stale-while-revalidate: tampilkan data terakhir seketika, refresh di latar
-    const bg = (async () => { try { const r = await getOltStatsInternal(id, full); if (r && !r.error) statsCache.set(cacheKey, { data: r, timestamp: Date.now() }); } catch (_) {} finally { pendingPromises.delete(cacheKey); } })();
-    pendingPromises.set(cacheKey, bg);
-    return cached.data;
+  if (cached && (now - cached.timestamp < cacheDuration)) {
+    return annotateStats(cached.data, cached.timestamp, false, true);
   }
-  if (cached) return cached.data;
+  if (cached && !pendingPromises.has(cacheKey)) {
+    // Stale-while-revalidate: tampilkan data terakhir seketika, refresh di latar.
+    // Hasil latar hanya disimpan bila tidak ada mutasi (invalidasi) di tengah.
+    const bg = (async () => {
+      try {
+        const r = await getOltStatsInternal(id, full);
+        if (r && !r.error && statsGeneration(id) === generation) {
+          statsCache.set(cacheKey, { data: r, timestamp: Date.now() });
+        }
+      } catch (_) {} finally { pendingPromises.delete(cacheKey); }
+    })();
+    pendingPromises.set(cacheKey, bg);
+    return annotateStats(cached.data, cached.timestamp, true, true);
+  }
+  if (cached) return annotateStats(cached.data, cached.timestamp, true, true);
 
   if (pendingPromises.has(cacheKey)) {
     logger.info(`[oltService] Coalescing concurrent stats request for OLT ${id} (full: ${full})`);
@@ -2107,13 +2181,11 @@ async function getOltStats(id, full = false) {
   const promise = (async () => {
     try {
       const result = await getOltStatsInternal(id, full);
-      if (result && !result.error) {
-        statsCache.set(cacheKey, {
-          data: result,
-          timestamp: Date.now()
-        });
+      const fetchedAt = Date.now();
+      if (result && !result.error && statsGeneration(id) === generation) {
+        statsCache.set(cacheKey, { data: result, timestamp: fetchedAt });
       }
-      return result;
+      return annotateStats(result, fetchedAt, false, false);
     } finally {
       pendingPromises.delete(cacheKey);
     }
@@ -2251,6 +2323,8 @@ async function getOltStatsInternal(id, full = false) {
     const safeResolve = (data) => {
       if (isResolved) return;
       isResolved = true;
+      if (data && data.error) data.error = maskSecret(data.error, community);
+      if (data && data.warning) data.warning = maskSecret(data.warning, community);
       clearTimeout(globalTimeout);
       try { session.close(); } catch (e) {}
       resolve(data);
@@ -2320,7 +2394,7 @@ async function getOltStatsInternal(id, full = false) {
             }
           }
 
-          stats.error = `Tidak dapat terhubung ke OLT ${olt.host}:${olt.snmp_port || 161} (${stats.error || 'Offline / Socket Closed'}). Pastikan IP OLT aktif & Community string ('${community}') benar.`;
+          stats.error = `Tidak dapat terhubung ke OLT ${olt.host}:${olt.snmp_port || 161} (${stats.error || 'Offline / Socket Closed'}). Pastikan IP OLT aktif & Community string (••••••) benar.`;
           safeResolve(stats);
           return;
         }
@@ -2738,6 +2812,10 @@ function decodeOltSnmpIndex(brand, index) {
 }
 
 async function rebootOnu(oltId, index) {
+  try { return await rebootOnuInternal(oltId, index); }
+  finally { invalidateOltStats(oltId); }
+}
+async function rebootOnuInternal(oltId, index) {
   const olt = getOltById(oltId);
   if (!olt) throw new Error('OLT tidak ditemukan');
 
@@ -2770,6 +2848,10 @@ async function rebootOnu(oltId, index) {
 }
 
 async function renameOnu(oltId, index, newName) {
+  try { return await renameOnuInternal(oltId, index, newName); }
+  finally { invalidateOltStats(oltId); }
+}
+async function renameOnuInternal(oltId, index, newName) {
   const olt = getOltById(oltId);
   if (!olt) throw new Error('OLT tidak ditemukan');
 
@@ -2806,6 +2888,10 @@ async function renameOnu(oltId, index, newName) {
  * Otorisasi ONU (Provisioning) via Telnet CLI.
  */
 async function authorizeOnu(oltId, data) {
+  try { return await authorizeOnuInternal(oltId, data); }
+  finally { invalidateOltStats(oltId); }
+}
+async function authorizeOnuInternal(oltId, data) {
   const olt = getOltById(oltId);
   if (!olt) throw new Error('OLT tidak ditemukan');
 
@@ -3040,6 +3126,10 @@ async function configureZteWanViaGoApi(oltId, data) {
  * Konfigurasi WAN ONU via TR069 (GenieACS).
  */
 async function configureWanViaAcs(sn, data) {
+  try { return await configureWanViaAcsInternal(sn, data); }
+  finally { invalidateOltStats(); }
+}
+async function configureWanViaAcsInternal(sn, data) {
   const acsDevices = await genieacs.getDevices();
   const acsDev = acsDevices.find(d => d._id.includes(sn) || (d.Device?.DeviceInfo?.SerialNumber?._value && d.Device.DeviceInfo.SerialNumber._value.includes(sn)));
   
@@ -3086,6 +3176,10 @@ async function configureWanViaAcs(sn, data) {
  * Konfigurasi WAN ONU (PPPoE / Bridge) via Telnet CLI.
  */
  async function configureOnuWan(oltId, data) {
+  try { return await configureOnuWanInternal(oltId, data); }
+  finally { invalidateOltStats(oltId); }
+}
+async function configureOnuWanInternal(oltId, data) {
   const olt = getOltById(oltId);
   if (!olt) throw new Error('OLT tidak ditemukan');
 
@@ -3197,7 +3291,9 @@ async function configureWanViaAcs(sn, data) {
        onus: [],
        unauth_onus: [],
        olts_summary: [],
-       error: 'Tidak ada OLT aktif'
+       error: 'Tidak ada OLT aktif',
+       errors: [],
+       cached_at: null, cache_age_ms: null, stale: false
      };
    }
 
@@ -3216,11 +3312,31 @@ async function configureWanViaAcs(sn, data) {
    const tempValues = [];
    const cpuValues = [];
    const ramValues = [];
+   const errors = [];
+   let oldestCachedAt = null;
+   let maxCacheAgeMs = null;
+   let anyStale = false;
 
    for (let i = 0; i < results.length; i++) {
      const s = results[i];
      const oltInfo = olts[i];
+     if (!s) {
+       const message = 'Data OLT belum terbaca';
+       errors.push({ id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, error: message });
+       olts_summary.push({
+         id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, brand: oltInfo.brand,
+         status: 'Offline', onus_total: null, onus_online: null, onus_offline: null,
+         onus_weak: null, temp: null, cpu: null, ram: null, uptime: null,
+         uplink_rx: 0, uplink_tx: 0, error: message,
+         cached_at: null, cache_age_ms: null, stale: false
+       });
+       continue;
+     }
      if (s) {
+       if (s.error) errors.push({ id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, error: maskSecret(s.error, oltInfo.snmp_community) });
+       if (s.cached_at && (!oldestCachedAt || s.cached_at < oldestCachedAt)) oldestCachedAt = s.cached_at;
+       if (typeof s.cache_age_ms === 'number') maxCacheAgeMs = Math.max(maxCacheAgeMs || 0, s.cache_age_ms);
+       if (s.stale) anyStale = true;
        onus_total += (s.onus_total || 0);
        onus_online += (s.onus_online || 0);
        onus_offline += (s.onus_offline || 0);
@@ -3251,7 +3367,10 @@ async function configureWanViaAcs(sn, data) {
          uptime: s.uptime,
          uplink_rx: s.uplink_rx || 0,
          uplink_tx: s.uplink_tx || 0,
-         error: s.error,
+         error: s.error ? maskSecret(s.error, oltInfo.snmp_community) : null,
+         cached_at: s.cached_at || null,
+         cache_age_ms: s.cache_age_ms ?? null,
+         stale: Boolean(s.stale),
          detected_brand: s.detected_brand || null,
          profile_name: s.profile_name || null,
          pon_type: s.pon_type || null,
@@ -3316,7 +3435,17 @@ async function configureWanViaAcs(sn, data) {
      uplink_tx,
      onus: allOnus,
      unauth_onus: allUnauth,
-     olts_summary
+     olts_summary,
+     // Error agregat tidak menelan error per OLT: errors[] per perangkat,
+     // error = ringkasan jujur bila ada OLT gagal (null bila semua sehat).
+     errors,
+     error: errors.length
+       ? errors.length + ' dari ' + olts.length + ' OLT belum terbaca: ' +
+         errors.map((e) => e.name + ' (' + e.error + ')').join('; ')
+       : null,
+     cached_at: oldestCachedAt,
+     cache_age_ms: maxCacheAgeMs,
+     stale: anyStale
    };
  }
 
@@ -3423,7 +3552,7 @@ async function configureWanViaAcs(sn, data) {
 
  module.exports = {
   getAllOlts, getActiveOlts, getOltById, createOlt, updateOlt, deleteOlt, getOltStats, getAllOltsStats, testOltConnection, rebootOnu, renameOnu, authorizeOnu,
-  configureOnuWan, configureZteWanViaGoApi, configureWanViaAcs,
+  configureOnuWan, configureZteWanViaGoApi, configureWanViaAcs, invalidateOltStats, maskSecret,
   // Untuk uji fixture SNMP dummy (scripts/test-olt-profiles.js)
   _internals: {
     BRAND_PROFILES, PROFILE_META, IDENTITY_OIDS,

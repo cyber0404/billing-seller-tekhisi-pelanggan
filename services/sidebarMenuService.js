@@ -1,4 +1,6 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { getSetting, getSettings, saveSettings } = require('../config/settingsManager');
 const { getAppSetting, saveAppSetting } = require('../config/database');
 
@@ -31,6 +33,8 @@ const MENU_DEFINITIONS = [
   { key: 'whatsapp', section: 'main', href: '/admin/whatsapp', icon: 'bi bi-whatsapp', labelKey: 'admin.nav.whatsapp', labelDefault: 'WhatsApp', roles: ['admin', 'cashier'], activePages: ['whatsapp'] },
   { key: 'broadcast', section: 'main', href: '/admin/whatsapp/broadcast', icon: 'bi bi-megaphone', labelKey: 'admin.broadcast.title', labelDefault: 'Broadcast WhatsApp', roles: ['admin', 'cashier'], activePages: ['broadcast'] },
   { key: 'whatsapp_live_chat', section: 'main', href: '/admin/whatsapp/live-chat', icon: 'bi bi-chat-dots-fill', labelKey: 'admin.nav.whatsapp_live_chat', labelDefault: 'Live Chat WA', roles: ['admin', 'cashier'], activePages: ['whatsapp_live_chat'] },
+  { key: 'whatsapp_templates', section: 'main', href: '/admin/whatsapp/templates', icon: 'bi bi-file-text', labelKey: 'admin.nav.whatsapp_templates', labelDefault: 'Template WhatsApp', roles: ['admin', 'cashier'], activePages: ['whatsapp_templates'] },
+  { key: 'routers', section: 'main', href: '/admin/routers', icon: 'bi bi-hdd-rack', labelKey: 'admin.nav.routers', labelDefault: 'Manajemen Router', roles: ['admin', 'cashier'], activePages: ['routers'] },
   { key: 'voice_assistant', section: 'main', href: '/admin/voice-assistant', icon: 'bi bi-mic-fill', labelKey: 'admin.nav.voice_assistant', labelDefault: 'Voice AI (Panggilan)', roles: ['admin', 'cashier'], activePages: ['voice_assistant'] },
   { key: 'promo_slides', section: 'billing', href: '/admin/promo-slides', icon: 'bi bi-image', labelKey: 'admin.nav.promo_slides', labelDefault: 'Promo Slides', roles: ['admin'], activePages: ['promo_slides'] },
 
@@ -38,6 +42,8 @@ const MENU_DEFINITIONS = [
   { key: 'onu_stickers', section: 'billing', href: '/admin/onu-stickers', icon: 'bi bi-qr-code', labelKey: 'admin.nav.onu_stickers', labelDefault: 'Stiker Modem ONU', roles: ['admin', 'cashier'], activePages: ['onu_stickers'] },
   { key: 'packages', section: 'billing', href: '/admin/packages', icon: 'bi bi-box-seam', labelKey: 'admin.nav.internet_packages', labelDefault: 'Paket Internet', roles: ['admin', 'cashier'], activePages: ['packages'] },
   { key: 'voucher_packages', section: 'billing', href: '/admin/vouchers/packages', icon: 'bi bi-ticket-detailed', labelKey: 'admin.nav.voucher_packages', labelDefault: 'Paket Voucher', roles: ['admin', 'cashier'], activePages: ['voucher_packages'] },
+  { key: 'vouchers', section: 'billing', href: '/admin/vouchers', icon: 'bi bi-ticket-perforated', labelKey: 'admin.nav.vouchers', labelDefault: 'Manajemen Voucher', roles: ['admin', 'cashier'], activePages: ['vouchers'] },
+  { key: 'voucher_orders', section: 'billing', href: '/admin/vouchers/orders', icon: 'bi bi-receipt-cutoff', labelKey: 'admin.nav.voucher_orders', labelDefault: 'Transaksi Voucher Online', roles: ['admin', 'cashier'], activePages: ['voucher_orders'] },
   { key: 'billing', section: 'billing', href: '/admin/billing', icon: 'bi bi-receipt', labelKey: 'admin.nav.invoices', labelDefault: 'Tagihan', roles: ['admin', 'cashier'], bottomNav: true, activePages: ['billing'] },
   { key: 'digiflazz', section: 'billing', href: '/admin/digiflazz', icon: 'bi bi-phone', labelKey: 'admin.nav.digiflazz', labelDefault: 'Digiflazz', roles: ['admin'], activePages: ['digiflazz'] },
   { key: 'collector_payments', section: 'billing', href: '/admin/collector-payments', icon: 'bi bi-check2-square', labelKey: 'admin.nav.collector_payments', labelDefault: 'Approval Kolektor', roles: ['admin', 'cashier'], activePages: ['collector_payments'] },
@@ -79,16 +85,20 @@ const DEFAULT_MENU_STATES = {
   map: STATE_VISIBLE,
   acs_pro: STATE_VISIBLE,
   onu_provision: STATE_VISIBLE,
-  olts: STATE_HIDDEN,
+  olts: STATE_VISIBLE,
   whatsapp: STATE_VISIBLE,
   broadcast: STATE_VISIBLE,
   whatsapp_live_chat: STATE_VISIBLE,
+  whatsapp_templates: STATE_VISIBLE,
+  routers: STATE_VISIBLE,
   voice_assistant: STATE_VISIBLE,
   promo_slides: STATE_VISIBLE,
   customers: STATE_VISIBLE,
   onu_stickers: STATE_VISIBLE,
   packages: STATE_VISIBLE,
   voucher_packages: STATE_VISIBLE,
+  vouchers: STATE_VISIBLE,
+  voucher_orders: STATE_VISIBLE,
   billing: STATE_VISIBLE,
   digiflazz: STATE_VISIBLE,
   reports: STATE_VISIBLE,
@@ -309,6 +319,36 @@ function evaluateMenuAccess(menuKey, session) {
   return { allowed: true, state, menu, reason: null };
 }
 
+// Versi aset untuk cache-bust: versi manifest update + mtime berkas aset
+// terbaru. Berubah sendiri setiap update/edit aset, bukan string tetap.
+let assetVersionCache = { key: '', value: '', at: 0 };
+function getAssetVersion() {
+  if (assetVersionCache.value && Date.now() - assetVersionCache.at < 5000) {
+    return assetVersionCache.value;
+  }
+  try {
+    const root = path.resolve(__dirname, '..');
+    let manifestVersion = '';
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(root, 'gobesnet-update.json'), 'utf8'));
+      manifestVersion = String(manifest.version || '').trim();
+    } catch (_) {}
+    let newest = 0;
+    for (const rel of ['public/css/admin.css', 'public/js/gobes-ui.js', 'public/js/soundbox.js']) {
+      try { newest = Math.max(newest, Math.floor(fs.statSync(path.join(root, rel)).mtimeMs)); } catch (_) {}
+    }
+    const key = manifestVersion + '|' + newest;
+    if (assetVersionCache.key !== key) {
+      const stamp = newest ? newest.toString(36) : '0';
+      assetVersionCache = { key, value: (manifestVersion ? manifestVersion + '-' : '') + stamp, at: Date.now() };
+    }
+    assetVersionCache.at = Date.now();
+    return assetVersionCache.value;
+  } catch (_) {
+    return String(Date.now());
+  }
+}
+
 module.exports = {
   getFeatureContactPhone,
   getFeaturePasswordHash,
@@ -325,4 +365,5 @@ module.exports = {
   isFeaturePasswordValid,
   saveMenuStates,
   evaluateMenuAccess,
+  getAssetVersion,
 };
