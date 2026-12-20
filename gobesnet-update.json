@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.20.0309",
-  "notes": "Perbaikan cek update file baru, dashboard ONU OLT, tagihan selaras periode",
+  "version": "2026.12.20.0334",
+  "notes": "--verify-github",
   "files": [
     {
       "path": "app-customer.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "4619cab61e26e0ccca3cd1688cd6f9af6dd417f86f915fed695684c7bd03eff6",
-      "size": 334887
+      "sha256": "d7f845bb97d2e14d3e40a230e5a72054ec4bdaaa12d9419d88281fe5c553b6d4",
+      "size": 336378
     },
     {
       "path": "routes/customerAPI.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "a2b0f777140606ed80b5d5184bba674926be90c6d336144ea6b40f63179f23bf",
-      "size": 169966
+      "sha256": "9ecf7e60625aa3657ddb3990c1d30232b6ba00a7c035f9c9f441081178cc54bd",
+      "size": 170098
     },
     {
       "path": "config/database.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "f4063f17a1b53d504caf82294e1e0fb978e371aaca2ca72a8f5c7432bacfd586",
-      "size": 17456
+      "sha256": "c7f806685fa690851c8574b46f23ff00cb9cfd8a173fb0b44f1f61e717133719",
+      "size": 19505
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -94,8 +94,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "7176c380853903ec47ba4a2d5ecc1ea284c0a318ce4f4ef559ab9894b8267117",
-      "size": 7456
+      "sha256": "7d171b72ab6645450239f9e7bb5267ae25d1f553c376cc92d5d675f41fcddd1a",
+      "size": 7808
     },
     {
       "path": "views/admin/customers.ejs",
@@ -119,8 +119,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "9a6d7414cb05815fde799a19d01fafbb96432604f17870f3285b11d0ea62e07b",
-      "size": 52850
+      "sha256": "68543420dd43015b1e31aeaaec43548037bd865986e298da4efbbf7b9a1d33d1",
+      "size": 53443
     },
     {
       "path": "views/login_otp.ejs",
@@ -189,8 +189,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "9d9332cc7164c6385d094359c431a6f761702eb63a1f00c57b123aadbef538a8",
-      "size": 67774
+      "sha256": "f2cea520e1249afadd0ce3f6a19305d1813331af4d48526978acc7c77c6cab0d",
+      "size": 69463
     },
     {
       "path": "views/admin/billing.ejs",
