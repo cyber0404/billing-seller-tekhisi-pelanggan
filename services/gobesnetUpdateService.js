@@ -22,6 +22,7 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 // File kode permanen GobesNet. Tambah file baru di sini + manifest bila perlu.
 const PERMANENT_FILES = [
+  'app-customer.js',
   'routes/adminPortal.js',
   'routes/customerAPI.js',
   'routes/customerPortal.js',
