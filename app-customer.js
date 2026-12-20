@@ -1624,7 +1624,7 @@ try {
 global.appSettings = {
   port: getSetting('server_port', 4555),
   host: getSetting('server_host', 'localhost'),
-  genieacsUrl: getSetting('genieacs_url', 'http://localhost:7557'),
+  genieacsUrl: getSetting('genieacs_url', ''), // kosong = ACS eksternal belum dikonfigurasi, jangan karang localhost
   genieacsUsername: getSetting('genieacs_username', ''),
   genieacsPassword: getSetting('genieacs_password', ''),
   companyHeader: getSetting('company_header', 'Gobes Net'),
@@ -2617,77 +2617,167 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
   }
 });
 
-// Mount NOC AI Voice Assistant & TTS (Public/Kiosk Safe)
+// Mount NOC AI Chat/Voice Assistant & TTS (Public/Kiosk Safe)
+// Kontrak: POST /api/noc/ai-voice/ask {message, history?<=8, source?:"chat"|"voice"}
+//   -> {ok, text, speechText, source, answerSource:"ai"|"local-fallback"|"policy", blocked?, category?}
+//   error: 400 validasi, 403 premium terkunci, 413 body terlalu besar,
+//          429 rate limit per IP, 503 AI tidak tersedia & bukan soal data jaringan.
+// Jalur ini selalu non-admin, tanpa tool/aksi; lihat utils/nocAiChat.js.
 const telegramAi = require('./services/telegramAiService');
 const voiceTts = require('./services/voiceTtsService');
+const nocAiChat = require('./utils/nocAiChat');
+const nocAiAskLimiter = nocAiChat.createRateLimiter({
+  windowMs: 60 * 1000, max: nocAiChat.LIMITS.askPerMinutePerIp
+});
+const nocAiTtsLimiter = nocAiChat.createRateLimiter({
+  windowMs: 60 * 1000, max: nocAiChat.LIMITS.ttsPerMinutePerIp
+});
+function nocAiClientIp(req) {
+  return String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
+}
+function nocAiSpeechText(text) {
+  const clean = typeof voiceTts.cleanTextForSpeech === 'function'
+    ? voiceTts.cleanTextForSpeech(text) : text;
+  return nocAiChat.truncateAtWord(clean, nocAiChat.LIMITS.speechMax);
+}
 
-app.post('/api/noc/ai-voice/ask', express.json(), async (req, res) => {
+app.post('/api/noc/ai-voice/ask', async (req, res) => {
   if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
+  res.setHeader('Cache-Control', 'no-store');
   try {
-    const rawQuestion = String(req.body.message || '').trim();
-    if (!rawQuestion) {
-      return res.status(400).json({ ok: false, error: 'Pesan suara tidak boleh kosong' });
+    const limit = nocAiAskLimiter(nocAiClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: `Terlalu banyak pertanyaan dari perangkat ini. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+        retryAfterSec: limit.retryAfterSec
+      });
+    }
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (contentLength > 32 * 1024) {
+      return res.status(413).json({ ok: false, error: 'Permintaan terlalu besar.' });
+    }
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!rawMessage) {
+      return res.status(400).json({ ok: false, error: 'Pesan tidak boleh kosong.' });
+    }
+    if (rawMessage.length > 1000) { // = nocAiChat.LIMITS.messageMax
+      return res.status(400).json({ ok: false, error: 'Pesan terlalu panjang, maksimal 1000 karakter.' });
+    }
+    const parsed = nocAiChat.validateAskBody({ ...req.body, message: rawMessage });
+    if (parsed.error) {
+      return res.status(400).json({ ok: false, error: parsed.error });
+    }
+    const { message, source, history } = parsed;
+
+    // Penolakan kebijakan dijawab sebagai teks biasa agar chat/voice
+    // tetap bisa menampilkan/membacakannya, bukan sebagai error HTTP.
+    const blocked = nocAiChat.classifyBlocked(message);
+    if (blocked.blocked) {
+      return res.json({
+        ok: true,
+        blocked: true,
+        category: blocked.category,
+        text: blocked.reply,
+        speechText: nocAiSpeechText(blocked.reply),
+        source,
+        answerSource: 'policy'
+      });
     }
 
-    let nocContext = '';
+    let liveData = null;
     try {
-      const liveData = await nocService.getNocData('settings_json');
-      if (liveData) {
-        // Angka yang belum terbaca disebut belum terbaca, bukan 0; PPPoE
-        // dan Voucher disebut dengan routernya masing-masing.
-        const num = (v, suffix = '') => (v === null || v === undefined ? 'belum terbaca' : `${v}${suffix}`);
-        const wan = liveData.traffic?.wan;
-        const pppoe = liveData.clients?.pppoe || {};
-        const hotspot = liveData.clients?.hotspot || {};
-        const acs = liveData.acs || {};
-        const acsText = acs.pending ? 'ACS TR-069 masih memuat'
-          : acs.configured === false ? 'ACS TR-069 belum dikonfigurasi'
-          : acs.available === false ? 'ACS TR-069 belum terhubung'
-          : `ONT TR-069 ${acs.online || 0} online dari total ${acs.total || 0} (${acs.critical || 0} redaman kritis <= -27 dBm${acs.rxUnknown ? `, ${acs.rxUnknown} redaman belum terbaca` : ''})`;
-        nocContext = `[DATA REAL-TIME NOC SAAT INI: Router_Terpilih=${liveData.router?.name || liveData.router?.boardName || 'MikroTik'}, CPU=${liveData.router?.resourceAvailable ? num(liveData.router?.cpuLoad, '%') : 'belum terbaca'}, Suhu=${num(liveData.router?.temperature, '°C')}, Voltase=${num(liveData.router?.voltage, 'V')}, Uptime=${liveData.router?.resourceAvailable ? (liveData.router?.uptime || '-') : 'belum terbaca'}, Trafik_WAN_MikroTik_PPPoE=${wan && wan.rateKnown ? `${wan.rxMbps} Mbps Download / ${wan.txMbps} Mbps Upload (${wan.interface})` : 'belum terbaca'}, PPPoE (${pppoe.routerName || 'MikroTik PPPoE'})=${num(pppoe.active)} aktif dari total ${num(pppoe.total)} (${num(pppoe.offline)} offline), Voucher (${hotspot.routerName || 'MikroTik Voucher'})=${hotspot.configured === false ? 'belum terkonfigurasi' : `${num(hotspot.activeSessions)} sesi aktif, ${num(hotspot.activeUsers)} user online`}, ${acsText}, Pelanggan_Billing=${liveData.clients?.billing?.available === false ? 'belum terbaca' : `${liveData.clients?.billing?.active || 0} aktif / ${liveData.clients?.billing?.suspended || 0} terisolir`}${liveData.warning ? `, Peringatan=${liveData.warning}` : ''}]. Jawablah secara singkat, padat, ramah, dan to the point untuk dibacakan oleh suara asisten NOC.`;
+      liveData = await nocService.getNocData('settings_json');
+    } catch (err) {
+      logger.warn(`[NOC AI] Data NOC gagal dimuat: ${err.message}`);
+    }
+
+    let text = null;
+    let answerSource = 'ai';
+    let provider = null;
+    try {
+      const ai = await telegramAi.askPublicNocAi({
+        isAdmin: false, // wallboard publik/kiosk tidak pernah admin
+        question: message,
+        history,
+        source,
+        nocContext: nocAiChat.buildNocContext(liveData)
+      });
+      text = nocAiChat.truncateAtWord(
+        nocAiChat.redactSensitiveOutput(ai.text),
+        source === 'voice' ? nocAiChat.LIMITS.answerMaxVoice : nocAiChat.LIMITS.answerMaxChat
+      );
+      provider = ai.provider || null;
+      if (!text) throw new Error('Jawaban AI kosong.');
+    } catch (err) {
+      logger.warn(`[NOC AI] AI tidak tersedia (${err.code || 'error'}): ${err.message}`);
+      const fallback = nocAiChat.localFallbackAnswer(message, liveData);
+      if (fallback) {
+        text = fallback;
+        answerSource = 'local-fallback';
+      } else {
+        const honest = 'Maaf, layanan AI sedang tidak tersedia saat ini, jadi saya belum bisa menjawab pertanyaan itu. Saya tetap bisa menjawab soal kondisi jaringan, misalnya PPPoE aktif, voucher aktif, trafik, CPU router, dan modem ONT.';
+        return res.status(503).json({
+          ok: false,
+          error: 'Layanan AI sedang tidak tersedia.',
+          text: honest,
+          speechText: nocAiSpeechText(honest),
+          source,
+          answerSource: 'unavailable',
+          aiAvailable: false
+        });
       }
-    } catch (_) {}
+    }
 
-    const senderName = 'Operator NOC';
-    const answer = await telegramAi.askAi({
-      question: `${nocContext}\n${rawQuestion}`,
-      senderName,
-      isAdmin: false, // NOC Wallboard voice Q&A is strictly non-admin read-only
-      extraContext: {
-        adminName: senderName,
-        contextSource: 'noc_wallboard',
-        req
-      }
-    });
-
-    const cleanDisplay = typeof telegramAi.cleanAiResponse === 'function' ? telegramAi.cleanAiResponse(answer) : answer;
-    const speechText = voiceTts.cleanTextForSpeech(cleanDisplay);
-
-    res.json({
+    return res.json({
       ok: true,
-      text: cleanDisplay,
-      speechText
+      text,
+      speechText: nocAiSpeechText(text),
+      source,
+      answerSource,
+      ...(provider ? { provider } : {}),
+      ...(answerSource === 'local-fallback' ? { aiAvailable: false } : {})
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    logger.error(`[NOC AI] ask error: ${err.message}`);
+    return res.status(500).json({ ok: false, error: 'Terjadi kesalahan di server. Silakan coba lagi.' });
   }
 });
 
 app.get('/api/noc/ai-voice/tts', async (req, res) => {
   if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   try {
+    const limit = nocAiTtsLimiter(nocAiClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: `Terlalu banyak permintaan suara dari perangkat ini. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+        retryAfterSec: limit.retryAfterSec
+      });
+    }
     const text = String(req.query.text || '').trim();
-    if (!text) return res.status(400).send('Teks kosong');
+    if (!text) return res.status(400).json({ ok: false, error: 'Teks kosong.' });
+    if (text.length > 600) { // = nocAiChat.LIMITS.ttsTextMax
+      return res.status(413).json({
+        ok: false,
+        error: `Teks suara terlalu panjang, maksimal ${nocAiChat.LIMITS.ttsTextMax} karakter.`
+      });
+    }
     const audioBuffer = await voiceTts.generateIndonesianSpeech(text);
-    if (!audioBuffer) return res.status(500).send('Gagal membuat audio');
+    if (!audioBuffer) {
+      return res.status(502).json({ ok: false, error: 'Gagal membuat audio. Silakan coba lagi.' });
+    }
     res.set({
       'Content-Type': 'audio/mpeg',
       'Content-Length': audioBuffer.length,
-      'Cache-Control': 'public, max-age=86400'
+      'Cache-Control': 'private, max-age=3600'
     });
-    res.send(audioBuffer);
+    return res.send(audioBuffer);
   } catch (err) {
-    res.status(500).send('Error TTS: ' + err.message);
+    logger.error(`[NOC AI] tts error: ${err.message}`);
+    return res.status(502).json({ ok: false, error: 'Gagal membuat audio. Silakan coba lagi.' });
   }
 });
 
