@@ -1627,7 +1627,7 @@ global.appSettings = {
   genieacsUrl: getSetting('genieacs_url', 'http://localhost:7557'),
   genieacsUsername: getSetting('genieacs_username', ''),
   genieacsPassword: getSetting('genieacs_password', ''),
-  companyHeader: getSetting('company_header', 'ISP Monitor'),
+  companyHeader: getSetting('company_header', 'Gobes Net'),
   footerInfo: getSetting('footer_info', ''),
 };
 
@@ -2110,8 +2110,8 @@ app.use('/uploads', (req, res, next) => {
 
 // File statis privacy.html/terms.html lama tidak boleh menimpa versi dinamis
 // (kontak perusahaan dari settings). Arahkan ke route dinamis di bawah.
-app.get('/privacy.html', (req, res) => res.redirect(302, '/privacy-policy'));
-app.get('/terms.html', (req, res) => res.redirect(302, '/terms-of-service'));
+app.get(['/privacy.html', '/privacy-policy.html', '/kebijakan-privasi.html'], (req, res) => res.redirect(302, '/privacy-policy'));
+app.get(['/terms.html', '/terms-of-service.html'], (req, res) => res.redirect(302, '/terms-of-service'));
 // Aset berversi (?v=...) boleh di-cache lama: URL berubah tiap update, jadi
 // refresh tidak perlu memuat ulang CSS/JS/gambar (penyebab blank sesaat).
 // Aset tanpa versi tetap revalidasi seperti semula agar tidak basi.
