@@ -69,3 +69,10 @@ public/uploads/*
 !public/uploads/tickets/.gitkeep
 *.apk
 *.aab
+# APK rilis GobesNet memang disimpan di repo agar bisa diunduh dari server;
+# APK/AAB lain tetap diabaikan oleh pola *.apk/*.aab di atas.
+!public/downloads/*.apk
+
+# Sisa file sementara updater GobesNet
+*.gobesnet-tmp-*
+*.tmp-patch

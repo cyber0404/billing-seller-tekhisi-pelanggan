@@ -1651,7 +1651,9 @@ app.get('/login', (req, res) => {
 });
 
 // Halaman Isolir (Akses langsung dari redirect MikroTik) - dengan integrasi pembayaran otomatis
-app.get('/isolated', async (req, res) => {
+let _isolatedLimiter = (req, res, next) => next();
+try { _isolatedLimiter = require('./middleware/rateLimiter').publicRateLimiter || _isolatedLimiter; } catch (e) {}
+app.get('/isolated', _isolatedLimiter, async (req, res) => {
   try {
     const settings = getSettingsWithCache();
     
@@ -1664,9 +1666,13 @@ app.get('/isolated', async (req, res) => {
       customer = customerSvc.findCustomerByAny(req.session.phone);
     }
     
-    // Priority 2: Query search param
+    // Priority 2: Query search param (ID numerik pendek ditolak: enumerasi)
     if (!customer && searchQuery) {
-      customer = customerSvc.findCustomerByAny(searchQuery);
+      const digits = searchQuery.replace(/\D/g, '');
+      const phoneLike = /^\+?[\d\s.()/-]+$/.test(searchQuery);
+      if (!phoneLike || digits.length >= 9) {
+        customer = customerSvc.findCustomerByAny(searchQuery);
+      }
     }
     
     // Priority 3: IP-based detection
@@ -2096,27 +2102,29 @@ app.use('/uploads', (req, res, next) => {
   next();
 });
 
+// File statis privacy.html/terms.html lama tidak boleh menimpa versi dinamis
+// (kontak perusahaan dari settings). Arahkan ke route dinamis di bawah.
+app.get('/privacy.html', (req, res) => res.redirect(302, '/privacy-policy'));
+app.get('/terms.html', (req, res) => res.redirect(302, '/terms-of-service'));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Route: Kebijakan Privasi (Privacy Policy) untuk Google Play Store
-app.get(['/privacy-policy', '/privacy', '/kebijakan-privasi', '/privacy.html'], (req, res) => {
-  const { getSetting } = require('./config/settingsManager');
-  const company = getSetting('company_header', 'GOBESNET');
+app.get(['/privacy-policy', '/privacy', '/kebijakan-privasi'], (req, res) => {
+  const settings = getSettingsWithCache() || {};
   res.render('privacy', {
-    company,
-    isLoggedIn: false
+    settings,
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
+    isLoggedIn: !!(req.session && req.session.phone)
   });
 });
 
 // Route: Syarat & Ketentuan (Terms of Service / TOS) untuk Google Play Store & Pelanggan
-app.get(['/terms-of-service', '/terms', '/tos', '/syarat-ketentuan', '/terms.html'], (req, res) => {
-  const { getSetting, getSettings } = require('./config/settingsManager');
-  const company = getSetting('company_header', 'GOBESNET');
-  const settings = getSettings ? getSettings() : {};
+app.get(['/terms-of-service', '/terms', '/tos', '/syarat-ketentuan'], (req, res) => {
+  const settings = getSettingsWithCache() || {};
   res.render('tos', {
-    company,
+    company: String(settings.company_header || '').trim() || 'Gobes Net',
     settings,
-    isLoggedIn: false
+    isLoggedIn: !!(req.session && req.session.phone)
   });
 });
 

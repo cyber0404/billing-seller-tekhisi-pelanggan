@@ -1,1 +1,19 @@
-MY_WEBHOOK_SECRET=***
+# Salin menjadi .env di server: cp .env.example .env
+# JANGAN commit .env (berisi rahasia). Isi nilai rahasia hanya di server.
+NODE_ENV=production
+# Port aplikasi utama diatur server_port di settings.json (bawaan 3001).
+# PORT di sini harus sama dengan server_port; dipakai health check update.
+PORT=3001
+# Nama proses PM2 (samakan dengan pm2_app_name di settings.json).
+PM2_APP_NAME=billing-rtrw
+# Webhook pembayaran generik: isi acak panjang bila dipakai, kosong bila tidak.
+MY_WEBHOOK_SECRET=
+# Opsional, kosongkan bila tidak dipakai:
+# GENIEACS_URL=http://127.0.0.1:7557
+# GENIEACS_USERNAME=
+# GENIEACS_PASSWORD=
+# SETTINGS_MASTER_KEY=
+# LOG_LEVEL=info
+# Update GobesNet mengambil manifest dari GitHub Imam lewat HTTPS raw;
+# tidak perlu remote git/deploy key/token. Baris ini hanya untuk tes:
+# GOBESNET_GITHUB_RAW_BASE=https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main

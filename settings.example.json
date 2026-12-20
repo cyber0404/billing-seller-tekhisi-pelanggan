@@ -78,7 +78,7 @@
   "security_auto_block_enabled": false,
   "security_admin_threshold": 5,
   "security_hotspot_threshold": 5,
-  "pm2_app_name": "gobesnet-billing",
+  "pm2_app_name": "billing-rtrw",
   "donation_qris_enabled": false,
   "donation_qris_payload": "",
   "donation_qris_qr_url": "",

@@ -144,43 +144,96 @@ Sistem manajemen ISP yang mengintegrasikan **penagihan**, **GenieACS**, **OLT (S
 
 ### Prasyarat
 - Node.js **20 atau lebih baru** (`engines` di `package.json`)
+- Git dan PM2 (`npm install -g pm2`)
 - Akses jaringan ke GenieACS / MikroTik jika fitur tersebut dipakai
 
-### Langkah
+### Langkah (instal baru)
 
 ```bash
-git clone https://github.com/cyber0404/billing-seller-tekhisi-pelanggan.git
+git clone https://github.com/cyber0404/billing-seller-tekhisi-pelanggan.git billing-rtrw
 cd billing-rtrw
-cp env-example.txt .env
-npm install
+cp .env.example .env
+cp settings.example.json settings.json
+npm install --omit=dev
 ```
+
+Folder hasil clone di atas bernama `billing-rtrw`. Bila clone tanpa nama
+folder, masuk ke folder `billing-seller-tekhisi-pelanggan`.
 
 ### Konfigurasi
 
-1. Salin atau edit **`settings.json`** di root proyek: URL GenieACS, kredensial MikroTik, `session_secret`, kredensial admin default, gateway pembayaran, WhatsApp/Telegram, dan **`server_port`** / **`server_host`**.
-2. **Penting untuk produksi**: Ganti password admin default, `session_secret`, dan API key; batasi akses file konfigurasi di server.
-3. Variabel lingkungan opsional: file **`.env`** (mis. `NODE_ENV=production`) — lihat penggunaan di kode jika Anda menambah secret di `.env`.
+1. Edit **`settings.json`** sebelum start pertama:
+   - `admin_password`: isi password kuat (kosong = login admin tidak bisa).
+   - `session_secret`: isi acak panjang (mis. hasil `openssl rand -hex 32`).
+   - `server_port`: **3001** dan `server_host`: `0.0.0.0`.
+   - `pm2_app_name`: **`billing-rtrw`** (samakan dengan `PM2_APP_NAME` di `.env`).
+   - `company_phone`, `company_address`, `public_base_url` bila sudah ada domain.
+   - Biarkan automasi, WhatsApp, Telegram, payment gateway, dan RADIUS
+     nonaktif sampai data pelanggan/MikroTik/GenieACS terverifikasi manual.
+2. Edit **`.env`**: `NODE_ENV=production`, `PORT=3001` (harus sama dengan
+   `server_port`), `PM2_APP_NAME=billing-rtrw`. Rahasia hanya di `.env` /
+   `settings.json` di server, jangan pernah di-commit ke GitHub.
+3. Database SQLite dibuat otomatis di `database/billing.db` saat pertama jalan.
 
 ### Menjalankan aplikasi
 
+Uji jalan dulu:
+
 ```bash
 npm start
+curl http://127.0.0.1:3001/health
 ```
 
-Mode pengembangan (auto-restart dengan nodemon):
-
-```bash
-npm run dev
-```
-
+Mode pengembangan (auto-restart dengan nodemon): `npm run dev`.
 Entry point aplikasi adalah **`app-customer.js`** (bukan `app.js`).
 
-### PM2 (proses daemon)
+### PM2 (proses daemon, jalan lagi sesudah reboot)
 
 ```bash
-npm install pm2 -g
 pm2 start app-customer.js --name billing-rtrw
+pm2 save
+pm2 startup
+# Jalankan perintah yang ditampilkan pm2 startup (sekali saja, pakai sudo bila diminta),
+# lalu simpan lagi:
+pm2 save
+pm2 status billing-rtrw
+curl http://127.0.0.1:3001/health
 ```
+
+### Update
+
+Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.
+Sumbernya GitHub GobesNet (`gobesnet-update.json`); file kode dibackup,
+diverifikasi hash, dipasang, PM2 restart, health check versi, dan rollback
+otomatis bila gagal. `settings.json`, `.env`, `database/`, `data/`, sesi
+WhatsApp, dan `public/uploads/` tidak disentuh. Backup update lama dipangkas
+otomatis (simpan 5 terbaru).
+
+Bila `package.json` di GitHub berubah (dependensi baru), tombol Update
+**menolak dengan pesan jelas** dan tidak memasang apa pun. Jalankan manual:
+backup dulu, salin `package.json` + `package-lock.json` baru,
+`npm install --omit=dev`, `pm2 restart billing-rtrw`, lalu pencet Update lagi.
+
+### Restore data dari backup (pindah server / instal ulang)
+
+Jangan timpa data asli dengan contoh konfigurasi. Urutannya:
+
+```bash
+cd billing-rtrw
+pm2 stop billing-rtrw
+# Salin dari backup lama ke folder ini:
+#   settings.json, .env, database/billing.db (beserta -wal/-shm bila ada),
+#   data/, auth_info_baileys/ (sesi WhatsApp), public/uploads/
+npm install --omit=dev
+pm2 start app-customer.js --name billing-rtrw
+pm2 save
+curl http://127.0.0.1:3001/health
+```
+
+Periksa `server_port` di `settings.json` hasil restore dan `PORT` di `.env`
+tetap sama (bawaan 3001), serta `pm2_app_name`/`PM2_APP_NAME` tetap
+`billing-rtrw`. Jangan menjalankan dua salinan aplikasi dengan automasi/WA/
+isolir aktif bersamaan ke pelanggan dan router yang sama.
 
 ---
 
@@ -226,9 +279,9 @@ Port mengikuti **`server_port`** di `settings.json` (default **3001**). Ganti `[
 | Agen | `http://[IP-SERVER]:3001/agent/login` |
 | Kolektor | `http://[IP-SERVER]:3001/collector/login` |
 | Health check | `http://[IP-SERVER]:3001/health` |
-| **Download APK Android** | `http://[IP-SERVER]:3001/downloads/billing-rtrw.apk` |
+| **Download APK Android** | `http://[IP-SERVER]:3001/downloads/gobesnet-billing.apk` |
 
-Kredensial admin **awal** biasanya sesuai `admin_username` / `admin_password` di `settings.json` (contoh bawaan sering `admin` / `admin123`) — **wajib diganti** sebelum dipakai publik.
+Kredensial admin sesuai `admin_username` / `admin_password` di `settings.json` hasil salinan `settings.example.json`. `admin_password` contoh kosong dan **wajib diisi password kuat sendiri** sebelum start pertama; tidak ada password bawaan.
 
 ---
 
@@ -240,11 +293,13 @@ Aplikasi Android resmi **Gobes Net** adalah aplikasi native multifungsi untuk se
 1. **Langsung dari Web Server**:
    Akses link berikut melalui browser di smartphone Anda:
    ```text
-   /downloads/billing-rtrw.apk
+   /downloads/gobesnet-billing.apk
    ```
+   Route ini otomatis mengirim APK versi tertinggi di `public/downloads/`.
    *(Ganti `[IP-SERVER]` dan `3001` sesuai IP/Domain dan Port server billing Anda)*.
 2. **File Lokal di Repository**:
-   File APK siap install juga tersedia di root proyek: `billing-rtrw.apk` atau `public/downloads/billing-rtrw.apk`.
+   File APK siap install ada di `public/downloads/GobesNet-Billing-v<versi>.apk`
+   (mis. `public/downloads/GobesNet-Billing-v144.apk`); pakai versi tertinggi.
 
 ---
 
@@ -290,7 +345,7 @@ Jika Anda mendapat error ini di server produksi, artinya database belum memiliki
 **Opsi 1: Jalankan Script Fix (Recommended)**
 
 ```bash
-cd /path/to/billing-rtrw
+cd billing-rtrw
 bash scripts/fix-database.sh
 ```
 
@@ -304,15 +359,13 @@ Script akan otomatis:
 Jika file `config/database.js` sudah ter-update, cukup restart:
 
 ```bash
-pm2 restart all
-# atau
-npm restart
+pm2 restart billing-rtrw
 ```
 
 **Opsi 3: Manual Verification**
 
 ```bash
-cd /path/to/billing-rtrw
+cd billing-rtrw
 node scripts/verify-database.js
 ```
 
