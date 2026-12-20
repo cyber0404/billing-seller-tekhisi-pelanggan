@@ -4896,6 +4896,13 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     // whatsapp_tech_numbers removed - now automatically fetched from technicians table
     if (newSettings.server_port) newSettings.server_port = parseInt(newSettings.server_port);
     if (newSettings.mikrotik_port) newSettings.mikrotik_port = parseInt(newSettings.mikrotik_port);
+    for (const capacityKey of ['noc_capacity_rx_mbps', 'noc_capacity_tx_mbps']) {
+      if (newSettings[capacityKey] !== undefined) {
+        const capacityValue = Number(newSettings[capacityKey]);
+        newSettings[capacityKey] = Number.isFinite(capacityValue) && capacityValue > 0
+          ? Math.min(100000, Math.round(capacityValue)) : '';
+      }
+    }
     if (newSettings.whatsapp_broadcast_delay) newSettings.whatsapp_broadcast_delay = parseInt(newSettings.whatsapp_broadcast_delay);
     if (newSettings.digiflazz_markup !== undefined) newSettings.digiflazz_markup = parseInt(newSettings.digiflazz_markup) || 0;
     
