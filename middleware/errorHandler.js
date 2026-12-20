@@ -90,11 +90,11 @@ function errorHandler(err, req, res, next) {
   }
 
   // Determine status code
-  const statusCode = err.statusCode || 500;
+  const statusCode = err.statusCode || err.status || 500;
 
   // Determine response format based on request type
-  const isApi = req.path.startsWith('/api/');
-  const isJson = req.headers['content-type'] === 'application/json' || req.accepts('json');
+  const isApi = req.path.startsWith('/api/') || req.path.includes('/api/');
+  const isJson = req.headers['content-type'] === 'application/json' || (req.accepts(['html','json']) === 'json');
 
   if (isApi || isJson) {
     // JSON response for API requests
@@ -139,8 +139,8 @@ function errorHandler(err, req, res, next) {
  * 404 Not Found Handler
  */
 function notFoundHandler(req, res, next) {
-  const isApi = req.path.startsWith('/api/');
-  const isJson = req.headers['content-type'] === 'application/json' || req.accepts('json');
+  const isApi = req.path.startsWith('/api/') || req.path.includes('/api/');
+  const isJson = req.headers['content-type'] === 'application/json' || (req.accepts(['html','json']) === 'json');
 
   if (isApi || isJson) {
     res.status(404).json({
