@@ -2555,7 +2555,7 @@ app.get(['/noc', '/display/noc'], (req, res) => {
   // Halaman wallboard harus selalu 200 walaupun MikroTik/DB belum siap;
   // status offline ditampilkan oleh data endpoint, bukan HTTP 500.
   let settings = {};
-  let routers = [{ id: 'settings_json', name: 'MikroTik Utama' }];
+  let routers = [{ id: 'settings_json', name: 'MikroTik PPPoE' }];
   try {
     settings = getSettingsWithCache() || {};
   } catch (e) {
