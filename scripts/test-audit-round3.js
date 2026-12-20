@@ -12,7 +12,7 @@ ok(api.includes('saldo tidak dipotong'),'pulsa/voucher gagal tanpa potong');
 ok(api.includes('Tiket milik teknisi lain'),'tiket teknisi ownership');
 ok(api.includes('Tagihan sudah lunas'),'kolektor anti dobel lunas');
 ok(read('routes/customerPortal.js').includes('Akses ditolak, silakan login pelanggan'),'invoice PDF auth');
-ok(read('app-customer.js').includes('menunggu verifikasi pembayaran admin'),'donasi tidak lunas sendiri');
+ok(read('app-customer.js').includes('menunggu verifikasi manual')&&read('app-customer.js').includes('activationCode: null'),'donasi tidak lunas/aktif sendiri, kode manual WA');
 ok(read('services/whatsappBot.mjs').includes('const _dup'),'WA dedupe message id');
 ok(read('services/cronService.js').includes('if(sent>0) db.saveAppSetting(_bcKey'),'broadcast kunci hanya terkirim');
 ok(read('public/css/admin.css').includes('.d-flex{display:flex!important}'),'utilitas Bootstrap admin');

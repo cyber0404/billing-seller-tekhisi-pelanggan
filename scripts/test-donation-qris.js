@@ -1,7 +1,8 @@
 'use strict';
 /* Tes QRIS donasi aktivasi premium Imam (2026-12-20).
    Membuktikan payload bawaan = QR pada gambar Imam, nominal dinamis
-   Rp50.000 + kode unik benar, halaman donasi/sidebar/settings rapi,
+   lifetime Rp250.000 + kode unik benar, verifikasi manual kode sekali
+   pakai 1 device, halaman donasi/sidebar/settings rapi,
    dan QRIS pembayaran pelanggan tidak disentuh. */
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +18,7 @@ const { DONATION_QRIS, resolveDonationQrisConfig } = require(path.join(root, 'co
 ok('merchant Mutiara Computer System', DONATION_QRIS.merchantName === 'Mutiara Computer System');
 ok('NMID cocok gambar', DONATION_QRIS.nmid === 'ID1020048396748');
 ok('kota Kab. Ciamis', DONATION_QRIS.merchantCity === 'Kab. Ciamis');
-ok('minimal Rp50.000', DONATION_QRIS.minimumIdr === 50000);
+ok('minimal lifetime Rp250.000', DONATION_QRIS.minimumIdr === 250000);
 ok('payload memuat NMID', DONATION_QRIS.payload.includes('ID1020048396748'));
 ok('payload memuat merchant', DONATION_QRIS.payload.includes('Mutiara Computer System'));
 ok('payload statis 010211', DONATION_QRIS.payload.startsWith('000201010211'));
@@ -51,7 +52,7 @@ try {
   ok('extract merchant', info.merchantName === 'Mutiara Computer System');
   ok('extract kota', info.merchantCity === 'Kab. Ciamis');
   ok('extract NMID', info.nmid === 'ID1020048396748');
-  for (const amount of [50000, 50123, 100000]) {
+  for (const amount of [250000, 250123, 500000]) {
     const dyn = qrisUtil.convertStaticQrisToDynamic(DONATION_QRIS.payload, amount);
     ok('dinamis ' + amount + ' tipe 12', dyn.startsWith('000201010212'));
     ok('dinamis ' + amount + ' nominal', dyn.includes('54' + String(String(amount).length).padStart(2, '0') + amount));
@@ -64,25 +65,30 @@ try {
   console.log('CATATAN: tes payload dinamis dilewati, dependensi belum ada:', e.message);
 }
 
-/* Halaman donasi selaras premium Rp50.000, tidak ada preset di bawahnya */
+/* Halaman donasi selaras premium lifetime Rp250.000, tanpa preset di bawahnya */
 const donate = read('views/donate.ejs');
-ok('donasi judul premium', donate.includes('Donasi Aktivasi Menu Premium'));
-ok('donasi minimal jelas', donate.includes('Minimal donasi aktivasi premium Rp50.000'));
-ok('donasi preset 50rb aktif', donate.includes('preset-btn active" onclick="selectPreset(50000)"'));
-ok('donasi tanpa preset 10rb', !donate.includes('selectPreset(10000)'));
+ok('donasi judul premium lifetime', donate.includes('Donasi Aktivasi Premium Lifetime'));
+ok('donasi minimal lifetime jelas', donate.includes('Minimal donasi aktivasi premium lifetime Rp250.000'));
+ok('donasi 1 device manual', donate.includes('lifetime 1 device') && donate.includes('verifikasi manual') && donate.includes('tidak terbuka otomatis'));
+ok('donasi preset 250rb aktif', donate.includes('preset-btn active" onclick="selectPreset(250000)"'));
+ok('donasi tanpa preset 50rb', !donate.includes('selectPreset(50000)'));
+ok('donasi tanpa preset 100rb', !donate.includes('selectPreset(100000)'));
 ok('donasi tanpa preset 25rb', !donate.includes('selectPreset(25000)'));
-ok('donasi input min 50000', donate.includes('min="50000"'));
+ok('donasi input min 250000', donate.includes('min="250000"'));
+ok('donasi kolom ID instalasi', donate.includes('inputInstallId') && donate.includes('ID Instalasi Device'));
 ok('donasi merchant tampil', donate.includes('donationQris.merchantName') && donate.includes('donationQris.nmid'));
-ok('donasi WA password jujur', donate.includes('password aktivasi diberikan melalui WhatsApp'));
-ok('donasi QR endpoint', donate.includes('/donasi/qris.jpg?amount=50000'));
+ok('donasi WA kode manual jujur', donate.includes('kode aktivasi sekali pakai khusus ID instalasi') && donate.includes('WhatsApp'));
+ok('donasi tanpa kode otomatis palsu', !donate.includes('copyActivationCode') && donate.includes('Kode aktivasi tidak dibuat otomatis'));
+ok('donasi QR endpoint', donate.includes('/donasi/qris.jpg?amount=250000'));
 
 /* Sidebar settings: QR tampil rapi + merchant + tautan */
 const sidebar = read('views/admin/sidebar_settings.ejs');
-ok('sidebar QR donasi', sidebar.includes('/donasi/qris.jpg?amount=50000'));
+ok('sidebar QR donasi', sidebar.includes('/donasi/qris.jpg?amount=250000'));
+ok('sidebar ID instalasi tampil', sidebar.includes('ID Instalasi Device Ini') && sidebar.includes('premiumLock.installId'));
 ok('sidebar merchant+NMID', sidebar.includes('Mutiara Computer System') && sidebar.includes('ID1020048396748'));
 ok('sidebar QRIS asli', sidebar.includes('/img/qris-donasi-gobesnet.jpg'));
 ok('sidebar responsif', sidebar.includes('minmax(min(260px,100%),1fr)') && sidebar.includes('width:min(300px,100%)'));
-ok('sidebar minimal Rp50.000', sidebar.includes('Minimal donasi Rp50.000 sekali donasi'));
+ok('sidebar lifetime Rp250.000', sidebar.includes('Donasi lifetime Rp250.000 sekali donasi') && sidebar.includes('sekali pakai khusus device ini'));
 
 /* Settings: bawaan aktif, preview, disabled eksplisit */
 const settingsView = read('views/admin/settings.ejs');
@@ -94,10 +100,12 @@ const adminPortal = read('routes/adminPortal.js');
 ok('route simpan disabled', adminPortal.includes("donation_qris_enabled = 'disabled'"));
 ok('contoh settings aktif', JSON.parse(read('settings.example.json')).donation_qris_enabled === true);
 
-/* App: resolver bawaan, batas Rp50.000, QRIS pelanggan tidak disentuh */
+/* App: resolver bawaan, batas lifetime Rp250.000, QRIS pelanggan utuh */
 const app = read('app-customer.js');
 ok('app pakai config donasi', app.includes("require('./config/donationQris')"));
-ok('app batas donasi 50rb', (app.match(/DONATION_QRIS\.minimumIdr/g) || []).length >= 4);
+ok('app batas donasi 250rb', (app.match(/DONATION_QRIS\.minimumIdr/g) || []).length >= 5);
+ok('app tolak donasi di bawah lifetime', app.includes('Donasi aktivasi premium lifetime minimal Rp250.000'));
+ok('app kode tidak otomatis', app.includes('activationCode: null') && app.includes('manual_whatsapp_lifetime_1_device'));
 ok('app merchant donasi benar', app.includes('merchantName: merchant.merchantName'));
 ok('QRIS pelanggan tetap settings sendiri', app.includes('settings?.qris_static_payload'));
 ok('donasi tidak memakai payload pelanggan', !/donation_qris_payload[^\n]*qris_static/.test(app));

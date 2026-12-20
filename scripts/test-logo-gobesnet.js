@@ -125,8 +125,8 @@ for (const f of ['views/admin/settings.ejs','views/admin/sidebar_settings.ejs','
 
 /* sidebar settings: kunci premium instalasi baru + minimal donasi jelas, inti gratis */
 const ss = read('views/admin/sidebar_settings.ejs');
-for (const txt of ['Minimal donasi Rp50.000 sekali donasi','Menu premium terkunci di instalasi baru','NOC Wallboard','Manajemen OLT','Voice AI','Gaji &amp; Payroll','Menu inti tetap gratis','Tagihan','Menu inti dan pembayaran jangan dikunci','instalasi lama','Password jangan ditulis di GitHub'])
+for (const txt of ['Donasi lifetime Rp250.000 sekali donasi','Menu premium terkunci di instalasi baru','NOC Wallboard','Manajemen OLT','Voice AI','Gaji &amp; Payroll','Menu inti tetap gratis','Tagihan','Menu inti dan pembayaran jangan dikunci','instalasi lama','tidak bisa dipakai ulang atau di device lain'])
   ok('sidebar settings premium: '+txt, ss.includes(txt));
-ok('sidebar settings tanpa label seikhlasnya membingungkan', !ss.includes('Password Aktivasi (Seikhlasnya)'));
+ok('sidebar settings tanpa label seikhlasnya membingungkan', !ss.includes('Seikhlasnya') && !ss.includes('Password Aktivasi'));
 
 console.log('\nLOGO GOBESNET OK (' + n + ' pemeriksaan)');
