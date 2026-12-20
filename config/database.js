@@ -605,7 +605,8 @@ db.exec(`
     secret TEXT NOT NULL,
     description TEXT DEFAULT '',
     is_active INTEGER DEFAULT 1,
-    created_at DATETIME DEFAULT (NOW_LOCAL())
+    created_at DATETIME DEFAULT (NOW_LOCAL()),
+    updated_at DATETIME DEFAULT (NOW_LOCAL())
   );
 
   CREATE TABLE IF NOT EXISTS radius_accounting (
@@ -631,6 +632,34 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_radius_acct_session ON radius_accounting(session_id);
   CREATE INDEX IF NOT EXISTS idx_radius_acct_status ON radius_accounting(status_type);
 `);
+
+// Skema lama di server live bisa tidak punya updated_at (radius_nas versi
+// awal memang tanpa kolom itu, padahal route /admin/radius-settings
+// memilih & memperbaruinya -> "no such column: updated_at"). CREATE TABLE
+// IF NOT EXISTS tidak mengubah tabel yang sudah ada, jadi tambahkan kolom
+// yang hilang secara idempotent: cek PRAGMA dulu, ALTER hanya bila perlu,
+// lalu isi updated_at lama dari created_at. Aman dijalankan tiap start.
+function ensureTimestampColumns(database, table) {
+  const columns = database.prepare(`PRAGMA table_info(${table})`).all()
+    .map((c) => c.name);
+  if (columns.length === 0) return; // tabel belum ada: CREATE di atas yang urus
+  if (!columns.includes('created_at')) {
+    database.exec(`ALTER TABLE ${table} ADD COLUMN created_at DATETIME`);
+  }
+  if (!columns.includes('updated_at')) {
+    database.exec(`ALTER TABLE ${table} ADD COLUMN updated_at DATETIME`);
+  }
+  database.exec(
+    `UPDATE ${table} SET updated_at = created_at ` +
+    'WHERE updated_at IS NULL AND created_at IS NOT NULL'
+  );
+}
+try {
+  ensureTimestampColumns(db, 'radius_nas');
+  ensureTimestampColumns(db, 'radius_accounting');
+} catch (e) {
+  console.error('[DB] Migrasi kolom timestamp RADIUS gagal:', e.message);
+}
 
 
 /**
@@ -1468,5 +1497,6 @@ try {
 }
 
 module.exports = db;
+module.exports.ensureTimestampColumns = ensureTimestampColumns;
 module.exports.getAppSetting = getAppSetting;
 module.exports.saveAppSetting = saveAppSetting;
