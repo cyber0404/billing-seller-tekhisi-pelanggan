@@ -24,7 +24,10 @@ const INSTALL_ID_KEY = 'premium_install_id_v1';
 const ACTIVATION_KEY = 'premium_activation_v1';
 
 function getFeatureContactPhone() {
-  return getSetting('feature_contact_phone', '') || getSetting('company_phone', FEATURE_CONTACT_PHONE);
+  // Seragam di semua instalasi/halaman: verifikasi donasi selalu ke WA Imam.
+  // Sengaja TIDAK membaca feature_contact_phone/company_phone, karena di
+  // instalasi umum company_phone adalah nomor perusahaan penginstal lain.
+  return FEATURE_CONTACT_PHONE;
 }
 
 const SETTINGS_KEY = 'sidebar_menu_states';
