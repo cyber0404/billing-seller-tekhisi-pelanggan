@@ -54,7 +54,7 @@ if(ejs){
  const dhtml=ejs.render(dash,{title:'Dashboard',company:'Gobes Net',lang:'id',t,activePage:'dashboard',session:{},settings:{},custStats:{active:10,total:12},sidebarSections:sections,sidebarBottomNavItems:sections[0].items,multiRouterMode:false,billing:{thisMonth:750000,pendingAmount:999999,unpaidCount:9,allPendingAmount:999999,allUnpaidCount:9,periodPaid:750000,periodTotal:1000000,periodUnpaid:250000,periodPaidCount:3,periodUnpaidCount:1,periodCount:4,collectionPercent:75}},{filename:path.join(root,'views/admin/dashboard.ejs')});
  ok('render dashboard target 75% real',dhtml.includes('75%')&&dhtml.includes('1.000.000')&&dhtml.includes('250.000'));
  ok('kartu tagihan selaras periode',dhtml.includes('Belum Bayar Periode Ini')&&dhtml.includes('Sisa Periode Ini')&&dhtml.includes('dari 4 tagihan periode ini'));
- ok('piutang semua periode hanya keterangan',dhtml.includes('Total piutang semua periode')&&dhtml.includes('999.999')&&dhtml.includes('(9 tagihan)'));
+ ok('piutang tertagih terpisah periode depan',dhtml.includes('Piutang periode berjalan')&&dhtml.includes('999.999')&&dhtml.includes('(9 tagihan)'));
  ok('sumber ONU tampil jujur',dhtml.includes('id="onu-source"')&&dash.includes('Sumber data ONU')&&dash.includes('Gagal baca != 0 ONU'));
 }else console.log('skip - ejs tidak tersedia');
 /* Regresi: mode ikon terkunci (Imam pencet Mode ikon, tombol kembali hilang) */
