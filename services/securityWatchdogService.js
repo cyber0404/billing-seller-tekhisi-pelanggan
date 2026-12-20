@@ -10,13 +10,15 @@
  * - Otomatis memasukkan IP penyerang ke /ip firewall address-list (BLACKLIST_BRUTEFORCE) dengan timeout 24 jam
  * - Memutus paksa (kick) sesi aktif penyerang di Hotspot
  * - Memastikan filter drop aktif pada MikroTik
- * - Mengirim peringatan siaga ke Telegram Admin & WhatsApp
+ * - Mengirim peringatan siaga ke Telegram Admin & WhatsApp semua admin + teknisi aktif
  * - Membunyikan peringatan suara darurat via Soundbox (TTS)
  */
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 const soundboxSvc = require('./soundboxService');
 const { getSetting } = require('../config/settingsManager');
+const auditTrail = require('./auditTrailService');
+const { collectSecurityAlertRecipients } = require('../utils/securityAlertRecipients');
 
 // In-memory state tracking
 const failedAttemptsByIp = new Map();
@@ -186,6 +188,7 @@ class SecurityWatchdogService {
     failedAttemptsByIp.set(ip, record);
 
     logger.warn(`[SecurityWatchdog] Login gagal ke ${type} dari IP ${ip} (Percobaan ke-${record.count}, target: ${username})`);
+    auditTrail.logLoginFailed({ portal: type, username, ip, userAgent, reason: 'kredensial_salah' });
 
     const adminThreshold = Math.max(Number(getSetting('security_admin_threshold', APP_CRITICAL_THRESHOLD)) || APP_CRITICAL_THRESHOLD, 2);
     const autoBlockEnabled = getSetting('security_auto_block_enabled', true);
@@ -1079,32 +1082,88 @@ class SecurityWatchdogService {
   }
 
   /**
-   * Helper: Kirim notifikasi ke Telegram Admin & WhatsApp
+   * Semua penerima WhatsApp peringatan keamanan: seluruh nomor admin
+   * terdaftar (whatsapp_admin_numbers + legacy + admin/company phone)
+   * dan seluruh teknisi aktif. Nomor sama hanya muncul sekali.
+   */
+  _securityAlertRecipients() {
+    let technicians = [];
+    try {
+      technicians = db.prepare(
+        'SELECT phone, is_active FROM technicians WHERE is_active = 1 AND phone IS NOT NULL AND TRIM(phone) <> \'\''
+      ).all() || [];
+    } catch (err) {
+      logger.warn(`[SecurityWatchdog] Gagal membaca nomor teknisi aktif: ${err.message}`);
+    }
+    return collectSecurityAlertRecipients({
+      adminNumbers: getSetting('whatsapp_admin_numbers', []),
+      legacyAdminNumbers: getSetting('admins', []),
+      adminPhone: getSetting('admin_phone', ''),
+      companyPhone: getSetting('company_phone', ''),
+      technicians
+    });
+  }
+
+  /**
+   * Helper: Kirim notifikasi ke Telegram Admin & WhatsApp semua admin
+   * termasuk teknisi aktif. Kegagalan satu nomor tidak menghentikan
+   * pengiriman ke nomor berikutnya.
    */
   async _notifyAdmin(message) {
+    const result = {
+      telegramSent: false,
+      whatsappRecipients: 0,
+      whatsappAdminRecipients: 0,
+      whatsappTechnicianRecipients: 0,
+      whatsappSent: 0,
+      whatsappFailed: 0
+    };
     try {
       // 1. Telegram Admin Bot
       const notifyTelegram = getSetting('telegram_notify_bruteforce_enabled', true);
       if (notifyTelegram !== false && notifyTelegram !== 'false') {
-        const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') {
-          const ok = await sendAdminMessage(message);
-          if (ok) logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke Telegram Admin');
+        try {
+          const { sendAdminMessage } = require('./telegramBot');
+          if (typeof sendAdminMessage === 'function') {
+            result.telegramSent = Boolean(await sendAdminMessage(message));
+            if (result.telegramSent) logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke Telegram Admin');
+          }
+        } catch (err) {
+          logger.warn(`[SecurityWatchdog] Gagal kirim notifikasi Telegram: ${err.message}`);
         }
       }
 
-      // 2. WhatsApp Admin Bot
-      const adminPhone = getSetting('admin_phone') || getSetting('company_phone');
-      if (adminPhone) {
-        const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
-        if (whatsappStatus && whatsappStatus.connection === 'open') {
-          await sendWA(adminPhone, message);
-          logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke WhatsApp Admin');
+      // 2. WhatsApp ke SEMUA nomor admin + teknisi aktif.
+      // sendWA sendiri memilih gateway Baileys/Fonnte/Meta dan mengembalikan
+      // false bila belum terhubung; jangan batasi hanya Baileys "open".
+      const groups = this._securityAlertRecipients();
+      result.whatsappRecipients = groups.recipients.length;
+      result.whatsappAdminRecipients = groups.adminRecipients.length;
+      result.whatsappTechnicianRecipients = groups.technicianRecipients.length;
+      if (!groups.recipients.length) {
+        logger.warn('[SecurityWatchdog] Tidak ada nomor admin/teknisi aktif untuk peringatan WhatsApp');
+        return result;
+      }
+
+      const { sendWA } = await import('./whatsappBot.mjs');
+      for (const phone of groups.recipients) {
+        try {
+          const ok = await sendWA(phone, message, { spintax: false });
+          if (ok) result.whatsappSent++;
+          else result.whatsappFailed++;
+        } catch (err) {
+          result.whatsappFailed++;
+          logger.warn(`[SecurityWatchdog] Gagal kirim peringatan WhatsApp ke satu penerima: ${err.message}`);
         }
       }
+      logger.info(
+        `[SecurityWatchdog] Peringatan WhatsApp terkirim ${result.whatsappSent}/${result.whatsappRecipients} ` +
+        `penerima (${result.whatsappAdminRecipients} admin, ${result.whatsappTechnicianRecipients} teknisi aktif, anti-dobel)`
+      );
     } catch (err) {
       logger.warn(`[SecurityWatchdog] Gagal kirim notifikasi siaga: ${err.message}`);
     }
+    return result;
   }
 
   /**
