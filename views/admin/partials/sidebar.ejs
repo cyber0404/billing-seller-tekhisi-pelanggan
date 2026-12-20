@@ -1,4 +1,5 @@
 <!-- views/admin/partials/sidebar.ejs -->
+<% const _assetVersion = (typeof assetVersion !== 'undefined' && assetVersion) ? String(assetVersion) : Date.now().toString(36); %>
 <script>
 (function() {
   var t = localStorage.getItem('app-theme');
@@ -9,7 +10,7 @@
   document.documentElement.classList.toggle('light-theme', t === 'light');
   /* Cache-bust admin.css lama (penyebab Ctrl+K/tema tampil tanpa gaya sesudah update) */
   document.querySelectorAll('link[rel="stylesheet"][href="/css/admin.css"]').forEach(function(l){
-    l.href = '/css/admin.css?v=20261220-audit';
+    l.href = '/css/admin.css?v=<%= _assetVersion %>';
   });
 })();
 </script>
@@ -67,11 +68,13 @@
       <% section.items.forEach((item) => { %>
         <a
           href="<%= item.hrefResolved %>"
-          class="sb-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %>"
+          class="sb-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %> <%= item.locked ? 'locked' : '' %>"
           <% if (item.locked) { %>
+            data-locked="1" aria-disabled="true"
             onclick='return showLockedMenuNotice(<%- JSON.stringify(item.lockedMessage) %>)'
-          <% } else if (item.target) { %>
-            target="<%= item.target %>"
+          <% } %>
+          <% if (item.target) { %>
+            target="<%= item.target %>"<% if (item.target === '_blank') { %> rel="noopener"<% } %>
           <% } %>
         >
           <i class="<%= item.icon %>"></i>
@@ -173,17 +176,21 @@
     if (event.key === 'Escape') hideLockedMenuNotice();
   });
 </script>
-<script src="/js/gobes-ui.js?v=20261220-audit"></script>
-<script src="/js/soundbox.js?v=20261220-audit"></script>
+<script src="/js/gobes-ui.js?v=<%= _assetVersion %>"></script>
+<script src="/js/soundbox.js?v=<%= _assetVersion %>"></script>
 
 <!-- Bottom Navigation (Mobile Only) -->
 <nav class="bottom-nav" id="bottomNav" aria-label="Navigasi utama">
   <% (sidebarBottomNavItems || []).slice(0, 4).forEach((item) => { %>
     <a
       href="<%= item.hrefResolved %>"
-      class="bn-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %>"
+      class="bn-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %> <%= item.locked ? 'locked' : '' %>"
       <% if (item.locked) { %>
+        data-locked="1" aria-disabled="true"
         onclick='return showLockedMenuNotice(<%- JSON.stringify(item.lockedMessage) %>)'
+      <% } %>
+      <% if (item.target) { %>
+        target="<%= item.target %>"<% if (item.target === '_blank') { %> rel="noopener"<% } %>
       <% } %>
     >
       <i class="<%= item.icon %>"></i>
