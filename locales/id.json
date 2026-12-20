@@ -446,7 +446,7 @@
         "total": "Total Tagihan",
         "paid": "Sudah Bayar",
         "unpaid": "Belum Bayar",
-        "collected_pct": "% Terkumpul"
+        "collected_pct": "% Terkumpul (Nominal)"
       },
       "table": {
         "customer": "Pelanggan",
@@ -495,7 +495,7 @@
     "reports": {
       "total_revenue_year": "Total Pendapatan",
       "this_month": "Bulan Ini",
-      "pending_receivable": "Piutang Belum Bayar",
+      "pending_receivable": "Piutang Belum Bayar (Semua Periode)",
       "active_customers_total": "Total Pelanggan Aktif",
       "revenue_via_agent_year": "Pendapatan Via Agent",
       "agent_deposit_year": "Deposit Agent Masuk",

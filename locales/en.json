@@ -446,7 +446,7 @@
         "total": "Total Invoices",
         "paid": "Paid",
         "unpaid": "Unpaid",
-        "collected_pct": "% Collected"
+        "collected_pct": "% Collected (Amount)"
       },
       "table": {
         "customer": "Customer",
@@ -495,7 +495,7 @@
     "reports": {
       "total_revenue_year": "Total Revenue",
       "this_month": "This Month",
-      "pending_receivable": "Outstanding Receivable",
+      "pending_receivable": "Outstanding Receivable (All Periods)",
       "active_customers_total": "Active Customers",
       "revenue_via_agent_year": "Revenue via Agent",
       "agent_deposit_year": "Agent Deposits",
