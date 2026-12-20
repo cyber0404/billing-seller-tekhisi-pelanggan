@@ -45,6 +45,7 @@ process.on('uncaughtException', (err) => {
 const session = require('express-session');
 const { getSetting, getSettingsWithCache, ensureDefaultSettings, getNowLocal, formatDateLocal, formatTimeLocal, parseDateInTimezone } = require('./config/settingsManager');
 const { SUPPORTED_LANGS, FALLBACK_LANG, normalizeLang, t } = require('./config/i18n');
+const { formatVoucherValidity } = require('./utils/mikhmonParser');
 
 // Pastikan semua default settings ada (untuk migrasi/update dari GitHub)
 if (typeof ensureDefaultSettings === 'function') {
@@ -905,7 +906,7 @@ async function fulfillVoucherOrder(settings, orderId) {
   const msg =
     `🎫 *VOUCHER HOTSPOT*\n\n` +
     `✅ Pembayaran diterima via *QRIS Statis*\n` +
-    `📦 Paket: *${ord.profile_name}* (${ord.validity || '-'})\n` +
+    `📦 Paket: *${ord.profile_name}* (${formatVoucherValidity(ord.validity)})\n` +
     `💰 Harga: Rp ${Number(ord.price || 0).toLocaleString('id-ID')}\n\n` +
     `👤 User: *${created.code}*\n` +
     `🔑 Pass: *${created.pass}*\n\n` +
@@ -2571,8 +2572,8 @@ app.get(['/noc', '/display/noc'], (req, res) => {
   res.render('admin/mikrotik_display', {
     title: 'NOC Live Wallboard',
     company: companyName,
-    routers,
-    settings,
+    routers: (routers || []).map((r) => ({ id: r.id, name: r.name, role: r.role || null })),
+    settings: {},
     nocApiUrl: '/api/noc/data',
     isPublicNoc: !(req.session?.isAdmin || req.session?.isCashier),
     lang: req.session?.lang || 'id'
@@ -2587,7 +2588,8 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
   try {
     const routerId = req.query.routerId || null;
     const data = await nocService.getNocData(routerId);
-    res.json(data);
+    const isStaff = Boolean(req.session?.isAdmin || req.session?.isCashier);
+    res.json(isStaff ? data : nocService.toPublicNocData(data));
   } catch (err) {
     // MikroTik belum terhubung: jawab anggun HTTP 200 dengan status jujur
     // offline di payload. 500/503 membuat wallboard macet di overlay
@@ -2598,9 +2600,9 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
       ok: false,
       success: false,
       offline: true,
-      warning: `MikroTik belum terhubung: ${err.message}`,
+      warning: 'MikroTik belum terhubung.',
       timestamp: Date.now(),
-      router: { id: req.query.routerId || 'settings_json', boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      router: { id: req.query.routerId || 'settings_json', boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: null, cpuLoadAvailable: false, memoryPercent: null, hddPercent: null, uptime: '-', voltage: null, temperature: null },
       traffic: { wanInterface: null, wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, wan: null, pppoe: null, hotspot: null, voucher: null, total: null, history: [] },
       interfaces: [],
       interfacesRouter: { id: req.query.routerId || 'settings_json', name: null, role: null },
@@ -2631,6 +2633,9 @@ const nocAiAskLimiter = nocAiChat.createRateLimiter({
 });
 const nocAiTtsLimiter = nocAiChat.createRateLimiter({
   windowMs: 60 * 1000, max: nocAiChat.LIMITS.ttsPerMinutePerIp
+});
+const nocAiTtsGlobalLimiter = nocAiChat.createRateLimiter({
+  windowMs: 60 * 1000, max: 120
 });
 function nocAiClientIp(req) {
   return String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
@@ -2757,8 +2762,17 @@ app.get('/api/noc/ai-voice/tts', async (req, res) => {
         retryAfterSec: limit.retryAfterSec
       });
     }
-    const text = String(req.query.text || '').trim();
-    if (!text) return res.status(400).json({ ok: false, error: 'Teks kosong.' });
+    const globalLimit = nocAiTtsGlobalLimiter('__global__');
+    if (!globalLimit.allowed) {
+      res.setHeader('Retry-After', String(globalLimit.retryAfterSec));
+      return res.status(429).json({ ok: false, error: 'Permintaan suara sedang penuh. Coba lagi sebentar.', retryAfterSec: globalLimit.retryAfterSec });
+    }
+    const rawText = String(req.query.text || '').trim();
+    if (!rawText) return res.status(400).json({ ok: false, error: 'Teks kosong.' });
+    if (nocAiChat.classifyBlocked(rawText).blocked) {
+      return res.status(403).json({ ok: false, error: 'Teks itu tidak bisa dibacakan di layar publik.' });
+    }
+    const text = nocAiChat.redactSensitiveOutput(rawText);
     if (text.length > 600) { // = nocAiChat.LIMITS.ttsTextMax
       return res.status(413).json({
         ok: false,
