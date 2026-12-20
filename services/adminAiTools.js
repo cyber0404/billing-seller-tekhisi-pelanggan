@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const db = require('../config/database');
+const ewalletLog = require('../utils/ewalletLog');
 const customerSvc = require('./customerService');
 const billingSvc = require('./billingService');
 const mikrotikService = require('./mikrotikService');
@@ -762,7 +763,7 @@ ${pm2Log.slice(-3000)}
           filePath = path.join(rootDir, 'logs/app.log');
           label = 'App Log';
         } else if (logType === 'webhook') {
-          const rows = db.prepare('SELECT id, service, content, parsed_amount, parsed_ok, created_at FROM webhook_payment_notifs ORDER BY id DESC LIMIT ?').all(maxLines);
+          const rows = db.prepare('SELECT id, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, matched_topup_request_id, created_at FROM webhook_payment_notifs ORDER BY id DESC LIMIT ?').all(maxLines).map((r) => ewalletLog.decorateEwalletLog(r));
           if (!rows || rows.length === 0) return 'Belum ada catatan log webhook di database.';
           let text = `📋 *Log Notifikasi Webhook Terakhir (${rows.length}):*
 `;

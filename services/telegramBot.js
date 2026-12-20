@@ -10,6 +10,7 @@ const customerDevice = require('./customerDeviceService');
 const whatsappService = require('./whatsappService');
 const db = require('../config/database');
 const telegramAi = require('./telegramAiService');
+const { formatVoucherValidity } = require('../utils/mikhmonParser');
 
 let bot = null;
 let botMe = null;
@@ -507,7 +508,7 @@ function initTelegram() {
       res += `✅ Aktif: ${stats.active}\n`;
       res += `🚫 Terisolir: ${stats.suspended}\n\n`;
       res += `💰 Pendapatan Bulan Ini: Rp ${billing.thisMonth.toLocaleString('id-ID')}\n`;
-      res += `⏳ Belum Dibayar: ${billing.unpaidCount} Tagihan`;
+      res += `⏳ Belum Dibayar (periode berjalan & sebelumnya): ${billing.dueUnpaidCount ?? billing.unpaidCount} Tagihan` + (billing.futureUnpaidCount ? `\n🗓️ Periode depan (belum tertagih): ${billing.futureUnpaidCount} Tagihan` : '');
       
       bot.sendMessage(chatId, res, { 
         parse_mode: 'Markdown',
@@ -575,7 +576,7 @@ function initTelegram() {
         const res = await mikrotikSvc.getSystemResource();
         let txt = `*⚙️ MIKROTIK STATUS*\n\n`;
         txt += `Model: ${res.boardName || res['board-name'] || '-'}\n`;
-        txt += `CPU: ${res.cpuLoad || res['cpu-load'] || '0'}%\n`;
+        txt += `CPU: ${(res['cpu-load'] !== undefined ? res['cpu-load'] : res.cpuLoad) ?? 'belum terbaca'}${(res['cpu-load'] !== undefined || res.cpuLoad !== undefined) ? '%' : ''}\n`;
         txt += `Uptime: ${res.uptime}\n`;
         txt += `Version: ${res.version}`;
         bot.sendMessage(chatId, txt, { parse_mode: 'Markdown' });
@@ -750,7 +751,7 @@ function initTelegram() {
         let res = `*🎫 VOUCHER BERHASIL (INSTAN)*\n\n`;
         res += `🎫 KODE VOUCHER: \`${pin}\`\n`;
         res += `💰 Harga: Rp ${meta.price}\n`;
-        res += `⏳ Durasi: ${meta.validity}\n`;
+        res += `⏳ Durasi: ${formatVoucherValidity(meta.validity)}\n`;
         res += `📦 Paket: ${profileName}\n`;
         res += `\n_Silakan masukkan kode di atas pada halaman login hotspot._`;
         
@@ -861,8 +862,9 @@ function initTelegram() {
       let res = `💰 *RINGKASAN BILLING*\n\n` +
         `📈 *Total Pendapatan:* ${formatter.format(stats.totalRevenue)}\n` +
         `📅 *Bulan Ini:* ${formatter.format(stats.thisMonth)}\n` +
-        `⏳ *Piutang (Pending):* ${formatter.format(stats.pendingAmount)}\n` +
-        `🧾 *Tagihan Belum Lunas:* ${stats.unpaidCount} invoice\n\n` +
+        `⏳ *Piutang tertagih (periode berjalan & sebelumnya):* ${formatter.format(stats.duePendingAmount ?? stats.pendingAmount)}\n` +
+        (stats.futureUnpaidCount ? `🗓️ *Periode depan (belum tertagih):* ${formatter.format(stats.futurePendingAmount)} (${stats.futureUnpaidCount} invoice)\n` : '') +
+        `🧾 *Tagihan Belum Lunas tertagih:* ${stats.dueUnpaidCount ?? stats.unpaidCount} invoice\n\n` +
         `💡 _Gunakan perintah lain untuk detail._`;
       bot.sendMessage(chatId, res, { parse_mode: 'Markdown' });
     } catch (e) {
