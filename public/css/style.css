@@ -1,5 +1,15 @@
+/* Portal pelanggan Gobes Net: latar dasar gelap navy agar tidak blank putih
+   saat refresh / CSS halaman belum termuat. Halaman boleh menimpa body-nya. */
+html {
+  background: #0f172a;
+  color-scheme: dark;
+}
 body {
-  background: linear-gradient(135deg, #e0e7ff 0%, #f8fafc 100%);
+  background: #0f172a;
+  color: #e2e8f0;
+}
+img {
+  max-width: 100%;
 }
 .card {
   border-radius: 1.2rem;
@@ -16,11 +26,16 @@ body {
 .btn-primary:hover {
   background: linear-gradient(90deg, #2563eb 0%, #6366f1 100%);
 }
+/* Logo Gobes.Net lingkaran navy transparan: tanpa cakram putih di belakangnya. */
 img[alt="Logo"] {
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-  padding: 8px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+:focus-visible {
+  outline: 3px solid #f5b84c;
+  outline-offset: 2px;
 }
 
 /* Style untuk judul Portal Pelanggan */
