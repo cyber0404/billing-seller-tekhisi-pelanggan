@@ -1,21 +1,27 @@
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { getSetting, getSettings, saveSettings } = require('../config/settingsManager');
 const { getAppSetting, saveAppSetting } = require('../config/database');
 const { PREMIUM_MENU_KEYS, DONATION_MINIMUM_IDR } = require('../config/sidebarPremium');
+const {
+  ACTIVATION_PLAN,
+  formatInstallId,
+  generateInstallId,
+  normalizeInstallId,
+  verifyActivationCode,
+  activationCodeHash
+} = require('../config/premiumActivation');
 
 const PREMIUM_MENU_KEY_SET = new Set(PREMIUM_MENU_KEYS);
 const INSTALL_PROFILE_KEY = 'sidebar_install_profile_v1';
-// Hash password aktivasi donatur hanya ada di settings.json server
-// (feature_password_hash), tidak pernah di repo. Kosong = buka kunci
-// premium ditolak (fail-closed), bukan dibuka tanpa password.
-const FEATURE_PASSWORD_HASH = '';
+// Aktivasi premium lifetime Rp250.000, verifikasi manual, kode sekali
+// pakai khusus 1 device. Kunci privat pembuat kode hanya milik Imam
+// (APK generator privat, di luar repo); aplikasi memeriksa tanda tangan
+// kode dengan kunci publik di config/premiumActivation.js. Tidak ada
+// password bersama/global yang bisa dipakai ulang di device lain.
 const FEATURE_CONTACT_PHONE = '082316968658'; // kontak/donasi Gobes Net (WA & DANA)
-
-function getFeaturePasswordHash() {
-  return getSetting('feature_password_hash', FEATURE_PASSWORD_HASH);
-}
+const INSTALL_ID_KEY = 'premium_install_id_v1';
+const ACTIVATION_KEY = 'premium_activation_v1';
 
 function getFeatureContactPhone() {
   return getSetting('feature_contact_phone', '') || getSetting('company_phone', FEATURE_CONTACT_PHONE);
@@ -142,10 +148,6 @@ const SECTION_DEFINITIONS = [
   { key: 'system', labelKey: 'admin.section.system', labelDefault: 'SISTEM' }
 ];
 
-function sha256(input) {
-  return crypto.createHash('sha256').update(String(input || '')).digest('hex');
-}
-
 function normalizeState(value) {
   const normalized = String(value || '').trim().toLowerCase();
   return VALID_STATES.has(normalized) ? normalized : STATE_VISIBLE;
@@ -162,6 +164,32 @@ function isPremiumMenu(menuKey) {
   return PREMIUM_MENU_KEY_SET.has(menuKey);
 }
 
+// ID instalasi unik per device/server, dibuat sekali lalu tetap.
+// Donatur mengirim ID ini + bukti donasi lewat WhatsApp; kode aktivasi
+// yang dibuat Imam hanya cocok untuk ID ini.
+function getOrCreateInstallId() {
+  let stored = getAppSetting(INSTALL_ID_KEY, '');
+  let id = normalizeInstallId(stored && typeof stored === 'object' ? stored.id : stored);
+  if (!id) {
+    id = generateInstallId();
+    saveAppSetting(INSTALL_ID_KEY, { id, createdAt: new Date().toISOString() });
+  }
+  return id;
+}
+
+function getPremiumActivation() {
+  const raw = getAppSetting(ACTIVATION_KEY, null);
+  if (!raw || typeof raw !== 'object') return null;
+  const installId = getOrCreateInstallId();
+  if (normalizeInstallId(raw.installId) !== installId) return null;
+  if (raw.plan !== ACTIVATION_PLAN || !raw.codeHash || !raw.serial) return null;
+  return raw;
+}
+
+function isPremiumActivated() {
+  return Boolean(getPremiumActivation());
+}
+
 // Bawaan efektif: instalasi lama yang belum punya status tersimpan tetap
 // tampil seperti sebelum fitur kunci premium ada; instalasi baru (atau
 // profil tak dikenal) menu premium terkunci.
@@ -176,19 +204,15 @@ function getStoredMenuStates() {
   const profile = getInstallProfile();
   // Coba ambil dari Database dulu (Lebih Aman)
   let raw = getAppSetting(SETTINGS_KEY, null);
-  let activationKeys = getAppSetting('sidebar_activation_keys', {});
 
   // Fallback ke settings.json jika di DB masih kosong (Migration)
   if (raw === null) {
     raw = getSetting(SETTINGS_KEY, {});
-    activationKeys = getSetting('sidebar_activation_keys', {});
-    // Langsung migrasi ke DB agar kedepannya pakai DB
     if (Object.keys(raw).length > 0) {
       saveAppSetting(SETTINGS_KEY, raw);
-      saveAppSetting('sidebar_activation_keys', activationKeys);
     }
   }
-  activationKeys = activationKeys && typeof activationKeys === 'object' ? activationKeys : {};
+  const activated = isPremiumActivated();
 
   const stateMap = {};
   for (const menu of MENU_DEFINITIONS) {
@@ -196,16 +220,14 @@ function getStoredMenuStates() {
     const storedState = raw && raw[menu.key] ? raw[menu.key] : defaultState;
     const normalized = normalizeState(storedState);
 
-    // Menu premium instalasi baru hanya boleh tampil bila pernah dibuka
-    // dengan password aktivasi yang benar (kunci aktivasi cocok).
-    // Instalasi lama tidak diperiksa: menunya tidak boleh berubah.
-    // Status Sembunyikan tetap sembunyi dan tidak memberi akses.
-    if (profile !== 'existing' && isPremiumMenu(menu.key) && normalized === STATE_VISIBLE) {
-      const expectedKey = sha256(menu.key + getFeaturePasswordHash());
-      if (!getFeaturePasswordHash() || activationKeys[menu.key] !== expectedKey) {
-        stateMap[menu.key] = STATE_LOCKED;
-        continue;
-      }
+    // Menu premium instalasi baru hanya boleh tampil bila device ini
+    // sudah aktivasi lifetime dengan kode sekali pakai khusus ID
+    // instalasinya. Instalasi lama tidak diperiksa: menunya tidak boleh
+    // berubah. Status Sembunyikan tetap sembunyi, tidak memberi akses.
+    if (profile !== 'existing' && isPremiumMenu(menu.key) &&
+        normalized === STATE_VISIBLE && !activated) {
+      stateMap[menu.key] = STATE_LOCKED;
+      continue;
     }
     stateMap[menu.key] = normalized;
   }
@@ -213,29 +235,48 @@ function getStoredMenuStates() {
 }
 
 function saveMenuStates(stateMap) {
-  const activationKeys = getAppSetting('sidebar_activation_keys', {});
-  const passwordHash = getFeaturePasswordHash();
-
-  for (const key in stateMap) {
-    const newState = stateMap[key];
-    const defaultState = DEFAULT_MENU_STATES[key] || STATE_VISIBLE;
-
-    // Kunci aktivasi hanya untuk menu premium yang benar-benar dibuka
-    // (visible). Sembunyikan tidak memberi akses dan tidak boleh
-    // meninggalkan kunci yang nanti membuka menu tanpa password.
-    if (isPremiumMenu(key) && newState === STATE_VISIBLE && passwordHash) {
-      activationKeys[key] = sha256(key + passwordHash);
-    } else if (newState !== STATE_VISIBLE) {
-      delete activationKeys[key];
-    }
-  }
-
-  // Simpan ke Database (Utama)
+  // Status menu saja; aktivasi lifetime dicatat terpisah oleh
+  // redeemActivationCode() dan tidak hilang saat menu disembunyikan/
+  // dikunci lagi oleh admin.
   saveAppSetting(SETTINGS_KEY, sanitizeMenuStates(stateMap));
-  saveAppSetting('sidebar_activation_keys', activationKeys);
-
-  // Hanya gunakan database, tidak perlu backup ke settings.json
   return true;
+}
+
+// Tukar kode aktivasi sekali pakai untuk device ini. Kode salah, kode
+// device lain, dan kode yang sudah pernah dipakai ditolak. Sesudah
+// berhasil, aktivasi lifetime melekat pada ID instalasi ini.
+function redeemActivationCode(rawCode) {
+  const installId = getOrCreateInstallId();
+  const existing = getPremiumActivation();
+  const codeHash = activationCodeHash(rawCode);
+  if (existing) {
+    return {
+      ok: false,
+      reason: existing.codeHash === codeHash ? 'already_used' : 'already_activated',
+      message: existing.codeHash === codeHash
+        ? 'Kode aktivasi ini sudah pernah dipakai. Aktivasi lifetime device ini sudah aktif; kosongkan kolom kode bila hanya mengubah menu.'
+        : 'Device ini sudah aktif lifetime. Kode baru tidak diperlukan; kosongkan kolom kode bila hanya mengubah menu.'
+    };
+  }
+  const verified = verifyActivationCode(rawCode, installId);
+  if (!verified.ok) {
+    return {
+      ok: false,
+      reason: verified.reason,
+      message: 'Kode aktivasi tidak cocok untuk ID instalasi device ini. Pastikan donasi lifetime Rp250.000 sudah terverifikasi manual dan kode dibuat khusus untuk ID instalasi ' +
+        formatInstallId(installId) + ' lewat WhatsApp ' + getFeatureContactPhone() + '.'
+    };
+  }
+  const record = {
+    installId,
+    plan: ACTIVATION_PLAN,
+    amountIdr: DONATION_MINIMUM_IDR,
+    serial: verified.serial,
+    codeHash,
+    activatedAt: new Date().toISOString()
+  };
+  saveAppSetting(ACTIVATION_KEY, record);
+  return { ok: true, reason: 'activated', serial: verified.serial, activation: record };
 }
 
 function sanitizeMenuStates(input) {
@@ -268,7 +309,7 @@ function enrichMenu(menu, states) {
     premium: isPremiumMenu(menu.key),
     hrefResolved: menu.href,
     lockedMessage: locked
-      ? `Menu premium "${menu.labelDefault}" terkunci. Aktivasi dengan donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${getFeatureContactPhone()} untuk password aktivasi.`
+      ? `Menu premium "${menu.labelDefault}" terkunci. Aktivasi lifetime Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp ${getFeatureContactPhone()} dengan ID instalasi ${formatInstallId(getOrCreateInstallId())}. Kode sekali pakai khusus device ini.`
       : ''
   };
 }
@@ -321,27 +362,24 @@ function getMenuDefinition(key) {
   return MENU_DEFINITIONS.find((menu) => menu.key === key) || null;
 }
 
+// Kompatibilitas nama lama: tidak ada lagi password bersama. Yang ada
+// kode aktivasi sekali pakai per device (redeemActivationCode).
 function isFeaturePasswordConfigured() {
-  return Boolean(String(getFeaturePasswordHash() || '').trim());
+  return true;
 }
 
-function isFeaturePasswordValid(password) {
-  const hash = String(getFeaturePasswordHash() || '').trim().toLowerCase();
-  // Fail-closed: tanpa hash aktivasi di server, tidak ada password yang
-  // diterima untuk membuka menu premium. Menu inti tetap bisa diatur
-  // tanpa password (lihat validateMenuStateChange).
-  if (!hash || !password) return false;
-  const candidate = Buffer.from(sha256(password), 'utf8');
-  const expected = Buffer.from(hash, 'utf8');
-  return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+function isFeaturePasswordValid(code) {
+  return verifyActivationCode(code, getOrCreateInstallId()).ok && !isPremiumActivated();
 }
 
 // Aturan simpan Pengaturan Sidebar:
 // - Instalasi lama: bebas mengatur menu seperti sebelumnya (menu live
 //   pemilik tidak berubah dan tidak dimintai password donasi).
 // - Instalasi baru: mengatur menu inti, menyembunyikan, atau mengunci
-//   lagi bebas tanpa password. Membuka menu premium (terkunci/sembunyi
-//   menjadi tampil) wajib password aktivasi donatur yang benar.
+//   lagi bebas tanpa kode. Membuka menu premium (terkunci/sembunyi
+//   menjadi tampil) wajib aktivasi lifetime device ini; bila belum
+//   aktif, wajib kode sekali pakai khusus ID instalasi ini. Bila sudah
+//   aktif lifetime, membuka lagi tidak perlu kode baru.
 function validateMenuStateChange(currentStates, nextStates) {
   const profile = getInstallProfile();
   if (profile === 'existing') {
@@ -350,20 +388,29 @@ function validateMenuStateChange(currentStates, nextStates) {
   const unlockingPremium = PREMIUM_MENU_KEYS.filter((key) =>
     (currentStates && currentStates[key]) !== STATE_VISIBLE &&
     nextStates && nextStates[key] === STATE_VISIBLE);
+  const activated = isPremiumActivated();
   return {
-    ok: unlockingPremium.length === 0,
-    requiresPassword: unlockingPremium.length > 0,
+    ok: unlockingPremium.length === 0 || activated,
+    requiresPassword: unlockingPremium.length > 0 && !activated,
+    requiresActivationCode: unlockingPremium.length > 0 && !activated,
+    activated,
     profile,
     unlockingPremium
   };
 }
 
 function getPremiumLockInfo() {
+  const activation = getPremiumActivation();
   return {
     profile: getInstallProfile(),
     premiumMenuKeys: [...PREMIUM_MENU_KEYS],
     donationMinimumIdr: DONATION_MINIMUM_IDR,
-    passwordConfigured: isFeaturePasswordConfigured(),
+    plan: ACTIVATION_PLAN,
+    installId: formatInstallId(getOrCreateInstallId()),
+    activated: Boolean(activation),
+    activatedAt: activation ? activation.activatedAt : null,
+    activationSerial: activation ? activation.serial : null,
+    passwordConfigured: true,
     contactPhone: getFeatureContactPhone()
   };
 }
@@ -425,7 +472,10 @@ function getAssetVersion() {
 
 module.exports = {
   getFeatureContactPhone,
-  getFeaturePasswordHash,
+  getOrCreateInstallId,
+  getPremiumActivation,
+  isPremiumActivated,
+  redeemActivationCode,
   PREMIUM_MENU_KEYS,
   DONATION_MINIMUM_IDR,
   isPremiumMenu,
