@@ -44,7 +44,7 @@ for (const rel of views) {
     ok(rel + ' print tetap terang + color-scheme light',
       s.includes('content="light"') && parseInt(m[1].slice(1, 3), 16) > 0xd0);
   } else if (rel === 'views/otp.ejs') {
-    ok(rel + ' latar ungu OTP dipertahankan', m[1].toLowerCase() === '#667eea');
+    ok(rel + ' latar navy OTP selaras portal', m[1].toLowerCase() === '#0f172a');
   } else {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(m[1].slice(i, i + 2), 16));
     ok(rel + ' canvas awal gelap bukan putih', r < 0x60 && g < 0x70 && b < 0x90);

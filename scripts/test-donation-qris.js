@@ -70,7 +70,7 @@ const donate = read('views/donate.ejs');
 ok('donasi judul premium lifetime', donate.includes('Donasi Aktivasi Premium Lifetime'));
 ok('donasi minimal lifetime jelas', donate.includes('Minimal donasi aktivasi premium lifetime Rp250.000'));
 ok('donasi 1 device manual', donate.includes('lifetime 1 device') && donate.includes('verifikasi manual') && donate.includes('tidak terbuka otomatis'));
-ok('donasi preset 250rb aktif', donate.includes('preset-btn active" onclick="selectPreset(250000)"'));
+ok('donasi preset 250rb aktif', donate.includes('preset-btn active" aria-pressed="true" onclick="selectPreset(250000)"'));
 ok('donasi tanpa preset 50rb', !donate.includes('selectPreset(50000)'));
 ok('donasi tanpa preset 100rb', !donate.includes('selectPreset(100000)'));
 ok('donasi tanpa preset 25rb', !donate.includes('selectPreset(25000)'));
