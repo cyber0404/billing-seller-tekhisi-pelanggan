@@ -271,7 +271,27 @@ function summarizeNoc(live) {
   const traffic = d.traffic || {};
   const stale = d.offline === true || d.cached === true;
   const resourceKnown = !stale && router.resourceAvailable === true;
+  const hardwareSummary = (hw, fallback) => {
+    const x = hw && typeof hw === 'object' ? hw : {};
+    const known = !stale && x.connected === true && x.resourceAvailable === true;
+    return {
+      name: safeName(x.name, fallback),
+      configured: x.configured !== false && x.id !== null && x.id !== undefined,
+      connected: !stale && x.connected === true,
+      resourceAvailable: known,
+      cpuLoad: known ? numOrNull(x.cpuLoad) : null,
+      memoryPercent: known ? numOrNull(x.memoryPercent) : null,
+      temperature: !stale && x.connected === true ? numOrNull(x.temperature) : null,
+      voltage: !stale && x.connected === true ? numOrNull(x.voltage) : null,
+      uptime: known ? truncateAtWord(x.uptime || '', 40) || null : null
+    };
+  };
+  const hardware = {
+    pppoe: hardwareSummary(d.hardware && d.hardware.pppoe, 'MikroTik PPPoE'),
+    voucher: hardwareSummary(d.hardware && d.hardware.voucher, 'MikroTik Voucher')
+  };
   return {
+    hardware,
     routerName: safeName(router.name || router.boardName, 'MikroTik'),
     routerConnected: !stale && router.connected === true,
     resourceAvailable: resourceKnown,
@@ -293,6 +313,22 @@ function summarizeNoc(live) {
     wanTraffic: trafficText(traffic.wan),
     pppoeTraffic: trafficText(traffic.pppoe),
     voucherTraffic: trafficText(traffic.voucher || traffic.hotspot),
+    combinedTraffic: trafficText(traffic.combined),
+    peakToday: traffic.stats && traffic.stats.peakToday ? {
+      hourLabel: truncateAtWord(traffic.stats.peakToday.hourLabel || '', 40),
+      totalMbps: numOrNull(traffic.stats.peakToday.totalMbps),
+      rxMbps: numOrNull(traffic.stats.peakToday.rxMbps),
+      txMbps: numOrNull(traffic.stats.peakToday.txMbps)
+    } : null,
+    monthTotalBytes: traffic.stats && traffic.stats.month
+      ? numOrNull(traffic.stats.month.totalBytes) : null,
+    monthComplete: Boolean(traffic.stats && traffic.stats.monthComplete),
+    capacity: traffic.stats && traffic.stats.capacity ? {
+      status: truncateAtWord(traffic.stats.capacity.status || '', 30),
+      percent: numOrNull(traffic.stats.capacity.percent),
+      rxMbps: numOrNull(traffic.stats.capacity.rxMbps),
+      txMbps: numOrNull(traffic.stats.capacity.txMbps)
+    } : null,
     acsPending: acs.pending === true,
     acsConfigured: acs.configured !== false,
     acsAvailable: acs.available !== false,
@@ -300,6 +336,11 @@ function summarizeNoc(live) {
     ontTotal: numOrNull(acs.total),
     ontCritical: numOrNull(acs.critical),
     ontRxUnknown: numOrNull(acs.rxUnknown),
+    ontWorstRx: Array.isArray(acs.worstRx) && acs.worstRx.length ? numOrNull(acs.worstRx[0].rx) : null,
+    ontWorstRxCount: Array.isArray(acs.worstRx) ? acs.worstRx.length : 0,
+    ontLongestOfflineMinutes: Array.isArray(acs.longestOffline) && acs.longestOffline.length
+      ? numOrNull(acs.longestOffline[0].offlineMinutes) : null,
+    ontLongestOfflineCount: Array.isArray(acs.longestOffline) ? acs.longestOffline.length : 0,
     billingAvailable: billing.available !== false,
     billingActive: numOrNull(billing.active),
     billingSuspended: numOrNull(billing.suspended),
@@ -307,15 +348,38 @@ function summarizeNoc(live) {
   };
 }
 
+function formatBytesText(bytes) {
+  const n = numOrNull(bytes);
+  if (n === null) return 'belum terbaca';
+  let value = n;
+  const units = ['byte', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (value >= 1000 && i < units.length - 1) { value /= 1000; i++; }
+  return `${value.toFixed(i === 0 ? 0 : 2).replace('.', ',')} ${units[i]}`;
+}
+function combinedText(s) {
+  const peak = s.peakToday
+    ? `puncak hari ini ${s.peakToday.hourLabel} total ${fmtNum(s.peakToday.totalMbps, ' Mbps')} (RX ${fmtNum(s.peakToday.rxMbps, ' Mbps')}, TX ${fmtNum(s.peakToday.txMbps, ' Mbps')})`
+    : 'puncak hari ini belum tercatat';
+  const month = `total bulan ini ${formatBytesText(s.monthTotalBytes)}${s.monthComplete ? '' : ' sejak pencatatan aktif'}`;
+  const capacity = !s.capacity || s.capacity.status === 'unconfigured'
+    ? 'kapasitas gabungan belum diatur'
+    : `kapasitas gabungan terpakai ${fmtNum(s.capacity.percent, '%')} status ${s.capacity.status}`;
+  return `RX/TX gabungan dua MikroTik ${s.combinedTraffic}, ${peak}, ${month}, ${capacity}`;
+}
 function ontText(s) {
   if (s.acsPending) return 'data modem ONT masih dimuat';
   if (!s.acsConfigured) return 'ACS modem ONT belum dikonfigurasi';
   if (!s.acsAvailable) return 'ACS modem ONT belum terhubung';
-  return `modem ONT ${fmtNum(s.ontOnline)} online dari total ${fmtNum(s.ontTotal)}, ${fmtNum(s.ontCritical)} redaman kritis <= -27 dBm${s.ontRxUnknown ? `, ${s.ontRxUnknown} redaman belum terbaca` : ''}`;
+  return `modem ONT ${fmtNum(s.ontOnline)} online dari total ${fmtNum(s.ontTotal)}, ${fmtNum(s.ontCritical)} redaman kritis <= -27 dBm${s.ontWorstRx !== null ? `, RX terburuk ${s.ontWorstRx} dBm dari ${s.ontWorstRxCount} ONT terburuk yang ditampilkan` : ''}${s.ontLongestOfflineMinutes !== null ? `, offline terlama ${s.ontLongestOfflineMinutes} menit dari ${s.ontLongestOfflineCount} ONT offline terlama yang ditampilkan` : ''}${s.ontRxUnknown ? `, ${s.ontRxUnknown} redaman belum terbaca` : ''}`;
 }
 function pppoeText(s) {
   if (!s.pppoeConfigured) return `PPPoE di ${s.pppoeRouterName} belum terkonfigurasi`;
   return `PPPoE di ${s.pppoeRouterName} ${fmtNum(s.pppoeActive)} aktif dari total ${fmtNum(s.pppoeTotal)} (${fmtNum(s.pppoeOffline)} offline)`;
+}
+function hardwareText(label, hw) {
+  if (!hw.configured) return `${label} ${hw.name} belum terkonfigurasi`;
+  return `${label} ${hw.name} ${hw.connected ? 'terhubung' : 'belum terhubung'}, CPU ${fmtNum(hw.cpuLoad, '%')}, memori ${fmtNum(hw.memoryPercent, '%')}, suhu ${fmtNum(hw.temperature, ' derajat Celsius')}, voltase ${fmtNum(hw.voltage, ' volt')}, uptime ${hw.uptime || 'belum terbaca'}`;
 }
 function voucherText(s) {
   if (!s.voucherConfigured) return `Voucher di ${s.voucherRouterName} belum terkonfigurasi`;
@@ -326,11 +390,12 @@ function voucherText(s) {
 function buildNocContext(live) {
   const s = summarizeNoc(live);
   const lines = [
-    `Router terpilih: ${s.routerName} (${s.routerConnected ? 'terhubung' : 'belum terhubung'})`,
-    `CPU router terpilih: ${fmtNum(s.cpuLoad, '%')}; memori: ${fmtNum(s.memoryPercent, '%')}; suhu: ${fmtNum(s.temperature, ' derajat Celsius')}; voltase: ${fmtNum(s.voltage, ' volt')}; uptime: ${s.uptime || 'belum terbaca'}`,
+    `Hardware MikroTik PPPoE: ${hardwareText('MikroTik PPPoE', s.hardware.pppoe)}`,
+    `Hardware MikroTik Voucher: ${hardwareText('MikroTik Voucher', s.hardware.voucher)}`,
     `${pppoeText(s)}; trafik PPPoE: ${s.pppoeTraffic}`,
     `${voucherText(s)}; trafik Voucher: ${s.voucherTraffic}`,
     `Trafik WAN MikroTik PPPoE: ${s.wanTraffic}`,
+    `Traffic gabungan: ${combinedText(s)}`,
     `ONT: ${ontText(s)}`,
     s.billingAvailable
       ? `Pelanggan billing keseluruhan: ${fmtNum(s.billingActive)} aktif, ${fmtNum(s.billingSuspended)} terisolir`
@@ -360,6 +425,9 @@ function localFallbackAnswer(rawMessage, live) {
     }).format(new Date());
     return `Sekarang ${now} WIB.`;
   }
+  if (has('gabungan', 'semua mikrotik', 'dua mikrotik', '2 mikrotik', 'puncak', 'jam puncak', 'total bulan', 'kapasitas')) {
+    return `${combinedText(s)}.`;
+  }
   if (has('pppoe') && has('trafik', 'traffic', 'download', 'upload', 'kecepatan', 'bandwidth', 'mbps')) {
     return `Trafik PPPoE di ${s.pppoeRouterName} saat ini ${s.pppoeTraffic}. ${pppoeText(s)}.`;
   }
@@ -372,11 +440,8 @@ function localFallbackAnswer(rawMessage, live) {
   if (has('pppoe')) return `${pppoeText(s)}.`;
   if (has('voucher', 'hotspot')) return `${voucherText(s)}.`;
   if (has('ont', 'onu', 'modem', 'redaman', 'acs')) return `Saat ini ${ontText(s)}.`;
-  if (has('cpu', 'prosesor')) {
-    return `CPU ${s.routerName} saat ini ${fmtNum(s.cpuLoad, '%')}, memori ${fmtNum(s.memoryPercent, '%')}, suhu ${fmtNum(s.temperature, ' derajat Celsius')}.`;
-  }
-  if (has('suhu', 'temperatur', 'voltase', 'tegangan', 'memori', 'ram', 'uptime', 'router')) {
-    return `Router terpilih ${s.routerName} ${s.routerConnected ? 'terhubung' : 'belum terhubung'}, CPU ${fmtNum(s.cpuLoad, '%')}, memori ${fmtNum(s.memoryPercent, '%')}, suhu ${fmtNum(s.temperature, ' derajat Celsius')}, voltase ${fmtNum(s.voltage, ' volt')}, uptime ${s.uptime || 'belum terbaca'}.`;
+  if (has('cpu', 'prosesor', 'suhu', 'temperatur', 'voltase', 'tegangan', 'memori', 'ram', 'uptime', 'router', 'hardware', 'mikrotik')) {
+    return `${hardwareText('MikroTik PPPoE', s.hardware.pppoe)}. ${hardwareText('MikroTik Voucher', s.hardware.voucher)}.`;
   }
   if (has('isolir', 'terisolir', 'suspend')) {
     return s.billingAvailable
@@ -387,7 +452,7 @@ function localFallbackAnswer(rawMessage, live) {
     return `${pppoeText(s)}. ${voucherText(s)}.`;
   }
   if (has('kondisi', 'status jaringan', 'jaringan', 'ringkasan', 'laporan', 'normal', 'gangguan', 'sehat')) {
-    return `Kondisi jaringan saat ini: ${pppoeText(s)}. ${voucherText(s)}. ${ontText(s)}. CPU ${s.routerName} ${fmtNum(s.cpuLoad, '%')}, trafik WAN ${s.wanTraffic}.${s.warning ? ` Peringatan: ${s.warning}.` : ''}`;
+    return `Kondisi jaringan saat ini: ${pppoeText(s)}. ${voucherText(s)}. ${ontText(s)}. CPU MikroTik PPPoE ${fmtNum(s.hardware.pppoe.cpuLoad, '%')}, CPU MikroTik Voucher ${fmtNum(s.hardware.voucher.cpuLoad, '%')}, trafik WAN ${s.wanTraffic}, ${combinedText(s)}.${s.warning ? ` Peringatan: ${s.warning}.` : ''}`;
   }
   return null;
 }
