@@ -1,7 +1,12 @@
 {
-  "version": "2026.12.20.0133",
-  "notes": "UI GobesNet tema redup palet dock CtrlK target penagihan",
+  "version": "2026.12.20.0244",
+  "notes": "Audit menu tema dock HP avatar APK",
   "files": [
+    {
+      "path": "app-customer.js",
+      "sha256": "27b1b8ad8908b264503a78ac9d378ae51b7b729630a389497d1143c3eada4dde",
+      "size": 112694
+    },
     {
       "path": "routes/adminPortal.js",
       "sha256": "68b99b237bc1dfb871089ae0317617f769ccd3261c9d9b0815e1fe9054aaaede",
@@ -24,8 +29,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "8439545e89475555128fdf327ecc1d1cf6c8a0d9c1f0ddbf83da7cfc3857dca8",
-      "size": 13910
+      "sha256": "b8dc13cfbaced1ed2490fcd84140b9c2971c466bf0b76cdafe3d55fde43160f1",
+      "size": 13931
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -94,13 +99,13 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "38f71392599069e25a60d9b075b05196d2c214469b6b46a4f18c3a23a0f4c3fb",
-      "size": 113708
+      "sha256": "6b936f1bcb6616510e719633ea96757641ee23ec616f57d4ad6c041969ee57dc",
+      "size": 113691
     },
     {
       "path": "views/admin/voice_assistant.ejs",
-      "sha256": "ab9fe51f98a87e70208b1eb46e086648771a25aa0a2f01e61c5a5ba46cf63af0",
-      "size": 53295
+      "sha256": "ff6c75f8662e78173a290ee11da5bf570005258837f84811630d5b6630da68cf",
+      "size": 53815
     },
     {
       "path": "views/dashboard.ejs",
@@ -144,8 +149,8 @@
     },
     {
       "path": "gobesnet-branding.sh",
-      "sha256": "45405bb34d04160cc5832ed054bfe5a779d4c930d131c9a8ef1c15a795d1a668",
-      "size": 14144
+      "sha256": "a5bdf2e767cf254bc7bb695409adf3a02e789918d943a0a46d4bfb4a2f3490a3",
+      "size": 14164
     },
     {
       "path": "update.sh",
@@ -169,18 +174,18 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "65072f55226ae8633917b665fff04dda64afde4ce04cbeb81012e12d16803986",
-      "size": 27057
+      "sha256": "b5ac88f721d5549f73c81811cddd02a602b5e48a8d2bd32380b6c5ea5e745b28",
+      "size": 28823
     },
     {
       "path": "public/js/gobes-ui.js",
-      "sha256": "49cb5a2ec108ee28234f1e035da4a81185dbab5a417c5fb51c1cfa3130006b61",
-      "size": 5093
+      "sha256": "283194a1635c106db04391c3372fa3dc533a41073c06832ddd025f0b3f23ffdb",
+      "size": 11313
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "e9649edc76413c5585f5c12e5c84881402d52ded3a5fae7b8fb89ecee1ff2430",
-      "size": 12431
+      "sha256": "b2bd9158be9bced6adff703e185f875b36ee1c00ed7055c480dfb699ab886f00",
+      "size": 10879
     },
     {
       "path": "views/admin/dashboard.ejs",
