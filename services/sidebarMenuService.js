@@ -3,8 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const { getSetting, getSettings, saveSettings } = require('../config/settingsManager');
 const { getAppSetting, saveAppSetting } = require('../config/database');
+const { PREMIUM_MENU_KEYS, DONATION_MINIMUM_IDR } = require('../config/sidebarPremium');
 
-const FEATURE_PASSWORD_HASH = ''; // GobesNet: tidak ada kode aktivasi bawaan
+const PREMIUM_MENU_KEY_SET = new Set(PREMIUM_MENU_KEYS);
+const INSTALL_PROFILE_KEY = 'sidebar_install_profile_v1';
+// Hash password aktivasi donatur hanya ada di settings.json server
+// (feature_password_hash), tidak pernah di repo. Kosong = buka kunci
+// premium ditolak (fail-closed), bukan dibuka tanpa password.
+const FEATURE_PASSWORD_HASH = '';
 const FEATURE_CONTACT_PHONE = '082316968658'; // kontak/donasi Gobes Net (WA & DANA)
 
 function getFeaturePasswordHash() {
@@ -80,19 +86,19 @@ const MENU_DEFINITIONS = [
 const DEFAULT_MENU_STATES = {
   dashboard: STATE_VISIBLE,
   mikrotik: STATE_VISIBLE,
-  noc_wallboard: STATE_VISIBLE,
-  radius_server: STATE_VISIBLE,
-  map: STATE_VISIBLE,
-  acs_pro: STATE_VISIBLE,
-  onu_provision: STATE_VISIBLE,
-  olts: STATE_VISIBLE,
+  noc_wallboard: STATE_LOCKED,
+  radius_server: STATE_LOCKED,
+  map: STATE_LOCKED,
+  acs_pro: STATE_LOCKED,
+  onu_provision: STATE_LOCKED,
+  olts: STATE_LOCKED,
   whatsapp: STATE_VISIBLE,
-  broadcast: STATE_VISIBLE,
-  whatsapp_live_chat: STATE_VISIBLE,
+  broadcast: STATE_LOCKED,
+  whatsapp_live_chat: STATE_LOCKED,
   whatsapp_templates: STATE_VISIBLE,
   routers: STATE_VISIBLE,
-  voice_assistant: STATE_VISIBLE,
-  promo_slides: STATE_VISIBLE,
+  voice_assistant: STATE_LOCKED,
+  promo_slides: STATE_LOCKED,
   customers: STATE_VISIBLE,
   onu_stickers: STATE_VISIBLE,
   packages: STATE_VISIBLE,
@@ -100,14 +106,14 @@ const DEFAULT_MENU_STATES = {
   vouchers: STATE_VISIBLE,
   voucher_orders: STATE_VISIBLE,
   billing: STATE_VISIBLE,
-  digiflazz: STATE_VISIBLE,
+  digiflazz: STATE_LOCKED,
   reports: STATE_VISIBLE,
   cashiers_reports: STATE_VISIBLE,
   collector_payments: STATE_VISIBLE,
   tickets: STATE_VISIBLE,
   inventory: STATE_VISIBLE,
   attendance: STATE_VISIBLE,
-  payroll: STATE_VISIBLE,
+  payroll: STATE_LOCKED,
   cash_in: STATE_VISIBLE,
   expenses: STATE_VISIBLE,
   expense_categories: STATE_VISIBLE,
@@ -121,8 +127,8 @@ const DEFAULT_MENU_STATES = {
   update: STATE_VISIBLE,
   settings: STATE_VISIBLE,
   ewallet_logs: STATE_VISIBLE,
-  backup: STATE_VISIBLE,
-  monitoring: STATE_VISIBLE,
+  backup: STATE_LOCKED,
+  monitoring: STATE_LOCKED,
   audit_logs: STATE_VISIBLE
 };
 
@@ -145,7 +151,29 @@ function normalizeState(value) {
   return VALID_STATES.has(normalized) ? normalized : STATE_VISIBLE;
 }
 
+function getInstallProfile() {
+  const marker = getAppSetting(INSTALL_PROFILE_KEY, null);
+  return marker && (marker.profile === 'new' || marker.profile === 'existing')
+    ? marker.profile
+    : null;
+}
+
+function isPremiumMenu(menuKey) {
+  return PREMIUM_MENU_KEY_SET.has(menuKey);
+}
+
+// Bawaan efektif: instalasi lama yang belum punya status tersimpan tetap
+// tampil seperti sebelum fitur kunci premium ada; instalasi baru (atau
+// profil tak dikenal) menu premium terkunci.
+function defaultStateFor(menuKey, profile) {
+  if (isPremiumMenu(menuKey)) {
+    return profile === 'existing' ? STATE_VISIBLE : STATE_LOCKED;
+  }
+  return DEFAULT_MENU_STATES[menuKey] || STATE_VISIBLE;
+}
+
 function getStoredMenuStates() {
+  const profile = getInstallProfile();
   // Coba ambil dari Database dulu (Lebih Aman)
   let raw = getAppSetting(SETTINGS_KEY, null);
   let activationKeys = getAppSetting('sidebar_activation_keys', {});
@@ -160,27 +188,25 @@ function getStoredMenuStates() {
       saveAppSetting('sidebar_activation_keys', activationKeys);
     }
   }
+  activationKeys = activationKeys && typeof activationKeys === 'object' ? activationKeys : {};
 
   const stateMap = {};
-
   for (const menu of MENU_DEFINITIONS) {
-    const defaultState = DEFAULT_MENU_STATES[menu.key] || STATE_VISIBLE;
-    let storedState = raw && raw[menu.key] ? raw[menu.key] : defaultState;
-    
+    const defaultState = defaultStateFor(menu.key, profile);
+    const storedState = raw && raw[menu.key] ? raw[menu.key] : defaultState;
     const normalized = normalizeState(storedState);
 
-    // Jika menu aslinya LOCKED tapi diubah jadi VISIBLE/HIDDEN, cek kunci aktivasinya
-    if (defaultState === STATE_LOCKED && normalized !== STATE_LOCKED) {
+    // Menu premium instalasi baru hanya boleh tampil bila pernah dibuka
+    // dengan password aktivasi yang benar (kunci aktivasi cocok).
+    // Instalasi lama tidak diperiksa: menunya tidak boleh berubah.
+    // Status Sembunyikan tetap sembunyi dan tidak memberi akses.
+    if (profile !== 'existing' && isPremiumMenu(menu.key) && normalized === STATE_VISIBLE) {
       const expectedKey = sha256(menu.key + getFeaturePasswordHash());
-      const providedKey = activationKeys[menu.key];
-
-      if (providedKey !== expectedKey) {
-        // Kunci tidak cocok! Kembalikan ke LOCKED
+      if (!getFeaturePasswordHash() || activationKeys[menu.key] !== expectedKey) {
         stateMap[menu.key] = STATE_LOCKED;
         continue;
       }
     }
-
     stateMap[menu.key] = normalized;
   }
   return stateMap;
@@ -194,11 +220,12 @@ function saveMenuStates(stateMap) {
     const newState = stateMap[key];
     const defaultState = DEFAULT_MENU_STATES[key] || STATE_VISIBLE;
 
-    // Jika menu yang aslinya LOCKED diaktifkan (jadi visible/hidden), generate kunci
-    if (defaultState === STATE_LOCKED && newState !== STATE_LOCKED) {
+    // Kunci aktivasi hanya untuk menu premium yang benar-benar dibuka
+    // (visible). Sembunyikan tidak memberi akses dan tidak boleh
+    // meninggalkan kunci yang nanti membuka menu tanpa password.
+    if (isPremiumMenu(key) && newState === STATE_VISIBLE && passwordHash) {
       activationKeys[key] = sha256(key + passwordHash);
-    } else if (newState === STATE_LOCKED) {
-      // Jika dikunci kembali, hapus kuncinya
+    } else if (newState !== STATE_VISIBLE) {
       delete activationKeys[key];
     }
   }
@@ -213,10 +240,10 @@ function saveMenuStates(stateMap) {
 
 function sanitizeMenuStates(input) {
   const clean = {};
+  const profile = getInstallProfile();
   for (const menu of MENU_DEFINITIONS) {
-    const defaultState = DEFAULT_MENU_STATES[menu.key] || STATE_VISIBLE;
-    let state = input && input[menu.key] ? input[menu.key] : defaultState;
-    
+    const defaultState = defaultStateFor(menu.key, profile);
+    const state = input && input[menu.key] ? input[menu.key] : defaultState;
     clean[menu.key] = normalizeState(state);
   }
   return clean;
@@ -230,7 +257,7 @@ function isMenuAllowedForSession(menu, session) {
 }
 
 function enrichMenu(menu, states) {
-  const state = states[menu.key] || DEFAULT_MENU_STATES[menu.key] || STATE_VISIBLE;
+  const state = states[menu.key] || defaultStateFor(menu.key, getInstallProfile());
   const locked = state === STATE_LOCKED;
   const hidden = state === STATE_HIDDEN;
   return {
@@ -238,8 +265,11 @@ function enrichMenu(menu, states) {
     state,
     locked,
     hidden,
+    premium: isPremiumMenu(menu.key),
     hrefResolved: menu.href,
-    lockedMessage: locked ? `Menu "${menu.labelDefault}" terkunci. Hubungi ${getFeatureContactPhone()} untuk mendapatkan password aktivasi.` : ''
+    lockedMessage: locked
+      ? `Menu premium "${menu.labelDefault}" terkunci. Aktivasi dengan donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${getFeatureContactPhone()} untuk password aktivasi.`
+      : ''
   };
 }
 
@@ -274,7 +304,8 @@ function getConfigMenus() {
     const section = SECTION_DEFINITIONS.find((s) => s.key === menu.section);
     return {
       ...menu,
-      state: states[menu.key] || DEFAULT_MENU_STATES[menu.key] || STATE_VISIBLE,
+      premium: isPremiumMenu(menu.key),
+      state: states[menu.key] || defaultStateFor(menu.key, getInstallProfile()),
       roleLabel: menu.roles.includes('admin') && menu.roles.includes('cashier')
         ? 'Admin & Kasir'
         : menu.roles.includes('cashier')
@@ -290,12 +321,55 @@ function getMenuDefinition(key) {
   return MENU_DEFINITIONS.find((menu) => menu.key === key) || null;
 }
 
+function isFeaturePasswordConfigured() {
+  return Boolean(String(getFeaturePasswordHash() || '').trim());
+}
+
 function isFeaturePasswordValid(password) {
-  const hash = String(getFeaturePasswordHash() || '').trim();
-  // GobesNet: tanpa hash aktivasi yang dikonfigurasi, admin yang sudah login
-  // dapat menyimpan Pengaturan Sidebar (tidak ada kunci donasi upstream).
-  if (!hash) return true;
-  return sha256(password) === hash;
+  const hash = String(getFeaturePasswordHash() || '').trim().toLowerCase();
+  // Fail-closed: tanpa hash aktivasi di server, tidak ada password yang
+  // diterima untuk membuka menu premium. Menu inti tetap bisa diatur
+  // tanpa password (lihat validateMenuStateChange).
+  if (!hash || !password) return false;
+  const candidate = Buffer.from(sha256(password), 'utf8');
+  const expected = Buffer.from(hash, 'utf8');
+  return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+}
+
+// Aturan simpan Pengaturan Sidebar:
+// - Instalasi lama: bebas mengatur menu seperti sebelumnya (menu live
+//   pemilik tidak berubah dan tidak dimintai password donasi).
+// - Instalasi baru: mengatur menu inti, menyembunyikan, atau mengunci
+//   lagi bebas tanpa password. Membuka menu premium (terkunci/sembunyi
+//   menjadi tampil) wajib password aktivasi donatur yang benar.
+function validateMenuStateChange(currentStates, nextStates) {
+  const profile = getInstallProfile();
+  if (profile === 'existing') {
+    return { ok: true, requiresPassword: false, profile, unlockingPremium: [] };
+  }
+  const unlockingPremium = PREMIUM_MENU_KEYS.filter((key) =>
+    (currentStates && currentStates[key]) !== STATE_VISIBLE &&
+    nextStates && nextStates[key] === STATE_VISIBLE);
+  return {
+    ok: unlockingPremium.length === 0,
+    requiresPassword: unlockingPremium.length > 0,
+    profile,
+    unlockingPremium
+  };
+}
+
+function getPremiumLockInfo() {
+  return {
+    profile: getInstallProfile(),
+    premiumMenuKeys: [...PREMIUM_MENU_KEYS],
+    donationMinimumIdr: DONATION_MINIMUM_IDR,
+    passwordConfigured: isFeaturePasswordConfigured(),
+    contactPhone: getFeatureContactPhone()
+  };
+}
+
+function isMenuStateVisible(menuKey) {
+  return getStoredMenuStates()[menuKey] === STATE_VISIBLE;
 }
 
 function evaluateMenuAccess(menuKey, session) {
@@ -309,7 +383,7 @@ function evaluateMenuAccess(menuKey, session) {
   }
 
   const states = getStoredMenuStates();
-  const state = states[menu.key] || DEFAULT_MENU_STATES[menu.key] || STATE_VISIBLE;
+  const state = states[menu.key] || defaultStateFor(menu.key, getInstallProfile());
   if (state === STATE_HIDDEN) {
     return { allowed: false, state, menu, reason: 'hidden' };
   }
@@ -352,6 +426,14 @@ function getAssetVersion() {
 module.exports = {
   getFeatureContactPhone,
   getFeaturePasswordHash,
+  PREMIUM_MENU_KEYS,
+  DONATION_MINIMUM_IDR,
+  isPremiumMenu,
+  getInstallProfile,
+  isFeaturePasswordConfigured,
+  validateMenuStateChange,
+  getPremiumLockInfo,
+  isMenuStateVisible,
   STATE_VISIBLE,
   STATE_HIDDEN,
   STATE_LOCKED,
