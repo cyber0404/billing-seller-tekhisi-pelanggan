@@ -163,7 +163,7 @@
         "cashiers": "Kasir",
         "agents": "Agent",
         "agent_reports": "Laporan Agent",
-        "update": "Update GitHub",
+        "update": "Update GobesNet",
         "settings": "Pengaturan",
         "digiflazz": "Digiflazz",
         "cashiers_reports": "Laporan Kasir",
@@ -990,22 +990,11 @@
       "cashiers": "Kasir",
       "agents": "Agent",
       "agent_reports": "Laporan Agent",
-      "update": "Update GitHub",
+      "update": "Update GobesNet",
       "settings": "Pengaturan"
     },
     "update": {
-      "title": "Update GitHub",
-      "status_title": "Status Versi",
-      "server_version": "Versi Server (version.txt)",
-      "github_version_prefix": "Versi GitHub (origin/",
-      "github_version_suffix": ")",
-      "has_update": "Ada update",
-      "latest": "Terbaru",
-      "check": "Cek Versi",
-      "run": "Update Sekarang",
-      "keep_files": "File yang tidak ditimpa saat update: settings.json dan folder database. Setelah update selesai, restart aplikasi agar versi baru aktif.",
-      "log_title": "Log Update",
-      "confirm": "Jalankan update dari GitHub sekarang? Pastikan koneksi internet aman dan aplikasi akan direstart setelah selesai."
+      "title": "Update GobesNet"
     }
   },
   "tech": {
