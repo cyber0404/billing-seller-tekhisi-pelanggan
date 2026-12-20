@@ -13,16 +13,17 @@ Created by Cyber 004. Berbasis proyek open source berlisensi ISC (lihat LICENSE/
 ## 2. Clone dari GitHub
 
 ```bash
-cd /opt
-git clone <URL-REPO-GITHUB-ANDA> gobesnet-billing
-cd gobesnet-billing
-cp settings.example.json settings.json
+cd /root
+git clone https://github.com/cyber0404/billing-seller-tekhisi-pelanggan.git billing-rtrw
+cd billing-rtrw
 cp .env.example .env
+cp settings.example.json settings.json
+npm install --omit=dev
 ```
 
-Repo private: buat deploy key SSH read-only khusus STB di GitHub repo
-(Settings > Deploy keys), simpan private key hanya di STB. Jangan memakai
-password/token pribadi di kode atau settings.
+Update GobesNet mengambil manifest dari GitHub lewat HTTPS raw; tidak perlu
+remote git, deploy key, atau token di STB. Jangan memakai password/token
+pribadi di kode atau settings.
 
 ## 3. Konfigurasi awal wajib
 
@@ -30,6 +31,9 @@ Edit `settings.json` sebelum start pertama:
 
 - `admin_password`: isi password kuat (kosong = login admin tidak bisa).
 - `session_secret`: isi acak panjang (mis. hasil `openssl rand -hex 32`).
+- `server_port`: 3001, `pm2_app_name`: `billing-rtrw`.
+- Di `.env`: `PORT=3001` (sama dengan `server_port`) dan
+  `PM2_APP_NAME=billing-rtrw`.
 - `company_phone`, `company_address`, `public_base_url` bila sudah ada domain.
 - Biarkan `automation_enabled=false`, `whatsapp_enabled=false`,
   `telegram_enabled=false`, semua payment gateway `false`, `radius_enabled="0"`
@@ -40,10 +44,10 @@ Edit `settings.json` sebelum start pertama:
 ## 4. Install dan jalankan
 
 ```bash
-npm install --omit=dev
-pm2 start app-customer.js --name gobesnet-billing
+pm2 start app-customer.js --name billing-rtrw
 pm2 save
-pm2 startup   # ikuti perintah yang ditampilkan agar jalan setelah reboot
+pm2 startup   # jalankan perintah yang ditampilkan (sekali), lalu pm2 save lagi
+pm2 save
 curl http://127.0.0.1:3001/health
 ```
 
@@ -74,9 +78,19 @@ Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.
   `settings.json`, `.env`, `database/`, `data/`, sesi WhatsApp, dan
   `public/uploads/` tidak disentuh.
 - Download diverifikasi sha256 + ukuran + syntax check, dipasang atomik,
-  lalu PM2 restart dan health check; bila tidak sehat, otomatis rollback
-  ke file lama.
+  lalu PM2 restart dan health check status + versi aplikasi di `/health`;
+  bila tidak sehat, otomatis rollback ke file lama.
+- Versi GitHub yang lebih lama (downgrade) ditolak. Versi lebih baru dengan
+  isi file sama tetap memasang manifest barunya.
+- Bila `package.json` di GitHub berubah, update ditolak dengan pesan jelas
+  dan tidak memasang apa pun: salin `package.json` + `package-lock.json`
+  baru, `npm install --omit=dev`, `pm2 restart billing-rtrw`, lalu Update lagi.
+- Backup update lama dipangkas otomatis, simpan 5 terbaru.
 - `update.sh` hanya pengingat untuk memakai tombol di atas.
+- `gobesnet-branding.sh` membaca daftar file dari `gobesnet-update.json`
+  (bukan daftar manual), memverifikasi hash, lalu menerapkan branding/patch
+  permanen. Folder bawaan adalah folder script itu sendiri; folder salah
+  membuat script gagal dengan exit bukan nol.
 
 ## 7. Backup dan rollback manual
 
@@ -85,7 +99,15 @@ Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.
   media lain. Jangan unggah backup ke GitHub.
 - Rollback kode update: otomatis oleh tombol Update GobesNet bila health
   check gagal; backup kode lama ada di `backups/gobesnet-update-<waktu>`.
-- Bersihkan backup update lama (`backups/gobesnet-update-*`) berkala agar storage STB tidak penuh.
+- Backup update lama (`backups/gobesnet-update-*`) dipangkas otomatis
+  (simpan 5 terbaru); backup data di luar folder itu tetap tanggung jawab admin.
+- Restore data: `pm2 stop billing-rtrw`, salin `settings.json`, `.env`,
+  `database/billing.db` (beserta `-wal`/`-shm` bila ada), `data/`,
+  `auth_info_baileys/`, dan `public/uploads/` dari backup, lalu
+  `npm install --omit=dev`, `pm2 start app-customer.js --name billing-rtrw`,
+  `pm2 save`, dan cek `curl http://127.0.0.1:3001/health`.
+- APK Android: unduh dari `http://IP-STB:3001/downloads/gobesnet-billing.apk`
+  (otomatis versi tertinggi di `public/downloads/GobesNet-Billing-v<versi>.apk`).
 
 ## 8. Peringatan
 
