@@ -91,7 +91,7 @@
       color: #e2e8f0;
       border-radius: 12px;
       padding: 12px 15px;
-      font-size: 15px;
+      font-size: 16px;
       transition: all 0.3s ease;
       margin-bottom: 15px;
     }
@@ -236,18 +236,18 @@
                 <form method="POST" action="/customer/register">
                   <div>
                     <label class="form-label"><i class="bi bi-person me-1"></i>Nama Lengkap</label>
-                    <input type="text" class="form-control" name="name" placeholder="Contoh: Budi Santoso" required
+                    <input type="text" class="form-control" name="name" placeholder="Contoh: Budi Santoso" required autocomplete="name"
                       autofocus>
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-whatsapp me-1"></i>Nomor WhatsApp Aktif</label>
-                    <input type="text" class="form-control" name="phone" placeholder="Contoh: 081234567890" required>
+                    <input type="tel" class="form-control" name="phone" placeholder="Contoh: 081234567890" required inputmode="tel" autocomplete="tel">
                   </div>
 
                   <div>
                     <label class="form-label"><i class="bi bi-envelope me-1"></i>Email</label>
-                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com" required>
+                    <input type="email" class="form-control" name="email" placeholder="Contoh: budi@gmail.com" required autocomplete="email">
                     <div style="font-size: 11px; color: #6c757d; margin-top: -10px; margin-bottom: 15px;">Email
                       digunakan untuk pengiriman invoice otomatis.</div>
                   </div>
@@ -282,14 +282,16 @@
 
                   <div>
                     <label class="form-label"><i class="bi bi-box-seam me-1"></i>Pilih Paket Layanan</label>
-                    <select class="form-select" name="package_id" required>
-                      <option value="" disabled selected>Pilih salah satu paket...</option>
+                    <% const chosenPackageId = typeof selectedPackageId !== 'undefined' && selectedPackageId ? String(selectedPackageId) : ''; %>
+                    <select class="form-select" name="package_id" id="packageSelect" required>
+                      <option value="" disabled <%= chosenPackageId ? '' : 'selected' %>>Pilih salah satu paket...</option>
                       <% packages.forEach(function(pkg) { %>
-                        <option value="<%= pkg.id %>">
-                          <%= pkg.name %> - Rp <%= pkg.price.toLocaleString('id-ID') %>/bulan
+                        <option value="<%= pkg.id %>" data-name="<%= pkg.name %>" data-price="<%= Number(pkg.price || 0) %>" data-speed="<%= Number(pkg.speed_down || 0) %>" <%= String(pkg.id) === chosenPackageId ? 'selected' : '' %>>
+                          <%= pkg.name %> - Rp <%= Number(pkg.price || 0).toLocaleString('id-ID') %>/bulan
                         </option>
                         <% }) %>
                     </select>
+                    <div id="packageSummary" class="alert alert-info py-2 px-3" role="status" hidden></div>
                   </div>
 
                   <button type="submit" class="btn btn-register w-100">
@@ -380,6 +382,22 @@
         }
       }, 250);
     }
+
+    (function initPackageSummary() {
+      const select = document.getElementById('packageSelect');
+      const summary = document.getElementById('packageSummary');
+      if (!select || !summary) return;
+      const render = () => {
+        const opt = select.options[select.selectedIndex];
+        if (!opt || !opt.value) { summary.hidden = true; return; }
+        const speed = Number(opt.dataset.speed || 0);
+        const speedText = speed >= 1000 ? Math.round(speed / 1000) + ' Mbps' : (speed > 0 ? speed + ' Kbps' : 'kecepatan sesuai paket');
+        summary.textContent = 'Paket dipilih: ' + opt.dataset.name + ' • ' + speedText + ' • Rp ' + Number(opt.dataset.price || 0).toLocaleString('id-ID') + '/bulan';
+        summary.hidden = false;
+      };
+      select.addEventListener('change', render);
+      render();
+    })();
 
     function getLocation() {
       if (!navigator.geolocation) return alert('GPS tidak didukung di perangkat ini.');

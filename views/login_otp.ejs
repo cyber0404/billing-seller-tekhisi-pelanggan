@@ -36,7 +36,7 @@
             backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.1);
             border-radius: 20px;
-            padding: 40px;
+            padding: 32px 24px;
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
             width: 100%;
             max-width: 420px;
@@ -77,6 +77,13 @@
             font-size: 24px;
             font-weight: 700;
             text-align: center;
+            min-height: 58px;
+        }
+        .btn-primary, .btn-outline-light { min-height: 52px; }
+        .otp-warning { background:#fff7ed; color:#7c2d12; border:1px solid #fdba74; border-radius:12px; padding:12px; font-weight:700; }
+        @media (max-width: 575.98px) {
+            body { align-items:flex-start; padding:18px 0; }
+            .login-card { padding:26px 18px; border-radius:18px; }
         }
     </style>
 </head>
@@ -90,10 +97,15 @@
                 </div>
                 <h2 class="fw-bold">Verifikasi OTP</h2>
                 <p class="text-secondary">Kode verifikasi telah dikirim ke nomor WhatsApp Anda: <br><strong>
-                        <%= phone %>
+                        <%= typeof maskedPhone !== 'undefined' && maskedPhone ? maskedPhone : phone %>
                     </strong></p>
+                <p class="small" style="color:#e2e8f0">Kode berlaku <strong id="otpCountdown">5:00</strong> menit.</p>
+                <div class="otp-warning text-start small">Jangan bagikan kode OTP kepada siapa pun, termasuk yang mengaku petugas <%= settings.company_header || 'Gobes Net' %>.</div>
             </div>
 
+            <% if (typeof info !== 'undefined' && info) { %>
+                <div class="alert alert-success border-0" role="status"><%= info %></div>
+            <% } %>
             <% if (error) { %>
                 <div class="alert alert-danger border-0 bg-danger bg-opacity-10 text-danger" role="alert">
                     <i class="bi bi-exclamation-triangle-fill me-2"></i>
@@ -106,22 +118,51 @@
                             <label for="otp" class="form-label text-secondary small text-uppercase fw-bold">Masukkan 4
                                 Digit Kode OTP</label>
                             <input type="text" class="form-control otp-input" id="otp" name="otp" maxlength="4"
-                                pattern="\d{4}" required autocomplete="one-time-code" autofocus placeholder="0000">
+                                pattern="[0-9]{4}" required autocomplete="one-time-code" inputmode="numeric" autofocus placeholder="0000" aria-describedby="otpHelp">
+                            <div id="otpHelp" class="form-text" style="color:#cbd5e1">Masukkan 4 digit kode dari WhatsApp.</div>
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100 mb-3">
                             <i class="bi bi-check-circle-fill me-2"></i> Verifikasi & Masuk
                         </button>
 
-                        <div class="text-center">
-                            <a href="/customer/login" class="text-secondary text-decoration-none small">
-                                <i class="bi bi-arrow-left me-1"></i> Kembali ke Login
-                            </a>
-                        </div>
                     </form>
+                    <form action="/customer/login-otp/resend" method="POST" class="mb-3">
+                        <button type="submit" class="btn btn-outline-light w-100" id="resendOtpBtn" disabled>
+                            Kirim ulang kode <span id="resendCountdown"></span>
+                        </button>
+                    </form>
+                    <div class="text-center">
+                        <a href="/customer/login" class="text-secondary text-decoration-none small d-inline-flex align-items-center" style="min-height:44px">
+                            <i class="bi bi-arrow-left me-1"></i> Kembali ke Login
+                        </a>
+                    </div>
         </div>
     </div>
     <script>
+        (function () {
+            let expiresIn = Number('<%= typeof otpExpiresIn !== "undefined" ? otpExpiresIn : 300 %>') || 0;
+            let resendIn = Number('<%= typeof resendIn !== "undefined" ? resendIn : 60 %>') || 0;
+            const expiryEl = document.getElementById('otpCountdown');
+            const resendBtn = document.getElementById('resendOtpBtn');
+            const resendEl = document.getElementById('resendCountdown');
+            const fmt = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+            const tick = () => {
+                if (expiryEl) expiryEl.textContent = fmt(Math.max(0, expiresIn));
+                if (resendBtn) resendBtn.disabled = resendIn > 0;
+                if (resendEl) resendEl.textContent = resendIn > 0 ? '(' + resendIn + ' detik)' : '';
+                if (expiresIn > 0) expiresIn--;
+                if (resendIn > 0) resendIn--;
+            };
+            tick();
+            setInterval(tick, 1000);
+            const otpInput = document.getElementById('otp');
+            if ('OTPCredential' in window && navigator.credentials && otpInput) {
+                navigator.credentials.get({ otp: { transport: ['sms'] } }).then((cred) => {
+                    if (cred && cred.code) { otpInput.value = cred.code; otpInput.form.requestSubmit(); }
+                }).catch(() => {});
+            }
+        })();
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/sw.js', { scope: '/customer/' }).catch(() => {});

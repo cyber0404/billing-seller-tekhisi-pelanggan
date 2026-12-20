@@ -721,20 +721,46 @@
       color: #cbd5e1;
     }
 
+    /* P0/P1 login pelanggan: HP utama, desktop kedua */
+    .login-label { display:block; font-weight:700; color:#f8fafc; margin-bottom:8px; }
+    .login-help { color:#e2e8f0; font-size:.9rem; line-height:1.55; }
+    .otp-notice { background:#ecfeff; color:#164e63; border:1px solid #67e8f9; border-radius:12px; padding:12px 14px; font-weight:700; line-height:1.55; }
+    .otp-notice .otp-warning { display:block; margin-top:4px; color:#7f1d1d; font-weight:800; }
+    .remember-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .remember-row .form-check { min-height:44px; display:flex; align-items:center; gap:8px; margin:0; }
+    .remember-row .form-check-input { width:22px; height:22px; margin:0; flex:0 0 auto; }
+    .btn-forget-id { min-height:44px; border:0; background:transparent; color:#a5b4fc; font-weight:700; padding:8px 4px; }
+    .login-legal { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 16px; margin-top:16px; font-size:.88rem; }
+    .login-legal a { color:#c7d2fe; min-height:44px; display:inline-flex; align-items:center; }
+    .customer-public-bottom-nav { display:none; }
+    body.keyboard-open .floating-wa-btn, body.keyboard-open #pwa-install-banner, body.keyboard-open .customer-public-bottom-nav { display:none !important; }
+    .form-control::placeholder { color:#cbd5e1; opacity:1; }
+    :focus-visible { outline:3px solid #38bdf8; outline-offset:3px; }
+
     /* Responsive Improvements */
     @media (max-width: 991.98px) {
-      .hero-title {
-        font-size: 2.2rem;
+      body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+      .hero-title { font-size: 2.2rem; }
+      .hero-section { padding: 18px 0 50px; }
+      .hero-section .row { display:flex; flex-direction:column; }
+      .login-card-container { order:-1; margin-top:0; margin-bottom:30px; }
+      .mobile-action-bar { display:none; }
+      .floating-wa-btn { display:none; }
+      .section-title { font-size: 1.8rem; }
+      .customer-public-bottom-nav {
+        position:fixed; left:0; right:0; bottom:0; z-index:1040;
+        display:grid; grid-template-columns:repeat(4,1fr);
+        background:rgba(15,23,42,.97); border-top:1px solid var(--border-color);
+        padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+        box-shadow:0 -10px 30px rgba(0,0,0,.35);
       }
-      .hero-section {
-        padding: 25px 0 50px;
+      .customer-public-bottom-nav a {
+        min-height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+        color:#e2e8f0; text-decoration:none; font-size:.78rem; font-weight:700; border-radius:12px;
       }
-      .login-card-container {
-        margin-top: 35px;
-      }
-      .section-title {
-        font-size: 1.8rem;
-      }
+      .customer-public-bottom-nav a i { font-size:1.25rem; }
+      .customer-public-bottom-nav a.active { color:#38bdf8; background:rgba(56,189,248,.12); }
+      #pwa-install-banner { bottom:calc(82px + env(safe-area-inset-bottom)) !important; }
     }
 
     @media (max-width: 575.98px) {
@@ -750,13 +776,9 @@
       .hero-stats {
         grid-template-columns: 1fr 1fr;
       }
-      .floating-wa-btn span {
-        display: none;
-      }
-      .floating-wa-btn {
-        padding: 12px 14px;
-        border-radius: 50%;
-      }
+      .login-card-header { padding:18px 16px; }
+      .btn-submit-login, .btn-quick-tool { min-height:52px; }
+      .hero-stats { margin-top:20px; }
     }
   </style>
 </head>
@@ -776,12 +798,15 @@
       netDefaultText = 'Sedang Ada Kendala Teknis';
     }
     const netText = (settings.portal_network_status_text || '').trim() || netDefaultText;
+    const csWaDigitsRaw = String(settings.company_phone || '').replace(/\D/g, '');
+    const csWaDigits = csWaDigitsRaw.startsWith('0') ? '62' + csWaDigitsRaw.slice(1) : csWaDigitsRaw;
+    const operationalHours = settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB';
   %>
 
   <!-- Header / Navbar Section -->
   <nav class="navbar navbar-expand-lg sticky-top custom-navbar">
     <div class="container">
-      <a class="navbar-brand d-flex align-items-center gap-2" href="#">
+      <a class="navbar-brand d-flex align-items-center gap-2" href="/customer/login" aria-label="Beranda portal pelanggan">
         <img src="/img/logo.png" alt="Logo" onerror="this.style.display='none'">
         <span class="fw-bold fs-5 text-white"><%= settings.company_header || 'Portal ISP' %></span>
       </a>
@@ -817,9 +842,6 @@
         </ul>
 
         <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
-          <button type="button" id="btn-install-pwa-nav" class="btn btn-warning btn-sm rounded-3 px-3 py-2 fw-bold d-inline-flex align-items-center shadow-sm" onclick="triggerPwaInstall()">
-            <i class="bi bi-download me-1"></i> Install Aplikasi
-          </button>
           <a href="/customer/check-billing" class="btn btn-outline-light btn-sm rounded-3 px-3 py-2">
             <i class="bi bi-receipt me-1"></i> Cek Tagihan
           </a>
@@ -915,9 +937,6 @@
             <a href="/customer/register" class="btn btn-primary btn-lg rounded-3 fw-bold px-4 py-3 shadow-lg flex-fill d-inline-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%); border: none; min-width: 240px;">
               <i class="bi bi-person-plus-fill me-2 fs-5"></i> Daftar Pasang Baru
             </a>
-            <button type="button" id="btn-install-pwa-hero" class="btn btn-warning btn-lg rounded-3 fw-bold px-4 py-3 shadow-lg text-dark flex-fill d-inline-flex align-items-center justify-content-center" style="min-width: 240px;" onclick="triggerPwaInstall()">
-              <i class="bi bi-download me-2 fs-5"></i> Install Aplikasi Pelanggan
-            </button>
             <a href="/customer/check-billing" class="btn btn-outline-light btn-lg rounded-3 fw-bold px-4 py-3 w-100 d-inline-flex align-items-center justify-content-center mt-1" style="border-color: rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.05);">
               <i class="bi bi-receipt me-2 fs-5"></i> Cek Tagihan Saya
             </a>
@@ -938,7 +957,7 @@
               <div class="stat-label"><%= settings.portal_stat_3_label || 'Uptime SLA' %></div>
             </div>
             <div class="stat-item">
-              <div class="stat-number"><i class="bi bi-headset text-primary me-1"></i> <%= settings.portal_stat_4_val || '24/7' %></div>
+              <div class="stat-number"><i class="bi bi-headset text-primary me-1"></i> <%= settings.portal_stat_4_val || 'Setiap Hari' %></div>
               <div class="stat-label"><%= settings.portal_stat_4_label || 'Bantuan CS' %></div>
             </div>
           </div>
@@ -956,32 +975,48 @@
             </div>
 
             <div class="login-card-body">
-              <form method="POST" action="/customer/login">
-                <div class="form-floating">
-                  <input type="text" class="form-control" id="phone" name="phone" placeholder="<%= t('customer.id_tag_placeholder', 'Masukkan ID/Tag Pelanggan') %>" required autofocus>
-                  <label for="phone">
-                    <i class="bi bi-person-badge me-2"></i><%= t('customer.id_tag', 'ID/Tag Pelanggan / No. HP') %>
-                  </label>
+              <form method="POST" action="/customer/login" id="customerLoginForm" novalidate>
+                <label class="login-label" for="phone"><i class="bi bi-person-badge me-2"></i><%= t('customer.id_tag', 'ID/Tag Pelanggan / No. HP') %></label>
+                <input type="text" class="form-control" id="phone" name="phone"
+                  placeholder="Contoh: 0812xxxxxxx atau ID pada invoice" required
+                  inputmode="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                  aria-describedby="loginHelp loginFormatError">
+                <div id="loginHelp" class="login-help mt-2">Masukkan nomor WhatsApp terdaftar atau ID/Tag pelanggan persis seperti pada invoice.</div>
+                <div id="loginFormatError" class="text-warning fw-semibold small mt-2" role="alert" hidden></div>
+
+                <div class="remember-row mt-2">
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="rememberLoginId" checked>
+                    <label class="form-check-label" for="rememberLoginId">Ingat ID di perangkat ini</label>
+                  </div>
+                  <button type="button" id="forgetLoginId" class="btn-forget-id" hidden>Hapus ID tersimpan</button>
                 </div>
+                <div id="rememberedLoginHint" class="login-help small" hidden></div>
 
                 <div class="d-flex justify-content-between align-items-center mb-3 small" style="color: #cbd5e1;">
-                  <span><i class="bi bi-info-circle me-1"></i> Masukkan ID pelanggan / HP</span>
-                  <% if (settings.company_phone) { %>
-                    <a href="https://wa.me/<%= String(settings.company_phone).replace(/D/g,'') %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'GobesNet') + ', saya lupa ID/Tag Pelanggan saya. Mohon bantuannya.') %>" target="_blank" rel="noopener" class="text-decoration-none fw-semibold" style="color:#a5b4fc">
-                      Lupa ID?
+                  <span><i class="bi bi-shield-check me-1"></i> Pastikan alamat situs gobes.my.id</span>
+                  <% if (csWaDigits) { %>
+                    <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'GobesNet') + ', saya lupa ID/Tag Pelanggan atau nomor WhatsApp saya berubah. Mohon bantuannya.') %>" target="_blank" rel="noopener" class="text-decoration-none fw-semibold d-inline-flex align-items-center" style="color:#a5b4fc;min-height:44px">
+                      Lupa ID / nomor berubah?
                     </a>
                   <% } %>
                 </div>
 
                 <% if (settings.login_otp_enabled) { %>
-                  <div class="alert alert-info py-2 px-3 mb-3 small border-0 bg-info bg-opacity-15 text-info rounded-3 text-center fw-semibold">
-                    <i class="bi bi-whatsapp me-1"></i> <%= t('customer.otp_sent_via_wa', 'Kode OTP akan dikirim via WhatsApp') %>
+                  <div class="otp-notice mb-3" role="note">
+                    <i class="bi bi-whatsapp me-1"></i> Kode OTP akan dikirim via WhatsApp dan berlaku 5 menit.
+                    <span class="otp-warning">Jangan bagikan kode kepada siapa pun, termasuk yang mengaku petugas <%= settings.company_header || 'Gobes Net' %>.</span>
                   </div>
                 <% } %>
 
-                <button type="submit" class="btn btn-submit-login">
-                  <i class="bi bi-box-arrow-in-right me-2"></i><%= t('customer.sign_in', 'Masuk Ke Portal') %>
+                <button type="submit" class="btn btn-submit-login" id="loginSubmitBtn">
+                  <i class="bi bi-whatsapp me-2"></i><%= settings.login_otp_enabled ? 'Kirim Kode OTP via WhatsApp' : t('customer.sign_in', 'Masuk Ke Portal') %>
                 </button>
+                <div class="login-legal">
+                  <a href="/customer/privacy">Kebijakan Privasi</a>
+                  <a href="/customer/tos">Syarat &amp; Ketentuan</a>
+                  <a href="/customer/refund-policy">Kebijakan Refund</a>
+                </div>
               </form>
 
               <% if (error) { %>
@@ -1067,7 +1102,7 @@
                   <li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li>
                   <li><i class="bi bi-check-circle-fill"></i> Latency Rendah & Stabil</li>
                   <li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li>
-                  <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi 24/7</li>
+                  <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi Responsif</li>
                   <% if (p.description) { %>
                     <li style="border:none;"><i class="bi bi-info-circle-fill text-info"></i> <%= p.description %></li>
                   <% } %>
@@ -1078,7 +1113,7 @@
                 </a>
 
                 <% if (settings.company_phone) { %>
-                  <a href="https://wa.me/<%= String(settings.company_phone).replace(/D/g,'') %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya ingin bertanya & berlangganan Paket ' + p.name + ' (Rp ' + Number(p.price||0).toLocaleString('id-ID') + '/bln). Mohon infonya.') %>" target="_blank" rel="noopener" class="btn-pkg-wa">
+                  <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya ingin bertanya & berlangganan Paket ' + p.name + ' (Rp ' + Number(p.price||0).toLocaleString('id-ID') + '/bln). Mohon infonya.') %>" target="_blank" rel="noopener" class="btn-pkg-wa">
                     <i class="bi bi-whatsapp"></i> Tanya via WhatsApp
                   </a>
                 <% } %>
@@ -1143,9 +1178,9 @@
             <div class="feature-icon-wrapper">
               <i class="bi bi-headset text-primary"></i>
             </div>
-            <h4 class="feature-title">Customer Care 24/7</h4>
+            <h4 class="feature-title">Customer Care Responsif</h4>
             <p class="feature-desc">
-              Tim support teknis dan layanan pelanggan kami siap membantu kendala koneksi Anda kapan saja.
+              Tim support teknis dan layanan pelanggan kami siap membantu kendala koneksi Anda pada jam operasional <%= operationalHours %>.
             </p>
           </div>
         </div>
@@ -1209,7 +1244,7 @@
 
         <% if (settings.company_phone) { %>
           <div class="col-md-6 col-lg-3">
-            <a href="https://wa.me/<%= String(settings.company_phone).replace(/D/g,'') %>" target="_blank" rel="noopener" class="text-decoration-none info-card-link">
+            <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="text-decoration-none info-card-link">
               <div class="glass-card info-card">
                 <div class="info-icon">
                   <i class="bi bi-whatsapp text-primary fs-3"></i>
@@ -1283,7 +1318,7 @@
               <div class="glass-card p-4 h-100">
                 <i class="bi bi-clock-history fs-3 text-warning mb-2 d-block"></i>
                 <h5 class="fw-bold text-white fs-6 mb-1">Jam Operasional</h5>
-                <p class="small mb-0" style="color: #cbd5e1;"><%= settings.operational_hours || 'Setiap Hari (24 Jam Online)' %></p>
+                <p class="small mb-0" style="color: #cbd5e1;"><%= operationalHours %></p>
               </div>
             </div>
 
@@ -1292,7 +1327,7 @@
                 <div class="glass-card p-4 h-100">
                   <i class="bi bi-whatsapp fs-3 text-success mb-2 d-block"></i>
                   <h5 class="fw-bold text-white fs-6 mb-1">WhatsApp Customer Service</h5>
-                  <a href="https://wa.me/<%= String(settings.company_phone).replace(/D/g,'') %>" target="_blank" rel="noopener" class="text-decoration-none fw-bold" style="color: #a5b4fc;">
+                  <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="text-decoration-none fw-bold" style="color: #a5b4fc;">
                     <%= settings.company_phone %>
                   </a>
                 </div>
@@ -1315,7 +1350,7 @@
               <div class="glass-card p-4 h-100">
                 <i class="bi bi-shield-check fs-3 text-primary mb-2 d-block"></i>
                 <h5 class="fw-bold text-white fs-6 mb-1">Jaminan Layanan</h5>
-                <p class="small mb-0" style="color: #cbd5e1;">SLA 99.9% Uptime Redundant Server Connection</p>
+                <p class="small mb-0" style="color: #cbd5e1;">SLA <%= settings.portal_stat_3_val || '99.9%' %> Uptime Redundant Server Connection</p>
               </div>
             </div>
           </div>
@@ -1326,7 +1361,7 @@
 
   <!-- Floating WhatsApp Quick Support Button -->
   <% if (settings.company_phone) { %>
-    <a href="https://wa.me/<%= String(settings.company_phone).replace(/D/g,'') %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener" class="floating-wa-btn" title="Chat Customer Service via WhatsApp">
+    <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'Admin') + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener" class="floating-wa-btn" title="Chat Customer Service via WhatsApp">
       <i class="bi bi-whatsapp fs-5"></i>
       <span>Bantuan CS</span>
     </a>
@@ -1371,7 +1406,7 @@
             <li><a href="/customer/contact"><%= t('customer.footer.contact', 'Kontak Kami') %></a></li>
             <li><a href="/customer/tos"><%= t('customer.footer.tos', 'Syarat & Ketentuan') %></a></li>
             <li><a href="/customer/privacy"><%= t('customer.footer.privacy', 'Kebijakan Privasi') %></a></li>
-            <li><a href="/customer/tos#refund"><%= t('customer.footer.refund', 'Kebijakan Refund') %></a></li>
+            <li><a href="/customer/refund-policy"><%= t('customer.footer.refund', 'Kebijakan Refund') %></a></li>
           </ul>
         </div>
       </div>
@@ -1403,7 +1438,7 @@
         <button class="btn btn-warning btn-sm fw-bold px-3 py-2 rounded-3 shadow" onclick="triggerPwaInstall()">
           <i class="bi bi-download me-1"></i> Install
         </button>
-        <button type="button" class="btn-close btn-close-white ms-1" onclick="dismissPwaBanner()"></button>
+        <button type="button" class="btn-close btn-close-white ms-1" onclick="dismissPwaBanner()" aria-label="Tutup tawaran instal aplikasi"></button>
       </div>
     </div>
   </div>
@@ -1416,7 +1451,7 @@
           <h5 class="modal-title fw-bold text-warning d-flex align-items-center gap-2">
             <i class="bi bi-download"></i> Cara Install Aplikasi Pelanggan
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <div class="modal-body p-4">
           <p class="text-slate-300 small mb-3">
@@ -1453,6 +1488,17 @@
     </div>
   </div>
 
+  <nav class="customer-public-bottom-nav" aria-label="Navigasi utama pelanggan">
+    <a href="#login-section" class="active"><i class="bi bi-box-arrow-in-right"></i><span>Masuk</span></a>
+    <a href="/customer/check-billing"><i class="bi bi-receipt"></i><span>Tagihan</span></a>
+    <a href="/customer/voucher"><i class="bi bi-ticket-perforated"></i><span>Voucher</span></a>
+    <% if (csWaDigits) { %>
+      <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + (settings.company_header || 'GobesNet') + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+    <% } else { %>
+      <a href="#contact-info"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+    <% } %>
+  </nav>
+
   <!-- Scripts -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   <script>
@@ -1463,17 +1509,7 @@
       e.preventDefault();
       deferredPwaPrompt = e;
 
-      // Show floating banner if not dismissed before
-      if (!localStorage.getItem('pwa_banner_dismissed')) {
-        const banner = document.getElementById('pwa-install-banner');
-        if (banner) banner.style.display = 'block';
-      }
-
-      // Highlight install buttons
-      const navBtn = document.getElementById('btn-install-pwa-nav');
-      const heroBtn = document.getElementById('btn-install-pwa-hero');
-      if (navBtn) navBtn.classList.add('shadow-lg');
-      if (heroBtn) heroBtn.classList.add('shadow-lg');
+      maybeShowPwaBanner();
     });
 
     function triggerPwaInstall() {
@@ -1511,10 +1547,18 @@
       }
     }
 
+    function maybeShowPwaBanner() {
+      const banner = document.getElementById('pwa-install-banner');
+      if (!banner || !deferredPwaPrompt || document.body.classList.contains('keyboard-open')) return;
+      const visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0');
+      const dismissedUntil = Number(localStorage.getItem('gobesnet_pwa_dismissed_until') || '0');
+      if (visits >= 2 && Date.now() > dismissedUntil) banner.style.display = 'block';
+    }
     function dismissPwaBanner() {
       const banner = document.getElementById('pwa-install-banner');
       if (banner) banner.style.display = 'none';
-      localStorage.setItem('pwa_banner_dismissed', 'true');
+      localStorage.setItem('gobesnet_pwa_dismissed_until', String(Date.now() + 30 * 24 * 60 * 60 * 1000));
+      localStorage.removeItem('pwa_banner_dismissed');
     }
 
     window.addEventListener('appinstalled', () => {
@@ -1538,6 +1582,61 @@
         }
       }
     });
+
+    // Login HP-utama: ingat ID tersamar, normalisasi, keyboard, anti dobel submit
+    (function initCustomerLogin() {
+      const form = document.getElementById('customerLoginForm');
+      const input = document.getElementById('phone');
+      const remember = document.getElementById('rememberLoginId');
+      const forget = document.getElementById('forgetLoginId');
+      const hint = document.getElementById('rememberedLoginHint');
+      const error = document.getElementById('loginFormatError');
+      const submit = document.getElementById('loginSubmitBtn');
+      if (!form || !input) return;
+      const KEY = 'gobesnet_last_login_id';
+      const mask = (v) => v.length <= 4 ? '••••' : v.slice(0, 3) + '••••' + v.slice(-3);
+      const saved = localStorage.getItem(KEY) || '';
+      if (saved) {
+        input.value = saved;
+        forget.hidden = false;
+        hint.hidden = false;
+        hint.textContent = 'ID tersimpan: ' + mask(saved);
+      }
+      forget.addEventListener('click', () => {
+        localStorage.removeItem(KEY);
+        input.value = '';
+        forget.hidden = true;
+        hint.hidden = true;
+        input.focus();
+      });
+      const syncKeyboard = () => {
+        const v = input.value.trim();
+        input.inputMode = /^[+\d][\d\s.()/-]*$/.test(v) ? 'tel' : 'text';
+      };
+      input.addEventListener('input', () => { error.hidden = true; syncKeyboard(); });
+      input.addEventListener('focus', () => document.body.classList.add('keyboard-open'));
+      input.addEventListener('blur', () => setTimeout(() => document.body.classList.remove('keyboard-open'), 150));
+      syncKeyboard();
+      form.addEventListener('submit', (event) => {
+        let value = input.value.trim().replace(/[\s.()/-]+/g, '');
+        if (/^\+62\d+$/.test(value)) value = '0' + value.slice(3);
+        else if (/^62\d{8,}$/.test(value)) value = '0' + value.slice(2);
+        input.value = value;
+        if (!value || value.length < 3) {
+          event.preventDefault();
+          error.textContent = 'Isi nomor WhatsApp atau ID pelanggan terlebih dahulu. Contoh: 0812xxxxxxx.';
+          error.hidden = false;
+          input.focus();
+          return;
+        }
+        if (remember.checked) localStorage.setItem(KEY, value);
+        else localStorage.removeItem(KEY);
+        submit.disabled = true;
+        submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Mengirim…';
+      });
+      const visits = Number(localStorage.getItem('gobesnet_portal_visits') || '0') + 1;
+      localStorage.setItem('gobesnet_portal_visits', String(visits));
+    })();
 
     // Highlight active nav item on scroll
     const sections = document.querySelectorAll('section[id], header[id]');
