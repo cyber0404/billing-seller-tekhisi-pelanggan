@@ -29,7 +29,7 @@
         <p style="margin:0 0 12px;line-height:1.5">Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
         <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
           <% if (gobesnetLast) { %>
-            <span class="badge <%= gobesnetLast.ok ? 'badge-s' : 'badge-d' %>"><%= gobesnetLast.status %></span>
+            <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= gobesnetLast.status %></span>
             Versi <%= gobesnetLast.version || '-' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
           <% } else { %>
             Belum pernah update dari tombol ini.
@@ -134,9 +134,14 @@
           try {
             var sr = await fetch('/admin/update/gobesnet/status', { headers: { 'Accept': 'application/json' } });
             var sd = await sr.json();
-            if (sd.last && (sd.last.status === 'success' || sd.last.status === 'rolled-back' || sd.last.status === 'installed-needs-restart')) {
+            var terminal = ['success', 'rolled-back', 'rollback-unhealthy', 'helper-error', 'failed', 'installed-needs-restart', 'latest'];
+            if (sd.last && terminal.indexOf(sd.last.status) >= 0) {
               clearInterval(poll);
-              location.reload();
+              // rollback-unhealthy/helper-error: hasil + error tampil
+              // sesudah reload dari status terakhir yang tersimpan.
+              statusEl.textContent = 'Update selesai dengan status ' + sd.last.status +
+                (sd.last.error ? ' — ' + sd.last.error : '') + '. Memuat ulang halaman...';
+              setTimeout(function () { location.reload(); }, 1200);
             }
           } catch (e) { /* server sedang restart */ }
           if (tries > 40) { clearInterval(poll); location.reload(); }
