@@ -159,15 +159,28 @@ if p.exists():
  p.write_text(s)
 PY
 
-# Update Billing v142-v144 permanen: sesudah update upstream, pulihkan file
+# Update Billing v142-v144 + login pelanggan P0/P1 permanen: sesudah update upstream, pulihkan file
 # Teknisi Lengkap + absen wajib/WA + monitoring Admin/Teknisi dari GitHub Imam.
-# Hanya 6 file kode ini yang disentuh. Data, settings.json, .env, database,
+# Hanya file kode di daftar ini yang disentuh. Data, settings.json, .env, database,
 # dan sesi WhatsApp (auth_info_baileys) TIDAK pernah ditimpa bagian ini.
 # Idempoten: file yang sudah sama persis dengan GitHub dilewati tanpa backup
 # dan tanpa tulis ulang, jadi menjalankan script berkali-kali aman.
 GOBESNET_RAW_BASE="${GOBESNET_GITHUB_RAW_BASE:-https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main}"
 GOBESNET_PERMANENT_FILES=(
+  "routes/adminPortal.js"
+  "services/gobesnetUpdateService.js"
+  "services/gobesnetUpdateHelper.js"
+  "views/admin/update.ejs"
+  "gobesnet-update.json"
   "routes/customerAPI.js"
+  "routes/customerPortal.js"
+  "views/login.ejs"
+  "views/login_otp.ejs"
+  "views/register.ejs"
+  "views/privacy.ejs"
+  "views/contact.ejs"
+  "views/public_check_billing.ejs"
+  "views/public_voucher.ejs"
   "config/database.js"
   "services/techMonitoringService.js"
   "services/adminNotifyService.js"
@@ -193,7 +206,7 @@ for _f in "${GOBESNET_PERMANENT_FILES[@]}"; do
     _permanent_failed=$((_permanent_failed+1))
     continue
   fi
-  if command -v node >/dev/null 2>&1 && ! node --check "$_tmp" >/dev/null 2>&1; then
+  if case "$_f" in *.js|*.mjs) true;; *) false;; esac && command -v node >/dev/null 2>&1 && ! node --check "$_tmp" >/dev/null 2>&1; then
     echo "GobesNet permanen GAGAL node --check: $_f (file lama dipertahankan)"
     [ -d logs ] && echo "$(date '+%F %T') permanen gagal node --check: $_f" >> "$LOG"
     _permanent_failed=$((_permanent_failed+1))
@@ -218,7 +231,7 @@ for _f in "${GOBESNET_PERMANENT_FILES[@]}"; do
   fi
 done
 rm -rf "$_permanent_tmp"
-echo "GobesNet permanen v142-v144 selesai, file dipulihkan: $_permanent_changed, gagal: $_permanent_failed"
-[ -d logs ] && echo "$(date '+%F %T') permanen v142-v144 selesai, dipulihkan: $_permanent_changed, gagal: $_permanent_failed" >> "$LOG"
+echo "GobesNet permanen v142-v144 + login P0/P1 selesai, file dipulihkan: $_permanent_changed, gagal: $_permanent_failed"
+[ -d logs ] && echo "$(date '+%F %T') permanen v142-v144 + login P0/P1 selesai, dipulihkan: $_permanent_changed, gagal: $_permanent_failed" >> "$LOG"
 # Gagal memulihkan harus terlihat jelas oleh pemanggil (update.sh), bukan diam.
 [ "$_permanent_failed" -eq 0 ]
