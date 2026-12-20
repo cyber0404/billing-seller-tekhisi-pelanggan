@@ -931,7 +931,7 @@ async function fulfillDonationOrder(settings, donationOrderId) {
 Halo *${donorName}*,
 Alhamdulillah, donasi aktivasi premium lifetime Anda sebesar *Rp ${amount.toLocaleString('id-ID')}* telah tercatat.
 
-Aktivasi berlaku lifetime untuk 1 device dan diverifikasi MANUAL. Kirim bukti transfer + ID instalasi dari menu Pengaturan Sidebar ke WhatsApp admin; kode aktivasi sekali pakai khusus device Anda diberikan sesudah verifikasi manual. Kunci tidak terbuka otomatis.
+Aktivasi berlaku lifetime untuk 1 device dan diverifikasi MANUAL. Kirim bukti transfer + ID instalasi dari menu Pengaturan Sidebar ke WhatsApp 082316968658; kode aktivasi sekali pakai khusus device Anda diberikan sesudah verifikasi manual. Kunci tidak terbuka otomatis.
 
 Dukungan Anda sangat berarti bagi pengembangan aplikasi GobesNet Billing & RADIUS. Semoga rezeki Anda dilipatgandakan dan berkah selalu. Aamiin! 🤲
 
@@ -2239,10 +2239,9 @@ app.get('/qris/static.jpg', async (req, res) => {
     return res.status(status).send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:system-ui,Segoe UI,Arial; margin:0; background:#0b1220; color:#e5e7eb} .wrap{max-width:520px;margin:0 auto;padding:24px} .card{background:#0f172a;border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:18px} h1{font-size:18px;margin:0 0 8px} p{margin:0 0 12px;color:#cbd5e1;line-height:1.45} a{display:inline-block;background:#1d4ed8;color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px}</style></head><body><div class="wrap"><div class="card"><h1>${title}</h1><p>${detail || ''}</p><a href="${loginLink}">Buka Portal Pelanggan</a></div></div></body></html>`);
   };
   try {
-    const requestedAmount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
-    const amount = requestedAmount > 0
-      ? Math.max(DONATION_QRIS.minimumIdr, requestedAmount)
-      : 0;
+    // QRIS pembayaran WiFi pelanggan: nominal persis permintaan, TANPA
+    // batas minimum donasi. Payload hanya dari qris_static_payload.
+    const amount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
     const settings = getSettingsWithCache();
     const qrisUtil = require('./utils/qrisUtil');
     let payload = qrisUtil.normalizeQrisPayload(String(settings?.qris_static_payload || ''));
