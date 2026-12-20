@@ -33,8 +33,8 @@ ok('bottom nav label tidak meluber', css.includes('.bn-item span{max-width:100%'
 // Sidebar: satu sumber tema 3 mode, cache-bust, ikut tema
 ok('sidebar tanpa theme.js 2-mode', !sb.includes('/js/theme.js'));
 ok('sidebar init tema dim default', sb.includes("['light','dim','dark']") && sb.includes("t = 'dim'"));
-ok('admin.css cache-bust', sb.includes('/css/admin.css?v=20261220-audit'));
-ok('gobes-ui cache-bust', sb.includes('/js/gobes-ui.js?v=20261220-audit'));
+ok('admin.css cache-bust dinamis', sb.includes('/css/admin.css?v=<%= _assetVersion %>') && !sb.includes('20261220-audit'));
+ok('gobes-ui cache-bust dinamis', sb.includes('/js/gobes-ui.js?v=<%= _assetVersion %>'));
 ok('badge Kunci kelas tema', sb.includes('sb-locked-badge') && css.includes('html[data-theme="light"] .sb-locked-badge'));
 ok('modal terkunci ikut tema', sb.includes('background:var(--bg2);color:var(--text)') && !sb.includes('rgba(15,23,42,.98)'));
 ok('filter router ikut tema', sb.includes('background:var(--bg3)') && !sb.includes('rgba(255,255,255,0.06)'));
@@ -42,12 +42,26 @@ ok('footer sidebar ikut tema', sb.includes('color: var(--muted); font-size: 11px
 
 // Menu lengkap
 const menus = [...menuSvc.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
-ok('42 menu sidebar terdaftar', menus.length === 42);
+ok('46 menu sidebar terdaftar', menus.length === 46);
+for (const href of ['/admin/vouchers','/admin/vouchers/orders','/admin/whatsapp/templates','/admin/routers','/admin/olts']) ok('menu ada '+href, menus.includes(href));
+ok('menu OLT default tampil', menuSvc.includes('olts: STATE_VISIBLE') && !menuSvc.includes('olts: STATE_HIDDEN'));
+const adminPortal = read('routes/adminPortal.js');
+const financePortal = read('routes/financePortal.js');
+for (const key of ['olts','onu_provision','radius_server','whatsapp_live_chat','promo_slides','ewallet_logs','whatsapp_templates','routers','vouchers','voucher_orders']) {
+  ok('guard menu sendiri '+key, adminPortal.includes("requireSidebarMenuAccess('"+key+"')"));
+}
+ok('guard finance per menu', financePortal.includes("requireSidebarMenuAccess('expense_categories')") && financePortal.includes("requireSidebarMenuAccess('expenses')") && financePortal.includes("requireSidebarMenuAccess('cash_in')"));
+ok('kategori pengeluaran khusus admin', financePortal.includes("'/expense-categories', restrictToAdmin"));
+ok('live chat bukan kunci whatsapp', !adminPortal.includes("'/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess('whatsapp')"));
+ok('promo/ewallet bukan kunci settings', !adminPortal.includes("requireSidebarMenuAccess('settings'), (req, res) => {\n  try {\n    const slides") && adminPortal.includes("requireSidebarMenuAccess('ewallet_logs')"));
+ok('assetVersion dari manifest+mtime', menuSvc.includes('getAssetVersion') && menuSvc.includes('gobesnet-update.json') && menuSvc.includes('mtimeMs'));
 ok('menu Update GobesNet ada', menus.includes('/admin/update'));
 ok('tanpa update AliJaya di menu', !menus.some(m => m.includes('alijaya')));
 
 // Avatar Voice: gambar hilang -> robot, bukan hitam kosong
 ok('avatar fallback robot', voice.includes('avatarImgGagal') && voice.includes('onerror="avatarImgGagal(this)"'));
+ok('avatar gender menyesatkan disembunyikan', !voice.includes('Asisten Wanita') && !voice.includes('Asisten Pria') && voice.includes('Logo GobesNet') && voice.includes('Foto asisten manusia belum tersedia'));
+ok('voice panel ikut tema', voice.includes('background: linear-gradient(145deg, var(--bg2), var(--bg3))') && !voice.includes('rgba(15, 23, 42, 0.95)'));
 
 // Pelanggan ikut tema
 ok('badge pelanggan ikut tema', !cust.includes('color:#94a3b8') && cust.includes('background:var(--bg3)'));

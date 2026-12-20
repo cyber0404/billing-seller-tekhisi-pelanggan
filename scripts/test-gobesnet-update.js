@@ -34,6 +34,8 @@ async function main() {
   write(root, 'database/billing.db', 'DB-ASLI');
   write(root, 'auth_info_baileys/creds.json', 'SESI-WA');
   write(root, 'public/uploads/foto.jpg', 'FOTO');
+  write(root, 'package.json', '{"name":"fixture","version":"1.0.0"}\n');
+  write(remote, 'package.json', '{"name":"fixture","version":"1.0.0"}\n');
 
   // Remote GitHub palsu: satu file berubah, satu file baru.
   const newAdmin = '// baru\nmodule.exports = 1;\n';
@@ -43,6 +45,11 @@ async function main() {
   const manifest = {
     version: '2099.01.01.0000',
     notes: 'fixture',
+    appVersion: '2.0.0',
+    packageJson: {
+      sha256: svc.sha256(Buffer.from('{"name":"fixture","version":"1.0.0"}\n')),
+      size: Buffer.byteLength('{"name":"fixture","version":"1.0.0"}\n')
+    },
     files: [
       { path: 'routes/adminPortal.js', sha256: svc.sha256(Buffer.from(newAdmin)), size: Buffer.byteLength(newAdmin) },
       { path: 'services/gobesnetUpdateService.js', sha256: svc.sha256(Buffer.from(newSvc)), size: Buffer.byteLength(newSvc) },
@@ -188,7 +195,7 @@ async function main() {
   // Helper: health OK dan rollback bila tidak sehat.
   const { spawn } = require('child_process');
   async function runHelper(healthy) {
-    const hRoot = path.join(tmp, healthy ? 'helper-ok' : 'helper-bad');
+    const hRoot = path.join(tmp, 'helper-' + String(healthy));
     const backupDir = path.join(hRoot, 'backups', 'gobesnet-update-x');
     write(hRoot, 'routes/adminPortal.js', '// baru\n');
     write(backupDir, 'routes/adminPortal.js', '// lama\n');
@@ -197,8 +204,14 @@ async function main() {
       hits++;
       // Sesudah rollback, restart palsu membuat sehat lagi pada skenario bad.
       const rolledBack = fs.readFileSync(path.join(hRoot, 'routes/adminPortal.js'), 'utf8') === '// lama\n';
-      res.writeHead(healthy || rolledBack ? 200 : 500);
-      res.end('x');
+      if (healthy === 'wrong-version' && !rolledBack) {
+        // Proses lama masih menjawab 200 tetapi versi aplikasi lama.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ status: 'ok', version: '1.0.0' }));
+      }
+      res.writeHead(healthy === true || rolledBack ? 200 : 500,
+        { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', version: rolledBack ? '1.0.0' : '2.0.0' }));
     });
     await new Promise((r) => hs.listen(0, '127.0.0.1', r));
     const cfg = {
@@ -206,10 +219,15 @@ async function main() {
       installed: [{ path: 'routes/adminPortal.js', existed: true }],
       restartMode: 'command', restartCommand: [process.execPath, '-e', 'process.exit(0)'],
       healthUrl: 'http://127.0.0.1:' + hs.address().port + '/admin/login',
-      healthTimeoutMs: 4000, version: 'fixture', changedFiles: ['routes/adminPortal.js'], log: []
+      healthTimeoutMs: 4000, version: 'fixture', changedFiles: ['routes/adminPortal.js'], log: [],
+      expectedAppVersion: '2.0.0', previousAppVersion: '1.0.0',
+      lockDir: path.join(hRoot, 'backups', '.gobesnet-update.lockdir')
     };
     const cfgPath = path.join(backupDir, 'helper-config.json');
     fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+    fs.mkdirSync(cfg.lockDir, { recursive: true });
+    fs.writeFileSync(path.join(cfg.lockDir, 'info.json'),
+      JSON.stringify({ pid: 1, owner: 'updater', at: new Date().toISOString() }));
     const status = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath,
         [path.join(__dirname, '..', 'services', 'gobesnetUpdateHelper.js'), cfgPath],
@@ -224,18 +242,24 @@ async function main() {
     return {
       result: JSON.parse(fs.readFileSync(path.join(hRoot, 'backups', 'gobesnet-update-last.json'), 'utf8')),
       content: fs.readFileSync(path.join(hRoot, 'routes/adminPortal.js'), 'utf8'),
+      lockExists: fs.existsSync(cfg.lockDir),
       hits
     };
   }
 
   const good = await runHelper(true);
-  ok('helper health OK = success, file baru tetap', good.result.status === 'success' && good.content === '// baru\n');
+  ok('helper health OK versi cocok = success, file baru tetap', good.result.status === 'success' && good.content === '// baru\n');
+  ok('helper melepas kunci anti-dobel sesudah selesai', good.lockExists === false);
   const bad = await runHelper(false);
   ok('helper tidak sehat = rollback, file lama kembali', bad.result.status === 'rolled-back' && bad.content === '// lama\n');
+  const wrongVersion = await runHelper('wrong-version');
+  ok('health 200 tetapi versi lama = rollback', wrongVersion.result.status === 'rolled-back' &&
+    wrongVersion.content === '// lama\n');
 
   // Anti klik dobel: dua run bersamaan, yang kedua ditolak.
   const concRoot = path.join(tmp, 'conc');
   fs.mkdirSync(concRoot, { recursive: true });
+  write(concRoot, 'package.json', '{"name":"fixture","version":"1.0.0"}\n');
   const slowFetch = async () => {
     await new Promise((r) => setTimeout(r, 300));
     return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify(manifest)) };
@@ -247,9 +271,12 @@ async function main() {
   await first;
   ok('anti klik dobel bersamaan ditolak', secondRejected);
 
-  // Guard restart: hasil terakhir restarting baru saja -> ditolak.
+  // Guard restart: helper masih memegang kunci -> ditolak walau lama.
   write(concRoot, 'backups/gobesnet-update-last.json',
     JSON.stringify({ status: 'restarting', at: new Date().toISOString() }));
+  fs.mkdirSync(path.join(concRoot, 'backups', '.gobesnet-update.lockdir'), { recursive: true });
+  fs.writeFileSync(path.join(concRoot, 'backups', '.gobesnet-update.lockdir', 'info.json'),
+    JSON.stringify({ pid: 1, owner: 'updater', at: new Date().toISOString() }));
   let restartRejected = false;
   try { await svc.runUpdate({ rootDir: concRoot, fetchImpl: slowFetch, spawnHelper: false }); }
   catch (e) { restartRejected = /sedang restart/.test(e.message); }
@@ -258,7 +285,7 @@ async function main() {
   // Log update tertulis sebagai file.
   ok('log update file ada', fs.existsSync(path.join(root, 'backups', 'gobesnet-update.log')) &&
     fs.readFileSync(path.join(root, 'backups', 'gobesnet-update.log'), 'utf8').length > 0);
-  ok('log helper tertulis', fs.existsSync(path.join(tmp, 'helper-ok', 'backups', 'gobesnet-update.log')));
+  ok('log helper tertulis', fs.existsSync(path.join(tmp, 'helper-true', 'backups', 'gobesnet-update.log')));
 
 
   // Update upstream sudah dihapus: hanya tombol Update GobesNet.
@@ -344,6 +371,434 @@ async function main() {
   ok('server mengembalikan token baru sukses+gagal',
     (adminSrc.match(/gobesnetToken/g) || []).length >= 4 &&
     adminSrc.includes('timingSafeEqual'));
+
+
+  // ===== Perbaikan updater/instal 2026-12-20 =====
+  const { spawnSync, spawn: spawnAsync } = require('child_process');
+  const runAsync = (cmd, args, opts) => new Promise((resolve, reject) => {
+    const child = spawnAsync(cmd, args, opts);
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+  const pkgRoot = path.join(__dirname, '..');
+
+  // (1) PERMANENT_FILES = semua kode aman hasil penemuan otomatis.
+  const discovered = svc.discoverPermanentFiles(pkgRoot);
+  ok('PERMANENT_FILES sama persis hasil discovery otomatis',
+    JSON.stringify([...svc.PERMANENT_FILES].sort()) === JSON.stringify(discovered) &&
+    svc.PERMANENT_FILES.length >= 200);
+  for (const rel of ['routes/techPortal.js', 'services/whatsappService.js',
+    'views/admin/settings.ejs', 'config/settingsManager.js',
+    'middleware/rateLimiter.js', 'utils/tokenUtil.js', 'locales/en.json',
+    'scripts/generate-gobesnet-update-manifest.js', 'public/css/style.css',
+    'public/js/soundbox.js', 'public/img/logo-gn.png', 'public/privacy.html',
+    'app-customer.js', 'gobesnet-branding.sh', 'update.sh', 'README.md',
+    'docs/DEPLOY-STB.md', 'settings.example.json', '.env.example']) {
+    ok('permanen termasuk ' + rel, svc.PERMANENT_FILES.includes(rel));
+  }
+  ok('permanen mengecualikan data/rahasia/android/APK',
+    !svc.PERMANENT_FILES.some((f) => /^(database|data|android|auth_info|backups|logs)\//.test(f) ||
+      f.startsWith('public/uploads/') || f.startsWith('public/downloads/') ||
+      f === 'settings.json' || f === 'package.json' || f.endsWith('.apk')));
+  ok('.html dan file public/root aman diterima',
+    svc.isSafeManifestPath('public/halaman-baru.html') &&
+    svc.isSafeManifestPath('public/sw.js') &&
+    svc.isSafeManifestPath('.env.example') &&
+    svc.isSafeManifestPath('settings.example.json'));
+  ok('path berbahaya tetap ditolak',
+    !svc.isSafeManifestPath('public/downloads/GobesNet-Billing-v144.apk') &&
+    !svc.isSafeManifestPath('android-app/app/build.gradle') &&
+    !svc.isSafeManifestPath('settings.json') &&
+    !svc.isSafeManifestPath('.env') && !svc.isSafeManifestPath('.env.local') &&
+    !svc.isSafeManifestPath('database/billing.db'));
+
+  // Server remote kedua untuk skenario versi/package/encode/symlink.
+  const root2 = path.join(tmp, 'server2');
+  const remote2 = path.join(tmp, 'remote2');
+  const pkgContent = '{"name":"fixture","version":"1.0.0"}\n';
+  const pkgFp = { sha256: svc.sha256(Buffer.from(pkgContent)), size: Buffer.byteLength(pkgContent) };
+  write(root2, 'package.json', pkgContent);
+  write(remote2, 'package.json', pkgContent);
+  write(root2, 'routes/a.js', '// sama\n');
+  write(remote2, 'routes/a.js', '// sama\n');
+  const entryA = { path: 'routes/a.js', sha256: svc.sha256(Buffer.from('// sama\n')), size: 8 };
+  const localManifest2 = { version: '2026.01.01.000000', notes: 'lama', packageJson: pkgFp, files: [entryA, { path: 'gobesnet-update.json' }] };
+  write(root2, 'gobesnet-update.json', JSON.stringify(localManifest2));
+  let remote2Manifest = { ...localManifest2, version: '2026.01.02.000000', notes: 'baru' };
+  write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+  const seenUrls = [];
+  const server2 = http.createServer((req, res) => {
+    seenUrls.push(req.url);
+    const rel = decodeURIComponent(req.url.split('?')[0].slice(1));
+    const p = path.join(remote2, rel);
+    if (!p.startsWith(remote2) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
+      res.writeHead(404); return res.end('no');
+    }
+    res.end(fs.readFileSync(p));
+  });
+  await new Promise((r) => server2.listen(0, '127.0.0.1', r));
+  const rawBase2 = 'http://127.0.0.1:' + server2.address().port;
+  try {
+    // (3) Versi lebih baru, file sama: manifest saja dipasang.
+    const checkOnly = await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 });
+    ok('versi baru file sama = needsUpdate manifestOnly',
+      checkOnly.needsUpdate && checkOnly.manifestOnly && checkOnly.changedFiles.length === 0);
+    const onlyResult = await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    ok('manifest baru terpasang walau file sama',
+      onlyResult.status === 'installed-needs-restart' &&
+      JSON.parse(fs.readFileSync(path.join(root2, 'gobesnet-update.json'), 'utf8')).version === '2026.01.02.000000');
+    const latest2 = await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    ok('sesudah manifest baru = terbaru', latest2.status === 'latest');
+
+    // (3) Downgrade ditolak jelas, file tidak berubah.
+    remote2Manifest = { ...localManifest2, version: '2025.01.01.000000' };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    let downgradeErr = '';
+    try { await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 }); }
+    catch (e) { downgradeErr = e.message; }
+    ok('downgrade ditolak jelas', /lebih lama/.test(downgradeErr) && /downgrade/.test(downgradeErr));
+    downgradeErr = '';
+    try { await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' }); }
+    catch (e) { downgradeErr = e.message; }
+    ok('run downgrade ditolak, manifest lokal utuh', /lebih lama/.test(downgradeErr) &&
+      JSON.parse(fs.readFileSync(path.join(root2, 'gobesnet-update.json'), 'utf8')).version === '2026.01.02.000000');
+
+    // (7) package.json berubah: tolak jelas, jangan pasang diam-diam.
+    remote2Manifest = {
+      version: '2026.01.03.000000', notes: 'dep baru',
+      packageJson: { sha256: 'b'.repeat(64), size: 10 },
+      files: [entryA, { path: 'gobesnet-update.json' }]
+    };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    let pkgErr = '';
+    try { await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' }); }
+    catch (e) { pkgErr = e.message; }
+    ok('package.json berubah ditolak jelas + petunjuk npm install',
+      /package\.json di GitHub berbeda/.test(pkgErr) && /npm install/.test(pkgErr));
+    // Manifest lama tanpa sidik jari: package.json GitHub dicek langsung.
+    write(remote2, 'package.json', '{"name":"fixture","version":"2.0.0"}\n');
+    remote2Manifest = { version: '2026.01.03.000000', notes: 'x', files: [entryA, { path: 'gobesnet-update.json' }] };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    pkgErr = '';
+    try { await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 }); }
+    catch (e) { pkgErr = e.message; }
+    ok('manifest lama: package.json GitHub beda tetap ditolak', /package\.json/.test(pkgErr));
+    write(remote2, 'package.json', pkgContent);
+
+    // (6) URL encode + .html + .sh CRLF jadi LF + mode +x dipertahankan.
+    const spaceContent = '// fitur spasi\nmodule.exports = 9;\n';
+    const htmlContent = '<html><body>halo</body></html>\n';
+    const shLf = '#!/bin/bash\necho halo\n';
+    write(remote2, 'services/fitur baru.js', spaceContent);
+    write(remote2, 'public/halaman.html', htmlContent);
+    write(remote2, 'update.sh', shLf.replace(/\n/g, '\r\n'));
+    write(root2, 'update.sh', '#!/bin/bash\necho lama\n');
+    fs.chmodSync(path.join(root2, 'update.sh'), 0o644);
+    remote2Manifest = {
+      version: '2026.01.04.000000', notes: 'encode', packageJson: pkgFp,
+      files: [
+        { path: 'services/fitur baru.js', sha256: svc.sha256(Buffer.from(spaceContent)), size: Buffer.byteLength(spaceContent) },
+        { path: 'public/halaman.html', sha256: svc.sha256(Buffer.from(htmlContent)), size: Buffer.byteLength(htmlContent) },
+        { path: 'update.sh', sha256: svc.sha256(Buffer.from(shLf)), size: Buffer.byteLength(shLf) },
+        { path: 'gobesnet-update.json' }
+      ]
+    };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    seenUrls.length = 0;
+    await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    ok('file nama spasi terunduh via URL encode',
+      fs.existsSync(path.join(root2, 'services/fitur baru.js')) &&
+      seenUrls.some((u) => u.includes('fitur%20baru.js')));
+    ok('.html terpasang', fs.readFileSync(path.join(root2, 'public/halaman.html'), 'utf8') === htmlContent);
+    ok('.sh CRLF terpasang LF + executable',
+      fs.readFileSync(path.join(root2, 'update.sh'), 'utf8') === shLf &&
+      (fs.statSync(path.join(root2, 'update.sh')).mode & 0o111) !== 0);
+
+    // (6) Symlink tujuan ditolak, file di luar tidak disentuh.
+    const outside = path.join(tmp, 'outside.js');
+    fs.writeFileSync(outside, '// luar\n');
+    fs.mkdirSync(path.join(root2, 'routes'), { recursive: true });
+    try { fs.symlinkSync(outside, path.join(root2, 'routes/link.js')); } catch (_) {}
+    const linkContent = '// jahat\n';
+    write(remote2, 'routes/link.js', linkContent);
+    remote2Manifest = {
+      version: '2026.01.05.000000', notes: 'symlink', packageJson: pkgFp,
+      files: [
+        { path: 'routes/link.js', sha256: svc.sha256(Buffer.from(linkContent)), size: Buffer.byteLength(linkContent) },
+        { path: 'gobesnet-update.json' }
+      ]
+    };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    let symlinkErr = '';
+    try { await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' }); }
+    catch (e) { symlinkErr = e.message; }
+    ok('symlink tujuan ditolak, file luar utuh',
+      /symlink/.test(symlinkErr) && fs.readFileSync(outside, 'utf8') === '// luar\n');
+    fs.unlinkSync(path.join(root2, 'routes/link.js'));
+
+    // (6) Pruning backup simpan 5.
+    for (let i = 0; i < 7; i++) {
+      const d = path.join(root2, 'backups', 'gobesnet-update-lama-' + i);
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'x.txt'), 'x');
+      const old = new Date(Date.now() - (10 - i) * 86400000);
+      fs.utimesSync(d, old, old);
+    }
+    remote2Manifest = { ...localManifest2, version: '2026.01.06.000000', notes: 'prune' };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    const backupDirs = fs.readdirSync(path.join(root2, 'backups'), { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.startsWith('gobesnet-update-'));
+    ok('backup update dipangkas simpan 5', backupDirs.length <= 5);
+
+    // (6) Kunci segar menolak, kunci basi dibersihkan.
+    const lockDir2 = path.join(root2, 'backups', '.gobesnet-update.lockdir');
+    fs.mkdirSync(lockDir2, { recursive: true });
+    fs.writeFileSync(path.join(lockDir2, 'info.json'),
+      JSON.stringify({ pid: 1, owner: 'helper', at: new Date().toISOString() }));
+    let lockErr = '';
+    try { await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' }); }
+    catch (e) { lockErr = e.message; }
+    ok('kunci helper segar menolak update dobel', /sedang berjalan/.test(lockErr));
+    fs.writeFileSync(path.join(lockDir2, 'info.json'),
+      JSON.stringify({ pid: 1, owner: 'helper', at: new Date(Date.now() - 20 * 60000).toISOString() }));
+    const staleResult = await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    ok('kunci basi dibersihkan, update jalan lagi',
+      staleResult.status === 'latest' && !fs.existsSync(lockDir2));
+  } finally {
+    server2.close();
+  }
+
+  ok('compareVersions numerik per segmen',
+    svc.compareVersions('2026.12.20.201245', '2026.12.20.1309') > 0 &&
+    svc.compareVersions('2026.1.1', '2026.01.01.000000') === 0 &&
+    svc.compareVersions('x', '2026.1.1') === null);
+
+  // (2) Generator: help/flag asing tidak menulis, notes gabung, versi
+  // Jakarta+detik anti mundur, >8MB ditolak, discovery otomatis.
+  const genRoot = path.join(tmp, 'gen');
+  write(genRoot, 'app-customer.js', "const VERSION = '9.9.9';\n");
+  write(genRoot, 'package.json', pkgContent);
+  write(genRoot, 'package-lock.json', '{"lockfileVersion":3}\n');
+  write(genRoot, 'routes/a.js', '// a\n');
+  write(genRoot, 'views/a.ejs', '<p>a</p>\n');
+  write(genRoot, 'public/x.html', '<p>x</p>\n');
+  write(genRoot, 'public/downloads/GobesNet-Billing-v1.apk', 'APK');
+  write(genRoot, 'android-app/x.js', '// android\n');
+  write(genRoot, 'settings.json', '{"rahasia":true}');
+  write(genRoot, 'database/billing.db', 'DB');
+  const genScript = path.join(pkgRoot, 'scripts/generate-gobesnet-update-manifest.js');
+  const runGen = (args, env) => spawnSync(process.execPath, [genScript, ...args],
+    { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+  let gen = runGen(['--root', genRoot, 'catatan', 'rilis', 'baru']);
+  ok('generator jalan di root tes', gen.status === 0);
+  let genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
+  ok('notes generator menggabung semua argumen', genManifest.notes === 'catatan rilis baru');
+  ok('versi generator Jakarta sampai detik',
+    /^\d{4}\.\d{2}\.\d{2}\.\d{6}$/.test(genManifest.version));
+  ok('generator discovery otomatis + pengecualian benar',
+    genManifest.files.some((f) => f.path === 'public/x.html') &&
+    genManifest.files.some((f) => f.path === 'routes/a.js') &&
+    !genManifest.files.some((f) => f.path.includes('downloads') ||
+      f.path.startsWith('android') || f.path === 'settings.json' ||
+      f.path.startsWith('database')) &&
+    genManifest.appVersion === '9.9.9' &&
+    genManifest.packageJson.sha256 === pkgFp.sha256);
+  const manifestHashBefore = svc.sha256(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json')));
+  gen = runGen(['--root', genRoot, '--help']);
+  ok('generator --help exit 0 tidak menulis', gen.status === 0 &&
+    svc.sha256(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'))) === manifestHashBefore);
+  gen = runGen(['--root', genRoot, '--ngawur']);
+  ok('generator flag asing exit bukan nol tidak menulis', gen.status !== 0 &&
+    svc.sha256(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'))) === manifestHashBefore);
+  genManifest.version = '2099.01.01.000000';
+  fs.writeFileSync(path.join(genRoot, 'gobesnet-update.json'), JSON.stringify(genManifest));
+  gen = runGen(['--root', genRoot, 'anti', 'mundur']);
+  genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
+  ok('versi generator anti mundur', gen.status === 0 &&
+    svc.compareVersions(genManifest.version, '2099.01.01.000000') > 0);
+  write(genRoot, 'services/big.js', Buffer.alloc(8 * 1024 * 1024 + 1, 97));
+  const hashBeforeBig = svc.sha256(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json')));
+  gen = runGen(['--root', genRoot, 'besar']);
+  ok('generator menolak file >8MB tanpa menulis manifest', gen.status !== 0 &&
+    /melebihi batas/.test(gen.stderr + gen.stdout) &&
+    svc.sha256(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'))) === hashBeforeBig);
+  fs.unlinkSync(path.join(genRoot, 'services/big.js'));
+  gen = runGen(['--root', genRoot, 'bersih', 'lagi']);
+  ok('generator pulih sesudah file besar dihapus', gen.status === 0);
+
+  // (2) --verify-github: bandingkan manifest GitHub + timeout.
+  const verifyRemote = path.join(tmp, 'verify-remote');
+  fs.cpSync(genRoot, verifyRemote, { recursive: true });
+  let verifyDelay = 0;
+  const verifyServer = http.createServer((req, res) => {
+    const rel = decodeURIComponent(req.url.split('?')[0].slice(1));
+    const p = path.join(verifyRemote, rel);
+    const send = () => {
+      if (!p.startsWith(verifyRemote) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
+        res.writeHead(404); return res.end('no');
+      }
+      res.end(fs.readFileSync(p));
+    };
+    if (verifyDelay) setTimeout(send, verifyDelay); else send();
+  });
+  await new Promise((r) => verifyServer.listen(0, '127.0.0.1', r));
+  const verifyBase = 'http://127.0.0.1:' + verifyServer.address().port;
+  try {
+    gen = await runAsync(process.execPath,
+      [genScript, '--root', genRoot, '--verify-github'],
+      { env: { ...process.env, GOBESNET_GITHUB_RAW_BASE: verifyBase } });
+    ok('--verify-github cocok = OK', gen.status === 0 && /OK:/.test(gen.stdout));
+    write(verifyRemote, 'routes/a.js', '// beda\n');
+    gen = await runAsync(process.execPath,
+      [genScript, '--root', genRoot, '--verify-github'],
+      { env: { ...process.env, GOBESNET_GITHUB_RAW_BASE: verifyBase } });
+    ok('--verify-github file beda = gagal', gen.status !== 0 &&
+      /BEDA DARI MANIFEST/.test(gen.stdout));
+    write(verifyRemote, 'routes/a.js', '// a\n');
+    const remoteManifest = JSON.parse(fs.readFileSync(path.join(verifyRemote, 'gobesnet-update.json'), 'utf8'));
+    remoteManifest.version = '2000.01.01.000000';
+    fs.writeFileSync(path.join(verifyRemote, 'gobesnet-update.json'), JSON.stringify(remoteManifest));
+    gen = await runAsync(process.execPath,
+      [genScript, '--root', genRoot, '--verify-github'],
+      { env: { ...process.env, GOBESNET_GITHUB_RAW_BASE: verifyBase } });
+    ok('--verify-github manifest GitHub beda versi = gagal', gen.status !== 0 &&
+      /VERSI MANIFEST BEDA/.test(gen.stdout));
+    verifyDelay = 2000;
+    gen = await runAsync(process.execPath,
+      [genScript, '--root', genRoot, '--verify-github'],
+      { env: { ...process.env, GOBESNET_GITHUB_RAW_BASE: verifyBase, GOBESNET_VERIFY_TIMEOUT_MS: '300' } });
+    ok('--verify-github timeout = gagal jelas', gen.status !== 0);
+  } finally {
+    verifyServer.close();
+  }
+
+  // (5) Branding: dir salah exit !=0, default dir script, baca manifest,
+  // hash+cache-bust, URL encode, +x, kunci, hash gagal tidak memasang.
+  const brandingScript = path.join(pkgRoot, 'gobesnet-branding.sh');
+  let brandRun = spawnSync('bash', [brandingScript], {
+    encoding: 'utf8', cwd: tmp,
+    env: { ...process.env, GOBESNET_BILLING_DIR: path.join(tmp, 'tidak-ada') }
+  });
+  ok('branding folder salah exit bukan nol', brandRun.status !== 0 &&
+    /tidak valid/.test(brandRun.stderr));
+  const brandRoot = path.join(tmp, 'brand-server');
+  const brandRemote = path.join(tmp, 'brand-remote');
+  const brandApp = "const VERSION = '9.9.9';\n// baru\n";
+  const brandSh = fs.readFileSync(brandingScript, 'utf8');
+  write(brandRoot, 'app-customer.js', "const VERSION = '1.0.0';\n// lama\n");
+  write(brandRoot, 'package.json', pkgContent);
+  write(brandRoot, 'gobesnet-branding.sh', brandSh);
+  write(brandRemote, 'app-customer.js', brandApp);
+  write(brandRemote, 'package.json', pkgContent);
+  write(brandRemote, 'gobesnet-branding.sh', brandSh);
+  write(brandRemote, 'update.sh', '#!/bin/bash\necho update\n');
+  const spaceContent = '// fitur spasi\nmodule.exports = 9;\n';
+  const htmlContent = '<html><body>halo</body></html>\n';
+  write(brandRemote, 'services/fitur baru.js', spaceContent);
+  write(brandRemote, 'public/halaman.html', htmlContent);
+  const brandEntry = (rel, content) => ({
+    path: rel, sha256: svc.sha256(Buffer.from(content)), size: Buffer.byteLength(content)
+  });
+  const brandManifest = {
+    version: '2026.01.01.000000', notes: 'brand', appVersion: '9.9.9', packageJson: pkgFp,
+    files: [
+      brandEntry('app-customer.js', brandApp),
+      brandEntry('gobesnet-branding.sh', brandSh),
+      brandEntry('update.sh', '#!/bin/bash\necho update\n'),
+      brandEntry('services/fitur baru.js', spaceContent),
+      brandEntry('public/halaman.html', htmlContent),
+      { path: 'gobesnet-update.json' }
+    ]
+  };
+  write(brandRemote, 'gobesnet-update.json', JSON.stringify(brandManifest));
+  const brandUrls = [];
+  const brandServer = http.createServer((req, res) => {
+    brandUrls.push(req.url);
+    const rel = decodeURIComponent(req.url.split('?')[0].slice(1));
+    const p = path.join(brandRemote, rel);
+    if (!p.startsWith(brandRemote) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
+      res.writeHead(404); return res.end('no');
+    }
+    res.end(fs.readFileSync(p));
+  });
+  await new Promise((r) => brandServer.listen(0, '127.0.0.1', r));
+  const brandBase = 'http://127.0.0.1:' + brandServer.address().port;
+  const runBranding = (env) => runAsync('bash',
+    [path.join(brandRoot, 'gobesnet-branding.sh')], {
+      cwd: tmp,
+      env: { ...process.env, GOBESNET_GITHUB_RAW_BASE: brandBase, ...(env || {}) }
+    });
+  try {
+    brandRun = await runBranding();
+    ok('branding default dir script + baca manifest berhasil',
+      brandRun.status === 0 && fs.readFileSync(path.join(brandRoot, 'app-customer.js'), 'utf8') === brandApp);
+    ok('branding cache-bust + URL encode',
+      brandUrls.length > 0 && brandUrls.every((u) => u.includes('gobesnet=')) &&
+      brandUrls.some((u) => u.includes('fitur%20baru.js')));
+    ok('branding memasang html + update.sh executable',
+      fs.existsSync(path.join(brandRoot, 'public/halaman.html')) &&
+      (fs.statSync(path.join(brandRoot, 'update.sh')).mode & 0o111) !== 0 &&
+      (fs.statSync(path.join(brandRoot, 'gobesnet-branding.sh')).mode & 0o111) !== 0);
+    ok('branding memasang manifest paling akhir',
+      JSON.parse(fs.readFileSync(path.join(brandRoot, 'gobesnet-update.json'), 'utf8')).version === '2026.01.01.000000');
+    ok('branding tidak memakai daftar file manual',
+      !brandSh.includes('GOBESNET_PERMANENT_FILES=(') &&
+      brandSh.includes('gobesnet-update.json'));
+    // Hash gagal: file lokal beda, unduhan tidak cocok manifest ->
+    // exit bukan nol dan file lokal tidak diubah.
+    write(brandRoot, 'app-customer.js', "const VERSION = '1.0.0';\n// lama\n");
+    write(brandRemote, 'app-customer.js', '// rusak tanpa manifest baru\n');
+    brandRun = await runBranding();
+    ok('branding hash gagal exit bukan nol, file lama utuh',
+      brandRun.status !== 0 &&
+      fs.readFileSync(path.join(brandRoot, 'app-customer.js'), 'utf8').includes('// lama'));
+    write(brandRemote, 'app-customer.js', brandApp);
+    brandRun = await runBranding();
+    ok('branding memulihkan lagi sesudah hash benar',
+      brandRun.status === 0 &&
+      fs.readFileSync(path.join(brandRoot, 'app-customer.js'), 'utf8') === brandApp);
+    // Kunci segar menolak branding bersamaan.
+    const brandLock = path.join(brandRoot, 'backups', '.gobesnet-update.lockdir');
+    fs.mkdirSync(brandLock, { recursive: true });
+    brandRun = await runBranding();
+    ok('branding ditolak saat kunci update aktif', brandRun.status !== 0);
+    fs.rmSync(brandLock, { recursive: true, force: true });
+    brandRun = await runBranding();
+    ok('branding idempoten jalan lagi', brandRun.status === 0);
+  } finally {
+    brandServer.close();
+  }
+
+  // (4) README/config selaras: cd, cp, port 3001, PM2 billing-rtrw, APK, restore.
+  const readme = readPkg('README.md');
+  const deploy = readPkg('docs/DEPLOY-STB.md');
+  const envExample = readPkg('.env.example');
+  ok('contoh .env identik', envExample === readPkg('env-example.txt'));
+  ok('contoh config port+PM2 selaras',
+    envExample.includes('PORT=3001') && envExample.includes('PM2_APP_NAME=billing-rtrw') &&
+    JSON.parse(readPkg('settings.example.json')).server_port === 3001 &&
+    JSON.parse(readPkg('settings.example.json')).pm2_app_name === 'billing-rtrw');
+  ok('README instal benar',
+    readme.includes('cd billing-rtrw') && readme.includes('cp .env.example .env') &&
+    readme.includes('cp settings.example.json settings.json') &&
+    readme.includes('pm2 start app-customer.js --name billing-rtrw') &&
+    readme.includes('pm2 save') && readme.includes('pm2 startup') &&
+    readme.includes('/downloads/gobesnet-billing.apk') &&
+    readme.includes('public/downloads/GobesNet-Billing-v') &&
+    readme.includes('Restore data') && !readme.includes('billing-rtrw.apk') &&
+    !readme.includes('cp env-example.txt'));
+  ok('DEPLOY-STB selaras', deploy.includes('cd billing-rtrw') &&
+    deploy.includes('pm2 start app-customer.js --name billing-rtrw') &&
+    deploy.includes('cp .env.example .env') &&
+    !deploy.includes('--name gobesnet-billing'));
+  // (8) .gitignore pengecualian APK downloads sesudah pola *.apk.
+  const gitignore = readPkg('.gitignore');
+  ok('.gitignore pengecualian public/downloads/*.apk',
+    gitignore.indexOf('!public/downloads/*.apk') > gitignore.indexOf('*.apk'));
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nSEMUA LULUS: ' + passed + ' pemeriksaan fixture Update GobesNet');
