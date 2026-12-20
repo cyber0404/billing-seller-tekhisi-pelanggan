@@ -776,7 +776,7 @@
         </form>
 
         <!-- LOGOUT -->
-        <form method="POST" action="/customer/logout" class="d-inline">
+        <form method="POST" action="/customer/logout" class="d-inline" onsubmit="clearPrivateCache()">
           <button type="submit" class="btn btn-outline-danger btn-sm" style="border-radius:10px; padding: 7px 11px;">
             <i class="bi bi-box-arrow-right"></i>
           </button>
@@ -834,7 +834,7 @@
             <% if (profile) { %>
               <span class="status-pill <%= profile.status === 'active' ? 'online' : 'suspended' %>">
                 <span class="pulse-dot <%= profile.status === 'active' ? 'green' : 'red' %>"></span>
-                Layanan: <%= profile.status === 'active' ? 'AKTIF' : 'ISOLIR' %>
+                Layanan: <%= profile.status === 'active' ? 'AKTIF' : profile.status === 'suspended' ? 'ISOLIR' : profile.status === 'inactive' ? 'BELUM AKTIF' : String(profile.status || '-').toUpperCase() %>
               </span>
             <% } %>
           </div>
@@ -842,9 +842,9 @@
             <%= t('customer.dashboard.hello', 'Halo') %>, <%= profile ? profile.name : customer.phone %> 👋
           </h3>
           <p class="text-muted small mb-0 d-flex align-items-center gap-2">
-            <span><i class="bi bi-reception-4 text-success"></i> Sinyal Optik: <strong><%= customer.rxPower || '-20 dBm' %></strong></span>
+            <span><i class="bi bi-reception-4 text-success"></i> Sinyal Optik: <strong><%= (customer.rxPower && customer.rxPower !== '-') ? customer.rxPower : 'belum terbaca' %></strong></span>
             <span>•</span>
-            <span><i class="bi bi-hdd-network text-info"></i> <%= customer.pppoeUsername || 'PPPoE Active' %></span>
+            <span><i class="bi bi-hdd-network text-info"></i> <%= customer.pppoeUsername || (profile && profile.pppoe_username) || 'PPPoE belum terbaca' %></span>
           </p>
         </div>
 
@@ -855,8 +855,10 @@
 <div style="font-size:42px">🎂</div>
 <h3 style="margin:8px 0">Lengkapi Tanggal Lahir</h3>
 <p>Mohon lengkapi data profil Anda untuk melanjutkan. Data ini diperlukan untuk melengkapi profil pelanggan dan keamanan akun Anda.</p>
-<form method="POST" action="/customer/birth-date">
-<input type="date" name="birth_date" required style="width:100%;padding:12px;border-radius:12px;border:1px solid #ccc;margin-bottom:12px">
+<% if (typeof notif !== 'undefined' && notif && notif.type === 'danger' && notif.text) { %><div role="alert" style="background:#fee2e2;color:#991b1b;border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"><%= notif.text %></div><% } %>
+<div id="birthDateError" role="alert" style="display:none;background:#fee2e2;color:#991b1b;border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"></div>
+<form method="POST" action="/customer/birth-date" onsubmit="return validateBirthDate(this)">
+<input type="date" name="birth_date" required max="<%= new Date().toISOString().slice(0,10) %>" style="width:100%;padding:12px;border-radius:12px;border:1px solid #ccc;margin-bottom:12px">
 <button type="submit" style="width:100%;padding:12px;border:0;border-radius:12px;background:#ea580c;color:#fff;font-weight:700">Simpan dan Lanjutkan</button>
 </form></div></div>
 <% } %>
@@ -877,6 +879,9 @@
       const latestUnpaid = hasUnpaid ? unpaidInvoices[0] : null;
 
       const totalUnpaidAmount = unpaidInvoices.reduce((sum, i) => sum + (Number(i.amount != null ? i.amount : (i.package_price != null ? i.package_price : 0)) || 0), 0);
+      const payInvoice = hasUnpaid ? unpaidInvoices[unpaidInvoices.length - 1] : null;
+      const payInvoiceAmount = payInvoice ? (Number(payInvoice.amount != null ? payInvoice.amount : (payInvoice.package_price != null ? payInvoice.package_price : 0)) || 0) : 0;
+      const otherUnpaidAmount = Math.max(0, totalUnpaidAmount - payInvoiceAmount);
       const unpaidPeriods = unpaidInvoices.map(i => `${i.period_month}/${i.period_year}`).join(', ');
       const unpaidCount = unpaidInvoices.length;
     %>
@@ -892,7 +897,8 @@
             </div>
             <h5 class="fw-bold mb-0 text-white">Rp <%= parseInt(totalUnpaidAmount || 0).toLocaleString('id-ID') %></h5>
             <div class="small" style="color:#cbd5e1; font-weight:500; margin-top:2px;">
-              Periode <%= unpaidPeriods %> <%= unpaidCount > 1 ? '• Total Akumulasi' : '• Jatuh tempo tgl 2' %>
+              Periode <%= unpaidPeriods %> <%= unpaidCount > 1 ? '• Total semua tunggakan' : '• Jatuh tempo tgl 2' %>
+              <% if (unpaidCount > 1) { %><br>Tombol bayar melunasi tagihan tertua (<%= payInvoice.period_month %>/<%= payInvoice.period_year %>) sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %>; sisa tunggakan lain Rp <%= otherUnpaidAmount.toLocaleString('id-ID') %> dibayar terpisah.<% } %>
             </div>
           <% } else { %>
             <div class="badge bg-success fw-bold mb-1" style="font-size:10px; letter-spacing:0.5px;">SEMUA TAGIHAN LUNAS</div>
@@ -903,7 +909,7 @@
       </div>
 
       <% if (hasUnpaid) { %>
-        <button type="button" class="btn-pay-hero" onclick="openPaymentModal('<%= latestUnpaid.id %>', '<%= totalUnpaidAmount %>')">
+        <button type="button" class="btn-pay-hero" onclick="openPaymentModal('<%= payInvoice.id %>', '<%= payInvoiceAmount %>')">
           <i class="bi bi-qr-code-scan"></i> BAYAR SEKARANG (QRIS)
         </button>
       <% } %>
@@ -911,8 +917,8 @@
 
     <!-- QUICK ACTION DOCK (6 ICONS) -->
     <div class="action-grid">
-      <% const navPayAmt = hasUnpaid ? totalUnpaidAmount : 0; %>
-      <div class="action-item" onclick="<%= hasUnpaid ? `openPaymentModal('${latestUnpaid.id}', '${navPayAmt}')` : `location.href='#billing-section'` %>">
+      <% const navPayAmt = hasUnpaid ? payInvoiceAmount : 0; %>
+      <div class="action-item" onclick="<%= hasUnpaid ? `openPaymentModal('${payInvoice.id}', '${navPayAmt}')` : `location.href='#billing-section'` %>">
         <div class="action-icon ai-pay"><i class="bi bi-credit-card-2-front-fill"></i></div>
         <div class="action-label">Bayar Tagihan</div>
       </div>
@@ -991,10 +997,7 @@
                 <span class="small fw-bold" style="color:#86efac;"><i class="bi bi-shield-lock text-success me-1"></i> Password WiFi</span>
                 <button class="btn btn-link btn-sm text-success p-0 text-decoration-none fw-bold" onclick="editPassword('<%= (customer.tags && customer.tags[0]) || customer.id %>')">Ubah <i class="bi bi-pencil"></i></button>
               </div>
-              <div class="d-flex align-items-center gap-2">
-                <input type="password" id="wifiPassInput" class="form-control form-control-sm text-white" value="••••••••" readonly style="background:rgba(30,41,59,0.8); border:none;">
-                <button class="btn btn-outline-secondary btn-sm" type="button" onclick="togglePassVisibility()" style="border-radius:10px;"><i class="bi bi-eye" id="eyeIcon"></i></button>
-              </div>
+              <div class="small" style="color:#cbd5e1;">Sandi WiFi tersembunyi demi keamanan dan tidak ditampilkan di portal. Gunakan tombol Ubah bila ingin menggantinya.</div>
             </div>
 
             <!-- CONNECTED USERS LIST -->
@@ -1254,7 +1257,7 @@
         <div class="modal-body p-4">
           <!-- AMOUNT DISPLAY CARD -->
           <div class="text-center mb-4 p-3 rounded-4" style="background:rgba(30,41,59,0.9); border:1px solid rgba(245,158,11,0.4); box-shadow:inset 0 1px 0 rgba(255,255,255,0.05);">
-            <div class="fw-bold small mb-1" style="color:#cbd5e1; font-size:13px; text-transform:uppercase; letter-spacing:0.5px;">Total Tagihan Harus Dibayar</div>
+            <div class="fw-bold small mb-1" style="color:#cbd5e1; font-size:13px; text-transform:uppercase; letter-spacing:0.5px;">Nominal Tagihan Ini</div>
             <h2 class="fw-extrabold text-warning mb-0" style="font-size:28px; color:#fbbf24; text-shadow:0 2px 10px rgba(245,158,11,0.3);" id="pay_amount_text">Rp 0</h2>
           </div>
 
@@ -1279,34 +1282,21 @@
                   <span class="badge bg-primary text-white px-2 py-1" style="font-size:11px; border-radius:6px;">PILIH <i class="bi bi-chevron-right ms-1"></i></span>
                 </button>
               <% }) %>
-            <% } else { %>
-              <!-- DEFAULT QRIS -->
-              <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" onclick="submitPayment('qris')" style="border-radius:16px; border:1px solid rgba(99,102,241,0.4); background:linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(30,41,59,0.8) 100%);">
+            <% } else if (settings && (settings.qris_static_payload || settings.qris_static_qr_url) && settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && settings.qris_static_enabled !== 0 && settings.qris_static_enabled !== '0') { %>
+              <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" onclick="submitPayment('QRIS_STATIC')" style="border-radius:16px; border:1px solid rgba(99,102,241,0.4); background:linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(30,41,59,0.8) 100%);">
                 <div class="d-flex align-items-center gap-3">
                   <div style="width:46px; height:46px; border-radius:12px; background:rgba(6,182,212,0.2); border:1px solid rgba(6,182,212,0.4); display:flex; align-items:center; justify-content:center; color:#38bdf8; font-size:22px;">
                     <i class="bi bi-qr-code-scan"></i>
                   </div>
                   <div>
-                    <div class="fw-bold text-white" style="font-size:15px;">QRIS Instant (Semua E-Wallet)</div>
-                    <div class="small fw-semibold" style="color:#cbd5e1; font-size:12px;">DANA, GoPay, OVO, ShopeePay, Mobile Banking</div>
+                    <div class="fw-bold text-white" style="font-size:15px;">QRIS (Nominal Unik)</div>
+                    <div class="small fw-semibold" style="color:#cbd5e1; font-size:12px;">Semua E-Wallet &amp; Mobile Banking</div>
                   </div>
                 </div>
                 <i class="bi bi-chevron-right text-info fs-5"></i>
               </button>
-
-              <!-- DEFAULT BANK TRANSFER -->
-              <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" onclick="submitPayment('bank_transfer')" style="border-radius:16px; border:1px solid rgba(16,185,129,0.4); background:linear-gradient(135deg, rgba(16,185,129,0.15) 0%, rgba(30,41,59,0.8) 100%);">
-                <div class="d-flex align-items-center gap-3">
-                  <div style="width:46px; height:46px; border-radius:12px; background:rgba(16,185,129,0.2); border:1px solid rgba(16,185,129,0.4); display:flex; align-items:center; justify-content:center; color:#34d399; font-size:22px;">
-                    <i class="bi bi-bank"></i>
-                  </div>
-                  <div>
-                    <div class="fw-bold text-white" style="font-size:15px;">Virtual Account / Transfer Bank</div>
-                    <div class="small fw-semibold" style="color:#cbd5e1; font-size:12px;">BCA, BRI, BNI, Mandiri, Permata</div>
-                  </div>
-                </div>
-                <i class="bi bi-chevron-right text-success fs-5"></i>
-              </button>
+            <% } else { %>
+              <div class="alert alert-warning mb-0">Metode pembayaran online belum tersedia. Silakan hubungi CS resmi.</div>
             <% } %>
           </div>
         </div>
@@ -1413,7 +1403,6 @@
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <form action="/customer/tickets/create" method="POST" enctype="multipart/form-data">
-          <input type="hidden" name="customerId" value="<%= profile ? profile.id : '' %>">
           <div class="modal-body p-4">
             <div class="mb-3">
               <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Jenis Kendala / Subjek</label>
@@ -1468,19 +1457,38 @@
 
     function submitPayment(method) {
       if (!currentInvId) return;
-      window.location.href = `/customer/payment/create/${currentInvId}?method=${method}`;
+      window.location.href = `/customer/payment/create/${encodeURIComponent(currentInvId)}?method=${encodeURIComponent(method)}`;
     }
 
-    function togglePassVisibility() {
-      const input = document.getElementById('wifiPassInput');
-      const icon = document.getElementById('eyeIcon');
-      if (input.type === 'password') {
-        input.type = 'text';
-        icon.className = 'bi bi-eye-slash';
+    let deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPwaPrompt = e; });
+    function triggerPwaInstall() {
+      if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        deferredPwaPrompt.userChoice.then(() => { deferredPwaPrompt = null; }).catch(() => {});
       } else {
-        input.type = 'password';
-        icon.className = 'bi bi-eye';
+        alert('Untuk memasang aplikasi: buka menu browser lalu pilih "Tambahkan ke Layar Utama" / "Install aplikasi". Di iPhone (Safari): tombol Bagikan, lalu "Tambah ke Layar Utama".');
       }
+    }
+    function clearPrivateCache() {
+      try {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PRIVATE_CACHE' });
+        }
+        if (window.caches) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+      } catch (e) {}
+    }
+    function validateBirthDate(form) {
+      const input = form.querySelector('input[name="birth_date"]');
+      const err = document.getElementById('birthDateError');
+      const bd = input && input.value ? new Date(input.value + 'T00:00:00') : null;
+      const age = bd ? (Date.now() - bd.getTime()) / (365.25 * 24 * 3600 * 1000) : NaN;
+      if (!bd || isNaN(bd) || age < 5 || age > 120) {
+        if (err) { err.textContent = 'Tanggal lahir tidak valid. Periksa kembali tanggal yang Anda isi.'; err.style.display = 'block'; }
+        if (input) input.focus();
+        return false;
+      }
+      return true;
     }
 
     function openNotifDrawer() {
@@ -1618,7 +1626,7 @@
           type: 'warning',
           title: 'Pengingat Tagihan Bulanan',
           message: 'Tagihan bulan <%= latestUnpaid.period_month %>/<%= latestUnpaid.period_year %> sebesar Rp <%= parseInt(uAmt || 0).toLocaleString("id-ID") %> menunggu pembayaran.',
-          time: 'Jatuh Tempo Tgl 20'
+          time: 'Jatuh Tempo Tgl 2'
         });
       <% } %>
 

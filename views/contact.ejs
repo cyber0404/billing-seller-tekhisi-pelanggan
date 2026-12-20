@@ -163,20 +163,24 @@
 
       <div class="row">
         <div class="col-md-12">
-          <% let waContact=settings.company_phone || (settings.whatsapp_admin_numbers ?
-            settings.whatsapp_admin_numbers[0] : '' ); let waLink=waContact ?
-            `https://wa.me/${waContact.replace(/\D/g, '' )}` : '#' ; %>
-            <a href="<%= waLink %>" class="contact-item">
+          <% /* Hanya nomor CS resmi perusahaan; nomor admin internal tidak ditampilkan sebagai CS. */
+             let waContact = String(settings.company_phone || '').trim();
+             let waDigits = waContact.replace(/\D/g, '');
+             if (waDigits.startsWith('0')) waDigits = '62' + waDigits.slice(1);
+             let waLink = waDigits ? `https://wa.me/${waDigits}` : ''; %>
+            <% if (waLink) { %>
+            <a href="<%= waLink %>" class="contact-item" target="_blank" rel="noopener">
               <div class="contact-icon" style="background: #e8f5e9; color: #2e7d32;">
                 <i class="bi bi-whatsapp"></i>
               </div>
               <div class="contact-info">
                 <h6><%= t('customer.pages.contact.whatsapp_title', 'WhatsApp Support') %></h6>
                 <p>
-                  <%= waContact || t('customer.pages.contact.whatsapp_fallback', 'Hubungi WhatsApp Kami') %> (<%= t('customer.pages.contact.fast_response', 'Respon Cepat') %>)
+                  <%= waContact %> (<%= t('customer.pages.contact.fast_response', 'Respon Cepat') %>)
                 </p>
               </div>
             </a>
+            <% } %>
 
             <div class="contact-item">
               <div class="contact-icon" style="background: #fff3e0; color: #ef6c00;">
@@ -185,7 +189,7 @@
               <div class="contact-info">
                 <h6><%= t('customer.pages.contact.email_title', 'Email Support') %></h6>
                 <p>
-                  <%= settings.company_email || 'Hubungi WhatsApp CS resmi' %>
+                  <% if (settings.company_email) { %><a href="mailto:<%= settings.company_email %>"><%= settings.company_email %></a><% } else { %>Hubungi WhatsApp CS resmi<% } %>
                 </p>
               </div>
             </div>
