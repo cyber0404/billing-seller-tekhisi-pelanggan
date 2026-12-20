@@ -14,9 +14,11 @@
  * folder kode yang aman, supaya versi lama tidak menolak file sah baru.
  * Path data/rahasia tetap ditolak mutlak.
  *
- * package.json TIDAK dipasang tombol ini. Bila package.json di GitHub beda
- * dari server, update ditolak dengan pesan jelas (perlu npm install manual),
- * bukan dipasang diam-diam sebagian.
+ * package.json TIDAK dipasang tombol ini. Beda metadata (nama/deskripsi/
+ * author/scripts) atau rentang versi dependensi yang SUDAH ada di server
+ * tidak menolak update (kasus nyata: package.json live upstream vs
+ * GitHub GobesNet). Update hanya ditolak bila GitHub menambah dependensi
+ * runtime baru yang belum ada di server, karena itu perlu npm install.
  */
 const fs = require('fs');
 const path = require('path');
@@ -44,6 +46,26 @@ const LEGACY_LOCK_GRACE_MS = 5 * 60 * 1000;
 // Status restarting tanpa lock: beri waktu helper menulis hasil akhir
 // sebelum direkonsiliasi, agar tidak balapan dengan helper yang selesai.
 const RESTARTING_LOCK_MISSING_GRACE_MS = 30 * 1000;
+
+// Baseline package.json/package-lock yang dikenal kompatibel dengan kode
+// GobesNet saat ini. Server live Imam masih memakai package.json upstream
+// (nama botlokal-customer-portal, better-sqlite3 ^11) sedangkan GitHub
+// GobesNet memakai nama GobesNet + better-sqlite3 ^12; daftar dependensi
+// runtime-nya sama. Manifest bootstrap memakai sidik jari baseline live
+// sebagai packageJson/packageLock supaya updater lama (yang membandingkan
+// sidik jari manifest dengan file server) tidak menolak update, dan
+// updater baru menerima semua baseline ini + perbandingan semantik.
+const KNOWN_PACKAGE_JSON_BASELINES = [
+  { sha256: '7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854', size: 1339, label: 'upstream live' },
+  { sha256: 'ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d', size: 1429, label: 'GobesNet GitHub' },
+  { sha256: 'aaa9c42747f3e9a7adf79ae52e867641552f7e1b88daf8a33396edad00abc33c', size: 1322, label: 'GobesNet varian scripts check' },
+  { sha256: 'b309ec1c5a822febe11fcf4900129fca0b7b8a4e8662bafd6a1bf4ae470707fe', size: 1474, label: 'GobesNet varian lokal' }
+];
+const KNOWN_PACKAGE_LOCK_BASELINES = [
+  { sha256: '708da26f42cc97fcc44768aacfff41264305bb5ce9b9c804c70b2e41e7de63bd', size: 246923, label: 'upstream live' },
+  { sha256: '4e38aecd6be64861ba8d90c44956a485ecaf7b23fcc732f62e307d6025eed7c7', size: 246967, label: 'GobesNet GitHub' },
+  { sha256: 'b26f3e6c70b29edf5b83397eff2b165137d1786da5141a18123e04d75f777ee7', size: 246999, label: 'GobesNet varian lokal' }
+];
 
 // Semua file kode aman yang ada saat ini. Generator manifest menemukan
 // file secara otomatis (discoverPermanentFiles) dan tes memastikan daftar
@@ -507,12 +529,33 @@ function validateManifest(manifest) {
     }
     return { sha256: String(value.sha256), size: Number(value.size) || 0 };
   };
+  const hashList = (value, name) => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.some((h) => !/^[a-f0-9]{64}$/.test(String(h || '')))) {
+      throw new Error('Daftar sidik jari ' + name + ' di manifest tidak valid');
+    }
+    return value.map(String);
+  };
+  let packageCompatibility = null;
+  if (manifest.packageCompatibility) {
+    const pc = manifest.packageCompatibility;
+    if (!pc || typeof pc !== 'object' || !Array.isArray(pc.dependencyNames) ||
+        pc.dependencyNames.some((n) => !/^[a-z0-9@][a-z0-9@._/-]*$/i.test(String(n || '')))) {
+      throw new Error('packageCompatibility di manifest tidak valid');
+    }
+    packageCompatibility = {
+      dependencyNames: pc.dependencyNames.map(String),
+      acceptedPackageJsonSha256: hashList(pc.acceptedPackageJsonSha256, 'package.json'),
+      acceptedPackageLockSha256: hashList(pc.acceptedPackageLockSha256, 'package-lock.json')
+    };
+  }
   return {
     version: String(manifest.version || '-'),
     notes: String(manifest.notes || ''),
     appVersion: manifest.appVersion ? String(manifest.appVersion) : null,
     packageJson: fingerprint(manifest.packageJson, 'package.json'),
     packageLock: fingerprint(manifest.packageLock, 'package-lock.json'),
+    packageCompatibility,
     files: manifest.files
   };
 }
@@ -610,6 +653,30 @@ const FALLBACK_RAW_BASES = [
   'https://cdn.jsdelivr.net/gh/cyber0404/billing-seller-tekhisi-pelanggan@main'
 ];
 
+
+function parsePackageJson(buf, label) {
+  try {
+    const pkg = JSON.parse(normalizeLineEndings(buf).toString('utf8'));
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) throw new Error('bukan objek');
+    return pkg;
+  } catch (e) {
+    throw new Error(label + ' bukan JSON valid (' + e.message + ')');
+  }
+}
+function dependencyNamesOf(pkg) {
+  const deps = pkg && pkg.dependencies;
+  if (!deps || typeof deps !== 'object' || Array.isArray(deps)) return [];
+  return Object.keys(deps).sort();
+}
+// Bandingkan kebutuhan dependensi GitHub/manifest dengan package.json
+// server. Metadata + rentang versi dependensi lama boleh beda; yang
+// menolak hanya dependensi runtime BARU yang belum ada di server.
+function assessPackageCompatibility(localPkg, requiredNames) {
+  const localNames = new Set(dependencyNamesOf(localPkg));
+  const missing = [...new Set(requiredNames || [])].filter((n) => !localNames.has(n)).sort();
+  return { ok: missing.length === 0, missing, localNames: [...localNames].sort() };
+}
+
 async function checkForUpdate(opts = {}) {
   const root = path.resolve(opts.rootDir || path.join(__dirname, '..'));
   const customBase = opts.rawBase || process.env.GOBESNET_GITHUB_RAW_BASE;
@@ -660,50 +727,74 @@ async function checkForUpdate(opts = {}) {
     throw err;
   }
 
-  // package.json berubah di GitHub: tombol ini tidak memasang dependensi.
-  // Tolak jelas sebelum apa pun dipasang, jangan pasang sebagian diam-diam.
-  let remotePackageHash = remote.packageJson ? remote.packageJson.sha256 : null;
-  if (!remotePackageHash) {
-    // Manifest lama tanpa sidik jari: ambil package.json GitHub langsung.
-    try {
-      const pkgBuf = await fetchBuffer(rawBase + '/package.json', opts.fetchImpl, opts.timeoutMs);
-      remotePackageHash = sha256(normalizeLineEndings(pkgBuf));
-    } catch (e) {
-      throw new Error('Tidak bisa memastikan package.json GitHub sama dengan server (' +
-        String(e && e.message || e) + '). Update dibatalkan agar dependensi tidak tertinggal diam-diam.');
-    }
-  }
-  const localPackageHash = localFileHash(root, 'package.json');
-  const localPackageNormHash = (() => {
-    try { return sha256(normalizeLineEndings(fs.readFileSync(path.join(root, 'package.json')))); }
-    catch (_) { return null; }
-  })();
-  if (!localPackageHash) {
+  // package.json GitHub boleh beda metadata/rentang versi dari server
+  // (live upstream vs GitHub GobesNet). Yang menolak hanya dependensi
+  // runtime baru yang belum ada di server: itu perlu npm install manual.
+  let localPackageBuf;
+  try {
+    assertNoSymlink(root, 'package.json');
+    localPackageBuf = fs.readFileSync(path.join(root, 'package.json'));
+  } catch (_) {
     throw new Error('package.json di server tidak ditemukan/tidak bisa dibaca. ' +
       'Update dibatalkan; periksa folder aplikasi di STB.');
   }
-  if (remotePackageHash !== localPackageHash &&
-      remotePackageHash !== localPackageNormHash) {
-    const err = new Error('Update ditolak: package.json di GitHub berbeda dari server ' +
-      '(dependensi berubah). Tombol Update tidak memasang package.json/node_modules. ' +
-      'Jalankan manual di STB: backup dulu, salin package.json + package-lock.json baru, ' +
-      'npm install --omit=dev, lalu pm2 restart billing-rtrw. Sesudah itu pencet Update lagi.');
-    err.code = 'GOBESNET_PACKAGE_CHANGED';
-    throw err;
-  }
-  if (remote.packageLock) {
-    let localLockHash = localFileHash(root, 'package-lock.json');
+  const localPackageHash = sha256(normalizeLineEndings(localPackageBuf));
+  const localPkg = parsePackageJson(localPackageBuf, 'package.json di server');
+  const acceptedJson = new Set([
+    ...(remote.packageJson ? [remote.packageJson.sha256] : []),
+    ...((remote.packageCompatibility || {}).acceptedPackageJsonSha256 || []),
+    ...KNOWN_PACKAGE_JSON_BASELINES.map((b) => b.sha256)
+  ]);
+  let packageWarning = null;
+  let requiredNames = remote.packageCompatibility
+    ? remote.packageCompatibility.dependencyNames : null;
+  if (!requiredNames && !acceptedJson.has(localPackageHash)) {
+    // Manifest lama tanpa data kompatibilitas dan sidik jari tidak dikenal:
+    // ambil package.json GitHub langsung dan bandingkan semantik.
+    let remotePkg;
     try {
-      const norm = sha256(normalizeLineEndings(
-        fs.readFileSync(path.join(root, 'package-lock.json'))));
-      if (remote.packageLock.sha256 === norm) localLockHash = norm;
-    } catch (_) {}
-    if (localLockHash && remote.packageLock.sha256 !== localLockHash) {
-      const err = new Error('Update ditolak: package-lock.json di GitHub berbeda dari server ' +
-        '(dependensi berubah). Jalankan manual di STB: backup dulu, salin package.json + ' +
-        'package-lock.json baru, npm install --omit=dev, lalu pm2 restart billing-rtrw.');
+      const pkgBuf = await fetchBuffer(rawBase + '/package.json', opts.fetchImpl, opts.timeoutMs);
+      remotePkg = parsePackageJson(pkgBuf, 'package.json di GitHub');
+    } catch (e) {
+      throw new Error('Tidak bisa memastikan package.json GitHub kompatibel dengan server (' +
+        String(e && e.message || e) + '). Update dibatalkan agar dependensi tidak tertinggal diam-diam.');
+    }
+    requiredNames = dependencyNamesOf(remotePkg);
+  }
+  if (requiredNames) {
+    const assess = assessPackageCompatibility(localPkg, requiredNames);
+    if (!assess.ok) {
+      const err = new Error('Update ditolak: package.json di GitHub menambah dependensi baru (' +
+        assess.missing.join(', ') + ') yang belum ada di server. ' +
+        'Tombol Update tidak memasang package.json/node_modules. ' +
+        'Jalankan manual di STB: backup dulu, salin package.json + package-lock.json baru, ' +
+        'npm install --omit=dev, lalu pm2 restart billing-rtrw. Sesudah itu pencet Update lagi.');
       err.code = 'GOBESNET_PACKAGE_CHANGED';
       throw err;
+    }
+    if (!acceptedJson.has(localPackageHash)) {
+      packageWarning = 'package.json server beda dari GitHub (metadata/rentang versi), ' +
+        'dependensi runtime sama, update tetap dipasang tanpa menyentuh package.json';
+    }
+  }
+  // package-lock beda sendiri tidak menolak: lock hanya cerminan
+  // package.json; selama tidak ada dependensi baru, kode aman dipasang.
+  if (remote.packageLock) {
+    const acceptedLock = new Set([
+      remote.packageLock.sha256,
+      ...((remote.packageCompatibility || {}).acceptedPackageLockSha256 || []),
+      ...KNOWN_PACKAGE_LOCK_BASELINES.map((b) => b.sha256)
+    ]);
+    const localLockHash = localFileHash(root, 'package-lock.json');
+    let localLockNormHash = null;
+    try {
+      localLockNormHash = sha256(normalizeLineEndings(
+        fs.readFileSync(path.join(root, 'package-lock.json'))));
+    } catch (_) {}
+    if (localLockHash && !acceptedLock.has(localLockHash) &&
+        !acceptedLock.has(localLockNormHash) && !packageWarning) {
+      packageWarning = 'package-lock.json server beda dari GitHub, ' +
+        'dependensi runtime sama, update tetap dipasang tanpa menyentuh package-lock.json';
     }
   }
 
@@ -726,6 +817,7 @@ async function checkForUpdate(opts = {}) {
     changedFiles: changed,
     totalFiles: remote.files.length,
     rawBase,
+    packageWarning,
     manifest: remote,
     manifestBuffer: manifestBuf
   };
@@ -1236,5 +1328,10 @@ module.exports = {
   isTextPath,
   normalizeLineEndings,
   verifyDownloaded,
-  localMatchesManifest
+  localMatchesManifest,
+  KNOWN_PACKAGE_JSON_BASELINES,
+  KNOWN_PACKAGE_LOCK_BASELINES,
+  parsePackageJson,
+  dependencyNamesOf,
+  assessPackageCompatibility
 };
