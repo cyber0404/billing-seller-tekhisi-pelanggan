@@ -168,6 +168,7 @@ PY
 # dan tanpa tulis ulang, jadi menjalankan script berkali-kali aman.
 GOBESNET_RAW_BASE="${GOBESNET_GITHUB_RAW_BASE:-https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main}"
 GOBESNET_PERMANENT_FILES=(
+  "app-customer.js"
   "routes/adminPortal.js"
   "services/gobesnetUpdateService.js"
   "services/gobesnetUpdateHelper.js"

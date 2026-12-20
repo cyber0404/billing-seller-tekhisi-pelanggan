@@ -2115,10 +2115,19 @@ app.get(['/terms-of-service', '/terms', '/tos', '/syarat-ketentuan', '/terms.htm
 
 // Route download APK Android Pelanggan & Admin
 app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/download/gobesnet-billing.apk', '/downloads/GobesNetCustomer.apk', '/download/GobesNetCustomer.apk'], (req, res) => {
+  const dlDir = path.join(__dirname, 'public', 'downloads');
+  let versioned = [];
+  try {
+    versioned = fs.readdirSync(dlDir)
+      .filter(f => /^GobesNet-Billing-v\d+\.apk$/i.test(f))
+      .sort((a, b) => parseInt(b.match(/v(\d+)/i)[1], 10) - parseInt(a.match(/v(\d+)/i)[1], 10))
+      .map(f => path.join(dlDir, f));
+  } catch (_) {}
   const candidates = [
-    path.join(__dirname, 'public', 'downloads', 'gobesnet-billing.apk'),
+    ...versioned,
+    path.join(dlDir, 'gobesnet-billing.apk'),
     path.join(__dirname, 'gobesnet-billing.apk'),
-    path.join(__dirname, 'public', 'downloads', 'GobesNetCustomer.apk'),
+    path.join(dlDir, 'GobesNetCustomer.apk'),
     path.join(__dirname, 'GobesNetCustomer.apk')
   ];
 
