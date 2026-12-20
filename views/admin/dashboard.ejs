@@ -450,6 +450,25 @@ let devicesData = [];
 let donutChart = null;
 let fastRefreshTimer = null;
 let autoRefreshDisabled = true;  // Disable all auto-refresh mechanisms
+let offlineListRendered = false;
+// Fetch dengan batas waktu: tanpa ini, ACS/OLT lambat membuat daftar
+// "ONU Offline Terbaru" macet di "Memuat data..." selamanya.
+async function fetchJsonTimeout(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 25000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  } finally { clearTimeout(timer); }
+}
+function renderOfflineMessage(text, danger) {
+  const el = document.getElementById('offline-list');
+  if (!el) return;
+  offlineListRendered = true;
+  el.innerHTML = '<div class="text-center" style="padding:24px;font-size:13px;color:' +
+    (danger ? 'var(--danger)' : 'var(--muted)') + '">' + escHtml(text) + '</div>';
+}
 
 function escHtml(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -523,8 +542,7 @@ document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => {
 async function loadStats() {
   const srcEl = document.getElementById('onu-source');
   try {
-    const res = await fetch('/admin/api/stats');
-    const d   = await res.json().catch(() => ({}));
+    const { res, data: d } = await fetchJsonTimeout('/admin/api/stats', 30000);
     if (!res.ok || d.error || d.total === null || d.total === undefined) {
       throw new Error(d.error || 'Data ONU belum terbaca');
     }
@@ -553,6 +571,8 @@ async function loadStats() {
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' + new Date().toLocaleTimeString('id-ID');
     }
     updateDonut(online, offline);
+    if (Array.isArray(d.offlineDevices)) renderOfflineList(d.offlineDevices);
+    else if (offline === 0) renderOfflineList([]);
   } catch(e) {
     // Gagal baca != 0 ONU. Tampilkan — dan alasannya.
     ['stat-total','stat-online','stat-offline','stat-warning','m-total','m-online','m-offline','leg-online','leg-offline']
@@ -562,6 +582,9 @@ async function loadStats() {
     if (srcEl) srcEl.textContent = e.message || 'Data ONU belum terbaca dari ACS maupun OLT';
     const lu = document.getElementById('last-update-time');
     if (lu) lu.textContent = 'Belum terbaca';
+    if (!offlineListRendered) {
+      renderOfflineMessage('Data ONU offline belum terbaca dari ACS maupun OLT. Pencet Refresh untuk mencoba lagi.', true);
+    }
     console.error('Stats error:', e);
   }
 }
@@ -607,8 +630,7 @@ async function loadDevices() {
     const qs = params.toString();
     if (qs) url += '?' + qs;
 
-    const res = await fetch(url);
-    const data = await res.json();
+    const { data } = await fetchJsonTimeout(url, 30000);
     if (data && data.error) throw new Error(data.error);
     devicesData = data.devices || [];
 
@@ -739,13 +761,21 @@ async function loadDevices() {
       });
     }
 
-    // Update offline list on dashboard
-    renderOfflineList(devicesData.filter(d => d.status === 'offline').slice(0, 5));
+    // Update offline list on dashboard (hanya data tanpa filter/cari,
+    // agar pencarian tidak mengosongkan daftar offline dashboard).
+    if (!search && status === 'all') {
+      renderOfflineList(devicesData.filter(d => d.status === 'offline').slice(0, 5));
+    }
     // AUTO-REFRESH DISABLED: scheduleFastRefreshIfNeeded() is intentionally removed
     // Dashboard will not auto-refresh during sync operations
 
   } catch(e) {
     tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding:32px;color:var(--danger)"><i class="bi bi-exclamation-circle"></i> ' + I18N.errorLoadData + '</td></tr>';
+    // Dulu jalur error ini tidak menyentuh daftar offline, jadi dashboard
+    // macet "Memuat data..." bila ACS gagal padahal statistik OLT terbaca.
+    if (!offlineListRendered) {
+      renderOfflineMessage('Data ONU offline belum terbaca. Pencet Refresh untuk mencoba lagi.', true);
+    }
   } finally {
     loading.style.display = 'none';
   }
@@ -755,20 +785,22 @@ async function loadDevices() {
 function renderOfflineList(offlineDevices) {
   const el = document.getElementById('offline-list');
   if (!el) return;
-  if (offlineDevices.length === 0) {
+  offlineListRendered = true;
+  if (!Array.isArray(offlineDevices) || offlineDevices.length === 0) {
     el.innerHTML = '<div class="text-center" style="padding:24px;font-size:13px;color:var(--success)"><i class="bi bi-check-circle-fill"></i> ' + I18N.allOnuOnline + '</div>';
     return;
   }
   el.innerHTML = offlineDevices.map(d => {
-    const ago = d.lastInform ? timeSince(new Date(d.lastInform)) : I18N.never;
+    const ago = d.detail || (d.lastInform ? timeSince(new Date(d.lastInform)) : I18N.never);
+    const label = d.name || (Array.isArray(d.tags) ? d.tags.join(', ') : '') || '-';
     return `<div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
       <div>
-        <div style="font-size:13px;font-weight:600">${d.tags.join(', ') || '-'}</div>
-        <div style="font-size:11px;color:var(--muted)">${d.serialNumber}</div>
+        <div style="font-size:13px;font-weight:600">${escHtml(label)}</div>
+        <div style="font-size:11px;color:var(--muted)">${escHtml(d.serialNumber || '-')}</div>
       </div>
       <div style="text-align:right">
         <span class="badge bd">${I18N.offlineBadge}</span>
-        <div style="font-size:11px;color:var(--muted);margin-top:3px">${ago}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:3px">${escHtml(ago)}</div>
       </div>
     </div>`;
   }).join('');

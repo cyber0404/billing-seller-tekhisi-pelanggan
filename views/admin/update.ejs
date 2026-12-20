@@ -64,6 +64,7 @@
     var confirmBtn = document.getElementById('gobesnetConfirmBtn');
     var cancelBtn = document.getElementById('gobesnetCancelBtn');
     var busy = false;
+    var gobesnetToken = '<%= gobesnetToken %>';
     function showLog(lines) {
       if (!lines || !lines.length) return;
       logEl.style.display = 'block';
@@ -110,10 +111,16 @@
       setBusy(true);
       statusEl.textContent = 'Mengunduh dan memasang update... jangan tutup halaman ini.';
       try {
-        var body = new URLSearchParams({ token: '<%= gobesnetToken %>' });
+        var body = new URLSearchParams({ token: gobesnetToken });
         var r = await fetch('/admin/update/gobesnet/run', { method: 'POST', body: body });
         var d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Update gagal');
+        if (d.gobesnetToken) gobesnetToken = d.gobesnetToken;
+        if (!d.ok) {
+          // Token kedaluwarsa/dirotasi: token baru sudah tersimpan di atas,
+          // buka lagi konfirmasi agar tinggal pencet Ya, tanpa reload.
+          if (/token/i.test(d.error || '')) confirmBox.style.display = 'block';
+          throw new Error(d.error || 'Update gagal');
+        }
         showLog(d.log);
         if (d.status === 'latest') {
           statusEl.textContent = 'Sudah versi terbaru ' + d.version + ', tidak ada yang diubah.';
