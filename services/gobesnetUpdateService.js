@@ -344,6 +344,29 @@ function discoverPermanentFiles(rootDir, opts = {}) {
   return [...found].sort();
 }
 
+// Kompatibilitas bootstrap: updater live lama (sebelum audit 216 file)
+// menolak .env.example sebagai path rahasia dan belum tentu mengenal
+// file root tanpa ekstensi / HTML langsung di public/. Manifest bootstrap
+// hanya berisi path yang updater lama pasti terima, supaya satu kali
+// pencet Update memasang updater baru ini. Sesudah itu manifest penuh
+// (discoverPermanentFiles) dipakai lagi dan file yang tertunda ikut sync.
+const LEGACY_SAFE_ROOT_FILES = new Set([
+  'README.md', 'app-customer.js', 'env-example.txt', 'gobesnet-branding.sh',
+  MANIFEST_NAME, 'settings.example.json', 'update.sh', 'version.txt'
+]);
+const LEGACY_SAFE_PUBLIC_FILES = new Set([
+  'public/app-version.json', 'public/sw.js'
+]);
+function isLegacyUpdaterSafePath(rel) {
+  const p = String(rel || '');
+  if (!isSafeManifestPath(p)) return false;
+  if (LEGACY_SAFE_ROOT_FILES.has(p) || LEGACY_SAFE_PUBLIC_FILES.has(p)) return true;
+  return SAFE_CODE_EXT.test(p) && SAFE_CODE_DIRS.some((d) => p.startsWith(d));
+}
+function discoverLegacyBootstrapFiles(rootDir, opts = {}) {
+  return discoverPermanentFiles(rootDir, opts).filter(isLegacyUpdaterSafePath);
+}
+
 let running = false;
 
 function sha256(buf) {
@@ -993,8 +1016,10 @@ module.exports = {
   KEEP_BACKUPS,
   LOCK_DIR_NAME,
   discoverPermanentFiles,
+  discoverLegacyBootstrapFiles,
   validateManifest,
   isSafeManifestPath,
+  isLegacyUpdaterSafePath,
   compareVersions,
   parseVersion,
   encodePathForUrl,
