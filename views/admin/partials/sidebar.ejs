@@ -4,6 +4,11 @@
 /* Kritis mode ikon: dibawa halaman sendiri supaya tombol kembali Mode lebar
    selalu terlihat utuh walau admin.css/gobes-ui.js cache lama yang menyembunyikannya. */
 .gobes-dock-btn{min-width:44px;min-height:44px}
+.sb-icon{width:44px!important;height:44px!important;flex:0 0 44px!important;background:transparent!important;border-radius:50%!important;overflow:hidden!important}
+.sb-icon img{width:44px!important;height:44px!important;object-fit:contain!important;display:block!important}
+.sb-footer{margin-top:24px;padding:14px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--border);text-align:center;min-width:0}
+.sb-footer a{color:var(--muted);font-size:11px;line-height:1.45;text-decoration:none;font-weight:600;display:block;overflow-wrap:anywhere}
+.sb-footer .sb-footer-short{display:none;font-weight:700}
 .gobes-dock-tip{position:fixed;z-index:2147483001;max-width:260px;padding:8px 12px;border-radius:10px;
   background:var(--bg2,#24334d);color:var(--text,#eef4fb);border:1px solid var(--border,rgba(191,219,254,.25));
   box-shadow:0 14px 36px rgba(0,0,0,.4);font-size:13px;font-weight:600;line-height:1.3;white-space:nowrap;
@@ -43,6 +48,11 @@
   html.gobes-dock .sb-item{justify-content:center!important;padding:12px 6px!important;margin:2px 10px!important;
     min-height:48px!important;border-left:none!important;border-radius:12px!important}
   html.gobes-dock .sb-item i{font-size:19px!important;width:auto!important;flex:0 0 auto!important}
+  html.gobes-dock .sb-icon{width:48px!important;height:48px!important;flex-basis:48px!important}
+  html.gobes-dock .sb-icon img{width:48px!important;height:48px!important}
+  html.gobes-dock .sb-footer{padding:12px 6px calc(16px + env(safe-area-inset-bottom))!important}
+  html.gobes-dock .sb-footer .sb-footer-long{display:none!important}
+  html.gobes-dock .sb-footer .sb-footer-short{display:block!important;font-size:10px!important;line-height:1.3!important}
 }
 @media(max-width:992px){
   /* HP/tablet: mode ikon tidak pernah mengunci drawer, label selalu tampil */
@@ -153,7 +163,7 @@
 <aside class="sidebar" id="sidebar">
   <div class="sb-brand">
     <div class="sb-brand-head">
-      <div class="sb-icon" style="background:transparent;border-radius:50%;overflow:hidden"><img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="38" height="38" style="width:38px;height:38px;object-fit:contain;display:block"></div>
+      <div class="sb-icon"><img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="44" height="44"></div>
       <div class="sb-brand-text">
         <div class="sb-name"><%= company %></div>
         <div class="sb-sub"><%= t('admin.panel', 'Admin Panel') %></div>
@@ -234,10 +244,10 @@
     <a href="/admin/logout" class="sb-item logout" data-label="<%= t('common.logout', 'Logout') %>" aria-label="<%= t('common.logout', 'Logout') %>">
       <i class="bi bi-box-arrow-left"></i><span><%= t('common.logout', 'Logout') %></span>
     </a>
-    <div class="mt-4 px-3 py-2 text-center" style="border-top: 1px solid var(--border);">
-      <a href="https://github.com/cyber0404/billing-seller-tekhisi-pelanggan" target="_blank" rel="noopener"
-        style="color: var(--muted); font-size: 11px; text-decoration: none; font-weight: 600;">
-        GobesNet Billing System<br><span style="font-weight:400">Created by Cyber 004</span>
+    <div class="sb-footer">
+      <a href="https://github.com/cyber0404/billing-seller-tekhisi-pelanggan" target="_blank" rel="noopener" aria-label="GobesNet Billing System, Created by Cyber 004">
+        <span class="sb-footer-long">GobesNet Billing System<br><span style="font-weight:400">Created by Cyber 004</span></span>
+        <span class="sb-footer-short">Cyber<br>004</span>
       </a>
     </div>
   </nav>
