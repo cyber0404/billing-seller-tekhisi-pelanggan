@@ -351,7 +351,7 @@ function requireSidebarMenuAccess(menuKey) {
     const message = access.reason === 'hidden'
       ? `Menu "${label}" sedang disembunyikan dari sidebar.`
       : access.reason === 'locked'
-        ? `Menu "${label}" terkunci. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk mendapatkan password.`
+        ? `Menu "${label}" terkunci. Aktivasi lifetime Rp250.000 verifikasi manual: hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} dengan ID instalasi dari Pengaturan Sidebar.`
         : 'Anda tidak memiliki akses ke menu ini.';
     // Endpoint API/fetch: jawab JSON 403, jangan redirect HTML yang
     // membuat halaman mengira sesi berakhir / data rusak.
@@ -3978,17 +3978,28 @@ router.get('/sidebar-settings', requireAdminSession, (req, res) => {
 
 router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const featurePassword = String(req.body.feature_password || '').trim();
+    const activationCode = String(req.body.activation_code || '').trim();
     const menuStates = sidebarMenuSvc.sanitizeMenuStates(req.body.menu_state || {});
-    // Password donatur hanya diminta saat membuka menu premium di
-    // instalasi baru. Mengatur menu inti/menyembunyikan/mengunci lagi
-    // dan seluruh instalasi lama tidak dimintai password.
+    // Kode aktivasi sekali pakai hanya diminta saat membuka menu premium
+    // di instalasi baru yang belum aktif lifetime. Mengatur menu inti,
+    // menyembunyikan/mengunci lagi, instalasi lama, dan device yang sudah
+    // aktif lifetime tidak dimintai kode.
     const change = sidebarMenuSvc.validateMenuStateChange(
       sidebarMenuSvc.getStoredMenuStates(), menuStates);
-    if (change.requiresPassword && !sidebarMenuSvc.isFeaturePasswordValid(featurePassword)) {
-      throw new Error(sidebarMenuSvc.isFeaturePasswordConfigured()
-        ? `Password aktivasi salah. Menu premium dibuka sesudah donasi minimal Rp50.000 terverifikasi; hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} untuk password yang benar.`
-        : `Password aktivasi belum dipasang pemilik aplikasi, jadi menu premium belum bisa dibuka. Donasi minimal Rp50.000 sekali donasi, lalu hubungi WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()}.`);
+    let activationSerial = null;
+    if (activationCode) {
+      // Kode yang dimasukkan selalu ditukar/ditolak secara eksplisit agar
+      // kode bekas atau kode device lain tidak terkesan berhasil.
+      const redeemed = sidebarMenuSvc.redeemActivationCode(activationCode);
+      if (!redeemed.ok) throw new Error(redeemed.message);
+      activationSerial = redeemed.serial;
+    } else if (change.requiresActivationCode) {
+      const info = sidebarMenuSvc.getPremiumLockInfo();
+      throw new Error(
+        'Menu premium memerlukan kode aktivasi lifetime Rp250.000 untuk 1 device. ' +
+        'Kirim bukti donasi + ID instalasi ' + info.installId +
+        ' lewat WhatsApp ' + sidebarMenuSvc.getFeatureContactPhone() +
+        ' untuk verifikasi manual, lalu masukkan kode sekali pakai khusus device ini.');
     }
 
     const success = sidebarMenuSvc.saveMenuStates(menuStates);
@@ -4002,13 +4013,13 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
         actor_type: req.session?.isAdmin ? 'admin' : 'cashier',
         actor_id: String(req.session?.adminUser || req.session?.cashierUsername || ''),
         actor_name: req.session?.adminUser || req.session?.cashierName || 'Admin',
-        details: { menuStates, password_verified: Boolean(change.requiresPassword) },
+        details: { menuStates, activation_serial: activationSerial, premium_activated: Boolean(activationSerial) },
         ip_address: req.ip,
         user_agent: req.get('user-agent')
       });
     }
 
-    req.session._msg = { type: 'success', text: 'Pengaturan sidebar berhasil disimpan.' };
+    req.session._msg = { type: 'success', text: activationSerial ? 'Aktivasi premium lifetime berhasil untuk device ini. Pengaturan sidebar berhasil disimpan.' : 'Pengaturan sidebar berhasil disimpan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan sidebar: ' + e.message };
   }

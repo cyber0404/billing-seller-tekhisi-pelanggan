@@ -31,7 +31,7 @@ function requireSidebarMenuAccess(menuKey) {
     const access = sidebarMenuSvc.evaluateMenuAccess(menuKey, req.session);
     if (access.allowed) return next();
     if (access.reason === 'locked') {
-      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" terkunci. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk mendapatkan password.` };
+      req.session._msg = { type: 'error', text: `Menu "${access.menu.labelDefault}" terkunci. Hubungi ${sidebarMenuSvc.getFeatureContactPhone()} untuk aktivasi lifetime Rp250.000 verifikasi manual.` };
       return res.redirect('/admin/sidebar-settings');
     }
     if (access.reason === 'hidden') {
