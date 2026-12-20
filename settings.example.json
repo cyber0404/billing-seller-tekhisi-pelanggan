@@ -40,7 +40,7 @@
   "mikrotik_port": 8728,
   "multi_router_mode": "disabled",
   "default_router_id": "",
-  "isolir_day": 10,
+  "isolir_day": 2,
   "login_otp_enabled": false,
   "tripay_enabled": false,
   "tripay_api_key": "",

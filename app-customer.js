@@ -74,7 +74,7 @@ try {
   if (fs.existsSync(scriptsDir)) {
     const sFiles = fs.readdirSync(scriptsDir);
     for (const sf of sFiles) {
-      if (sf.toLowerCase().includes('tipzy') || sf.toLowerCase().includes('rp') || sf.startsWith('attack') || sf.endsWith('.py')) {
+      if (sf.toLowerCase().includes('tipzy') || sf.toLowerCase().startsWith('rp-') || sf.toLowerCase().startsWith('rp_') || sf.startsWith('attack') || sf.endsWith('.py')) {
         try {
           fs.unlinkSync(path.join(scriptsDir, sf));
           logger.warn(`[Security Cleanup] Berhasil menghapus skrip penyerang: scripts/${sf}`);
@@ -111,7 +111,7 @@ const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
 const cookieSecure = getSetting('cookie_secure', isProduction);
 const trustProxySetting = getSetting('trust_proxy', true);
-app.set('trust proxy', trustProxySetting ? 1 : true);
+app.set('trust proxy', trustProxySetting ? 1 : false);
 
 // Middleware dasar
 app.use(express.json({
@@ -1627,6 +1627,12 @@ global.appSettings = {
 };
 
 // Route untuk health check
+app.get('/sitemap.xml', (req, res) => {
+  const base = String(getSetting('public_base_url', '') || '').replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
+  const urls = ['/customer/login','/customer/register','/customer/check-billing','/customer/voucher','/customer/about','/customer/contact','/customer/privacy','/customer/tos'];
+  res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.map(u => `<url><loc>${base}${u}</loc></url>`).join('') + '</urlset>');
+});
+
 app.get('/health', (req, res) => {
     res.json({
         status: 'ok',
@@ -2074,7 +2080,8 @@ app.get('/admin/manifest.webmanifest', (req, res) => {
     theme_color: '#0f172a',
     icons: [
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
-      { src: '/img/logo.png', sizes: '2000x545', type: 'image/png', purpose: 'any' }
+      { src: '/img/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: '/img/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
     ]
   });
 });
@@ -2427,7 +2434,10 @@ app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
       ord = selectDonationOrderById.get(donId);
     }
 
-    markDonationPaid.run(null, donId);
+    if (!(req.session && req.session.isAdmin) && ord.status !== 'paid') {
+      return res.json({ success:true, pending:true, orderId:donId, message:'Konfirmasi diterima, menunggu verifikasi pembayaran admin.' });
+    }
+    if (ord.status !== 'paid') markDonationPaid.run(null, donId);
     const fulfillRes = await fulfillDonationOrder(getSettingsWithCache(), donId);
 
     return res.json({
@@ -2628,9 +2638,7 @@ function requireVoiceApiAuth(req, res, next) {
   const configuredToken = (getSetting('voice_api_token', '') || '').trim();
   const token = req.headers['x-api-token'] || req.query?.token || req.body?.apiToken || (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '') : null);
   if (configuredToken && token && String(token).trim() === configuredToken) {
-    req.session = req.session || {};
-    req.session.isAdmin = true;
-    req.session.adminUser = req.session.adminUser || { name: 'GobesNet Voice AI', role: 'admin' };
+    req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
     return next();
   }
   logger.warn(`[Security Alert] Unauthorized Voice AI API request from IP: ${req.ip}`);
