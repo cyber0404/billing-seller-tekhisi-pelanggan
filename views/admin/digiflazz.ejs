@@ -44,7 +44,7 @@
             <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-arrow-clockwise"></i> Cek Saldo</button>
           </form>
           <form method="POST" action="/admin/digiflazz/sync-products" style="margin:0">
-            <button class="btn btn-p btn-sm" type="submit" <%= !digi?.configured ? 'disabled' : '' %>><i class="bi bi-cloud-download"></i> Sync Produk</button>
+            <button class="btn btn-p btn-sm" type="submit" <%= !digi?.configured ? 'disabled aria-disabled="true" title="Sync tidak tersedia: Digiflazz belum dikonfigurasi (isi Username & API Key di Pengaturan dulu)" style="opacity:.45;filter:grayscale(1);cursor:not-allowed;box-shadow:none"' : '' %>><i class="bi bi-cloud-download"></i> Sync Produk<%= !digi?.configured ? ' (belum dikonfigurasi)' : '' %></button>
           </form>
         </div>
       </div>
@@ -52,7 +52,7 @@
         <div class="form-row">
           <div class="fg">
             <label class="fl">Status</label>
-            <div class="hint"><%= digi?.configured ? 'Terkonfigurasi' : 'Belum dikonfigurasi' %></div>
+            <div class="hint"><%= digi?.configured ? 'Terkonfigurasi' : 'Belum dikonfigurasi — tombol Sync Produk nonaktif sampai Username & API Key Digiflazz diisi di menu Pengaturan.' %></div>
           </div>
           <div class="fg">
             <label class="fl">Saldo (Deposit)</label>

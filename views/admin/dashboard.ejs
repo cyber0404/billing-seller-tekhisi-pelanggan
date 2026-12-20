@@ -112,7 +112,7 @@
           <i class="bi bi-exclamation-triangle sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.warning', 'Warning') %></div>
           <div class="sc-val" id="stat-warning"><span class="text-muted" style="font-size:16px">...</span></div>
-          <div class="sc-sub"><%= t('admin.dashboard.needs_attention', 'Perlu perhatian') %></div>
+          <div class="sc-sub">Sinyal lemah Rx &le; -25 dBm</div>
         </div>
       </div>
       <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div>
@@ -133,7 +133,7 @@
           <i class="bi bi-people sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.active_customers', 'Pelanggan Aktif') %></div>
           <div class="sc-val"><%= custStats ? custStats.active : 0 %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %></div>
+          <div class="sc-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %> (termasuk nonaktif) • Ditangguhkan <%= custStats ? (custStats.ditangguhkan || 0) : 0 %></div>
         </div>
         <div class="sc d" style="cursor:pointer" onclick="location.href='/admin/billing?status=unpaid'">
           <i class="bi bi-hourglass sc-icon"></i>
@@ -546,6 +546,13 @@ function closeModal(id) { document.getElementById(id).classList.remove('show'); 
 document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
 
 // ── LOAD STATS ─────────────────────────────────────────────────
+let staleStatsPollTimer = null;
+let staleStatsPollCount = 0;
+function ageTextStats(sec) {
+  if (sec < 60) return sec + ' detik lalu';
+  if (sec < 3600) return Math.floor(sec / 60) + ' menit ' + (sec % 60) + ' detik lalu';
+  return Math.floor(sec / 3600) + ' jam ' + Math.floor((sec % 3600) / 60) + ' menit lalu';
+}
 async function loadStats() {
   const srcEl = document.getElementById('onu-source');
   try {
@@ -561,7 +568,7 @@ async function loadStats() {
     document.getElementById('stat-total').textContent   = total;
     document.getElementById('stat-online').textContent  = online;
     document.getElementById('stat-offline').textContent = offline;
-    document.getElementById('stat-warning').textContent = d.warning || 0;
+    document.getElementById('stat-warning').textContent = (d.warning === null || d.warning === undefined) ? '—' : d.warning;
     document.getElementById('m-total').textContent  = total;
     document.getElementById('m-online').textContent = online;
     document.getElementById('m-offline').textContent= offline;
@@ -571,8 +578,22 @@ async function loadStats() {
     document.getElementById('leg-offline').textContent = offline;
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
       (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '') +
-      (d.cached_at ? ' • data ' + Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000)) + ' detik lalu' + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
+      ((d.acsTotal != null && d.oltTotal != null)
+        ? ' • Total OLT ' + d.oltTotal + ' vs ACS ' + d.acsTotal +
+          (d.oltTotal !== d.acsTotal
+            ? ' (selisih ' + Math.abs(d.oltTotal - d.acsTotal) + ' wajar: OLT menghitung semua ONU di PON, ACS hanya modem yang sudah inform TR-069)'
+            : ' (cocok)')
+        : '') +
+      (d.warning === null || d.warning === undefined ? ' • Sinyal lemah belum terbaca (Rx tidak tersedia)' : '') +
+      (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
+    // Cache basi: muat ulang terbatas sampai refresh latar selesai,
+    // jangan biarkan angka basi tampil seolah segar.
+    if (d.stale && staleStatsPollCount < 8) {
+      staleStatsPollCount++;
+      if (staleStatsPollTimer) clearTimeout(staleStatsPollTimer);
+      staleStatsPollTimer = setTimeout(loadStats, 15000);
+    } else if (!d.stale) staleStatsPollCount = 0;
     try {
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' +
         new Date().toLocaleTimeString('id-ID', { timeZone: <%- JSON.stringify((typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta') %> });

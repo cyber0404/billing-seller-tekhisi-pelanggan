@@ -38,10 +38,10 @@
 
     <!-- Summary Cards -->
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
-      <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %></div></div>
+      <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %> • <%= filterMonth ? 'periode terpilih' : 'semua bulan' %> <%= filterYear %> (jumlah tagihan, bisa beda dari jumlah pelanggan aktif)</div></div>
       <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= summary.paid.count||0 %></div><div class="sc-sub">Rp <%= (summary.paid.total||0).toLocaleString('id-ID') %></div></div>
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %></div></div>
-      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= Number(summary.total.total||0)>0 ? Math.round((Number(summary.paid.total||0)/Number(summary.total.total||0))*100) : 0 %>%</div><div class="sc-sub"><%= filterMonth ? 'Periode terpilih' : 'Semua bulan' %> <%= filterYear %></div></div>
+      <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= Number(summary.total.total||0)>0 ? Math.round((Number(summary.paid.total||0)/Number(summary.total.total||0))*100) : 0 %>%</div><div class="sc-sub"><%= filterMonth ? 'Periode terpilih' : 'Semua bulan' %> <%= filterYear %> • <%= summary.paid.count||0 %>/<%= summary.total.count||0 %> tagihan = <%= Number(summary.total.count||0)>0 ? Math.round((Number(summary.paid.count||0)/Number(summary.total.count||0))*100) : 0 %>% jumlah</div></div>
     </div>
 
     <!-- Filter -->
@@ -116,7 +116,7 @@
               <th><%= t('admin.billing.table.actions', 'Aksi') %></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-gobes-pager="tagihan">
           <% if (invoices.length===0) { %>
             <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.billing.empty', 'Tidak ada tagihan. Generate tagihan bulanan terlebih dahulu.') %></td></tr>
           <% } %>
@@ -409,7 +409,7 @@ document.addEventListener('change', function(e) {
   const all = document.getElementById('inv_all');
   if (e.target && e.target.id === 'inv_all') {
     const checked = Boolean(all && all.checked);
-    document.querySelectorAll('.inv_sel').forEach(cb => { cb.checked = checked; });
+    document.querySelectorAll('.inv_sel').forEach(cb => { const tr = cb.closest('tr'); if (!tr || tr.dataset.gobesPagerHidden !== '1') cb.checked = checked; });
     updateBulkUi();
     return;
   }

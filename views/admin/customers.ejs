@@ -69,6 +69,7 @@
         <i class="bi bi-people sc-icon"></i>
         <div class="sc-label"><%= t('admin.customers.stats.total', 'Total') %></div>
         <div class="sc-val"><%= stats.total %></div>
+        <div class="sc-sub">Semua status &amp; router, termasuk nonaktif</div>
         <% if (!filterStatus) { %>
           <div style="font-size:10px;font-weight:800;color:var(--primary);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
@@ -77,6 +78,7 @@
         <i class="bi bi-check-circle sc-icon"></i>
         <div class="sc-label"><%= t('admin.customers.stats.active', 'Aktif') %></div>
         <div class="sc-val"><%= stats.active %></div>
+        <div class="sc-sub">Ditangguhkan: <%= stats.ditangguhkan || 0 %> (terpisah dari Aktif)</div>
         <% if (filterStatus === 'active') { %>
           <div style="font-size:10px;font-weight:800;color:var(--success);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
@@ -117,7 +119,7 @@
     <div class="card">
       <div class="card-hd">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <h6 style="margin:0;"><i class="bi bi-people"></i> <%= t('admin.customers.list', 'Daftar Pelanggan') %> (<%= customers.length %>)</h6>
+          <h6 style="margin:0;"><i class="bi bi-people"></i> <%= t('admin.customers.list', 'Daftar Pelanggan') %> (<%= customers.length %> tampil dari <%= stats.total %> total<%= (search || filterStatus || filterArea || selectedRouterId) ? ' — sesuai filter/router terpilih' : '' %>)</h6>
           <span id="bulkCustCount" class="badge" style="display:none;background:rgba(59,130,246,0.15);color:#3b82f6;border:1px solid rgba(59,130,246,0.3);font-size:11px;padding:4px 8px;">0 dipilih</span>
           <button type="button" class="btn btn-d btn-sm" id="bulkCustDeleteBtn" style="display:none;" title="Hapus Pelanggan Terpilih">
             <i class="bi bi-trash"></i> Hapus Terpilih
@@ -179,7 +181,7 @@
               <th><%= t('admin.customers.table.actions', 'Aksi') %></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-gobes-pager="pelanggan">
           <% if (customers.length === 0) { %>
             <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
           <% } %>
@@ -2019,7 +2021,7 @@ function updateBulkCustUi() {
 document.addEventListener('change', function(e) {
   if (e.target && e.target.id === 'cust_all') {
     const checked = Boolean(e.target.checked);
-    document.querySelectorAll('.cust_sel').forEach(cb => { cb.checked = checked; });
+    document.querySelectorAll('.cust_sel').forEach(cb => { const tr = cb.closest('tr'); if (!tr || tr.dataset.gobesPagerHidden !== '1') cb.checked = checked; });
     updateBulkCustUi();
     return;
   }

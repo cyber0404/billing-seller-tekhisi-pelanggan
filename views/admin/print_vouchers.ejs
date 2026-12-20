@@ -111,23 +111,7 @@
   </style>
 </head>
 <body>
-  <%
-    function formatValidity(v) {
-      if (!v) return '-';
-      const s = String(v).trim();
-      const mDay = s.match(/^(\d+)\s*d$/i);
-      if (mDay) {
-        const n = Number(mDay[1]);
-        if ((lang || 'id') === 'en') return n + (n === 1 ? ' day' : ' days');
-        return n + ' ' + t('admin.print_vouchers.days', 'hari');
-      }
-      const mHour = s.match(/^(\d+)\s*h$/i);
-      if (mHour) {
-        return mHour[1] + ' Jam';
-      }
-      return s;
-    }
-  %>
+  <% /* Durasi dari formatter tunggal server: batch.validity_label (4w = 28 hari) */ %>
   <% if (templateError) { %>
     <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
       <b>Template Print:</b> <%= templateError %>
@@ -160,11 +144,11 @@
             <div class="pill price-pill price-top">Rp <%= Number(batch.price || 0).toLocaleString('id-ID') %></div>
             <% if (v.code === v.password) { %>
               <div class="code"><%= v.code %></div>
-              <div class="right-meta">⏳ <%= formatValidity(batch.validity) %></div>
+              <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } else { %>
               <div class="code" style="font-size:15px; letter-spacing:1px">U: <%= v.code %></div>
               <div class="code" style="font-size:15px; letter-spacing:1px; margin-top:2px">P: <%= v.password %></div>
-              <div class="right-meta">⏳ <%= formatValidity(batch.validity) %></div>
+              <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } %>
           </div>
           <div class="wa-btm">CS/WA: <%= (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) ? '+' + settings.whatsapp_admin_numbers[0] : (settings.company_phone || '-') %></div>

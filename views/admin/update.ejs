@@ -36,7 +36,8 @@
         <p style="margin:0 0 12px;line-height:1.5">Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
         <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
           <% if (gobesnetLast) { %>
-            <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= gobesnetLast.status %></span>
+            <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
+            <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
             Versi <%= gobesnetLast.version || '-' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
           <% } else { %>
             Belum pernah update dari tombol ini.
@@ -54,6 +55,11 @@
             <button type="button" id="gobesnetCancelBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-x-circle"></i> Batal</button>
           </div>
         </div>
+        <div id="gobesnetRelogin" style="display:none;margin-top:14px;padding:16px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
+          <strong style="display:block;font-size:17px;margin-bottom:6px">Server sudah hidup lagi — sesi login habis karena restart</strong>
+          <span style="display:block;line-height:1.5;margin-bottom:14px">Ini tanda update sudah terpasang dan server selesai restart, bukan tanda update gagal. Login lagi, lalu halaman Update menampilkan status akhir (Berhasil + versi). <strong>Jangan pencet Update lagi sebelum melihat status akhir itu.</strong></span>
+          <a href="/admin/login" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800;display:inline-flex;align-items:center;gap:8px"><i class="bi bi-box-arrow-in-right"></i> Login Lagi untuk Lihat Hasil</a>
+        </div>
         <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:12px 0 0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
       </div>
     </div>
@@ -70,6 +76,8 @@
     var confirmBox = document.getElementById('gobesnetConfirm');
     var confirmBtn = document.getElementById('gobesnetConfirmBtn');
     var cancelBtn = document.getElementById('gobesnetCancelBtn');
+    var reloginBox = document.getElementById('gobesnetRelogin');
+    function showRelogin() { if (reloginBox) reloginBox.style.display = 'block'; }
     var busy = false;
     var gobesnetToken = '<%= gobesnetToken %>';
     function showLog(lines) {
@@ -179,11 +187,15 @@
             }
           } catch (e) {
             if (/Sesi admin habis/.test(e.message || '')) {
-              // Sesi hilang sesudah restart: polling tidak akan pulih
-              // sendiri, berhenti dan beri tahu langkah berikutnya.
+              // Server menjawab lagi tetapi sesi hilang karena restart:
+              // update kemungkinan sudah terpasang. Berhenti polling dan
+              // arahkan login lagi untuk melihat status akhir, jangan
+              // tampilkan sebagai kegagalan.
               clearInterval(poll);
               setBusy(false);
-              statusEl.textContent = e.message;
+              statusEl.textContent = 'Update terpasang dan server sudah hidup lagi. ' +
+                'Sesi login habis karena restart — login lagi untuk melihat status akhir (Berhasil + versi).';
+              showRelogin();
               return;
             }
             statusEl.textContent = 'Menunggu server selesai restart dan health check... (' + e.message + ')';
@@ -195,9 +207,13 @@
         // buka lagi konfirmasi agar tinggal pencet Ya, tanpa reload.
         if (e.data && e.data.gobesnetToken) gobesnetToken = e.data.gobesnetToken;
         if (/token/i.test(e.message || '')) confirmBox.style.display = 'block';
-        statusEl.textContent = /Sesi admin habis/.test(e.message || '')
-          ? e.message
-          : 'Update gagal, versi lama tetap dipakai: ' + e.message;
+        if (/Sesi admin habis/.test(e.message || '')) {
+          statusEl.textContent = 'Sesi login habis (server mungkin baru restart sesudah update). ' +
+            'Login lagi untuk melihat status akhir sebelum mencoba update lagi.';
+          showRelogin();
+        } else {
+          statusEl.textContent = 'Update gagal, versi lama tetap dipakai: ' + e.message;
+        }
         setBusy(false);
       }
     });

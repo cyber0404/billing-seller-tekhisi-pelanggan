@@ -849,8 +849,8 @@
             </div>
             <div class="fg" style="margin-top:10px">
               <label class="fl">Payload QRIS Pembayaran WiFi (String)</label>
-              <textarea class="fc" name="qris_static_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.qris_static_payload || '' %></textarea>
-              <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diisi, sistem akan membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan). Jika kosong, sistem pakai URL gambar seperti biasa.</div>
+              <textarea class="fc" name="qris_static_payload" rows="3" autocomplete="off" placeholder="<%= (typeof qrisStaticPayloadSaved !== 'undefined' && qrisStaticPayloadSaved) ? 'Payload tersimpan (••••••) — kosongkan bila tidak diubah' : '000201010211...6304XXXX' %>"></textarea>
+              <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tidak ditampilkan lagi demi keamanan. Kosong = tetap memakai payload tersimpan; isi payload baru hanya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya. Jika payload terisi, sistem membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan).</div>
             </div>
             <div style="margin-top:14px;border-top:1px dashed rgba(0,0,0,0.1);padding-top:12px">
               <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Donasi Aktivasi Premium Gobes Net (Created by Cyber 004) <span style="color:var(--muted);font-weight:400">· bukan pembayaran WiFi</span></h6>
@@ -873,8 +873,8 @@
               </div>
               <div class="fg" style="margin-top:10px">
                 <label class="fl">Payload QRIS Donasi Imam (String)</label>
-                <textarea class="fc" name="donation_qris_payload" rows="3" placeholder="000201010211...6304XXXX"><%= settings.donation_qris_payload || '' %></textarea>
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
+                <textarea class="fc" name="donation_qris_payload" rows="3" autocomplete="off" placeholder="<%= (typeof donationQrisPayloadSaved !== 'undefined' && donationQrisPayloadSaved) ? 'Payload tersimpan (••••••) — kosongkan bila tidak diubah' : '000201010211...6304XXXX' %>"></textarea>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tidak ditampilkan lagi demi keamanan. Kosong = tetap memakai payload tersimpan; isi <code>__HAPUS__</code> untuk mengosongkannya. QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
               </div>
               <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px">
                 <img src="/img/qris-donasi-gobesnet.jpg" alt="QRIS Donasi Gobes Net" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
@@ -970,15 +970,14 @@
               <div class="fg">
                 <label class="fl">Link Webhook MacroDroid (URL POST)</label>
                 <div style="display:flex;gap:8px">
-                  <% 
-                    const base = settings.public_base_url ? settings.public_base_url.replace(/\/+$/, '') : '';
-                    const secret = process.env.MY_WEBHOOK_SECRET || '';
-                    const macroWebhookUrl = base ? (base + '/api/webhook/v1/payment-notif?secret_key=' + secret) : '/api/webhook/v1/payment-notif?secret_key=' + secret;
+                  <%
+                    const macroBase = settings.public_base_url ? settings.public_base_url.replace(/\/+$/, '') : '';
+                    const macroWebhookMasked = macroBase + '/api/webhook/v1/payment-notif?secret_key=••••••';
                   %>
-                  <input class="fc" id="macro_webhook_url" readonly value="<%= macroWebhookUrl %>">
-                  <button type="button" class="btn btn-g" onclick="copyInput('macro_webhook_url', 'Link Webhook')"><i class="bi bi-copy"></i></button>
+                  <input class="fc" id="macro_webhook_url" readonly value="<%= macroWebhookMasked %>">
+                  <button type="button" class="btn btn-g" title="Salin URL lengkap (termasuk kunci rahasia)" onclick="copyMacroWebhookUrl()"><i class="bi bi-copy"></i></button>
                 </div>
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Kirimkan request HTTP POST ke URL ini dari MacroDroid Anda (sudah termasuk kunci rahasia).</div>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Kunci rahasia tidak ditampilkan di halaman ini. Pencet tombol salin untuk menyalin URL lengkap ke MacroDroid Anda; URL lengkap diambil sesaat dari server khusus admin yang sedang login.</div>
               </div>
             </div>
           </div>
@@ -1115,6 +1114,28 @@
 </div>
 
 <script>
+async function copyMacroWebhookUrl() {
+  try {
+    const res = await fetch('/admin/api/settings/macro-webhook-url', { credentials: 'same-origin', cache: 'no-store' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.url) throw new Error((data && data.error) || 'Gagal mengambil URL webhook');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(data.url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = data.url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    alert('Link Webhook MacroDroid berhasil disalin!');
+  } catch (e) {
+    alert('Gagal menyalin Link Webhook: ' + e.message);
+  }
+}
 function copyInput(id, name) {
   const el = document.getElementById(id);
   if (el) {

@@ -150,7 +150,7 @@
                                 <th style="text-align:center; width:125px; white-space:nowrap;">Aksi</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody data-gobes-pager="perangkat ACS">
                             <% if (devices.length === 0) { %>
                             <tr>
                                 <td colspan="11" class="text-center text-muted" style="padding: 30px;">
@@ -1129,7 +1129,7 @@ async function syncAllACS() {
 
 function toggleSelectAll(master) {
     const checkboxes = document.querySelectorAll('.device-checkbox');
-    checkboxes.forEach(cb => cb.checked = master.checked);
+    checkboxes.forEach(cb => { const tr = cb.closest('tr'); if (!tr || tr.dataset.gobesPagerHidden !== '1') cb.checked = master.checked; });
     updateBulkPanel();
 }
 

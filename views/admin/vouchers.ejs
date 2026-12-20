@@ -326,7 +326,9 @@
 
   function changeRouter() {
     const rId = document.getElementById('global-router-id')?.value;
-    window.location.href = '/admin/set-active-router?router_id=' + (rId || 'all');
+    // Eksplisit per halaman: default voucher adalah router Voucher,
+    // pilihan dropdown tidak boleh tertimpa sesi halaman lain.
+    window.location.href = '/admin/vouchers?router_id=' + (rId || 'all');
   }
 
   function parseMikhmonOnLogin(script) {
@@ -392,7 +394,7 @@
     }
     sel.insertAdjacentHTML('beforeend', '<option value="">-- Pilih Profile --</option>');
     for (const x of filtered) {
-      const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.meta.validity})`;
+      const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
       sel.insertAdjacentHTML('beforeend', `<option value="${x.raw.name}">${label}</option>`);
     }
     document.getElementById('profileHint').innerText = '';
@@ -410,7 +412,7 @@
     const raw = profilesCache.find(p => p.name === name);
     const meta = raw ? parseMikhmonOnLogin(raw.onLogin || raw['on-login']) : null;
     if (!meta) return document.getElementById('profileHint').innerText = '';
-    document.getElementById('profileHint').innerText = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${meta.validity}`;
+    document.getElementById('profileHint').innerText = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     const priceEl = document.getElementById('price');
     if (priceEl && (priceEl.value === '' || Number(priceEl.value) === 0)) {
       priceEl.value = Number(meta.price || 0) ? String(Number(meta.price || 0)) : '';
@@ -556,7 +558,7 @@
     meta.innerHTML = '';
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-hdd-network"></i> <b>${data.batch.router_name || I18N.defaultRouterName}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-ticket"></i> <b>${data.batch.profile_name}</b></span>`);
-    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${data.batch.validity || '-'}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${data.batch.validity_label || data.batch.validity || '-'}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-cash-coin"></i> <b>Rp ${Number(data.batch.price||0).toLocaleString('id-ID')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-collection"></i> <b>${data.batch.qty_created || 0}/${data.batch.qty_total || 0}</b></span>`);
 

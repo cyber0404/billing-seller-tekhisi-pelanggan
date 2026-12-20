@@ -273,9 +273,17 @@
           <div class="icon-box bg-orange"><i class="bi bi-exclamation-triangle"></i></div>
           <div class="details">
             <h3 id="stat-weak-onu">-</h3>
-            <p><%= t('admin.olts.stats.weak_signal', 'Sinyal Lemah') %></p>
+            <p><%= t('admin.olts.stats.weak_signal', 'Sinyal Lemah') %> (Rx &le; -25 dBm)</p>
           </div>
         </div>
+      </div>
+
+      <div style="font-size:12px;color:var(--muted);line-height:1.6">
+        Total ONU di sini = semua ONU yang terdeteksi/terdaftar di PON OLT.
+        Angka ACS bisa lebih kecil karena ACS hanya menghitung modem yang sudah
+        inform TR-069; selisih kecil (ONU belum inform, non-TR-069, atau baru
+        terdaftar) wajar dan bukan berarti ONU hilang.
+        Sinyal Lemah = Rx &le; -25 dBm; kritis (alarm NOC) = Rx &le; -27 dBm.
       </div>
 
       <!-- System Info Bar -->
@@ -286,8 +294,8 @@
         <div class="info-item"><i class="bi bi-clock-history"></i> <%= t('admin.olts.system.uptime', 'Uptime') %>: <strong id="stat-uptime">-</strong></div>
         <div class="info-item ms-auto">
           <div class="traffic-v2">
-            <span class="traffic-in-v2" title="<%= t('admin.olts.system.traffic_in', 'Traffic In') %>"><i class="bi bi-arrow-down"></i> <span id="stat-traffic-in">0 B</span></span>
-            <span class="traffic-out-v2" title="<%= t('admin.olts.system.traffic_out', 'Traffic Out') %>"><i class="bi bi-arrow-up"></i> <span id="stat-traffic-out">0 B</span></span>
+            <span class="traffic-in-v2" title="<%= t('admin.olts.system.traffic_in', 'Traffic In') %>"><i class="bi bi-arrow-down"></i> <span id="stat-traffic-in">tidak terbaca dari OLT</span></span>
+            <span class="traffic-out-v2" title="<%= t('admin.olts.system.traffic_out', 'Traffic Out') %>"><i class="bi bi-arrow-up"></i> <span id="stat-traffic-out">tidak terbaca dari OLT</span></span>
           </div>
         </div>
       </div>
@@ -737,6 +745,21 @@ function editOlt(id) {
   openModal('editOltModal');
 }
 
+// Metrik yang tidak disediakan OLT ditampilkan apa adanya, bukan N/A/0 palsu.
+function metricText(v) {
+  const t = String(v ?? '').trim();
+  return (!t || t === 'N/A' || t === '-') ? 'tidak terbaca dari OLT' : t;
+}
+function trafficText(v) {
+  const n = Number(v);
+  return (v === null || v === undefined || !Number.isFinite(n))
+    ? 'tidak terbaca dari OLT' : formatBytes(n) + '/s';
+}
+function ageText(sec) {
+  if (sec < 60) return sec + ' detik lalu';
+  if (sec < 3600) return Math.floor(sec / 60) + ' menit ' + (sec % 60) + ' detik lalu';
+  return Math.floor(sec / 3600) + ' jam ' + Math.floor((sec % 3600) / 60) + ' menit lalu';
+}
 function formatBytes(bytes) {
   const b = Number(bytes);
   if (!Number.isFinite(b) || b <= 0) return '0 B';
@@ -746,14 +769,19 @@ function formatBytes(bytes) {
   return parseFloat((b / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
-async function loadOltDashboard(id) {
+let oltStalePollTimer = null;
+let oltStalePollCount = 0;
+async function loadOltDashboard(id, forceRefresh) {
   if (!id) return;
+  if (oltStalePollTimer) { clearTimeout(oltStalePollTimer); oltStalePollTimer = null; }
+  if (forceRefresh) oltStalePollCount = 0;
   
   const overlay = document.getElementById('loading-overlay');
   overlay.style.display = 'flex';
   
   try {
-    const url = (id === 'all') ? `/admin/olts/all/stats?full=true` : `/admin/olts/${id}/stats?full=true`;
+    const url = ((id === 'all') ? `/admin/olts/all/stats?full=true` : `/admin/olts/${id}/stats?full=true`) +
+      (forceRefresh ? '&refresh=1' : '');
     const res = await fetch(url);
     if (!res.ok) throw new Error(I18N.serverConnectFailed);
     const stats = await res.json();
@@ -764,8 +792,12 @@ async function loadOltDashboard(id) {
       const cachedDate = new Date(stats.cached_at);
       const ageSec = Math.max(0, Math.round((Date.now() - cachedDate.getTime()) / 1000));
       if (lastUpdateEl) lastUpdateEl.textContent = isNaN(cachedDate.getTime()) ? '-' : cachedDate.toLocaleString('id-ID');
-      if (dataAgeEl) dataAgeEl.textContent = '(data ' + ageSec + ' detik lalu' +
-        (stats.stale ? ', cache basi — refresh latar berjalan' : '') + ')';
+      if (dataAgeEl) dataAgeEl.textContent = '(data ' + ageText(ageSec) +
+        (stats.stale ? ', cache basi — refresh latar berjalan, halaman memuat ulang otomatis' : '') + ')';
+      if (stats.stale && oltStalePollCount < 8) {
+        oltStalePollCount++;
+        oltStalePollTimer = setTimeout(() => loadOltDashboard(id), 15000);
+      } else if (!stats.stale) oltStalePollCount = 0;
     } else {
       if (lastUpdateEl) lastUpdateEl.textContent = new Date().toLocaleString('id-ID');
       if (dataAgeEl) dataAgeEl.textContent = '';
@@ -789,33 +821,33 @@ async function loadOltDashboard(id) {
     document.getElementById('stat-total-onu').innerText = stats.onus_total || 0;
     document.getElementById('stat-online-onu').innerText = stats.onus_online || 0;
     document.getElementById('stat-offline-onu').innerText = stats.onus_offline || 0;
-    document.getElementById('stat-weak-onu').innerText = stats.onus_weak || 0;
+    document.getElementById('stat-weak-onu').innerText = (stats.onus_weak === null || stats.onus_weak === undefined) ? 'tidak terbaca' : stats.onus_weak;
     
     // Update System Info
     if (stats.is_all) {
       if (stats.olts_summary && stats.olts_summary.length === 1) {
         const s0 = stats.olts_summary[0];
-        document.getElementById('stat-temp').innerText = s0.temp || stats.temp || 'N/A';
-        document.getElementById('stat-cpu').innerText = s0.cpu || stats.cpu || 'N/A';
-        document.getElementById('stat-ram').innerText = s0.ram || stats.ram || 'N/A';
-        document.getElementById('stat-uptime').innerText = s0.uptime || stats.uptime || 'N/A';
-        document.getElementById('stat-traffic-in').innerText = formatBytes(s0.uplink_rx || stats.uplink_rx || 0) + '/s';
-        document.getElementById('stat-traffic-out').innerText = formatBytes(s0.uplink_tx || stats.uplink_tx || 0) + '/s';
+        document.getElementById('stat-temp').innerText = metricText(s0.temp || stats.temp);
+        document.getElementById('stat-cpu').innerText = metricText(s0.cpu || stats.cpu);
+        document.getElementById('stat-ram').innerText = metricText(s0.ram || stats.ram);
+        document.getElementById('stat-uptime').innerText = metricText(s0.uptime || stats.uptime);
+        document.getElementById('stat-traffic-in').innerText = trafficText(s0.uplink_rx ?? stats.uplink_rx);
+        document.getElementById('stat-traffic-out').innerText = trafficText(s0.uplink_tx ?? stats.uplink_tx);
       } else {
-        document.getElementById('stat-temp').innerText = stats.temp || ('Agregasi ' + (stats.olts_summary?.length || 0) + ' OLT');
-        document.getElementById('stat-cpu').innerText = stats.cpu || '-';
-        document.getElementById('stat-ram').innerText = stats.ram || '-';
-        document.getElementById('stat-uptime').innerText = stats.uptime || 'Multi-OLT Active';
-        document.getElementById('stat-traffic-in').innerText = formatBytes(stats.uplink_rx || 0) + '/s';
-        document.getElementById('stat-traffic-out').innerText = formatBytes(stats.uplink_tx || 0) + '/s';
+        document.getElementById('stat-temp').innerText = metricText(stats.temp);
+        document.getElementById('stat-cpu').innerText = metricText(stats.cpu);
+        document.getElementById('stat-ram').innerText = metricText(stats.ram);
+        document.getElementById('stat-uptime').innerText = metricText(stats.uptime);
+        document.getElementById('stat-traffic-in').innerText = trafficText(stats.uplink_rx);
+        document.getElementById('stat-traffic-out').innerText = trafficText(stats.uplink_tx);
       }
     } else {
-      document.getElementById('stat-temp').innerText = stats.temp || 'N/A';
-      document.getElementById('stat-cpu').innerText = stats.cpu || 'N/A';
-      document.getElementById('stat-ram').innerText = stats.ram || 'N/A';
-      document.getElementById('stat-uptime').innerText = stats.uptime || 'N/A';
-      document.getElementById('stat-traffic-in').innerText = formatBytes(stats.uplink_rx) + '/s';
-      document.getElementById('stat-traffic-out').innerText = formatBytes(stats.uplink_tx) + '/s';
+      document.getElementById('stat-temp').innerText = metricText(stats.temp);
+      document.getElementById('stat-cpu').innerText = metricText(stats.cpu);
+      document.getElementById('stat-ram').innerText = metricText(stats.ram);
+      document.getElementById('stat-uptime').innerText = metricText(stats.uptime);
+      document.getElementById('stat-traffic-in').innerText = trafficText(stats.uplink_rx);
+      document.getElementById('stat-traffic-out').innerText = trafficText(stats.uplink_tx);
     }
 
     // Render OID Info Box
@@ -936,8 +968,8 @@ async function loadOltDashboard(id) {
         const rxVal = parseFloat(onu.rx);
         let rxClass = 'power-good';
         if (!Number.isFinite(rxVal)) rxClass = '';
-        else if (rxVal < -27) rxClass = 'power-danger';
-        else if (rxVal < -24) rxClass = 'power-warning';
+        else if (rxVal <= -27) rxClass = 'power-danger';
+        else if (rxVal <= -25) rxClass = 'power-warning';
         const targetOltId = onu.olt_id || id;
         const oltBadge = onu.olt_name ? `<span class="badge bg-dark border border-secondary text-info me-1" style="font-size:10px">${escHtml(onu.olt_name)}</span>` : '';
         
@@ -956,8 +988,8 @@ async function loadOltDashboard(id) {
             ${!isOnline && onu.offline_reason ? `<div class="text-danger small mt-1" style="font-size: 11px; font-weight: 500;"><i class="bi bi-exclamation-octagon"></i> ${escHtml(onu.offline_reason)}</div>` : ''}
             ${isOnline && onu.uptime && onu.uptime !== '-' && onu.uptime !== '0H0M0S' ? `<div class="text-muted small mt-1" style="font-size: 10px;"><i class="bi bi-clock"></i> ${escHtml(onu.uptime)}</div>` : ''}
           </td>
-          <td><span class="power-badge">${escHtml(onu.tx || 'N/A')}</span></td>
-          <td><span class="power-badge ${rxClass}">${escHtml(onu.rx || 'N/A')}</span></td>
+          <td><span class="power-badge">${escHtml(onu.tx || 'tidak terbaca')}</span></td>
+          <td><span class="power-badge ${rxClass}">${escHtml(onu.rx || 'tidak terbaca')}</span></td>
           <td><span class="small text-muted">${escHtml(onu.distance != null ? onu.distance : '-')}</span></td>
           <td style="text-align:right">
             <div class="d-flex justify-content-end gap-1">
@@ -1017,7 +1049,8 @@ function handleOltChange() {
 }
 
 function refreshCurrentOlt() {
-  handleOltChange();
+  const id = document.getElementById('olt-selector').value;
+  if (id) loadOltDashboard(id, true);
 }
 
 function filterOnuTable() {

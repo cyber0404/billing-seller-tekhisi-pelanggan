@@ -46,6 +46,19 @@
     </div>
     <% } %>
 
+    <% const _inactiveWithCust = packages.filter(p => !p.is_active && Number(p.customer_count || 0) > 0); %>
+    <% if (_inactiveWithCust.length > 0) { %>
+    <div class="alert alert-d" role="alert" style="display:flex;gap:10px;align-items:flex-start">
+      <i class="bi bi-exclamation-triangle-fill" style="font-size:18px"></i>
+      <div>
+        <strong>Peringatan:</strong> <%= _inactiveWithCust.length %> paket berstatus <strong>Nonaktif</strong> masih dipakai
+        <strong><%= _inactiveWithCust.reduce((n, p) => n + Number(p.customer_count || 0), 0) %> pelanggan</strong>
+        (<%= _inactiveWithCust.map(p => p.name + ': ' + Number(p.customer_count || 0) + ' pelanggan').join(', ') %>).
+        Pelanggan tersebut tidak otomatis pindah paket — aktifkan lagi paketnya atau pindahkan pelanggan ke paket lain.
+      </div>
+    </div>
+    <% } %>
+
     <div class="card">
       <div class="card-hd">
         <h6><i class="bi bi-box-seam"></i> <%= t('admin.packages.list', 'Daftar Paket') %> (<%= packages.length %>)</h6>
@@ -123,7 +136,7 @@
               </td>
               <td style="color:var(--muted);font-size:12px"><%= p.description||'-' %></td>
               <td class="text-center"><span class="badge bm"><%= Number(p.customer_count||0) %> <%= t('admin.packages.customers_suffix', 'pelanggan') %></span></td>
-              <td><% if(p.is_active){%><span class="badge bs"><%= t('common.active', 'Aktif') %></span><%}else{%><span class="badge bd"><%= t('common.inactive', 'Nonaktif') %></span><%}%></td>
+              <td><% if(p.is_active){%><span class="badge bs"><%= t('common.active', 'Aktif') %></span><%}else{%><span class="badge bd"><%= t('common.inactive', 'Nonaktif') %></span><% if (Number(p.customer_count || 0) > 0) { %><div style="margin-top:5px;font-size:11px;font-weight:700;color:var(--danger,#ef4444)"><i class="bi bi-exclamation-triangle-fill"></i> Masih dipakai <%= Number(p.customer_count || 0) %> pelanggan</div><% } %><%}%></td>
               <td>
                 <button class="btn btn-g btn-icon btn-sm" data-idx="<%= i %>" onclick="editPkg(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
                 <form method="POST" action="/admin/packages/<%= p.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.packages.confirm.delete', 'Hapus paket ini? Pelanggan yang menggunakan paket ini akan kehilangan referensi paket.') %>')">

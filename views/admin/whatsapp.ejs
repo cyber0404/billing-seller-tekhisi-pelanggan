@@ -81,7 +81,10 @@
           </div>
           <div class="fg">
             <label class="fl">Nomor WA Pengirim (Business Phone)</label>
-            <input class="fc" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
+            <input class="fc" id="meta_business_phone" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
+            <% if (typeof waConnectedPhone !== 'undefined' && waConnectedPhone) { %>
+            <div style="font-size:11px; color:var(--muted); margin-top:4px">Terisi otomatis dari nomor sesi WhatsApp yang sedang terhubung.</div>
+            <% } %>
           </div>
         </div>
 
@@ -370,6 +373,11 @@
         desc.innerText = I18N.descOpen;
         infoSection.style.display = 'block';
         document.getElementById('wa-user').innerText = status.user?.id || status.user?.name || I18N.deviceFallback;
+        const senderInput = document.getElementById('meta_business_phone');
+        if (senderInput && !senderInput.value.trim()) {
+          const digits = String(status.phoneNumber || status.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+          if (digits.length >= 8) senderInput.value = digits;
+        }
         document.getElementById('wa-time').innerText = new Date(status.lastUpdate).toLocaleTimeString();
       } else if (status.connection === 'qr' && (status.qr || status.qrImage)) {
         console.log('Generating QR Code Canvas...');

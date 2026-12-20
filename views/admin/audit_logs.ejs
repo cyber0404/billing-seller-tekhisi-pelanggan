@@ -92,6 +92,7 @@
             </tr>
           </thead>
           <tbody>
+            <% const entityLabel = (e) => ({ admin_login: 'Login Admin', gobesnet_update: 'Update GobesNet' }[e] || e); %>
             <% logs.forEach(log => { %>
               <tr>
                 <td class="text-muted" style="font-size:11px">
@@ -100,14 +101,16 @@
                 <td>
                   <span class="badge-action badge-<%= log.action %>"><%= log.action %></span>
                 </td>
-                <td><span class="badge bm"><%= log.entity_type %></span></td>
+                <td><span class="badge bm"><%= entityLabel(log.entity_type) %></span></td>
                 <td class="text-muted"><%= log.entity_id || '-' %></td>
                 <td>
                   <div class="fw6"><%= log.actor_name %></div>
                   <div class="text-muted" style="font-size:10px"><%= log.actor_type %> (ID: <%= log.actor_id %>)</div>
                 </td>
                 <td>
-                  <% if (log.details) { %>
+                  <% if (log.details && log.details.message) { %>
+                    <div style="font-size:12px"><%= log.details.message %></div>
+                  <% } else if (log.details) { %>
                     <button class="btn btn-g btn-sm" onclick="toggleDetails('det-<%= log.id %>')">Lihat Detail</button>
                     <div id="det-<%= log.id %>" class="log-details mt-2" style="display:none">
                       <%= JSON.stringify(log.details, null, 2) %>

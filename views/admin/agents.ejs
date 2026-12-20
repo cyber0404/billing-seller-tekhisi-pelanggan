@@ -381,7 +381,7 @@ function renderAgentPricesTable() {
             ${escapeHtml(p.profile_name)}
             ${badgeType}
           </div>
-          <div style="font-size:11px;color:var(--muted)">Masa aktif: ${escapeHtml(p.validity || '-')}</div>
+          <div style="font-size:11px;color:var(--muted)">Masa aktif: ${escapeHtml(p.validity_label || p.validity || '-')}</div>
         </td>
         <td>
           <span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>

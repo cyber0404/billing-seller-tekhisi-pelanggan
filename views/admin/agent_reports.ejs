@@ -67,7 +67,7 @@
               <th class="num"><%= t('admin.agent_reports.table.balance_after', 'Saldo Akhir') %></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-gobes-pager="transaksi agent">
             <% if (!txs || txs.length === 0) { %>
               <tr><td colspan="8" class="text-center text-muted" style="padding:24px"><%= t('admin.agent_reports.empty', 'Belum ada transaksi.') %></td></tr>
             <% } else { %>

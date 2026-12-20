@@ -232,7 +232,7 @@
             </td>
             <td>
               <strong>${r.profile_name || '-'}</strong>
-              <span style="font-size:11px;color:#94a3b8;">(${r.validity || '-'})</span>
+              <span style="font-size:11px;color:#94a3b8;">(${r.validity_label || r.validity || '-'})</span>
             </td>
             <td>
               <strong>Rp ${Number(r.price || 0).toLocaleString('id-ID')}</strong>
@@ -244,7 +244,7 @@
             <td>
               ${r.voucher_password ? `<span class="code-box" style="color:#a78bfa;">${r.voucher_password}</span>` : '<span class="text-muted">-</span>'}
             </td>
-            <td style="font-size:12px;">${r.router_name || 'Router #' + (r.router_id || '-')}</td>
+            <td style="font-size:12px;">${r.router_name || 'Router tidak tercatat'}</td>
             <td><span class="pill" style="font-size:11px;padding:2px 8px;">${(r.payment_gateway || 'QRIS').toUpperCase()}</span></td>
             <td>${statusBadge}</td>
             <td>${waStatus}</td>

@@ -627,9 +627,9 @@
           <p class="sc-label mb8">Dependensi Eksternal</p>
           <table class="dtbl">
             <tr>
-              <td>GenieACS</td>
+              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %></td>
               <td class="text-right">
-                <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : 'bd' %>">
+                <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
                   <%= dependencies.genieacs.status.toUpperCase() %>
                 </span>
               </td>

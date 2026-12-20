@@ -127,7 +127,7 @@
           <div class="fg">
             <label class="fl">Durasi / Masa Aktif *</label>
             <input class="fc" id="form_validity" required placeholder="Contoh: 1d, 12h, 3h">
-            <div class="hint">Format Mikhmon (misal: 1d = 1 hari, 12h = 12 jam)</div>
+            <div class="hint">Format Mikhmon (misal: 1d = 1 hari, 7d = 7 hari, 4w = 28 hari, 12h = 12 jam)</div>
           </div>
         </div>
 
@@ -190,7 +190,7 @@
       }
 
       list.innerHTML = currentPackages.map((p, idx) => {
-        const routerName = p.router_name || 'Default';
+        const routerName = p.router_name || 'Router tidak tercatat';
         const charsetText = p.charset === 'numbers' ? 'Angka' : (p.charset === 'letters' ? 'Huruf Kecil' : 'Campuran');
         const statusBadge = p.is_active ? '<span class="badge bs">Aktif</span>' : '<span class="badge bd">Nonaktif</span>';
         
@@ -199,7 +199,7 @@
             <td>${routerName}</td>
             <td class="fw6">${p.profile_name}</td>
             <td class="fw6" style="color:var(--success)">Rp ${Number(p.price).toLocaleString('id-ID')}</td>
-            <td><span class="badge bp">${p.validity}</span></td>
+            <td><span class="badge bp">${p.validity_label || p.validity || '-'}</span></td>
             <td class="mono">${p.prefix || '<span class="text-muted">—</span>'}</td>
             <td class="text-center">${p.code_length} digit</td>
             <td>${charsetText}</td>
@@ -272,7 +272,7 @@
     if (meta) {
       document.getElementById('form_price').value = meta.price;
       document.getElementById('form_validity').value = meta.validity;
-      hintEl.innerHTML = `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${meta.validity}</span>`;
+      hintEl.innerHTML = `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${profile.validity_label || meta.validity}</span>`;
     } else {
       hintEl.innerHTML = '<span class="text-muted">Profil tidak memiliki metadata Mikhmon. Isi harga dan masa aktif manual.</span>';
     }

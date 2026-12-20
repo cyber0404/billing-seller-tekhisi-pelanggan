@@ -62,10 +62,12 @@
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
         <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Semua Periode)') %></div>
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(pendingAmount||0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub" style="font-size:11px"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan semua periode • Periode terpilih (<%= selMonthLabel %> <%= filterYear %>): Rp <%= Number(typeof pendingPeriodAmount !== 'undefined' ? pendingPeriodAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingPeriodCount !== 'undefined' ? pendingPeriodCount : 0) %> tagihan)</div>
       </div>
       <div class="sc w"><i class="bi bi-people sc-icon"></i>
         <div class="sc-label"><%= t('admin.reports.active_customers_total', 'Total Pelanggan Aktif') %></div>
         <div class="sc-val"><%= activeCustomers %></div>
+        <div class="sc-sub" style="font-size:11px">Dari <%= (typeof customerStats !== 'undefined' && customerStats) ? customerStats.total : activeCustomers %> total (termasuk nonaktif) • Ditangguhkan <%= (typeof customerStats !== 'undefined' && customerStats) ? (customerStats.ditangguhkan || 0) : 0 %></div>
       </div>
     </div>
 
@@ -169,7 +171,8 @@
             <tr><td colspan="6" class="text-center text-muted" style="padding:24px"><%= t('admin.reports.no_data_year_prefix', 'Belum ada data untuk tahun') %> <%= filterYear %></td></tr>
           <% } %>
           <% monthlyData.forEach(m=>{ 
-               const pct = Number(m.total_amount||0) > 0 ? Math.round(Number(m.revenue||0) / Number(m.total_amount||0) * 100) : 0; 
+               const pct = Number(m.total_amount||0) > 0 ? Math.round(Number(m.revenue||0) / Number(m.total_amount||0) * 100) : 0;
+               const pctCount = Number(m.total_invoices||0) > 0 ? Math.round(Number(m.paid_count||0) / Number(m.total_invoices||0) * 100) : 0; 
                const isSel = (typeof filterMonth !== 'undefined' && filterMonth == m.month);
           %>
             <tr style="<%= isSel ? 'background:rgba(59,130,246,0.08);font-weight:600;' : '' %>">
@@ -188,8 +191,9 @@
                   <div style="flex:1;background:var(--bg3);border-radius:4px;height:6px;overflow:hidden">
                     <div <%- `style="width:${pct}%;height:100%;background:linear-gradient(90deg,#3fb950,#4ade80);border-radius:4px"` %>></div>
                   </div>
-                  <span style="font-size:12px;color:var(--muted);width:32px"><%= pct %>%</span>
+                  <span style="font-size:12px;color:var(--muted);white-space:nowrap"><%= pct %>% nominal</span>
                 </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:3px"><%= m.paid_count %>/<%= m.total_invoices %> tagihan = <%= pctCount %>% • Rp <%= Number(m.revenue||0).toLocaleString('id-ID') %> dari Rp <%= Number(m.total_amount||0).toLocaleString('id-ID') %></div>
               </td>
             </tr>
           <% }) %>
@@ -201,7 +205,7 @@
               <td class="num" style="color:#ef4444">-Rp <%= grandExpense.toLocaleString('id-ID') %></td>
               <td class="num" style="color:<%= grandNet >= 0 ? '#10b981' : '#ef4444' %>">Rp <%= grandNet.toLocaleString('id-ID') %></td>
               <td class="num"><%= grandPaid %> / <%= grandTotal %></td>
-              <td><%= grandAmt > 0 ? Math.round(grandRev / grandAmt * 100) : 0 %>%</td>
+              <td><%= grandAmt > 0 ? Math.round(grandRev / grandAmt * 100) : 0 %>% nominal<div style="font-size:11px;color:var(--muted);font-weight:400"><%= grandPaid %>/<%= grandTotal %> tagihan = <%= grandTotal > 0 ? Math.round(grandPaid / grandTotal * 100) : 0 %>%</div></td>
             </tr>
           </tfoot>
         </table>
