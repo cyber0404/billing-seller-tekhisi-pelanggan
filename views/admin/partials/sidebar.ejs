@@ -75,6 +75,10 @@
 <script>
 (function() {
   var t = localStorage.getItem('app-theme');
+  if (localStorage.getItem('gobes-theme-mode') === 'auto') {
+    var _h; try { _h = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hour12:false}).format(new Date())) % 24; } catch (e) { _h = new Date().getHours(); }
+    t = _h >= 6 && _h < 16 ? 'light' : _h >= 16 && _h < 19 ? 'dim' : 'dark';
+  }
   if (['light','dim','dark'].indexOf(t) < 0) t = 'dim';
   document.documentElement.setAttribute('data-theme', t);
   document.documentElement.setAttribute('data-palette', localStorage.getItem('gobes-palette') || 'gobes');
@@ -235,6 +239,7 @@
       <% }) %>
     <% }) %>
 
+    <div class="sb-bottom">
     <div class="sb-section">KONTROL</div>
     <a href="/admin/sidebar-settings" class="sb-item <%= activePage==='sidebar_settings' ? 'active' : '' %>" data-label="Pengaturan Sidebar" aria-label="Pengaturan Sidebar">
       <i class="bi bi-layout-sidebar-inset"></i><span>Pengaturan Sidebar</span>
@@ -248,6 +253,7 @@
         <span class="sb-footer-long">GobesNet Billing System<br><span style="font-weight:400">Created by Cyber 004</span></span>
         <span class="sb-footer-short">Cyber<br>004</span>
       </a>
+    </div>
     </div>
   </nav>
 </aside>
