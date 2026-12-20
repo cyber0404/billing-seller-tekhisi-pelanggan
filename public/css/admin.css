@@ -745,3 +745,61 @@ body,.sidebar,.mw{height:100dvh}
 .sidebar{z-index:400}.sidebar-overlay{z-index:390}
 @media(max-width:992px){.stat-grid,.stat-grid-3,.stat-grid-4{grid-template-columns:repeat(2,1fr)!important}}
 @media(max-width:768px){.gobes-dock-btn{display:none!important}}
+
+
+/* ══ Sidebar kiri tidak terpotong: lebar normal bawaan, mode ikon rapi ══ */
+.sidebar{overflow-x:hidden}
+.sb-brand{flex-direction:column;align-items:stretch;gap:12px;padding:16px;min-width:0}
+.sb-brand-head{display:flex;align-items:center;gap:12px;min-width:0}
+.sb-brand-text{flex:1 1 auto;min-width:0}
+.sb-name,.sb-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-close{flex:0 0 auto;margin-left:auto}
+.sb-controls{display:flex;flex-direction:column;gap:9px;min-width:0;width:100%}
+.sb-control-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
+.sb-control-row .btn{flex:0 1 auto;min-width:0;padding:5px 8px}
+.sb-control-row .theme-toggle-btn{margin-left:auto}
+.sb-controls .gobes-search-btn{width:100%;max-width:100%;min-width:0;margin-top:0;gap:8px;overflow:hidden}
+.sb-controls .gobes-search-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-controls .gobes-search-btn kbd{flex:0 0 auto}
+.sb-controls .gobes-tools{margin-top:0}
+.sb-controls .gobes-dock-btn{max-width:100%}
+.sb-controls .gobes-swatches{flex-wrap:wrap;margin-top:0;max-width:100%}
+.sb-controls .gobes-swatch{width:28px;height:28px;flex:0 0 28px}
+.sb-router-filter{padding:8px;background:var(--bg3);border-radius:10px;border:1px solid var(--border);min-width:0}
+.sb-router-label{font-size:11px;color:var(--muted);margin-bottom:4px;font-weight:600;display:flex;align-items:center;gap:4px}
+.sb-router-select{width:100%;max-width:100%;min-width:0;font-size:12px;cursor:pointer;text-overflow:ellipsis}
+.sb-item{min-width:0}
+.sb-item span:not(.sb-locked-badge){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-locked-badge{flex:0 0 auto}
+@media(min-width:993px){
+ html.gobes-dock{--sw:84px}
+ html.gobes-dock .sidebar{width:84px;overflow-x:hidden}
+ html.gobes-dock .mw{margin-left:84px}
+ html.gobes-dock .sb-brand{padding:14px 10px;gap:10px}
+ html.gobes-dock .sb-brand-head{justify-content:center}
+ html.gobes-dock .sb-brand-text,html.gobes-dock .sb-close,html.gobes-dock .sb-section,
+ html.gobes-dock .sb-lang-btn,html.gobes-dock #btnSidebarSoundbox,
+ html.gobes-dock .gobes-swatches,html.gobes-dock .sb-router-filter,
+ html.gobes-dock .sb-item span,html.gobes-dock .sb-locked-badge{display:none!important}
+ html.gobes-dock .sb-controls{align-items:center;gap:8px}
+ html.gobes-dock .sb-control-row{justify-content:center;width:100%}
+ html.gobes-dock .theme-toggle-btn,html.gobes-dock .gobes-search-btn,
+ html.gobes-dock .gobes-dock-btn{width:44px!important;height:44px;min-height:44px;padding:0!important;margin:0!important;justify-content:center;font-size:0!important}
+ html.gobes-dock .theme-toggle-btn i,html.gobes-dock .gobes-search-btn i,
+ html.gobes-dock .gobes-dock-btn i{font-size:18px!important}
+ html.gobes-dock .gobes-search-btn span,html.gobes-dock .gobes-search-btn kbd,
+ html.gobes-dock .gobes-theme-label,html.gobes-dock .gobes-dock-btn span{display:none!important}
+ html.gobes-dock .gobes-tools{justify-content:center;width:100%}
+ html.gobes-dock .sb-nav{padding-top:8px}
+ html.gobes-dock .sb-item{justify-content:center;padding:12px 6px;margin:2px 10px;min-height:48px;border-left:none;border-radius:12px}
+ html.gobes-dock .sb-item i{font-size:19px;width:auto;flex:0 0 auto}
+}
+@media(max-width:992px){
+ html.gobes-dock{--sw:260px}
+ html.gobes-dock .sidebar{width:260px}
+ html.gobes-dock .mw{margin-left:0}
+}
+@media(max-width:400px){
+ html.gobes-dock .sidebar{width:min(86vw,280px)}
+ .sb-brand{padding:14px}
+}
