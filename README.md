@@ -431,12 +431,12 @@ Managed by [Gobes Net](https://github.com/cyber0404)
 
 ## Info & donasi
 
-082316968658 — https://wa.me/6282316968658 (WA & DANA). QR donasi dipasang menyusul.
+082316968658 — https://wa.me/6282316968658 (WA & DANA). QRIS donasi aktivasi premium sudah terpasang di halaman `/donasi` dan **Pengaturan Sidebar**: Mutiara Computer System, NMID ID1020048396748, minimal Rp50.000 sekali donasi.
 
 ---
 
 ## Catatan GobesNet
 
 - Update dari GitHub GobesNet: menu **Update GobesNet** di panel admin, pencet tombolnya (backup otomatis, data dipertahankan, rollback bila gagal).
-- QR donasi: isi di **Pengaturan → QR Donasi Gobes Net**.
+- QR donasi: QRIS bawaan Gobes Net sudah terpasang; ganti/nonaktifkan hanya bila perlu di **Pengaturan → QR Donasi Gobes Net**. QRIS ini terpisah dari QRIS pembayaran pelanggan.
 - Lisensi ISC upstream dipertahankan, lihat `LICENSE` dan `NOTICE`. Basis upstream terbaru: https://git.alijaya.com/alijayanet/billing-rtrw (HEAD 7a47954).

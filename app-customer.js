@@ -19,6 +19,7 @@ const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { scheduleAutoBackup } = require('./services/backupService');
 const uniqueCodeService = require('./services/uniqueCodeService');
 const sidebarMenuSvc = require('./services/sidebarMenuService');
+const { DONATION_QRIS, resolveDonationQrisConfig } = require('./config/donationQris');
 
 // Prefer IPv4 to avoid AggregateError (IPv6 timeouts) on some servers
 if (dns.setDefaultResultOrder) {
@@ -2297,28 +2298,31 @@ app.get('/broadcast', (req, res) => {
 });
 
 
-// QR donasi Gobes Net terpisah dari QRIS billing. Isi donation_qris_payload
-// (string QRIS Imam) atau donation_qris_qr_url di Pengaturan/settings.json.
-// Selama kosong, halaman donasi tampil sama tetapi QR tidak ditampilkan dan
-// pesanan donasi tidak dibuat; QR upstream tidak pernah dipakai.
+// QR donasi Gobes Net terpisah dari QRIS billing/pelanggan. Bawaan memakai
+// QRIS Imam (config/donationQris.js); payload/URL khusus admin mengalahkan
+// bawaan, dan Nonaktif eksplisit ('disabled') mematikan QR donasi saja.
 function getDonationQrisConfig(settings) {
-  const enabled = settings?.donation_qris_enabled;
-  const payload = normalizeQrisPayload(String(settings?.donation_qris_payload || ''));
-  const url = String(settings?.donation_qris_qr_url || '').trim();
-  const configured = enabled !== false && enabled !== 'false' && Boolean(payload || url);
-  return { configured, payload, url };
+  return resolveDonationQrisConfig(settings);
 }
 
 app.get('/donasi/qris.jpg', async (req, res) => {
   try {
     const settings = getSettingsWithCache();
     const cfg = getDonationQrisConfig(settings);
-    if (!cfg.configured) return res.status(404).send('QR donasi Gobes Net belum dipasang');
+    if (!cfg.configured) return res.status(404).send('QR donasi Gobes Net sedang dinonaktifkan');
     const amount = Math.max(0, Math.floor(Number(req.query.amount || 0) || 0));
     if (cfg.payload) {
       const qrisUtil = require('./utils/qrisUtil');
       if (amount > 0) {
-        const jpg = await qrisUtil.buildDynamicQrisJpgBuffer(cfg.payload, amount);
+        const merchant = cfg.source === 'builtin'
+        ? cfg
+        : qrisUtil.extractMerchantInfo(cfg.payload);
+      const jpg = await qrisUtil.buildDynamicQrisJpgBuffer(cfg.payload, amount, {
+        merchantName: merchant.merchantName || cfg.merchantName,
+        merchantCity: merchant.merchantCity || cfg.merchantCity,
+        nmid: merchant.nmid || cfg.nmid,
+        amountLabel: 'TOTAL DONASI AKTIVASI PREMIUM'
+      });
         res.set('Content-Type', 'image/jpeg');
         res.set('Cache-Control', 'no-store');
         return res.status(200).send(jpg);
@@ -2333,13 +2337,13 @@ app.get('/donasi/qris.jpg', async (req, res) => {
     return res.redirect(cfg.url);
   } catch (e) {
     logger.error(`[Donasi QR] Error: ${e.message}`);
-    return res.status(404).send('QR donasi Gobes Net belum dipasang');
+    return res.status(404).send('QR donasi Gobes Net sedang dinonaktifkan');
   }
 });
 
 // Helper: Ensure unique nominal for donation order
 function ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, notes) {
-  const base = Math.max(1000, Math.floor(Number(baseAmount) || 50000));
+  const base = Math.max(DONATION_QRIS.minimumIdr, Math.floor(Number(baseAmount) || DONATION_QRIS.minimumIdr));
   const { uniqueCode: chosenCode, amountUnique: chosenAmount } = uniqueCodeService.allocateUniqueCode(base, {
     randomize: true
   });
@@ -2363,6 +2367,7 @@ app.get(['/donasi', '/donate', '/public/donasi'], (req, res) => {
   res.render('donate', {
     settings,
     donationQrisConfigured: getDonationQrisConfig(settings).configured,
+    donationQris: getDonationQrisConfig(settings),
     company: settings.company_header || 'GobesNet Billing & RADIUS',
     lang: req.session?.lang || 'id',
     t: res.locals.t || ((k, d) => d)
@@ -2373,12 +2378,12 @@ app.get(['/donasi', '/donate', '/public/donasi'], (req, res) => {
 app.post(['/donasi/create', '/api/donasi/create'], (req, res) => {
   try {
     if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
-      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net belum dipasang.' });
+      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net sedang dinonaktifkan.' });
     }
     const { name, phone, amount, notes } = req.body || {};
     const donorName = String(name || 'Hamba Allah').trim();
     const donorPhone = String(phone || '').trim();
-    const baseAmount = Math.max(1000, parseInt(amount, 10) || 50000);
+    const baseAmount = Math.max(DONATION_QRIS.minimumIdr, parseInt(amount, 10) || DONATION_QRIS.minimumIdr);
     const donorNotes = String(notes || '').trim();
 
     if (!donorPhone || donorPhone.length < 8) {
@@ -2426,7 +2431,7 @@ app.get(['/donasi/status/:orderId', '/api/donasi/status/:orderId'], (req, res) =
 app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
   try {
     if (!getDonationQrisConfig(getSettingsWithCache()).configured) {
-      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net belum dipasang.' });
+      return res.status(503).json({ success: false, message: 'QR donasi Gobes Net sedang dinonaktifkan.' });
     }
     const { orderId, name, phone, amount, notes } = req.body || {};
     let donId = Number(orderId || 0);
@@ -2435,7 +2440,7 @@ app.post(['/donasi/confirm', '/api/donasi/confirm'], async (req, res) => {
     if (!ord) {
       const donorName = String(name || 'Hamba Allah').trim();
       const donorPhone = String(phone || '').trim();
-      const baseAmount = Math.max(1000, parseInt(amount, 10) || 50000);
+      const baseAmount = Math.max(DONATION_QRIS.minimumIdr, parseInt(amount, 10) || DONATION_QRIS.minimumIdr);
       if (!donorPhone || donorPhone.length < 8) {
         return res.status(400).json({ success: false, message: 'Nomor WhatsApp tidak valid' });
       }
