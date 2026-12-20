@@ -96,32 +96,46 @@ function createTrafficStatsStore(options = {}) {
     }
   }
 
+  function bucketFor(at) {
+    const parts = wibParts(at);
+    if (!state.hourly[parts.hourKey]) {
+      state.hourly[parts.hourKey] = {
+        hourKey: parts.hourKey, date: parts.date, month: parts.month,
+        hour: parts.hour, rxBytes: 0, txBytes: 0,
+        peakRxBps: 0, peakTxBps: 0, peakTotalBps: 0, peakAt: null,
+        samples: 0, gapSeconds: 0, resets: 0, firstAt: at, lastAt: at
+      };
+    }
+    return state.hourly[parts.hourKey];
+  }
+
+  // Delta counter yang melewati batas jam/bulan dibagi menurut lama
+  // tiap segmen, supaya pemakaian akhir bulan tidak masuk bulan baru.
+  function allocateDelta(fromAt, toAt, deltaRx, deltaTx) {
+    let cursor = fromAt;
+    const totalMs = Math.max(1, toAt - fromAt);
+    while (cursor < toAt) {
+      const shifted = new Date(cursor + WIB_OFFSET_MS);
+      const nextHourWib = Date.UTC(
+        shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate(),
+        shifted.getUTCHours() + 1) - WIB_OFFSET_MS;
+      const segmentEnd = Math.min(toAt, nextHourWib);
+      const fraction = (segmentEnd - cursor) / totalMs;
+      const bucket = bucketFor(cursor);
+      bucket.rxBytes += deltaRx * fraction;
+      bucket.txBytes += deltaTx * fraction;
+      bucket.lastAt = Math.max(bucket.lastAt || 0, segmentEnd);
+      cursor = segmentEnd;
+    }
+  }
+
   function record(sample = {}) {
     load();
     const at = Number(sample.at || Date.now());
     if (!Number.isFinite(at) || at <= 0) return summary(at, sample.capacity);
     if (!state.startedAt) state.startedAt = at;
-    const parts = wibParts(at);
-    const bucket = state.hourly[parts.hourKey] || {
-      hourKey: parts.hourKey,
-      date: parts.date,
-      month: parts.month,
-      hour: parts.hour,
-      rxBytes: 0,
-      txBytes: 0,
-      peakRxBps: 0,
-      peakTxBps: 0,
-      peakTotalBps: 0,
-      peakAt: null,
-      samples: 0,
-      gapSeconds: 0,
-      resets: 0,
-      firstAt: at,
-      lastAt: at
-    };
+    const bucket = bucketFor(at);
 
-    let deltaRx = 0;
-    let deltaTx = 0;
     for (const source of Array.isArray(sample.sources) ? sample.sources : []) {
       const key = String(source && source.key || '').trim();
       const rxBytes = finiteNonNegative(source && source.rxBytes);
@@ -129,24 +143,26 @@ function createTrafficStatsStore(options = {}) {
       if (!key || rxBytes === null || txBytes === null) continue;
       const prev = state.sources[key];
       if (prev && Number(prev.at) < at) {
-        const gapMs = at - Number(prev.at);
+        const prevAt = Number(prev.at);
+        const gapMs = at - prevAt;
         const monotonic = rxBytes >= Number(prev.rxBytes || 0) &&
           txBytes >= Number(prev.txBytes || 0);
         if (gapMs <= MAX_GAP_MS && monotonic) {
-          deltaRx += rxBytes - Number(prev.rxBytes || 0);
-          deltaTx += txBytes - Number(prev.txBytes || 0);
+          allocateDelta(prevAt, at,
+            rxBytes - Number(prev.rxBytes || 0),
+            txBytes - Number(prev.txBytes || 0));
         } else {
           // Jeda panjang/reset counter tidak dihitung sebagai pemakaian
           // kalender; baseline diganti dan celahnya dicatat.
           if (gapMs > MAX_GAP_MS) bucket.gapSeconds += Math.round(gapMs / 1000);
           if (!monotonic) bucket.resets += 1;
         }
+      } else if (prev && Number(prev.at) > at) {
+        continue; // sampel lama/tidak urut tidak boleh menggeser baseline
       }
       state.sources[key] = { rxBytes, txBytes, at };
     }
 
-    bucket.rxBytes += deltaRx;
-    bucket.txBytes += deltaTx;
     bucket.samples += 1;
     bucket.lastAt = at;
     const rxBps = finiteNonNegative(sample.rxBps);
@@ -154,15 +170,16 @@ function createTrafficStatsStore(options = {}) {
     const peakRxBps = finiteNonNegative(sample.peakRxBps) ?? rxBps;
     const peakTxBps = finiteNonNegative(sample.peakTxBps) ?? txBps;
     if (sample.rateKnown && peakRxBps !== null && peakTxBps !== null) {
-      bucket.peakRxBps = Math.max(bucket.peakRxBps || 0, peakRxBps);
-      bucket.peakTxBps = Math.max(bucket.peakTxBps || 0, peakTxBps);
-      if (peakRxBps + peakTxBps > (bucket.peakTotalBps || 0)) {
-        bucket.peakTotalBps = peakRxBps + peakTxBps;
-        bucket.peakAt = Number(sample.peakAt || at);
+      const peakAt = Number(sample.peakAt || at);
+      const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
+      peakBucket.peakRxBps = Math.max(peakBucket.peakRxBps || 0, peakRxBps);
+      peakBucket.peakTxBps = Math.max(peakBucket.peakTxBps || 0, peakTxBps);
+      if (peakRxBps + peakTxBps > (peakBucket.peakTotalBps || 0)) {
+        peakBucket.peakTotalBps = peakRxBps + peakTxBps;
+        peakBucket.peakAt = peakAt;
       }
     }
-    state.hourly[parts.hourKey] = bucket;
-    state.lastRecordedAt = at;
+    state.lastRecordedAt = Math.max(state.lastRecordedAt || 0, at);
     prune(at);
     save();
     return summary(at, sample.capacity, { rxBps, txBps });
@@ -195,9 +212,9 @@ function createTrafficStatsStore(options = {}) {
         sum(monthRows, 'gapSeconds') === 0 && sum(monthRows, 'resets') === 0),
       today: {
         date: parts.date,
-        rxBytes: sum(todayRows, 'rxBytes'),
-        txBytes: sum(todayRows, 'txBytes'),
-        totalBytes: sum(todayRows, 'rxBytes') + sum(todayRows, 'txBytes'),
+        rxBytes: Math.round(sum(todayRows, 'rxBytes')),
+        txBytes: Math.round(sum(todayRows, 'txBytes')),
+        totalBytes: Math.round(sum(todayRows, 'rxBytes') + sum(todayRows, 'txBytes')),
         samples: sum(todayRows, 'samples'),
         gapSeconds: sum(todayRows, 'gapSeconds'),
         resets: sum(todayRows, 'resets')
@@ -216,9 +233,9 @@ function createTrafficStatsStore(options = {}) {
       } : null,
       month: {
         month: parts.month,
-        rxBytes: sum(monthRows, 'rxBytes'),
-        txBytes: sum(monthRows, 'txBytes'),
-        totalBytes: sum(monthRows, 'rxBytes') + sum(monthRows, 'txBytes'),
+        rxBytes: Math.round(sum(monthRows, 'rxBytes')),
+        txBytes: Math.round(sum(monthRows, 'txBytes')),
+        totalBytes: Math.round(sum(monthRows, 'rxBytes') + sum(monthRows, 'txBytes')),
         samples: sum(monthRows, 'samples'),
         gapSeconds: sum(monthRows, 'gapSeconds'),
         resets: sum(monthRows, 'resets')

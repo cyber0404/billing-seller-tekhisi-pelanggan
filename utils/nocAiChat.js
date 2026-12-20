@@ -253,6 +253,13 @@ function safeName(v, fallback) {
   return name || fallback;
 }
 function trafficText(tr) {
+  if (tr && tr.rateKnown === false && Number(tr.knownSourceCount || 0) > 0) {
+    const rx = numOrNull((Number(tr.partialRxBps) || 0) / 1e6);
+    const tx = numOrNull((Number(tr.partialTxBps) || 0) / 1e6);
+    if (rx !== null && tx !== null) {
+      return `sebagian terbaca download ${rx} Mbps, upload ${tx} Mbps (satu router belum terhitung)`;
+    }
+  }
   if (!tr || tr.rateKnown === false) return 'belum terbaca';
   const rx = numOrNull(tr.rxMbps);
   const tx = numOrNull(tr.txMbps);
@@ -332,15 +339,16 @@ function summarizeNoc(live) {
     acsPending: acs.pending === true,
     acsConfigured: acs.configured !== false,
     acsAvailable: acs.available !== false,
+    acsStale: acs.stale === true,
     ontOnline: numOrNull(acs.online),
     ontTotal: numOrNull(acs.total),
     ontCritical: numOrNull(acs.critical),
     ontRxUnknown: numOrNull(acs.rxUnknown),
     ontWorstRx: Array.isArray(acs.worstRx) && acs.worstRx.length ? numOrNull(acs.worstRx[0].rx) : null,
-    ontWorstRxCount: Array.isArray(acs.worstRx) ? acs.worstRx.length : 0,
+    ontWorstRxCount: numOrNull(acs.worstRxTotal) ?? (Array.isArray(acs.worstRx) ? acs.worstRx.length : 0),
     ontLongestOfflineMinutes: Array.isArray(acs.longestOffline) && acs.longestOffline.length
       ? numOrNull(acs.longestOffline[0].offlineMinutes) : null,
-    ontLongestOfflineCount: Array.isArray(acs.longestOffline) ? acs.longestOffline.length : 0,
+    ontLongestOfflineCount: numOrNull(acs.longestOfflineTotal) ?? (Array.isArray(acs.longestOffline) ? acs.longestOffline.length : 0),
     billingAvailable: billing.available !== false,
     billingActive: numOrNull(billing.active),
     billingSuspended: numOrNull(billing.suspended),
@@ -370,8 +378,8 @@ function combinedText(s) {
 function ontText(s) {
   if (s.acsPending) return 'data modem ONT masih dimuat';
   if (!s.acsConfigured) return 'ACS modem ONT belum dikonfigurasi';
-  if (!s.acsAvailable) return 'ACS modem ONT belum terhubung';
-  return `modem ONT ${fmtNum(s.ontOnline)} online dari total ${fmtNum(s.ontTotal)}, ${fmtNum(s.ontCritical)} redaman kritis <= -27 dBm${s.ontWorstRx !== null ? `, RX terburuk ${s.ontWorstRx} dBm dari ${s.ontWorstRxCount} ONT terburuk yang ditampilkan` : ''}${s.ontLongestOfflineMinutes !== null ? `, offline terlama ${s.ontLongestOfflineMinutes} menit dari ${s.ontLongestOfflineCount} ONT offline terlama yang ditampilkan` : ''}${s.ontRxUnknown ? `, ${s.ontRxUnknown} redaman belum terbaca` : ''}`;
+  if (!s.acsAvailable) return s.ontTotal ? `ACS modem ONT belum terhubung, data terakhir ${fmtNum(s.ontOnline)} online dari total ${fmtNum(s.ontTotal)}` : 'ACS modem ONT belum terhubung';
+  return `modem ONT ${fmtNum(s.ontOnline)} online dari total ${fmtNum(s.ontTotal)}${s.acsStale ? ' (data terakhir, ACS sempat putus)' : ''}, ${fmtNum(s.ontCritical)} redaman kritis <= -27 dBm${s.ontWorstRx !== null ? `, RX terburuk ${s.ontWorstRx} dBm dari ${s.ontWorstRxCount} ONT dengan RX <= -27 dBm` : ''}${s.ontLongestOfflineMinutes !== null ? `, offline terlama ${s.ontLongestOfflineMinutes} menit sejak inform terakhir, dari ${s.ontLongestOfflineCount} ONT offline (inform terakhir lebih dari 15 menit)` : ''}${s.ontRxUnknown ? `, ${s.ontRxUnknown} redaman belum terbaca` : ''}`;
 }
 function pppoeText(s) {
   if (!s.pppoeConfigured) return `PPPoE di ${s.pppoeRouterName} belum terkonfigurasi`;
