@@ -444,6 +444,24 @@ async function main() {
   ok(String(dataDownAcs.warning || '').includes('ACS TR-069 belum terhubung'),
     'peringatan ACS down tampil');
 
+  // Anti putus-nyambung: sesudah ACS sehat, satu fetch gagal tidak
+  // mengosongkan panel; data terakhir tampil berlabel basi.
+  settings = { mikrotik_host: '10.0.0.1', use_builtin_acs: false, genieacs_url: 'http://acs.local:7557' };
+  axiosBehavior = async () => ({ data: [
+    { _id: 'x', _lastInform: new Date().toISOString(),
+      _deviceId: { _SerialNumber: 'SN-X' }, VirtualParameters: { RXPower: { _value: -28 } } }
+  ] });
+  const nocFlap = freshNocService();
+  const acsGood = await nocFlap.getAcsStatsFresh();
+  eq(acsGood.available, true, 'ACS sehat sebelum flap');
+  eq(acsGood.total, 1, 'ACS sehat total ONT');
+  axiosBehavior = async () => { throw new Error('timeout sesaat'); };
+  const acsFlap = await nocFlap.getAcsStatsFresh();
+  eq(acsFlap.available, true, 'satu fetch ACS gagal tidak langsung offline');
+  eq(acsFlap.stale, true, 'data ACS terakhir berlabel basi');
+  eq(acsFlap.total, 1, 'panel ACS tidak kosong saat flap');
+  eq(acsFlap.worstRx.length, 1, 'RX terburuk tetap tampil saat ACS flap');
+
   // Statistik persisten: puncak jam, total bulan GB/TB, celah/reset jujur.
   const { createTrafficStatsStore, formatBytesId } = require('../utils/nocTrafficStats');
   const statsFile = path.join(require('os').tmpdir(), `noc-traffic-${process.pid}.json`);
@@ -465,6 +483,23 @@ async function main() {
   eq(reopened.summary(t0 + 12 * 60_000).month.totalBytes, 1_500_000_000,
     'statistik persisten sesudah store dibuka ulang');
   try { fs.unlinkSync(statsFile); } catch (_) {}
+
+  // Traffic voucher: bridge + port anggota tidak dobel.
+  const bridgeTr = I.hotspotTraffic([
+    { name: 'bridge-hotspot', type: 'bridge', isDynamic: false, rxSpeedBps: 80, txSpeedBps: 320, rateKnown: true },
+    { name: 'ether4', type: 'ether', isDynamic: false, rxSpeedBps: 80, txSpeedBps: 320, rateKnown: true }
+  ], [{ interface: 'bridge-hotspot', disabled: 'false' }, { interface: 'ether4', disabled: 'false' }], 'ether1');
+  eq(bridgeTr.rxBps, 320, 'traffic voucher bridge tidak dobel dengan port anggota');
+  eq(bridgeTr.interface, 'bridge-hotspot', 'traffic voucher memakai bridge hotspot');
+
+  // Total bulan: delta melewati tengah malam WIB akhir bulan dibagi
+  // ke bulan lama dan bulan baru, tidak semua masuk bulan baru.
+  const boundaryStore = createTrafficStatsStore({ filePath: null });
+  const dec31 = Date.UTC(2026, 11, 31, 16, 59, 30); // 23.59.30 WIB
+  boundaryStore.record({ at: dec31, sources: [{ key: '1|ether1', rxBytes: 0, txBytes: 0 }], rxBps: 0, txBps: 0, rateKnown: true });
+  const janStats = boundaryStore.record({ at: dec31 + 60_000, sources: [{ key: '1|ether1', rxBytes: 600_000, txBytes: 0 }], rxBps: 80_000, txBps: 0, rateKnown: true });
+  eq(janStats.month.totalBytes, 300_000, 'total bulan baru hanya separuh delta sesudah tengah malam');
+  eq(boundaryStore.summary(dec31).month.totalBytes, 300_000, 'total bulan lama menerima separuh delta sebelum tengah malam');
 
   // ─── View + route (statis) ───────────────────────────────────────────────
   const view = fs.readFileSync(path.join(root, 'views/admin/mikrotik_display.ejs'), 'utf8');
@@ -493,6 +528,16 @@ async function main() {
   ok(view.includes('RX TERBURUK') && view.includes('OFFLINE TERLAMA'),
     'ticker peringatan merah RX dan offline ada');
   ok(view.includes('nocApiUrl'), 'view memakai endpoint data sesuai route');
+  ok(!view.includes('id="pppoe-bar-fill"') && !view.includes('id="hotspot-bar-fill"'),
+    'panel Network & Clients dobel PPPoE/Voucher dihapus');
+  ok(view.includes('id="right-ont-badge"') && view.includes('Offline Terlama (inform terakhir'),
+    'kolom kanan fokus RX terburuk + offline terlama berdefinisi jelas');
+  ok(view.includes('voiceRecognitionTimer') && view.includes('stopNocVoiceRecognition'),
+    'mic punya watchdog dan klik lagi untuk berhenti');
+  ok(view.includes('AbortController') && view.includes('35000'),
+    'chat AI punya timeout agar tidak macet');
+  ok(view.includes('body.noc-chat-open .ai-voice-hud'),
+    'HUD suara tidak tumpang tindih panel chat');
   ok(adminPortal.includes("router.get('/mikrotik/display', requireAdminSession"),
     'display admin wajib sesi');
   ok(adminPortal.includes("'/api/mikrotik/monitoring-display-data', requireAdmin"),
