@@ -25,42 +25,42 @@ class ValidationError extends AppError {
 }
 
 class UnauthorizedError extends AppError {
-  constructor(message = 'Unauthorized') {
+  constructor(message = 'Tidak diizinkan, silakan masuk lagi') {
     super(message, 401);
     this.name = 'UnauthorizedError';
   }
 }
 
 class ForbiddenError extends AppError {
-  constructor(message = 'Forbidden') {
+  constructor(message = 'Akses ditolak') {
     super(message, 403);
     this.name = 'ForbiddenError';
   }
 }
 
 class NotFoundError extends AppError {
-  constructor(message = 'Resource not found') {
+  constructor(message = 'Data tidak ditemukan') {
     super(message, 404);
     this.name = 'NotFoundError';
   }
 }
 
 class ConflictError extends AppError {
-  constructor(message = 'Resource conflict') {
+  constructor(message = 'Data bentrok, muat ulang lalu coba lagi') {
     super(message, 409);
     this.name = 'ConflictError';
   }
 }
 
 class RateLimitError extends AppError {
-  constructor(message = 'Rate limit exceeded') {
+  constructor(message = 'Terlalu banyak permintaan, coba lagi sebentar') {
     super(message, 429);
     this.name = 'RateLimitError';
   }
 }
 
 class InternalServerError extends AppError {
-  constructor(message = 'Internal server error') {
+  constructor(message = 'Terjadi kesalahan server') {
     super(message, 500);
     this.name = 'InternalServerError';
     this.isOperational = false;
@@ -101,7 +101,7 @@ function errorHandler(err, req, res, next) {
     res.status(statusCode).json({
       success: false,
       error: {
-        message: err.message || 'An error occurred',
+        message: err.message || 'Terjadi kesalahan',
         type: err.name || 'Error',
         statusCode: statusCode,
         ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
@@ -112,14 +112,8 @@ function errorHandler(err, req, res, next) {
     const errorMessage = err.message || 'Terjadi kesalahan. Silakan coba lagi atau hubungi admin.';
     const errorTitle = err.name || 'Error';
 
-    // Set flash message for web pages
-    if (req.session) {
-      req.session._msg = {
-        type: 'error',
-        text: errorMessage
-      };
-    }
-
+    // Halaman error dirender langsung di sini; jangan tulis flash _msg,
+    // kalau tidak banner error yang sama terbawa ke halaman berikutnya.
     // Redirect or render error page
     if (req.accepts('html') && !req.xhr) {
       // Render error page
@@ -146,21 +140,16 @@ function notFoundHandler(req, res, next) {
     res.status(404).json({
       success: false,
       error: {
-        message: 'Resource not found',
+        message: 'Halaman tidak ditemukan',
         type: 'NotFoundError',
         statusCode: 404,
         path: req.path
       }
     });
   } else {
-    if (req.session) {
-      req.session._msg = {
-        type: 'error',
-        text: 'Halaman tidak ditemukan'
-      };
-    }
+    // Tanpa flash _msg: banner 404 tidak boleh terbawa ke halaman berikutnya.
     res.status(404).render('error', {
-      title: '404 - Not Found',
+      title: '404 - Halaman Tidak Ditemukan',
       error: 'Halaman yang Anda cari tidak ditemukan',
       statusCode: 404
     });
