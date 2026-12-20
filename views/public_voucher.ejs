@@ -316,7 +316,7 @@
               </div>
             </div>
             <div class="mt-2">
-              <div class="muted small">Paket: <span class="text-white"><%= order.profile_name %></span> • Durasi: <span class="text-white"><%= order.validity || '-' %></span> • Harga: <span class="text-white">Rp <%= Number(order.price || 0).toLocaleString('id-ID') %></span></div>
+              <div class="muted small">Paket: <span class="text-white"><%= order.profile_name %></span> • Durasi: <span class="text-white"><%= order.validity_label || order.validity || '-' %></span> • Harga: <span class="text-white">Rp <%= Number(order.price || 0).toLocaleString('id-ID') %></span></div>
               <% if (String(order.status) === 'fulfilled' && order.voucher_code) { %>
                 <div class="alert alert-success mt-3 mb-0">
                   <div class="fw-bold mb-1"><i class="bi bi-ticket-perforated me-2"></i>Voucher Siap</div>
@@ -399,7 +399,7 @@
                         <span class="voucher-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></span>
                       </div>
                       <p class="voucher-meta">
-                        <i class="bi bi-hourglass-split me-1"></i><%= p.validity %>
+                        <i class="bi bi-hourglass-split me-1"></i><%= p.validity_label || p.validity %>
                       </p>
                     </label>
                   <% }) %>
