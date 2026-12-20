@@ -37,6 +37,7 @@
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       line-height: 1.7;
       min-height: 100vh;
+      min-height: 100dvh;
       padding-bottom: 80px;
       -webkit-tap-highlight-color: transparent;
     }
@@ -81,8 +82,16 @@
     }
 
     .contact-item:hover {
-      transform: translateX(10px);
       border-color: rgba(99, 102, 241, 0.7);
+    }
+    @media (min-width: 769px) {
+      .contact-item:hover { transform: translateX(6px); }
+    }
+    .contact-icon { flex: 0 0 auto; }
+    .contact-info { min-width: 0; overflow-wrap: anywhere; }
+    @media (max-width: 480px) {
+      .contact-item { padding: 18px; gap: 14px; }
+      .contact-icon { width: 48px; height: 48px; }
     }
 
     .contact-icon {
@@ -143,11 +152,20 @@
       transform: translateY(-2px);
     }
 
+
+    .hero-logo { width: 72px; height: 72px; object-fit: contain; display: block; margin: 0 auto 14px; }
+    code { color: #7dd3fc; overflow-wrap: anywhere; }
+    .content-card { overflow-wrap: break-word; }
+    .btn-back { min-height: 48px; display: inline-flex; align-items: center; }
+    .footer .credit { font-style: italic; font-size: 12px; }
     @media (max-width: 768px) {
       .content-card {
-        padding: 30px;
-        margin: 0 15px 30px;
+        padding: 24px 18px;
+        margin: 0 0 30px;
+        border-radius: 18px;
       }
+      .hero-section { padding: 40px 0 56px; }
+      h1.display-5 { font-size: 2rem; }
     }
   </style>
 </head>
@@ -155,6 +173,7 @@
 <body>
   <div class="hero-section text-center">
     <div class="container">
+      <img class="hero-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
       <h1 class="display-5"><%= t('customer.pages.contact.title', 'Hubungi Kami') %></h1>
       <p class="lead opacity-75"><%= t('customer.pages.contact.subtitle', 'Kami siap membantu setiap kendala internet Anda.') %></p>
     </div>
@@ -234,6 +253,7 @@
   <div class="footer">
     &copy; <%= new Date().getFullYear() %>
       <%= company %> • <%= t('customer.pages.contact.footer_tagline', 'Kepuasan Pelanggan adalah Kebanggaan Kami') %>
+    <br><span class="credit">Created by Cyber 004</span>
   </div>
   <script>
     if ('serviceWorker' in navigator) {

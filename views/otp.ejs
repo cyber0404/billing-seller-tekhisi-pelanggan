@@ -2,13 +2,13 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#667eea;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= t('customer.otp_title', 'Verifikasi OTP') %> | Portal ISP</title>
+  <title><%= t('customer.otp_title', 'Verifikasi OTP') %> | Gobes Net</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
@@ -19,18 +19,22 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <style>
     body {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      background: radial-gradient(900px 500px at 15% 0%, rgba(99,102,241,.22) 0%, rgba(15,23,42,0) 60%), #0f172a;
+      color: #e2e8f0;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
     .otp-container {
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 20px;
     }
     .otp-card {
-      background: rgba(255, 255, 255, 0.95);
+      background: rgba(30, 41, 59, 0.92);
+      border: 1px solid #334155;
+      color: #e2e8f0;
       backdrop-filter: blur(10px);
       border: none;
       border-radius: 20px;
@@ -40,7 +44,8 @@
       width: 100%;
     }
     .otp-header {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      background: linear-gradient(135deg, rgba(99,102,241,.28) 0%, rgba(59,130,246,.2) 100%);
+      border-bottom: 1px solid rgba(148,163,184,.18);
       color: white;
       padding: 30px 20px;
       text-align: center;
@@ -56,8 +61,8 @@
       margin: 0 auto 15px;
     }
     .logo-container img {
-      width: 50px;
-      height: 50px;
+      width: 72px;
+      height: 72px;
       object-fit: contain;
     }
     .form-container {
@@ -67,7 +72,9 @@
       margin-bottom: 20px;
     }
     .form-control {
-      border: 2px solid #e9ecef;
+      background: rgba(15,23,42,.6);
+      color: #e2e8f0;
+      border: 2px solid #334155;
       border-radius: 12px;
       padding: 15px 20px;
       font-size: 16px;
@@ -77,11 +84,14 @@
       font-weight: 600;
     }
     .form-control:focus {
-      border-color: #667eea;
-      box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+      border-color: #6366f1;
+      background: rgba(15,23,42,.8);
+      color: #e2e8f0;
+      box-shadow: 0 0 0 0.2rem rgba(99, 102, 241, 0.25);
     }
     .btn-verify {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      color: #fff;
       border: none;
       border-radius: 12px;
       padding: 15px;
@@ -91,29 +101,31 @@
     }
     .btn-verify:hover {
       transform: translateY(-2px);
-      box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+      box-shadow: 0 10px 20px rgba(99, 102, 241, 0.3);
+      color: #fff;
     }
+    .form-floating > label { color: #b6c4d6; }
     .alert {
       border-radius: 12px;
       border: none;
       padding: 12px 16px;
     }
     .alert-danger {
-      background: rgba(220, 53, 69, 0.1);
-      color: #dc3545;
-      border-left: 4px solid #dc3545;
+      background: rgba(239, 68, 68, 0.14);
+      color: #fecaca;
+      border-left: 4px solid #f87171;
     }
     .footer-text {
-      color: #6c757d;
+      color: #b6c4d6;
       font-size: 12px;
       margin-top: 20px;
     }
     .otp-info {
-      background: rgba(102, 126, 234, 0.1);
+      background: rgba(99, 102, 241, 0.13);
       border-radius: 12px;
       padding: 15px;
       margin-bottom: 20px;
-      border-left: 4px solid #667eea;
+      border-left: 4px solid #6366f1;
     }
     @media (max-width: 576px) {
       .otp-container {
@@ -133,9 +145,9 @@
     <div class="otp-card">
       <div class="otp-header">
         <div class="logo-container">
-          <img src="/img/logo.png?v=gn20261220" alt="Logo">
+          <img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
         </div>
-        <h4 class="mb-1 fw-bold">Verifikasi OTP</h4>
+        <h1 class="mb-1 fw-bold" style="font-size:1.5rem">Verifikasi OTP</h1>
         <p class="mb-0 opacity-75">Masukkan kode OTP dari WhatsApp</p>
       </div>
       <div class="form-container">
@@ -151,7 +163,7 @@
         <form method="POST" action="/customer/otp">
           <input type="hidden" name="phone" value="<%= phone %>">
           <div class="form-floating">
-            <input type="text" class="form-control" id="otp" name="otp" placeholder="Kode OTP" required pattern="[0-9]{<%= otp_length %>}" maxlength="<%= otp_length %>" autofocus>
+            <input type="text" class="form-control" id="otp" name="otp" placeholder="Kode OTP" required pattern="[0-9]{<%= otp_length %>}" maxlength="<%= otp_length %>" inputmode="numeric" autocomplete="one-time-code" autofocus>
             <label for="otp">
               <i class="bi bi-shield-lock me-2"></i>Kode OTP (<%= otp_length %> digit)
             </label>
@@ -161,7 +173,7 @@
           </button>
         </form>
         <div class="text-center footer-text">
-          &copy; <%= new Date().getFullYear() %> GOBESNET
+          &copy; <%= new Date().getFullYear() %> Gobes Net &middot; <span style="font-style:italic">Created by Cyber 004</span>
         </div>
       </div>
     </div>

@@ -36,6 +36,7 @@
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       line-height: 1.7;
       min-height: 100vh;
+      min-height: 100dvh;
       padding-bottom: 80px;
       -webkit-tap-highlight-color: transparent;
     }
@@ -66,7 +67,7 @@
 
     h4 {
       margin-top: 30px;
-      color: var(--primary);
+      color: #818cf8;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -107,11 +108,20 @@
       transform: translateY(-2px);
     }
 
+
+    .hero-logo { width: 72px; height: 72px; object-fit: contain; display: block; margin: 0 auto 14px; }
+    code { color: #7dd3fc; overflow-wrap: anywhere; }
+    .content-card { overflow-wrap: break-word; }
+    .btn-back { min-height: 48px; display: inline-flex; align-items: center; }
+    .footer .credit { font-style: italic; font-size: 12px; }
     @media (max-width: 768px) {
       .content-card {
-        padding: 30px;
-        margin: 0 15px 30px;
+        padding: 24px 18px;
+        margin: 0 0 30px;
+        border-radius: 18px;
       }
+      .hero-section { padding: 40px 0 56px; }
+      h1.display-5 { font-size: 2rem; }
     }
   </style>
 </head>
@@ -119,6 +129,7 @@
 <body>
   <div class="hero-section text-center">
     <div class="container">
+      <img class="hero-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
       <h1 class="display-5"><%= t('customer.pages.tos.title', 'Syarat & Ketentuan') %></h1>
       <p class="lead opacity-75"><%= t('customer.pages.tos.subtitle', 'Harap baca dengan teliti sebelum menggunakan layanan kami.') %></p>
     </div>
@@ -130,7 +141,7 @@
 
       <h4><i class="bi bi-broadcast"></i> 1. <%= t('customer.pages.tos.s1_title', 'Layanan') %></h4>
       <p>
-        <%= t('customer.pages.tos.s1_body', 'Kami menyediakan layanan akses internet (RTRWNet/ISP) kepada pelanggan sesuai dengan paket yang dipilih. Kualitas layanan dapat dipengaruhi oleh faktor teknis, lokasi geografis, dan kondisi cuaca yang ekstrem.') %>
+        <%= t('customer.pages.tos.s1_body', 'Kami menyediakan layanan akses internet (ISP) kepada pelanggan sesuai dengan paket yang dipilih. Kualitas layanan dapat dipengaruhi oleh faktor teknis, lokasi geografis, dan kondisi cuaca yang ekstrem.') %>
       </p>
 
       <h4><i class="bi bi-wallet2"></i> 2. <%= t('customer.pages.tos.s2_title', 'Pembayaran & Tagihan') %></h4>
@@ -162,6 +173,7 @@
   <div class="footer">
     &copy; <%= new Date().getFullYear() %>
       <%= company %> • <%= t('customer.pages.tos.footer_tagline', 'Semua Hak Dilindungi') %>
+    <br><span class="credit">Created by Cyber 004</span>
   </div>
   <script>
     if ('serviceWorker' in navigator) {

@@ -8,7 +8,9 @@
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof title !== 'undefined' ? title : 'Terjadi Kesalahan' %></title>
+  <title><%= typeof title !== 'undefined' ? title : 'Terjadi Kesalahan' %> | Gobes Net</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <style>
@@ -17,6 +19,7 @@
       color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -75,16 +78,23 @@
       background: rgba(148, 163, 184, 0.25);
       color: #ffffff;
     }
+    .error-logo { width: 72px; height: 72px; object-fit: contain; display: block; margin: 0 auto 16px; }
+    .error-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+    .error-actions .btn-custom { min-height: 48px; }
+    .error-credit { margin-top: 22px; color: #94a3b8; font-size: 13px; }
+    .error-credit .credit { font-style: italic; font-size: 12px; }
+    @media (max-width: 480px) { .error-card { padding: 28px 18px; } .error-code { font-size: 56px; } }
   </style>
 </head>
 <body>
   <div class="error-card">
+    <img class="error-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
     <div class="error-code"><%= typeof statusCode !== 'undefined' ? statusCode : '500' %></div>
-    <h4 class="mb-3"><%= typeof title !== 'undefined' ? title : 'Terjadi Kesalahan' %></h4>
+    <h1 class="mb-3" style="font-size:1.4rem"><%= typeof title !== 'undefined' ? title : 'Terjadi Kesalahan' %></h1>
     <p class="error-desc">
       <%= typeof error !== 'undefined' ? error : 'Maaf, terjadi kesalahan saat memproses permintaan Anda.' %>
     </p>
-    <div class="d-flex justify-content-center gap-2">
+    <div class="error-actions">
       <button onclick="history.back()" class="btn btn-custom btn-back">
         <i class="bi bi-arrow-left"></i> Kembali
       </button>
@@ -92,6 +102,7 @@
         <i class="bi bi-house-door"></i> Halaman Utama
       </a>
     </div>
+    <div class="error-credit">Gobes Net &middot; <span class="credit">Created by Cyber 004</span></div>
   </div>
 </body>
 </html>

@@ -519,7 +519,7 @@
               <% } %>
               <span class="pkg-speed"><i class="bi bi-speedometer2"></i>
                 <% if (Number(p.speed_down||0) > 0) { %><%= (Number(p.speed_down||0) >= 1000) ? String(Number(p.speed_down||0)/1000).replace(/\.0$/, '') + ' Mbps' : Number(p.speed_down||0) + ' Kbps' %>
-                <% } else { %>Speed High-Speed<% } %>
+                <% } else { %>Kecepatan Tinggi<% } %>
               </span>
               <h3 class="pkg-name"><%= p.name %></h3>
               <div class="pkg-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></div>

@@ -8,7 +8,9 @@
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Voucher Hotspot | <%= settings.company_header || 'Portal ISP' %></title>
+  <title>Voucher Hotspot | <%= settings.company_header || 'Gobes Net' %></title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
@@ -21,14 +23,32 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
-    .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
+    .wrap{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:18px}
     .cardx{background: rgba(30, 41, 59, 0.92);backdrop-filter: blur(10px);border: 1px solid #334155;border-radius: 20px;box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);overflow:hidden;max-width: 720px;width:100%}
     .head{background: linear-gradient(135deg, rgba(99, 102, 241, 0.28) 0%, rgba(59, 130, 246, 0.2) 100%);padding:22px 20px;border-bottom:1px solid rgba(148,163,184,.18)}
     .body{padding:22px 20px}
     .form-control,.form-select{background: rgba(15, 23, 42, 0.6);border: 1px solid #334155;color:#e2e8f0;border-radius: 12px}
     .form-control::placeholder{color:#cbd5e1;opacity:1}
     .form-control:focus,.form-select:focus{background: rgba(15, 23, 42, 0.75);border-color: rgba(99, 102, 241, 0.85);box-shadow: 0 0 0 0.2rem rgba(99, 102, 241, 0.25);color:#e2e8f0}
-    .muted{color: rgba(148, 163, 184, 0.9)}
+    .muted{color: rgba(148, 163, 184, 0.95)}
+    /* Alert gelap selaras tema (bawaan Bootstrap pastel terang menyilaukan di navy) */
+    .alert{border-radius:14px;border:1px solid rgba(148,163,184,.25);color:#e2e8f0;overflow-wrap:anywhere}
+    .alert-danger{background:rgba(239,68,68,.14);border-color:rgba(248,113,113,.4);color:#fecaca}
+    .alert-success{background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.4);color:#a7f3d0}
+    .alert-warning{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.4);color:#fde68a}
+    .alert-info{background:rgba(56,189,248,.13);border-color:rgba(56,189,248,.4);color:#bae6fd}
+    .alert .muted{color:inherit;opacity:.92}
+    .btnx,.btn{min-height:44px}
+    .form-control,.form-select{min-height:48px;font-size:16px}
+    .form-check{display:flex;align-items:center;gap:10px;padding-left:0}
+    .form-check-input{width:22px;height:22px;flex:0 0 auto;margin:0;accent-color:#6366f1}
+    .form-check-label{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+    .head-logo{width:46px;height:46px;object-fit:contain;flex:0 0 auto}
+    .pub-foot{color:rgba(148,163,184,.95);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
+    .pub-foot a{color:#a5b4fc;font-weight:600;text-decoration:none}
+    .pub-foot .credit{font-style:italic;font-size:12px}
+    @media (max-width:576px){.head{padding:18px 16px}}
+
     .btnx{border-radius:12px;font-weight:700}
     .btn-primary{background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);border:none}
     a{color:#a5b4fc}
@@ -39,6 +59,10 @@
     .voucher-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
     @media (max-width: 576px){.voucher-grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}}
     .voucher-radio{position:absolute;opacity:0;pointer-events:none}
+    .voucher-radio:focus-visible + .voucher-card{outline:3px solid #f5b84c;outline-offset:2px}
+    .voucher-title{flex-wrap:wrap}
+    .voucher-title>span:first-child{overflow-wrap:anywhere;min-width:0}
+    .voucher-price{white-space:nowrap}
     .voucher-card{border:1px solid rgba(148,163,184,.18);background: rgba(15, 23, 42, 0.28);border-radius:14px;padding:12px 12px;cursor:pointer;transition: all .18s ease}
     .voucher-card:hover{transform: translateY(-1px);border-color: rgba(99, 102, 241, 0.6);box-shadow: 0 14px 28px rgba(0, 0, 0, 0.25)}
     .voucher-radio:checked + .voucher-card{border-color: rgba(99, 102, 241, 0.95);box-shadow: 0 18px 34px rgba(99, 102, 241, 0.14)}
@@ -50,6 +74,7 @@
     @media (max-width: 576px){.payment-methods-grid{grid-template-columns:repeat(2,1fr);gap:10px}}
     
     .pm-radio{position:absolute;opacity:0;pointer-events:none}
+    .pm-radio:focus-visible + .pay-method-item{outline:3px solid #f5b84c;outline-offset:2px}
     .pay-method-item{
       display:flex;
       align-items:center;
@@ -165,7 +190,7 @@
       word-break:break-word;
     }
     .p-sub{
-      font-size:10px;
+      font-size:11px;
       color: rgba(148, 163, 184, 0.95);
       display:flex;
       flex-wrap:wrap;
@@ -181,7 +206,7 @@
       border:1px solid rgba(99, 102, 241, 0.3);
       background: rgba(99, 102, 241, 0.12);
       color: rgba(226, 232, 240, 0.95);
-      font-size:9px;
+      font-size:11px;
       font-weight:700;
       line-height:1.2;
       white-space:nowrap;
@@ -202,8 +227,8 @@
       .pay-method-item{padding:12px 10px;gap:10px}
       .p-icon{width:42px;height:42px;font-size:20px;margin-bottom:6px}
       .p-name{font-size:12px}
-      .p-sub{font-size:9px}
-      .p-chip{padding:2px 6px;font-size:8px}
+      .p-sub{font-size:11px}
+      .p-chip{padding:2px 6px;font-size:10px}
     }
 
     /* Mode Embedded / Pop-up di Loginpage */
@@ -244,9 +269,12 @@
     <div class="cardx">
       <div class="head">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div>
-            <div class="fw-bold" style="font-size:18px">Voucher Hotspot</div>
-            <div class="muted small"><%= settings.company_header || 'Portal ISP' %></div>
+          <div class="d-flex align-items-center gap-3" style="min-width:0">
+            <img class="head-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="46" height="46">
+            <div style="min-width:0">
+            <h1 class="fw-bold mb-0" style="font-size:18px">Voucher Hotspot</h1>
+            <div class="muted small"><%= settings.company_header || 'Gobes Net' %></div>
+            </div>
           </div>
           <a class="btn btn-outline-light btn-sm btnx" href="/customer/login">
             <i class="bi bi-box-arrow-in-right me-1"></i> Login
@@ -292,8 +320,8 @@
               <% if (String(order.status) === 'fulfilled' && order.voucher_code) { %>
                 <div class="alert alert-success mt-3 mb-0">
                   <div class="fw-bold mb-1"><i class="bi bi-ticket-perforated me-2"></i>Voucher Siap</div>
-                  <div>User: <b><%= order.voucher_code %></b></div>
-                  <div>Pass: <b><%= order.voucher_password %></b></div>
+                  <div style="overflow-wrap:anywhere">User: <b><%= order.voucher_code %></b></div>
+                  <div style="overflow-wrap:anywhere">Pass: <b><%= order.voucher_password %></b></div>
                   <button class="btn btn-success btnx w-100 mt-2 py-2 fw-bold" type="button" onclick="triggerAutoLogin()">
                     <i class="bi bi-lightning-charge-fill me-1"></i> Hubungkan WiFi Sekarang (Auto-Login)
                   </button>
@@ -351,9 +379,9 @@
         <form method="POST" action="/customer/public/voucher/create-payment" class="d-grid gap-2">
           <div class="row g-2">
             <div class="col-12 col-lg-7">
-              <label class="muted small mb-1">Paket Voucher</label>
+              <div class="muted small mb-1 fw-bold">Paket Voucher</div>
               <% if (!profiles || profiles.length === 0) { %>
-                <div class="muted small mt-1">Belum ada profile voucher (metadata Mikhmon) di MikroTik.</div>
+                <div class="alert alert-warning mt-1 mb-0">Paket voucher belum tersedia saat ini. Silakan coba lagi nanti atau hubungi CS resmi.</div>
               <% } else { %>
                 <div class="voucher-grid mt-1">
                   <% (profiles || []).forEach((p, idx) => { %>
@@ -380,7 +408,7 @@
             </div>
 
             <div class="col-12 col-lg-5">
-              <label class="muted small mb-1">Metode Pembayaran</label>
+              <div class="muted small mb-1 fw-bold">Metode Pembayaran</div>
               <% 
                 const hasStaticQris = (String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim()) && (settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && settings.qris_static_enabled !== 0 && settings.qris_static_enabled !== '0');
                 const isQrisStatic = (typeof gateway !== 'undefined' && gateway === 'qris_static') || (!gateway && hasStaticQris);
@@ -490,7 +518,7 @@
                         <span class="p-name"><%= name %></span>
                         <% if (ch.total_fee && (ch.total_fee.flat || ch.total_fee.percent)) { %>
                           <span class="p-sub">
-                            <span class="p-chip">Fee: <% if (ch.total_fee.percent) { %><%= ch.total_fee.percent %>%<% } %><% if (ch.total_fee.flat) { %><%= ch.total_fee.percent ? ' + ' : '' %>Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %><% } %></span>
+                            <span class="p-chip">Biaya: <% if (ch.total_fee.percent) { %><%= ch.total_fee.percent %>%<% } %><% if (ch.total_fee.flat) { %><%= ch.total_fee.percent ? ' + ' : '' %>Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %><% } %></span>
                           </span>
                         <% } %>
                       </div>
@@ -502,9 +530,9 @@
           </div>
 
           <div>
-            <label class="muted small mb-1">Nomor WhatsApp Pembeli</label>
-            <input class="form-control" name="buyer_phone" placeholder="Contoh: 08xxxxxxxxxx" required>
-            <div class="muted small mt-1">Kode voucher akan dikirim ke nomor ini.</div>
+            <label class="muted small mb-1 fw-bold" for="buyerPhone">Nomor WhatsApp Pembeli</label>
+            <input class="form-control" id="buyerPhone" type="tel" name="buyer_phone" placeholder="Contoh: 08xxxxxxxxxx" required inputmode="tel" autocomplete="tel" aria-describedby="buyerPhoneHelp">
+            <div class="muted small mt-1" id="buyerPhoneHelp">Kode voucher akan dikirim ke nomor ini.</div>
           </div>
 
           <div class="form-check mt-1">
@@ -520,8 +548,10 @@
           </button>
         </form>
 
-        <div class="muted small mt-4">
-          &copy; <%= new Date().getFullYear() %> <%= settings.company_header || '' %>
+        <div class="pub-foot">
+          &copy; <%= new Date().getFullYear() %> <%= settings.company_header || 'Gobes Net' %>
+          <br><a href="/customer/about">Tentang Kami</a> &middot; <a href="/customer/contact">Kontak</a> &middot; <a href="/customer/privacy">Kebijakan Privasi</a> &middot; <a href="/customer/tos">Syarat &amp; Ketentuan</a>
+          <br><span class="credit">Created by Cyber 004</span>
         </div>
       </div>
     </div>

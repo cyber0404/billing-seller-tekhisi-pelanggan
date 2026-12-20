@@ -7,7 +7,9 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0b132b">
   <title>Layanan Terisolir | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <style>
@@ -30,6 +32,7 @@
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
+      min-height: 100dvh;
       padding: 16px;
       display: flex;
       flex-direction: column;
@@ -144,7 +147,11 @@
       font-weight: 700;
       color: #ffffff;
       text-align: right;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      margin-left: 16px;
     }
+    .cust-row .label { flex: 0 0 auto; }
 
     /* Invoice List Cards */
     .section-title {
@@ -432,7 +439,7 @@
     .footer-note {
       text-align: center;
       font-size: 11.5px;
-      color: #64748b;
+      color: #a8b8cc;
       margin-top: 24px;
       line-height: 1.5;
     }
@@ -444,11 +451,7 @@
 
     <!-- BRAND HEADER -->
     <div class="brand-header">
-      <% if (settings.company_logo) { %>
-        <img src="<%= settings.company_logo %>" class="brand-logo" alt="Logo">
-      <% } else { %>
-        <i class="bi bi-wifi" style="font-size: 28px; color: #38bdf8;"></i>
-      <% } %>
+      <img src="<%= settings.company_logo || '/img/logo-gn.png?v=gn20261220' %>" class="brand-logo" alt="Logo Gobes.Net" width="38" height="38" onerror="this.onerror=null;this.src='/img/logo-gn.png?v=gn20261220'">
       <div class="brand-title"><%= company %></div>
     </div>
 
@@ -541,7 +544,7 @@
 
         <!-- WhatsApp CS -->
         <% if (adminPhone) { %>
-          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20layanan%20saya%20terisolir%20(Nama:%20<%= encodeURIComponent(customer.name) %>).%20Mohon%20bantuannya." class="btn btn-wa" target="_blank">
+          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20layanan%20saya%20terisolir%20(Nama:%20<%= encodeURIComponent(customer.name) %>).%20Mohon%20bantuannya." class="btn btn-wa" target="_blank" rel="noopener">
             <i class="bi bi-whatsapp"></i> Hubungi Admin via WhatsApp
           </a>
         <% } %>
@@ -557,9 +560,9 @@
 
         <!-- Form Pencarian Cepat -->
         <div class="search-box">
-          <div class="search-title">Cari Tagihan Anda:</div>
+          <label class="search-title" for="isolatedQuery" style="display:block">Cari Tagihan Anda:</label>
           <form method="GET" action="/isolated" class="search-form">
-            <input type="text" name="q" class="search-input" value="<%= searchQuery || '' %>" placeholder="No. WA / ID / Username..." required autofocus />
+            <input type="text" id="isolatedQuery" name="q" class="search-input" value="<%= searchQuery || '' %>" placeholder="No. WA / ID / Username..." required autofocus autocomplete="off" autocapitalize="none" spellcheck="false" />
             <button type="submit" class="btn search-btn">
               <i class="bi bi-search"></i> Cek
             </button>
@@ -578,7 +581,7 @@
         </div>
 
         <% if (adminPhone) { %>
-          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan." class="btn btn-wa" target="_blank">
+          <a href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan." class="btn btn-wa" target="_blank" rel="noopener">
             <i class="bi bi-whatsapp"></i> Hubungi Customer Service
           </a>
         <% } %>
@@ -586,8 +589,9 @@
     <% } %>
 
     <div class="footer-note">
-      Sistem Billing & Radius Network <%= company %><br>
+      Portal Pelanggan <%= company %><br>
       Akses otomatis pulih seketika setelah pembayaran terkonfirmasi.
+      <br><span style="font-style:italic">Created by Cyber 004</span>
     </div>
 
   </div>
@@ -643,7 +647,7 @@
 
         <!-- Checkout Url Button (Jika ada) -->
         <div id="qrisExternalCheckout" style="margin-top: 10px; display: none;">
-          <a id="qrisCheckoutLink" href="#" target="_blank" class="btn btn-secondary" style="background: rgba(2, 132, 199, 0.2); border-color: #0284c7; color: #38bdf8;">
+          <a id="qrisCheckoutLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary" style="background: rgba(2, 132, 199, 0.2); border-color: #0284c7; color: #38bdf8;">
             <i class="bi bi-box-arrow-up-right"></i> Buka Halaman Gateway
           </a>
         </div>
