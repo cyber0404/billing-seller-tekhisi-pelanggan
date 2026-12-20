@@ -152,7 +152,11 @@ class MorningBriefingService {
     try {
       const oltSvc = require('./oltService');
       const all = await Promise.race([oltSvc.getAllOltsStats(true), new Promise(r=>setTimeout(()=>r(null),8000))]);
-      if (all && all[0]) { const o=all[0]; const pon={}; (o.onus||[]).forEach(u=>{const k=u.pon_port||u.port||'?'; pon[k]=(pon[k]||0)+(u.status==='online'||u.online?1:0)}); metrics.olt={total:o.onus_total,online:o.onus_online,offline:o.onus_offline,weak:o.onus_weak,pon}; }
+      // getAllOltsStats mengembalikan OBJEK agregat (bukan array): dulu
+      // all[0] selalu undefined sehingga baris ONU OLT tidak pernah tampil
+      // di briefing dan selisih ACS vs OLT tidak bisa dijelaskan.
+      const o = Array.isArray(all) ? all[0] : all;
+      if (o && Number(o.onus_total) > 0) { const pon={}; (o.onus||[]).forEach(u=>{const k=u.pon_port||u.port||'?'; pon[k]=(pon[k]||0)+(u.status==='online'||u.online?1:0)}); metrics.olt={total:o.onus_total,online:o.onus_online,offline:o.onus_offline,weak:o.onus_weak,pon}; }
     } catch (_) {}
     try {
       const os = require('os'); const fs = require('fs');

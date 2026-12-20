@@ -167,7 +167,7 @@ function handleAuthMessage(msg, rinfo) {
   } else if (reqPacket.parsedAttrs.password !== undefined) {
     const inputPassword = reqPacket.parsedAttrs.password;
     if (inputPassword !== user.secret) {
-      logger.warn(`[RADIUS Auth] Reject '${username}' - Password PAP salah (input: '${inputPassword}', expected: '${user.secret}')`);
+      logger.warn(`[RADIUS Auth] Reject '${username}' - Password PAP salah`); // nilai password tidak dicatat di log
       sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo);
       return;
     }

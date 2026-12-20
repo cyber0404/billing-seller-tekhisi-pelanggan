@@ -632,14 +632,21 @@ async function suspendCustomer(id) {
           }
           const loginLink = `${baseUrl}/customer/login`;
 
+          const nominalStr = summary.totalAmountStr || totalTagihan.toLocaleString('id-ID');
           let formattedMsg = template
             .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
             .replace(/{{paket}}/gi, customer.package_name || '-')
-            .replace(/{{tagihan}}/gi, summary.totalAmountStr || totalTagihan.toLocaleString('id-ID'))
+            .replace(/{{tagihan}}/gi, nominalStr)
+            // {{qris_nominal}}/{{qris_qr}} terisi di template isolir:
+            // nominal = total tunggakan; QR diarahkan jujur ke portal
+            // (jalur teks ini tidak melampirkan gambar QRIS).
+            .replace(/{{qris_nominal}}/gi, nominalStr)
+            .replace(/{{qris_qr}}/gi, `QRIS tersedia di portal pelanggan: ${loginLink}`)
             .replace(/{{rincian_detail}}/gi, summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '')
             .replace(/{{rincian}}/gi, displayPeriode || '-')
             .replace(/{{periode}}/gi, displayPeriode || '-')
-            .replace(/{{link}}/gi, loginLink);
+            .replace(/{{link}}/gi, loginLink)
+            .replace(/\{([^{}]+)\}/g, (_, choices) => choices.split('|')[0]);
 
           if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
             const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;

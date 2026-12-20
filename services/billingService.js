@@ -510,10 +510,26 @@ function getInvoiceSummary(month, year) {
   const hasMonth = Number(month) >= 1 && Number(month) <= 12;
   const where = hasMonth ? 'period_month=? AND period_year=?' : 'period_year=?';
   const args = hasMonth ? [Number(month), Number(year)] : [Number(year)];
-  const total  = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where}`).get(...args);
-  const paid   = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where} AND status='paid'`).get(...args);
-  const unpaid = db.prepare(`SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE ${where} AND status='unpaid'`).get(...args);
-  return { total, paid, unpaid };
+  const row = db.prepare(`SELECT COUNT(*) as total_count, COALESCE(SUM(amount),0) as total_amount,
+      SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
+      COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END),0) as paid_amount,
+      SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
+      COALESCE(SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END),0) as unpaid_amount,
+      SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
+      COALESCE(SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END),0) as other_amount
+    FROM invoices WHERE ${where}`).get(...args) || {};
+  const total = { count: Number(row.total_count || 0), total: Number(row.total_amount || 0) };
+  const paid = { count: Number(row.paid_count || 0), total: Number(row.paid_amount || 0) };
+  const unpaid = { count: Number(row.unpaid_count || 0), total: Number(row.unpaid_amount || 0) };
+  // Status selain paid/unpaid (bila ada) tidak boleh hilang dari
+  // rekonsiliasi: total = paid + unpaid + other, nominal & jumlah.
+  const other = { count: Number(row.other_count || 0), total: Number(row.other_amount || 0) };
+  // Persen SATU definisi di dashboard/laporan/tagihan: nominal dan
+  // jumlah dipisah, 1 desimal (bukan 54,4% di satu menu, 54% di menu lain).
+  const pct1 = (a, b) => b > 0 ? Math.round(a / b * 1000) / 10 : 0;
+  return { total, paid, unpaid, other,
+    collectionPercent: pct1(paid.total, total.total),
+    collectionCountPercent: pct1(paid.count, total.count) };
 }
 
 function getMonthlyRevenue(year) {
@@ -559,7 +575,9 @@ function getDashboardStats() {
     periodOtherCount: Number(period?.other_count || 0),
     // Rekonsiliasi: lunas + belum bayar + status lain = total periode.
     periodReconciled: periodPaid + periodUnpaid + periodOther === periodTotal,
-    collectionPercent: periodTotal > 0 ? Math.min(100, Math.round(periodPaid / periodTotal * 1000) / 10) : 0,
+    collectionPercent: periodTotal > 0 ? Math.round(periodPaid / periodTotal * 1000) / 10 : 0,
+    collectionCountPercent: Number(period?.count || 0) > 0
+      ? Math.round(Number(period?.paid_count || 0) / Number(period.count) * 1000) / 10 : 0,
   };
 }
 
@@ -571,12 +589,13 @@ function getRecentPayments(limit = 8) {
   `).all(limit);
 }
 
+// Piutang tertinggi = nominal terbesar (bukan jumlah tagihan terbanyak).
 function getTopUnpaid(limit = 5) {
   return db.prepare(`
     SELECT c.name, c.phone, COUNT(*) as unpaid_count, SUM(i.amount) as total_unpaid
     FROM invoices i JOIN customers c ON i.customer_id = c.id
     WHERE i.status='unpaid'
-    GROUP BY c.id ORDER BY unpaid_count DESC LIMIT ?
+    GROUP BY c.id ORDER BY total_unpaid DESC, unpaid_count DESC, c.name ASC LIMIT ?
   `).all(limit);
 }
 

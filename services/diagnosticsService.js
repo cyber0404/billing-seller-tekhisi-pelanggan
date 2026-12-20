@@ -20,17 +20,20 @@ const path = require('path');
  * menurunkan status menjadi warning.
  */
 async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
-  if (builtinEnabled) {
-    return {
-      status: 'online',
-      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`
-    };
-  }
   const list = (Array.isArray(sources) ? sources : [])
     .filter(s => s && String(s.url || '').trim() && String(s.url).trim() !== 'local');
   if (list.length === 0) {
+    if (builtinEnabled) {
+      return {
+        status: 'online',
+        message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`
+      };
+    }
     return { status: 'warning', message: 'ACS TR-069 belum dikonfigurasi' };
   }
+  // ACS bawaan + eksternal sama-sama ada: yang dilaporkan adalah ACS
+  // eksternal nyata (mis. 227 modem), bukan hitungan baris lokal lama
+  // (mis. 4) yang membuat Monitoring tidak selaras dengan dashboard/NOC.
   const seen = new Set();
   const unique = list.filter(s => {
     const key = String(s.url).trim().replace(/\/+$/, '');
@@ -67,7 +70,14 @@ async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
     return {
       status: 'online',
       message: `ACS TR-069 terhubung (${total} perangkat)` +
-        (failed > 0 ? `; ${failed} sumber lama tidak terjangkau` : '')
+        (failed > 0 ? `; ${failed} sumber lama tidak terjangkau` : '') +
+        (builtinEnabled ? '; ACS bawaan juga aktif' : '')
+    };
+  }
+  if (builtinEnabled) {
+    return {
+      status: 'online',
+      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat); ACS eksternal tidak terjangkau`
     };
   }
   if (probes.some(p => p.httpStatus === 401 || p.httpStatus === 403)) {

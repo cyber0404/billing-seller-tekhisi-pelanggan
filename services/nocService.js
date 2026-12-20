@@ -126,19 +126,24 @@ function parseHealth(healthRaw) {
   const voltageCandidates = [];
   const temperatureCandidates = [];
 
-  const consider = (rawName, rawValue) => {
+  const consider = (rawName, rawValue, rawType) => {
     const name = String(rawName || '').trim().toLowerCase().replace(/_/g, '-');
-    const value = parseNumeric(rawValue);
+    let value = parseNumeric(rawValue);
     if (value === null) return;
+    // RouterOS 7 memisah satuan ke field type: { name:'voltage',
+    // value:'24100', type:'mV' } berarti 24.1 V, bukan sensor rusak.
+    if (/^mv$/i.test(String(rawType || '').trim()) && Math.abs(value) >= 1000) {
+      value = value / 1000;
+    }
     if (name === 'voltage' || /^psu\d*-voltage$/.test(name)) {
       // Tegangan suplai MikroTik masuk akal 3..60 V (5V USB s.d. 57V PoE).
       if (value >= 3 && value <= 60) {
         voltageCandidates.push({ value, priority: name === 'voltage' ? 0 : 1, source: name });
       }
-    } else if (name === 'temperature' || name === 'board-temperature' || name === 'cpu-temperature') {
+    } else if (/^(temperature|board-temperature|cpu-temperature)\d*$/.test(name)) {
       // Suhu board/CPU router yang berjalan: >0..125 C. 0/-127 = sentinel.
       if (value > 0 && value <= 125) {
-        const priority = name === 'temperature' ? 0 : (name === 'board-temperature' ? 1 : 2);
+        const priority = name.startsWith('temperature') ? 0 : (name.startsWith('board-temperature') ? 1 : 2);
         temperatureCandidates.push({ value, priority, source: name });
       }
     }
@@ -148,7 +153,7 @@ function parseHealth(healthRaw) {
     if (!row || typeof row !== 'object') continue;
     if (row.name !== undefined && row.value !== undefined) {
       // RouterOS 7: { name, value, type }
-      consider(row.name, row.value);
+      consider(row.name, row.value, row.type);
     } else {
       // RouterOS 6: kunci langsung di satu baris
       for (const [k, v] of Object.entries(row)) consider(k, v);
@@ -557,7 +562,7 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
 // ACS / ONT
 // ---------------------------------------------------------------------------
 
-const RX_KEYS = ['RXPower', 'redaman', 'rx_power', 'RxPower', 'optical_rx_power', 'rxPower', 'rx'];
+const RX_KEYS = ['RXPower', 'redaman', 'rx_power', 'RxPower', 'rxpower', 'optical_rx_power', 'rxPower', 'opticalRxPower', 'rx'];
 
 function extractRxFromParams(params) {
   if (!params || typeof params !== 'object') return null;
@@ -1434,7 +1439,11 @@ async function fetchNocData(effectiveRouterId) {
     if (!lastPoint || (now - lastPoint.time >= 1500)) {
       history.push({
         time: now,
-        label: new Date(now).toTimeString().slice(0, 8),
+        // Label jam grafik WIB walau server di zona waktu lain.
+        label: new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit',
+          second: '2-digit', hourCycle: 'h23'
+        }).format(new Date(now)),
         interface: wanTraffic.interface,
         routerId: pppoeId,
         rxMbps: wanTraffic.rxMbps,

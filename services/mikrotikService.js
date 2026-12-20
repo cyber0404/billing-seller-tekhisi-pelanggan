@@ -1483,10 +1483,14 @@ function createRouter(data) {
 }
 
 function updateRouter(id, data) {
+  // Form edit tidak menanam password: kosong berarti password tersimpan tetap,
+  // jangan ditimpa jadi kosong.
+  const existing = getRouterById(id);
+  const password = String(data.password || '') ? data.password : (existing ? existing.password : '');
   return db.prepare(`
     UPDATE routers SET name=?, host=?, port=?, user=?, password=?, description=?, is_active=?
     WHERE id=?
-  `).run(data.name, data.host, data.port || 8728, data.user, data.password, data.description || '', data.is_active || 1, id);
+  `).run(data.name, data.host, data.port || 8728, data.user, password, data.description || '', data.is_active || 1, id);
 }
 
 function deleteRouter(id) {

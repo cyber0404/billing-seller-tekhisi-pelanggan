@@ -19,8 +19,12 @@ function cleanPersonName(value) {
 /**
  * TECHNICIANS
  */
+function cleanNameRows(rows) {
+  return (rows || []).map((r) => (r && r.name ? { ...r, name: cleanPersonName(r.name) } : r));
+}
+
 function getAllTechnicians() {
-  return db.prepare('SELECT * FROM technicians ORDER BY created_at DESC').all();
+  return cleanNameRows(db.prepare('SELECT * FROM technicians ORDER BY created_at DESC').all());
 }
 
 function createTechnician(data) {
@@ -50,19 +54,19 @@ function deleteTechnician(id) {
  * CASHIERS
  */
 function getAllCashiers() {
-  return db.prepare('SELECT * FROM cashiers ORDER BY created_at DESC').all();
+  return cleanNameRows(db.prepare('SELECT * FROM cashiers ORDER BY created_at DESC').all());
 }
 
 function createCashier(data) {
   const stmt = db.prepare('INSERT INTO cashiers (username, password, name, phone) VALUES (?, ?, ?, ?)');
-  return stmt.run(data.username, data.password, data.name, data.phone || '');
+  return stmt.run(data.username, data.password, cleanPersonName(data.name), data.phone || '');
 }
 
 function updateCashier(id, data) {
   const submitted = String(data.password || '');
   const existing = submitted ? null : db.prepare('SELECT password FROM cashiers WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE cashiers SET username = ?, password = ?, name = ?, phone = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, submitted || (existing && existing.password) || '', data.name, data.phone || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', parseBoolInt(data.is_active, 1), id);
 }
 
 function deleteCashier(id) {
@@ -74,7 +78,7 @@ function authenticateCashier(username, password) {
 }
 
 function getAllCollectors() {
-  return db.prepare('SELECT * FROM collectors ORDER BY created_at DESC').all();
+  return cleanNameRows(db.prepare('SELECT * FROM collectors ORDER BY created_at DESC').all());
 }
 
 function createCollector(data) {
@@ -85,7 +89,7 @@ function createCollector(data) {
     .run(
       String(data.username || '').trim(),
       String(data.password || ''),
-      String(data.name || '').trim(),
+      cleanPersonName(data.name),
       String(data.phone || '').trim(),
       String(data.area || '').trim(),
       parseBoolInt(data.auto_approve, 0)
@@ -100,7 +104,7 @@ function updateCollector(id, data) {
   return stmt.run(
     String(data.username || '').trim(),
     submitted || (existing && existing.password) || '',
-    String(data.name || '').trim(),
+    cleanPersonName(data.name),
     String(data.phone || '').trim(),
     String(data.area || '').trim(),
     parseBoolInt(data.is_active, 1),

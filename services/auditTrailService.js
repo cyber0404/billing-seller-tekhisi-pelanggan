@@ -5,6 +5,25 @@
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 
+// Detail audit tidak boleh menyimpan secret plaintext (mis. params provision
+// ONU berisi password WiFi/PPPoE/ACS, kode aktivasi, kode voucher).
+// Disamarkan saat ditulis DAN saat dibaca (baris lama ikut tersamar di UI).
+const SENSITIVE_AUDIT_KEY = /(password|passwd|secret|token|api_?key|private_?key|server_?key|community|authorization|voucher_?code|voucher_?password|activation_?serial)/i;
+function redactAuditValue(value, depth = 0) {
+  if (depth > 6 || value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map((v) => redactAuditValue(v, depth + 1));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = SENSITIVE_AUDIT_KEY.test(k) && v !== '' && v !== null && v !== undefined
+        ? '••••••'
+        : redactAuditValue(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 // Inisialisasi tabel audit_trail
 function initAuditTrailTable() {
   try {
@@ -65,7 +84,7 @@ function logAuditTrail(data) {
       data.actor_type,
       data.actor_id || null,
       data.actor_name || null,
-      data.details ? JSON.stringify(data.details) : null,
+      data.details ? JSON.stringify(redactAuditValue(data.details)) : null,
       data.ip_address || null,
       data.user_agent || null
     );
@@ -129,7 +148,7 @@ function getAuditTrail(filters = {}) {
     // Parse details JSON
     return results.map(row => ({
       ...row,
-      details: row.details ? JSON.parse(row.details) : null
+      details: row.details ? redactAuditValue(JSON.parse(row.details)) : null
     }));
   } catch (e) {
     logger.error(`[Audit Trail] Gagal mengambil audit: ${e.message}`);
@@ -217,6 +236,7 @@ function cleanupOldAuditTrail(days = 90) {
 }
 
 module.exports = {
+  redactAuditValue,
   logAuditTrail,
   getAuditTrail,
   countAuditTrail,

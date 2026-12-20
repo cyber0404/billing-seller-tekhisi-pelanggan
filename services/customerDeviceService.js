@@ -1391,10 +1391,12 @@ async function listDevicesWithTags(limit = 250) {
   }
   
   if (allDevices.length > 0) {
-    return { ok: true, devices: allDevices.slice(0, limit) };
+    return { ok: true, devices: genieacsApi.dedupeAcsDevices(allDevices).slice(0, limit) };
   }
-  
-  return { ok: false, devices: [], message: 'Gagal mengambil daftar dari GenieACS.' };
+  if (servers.length === 0) {
+    return { ok: false, devices: [], message: 'ACS belum dikonfigurasi.' };
+  }
+  return { ok: false, devices: [], message: 'Gagal mengambil daftar dari ACS.' };
 }
 
 /** Mengambil semua perangkat tanpa melihat tag. */
@@ -1403,50 +1405,61 @@ async function listAllDevices(limit = 999999, acsId = null) {
   if (acsId && acsId !== 'all') {
     servers = servers.filter(s => String(s.id) === String(acsId));
   }
-  
-  let allDevices = [];
-  let lastError = null;
+  if (servers.length === 0) {
+    // Bukan "0 perangkat": memang belum ada ACS yang dikonfigurasi.
+    return { ok: false, devices: [], configured: false, message: 'ACS belum dikonfigurasi.' };
+  }
 
-  // Query servers in parallel using Promise.allSettled
   const promises = servers.map(async (server) => {
+    const instance = genieacsApi.createAxiosInstance(server);
+    const params = {
+      limit,
+      projection: '_id,_tags,_lastInform,_deviceId._SerialNumber,DeviceID.SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
+    };
+    let response;
     try {
-      const instance = genieacsApi.createAxiosInstance(server);
-      const params = {
-        limit,
-        projection: '_id,_tags,_lastInform,DeviceID.SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
-      };
-      let response;
-      try {
-        response = await instance.get(`/devices`, { params, timeout: 8000 });
-      } catch (e) {
-        response = await instance.get(`/api/devices`, { params, timeout: 8000 });
-      }
-      const rows = Array.isArray(response.data) ? response.data : [];
-      rows.forEach(d => {
-        d._acs_server_id = server.id;
-        d._acs_server_name = server.name;
-      });
-      return rows;
+      response = await instance.get(`/devices`, { params, timeout: 8000 });
     } catch (e) {
-      logger.error(`[CustomerDevice] Error listing devices on ${server.name}: ${e.message}`);
-      throw e;
+      response = await instance.get(`/api/devices`, { params, timeout: 8000 });
     }
+    const rows = Array.isArray(response.data) ? response.data : [];
+    rows.forEach(d => {
+      d._acs_server_id = server.id;
+      d._acs_server_name = server.name;
+    });
+    return rows;
   });
 
   const results = await Promise.allSettled(promises);
-  results.forEach((r) => {
+  const allDevices = [];
+  const failedServers = [];
+  let lastError = null;
+  results.forEach((r, i) => {
     if (r.status === 'fulfilled') {
       allDevices.push(...r.value);
     } else {
       lastError = r.reason;
+      failedServers.push(servers[i].name || String(servers[i].id));
     }
   });
-  
-  if (allDevices.length > 0 || !lastError) {
-    return { ok: true, devices: allDevices.slice(0, limit) };
+
+  if (failedServers.length === servers.length) {
+    logger.warn(`[CustomerDevice] ACS listing failed (semua sumber): ${lastError ? lastError.message : 'Unknown error'}`);
+    return { ok: false, devices: [], configured: true, failedServers,
+      message: 'Gagal mengambil daftar dari ACS: ' + (lastError ? lastError.message : 'Unknown error') };
   }
-  
-  return { ok: false, devices: [], message: 'Gagal mengambil daftar dari GenieACS: ' + (lastError ? lastError.message : 'Unknown error') };
+  if (failedServers.length > 0) {
+    // Satu sumber lama gagal tetapi ACS nyata menjawab: data tetap sah,
+    // ditandai partial — jangan log error seolah listing gagal total.
+    logger.warn(`[CustomerDevice] Sebagian sumber ACS tidak terjangkau (${failedServers.join(', ')}); memakai ${allDevices.length} perangkat dari sumber lain.`);
+  }
+  return {
+    ok: true,
+    devices: genieacsApi.dedupeAcsDevices(allDevices).slice(0, limit),
+    configured: true,
+    partial: failedServers.length > 0,
+    failedServers
+  };
 }
 
 async function updateCustomerTag(oldTag, newTag) {
