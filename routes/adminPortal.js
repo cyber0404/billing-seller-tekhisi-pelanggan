@@ -4807,6 +4807,7 @@ router.get('/update/gobesnet/status', requireAdminSession, restrictToAdmin, (req
   res.json({ ok: true, last: gobesnetUpdate.getLastResult(path.resolve(__dirname, '..')) });
 });
 
+const _updateFailureLogSeen = new Map(); // pesan -> ts, anti-spam Log Aktivitas
 router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   noStoreUpdate(res);
   const token = String(req.body?.token || '');
@@ -4839,12 +4840,17 @@ router.post('/update/gobesnet/run', requireAdminSession, restrictToAdmin, expres
     res.json({ ...result, gobesnetToken });
   } catch (e) {
     logger.error('[GobesNetUpdate] Gagal: ' + (e?.message || e));
-    logAdminActivity(req, 'UPDATE', 'gobesnet_update', req.session.adminUser || 'admin', {
-      message: 'Update GobesNet gagal: ' +
-        String((e.result && e.result.error) || e?.message || e || 'penyebab tidak diketahui').slice(0, 300),
+    const _failMsg = String((e.result && e.result.error) || e?.message || e || 'penyebab tidak diketahui').slice(0, 300);
+    const _failSeenAt = _updateFailureLogSeen.get(_failMsg) || 0;
+    if (Date.now() - _failSeenAt < 15 * 60 * 1000) {
+      // Kegagalan identik berulang (mis. hash sama) tidak memenuhi
+      // Log Aktivitas; satu catatan per 15 menit sudah cukup.
+    } else logAdminActivity(req, 'UPDATE', 'gobesnet_update', req.session.adminUser || 'admin', {
+      message: 'Update GobesNet gagal: ' + _failMsg,
       status: String((e.result && e.result.status) || 'failed'),
       version: (e.result && e.result.version) || null
     });
+    _updateFailureLogSeen.set(_failMsg, Date.now());
     res.status(500).json({
       ...(e.result || {}), ok: false,
       code: e?.code || (e.result && e.result.code) || 'GOBESNET_UPDATE_FAILED',
