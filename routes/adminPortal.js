@@ -525,7 +525,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 router.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/admin/login'); });
 
 // ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
-router.get('/olts', requireAdminSession, async (req, res) => {
+router.get('/olts', requireAdminSession, restrictToAdmin, async (req, res) => {
   const olts = oltSvc.getAllOlts();
   
   res.render('admin/olts', { 
@@ -537,7 +537,7 @@ router.get('/olts', requireAdminSession, async (req, res) => {
   });
 });
 
-router.get('/olts/all/stats', requireAdminSession, async (req, res) => {
+router.get('/olts/all/stats', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
     const stats = await oltSvc.getAllOltsStats(req.query.full === 'true');
     res.json(stats);
@@ -546,7 +546,7 @@ router.get('/olts/all/stats', requireAdminSession, async (req, res) => {
   }
 });
 
-router.get('/olts/:id/stats', requireAdminSession, async (req, res) => {
+router.get('/olts/:id/stats', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
     const stats = await oltSvc.getOltStats(req.params.id, req.query.full === 'true');
     res.json(stats);
@@ -3450,7 +3450,7 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
         const { sendWA } = await import('../services/whatsappBot.mjs');
         const cust = custId ? customerSvc.getCustomerById(custId) : null;
         const techSvc = require('../services/techService');
-        const tech = techId ? techSvc.getTechnicianById(techId) : null;
+        const tech = techId ? techSvc.getTechById(techId) : null;
 
         const custName = cust ? cust.name : 'Tugas Umum / Maintenance Admin';
         const custPhone = cust ? cust.phone : '-';
@@ -3505,7 +3505,7 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
         if (settings.whatsapp_enabled) {
           const { sendWA } = await import('../services/whatsappBot.mjs');
           const techSvc = require('../services/techService');
-          const newTech = techSvc.getTechnicianById(techId);
+          const newTech = techSvc.getTechById(techId);
           const updatedTicket = ticketSvc.getTicketById(ticketId);
 
           if (newTech && newTech.phone && updatedTicket) {
@@ -3996,7 +3996,7 @@ router.get('/ewallet-logs', requireAdminSession, requireSidebarMenuAccess('setti
   });
 });
 
-router.post('/settings/qris-upload', requireAdminSession, qrisUpload.single('qris_file'), async (req, res) => {
+router.post('/settings/qris-upload', requireAdminSession, restrictToAdmin, qrisUpload.single('qris_file'), async (req, res) => {
   try {
     const f = req.file;
     if (!f || !f.buffer || !f.originalname) throw new Error('File QRIS tidak ditemukan');
@@ -4047,7 +4047,7 @@ router.post('/settings/qris-upload', requireAdminSession, qrisUpload.single('qri
   res.redirect('/admin/settings');
 });
 
-router.post('/settings/logo-upload', requireAdminSession, qrisUpload.single('logo_file'), async (req, res) => {
+router.post('/settings/logo-upload', requireAdminSession, restrictToAdmin, qrisUpload.single('logo_file'), async (req, res) => {
   try {
     const f = req.file;
     if (!f || !f.buffer || !f.originalname) throw new Error('File logo tidak ditemukan');
@@ -4314,7 +4314,7 @@ router.post('/api/telegram/sync', requireAdminSession, async (req, res) => {
   }
 });
 
-router.post('/settings', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const newSettings = { ...req.body };
     if (newSettings.whatsapp_enabled === 'true') newSettings.whatsapp_enabled = true;
@@ -4446,7 +4446,7 @@ router.get('/backup', requireAdminSession, requireSidebarMenuAccess('backup'), (
   });
 });
 
-router.get('/backup/download/:fileName', requireAdminSession, (req, res) => {
+router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, (req, res) => {
   try {
     const rawFileName = req.params.fileName;
     const fileName = path.basename(rawFileName);
@@ -4472,7 +4472,7 @@ router.get('/backup/download/:fileName', requireAdminSession, (req, res) => {
   }
 });
 
-router.post('/backup/create', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/backup/create', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { type } = req.body;
     let result;
@@ -4502,7 +4502,7 @@ router.post('/backup/create', requireAdminSession, express.urlencoded({ extended
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/restore', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/backup/restore', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { fileName, type } = req.body;
     let result;
@@ -4528,7 +4528,7 @@ router.post('/backup/restore', requireAdminSession, express.urlencoded({ extende
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/upload-restore', requireAdminSession, upload.single('backupFile'), async (req, res) => {
+router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, upload.single('backupFile'), async (req, res) => {
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.originalname) {
@@ -4586,7 +4586,7 @@ router.post('/backup/upload-restore', requireAdminSession, upload.single('backup
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/delete', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/backup/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const rawFileName = req.body.fileName;
     const fileName = path.basename(rawFileName || '');
@@ -4609,7 +4609,7 @@ router.post('/backup/delete', requireAdminSession, express.urlencoded({ extended
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/cleanup', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/backup/cleanup', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { retentionDays } = req.body;
     const result = backupSvc.cleanupOldBackups(parseInt(retentionDays) || 30);
@@ -4891,7 +4891,7 @@ router.get('/api/security/status', requireAdminSession, async (req, res) => {
       }
     });
   } catch (err) {
-    res.json({ success: true, data: securityWatchdog.getSecurityOverview() });
+    res.json({ success: true, data: ({}) });
   }
 });
 
@@ -6291,9 +6291,7 @@ function requireAdminOrVoiceToken(req, res, next) {
   const token = req.headers['x-api-token'] || req.query?.token || req.body?.apiToken || (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '') : null);
   const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
   if (configuredToken && token && String(token).trim() === configuredToken) {
-    req.session = req.session || {};
-    req.session.isAdmin = true;
-    req.session.adminUser = { name: 'GobesNet Voice AI', role: 'admin' };
+    req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
     return next();
   }
   return res.redirect('/admin/login');
@@ -6306,7 +6304,7 @@ router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, express.json()
       return res.status(400).json({ ok: false, error: 'Pesan suara atau teks tidak boleh kosong.' });
     }
 
-    const senderName = req.session.adminUser?.name || 'Admin';
+    const senderName = req.session?.adminUser?.name || req.voiceAiName || 'Admin';
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,
@@ -7290,7 +7288,7 @@ router.get('/attendance/export', requireAdminSession, (req, res) => {
 
 // ─── PAYROLL / GAJI KARYAWAN ───────────────────────────────────────────────
 
-router.get('/payroll', requireAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
+router.get('/payroll', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   const now = new Date();
   const month = parseInt(req.query.month) || (now.getMonth() + 1);
   const year = parseInt(req.query.year) || now.getFullYear();
@@ -7312,7 +7310,7 @@ router.get('/payroll', requireAdmin, requireSidebarMenuAccess('payroll'), (req, 
   req.session._msg = null;
 });
 
-router.post('/payroll/settings', requireAdmin, (req, res) => {
+router.post('/payroll/settings', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.upsertPayrollSetting(req.body);
     req.session._msg = { type: 'success', text: 'Pengaturan gaji berhasil disimpan.' };
@@ -7322,7 +7320,7 @@ router.post('/payroll/settings', requireAdmin, (req, res) => {
   res.redirect('/admin/payroll');
 });
 
-router.post('/payroll/generate', requireAdmin, (req, res) => {
+router.post('/payroll/generate', requireAdmin, restrictToAdmin, (req, res) => {
   const month = parseInt(req.body.month);
   const year = parseInt(req.body.year);
   if (!month || !year) {
@@ -7338,7 +7336,7 @@ router.post('/payroll/generate', requireAdmin, (req, res) => {
   res.redirect(`/admin/payroll?month=${month}&year=${year}`);
 });
 
-router.post('/payroll/slip/:id/deduction', requireAdmin, express.json(), (req, res) => {
+router.post('/payroll/slip/:id/deduction', requireAdmin, restrictToAdmin, express.json(), (req, res) => {
   try {
     const { other_deduction, other_deduction_note } = req.body;
     payrollSvc.updateSlipDeductions(req.params.id, other_deduction, other_deduction_note);
@@ -7348,7 +7346,7 @@ router.post('/payroll/slip/:id/deduction', requireAdmin, express.json(), (req, r
   }
 });
 
-router.post('/payroll/slip/:id/approve', requireAdmin, (req, res) => {
+router.post('/payroll/slip/:id/approve', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.approveSlip(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip berhasil di-approve.' };
@@ -7358,7 +7356,7 @@ router.post('/payroll/slip/:id/approve', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/paid', requireAdmin, (req, res) => {
+router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.markSlipPaid(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip ditandai lunas (paid).' };
@@ -7368,7 +7366,7 @@ router.post('/payroll/slip/:id/paid', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/delete', requireAdmin, (req, res) => {
+router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.deleteSlip(req.params.id);
     req.session._msg = { type: 'success', text: 'Slip berhasil dihapus.' };
@@ -7378,7 +7376,7 @@ router.post('/payroll/slip/:id/delete', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/bulk-approve', requireAdmin, (req, res) => {
+router.post('/payroll/bulk-approve', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.bulkApprove(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip draft berhasil di-approve.' };
@@ -7388,7 +7386,7 @@ router.post('/payroll/bulk-approve', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/bulk-paid', requireAdmin, (req, res) => {
+router.post('/payroll/bulk-paid', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.bulkMarkPaid(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip approved ditandai lunas.' };
@@ -7398,7 +7396,7 @@ router.post('/payroll/bulk-paid', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/delete-drafts', requireAdmin, (req, res) => {
+router.post('/payroll/delete-drafts', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     payrollSvc.deleteSlipsByPeriod(parseInt(req.body.month), parseInt(req.body.year));
     req.session._msg = { type: 'success', text: 'Semua slip draft dihapus.' };
@@ -7408,7 +7406,7 @@ router.post('/payroll/delete-drafts', requireAdmin, (req, res) => {
   res.redirect('back');
 });
 
-router.post('/payroll/slip/:id/update', requireAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     payrollSvc.updateSlip(req.params.id, req.body);
     req.session._msg = { type: 'success', text: 'Rincian slip gaji berhasil diperbarui.' };
@@ -7418,7 +7416,7 @@ router.post('/payroll/slip/:id/update', requireAdmin, express.urlencoded({ exten
   res.redirect('back');
 });
 
-router.get('/payroll/slip/:id/json', requireAdmin, (req, res) => {
+router.get('/payroll/slip/:id/json', requireAdmin, restrictToAdmin, (req, res) => {
   try {
     const slip = payrollSvc.getSlipById(req.params.id);
     if (!slip) return res.status(404).json({ success: false, message: 'Slip tidak ditemukan' });
@@ -7428,7 +7426,7 @@ router.get('/payroll/slip/:id/json', requireAdmin, (req, res) => {
   }
 });
 
-router.get('/payroll/slip/:id/print', requireAdmin, (req, res) => {
+router.get('/payroll/slip/:id/print', requireAdmin, restrictToAdmin, (req, res) => {
   const slip = payrollSvc.getSlipById(req.params.id);
   if (!slip) return res.status(404).send('Slip tidak ditemukan');
   
@@ -7440,7 +7438,7 @@ router.get('/payroll/slip/:id/print', requireAdmin, (req, res) => {
   });
 });
 
-router.post('/payroll/slip/:id/send-wa', requireAdmin, async (req, res) => {
+router.post('/payroll/slip/:id/send-wa', requireAdmin, restrictToAdmin, async (req, res) => {
   try {
     const slip = payrollSvc.getSlipById(req.params.id);
     if (!slip) throw new Error('Slip tidak ditemukan');

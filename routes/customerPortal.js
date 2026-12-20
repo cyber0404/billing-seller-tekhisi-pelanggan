@@ -2313,9 +2313,11 @@ router.get('/invoice/:id/pdf', async (req, res) => {
     const inv = billingSvc.getInvoiceById(req.params.id);
     if (!inv) return res.status(404).send('Invoice tidak ditemukan');
 
-    const sessionCustId = req.session && req.session.customer ? Number(req.session.customer.id) : 0;
-    if (sessionCustId > 0 && Number(inv.customer_id) !== sessionCustId) {
-      return res.status(403).send('Akses ditolak');
+    const _sessCust = req.session?.phone ? customerSvc.findCustomerByAny(req.session.phone) : null;
+    const sessionCustId = Number(req.session?.customer?.id || _sessCust?.id || 0);
+    let _tokOk=false; try{const _t=req.query.token||req.query.t; if(_t){const _p=require('../utils/tokenUtil').verifyPublicToken(_t,getSettingsWithCache().session_secret); _tokOk=!!(_p&&Number(_p.invoiceId)===Number(inv.id));}}catch(_){}
+    if (!req.session?.isAdmin && !_tokOk && (!sessionCustId || Number(inv.customer_id) !== sessionCustId)) {
+      return res.status(403).send('Akses ditolak, silakan login pelanggan.');
     }
 
     const customer = customerSvc.getCustomerById(inv.customer_id);
@@ -2343,9 +2345,11 @@ router.get('/invoice/:id/print', async (req, res) => {
     const inv = billingSvc.getInvoiceById(req.params.id);
     if (!inv) return res.status(404).send('Invoice tidak ditemukan');
 
-    const sessionCustId = req.session && req.session.customer ? Number(req.session.customer.id) : 0;
-    if (sessionCustId > 0 && Number(inv.customer_id) !== sessionCustId) {
-      return res.status(403).send('Akses ditolak');
+    const _sessCust = req.session?.phone ? customerSvc.findCustomerByAny(req.session.phone) : null;
+    const sessionCustId = Number(req.session?.customer?.id || _sessCust?.id || 0);
+    let _tokOk=false; try{const _t=req.query.token||req.query.t; if(_t){const _p=require('../utils/tokenUtil').verifyPublicToken(_t,getSettingsWithCache().session_secret); _tokOk=!!(_p&&Number(_p.invoiceId)===Number(inv.id));}}catch(_){}
+    if (!req.session?.isAdmin && !_tokOk && (!sessionCustId || Number(inv.customer_id) !== sessionCustId)) {
+      return res.status(403).send('Akses ditolak, silakan login pelanggan.');
     }
 
     const customer = customerSvc.getCustomerById(inv.customer_id);
@@ -2374,9 +2378,11 @@ router.get('/invoice/:id/print-thermal', async (req, res) => {
     const inv = billingSvc.getInvoiceById(req.params.id);
     if (!inv) return res.status(404).send('Invoice tidak ditemukan');
 
-    const sessionCustId = req.session && req.session.customer ? Number(req.session.customer.id) : 0;
-    if (sessionCustId > 0 && Number(inv.customer_id) !== sessionCustId) {
-      return res.status(403).send('Akses ditolak');
+    const _sessCust = req.session?.phone ? customerSvc.findCustomerByAny(req.session.phone) : null;
+    const sessionCustId = Number(req.session?.customer?.id || _sessCust?.id || 0);
+    let _tokOk=false; try{const _t=req.query.token||req.query.t; if(_t){const _p=require('../utils/tokenUtil').verifyPublicToken(_t,getSettingsWithCache().session_secret); _tokOk=!!(_p&&Number(_p.invoiceId)===Number(inv.id));}}catch(_){}
+    if (!req.session?.isAdmin && !_tokOk && (!sessionCustId || Number(inv.customer_id) !== sessionCustId)) {
+      return res.status(403).send('Akses ditolak, silakan login pelanggan.');
     }
 
     const customer = customerSvc.getCustomerById(inv.customer_id);

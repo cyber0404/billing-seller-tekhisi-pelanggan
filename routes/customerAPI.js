@@ -127,7 +127,8 @@ function requireCustomerApiAuth(req, res, next) {
     });
   }
 
-  const custId = payload.customerId || (payload.role === 'customer' ? payload.id : null);
+  if (payload.role !== 'customer') return res.status(401).json({success:false,message:'Token bukan token pelanggan.'});
+  const custId = payload.customerId || payload.id;
   if (!custId) {
     return res.status(401).json({
       success: false,
@@ -180,6 +181,8 @@ function requireAdminApiAuth(req, res, next) {
   next();
 }
 
+function requireAdminOnlyApiAuth(req,res,next){ if(req.admin&&(req.admin.role==='admin'||req.admin.role==='root'))return next(); return res.status(403).json({success:false,message:'Hanya Admin utama.'}); }
+
 // 3. Middleware Autentikasi API Kolektor (Ketat)
 function requireCollectorApiAuth(req, res, next) {
   const token = extractToken(req);
@@ -190,6 +193,7 @@ function requireCollectorApiAuth(req, res, next) {
       message: 'Akses ditolak: Autentikasi Kolektor diperlukan.'
     });
   }
+  if (payload.role === 'collector') { try { const c=db.prepare('SELECT id,is_active FROM collectors WHERE id=?').get(payload.collectorId||payload.id); if(!c||c.is_active===0) return res.status(401).json({success:false,message:'Akun kolektor tidak aktif.'}); } catch(_){ return res.status(401).json({success:false,message:'Akun kolektor tidak valid.'}); } }
   req.collector = payload;
   next();
 }
@@ -670,7 +674,7 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, (req, res) => {
 });
 
 // Admin: Hapus Pelanggan (Native)
-router.post('/app/admin/customers/delete', requireAdminApiAuth, (req, res) => {
+router.post('/app/admin/customers/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const cId = Number(req.body.id || req.body.customerId);
     if (!cId) return res.status(400).json({ success: false, message: 'ID Pelanggan tidak valid' });
@@ -962,6 +966,9 @@ router.get('/app/collector/dashboard', requireCollectorApiAuth, (req, res) => {
 
     let collectorWhere = '1=1';
     let collectorParams = [];
+    if (inv.status==='paid') return res.status(400).json({success:false,message:'Tagihan sudah lunas'});
+    const pendingReq=db.prepare("SELECT id FROM collector_payment_requests WHERE invoice_id=? AND status='pending'").get(invId); if(pendingReq) return res.status(400).json({success:false,message:'Setoran tagihan ini masih menunggu persetujuan'});
+    if (!isFullAdmin && !collector) return res.status(401).json({success:false,message:'Akun kolektor tidak valid'});
     if (!isFullAdmin && collector) {
       const colFilter = customerSvc.getCollectorCustomerWhere(collector, 'c');
       collectorWhere = colFilter.where;
@@ -2413,7 +2420,7 @@ router.get('/app/admin/digiflazz/status', requireAdminApiAuth, async (req, res) 
   }
 });
 
-router.post('/app/admin/digiflazz/check-balance', requireAdminApiAuth, async (req, res) => {
+router.post('/app/admin/digiflazz/check-balance', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     const bal = await agentSvc.digiflazzCheckBalance();
     const saldo = Number(bal?.deposit || 0);
@@ -2471,7 +2478,7 @@ router.get('/app/map/data', requireTechApiAuth, requireTechCheckedIn, (req, res)
 });
 
 // ─── ADMIN NATIVE: PENGATURAN SISTEM ─────────────────────────────────────────
-router.get('/app/admin/settings', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/settings', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const s = getSettingsWithCache();
     res.json({
@@ -2493,7 +2500,7 @@ router.get('/app/admin/settings', requireAdminApiAuth, (req, res) => {
   }
 });
 
-router.post('/app/admin/settings/update', requireAdminApiAuth, (req, res) => {
+router.post('/app/admin/settings/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const allowed = ['company_header', 'company_subheader', 'company_phone', 'company_address', 'timezone', 'qris_enabled', 'auto_isolate_enabled', 'webhook_secret', 'qris_static_payload'];
     const updates = req.body || {};
@@ -2525,7 +2532,7 @@ router.get('/app/admin/webhook/logs', requireAdminApiAuth, (req, res) => {
   }
 });
 
-router.post('/app/admin/webhook/test', requireAdminApiAuth, (req, res) => {
+router.post('/app/admin/webhook/test', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const s = getSettingsWithCache();
     const secret = s.webhook_secret || '';
@@ -2572,7 +2579,7 @@ router.get('/app/admin/agents', requireAdminApiAuth, (req, res) => {
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
-router.post('/app/admin/agents/topup', requireAdminApiAuth, (req, res) => {
+router.post('/app/admin/agents/topup', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const { agentId, amount, note } = req.body;
     const aid = Number(agentId); const amt = Number(amount);
@@ -2708,7 +2715,7 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, (req, res) 
 });
 
 // ─── ADMIN NATIVE: BACKUP DATABASE ──────────────────────────────────────────
-router.get('/app/admin/backups', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/backups', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const fs = require('fs');
     const path = require('path');
@@ -2723,7 +2730,7 @@ router.get('/app/admin/backups', requireAdminApiAuth, (req, res) => {
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
-router.post('/app/admin/backup/create', requireAdminApiAuth, (req, res) => {
+router.post('/app/admin/backup/create', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const fs = require('fs');
     const path = require('path');
@@ -2748,27 +2755,7 @@ router.get('/app/admin/audit-logs', requireAdminApiAuth, (req, res) => {
 
 
 
-router.post('/app/agent/buy-voucher-quick', requireAgentApiAuth, (req, res) => {
-  try {
-    const { profile, price, validity } = req.body || {};
-    const genCode = Math.floor(100000 + Math.random() * 900000).toString();
-
-    res.json({
-      success: true,
-      data: {
-        voucherCode: genCode,
-        voucherPass: genCode,
-        packageName: profile || 'Paket Voucher',
-        priceFormatted: `Rp ${Number(price || 5000).toLocaleString('id-ID')}`,
-        validity: validity || '24 Jam',
-        createdAt: new Date().toISOString()
-      },
-      message: 'Voucher berhasil dibuat!'
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
+router.post('/app/agent/buy-voucher-quick', requireAgentApiAuth, (req,res)=>res.status(400).json({success:false,message:'Pilih paket voucher dari daftar harga (price_id) agar voucher nyata dibuat di MikroTik.'}));
 
 // ─── 0.5 TEKNISI NATIVE APIS ───────────────────────────────────────────────
 function resolveTechId(req) {
@@ -2829,7 +2816,11 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
     const notes = String(req.body.notes || '').trim();
     if (!ticketId) return res.status(400).json({ success: false, message: 'ID Tiket tidak valid' });
 
-    const prevTicket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
+    if (!['open','in_progress','resolved','closed','pending'].includes(status)) return res.status(400).json({success:false,message:'Status tiket tidak valid'});
+    const prevTicket = db.prepare('SELECT status, technician_id FROM tickets WHERE id = ?').get(ticketId);
+    if (!prevTicket) return res.status(404).json({success:false,message:'Tiket tidak ditemukan'});
+    const isAdminTech = ['admin','root','cashier'].includes(req.tech?.role);
+    if (!isAdminTech && prevTicket.technician_id && Number(prevTicket.technician_id)!==Number(techId)) return res.status(403).json({success:false,message:'Tiket milik teknisi lain'});
     techSvc.updateTicketStatus(ticketId, techId, status, { notes });
 
     // Laporan pengerjaan via antrean WA anti-dobel (admin lengkap + konsumen ringkas),
@@ -2907,7 +2898,7 @@ router.post('/app/tech/mikrotik/secret/create', requireTechApiAuth, async (req, 
     const { username, password, profile, comment, routerId } = req.body;
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username & Password PPPoE wajib diisi' });
 
-    await mikrotikService.addPppoeUser(username.trim(), password.trim(), profile || 'default', routerId ? Number(routerId) : null, { comment });
+    await mikrotikService.addPppoeSecret(username.trim(), password.trim(), profile || 'default', routerId ? Number(routerId) : null, { comment });
     res.json({ success: true, message: `User PPPoE "${username}" berhasil dibuat di MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal membuat user PPPoE: ' + e.message });
@@ -2924,7 +2915,7 @@ router.post('/app/tech/mikrotik/secret/update', requireTechApiAuth, async (req, 
     if (profile) updateData.profile = profile;
     if (disabled !== undefined) updateData.disabled = disabled;
 
-    await mikrotikService.updatePppoeUser(username.trim(), updateData, routerId ? Number(routerId) : null);
+    await mikrotikService.updatePppoeSecret(username.trim(), updateData, routerId ? Number(routerId) : null);
     res.json({ success: true, message: `User PPPoE "${username}" berhasil diperbarui di MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal update user PPPoE: ' + e.message });
@@ -2936,7 +2927,7 @@ router.post('/app/tech/mikrotik/secret/delete', requireTechApiAuth, async (req, 
     const { username, routerId } = req.body;
     if (!username) return res.status(400).json({ success: false, message: 'Username PPPoE tidak valid' });
 
-    await mikrotikService.deletePppoeUser(username.trim(), routerId ? Number(routerId) : null);
+    await mikrotikService.deletePppoeSecret(username.trim(), routerId ? Number(routerId) : null);
     res.json({ success: true, message: `User PPPoE "${username}" berhasil dihapus dari MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal menghapus user PPPoE: ' + e.message });
@@ -4447,6 +4438,7 @@ router.post('/agent/pulsa/order', requireAgentApiAuth, express.json(), async (re
       ? Number(req.body.sell_price)
       : 0;
 
+    if (sellPrice < 0) return res.status(400).json({success:false,message:'Harga tidak valid'});
     if (!sku || !target) {
       return res.status(400).json({ success: false, message: 'SKU produk dan nomor tujuan wajib diisi' });
     }
@@ -4468,18 +4460,7 @@ router.post('/agent/pulsa/order', requireAgentApiAuth, express.json(), async (re
       msg = result?.tx?.digi_message || msg;
       buyPrice = Number(result?.tx?.amount_buy || buyPrice);
       effectiveSellPrice = Number(result?.tx?.amount_sell || effectiveSellPrice);
-    } catch (svcErr) {
-      if (req.agent.balance < buyPrice) {
-        return res.status(400).json({ success: false, message: 'Saldo agen tidak mencukupi untuk transaksi pulsa ini.' });
-      }
-      const balBefore = Number(req.agent.balance || 0);
-      const balAfter = balBefore - buyPrice;
-      db.prepare(`UPDATE agents SET balance = balance - ? WHERE id = ?`).run(buyPrice, req.agent.agentId);
-      db.prepare(`
-        INSERT INTO agent_transactions (agent_id, type, digi_sku, digi_target, digi_ref_id, digi_status, digi_message, digi_sn, amount_buy, amount_sell, fee, balance_before, balance_after, created_at, note)
-        VALUES (?, 'pulsa', ?, ?, ?, 'success', 'Transaksi berhasil', ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
-      `).run(req.agent.agentId, sku, target, refId, sn, buyPrice, effectiveSellPrice, Math.max(0, effectiveSellPrice - buyPrice), balBefore, balAfter, `Pulsa ${sku} ke ${target}`);
-    }
+    } catch (svcErr) { return res.status(400).json({success:false,message:svcErr.message||'Transaksi pulsa gagal, saldo tidak dipotong.'}); }
 
     const updatedAgent = agentSvc.getAgentById(req.agent.agentId);
 
@@ -4653,7 +4634,8 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
     let val = validity || '24 Jam';
     let routerName = 'Default Hotspot';
 
-    if (pId > 0 && agentSvc.sellVoucherAsAgent) {
+    if (!(pId > 0)) return res.status(400).json({success:false,message:'Pilih paket voucher dari daftar harga.'});
+    if (agentSvc.sellVoucherAsAgent) {
       try {
         const result = await agentSvc.sellVoucherAsAgent(req.agent.agentId, pId, { buyer_phone });
         voucherCode = result.receipt.code || voucherCode;
@@ -4681,18 +4663,8 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
             }
           } catch (_) {}
         }
-      } catch (svcErr) {
-        if (req.agent.balance < buyPrice) {
-          return res.status(400).json({ success: false, message: 'Saldo agen tidak cukup untuk membuat voucher.' });
-        }
-        db.prepare(`UPDATE agents SET balance = balance - ? WHERE id = ?`).run(buyPrice, req.agent.agentId);
-      }
-    } else {
-      if (req.agent.balance < buyPrice) {
-        return res.status(400).json({ success: false, message: 'Saldo agen tidak cukup untuk membuat voucher.' });
-      }
-      db.prepare(`UPDATE agents SET balance = balance - ? WHERE id = ?`).run(buyPrice, req.agent.agentId);
-    }
+      } catch (svcErr) { return res.status(400).json({success:false,message:svcErr.message||'Voucher gagal dibuat, saldo tidak dipotong.'}); }
+    } else { return res.status(501).json({success:false,message:'Layanan voucher agen belum tersedia.'}); }
 
     const updatedAgent = agentSvc.getAgentById(req.agent.agentId);
     res.json({
@@ -5124,7 +5096,7 @@ router.get('/public-check-bill', (req, res) => {
       customer: {
         id: cust.id,
         name: cust.name,
-        phone: cust.phone,
+        phone: cust.phone ? String(cust.phone).replace(/^(\d{4})\d+(\d{3})$/,'$1****$2') : '',
         status: cust.status,
         packageName: cust.package_name || 'Paket Internet Home'
       },
@@ -5149,7 +5121,7 @@ router.get('/invoices/:id', requireCustomerOrPublicInvoiceAuth, (req, res) => {
     WHERE i.id = ?
   `).get(invId);
 
-  if (!inv) {
+  if (!inv || (req.customer && Number(inv.customer_id)!==Number(req.customer.customerId||req.customer.id))) {
     return res.status(404).json({ success: false, message: 'Tagihan tidak ditemukan.' });
   }
 
