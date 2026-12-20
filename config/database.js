@@ -4,11 +4,19 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
+const { PREMIUM_MENU_KEYS, DONATION_MINIMUM_IDR, decideInstallProfile } = require('./sidebarPremium');
 
 const dbDir = path.join(__dirname, '../database');
 if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
 
 const dbPath = path.join(dbDir, 'billing.db');
+// Bukti instalasi lama harus dicatat SEBELUM file database dibuat:
+// file billing.db (atau -wal) yang sudah berisi sebelum start pertama
+// berarti server ini sudah pernah jalan / hasil restore backup.
+function fileHasContent(file) {
+  try { return fs.statSync(file).size > 0; } catch (_) { return false; }
+}
+const dbFileExistedBefore = fileHasContent(dbPath) || fileHasContent(dbPath + '-wal');
 
 let db;
 try {
@@ -626,57 +634,97 @@ db.exec(`
 
 
 /**
- * Memastikan menu-menu utama (WA, Settings, dll) selalu terbuka (Visible)
- * meskipun setelah update dari GitHub yang mungkin mengunci menu tersebut secara default.
+ * Kunci menu premium donasi Rp50.000 — HANYA untuk instalasi baru.
+ *
+ * Sekali jalan saat penanda profil belum ada:
+ * - Instalasi baru (database belum ada sebelum start pertama): menu
+ *   premium ditulis terkunci, menu inti/pembayaran tetap tampil.
+ * - Instalasi lama (database/data/status menu sudah ada, termasuk server
+ *   live Imam dan hasil restore backup): status menu yang sudah ada
+ *   dipertahankan persis; menu premium tanpa status tersimpan tetap
+ *   tampil seperti bawaan lama. Tidak ada menu yang tiba-tiba terkunci.
+ * Sesudah penanda tersimpan, fungsi ini tidak mengubah apa pun lagi,
+ * jadi restart/update tidak pernah mengunci atau membuka menu sendiri.
  */
-function forceUnlockCoreMenus() {
+function initializeSidebarPremiumLock() {
   try {
     const SETTINGS_KEY = 'sidebar_menu_states';
     const KEYS_KEY = 'sidebar_activation_keys';
-    
-    // Ambil status menu saat ini dari DB
-    const rowStates = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(SETTINGS_KEY);
-    const rowKeys = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(KEYS_KEY);
-    
-    let states = rowStates ? JSON.parse(rowStates.value) : {};
-    let keys = rowKeys ? JSON.parse(rowKeys.value) : {};
-    
-    const coreMenus = ['mikrotik', 'radius_server', 'whatsapp', 'broadcast', 'digiflazz', 'update', 'settings', 'backup', 'monitoring', 'audit_logs'];
-    const passwordHash = ''; // GobesNet: tanpa kode aktivasi bawaan
-    
-    const crypto = require('crypto');
-    function sha256(input) {
-      return crypto.createHash('sha256').update(String(input || '')).digest('hex');
+    const PROFILE_KEY = 'sidebar_install_profile_v1';
+
+    const readSetting = (key) => {
+      const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
+      if (!row) return null;
+      try { return JSON.parse(row.value); } catch (_) { return null; }
+    };
+
+    if (readSetting(PROFILE_KEY)) return; // sudah pernah diinisialisasi
+
+    let states = readSetting(SETTINGS_KEY);
+    let keys = readSetting(KEYS_KEY) || {};
+    let hasStoredMenuStates = Boolean(states && Object.keys(states).length > 0);
+
+    // Instalasi lama yang status menunya masih di settings.json:
+    // pakai status itu sebagai bukti sekaligus sebagai status yang
+    // dipertahankan, jangan sampai hilang karena migrasi ke database.
+    if (!hasStoredMenuStates) {
+      try {
+        const fileSettings = JSON.parse(fs.readFileSync(path.join(__dirname, '../settings.json'), 'utf-8'));
+        if (fileSettings && fileSettings[SETTINGS_KEY] && Object.keys(fileSettings[SETTINGS_KEY]).length > 0) {
+          states = fileSettings[SETTINGS_KEY];
+          if (fileSettings[KEYS_KEY]) keys = fileSettings[KEYS_KEY];
+          hasStoredMenuStates = true;
+        }
+      } catch (_) { /* settings.json belum ada: bukan bukti instalasi lama */ }
+    }
+    states = states && typeof states === 'object' ? { ...states } : {};
+    keys = keys && typeof keys === 'object' ? { ...keys } : {};
+
+    let hasExistingData = false;
+    try {
+      const row = db.prepare(
+        'SELECT (SELECT COUNT(*) FROM customers) + (SELECT COUNT(*) FROM invoices) AS total'
+      ).get();
+      hasExistingData = Number(row && row.total) > 0;
+    } catch (_) { /* tabel belum lengkap: andalkan bukti file/status */ }
+
+    const profile = decideInstallProfile({ dbFileExistedBefore, hasExistingData, hasStoredMenuStates });
+    const validStates = new Set(['visible', 'hidden', 'locked']);
+    for (const menuKey of PREMIUM_MENU_KEYS) {
+      if (profile === 'new') {
+        states[menuKey] = 'locked';
+        delete keys[menuKey];
+      } else if (!validStates.has(states[menuKey])) {
+        // Instalasi lama tanpa status tersimpan: bawaan lama = tampil.
+        states[menuKey] = 'visible';
+      }
+      // Instalasi lama dengan status tersimpan: dipertahankan persis.
     }
 
-    let changed = false;
-    for (const menu of coreMenus) {
-      // Paksa status jadi visible
-      if (states[menu] !== 'visible') {
-        states[menu] = 'visible';
-        changed = true;
-      }
-      // Pastikan ada kunci aktivasi yang valid agar kode lama tetap membukanya
-      const validKey = sha256(menu + passwordHash);
-      if (keys[menu] !== validKey) {
-        keys[menu] = validKey;
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      const now = new Date().toISOString();
-      db.prepare('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)').run(SETTINGS_KEY, JSON.stringify(states), now);
-      db.prepare('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)').run(KEYS_KEY, JSON.stringify(keys), now);
-      console.log('[DB] Core menus have been force-unlocked.');
-    }
+    const now = new Date().toISOString();
+    const writeSetting = (key, value) => db.prepare(
+      'INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)'
+    ).run(key, JSON.stringify(value), now);
+    writeSetting(SETTINGS_KEY, states);
+    writeSetting(KEYS_KEY, keys);
+    writeSetting(PROFILE_KEY, {
+      profile,
+      premiumLockedByDefault: profile === 'new',
+      donationMinimumIdr: DONATION_MINIMUM_IDR,
+      initializedAt: now
+    });
+    console.log(profile === 'new'
+      ? '[DB] Instalasi baru: menu premium terkunci, aktivasi donasi minimal Rp50.000.'
+      : '[DB] Instalasi lama terdeteksi: status menu dipertahankan, tidak ada menu yang dikunci.');
   } catch (e) {
-    console.error('[DB] Gagal force unlock core menus:', e.message);
+    // Gagal inisialisasi tidak boleh menjatuhkan server pembayaran;
+    // sidebarMenuService tetap memakai bawaan aman (premium terkunci
+    // untuk profil tak dikenal, status tersimpan tetap dihormati).
+    console.error('[DB] Gagal inisialisasi kunci menu premium:', e.message);
   }
 }
 
-// Jalankan force unlock setiap kali database diinisialisasi
-forceUnlockCoreMenus();
+initializeSidebarPremiumLock();
 
 // Tambahkan kolom baru jika belum ada
 try {
