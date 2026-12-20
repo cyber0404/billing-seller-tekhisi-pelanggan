@@ -68,6 +68,9 @@ ok('tooltip cepat hover fokus bukan title saja',sb.includes('gobes-dock-tip')&&s
 ok('tooltip tidak terpotong overflow sidebar',sb.includes("tip.style.left = (r.right + 10) + 'px'")&&js.includes("tip.style.left=(r.right+10)+'px'")&&sb.includes('document.body.appendChild(tip)'));
 ok('title lambat dilepas di mode ikon',sb.includes("a.removeAttribute('title')")&&js.includes("a.removeAttribute('title')"));
 ok('HP tablet tidak terkunci label tampil',sb.includes('@media(max-width:992px)')&&sb.includes('html.gobes-dock .sb-item span:not(.sb-locked-badge){display:block!important}')&&css.includes('html.gobes-dock .sb-item span:not(.sb-locked-badge){display:block!important}'));
+ok('aturan dock lama penyembunyi tombol sudah dibuang',!css.includes('.sb-brand>div:not(.sb-icon)')&&!css.includes('.sb-brand>div>*{display:none'));
+ok('footer sidebar mode lebar+ikon tidak terpotong',sb.includes('class="sb-footer"')&&sb.includes('sb-footer-long')&&sb.includes('sb-footer-short')&&css.includes('html.gobes-dock .sb-footer .sb-footer-long{display:none!important}')&&css.includes('html.gobes-dock .sb-footer .sb-footer-short{display:block!important')&&sb.includes('html.gobes-dock .sb-footer .sb-footer-short{display:block!important'));
+ok('logo sidebar admin 44/48 utuh',sb.includes('width="44" height="44"')&&css.includes('.sb-icon{width:44px;height:44px')&&css.includes('html.gobes-dock .sb-icon{width:48px;height:48px'));
 ok('tombol dock HP tidak disembunyikan',!css.includes('.gobes-dock-btn{display:none')&&css.includes('@media(max-width:768px){.gobes-dock-btn{display:inline-flex!important;min-width:44px;min-height:44px}}'));
 ok('menu data-label aria dari server',sb.includes('data-label="Pengaturan Sidebar"')&&sb.includes('aria-label="<%= _itemLabel %>'));
 if(ejs){

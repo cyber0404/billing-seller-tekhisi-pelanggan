@@ -7,6 +7,7 @@
  *   node scripts/generate-gobesnet-update-manifest.js catatan rilis bebas
  *   node scripts/generate-gobesnet-update-manifest.js --verify-github
  *   node scripts/generate-gobesnet-update-manifest.js --legacy-bootstrap catatan
+ *   node scripts/generate-gobesnet-update-manifest.js --live-package-baseline catatan
  *   node scripts/generate-gobesnet-update-manifest.js --help
  *
  * Lalu upload file yang berubah + gobesnet-update.json (paling akhir)
@@ -18,7 +19,9 @@ const {
   MANIFEST_NAME, MAX_FILE_BYTES, DEFAULT_RAW_BASE, sha256, isTextPath,
   normalizeLineEndings, discoverPermanentFiles, discoverLegacyBootstrapFiles,
   compareVersions,
-  encodePathForUrl, validateManifest, readAppVersion
+  encodePathForUrl, validateManifest, readAppVersion,
+  KNOWN_PACKAGE_JSON_BASELINES, KNOWN_PACKAGE_LOCK_BASELINES,
+  parsePackageJson, dependencyNamesOf
 } = require('../services/gobesnetUpdateService');
 
 const HELP = [
@@ -26,6 +29,7 @@ const HELP = [
   '  node scripts/generate-gobesnet-update-manifest.js [catatan rilis...]',
   '  node scripts/generate-gobesnet-update-manifest.js --verify-github',
   '  node scripts/generate-gobesnet-update-manifest.js --legacy-bootstrap [catatan...]',
+  '  node scripts/generate-gobesnet-update-manifest.js --live-package-baseline [catatan...]',
   '  node scripts/generate-gobesnet-update-manifest.js --help',
   '',
   'Catatan rilis: semua kata sesudah nama script digabung jadi satu catatan.',
@@ -36,6 +40,9 @@ const HELP = [
   '  --legacy-bootstrap Manifest hanya path yang updater live lama terima',
   '                    (tanpa .env.example dll); pakai sekali untuk bootstrap,',
   '                    sesudah updater baru terpasang buat manifest penuh lagi.',
+  '  --live-package-baseline Manifest penuh, tetapi sidik jari packageJson/',
+  '                    packageLock = baseline server live upstream, agar',
+  '                    updater live lama tidak menolak beda metadata package.',
   '  --verify-github   Bandingkan manifest lokal dengan manifest + file di',
   '                    GitHub (tidak menulis apa pun).',
   '  --root <folder>   Folder proyek lain (untuk tes); bawaan folder ini.',
@@ -47,7 +54,7 @@ const HELP = [
 ].join('\n');
 
 function parseArgs(argv) {
-  const opts = { verifyGithub: false, legacyBootstrap: false, root: null, notesParts: [] };
+  const opts = { verifyGithub: false, legacyBootstrap: false, livePackageBaseline: false, root: null, notesParts: [] };
   let notesOnly = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -56,6 +63,7 @@ function parseArgs(argv) {
     if (arg === '--help' || arg === '-h') return { help: true };
     if (arg === '--verify-github') { opts.verifyGithub = true; continue; }
     if (arg === '--legacy-bootstrap') { opts.legacyBootstrap = true; continue; }
+    if (arg === '--live-package-baseline') { opts.livePackageBaseline = true; continue; }
     if (arg === '--root') {
       if (!argv[i + 1]) throw new Error('--root butuh nama folder');
       opts.root = argv[++i];
@@ -66,8 +74,8 @@ function parseArgs(argv) {
     }
     opts.notesParts.push(arg);
   }
-  if (opts.verifyGithub && opts.legacyBootstrap) {
-    throw new Error('--verify-github tidak bisa digabung --legacy-bootstrap\n\n' + HELP);
+  if (opts.verifyGithub && (opts.legacyBootstrap || opts.livePackageBaseline)) {
+    throw new Error('--verify-github tidak bisa digabung --legacy-bootstrap/--live-package-baseline\n\n' + HELP);
   }
   if (opts.verifyGithub && opts.notesParts.length) {
     throw new Error('--verify-github tidak menerima catatan rilis\n\n' + HELP);
@@ -156,11 +164,33 @@ function generate(root, notes, opts = {}) {
     throw new Error('File melebihi batas ' + MAX_FILE_BYTES + ' byte, manifest tidak ditulis:\n  ' +
       tooBig.join('\n  '));
   }
-  const packageJson = fingerprint(root, 'package.json');
-  let packageLock = null;
-  try { packageLock = fingerprint(root, 'package-lock.json'); } catch (e) {
+  const localPackageJson = fingerprint(root, 'package.json');
+  let localPackageLock = null;
+  try { localPackageLock = fingerprint(root, 'package-lock.json'); } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
+  // Bootstrap updater lama: sidik jari packageJson/packageLock di manifest
+  // adalah baseline server live (upstream), karena updater lama menolak
+  // bila sidik jari manifest != file server, padahal package.json GitHub
+  // GobesNet beda metadata/rentang versi saja. Manifest penuh memakai
+  // sidik jari lokal; updater baru menerima semua baseline + semantik.
+  const packageJson = (opts.legacyBootstrap || opts.livePackageBaseline)
+    ? { sha256: KNOWN_PACKAGE_JSON_BASELINES[0].sha256, size: KNOWN_PACKAGE_JSON_BASELINES[0].size }
+    : localPackageJson;
+  const packageLock = (opts.legacyBootstrap || opts.livePackageBaseline)
+    ? { sha256: KNOWN_PACKAGE_LOCK_BASELINES[0].sha256, size: KNOWN_PACKAGE_LOCK_BASELINES[0].size }
+    : localPackageLock;
+  const localPkg = parsePackageJson(
+    fs.readFileSync(path.join(root, 'package.json')), 'package.json lokal');
+  const packageCompatibility = {
+    dependencyNames: dependencyNamesOf(localPkg),
+    acceptedPackageJsonSha256: [...new Set([
+      localPackageJson.sha256,
+      ...KNOWN_PACKAGE_JSON_BASELINES.map((b) => b.sha256)])],
+    acceptedPackageLockSha256: [...new Set([
+      ...(localPackageLock ? [localPackageLock.sha256] : []),
+      ...KNOWN_PACKAGE_LOCK_BASELINES.map((b) => b.sha256)])]
+  };
 
   const existing = readExistingManifest(root);
   const version = nextVersion(jakartaVersion(), existing && existing.version);
@@ -179,6 +209,7 @@ function generate(root, notes, opts = {}) {
     appVersion: readAppVersion(root),
     packageJson,
     ...(packageLock ? { packageLock } : {}),
+    packageCompatibility,
     files: planned.map((item) => item.entry)
   };
   validateManifest(manifest);
@@ -240,9 +271,10 @@ async function verifyGithub(root) {
       for (const extra of remoteByPath.keys()) {
         fail('MANIFEST GITHUB PUNYA FILE EKSTRA: ' + extra);
       }
-      if (local.packageJson && (!remote.packageJson ||
-          remote.packageJson.sha256 !== local.packageJson.sha256)) {
-        fail('SIDIK JARI package.json BEDA antara manifest lokal dan GitHub');
+      const localDeps = (local.packageCompatibility || {}).dependencyNames || [];
+      const remoteDeps = (remote.packageCompatibility || {}).dependencyNames || [];
+      if (JSON.stringify(localDeps) !== JSON.stringify(remoteDeps)) {
+        fail('DAFTAR DEPENDENSI packageCompatibility BEDA antara manifest lokal dan GitHub');
       }
     }
   } catch (e) {
@@ -273,16 +305,21 @@ async function verifyGithub(root) {
   }
   await Promise.all(Array.from({ length: Math.min(8, queue.length) }, worker));
 
-  // 3) package.json GitHub harus sama dengan sidik jari manifest.
-  if (local.packageJson) {
+  // 3) package.json GitHub: dependensi runtime harus sama daftarnya
+  // dengan manifest. Metadata/rentang versi boleh beda dari server live.
+  if (local.packageCompatibility) {
     try {
       const res = await fetchWithTimeout(
         base + '/package.json?gobesnet=' + Date.now(), timeoutMs);
       if (!res.ok) fail('package.json BELUM ADA DI GITHUB: HTTP ' + res.status);
       else {
-        const buf = normalizeLineEndings(Buffer.from(await res.arrayBuffer()));
-        if (sha256(buf) !== local.packageJson.sha256) {
-          fail('package.json GITHUB BEDA dari sidik jari manifest');
+        const buf = Buffer.from(await res.arrayBuffer());
+        const remotePkg = parsePackageJson(buf, 'package.json GitHub');
+        const remoteDeps = dependencyNamesOf(remotePkg);
+        if (JSON.stringify(remoteDeps) !==
+            JSON.stringify(local.packageCompatibility.dependencyNames)) {
+          fail('DEPENDENSI package.json GITHUB BEDA dari manifest: ' +
+            remoteDeps.join(','));
         }
       }
     } catch (e) {
@@ -312,7 +349,7 @@ async function main() {
   if (opts.verifyGithub) {
     process.exit(await verifyGithub(root));
   }
-  generate(root, opts.notes, { legacyBootstrap: opts.legacyBootstrap });
+  generate(root, opts.notes, { legacyBootstrap: opts.legacyBootstrap, livePackageBaseline: opts.livePackageBaseline });
 }
 
 if (require.main === module) {

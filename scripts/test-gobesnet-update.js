@@ -487,26 +487,47 @@ async function main() {
     ok('run downgrade ditolak, manifest lokal utuh', /lebih lama/.test(downgradeErr) &&
       JSON.parse(fs.readFileSync(path.join(root2, 'gobesnet-update.json'), 'utf8')).version === '2026.01.02.000000');
 
-    // (7) package.json berubah: tolak jelas, jangan pasang diam-diam.
+    // (7) package.json beda metadata/rentang versi: BOLEH (kasus live
+    // upstream vs GitHub GobesNet). Dependensi baru: tolak jelas.
+    write(root2, 'package.json', '{"name":"botlokal-customer-portal","version":"1.0.0","dependencies":{"express":"^4.18.2","better-sqlite3":"^11.3.0"}}\n');
+    write(remote2, 'package.json', '{"name":"gobesnet-billing","version":"1.0.0","author":"Cyber 004","dependencies":{"express":"^4.18.2","better-sqlite3":"^12.11.1"}}\n');
     remote2Manifest = {
-      version: '2026.01.03.000000', notes: 'dep baru',
+      version: '2026.01.03.000000', notes: 'package beda metadata',
       packageJson: { sha256: 'b'.repeat(64), size: 10 },
+      packageLock: { sha256: 'c'.repeat(64), size: 10 },
+      packageCompatibility: {
+        dependencyNames: ['better-sqlite3', 'express'],
+        acceptedPackageJsonSha256: ['b'.repeat(64)],
+        acceptedPackageLockSha256: ['c'.repeat(64)]
+      },
       files: [entryA, { path: 'gobesnet-update.json' }]
     };
     write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    const pkgMetaCheck = await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 });
+    ok('package.json beda metadata/rentang versi tidak menolak',
+      pkgMetaCheck.ok && /beda/.test(pkgMetaCheck.packageWarning || ''));
+    // Manifest lama tanpa kompatibilitas: package GitHub dicek semantik.
+    remote2Manifest = { version: '2026.01.03.000000', notes: 'x', files: [entryA, { path: 'gobesnet-update.json' }] };
+    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
+    const pkgLegacyCheck = await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 });
+    ok('manifest lama package beda metadata tetap boleh', pkgLegacyCheck.ok);
+    // Dependensi runtime baru di GitHub: tolak + petunjuk npm install.
+    write(remote2, 'package.json', '{"name":"gobesnet-billing","dependencies":{"express":"^4.18.2","better-sqlite3":"^12.11.1","paket-baru":"^1.0.0"}}\n');
     let pkgErr = '';
     try { await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' }); }
     catch (e) { pkgErr = e.message; }
-    ok('package.json berubah ditolak jelas + petunjuk npm install',
-      /package\.json di GitHub berbeda/.test(pkgErr) && /npm install/.test(pkgErr));
-    // Manifest lama tanpa sidik jari: package.json GitHub dicek langsung.
-    write(remote2, 'package.json', '{"name":"fixture","version":"2.0.0"}\n');
-    remote2Manifest = { version: '2026.01.03.000000', notes: 'x', files: [entryA, { path: 'gobesnet-update.json' }] };
-    write(remote2, 'gobesnet-update.json', JSON.stringify(remote2Manifest));
-    pkgErr = '';
-    try { await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 }); }
-    catch (e) { pkgErr = e.message; }
-    ok('manifest lama: package.json GitHub beda tetap ditolak', /package\.json/.test(pkgErr));
+    ok('dependensi baru ditolak jelas + nama paket + npm install',
+      /dependensi baru \(paket-baru\)/.test(pkgErr) && /npm install/.test(pkgErr));
+    // Baseline dikenal: sidik jari upstream live diterima walau manifest
+    // packageJson menunjuk baseline itu (bootstrap updater lama).
+    ok('baseline package upstream dikenal',
+      svc.KNOWN_PACKAGE_JSON_BASELINES[0].sha256 ===
+        '7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854' &&
+      svc.assessPackageCompatibility(
+        { dependencies: { express: '^4', 'better-sqlite3': '^11' } },
+        ['better-sqlite3', 'express']).ok &&
+      !svc.assessPackageCompatibility({ dependencies: {} }, ['express']).ok);
+    write(root2, 'package.json', pkgContent);
     write(remote2, 'package.json', pkgContent);
 
     // (6) URL encode + .html + .sh CRLF jadi LF + mode +x dipertahankan.
@@ -658,6 +679,18 @@ async function main() {
     !genManifest.files.some((f) => f.path === '.env.example' || f.path === '.gitignore' || f.path === 'public/x.html') &&
     genManifest.files.some((f) => f.path === 'routes/a.js') &&
     genManifest.files.every((f) => svc.isLegacyUpdaterSafePath(f.path)));
+  ok('generator bootstrap sidik jari baseline live + kompatibilitas',
+    genManifest.packageJson.sha256 === svc.KNOWN_PACKAGE_JSON_BASELINES[0].sha256 &&
+    genManifest.packageLock.sha256 === svc.KNOWN_PACKAGE_LOCK_BASELINES[0].sha256 &&
+    Array.isArray(genManifest.packageCompatibility.dependencyNames) &&
+    genManifest.packageCompatibility.acceptedPackageJsonSha256.includes(pkgFp.sha256));
+  gen = runGen(['--root', genRoot, '--live-package-baseline', 'baseline', 'live']);
+  genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
+  ok('generator live-package-baseline manifest penuh sidik jari upstream',
+    gen.status === 0 &&
+    genManifest.files.some((f) => f.path === '.env.example') &&
+    genManifest.packageJson.sha256 === svc.KNOWN_PACKAGE_JSON_BASELINES[0].sha256 &&
+    genManifest.packageCompatibility.acceptedPackageJsonSha256.includes(pkgFp.sha256));
   gen = runGen(['--root', genRoot, 'penuh', 'lagi']);
   genManifest = JSON.parse(fs.readFileSync(path.join(genRoot, 'gobesnet-update.json'), 'utf8'));
   ok('generator penuh sesudah bootstrap memasukkan lagi file tertunda', gen.status === 0 &&

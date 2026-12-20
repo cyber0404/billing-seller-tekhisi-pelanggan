@@ -104,6 +104,9 @@ for (const u of ['/img/logo-gn.png?v=' + V, '/img/logo.png?v=' + V, '/img/pwa-19
 /* sidebar admin menampilkan logo, bukan ikon wifi generik */
 const sb = read('views/admin/partials/sidebar.ejs');
 ok('sidebar logo Gobes.Net', sb.includes('<img src="/img/logo-gn.png?v=' + V + '" alt="Logo Gobes.Net"'));
+const adminLogin = read('views/admin/login.ejs');
+ok('login admin logo Gobes.Net 88px bukan perisai', adminLogin.includes('<img src="/img/logo-gn.png?v=' + V + '" alt="Logo Gobes.Net" width="88" height="88">') && !adminLogin.includes('bi-shield-lock-fill'));
+ok('login admin footer Cyber 004 tidak terpotong', adminLogin.includes('Created by Cyber 004') && adminLogin.includes('overflow-wrap:anywhere'));
 ok('sidebar tanpa ikon wifi generik di brand', !sb.includes('<div class="sb-icon"><i class="bi bi-wifi"></i></div>'));
 
 /* favicon + apple-touch semua view publik & login */

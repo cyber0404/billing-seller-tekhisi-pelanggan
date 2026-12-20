@@ -38,7 +38,7 @@ ok('gobes-ui cache-bust dinamis', sb.includes('/js/gobes-ui.js?v=<%= _assetVersi
 ok('badge Kunci kelas tema', sb.includes('sb-locked-badge') && css.includes('html[data-theme="light"] .sb-locked-badge'));
 ok('modal terkunci ikut tema', sb.includes('background:var(--bg2);color:var(--text)') && !sb.includes('rgba(15,23,42,.98)'));
 ok('filter router ikut tema', sb.includes('sb-router-filter') && css.includes('.sb-router-filter{padding:8px;background:var(--bg3)') && !sb.includes('rgba(255,255,255,0.06)'));
-ok('footer sidebar ikut tema', sb.includes('color: var(--muted); font-size: 11px'));
+ok('footer sidebar ikut tema', sb.includes('class="sb-footer"') && css.includes('.sb-footer a{color:var(--muted);font-size:11px'));
 
 // Menu lengkap
 const menus = [...menuSvc.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
