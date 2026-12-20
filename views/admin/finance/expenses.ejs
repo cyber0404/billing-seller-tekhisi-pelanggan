@@ -46,6 +46,9 @@
       const _safeColor = (c) => /^#[0-9a-fA-F]{6}$/.test(String(c || '')) ? String(c) : null;
       const _safeIcon = (i) => /^bi bi-[a-z0-9-]+$/.test(String(i || '')) ? String(i) : 'bi bi-tag';
     %>
+    <% if (typeof suspectCount !== 'undefined' && Number(suspectCount) > 0) { %>
+    <div class="alert alert-w"><i class="bi bi-exclamation-triangle-fill"></i> Ada <strong><%= Number(suspectCount) %> pengeluaran mencurigakan</strong> (nominal di bawah Rp1.000 atau deskripsi kosong) — periksa baris berlabel <span class="badge bw">periksa</span> di bawah. Data lama tidak diubah otomatis.</div>
+    <% } %>
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px,1fr));gap:16px;margin-bottom:20px">
       <div class="val-box">
         <div class="val-icon" style="background:rgba(239, 68, 68, 0.1);color:#ef4444"><i class="bi bi-graph-down-arrow"></i></div>
@@ -86,7 +89,7 @@
           <% } %>
           <% expenses.forEach((item)=>{ %>
             <tr>
-              <td style="white-space:nowrap"><%= formatDateLocal(item.date) %></td>
+              <td style="white-space:nowrap"><%= formatDateLocal(item.date) %><% if (item.created_at) { %><div style="font-size:11px;color:var(--muted)">dicatat <%= String(item.created_at).slice(11,16) %> WIB</div><% } %></td>
               <td>
                 <% const _cc = _safeColor(item.category_color); %>
                 <span class="badge" style="background: <%= _cc ? _cc + '20' : 'rgba(255,255,255,0.1)' %>; color: <%= _cc || 'inherit' %>; border: 1px solid <%= _cc ? _cc + '50' : 'rgba(255,255,255,0.2)' %>;">
@@ -101,7 +104,7 @@
               <td>
                 <span class="badge bm"><%= item.payment_method ? String(item.payment_method).toUpperCase() : '-' %></span>
               </td>
-              <td class="num fw6" style="color:#ef4444">- Rp <%= Number(item.amount||0).toLocaleString('id-ID') %></td>
+              <td class="num fw6" style="color:#ef4444">- Rp <%= Number(item.amount||0).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
               <td style="font-size:12px"><%= item.recorded_by_name || 'Admin' %></td>
               <td>
                 <form method="POST" action="/admin/finance/expenses/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Hapus data pengeluaran ini?')">
@@ -144,7 +147,7 @@
         </div>
         <div class="fg">
           <label class="fl">Deskripsi / Keterangan <span class="text-danger">*</span></label>
-          <textarea class="fc" name="description" required placeholder="Beli Router Mikrotik RB750Gr3..."></textarea>
+          <textarea class="fc" name="description" required minlength="3" maxlength="500" placeholder="Beli Router Mikrotik RB750Gr3..."></textarea>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -155,6 +158,12 @@
             <label class="fl">No. Nota / Kwitansi (Opsional)</label>
             <input type="text" class="fc" name="receipt_number" placeholder="INV-123456">
           </div>
+        </div>
+        <div class="fg">
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="checkbox" name="confirm_small" value="1" style="width:20px;height:20px;flex:none">
+            <span>Nominal di bawah Rp1.000 memang benar (bukan maksud ribuan, mis. 190 = Rp190)</span>
+          </label>
         </div>
         <div class="fg">
           <label class="fl">Metode Pembayaran</label>
