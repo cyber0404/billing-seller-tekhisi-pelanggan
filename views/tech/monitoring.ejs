@@ -54,7 +54,7 @@
     <div class="modal-content bg-dark border-secondary text-white">
       <div class="modal-header border-secondary">
         <h6 class="modal-title" id="modalTitle">Ubah Pengaturan</h6>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="modal-device-tag">
@@ -88,8 +88,8 @@
   <div class="modal-dialog modal-dialog-centered modal-lg mx-3">
     <div class="modal-content bg-dark border-secondary text-white">
       <div class="modal-header border-secondary">
-        <h6 class="modal-title"><i class="bi bi-gear-fill me-1 text-success"></i> Provisioning All-in-One WAN</h6>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        <h6 class="modal-title"><i class="bi bi-gear-fill me-1 text-success"></i> Penyiapan WAN Sekaligus</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
       </div>
       <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
         <form id="addWanForm" onsubmit="submitAddWanForm(event)">
@@ -106,7 +106,7 @@
 
           <div class="row g-3 mb-3">
               <div class="col-6">
-                <label class="form-label small text-secondary">WAN Connection Mode</label>
+                <label class="form-label small text-secondary">Mode Koneksi WAN</label>
                 <select id="wanMode" class="form-select bg-dark border-secondary text-white shadow-none" onchange="toggleWanModeFields()">
                   <option value="pppoe">PPPoE (Router Mode)</option>
                   <option value="bridge">Bridge Mode</option>
@@ -133,7 +133,7 @@
               <div class="row g-3 mb-2">
                   <div class="col-6">
                     <label class="form-label small text-secondary">Username PPPoE</label>
-                    <input type="text" id="wanPppoeUser" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="e.g. customer123">
+                    <input type="text" id="wanPppoeUser" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Contoh: pelanggan123">
                   </div>
                   <div class="col-6">
                     <label class="form-label small text-secondary">Password PPPoE</label>
@@ -144,7 +144,7 @@
                   <div class="col-12 col-sm-6">
                       <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" id="wanAutoMikrotik" checked onchange="toggleMikrotikProfileField()">
-                        <label class="form-check-label small text-white" style="cursor: pointer;" for="wanAutoMikrotik">Auto-create di MikroTik</label>
+                        <label class="form-check-label small text-white" style="cursor: pointer;" for="wanAutoMikrotik">Buat otomatis di MikroTik</label>
                       </div>
                   </div>
                   <div class="col-12 col-sm-6" id="pppoeProfileContainer">
@@ -448,7 +448,7 @@ document.getElementById('btn-submit-action').addEventListener('click', async fun
       alert('Gagal: ' + (result.error || result.message || 'Terjadi kesalahan'));
     }
   } catch (e) {
-    alert('Error: ' + e.message);
+    alert('Galat: ' + e.message);
   } finally {
     btn.disabled = false;
     btn.innerText = 'Simpan Perubahan';
