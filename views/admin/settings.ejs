@@ -58,6 +58,16 @@
             <input class="fc" id="ew_q" placeholder="kata kunci (opsional)">
           </div>
           <div class="fg w160">
+            <label class="fl">Status</label>
+            <select class="fs" id="ew_status">
+              <option value="pembayaran" selected>Pembayaran</option>
+              <option value="tercocok">Tercocok</option>
+              <option value="belum_cocok">Belum cocok</option>
+              <option value="bukan_pembayaran">Bukan pembayaran</option>
+              <option value="semua">Semua</option>
+            </select>
+          </div>
+          <div class="fg w160">
             <label class="fl"><%= t('admin.settings.ewallet_logs.limit', 'Limit') %></label>
             <select class="fs" id="ew_limit">
               <option value="50">50</option>
@@ -69,7 +79,9 @@
         </div>
         <div class="hint" style="margin-top:6px">
           Endpoint MacroDroid: <span class="mono">POST /api/webhook/v1/payment-notif</span>
+          <span id="ew_counts" style="margin-left:8px"></span>
         </div>
+        <div class="hint" style="margin-top:4px">Belum cocok bisa transfer pribadi, nominal tidak dikenal, atau ambigu. Bukan pembayaran (promo/keamanan/OTP/lainnya) hanya klasifikasi tampilan; kode OTP disamarkan.</div>
         <div class="hint" style="margin-top:6px" id="ew_notif_hint"></div>
         <div class="tbl-wrap" style="margin-top:10px;max-height:420px;overflow:auto">
           <table class="dtbl">
@@ -78,8 +90,8 @@
                 <th style="width:160px"><%= t('common.time', 'Waktu') %></th>
                 <th style="width:110px">Service</th>
                 <th style="width:120px"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
-                <th style="width:80px">OK</th>
-                <th style="width:90px">Match</th>
+                <th style="width:130px">Status</th>
+                <th style="width:110px">Match</th>
                 <th><%= t('admin.settings.ewallet_logs.content', 'Content') %></th>
                 <th style="width:80px"><%= t('common.actions', 'Aksi') %></th>
               </tr>
@@ -185,7 +197,7 @@
                     <option value="true" <%= settings.telegram_notify_outage_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.telegram_notify_outage_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim alert ke Telegram saat >= 3 ONU pada ODP yang sama offline serentak / pulih</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim alert hanya bila gangguan ODP terverifikasi scan berulang (>=3 dan >=60% pelanggan eligible offline); gagal baca MikroTik tidak jadi alarm palsu</div>
                 </div>
                 <div class="fg">
                   <label class="fl">Notif Keamanan / Brute Force</label>
@@ -691,6 +703,19 @@
             <div class="fg">
               <label class="fl">MikroTik API Password</label>
               <input autocomplete="new-password" class="fc" type="password" name="mikrotik_password" value="">
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:20px">
+            <div class="fg">
+              <label class="fl">Kapasitas Download Gabungan NOC (Mbps)</label>
+              <input class="fc" type="number" name="noc_capacity_rx_mbps" value="<%= settings.noc_capacity_rx_mbps || '' %>" placeholder="Contoh: 500" min="0" max="100000" step="1">
+              <div class="hint">Untuk peringatan kapasitas RX gabungan MikroTik PPPoE + Voucher. Kuning mulai 80%, merah mulai 95%. Kosongkan bila belum tahu.</div>
+            </div>
+            <div class="fg">
+              <label class="fl">Kapasitas Upload Gabungan NOC (Mbps)</label>
+              <input class="fc" type="number" name="noc_capacity_tx_mbps" value="<%= settings.noc_capacity_tx_mbps || '' %>" placeholder="Contoh: 500" min="0" max="100000" step="1">
+              <div class="hint">Untuk peringatan kapasitas TX gabungan. Isi sesuai kapasitas uplink asli, jangan dikarang.</div>
             </div>
           </div>
 
@@ -1272,14 +1297,17 @@ async function loadEwalletLogs() {
   const service = document.getElementById('ew_service')?.value || '';
   const q = document.getElementById('ew_q')?.value || '';
   const limit = document.getElementById('ew_limit')?.value || '200';
+  const ewStatus = document.getElementById('ew_status')?.value || 'pembayaran';
   if (!body) return;
   body.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Memuat...</td></tr>';
   try {
-    const url = `/admin/api/webhook/payment-notif/logs?limit=${encodeURIComponent(limit)}&service=${encodeURIComponent(service)}&q=${encodeURIComponent(q)}`;
+    const url = `/admin/api/webhook/payment-notif/logs?limit=${encodeURIComponent(limit)}&service=${encodeURIComponent(service)}&q=${encodeURIComponent(q)}&status=${encodeURIComponent(ewStatus)}`;
     const res = await fetch(url);
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal memuat log');
     const rows = Array.isArray(data.rows) ? data.rows : [];
+    const countsEl = document.getElementById('ew_counts');
+    if (countsEl && data.counts) countsEl.textContent = 'Pembayaran ' + (data.counts.pembayaran ?? '-') + ' • Tercocok ' + (data.counts.tercocok ?? '-') + ' • Belum cocok ' + (data.counts.belum_cocok ?? '-') + ' • Bukan pembayaran ' + (data.counts.bukan_pembayaran ?? '-');
     if (rows.length === 0) {
       body.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Belum ada data.</td></tr>';
       return;
@@ -1292,7 +1320,7 @@ async function loadEwalletLogs() {
     } else if (newestId && newestId > ewLastId) {
       ewLastId = newestId;
       localStorage.setItem('ew_last_id', String(ewLastId));
-      showEwalletNotification(newest);
+      if (Number(newest?.parsed_ok || 0) === 1) showEwalletNotification(newest);
     }
 
     body.innerHTML = rows.map(r => {
@@ -1300,23 +1328,28 @@ async function loadEwalletLogs() {
       const amount = (r.parsed_amount != null && r.parsed_amount !== '') ? Number(r.parsed_amount).toLocaleString('id-ID') : '-';
       const created = r.created_at ? escHtml(r.created_at) : '-';
       const svc = escHtml(r.service || '-');
-      const content = escHtml((r.content || '').replace(/\r?\n/g, ' '));
-      const okBadge = ok === 'Y' ? '<span class="badge s">OK</span>' : '<span class="badge w">-</span>';
+      const content = escHtml(((r.content_display || r.content) || '').replace(/\r?\n/g, ' '));
+      const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
+      const statusDetail = r.log_status_detail ? '<div class="muted" style="font-size:11px">' + escHtml(r.log_status_detail) + '</div>' : '';
+      const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 's' : (r.log_status === 'belum_cocok' ? 'w' : '')) + '">' + statusLabel + '</span>' + statusDetail;
       const amountHtml = ok === 'Y'
         ? `<span class="mono" style="font-weight:900;color:#065f46">Rp ${amount}</span>`
         : `<span class="mono">Rp ${amount}</span>`;
-      const rawEnc = encodeURIComponent(String(r.content || ''));
-      const rawShortEnc = encodeURIComponent(String(r.content || '').replace(/\r?\n/g, ' ').slice(0, 180));
+      const rawEnc = encodeURIComponent(String(r.content_display || r.content || ''));
+      const rawShortEnc = encodeURIComponent(String(r.content_display || r.content || '').replace(/\r?\n/g, ' ').slice(0, 180));
       const matchedInvoiceId = Number(r.matched_invoice_id || 0) || 0;
       const matchedVoucherOrderId = Number(r.matched_voucher_order_id || 0) || 0;
       const matchedDonationOrderId = Number(r.matched_donation_order_id || 0) || 0;
+      const matchedTopupId = Number(r.matched_topup_request_id || 0) || 0;
       const matchHtml = matchedInvoiceId
         ? `<a class="mono" href="/admin/billing?search=${matchedInvoiceId}" target="_blank">INV#${matchedInvoiceId}</a>`
         : (matchedVoucherOrderId 
             ? `<span class="mono badge bg-info text-dark">VOUCHER#${matchedVoucherOrderId}</span>` 
-            : (matchedDonationOrderId 
-                ? `<span class="mono badge bg-warning text-dark">DONASI#${matchedDonationOrderId}</span>` 
-                : '<span class="muted">-</span>'));
+            : (matchedDonationOrderId
+                ? `<span class="mono badge bg-warning text-dark">DONASI#${matchedDonationOrderId}</span>`
+                : (matchedTopupId
+                    ? `<span class="mono badge bg-info text-dark">TOPUP#${matchedTopupId}</span>`
+                    : '<span class="muted">-</span>')));
       return `<tr>
         <td class="mono">${created}</td>
         <td>${svc}</td>

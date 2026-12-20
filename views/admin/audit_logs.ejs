@@ -19,6 +19,8 @@
     .badge-UPDATE { background: var(--wdim); color: var(--warning); }
     .badge-DELETE { background: var(--ddim); color: var(--danger); }
     .badge-LOGIN { background: var(--pdim); color: var(--primary); }
+    .badge-LOGIN_FAILED { background: var(--ddim); color: var(--danger); }
+    .badge-BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
     .badge-LOGOUT { background: var(--bg3); color: var(--muted); }
     .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
   </style>
@@ -92,14 +94,15 @@
             </tr>
           </thead>
           <tbody>
-            <% const entityLabel = (e) => ({ admin_login: 'Login Admin', gobesnet_update: 'Update GobesNet' }[e] || e); %>
+            <% const entityLabel = (e) => ({ admin_login: 'Login Admin', cashier_login: 'Login Kasir', agent_login: 'Login Agen', technician_login: 'Login Teknisi', collector_login: 'Login Kolektor', customer_login: 'Login Pelanggan', api_login: 'Login API', customer_api_login: 'Login API Pelanggan', technician_api_login: 'Login API Teknisi', agent_api_login: 'Login API Agen', app_login: 'Login Aplikasi', gobesnet_update: 'Update GobesNet' }[e] || e); %>
+            <% const actionLabel = (a) => ({ LOGIN_FAILED: 'Login Gagal', BRUTE_FORCE_BLOCKED: 'Brute Force Diblokir', LOGIN: 'Login Berhasil' }[a] || a); %>
             <% logs.forEach(log => { %>
               <tr>
                 <td class="text-muted" style="font-size:11px">
                   <%= typeof formatDateLocal === 'function' ? formatDateLocal(log.created_at) : (log.created_at ? new Date(log.created_at).toLocaleString('id-ID') : '-') %>
                 </td>
                 <td>
-                  <span class="badge-action badge-<%= log.action %>"><%= log.action %></span>
+                  <span class="badge-action badge-<%= log.action %>"><%= actionLabel(log.action) %></span>
                 </td>
                 <td><span class="badge bm"><%= entityLabel(log.entity_type) %></span></td>
                 <td class="text-muted"><%= log.entity_id || '-' %></td>

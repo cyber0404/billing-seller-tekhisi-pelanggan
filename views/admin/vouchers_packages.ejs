@@ -244,7 +244,7 @@
             <td>${esc(routerName)}</td>
             <td class="fw6">${esc(p.profile_name || '-')}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
             <td class="fw6" style="color:var(--success)">Rp ${Number(p.price || 0).toLocaleString('id-ID')}</td>
-            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span></td>
+            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, durasi nyata ${esc(p.duration_mismatch.actualLabel)}. Perbaiki nama profile atau durasi di MikroTik.">nama ≠ durasi</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
             <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>

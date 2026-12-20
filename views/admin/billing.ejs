@@ -45,7 +45,7 @@
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
       <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= summary.total.count||0 %></div><div class="sc-sub">Rp <%= (summary.total.total||0).toLocaleString('id-ID') %> • <%= _scope %> (jumlah tagihan, bisa beda dari jumlah pelanggan aktif)<% if (summary.other && Number(summary.other.count || 0) > 0) { %> • status lain <%= summary.other.count %> tagihan (Rp <%= Number(summary.other.total || 0).toLocaleString('id-ID') %>)<% } %></div></div>
       <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= summary.paid.count||0 %></div><div class="sc-sub">Rp <%= (summary.paid.total||0).toLocaleString('id-ID') %> • <%= _scope %></div></div>
-      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %> • piutang <%= _scope %> (bukan semua periode)</div></div>
+      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %> • piutang <%= _scope %><% if (summary.unpaidFuture && Number(summary.unpaidFuture.count || 0) > 0) { %><br>termasuk periode depan (belum tertagih) Rp <%= Number(summary.unpaidFuture.total || 0).toLocaleString('id-ID') %> (<%= Number(summary.unpaidFuture.count || 0) %> tagihan); tertagih Rp <%= Number(summary.unpaidDue.total || 0).toLocaleString('id-ID') %><% } %></div></div>
       <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= _pctFmt(_pctNom) %>%</div><div class="sc-sub"><%= _scope %> • <%= summary.paid.count||0 %>/<%= summary.total.count||0 %> tagihan = <%= _pctFmt(_pctCnt) %>% jumlah</div></div>
     </div>
 
@@ -158,6 +158,7 @@
                   ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
                   : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des']; %>
                 <span class="badge bm"><%= mns[inv.period_month-1] || '-' %> <%= inv.period_year || '-' %></span>
+                <% if (inv.status === 'unpaid' && typeof currentPeriodIndex !== 'undefined' && (Number(inv.period_year) * 12 + Number(inv.period_month)) > Number(currentPeriodIndex)) { %><span class="badge bw" title="Tagihan periode depan, belum tertagih">Periode depan</span><% } %>
                 <% if (inv.status === 'unpaid' && inv.unpaidCount > 1 && inv.unpaidPeriods) { %>
                   <div style="font-size:10px;color:var(--danger);font-weight:600;margin-top:4px;line-height:1.3;">
                     Total: <%= inv.unpaidPeriods %>

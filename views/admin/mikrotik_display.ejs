@@ -716,6 +716,137 @@
       font-size: 11px;
     }
 
+    /* Dua panel hardware: PPPoE dan Voucher selalu terpisah */
+    .hardware-column { gap: 6px; }
+    .hardware-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-height: 0;
+    }
+    .hardware-panel {
+      background: rgba(255,255,255,.02);
+      border: 1px solid var(--card-border);
+      border-radius: 9px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .hardware-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+    }
+    .hardware-name-wrap { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .hardware-role { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .35px; white-space: nowrap; }
+    .hardware-name {
+      font-size: 11px; font-weight: 800; color: #fff;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .hardware-head-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
+    .hardware-status { color: var(--text-dim); }
+    .hardware-gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .hardware-gauge-box {
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 3px 2px 4px;
+      display: flex; flex-direction: column; align-items: center;
+      min-width: 0;
+    }
+    .hardware-gauge-wrap {
+      width: 58px; height: 58px; position: relative;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .hardware-gauge-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px; font-weight: 800; line-height: 1;
+    }
+    .hardware-storage { display: flex; flex-direction: column; gap: 3px; }
+    .hardware-storage .stat-bar-header > span:first-child { color: var(--text-muted); font-size: 10px; }
+    .hardware-storage .stat-bar-header > span:last-child {
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #fff;
+    }
+    .hardware-vitals {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 8px;
+      border-top: 1px solid rgba(255,255,255,.05);
+      padding-top: 5px;
+    }
+    .hardware-vital {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 5px; min-width: 0; font-size: 9.5px;
+    }
+    .hardware-vital:last-child { grid-column: span 2; }
+    .hardware-vital span { color: var(--text-muted); white-space: nowrap; }
+    .hardware-vital strong {
+      color: #fff; font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px; text-align: right; overflow-wrap: anywhere;
+    }
+    .hardware-host {
+      margin-top: auto;
+      display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      border: 1px solid var(--card-border); border-radius: 8px;
+      padding: 5px 8px; font-size: 9.5px; color: var(--text-muted);
+    }
+    .hardware-host strong { color: #fff; font-family: 'JetBrains Mono', monospace; }
+
+    /* Peringatan merah RX terburuk + offline terlama */
+    .ont-alert-box {
+      border: 1px solid rgba(244,63,94,.55);
+      background: linear-gradient(180deg, rgba(244,63,94,.13), rgba(244,63,94,.04));
+      border-radius: 8px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .ont-alert-box.is-clear {
+      border-color: rgba(16,185,129,.35);
+      background: rgba(16,185,129,.05);
+    }
+    .ont-alert-title {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      color: var(--rose); font-size: 10px; font-weight: 900;
+      text-transform: uppercase; letter-spacing: .35px;
+    }
+    .ont-alert-box.is-clear .ont-alert-title { color: var(--emerald); }
+    .ont-alert-section-title {
+      color: #fecdd3; font-size: 9.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .3px; margin-bottom: 3px;
+    }
+    .ont-alert-list { display: flex; flex-direction: column; gap: 3px; }
+    .ont-alert-row {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) auto;
+      gap: 6px;
+      align-items: center;
+      background: rgba(0,0,0,.18);
+      border: 1px solid rgba(244,63,94,.22);
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 10px;
+      min-width: 0;
+    }
+    .ont-alert-label {
+      color: #fff; font-weight: 700;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ont-alert-meta { color: var(--text-muted); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ont-alert-value {
+      color: #fff; background: var(--rose);
+      border-radius: 5px; padding: 2px 5px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px; font-weight: 900; white-space: nowrap;
+    }
+    .ont-alert-value.warning { background: #e11d48; }
+    .ont-alert-empty { color: var(--text-muted); font-size: 10px; line-height: 1.4; }
+
     /* CENTER COLUMN: WAVE CHART + INTERFACES */
     .center-section {
       display: flex;
@@ -1367,11 +1498,39 @@
     .ticker-track {
       min-width: 0;
       flex: 1 1 320px;
-      white-space: normal;
-      overflow: visible;
+      white-space: nowrap;
+      overflow: hidden;
       text-overflow: clip;
-      overflow-wrap: anywhere;
       line-height: 1.45;
+      mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+    }
+    .ticker-msg {
+      display: inline-flex;
+      align-items: center;
+      width: max-content;
+      max-width: none;
+      white-space: nowrap;
+      animation: noc-running-text 90s linear infinite;
+      will-change: transform;
+    }
+    .ticker-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding-right: 56px;
+      white-space: nowrap;
+    }
+    .noc-ticker-bar:hover .ticker-msg,
+    .noc-ticker-bar:focus-within .ticker-msg { animation-play-state: paused; }
+    @keyframes noc-running-text {
+      from { transform: translateX(0); }
+      to { transform: translateX(-50%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ticker-track { white-space: normal; overflow: visible; mask-image: none; }
+      .ticker-msg { display: block; width: auto; white-space: normal; animation: none; }
+      .ticker-copy { display: inline; padding-right: 0; white-space: normal; }
+      .ticker-copy[aria-hidden="true"] { display: none; }
     }
     .ai-voice-hud { max-width: calc(100vw - 24px); }
     .ai-hud-content { min-width: 0; }
@@ -1380,6 +1539,101 @@
       overflow: visible;
       text-overflow: clip;
       overflow-wrap: anywhere;
+    }
+
+    .combined-traffic-box {
+      flex: none;
+      padding: 8px 10px;
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      border-radius: 10px;
+      background: rgba(8, 47, 73, 0.32);
+    }
+    .combined-traffic-box.capacity-warning {
+      border-color: rgba(245, 158, 11, 0.75);
+      background: rgba(120, 53, 15, 0.32);
+    }
+    .combined-traffic-box.capacity-critical {
+      border-color: rgba(244, 63, 94, 0.9);
+      background: rgba(136, 19, 55, 0.38);
+      box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.25), 0 0 18px rgba(244, 63, 94, 0.18);
+    }
+    .combined-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+      margin-top: 6px;
+    }
+    .combined-stat {
+      min-width: 0;
+      padding: 6px 7px;
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.42);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .combined-label {
+      display: block;
+      color: var(--text-dim);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.45px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .combined-value {
+      display: block;
+      margin-top: 2px;
+      color: var(--text-light);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .combined-sub {
+      display: block;
+      margin-top: 1px;
+      color: var(--text-dim);
+      font-size: 9.5px;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+    .capacity-track {
+      height: 7px;
+      margin-top: 7px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+    }
+    .capacity-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: inherit;
+      background: var(--emerald);
+      transition: width 0.5s ease, background 0.3s ease;
+    }
+    .capacity-fill.warning { background: var(--amber); }
+    .capacity-fill.critical { background: var(--rose); }
+    .capacity-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+      color: var(--text-dim);
+      font-size: 9.5px;
+      line-height: 1.35;
+    }
+    .capacity-line strong { color: var(--text-light); white-space: nowrap; }
+    .capacity-line .is-warning { color: var(--amber); }
+    .capacity-line .is-critical { color: var(--rose); }
+    @media (max-width: 1240px) {
+      .combined-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .combined-value { font-size: 12.5px; }
+    }
+    @media (max-width: 640px) {
+      .combined-grid { grid-template-columns: minmax(0, 1fr); }
     }
 
     /* TV / layar sangat lebar: skala naik agar terbaca dari jauh */
@@ -1398,6 +1652,8 @@
       .noc-main { grid-template-columns: 280px minmax(0, 1fr) 300px; gap: 10px; }
       .card-title-bar { font-size: 12px; }
       .gauge-svg-wrap { width: 92px; height: 92px; }
+      .hardware-gauge-wrap { width: 70px; height: 70px; }
+      .hardware-gauge-num { font-size: 15px; }
       .gauge-num { font-size: 18px; }
       .vital-item, .vital-val { font-size: 12px; }
       .noc-table { font-size: 12px; }
@@ -1446,6 +1702,9 @@
       .digital-clock { font-size: 15px; }
       .noc-main { grid-template-columns: 220px minmax(0, 1fr) 230px; }
       .gauge-svg-wrap { width: 72px; height: 72px; }
+      .hardware-gauge-wrap { width: 52px; height: 52px; }
+      .hardware-vitals { grid-template-columns: 1fr; }
+      .hardware-vital:last-child { grid-column: auto; }
       .kpi-value { font-size: 18px; }
       .kpi-head { font-size: 9px; letter-spacing: 0.3px; }
       .noc-table { font-size: 10px; }
@@ -1521,10 +1780,9 @@
       .ticker-track {
         flex: 1 1 100%;
         order: 3;
-        white-space: normal;
-        overflow: visible;
+        white-space: nowrap;
+        overflow: hidden;
         text-overflow: clip;
-        overflow-wrap: anywhere;
       }
     }
 
@@ -1775,99 +2033,90 @@
     <!-- MAIN 3-COLUMNS (FITS 100% IN VIEWPORT) -->
     <main class="noc-main">
 
-      <!-- LEFT COLUMN: HARDWARE RADIAL GAUGES & SPECS -->
-      <div class="col-card tech-frame">
+      <!-- LEFT COLUMN: HARDWARE DUA MIKROTIK (PPPoE + VOUCHER) -->
+      <div class="col-card tech-frame hardware-column">
         <div class="card-title-bar">
           <div><i class="bi bi-speedometer2"></i> System Hardware</div>
-          <span class="badge-pill" id="router-uptime-badge">Up: --</span>
+          <span class="badge-pill" id="hardware-count-badge">2 MikroTik</span>
         </div>
 
-        <!-- 2 Radial Gauges (FanRuan 3D Donut Style) -->
-        <div class="gauges-container">
-          <!-- CPU Gauge -->
-          <div class="gauge-box tech-frame">
-            <div class="gauge-svg-wrap">
-              <svg class="gauge-svg" viewBox="0 0 80 80">
-                <circle class="gauge-bg-ticks" cx="40" cy="40" r="35"></circle>
-                <circle class="gauge-bg" cx="40" cy="40" r="31"></circle>
-                <circle class="gauge-bar" id="cpu-gauge-bar" cx="40" cy="40" r="31" stroke="var(--emerald)" stroke-dasharray="194.8" stroke-dashoffset="194.8"></circle>
-              </svg>
-              <div class="gauge-label-center">
-                <span class="gauge-num" id="cpu-gauge-num" style="color:var(--emerald)">--%</span>
-                <span class="gauge-status-pill" id="cpu-status-pill">--</span>
+        <div class="hardware-stack" id="hardware-stack">
+          <% [
+            { key: 'pppoe', label: 'MikroTik PPPoE', icon: 'bi-ethernet', accent: 'var(--blue)' },
+            { key: 'voucher', label: 'MikroTik Voucher', icon: 'bi-wifi', accent: 'var(--purple)' }
+          ].forEach(hw => { %>
+          <section class="hardware-panel tech-frame" id="hardware-<%= hw.key %>" aria-label="<%= hw.label %>">
+            <div class="hardware-head">
+              <div class="hardware-name-wrap">
+                <span class="hardware-role" style="color:<%= hw.accent %>"><i class="bi <%= hw.icon %>"></i> <%= hw.label %></span>
+                <span class="hardware-name" id="hw-<%= hw.key %>-name">Memuat…</span>
+              </div>
+              <div class="hardware-head-badges">
+                <span class="badge-pill hardware-status" id="hw-<%= hw.key %>-status">MEMUAT</span>
+                <span class="badge-pill" id="hw-<%= hw.key %>-uptime">Up: --</span>
               </div>
             </div>
-            <div class="gauge-title">CPU Load</div>
-            <div class="gauge-detail" id="cpu-detail-text">-- Cores</div>
-          </div>
 
-          <!-- Memory Gauge -->
-          <div class="gauge-box tech-frame">
-            <div class="gauge-svg-wrap">
-              <svg class="gauge-svg" viewBox="0 0 80 80">
-                <circle class="gauge-bg-ticks" cx="40" cy="40" r="35"></circle>
-                <circle class="gauge-bg" cx="40" cy="40" r="31"></circle>
-                <circle class="gauge-bar" id="mem-gauge-bar" cx="40" cy="40" r="31" stroke="var(--cyan)" stroke-dasharray="194.8" stroke-dashoffset="194.8"></circle>
-              </svg>
-              <div class="gauge-label-center">
-                <span class="gauge-num" id="mem-gauge-num" style="color:var(--cyan)">--%</span>
-                <span class="gauge-status-pill" id="mem-status-pill">--</span>
+            <div class="hardware-gauges">
+              <div class="hardware-gauge-box">
+                <div class="hardware-gauge-wrap">
+                  <svg class="gauge-svg" viewBox="0 0 80 80" aria-hidden="true">
+                    <circle class="gauge-bg-ticks" cx="40" cy="40" r="35"></circle>
+                    <circle class="gauge-bg" cx="40" cy="40" r="31"></circle>
+                    <circle class="gauge-bar" id="hw-<%= hw.key %>-cpu-bar" cx="40" cy="40" r="31" stroke="var(--emerald)" stroke-dasharray="194.8" stroke-dashoffset="194.8"></circle>
+                  </svg>
+                  <div class="gauge-label-center">
+                    <span class="hardware-gauge-num" id="hw-<%= hw.key %>-cpu-num">--%</span>
+                    <span class="gauge-status-pill" id="hw-<%= hw.key %>-cpu-pill">--</span>
+                  </div>
+                </div>
+                <div class="gauge-title">CPU Load</div>
+                <div class="gauge-detail" id="hw-<%= hw.key %>-cpu-detail">-- Cores</div>
+              </div>
+
+              <div class="hardware-gauge-box">
+                <div class="hardware-gauge-wrap">
+                  <svg class="gauge-svg" viewBox="0 0 80 80" aria-hidden="true">
+                    <circle class="gauge-bg-ticks" cx="40" cy="40" r="35"></circle>
+                    <circle class="gauge-bg" cx="40" cy="40" r="31"></circle>
+                    <circle class="gauge-bar" id="hw-<%= hw.key %>-mem-bar" cx="40" cy="40" r="31" stroke="var(--cyan)" stroke-dasharray="194.8" stroke-dashoffset="194.8"></circle>
+                  </svg>
+                  <div class="gauge-label-center">
+                    <span class="hardware-gauge-num" id="hw-<%= hw.key %>-mem-num">--%</span>
+                    <span class="gauge-status-pill" id="hw-<%= hw.key %>-mem-pill">--</span>
+                  </div>
+                </div>
+                <div class="gauge-title">Memory RAM</div>
+                <div class="gauge-detail" id="hw-<%= hw.key %>-mem-detail">-- MB Free</div>
               </div>
             </div>
-            <div class="gauge-title">Memory RAM</div>
-            <div class="gauge-detail" id="mem-detail-text">-- MB Free</div>
-          </div>
+
+            <div class="hardware-storage">
+              <div class="stat-bar-header">
+                <span><i class="bi bi-hdd"></i> Storage / Disk</span>
+                <span id="hw-<%= hw.key %>-hdd-percent">--%</span>
+              </div>
+              <div class="ratio-bar"><div class="ratio-fill blue" id="hw-<%= hw.key %>-hdd-fill" style="width:0%"></div></div>
+              <div class="ratio-labels">
+                <span id="hw-<%= hw.key %>-hdd-free">Free: --</span>
+                <span id="hw-<%= hw.key %>-hdd-total">Total: --</span>
+              </div>
+            </div>
+
+            <div class="hardware-vitals">
+              <div class="hardware-vital"><span>Board</span><strong id="hw-<%= hw.key %>-board">--</strong></div>
+              <div class="hardware-vital"><span>RouterOS</span><strong id="hw-<%= hw.key %>-version">--</strong></div>
+              <div class="hardware-vital"><span>CPU Freq</span><strong id="hw-<%= hw.key %>-freq">--</strong></div>
+              <div class="hardware-vital"><span>Suhu Board</span><strong id="hw-<%= hw.key %>-temp">--</strong></div>
+              <div class="hardware-vital"><span>Voltase</span><strong id="hw-<%= hw.key %>-voltage">--</strong></div>
+            </div>
+          </section>
+          <% }) %>
         </div>
 
-        <!-- HDD Storage Progress Bar -->
-        <div class="stat-bar-box">
-          <div class="stat-bar-header">
-            <span style="color:var(--text-muted);font-size:10px"><i class="bi bi-hdd"></i> Storage / Disk</span>
-            <span id="hdd-percent-text" style="font-family:'JetBrains Mono';font-size:10px;color:#ffffff">--%</span>
-          </div>
-          <div class="ratio-bar">
-            <div class="ratio-fill blue" id="hdd-fill" style="width: 0%"></div>
-          </div>
-          <div class="ratio-labels">
-            <span id="hdd-free-val">Free: --</span>
-            <span id="hdd-total-val">Total: --</span>
-          </div>
-        </div>
-
-        <!-- Router Vitals List -->
-        <div class="vitals-list">
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-cpu"></i> Board</span>
-            <span class="vital-val" id="vital-board-name">--</span>
-          </div>
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-terminal"></i> RouterOS</span>
-            <span class="vital-val" id="vital-version">--</span>
-          </div>
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-lightning-charge"></i> CPU Freq</span>
-            <span class="vital-val" id="vital-cpu-freq">-- MHz</span>
-          </div>
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-thermometer-half"></i> Suhu Board</span>
-            <span class="vital-val" id="vital-temp">-- °C</span>
-          </div>
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-plug"></i> Voltase</span>
-            <span class="vital-val" id="vital-voltage">-- V</span>
-          </div>
-        </div>
-
-        <!-- Host Server Box -->
-        <div class="vitals-list" style="margin-top:auto">
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-server"></i> Node.js</span>
-            <span class="vital-val" id="vital-node-ver">--</span>
-          </div>
-          <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-memory"></i> Host RAM</span>
-            <span class="vital-val" id="vital-server-ram">-- MB</span>
-          </div>
+        <div class="hardware-host" title="Server billing">
+          <span><i class="bi bi-server"></i> Node.js <strong id="vital-node-ver">--</strong></span>
+          <span><i class="bi bi-memory"></i> Host RAM <strong id="vital-server-ram">-- MB</strong></span>
         </div>
       </div>
 
@@ -1896,6 +2145,41 @@
             <canvas id="traffic-live-chart"></canvas>
           </div>
         </div>
+
+        <!-- RX/TX gabungan + puncak + total bulan + kapasitas -->
+        <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Traffic gabungan dua MikroTik">
+          <div class="card-title-bar" style="padding-bottom:0;border-bottom:0">
+            <div><i class="bi bi-speedometer2"></i> Traffic Gabungan 2 MikroTik</div>
+            <span class="badge-pill" id="combined-source-badge">PPPoE + Voucher</span>
+          </div>
+          <div class="combined-grid">
+            <div class="combined-stat">
+              <span class="combined-label"><i class="bi bi-download"></i> RX Gabungan</span>
+              <strong class="combined-value" id="combined-rx">--</strong>
+              <span class="combined-sub" id="combined-rx-detail">WAN PPPoE + uplink Voucher</span>
+            </div>
+            <div class="combined-stat">
+              <span class="combined-label"><i class="bi bi-upload"></i> TX Gabungan</span>
+              <strong class="combined-value" id="combined-tx">--</strong>
+              <span class="combined-sub" id="combined-tx-detail">WAN PPPoE + uplink Voucher</span>
+            </div>
+            <div class="combined-stat">
+              <span class="combined-label"><i class="bi bi-clock-history"></i> Puncak Hari Ini</span>
+              <strong class="combined-value" id="combined-peak">--</strong>
+              <span class="combined-sub" id="combined-peak-detail">Jam puncak belum tercatat</span>
+            </div>
+            <div class="combined-stat">
+              <span class="combined-label"><i class="bi bi-calendar3"></i> Total Bulan Ini</span>
+              <strong class="combined-value" id="combined-month">--</strong>
+              <span class="combined-sub" id="combined-month-detail">Pencatatan dimulai sesudah update</span>
+            </div>
+          </div>
+          <div class="capacity-track" aria-hidden="true"><div class="capacity-fill" id="combined-capacity-fill"></div></div>
+          <div class="capacity-line">
+            <span id="combined-capacity-text">Kapasitas belum diatur di Pengaturan.</span>
+            <strong id="combined-capacity-percent">--%</strong>
+          </div>
+        </section>
 
         <!-- Active Interfaces Matrix Table -->
         <div class="interfaces-box tech-frame">
@@ -1983,6 +2267,26 @@
           <div id="ont-servers-breakdown" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.06);font-size:8px;color:var(--text-dim)"></div>
         </div>
 
+        <!-- Peringatan merah: RX terburuk + offline terlama -->
+        <div class="ont-alert-box" id="ont-alert-box" aria-live="polite">
+          <div class="ont-alert-title">
+            <span><i class="bi bi-exclamation-triangle-fill"></i> Peringatan ONT</span>
+            <span class="badge-pill" id="ont-alert-count" style="color:var(--rose)">Memuat</span>
+          </div>
+          <div>
+            <div class="ont-alert-section-title">RX Terburuk (≤ -27 dBm)</div>
+            <div class="ont-alert-list" id="ont-worst-rx-list">
+              <div class="ont-alert-empty">Memuat data RX…</div>
+            </div>
+          </div>
+          <div>
+            <div class="ont-alert-section-title">Offline Terlama</div>
+            <div class="ont-alert-list" id="ont-longest-offline-list">
+              <div class="ont-alert-empty">Memuat data offline…</div>
+            </div>
+          </div>
+        </div>
+
         <!-- Billing Customers Status -->
         <div class="vitals-list">
           <div class="vital-item">
@@ -2011,7 +2315,7 @@
     <footer class="noc-ticker-bar tech-frame">
       <div class="ticker-badge"><i class="bi bi-broadcast-pin"></i> LIVE TELEMETRY</div>
       <div class="ticker-track" id="noc-ticker-track">
-        <span class="ticker-msg" id="noc-ticker-msg"><i class="bi bi-shield-check" style="color:var(--emerald)"></i> Memuat data NOC…</span>
+        <span class="ticker-msg" id="noc-ticker-msg"><span class="ticker-copy"><i class="bi bi-shield-check" style="color:var(--emerald)"></i> Memuat data NOC…</span></span>
       </div>
       <div class="ticker-time" id="noc-ticker-time">
         <i class="bi bi-arrow-repeat spin-slow"></i> AUTO-SYNC: 2.5s
@@ -2908,6 +3212,16 @@
       return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
     }
 
+    function formatDataBytes(bytes) {
+      if (!Number.isFinite(Number(bytes)) || Number(bytes) < 0) return 'belum terbaca';
+      let value = Number(bytes);
+      const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+      let i = 0;
+      while (value >= 1000 && i < sizes.length - 1) { value /= 1000; i++; }
+      const digits = i === 0 ? 0 : value >= 100 ? 1 : 2;
+      return `${value.toFixed(digits).replace('.', ',')} ${sizes[i]}`;
+    }
+
     // Set SVG Radial Arc (FanRuan 80x80 Donut Gauge, R=31)
     function setGaugeArc(circleId, percent) {
       const el = document.getElementById(circleId);
@@ -3157,107 +3471,132 @@
           pulse.style.color = 'var(--emerald)';
         }
 
-        // 1. Hardware router terpilih (bukan campuran dua router)
+        // 1. Hardware DUA MikroTik selalu tampil terpisah: PPPoE dan
+        // Voucher. Router terpilih/rotasi hanya mengatur interface matrix,
+        // tidak menyembunyikan hardware router satunya.
         const r = data.router || {};
-        const resourceKnown = r.resourceAvailable === true && !data.offline;
+        const hardware = data.hardware || {};
+        const hardwareByRole = {
+          pppoe: hardware.pppoe || (r.role === 'pppoe' || r.role === 'dual' ? r : {}),
+          voucher: hardware.voucher || (r.role === 'voucher' || r.role === 'dual' ? r : {})
+        };
+        const roleFallbackName = {
+          pppoe: (data.routers && data.routers.pppoe && data.routers.pppoe.name) || 'MikroTik PPPoE',
+          voucher: (data.routers && data.routers.voucher && data.routers.voucher.name) || 'MikroTik Voucher'
+        };
+        const samePhysicalRouter = hardwareByRole.pppoe.id !== null &&
+          hardwareByRole.pppoe.id !== undefined &&
+          String(hardwareByRole.pppoe.id) === String(hardwareByRole.voucher.id);
+        document.getElementById('hardware-count-badge').textContent =
+          samePhysicalRouter ? '1 MikroTik • PPPoE + Voucher' : '2 MikroTik';
         document.getElementById('board-model-badge').innerHTML =
-          `<i class="bi bi-hdd-network"></i> ${escapeHtml(r.name || r.boardName || 'MikroTik')}${r.boardName && r.name && r.boardName !== r.name ? ` • ${escapeHtml(r.boardName)}` : ''}${resourceKnown && r.version ? ` (${escapeHtml(r.version)})` : ''}`;
-        document.getElementById('vital-board-name').textContent = resourceKnown ? (r.boardName || '-') : (r.name || '-');
-        document.getElementById('vital-version').textContent = resourceKnown ? (r.version || '-') : '-';
-        document.getElementById('vital-cpu-freq').textContent = resourceKnown
-          ? `${r.cpuFrequency || '-'} MHz (${r.cpuCount || 1} Cores)` : '-';
-        document.getElementById('router-uptime-badge').textContent =
-          `Up: ${resourceKnown ? (r.uptime || '-') : '-'}`;
+          `<i class="bi bi-hdd-network"></i> ${escapeHtml(roleFallbackName.pppoe)} + ${escapeHtml(roleFallbackName.voucher)}`;
 
-        if (r.temperature !== null && r.temperature !== undefined && !data.offline) {
-          document.getElementById('kpi-temp-val').style.fontSize = '';
-          document.getElementById('kpi-temp-unit').style.display = '';
-          document.getElementById('kpi-temp-val').textContent = r.temperature;
-          document.getElementById('vital-temp').textContent = `${r.temperature} °C`;
-          document.getElementById('kpi-temp-val').style.color =
-            r.temperature >= 60 ? 'var(--rose)' : r.temperature >= 50 ? 'var(--amber)' : '#ffffff';
-        } else {
-          document.getElementById('kpi-temp-val').textContent = 'tidak terbaca';
-          document.getElementById('kpi-temp-val').style.fontSize = '13px';
-          // Satuan disembunyikan: "tidak terbaca °C" terlihat seperti nilai.
-          document.getElementById('kpi-temp-unit').style.display = 'none';
-          document.getElementById('vital-temp').textContent = 'tidak terbaca';
-        }
-        if (r.voltage !== null && r.voltage !== undefined && !data.offline) {
-          document.getElementById('kpi-volt-val').style.fontSize = '17px';
-          document.getElementById('kpi-volt-unit').style.display = '';
-          document.getElementById('kpi-volt-val').textContent = r.voltage;
-          document.getElementById('vital-voltage').textContent = `${r.voltage} V`;
-        } else {
-          // Sensor voltase router terpilih tidak terbaca/tidak ada:
-          // tulis jujur, bukan "--" yang terlihat seperti nilai.
-          document.getElementById('kpi-volt-val').textContent = 'tidak terbaca';
-          document.getElementById('kpi-volt-val').style.fontSize = '13px';
-          document.getElementById('kpi-volt-unit').style.display = 'none';
-          document.getElementById('vital-voltage').textContent = 'tidak terbaca';
-        }
+        const renderHardwarePanel = (key, hw) => {
+          const configured = hw.configured !== false && hw.id !== null && hw.id !== undefined;
+          const connected = configured && hw.connected === true;
+          const resourceKnown = connected && hw.resourceAvailable === true;
+          const byId = (suffix) => document.getElementById(`hw-${key}-${suffix}`);
+          byId('name').textContent = hw.name || roleFallbackName[key];
+          byId('name').title = hw.name || roleFallbackName[key];
+          const status = byId('status');
+          status.textContent = !configured ? 'BELUM DIATUR' : !connected ? 'OFFLINE' : resourceKnown ? 'ONLINE' : 'BELUM TERBACA';
+          status.style.color = !configured || !connected ? 'var(--rose)' : resourceKnown ? 'var(--emerald)' : 'var(--amber)';
+          byId('uptime').textContent = `Up: ${resourceKnown ? (hw.uptime || '-') : '-'}`;
+          byId('board').textContent = resourceKnown ? (hw.boardName || '-') : '-';
+          byId('version').textContent = resourceKnown ? (hw.version || '-') : '-';
+          byId('freq').textContent = resourceKnown && hw.cpuFrequency
+            ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} Cores)` : 'tidak terbaca';
+          byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
+            ? `${hw.temperature} °C` : 'tidak terbaca';
+          byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
+            ? `${hw.voltage} V` : 'tidak terbaca';
 
-        const cpuBar = document.getElementById('cpu-gauge-bar');
-        const cpuNum = document.getElementById('cpu-gauge-num');
-        const cpuPill = document.getElementById('cpu-status-pill');
-        const cpuVal = resourceKnown ? Math.round(r.cpuLoad || 0) : null;
-        if (cpuVal === null) {
-          cpuNum.textContent = '--%';
-          document.getElementById('cpu-detail-text').textContent = data.offline ? 'Router offline' : 'Belum terbaca';
-          setGaugeArc('cpu-gauge-bar', 0);
-          if (cpuPill) { cpuPill.textContent = data.offline ? 'OFFLINE' : '--'; cpuPill.style.color = 'var(--rose)'; }
-        } else {
-          cpuNum.textContent = `${cpuVal}%`;
-          document.getElementById('cpu-detail-text').textContent = `${r.cpuCount || 1} Cores`;
-          setGaugeArc('cpu-gauge-bar', cpuVal);
-          const cpuColor = cpuVal >= 90 ? 'var(--rose)' : cpuVal >= 75 ? 'var(--amber)'
-            : cpuVal >= 50 ? 'var(--cyan)' : 'var(--emerald)';
-          cpuBar.setAttribute('stroke', cpuColor);
-          cpuNum.style.color = cpuColor;
-          if (cpuPill) {
+          const cpuVal = resourceKnown && hw.cpuLoad !== null && hw.cpuLoad !== undefined &&
+            Number.isFinite(Number(hw.cpuLoad)) ? Math.round(Number(hw.cpuLoad)) : null;
+          const cpuNum = byId('cpu-num');
+          const cpuPill = byId('cpu-pill');
+          if (cpuVal === null) {
+            cpuNum.textContent = '--%';
+            cpuNum.style.color = 'var(--text-dim)';
+            byId('cpu-detail').textContent = !configured ? 'Belum diatur' : !connected ? 'Router offline' : 'Belum terbaca';
+            setGaugeArc(`hw-${key}-cpu-bar`, 0);
+            cpuPill.textContent = !connected ? 'OFFLINE' : '--';
+            cpuPill.style.color = 'var(--rose)';
+          } else {
+            const cpuColor = cpuVal >= 90 ? 'var(--rose)' : cpuVal >= 75 ? 'var(--amber)'
+              : cpuVal >= 50 ? 'var(--cyan)' : 'var(--emerald)';
+            cpuNum.textContent = `${cpuVal}%`;
+            cpuNum.style.color = cpuColor;
+            byId('cpu-detail').textContent = `${hw.cpuCount || 1} Cores`;
+            setGaugeArc(`hw-${key}-cpu-bar`, cpuVal);
+            byId('cpu-bar').setAttribute('stroke', cpuColor);
             cpuPill.textContent = cpuVal >= 90 ? 'CRITICAL' : cpuVal >= 75 ? 'HIGH'
               : cpuVal >= 50 ? 'NORMAL' : 'OPTIMAL';
             cpuPill.style.color = cpuColor;
           }
-        }
 
-        const memBar = document.getElementById('mem-gauge-bar');
-        const memNum = document.getElementById('mem-gauge-num');
-        const memPill = document.getElementById('mem-status-pill');
-        if (!resourceKnown || !(r.totalMemory > 0)) {
-          memNum.textContent = '--%';
-          document.getElementById('mem-detail-text').textContent = data.offline ? 'Router offline' : 'Belum terbaca';
-          setGaugeArc('mem-gauge-bar', 0);
-          if (memPill) { memPill.textContent = data.offline ? 'OFFLINE' : '--'; memPill.style.color = 'var(--rose)'; }
-        } else {
-          const memPercent = Math.round(r.memoryPercent || 0);
-          const freeMb = Math.round((r.freeMemory || 0) / (1024 * 1024));
-          memNum.textContent = `${memPercent}%`;
-          document.getElementById('mem-detail-text').textContent = `${freeMb} MB Free`;
-          setGaugeArc('mem-gauge-bar', memPercent);
-          const memColor = memPercent >= 85 ? 'var(--rose)' : memPercent >= 70 ? 'var(--amber)' : 'var(--cyan)';
-          memBar.setAttribute('stroke', memColor);
-          memNum.style.color = memColor;
-          if (memPill) {
+          const memNum = byId('mem-num');
+          const memPill = byId('mem-pill');
+          if (!resourceKnown || !(hw.totalMemory > 0)) {
+            memNum.textContent = '--%';
+            memNum.style.color = 'var(--text-dim)';
+            byId('mem-detail').textContent = !configured ? 'Belum diatur' : !connected ? 'Router offline' : 'Belum terbaca';
+            setGaugeArc(`hw-${key}-mem-bar`, 0);
+            memPill.textContent = !connected ? 'OFFLINE' : '--';
+            memPill.style.color = 'var(--rose)';
+          } else {
+            const memPercent = Math.round(Number(hw.memoryPercent) || 0);
+            const freeMb = Math.round((hw.freeMemory || 0) / (1024 * 1024));
+            const memColor = memPercent >= 85 ? 'var(--rose)' : memPercent >= 70 ? 'var(--amber)' : 'var(--cyan)';
+            memNum.textContent = `${memPercent}%`;
+            memNum.style.color = memColor;
+            byId('mem-detail').textContent = `${freeMb} MB Free`;
+            setGaugeArc(`hw-${key}-mem-bar`, memPercent);
+            byId('mem-bar').setAttribute('stroke', memColor);
             memPill.textContent = memPercent >= 85 ? 'FULL' : memPercent >= 70 ? 'WARNING' : 'NORMAL';
             memPill.style.color = memColor;
           }
-        }
 
-        if (!resourceKnown || !(r.totalHdd > 0)) {
-          document.getElementById('hdd-percent-text').textContent = '--%';
-          document.getElementById('hdd-fill').style.width = '0%';
-          document.getElementById('hdd-free-val').textContent = 'Free: --';
-          document.getElementById('hdd-total-val').textContent = 'Total: --';
-        } else {
-          const hddPercent = Math.round(r.hddPercent || 0);
-          document.getElementById('hdd-percent-text').textContent = `${hddPercent}%`;
-          document.getElementById('hdd-fill').style.width = `${hddPercent}%`;
-          document.getElementById('hdd-free-val').textContent =
-            `Free: ${Math.round((r.freeHdd || 0) / (1024 * 1024))} MB`;
-          document.getElementById('hdd-total-val').textContent =
-            `Total: ${Math.round((r.totalHdd || 0) / (1024 * 1024))} MB`;
-        }
+          if (!resourceKnown || !(hw.totalHdd > 0)) {
+            byId('hdd-percent').textContent = '--%';
+            byId('hdd-fill').style.width = '0%';
+            byId('hdd-free').textContent = 'Free: --';
+            byId('hdd-total').textContent = 'Total: --';
+          } else {
+            const hddPercent = Math.round(Number(hw.hddPercent) || 0);
+            byId('hdd-percent').textContent = `${hddPercent}%`;
+            byId('hdd-fill').style.width = `${hddPercent}%`;
+            byId('hdd-free').textContent = `Free: ${Math.round((hw.freeHdd || 0) / (1024 * 1024))} MB`;
+            byId('hdd-total').textContent = `Total: ${Math.round((hw.totalHdd || 0) / (1024 * 1024))} MB`;
+          }
+          return cpuVal;
+        };
+        const cpuByRole = {
+          pppoe: renderHardwarePanel('pppoe', hardwareByRole.pppoe),
+          voucher: renderHardwarePanel('voucher', hardwareByRole.voucher)
+        };
+        // Ticker/suara lama tetap memakai router terpilih, tetapi panel
+        // hardware di atas tidak bergantung pada pilihan/rotasi ini.
+        const cpuVal = String(hardwareByRole.voucher.id) === String(routerId)
+          ? cpuByRole.voucher : cpuByRole.pppoe;
+
+        // KPI atas juga menyebut dua router, bukan suhu/voltase satu router.
+        const tempText = (hw) => hw.connected && hw.temperature !== null && hw.temperature !== undefined
+          ? `${hw.temperature}°C` : 'tidak terbaca';
+        const voltText = (hw) => hw.connected && hw.voltage !== null && hw.voltage !== undefined
+          ? `${hw.voltage}V` : 'tidak terbaca';
+        document.getElementById('kpi-hw-title').textContent = 'Hardware 2 MikroTik & ONT TR-069';
+        document.getElementById('kpi-temp-val').textContent =
+          `PPPoE ${tempText(hardwareByRole.pppoe)}`;
+        document.getElementById('kpi-temp-val').style.fontSize = '13px';
+        document.getElementById('kpi-temp-unit').style.display = 'none';
+        document.getElementById('kpi-volt-val').textContent =
+          `Voucher ${tempText(hardwareByRole.voucher)}`;
+        document.getElementById('kpi-volt-val').style.fontSize = '13px';
+        document.getElementById('kpi-volt-unit').style.display = 'none';
+        document.getElementById('kpi-temp-val').title =
+          `Voltase PPPoE ${voltText(hardwareByRole.pppoe)} • Voucher ${voltText(hardwareByRole.voucher)}`;
 
         if (data.server) {
           document.getElementById('vital-node-ver').textContent = data.server.nodeVersion || '-';
@@ -3280,6 +3619,70 @@
         const voucherRouterName = (data.routers && data.routers.voucher && data.routers.voucher.name) || 'MikroTik Voucher';
         const selectedRouterName = latestInterfacesRouter.name || 'Router Terpilih';
 
+        // Panel RX/TX gabungan dua MikroTik + puncak jam + total bulan.
+        const combined = tr.combined || null;
+        const trafficStats = tr.stats || {};
+        const capacity = trafficStats.capacity || {};
+        const combinedBox = document.getElementById('combined-traffic-box');
+        combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
+        combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
+        const combinedKnown = Boolean(combined && combined.rateKnown);
+        const combinedRx = combinedKnown ? formatSpeed(combined.rxBps) : { val: '--', unit: '' };
+        const combinedTx = combinedKnown ? formatSpeed(combined.txBps) : { val: '--', unit: '' };
+        document.getElementById('combined-rx').textContent =
+          `${combinedRx.val}${combinedRx.unit ? ` ${combinedRx.unit}` : ''}`;
+        document.getElementById('combined-tx').textContent =
+          `${combinedTx.val}${combinedTx.unit ? ` ${combinedTx.unit}` : ''}`;
+        const sourceDetail = (role, direction) => {
+          const source = combined && Array.isArray(combined.sources)
+            ? combined.sources.find(x => x.role === role) : null;
+          if (!source) return `${role === 'pppoe' ? pppoeRouterName : voucherRouterName}: belum terbaca`;
+          const rate = source.rateKnown
+            ? formatSpeed(direction === 'rx' ? source.rxBps : source.txBps)
+            : { val: '--', unit: '' };
+          return `${source.routerName || (role === 'pppoe' ? pppoeRouterName : voucherRouterName)}: ${rate.val}${rate.unit ? ` ${rate.unit}` : ''}`;
+        };
+        document.getElementById('combined-rx-detail').textContent =
+          `${sourceDetail('pppoe', 'rx')} • ${sourceDetail('voucher', 'rx')}`;
+        document.getElementById('combined-tx-detail').textContent =
+          `${sourceDetail('pppoe', 'tx')} • ${sourceDetail('voucher', 'tx')}`;
+        document.getElementById('combined-source-badge').textContent = combined
+          ? (combined.complete ? `${pppoeRouterName} + ${voucherRouterName}` : 'Sebagian belum terbaca')
+          : 'Belum terbaca';
+        document.getElementById('combined-source-badge').style.color =
+          combined && combined.complete ? 'var(--cyan)' : 'var(--amber)';
+        const peakToday = trafficStats.peakToday || null;
+        document.getElementById('combined-peak').textContent = peakToday
+          ? `${Number(peakToday.totalMbps || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Mbps`
+          : '--';
+        document.getElementById('combined-peak-detail').textContent = peakToday
+          ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${peakToday.rxMbps} / TX ${peakToday.txMbps} Mbps`
+          : 'Jam puncak belum tercatat hari ini';
+        const monthStats = trafficStats.month || {};
+        document.getElementById('combined-month').textContent = trafficStats.available
+          ? formatDataBytes(monthStats.totalBytes || 0) : '--';
+        document.getElementById('combined-month-detail').textContent = !trafficStats.available
+          ? 'Pencatatan dimulai sesudah update'
+          : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${trafficStats.monthComplete ? '' : ' • sejak pencatatan aktif'}`;
+        const capacityPercent = capacity.percent === null || capacity.percent === undefined
+          ? null : Number(capacity.percent);
+        const capacityFill = document.getElementById('combined-capacity-fill');
+        capacityFill.style.width = `${capacityPercent === null ? 0 : Math.min(100, Math.max(0, capacityPercent))}%`;
+        capacityFill.className = `capacity-fill${capacity.status === 'warning' ? ' warning' : capacity.status === 'critical' ? ' critical' : ''}`;
+        const capacityPercentEl = document.getElementById('combined-capacity-percent');
+        capacityPercentEl.textContent = capacityPercent === null ? '--%' : `${capacityPercent.toLocaleString('id-ID')}%`;
+        capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
+          : capacity.status === 'critical' ? 'is-critical' : '';
+        document.getElementById('combined-capacity-text').textContent =
+          capacity.status === 'unconfigured'
+            ? 'Kapasitas belum diatur. Isi Mbps download/upload di Pengaturan agar peringatan 80%/95% aktif.'
+            : capacity.status === 'critical'
+              ? `PERINGATAN MERAH: kapasitas gabungan ${capacityPercent}% (batas kritis 95%).`
+              : capacity.status === 'warning'
+                ? `Peringatan kapasitas gabungan ${capacityPercent}% (mulai 80%).`
+                : `Kapasitas aman. RX maks ${capacity.rxMbps || '--'} Mbps • TX maks ${capacity.txMbps || '--'} Mbps.`;
+
+
         // Selector dibangun ulang tiap router/interface berubah: opsi
         // interface router lama tidak boleh tertinggal sesudah rotasi.
         const selector = document.getElementById('interface-chart-selector');
@@ -3299,6 +3702,7 @@
           addOption('__WAN__', `WAN ${pppoeRouterName}${wanName ? `: ${wanName}` : ' (belum teridentifikasi)'} — Internet`);
           addOption('__PPPOE__', `Traffic PPPoE ${pppoeRouterName} (semua sesi)`);
           addOption('__VOUCHER__', `Traffic Voucher ${voucherRouterName} (hotspot)`);
+          addOption('__COMBINED__', `Traffic Gabungan ${pppoeRouterName} + ${voucherRouterName}`);
           ifaceOptions.forEach(i => {
             addOption(`iface:${i.name}`, `${selectedRouterName} • ${i.name} (${i.type || 'ether'})${i.isWan ? ' — WAN' : ''}`);
           });
@@ -3352,6 +3756,16 @@
             rateKnown = tr.voucher.rateKnown === true;
             currentRxBps = tr.voucher.rxBps;
             currentTxBps = tr.voucher.txBps;
+          }
+        } else if (selectedInterface === '__COMBINED__') {
+          ifaceLabel = `Gabungan ${pppoeRouterName} + ${voucherRouterName}`;
+          chartLabel = `Traffic Gabungan ${pppoeRouterName} + ${voucherRouterName}`;
+          rxLabel = 'RX Gabungan 2 MikroTik';
+          txLabel = 'TX Gabungan 2 MikroTik';
+          if (tr.combined) {
+            rateKnown = tr.combined.rateKnown === true;
+            currentRxBps = tr.combined.rxBps;
+            currentTxBps = tr.combined.txBps;
           }
         } else {
           const ifaceName = selectedInterface.startsWith('iface:')
@@ -3561,6 +3975,50 @@
           (acs.critical || 0) > 0 ? 'var(--rose)'
           : ((acs.staleCritical || 0) > 0 || (acs.rxUnknown || 0) > 0) ? 'var(--amber)' : 'var(--text-dim)';
 
+        // Peringatan merah: RX terburuk mulai -27 dBm sampai -30 dBm
+        // dan lebih rendah, lalu ONT offline paling lama.
+        const formatAge = (ms) => {
+          if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'waktu belum terbaca';
+          const minutes = Math.floor(Number(ms) / 60000);
+          if (minutes < 60) return `${minutes} menit`;
+          const hours = Math.floor(minutes / 60);
+          if (hours < 24) return `${hours} jam ${minutes % 60} menit`;
+          return `${Math.floor(hours / 24)} hari ${hours % 24} jam`;
+        };
+        const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
+        const longestOffline = Array.isArray(acs.longestOffline) ? acs.longestOffline : [];
+        const alertBox = document.getElementById('ont-alert-box');
+        const alertCount = document.getElementById('ont-alert-count');
+        const hasOntAlert = worstRx.length > 0 || longestOffline.length > 0;
+        alertBox.classList.toggle('is-clear', acs.available && !hasOntAlert);
+        alertCount.textContent = acs.pending ? 'Memuat'
+          : acs.configured === false ? 'ACS belum diatur'
+          : acs.available === false ? 'ACS offline'
+          : hasOntAlert ? `${worstRx.length} RX • ${longestOffline.length} offline` : 'Aman';
+        alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)' : 'var(--emerald)';
+        document.getElementById('ont-worst-rx-list').innerHTML = !acs.available
+          ? '<div class="ont-alert-empty">Data RX belum terbaca dari ACS.</div>'
+          : worstRx.length ? worstRx.map(item => `
+              <div class="ont-alert-row">
+                <div style="min-width:0">
+                  <div class="ont-alert-label" title="${escapeHtml(item.label || 'ONT')}">${escapeHtml(item.label || 'ONT')}</div>
+                  <div class="ont-alert-meta">${item.online ? 'Online' : 'Offline'} • inform ${formatAge(item.ageMs)} lalu</div>
+                </div>
+                <span class="ont-alert-value ${item.rx <= -30 ? '' : 'warning'}">${escapeHtml(item.rx)} dBm</span>
+              </div>`).join('')
+          : '<div class="ont-alert-empty">Tidak ada RX ≤ -27 dBm.</div>';
+        document.getElementById('ont-longest-offline-list').innerHTML = !acs.available
+          ? '<div class="ont-alert-empty">Data offline belum terbaca dari ACS.</div>'
+          : longestOffline.length ? longestOffline.map(item => `
+              <div class="ont-alert-row">
+                <div style="min-width:0">
+                  <div class="ont-alert-label" title="${escapeHtml(item.label || 'ONT')}">${escapeHtml(item.label || 'ONT')}</div>
+                  <div class="ont-alert-meta">RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
+                </div>
+                <span class="ont-alert-value">${formatAge(item.offlineMs)}</span>
+              </div>`).join('')
+          : '<div class="ont-alert-empty">Tidak ada ONT offline.</div>';
+
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
           if (Array.isArray(acs.servers) && acs.servers.length > 0) {
@@ -3596,38 +4054,90 @@
         if (hotspotSpark) hotspotSpark.style.width = `${hotspot.activePercent || 0}%`;
         const tempSpark = document.getElementById('temp-spark-fill');
         if (tempSpark) {
-          tempSpark.style.width = (r.temperature === null || r.temperature === undefined || data.offline)
-            ? '0%' : `${Math.min(100, Math.max(0, Math.round((r.temperature / 80) * 100)))}%`;
+          const temps = [hardwareByRole.pppoe, hardwareByRole.voucher]
+            .filter(hw => hw.connected && hw.temperature !== null && hw.temperature !== undefined)
+            .map(hw => Number(hw.temperature));
+          tempSpark.style.width = temps.length
+            ? `${Math.min(100, Math.max(0, Math.round((Math.max(...temps) / 80) * 100)))}%` : '0%';
         }
 
-        // Ticker: hanya klaim optimal bila memang tidak ada peringatan.
+        // Running text pelan: info penting dua MikroTik selalu jalan.
+        // Alarm/link down merah di depan, info normal tetap ikut sesudahnya.
         const tickerMsg = document.getElementById('noc-ticker-msg');
         if (tickerMsg) {
           const tickerItems = [];
+          const downByRouter = [];
+          const seenDown = new Set();
+          [
+            [selectedRouterName, ifaces],
+            [pppoeRouterName, data.pppoeInterfaces || []],
+            [voucherRouterName, data.voucherInterfaces || []]
+          ].forEach(([routerName, list]) => {
+            (Array.isArray(list) ? list : []).filter(i => i.alarm === true).forEach(i => {
+              const key = `${routerName}|${i.name}`;
+              if (seenDown.has(key)) return;
+              seenDown.add(key);
+              downByRouter.push(`${routerName}: ${i.name}`);
+            });
+          });
+          if (downByRouter.length > 0) {
+            tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-x-octagon-fill"></i> LINK DOWN MERAH: ${escapeHtml(downByRouter.join(', '))}</span>`);
+          }
+          [['pppoe', pppoeRouterName], ['voucher', voucherRouterName]].forEach(([key, name]) => {
+            const hw = hardwareByRole[key] || {};
+            if (hw.configured !== false && hw.id !== null && hw.id !== undefined && hw.connected !== true) {
+              tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-router-fill"></i> MIKROTIK OFFLINE: ${escapeHtml(name)}</span>`);
+            }
+            if (cpuByRole[key] !== null && cpuByRole[key] >= 80) {
+              tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-cpu-fill"></i> CPU TINGGI ${escapeHtml(name)}: ${cpuByRole[key]}%</span>`);
+            }
+          });
+          if (capacity.status === 'critical' || capacity.status === 'warning') {
+            tickerItems.push(`<span style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${escapeHtml(capacity.percent)}%</span>`);
+          }
           if (data.warning) {
             tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-exclamation-triangle-fill"></i> PERINGATAN: ${escapeHtml(data.warning)}</span>`);
           }
           if (acs.available && (acs.critical || 0) > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} Modem Fiber Redaman Kritis (≤-27 dBm)</span>`);
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤-27 dBm)</span>`);
           }
-          if (cpuVal !== null && cpuVal >= 80) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-cpu-fill"></i> CPU LOAD TINGGI: ${cpuVal}% (${escapeHtml(selectedRouterName)})</span>`);
+          if (acs.available && worstRx.length > 0) {
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(worstRx[0].label || 'ONT')} ${escapeHtml(worstRx[0].rx)} dBm</span>`);
           }
-          const downPhysical = ifaces.filter(i => i.alarm === true);
-          if (downPhysical.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-x-octagon-fill"></i> LINK DOWN (${escapeHtml(selectedRouterName)}): ${escapeHtml(downPhysical.map(i => i.name).join(', '))}</span>`);
+          if (acs.available && longestOffline.length > 0) {
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> OFFLINE TERLAMA: ${escapeHtml(longestOffline[0].label || 'ONT')} ${formatAge(longestOffline[0].offlineMs)}</span>`);
           }
-          if (tickerItems.length === 0) {
-            tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-shield-check"></i> ${escapeHtml(selectedRouterName)} Beroperasi Optimal</span>`);
-            if (rateKnown) {
-              tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> ${escapeHtml(chartLabel)}: ↓${rxFormatted.val} ${rxFormatted.unit} / ↑${txFormatted.val} ${txFormatted.unit}</span>`);
-            }
-            tickerItems.push(`<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} PPPoE (${escapeHtml(pppoeRouterName)}) + ${fmtNum(hotspot.activeSessions)} Voucher (${escapeHtml(voucherRouterName)}) Sesi Aktif</span>`);
-            if (acs.available && (acs.total || 0) > 0) {
-              tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0}/${acs.total} ONT TR-069 Online</span>`);
-            }
+          tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'ONLINE' : 'OFFLINE'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'ONLINE' : 'OFFLINE'}</span>`);
+          if (combinedKnown) {
+            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓${combinedRx.val} ${combinedRx.unit} / ↑${combinedTx.val} ${combinedTx.unit}</span>`);
           }
-          tickerMsg.innerHTML = tickerItems.join(' &nbsp;•&nbsp; ');
+          if (peakToday) {
+            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(peakToday.totalMbps)} Mbps</span>`);
+          }
+          if (trafficStats.available) {
+            tickerItems.push(`<span style="color:var(--blue)"><i class="bi bi-calendar3"></i> TOTAL BULAN INI: ${escapeHtml(formatDataBytes(monthStats.totalBytes || 0))}${trafficStats.monthComplete ? '' : ' (sejak pencatatan aktif)'}</span>`);
+          }
+          tickerItems.push(`<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} PPPoE (${escapeHtml(pppoeRouterName)}) + ${fmtNum(hotspot.activeSessions)} Voucher (${escapeHtml(voucherRouterName)}) Sesi Aktif</span>`);
+          if (acs.available && (acs.total || 0) > 0) {
+            tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0}/${acs.total} ONT TR-069 Online</span>`);
+          }
+          const tickerHtml = tickerItems.join(' &nbsp;•&nbsp; ');
+          const tickerSignature = tickerHtml.replace(/\d+(?:[.,]\d+)?/g, '#');
+          if (window.__nocTickerSignature !== tickerSignature) {
+            window.__nocTickerSignature = tickerSignature;
+            tickerMsg.innerHTML =
+              `<span class="ticker-copy">${tickerHtml}</span>` +
+              `<span class="ticker-copy" aria-hidden="true">${tickerHtml}</span>`;
+            const plainLength = tickerMsg.textContent.length / 2;
+            // Pelan dan terbaca: kira-kira 7 karakter per detik.
+            tickerMsg.style.animationDuration =
+              `${Math.max(45, Math.min(180, Math.round(plainLength / 7)))}s`;
+          } else {
+            // Angka berubah tiap poll: perbarui isi tanpa me-restart animasi.
+            tickerMsg.querySelectorAll('.ticker-copy').forEach(copy => {
+              copy.innerHTML = tickerHtml;
+            });
+          }
         }
         updateAutoSyncLabel();
 

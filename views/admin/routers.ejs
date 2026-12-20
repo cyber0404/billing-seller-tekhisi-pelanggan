@@ -807,20 +807,21 @@ async function openLiveDetailModal(id) {
           <div class="col-4">
             <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
               <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">CPU Load</small>
-              <h4 class="fw-extrabold mb-0 ${l.cpuLoad > 80 ? 'text-danger' : (l.cpuLoad > 50 ? 'text-warning' : 'text-success')}">${l.cpuLoad}%</h4>
+              <h4 class="fw-extrabold mb-0 ${l.cpuLoad === null || l.cpuLoad === undefined ? 'text-muted' : (l.cpuLoad > 80 ? 'text-danger' : (l.cpuLoad > 50 ? 'text-warning' : 'text-success'))}">${l.cpuLoad === null || l.cpuLoad === undefined ? '—' : l.cpuLoad + '%'}</h4>
+              ${l.cpuLoad === null || l.cpuLoad === undefined ? '<small class="text-muted" style="font-size:10px;">belum terbaca</small>' : ''}
             </div>
           </div>
           <div class="col-4">
             <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
               <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">RAM Used</small>
-              <h4 class="fw-extrabold mb-0 text-info">${memPercent}%</h4>
+              <h4 class="fw-extrabold mb-0 text-info">${l.totalMemory > 0 ? memPercent + '%' : '—'}</h4>
               <small class="text-muted" style="font-size:10px;">${formatBytes(usedMem)} / ${formatBytes(l.totalMemory)}</small>
             </div>
           </div>
           <div class="col-4">
             <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
               <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">Disk Storage</small>
-              <h4 class="fw-extrabold mb-0 text-warning">${hddPercent}%</h4>
+              <h4 class="fw-extrabold mb-0 text-warning">${l.totalHdd > 0 ? hddPercent + '%' : '—'}</h4>
               <small class="text-muted" style="font-size:10px;">${formatBytes(usedHdd)} / ${formatBytes(l.totalHdd)}</small>
             </div>
           </div>

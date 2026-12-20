@@ -60,9 +60,9 @@
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(thisMonth||0).toLocaleString('id-ID') %></div>
       </div>
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
-        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Semua Periode)') %></div>
+        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Periode Berjalan &amp; Sebelumnya)') %></div>
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(pendingAmount||0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub" style="font-size:11px"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan semua periode • Periode terpilih (<%= selMonthLabel %> <%= filterYear %>): Rp <%= Number(typeof pendingPeriodAmount !== 'undefined' ? pendingPeriodAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingPeriodCount !== 'undefined' ? pendingPeriodCount : 0) %> tagihan)</div>
+        <div class="sc-sub" style="font-size:11px"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan tertagih • Periode depan (belum tertagih): Rp <%= Number(typeof pendingFutureAmount !== 'undefined' ? pendingFutureAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingFutureCount !== 'undefined' ? pendingFutureCount : 0) %> tagihan) • Periode terpilih (<%= selMonthLabel %> <%= filterYear %>): Rp <%= Number(typeof pendingPeriodAmount !== 'undefined' ? pendingPeriodAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingPeriodCount !== 'undefined' ? pendingPeriodCount : 0) %> tagihan)</div>
       </div>
       <div class="sc w"><i class="bi bi-people sc-icon"></i>
         <div class="sc-label"><%= t('admin.reports.active_customers_total', 'Total Pelanggan Aktif') %></div>
@@ -75,7 +75,7 @@
       <div class="sc p"><i class="bi bi-cash-stack sc-icon"></i>
         <div class="sc-label">Total Pemasukan (Kas Masuk) <%= filterYear %></div>
         <div class="sc-val" style="font-size:20px">Rp <%= (cashInYear || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub" style="font-size:11px"><%= selMonthLabel %>: Rp <%= (cashInThisMonth || 0).toLocaleString('id-ID') %><br><span style="color:var(--muted)">(Tagihan + Agent + Voucher + Lainnya)</span></div>
+        <div class="sc-sub" style="font-size:11px"><%= selMonthLabel %>: Rp <%= (cashInThisMonth || 0).toLocaleString('id-ID') %><br><span style="color:var(--muted)">Tagihan langsung + topup saldo Agent + voucher online + donasi online + kas manual lain-lain (tagihan via Agent tidak dihitung lagi)</span></div>
       </div>
       <div class="sc d"><i class="bi bi-wallet2 sc-icon"></i>
         <div class="sc-label">Total Pengeluaran (Kas Keluar) <%= filterYear %></div>
@@ -88,6 +88,39 @@
         <div class="sc-sub" style="color:#10b981"><%= selMonthLabel %>: Rp <%= (netProfitMonth || 0).toLocaleString('id-ID') %></div>
       </div>
     </div>
+
+    <% const _cc = (typeof cashComponentsYear !== 'undefined' && cashComponentsYear) ? cashComponentsYear : null;
+       const _ccm = (typeof cashComponentsMonth !== 'undefined' && cashComponentsMonth) ? cashComponentsMonth : null; %>
+    <% if (_cc) { %>
+    <div class="card" style="margin-top:14px"><div class="card-hd"><h6><i class="bi bi-cash-stack"></i> Rincian Kas Masuk Riil <%= filterYear %> (jumlahnya = Total Pemasukan di atas)</h6></div>
+      <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;font-size:13px">
+        <div>Tagihan langsung<br><b>Rp <%= Number(_cc.direct||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.direct||0).toLocaleString('id-ID') %></span></div>
+        <div>Topup saldo Agent<br><b>Rp <%= Number(_cc.agent_topup||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.agent_topup||0).toLocaleString('id-ID') %></span></div>
+        <div>Voucher online<br><b>Rp <%= Number(_cc.voucher||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.voucher||0).toLocaleString('id-ID') %></span></div>
+        <div>Donasi online<br><b>Rp <%= Number(_cc.donation||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.donation||0).toLocaleString('id-ID') %></span></div>
+        <div><a href="/admin/finance/cash-in">Kas manual lain-lain</a><br><b>Rp <%= Number(_cc.manual||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.manual||0).toLocaleString('id-ID') %></span></div>
+      </div>
+    </div>
+    <% } %>
+
+    <% const _w = (typeof weeklyReport !== 'undefined' && weeklyReport) ? weeklyReport : null; %>
+    <% if (_w) { %>
+    <div class="card" style="margin-top:14px">
+      <div class="card-hd"><h6><i class="bi bi-calendar-week"></i> Laporan Mingguan (7 hari terakhir vs 7 hari sebelumnya)</h6></div>
+      <div class="card-bd" style="display:grid;gap:10px;font-size:13px">
+        <div class="text-muted"><%= _w.range.start %> s/d <%= _w.range.end %> WIB • pembanding <%= _w.range.prevStart %> s/d <%= _w.range.prevEnd %>. Definisi kas sama Rincian Kas Masuk Riil; pendapatan periode tagihan tidak dicampur.</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
+          <div>Kas masuk riil<br><b>Rp <%= Number(_w.current.total||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)">sebelumnya Rp <%= Number(_w.previous.total||0).toLocaleString('id-ID') %></span></div>
+          <div>Pengeluaran<br><b>Rp <%= Number(_w.current.expense||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)">sebelumnya Rp <%= Number(_w.previous.expense||0).toLocaleString('id-ID') %></span></div>
+          <div>Bersih minggu ini<br><b>Rp <%= Number(_w.current.net||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)">sebelumnya Rp <%= Number(_w.previous.net||0).toLocaleString('id-ID') %></span></div>
+          <div>Tagihan lunas<br><b><%= Number(_w.current.paidInvoices||0) %></b><br><span style="color:var(--muted)">sebelumnya <%= Number(_w.previous.paidInvoices||0) %></span></div>
+          <div>Pelanggan baru / tiket<br><b><%= _w.current.newCustomers === null ? '—' : _w.current.newCustomers %> / <%= _w.current.tickets === null ? '—' : _w.current.tickets %></b></div>
+          <div>Piutang tertagih<br><b><%= _w.receivableDue ? 'Rp ' + Number(_w.receivableDue.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableDue.count + ')' : '—' %></b><br><span style="color:var(--muted)">periode depan <%= _w.receivableFuture ? 'Rp ' + Number(_w.receivableFuture.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableFuture.count + ')' : '—' %></span></div>
+        </div>
+        <div class="text-muted">Komponen minggu ini — tagihan langsung Rp <%= Number(_w.current.direct||0).toLocaleString('id-ID') %> • topup Agent Rp <%= Number(_w.current.agentTopup||0).toLocaleString('id-ID') %> • voucher Rp <%= Number(_w.current.voucher||0).toLocaleString('id-ID') %> • donasi Rp <%= Number(_w.current.donation||0).toLocaleString('id-ID') %> • kas manual Rp <%= Number(_w.current.manual||0).toLocaleString('id-ID') %>.</div>
+      </div>
+    </div>
+    <% } %>
 
     <!-- Chart & Monthly Table -->
     <div class="reports-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:18px">
@@ -104,7 +137,7 @@
       <!-- Top Unpaid & Expenses Breakdown -->
       <div style="display:flex;flex-direction:column;gap:18px">
         <div class="card" style="flex:1">
-          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi (3 Teratas, Semua Periode)') %></h6></div>
+          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi (3 Teratas, Periode Berjalan &amp; Sebelumnya)') %></h6></div>
           <div class="card-bd" style="padding:0">
             <% if (topUnpaid.length===0) { %>
               <div class="text-center text-muted" style="padding:24px;font-size:13px"><%= t('admin.reports.all_paid', 'Semua pelanggan sudah lunas') %></div>
@@ -113,7 +146,7 @@
             <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div style="font-size:13px;font-weight:600"><%= u.name %></div>
-                <div style="font-size:11px;color:var(--muted)"><%= u.phone || '-' %> • <%= Number(u.unpaid_count || 0) %> tagihan belum bayar</div>
+                <div style="font-size:11px;color:var(--muted)"><%= u.phone || '-' %> • <%= Number(u.unpaid_count || 0) %> tagihan belum bayar<% if (Number(u.future_unpaid_count || 0) > 0) { %> • periode depan Rp <%= Number(u.future_total_unpaid || 0).toLocaleString('id-ID') %> (<%= Number(u.future_unpaid_count || 0) %>)<% } %></div>
               </div>
               <span class="badge bd">Rp <%= Number(u.total_unpaid||0).toLocaleString('id-ID') %></span>
             </div>

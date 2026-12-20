@@ -321,6 +321,31 @@
       </div>
     </div>
 
+    <!-- Peringatan aneh / anomali + cek kesehatan (data real, baca saja) -->
+    <div class="card mb16">
+      <div class="card-hd"><h6><i class="bi bi-exclamation-diamond"></i> Peringatan Aneh / Anomali</h6></div>
+      <div class="card-bd" style="display:grid;gap:10px">
+        <% if (typeof anomalies !== 'undefined' && anomalies && anomalies.length) { %>
+          <% anomalies.forEach(function(a) { %>
+            <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
+              <span class="badge" style="background:<%= a.level === 'critical' ? 'rgba(248,81,73,.18);color:#fca5a5' : a.level === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : 'rgba(56,189,248,.16);color:#7dd3fc' %>;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700"><%= a.level === 'critical' ? 'Kritis' : a.level === 'warning' ? 'Peringatan' : 'Info' %></span>
+              <div style="flex:1;min-width:min(260px,100%)"><b><%= a.title %></b><div class="text-muted fs12"><%= a.detail %></div></div>
+              <% if (a.href) { %><a class="btn btn-g btn-sm" href="<%= a.href %>">Periksa</a><% } %>
+            </div>
+          <% }) %>
+        <% } else { %>
+          <div class="text-muted">Tidak ada peringatan aneh dari cek data saat ini. Ini bukan jaminan semua sistem sehat; router/ACS/OLT/WA tetap dilihat di menunya.</div>
+        <% } %>
+        <% if (typeof healthChecks !== 'undefined' && healthChecks) { %>
+          <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
+            <% healthChecks.forEach(function(c) { %>
+              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %></div></div>
+            <% }) %>
+          </div>
+        <% } %>
+      </div>
+    </div>
+
     <!-- AI Self-Healing & Auto-Repair Card -->
     <div class="card mb16" style="background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.9)); border: 1px solid rgba(56, 189, 248, 0.2);">
       <div class="card-bd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">

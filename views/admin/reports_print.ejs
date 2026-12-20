@@ -282,9 +282,9 @@
       <div class="kpi-val profit">Rp <%= Number(netProfitYear || 0).toLocaleString('id-ID') %></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Piutang Belum Bayar (Semua Periode)</div>
+      <div class="kpi-label">Piutang Belum Bayar (Periode Berjalan &amp; Sebelumnya)</div>
       <div class="kpi-val expense">Rp <%= Number(pendingAmount || 0).toLocaleString('id-ID') %></div>
-      <div style="font-size:10px;color:#64748b"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan semua periode (sama dengan kartu Laporan)</div>
+      <div style="font-size:10px;color:#64748b"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan tertagih (sama dengan kartu Laporan) • Periode depan (belum tertagih): Rp <%= Number(typeof pendingFutureAmount !== 'undefined' ? pendingFutureAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingFutureCount !== 'undefined' ? pendingFutureCount : 0) %> tagihan)</div>
     </div>
   </div>
 
@@ -333,6 +333,27 @@
       </tr>
     </tfoot>
   </table>
+
+  <% const _pcc = (typeof cashComponentsYear !== 'undefined' && cashComponentsYear) ? cashComponentsYear : null; %>
+  <% if (_pcc) { %>
+  <div class="section-title">Rincian Kas Masuk Riil <%= filterYear %> (jumlahnya = Total Pemasukan)</div>
+  <table><tbody>
+    <tr><td>Tagihan langsung</td><td class="text-right mono">Rp <%= Number(_pcc.direct||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Topup saldo Agent</td><td class="text-right mono">Rp <%= Number(_pcc.agent_topup||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Voucher online</td><td class="text-right mono">Rp <%= Number(_pcc.voucher||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Donasi online</td><td class="text-right mono">Rp <%= Number(_pcc.donation||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Kas manual lain-lain (non-billing)</td><td class="text-right mono">Rp <%= Number(_pcc.manual||0).toLocaleString('id-ID') %></td></tr>
+  </tbody></table>
+  <% } %>
+  <% const _pw = (typeof weeklyReport !== 'undefined' && weeklyReport) ? weeklyReport : null; %>
+  <% if (_pw) { %>
+  <div class="section-title">Laporan Mingguan <%= _pw.range.start %> s/d <%= _pw.range.end %> WIB</div>
+  <table><tbody>
+    <tr><td>Kas masuk riil</td><td class="text-right mono">Rp <%= Number(_pw.current.total||0).toLocaleString('id-ID') %> (sebelumnya Rp <%= Number(_pw.previous.total||0).toLocaleString('id-ID') %>)</td></tr>
+    <tr><td>Pengeluaran</td><td class="text-right mono">Rp <%= Number(_pw.current.expense||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Bersih</td><td class="text-right mono">Rp <%= Number(_pw.current.net||0).toLocaleString('id-ID') %></td></tr>
+  </tbody></table>
+  <% } %>
 
   <!-- Expense Categories Breakdown -->
   <div class="section-title">2. Rincian Pos Pengeluaran Terbesar (<%= filterYear %>)</div>
