@@ -16,6 +16,21 @@ ok('target bukan piutang semua',dash.includes('billing.periodUnpaid'));
 ok('tanpa Keystone/AliJaya baru',!css.includes('Keystone')&&!js.includes('Keystone')&&!sb.includes('ALIJAYA'));
 for(const f of ['public/css/admin.css','public/js/gobes-ui.js','views/admin/partials/sidebar.ejs','views/admin/dashboard.ejs','services/billingService.js']){
  ok('permanen updater '+f,perm.includes("'"+f+"'"));ok('permanen branding '+f,brand.includes('"'+f+'"'));}
+
+/* Regresi bug Ctrl+K live tanpa styling (cache admin.css lama) */
+ok('Ctrl+K gaya mandiri di JS',js.includes('gobes-palette-style')&&js.includes('injectPaletteStyle'));
+ok('Ctrl+K modal tengah backdrop',js.includes('justify-content:center!important')&&js.includes('rgba(2,6,23,.66)!important')&&js.includes('width:min(640px,100%)!important'));
+ok('Ctrl+K daftar vertikal',js.includes('.gobes-palette-list{display:flex!important;flex-direction:column!important'));
+ok('Ctrl+K ikon chip benar',js.includes('gobes-palette-icon')&&js.includes('cleanIcon'));
+ok('Ctrl+K tema terang redup gelap',js.includes('html[data-theme="light"] .gobes-palette-box')&&js.includes('html[data-theme="dim"] .gobes-palette-box')&&js.includes('html[data-theme="dark"] .gobes-palette-box'));
+ok('Ctrl+K HP aman',js.includes('@media(max-width:640px)')&&js.includes('100dvh'));
+ok('Ctrl+K aria modal listbox',js.includes("aria-modal")&&js.includes('role="listbox"'));
+ok('gobes-ui cache-bust sidebar',sb.includes('/js/gobes-ui.js?v=20261220-audit'));
+const menuSvc=read('services/sidebarMenuService.js');
+const menuCount=(menuSvc.match(/labelDefault:/g)||[]).length;
+ok('semua menu sidebar terdaftar ('+menuCount+')',menuCount>=40);
+ok('label menu dari span saja anti Kunci',js.includes("a.querySelector('span')"));
+
 let ejs;try{ejs=require('ejs')}catch(_){try{ejs=require(path.join(root,'..','..','local-test','node_modules','ejs'))}catch(_){}}
 if(ejs){
  const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
