@@ -248,12 +248,12 @@
                   <td class="text-end" style="font-size:12px">Rp <%= Number(r.amount||0).toLocaleString('id-ID') %></td>
                   <td style="font-size:12px">
                     <% if (st === 'approved') { %>
-                      <span class="badgey s">APPROVED</span>
-                      <a href="/collector/invoice/<%= r.invoice_id %>/print-thermal" target="_blank" class="btn btn-sm btn-outline-light ms-1" style="font-size:11px;padding:2px 6px;" title="Cetak Struk Thermal"><i class="bi bi-printer"></i> Struk</a>
+                      <span class="badgey s">DISETUJUI</span>
+                      <a href="/collector/invoice/<%= r.invoice_id %>/print-thermal" target="_blank" class="btn btn-sm btn-outline-light ms-1" style="font-size:11px;padding:8px 10px;min-height:40px" title="Cetak Struk Thermal"><i class="bi bi-printer"></i> Struk</a>
                     <% } else if (st === 'rejected') { %>
-                      <span class="badgey d">REJECTED</span>
+                      <span class="badgey d">DITOLAK</span>
                     <% } else { %>
-                      <span class="badgey w">PENDING</span>
+                      <span class="badgey w">MENUNGGU</span>
                     <% } %>
                   </td>
                 </tr>
@@ -323,7 +323,7 @@
         const data = await res.json();
         alert(data.message || (data.success ? 'Berhasil dikirim!' : 'Gagal mengirim'));
       } catch (e) {
-        alert('Error: ' + e.message);
+        alert('Galat: ' + e.message);
       }
     }
   </script>
