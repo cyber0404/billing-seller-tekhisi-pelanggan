@@ -137,7 +137,7 @@
         <form method="GET" action="/admin/customers" class="srow">
           <div class="sinput" style="max-width:340px">
             <i class="bi bi-search"></i>
-            <input class="fc" name="search" placeholder="<%= t('admin.customers.search_placeholder', 'Cari nama, telepon, tag...') %>" value="<%= search %>">
+            <input class="fc" id="customer-search" type="search" name="search" placeholder="<%= t('admin.customers.search_placeholder', 'Cari nama, telepon, tag...') %>" value="<%= search %>" aria-label="Cari pelanggan">
           </div>
           <select class="fs" name="status" style="width:140px" onchange="this.form.submit()">
             <option value=""><%= t('admin.customers.filter.all_status', 'Semua Status') %></option>
@@ -164,6 +164,7 @@
           <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-search"></i> <%= t('common.search', 'Cari') %></button>
           <% if (search || filterStatus || selectedRouterId) { %><a href="/admin/set-active-router?router_id=all" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Reset') %></a><% } %>
         </form>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari</b>/Enter untuk mencari ke semua pelanggan.</div>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -181,7 +182,7 @@
               <th><%= t('admin.customers.table.actions', 'Aksi') %></th>
             </tr>
           </thead>
-          <tbody data-gobes-pager="pelanggan">
+          <tbody data-gobes-pager="pelanggan" data-gobes-pager-search="#customer-search">
           <% if (customers.length === 0) { %>
             <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
           <% } %>

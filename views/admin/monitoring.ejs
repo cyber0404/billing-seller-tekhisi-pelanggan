@@ -508,7 +508,7 @@
     <!-- Database Info -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-database"></i> Database Info</h6>
+        <h6><i class="bi bi-database"></i> Database Info</h6><div class="text-muted" style="font-size:11px">Angka tabel mentah database, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
       </div>
       <div class="card-bd">
         <div class="mon-grid mb0">
@@ -538,9 +538,9 @@
               </thead>
               <tbody>
                 <% if (healthStatus.metrics.database.tables && typeof healthStatus.metrics.database.tables === 'object' && healthStatus.metrics.database.tables !== null) {
-                   Object.keys(healthStatus.metrics.database.tables).forEach(tableName => { %>
+                   Object.keys(healthStatus.metrics.database.tables).forEach(tableName => { const label=({collectors:'Kolektor (tabel)',genieacs_servers:'Server ACS (tabel)',acs_devices:'Perangkat ACS lokal (tabel)',audit_trail:'Log Aktivitas (tabel)'}[tableName]||tableName); %>
                   <tr>
-                    <td><%= tableName %></td>
+                    <td><%= label %></td>
                     <td class="num"><%= healthStatus.metrics.database.tables[tableName] %></td>
                   </tr>
                   <% }) } else { %>
@@ -558,7 +558,7 @@
     <!-- Performance Summary -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-journal-text"></i> Ringkasan Performa (10 Sample Terakhir)</h6>
+        <h6><i class="bi bi-journal-text"></i> Ringkasan Performa (<%= performanceSummary.period.samples %> Sample Terakhir)</h6>
       </div>
       <div class="card-bd">
         <div class="stat-grid stat-grid-3 mb0">

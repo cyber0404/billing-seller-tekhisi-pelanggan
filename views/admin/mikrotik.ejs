@@ -27,16 +27,24 @@
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'mikrotik', company }) %>
+<%
+  // Label sumber jujur: PPPoE dari router PPPoE (mis. Rumahan),
+  // Hotspot/Voucher dari router Voucher. Nama router disebut apa adanya.
+  const _pppoeName = (typeof pppoeRouter !== 'undefined' && pppoeRouter && pppoeRouter.name) ? pppoeRouter.name : '';
+  const _voucherName = (typeof voucherRouter !== 'undefined' && voucherRouter && voucherRouter.name) ? voucherRouter.name : '';
+  const pppoeSourceLabel = _pppoeName && !/pppoe/i.test(_pppoeName) ? ('PPPoE (' + _pppoeName + ')') : (_pppoeName || 'PPPoE');
+  const voucherSourceLabel = _voucherName && !/voucher|hotspot/i.test(_voucherName) ? ('Voucher (' + _voucherName + ')') : (_voucherName || 'Voucher');
+%>
 <div class="mw">
   <div class="topbar">
     <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-router"></i> <%= t('admin.nav.mikrotik_monitoring', 'Monitoring MikroTik') %></div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <div class="router-selector" style="display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:10px;">
         <i class="bi bi-hdd-network small" style="color:#60a5fa;"></i>
-        <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()">
-          <option value="" <%= (!selectedRouterId) ? 'selected' : '' %>><%= t('admin.mikrotik.default_router', '-- Default / Semua Router --') %></option>
+        <span style="font-size:12px;font-weight:700;color:var(--muted)" title="Dropdown ini memilih router PPPoE. Hotspot/Voucher selalu dari <%= voucherSourceLabel %>.">Router PPPoE:</span>
+        <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()" aria-label="Router PPPoE">
           <% routers.forEach(r => { %>
-            <option value="<%= r.id %>" <%= (String(selectedRouterId || activeRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %></option>
+            <option value="<%= r.id %>" <%= (String(selectedRouterId || activeRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %><%= (typeof voucherRouter !== 'undefined' && voucherRouter && String(voucherRouter.id) === String(r.id) && !/voucher/i.test(r.name)) ? ' (Voucher)' : '' %></option>
           <% }) %>
         </select>
       </div>
@@ -72,31 +80,31 @@
       <!-- 1. PPPoE Online -->
       <div class="sc p" onclick="showOnlineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail user online">
         <i class="bi bi-ethernet sc-icon"></i>
-        <div class="sc-label"><%= t('admin.mikrotik.stats.pppoe_online', 'PPPoE Online') %></div>
+        <div class="sc-label">PPPoE Online — <%= pppoeSourceLabel %></div>
         <div class="sc-val" id="pppoe-online-count">0</div>
       </div>
       <!-- 2. PPPoE Offline -->
       <div class="sc w" onclick="showOfflineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail user offline">
         <i class="bi bi-plug sc-icon"></i>
-        <div class="sc-label"><%= t('admin.mikrotik.stats.pppoe_offline', 'PPPoE Offline') %></div>
+        <div class="sc-label">PPPoE Offline — <%= pppoeSourceLabel %></div>
         <div class="sc-val" id="pppoe-offline-count">0</div>
       </div>
       <!-- 3. Total Secrets -->
       <div class="sc w" onclick="showAllSecretsModal()" style="cursor:pointer" title="Klik untuk melihat semua PPPoE secrets">
         <i class="bi bi-people sc-icon"></i>
-        <div class="sc-label"><%= t('admin.mikrotik.stats.total_secrets', 'Total Secrets') %></div>
+        <div class="sc-label">Total Secrets — <%= pppoeSourceLabel %></div>
         <div class="sc-val" id="total-secrets-count">0</div>
       </div>
       <!-- 4. Hotspot Online -->
       <div class="sc s" onclick="showHotspotOnlineModal()" style="cursor:pointer" title="Klik untuk melihat detail hotspot online">
         <i class="bi bi-wifi sc-icon"></i>
-        <div class="sc-label"><%= t('admin.mikrotik.stats.hotspot_online', 'Hotspot Online') %></div>
+        <div class="sc-label">Hotspot Online — <%= voucherSourceLabel %></div>
         <div class="sc-val" id="hotspot-online-count">0</div>
       </div>
       <!-- 5. Total Hotspot -->
       <div class="sc d" onclick="showAllHotspotModal()" style="cursor:pointer" title="Klik untuk melihat semua hotspot users">
         <i class="bi bi-person-badge sc-icon"></i>
-        <div class="sc-label"><%= t('admin.mikrotik.stats.total_hotspot', 'Total Hotspot') %></div>
+        <div class="sc-label">Total Hotspot — <%= voucherSourceLabel %></div>
         <div class="sc-val" id="total-hotspot-count">0</div>
       </div>
     </div>
@@ -118,7 +126,7 @@
     <div id="pppoe" class="tab-content active">
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-ethernet"></i> <%= t('admin.mikrotik.pppoe.title', 'Daftar PPPoE Secrets') %></h6>
+          <h6><i class="bi bi-ethernet"></i> Daftar PPPoE Secrets — <%= pppoeSourceLabel %></h6>
           <div style="display:flex;gap:10px;align-items:center">
             <div class="sinput" style="max-width:280px">
               <i class="bi bi-search"></i>
@@ -144,7 +152,7 @@
     <div id="hotspot" class="tab-content">
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-wifi"></i> <%= t('admin.mikrotik.hotspot.title', 'Daftar Hotspot Users') %></h6>
+          <h6><i class="bi bi-wifi"></i> Daftar Hotspot Users — <%= voucherSourceLabel %></h6>
           <div style="display:flex;gap:10px;align-items:center">
             <div class="sinput" style="max-width:280px">
               <i class="bi bi-search"></i>
@@ -153,12 +161,24 @@
             <button class="btn btn-p btn-sm" onclick="openAddHotspot()"><i class="bi bi-plus-lg"></i> <%= t('admin.mikrotik.actions.add_user', 'Tambah User') %></button>
           </div>
         </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted)">
+          <span id="hotspot-pager-info" aria-live="polite" style="font-weight:600">Memuat hotspot user…</span>
+          <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <select id="hotspot-page-size" class="fs" aria-label="Jumlah hotspot user per halaman" onchange="changeHotspotPageSize(this.value)">
+              <option value="25" selected>25 / halaman</option>
+              <option value="50">50 / halaman</option>
+            </select>
+            <button type="button" class="btn btn-g btn-sm" id="hotspot-prev" onclick="changeHotspotPage(-1)">‹ Sebelumnya</button>
+            <span id="hotspot-page-info" style="font-weight:600">Halaman 1 / 1</span>
+            <button type="button" class="btn btn-g btn-sm" id="hotspot-next" onclick="changeHotspotPage(1)">Berikutnya ›</button>
+          </span>
+        </div>
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
               <tr><th>Name</th><th>Profile</th><th>Address</th><th>Limit Uptime</th><th>Comment</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
-            <tbody id="hotspot-list" data-gobes-pager="hotspot user" data-gobes-pager-search="#hotspot-search">
+            <tbody id="hotspot-list">
               <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
             </tbody>
           </table>
@@ -615,7 +635,7 @@
         return `
           <tr>
             <td class="text-center">${i + 1}</td>
-            <td class="fw6">${escapeHtmlAttr(s.name)}</td>
+            <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
             <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
             <td>${escapeHtmlAttr(s.address || '-')}</td>
             <td>${escapeHtmlAttr(s.uptime || '-')}</td>
@@ -643,8 +663,8 @@
         return `
           <tr>
             <td class="text-center">${i + 1}</td>
-            <td class="fw6">${escapeHtmlAttr(s.name)}</td>
-            <td><span class="badge bp">${escapeHtmlAttr(s.profile)}</span></td>
+            <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
+            <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
             <td><span class="badge bw">Offline</span></td>
           </tr>
         `;
@@ -710,8 +730,8 @@
         return `
           <tr>
             <td class="text-center">${i + 1}</td>
-            <td class="fw6">${escapeHtmlAttr(s.name)}</td>
-            <td><span class="badge bp">${escapeHtmlAttr(s.profile)}</span></td>
+            <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
+            <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
             <td>${statusBadge}</td>
           </tr>
         `;
@@ -724,46 +744,58 @@
     openModal('allSecretsModal');
   }
 
-  function showAllHotspotModal() {
+  async function showAllHotspotModal() {
     const tbody = document.getElementById('all-hotspot-list');
     const totalEl = document.getElementById('all-hotspot-total');
-    
-    if (!allHotspotUsersData || allHotspotUsersData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Tidak ada hotspot users</td></tr>';
-      if (totalEl) totalEl.textContent = '0';
-    } else {
-      if (totalEl) totalEl.textContent = allHotspotUsersData.length;
-      tbody.innerHTML = allHotspotUsersData.map((s, i) => {
-        const isOnline = hotspotOnlineData.some(a => (a.user || a.name) === s.name);
-        const isDisabled = s.disabled === true || s.disabled === 'true';
-        let statusBadge = '';
-        if (isOnline) {
-          statusBadge = '<span class="badge bs">Online</span>';
-        } else if (isDisabled) {
-          statusBadge = '<span class="badge bd">Disabled</span>';
-        } else {
-          statusBadge = '<span class="badge bw">Offline</span>';
-        }
-        
-        return `
-          <tr>
+    openModal('allHotspotModal');
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Memuat…</td></tr>';
+    try {
+      // Jangan tarik/render ribuan user untuk modal: 50 pertama saja,
+      // pencarian semua user ada di tab Hotspot Users (server-side).
+      const [uRes, aRes] = await Promise.all([
+        fetch('/admin/api/mikrotik/hotspot-users?routerId=&page=1&pageSize=50'),
+        fetch('/admin/api/mikrotik/active-hotspot?routerId=')
+      ]);
+      if (!uRes.ok) throw new Error(await readApiErrorMessage(uRes, I18N.loadFailed));
+      const data = await uRes.json();
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+      if (aRes.ok) hotspotOnlineData = await aRes.json();
+      allHotspotUsersData = rows;
+      if (totalEl) totalEl.textContent = String(data.totalAll ?? data.total ?? rows.length);
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Tidak ada hotspot users</td></tr>';
+      } else {
+        const online = new Set((hotspotOnlineData || []).map(a => a.user || a.name));
+        tbody.innerHTML = rows.map((u, i) => {
+          const statusBadge = online.has(u.name)
+            ? '<span class="badge bs">Online</span>'
+            : (u.disabled === true || u.disabled === 'true'
+              ? '<span class="badge bd">Disabled</span>'
+              : '<span class="badge bw">Offline</span>');
+          return `<tr>
             <td class="text-center">${i + 1}</td>
-            <td class="fw6">${escapeHtmlAttr(s.name)}</td>
-            <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
+            <td class="fw6">${escapeHtmlAttr(u.name || '-')}</td>
+            <td><span class="badge bp">${escapeHtmlAttr(u.profile || '-')}</span></td>
             <td>${statusBadge}</td>
-          </tr>
-        `;
-      }).join('');
+          </tr>`;
+        }).join('') + ((data.totalAll || 0) > rows.length
+          ? `<tr><td colspan="4" class="text-center text-muted">Menampilkan ${rows.length} pertama dari ${data.totalAll} user — cari semua user di tab Hotspot Users.</td></tr>`
+          : '');
+      }
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger">${escapeHtmlAttr(err.message || I18N.loadFailed)}</td></tr>`;
     }
-    
     const searchInput = document.getElementById('all-hotspot-search');
     if (searchInput) searchInput.value = '';
-    
-    openModal('allHotspotModal');
   }
 
   let pppoeData = [];
-  let hotspotData = [];
+  let hotspotData = []; // satu halaman hotspot user (server-side)
+  let hotspotPage = 1;
+  let hotspotPageSize = 25;
+  let hotspotPages = 1;
+  let hotspotQuery = '';
+  let hotspotLoadSeq = 0;
   let pppoeProfilesData = [];
   let hotspotProfilesData = [];
   let ipPoolsData = [];
@@ -779,7 +811,7 @@
     // pilihan dropdown tidak boleh tertimpa sesi halaman lain.
     // Data hotspot tetap diambil dari router Voucher (routerId kosong
     // pada endpoint hotspot -> server memilih router voucher nyata).
-    window.location.href = '/admin/mikrotik?router_id=' + (rId || 'all');
+    window.location.href = '/admin/mikrotik?router_id=' + encodeURIComponent(rId);
   }
 
   function downloadBackup(e) {
@@ -871,13 +903,13 @@
       }
       tbody.innerHTML = pppoeProfilesData.map((p, i) => `
         <tr>
-          <td class="fw6">${p.name}</td>
-          <td>${p.localAddress || '-'}</td>
-          <td>${p.remoteAddress || '-'}</td>
-          <td>${p.rateLimit || '-'}</td>
+          <td class="fw6">${escapeHtmlAttr(p.name || '-')}</td>
+          <td>${escapeHtmlAttr(p.localAddress || '-')}</td>
+          <td>${escapeHtmlAttr(p.remoteAddress || '-')}</td>
+          <td>${escapeHtmlAttr(p.rateLimit || '-')}</td>
           <td>
             <button class="btn btn-g btn-icon btn-sm" onclick="editPppoeProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${p.id || p.name}')"><i class="bi bi-trash"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${escapeHtmlAttr(p.id || p.name || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `).join('');
@@ -905,15 +937,15 @@
         const validity = meta ? (p.validity_label || meta.validity || '-') : '-';
         return `
         <tr>
-          <td class="fw6">${p.name}</td>
+          <td class="fw6">${escapeHtmlAttr(p.name || '-')}</td>
           <td>${price}</td>
           <td>${validity}</td>
-          <td>${p.rateLimit || '-'}</td>
-          <td>${p.sharedUsers || '-'}</td>
-          <td>${p.session_timeout_label || p.sessionTimeout || '-'}</td>
+          <td>${escapeHtmlAttr(p.rateLimit || '-')}</td>
+          <td>${escapeHtmlAttr(p.sharedUsers || '-')}</td>
+          <td>${escapeHtmlAttr(p.session_timeout_label || p.sessionTimeout || '-')}</td>
           <td>
             <button class="btn btn-g btn-icon btn-sm" onclick="editHotspotProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${p.id || ''}')"><i class="bi bi-trash"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${escapeHtmlAttr(p.id || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `;
@@ -988,15 +1020,15 @@
             : '<span class="badge bw">' + I18N.statusOffline + '</span>');
         return `
           <tr>
-            <td class="fw6">${s.name}</td>
-            <td><span class="badge bp">${s.profile}</span></td>
-            <td>${s.localAddress || s['local-address'] || '-'}</td>
-            <td>${s.remoteAddress || s['remote-address'] || (active ? active.address : '-')}</td>
-            <td>${active ? active.uptime : '-'}</td>
+            <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
+            <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
+            <td>${escapeHtmlAttr(s.localAddress || s['local-address'] || '-')}</td>
+            <td>${escapeHtmlAttr(s.remoteAddress || s['remote-address'] || (active ? active.address : '') || '-')}</td>
+            <td>${escapeHtmlAttr(active ? (active.uptime || '-') : '-')}</td>
             <td>${statusHtml}</td>
             <td>
               <button class="btn btn-g btn-icon btn-sm" onclick="editSecret(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${s.id}')"><i class="bi bi-trash"></i></button>
+              <button class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${escapeHtmlAttr(s.id || '')}')"><i class="bi bi-trash"></i></button>
             </td>
           </tr>
         `;
@@ -1007,104 +1039,117 @@
     }
   }
 
+  function updateHotspotPager(data) {
+    hotspotPage = data.page || 1;
+    hotspotPages = data.pages || 1;
+    const info = document.getElementById('hotspot-pager-info');
+    const pageInfo = document.getElementById('hotspot-page-info');
+    const prev = document.getElementById('hotspot-prev');
+    const next = document.getElementById('hotspot-next');
+    const total = Number(data.total || 0);
+    const start = total === 0 ? 0 : (hotspotPage - 1) * hotspotPageSize + 1;
+    const end = Math.min(hotspotPage * hotspotPageSize, total);
+    if (info) {
+      info.textContent = total === 0
+        ? ('Tidak ada hotspot user yang cocok' + (hotspotQuery ? ' dengan saringan' : '') + ' (total ' + (data.totalAll || 0) + ')')
+        : ('Menampilkan ' + start + '–' + end + ' dari ' + total + ' hotspot user'
+          + (hotspotQuery ? ' (tersaring dari ' + (data.totalAll || 0) + ')' : ''));
+    }
+    if (pageInfo) pageInfo.textContent = 'Halaman ' + hotspotPage + ' / ' + hotspotPages;
+    if (prev) prev.disabled = hotspotPage <= 1;
+    if (next) next.disabled = hotspotPage >= hotspotPages;
+  }
+
+  function changeHotspotPage(delta) {
+    const next = Math.max(1, Math.min(hotspotPages, hotspotPage + delta));
+    if (next === hotspotPage) return;
+    hotspotPage = next;
+    loadHotspotUsers();
+  }
+
+  function changeHotspotPageSize(value) {
+    hotspotPageSize = Number(value) === 50 ? 50 : 25;
+    hotspotPage = 1;
+    loadHotspotUsers();
+  }
+
   async function loadHotspotUsers() {
     const tbody = document.getElementById('hotspot-list');
-    tbody.innerHTML = '<tr><td colspan="8" class="text-center"><i class="bi bi-hourglass-split"></i> ' + I18N.loading + '</td></tr>';
-    
+    const seq = ++hotspotLoadSeq;
+    // Hotspot selalu dari router Voucher (routerId kosong -> server
+    // memilih router Voucher nyata), bukan dropdown Router PPPoE.
+    // Hanya satu halaman yang diambil & dirender (25/50), walau total
+    // user ribuan — dulu 5100 baris dirender semua sampai macet.
+    const params = new URLSearchParams({
+      routerId: '', page: String(hotspotPage),
+      pageSize: String(hotspotPageSize), q: hotspotQuery
+    });
     try {
-      const routerId = getRouterId();
-      const startTime = Date.now();
-      
-      // Parallel fetch with timeout
-      const [uRes, aRes] = await Promise.race([
-        Promise.all([
-          fetch(`/admin/api/mikrotik/hotspot-users?routerId=`),
-          fetch(`/admin/api/mikrotik/active-hotspot?routerId=`)
-        ]),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Request timeout (15s)')), 15000))
+      const [uRes, aRes] = await Promise.all([
+        fetch('/admin/api/mikrotik/hotspot-users?' + params.toString()),
+        fetch('/admin/api/mikrotik/active-hotspot?routerId=')
       ]);
-      
-      if (!uRes.ok) {
-        const msg = await readApiErrorMessage(uRes, I18N.loadFailed);
-        hotspotData = [];
-        document.getElementById('hotspot-online-count').innerText = '0';
-        document.getElementById('total-hotspot-count').innerText = '0';
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger">${escapeHtmlAttr(msg)}</td></tr>`;
-        return;
-      }
-      if (!aRes.ok) {
-        const msg = await readApiErrorMessage(aRes, I18N.loadFailed);
-        hotspotData = [];
-        document.getElementById('hotspot-online-count').innerText = '0';
-        document.getElementById('total-hotspot-count').innerText = '0';
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger">${escapeHtmlAttr(msg)}</td></tr>`;
-        return;
-      }
-      
-      hotspotData = await uRes.json();
+      if (seq !== hotspotLoadSeq) return; // respons lama, halaman sudah ganti
+      if (!uRes.ok) throw new Error(await readApiErrorMessage(uRes, I18N.loadFailed));
+      if (!aRes.ok) throw new Error(await readApiErrorMessage(aRes, I18N.loadFailed));
+      const data = await uRes.json();
       const activeSessions = await aRes.json();
-      
-      // Store data globally for modals
+      if (seq !== hotspotLoadSeq) return;
+      hotspotData = Array.isArray(data.rows) ? data.rows : [];
       allHotspotUsersData = hotspotData;
-      hotspotOnlineData = activeSessions;
-      
-      const loadTime = Date.now() - startTime;
-      console.log(`Hotspot users loaded in ${loadTime}ms`);
-
-      document.getElementById('hotspot-online-count').innerText = activeSessions.length;
-      document.getElementById('total-hotspot-count').innerText = hotspotData.length;
-
+      hotspotOnlineData = Array.isArray(activeSessions) ? activeSessions : [];
+      document.getElementById('hotspot-online-count').innerText = hotspotOnlineData.length;
+      document.getElementById('total-hotspot-count').innerText = data.totalAll ?? data.total ?? hotspotData.length;
+      updateHotspotPager(data);
       if (!hotspotData.length) {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center">' + I18N.emptyHotspotUsers + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center">'
+          + (hotspotQuery ? 'Tidak ada hotspot user yang cocok dengan pencarian.' : I18N.emptyHotspotUsers)
+          + '</td></tr>';
         return;
       }
-      
-      // Optimized rendering: Build active sessions map for O(1) lookup
       const activeMap = new Map();
-      activeSessions.forEach(a => activeMap.set(a.user, a));
-      
-      // Batch rendering for better performance with large datasets
-      const batchSize = 100;
-      let html = '';
-      
-      for (let i = 0; i < hotspotData.length; i++) {
-        const h = hotspotData[i];
+      hotspotOnlineData.forEach(a => { if (a && (a.user || a.name)) activeMap.set(a.user || a.name, a); });
+      const cell = (v) => escapeHtmlAttr(v === null || v === undefined || v === '' ? '-' : v);
+      tbody.innerHTML = hotspotData.map((h, i) => {
         const active = activeMap.get(h.name);
         const statusHtml = active
           ? '<span class="badge bs">' + I18N.statusOnline + '</span>'
           : (h.disabled === true || h.disabled === 'true'
             ? '<span class="badge bd">' + I18N.statusDisabled + '</span>'
             : '<span class="badge bw">' + I18N.statusOffline + '</span>');
-        
-        html += `
-          <tr>
-            <td class="fw6">${h.name}</td>
-            <td><span class="badge bm">${h.profile}</span></td>
-            <td>${active ? active.address : (h.address || '-')}</td>
-            <td>${h.limitUptime || h['limit-uptime'] || '-'}</td>
-            <td>${h.comment || '-'}</td>
-            <td>${active ? active.uptime : '-'}</td>
+        return `<tr>
+            <td class="fw6">${cell(h.name)}</td>
+            <td><span class="badge bm">${cell(h.profile)}</span></td>
+            <td>${cell(active ? active.address : h.address)}</td>
+            <td>${cell(h.limitUptime || h['limit-uptime'])}</td>
+            <td>${cell(h.comment)}</td>
+            <td>${cell(active ? active.uptime : h.uptime)}</td>
             <td>${statusHtml}</td>
             <td>
               <button class="btn btn-g btn-icon btn-sm" onclick="editHotspot(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${h.id}')"><i class="bi bi-trash"></i></button>
+              <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${escapeHtmlAttr(h.id || '')}')"><i class="bi bi-trash"></i></button>
             </td>
-          </tr>
-        `;
-        
-        // Render in batches to prevent UI blocking
-        if ((i + 1) % batchSize === 0 || i === hotspotData.length - 1) {
-          tbody.innerHTML = html;
-          if (i < hotspotData.length - 1) {
-            await new Promise(resolve => setTimeout(resolve, 0)); // Yield to browser
-          }
-        }
-      }
+          </tr>`;
+      }).join('');
     } catch (err) {
+      if (seq !== hotspotLoadSeq) return;
       console.error('Error loadHotspotUsers:', err);
-      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">' + (err.message || I18N.loadFailed) + '</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">' + escapeHtmlAttr(err.message || I18N.loadFailed) + '</td></tr>';
+      const info = document.getElementById('hotspot-pager-info');
+      if (info) info.textContent = 'Gagal memuat hotspot user.';
     }
   }
+
+  // Cari hotspot server-side (debounce), kembali ke halaman 1.
+  let hotspotSearchTimer = null;
+  document.getElementById('hotspot-search')?.addEventListener('input', (e) => {
+    clearTimeout(hotspotSearchTimer);
+    hotspotSearchTimer = setTimeout(() => {
+      hotspotQuery = String(e.target.value || '').trim();
+      hotspotPage = 1;
+      loadHotspotUsers();
+    }, 300);
+  });
 
   async function loadProfiles() {
     const routerId = getRouterId();
@@ -1530,23 +1575,21 @@
   // Load initial card summary stats on page load
   async function loadInitialStats() {
     try {
-      const routerId = getRouterId();
-      // Load hotspot stats for card summary
+      // Total saja (pageSize=1): kartu ringkasan tidak boleh menarik
+      // ribuan hotspot user tiap load/auto-refresh.
       const [hsUsersRes, hsActiveRes] = await Promise.all([
-        fetch(`/admin/api/mikrotik/hotspot-users?routerId=`).catch(() => null),
-        fetch(`/admin/api/mikrotik/active-hotspot?routerId=`).catch(() => null)
+        fetch('/admin/api/mikrotik/hotspot-users?routerId=&page=1&pageSize=1').catch(() => null),
+        fetch('/admin/api/mikrotik/active-hotspot?routerId=').catch(() => null)
       ]);
-      
       if (hsUsersRes && hsUsersRes.ok) {
-        const users = await hsUsersRes.json();
-        allHotspotUsersData = users; // Store for modal
-        document.getElementById('total-hotspot-count').innerText = users.length;
+        const data = await hsUsersRes.json();
+        document.getElementById('total-hotspot-count').innerText =
+          data.totalAll ?? data.total ?? 0;
       }
-      
       if (hsActiveRes && hsActiveRes.ok) {
         const active = await hsActiveRes.json();
-        hotspotOnlineData = active; // Store for modal
-        document.getElementById('hotspot-online-count').innerText = active.length;
+        hotspotOnlineData = Array.isArray(active) ? active : [];
+        document.getElementById('hotspot-online-count').innerText = hotspotOnlineData.length;
       }
     } catch (err) {
       console.error('Error loading initial hotspot stats:', err);

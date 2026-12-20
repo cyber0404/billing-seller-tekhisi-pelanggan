@@ -168,8 +168,12 @@
               <input type="text" class="fc" name="host" value="<%= oltConfig?.host || '' %>" placeholder="192.168.1.1" required>
             </div>
             <div class="fg">
-              <label class="fl">Port SSH</label>
-              <input type="number" class="fc" name="port" value="<%= oltConfig?.port || 22 %>" placeholder="22" required>
+              <label class="fl">Port SSH (bawaan 22)</label>
+              <input type="number" class="fc" name="port" value="<%= oltConfig?.port || 22 %>" placeholder="22" min="1" max="65535" required>
+              <div class="hint" style="font-size:11px;margin-top:4px">Halaman ini konek via SSH, bukan Telnet. Port 23 adalah Telnet — jangan diisi 23 kecuali SSH OLT memang sengaja dipindah ke 23.</div>
+              <% if (Number(oltConfig?.port) === 23) { %>
+              <div class="hint" style="font-size:11px;margin-top:4px;color:#f59e0b"><i class="bi bi-exclamation-triangle"></i> Nilai tersimpan saat ini 23 (port Telnet). Bila SSH OLT di port bawaan, ubah ke 22 lalu Simpan/Test Koneksi.</div>
+              <% } %>
             </div>
           </div>
           <div class="form-row2" style="margin-top:16px">

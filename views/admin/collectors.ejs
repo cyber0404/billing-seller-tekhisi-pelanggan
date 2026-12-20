@@ -77,7 +77,7 @@
                   <td><code><%= c.username %></code></td>
                   <td><span class="text-muted">••••••</span></td>
                   <td><%= c.phone || '-' %></td>
-                  <td><span class="badge" style="background:rgba(99,102,241,0.15);color:#818cf8"><%= c.area || '-' %></span></td>
+                  <td><span class="badge" style="background:rgba(99,102,241,0.15);color:#818cf8"><%= c.area ? c.area : 'Semua Area (bebas)' %></span></td>
                   <td>
                     <span class="badge <%= c.is_active ? 'bs' : 'bd' %>"><%= c.is_active ? t('common.active','Aktif') : t('common.inactive','Nonaktif') %></span>
                   </td>
@@ -230,7 +230,12 @@ function editCollector(c){
   document.getElementById('e-username').value=c.username||'';
   document.getElementById('e-password').value=''; // password tidak ditanam di halaman; kosong = tetap
   document.getElementById('e-phone').value=c.phone||'';
-  document.getElementById('e-area').value=c.area||'';
+  (function(){var sel=document.getElementById('e-area');var val=c.area||'';
+  if(val && !Array.from(sel.options).some(function(o){return o.value===val;})){
+    var opt=document.createElement('option');opt.value=val;
+    opt.textContent=val+' (area lama, tidak ada di master)';sel.appendChild(opt);
+  }
+  sel.value=val;})();
   document.getElementById('e-status').value=String(c.is_active ? 1 : 0);
   document.getElementById('e-auto-approve').value=String(c.auto_approve ? 1 : 0);
   updateCollectorModeBadge('edit');

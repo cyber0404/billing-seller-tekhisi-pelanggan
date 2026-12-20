@@ -41,6 +41,14 @@
       </div>
       <div class="hint" style="padding:12px 16px 0 16px;font-size:12px;color:var(--muted)">
         Area digunakan untuk mengelompokkan lokasi pelanggan dan wilayah tugas kolektor. Kolektor yang memiliki area tugas tertentu hanya akan mengelola pelanggan di area tersebut.
+        <% if (typeof areaSummary !== 'undefined' && areaSummary) { %>
+          <br><strong style="color:var(--text)">Rekonsiliasi pelanggan:</strong>
+          <%= areas.reduce((sum, a) => sum + Number(a.customer_count || 0), 0) %> terpetakan ke area +
+          <%= areaSummary.customersWithoutArea %> tanpa area
+          (<%= areaSummary.customersEmptyArea %> belum diisi, <%= areaSummary.customersUnknownArea %> area tidak ada di master)
+          = <%= areaSummary.customersTotal %> total pelanggan.
+          Kolektor: <%= areaSummary.collectorsAllAreas %> Semua Area/Bebas<% if (areaSummary.collectorsUnknownArea) { %>, <%= areaSummary.collectorsUnknownArea %> area tidak ada di master<% } %> dari <%= areaSummary.collectorsTotal %> kolektor.
+        <% } %>
       </div>
       <div class="tbl-wrap" style="padding-top:12px">
         <table class="dtbl">
@@ -81,6 +89,23 @@
                   </td>
                 </tr>
               <% }) %>
+              <% if (typeof areaSummary !== 'undefined' && areaSummary && (areaSummary.customersWithoutArea > 0 || areaSummary.collectorsAllAreas > 0 || areaSummary.collectorsUnknownArea > 0)) { %>
+                <tr>
+                  <td>-</td>
+                  <td>
+                    <strong style="color:#f59e0b;font-size:14px"><i class="bi bi-exclamation-triangle me-1"></i>Tanpa Area / Belum Terpetakan</strong>
+                    <div style="font-size:11px;color:var(--muted)">Pelanggan: <%= areaSummary.customersEmptyArea %> belum diisi area, <%= areaSummary.customersUnknownArea %> areanya tidak ada di master. Kolektor tanpa area = Semua Area/Bebas.</div>
+                  </td>
+                  <td><span class="text-muted">Lengkapi area pelanggan lewat menu Pelanggan; kolektor bebas memang tanpa area tugas khusus.</span></td>
+                  <td>
+                    <span class="badge bw" style="font-size:12px"><i class="bi bi-people me-1"></i><%= areaSummary.customersWithoutArea %> Pelanggan</span>
+                  </td>
+                  <td>
+                    <span class="badge bm" style="font-size:12px"><i class="bi bi-person-badge me-1"></i><%= areaSummary.collectorsAllAreas + areaSummary.collectorsUnknownArea %> Kolektor</span>
+                  </td>
+                  <td><span class="text-muted" style="font-size:12px">-</span></td>
+                </tr>
+              <% } %>
             <% } %>
           </tbody>
         </table>

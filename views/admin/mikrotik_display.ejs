@@ -1395,7 +1395,7 @@
 
         <!-- Router Selector -->
         <div class="ctrl-select-wrap">
-          <select id="router-select" class="ctrl-select" onchange="switchRouter()">
+          <select id="router-select" class="ctrl-select" onchange="switchRouter()" title="Router tampilan utama (hardware & interface). Angka PPPoE selalu dari router PPPoE, Voucher selalu dari router Voucher." aria-label="Router tampilan utama">
             <% routers.forEach(r => { %>
               <option value="<%= r.id %>"><%= r.name %><%= r.role === 'dual' ? ' (PPPoE + Voucher)' : (r.role === 'voucher' && !String(r.name).toLowerCase().includes('voucher')) ? ' (Voucher)' : (r.role === 'pppoe' && !String(r.name).toLowerCase().includes('pppoe')) ? ' (PPPoE)' : '' %></option>
             <% }) %>
@@ -1516,7 +1516,7 @@
       <!-- 4. Hotspot -->
       <div class="kpi-card purple tech-frame">
         <div class="kpi-head">
-          <span>Voucher (MikroTik Voucher)</span>
+          <span id="kpi-hotspot-title">Voucher (MikroTik Voucher)</span>
           <i class="bi bi-wifi"></i>
         </div>
         <div class="kpi-value-row">
@@ -1738,7 +1738,7 @@
         <!-- Hotspot Ratio Box -->
         <div class="stat-bar-box">
           <div class="stat-bar-header">
-            <span><i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (MikroTik Voucher)</span>
+            <span id="voucher-box-title"><i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (MikroTik Voucher)</span>
             <span id="hotspot-ratio-num" style="color:var(--purple);font-family:'JetBrains Mono'">--%</span>
           </div>
           <div class="ratio-bar">
@@ -2593,20 +2593,26 @@
           `Up: ${resourceKnown ? (r.uptime || '-') : '-'}`;
 
         if (r.temperature !== null && r.temperature !== undefined && !data.offline) {
+          document.getElementById('kpi-temp-val').style.fontSize = '';
           document.getElementById('kpi-temp-val').textContent = r.temperature;
           document.getElementById('vital-temp').textContent = `${r.temperature} °C`;
           document.getElementById('kpi-temp-val').style.color =
             r.temperature >= 60 ? 'var(--rose)' : r.temperature >= 50 ? 'var(--amber)' : '#ffffff';
         } else {
-          document.getElementById('kpi-temp-val').textContent = '--';
-          document.getElementById('vital-temp').textContent = '-';
+          document.getElementById('kpi-temp-val').textContent = 'tidak terbaca';
+          document.getElementById('kpi-temp-val').style.fontSize = '13px';
+          document.getElementById('vital-temp').textContent = 'tidak terbaca';
         }
         if (r.voltage !== null && r.voltage !== undefined && !data.offline) {
+          document.getElementById('kpi-volt-val').style.fontSize = '17px';
           document.getElementById('kpi-volt-val').textContent = r.voltage;
           document.getElementById('vital-voltage').textContent = `${r.voltage} V`;
         } else {
-          document.getElementById('kpi-volt-val').textContent = '--';
-          document.getElementById('vital-voltage').textContent = '-';
+          // Sensor voltase router terpilih tidak terbaca/tidak ada:
+          // tulis jujur, bukan "--" yang terlihat seperti nilai.
+          document.getElementById('kpi-volt-val').textContent = 'tidak terbaca';
+          document.getElementById('kpi-volt-val').style.fontSize = '13px';
+          document.getElementById('vital-voltage').textContent = 'tidak terbaca';
         }
 
         const cpuBar = document.getElementById('cpu-gauge-bar');
@@ -2890,6 +2896,11 @@
         document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
         document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} user terdaftar`;
         document.getElementById('kpi-hotspot-router').textContent = hotspot.routerName || 'MikroTik Voucher';
+        const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
+        if (hotspotTitleEl) hotspotTitleEl.textContent = `Voucher (${hotspot.routerName || 'MikroTik Voucher'})`;
+        const voucherBoxTitleEl = document.getElementById('voucher-box-title');
+        if (voucherBoxTitleEl) voucherBoxTitleEl.innerHTML =
+          `<i class="bi bi-wifi" style="color:var(--purple)"></i> Voucher Hotspot (${escapeHtml(hotspot.routerName || 'MikroTik Voucher')})`;
         document.getElementById('kpi-hotspot-sub').innerHTML = hotspot.configured === false
           ? '<i class="bi bi-exclamation-triangle"></i> MikroTik Voucher belum terkonfigurasi'
           : hotspot.connected === false
@@ -2935,6 +2946,11 @@
             opticalAlert.style.color = 'var(--amber)';
           } else if ((acs.rxKnown || 0) === 0) {
             opticalAlert.textContent = 'Redaman belum terbaca';
+            opticalAlert.style.color = 'var(--amber)';
+          } else if ((acs.rxUnknown || 0) > 0) {
+            // Sebagian RX belum terbaca: yang terbaca memang tidak kritis,
+            // tetapi "Redaman OK" polos mengklaim semua modem aman.
+            opticalAlert.textContent = `Redaman terbaca OK • ${acs.rxUnknown} RX belum terbaca`;
             opticalAlert.style.color = 'var(--amber)';
           } else {
             opticalAlert.textContent = 'Redaman OK';

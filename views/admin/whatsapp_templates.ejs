@@ -86,7 +86,8 @@
               <label class="fl">Template Pemberitahuan Isolir (Otomatis / Manual)</label>
               <textarea class="fc" id="tmpl_isolir" name="whatsapp_isolir_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_isolir_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{link}}</b>.
+                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{link}}</b>.
+                <br>Variabel <b>{{qris_nominal}}</b> dan <b>{{qris_qr}}</b> hanya terisi pada <b>Template Tagihan QRIS</b> di sebelah kiri, tidak terisi otomatis pada template isolir — jangan dipakai di template ini agar tidak terkirim sebagai teks mentah.
               </div>
             </div>
           </div>

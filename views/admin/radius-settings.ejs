@@ -246,7 +246,7 @@
               <div class="fg">
                 <label class="fl">Pembatasan Sesi Aktif Ganda (Simultaneous-Use)</label>
                 <select name="radius_limit_simultaneous" class="fs">
-                  <option value="1" <%= (typeof radiusStatus.limitSimultaneous === 'undefined' || radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Aktif - Batasi 1 Akun 1 Sesi Online (Rejek Login Ganda)</option>
+                  <option value="1" <%= (typeof radiusStatus.limitSimultaneous === 'undefined' || radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Aktif - Batasi 1 Akun 1 Sesi Online (Tolak Login Ganda)</option>
                   <option value="0" <%= (typeof radiusStatus.limitSimultaneous !== 'undefined' && !radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Non-Aktif - Bebas Multi-Login</option>
                 </select>
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
@@ -290,11 +290,11 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Rentang IP Pool Isolir (Awal)</label>
-                  <input type="text" name="radius_isolir_ip_pool_start" class="fc" value="<%= typeof radiusStatus.isolirIpPoolStart !== 'undefined' ? radiusStatus.isolirIpPoolStart : '10.10.99.2' %>" placeholder="10.10.99.2" required>
+                  <input type="text" name="radius_isolir_ip_pool_start" class="fc" value="<%= typeof radiusStatus.isolirIpPoolStart !== 'undefined' ? radiusStatus.isolirIpPoolStart : '10.10.99.2' %>" placeholder="Contoh: 10.10.99.2" required>
                 </div>
                 <div class="fg">
                   <label class="fl">Rentang IP Pool Isolir (Akhir)</label>
-                  <input type="text" name="radius_isolir_ip_pool_end" class="fc" value="<%= typeof radiusStatus.isolirIpPoolEnd !== 'undefined' ? radiusStatus.isolirIpPoolEnd : '10.10.99.254' %>" placeholder="10.10.99.254" required>
+                  <input type="text" name="radius_isolir_ip_pool_end" class="fc" value="<%= typeof radiusStatus.isolirIpPoolEnd !== 'undefined' ? radiusStatus.isolirIpPoolEnd : '10.10.99.254' %>" placeholder="Contoh: 10.10.99.254" required>
                 </div>
               </div>
 
@@ -332,11 +332,11 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Rentang IP Pool Normal (Awal)</label>
-                  <input type="text" name="radius_ip_pool_start" class="fc" value="<%= typeof radiusStatus.ipPoolStart !== 'undefined' ? radiusStatus.ipPoolStart : '10.10.10.2' %>" placeholder="10.10.10.2" required>
+                  <input type="text" name="radius_ip_pool_start" class="fc" value="<%= typeof radiusStatus.ipPoolStart !== 'undefined' ? radiusStatus.ipPoolStart : '10.10.10.2' %>" placeholder="Contoh: 10.10.10.2" required>
                 </div>
                 <div class="fg">
                   <label class="fl">Rentang IP Pool Normal (Akhir)</label>
-                  <input type="text" name="radius_ip_pool_end" class="fc" value="<%= typeof radiusStatus.ipPoolEnd !== 'undefined' ? radiusStatus.ipPoolEnd : '10.10.10.254' %>" placeholder="10.10.10.254" required>
+                  <input type="text" name="radius_ip_pool_end" class="fc" value="<%= typeof radiusStatus.ipPoolEnd !== 'undefined' ? radiusStatus.ipPoolEnd : '10.10.10.254' %>" placeholder="Contoh: 10.10.10.254" required>
                 </div>
               </div>
 
@@ -479,7 +479,7 @@
           <h6 style="margin:0;"><i class="bi bi-wifi"></i> Sesi Aktif RADIUS (Active Connections)</h6>
           <% if (onlineSessions && onlineSessions.length > 0) { %>
             <form action="/admin/radius/clear-stale" method="POST" onsubmit="return confirm('Bersihkan semua sesi aktif yang tidak ada pembaruan lebih dari 2 jam?')" style="margin:0;">
-              <button type="submit" class="btn btn-w btn-sm" title="Tandai sesi yang sudah tidak ada pembaruan > 2 jam sebagai stopped">
+              <button type="submit" class="btn btn-w btn-sm" title="Tandai sesi yang sudah tidak ada pembaruan > 2 jam sebagai berhenti (stopped)">
                 <i class="bi bi-clock-history"></i> Bersihkan Sesi Usang
               </button>
             </form>

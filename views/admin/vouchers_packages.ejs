@@ -52,16 +52,19 @@
         <h6><i class="bi bi-list-stars"></i> Daftar Paket Hotspot Real-Time</h6>
         <div style="display:flex;align-items:center;gap:10px">
           <% if (typeof routers !== 'undefined' && routers && routers.length > 0) { %>
-          <select class="fs" style="width:160px" onchange="window.location.href='/admin/set-active-router?router_id=' + this.value">
-            <option value="all" <%= (!selectedRouterId) ? 'selected' : '' %>>🌐 Semua Router</option>
+          <span style="font-size:12px;font-weight:700;color:var(--muted)">Router Voucher:</span>
+          <select class="fs" style="width:180px" onchange="window.location.href='/admin/vouchers/packages?router_id=' + encodeURIComponent(this.value)" aria-label="Filter router paket voucher">
+            <option value="all" <%= (typeof explicitAll !== 'undefined' && explicitAll) ? 'selected' : '' %>>🌐 Semua Router</option>
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>" <%= (selectedRouterId === r.id) ? 'selected' : '' %>>🔌 <%= r.name %></option>
+              <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>>🔌 <%= r.name %><%= (typeof voucherRouter !== 'undefined' && voucherRouter && String(voucherRouter.id) === String(r.id) && !/voucher/i.test(r.name)) ? ' (Voucher)' : '' %></option>
             <% }) %>
           </select>
           <% } %>
+          <button class="btn btn-g btn-sm" id="btnSyncPackages" onclick="loadPackages(true)"><i class="bi bi-arrow-repeat"></i> Sinkron dari MikroTik</button>
           <button class="btn btn-p btn-sm" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> Tambah Konfigurasi Paket</button>
         </div>
       </div>
+      <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite"></div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
@@ -176,16 +179,46 @@
   function openModal(id){ document.getElementById(id)?.classList.add('show'); }
   function closeModal(id){ document.getElementById(id)?.classList.remove('show'); }
 
-  // Load all configurations
-  async function loadPackages() {
+  const selectedRouterParam = '<%= (typeof explicitAll !== "undefined" && explicitAll) ? "all" : (selectedRouterId || "") %>';
+  function esc(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // Muat paket; server menyinkronkan harga/durasi dari profile MikroTik
+  // (force=true dari tombol Sinkron). Status sinkron ditampilkan jujur.
+  async function loadPackages(forceSync) {
+    const list = document.getElementById('packages-list');
+    const statusEl = document.getElementById('syncStatus');
+    const btn = document.getElementById('btnSyncPackages');
+    if (btn) btn.disabled = true;
     try {
-      const res = await fetch('/admin/api/vouchers/packages');
+      const params = new URLSearchParams();
+      if (selectedRouterParam) params.set('router_id', selectedRouterParam);
+      if (forceSync) params.set('sync', '1');
+      const res = await fetch('/admin/api/vouchers/packages?' + params.toString());
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
       currentPackages = data.rows || [];
-      
-      const list = document.getElementById('packages-list');
+
+      if (statusEl) {
+        const sync = Array.isArray(data.sync) ? data.sync : [];
+        const failed = sync.filter(x => x && x.ok === false);
+        const changed = sync.reduce((a, x) => a + Number(x.inserted || 0) + Number(x.updated || 0), 0);
+        if (failed.length) {
+          statusEl.innerHTML = '<span style="color:var(--warning,#f59e0b)">Sinkron MikroTik belum berhasil (' +
+            esc(failed.map(x => x.error || 'tidak terhubung').join('; ')) +
+            ') — daftar di bawah dari data tersimpan, bisa jadi belum terbaru.</span>';
+        } else if (changed > 0) {
+          statusEl.innerHTML = '<span style="color:var(--success)">Tersinkron dari profile MikroTik: ' +
+            changed + ' paket ditambah/dikoreksi. Paket baru berstatus Nonaktif sampai diaktifkan admin.</span>';
+        } else {
+          statusEl.textContent = 'Harga & durasi tersinkron dengan profile MikroTik.';
+        }
+      }
+
       if (currentPackages.length === 0) {
-        list.innerHTML = '<tr><td colspan="9" class="text-center text-muted" style="padding: 24px;">Belum ada paket voucher hotspot real-time terdaftar. Klik tombol Tambah diatas untuk memulai!</td></tr>';
+        list.innerHTML = '<tr><td colspan="9" class="text-center text-muted" style="padding: 24px;">Belum ada paket voucher untuk router ini. Klik Sinkron dari MikroTik atau Tambah Konfigurasi Paket.</td></tr>';
         return;
       }
 
@@ -193,27 +226,28 @@
         const routerName = p.router_name || 'Router tidak tercatat';
         const charsetText = p.charset === 'numbers' ? 'Angka' : (p.charset === 'letters' ? 'Huruf Kecil' : 'Campuran');
         const statusBadge = p.is_active ? '<span class="badge bs">Aktif</span>' : '<span class="badge bd">Nonaktif</span>';
-        
         return `
           <tr>
-            <td>${routerName}</td>
-            <td class="fw6">${p.profile_name}</td>
-            <td class="fw6" style="color:var(--success)">Rp ${Number(p.price).toLocaleString('id-ID')}</td>
-            <td><span class="badge bp">${p.validity_label || p.validity || '-'}</span></td>
-            <td class="mono">${p.prefix || '<span class="text-muted">—</span>'}</td>
-            <td class="text-center">${p.code_length} digit</td>
+            <td>${esc(routerName)}</td>
+            <td class="fw6">${esc(p.profile_name || '-')}</td>
+            <td class="fw6" style="color:var(--success)">Rp ${Number(p.price || 0).toLocaleString('id-ID')}</td>
+            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span></td>
+            <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
+            <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>
             <td>${statusBadge}</td>
             <td>
               <button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
-              <button class="btn btn-d btn-sm" onclick="deletePackage(${p.id})"><i class="bi bi-trash"></i> Hapus</button>
+              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>
             </td>
           </tr>
         `;
       }).join('');
-
     } catch (e) {
-      alert('Gagal memuat paket voucher: ' + e.message);
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--danger,#ef4444)">Gagal memuat paket voucher: ' + esc(e.message) + '</span>';
+      list.innerHTML = '<tr><td colspan="9" class="text-center text-danger" style="padding:24px;">Gagal memuat paket voucher.</td></tr>';
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -284,6 +318,9 @@
     document.getElementById('packageForm').reset();
     document.getElementById('profileHint').innerText = '';
     
+    if (selectedRouterParam && selectedRouterParam !== 'all') {
+      document.getElementById('form_router_id').value = selectedRouterParam;
+    }
     openModal('packageModal');
     loadMikrotikProfiles();
   }

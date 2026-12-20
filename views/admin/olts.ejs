@@ -294,8 +294,8 @@
         <div class="info-item"><i class="bi bi-clock-history"></i> <%= t('admin.olts.system.uptime', 'Uptime') %>: <strong id="stat-uptime">-</strong></div>
         <div class="info-item ms-auto">
           <div class="traffic-v2">
-            <span class="traffic-in-v2" title="<%= t('admin.olts.system.traffic_in', 'Traffic In') %>"><i class="bi bi-arrow-down"></i> <span id="stat-traffic-in">tidak terbaca dari OLT</span></span>
-            <span class="traffic-out-v2" title="<%= t('admin.olts.system.traffic_out', 'Traffic Out') %>"><i class="bi bi-arrow-up"></i> <span id="stat-traffic-out">tidak terbaca dari OLT</span></span>
+            <span class="traffic-in-v2" title="<%= t('admin.olts.system.traffic_in', 'Traffic Masuk (uplink)') %>"><i class="bi bi-arrow-down"></i> Masuk: <span id="stat-traffic-in">tidak terbaca dari OLT</span></span>
+            <span class="traffic-out-v2" title="<%= t('admin.olts.system.traffic_out', 'Traffic Keluar (uplink)') %>"><i class="bi bi-arrow-up"></i> Keluar: <span id="stat-traffic-out">tidak terbaca dari OLT</span></span>
           </div>
         </div>
       </div>
@@ -405,7 +405,7 @@
           <div class="d-flex align-items-center gap-3">
             <h6 class="mb-0 fw-bold"><i class="bi bi-list-check me-2"></i> <%= t('admin.olts.onu_list_title', 'Daftar Perangkat ONU Terdaftar') %></h6>
             <div id="search-container" style="display:none;">
-              <input type="text" id="onu-search" class="fc fc-sm" placeholder="<%= t('admin.olts.search_placeholder', 'Cari ID / SN...') %>" onkeyup="filterOnuTable()" style="width: 250px; padding: 4px 12px; font-size: 12px;">
+              <input type="search" id="onu-search" class="fc fc-sm" placeholder="<%= t('admin.olts.search_placeholder', 'Cari ID / SN / nama...') %>" aria-label="Cari ONU" style="width: 250px; padding: 4px 12px; font-size: 12px;">
             </div>
           </div>
           <div class="text-muted small"><%= t('admin.olts.last_update', 'Update Terakhir') %>: <span id="last-update">-</span> <span id="data-age"></span></div>
@@ -426,7 +426,7 @@
                 <th style="text-align:right"><%= t('common.actions', 'Aksi') %></th>
               </tr>
             </thead>
-            <tbody id="onu-table-body">
+            <tbody id="onu-table-body" data-gobes-pager="ONU" data-gobes-pager-search="#onu-search">
               <tr>
                 <td colspan="9">
                   <div class="empty-state">
@@ -1053,18 +1053,9 @@ function refreshCurrentOlt() {
   if (id) loadOltDashboard(id, true);
 }
 
-function filterOnuTable() {
-  const input = document.getElementById('onu-search');
-  const filter = input.value.toLowerCase().trim();
-  const filterClean = filter.replace(/[:\-\.]/g, '');
-  const rows = document.querySelectorAll('#onu-table-body tr');
-  
-  rows.forEach(row => {
-    const text = row.innerText.toLowerCase();
-    const textClean = text.replace(/[:\-\.]/g, '');
-    row.style.display = (text.includes(filter) || (filterClean && textClean.includes(filterClean))) ? '' : 'none';
-  });
-}
+/* Saring + pagination ONU ditangani pager bersama (gobes-ui.js)
+   lewat data-gobes-pager-search="#onu-search": satu kotak cari saja,
+   25/50 ONU per halaman dari total (mis. 229). */
 
 async function renameOnuPrompt(oltId, index, oldName) {
   const newName = prompt(I18N.renamePrompt, oldName);

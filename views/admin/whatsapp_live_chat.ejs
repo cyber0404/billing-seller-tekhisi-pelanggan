@@ -93,7 +93,7 @@
       <div class="chat-main">
         <div class="chat-main-header">
           <div class="chat-main-title" id="chatHeaderTitle">
-            <i class="bi bi-person-circle"></i> Memuat chat...
+            <i class="bi bi-person-circle"></i> Pilih percakapan
           </div>
           <div id="chatHeaderSub" style="font-size:11px;" class="text-muted"></div>
         </div>
@@ -162,13 +162,8 @@ async function loadConversations() {
     if (data.ok) {
       conversationsData = data.conversations || [];
       renderUserList(conversationsData);
-
-      // Auto open first conversation if available and not selected yet
-      if (!activePhone && conversationsData.length > 0) {
-        const first = conversationsData[0];
-        const name = first.customer_name || first.phone;
-        openChat(first.phone, name);
-      }
+      // Sengaja TIDAK membuka percakapan pertama otomatis: admin memilih
+      // sendiri percakapan yang mau dibaca/dibalas.
     }
   } catch (e) {
     console.error('Error loading conversations:', e);

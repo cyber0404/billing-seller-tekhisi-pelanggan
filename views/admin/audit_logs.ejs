@@ -82,7 +82,7 @@
         <table class="dtbl">
           <thead>
             <tr>
-              <th>Waktu</th>
+              <th>Waktu (WIB)</th>
               <th>Aksi</th>
               <th>Modul</th>
               <th>ID Entity</th>
@@ -130,6 +130,7 @@
           </tbody>
         </table>
       </div>
+      <div class="flex gap" style="justify-content:space-between;padding:10px"><span>Menampilkan <%= logs.length %> dari <%= typeof totalFiltered!=='undefined'?totalFiltered:logs.length %> log — Halaman <%= typeof page!=='undefined'?page:1 %>/<%= typeof totalPages!=='undefined'?totalPages:1 %></span><span><% if(typeof page!=='undefined'&&page>1){%><a class="btn btn-g btn-sm" href="?page=<%=page-1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Sebelumnya</a><%}%> <% if(typeof page!=='undefined'&&typeof totalPages!=='undefined'&&page<totalPages){%><a class="btn btn-g btn-sm" href="?page=<%=page+1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Berikutnya</a><%}%></span></div>
     </div>
   </div>
 </div>

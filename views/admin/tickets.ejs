@@ -87,7 +87,7 @@
               <th><%= t('common.actions', 'Aksi') %></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-gobes-pager="keluhan">
           <% if (tickets.length===0) { %>
             <tr><td colspan="7" class="text-center text-muted" style="padding:32px"><%= t('admin.tickets.empty', 'Tidak ada tiket keluhan') %></td></tr>
           <% } %>

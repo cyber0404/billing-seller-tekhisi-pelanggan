@@ -35,10 +35,11 @@
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <div class="router-selector" style="display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:10px;">
         <i class="bi bi-hdd-network small" style="color:#60a5fa;"></i>
-        <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()">
-          <option value="" <%= (!selectedRouterId) ? 'selected' : '' %>><%= t('admin.vouchers.default_router', '-- Default / Semua Router --') %></option>
+        <span style="font-size:12px;font-weight:700;color:var(--muted)">Router Voucher:</span>
+        <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()" aria-label="Filter router voucher">
+          <option value="all" <%= (typeof explicitAll !== 'undefined' && explicitAll) ? 'selected' : '' %>>🌐 Semua Router</option>
           <% routers.forEach(r => { %>
-            <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %></option>
+            <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %><%= (typeof voucherRouter !== 'undefined' && voucherRouter && String(voucherRouter.id) === String(r.id) && !/voucher/i.test(r.name)) ? ' (Voucher)' : '' %></option>
           <% }) %>
         </select>
       </div>
@@ -140,6 +141,7 @@
           <button class="btn btn-g btn-sm" onclick="reloadBatches()"><i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %></button>
         </div>
       </div>
+      <div id="batchFilterHint" class="hint" style="padding:8px 4px" aria-live="polite"></div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
@@ -321,7 +323,11 @@
 
   function getRouterId() {
     const v = document.getElementById('global-router-id')?.value;
-    return v ? encodeURIComponent(v) : '';
+    return v ? encodeURIComponent(v) : 'all';
+  }
+  function esc(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function changeRouter() {
@@ -466,10 +472,27 @@
 
   async function reloadBatches() {
     const routerId = getRouterId();
-    const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}` : `/admin/api/vouchers/batches`;
+    const url = `/admin/api/vouchers/batches?routerId=${routerId}`;
     const res = await fetch(url);
-    const batches = await res.json();
+    const data = await res.json();
+    const batches = Array.isArray(data) ? data : (Array.isArray(data.rows) ? data.rows : []);
     const list = document.getElementById('batches-list');
+    const hint = document.getElementById('batchFilterHint');
+    if (hint) {
+      const batchesAll = Number(data.batchesAll ?? batches.length);
+      const vouchersAll = Number(data.vouchersAll ?? 0);
+      if (routerId !== 'all' && batchesAll > batches.length) {
+        hint.innerHTML = 'Filter router ini menampilkan ' + batches.length + ' dari ' + batchesAll +
+          ' batch (' + vouchersAll + ' voucher) keseluruhan. ' +
+          '<a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>';
+      } else if (batchesAll > 0) {
+        hint.textContent = 'Menampilkan ' + batches.length + ' batch • ' +
+          batches.reduce((a, b) => a + Number(b.vouchers_count || 0), 0) + ' voucher'
+          + (routerId === 'all' ? ' dari semua router.' : ' untuk router terpilih (termasuk batch lama tanpa router tercatat).');
+      } else {
+        hint.textContent = '';
+      }
+    }
     if (!Array.isArray(batches) || batches.length === 0) {
       list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' + I18N.noBatches + '</td></tr>';
       updateStats([]);
@@ -481,26 +504,26 @@
       const created = b.created_at ? new Date(b.created_at).toLocaleString('id-ID') : '-';
       const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
       const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
-      const routerName = b.router_name || I18N.defaultRouterName;
+      const routerName = b.router_name || 'Router tidak tercatat';
       const selectedStyle = String(document.getElementById('print_style')?.value || 'cards');
       const printHref = selectedStyle === 'cards'
         ? `/admin/vouchers/batches/${b.id}/print`
         : `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
       return `
         <tr>
-          <td class="mono">#${b.id}</td>
-          <td>${routerName}</td>
-          <td>${b.profile_name || '-'}</td>
+          <td class="mono">#${esc(b.id)}</td>
+          <td>${esc(routerName)}</td>
+          <td>${esc(b.profile_name || '-')}</td>
           <td>${qty}</td>
           <td>${used}</td>
-          <td><span class="badge ${stClass}">${status}</span></td>
-          <td>${created}</td>
+          <td><span class="badge ${stClass}">${esc(status)}</span></td>
+          <td>${esc(created)}</td>
           <td style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn btn-g btn-sm" onclick="openDetail(${b.id})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
-            <button class="btn btn-g btn-sm" onclick="syncBatch(${b.id})"><i class="bi bi-arrow-repeat"></i> ${I18N.actionSync}</button>
+            <button class="btn btn-g btn-sm" onclick="openDetail(${Number(b.id) || 0})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
+            <button class="btn btn-g btn-sm" onclick="syncBatch(${Number(b.id) || 0})"><i class="bi bi-arrow-repeat"></i> ${I18N.actionSync}</button>
             <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
-            <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${b.id}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
-            <button class="btn btn-g btn-sm" onclick="deleteBatch(${b.id}, '${status}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
+            <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
+            <button class="btn btn-g btn-sm" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
           </td>
         </tr>
       `;
