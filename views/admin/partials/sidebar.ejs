@@ -6,7 +6,7 @@
   if (['light','dim','dark'].indexOf(t) < 0) t = 'dim';
   document.documentElement.setAttribute('data-theme', t);
   document.documentElement.setAttribute('data-palette', localStorage.getItem('gobes-palette') || 'gobes');
-  document.documentElement.classList.toggle('gobes-dock', localStorage.getItem('gobes-dock') === '1');
+  document.documentElement.classList.toggle('gobes-dock', localStorage.getItem('gobes-dock-v2') === '1');
   document.documentElement.classList.toggle('light-theme', t === 'light');
   /* Cache-bust admin.css lama (penyebab Ctrl+K/tema tampil tanpa gaya sesudah update) */
   document.querySelectorAll('link[rel="stylesheet"][href="/css/admin.css"]').forEach(function(l){
@@ -17,25 +17,28 @@
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 <aside class="sidebar" id="sidebar">
   <div class="sb-brand">
-    <div class="sb-icon"><i class="bi bi-wifi"></i></div>
-    <div style="flex:1">
-      <div class="sb-name">
-        <%= company %>
+    <div class="sb-brand-head">
+      <div class="sb-icon"><i class="bi bi-wifi"></i></div>
+      <div class="sb-brand-text">
+        <div class="sb-name"><%= company %></div>
+        <div class="sb-sub"><%= t('admin.panel', 'Admin Panel') %></div>
       </div>
-      <div class="sb-sub"><%= t('admin.panel', 'Admin Panel') %></div>
-      <div style="margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-        <a href="/lang/id" class="btn btn-g btn-sm" style="padding:4px 8px">ID</a>
-        <a href="/lang/en" class="btn btn-g btn-sm" style="padding:4px 8px">EN</a>
-        <button type="button" id="btnSidebarSoundbox" class="btn btn-g btn-sm" onclick="toggleAdminSoundbox()" title="Soundbox Kasir: Suara Pembayaran Otomatis" style="padding:4px 8px">
+      <button class="sb-close btn-g btn-sm" onclick="toggleSidebar()" aria-label="Tutup menu"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="sb-controls">
+      <div class="sb-control-row">
+        <a href="/lang/id" class="btn btn-g btn-sm sb-lang-btn">ID</a>
+        <a href="/lang/en" class="btn btn-g btn-sm sb-lang-btn">EN</a>
+        <button type="button" id="btnSidebarSoundbox" class="btn btn-g btn-sm" onclick="toggleAdminSoundbox()" title="Soundbox Kasir: Suara Pembayaran Otomatis">
           <i class="bi bi-volume-up-fill" id="sidebarSoundboxIcon" style="color:#10b981"></i>
         </button>
-        <button type="button" class="btn btn-g btn-sm theme-toggle-btn" onclick="toggleAppTheme()" title="Ganti Tema Dark / Light" style="padding:4px 8px;margin-left:auto">
+        <button type="button" class="btn btn-g btn-sm theme-toggle-btn" onclick="toggleAppTheme()" title="Ganti Tema Terang / Redup / Gelap">
           <i class="bi bi-cloud-moon-fill theme-toggle-icon"></i> <span class="gobes-theme-label">Redup</span>
         </button>
       </div>
-      <button type="button" class="btn btn-g gobes-search-btn" onclick="gobesOpenPalette()"><i class="bi bi-search"></i> Cari menu <kbd>Ctrl+K</kbd></button>
+      <button type="button" class="btn btn-g gobes-search-btn" onclick="gobesOpenPalette()" title="Cari menu (Ctrl+K)"><i class="bi bi-search"></i><span>Cari menu</span><kbd>Ctrl+K</kbd></button>
       <div class="gobes-tools">
-        <button type="button" class="btn btn-g btn-sm gobes-dock-btn" onclick="gobesToggleDock()" aria-pressed="false" title="Sidebar dock (desktop)"><i class="bi bi-layout-sidebar"></i> Dock</button>
+        <button type="button" class="btn btn-g btn-sm gobes-dock-btn" onclick="gobesToggleDock()" aria-pressed="false" title="Sidebar mode ikon / lebar"><i class="bi bi-layout-sidebar"></i><span>Mode ikon</span></button>
       </div>
       <div class="gobes-swatches" aria-label="Palet warna GobesNet">
         <button type="button" class="gobes-swatch" data-palette="gobes" style="background:#38bdf8" title="Palet Gobes Biru" aria-label="Palet Gobes Biru" onclick="gobesSetPalette('gobes')"></button>
@@ -45,11 +48,11 @@
         <button type="button" class="gobes-swatch" data-palette="anggur" style="background:#c084fc" title="Palet Anggur" aria-label="Palet Anggur" onclick="gobesSetPalette('anggur')"></button>
       </div>
       <% if (typeof multiRouterMode !== 'undefined' && multiRouterMode && allActiveRouters && allActiveRouters.length > 0) { %>
-        <div style="margin-top:10px;padding:8px;background:var(--bg3);border-radius:10px;border:1px solid var(--border)">
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px;font-weight:600;display:flex;align-items:center;gap:4px">
+        <div class="sb-router-filter">
+          <div class="sb-router-label">
             <i class="bi bi-router"></i> Router Filter
           </div>
-          <select class="form-select form-select-sm" style="font-size:12px;cursor:pointer" onchange="window.location.href='/admin/set-active-router?router_id=' + this.value">
+          <select class="form-select form-select-sm sb-router-select" aria-label="Router Filter" onchange="window.location.href='/admin/set-active-router?router_id=' + this.value">
             <option value="all" <%= (!selectedRouterId) ? 'selected' : '' %>>🌐 Semua Router (<%= allActiveRouters.length %>)</option>
             <% allActiveRouters.forEach(r => { %>
               <option value="<%= r.id %>" <%= (selectedRouterId === r.id) ? 'selected' : '' %>>
@@ -60,7 +63,6 @@
         </div>
       <% } %>
     </div>
-    <button class="sb-close btn-g btn-sm" onclick="toggleSidebar()"><i class="bi bi-x-lg"></i></button>
   </div>
   <nav class="sb-nav">
     <% (sidebarSections || []).forEach((section) => { %>
