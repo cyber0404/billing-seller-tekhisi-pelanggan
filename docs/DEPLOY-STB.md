@@ -64,31 +64,28 @@ menghubungkan automasi ke pelanggan asli.
 
 ## 6. Update dari aplikasi
 
-Menu admin **Update GitHub** > **Cek Versi** > **Update Sekarang**.
+Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.
 
-- Sumber update adalah remote `origin` dan branch `main`
-  (dapat diubah lewat `GITHUB_UPDATE_BRANCH` di `.env` atau
-  `github_update_branch` di settings).
-- Sebelum update, `settings.json`, `.env`, `database/`, `data/`, dan sesi
-  WhatsApp dibackup ke `backups/update-<waktu>` dan backup itu dipertahankan.
-- `public/uploads/` dan `backups/` tidak dihapus update.
-- Dependency produksi dipasang ulang hanya bila `package.json` berubah.
-- Syntax-check dijalankan; bila gagal, kode rollback ke commit sebelumnya.
-- Layanan di-reload via PM2 dengan nama `gobesnet-billing`
-  (ubah lewat `PM2_APP_NAME`/`pm2_app_name` bila berbeda).
-- Setelah update, cek `/health`, login admin, dan satu menu billing.
-  Health-check otomatis pasca-restart dan verifikasi checksum release belum
-  tersedia; update berbasis commit branch, bukan paket release bertanda tangan.
+- Sumber update hanya GitHub GobesNet
+  (`cyber0404/billing-seller-tekhisi-pelanggan`), file permanen di
+  `gobesnet-update.json`. Tidak ada update upstream dan tidak ada
+  `git pull`/`git reset` dari remote mana pun.
+- Sebelum pasang, file kode lama dibackup ke `backups/gobesnet-update-<waktu>`;
+  `settings.json`, `.env`, `database/`, `data/`, sesi WhatsApp, dan
+  `public/uploads/` tidak disentuh.
+- Download diverifikasi sha256 + ukuran + syntax check, dipasang atomik,
+  lalu PM2 restart dan health check; bila tidak sehat, otomatis rollback
+  ke file lama.
+- `update.sh` hanya pengingat untuk memakai tombol di atas.
 
 ## 7. Backup dan rollback manual
 
 - Backup berkala: salin `database/billing.db` (saat aplikasi berhenti atau
   memakai menu Backup), `settings.json`, `.env`, dan folder sesi WhatsApp ke
   media lain. Jangan unggah backup ke GitHub.
-- Rollback kode: `git log --oneline`, lalu `git reset --hard <commit-lama>`,
-  pulihkan `settings.json`/database dari `backups/update-<waktu>` bila perlu,
-  `npm install --omit=dev`, `pm2 reload gobesnet-billing`.
-- Bersihkan backup update lama berkala agar storage STB tidak penuh.
+- Rollback kode update: otomatis oleh tombol Update GobesNet bila health
+  check gagal; backup kode lama ada di `backups/gobesnet-update-<waktu>`.
+- Bersihkan backup update lama (`backups/gobesnet-update-*`) berkala agar storage STB tidak penuh.
 
 ## 8. Peringatan
 
