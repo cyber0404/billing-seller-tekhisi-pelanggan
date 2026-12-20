@@ -1,0 +1,32 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.resolve(__dirname,'..');const read=r=>fs.readFileSync(path.join(root,r),'utf8');
+let n=0;const ok=(name,c)=>{assert(c,name);n++;console.log('ok -',name)};
+const css=read('public/css/admin.css'),js=read('public/js/gobes-ui.js'),sb=read('views/admin/partials/sidebar.ejs'),dash=read('views/admin/dashboard.ejs'),bill=read('services/billingService.js'),perm=read('services/gobesnetUpdateService.js'),brand=read('gobesnet-branding.sh');
+for(const t of ['light','dim','dark'])ok('tema '+t,css.includes('html[data-theme="'+t+'"]'));
+ok('terang krem tidak silau',css.includes('--bg:#f4f1e8'));
+for(const p of ['gobes','samudra','daun','senja','anggur'])ok('palet '+p,css.includes('data-palette="'+p+'"')||p==='gobes');
+ok('dock desktop saja',css.includes('@media(min-width:993px)')&&css.includes('html.gobes-dock'));
+ok('bottom nav HP safe-area',css.includes('env(safe-area-inset-bottom)')&&sb.includes('bottom-nav'));
+ok('Ctrl+K + panah + Enter + Esc',js.includes("e.key.toLowerCase()==='k'")&&js.includes('ArrowDown')&&js.includes('Enter')&&js.includes('Escape'));
+ok('palette dari menu sidebar asli',js.includes(".sb-item[href]"));
+ok('tema siklus 3',js.includes("['light','dim','dark']"));
+ok('target periode real',bill.includes('periodTotal')&&bill.includes('collectionPercent')&&dash.includes('Target Penagihan Periode Ini'));
+ok('target bukan piutang semua',dash.includes('billing.periodUnpaid'));
+ok('tanpa Keystone/AliJaya baru',!css.includes('Keystone')&&!js.includes('Keystone')&&!sb.includes('ALIJAYA'));
+for(const f of ['public/css/admin.css','public/js/gobes-ui.js','views/admin/partials/sidebar.ejs','views/admin/dashboard.ejs','services/billingService.js']){
+ ok('permanen updater '+f,perm.includes("'"+f+"'"));ok('permanen branding '+f,brand.includes('"'+f+'"'));}
+let ejs;try{ejs=require('ejs')}catch(_){try{ejs=require(path.join(root,'..','..','local-test','node_modules','ejs'))}catch(_){}}
+if(ejs){
+ const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
+ const files=walk(path.join(root,'views/admin')).filter(f=>f.endsWith('.ejs'));
+ files.forEach(f=>ejs.compile(fs.readFileSync(f,'utf8'),{filename:f}));
+ ok('compile semua halaman admin ('+files.length+' file)',files.length>=40);
+ const t=(k,f)=>f||k;
+ const sections=[{labelDefault:'MENU',items:[{hrefResolved:'/admin',icon:'bi bi-speedometer2',labelDefault:'Dashboard',activePages:['dashboard']},{hrefResolved:'/admin/customers',icon:'bi bi-people',labelDefault:'Pelanggan',activePages:['customers']}]}];
+ const html=ejs.render(sb,{company:'Gobes Net',activePage:'dashboard',t,sidebarSections:sections,sidebarBottomNavItems:sections[0].items,multiRouterMode:false},{filename:path.join(root,'views/admin/partials/sidebar.ejs')});
+ ok('render sidebar Ctrl+K dock palet bottom',html.includes('Ctrl+K')&&html.includes('gobes-dock-btn')&&html.includes('gobes-swatch')&&html.includes('bottom-nav')&&html.includes('/js/gobes-ui.js'));
+ const dhtml=ejs.render(dash,{title:'Dashboard',company:'Gobes Net',lang:'id',t,activePage:'dashboard',session:{},settings:{},custStats:{active:10,total:12},sidebarSections:sections,sidebarBottomNavItems:sections[0].items,multiRouterMode:false,billing:{thisMonth:750000,pendingAmount:999999,unpaidCount:3,periodPaid:750000,periodTotal:1000000,periodUnpaid:250000,periodPaidCount:3,periodCount:4,collectionPercent:75}},{filename:path.join(root,'views/admin/dashboard.ejs')});
+ ok('render dashboard target 75% real',dhtml.includes('75%')&&dhtml.includes('1.000.000')&&dhtml.includes('250.000'));
+}else console.log('skip - ejs tidak tersedia');
+console.log('SEMUA LULUS:',n,'pemeriksaan UI GobesNet');
