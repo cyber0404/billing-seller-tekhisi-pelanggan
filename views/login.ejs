@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="<%= lang || 'id' %>" data-theme="dim">
+<html lang="<%= lang || 'id' %>" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -8,14 +8,14 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#16283f">
+  <meta name="theme-color" content="#071426">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="/img/logo.png">
   <link rel="icon" href="/img/logo.png">
   <script>
-    // Tema portal: Terang krem / Redup (bawaan) / Gelap, tersimpan di perangkat.
+    // Tema portal: Gelap navy premium (bawaan pilihan Imam) / Terang krem / Redup, tersimpan di perangkat.
     (function () {
       try {
         var saved = localStorage.getItem('gobesnet_portal_theme');
@@ -49,13 +49,20 @@
       --hero-ink:#eef4fa; --chip:#24405f;
     }
     html[data-theme="dark"]{
-      --bg:#0a1420; --bg-2:#060d16; --card:#12202f; --card-2:#182b3f;
-      --ink:#e8f0f7; --muted:#a7bccd; --line:#24394e;
-      --brand:#3aa7ec; --brand-2:#63bdf5; --brand-ink:#041e33;
-      --accent:#f2b04e; --ok:#5fd598; --ok-bg:#123324; --warn:#f6c453; --warn-bg:#38300e;
-      --bad:#ff9d94; --bad-bg:#3d1b18; --input-bg:#0c1a29; --shadow:0 18px 40px rgba(0,0,0,.5);
-      --hero-ink:#e8f0f7; --chip:#182b3f;
+      --bg:#071426; --bg-2:#040d1c; --card:#0d2138; --card-2:#122c49;
+      --ink:#f2f7fc; --muted:#b3c6d8; --line:#24486b;
+      --brand:#38bdf8; --brand-2:#7dd3fc; --brand-ink:#03233c;
+      --accent:#f5b84c; --ok:#5fd598; --ok-bg:#123324; --warn:#f6c453; --warn-bg:#38300e;
+      --bad:#ff9d94; --bad-bg:#3d1b18; --input-bg:#081a2e; --shadow:0 24px 60px rgba(0,0,0,.55);
+      --hero-ink:#f2f7fc; --chip:#122c49;
     }
+    /* Premium navy: cahaya sinyal lembut, kartu login berbingkai aksen */
+    html[data-theme="dark"] body{background:radial-gradient(900px 520px at 85% -10%,#123a63 0%,transparent 60%),radial-gradient(700px 460px at -10% 30%,#0b2c4d 0%,transparent 55%),var(--bg)}
+    html[data-theme="dark"] .hero{background:linear-gradient(180deg,rgba(10,35,61,.85),transparent)}
+    html[data-theme="dark"] .login-card{border:1px solid #2b5a86;box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px rgba(56,189,248,.12),0 0 44px rgba(56,189,248,.14)}
+    html[data-theme="dark"] .btn-brand{background:linear-gradient(135deg,#0369a1,#1e40af);color:#ffffff}
+    html[data-theme="dark"] .btn-brand:hover{background:linear-gradient(135deg,#0284c7,#2563eb)}
+    html[data-theme="dark"] .pkg-card.popular{box-shadow:0 18px 44px rgba(0,0,0,.45),0 0 32px rgba(245,184,76,.16)}
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
     body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);
@@ -319,7 +326,7 @@
       </nav>
       <div class="top-actions">
         <button type="button" class="theme-btn" id="themeToggle" aria-label="Ganti tema tampilan">
-          <i class="bi bi-circle-half" aria-hidden="true"></i><span id="themeLabel">Redup</span>
+          <i class="bi bi-circle-half" aria-hidden="true"></i><span id="themeLabel">Gelap</span>
         </button>
         <a href="/customer/check-billing" class="btn btn-ghost top-cta"><i class="bi bi-receipt"></i> Cek Tagihan</a>
         <a href="#login-section" class="btn btn-brand top-cta"><i class="bi bi-box-arrow-in-right"></i> Masuk Portal</a>
@@ -758,9 +765,9 @@
           btn.setAttribute('aria-label', 'Tema ' + labels[theme] + ', tekan untuk ganti tema');
         }
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f1e8' : theme === 'dark' ? '#0a1420' : '#16283f');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f1e8' : theme === 'dark' ? '#071426' : '#16283f');
       }
-      var current = document.documentElement.getAttribute('data-theme') || 'dim';
+      var current = document.documentElement.getAttribute('data-theme') || 'dark';
       if (order.indexOf(current) < 0) current = 'dim';
       apply(current);
       if (btn) btn.addEventListener('click', function () {
