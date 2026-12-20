@@ -512,12 +512,13 @@ def pwa(s):
     d["name"] = "Portal Pelanggan Gobes Net"
     d["short_name"] = "Gobes Net"
     d["icons"] = [
+        {"src": "/img/logo-gn.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         {"src": "/img/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
         {"src": "/img/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
     ]
     return json.dumps(d, indent=2) + "\n"
 patch("public/manifest.webmanifest", pwa,
-      lambda s: None if "/img/pwa-192.png" in s and "/img/pwa-512.png" in s
+      lambda s: None if "/img/logo-gn.png" in s and "/img/pwa-192.png" in s and "/img/pwa-512.png" in s
       else "ikon PWA Gobes Net tidak ada")
 
 # 5h. Voice AI cepat + sapaan sesuai jam WIB (idempoten).

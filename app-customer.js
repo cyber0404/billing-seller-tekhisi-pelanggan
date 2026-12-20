@@ -2085,6 +2085,7 @@ app.get('/admin/manifest.webmanifest', (req, res) => {
     background_color: '#0f172a',
     theme_color: '#0f172a',
     icons: [
+      { src: '/img/logo-gn.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
       { src: '/img/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
       { src: '/img/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
