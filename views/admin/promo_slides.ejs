@@ -122,7 +122,7 @@
                 <td><img src="<%= s.image_path %>" style="max-width:100px; height:auto; border-radius:6px; object-fit:cover;" alt="<%= s.title %>"></td>
                 <td>
                   <div style="font-weight:600;"><%= s.title || '(Tanpa Judul)' %></div>
-                  <div style="font-size:12px; color:#888; margin-top:4px;"><%= s.description || '-' %></div>
+                  <div style="font-size:12px; color:var(--muted); margin-top:4px;"><%= s.description || '-' %></div>
                   <% if (s.url) { %>
                   <div style="font-size:11px; color:#6366f1; margin-top:4px;"><i class="bi bi-link-45deg"></i> <%= s.url %></div>
                   <% } %>
@@ -149,7 +149,7 @@
           </table>
         </div>
         <% } else { %>
-        <div style="text-align:center; padding:40px; color:#888;">
+        <div style="text-align:center; padding:40px; color:var(--muted);">
           <i class="bi bi-inbox" style="font-size:48px; display:block; margin-bottom:12px; opacity:0.5;"></i>
           <div>Belum ada promo slide</div>
         </div>
@@ -287,7 +287,9 @@
   
   .modal-content {
     position: relative;
-    background: white;
+    background: var(--bg2);
+    color: var(--text);
+    border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
     max-width: 500px;
@@ -298,7 +300,7 @@
   
   .modal-header {
     padding: 16px;
-    border-bottom: 1px solid #e5e7eb;
+    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -315,11 +317,11 @@
     border: none;
     font-size: 20px;
     cursor: pointer;
-    color: #666;
+    color: var(--muted);
   }
   
   .modal-close:hover {
-    color: #000;
+    color: var(--text);
   }
   
   .modal-body {
@@ -328,7 +330,7 @@
   
   .modal-footer {
     padding: 12px 16px;
-    border-top: 1px solid #e5e7eb;
+    border-top: 1px solid var(--border);
     display: flex;
     gap: 8px;
     justify-content: flex-end;
@@ -350,12 +352,14 @@
     font-size: 12px;
     font-weight: 600;
     margin-bottom: 6px;
-    color: #333;
+    color: var(--muted);
   }
   
   .fc {
     padding: 8px 10px;
-    border: 1px solid #d1d5db;
+    border: 1px solid var(--border);
+    background: var(--bg3);
+    color: var(--text);
     border-radius: 6px;
     font-size: 13px;
     font-family: inherit;
@@ -369,7 +373,7 @@
   
   .hint {
     font-size: 11px;
-    color: #888;
+    color: var(--muted);
   }
 </style>
 

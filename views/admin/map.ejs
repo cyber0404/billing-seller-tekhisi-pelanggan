@@ -551,6 +551,30 @@
     /* Modal Picker Maps */
     #picker-map, #edit-picker-map { height: 250px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #cbd5e1; z-index: 1; }
     #cable-drawing-map { height: 450px; border-radius: 8px; border: 1px solid #cbd5e1; z-index: 1; background: #e5e7eb; }
+    /* Ikut tema GobesNet (Terang krem/Redup/Gelap): panel peta tidak putih menyilaukan */
+    .msc,.map-toolbar,.map-search-dropdown,.data-tabs-panel{background:var(--bg2);border-color:var(--border);color:var(--text)}
+    .msc-info .val,.ms-item-name,.cp-name,.cp-traffic-head,.cp-chart-label{color:var(--text)}
+    .msc-info .lbl,.ms-header,.ms-item-meta,.ms-empty,.tab-btn,.data-table th{color:var(--muted)}
+    .map-search-input,.table-search-input{background:var(--bg3);border-color:var(--border);color:var(--text)}
+    .map-search-input:focus,.table-search-input:focus{background:var(--bg2)}
+    .ms-header,.data-tabs-nav,.data-table th{background:var(--bg3)}
+    .ms-item{border-bottom-color:var(--border)}
+    .ms-item:hover,.ms-item.selected,.data-table tr:hover td{background:var(--bg3)}
+    .map-pill-btn{background:var(--bg3);border-color:var(--border);color:var(--text)}
+    .map-pill-btn:hover{background:var(--bg2)}
+    .data-tabs-nav,.data-table th,.data-table td{border-bottom-color:var(--border)}
+    .tab-btn:hover{color:var(--text);background:var(--bg3)}
+    .tab-btn.active{background:var(--bg2);border-color:var(--border)}
+    .tab-badge{background:var(--bg3);color:var(--muted)}
+    .table-wrap{border-color:var(--border);overflow-x:auto}
+    .leaflet-popup-content-wrapper{background:var(--bg2);color:var(--text)}
+    .leaflet-popup-tip{background:var(--bg2)}
+    .cp-avatar{color:var(--text)}
+    .cp-chip{background:var(--bg3);color:var(--text)}
+    .cp-meta-item{color:var(--text)}
+    .cp-chart{background:var(--bg3)}
+    .cp-overlay{color:var(--muted);background:var(--bg2)}
+    @media(max-width:640px){.map-search-box{min-width:0;flex:1 1 100%}.cust-popup{width:min(300px,78vw);max-width:78vw}.table-search-input{min-width:0;width:100%}}
     .picker-icon-odp { color: #f59e0b; font-size: 24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); display: block; width: 24px; height: 24px; text-align: center; line-height: 24px; }
   </style>
 </head>
@@ -719,13 +743,13 @@
                     data-hasgps="<%= hasGps ? '1' : '0' %>"
                   >
                     <td>
-                      <div style="font-weight: 800; color: #0f172a;"><%= c.name %></div>
-                      <div style="font-size: 11px; color: #64748b;"><i class="bi bi-telephone"></i> <%= c.phone || '-' %></div>
+                      <div style="font-weight: 800; color: var(--text);"><%= c.name %></div>
+                      <div style="font-size: 11px; color: var(--muted);"><i class="bi bi-telephone"></i> <%= c.phone || '-' %></div>
                     </td>
                     <td>
                       <div style="font-weight: 700; font-family: monospace; font-size: 12px; color: #2563eb;"><%= c.pppoe_username || '-' %></div>
                       <% if (c.genieacs_tag) { %>
-                        <div style="font-size: 11px; color: #64748b;"><i class="bi bi-tag"></i> <%= c.genieacs_tag %></div>
+                        <div style="font-size: 11px; color: var(--muted);"><i class="bi bi-tag"></i> <%= c.genieacs_tag %></div>
                       <% } %>
                     </td>
                     <td>
@@ -743,7 +767,7 @@
                     </td>
                     <td>
                       <% if (hasGps) { %>
-                        <span style="font-size: 11.5px; font-family: monospace; color: #334155; font-weight: 700;">
+                        <span style="font-size: 11.5px; font-family: monospace; color: var(--text); font-weight: 700;">
                           <%= Number(c.lat).toFixed(5) %>, <%= Number(c.lng).toFixed(5) %>
                         </span>
                       <% } else { %>
@@ -764,7 +788,7 @@
                   </tr>
                 <% }) %>
               <% } else { %>
-                <tr><td colspan="6" style="padding: 16px; text-align: center; color: #64748b;">Belum ada data pelanggan.</td></tr>
+                <tr><td colspan="6" style="padding: 16px; text-align: center; color: var(--muted);">Belum ada data pelanggan.</td></tr>
               <% } %>
             </tbody>
           </table>
@@ -792,13 +816,13 @@
                 <% odps.forEach(o => { %>
                   <tr data-name="<%= String(o.name || '').toLowerCase() %>" data-desc="<%= String(o.description || '').toLowerCase() %>">
                     <td>
-                      <div style="font-weight: 800; color: #0f172a;"><i class="bi bi-box-seam-fill text-warning me-1"></i> <%= o.name %></div>
+                      <div style="font-weight: 800; color: var(--text);"><i class="bi bi-box-seam-fill text-warning me-1"></i> <%= o.name %></div>
                     </td>
                     <td>
-                      <div style="font-size: 12px; color: #64748b;"><%= o.description || '-' %></div>
+                      <div style="font-size: 12px; color: var(--muted);"><%= o.description || '-' %></div>
                     </td>
                     <td>
-                      <div style="font-size: 11.5px; font-family: monospace; color: #334155; font-weight: 700;">
+                      <div style="font-size: 11.5px; font-family: monospace; color: var(--text); font-weight: 700;">
                         <%= (Number(o.lat) || 0).toFixed(6) %>, <%= (Number(o.lng) || 0).toFixed(6) %>
                       </div>
                     </td>
@@ -812,7 +836,7 @@
                   </tr>
                 <% }) %>
               <% } else { %>
-                <tr><td colspan="4" style="padding: 16px; text-align: center; color: #64748b;">Belum ada data ODP.</td></tr>
+                <tr><td colspan="4" style="padding: 16px; text-align: center; color: var(--muted);">Belum ada data ODP.</td></tr>
               <% } %>
             </tbody>
           </table>
@@ -999,7 +1023,7 @@
       
       marker.bindPopup(`
         <div class="popup-content">
-          <h6 style="font-weight: 800; color: #0f172a; margin-bottom: 6px;"><i class="bi bi-box-seam-fill text-warning me-1"></i> ${escapeHtml(odp.name)}</h6>
+          <h6 style="font-weight: 800; color: var(--text); margin-bottom: 6px;"><i class="bi bi-box-seam-fill text-warning me-1"></i> ${escapeHtml(odp.name)}</h6>
           <div><strong>${I18N.popupDescription}:</strong> ${escapeHtml(odp.description || '-')}</div>
           <div><strong>${I18N.popupLocation}:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
           <div class="popup-actions" style="margin-top: 10px;">

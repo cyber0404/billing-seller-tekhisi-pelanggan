@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>GenieACS Pro | <%= company %></title>
+    <title>ACS Modem | <%= company %></title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -66,7 +66,7 @@
 <%- include('partials/sidebar', { activePage: 'acs_pro', company }) %>
 <div class="mw">
     <div class="topbar">
-        <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-hdd-network"></i> GenieACS Monitoring Pro</div>
+        <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-hdd-network"></i> Monitoring ACS Modem</div>
         <div class="tb-right">
             <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
             <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? 'Kasir' : 'Admin' %></span>
@@ -75,7 +75,7 @@
     </div>
     <div class="page">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:30px;">
-            <h1 class="page-title" style="margin:0;">GenieACS Monitoring</h1>
+            <h1 class="page-title" style="margin:0;">Monitoring ACS Modem</h1>
             <button class="btn btn-p" onclick="syncAllACS()">
                 <i class="fas fa-sync-alt"></i> Sync All ACS
             </button>
@@ -86,7 +86,7 @@
                 <div class="stat-icon"><i class="fas fa-microchip"></i></div>
                 <div class="stat-info">
                     <h3><%= devices.length %></h3>
-                    <p>Total Devices</p>
+                    <p>Total Modem</p>
                 </div>
             </div>
             <div class="stat-card" style="--card-color: #10B981">
@@ -111,7 +111,7 @@
                         <input class="fc" name="q" value="<%= (typeof searchQuery !== 'undefined' && searchQuery) ? searchQuery : '' %>" placeholder="Cari SN, Pelanggan, PPPoE, SSID, IP...">
                     </div>
                     <select class="fs" id="acsFilter" name="acs" style="width:200px" onchange="this.form.submit()">
-                        <option value="all" <%= (!selectedAcsId || selectedAcsId === 'all') ? 'selected' : '' %>>All ACS Servers</option>
+                        <option value="all" <%= (!selectedAcsId || selectedAcsId === 'all') ? 'selected' : '' %>>Semua Server ACS</option>
                         <% acsServers.forEach(s => { %>
                             <option value="<%= s.id %>" <%= String(selectedAcsId) === String(s.id) ? 'selected' : '' %>><%= s.name %></option>
                         <% }); %>
@@ -295,7 +295,7 @@
 
             <div id="tab-servers" class="tab-pane">
                 <div style="display:flex; justify-content:space-between; margin-bottom:20px;">
-                    <h3>ACS Servers</h3>
+                    <h3>Server ACS</h3>
                     <button class="btn btn-p btn-sm" onclick="openAddServerModal()"><i class="bi bi-plus-lg"></i> Add ACS Server</button>
                 </div>
                 <div class="table-container">
@@ -305,7 +305,7 @@
                                 <th>Name</th>
                                 <th>URL</th>
                                 <th>Location</th>
-                                <th>Devices</th>
+                                <th>Modem</th>
                                 <th>Action</th>
                             </tr>
                         </thead>
@@ -364,7 +364,7 @@
             </div>
         </div>
         <footer style="margin-top: 30px; padding: 20px; text-align: center; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border);">
-            &copy; <%= new Date().getFullYear() %> <%= (typeof settings !== 'undefined' ? settings.company_header : 'GOBESNET') %> - GenieACS Pro
+            &copy; <%= new Date().getFullYear() %> <%= (typeof settings !== 'undefined' ? settings.company_header : 'GOBESNET') %> - ACS Modem
         </footer>
     </div>
 </div>

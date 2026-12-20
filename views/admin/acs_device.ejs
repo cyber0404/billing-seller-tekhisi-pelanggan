@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Device Detail | <%= company %></title>
+    <title>Detail Modem | <%= company %></title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
     <style>
@@ -32,7 +32,7 @@
         <div class="tb-title">
             <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
             <i class="bi bi-hdd-network"></i>
-            Device Detail: <%= device.serialNumber || device.sn || device.phone || '-' %>
+            Detail Modem: <%= device.serialNumber || device.sn || device.phone || '-' %>
         </div>
         <div class="tb-right">
             <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
@@ -128,14 +128,14 @@
                     <% }) %>
                 <% } else { %>
                     <div style="text-align:center; color:var(--muted); padding: 8px 0;">
-                        <i class="bi bi-info-circle"></i> No clients connected.
+                        <i class="bi bi-info-circle"></i> Belum ada perangkat terhubung.
                     </div>
                 <% } %>
             </div>
         </div>
 
         <footer style="margin-top: 30px; padding: 20px; text-align: center; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border);">
-            &copy; <%= new Date().getFullYear() %> <%= (typeof settings !== 'undefined' ? settings.company_header : 'GOBESNET') %> - GenieACS Pro
+            &copy; <%= new Date().getFullYear() %> <%= (typeof settings !== 'undefined' ? settings.company_header : 'GOBESNET') %> - ACS Modem
         </footer>
     </div>
 </div>
@@ -171,7 +171,7 @@
           <input type="text" id="modalWifiSsid" class="fc" placeholder="Nama WiFi (SSID) baru..." style="flex:1; font-size:13px;">
           <button type="button" id="btnSaveSsid" class="btn btn-p" onclick="submitChangeSsid()" style="font-size:12px; padding:8px 14px; white-space:nowrap;">
             <span class="btn-text"><i class="bi bi-check-lg me-1"></i>Simpan SSID</span>
-            <span class="btn-loader" style="display:none;"><i class="fas fa-spinner fa-spin"></i></span>
+            <span class="btn-loader" style="display:none;"><i class="bi bi-arrow-repeat spin"></i></span>
           </button>
         </div>
         <div style="font-size:11px; color:var(--muted); margin-top:5px;">
@@ -191,7 +191,7 @@
           </div>
           <button type="button" id="btnSavePassword" class="btn btn-s" onclick="submitChangePassword()" style="font-size:12px; padding:8px 14px; white-space:nowrap; background:#10b981; color:white;">
             <span class="btn-text"><i class="bi bi-check-lg me-1"></i>Simpan Sandi</span>
-            <span class="btn-loader" style="display:none;"><i class="fas fa-spinner fa-spin"></i></span>
+            <span class="btn-loader" style="display:none;"><i class="bi bi-arrow-repeat spin"></i></span>
           </button>
         </div>
         <div style="font-size:11px; color:var(--muted); margin-top:5px;">

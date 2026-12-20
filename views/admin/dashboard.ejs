@@ -46,7 +46,7 @@
     .donut-num{font-size:28px;font-weight:700;line-height:1}
     .donut-lbl{font-size:11px;color:var(--muted);margin-top:2px}
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="/js/chart.umd.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>"></script>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: activePage || 'dashboard', company }) %>
