@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.044742",
-  "notes": "audit lanjutan bruteforce semua admin teknisi NOC hardware dua MikroTik RX terburuk offline terlama RX TX gabungan puncak total bulan kapasitas running text pelan link down merah hapus notifikasi fake spam ODP hanya gangguan nyata terverifikasi",
+  "version": "2026.12.21.053231",
+  "notes": "audit lanjutan bruteforce semua admin teknisi NOC hardware dua MikroTik RX terburuk offline terlama RX TX gabungan puncak total bulan kapasitas running text pelan link down merah hapus notifikasi fake spam ODP hanya gangguan nyata terverifikasi manifest disamakan GitHub hapus spam notif banner update gagal berulang",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
@@ -269,8 +269,8 @@
     },
     {
       "path": "public/js/soundbox.js",
-      "sha256": "fa7324288e350a57adf261842c5a52f6913ef078f964bc1c79a92a813461fc73",
-      "size": 12980
+      "sha256": "64686af0a81a23d6bcfff81836763332ab36be3c8c3d68300567c4b43254e1db",
+      "size": 13438
     },
     {
       "path": "public/kebijakan-privasi.html",
@@ -314,8 +314,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "3c4dd5f4f8de8a59deb6814b29c99542bbc69029f3973212bb1a833e88ded9bf",
-      "size": 391963
+      "sha256": "06fa19eb5a9834d1b33b98837abf70df4cd162ffcddd6fde767cc11f0107981e",
+      "size": 392377
     },
     {
       "path": "routes/agentPortal.js",
@@ -386,6 +386,11 @@
       "path": "scripts/test-admin-shell-audit.js",
       "sha256": "d0da8e33d52800034aa0d4a1fbc8ffc6e7eb71411da3958bac748963bb9eeaa7",
       "size": 5190
+    },
+    {
+      "path": "scripts/test-anti-spam-notif.js",
+      "sha256": "b3c004a9ef75a17853aa730a6b4baed4abb8c3ee9ceed6ff0ab6e705fbdab1fb",
+      "size": 2039
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -624,8 +629,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "9af28909be3985b3b7747c40ceb4416ec828a06d1ec4b547ca3292e1335e968c",
-      "size": 58184
+      "sha256": "b13f39e5e4b5ad17742d797d9f7387464d6628350806c74886ddbfa21488944c",
+      "size": 58221
     },
     {
       "path": "services/inventoryService.js",
@@ -699,8 +704,8 @@
     },
     {
       "path": "services/securityWatchdogService.js",
-      "sha256": "d9e838192858ac55c254d558f448806d23a4d915582af5747ed6735135549f98",
-      "size": 49643
+      "sha256": "c19dd7e77f824fe5a6ee2e3e577e31822ae3cc5acb3f94ca6a64a5f08ad6f8dc",
+      "size": 50163
     },
     {
       "path": "services/selfHealingService.js",
@@ -1009,8 +1014,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "ae51e3f94c6bde3bd4cebc406b1d857145065f6a227ab6bba1578330ffbc1b11",
-      "size": 174978
+      "sha256": "4a19a1a99a02901d1eef12e79f7e40cdc9be1ec870b29184fb218dd5012d1758",
+      "size": 174992
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1109,8 +1114,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "eef827063e82a28b9204ed1524792d55ad08418aaf88d7d4a85ce41917a73fe4",
-      "size": 13679
+      "sha256": "f72f091b87d41c92bb96b1cf483c65f5a5539fd963161c0aa6b68d48c50b3034",
+      "size": 14994
     },
     {
       "path": "views/admin/voice_assistant.ejs",
