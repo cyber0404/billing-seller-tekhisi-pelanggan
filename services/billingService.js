@@ -531,11 +531,20 @@ function getDashboardStats() {
   const thisMonth     = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND period_month=? AND period_year=?").get(m, y);
   const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
   const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
+  // Target penagihan REAL periode berjalan: total tagihan periode ini.
+  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
+  const periodTotal = Number(period?.total || 0), periodPaid = Number(period?.paid || 0);
   return {
     totalRevenue:  totalRevenue.t  || 0,
     thisMonth:     thisMonth.t     || 0,
     pendingAmount: pendingAmount.t || 0,
     unpaidCount:   unpaidCount.c   || 0,
+    periodMonth: m, periodYear: y,
+    periodTotal, periodPaid,
+    periodUnpaid: Number(period?.unpaid || 0),
+    periodCount: Number(period?.count || 0),
+    periodPaidCount: Number(period?.paid_count || 0),
+    collectionPercent: periodTotal > 0 ? Math.min(100, Math.round(periodPaid / periodTotal * 1000) / 10) : 0,
   };
 }
 

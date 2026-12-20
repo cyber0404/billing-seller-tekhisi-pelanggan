@@ -55,6 +55,12 @@ const PERMANENT_FILES = [
   'services/sidebarMenuService.js',
   'locales/id.json',
   'locales/en.json',
+  'public/css/admin.css',
+  'public/js/gobes-ui.js',
+  'views/admin/partials/sidebar.ejs',
+  'views/admin/dashboard.ejs',
+  'views/admin/billing.ejs',
+  'services/billingService.js',
   'public/manifest.webmanifest',
   'public/app-version.json',
   MANIFEST_NAME
