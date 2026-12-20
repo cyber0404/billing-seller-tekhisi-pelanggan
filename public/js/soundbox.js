@@ -12,6 +12,7 @@
   let audioQueue = [];
   let isPlayingAudio = false;
   let audioCtx = null;
+  const recentToastKeys = new Map(); // anti-spam toast identik
 
   // Inisialisasi Audio Context (Web Audio API untuk bell chime)
   function getAudioContext() {
@@ -171,6 +172,10 @@
    * Tampilkan Toast Notifikasi Pembayaran / Keamanan Mengambang di Pojok Layar
    */
   function showSoundboxToast(ev) {
+    const dedupeKey = [ev.type || '', ev.title || '', ev.customer_name || '', ev.amount || ''].join('|');
+    const nowTs = Date.now();
+    if (nowTs - (recentToastKeys.get(dedupeKey) || 0) < 60000) return;
+    recentToastKeys.set(dedupeKey, nowTs);
     let container = document.getElementById('soundboxToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -253,6 +258,8 @@
       </button>
     `;
 
+    // Maksimal 3 toast tampil sekaligus; yang tertua dibuang.
+    while (container.children.length >= 3) container.firstElementChild.remove();
     container.appendChild(toast);
 
     // Animasi slide in
