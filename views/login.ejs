@@ -308,7 +308,14 @@
   const csWaDigitsRaw = String(settings.company_phone || '').replace(/\D/g, '');
   const csWaDigits = csWaDigitsRaw.startsWith('0') ? '62' + csWaDigitsRaw.slice(1) : csWaDigitsRaw;
   const operationalHours = settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB';
-  const company = settings.company_header || 'Gobes Net';
+  const company = String(settings.company_header || '').trim() || 'Gobes Net';
+  // Teks dari settings bisa berisi typo lama ("kenyaman", "handal") dan
+  // footer_info bisa kosong: betulkan tampilannya, jangan tampil kosong.
+  const cleanPortalText = (v) => String(v || '').trim()
+    .replace(/\bkenyaman\b/gi, 'kenyamanan')
+    .replace(/\bhandal\b/gi, 'andal');
+  const footerInfo = cleanPortalText(settings.footer_info) ||
+    'Internet cepat, stabil, dan nyaman untuk keluarga Anda.';
 %>
 
   <header class="topbar">
@@ -429,10 +436,10 @@
       </div>
 
       <div class="hero-copy">
-        <span class="hero-badge"><i class="bi bi-lightning-charge-fill"></i> <%= settings.portal_hero_badge || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
-        <h1><%= settings.portal_hero_title || 'Nikmati Koneksi Internet Terbaik Tanpa Batas Kuota' %></h1>
+        <span class="hero-badge"><i class="bi bi-lightning-charge-fill"></i> <%= cleanPortalText(settings.portal_hero_badge) || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
+        <h1><%= cleanPortalText(settings.portal_hero_title) || 'Nikmati Koneksi Internet Terbaik Tanpa Batas Kuota' %></h1>
         <p class="hero-sub">
-          <% if (settings.portal_hero_subtitle) { %><%= settings.portal_hero_subtitle %>
+          <% if (cleanPortalText(settings.portal_hero_subtitle)) { %><%= cleanPortalText(settings.portal_hero_subtitle) %>
           <% } else { %>Selamat datang di portal resmi <strong><%= company %></strong>. Jaringan internet cepat, stabil, dan terjangkau untuk rumah, bisnis, gaming, hingga hiburan keluarga Anda.<% } %>
         </p>
         <div class="hero-ctas">
@@ -660,7 +667,8 @@
             <img src="/img/logo.png" alt="Logo <%= company %>" onerror="this.style.display='none'">
             <b><%= company %></b>
           </a>
-          <p style="color:var(--muted);max-width:320px">Penyedia layanan internet fiber optic handal dan terpercaya untuk kebutuhan konektivitas digital Anda.</p>
+          <p style="color:var(--muted);max-width:320px">Penyedia layanan internet fiber optic andal dan terpercaya untuk kebutuhan konektivitas digital Anda.</p>
+          <p style="color:var(--muted);max-width:320px;margin-top:6px"><%= footerInfo %></p>
           <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
             <div class="social-row">
               <% if (settings.social_instagram) { %><a href="<%= settings.social_instagram %>" target="_blank" rel="noopener" class="social-pill" aria-label="Instagram"><i class="bi bi-instagram"></i></a><% } %>
