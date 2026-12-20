@@ -689,6 +689,8 @@ body{background:radial-gradient(900px 500px at 85% -10%,color-mix(in srgb,var(--
 /* ══ Audit menu 2026-12-20: dock bisa dibuka lagi, sentuh HP, tabel, badge ══ */
 .sb-locked-badge{margin-left:auto;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.22);color:#fde68a;font-size:11px;font-weight:700}
 html[data-theme="light"] .sb-locked-badge{background:#fef3c7;color:#92400e}
+.sb-item.locked,.bn-item.locked{opacity:.72;cursor:not-allowed}
+.sb-item.locked:hover{color:var(--muted)}
 .gobes-swatch{width:32px;height:32px}
 @media(min-width:993px){
  /* Tombol Dock jangan ikut hilang saat dock aktif, kalau tidak pengguna terkunci */
