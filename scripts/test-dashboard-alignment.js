@@ -13,7 +13,7 @@ const dash = read('views/admin/dashboard.ejs');
 const bill = read('services/billingService.js');
 const upd = read('services/gobesnetUpdateService.js');
 
-ok('stats ONU fallback OLT', admin.includes('oltSvc.getAllOltsStats(false)') && admin.includes("source: 'OLT'"));
+ok('stats ONU fallback OLT', admin.includes('oltSvc.getAllOltsStats(true)') && admin.includes("source: 'OLT'"));
 ok('stats ONU gagal = null bukan 0', admin.includes('total: null') && admin.includes('Data ONU belum terbaca dari ACS maupun OLT'));
 ok('dashboard gagal baca tampil tanda —', dash.includes("el.textContent = '—'") && dash.includes('onu-source'));
 ok('dashboard sumber ONU dilabeli', dash.includes('Sumber data ONU:') && dash.includes('memakai data OLT asli'));
@@ -36,3 +36,28 @@ ok('typo kenyaman/handal dibetulkan tampilan', login.includes("replace(/\\bkenya
 ok('footer login tidak kosong', login.includes('footerInfo') && login.includes('Internet cepat, stabil, dan nyaman'));
 ok('updater normalisasi CRLF', upd.includes('verifyDownloaded') && upd.includes('normalizeLineEndings'));
 console.log('SEMUA LULUS:', n, 'pemeriksaan dashboard/update GobesNet');
+
+const oltsView = read('views/admin/olts.ejs');
+const oltSvc = read('services/oltService.js');
+const updView = read('views/admin/update.ejs');
+// Satu sumber kebenaran dashboard
+const loadDevicesBody = dash.slice(dash.indexOf('async function loadDevices()'), dash.indexOf('// ── OFFLINE LIST'));
+ok('loadDevices tidak menimpa kartu ONU', !loadDevicesBody.includes("getElementById('stat-total')") && !loadDevicesBody.includes("getElementById('stat-warning')") && !loadDevicesBody.includes('updateDonut('));
+ok('loadDevices tidak menimpa label/offline', !loadDevicesBody.includes('onu-source') && !loadDevicesBody.includes('renderOfflineList(devicesData') && !loadDevicesBody.includes('last-update-time'));
+ok('monitoring fallback OLT', admin.includes("source: 'OLT'") && admin.includes('acs_server_id: \'olt\'') && dash.includes("d.source === 'OLT'"));
+ok('bulk config tab monitoring terbuka', dash.includes("initialActivePage === 'bulk'") && dash.includes("showTab('monitoring')"));
+ok('dashboard XSS perangkat di-escape', dash.includes('escHtml(tagStr)') && dash.includes('escHtml(d.serialNumber)') && dash.includes('escHtml(d.ssid)') && dash.includes('escHtml(u.hostname'));
+ok('olts XSS tabel+rename data-attr', oltsView.includes('escHtml(onu.name') && oltsView.includes('btn-onu-rename') && !oltsView.includes("renameOnuPrompt('${"));
+ok('olts data aman tanpa rahasia', admin.includes('has_snmp_community') && !oltsView.includes('olt.web_password') && !oltsView.includes('olt.snmp_community'));
+ok('olts data-olts encode atribut aman', oltsView.includes('data-olts="<%= JSON.stringify(olts || []) %>"'));
+ok('password onu-provision tersamar di HTML', admin.includes("password: effective.password ? '••••••' : ''"));
+ok('community tidak bocor di error', !oltSvc.includes("Community string ('${community}')") && oltSvc.includes('maskSecret(data.error, community)'));
+ok('OLT cache umur+stale', oltSvc.includes('cached_at') && oltSvc.includes('cache_age_ms') && oltSvc.includes('stale: Boolean(stale)') && oltsView.includes('data-age'));
+ok('OLT mutasi invalidasi cache', oltSvc.includes('invalidateOltStats(id)') && oltSvc.includes('finally { invalidateOltStats(oltId); }'));
+ok('OLT agregat error per perangkat', oltSvc.includes('errors.push({ id: oltInfo.id') && oltSvc.includes('errors,') && oltsView.includes('olt-error-banner'));
+ok('update badge class benar', updView.includes("'bs'") && updView.includes("'bd'") && !updView.includes('badge-s') && !updView.includes('badge-d'));
+ok('update polling status terminal lengkap', updView.includes('rollback-unhealthy') && updView.includes('helper-error'));
+ok('update PM2/port proses aktual', admin.includes('process.env.name') && admin.includes('req.socket.localPort') && admin.includes('resolveUpdateRuntime'));
+const runBlock = admin.slice(admin.indexOf("router.post('/update/gobesnet/run'"), admin.indexOf("router.post('/api/telegram/sync'"));
+ok('update run bukan env PORT/settings contoh', !runBlock.includes('process.env.PORT') && !runBlock.includes('PM2_APP_NAME'));
+console.log('SEMUA LULUS TAMBAHAN:', n, 'pemeriksaan dashboard/OLT/update');
