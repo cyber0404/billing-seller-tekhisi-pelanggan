@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GobesNet branding permanen. Hapus file ini untuk menonaktifkan hook di update.sh.
 set -u
-cd /root/billing-rtrw || exit 0
+cd "${GOBESNET_BILLING_DIR:-/root/billing-rtrw}" || exit 0
 LOG="logs/gobesnet-branding.log"
 count=0
 while IFS= read -r -d '' f; do
@@ -158,3 +158,67 @@ if p.exists():
  s=s.replace("  function sendVoiceQuestion(q) {\n    if (!isInCall) {\n      startCall();\n    }\n    handleUserSpoken(q);","  function sendVoiceQuestion(q) {\n    handleUserSpoken(q);")
  p.write_text(s)
 PY
+
+# Update Billing v142-v144 permanen: sesudah update upstream, pulihkan file
+# Teknisi Lengkap + absen wajib/WA + monitoring Admin/Teknisi dari GitHub Imam.
+# Hanya 6 file kode ini yang disentuh. Data, settings.json, .env, database,
+# dan sesi WhatsApp (auth_info_baileys) TIDAK pernah ditimpa bagian ini.
+# Idempoten: file yang sudah sama persis dengan GitHub dilewati tanpa backup
+# dan tanpa tulis ulang, jadi menjalankan script berkali-kali aman.
+GOBESNET_RAW_BASE="${GOBESNET_GITHUB_RAW_BASE:-https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main}"
+GOBESNET_PERMANENT_FILES=(
+  "routes/customerAPI.js"
+  "config/database.js"
+  "services/techMonitoringService.js"
+  "services/adminNotifyService.js"
+  "services/techWaNotifyService.js"
+  "services/backupService.js"
+)
+# Node bisa terpasang lewat NVM dan belum ada di PATH shell non-interaktif.
+if ! command -v node >/dev/null 2>&1 && [ -d "${HOME:-}/.nvm/versions/node" ]; then
+  _latest_node="$(ls -1d "${HOME:-}/.nvm/versions/node"/* 2>/dev/null | tail -n 1 || true)"
+  [ -n "$_latest_node" ] && [ -d "$_latest_node/bin" ] && export PATH="$_latest_node/bin:$PATH"
+fi
+_permanent_changed=0
+_permanent_failed=0
+_permanent_stamp="$(date +%Y%m%d-%H%M%S)"
+_permanent_tmp="$(mktemp -d 2>/dev/null || echo "/tmp/gobesnet-permanent-$$")"
+mkdir -p "$_permanent_tmp"
+for _f in "${GOBESNET_PERMANENT_FILES[@]}"; do
+  _tmp="$_permanent_tmp/$(basename "$_f")"
+  # Unduh ke file sementara dulu; file live tidak disentuh sebelum lolos cek.
+  if ! curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 "$GOBESNET_RAW_BASE/$_f" -o "$_tmp" || [ ! -s "$_tmp" ]; then
+    echo "GobesNet permanen GAGAL unduh: $_f (file lama dipertahankan)"
+    [ -d logs ] && echo "$(date '+%F %T') permanen gagal unduh: $_f" >> "$LOG"
+    _permanent_failed=$((_permanent_failed+1))
+    continue
+  fi
+  if command -v node >/dev/null 2>&1 && ! node --check "$_tmp" >/dev/null 2>&1; then
+    echo "GobesNet permanen GAGAL node --check: $_f (file lama dipertahankan)"
+    [ -d logs ] && echo "$(date '+%F %T') permanen gagal node --check: $_f" >> "$LOG"
+    _permanent_failed=$((_permanent_failed+1))
+    continue
+  fi
+  # Sudah sama persis: lewati (idempoten, tanpa backup, tanpa tulis ulang).
+  if [ -f "$_f" ] && cmp -s "$_tmp" "$_f"; then
+    continue
+  fi
+  mkdir -p "$(dirname "$_f")"
+  if [ -f "$_f" ]; then
+    mkdir -p "backups/gobesnet-permanent-$_permanent_stamp/$(dirname "$_f")"
+    cp -a "$_f" "backups/gobesnet-permanent-$_permanent_stamp/$_f"
+  fi
+  if install -m 0644 "$_tmp" "$_f.tmp.$$" && mv "$_f.tmp.$$" "$_f"; then
+    _permanent_changed=$((_permanent_changed+1))
+    [ -d logs ] && echo "$(date '+%F %T') permanen dipulihkan: $_f" >> "$LOG"
+  else
+    rm -f "$_f.tmp.$$"
+    echo "GobesNet permanen GAGAL pasang: $_f (file lama dipertahankan)"
+    _permanent_failed=$((_permanent_failed+1))
+  fi
+done
+rm -rf "$_permanent_tmp"
+echo "GobesNet permanen v142-v144 selesai, file dipulihkan: $_permanent_changed, gagal: $_permanent_failed"
+[ -d logs ] && echo "$(date '+%F %T') permanen v142-v144 selesai, dipulihkan: $_permanent_changed, gagal: $_permanent_failed" >> "$LOG"
+# Gagal memulihkan harus terlihat jelas oleh pemanggil (update.sh), bukan diam.
+[ "$_permanent_failed" -eq 0 ]
