@@ -406,6 +406,38 @@ let nocPrompt = '';
     if (nocPrompt) break;
   }
 }
+const nocAi = require('../utils/nocAiChat');
+const combinedLive = {
+  hardware: {
+    pppoe: { id: 1, name: 'Rumahan', configured: true, connected: true, resourceAvailable: true, cpuLoad: 12 },
+    voucher: { id: 2, name: 'Voucher', configured: true, connected: true, resourceAvailable: true, cpuLoad: 20 }
+  },
+  clients: {
+    pppoe: { routerName: 'Rumahan', active: 10, total: 12, offline: 2 },
+    hotspot: { routerName: 'Voucher', activeSessions: 5, activeUsers: 5 },
+    billing: { active: 10, suspended: 1 }
+  },
+  traffic: {
+    combined: { rateKnown: true, rxMbps: 300, txMbps: 40 },
+    stats: {
+      peakToday: { hourLabel: '19.00–20.00 WIB', totalMbps: 420, rxMbps: 370, txMbps: 50 },
+      month: { totalBytes: 2_500_000_000_000 },
+      monthComplete: false,
+      capacity: { status: 'warning', percent: 85, rxMbps: 400, txMbps: 100 }
+    }
+  },
+  acs: { configured: true, available: true, online: 10, total: 10, critical: 0 }
+};
+const combinedAnswer = nocAi.localFallbackAnswer(
+  'berapa RX TX gabungan dua MikroTik, puncak dan total bulan?', combinedLive);
+ok(/gabungan dua MikroTik/.test(combinedAnswer) && /19\.00/.test(combinedAnswer) &&
+   /2,50 TB/.test(combinedAnswer) && /85%/.test(combinedAnswer),
+   'AI lokal menjawab gabungan, puncak jam, total bulan TB, kapasitas');
+ok(/Traffic gabungan:/.test(nocAi.buildNocContext(combinedLive)),
+   'konteks AI memuat traffic gabungan');
+ok(/hardware\.pppoe/.test(server) && /hardware\.voucher/.test(server) &&
+   /Hardware MikroTik PPPoE/.test(server) && /Hardware MikroTik Voucher/.test(server),
+  'Prompt NOC: hardware PPPoE dan Voucher dibawa terpisah');
 const promptCorpus = nocPrompt + '\n' + askRegion;
 ok(/pertanyaan umum|pengetahuan umum|topik umum|di luar (?:topik|jaringan|billing)|hal(?:-hal)? umum|obrolan/i.test(promptCorpus),
   'Prompt NOC: boleh jawab pertanyaan umum di luar jaringan');

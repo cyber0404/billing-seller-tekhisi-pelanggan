@@ -89,9 +89,12 @@ ok('briefing ACS tak terhubung = tidak terbaca, bukan 0/0',
 const noc = read('views/admin/mikrotik_display.ejs');
 ok('NOC redaman sebagian belum terbaca tidak OK polos',
   noc.includes('RX belum terbaca') && noc.includes("opticalAlert.textContent = `Redaman terbaca OK"));
-ok('NOC voltase/suhu tidak terbaca ditulis jujur',
-  noc.includes("getElementById('kpi-volt-val').textContent = 'tidak terbaca'") &&
-  noc.includes("getElementById('vital-voltage').textContent = 'tidak terbaca'"));
+ok('NOC voltase/suhu dua MikroTik tidak terbaca ditulis jujur',
+  noc.includes("byId('voltage').textContent") &&
+  noc.includes("byId('temp').textContent") &&
+  noc.includes("'tidak terbaca'") &&
+  noc.includes('renderHardwarePanel') &&
+  noc.includes("key: 'pppoe'") && noc.includes("key: 'voucher'"));
 
 // ── Area 156/157 + kolektor ───────────────────────────────────────────────
 const areaSrc = read('services/areaService.js');

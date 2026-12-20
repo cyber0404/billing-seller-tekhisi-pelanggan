@@ -23,7 +23,7 @@ let settings = {};
 let axiosBehavior = async () => ({ data: [] });
 let acsDeviceRows = [];
 let extraAcsServers = [];
-let counters = { wanRx: 1_000_000, wanTx: 500_000, ppp1Tx: 200_000, ppp1Rx: 50_000, hsTx: 300_000, hsRx: 60_000 };
+let counters = { wanRx: 1_000_000, wanTx: 500_000, ppp1Tx: 200_000, ppp1Rx: 50_000, hsTx: 300_000, hsRx: 60_000, vWanRx: 700_000, vWanTx: 650_000 };
 
 const dbStub = {
   prepare(sql) {
@@ -107,11 +107,14 @@ function voucherFixture() {
     '/system/health': [{ voltage: '23.9', temperature: '44' }],
     '/interface': [
       { name: 'ether1', type: 'ether', running: 'true', disabled: 'false',
-        comment: 'ke PPPoE', 'rx-byte': '700000', 'tx-byte': '650000' },
+        comment: 'ke PPPoE', 'rx-byte': String(counters.vWanRx), 'tx-byte': String(counters.vWanTx) },
       { name: 'bridge-hotspot', type: 'bridge', running: 'true', disabled: 'false',
         comment: 'hotspot voucher', 'rx-byte': String(counters.hsRx), 'tx-byte': String(counters.hsTx) }
     ],
-    '/ip/route': [],
+    '/ip/route': [{
+      'dst-address': '0.0.0.0/0', 'immediate-gw': '10.0.0.1%ether1',
+      active: 'true', disabled: 'false', distance: '1'
+    }],
     '/ip/hotspot/active': [
       { user: 'voc1' }, { user: 'voc1' }, { user: 'voc2' }
     ],
@@ -178,7 +181,8 @@ async function main() {
   const now = Date.now();
   settings = {
     mikrotik_host: '10.0.0.1', mikrotik_name: 'Router PPPoE',
-    use_builtin_acs: false, genieacs_url: 'http://acs.local:7557'
+    use_builtin_acs: false, genieacs_url: 'http://acs.local:7557',
+    noc_capacity_rx_mbps: 10, noc_capacity_tx_mbps: 10
   };
   // Baris ACS bawaan basi: tidak boleh ikut dihitung saat builtin mati.
   acsDeviceRows = [{
@@ -314,6 +318,19 @@ async function main() {
   eq(tally.critical, 1, 'kritis segar saja yang alarm');
   eq(tally.staleCritical, 1, 'kritis basi terpisah');
   eq(tally.rxUnknown, 1, 'RX belum terbaca dihitung');
+  eq(tally.worstRx.length, 2, 'RX terburuk mulai -27 dBm ditampilkan');
+  eq(tally.worstRx[0].rx, -29, 'RX paling buruk di urutan pertama');
+  eq(tally.longestOffline.length, 1, 'offline terlama ditampilkan');
+  eq(tally.longestOffline[0].offlineMinutes, 60, 'durasi offline terlama benar');
+  const alertTally = I.tallyOntDevices([
+    { label: 'ONT-A', rx: -27, lastInformMs: now - 60_000, online: true },
+    { label: 'ONT-B', rx: -30, lastInformMs: now - 120_000, online: true },
+    { label: 'ONT-C', rx: -31, lastInformMs: now - 7200_000, online: false },
+    { label: 'ONT-D', rx: -26.9, lastInformMs: now - 3600_000, online: false }
+  ], now);
+  eq(alertTally.worstRx.map(x => x.rx).join(','), '-31,-30,-27',
+    'RX -27 sampai -30 dan lebih rendah urut terburuk');
+  eq(alertTally.longestOffline[0].label, 'ONT-C', 'offline paling lama di urutan pertama');
 
   // Payload saat layar memilih MikroTik Voucher: angka PPPoE/WAN tetap
   // dari MikroTik PPPoE, voucher dari MikroTik Voucher.
@@ -337,14 +354,53 @@ async function main() {
   eq(dataVoucher.acs.rxUnknown, 1, 'ACS RX belum terbaca');
   eq(dataVoucher.acs.servers[0].name, 'ACS Eksternal (NBI)', 'label ACS eksternal netral, bukan klaim GenieACS');
   eq(dataVoucher.warning, null, 'tanpa peringatan saat semua sumber terbaca');
+  eq(dataVoucher.hardware.pppoe.name, 'Router PPPoE', 'hardware PPPoE tetap tampil saat layar memilih Voucher');
+  eq(dataVoucher.hardware.pppoe.boardName, 'RB5009', 'board hardware PPPoE dari router PPPoE');
+  eq(dataVoucher.hardware.pppoe.cpuLoad, 12, 'CPU hardware PPPoE terpisah');
+  eq(dataVoucher.hardware.pppoe.temperature, 47, 'suhu hardware PPPoE terpisah');
+  eq(dataVoucher.hardware.voucher.name, 'Router Voucher', 'hardware Voucher tampil bersamaan');
+  eq(dataVoucher.hardware.voucher.boardName, 'RB750', 'board hardware Voucher dari router Voucher');
+  eq(dataVoucher.hardware.voucher.cpuLoad, 20, 'CPU hardware Voucher terpisah');
+  eq(dataVoucher.hardware.voucher.temperature, 44, 'suhu hardware Voucher terpisah');
+  eq(dataVoucher.traffic.combined.sourceCount, 2, 'RX/TX gabungan dari dua MikroTik');
+  eq(dataVoucher.traffic.combined.sources.map(x => x.role).join(','), 'pppoe,voucher',
+    'sumber gabungan PPPoE lalu Voucher');
+  eq(dataVoucher.traffic.combined.complete, true, 'gabungan lengkap dua sumber');
+  eq(dataVoucher.traffic.stats.capacity.rxMbps, 10, 'kapasitas RX dari Pengaturan');
+  ok(dataVoucher.traffic.stats.available, 'statistik traffic mulai tercatat');
+  const publicVoucher = noc.toPublicNocData(dataVoucher);
+  eq(publicVoucher.hardware.pppoe.cpuLoad, 12, 'hardware PPPoE publik tetap terpisah');
+  eq(publicVoucher.hardware.voucher.cpuLoad, 20, 'hardware Voucher publik tetap terpisah');
+  eq(publicVoucher.hardware.pppoe.boardName, 'MikroTik', 'board PPPoE publik disamarkan');
+  eq(publicVoucher.hardware.voucher.version, '-', 'versi Voucher publik disamarkan');
+  eq(publicVoucher.traffic.combined.sourceCount, 2, 'gabungan publik tetap dua MikroTik');
+  ok(!JSON.stringify(publicVoucher.traffic.combined).includes('ether1'),
+    'nama interface gabungan tidak bocor publik');
+  eq(dataVoucher.acs.worstRx[0].rx, -29, 'payload RX terburuk dari ACS');
+  eq(dataVoucher.acs.longestOffline[0].label, 'SN-C', 'payload offline terlama dari ACS');
+  eq(publicVoucher.acs.worstRx[0].label, 'ONT ••••SN-C', 'label RX publik disamarkan');
+  ok(!JSON.stringify(publicVoucher.acs).includes('"SN-C"'), 'serial ONT penuh tidak bocor publik');
 
   // Rate WAN nyata sesudah counter naik + cache 1 detik lewat.
   counters = { ...counters, wanRx: counters.wanRx + 2_500_000, wanTx: counters.wanTx + 625_000,
-    ppp1Tx: counters.ppp1Tx + 100_000, hsTx: counters.hsTx + 50_000 };
+    ppp1Tx: counters.ppp1Tx + 100_000, hsTx: counters.hsTx + 50_000,
+    vWanRx: counters.vWanRx + 1_250_000, vWanTx: counters.vWanTx + 312_500 };
   await sleep(1150);
   const dataPppoe = await noc.getNocData(1);
   eq(dataPppoe.traffic.wan.rateKnown, true, 'rate WAN diketahui dari delta counter');
   ok(dataPppoe.traffic.wan.rxMbps > 5, 'download WAN masuk akal dari fixture');
+  eq(dataPppoe.traffic.combined.rateKnown, true, 'rate gabungan diketahui sesudah delta dua router');
+  ok(dataPppoe.traffic.combined.rxMbps > dataPppoe.traffic.wan.rxMbps,
+    'RX gabungan lebih besar dari WAN PPPoE saja');
+  ok(dataPppoe.traffic.combined.txMbps > dataPppoe.traffic.wan.txMbps,
+    'TX gabungan lebih besar dari WAN PPPoE saja');
+  const forcedStats = I.recordCombinedTraffic(dataPppoe.traffic.combined, settings, Date.now(), true);
+  ok(forcedStats.peakToday && forcedStats.peakToday.totalMbps > 0,
+    'puncak harian jam tercatat');
+  ok(forcedStats.month.totalBytes >= 3_750_000,
+    'total bulan dari delta counter dua MikroTik');
+  eq(forcedStats.capacity.status, 'critical',
+    'peringatan kapasitas merah mulai 95 persen');
   ok(dataPppoe.traffic.history.length >= 1 &&
      dataPppoe.traffic.history.every(pt => pt.interface === 'ether1-ISP'),
      'history grafik hanya WAN yang sama');
@@ -388,6 +444,28 @@ async function main() {
   ok(String(dataDownAcs.warning || '').includes('ACS TR-069 belum terhubung'),
     'peringatan ACS down tampil');
 
+  // Statistik persisten: puncak jam, total bulan GB/TB, celah/reset jujur.
+  const { createTrafficStatsStore, formatBytesId } = require('../utils/nocTrafficStats');
+  const statsFile = path.join(require('os').tmpdir(), `noc-traffic-${process.pid}.json`);
+  try { fs.unlinkSync(statsFile); } catch (_) {}
+  const store = createTrafficStatsStore({ filePath: statsFile });
+  const t0 = Date.UTC(2026, 11, 21, 12, 0, 0); // 19.00 WIB
+  store.record({ at: t0, sources: [{ key: '1|ether1', rxBytes: 0, txBytes: 0 }, { key: '2|ether1', rxBytes: 0, txBytes: 0 }], rxBps: 0, txBps: 0, rateKnown: true, capacity: { rxMbps: 100, txMbps: 100 } });
+  let stats = store.record({ at: t0 + 60_000, sources: [{ key: '1|ether1', rxBytes: 600_000_000, txBytes: 300_000_000 }, { key: '2|ether1', rxBytes: 400_000_000, txBytes: 200_000_000 }], rxBps: 80_000_000, txBps: 40_000_000, rateKnown: true, capacity: { rxMbps: 100, txMbps: 100 } });
+  eq(stats.month.totalBytes, 1_500_000_000, 'total bulan gabungan byte persis');
+  eq(formatBytesId(stats.month.totalBytes), '1,50 GB', 'format total GB Indonesia');
+  eq(formatBytesId(2_500_000_000_000), '2,50 TB', 'format total TB Indonesia');
+  eq(stats.peakToday.hourLabel, '19.00–20.00 WIB', 'jam puncak harian WIB');
+  eq(stats.capacity.status, 'warning', 'kapasitas 80 persen kuning');
+  stats = store.record({ at: t0 + 12 * 60_000, sources: [{ key: '1|ether1', rxBytes: 900_000_000, txBytes: 400_000_000 }, { key: '2|ether1', rxBytes: 500_000_000, txBytes: 250_000_000 }], rxBps: 96_000_000, txBps: 10_000_000, rateKnown: true, capacity: { rxMbps: 100, txMbps: 100 } });
+  eq(stats.month.totalBytes, 1_500_000_000, 'celah lebih 10 menit tidak dikarang jadi total');
+  ok(stats.month.gapSeconds > 0, 'celah pencatatan dicatat');
+  eq(stats.capacity.status, 'critical', 'kapasitas 96 persen merah');
+  const reopened = createTrafficStatsStore({ filePath: statsFile });
+  eq(reopened.summary(t0 + 12 * 60_000).month.totalBytes, 1_500_000_000,
+    'statistik persisten sesudah store dibuka ulang');
+  try { fs.unlinkSync(statsFile); } catch (_) {}
+
   // ─── View + route (statis) ───────────────────────────────────────────────
   const view = fs.readFileSync(path.join(root, 'views/admin/mikrotik_display.ejs'), 'utf8');
   const adminPortal = fs.readFileSync(path.join(root, 'routes/adminPortal.js'), 'utf8');
@@ -403,6 +481,17 @@ async function main() {
     'label ACS jujur di view');
   ok(!view.includes('>Fiber OK<') && !view.includes('100% Active'),
     'placeholder sehat palsu dihapus');
+  ok(view.includes('hardware-pppoe') || view.includes("key: 'pppoe'"), 'panel hardware PPPoE ada');
+  ok(view.includes('hardware-voucher') || view.includes("key: 'voucher'"), 'panel hardware Voucher ada');
+  ok(view.includes('renderHardwarePanel') && view.includes('data.hardware'),
+    'view merender hardware dua MikroTik dari payload terpisah');
+  ok(view.includes('Hardware 2 MikroTik'), 'KPI hardware menyebut dua MikroTik');
+  ok(view.includes('ont-worst-rx-list') && view.includes('RX Terburuk (≤ -27 dBm)'),
+    'panel RX terburuk merah ada');
+  ok(view.includes('ont-longest-offline-list') && view.includes('Offline Terlama'),
+    'panel offline terlama ada');
+  ok(view.includes('RX TERBURUK') && view.includes('OFFLINE TERLAMA'),
+    'ticker peringatan merah RX dan offline ada');
   ok(view.includes('nocApiUrl'), 'view memakai endpoint data sesuai route');
   ok(adminPortal.includes("router.get('/mikrotik/display', requireAdminSession"),
     'display admin wajib sesi');
