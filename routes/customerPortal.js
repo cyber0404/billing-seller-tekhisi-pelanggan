@@ -1249,6 +1249,51 @@ router.get('/voucher/status/:orderId', async (req, res) => {
 });
 
 
+// Lupa kode voucher: kirim ulang HANYA ke WhatsApp pembeli yang tercatat.
+// Kode tidak pernah ditampilkan di web dari nomor saja (siapa pun bisa
+// mengetik nomor orang lain), dan jawabannya selalu generik agar tidak
+// membocorkan ada/tidaknya pesanan untuk nomor tersebut.
+const _voucherForgotCooldown = new Map();
+router.post('/voucher/forgot', publicRateLimiter, async (req, res) => {
+  const generic = 'Jika nomor tersebut memiliki voucher yang sudah dibayar, kode voucher akan dikirim ulang ke WhatsApp nomor itu. Periksa WhatsApp Anda beberapa saat lagi.';
+  const buyerPhone = normalizeBuyerPhone(req.body.buyer_phone);
+  if (!buyerPhone || !/^62\d{8,13}$/.test(buyerPhone)) {
+    return res.redirect('/customer/voucher?err=' + encodeURIComponent('Nomor WhatsApp tidak valid'));
+  }
+  try {
+    const now = Date.now();
+    const last = _voucherForgotCooldown.get(buyerPhone) || 0;
+    if (now - last >= 5 * 60 * 1000) {
+      _voucherForgotCooldown.set(buyerPhone, now);
+      if (_voucherForgotCooldown.size > 5000) _voucherForgotCooldown.clear();
+      const settings = getSettingsWithCache();
+      const waOn = settings.whatsapp_enabled !== false && settings.whatsapp_enabled !== 'false' && settings.whatsapp_enabled !== 0;
+      const order = db.prepare(`
+        SELECT * FROM public_voucher_orders
+        WHERE buyer_phone = ? AND status = 'fulfilled' AND voucher_code IS NOT NULL AND voucher_code != ''
+          AND created_at >= datetime('now', 'localtime', '-30 days')
+        ORDER BY id DESC LIMIT 1
+      `).get(buyerPhone);
+      if (order && waOn) {
+        const msg =
+          `🎫 *KIRIM ULANG VOUCHER HOTSPOT*\n\n` +
+          `📦 Paket: *${order.profile_name}* (${order.validity || '-'})\n\n` +
+          `👤 User: *${order.voucher_code}*\n` +
+          `🔑 Pass: *${order.voucher_password || order.voucher_code}*\n\n` +
+          `Terima kasih telah menggunakan layanan kami.`;
+        await whatsappService.sendWhatsAppMessage(buyerPhone, msg);
+        try {
+          db.prepare(`UPDATE public_voucher_orders SET wa_sent = 1, wa_sent_at = (NOW_LOCAL()), wa_error = '', updated_at = (NOW_LOCAL()) WHERE id = ?`).run(order.id);
+        } catch (_) {}
+      }
+    }
+  } catch (e) {
+    // Tetap generik ke publik; detail hanya di log server.
+    logger.warn('[VoucherForgot] gagal kirim ulang: ' + (e && e.message ? e.message : e));
+  }
+  return res.redirect('/customer/voucher?info=' + encodeURIComponent(generic));
+});
+
 router.post('/public/voucher/create-payment', publicRateLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
 

@@ -99,11 +99,20 @@ router.get('/expenses', requireSidebarMenuAccess('expenses'), (req, res) => {
   `).all();
   
   const categories = db.prepare('SELECT * FROM expense_categories ORDER BY name ASC').all();
-  
+  // Total dari SQL penuh — daftar tampil dibatasi 500, total tidak boleh ikut terpotong.
+  const totals = db.prepare(`
+    SELECT COALESCE(SUM(amount),0) AS total_all,
+           COALESCE(SUM(CASE WHEN strftime('%Y-%m', date) = strftime('%Y-%m', NOW_LOCAL()) THEN amount ELSE 0 END),0) AS total_month,
+           COUNT(*) AS total_count
+    FROM expenses`).get();
+
   res.render('admin/finance/expenses', {
     activePage: 'expenses',
     expenses,
     categories,
+    totalAll: Number(totals?.total_all || 0),
+    totalThisMonth: Number(totals?.total_month || 0),
+    totalCount: Number(totals?.total_count || 0),
     msg: flashMsg(req)
   });
 });
@@ -111,7 +120,11 @@ router.get('/expenses', requireSidebarMenuAccess('expenses'), (req, res) => {
 router.post('/expenses', requireSidebarMenuAccess('expenses'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { date, category, amount, description, payment_method, receipt_number, vendor } = req.body;
-    const cleanAmount = String(amount).replace(/[^0-9]/g, ''); // bersihkan format rupiah
+    const cleanAmount = String(amount ?? '').replace(/[^0-9]/g, ''); // bersihkan format rupiah
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new Error('Tanggal pengeluaran tidak valid');
+    if (!String(category || '').trim()) throw new Error('Kategori wajib dipilih');
+    if (!cleanAmount || Number(cleanAmount) <= 0) throw new Error('Nominal pengeluaran harus lebih dari 0');
+    if (!String(description || '').trim()) throw new Error('Deskripsi wajib diisi');
     const recorded_by_name = req.session.cashierName ? `Kasir ${req.session.cashierName}` : 'Admin';
     
     db.prepare(`

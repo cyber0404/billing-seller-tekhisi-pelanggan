@@ -329,6 +329,47 @@ function restrictToAdmin(req, res, next) {
 
 function company() { return getSetting('company_header', 'ISP Admin'); }
 
+// Secret tidak pernah ditanam di HTML (termasuk type=password: nilainya tetap
+// terbaca di view-source). Form secret dikirim kosong = nilai tersimpan tetap;
+// isi "__HAPUS__" untuk benar-benar mengosongkan secret.
+const SECRET_SETTING_KEYS = [
+  'telegram_bot_token', 'gemini_api_key', 'openai_api_key', 'deepseek_api_key',
+  'groq_api_key', 'openrouter_api_key', 'custom_ai_api_key', 'genieacs_password',
+  'mikrotik_password', 'digiflazz_api_key', 'digiflazz_webhook_secret',
+  'admin_password', 'admin_api_key', 'tripay_api_key', 'tripay_private_key',
+  'midtrans_server_key', 'xendit_api_key', 'xendit_callback_token',
+  'duitku_api_key', 'session_secret', 'webhook_secret', 'voice_api_token',
+  'fonnte_token', 'meta_access_token', 'meta_verify_token', 'radius_secret',
+  'olt_password'
+];
+function settingsForRender(settings) {
+  const safe = { ...(settings || {}) };
+  for (const key of SECRET_SETTING_KEYS) delete safe[key];
+  for (const key of Object.keys(safe)) {
+    if (/(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token)$/i.test(key)) delete safe[key];
+  }
+  return safe;
+}
+function stripEmptySecrets(obj, keys) {
+  for (const key of keys) {
+    if (!(key in obj)) continue;
+    const value = typeof obj[key] === 'string' ? obj[key].trim() : obj[key];
+    if (value === '__HAPUS__') obj[key] = '';
+    else if (!value) delete obj[key];
+    else obj[key] = value;
+  }
+  return obj;
+}
+function withoutPassword(rows) {
+  return (rows || []).map((row) => {
+    const safe = { ...row };
+    delete safe.password;
+    delete safe.pppoe_password;
+    delete safe.hotspot_password;
+    return safe;
+  });
+}
+
 function flashMsg(req) {
   const m = req.session._msg;
   delete req.session._msg;
@@ -693,7 +734,7 @@ router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, requireSid
 
 // ─── ODP & MAP MANAGEMENT ───────────────────────────────────────────────────
 router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, res) => {
-  const customers = customerSvc.getAllCustomers();
+  const customers = withoutPassword(customerSvc.getAllCustomers());
   const odps = odpSvc.getAllOdps();
   
   res.render('admin/map', { 
@@ -703,7 +744,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, r
     customers, 
     odps,
     msg: flashMsg(req),
-    settings: getSettings()
+    settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
   });
 });
 
@@ -918,7 +959,7 @@ router.post('/odps/:id/delete', requireAdminSession, restrictToAdmin, (req, res)
 
 // --- TECHNICIAN MANAGEMENT ---
 router.get('/technicians', requireAdminSession, requireSidebarMenuAccess('technicians'), restrictToAdmin, (req, res) => {
-  const technicians = adminSvc.getAllTechnicians();
+  const technicians = withoutPassword(adminSvc.getAllTechnicians());
   const masterAreas = areaSvc.getAllAreas();
   res.render('admin/technicians', { title: 'Manajemen Teknisi', company: company(), activePage: 'technicians', technicians, masterAreas, msg: flashMsg(req) });
 });
@@ -951,7 +992,7 @@ router.post('/technicians/:id/delete', requireAdminSession, restrictToAdmin, (re
 
 // --- CASHIER MANAGEMENT ---
 router.get('/cashiers', requireAdminSession, requireSidebarMenuAccess('cashiers'), restrictToAdmin, (req, res) => {
-  const cashiers = adminSvc.getAllCashiers();
+  const cashiers = withoutPassword(adminSvc.getAllCashiers());
   res.render('admin/cashiers', { title: 'Manajemen Kasir', company: company(), activePage: 'cashiers', cashiers, msg: flashMsg(req) });
 });
 
@@ -983,7 +1024,7 @@ router.post('/cashiers/:id/delete', requireAdminSession, restrictToAdmin, (req, 
 
 // --- COLLECTOR MANAGEMENT ---
 router.get('/collectors', requireAdminSession, requireSidebarMenuAccess('collectors'), restrictToAdmin, (req, res) => {
-  const collectors = adminSvc.getAllCollectors();
+  const collectors = withoutPassword(adminSvc.getAllCollectors());
   const masterAreas = areaSvc.getAllAreas();
   res.render('admin/collectors', { title: 'Manajemen Kolektor', company: company(), activePage: 'collectors', collectors, masterAreas, msg: flashMsg(req) });
 });
@@ -1409,11 +1450,11 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     WHERE ${topupWhere.join(' AND ')}
   `).get(...topupParams);
 
-  const safeCashiers = isAdmin
+  const safeCashiers = withoutPassword(isAdmin
     ? allCashiers
     : selectedCashier
       ? [selectedCashier]
-      : [];
+      : []);
 
   res.render('admin/cashier_reports', {
     title: 'Laporan Kasir',
@@ -1437,7 +1478,7 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
 // --- AGENT MANAGEMENT ---
 router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (req, res) => {
-  const agents = agentSvc.getAllAgents();
+  const agents = withoutPassword(agentSvc.getAllAgents());
   const routers = mikrotikService.getAllRouters();
   res.render('admin/agents', {
     title: 'Manajemen Agent',
@@ -1493,7 +1534,7 @@ router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ exten
 });
 
 router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, (req, res) => {
-  const agents = agentSvc.getAllAgents();
+  const agents = withoutPassword(agentSvc.getAllAgents());
   const agentId = req.query.agentId ? Number(req.query.agentId) : null;
   const txs = agentSvc.listAgentTransactions({ agentId, limit: 500 });
   res.render('admin/agent_reports', {
@@ -1762,13 +1803,13 @@ router.get('/customers/:id/sticker-onu', requireAdminSession, async (req, res) =
 router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customers'), async (req, res) => {
   const { search = '', status: filterStatus = '', area: filterArea = '' } = req.query;
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
-  const customers = customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea);
+  const customers = withoutPassword(customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea));
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages(selectedRouterId);
   const routers = mikrotikService.getAllRouters();
   const olts = oltSvc.getAllOlts();
   const odps = odpSvc.getAllOdps();
-  const collectors = adminSvc.getAllCollectors();
+  const collectors = withoutPassword(adminSvc.getAllCollectors());
   const areas = customerSvc.getAllCustomerAreas();
   const masterAreas = areaSvc.getAllAreas();
 
@@ -1782,7 +1823,7 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
   res.render('admin/customers', {
     title: 'Data Pelanggan', company: company(), activePage: 'customers',
     customers, stats, packages, routers, olts, odps, collectors, areas, masterAreas, activeSessionsMap, search, filterStatus, filterArea, selectedRouterId, msg: flashMsg(req),
-    settings: getSettings()
+    settings: { radius_enabled: getSetting('radius_enabled', '0') }
   });
 });
 
@@ -1905,6 +1946,22 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       
       // Set effective router ID
       req.body.router_id = effectiveRouterId;
+    }
+
+    // Password tidak ditanam di halaman edit: kosong = tetap pakai tersimpan.
+    // Hotspot: username berubah + password kosong = sama dengan username baru
+    // (perilaku lama), username sama + kosong = password lama dipertahankan.
+    {
+      const oldCustForSecret = customerSvc.getCustomerById(customerId);
+      if (connectionType === 'pppoe' && !String(req.body.pppoe_password || '').trim()) {
+        req.body.pppoe_password = oldCustForSecret ? (oldCustForSecret.pppoe_password || '') : '';
+      }
+      if (connectionType === 'hotspot' && !String(req.body.hotspot_password || '').trim()) {
+        const oldHotspotUsername = oldCustForSecret ? String(oldCustForSecret.hotspot_username || '').trim() : '';
+        req.body.hotspot_password = (oldHotspotUsername && oldHotspotUsername === String(req.body.hotspot_username || '').trim())
+          ? (oldCustForSecret.hotspot_password || oldHotspotUsername)
+          : String(req.body.hotspot_username || '').trim();
+      }
     }
 
     const radiusEnabled = getSetting('radius_enabled', '0') === '1';
@@ -2089,8 +2146,8 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
       const existing = db.prepare('SELECT id, name FROM customers WHERE router_id IS ? AND hotspot_username = ? AND id != ? LIMIT 1').get(effectiveRouterId, username, customerId);
       if (existing) throw new Error(`Hotspot Username sudah dipakai pelanggan lain: ${existing.name}`);
 
-      const password = String(req.body.hotspot_password || '').trim() || username;
-      req.body.hotspot_password = password;
+      const password = String(req.body.hotspot_password || '').trim();
+      req.body.hotspot_password = password; // kosong diputuskan di bawah (tetap / = username baru)
 
       let profile = String(req.body.hotspot_profile || '').trim();
       if (!profile && req.body.package_id) {
@@ -2840,8 +2897,15 @@ router.post('/api/vouchers/orders/:id/resend-wa', requireAdminSession, async (re
 // ─── BILLING ───────────────────────────────────────────────────────────────
 router.get('/billing', requireAdminSession, requireSidebarMenuAccess('billing'), (req, res) => {
   const timeInfo = getCurrentTimeInfo();
-  const { month: filterMonth, year: filterYear = timeInfo.year, status: filterStatus = 'all', search = '' } = req.query;
-  const summary = billingSvc.getInvoiceSummary(filterMonth || timeInfo.month, filterYear);
+  // Validasi filter: bulan/tahun/status tak valid tidak boleh menghasilkan
+  // label "undefined" atau ringkasan yang beda dari daftar.
+  const _m = parseInt(req.query.month, 10);
+  const filterMonth = (_m >= 1 && _m <= 12) ? _m : '';
+  const _y = parseInt(req.query.year, 10);
+  const filterYear = (_y >= 2000 && _y <= timeInfo.year + 2) ? _y : timeInfo.year;
+  const filterStatus = ['all', 'paid', 'unpaid'].includes(String(req.query.status || 'all')) ? String(req.query.status || 'all') : 'all';
+  const search = String(req.query.search || '').slice(0, 100);
+  const summary = billingSvc.getInvoiceSummary(filterMonth || null, filterYear);
   const invoices = billingSvc.getAllInvoices({ month: filterMonth, year: filterYear, status: filterStatus, search });
   res.render('admin/billing', {
     title: 'Tagihan', company: company(), activePage: 'billing',
@@ -3636,8 +3700,10 @@ router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
 // ─── REPORTS ───────────────────────────────────────────────────────────────
 router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'), (req, res) => {
   const now = new Date();
-  const filterYear = parseInt(req.query.year) || now.getFullYear();
-  const filterMonth = parseInt(req.query.month) || (filterYear === now.getFullYear() ? (now.getMonth() + 1) : 1);
+  const _ry = parseInt(req.query.year, 10);
+  const filterYear = (_ry >= 2000 && _ry <= now.getFullYear() + 2) ? _ry : now.getFullYear();
+  const _rm = parseInt(req.query.month, 10);
+  const filterMonth = (_rm >= 1 && _rm <= 12) ? _rm : (filterYear === now.getFullYear() ? (now.getMonth() + 1) : 1);
   const recentPayments = billingSvc.getRecentPayments(10);
   const topUnpaid = billingSvc.getTopUnpaid(5);
   const activeCustomers = customerSvc.getCustomerStats().active;
@@ -3663,7 +3729,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
         COUNT(*) as total_invoices,
         SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue
+        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
     `).get(filterYear, m);
@@ -3751,6 +3818,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
       paid_count: invPeriod?.paid_count || 0,
       unpaid_count: invPeriod?.unpaid_count || 0,
       revenue: invPeriod?.invoice_revenue || 0,
+      total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       expense: mExpense,
       net_profit: mNetProfit
@@ -3775,7 +3843,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   const pendingAmountRow = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
   const pendingAmount = Number(pendingAmountRow?.t || 0);
 
-  const expensesByCategory = db.prepare("SELECT category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY category").all(yStr);
+  const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
     expensesByCategory.push({ category: 'Modal PPOB (Digiflazz)', total: digiflazzCostYear });
@@ -3820,7 +3888,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
         COUNT(*) as total_invoices,
         SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue
+        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
     `).get(filterYear, m);
@@ -3895,6 +3964,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
       paid_count: invPeriod?.paid_count || 0,
       unpaid_count: invPeriod?.unpaid_count || 0,
       revenue: invPeriod?.invoice_revenue || 0,
+      total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       expense: mExpense,
       net_profit: mNetProfit
@@ -3903,10 +3973,11 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
 
   const netProfitYear = cashInYear - expensesYear;
 
-  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid' AND period_year = ?").get(filterYear);
+  // Piutang = semua periode, sama persis dengan kartu di layar laporan.
+  const pendingAmountRow = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
   const pendingAmount = Number(pendingAmountRow?.t || 0);
 
-  const expensesByCategory = db.prepare("SELECT category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY category").all(yStr);
+  const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
     expensesByCategory.push({ category: 'Modal PPOB (Digiflazz)', total: digiflazzCostYear });
@@ -3938,23 +4009,39 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE strftime('%Y', date) = ? ORDER BY date ASC").all(yStr);
   const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ? ORDER BY date ASC").all(yStr);
 
-  let csvContent = `Laporan Keuangan ${company()} - Tahun ${filterYear}\n\n`;
+  // Sel CSV aman: kutip di-escape, awalan = + - @ dinetralkan (formula injection).
+  const csvCell = (v) => {
+    let t = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return '"' + t.replace(/"/g, '""') + '"';
+  };
+  let csvContent = `Laporan Keuangan ${company()} - Tahun ${filterYear}\n`;
+  csvContent += 'Catatan: berkas ini berisi rincian pengeluaran, kas masuk manual, dan voucher. Ringkasan kas masuk/laba ada di halaman Laporan.\n\n';
   
   csvContent += "=== DATA PENGELUARAN ===\nTanggal,Kategori,Nominal,Deskripsi\n";
+  let csvExpTotal = 0;
   expenses.forEach(e => {
-    csvContent += `${e.date},"${e.category}",${e.amount},"${(e.description||'').replace(/"/g, '""')}"\n`;
+    csvExpTotal += Number(e.amount) || 0;
+    csvContent += `${csvCell(e.date)},${csvCell(e.category || 'Tanpa Kategori')},${Number(e.amount) || 0},${csvCell(e.description || '')}\n`;
   });
+  csvContent += `,TOTAL PENGELUARAN,${csvExpTotal},\n`;
 
   csvContent += "\n=== DATA KAS MASUK TAMBAHAN ===\nTanggal,Sumber/Kategori,Nominal,Deskripsi\n";
+  let csvCashTotal = 0;
   cashIn.forEach(c => {
-    csvContent += `${c.date},"${c.category}",${c.amount},"${(c.description||'').replace(/"/g, '""')}"\n`;
+    csvCashTotal += Number(c.amount) || 0;
+    csvContent += `${csvCell(c.date)},${csvCell(c.category || 'Tanpa Kategori')},${Number(c.amount) || 0},${csvCell(c.description || '')}\n`;
   });
+  csvContent += `,TOTAL KAS MASUK MANUAL,${csvCashTotal},\n`;
 
   if (voucherOrders.length > 0) {
     csvContent += "\n=== DATA PENJUALAN VOUCHER HOTSPOT ===\nTanggal,Paket,Nominal,No HP\n";
+    let csvVchTotal = 0;
     voucherOrders.forEach(v => {
-      csvContent += `${v.date},"${v.plan_name}",${v.price},"${v.buyer_phone || ''}"\n`;
+      csvVchTotal += Number(v.price) || 0;
+      csvContent += `${csvCell(v.date)},${csvCell(v.plan_name || '-')},${Number(v.price) || 0},${csvCell(v.buyer_phone || '')}\n`;
     });
+    csvContent += `,TOTAL VOUCHER,${csvVchTotal},\n`;
   }
 
   res.setHeader('Content-Type', 'text/csv');
@@ -4026,8 +4113,8 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
   res.redirect('/admin/sidebar-settings');
 });
 
-router.get('/settings', requireAdminSession, requireSidebarMenuAccess('settings'), (req, res) => {
-  const settings = getSettings();
+router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
+  const settings = settingsForRender(getSettings());
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -4041,8 +4128,8 @@ router.get('/settings', requireAdminSession, requireSidebarMenuAccess('settings'
   });
 });
 
-router.get('/ewallet-logs', requireAdminSession, requireSidebarMenuAccess('ewallet_logs'), (req, res) => {
-  const settings = getSettings();
+router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('ewallet_logs'), (req, res) => {
+  const settings = settingsForRender(getSettings());
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -4134,7 +4221,7 @@ router.post('/settings/logo-upload', requireAdminSession, restrictToAdmin, qrisU
 });
 
 router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflazz'), restrictToAdmin, async (req, res) => {
-  const settings = getSettings();
+  const settings = settingsForRender(getSettings());
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -4156,8 +4243,8 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
   const where = [];
   const params = [];
   if (q) {
-    where.push('(sku LIKE ? OR product_name LIKE ? OR brand LIKE ? OR category LIKE ?)');
-    const like = `%${q}%`;
+    where.push("(sku LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
+    const like = `%${q.replace(/[\\%_]/g, (ch) => '\\' + ch)}%`;
     params.push(like, like, like, like);
   }
   if (category) {
@@ -4169,8 +4256,11 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const products = db.prepare(`SELECT * FROM digiflazz_products ${whereSql} ORDER BY category, brand, price_sell LIMIT 300`).all(...params);
+  const filteredCount = Number(db.prepare(`SELECT COUNT(1) AS c FROM digiflazz_products ${whereSql}`).get(...params)?.c || 0);
   const categories = db.prepare("SELECT category FROM digiflazz_products WHERE category IS NOT NULL AND TRIM(category)<>'' GROUP BY category ORDER BY category").all().map(r => r.category);
-  const stats = db.prepare('SELECT COUNT(1) AS total, SUM(CASE WHEN status=1 THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN status=0 THEN 1 ELSE 0 END) AS inactive FROM digiflazz_products').get();
+  // Nonaktif = semua yang bukan aktif (termasuk status kosong/lain),
+  // supaya Total = Aktif + Nonaktif selalu klop.
+  const stats = db.prepare('SELECT COUNT(1) AS total, SUM(CASE WHEN status=1 THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN COALESCE(status,0)<>1 THEN 1 ELSE 0 END) AS inactive FROM digiflazz_products').get();
   const lastSync = db.prepare('SELECT * FROM digiflazz_sync_logs ORDER BY id DESC LIMIT 1').get();
   const webhookLogs = db.prepare(
     `
@@ -4204,6 +4294,7 @@ router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflaz
     category,
     status,
     products,
+    filteredCount,
     categories,
     stats,
     lastSync,
@@ -4428,7 +4519,7 @@ router.post('/api/telegram/sync', requireAdminSession, async (req, res) => {
 
 router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const newSettings = { ...req.body };
+    const newSettings = stripEmptySecrets({ ...req.body }, SECRET_SETTING_KEYS);
     if (newSettings.whatsapp_enabled === 'true') newSettings.whatsapp_enabled = true;
     else if (newSettings.whatsapp_enabled === 'false') newSettings.whatsapp_enabled = false;
 
@@ -5485,7 +5576,25 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
   });
 });
 
-router.get('/mikrotik/display', (req, res) => {
+// NOC display admin: wajib sesi admin/kasir dan gerbang premium yang sama
+// dengan /noc publik, supaya URL admin tidak melewati kunci aktivasi.
+function nocPremiumLocked() {
+  try { return !sidebarMenuSvc.isMenuStateVisible('noc_wallboard'); } catch (_) { return true; }
+}
+function rejectLockedNocAdmin(req, res) {
+  if (!nocPremiumLocked()) return false;
+  const info = sidebarMenuSvc.getPremiumLockInfo();
+  const message = `Menu premium "NOC Wallboard" terkunci. Aktivasi lifetime Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} dengan ID instalasi ${info.installId}. Kode sekali pakai khusus device ini.`;
+  if (String(req.path || '').includes('/api/')) {
+    res.status(403).json({ ok: false, success: false, locked: true, error: message });
+  } else {
+    res.status(403).send(message);
+  }
+  return true;
+}
+
+router.get('/mikrotik/display', requireAdminSession, (req, res) => {
+  if (rejectLockedNocAdmin(req, res)) return;
   const nocService = require('../services/nocService');
   // Sama seperti /noc: wallboard harus tetap 200 walau MikroTik/DB belum siap.
   let allRouters = [{ id: 'settings_json', name: 'MikroTik Utama' }];
@@ -5509,6 +5618,7 @@ router.get('/mikrotik/display', (req, res) => {
     msg: flashMsg(req),
     settings,
     isPublicNoc: false,
+    nocApiUrl: '/admin/api/mikrotik/monitoring-display-data',
     lang: req.session?.lang || 'id'
   });
 });
@@ -5518,7 +5628,7 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
-    routers, selectedRouterId, msg: flashMsg(req), settings: getSettings()
+    routers, selectedRouterId, msg: flashMsg(req), settings: settingsForRender(getSettings())
   });
 });
 
@@ -6127,7 +6237,9 @@ router.post('/api/mikrotik/hotspot-users/:id/delete', requireAdmin, async (req, 
   try { await mikrotikService.deleteHotspotUser(req.params.id, req.query.routerId); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.get('/api/mikrotik/monitoring-display-data', async (req, res) => {
+router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, res) => {
+  if (rejectLockedNocAdmin(req, res)) return;
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const routerId = req.query.routerId || 'settings_json';
   try {
     const nocService = require('../services/nocService');
@@ -6143,16 +6255,19 @@ router.get('/api/mikrotik/monitoring-display-data', async (req, res) => {
       offline: true,
       warning: `MikroTik belum terhubung: ${e.message}`,
       timestamp: Date.now(),
-      router: { id: routerId, boardName: 'MikroTik', version: '-', cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
-      traffic: { wanInterface: '-', wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, history: [] },
+      router: { id: routerId, boardName: 'MikroTik', version: '-', connected: false, resourceAvailable: false, cpuLoad: 0, memoryPercent: 0, hddPercent: 0, uptime: '-', voltage: null, temperature: null },
+      traffic: { wanInterface: null, wanRxBps: 0, wanTxBps: 0, wanRxMbps: 0, wanTxMbps: 0, totalRxBps: 0, totalTxBps: 0, totalRxMbps: 0, totalTxMbps: 0, wan: null, pppoe: null, hotspot: null, voucher: null, total: null, history: [] },
       interfaces: [],
+      interfacesRouter: { id: routerId, name: null, role: null },
+      pppoeInterfaces: [],
+      voucherInterfaces: [],
       clients: {
-        pppoe: { active: 0, offline: 0, disabled: 0, total: 0, activePercent: 0 },
-        hotspot: { active: 0, total: 0 },
-        billing: { total: 0, active: 0, suspended: 0 }
+        pppoe: { configured: false, connected: false, available: false, active: null, offline: null, disabled: null, total: null, activePercent: null },
+        hotspot: { configured: false, connected: false, available: false, active: null, activeSessions: null, activeUsers: null, total: null, activePercent: null },
+        billing: { total: 0, active: 0, suspended: 0, available: false }
       },
-      acs: { total: 0, online: 0, critical: 0, servers: [] },
-      security: { blockedCount: 0 }
+      acs: { total: 0, online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: false, servers: [] },
+      security: { blockedCount: 0, available: false }
     });
   }
 });
@@ -6347,12 +6462,9 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
   const metaSettings = {
     meta_phone_number_id: getSetting('meta_phone_number_id', ''),
     meta_waba_id: getSetting('meta_waba_id', ''),
-    meta_access_token: getSetting('meta_access_token', ''),
-    meta_verify_token: getSetting('meta_verify_token', 'antigravity_meta_wa_secret'),
     meta_business_phone: getSetting('meta_business_phone', '')
   };
   const fonnteSettings = {
-    fonnte_token: getSetting('fonnte_token', ''),
     fonnte_api_url: getSetting('fonnte_api_url', 'https://api.fonnte.com/send'),
     fonnte_country_code: getSetting('fonnte_country_code', '62')
   };
@@ -6368,11 +6480,12 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     metaSettings,
     fonnteSettings,
     whatsappAiMode,
+    isAdmin: !!req.session?.isAdmin,
     host: req.get('host') || 'localhost:3001'
   });
 });
 
-router.post('/whatsapp/gateway-settings', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const {
       wa_gateway_type,
@@ -6386,7 +6499,7 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, express.urlencode
       fonnte_country_code
     } = req.body;
 
-    saveSettings({
+    saveSettings(stripEmptySecrets({
       wa_gateway_type: wa_gateway_type || 'baileys',
       meta_phone_number_id: String(meta_phone_number_id || '').trim(),
       meta_waba_id: String(meta_waba_id || '').trim(),
@@ -6396,7 +6509,7 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, express.urlencode
       fonnte_token: String(fonnte_token || '').trim(),
       fonnte_api_url: String(fonnte_api_url || 'https://api.fonnte.com/send').trim(),
       fonnte_country_code: String(fonnte_country_code || '62').trim()
-    });
+    }, ['meta_access_token', 'meta_verify_token', 'fonnte_token']));
 
     if ((wa_gateway_type || 'baileys') === 'baileys') {
       import('../services/whatsappBot.mjs').then(m => m.startWhatsAppBot()).catch(e => {
@@ -6411,7 +6524,7 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, express.urlencode
   res.redirect('/admin/whatsapp');
 });
 
-router.post('/whatsapp/ai-settings', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/ai-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { whatsapp_ai_enabled } = req.body;
     let mode = 'admin_only';
@@ -6433,7 +6546,7 @@ router.post('/whatsapp/ai-settings', requireAdminSession, express.urlencoded({ e
   res.redirect('/admin/whatsapp');
 });
 
-router.post('/whatsapp/test-fonnte', requireAdminSession, express.json(), async (req, res) => {
+router.post('/whatsapp/test-fonnte', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.json(), async (req, res) => {
   try {
     const { phone, message } = req.body;
     if (!phone) return res.status(400).json({ success: false, error: 'Nomor HP tujuan wajib diisi.' });
@@ -6482,9 +6595,16 @@ router.get('/api/whatsapp/messages', requireAdminSession, requireSidebarMenuAcce
 router.post('/api/whatsapp/send-direct', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), express.json(), async (req, res) => {
   try {
     const { phone, message } = req.body;
-    if (!phone || !message) return res.status(400).json({ success: false, error: 'Nomor dan pesan tidak boleh kosong' });
+    const digits = String(phone || '').replace(/\D/g, '');
+    const normalizedPhone = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+    if (!/^62\d{8,13}$/.test(normalizedPhone) || !String(message || '').trim()) {
+      return res.status(400).json({ success: false, error: 'Nomor WhatsApp atau pesan tidak valid' });
+    }
+    if (String(message).length > 4000) {
+      return res.status(400).json({ success: false, error: 'Pesan terlalu panjang (maksimal 4000 karakter)' });
+    }
 
-    await waSvc.sendWhatsAppMessage(phone, message);
+    await waSvc.sendWhatsAppMessage(normalizedPhone, String(message).trim());
     res.json({ success: true, message: 'Pesan WhatsApp terkirim' });
   } catch (e) {
     const errorText = e?.message || (typeof e === 'string' ? e : JSON.stringify(e));
@@ -6875,7 +6995,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
   res.redirect('/admin/whatsapp/broadcast');
 });
 
-router.post('/whatsapp/auto-billing', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const enabled = req.body && req.body.enabled ? true : false;
     const billingEnabled = req.body && req.body.billing_enabled ? true : false;
@@ -6926,7 +7046,7 @@ router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
     }
   });
 
-router.post('/whatsapp/test-notification', requireAdminSession, async (req, res) => {
+router.post('/whatsapp/test-notification', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
   try {
     const waSvc = require('../services/whatsappService');
     const adminNumbers = getSetting('whatsapp_admin_numbers', []);
@@ -6957,7 +7077,7 @@ router.post('/whatsapp/test-notification', requireAdminSession, async (req, res)
   res.redirect('/admin/whatsapp');
 });
 
-router.post('/whatsapp/reset', requireAdminSession, (req, res) => {
+router.post('/whatsapp/reset', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), (req, res) => {
   try {
     const authFolder = getSetting('whatsapp_auth_folder', 'auth_info_baileys');
     const folderPath = path.resolve(__dirname, '..', authFolder);
@@ -6983,7 +7103,7 @@ router.post('/whatsapp/reset', requireAdminSession, (req, res) => {
   }
 });
 
-router.post('/whatsapp/repair-keys', requireAdminSession, async (req, res) => {
+router.post('/whatsapp/repair-keys', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
   try {
     const { cleanStaleSessionKeys, restartWhatsAppBot } = await import('../services/whatsappBot.mjs');
     const cleaned = cleanStaleSessionKeys();
@@ -7004,7 +7124,11 @@ router.post('/whatsapp/repair-keys', requireAdminSession, async (req, res) => {
 router.get('/routers', requireAdminSession, requireSidebarMenuAccess('routers'), (req, res) => {
   res.render('admin/routers', {
     title: 'Manajemen Router', company: company(), activePage: 'routers',
-    routers: mikrotikService.getAllRouters(), msg: flashMsg(req)
+    // Password router TIDAK pernah dikirim ke HTML (form edit kosong = tetap).
+    routers: mikrotikService.getAllRouters().map((r) => ({
+      id: r.id, name: r.name, host: r.host, port: r.port, user: r.user,
+      description: r.description || '', is_active: r.is_active,
+    })), msg: flashMsg(req)
   });
 });
 
@@ -7025,7 +7149,7 @@ router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo
     });
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
-    res.redirect('/admin/settings');
+    res.redirect('/admin');
   }
 });
 
@@ -7039,10 +7163,31 @@ router.get('/api/promo-slides/:id', requireAdminSession, requireSidebarMenuAcces
   }
 });
 
+function validatePromoInput(body) {
+  const title = String(body.title || '').trim();
+  if (!title) throw new Error('Judul promo wajib diisi');
+  const url = String(body.url || '').trim();
+  if (url && !/^https?:\/\//i.test(url) && !url.startsWith('/')) {
+    throw new Error('Link promo harus diawali http://, https://, atau /');
+  }
+  const sd = String(body.start_date || ''), ed = String(body.end_date || '');
+  const okDate = (v) => !v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00').getTime()));
+  if (!okDate(sd) || !okDate(ed)) throw new Error('Tanggal promo tidak valid');
+  if (sd && ed && sd > ed) throw new Error('Tanggal mulai tidak boleh sesudah tanggal akhir');
+  return { title, url, start_date: sd || null, end_date: ed || null };
+}
+function promoImageFilePath(imagePath) {
+  // Hanya file di folder promo yang boleh dihapus dari disk.
+  const base = path.resolve(__dirname, '..', 'public', 'uploads', 'promo_slides');
+  const full = path.resolve(__dirname, '..', 'public', String(imagePath || ''));
+  return full.startsWith(base + path.sep) ? full : null;
+}
+
 router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
   try {
-    const { title, description, url, open_in_new_tab, sort_order, start_date, end_date, is_active } = req.body;
-    
+    const { description, open_in_new_tab, sort_order, is_active } = req.body;
+    const { title, url, start_date, end_date } = validatePromoInput(req.body);
+
     if (!req.file) throw new Error('Gambar harus diupload');
     
     const imagePath = `/uploads/promo_slides/${req.file.filename}`;
@@ -7051,14 +7196,14 @@ router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('prom
       INSERT INTO promo_slides (title, description, image_path, url, open_in_new_tab, sort_order, start_date, end_date, is_active)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      String(title || '').trim(),
+      title,
       String(description || '').trim(),
       imagePath,
-      String(url || '').trim(),
+      url,
       open_in_new_tab === 'on' ? 1 : 0,
       Number(sort_order) || 0,
-      start_date || null,
-      end_date || null,
+      start_date,
+      end_date,
       is_active === 'on' ? 1 : 0
     );
     
@@ -7071,7 +7216,8 @@ router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('prom
 
 router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
   try {
-    const { title, description, url, open_in_new_tab, sort_order, start_date, end_date, is_active } = req.body;
+    const { description, open_in_new_tab, sort_order, is_active } = req.body;
+    const { title, url, start_date, end_date } = validatePromoInput(req.body);
     const slideId = Number(req.params.id);
     
     const slide = db.prepare('SELECT * FROM promo_slides WHERE id = ?').get(slideId);
@@ -7092,23 +7238,23 @@ router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuA
         updated_at = NOW_LOCAL()
       WHERE id = ?
     `).run(
-      String(title || '').trim(),
+      title,
       String(description || '').trim(),
       imagePath,
-      String(url || '').trim(),
+      url,
       open_in_new_tab === 'on' ? 1 : 0,
       Number(sort_order) || 0,
-      start_date || null,
-      end_date || null,
+      start_date,
+      end_date,
       is_active === 'on' ? 1 : 0,
       slideId
     );
     
     // Cleanup old image file if new one was uploaded
     if (oldImagePath && oldImagePath !== imagePath) {
-      const oldFilePath = path.resolve(__dirname, '..', 'public', oldImagePath);
+      const oldFilePath = promoImageFilePath(oldImagePath);
       try {
-        if (fs.existsSync(oldFilePath)) {
+        if (oldFilePath && fs.existsSync(oldFilePath)) {
           fs.unlinkSync(oldFilePath);
           logger.info(`[PromoSlides] Deleted old image: ${oldFilePath}`);
         }
@@ -7137,9 +7283,9 @@ router.post('/promo-slides/:id/delete', requireAdminSession, requireSidebarMenuA
     
     // Cleanup image file
     if (slide && slide.image_path) {
-      const filePath = path.resolve(__dirname, '..', 'public', slide.image_path);
+      const filePath = promoImageFilePath(slide.image_path);
       try {
-        if (fs.existsSync(filePath)) {
+        if (filePath && fs.existsSync(filePath)) {
           fs.unlinkSync(filePath);
           logger.info(`[PromoSlides] Deleted image: ${filePath}`);
         }
@@ -7348,7 +7494,10 @@ router.get('/api/mikrotik/users/:routerId', requireAdmin, async (req, res) => {
 // Attendance dashboard
 router.get('/attendance', requireAdminSession, requireSidebarMenuAccess('attendance'), (req, res) => {
   try {
-    const date = req.query.date || getNowLocal().split(' ')[0];
+    const _rawDate = String(req.query.date || '');
+    const _d = /^\d{4}-\d{2}-\d{2}$/.test(_rawDate) ? new Date(_rawDate + 'T00:00:00Z') : null;
+    const date = (_d && !isNaN(_d.getTime()) && _d.toISOString().slice(0, 10) === _rawDate)
+      ? _rawDate : getNowLocal().split(' ')[0];
     const attendances = attendanceSvc.getAttendanceByDate(date);
     const stats = attendanceSvc.getAttendanceStats(date);
     const lateCheckIns = attendanceSvc.getLateCheckIns(date);
@@ -7748,9 +7897,8 @@ function getEffectiveOltConfig() {
 
 router.get('/onu-provision', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), (req, res) => {
   const effective = getEffectiveOltConfig();
-  // Password OLT tidak ditanam di HTML: kirim penanda tersamar saja,
-  // server menggantinya dengan nilai tersimpan saat form dikirim.
-  const oltConfig = { ...effective, password: effective.password ? '••••••' : '' };
+  // Password OLT tidak ditanam di HTML; form kosong = password tersimpan tetap.
+  const oltConfig = { ...effective, password: '', hasPassword: !!effective.password };
   
   res.render('admin/onu_provision', {
     title: 'ONU Provision',
@@ -7765,9 +7913,11 @@ router.get('/onu-provision', requireAdminSession, restrictToAdmin, requireSideba
 router.post('/onu-provision/configure-olt', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { vendor, host, port, username, action } = req.body;
-    const password = req.body.password === '••••••'
+    const submittedPassword = String(req.body.password || '').trim();
+    const password = (!submittedPassword || submittedPassword === '••••••')
       ? getEffectiveOltConfig().password
-      : req.body.password;
+      : submittedPassword;
+    if (!password) throw new Error('Password OLT wajib diisi (belum ada password tersimpan)');
     
     if (action === 'test') {
       // Test connection
@@ -8022,10 +8172,10 @@ const radiusSvc = require('../services/radiusServerService');
 
 router.get('/radius-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
-    const radiusStatus = radiusSvc.getStatus();
+    const radiusStatus = { ...radiusSvc.getStatus(), secret: '' }; // secret tidak ditanam di HTML; kosong = tetap
     const onlineSessions = radiusSvc.getOnlineSessions();
     const acctLogs = radiusSvc.getAccountingLogs(100);
-    const nasList = db.prepare(`SELECT * FROM radius_nas ORDER BY id DESC`).all() || [];
+    const nasList = db.prepare(`SELECT id, nasname, shortname, description, is_active, created_at, updated_at FROM radius_nas ORDER BY id DESC`).all() || [];
 
     const todayStats = db.prepare(`
       SELECT 
@@ -8098,7 +8248,7 @@ router.post('/radius-settings', requireAdminSession, restrictToAdmin, requireSid
 
     saveSettings({
       radius_enabled: radius_enabled === '1' ? '1' : '0',
-      radius_secret: String(radius_secret || '').trim(),
+      ...(String(radius_secret || '').trim() ? { radius_secret: String(radius_secret).trim() } : {}), // kosong = secret tersimpan tetap
       radius_auth_port: String(radius_auth_port || '1812').trim(),
       radius_acct_port: String(radius_acct_port || '1813').trim(),
       radius_isolir_action: String(radius_isolir_action || 'pool').trim(),
@@ -8204,9 +8354,13 @@ router.post('/radius/nas/add', requireAdminSession, restrictToAdmin, requireSide
 router.post('/radius/nas/edit', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
     const { id, nasname, shortname, secret, description, is_active } = req.body;
-    if (!id || !nasname || !secret) {
-      throw new Error('ID, IP NAS & Shared Secret wajib diisi.');
+    if (!id || !nasname) {
+      throw new Error('ID & IP NAS wajib diisi.');
     }
+    // Secret tidak ditanam di halaman edit: kosong = secret tersimpan tetap.
+    const existingNas = db.prepare('SELECT secret FROM radius_nas WHERE id = ?').get(id);
+    const effectiveSecret = String(secret || '').trim() || (existingNas && existingNas.secret) || '';
+    if (!effectiveSecret) throw new Error('Shared Secret wajib diisi (belum ada secret tersimpan).');
 
     db.prepare(`
       UPDATE radius_nas
@@ -8215,7 +8369,7 @@ router.post('/radius/nas/edit', requireAdminSession, restrictToAdmin, requireSid
     `).run(
       String(nasname).trim(),
       String(shortname || '').trim(),
-      String(secret).trim(),
+      effectiveSecret,
       String(description || '').trim(),
       is_active === '1' || is_active === 1 ? 1 : 0,
       id

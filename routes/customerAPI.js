@@ -2444,7 +2444,13 @@ router.get('/app/map', (req, res) => {
     }
 
     const odpSvc = require('../services/odpService');
-    const customers = customerSvc.getAllCustomers();
+    // Jangan tanam password pelanggan / secret settings di halaman peta:
+    // teknisi & kasir juga dapat membuka halaman ini.
+    const customers = (customerSvc.getAllCustomers() || []).map((c) => {
+      const safe = { ...c };
+      delete safe.password; delete safe.pppoe_password; delete safe.hotspot_password;
+      return safe;
+    });
     const odps = odpSvc.getAllOdps();
     const settings = getSettingsWithCache();
     const company = settings.company_header || settings.company_name || 'ISP NETWORK';
@@ -2454,7 +2460,7 @@ router.get('/app/map', (req, res) => {
       company,
       customers: customers || [],
       odps: odps || [],
-      settings: settings || {},
+      settings: { office_lat: settings.office_lat || '', office_lng: settings.office_lng || '', company_header: company },
       token
     });
   } catch (e) {
@@ -2465,7 +2471,11 @@ router.get('/app/map', (req, res) => {
 router.get('/app/map/data', requireTechApiAuth, requireTechCheckedIn, (req, res) => {
   try {
     const odpSvc = require('../services/odpService');
-    const customers = customerSvc.getAllCustomers();
+    const customers = (customerSvc.getAllCustomers() || []).map((c) => {
+      const safe = { ...c };
+      delete safe.password; delete safe.pppoe_password; delete safe.hotspot_password;
+      return safe;
+    });
     const odps = odpSvc.getAllOdps();
     res.json({
       success: true,
