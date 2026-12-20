@@ -70,6 +70,43 @@
       logEl.style.display = 'block';
       logEl.textContent = lines.join('\n');
     }
+    // Ambil JSON dengan error RINCI: respons non-JSON (halaman login HTML
+    // sesudah sesi habis karena restart, halaman error proxy, dsb) dan
+    // kegagalan jaringan tidak boleh tampil sebagai pesan generik.
+    async function fetchJson(url, opts) {
+      var r;
+      try {
+        var init = { cache: 'no-store', credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+        if (opts) { for (var k in opts) init[k] = opts[k]; }
+        r = await fetch(url, init);
+      } catch (e) {
+        throw new Error('Tidak bisa menghubungi server (' + url + '): ' +
+          (e && e.message || e) + ' — server mungkin sedang restart, tunggu beberapa detik lalu coba lagi.');
+      }
+      var text = await r.text();
+      var d = null;
+      try { d = text ? JSON.parse(text) : null; } catch (e) { d = null; }
+      if (!d || typeof d !== 'object') {
+        var snippet = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+        var looksLogin = r.status === 401 || r.status === 403 ||
+          (r.url && /\/admin\/login/.test(r.url)) || /login/i.test(snippet);
+        if (looksLogin) {
+          throw new Error('Sesi admin habis (HTTP ' + r.status +
+            ', server mungkin baru restart sesudah update). Login lagi, lalu buka halaman Update untuk melihat hasil akhir.');
+        }
+        throw new Error('Respons server bukan JSON (HTTP ' + r.status + ' dari ' + url + ')' +
+          (snippet ? ': ' + snippet : ' (respons kosong)') +
+          '. Tunggu server selesai restart, lalu coba lagi.');
+      }
+      if (!r.ok || d.ok === false) {
+        var err = new Error(d.error || d.message ||
+          ('HTTP ' + r.status + ' dari ' + url + ' tanpa pesan error dari server'));
+        err.data = d;
+        err.status = r.status;
+        throw err;
+      }
+      return d;
+    }
     function setBusy(value) {
       busy = value;
       checkBtn.disabled = value; runBtn.disabled = value;
@@ -80,9 +117,7 @@
       setBusy(true);
       statusEl.textContent = 'Mengecek GitHub GobesNet...';
       try {
-        var r = await fetch('/admin/update/gobesnet/check', { headers: { 'Accept': 'application/json' } });
-        var d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Gagal cek update');
+        var d = await fetchJson('/admin/update/gobesnet/check?t=' + Date.now());
         statusEl.textContent = d.needsUpdate
           ? 'Ada update ' + d.localVersion + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
           : 'Sudah versi terbaru ' + d.remoteVersion + '.';
@@ -112,15 +147,8 @@
       statusEl.textContent = 'Mengunduh dan memasang update... jangan tutup halaman ini.';
       try {
         var body = new URLSearchParams({ token: gobesnetToken });
-        var r = await fetch('/admin/update/gobesnet/run', { method: 'POST', body: body });
-        var d = await r.json();
+        var d = await fetchJson('/admin/update/gobesnet/run', { method: 'POST', body: body });
         if (d.gobesnetToken) gobesnetToken = d.gobesnetToken;
-        if (!d.ok) {
-          // Token kedaluwarsa/dirotasi: token baru sudah tersimpan di atas,
-          // buka lagi konfirmasi agar tinggal pencet Ya, tanpa reload.
-          if (/token/i.test(d.error || '')) confirmBox.style.display = 'block';
-          throw new Error(d.error || 'Update gagal');
-        }
         showLog(d.log);
         if (d.status === 'latest') {
           statusEl.textContent = 'Sudah versi terbaru ' + d.version + ', tidak ada yang diubah.';
@@ -132,8 +160,7 @@
         var poll = setInterval(async function () {
           tries++;
           try {
-            var sr = await fetch('/admin/update/gobesnet/status', { headers: { 'Accept': 'application/json' } });
-            var sd = await sr.json();
+            var sd = await fetchJson('/admin/update/gobesnet/status?t=' + Date.now());
             var terminal = ['success', 'rolled-back', 'rollback-unhealthy', 'helper-error', 'failed', 'installed-needs-restart', 'latest'];
             if (sd.last && terminal.indexOf(sd.last.status) >= 0) {
               clearInterval(poll);
@@ -143,11 +170,27 @@
                 (sd.last.error ? ' — ' + sd.last.error : '') + '. Memuat ulang halaman...';
               setTimeout(function () { location.reload(); }, 1200);
             }
-          } catch (e) { /* server sedang restart */ }
+          } catch (e) {
+            if (/Sesi admin habis/.test(e.message || '')) {
+              // Sesi hilang sesudah restart: polling tidak akan pulih
+              // sendiri, berhenti dan beri tahu langkah berikutnya.
+              clearInterval(poll);
+              setBusy(false);
+              statusEl.textContent = e.message;
+              return;
+            }
+            statusEl.textContent = 'Menunggu server selesai restart dan health check... (' + e.message + ')';
+          }
           if (tries > 40) { clearInterval(poll); location.reload(); }
         }, 3000);
       } catch (e) {
-        statusEl.textContent = 'Update gagal, versi lama tetap dipakai: ' + e.message;
+        // Token kedaluwarsa/dirotasi: simpan token baru dari server dan
+        // buka lagi konfirmasi agar tinggal pencet Ya, tanpa reload.
+        if (e.data && e.data.gobesnetToken) gobesnetToken = e.data.gobesnetToken;
+        if (/token/i.test(e.message || '')) confirmBox.style.display = 'block';
+        statusEl.textContent = /Sesi admin habis/.test(e.message || '')
+          ? e.message
+          : 'Update gagal, versi lama tetap dipakai: ' + e.message;
         setBusy(false);
       }
     });
