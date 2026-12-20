@@ -190,6 +190,26 @@ async function main() {
     fs.readFileSync(path.join(root, 'backups', 'gobesnet-update.log'), 'utf8').length > 0);
   ok('log helper tertulis', fs.existsSync(path.join(tmp, 'helper-ok', 'backups', 'gobesnet-update.log')));
 
+
+  // Update upstream sudah dihapus: hanya tombol Update GobesNet.
+  const pkg = path.join(__dirname, '..');
+  const readPkg = (rel) => fs.readFileSync(path.join(pkg, rel), 'utf8');
+  const adminPortal = readPkg('routes/adminPortal.js');
+  ok('endpoint update upstream hilang', !adminPortal.includes("'/update/run'") &&
+    !adminPortal.includes("'/api/system/update'") && !adminPortal.includes('getUpdateInfo'));
+  ok('endpoint Update GobesNet tetap ada', adminPortal.includes("'/update/gobesnet/run'") &&
+    adminPortal.includes("'/update/gobesnet/check'"));
+  const updateView = readPkg('views/admin/update.ejs');
+  ok('halaman Update hanya GobesNet', updateView.includes('Update GobesNet Sekarang') &&
+    !/upstream/i.test(updateView) && !updateView.includes('/admin/update/run'));
+  const updateSh = readPkg('update.sh');
+  ok('update.sh tidak menarik kode remote', !/git (pull|fetch|reset)/.test(updateSh) &&
+    updateSh.includes('Update GobesNet'));
+  ok('update.sh + label menu masuk file permanen updater',
+    svc.PERMANENT_FILES.includes('update.sh') &&
+    svc.PERMANENT_FILES.includes('services/sidebarMenuService.js') &&
+    svc.PERMANENT_FILES.includes('locales/id.json'));
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nSEMUA LULUS: ' + passed + ' pemeriksaan fixture Update GobesNet');
 }
