@@ -109,19 +109,24 @@ ok('login admin logo Gobes.Net 88px bukan perisai', adminLogin.includes('<img sr
 ok('login admin footer Cyber 004 tidak terpotong', adminLogin.includes('Created by Cyber 004') && adminLogin.includes('overflow-wrap:anywhere'));
 ok('sidebar tanpa ikon wifi generik di brand', !sb.includes('<div class="sb-icon"><i class="bi bi-wifi"></i></div>'));
 
-/* favicon + apple-touch semua view publik & login */
-const viewFiles = [
-  ...fs.readdirSync(path.join(root, 'views')).filter(f => f.endsWith('.ejs')).map(f => 'views/' + f),
-  ...fs.readdirSync(path.join(root, 'public')).filter(f => f.endsWith('.html')).map(f => 'public/' + f),
-  'views/admin/login.ejs', 'views/agent/login.ejs', 'views/tech/login.ejs', 'views/collector/login.ejs'
-];
+/* favicon + apple-touch SEMUA view ber-<head> (admin/agent/collector/tech/publik) */
+function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);}
+const viewFiles = walk(path.join(root,'views')).filter(f=>f.endsWith('.ejs')).map(f=>path.relative(root,f)).filter(f=>/<head/i.test(read(f)));
+ok('ada view ber-head untuk dicek favicon ('+viewFiles.length+')', viewFiles.length>=80);
 for (const f of viewFiles) {
   const s = read(f);
+  ok(f + ' favicon.ico tab browser', s.includes('<link rel="icon" href="/favicon.ico?v=' + V + '" sizes="any">'));
   ok(f + ' favicon logo baru', s.includes('<link rel="icon" type="image/png" href="/img/logo-gn.png?v=' + V + '">'));
-  ok(f + ' apple-touch logo baru', s.includes('<link rel="apple-touch-icon" href="/img/pwa-512.png?v=' + V + '">'));
+  ok(f + ' apple-touch logo baru', s.includes('<link rel="apple-touch-icon" href="/img/pwa-192.png?v=' + V + '">'));
+  ok(f + ' tanpa favicon lama', !/rel="(icon|apple-touch-icon)"[^>]*href="\/img\/logo\.png"/.test(s));
 }
-/* tidak ada favicon lama logo.png polos tersisa di view publik/login */
-for (const f of viewFiles)
-  ok(f + ' tanpa favicon lama', !/rel="(icon|apple-touch-icon)"[^>]*href="\/img\/logo\.png"/.test(read(f)));
+for (const f of ['views/admin/settings.ejs','views/admin/sidebar_settings.ejs','views/admin/dashboard.ejs'])
+  ok(f + ' favicon settings/admin eksplisit', read(f).includes('/favicon.ico?v=' + V));
+
+/* sidebar settings: kunci premium instalasi baru + minimal donasi jelas, inti gratis */
+const ss = read('views/admin/sidebar_settings.ejs');
+for (const txt of ['Minimal donasi Rp50.000 sekali donasi','Menu premium terkunci di instalasi baru','NOC Wallboard','Manajemen OLT','Voice AI','Gaji &amp; Payroll','Menu inti tetap gratis','Tagihan','Menu inti dan pembayaran jangan dikunci','instalasi lama','Password jangan ditulis di GitHub'])
+  ok('sidebar settings premium: '+txt, ss.includes(txt));
+ok('sidebar settings tanpa label seikhlasnya membingungkan', !ss.includes('Password Aktivasi (Seikhlasnya)'));
 
 console.log('\nLOGO GOBESNET OK (' + n + ' pemeriksaan)');

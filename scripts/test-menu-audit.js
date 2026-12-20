@@ -44,7 +44,7 @@ ok('footer sidebar ikut tema', sb.includes('class="sb-footer"') && css.includes(
 const menus = [...menuSvc.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
 ok('46 menu sidebar terdaftar', menus.length === 46);
 for (const href of ['/admin/vouchers','/admin/vouchers/orders','/admin/whatsapp/templates','/admin/routers','/admin/olts']) ok('menu ada '+href, menus.includes(href));
-ok('menu OLT default tampil', menuSvc.includes('olts: STATE_VISIBLE') && !menuSvc.includes('olts: STATE_HIDDEN'));
+ok('menu OLT premium terkunci instalasi baru, lama tetap tampil', menuSvc.includes('olts: STATE_LOCKED') && menuSvc.includes("profile === 'existing' ? STATE_VISIBLE : STATE_LOCKED"));
 const adminPortal = read('routes/adminPortal.js');
 const financePortal = read('routes/financePortal.js');
 for (const key of ['olts','onu_provision','radius_server','whatsapp_live_chat','promo_slides','ewallet_logs','whatsapp_templates','routers','vouchers','voucher_orders']) {
