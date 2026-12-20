@@ -479,17 +479,27 @@ function deletePackage(id) {
   return db.prepare('DELETE FROM packages WHERE id=?').run(id);
 }
 
+function normalizePhoneDigits(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  return d;
+}
+
 function findCustomerByAny(val) {
   if (!val) return null;
   const cleanVal = val.toString().trim();
-  
-  // 1. Try Phone (Priority for Login)
+
+  // 1. Telepon: hanya bila input memang berbentuk nomor (tag berstrip/titik
+  //    tidak boleh ikut terpotong jadi digit telepon).
   const phoneDigits = cleanVal.replace(/\D/g, '');
-  if (phoneDigits.length >= 8) {
-    // Cari yang 8-10 digit terakhirnya sama (lebih akurat untuk 08 vs 62)
-    const suffix = phoneDigits.slice(-9);
-    const p1 = db.prepare('SELECT id FROM customers WHERE phone LIKE ?').get(`%${suffix}`);
-    if (p1) return getCustomerById(p1.id);
+  if (/^\+?[\d\s.()/-]+$/.test(cleanVal) && phoneDigits.length >= 9) {
+    const wanted = normalizePhoneDigits(cleanVal);
+    const suffix = wanted.slice(-9);
+    const rows = db.prepare('SELECT id, phone FROM customers WHERE phone LIKE ?').all(`%${suffix}`);
+    // Verifikasi persis sesudah normalisasi 0<->62: LIKE saja bisa mengenai
+    // pelanggan lain yang nomornya kebetulan mengandung digit yang sama.
+    const hit = rows.find((r) => normalizePhoneDigits(r.phone) === wanted);
+    if (hit) return getCustomerById(hit.id);
   }
 
   // 2. Try GenieACS Tag (Exact Match)
@@ -501,16 +511,14 @@ function findCustomerByAny(val) {
   if (byPppoe) return getCustomerById(byPppoe.id);
 
   // 4. Try MAC Address (Exact Match or Partial Match for ONU MAC format)
-  // Handle ONU MAC format like: F4B5AA-ZXHN%20F477-01FFFFFFFF011FFF23F4B5AA7D806FBA
   const byMac = db.prepare('SELECT id FROM customers WHERE mac_address = ?').get(cleanVal);
   if (byMac) return getCustomerById(byMac.id);
-  
-  // Try partial MAC match (first part before dash for ONU format)
   if (cleanVal.includes('-')) {
     const macPrefix = cleanVal.split('-')[0];
     if (macPrefix.length >= 6) {
-      const byMacPrefix = db.prepare('SELECT id FROM customers WHERE mac_address LIKE ?').get(`${macPrefix}%`);
-      if (byMacPrefix) return getCustomerById(byMacPrefix.id);
+      const rows = db.prepare('SELECT id, mac_address FROM customers WHERE mac_address LIKE ?').all(`${macPrefix.replace(/[%_\\]/g, '')}%`);
+      const hit = rows.find((r) => String(r.mac_address || '').startsWith(macPrefix));
+      if (hit) return getCustomerById(hit.id);
     }
   }
 
@@ -519,7 +527,6 @@ function findCustomerByAny(val) {
     const c = getCustomerById(parseInt(cleanVal));
     if (c) return c;
   }
-  
   return null;
 }
 

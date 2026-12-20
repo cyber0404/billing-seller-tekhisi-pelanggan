@@ -575,24 +575,19 @@ function getTopUnpaid(limit = 5) {
   `).all(limit);
 }
 
-function getInvoicesByAny(val) {
-  if (!val) return [];
-  const raw = String(val || '').trim();
-  const cleanVal = raw.replace(/\D/g, '');
-  
-  // Find customer ID first using phone, pppoe, or genieacs_tag
-  let customer = null;
-  
-  if (cleanVal.length >= 8) {
-    customer = db.prepare(`SELECT id FROM customers WHERE phone LIKE ?`).get(`%${cleanVal}%`);
-  }
-  
-  if (!customer) {
-    customer = db.prepare(`SELECT id FROM customers WHERE pppoe_username = ? OR genieacs_tag = ?`).get(raw, raw);
-  }
+function normalizePhoneDigits(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  return d;
+}
+function escapeLike(v) {
+  return String(v || '').replace(/[\\%_]/g, (c) => '\\' + c);
+}
 
-  if (customer) {
-    return db.prepare(`
+function getInvoicesByCustomerId(customerId) {
+  const cid = Number(customerId);
+  if (!Number.isFinite(cid) || cid <= 0) return [];
+  return db.prepare(`
       SELECT i.*,
              c.name as customer_name,
              c.phone as customer_phone,
@@ -615,12 +610,34 @@ function getInvoicesByAny(val) {
       LEFT JOIN routers r ON c.router_id = r.id
       WHERE i.customer_id = ?
       ORDER BY i.period_year DESC, i.period_month DESC
-    `).all(customer.id);
+    `).all(cid);
+}
+
+function getInvoicesByAny(val) {
+  if (!val) return [];
+  const raw = String(val || '').trim();
+  const cleanVal = raw.replace(/\D/g, '');
+  let customer = null;
+
+  // Telepon: cocok persis sesudah normalisasi 0<->62 (bukan LIKE %digit%
+  // yang bisa mengenai pelanggan lain).
+  if (/^\+?[\d\s.()/-]+$/.test(raw) && cleanVal.length >= 9) {
+    const wanted = normalizePhoneDigits(raw);
+    const rows = db.prepare('SELECT id, phone FROM customers WHERE phone LIKE ?').all(`%${wanted.slice(-9)}`);
+    customer = rows.find((r) => normalizePhoneDigits(r.phone) === wanted) || null;
   }
 
+  if (!customer) {
+    customer = db.prepare(`SELECT id FROM customers WHERE pppoe_username = ? OR genieacs_tag = ?`).get(raw, raw);
+  }
+
+  if (customer) return getInvoicesByCustomerId(customer.id);
+
+  // Pencarian nama (publik): minimal 5 karakter, wildcard LIKE dinetralkan,
+  // hasil dibatasi agar tidak bisa dipakai memanen data pelanggan.
   const keyword = raw.toLowerCase();
-  if (keyword.length < 3) return [];
-  
+  if (keyword.length < 5) return [];
+  const like = `%${escapeLike(keyword)}%`;
   return db.prepare(`
     SELECT i.*,
            c.name as customer_name,
@@ -643,14 +660,10 @@ function getInvoicesByAny(val) {
     JOIN customers c ON i.customer_id = c.id
     LEFT JOIN packages p ON c.package_id = p.id
     LEFT JOIN routers r ON c.router_id = r.id
-    WHERE lower(c.name) LIKE ?
-       OR lower(c.phone) LIKE ?
-       OR lower(c.genieacs_tag) LIKE ?
-       OR lower(c.pppoe_username) LIKE ?
-       OR lower(c.mac_address) LIKE ?
+    WHERE lower(c.name) LIKE ? ESCAPE '\\'
     ORDER BY i.period_year DESC, i.period_month DESC
-    LIMIT 300
-  `).all(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`);
+    LIMIT 50
+  `).all(like);
 }
 
 function getUnpaidInvoicesByCustomerId(customerId) {
@@ -761,6 +774,7 @@ function updatePaymentInfo(invoiceId, data) {
 
 module.exports = {
   getInvoicesByAny,
+  getInvoicesByCustomerId,
   getUnpaidInvoicesByCustomerId,
   renewCustomerPrepaidValidity,
   generateMonthlyInvoices, generateInvoiceForCustomer, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
