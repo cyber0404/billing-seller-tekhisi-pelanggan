@@ -298,7 +298,7 @@
                 <div class="mb-1">Profil SNMP: <strong id="oid-profile-name" style="color:#38bdf8;">-</strong></div>
                 <div class="mb-1">Host OLT: <strong id="oid-host">-</strong></div>
                 <div class="mb-1">Port SNMP: <strong id="oid-port">161</strong></div>
-                <div>Community: <strong id="oid-community" style="color:#4ade80;">public</strong></div>
+                <div>Community: <strong id="oid-community" style="color:#4ade80;">••••••</strong></div>
               </div>
             </div>
             <div class="col-md-8">
@@ -496,7 +496,7 @@
                 </select>
             </div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="text" name="snmp_community" class="fc" value="public"></div>
+        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="password" name="snmp_community" class="fc" value="public" autocomplete="off"></div>
         <div class="form-row">
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_user_optional', 'Login User (Optional)') %></label><input type="text" name="web_user" class="fc" placeholder="admin"></div>
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password_optional', 'Login Pass (Optional)') %></label><input type="password" name="web_password" class="fc" placeholder="admin"></div>
@@ -545,7 +545,7 @@
                 </select>
             </div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="text" name="snmp_community" id="e_snmp_community" class="fc"></div>
+        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="password" name="snmp_community" id="e_snmp_community" class="fc" autocomplete="off"></div>
         <div class="form-row">
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_user', 'Login User') %></label><input type="text" name="web_user" id="e_web_user" class="fc"></div>
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password', 'Login Pass') %></label><input type="password" name="web_password" id="e_web_password" class="fc"></div>
@@ -785,7 +785,7 @@ async function loadOltDashboard(id) {
       oidProfileName.innerText = 'Semua OLT (' + stats.olts_summary.length + ' Perangkat)';
       oidHost.innerText = 'Multi-Host';
       oidPort.innerText = '161';
-      oidCommunity.innerText = 'Various';
+      oidCommunity.innerText = '••••••';
 
       let rowsHtml = '';
       stats.olts_summary.forEach((oSummary, idx) => {
@@ -814,7 +814,7 @@ async function loadOltDashboard(id) {
       oidProfileName.innerText = prof.name || 'Custom SNMP';
       oidHost.innerText = cfg.host || stats.host || '-';
       oidPort.innerText = cfg.port || '161';
-      oidCommunity.innerText = cfg.community || 'public';
+      oidCommunity.innerText = '••••••';
 
       oidTableBody.innerHTML = `
         <tr><td style="color:#94a3b8">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${(stats.detected_brand || '-').toUpperCase()}${stats.pon_type ? ' ' + stats.pon_type : ''}</code>${stats.detection_source ? ' <span style="color:#94a3b8">via ' + stats.detection_source + '</span>' : ''}</td></tr>
@@ -994,7 +994,7 @@ async function renameOnuPrompt(oltId, index, oldName) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ name: newName })
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (data.success) { refreshCurrentOlt(); } else { alert(I18N.failedPrefix + data.error); }
   } catch (e) { alert(I18N.errorPrefix + e.message); }
 }
@@ -1003,7 +1003,7 @@ async function rebootOnu(oltId, index) {
   if (!confirm(I18N.confirmReboot)) return;
   try {
     const res = await fetch(`/admin/olts/${oltId}/onu/${index}/reboot`, { method: 'POST' });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (data.success) { alert(I18N.rebootSent); } else { alert(I18N.failedPrefix + data.error); }
   } catch (e) { alert(I18N.errorPrefix + e.message); }
 }
@@ -1023,7 +1023,7 @@ async function authorizeOnuPrompt(oltId, index, sn) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ index, sn, name, vlan })
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (data.success) {
       alert('ONU berhasil diotorisasi!');
       refreshCurrentOlt();
@@ -1103,7 +1103,7 @@ async function submitWanConfig(e) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(payload)
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (data.success) {
       alert('Konfigurasi WAN berhasil diterapkan!');
       closeModal('wanConfigModal');
@@ -1118,13 +1118,18 @@ async function submitWanConfig(e) {
   }
 }
 
+async function readJsonSafe(res) {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) throw new Error(res.status === 401 || res.redirected ? 'Sesi admin berakhir, silakan login ulang.' : 'Server menjawab bukan JSON (HTTP ' + res.status + ').');
+  return res.json();
+}
 async function testExistingOlt(id) {
   if (!confirm('Uji koneksi SNMP & Telnet ke OLT ini?')) return;
   const overlay = document.getElementById('loading-overlay');
   if (overlay) overlay.style.display = 'flex';
   try {
     const res = await fetch(`/admin/olts/${id}/test-connection`, { method: 'POST' });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     alert((data.success ? '✅ ' : '⚠️ ') + (data.message || 'Hasil tes koneksi selesai.'));
   } catch (e) {
     alert('❌ Error: ' + e.message);
@@ -1164,7 +1169,7 @@ async function testFormOlt(type) {
         host, snmp_port, snmp_community, brand, web_user, web_password, telnet_port, enable_password
       })
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (data.success) {
       resultDiv.className = 'alert alert-s small mt-2';
       resultDiv.innerHTML = '<i class="bi bi-check-circle-fill"></i> <strong>Koneksi Sukses!</strong><br>' + (data.message || 'OLT merespons.');
