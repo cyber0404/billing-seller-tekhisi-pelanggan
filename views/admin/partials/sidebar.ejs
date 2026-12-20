@@ -1,7 +1,9 @@
 <!-- views/admin/partials/sidebar.ejs -->
 <script>
 (function() {
-  const savedTheme = localStorage.getItem('app-theme') || 'dark';
+  const savedTheme = ['light','dim','dark'].includes(localStorage.getItem('app-theme')) ? localStorage.getItem('app-theme') : 'dim';
+  document.documentElement.setAttribute('data-palette', localStorage.getItem('gobes-palette') || 'gobes');
+  document.documentElement.classList.toggle('gobes-dock', localStorage.getItem('gobes-dock') === '1');
   document.documentElement.setAttribute('data-theme', savedTheme);
   if (savedTheme === 'light') {
     document.documentElement.classList.add('light-theme');
@@ -62,8 +64,19 @@ document.addEventListener('DOMContentLoaded', () => {
           <i class="bi bi-volume-up-fill" id="sidebarSoundboxIcon" style="color:#10b981"></i>
         </button>
         <button type="button" class="btn btn-g btn-sm theme-toggle-btn" onclick="toggleAppTheme()" title="Ganti Tema Dark / Light" style="padding:4px 8px;margin-left:auto">
-          <i class="bi bi-moon-stars-fill theme-toggle-icon" style="color:#fbbf24"></i> Tema
+          <i class="bi bi-cloud-moon-fill theme-toggle-icon"></i> <span class="gobes-theme-label">Redup</span>
         </button>
+      </div>
+      <button type="button" class="btn btn-g gobes-search-btn" onclick="gobesOpenPalette()"><i class="bi bi-search"></i> Cari menu <kbd>Ctrl+K</kbd></button>
+      <div class="gobes-tools">
+        <button type="button" class="btn btn-g btn-sm gobes-dock-btn" onclick="gobesToggleDock()" aria-pressed="false" title="Sidebar dock (desktop)"><i class="bi bi-layout-sidebar"></i> Dock</button>
+      </div>
+      <div class="gobes-swatches" aria-label="Palet warna GobesNet">
+        <button type="button" class="gobes-swatch" data-palette="gobes" style="background:#38bdf8" title="Palet Gobes Biru" aria-label="Palet Gobes Biru" onclick="gobesSetPalette('gobes')"></button>
+        <button type="button" class="gobes-swatch" data-palette="samudra" style="background:#2dd4bf" title="Palet Samudra" aria-label="Palet Samudra" onclick="gobesSetPalette('samudra')"></button>
+        <button type="button" class="gobes-swatch" data-palette="daun" style="background:#4ade80" title="Palet Daun" aria-label="Palet Daun" onclick="gobesSetPalette('daun')"></button>
+        <button type="button" class="gobes-swatch" data-palette="senja" style="background:#fb923c" title="Palet Senja" aria-label="Palet Senja" onclick="gobesSetPalette('senja')"></button>
+        <button type="button" class="gobes-swatch" data-palette="anggur" style="background:#c084fc" title="Palet Anggur" aria-label="Palet Anggur" onclick="gobesSetPalette('anggur')"></button>
       </div>
       <% if (typeof multiRouterMode !== 'undefined' && multiRouterMode && allActiveRouters && allActiveRouters.length > 0) { %>
         <div style="margin-top:10px;padding:8px;background:rgba(255,255,255,0.06);border-radius:10px;border:1px solid rgba(255,255,255,0.1)">
@@ -196,10 +209,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 </script>
 <script src="/js/theme.js"></script>
+<script src="/js/gobes-ui.js"></script>
 <script src="/js/soundbox.js"></script>
 
 <!-- Bottom Navigation (Mobile Only) -->
-<nav class="bottom-nav" id="bottomNav">
+<nav class="bottom-nav" id="bottomNav" aria-label="Navigasi utama">
   <% (sidebarBottomNavItems || []).slice(0, 4).forEach((item) => { %>
     <a
       href="<%= item.hrefResolved %>"
