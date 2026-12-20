@@ -118,3 +118,102 @@ document.addEventListener('keydown',function(e){
  else if(box&&box.classList.contains('open')){if(e.key==='Escape')closePalette();else if(e.key==='ArrowDown'){e.preventDefault();move(1)}else if(e.key==='ArrowUp'){e.preventDefault();move(-1)}else if(e.key==='Enter'){e.preventDefault();choose(sel)}}
 });
 })();
+
+/* Pagination + saring daftar besar (client-side saja, data tidak diubah).
+   Pakai: <tbody data-gobes-pager="pelanggan"> atau tambah
+   data-gobes-pager-search="#id-input-cari" untuk memakai kotak cari yang
+   sudah ada di halaman. Baris tersembunyi ditandai data-gobes-pager-hidden
+   agar "pilih semua" hanya memilih baris yang tampil. Cetak tetap semua. */
+(function(){
+'use strict';
+function injectStyle(){
+ if(document.getElementById('gobes-pager-style'))return;
+ var st=document.createElement('style');st.id='gobes-pager-style';
+ st.textContent=[
+ '.gobes-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted,#9fb0c3)}',
+ '.gobes-pager .gp-left,.gobes-pager .gp-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
+ '.gobes-pager input[type="search"]{min-height:38px;padding:7px 10px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;min-width:min(260px,72vw)}',
+ '.gobes-pager select{min-height:38px;padding:7px 8px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit}',
+ '.gobes-pager button{min-height:38px;padding:7px 14px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;font-weight:700;cursor:pointer}',
+ '.gobes-pager button:disabled{opacity:.38;cursor:not-allowed}',
+ '.gobes-pager .gp-info{font-weight:600}',
+ '@media print{.gobes-pager{display:none!important}tr[data-gobes-pager-hidden="1"]{display:table-row!important}}'
+ ].join('\n');
+ document.head.appendChild(st);
+}
+function isPlaceholder(row){
+ var cells=row.children;
+ return cells.length===1&&Number(cells[0].getAttribute('colspan')||1)>1&&!row.querySelector('input,button,a');
+}
+function initPager(tbody){
+ if(tbody.dataset.gobesPagerReady==='1')return;
+ tbody.dataset.gobesPagerReady='1';
+ var label=tbody.getAttribute('data-gobes-pager')||'data';
+ var table=tbody.closest('table');
+ var anchor=(table&&table.closest('.tbl-wrap,.table-container'))||table;
+ if(!anchor||!anchor.parentNode)return;
+ injectStyle();
+ var state={page:1,size:25,q:''};
+ var bar=document.createElement('div');bar.className='gobes-pager';
+ var left=document.createElement('div');left.className='gp-left';
+ var right=document.createElement('div');right.className='gp-right';
+ var info=document.createElement('span');info.className='gp-info';info.setAttribute('aria-live','polite');
+ var sizeSel=document.createElement('select');
+ sizeSel.setAttribute('aria-label','Jumlah '+label+' per halaman');
+ [25,50].forEach(function(n){var o=document.createElement('option');o.value=String(n);o.textContent=n+' / halaman';sizeSel.appendChild(o);});
+ var prev=document.createElement('button');prev.type='button';prev.textContent='‹ Sebelumnya';
+ var next=document.createElement('button');next.type='button';next.textContent='Berikutnya ›';
+ var pageInfo=document.createElement('span');pageInfo.className='gp-info';
+ var searchSel=tbody.getAttribute('data-gobes-pager-search');
+ var search=searchSel?document.querySelector(searchSel):null;
+ if(!search){
+  search=document.createElement('input');search.type='search';
+  search.placeholder='Saring '+label+' di daftar ini…';
+  search.setAttribute('aria-label','Saring '+label);
+  left.appendChild(search);
+ }
+ left.appendChild(info);
+ right.appendChild(sizeSel);right.appendChild(prev);right.appendChild(pageInfo);right.appendChild(next);
+ bar.appendChild(left);bar.appendChild(right);
+ anchor.parentNode.insertBefore(bar,anchor);
+ function apply(){
+  var rows=Array.prototype.slice.call(tbody.querySelectorAll(':scope > tr'));
+  var data=rows.filter(function(r){return !isPlaceholder(r);});
+  var q=state.q.trim().toLowerCase();
+  var match=data.filter(function(r){return !q||r.textContent.toLowerCase().indexOf(q)>=0;});
+  var pages=Math.max(1,Math.ceil(match.length/state.size));
+  if(state.page>pages)state.page=pages;
+  if(state.page<1)state.page=1;
+  var start=(state.page-1)*state.size,end=start+state.size;
+  var visible={};
+  match.slice(start,end).forEach(function(r){visible[rows.indexOf(r)]=1;});
+  rows.forEach(function(r,i){
+   var show=isPlaceholder(r)?data.length===0:!!visible[i];
+   r.style.display=show?'':'none';
+   if(show)r.removeAttribute('data-gobes-pager-hidden');else r.setAttribute('data-gobes-pager-hidden','1');
+  });
+  info.textContent=match.length===0
+   ?('Tidak ada '+label+' yang cocok'+(q?' dengan saringan':'')+' (total '+data.length+')')
+   :('Menampilkan '+(start+1)+'–'+Math.min(end,match.length)+' dari '+match.length+' '+label+(q?' (tersaring dari '+data.length+')':''));
+  pageInfo.textContent='Halaman '+state.page+' / '+pages;
+  prev.disabled=state.page<=1;next.disabled=state.page>=pages;
+  bar.style.display=data.length===0?'none':'flex';
+ }
+ search.addEventListener('input',function(){state.q=search.value;state.page=1;apply();});
+ sizeSel.addEventListener('change',function(){state.size=Number(sizeSel.value)||25;state.page=1;apply();});
+ prev.addEventListener('click',function(){state.page--;apply();});
+ next.addEventListener('click',function(){state.page++;apply();});
+ /* Daftar dinamis (MikroTik auto-refresh) mengganti isi tbody:
+    terapkan ulang halaman/saringan yang sama, jangan lompat ke awal. */
+ var queued=false;
+ new MutationObserver(function(){
+  if(queued)return;queued=true;
+  requestAnimationFrame(function(){queued=false;apply();});
+ }).observe(tbody,{childList:true});
+ apply();
+}
+function initAll(){document.querySelectorAll('[data-gobes-pager]').forEach(initPager);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initAll);
+else initAll();
+window.gobesInitPagers=initAll;
+})();
