@@ -80,4 +80,20 @@ if (ejs) {
 } else {
   console.log('skip - ejs tidak tersedia untuk render fixture');
 }
+// Rombak total index GobesNet: tema, paket geser, status real, tanpa Bootstrap
+ok('tema terang redup gelap + tersimpan', ['data-theme="light"', 'data-theme="dim"', 'data-theme="dark"', 'gobesnet_portal_theme', 'themeToggle'].every((x) => login.includes(x)));
+ok('paket geser snap + panah', login.includes('pkg-track') && login.includes('scroll-snap-type:x mandatory') && login.includes('pkgPrev') && login.includes('pkgNext'));
+ok('status jaringan real dari settings', login.includes('portal_network_status') && login.includes('net-pill'));
+ok('tanpa bootstrap css/js, dialog PWA sendiri', !login.includes('bootstrap.min.css') && !login.includes('bootstrap.bundle') && login.includes('<dialog'));
+ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portal_stat_1_val', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
+ok('login DOM sebelum hero copy (HP login atas)', login.indexOf('class="login-card-container"') < login.indexOf('class="hero-copy"'));
+if (ejs) {
+  const t2 = (key, fallback) => fallback || key;
+  const base = { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false, portal_network_status: 'issue', portal_banner_enabled: 1, portal_banner_text: 'Uji banner', portal_banner_type: 'warning' };
+  const html2 = ejs.render(login, { settings: base, packages: [], error: 'Nomor HP tidak valid atau belum terdaftar.', lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
+  ok('render varian: paket kosong + error + banner + status gangguan', html2.includes('Belum Ada Paket') && html2.includes('ID/Tag tidak valid') && html2.includes('Uji banner') && html2.includes('Sedang Ada Kendala Teknis'));
+  ok('render varian: OTP mati tombol masuk, tanpa WA tidak ada wa.me', html2.includes('Masuk Ke Portal') && !html2.includes('wa.me/'));
+  const html3 = ejs.render(login, { settings: { company_header: 'GOBES NET', company_phone: '0812-3456-7890', login_otp_enabled: true }, packages: [{ name: 'A', price: 100000, speed_down: 10000 }, { name: 'B', price: 200000, speed_down: 500 }], error: null, lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
+  ok('render 2 paket geser + harga + kecepatan', html3.includes('pkgTrack') && html3.includes('10 Mbps') && html3.includes('500 Kbps') && html3.includes('200.000'));
+}
 console.log('SEMUA LULUS:', passed, 'pemeriksaan login pelanggan P0/P1');
