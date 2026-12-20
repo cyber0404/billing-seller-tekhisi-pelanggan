@@ -139,9 +139,11 @@ Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.
 
 ## 9. QR Donasi Gobes Net
 
-QR donasi terpisah dari QRIS billing dan belum dipasang. Nanti isi lewat menu
-admin **Pengaturan** bagian **QR Donasi Gobes Net** (payload QRIS Imam atau
-URL gambar QR), lalu ubah statusnya menjadi Aktif. Alternatifnya edit
-`settings.json`: `donation_qris_enabled`, `donation_qris_payload`,
-`donation_qris_qr_url`. Selama kosong/nonaktif, `/donasi` tampil tanpa QR dan
-tidak membuat pesanan donasi.
+QRIS donasi aktivasi premium sudah terpasang sebagai bawaan dan terpisah
+dari QRIS billing/pembayaran pelanggan: **Mutiara Computer System**, NMID
+**ID1020048396748**, Kab. Ciamis, minimal **Rp50.000** sekali donasi.
+Halaman `/donasi` membuat QR nominal unik dari payload bawaan itu, dan QR
+yang sama tampil di **Pengaturan Sidebar**. Payload/URL khusus di menu
+admin **Pengaturan → QR Donasi Gobes Net** mengalahkan bawaan; pilihan
+Nonaktif di sana mematikan QR donasi saja, tidak menyentuh pembayaran
+pelanggan.
