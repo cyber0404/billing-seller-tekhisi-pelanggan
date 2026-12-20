@@ -153,4 +153,22 @@ function formatVoucherValidity(validity, opts) {
   return label.toLowerCase() === raw.toLowerCase() ? label : `${label} (${raw})`;
 }
 
-module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity };
+/** Deteksi nama paket yang menjanjikan durasi beda dari validity nyata,
+ *  mis. '30-Hari' berdurasi '4w' (=28 hari). Hanya peringatan tampilan;
+ *  nama/durasi tidak diubah otomatis (keputusan pemilik di MikroTik). */
+function voucherNameDurationMismatch(profileName, validity) {
+  const name = String(profileName || '');
+  const m = name.match(/(\d+)\s*-?\s*(minggu|hari|jam|menit)\b/i);
+  if (!m) return null;
+  const unitSec = { minggu: 7 * 86400, hari: 86400, jam: 3600, menit: 60 };
+  const expectedSeconds = Number(m[1]) * unitSec[m[2].toLowerCase()];
+  const actualSeconds = parseVoucherValiditySeconds(validity);
+  if (!(expectedSeconds > 0) || !(actualSeconds > 0) || expectedSeconds === actualSeconds) return null;
+  return {
+    expectedSeconds, actualSeconds,
+    expectedLabel: formatVoucherValidity(m[1] + ({ minggu: 'w', hari: 'd', jam: 'h', menit: 'm' })[m[2].toLowerCase()], { withRaw: false }),
+    actualLabel: formatVoucherValidity(validity),
+  };
+}
+
+module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherNameDurationMismatch };

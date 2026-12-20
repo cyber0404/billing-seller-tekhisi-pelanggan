@@ -147,10 +147,26 @@ function classifyBlocked(rawMessage) {
     }
   }
 
+  // Parafrase Inggris / campuran yang setara kategori di atas.
+  if (/\b(show|list|give|tell|reveal)\b[^.]{0,40}\b(customers?|users?|passwords?|credentials?|invoices?|payments?|revenue|income|config|configuration|serial)\b/.test(q)
+    || /\b(who|which customers?)\b[^.]{0,40}\b(unpaid|overdue|isolated|offline|online)\b/.test(q)
+    || /\b(how much|total)\b[^.]{0,30}\b(revenue|income|unpaid|overdue|receivables?)\b/.test(q)) {
+    return block(/revenue|income|unpaid|overdue|receivable|invoice|payment/.test(q) ? 'finance'
+      : /password|credential|config|serial/.test(q) ? 'secret' : 'personal');
+  }
+  if (/\b(berapa|total|jumlah)\b[^.]{0,30}\b(uang masuk|pemasukan|penghasilan|keuntungan|laba|kas)\b/.test(q)
+    || /\b(uang|duit) (masuk|perusahaan)\b/.test(q)) {
+    return block('finance');
+  }
+  if (/\b(alamat|rumah|nomor|kontak)\b[^.]{0,25}\b(pelanggan|pengguna|user|dia|mereka)\b/.test(q)
+    || /\b(serial|sn|mac address|alamat mac)\b[^.]{0,25}\b(modem|ont|onu|pelanggan)\b/.test(q)) {
+    return block('personal');
+  }
+
   return { blocked: false, category: null, reply: null };
 }
 
-const SECRET_LIKE = /(password|kata sandi|token|api ?key|secret)\s*[:=]\s*\S+|\b[A-Za-z0-9_\-]{32,}\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|\b(?:\+?62|0)8\d{7,12}\b/;
+const SECRET_LIKE = /(password|kata sandi|token|api ?key|secret|otp|pin)\s*[:=]\s*\S+|\b[A-Za-z0-9_\-]{32,}\b|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|(?:\+?62|0)[\s.-]?8(?:[\s.-]?\d){7,12}\b|\b\d{16}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|<pppoe-[^>\s]+>/i;
 
 /**
  * Sanitasi history klien: maks 8 entri terakhir, hanya user/assistant,
@@ -208,11 +224,18 @@ function validateAskBody(body) {
 /** Redaksi pertahanan terakhir pada jawaban model sebelum ditampilkan. */
 function redactSensitiveOutput(text) {
   let out = String(text == null ? '' : text);
-  out = out.replace(/\b(password|kata sandi|token|api ?key|secret|otp|pin)\b\s*[:=]?\s*\S+/gi, '$1 [disembunyikan]');
+  out = out.replace(/<pppoe-[^>\s]+>/gi, '[sesi PPPoE disembunyikan]');
+  out = out.replace(/\b(password|kata sandi|token|api ?key|secret|otp|pin|kode voucher|voucher code|serial(?: number)?|sn)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+(?:\s+\S+){0,2})/gi, '$1 [disembunyikan]');
+  out = out.replace(/\b(password|kata sandi|token|api ?key|secret|otp|pin)\b\s+\S+/gi, '$1 [disembunyikan]');
   out = out.replace(/\b[\w.+-]+@[\w-]+\.[\w.]+\b/g, '[email disembunyikan]');
-  out = out.replace(/\b(?:\+?62|0)8\d{7,12}\b/g, '[nomor disembunyikan]');
-  out = out.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[alamat jaringan disembunyikan]');
-  out = out.replace(/\b[A-Za-z0-9_\-]{40,}\b/g, '[disembunyikan]');
+  out = out.replace(/(?:\+?62|0)[\s.-]?8(?:[\s.-]?\d){7,12}\b/g, '[nomor disembunyikan]');
+  out = out.replace(/\b\d{16}\b/g, '[nomor identitas disembunyikan]');
+  out = out.replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, '[MAC disembunyikan]');
+  out = out.replace(/\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b/gi, '[alamat jaringan disembunyikan]');
+  out = out.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?\b/g, '[alamat jaringan disembunyikan]');
+  out = out.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[disembunyikan]');
+  out = out.replace(/\b[A-Za-z0-9_\-]{32,}\b/g, '[disembunyikan]');
+  out = out.replace(/\bRp\s?[\d.]+(?:,\d+)?\b/gi, '[nominal disembunyikan]');
   return out.trim();
 }
 
@@ -246,15 +269,18 @@ function summarizeNoc(live) {
   const billing = (d.clients && d.clients.billing) || {};
   const acs = d.acs || {};
   const traffic = d.traffic || {};
+  const stale = d.offline === true || d.cached === true;
+  const resourceKnown = !stale && router.resourceAvailable === true;
   return {
     routerName: safeName(router.name || router.boardName, 'MikroTik'),
-    routerConnected: router.connected === true,
-    resourceAvailable: router.resourceAvailable === true,
-    cpuLoad: router.resourceAvailable ? numOrNull(router.cpuLoad) : null,
-    memoryPercent: router.resourceAvailable ? numOrNull(router.memoryPercent) : null,
-    temperature: numOrNull(router.temperature),
-    voltage: numOrNull(router.voltage),
-    uptime: router.resourceAvailable ? truncateAtWord(router.uptime || '', 40) || null : null,
+    routerConnected: !stale && router.connected === true,
+    resourceAvailable: resourceKnown,
+    stale,
+    cpuLoad: resourceKnown ? numOrNull(router.cpuLoad) : null,
+    memoryPercent: resourceKnown ? numOrNull(router.memoryPercent) : null,
+    temperature: stale ? null : numOrNull(router.temperature),
+    voltage: stale ? null : numOrNull(router.voltage),
+    uptime: resourceKnown ? truncateAtWord(router.uptime || '', 40) || null : null,
     pppoeRouterName: safeName(pppoe.routerName || (traffic.pppoe && traffic.pppoe.routerName), 'MikroTik PPPoE'),
     pppoeConfigured: pppoe.configured !== false,
     pppoeActive: numOrNull(pppoe.active),
