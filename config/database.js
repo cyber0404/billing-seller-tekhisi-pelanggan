@@ -1211,6 +1211,214 @@ try {
   console.error('Failed to migrate inventory columns:', e);
 }
 
+// ─── API TEKNISI LENGKAP (migrasi aditif, idempotent) ───────────────────────
+// Hanya menambah kolom/tabel baru. Data lama tidak diubah/dihapus.
+// Nilai yang belum pernah diisi tetap NULL/kosong — API wajib jujur, tidak mengarang.
+try {
+  const addColumnIfMissing = (table, column, definition) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (cols.length && !cols.some(c => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+
+  // Tiket: jadwal, prioritas, darurat, hasil kerja, garansi, penilaian.
+  addColumnIfMissing('tickets', 'priority', "TEXT DEFAULT 'normal'"); // low|normal|high|urgent
+  addColumnIfMissing('tickets', 'category', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'scheduled_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'due_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'source', "TEXT DEFAULT ''"); // customer|admin|tech|emergency
+  addColumnIfMissing('tickets', 'is_emergency', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('tickets', 'emergency_group_id', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'started_trip_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'arrived_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'work_started_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'completed_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'completion_notes', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'checklist_json', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'customer_signature_path', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'signature_name', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'signed_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'warranty_days', 'INTEGER');
+  addColumnIfMissing('tickets', 'warranty_until', 'DATETIME');
+  addColumnIfMissing('tickets', 'rating_stars', 'INTEGER');
+  addColumnIfMissing('tickets', 'rating_comment', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'rated_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'tools_left', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'optical_rx_dbm', 'REAL');
+  addColumnIfMissing('tickets', 'optical_tx_dbm', 'REAL');
+  addColumnIfMissing('tickets', 'attenuation_db', 'REAL');
+  addColumnIfMissing('tickets', 'optical_recorded_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'optical_source', "TEXT DEFAULT ''"); // manual|acs|olt
+  addColumnIfMissing('tickets', 'speedtest_down_mbps', 'REAL');
+  addColumnIfMissing('tickets', 'speedtest_up_mbps', 'REAL');
+  addColumnIfMissing('tickets', 'speedtest_ping_ms', 'REAL');
+  addColumnIfMissing('tickets', 'speedtest_at', 'DATETIME');
+  addColumnIfMissing('tickets', 'client_ticket_id', "TEXT DEFAULT ''");
+
+  // ODP: kolom lama yang dirujuk kode pasang-baru (used_ports) sebenarnya belum ada.
+  // API menghitung port terpakai dari customers.odp_id/pon_port; kolom ini hanya kompatibilitas.
+  addColumnIfMissing('odps', 'used_ports', 'INTEGER DEFAULT 0');
+
+  // Inventory log: kaitan ke tiket/teknisi + referensi idempotent dari aplikasi.
+  addColumnIfMissing('inventory_logs', 'ticket_id', 'INTEGER');
+  addColumnIfMissing('inventory_logs', 'technician_id', 'INTEGER');
+  addColumnIfMissing('inventory_logs', 'client_ref', "TEXT DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tech_ticket_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      event_type TEXT NOT NULL, -- taken|trip_started|arrived|work_started|note|completed|cancelled
+      note TEXT DEFAULT '',
+      lat REAL, lng REAL, accuracy_m REAL,
+      client_event_id TEXT,
+      client_created_at DATETIME,
+      metadata_json TEXT DEFAULT '{}',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_event_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_events_ticket ON tech_ticket_events(ticket_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_tech_events_tech ON tech_ticket_events(technician_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS tech_ticket_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      phase TEXT NOT NULL DEFAULT 'other', -- before|after|other
+      file_path TEXT NOT NULL,
+      file_name TEXT DEFAULT '',
+      mime_type TEXT DEFAULT '',
+      size_bytes INTEGER DEFAULT 0,
+      sha256 TEXT DEFAULT '',
+      source TEXT DEFAULT '', -- camera|gallery (klaim aplikasi, dicatat apa adanya)
+      is_live_camera INTEGER DEFAULT 0,
+      captured_at DATETIME,
+      lat REAL, lng REAL, accuracy_m REAL,
+      technician_name TEXT DEFAULT '',
+      customer_name TEXT DEFAULT '',
+      watermark_text TEXT DEFAULT '',
+      client_photo_id TEXT,
+      metadata_json TEXT DEFAULT '{}',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_photo_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_photos_ticket ON tech_ticket_photos(ticket_id, phase);
+
+    CREATE TABLE IF NOT EXISTS tech_ticket_materials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+      stock_id INTEGER REFERENCES inventory_stock(id) ON DELETE SET NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      unit TEXT DEFAULT 'pcs',
+      note TEXT DEFAULT '',
+      client_item_id TEXT,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_item_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_materials_ticket ON tech_ticket_materials(ticket_id);
+
+    CREATE TABLE IF NOT EXISTS tech_chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+      sender_role TEXT NOT NULL, -- tech|admin
+      sender_id INTEGER DEFAULT 0,
+      sender_name TEXT DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      attachment_path TEXT DEFAULT '',
+      is_read_by_tech INTEGER DEFAULT 0,
+      is_read_by_admin INTEGER DEFAULT 0,
+      client_message_id TEXT,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(sender_role, sender_id, client_message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_chat_tech ON tech_chat_messages(technician_id, id);
+    CREATE INDEX IF NOT EXISTS idx_tech_chat_ticket ON tech_chat_messages(ticket_id, id);
+
+    CREATE TABLE IF NOT EXISTS tech_sop_documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      category TEXT DEFAULT '',
+      content TEXT NOT NULL DEFAULT '',
+      version TEXT DEFAULT '',
+      sort_order INTEGER DEFAULT 0,
+      is_active INTEGER DEFAULT 1,
+      created_by TEXT DEFAULT '',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      updated_at DATETIME DEFAULT (NOW_LOCAL())
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_sop_active ON tech_sop_documents(is_active, sort_order);
+
+    CREATE TABLE IF NOT EXISTS tech_daily_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+      report_date DATE NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      obstacles TEXT DEFAULT '',
+      plan_tomorrow TEXT DEFAULT '',
+      client_report_id TEXT,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      updated_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, report_date),
+      UNIQUE(technician_id, client_report_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_reports_tech ON tech_daily_reports(technician_id, report_date);
+
+    CREATE TABLE IF NOT EXISTS tech_emergency_groups (
+      id TEXT PRIMARY KEY,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      title TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      area TEXT DEFAULT '',
+      odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL,
+      customer_count INTEGER DEFAULT 0,
+      ticket_count INTEGER DEFAULT 0,
+      client_request_id TEXT,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_request_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS tech_ticket_ratings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL UNIQUE REFERENCES tickets(id) ON DELETE CASCADE,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      stars INTEGER NOT NULL,
+      comment TEXT DEFAULT '',
+      rated_by TEXT DEFAULT '', -- customer (dicatat teknisi saat serah terima)
+      created_at DATETIME DEFAULT (NOW_LOCAL())
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_ratings_tech ON tech_ticket_ratings(technician_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS tech_sync_operations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      technician_id INTEGER NOT NULL,
+      client_op_id TEXT NOT NULL,
+      op_type TEXT NOT NULL DEFAULT '',
+      ticket_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'ok', -- ok|error
+      result_json TEXT DEFAULT '{}',
+      error TEXT DEFAULT '',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_op_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_sync_tech ON tech_sync_operations(technician_id, created_at);
+
+    CREATE INDEX IF NOT EXISTS idx_tickets_tech_status ON tickets(technician_id, status);
+    CREATE INDEX IF NOT EXISTS idx_tickets_scheduled ON tickets(scheduled_at);
+    CREATE INDEX IF NOT EXISTS idx_tickets_due ON tickets(due_at);
+    CREATE INDEX IF NOT EXISTS idx_tickets_emergency ON tickets(emergency_group_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_logs_client_ref
+      ON inventory_logs(client_ref) WHERE client_ref IS NOT NULL AND client_ref != '';
+  `);
+} catch (e) {
+  console.error('Failed to migrate technician API tables:', e);
+}
+
 module.exports = db;
 module.exports.getAppSetting = getAppSetting;
 module.exports.saveAppSetting = saveAppSetting;
