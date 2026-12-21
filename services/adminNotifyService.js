@@ -1,8 +1,11 @@
 /**
  * Notifikasi Admin GobesNet (v144) — satu antrean anti-dobel untuk APK Admin:
- * bayar, tiket baru, offline massal, router mati/pulih, absen teknisi,
+ * bayar, tiket baru, pengingat tiket belum selesai >4 jam, offline massal,
+ * router mati/pulih, absen teknisi,
  * laporan selesai, pelanggan baru, isolir, backup gagal, WA putus/pulih,
- * login gagal/brute force.
+ * login gagal/brute force, stok kritis/habis/pulih, laporan stok teknisi,
+ * teknisi keluar area tugas / kembali ke area tugas, baterai HP teknisi
+ * rendah/kritis/pulih, GPS teknisi mati/tidak terkirim/pulih, GPS palsu teknisi.
  * Sumber nyata: soundbox_events, tickets, tech_monitor_events, attendance,
  * tech_daily_reports, customers, audit_trail, status WA, umur backup.
  * Dedupe lewat dedupe_key UNIQUE; baseline pertama tidak membanjiri event lama
@@ -13,6 +16,11 @@ const path = require('path');
 const db = require('../config/database');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const ticketAge = require('../utils/ticketAgeReminder');
+const techGeofence = require('./techGeofenceService');
+const techBattery = require('./techBatteryService');
+const techGpsAlert = require('./techGpsAlertService');
+const techGpsIntegrity = require('./techGpsIntegrityService');
 
 let tablesReady = false;
 function ensureTables() {
@@ -57,6 +65,13 @@ function ensureTables() {
       ip_address TEXT,
       user_agent TEXT,
       created_at DATETIME DEFAULT (NOW_LOCAL())
+    );
+    CREATE TABLE IF NOT EXISTS admin_notify_stock_state (
+      item_id INTEGER PRIMARY KEY,
+      available INTEGER NOT NULL DEFAULT 0,
+      min_stock INTEGER NOT NULL DEFAULT 0,
+      is_critical INTEGER NOT NULL DEFAULT 0,
+      updated_ts INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS admin_notify_customer_state (
       customer_id INTEGER PRIMARY KEY,
@@ -149,10 +164,16 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_tickets', maxIdOf('tickets'), now);
     if (wm !== null) {
       const rows = db.prepare(`
-        SELECT t.id, t.subject, t.message, t.priority, t.is_emergency, c.name AS customer_name
+        SELECT t.id, t.subject, t.message, t.priority, t.is_emergency, t.emergency_group_id, c.name AS customer_name
         FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
         WHERE t.id > ? ORDER BY t.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
+        // Tiket darurat massal berkelompok: cukup SATU notifikasi kritis
+        // gabungan lewat event emergency_mass, bukan bunyi per pelanggan.
+        if (r.is_emergency && r.emergency_group_id) {
+          setState('wm_tickets', String(r.id), now);
+          continue;
+        }
         push({
           dedupeKey: `ticket_new:${r.id}`, type: 'ticket_new',
           severity: r.is_emergency ? 'critical' : 'warning',
@@ -199,12 +220,46 @@ async function scanOnce(now = Date.now()) {
     }
   } catch (e) { logger.warn('[AdminNotify] tiket: ' + e.message); }
 
+  // ── Pengingat tiket belum selesai >4 jam (eskalasi 4/8/24 jam, lalu harian) ──
+  // Bukan notifikasi pembayaran, jadi kasir tidak ikut menerima.
+  // Admin + teknisi sama-sama tahu; darurat massal digabung per grup.
+  try {
+    for (const g of ticketAge.groupStaleTickets(ticketAge.listStaleTickets(db))) {
+      const first = g.tickets[0];
+      const ageLabel = ticketAge.formatAge(g.ageMinutes);
+      const unassigned = g.tickets.every(t => !t.technician_id);
+      const techNames = [...new Set(g.tickets.map(t => t.technician_name).filter(Boolean))];
+      if (g.isEmergencyGroup) {
+        const names = g.tickets.map(t => t.customer_name).filter(Boolean).slice(0, 3).join(', ');
+        push({
+          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder',
+          severity: ticketAge.severityFor(g),
+          title: `🚨 Darurat massal belum selesai ${ageLabel}`,
+          body: `${g.tickets.length} tiket darurat masih belum selesai sesudah ${ageLabel}${names ? ` (${names}${g.tickets.length > 3 ? ', …' : ''})` : ''}. Teknisi: ${techNames.join(', ') || 'belum diambil'}. Mohon segera ditindaklanjuti.`,
+          speech: `Peringatan. Gangguan darurat massal ${g.tickets.length} tiket belum selesai sesudah ${ageLabel}. Mohon segera ditindaklanjuti.`,
+          payload: { emergencyGroupId: g.emergencyGroupId, ticketIds: g.tickets.map(t => t.id), ageMinutes: g.ageMinutes, tierHours: g.tierHours }
+        });
+      } else {
+        push({
+          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder',
+          severity: ticketAge.severityFor(g),
+          title: `⏰ Tiket #${first.id} belum selesai ${ageLabel}`,
+          body: `${first.customer_name || 'Pelanggan'}${first.customer_area ? ` (${first.customer_area})` : ''}: ${first.subject || ''} — status ${first.status}, prioritas ${first.priority || 'normal'}, teknisi ${first.technician_name || 'belum diambil'}. Dibuat ${first.created_at}.`.trim(),
+          speech: unassigned
+            ? `Pengingat. Tiket pelanggan ${first.customer_name || 'tanpa nama'} belum selesai sesudah ${ageLabel} dan belum diambil teknisi. Mohon segera ditugaskan.`
+            : `Pengingat. Tiket pelanggan ${first.customer_name || 'tanpa nama'} belum selesai sesudah ${ageLabel}. Teknisi ${first.technician_name || ''}, mohon ditindaklanjuti.`,
+          payload: { ticketId: first.id, ageMinutes: g.ageMinutes, tierHours: g.tierHours }
+        });
+      }
+    }
+  } catch (e) { logger.warn('[AdminNotify] pengingat tiket >4 jam: ' + e.message); }
+
   // ── Offline massal + router mati/pulih (monitoring) ──
   try {
     const wm = watermark('wm_monitor', maxIdOf('tech_monitor_events'), now);
     if (wm !== null) {
       const rows = db.prepare(
-        `SELECT * FROM tech_monitor_events WHERE id > ? AND type IN ('mass_offline','mass_online','router_down','router_up','pon_full')
+        `SELECT * FROM tech_monitor_events WHERE id > ? AND type IN ('mass_offline','mass_online','router_down','router_up','pon_full','emergency_mass')
          ORDER BY id ASC LIMIT 100`).all(wm);
       let maxSeen = wm;
       const all = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM tech_monitor_events').get();
@@ -214,7 +269,8 @@ async function scanOnce(now = Date.now()) {
           dedupeKey: `monitor:${r.id}`, type: r.type,
           severity: r.severity || 'warning',
           title: r.title, body: r.body,
-          speech: r.type === 'mass_offline' ? 'Gangguan massal terdeteksi. Banyak pelanggan offline bersamaan.'
+          speech: r.type === 'emergency_mass' ? `Darurat gangguan massal dilaporkan teknisi. ${String(r.title || '').replace(/[^A-Za-z0-9 ]/g, '')}. Mohon segera ditindaklanjuti.`
+            : r.type === 'mass_offline' ? 'Gangguan massal terdeteksi. Banyak pelanggan offline bersamaan.'
             : r.type === 'router_down' ? `MikroTik mati atau tidak terjangkau. ${r.title.replace(/[^A-Za-z0-9 ]/g, '')}`
             : r.type === 'mass_online' ? 'Pelanggan yang sempat offline pulih online kembali.'
             : r.type === 'router_up' ? 'MikroTik pulih kembali terhubung.'
@@ -402,6 +458,185 @@ async function scanOnce(now = Date.now()) {
     }
   } catch (e) { logger.warn('[AdminNotify] backup: ' + e.message); }
 
+  // ── Laporan stok teknisi baru (menunggu verifikasi admin) ──
+  try {
+    const wm = watermark('wm_tech_stock_reports', maxIdOf('tech_stock_reports'), now);
+    if (wm !== null) {
+      const rows = db.prepare(`
+        SELECT r.id, r.usage_status, r.note, r.ticket_id,
+               tech.name AS tech_name,
+               (SELECT COUNT(*) FROM tech_stock_report_items ri WHERE ri.report_id = r.id) AS item_count,
+               (SELECT COALESCE(SUM(ri.quantity), 0) FROM tech_stock_report_items ri WHERE ri.report_id = r.id) AS total_qty
+        FROM tech_stock_reports r
+        LEFT JOIN technicians tech ON tech.id = r.technician_id
+        WHERE r.id > ? ORDER BY r.id ASC LIMIT 100`).all(wm);
+      for (const r of rows) {
+        const used = String(r.usage_status || 'used') !== 'none';
+        push({
+          dedupeKey: `stock_report_new:${r.id}`, type: 'stock_report_new', severity: 'warning',
+          title: `🧰 Laporan stok teknisi #${r.id}`,
+          body: used
+            ? `${r.tech_name || 'Teknisi'} melaporkan pemakaian ${r.item_count} macam barang (total ${r.total_qty})${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Stok sudah berkurang; verifikasi foto & jumlah di Inventaris. ${r.note || ''}`.trim()
+            : `${r.tech_name || 'Teknisi'} menyatakan tidak memakai bahan${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Verifikasi di Inventaris.`,
+          speech: used
+            ? `Laporan stok teknisi baru dari ${r.tech_name || 'teknisi'}. Mohon diverifikasi.`
+            : `Teknisi ${r.tech_name || ''} menyatakan tidak memakai bahan.`,
+          payload: { stockReportId: r.id, ticketId: r.ticket_id || null }
+        });
+        setState('wm_tech_stock_reports', String(r.id), now);
+      }
+    }
+  } catch (e) { logger.warn('[AdminNotify] laporan stok: ' + e.message); }
+
+  // ── Serah terima stok bawaan teknisi (ambil dari gudang / kembalikan) ──
+  try {
+    const wm = watermark('wm_tech_stock_holdings', maxIdOf('inventory_logs'), now);
+    if (wm !== null) {
+      const rows = db.prepare(`
+        SELECT l.id, l.type, l.quantity, l.remaining_stock, l.actor, l.note,
+               i.name AS item_name, i.unit AS unit, tech.name AS tech_name
+        FROM inventory_logs l
+        LEFT JOIN inventory_items i ON i.id = l.item_id
+        LEFT JOIN technicians tech ON tech.id = l.technician_id
+        WHERE l.id > ? AND l.type IN ('tech_issue', 'tech_return')
+        ORDER BY l.id ASC LIMIT 100`).all(wm);
+      for (const r of rows) {
+        const taken = r.type === 'tech_issue';
+        const qty = Math.abs(Number(r.quantity || 0));
+        push({
+          dedupeKey: `stock_holding:${r.id}`, type: 'stock_holding', severity: 'info',
+          title: taken ? '🎒 Stok dibawa teknisi' : '📦 Stok kembali ke gudang',
+          body: taken
+            ? `${r.tech_name || 'Teknisi'} membawa ${qty} ${r.unit || 'pcs'} ${r.item_name || 'barang'} dari gudang (sisa gudang ${r.remaining_stock}). Lihat tab Stok per Teknisi di Inventaris.`
+            : `${r.tech_name || 'Teknisi'} mengembalikan ${qty} ${r.unit || 'pcs'} ${r.item_name || 'barang'} ke gudang (gudang sekarang ${r.remaining_stock}).`,
+          speech: taken
+            ? `${r.tech_name || 'Teknisi'} membawa stok ${r.item_name || ''}.`
+            : `${r.tech_name || 'Teknisi'} mengembalikan stok ${r.item_name || ''} ke gudang.`,
+          payload: { inventoryLogId: r.id }
+        });
+        setState('wm_tech_stock_holdings', String(r.id), now);
+      }
+      // Watermark maju walau tidak ada baris serah terima, agar log lama
+      // tidak dipindai ulang terus.
+      if (!rows.length) setState('wm_tech_stock_holdings', String(maxIdOf('inventory_logs')), now);
+    }
+  } catch (e) { logger.warn('[AdminNotify] stok bawaan teknisi: ' + e.message); }
+
+  // ── Stok kritis: transisi melewati ambang minimum ──
+  // Baseline pertama diam (stok lama yang sudah kritis tidak membanjiri);
+  // sesudah itu bunyi sekali saat masuk kritis, sekali lagi saat habis (0),
+  // dan kabar pulih saat stok naik di atas ambang. Pemakaian berikutnya
+  // yang masih kritis tidak spam.
+  try {
+    const rows = db.prepare(`
+      SELECT i.id, i.name, i.unit, COALESCE(i.min_stock, 5) AS min_stock,
+             COALESCE(SUM(CASE WHEN s.status = 'available' THEN s.quantity ELSE 0 END), 0) AS available
+      FROM inventory_items i
+      LEFT JOIN inventory_stock s ON s.item_id = i.id
+      GROUP BY i.id`).all();
+    const prevRows = db.prepare('SELECT * FROM admin_notify_stock_state').all();
+    const prev = new Map(prevRows.map(r => [r.item_id, r]));
+    const baseline = getState('stock_critical_baseline', '') === '';
+    const upsert = db.prepare(`INSERT INTO admin_notify_stock_state
+      (item_id, available, min_stock, is_critical, updated_ts) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(item_id) DO UPDATE SET available=excluded.available,
+        min_stock=excluded.min_stock, is_critical=excluded.is_critical,
+        updated_ts=excluded.updated_ts`);
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        const available = Number(r.available) || 0;
+        const minStock = Number(r.min_stock) || 0;
+        const critical = available <= minStock;
+        const before = prev.get(r.id);
+        const unit = r.unit || 'pcs';
+        if (!baseline && critical && (!before || !before.is_critical)) {
+          push({
+            dedupeKey: `stock_critical:${r.id}:${available}:${now}`, type: 'stock_critical',
+            severity: available <= 0 ? 'critical' : 'warning',
+            title: available <= 0 ? `🚨 Stok habis: ${r.name}` : `⚠️ Stok kritis: ${r.name}`,
+            body: `Sisa ${available} ${unit}, ambang minimum ${minStock} ${unit}. Segera pesan/isi ulang sebelum teknisi kehabisan di lapangan.`,
+            speech: available <= 0
+              ? `Perhatian. Stok ${r.name} habis. Segera isi ulang.`
+              : `Stok ${r.name} kritis, sisa ${available} ${unit}.`,
+            payload: { itemId: r.id, available, minStock }
+          });
+        } else if (!baseline && critical && before && before.is_critical &&
+                   available <= 0 && Number(before.available) > 0) {
+          push({
+            dedupeKey: `stock_critical:${r.id}:0:${now}`, type: 'stock_critical',
+            severity: 'critical',
+            title: `🚨 Stok habis: ${r.name}`,
+            body: `Sisa 0 ${unit} (ambang minimum ${minStock} ${unit}). Teknisi tidak bisa memakai barang ini sampai diisi ulang.`,
+            speech: `Perhatian. Stok ${r.name} habis. Segera isi ulang.`,
+            payload: { itemId: r.id, available: 0, minStock }
+          });
+        } else if (!baseline && !critical && before && before.is_critical) {
+          push({
+            dedupeKey: `stock_recovered:${r.id}:${available}:${now}`, type: 'stock_recovered',
+            severity: 'info',
+            title: `🟢 Stok pulih: ${r.name}`,
+            body: `Sisa ${available} ${unit}, sudah di atas ambang minimum ${minStock} ${unit}.`,
+            speech: `Stok ${r.name} pulih, sisa ${available} ${unit}.`,
+            payload: { itemId: r.id, available, minStock }
+          });
+        }
+        upsert.run(r.id, available, minStock, critical ? 1 : 0, now);
+      }
+      if (baseline) setState('stock_critical_baseline', 'set', now);
+    });
+    tx();
+  } catch (e) { logger.warn('[AdminNotify] stok kritis: ' + e.message); }
+
+  // ── Teknisi keluar area tugas (geofence GPS) ──
+  // Radius 500 m dari titik tugas yang sudah tiba/mulai kerja, konfirmasi
+  // keluar 3 menit, pengingat 30 menit, kabar kembali sekali. Perjalanan
+  // menuju tugas dan GPS basi/akurat rendah tidak diperingatkan.
+  // Bukan pembayaran: kasir tidak menerima tipe ini (filter peran API).
+  try {
+    techGeofence.evaluateAll(now, (ev) => {
+      const before = created.length;
+      push(ev);
+      return created.length > before;
+    });
+  } catch (e) { logger.warn('[AdminNotify] geofence teknisi: ' + e.message); }
+
+  // ── Baterai HP teknisi rendah/kritis/pulih ──
+  // <=20% peringatan sekali, <=10% kritis (pengingat maks tiap 60 menit),
+  // pulih saat mengisi daya / >=30%. Hanya teknisi absen masuk dengan GPS
+  // segar; bukan pembayaran, jadi kasir tidak menerima tipe ini.
+  try {
+    techBattery.evaluateAll(now, (ev) => {
+      const before = created.length;
+      push(ev);
+      return created.length > before;
+    });
+  } catch (e) { logger.warn('[AdminNotify] baterai teknisi: ' + e.message); }
+
+  // ── GPS teknisi WAJIB menyala selama absen masuk ──
+  // >5 menit tanpa titik segar peringatan sekali, >15 menit kritis
+  // (pengingat maks tiap 30 menit), titik segar kembali kabar pulih
+  // sekali. Belum absen/sudah pulang diam. Bukan pembayaran: kasir
+  // tidak menerima tipe ini.
+  try {
+    techGpsAlert.evaluateAll(now, (ev) => {
+      const before = created.length;
+      push(ev);
+      return created.length > before;
+    });
+  } catch (e) { logger.warn('[AdminNotify] GPS teknisi mati: ' + e.message); }
+
+  // ── GPS palsu teknisi ──
+  // Episode baru diperingatkan langsung dari endpoint titik; scanner
+  // hanya mengingatkan maks tiap 30 menit selama titik mencurigakan
+  // masih segar. Bukan pembayaran: kasir tidak menerima tipe ini.
+  try {
+    techGpsIntegrity.evaluateAll(now, (ev) => {
+      const before = created.length;
+      push(ev);
+      return created.length > before;
+    });
+  } catch (e) { logger.warn('[AdminNotify] GPS palsu teknisi: ' + e.message); }
+
   return created;
 }
 
@@ -441,18 +676,26 @@ function latestBackup() {
   return best;
 }
 
-function listNotifications(afterId = 0, limit = 100) {
+function listNotifications(afterId = 0, limit = 100, role = '') {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  // Kasir hanya notifikasi pembayaran; gangguan/geofence/stok untuk
+  // admin (dan teknisi lewat jalur teknisi), bukan kasir.
+  const cashierOnly = String(role || '').toLowerCase() === 'cashier';
   return db.prepare(
-    'SELECT * FROM admin_notifications WHERE id > ? AND created_ts > 0 ORDER BY id ASC LIMIT ?'
+    `SELECT * FROM admin_notifications
+     WHERE id > ? AND created_ts > 0 ${cashierOnly ? "AND type = 'payment'" : ''}
+     ORDER BY id ASC LIMIT ?`
   ).all(Number(afterId) || 0, lim).map(mapRow);
 }
-function listNotificationHistory(limit = 100) {
+function listNotificationHistory(limit = 100, role = '') {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const cashierOnly = String(role || '').toLowerCase() === 'cashier';
   return db.prepare(
-    'SELECT * FROM admin_notifications WHERE created_ts > 0 ORDER BY id DESC LIMIT ?'
+    `SELECT * FROM admin_notifications
+     WHERE created_ts > 0 ${cashierOnly ? "AND type = 'payment'" : ''}
+     ORDER BY id DESC LIMIT ?`
   ).all(lim).map(mapRow);
 }
 function mapRow(r) {
