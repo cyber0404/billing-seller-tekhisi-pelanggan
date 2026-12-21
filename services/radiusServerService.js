@@ -57,7 +57,7 @@ function findUserCredentials(username) {
              p.name as package_name, p.speed_up, p.speed_down, p.speed_up_upto, p.speed_down_upto
       FROM customers c
       LEFT JOIN packages p ON p.id = c.package_id
-      WHERE c.pppoe_username = ? OR c.hotspot_username = ? OR c.name = ? OR c.phone = ?
+      WHERE c.pppoe_username = ? OR c.hotspot_username = ?
       ORDER BY 
         CASE 
           WHEN c.pppoe_username = ? THEN 1 
@@ -65,7 +65,7 @@ function findUserCredentials(username) {
           ELSE 3 
         END ASC
       LIMIT 1
-    `).get(cleanUsername, cleanUsername, cleanUsername, cleanUsername, cleanUsername, cleanUsername);
+    `).get(cleanUsername, cleanUsername, cleanUsername, cleanUsername);
 
     if (cust) {
       let secret = '';
@@ -109,7 +109,7 @@ function findUserCredentials(username) {
         id: voucher.code,
         username: voucher.code,
         secret: voucher.password || voucher.code,
-        status: voucher.status === 'used' || voucher.status === 'expired' ? 'suspended' : 'active',
+        status: voucher.status,
         speedUp: 0,
         speedDown: 0,
         speedUpUpto: 0,
@@ -130,6 +130,7 @@ function findUserCredentials(username) {
 function handleAuthMessage(msg, rinfo) {
   const nasIp = rinfo.address;
   const secret = getNasSecret(nasIp);
+  if (!secret) { logger.warn(`[RADIUS Auth] Ditolak: secret NAS ${nasIp} kosong/belum diatur`); return; }
 
   let reqPacket;
   try {
@@ -149,6 +150,7 @@ function handleAuthMessage(msg, rinfo) {
   logger.info(`[RADIUS Auth] Request dari NAS ${nasIp} untuk user '${username}'`);
 
   const user = findUserCredentials(username);
+  if (user && (!user.secret || user.status === 'used' || user.status === 'expired')) { logger.warn(`[RADIUS Auth] Reject '${username}' - password kosong / voucher tidak aktif`); sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo); return; }
   if (!user) {
     logger.warn(`[RADIUS Auth] Reject '${username}' - User tidak ditemukan`);
     sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo);
