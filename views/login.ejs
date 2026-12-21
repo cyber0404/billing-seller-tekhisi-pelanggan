@@ -431,10 +431,44 @@
       .pkg-card.popular,.pkg-card.popular:hover{transform:none}
       footer.site{padding-bottom:calc(34px + env(safe-area-inset-bottom))}
     }
+
+    /* ===== Ikon 3D hidup: SVG gradasi + ekstrusi bayangan + gloss, ringan tanpa gambar ===== */
+    .feat .ic,.svc .ic,.info-icon{position:relative;isolation:isolate;width:64px;height:64px;border-radius:20px;
+      color:#fff;border:1px solid rgba(255,255,255,.35);
+      background:linear-gradient(145deg,#38bdf8,#2563eb 58%,#1e3a8a);
+      box-shadow:0 14px 24px rgba(2,12,27,.38),0 4px 0 rgba(8,47,73,.55),inset 0 2px 3px rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.28);
+      transform:perspective(520px) rotateX(7deg) rotateY(-7deg);transform-style:preserve-3d;
+      transition:transform .35s cubic-bezier(.2,1.6,.35,1),box-shadow .35s}
+    .feat .ic::before,.svc .ic::before,.info-icon::before{content:"";position:absolute;inset:3px 4px auto;height:42%;
+      border-radius:16px 16px 22px 22px;background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.02));pointer-events:none;z-index:2}
+    .feat .ic::after,.svc .ic::after,.info-icon::after{content:"";position:absolute;left:12%;right:12%;bottom:-11px;height:9px;
+      border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.42),transparent 68%);filter:blur(2px);z-index:-1}
+    .feat .ic svg,.svc .ic svg,.info-icon svg{width:36px;height:36px;position:relative;z-index:1;overflow:visible;
+      filter:drop-shadow(0 2px 0 rgba(0,0,0,.28)) drop-shadow(0 5px 6px rgba(0,0,0,.35));transform:translateZ(14px)}
+    .feat:nth-child(2) .ic,.svc:nth-child(2) .ic,.info-card:nth-child(2) .info-icon{background:linear-gradient(145deg,#fbbf24,#f97316 58%,#9a3412)}
+    .feat:nth-child(3) .ic,.svc:nth-child(3) .ic,.info-card:nth-child(3) .info-icon{background:linear-gradient(145deg,#34d399,#059669 58%,#065f46)}
+    .feat:nth-child(4) .ic,.svc:nth-child(4) .ic,.info-card:nth-child(4) .info-icon{background:linear-gradient(145deg,#a78bfa,#7c3aed 58%,#4c1d95)}
+    .info-card:nth-child(5) .info-icon{background:linear-gradient(145deg,#fb7185,#e11d48 58%,#881337)}
+    .info-card:nth-child(6) .info-icon{background:linear-gradient(145deg,#22d3ee,#0891b2 58%,#164e63)}
+    .svc:hover .ic,.svc:focus-visible .ic,.feat:hover .ic,.info-card:hover .info-icon{
+      transform:perspective(520px) rotateX(-5deg) rotateY(9deg) translateY(-5px) scale(1.06);
+      box-shadow:0 22px 32px rgba(2,12,27,.42),0 6px 0 rgba(8,47,73,.5),inset 0 2px 3px rgba(255,255,255,.6),inset 0 -8px 14px rgba(0,0,0,.25)}
+    .premium-icon{filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));transition:transform .25s cubic-bezier(.2,1.6,.35,1)}
+    .btn:hover .premium-icon,.btn:focus-visible .premium-icon,.quick-tile:hover .premium-icon,.quick-tile:focus-visible .premium-icon{transform:translateY(-2px) rotate(-6deg) scale(1.14)}
+    .customer-public-bottom-nav a.active .premium-icon{animation:iconBob 1.8s ease-in-out infinite}
+    .floating-wa{box-shadow:0 16px 30px rgba(0,0,0,.38),0 4px 0 #116b35,inset 0 2px 3px rgba(255,255,255,.5)}
+    .floating-wa:hover .premium-icon{transform:rotate(-8deg) scale(1.18)}
+    @keyframes iconBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px) scale(1.08)}}
+    @keyframes iconPop3d{0%{transform:perspective(520px) rotateY(-72deg) rotateX(14deg) translateY(18px) scale(.72);opacity:0}
+      62%{transform:perspective(520px) rotateY(12deg) rotateX(-4deg) translateY(-6px) scale(1.08);opacity:1}
+      100%{transform:perspective(520px) rotateX(7deg) rotateY(-7deg);opacity:1}}
+    .reveal .ic,.reveal .info-icon{opacity:0}
+    .reveal.is-visible .ic,.reveal.is-visible .info-icon{animation:iconPop3d .72s cubic-bezier(.2,1.35,.35,1) both;animation-delay:var(--icon-delay,0ms)}
+    .reveal.is-visible:hover .ic,.reveal.is-visible:hover .info-icon{animation:none;opacity:1}
     @media (prefers-reduced-motion:reduce){
       html{scroll-behavior:auto}.net-pill .dot{animation:none}
       *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
-      .reveal{opacity:1;transform:none}
+      .reveal{opacity:1;transform:none}.reveal .ic,.reveal .info-icon{opacity:1;animation:none}.feat .ic,.svc .ic,.info-icon{transform:none}
     }
   </style>
 </head>
@@ -717,26 +751,26 @@
       </div>
       <div class="svc-grid">
         <a href="/customer/check-billing" class="svc">
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></div>
+          <div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="gReceipt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#bfdbfe"/></linearGradient></defs><path fill="url(#gReceipt)" d="M17 7h30v50l-5-3.6L37 57l-5-3.6L27 57l-5-3.6L17 57Z"/><path fill="#2563eb" d="M24 19h16v5H24zm0 11h16v5H24zm0 11h10v5H24z"/><circle cx="43" cy="43" r="8" fill="#f59e0b"/><path d="m39.5 43 2.4 2.4 4.6-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></div>
           <h3>Cek Tagihan</h3>
           <p>Periksa status pembayaran &amp; rincian tagihan bulanan Anda.</p>
           <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <a href="/customer/voucher" class="svc">
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5Z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg></div>
+          <div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="gTicket" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><path fill="url(#gTicket)" d="M7 20a5 5 0 0 1 5-5h40a5 5 0 0 1 5 5v7a7 7 0 0 0 0 14v3a5 5 0 0 1-5 5H12a5 5 0 0 1-5-5v-3a7 7 0 0 0 0-14Z"/><path stroke="#92400e" stroke-width="3" stroke-dasharray="4 5" d="M42 17v30"/><path fill="#fff" d="M27 20 17 35h8l-3 10 13-17h-8Z"/></svg></div>
           <h3>Beli Voucher</h3>
           <p>Beli voucher hotspot Wi-Fi harian / mingguan secara otomatis.</p>
           <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <a href="/customer/register" class="svc">
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/><path d="M12 2.8v2M12 15.2v2M4.8 10h2M17.2 10h2"/></svg></div>
+          <div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path fill="#22c55e" d="M32 59S12 39 12 25a20 20 0 0 1 9-17l11 24Z"/><path fill="#facc15" d="M21 8a20 20 0 0 1 11-3v27Z"/><path fill="#38bdf8" d="M32 5a20 20 0 0 1 14 7L32 32Z"/><path fill="#ef4444" d="M46 12a20 20 0 0 1 6 13c0 14-20 34-20 34V32Z"/><circle cx="32" cy="25" r="8" fill="#0f172a"/><circle cx="29" cy="22" r="2.5" fill="#fff" opacity=".75"/></svg></div>
           <h3>Pasang Baru</h3>
           <p>Daftar jaringan internet baru untuk lokasi rumah atau usaha.</p>
           <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <% if (settings.company_phone) { %>
           <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="svc">
-            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M8.5 10.5c.5 2.2 2.3 4 4.5 4.5l1.2-1.2 2.3 1v2c-4.9.5-9.5-4.1-9-9h2l1 2.3Z"/></svg></div>
+            <div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="gChat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#15803d"/></linearGradient></defs><path fill="url(#gChat)" d="M32 5a24 24 0 0 0-20 37L8 58l17-4A24 24 0 1 0 32 5Z"/><path fill="#fff" d="M22 20c1 9 8 16 17 17l4-5 7 3v7c-16 2-31-13-29-29h7l3 7Z" transform="translate(-3 -1) scale(.92)"/></svg></div>
             <h3>Bantuan WA</h3>
             <p>Konsultasi dan bantuan teknis via WhatsApp resmi.</p>
             <span class="go">Chat <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
@@ -1148,7 +1182,7 @@
           }
         });
       }, { threshold: 0.08, rootMargin: '0px 0px -24px' });
-      items.forEach(function (item) { item.classList.add('reveal'); observer.observe(item); });
+      items.forEach(function (item, index) { item.classList.add('reveal'); item.style.setProperty('--icon-delay', ((index % 4) * 90) + 'ms'); observer.observe(item); });
     })();
   </script>
 </body>
