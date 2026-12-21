@@ -1200,11 +1200,11 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     if (prev && prev.time < now) {
       const deltaSec = (now - prev.time) / 1000;
       const countersOk = cls.bytesIn >= prev.bytesIn && cls.bytesOut >= prev.bytesOut;
-      if (deltaSec >= 1 && deltaSec < 20 && countersOk) {
+      if (deltaSec >= 0.4 && deltaSec < 120 && countersOk) {
         rxSpeedBps = Math.round(((cls.bytesIn - prev.bytesIn) * 8) / deltaSec);
         txSpeedBps = Math.round(((cls.bytesOut - prev.bytesOut) * 8) / deltaSec);
         rateKnown = true;
-      } else if (deltaSec < 1 && countersOk) {
+      } else if (deltaSec < 0.4 && countersOk) {
         // Poll bersamaan (dua layar / sampler + layar): jangan timpa
         // sampel acuan, tampilkan rate terakhir yang benar-benar terhitung
         // agar poll berikutnya tetap punya jendela delta yang cukup.
@@ -1755,7 +1755,21 @@ function bundleInterfaces(bundle, now, settingsOverride) {
       vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
   const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
   const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
-  if (wanName) liveWanIdentity.set(String(bundle.routerId), { name: wanName, at: Date.now() });
+  if (wanName) {
+    liveWanIdentity.set(String(bundle.routerId), { name: wanName, at: Date.now() });
+    const wanIfaceSeed = formatted.find(i => i.name === wanName);
+    if (wanIfaceSeed) {
+      const seedKey = `${bundle.routerId}|${wanName}`;
+      const seedPrev = liveWanPrevCounter.get(seedKey);
+      if (!seedPrev || now - seedPrev.at >= 400) {
+        liveWanPrevCounter.set(seedKey, {
+          rxBytes: wanIfaceSeed.bytesIn, txBytes: wanIfaceSeed.bytesOut, at: now,
+          rxBps: wanIfaceSeed.rxSpeedBps, txBps: wanIfaceSeed.txSpeedBps,
+          rateKnown: wanIfaceSeed.rateKnown
+        });
+      }
+    }
+  }
   for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
   formatted.sort((a, b) => {
     if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
@@ -2087,7 +2101,7 @@ async function fetchNocData(effectiveRouterId) {
   // MikroTik PPPoE, sama dengan interface matrix yang ditampilkan.
   const wanIface = pppoeIfaces.wanName
     ? pppoeIfaces.formatted.find(i => i.name === pppoeIfaces.wanName) : null;
-  const wanTraffic = wanIface
+  let wanTraffic = wanIface
     ? trafficShape(wanIface.name, wanIface.rxSpeedBps, wanIface.txSpeedBps, {
         rateKnown: wanIface.rateKnown,
         routerId: pppoeId,
@@ -2129,7 +2143,7 @@ async function fetchNocData(effectiveRouterId) {
   // PPPoE (ether1-HIMNET) grafik kiri. History sendiri per interface.
   const voucherWanIfaceEarly = voucherIfaces.wanName
     ? voucherIfaces.formatted.find(i => i.name === voucherIfaces.wanName) : null;
-  const voucherWanTraffic = voucherWanIfaceEarly
+  let voucherWanTraffic = voucherWanIfaceEarly
     ? trafficShape(voucherWanIfaceEarly.name,
         voucherWanIfaceEarly.rxSpeedBps, voucherWanIfaceEarly.txSpeedBps, {
           rateKnown: voucherWanIfaceEarly.rateKnown,
@@ -2211,7 +2225,7 @@ async function fetchNocData(effectiveRouterId) {
     ? voucherIfaces.formatted.find(i => i.name === voucherIfaces.wanName) : null;
   const dualRole = Boolean(roles.pppoe && roles.voucher &&
     String(roles.pppoe.id) === String(roles.voucher.id));
-  const combinedTr = combinedTraffic([
+  let combinedTr = combinedTraffic([
     wanIface ? {
       role: 'pppoe', routerId: pppoeId,
       routerName: roles.pppoe ? roles.pppoe.name : null,
@@ -2240,6 +2254,21 @@ async function fetchNocData(effectiveRouterId) {
       }
     }
   }
+  // Poll penuh bisa lambat (ribuan user hotspot + ratusan interface):
+  // speedometer/total jangan -- hanya karena delta bundle kedaluwarsa.
+  // Sampel counter WAN 1 detik yang sama dengan SSE dipakai bila ada.
+  try {
+    const liveSample = await Promise.race([
+      getLiveTrafficSample(),
+      new Promise(resolve => setTimeout(() => resolve(null), 1500))
+    ]);
+    if (liveSample && liveSample.combined &&
+        Number(liveSample.combined.knownSourceCount || 0) > 0) {
+      combinedTr = liveSample.combined;
+      if (liveSample.wanPppoe && liveSample.wanPppoe.rateKnown) wanTraffic = liveSample.wanPppoe;
+      if (liveSample.wanVoucher && liveSample.wanVoucher.rateKnown) voucherWanTraffic = liveSample.wanVoucher;
+    }
+  } catch (_) {}
   const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
   if (trafficStats.capacity.status === 'critical') {
     warnings.push(`Kapasitas traffic gabungan kritis ${trafficStats.capacity.percent}%`);
@@ -2355,6 +2384,17 @@ async function fetchNocData(effectiveRouterId) {
   // sama membaca ±196 online, angka bundle itu parsial dan tidak boleh
   // tampil sebagai kebenaran. Pakai bacaan stok yang lebih lengkap,
   // berlabel sumbernya; selisih kecil (fluktuasi wajar) tidak disentuh.
+  if (voucherSource && voucherSource.stock && voucherSource.stock.available &&
+      Number.isFinite(Number(voucherSource.stock.total))) {
+    // Satu snapshot stok yang sama untuk total user: cache hotspotUsers
+    // 60 detik tidak boleh tampil 5076 sementara stok segar 5075.
+    hotspotClients.total = Number(voucherSource.stock.total);
+    if (Number.isFinite(Number(voucherSource.stock.disabled))) {
+      hotspotClients.disabled = Number(voucherSource.stock.disabled);
+      hotspotClients.enabled = Math.max(0, hotspotClients.total - hotspotClients.disabled);
+    }
+    hotspotClients.totalSource = 'stok-voucher';
+  }
   if (voucherSource && voucherSource.stock && voucherSource.stock.available &&
       Number.isFinite(Number(voucherSource.stock.onlineUsers))) {
     const stockOnline = Number(voucherSource.stock.onlineUsers);
@@ -2537,7 +2577,7 @@ async function sampleLiveWanCounter(role, entry, dualRole) {
     let rxBps = 0, txBps = 0, rateKnown = false, intervalMs = null;
     if (prev && at > prev.at && rxBytes >= prev.rxBytes && txBytes >= prev.txBytes) {
       intervalMs = at - prev.at;
-      if (intervalMs >= 400 && intervalMs <= 20000) {
+      if (intervalMs >= 400 && intervalMs <= 120000) {
         rxBps = Math.round(((rxBytes - prev.rxBytes) * 8 * 1000) / intervalMs);
         txBps = Math.round(((txBytes - prev.txBytes) * 8 * 1000) / intervalMs);
         rateKnown = true;

@@ -687,12 +687,15 @@
     .vitals-list {
       display: flex;
       flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-width: thin;
       gap: 6px;
       background: rgba(255, 255, 255, 0.02);
       border: 1px solid var(--card-border);
       border-radius: 8px;
       padding: 8px 10px;
-      flex-shrink: 0;
     }
 
     .vital-item {
@@ -797,7 +800,9 @@
 
     /* Peringatan merah RX terburuk + offline terlama */
     .ont-alert-box {
-      flex: 1 1 auto;
+      flex: 0 1 auto;
+      max-height: 44%;
+      overflow: hidden;
       min-height: 0;
       border: 1px solid rgba(244,63,94,.55);
       background: linear-gradient(180deg, rgba(244,63,94,.13), rgba(244,63,94,.04));
@@ -813,7 +818,7 @@
       background: rgba(16,185,129,.05);
     }
     .ont-alert-title {
-      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      display: none; justify-content: space-between; align-items: center; gap: 6px;
       color: var(--rose); font-size: 10px; font-weight: 900;
       text-transform: uppercase; letter-spacing: .35px;
     }
@@ -3861,12 +3866,12 @@
       renderCombinedPeak(txBps, 'upload');
 
       const sourceFor = (role, wan) => {
-        if (wan && wan.rateKnown) {
+        if (wan && (wan.rateKnown || Number(wan.rxBps) > 0 || Number(wan.txBps) > 0)) {
           return { rxBps: wan.rxBps, txBps: wan.txBps, interface: wan.interface || null,
             routerName: wan.routerName || null, rateKnown: true };
         }
         const src = combined && Array.isArray(combined.sources)
-          ? combined.sources.find(x => x.role === role && x.rateKnown) : null;
+          ? combined.sources.find(x => x.role === role && (x.rateKnown || Number(x.rxBps) > 0 || Number(x.txBps) > 0)) : null;
         return src ? { rxBps: src.rxBps, txBps: src.txBps,
           interface: src.interface || null, routerName: src.routerName || null,
           rateKnown: true } : null;
@@ -4188,6 +4193,10 @@
         hasLoadedData = true;
         lastPollOkAt = Date.now();
         hideLoadingOverlay();
+        const tickerEarly = document.getElementById('noc-ticker-msg');
+        if (tickerEarly && /Memuat data NOC/.test(tickerEarly.textContent)) {
+          tickerEarly.innerHTML = '<span class="ticker-copy">Data NOC terbaca • memuat rincian…</span>';
+        }
 
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
@@ -4201,6 +4210,7 @@
           pulse.style.color = 'var(--rose)';
         } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'DEGRADED';
+          pulseText.title = data.warning || ((data.health && data.health.reasons) || []).join(', ');
           pulse.style.color = 'var(--amber)';
         } else {
           pulseText.textContent = 'OPERATIONAL';
@@ -4575,8 +4585,8 @@
             currentTxBps = matchIface.txSpeedBps;
           }
         }
-        document.getElementById('kpi-rx-label').textContent = rxLabel;
-        document.getElementById('kpi-tx-label').textContent = txLabel;
+        document.getElementById('kpi-rx-label').textContent = 'Download (RX) Gabungan 2 MikroTik';
+        document.getElementById('kpi-tx-label').textContent = 'Upload (TX) Gabungan 2 MikroTik';
         const chartTitle = document.getElementById('chart-title');
         if (chartTitle) {
           chartTitle.innerHTML = `<i class="bi bi-activity"></i> ${escapeHtml(chartLabel)}`;
@@ -4588,16 +4598,9 @@
             selectedInterface.startsWith('iface:') ? 'TX Keluar' : 'Upload';
         }
 
-        const rxFormatted = rateKnown ? formatSpeed(currentRxBps) : { val: '--', unit: '' };
-        const txFormatted = rateKnown ? formatSpeed(currentTxBps) : { val: '--', unit: '' };
-        const totalFormatted = rateKnown
-          ? formatSpeed((currentRxBps || 0) + (currentTxBps || 0)) : { val: '--', unit: '' };
-        document.getElementById('kpi-rx-val').textContent = rxFormatted.val;
-        document.getElementById('kpi-rx-unit').textContent = rxFormatted.unit;
-        document.getElementById('kpi-tx-val').textContent = txFormatted.val;
-        document.getElementById('kpi-tx-unit').textContent = txFormatted.unit;
-        document.getElementById('kpi-total-bandwidth').innerHTML =
-          `<i class="bi bi-activity"></i> Total: ${totalFormatted.val} ${totalFormatted.unit}`;
+        // Kartu atas SELALU total gabungan 2 MikroTik dari
+        // renderLiveSpeed; pilihan grafik tidak boleh menimpanya
+        // menjadi -- saat rate interface terpilih belum terbaca.
         document.getElementById('kpi-rx-interface').innerHTML =
           `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
         // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher

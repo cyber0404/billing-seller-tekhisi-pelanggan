@@ -145,6 +145,7 @@ const PERMANENT_FILES = [
   'scripts/test-audit-182903-noc.js',
   'scripts/test-audit-183826.js',
   'scripts/test-noc-top-panels.js',
+  'scripts/test-audit-185903-noc-dom.js',
   'scripts/test-noc-user-presence.js',
   'scripts/test-noc-ont-offline.js',
   'scripts/test-noc-absen-teknisi.js',
