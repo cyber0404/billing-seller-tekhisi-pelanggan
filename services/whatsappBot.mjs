@@ -1268,13 +1268,56 @@ export const whatsappStatus = {
   },
   qr: null,
   qrImage: null,
-  lastUpdate: getCurrentDateInTimezone()
+  lastUpdate: getCurrentDateInTimezone(),
+  lastOpenAt: null,
+  reconnectAttempt: 0,
+  nextReconnectAt: null
 };
+
+// Snapshot polos untuk JSON: getter status tidak boleh hilang/berubah
+// saat res.json(), dan nomor pengirim terakhir tetap diketahui walau
+// sesi sedang reconnect (UI membedakan status dari nomor terakhir).
+export function getWhatsappStatusSnapshot() {
+  const gateway = (() => { try { return getSetting('wa_gateway_type', 'baileys'); } catch (_) { return 'baileys'; } })();
+  const rawPhone = gateway === 'baileys'
+    ? String(whatsappStatus._phoneNumber || whatsappStatus._user?.id || '')
+    : String(whatsappStatus.phoneNumber || '');
+  const digits = rawPhone.split('@')[0].split(':')[0].replace(/\D/g, '');
+  return {
+    connection: whatsappStatus.connection,
+    gateway,
+    enabled: (() => { try { return getSetting('whatsapp_enabled', true) !== false; } catch (_) { return true; } })(),
+    user: whatsappStatus.user ? { id: whatsappStatus.user.id || null, name: whatsappStatus.user.name || null } : null,
+    phoneNumber: digits.length >= 8 ? digits : null,
+    senderPhone: digits.length >= 8 ? digits : null,
+    pushName: whatsappStatus.pushName === '-' ? null : whatsappStatus.pushName,
+    qr: whatsappStatus.qr || null,
+    qrImage: whatsappStatus.qrImage || null,
+    lastUpdate: whatsappStatus.lastUpdate || null,
+    lastOpenAt: whatsappStatus.lastOpenAt || null,
+    reconnectAttempt: whatsappStatus.reconnectAttempt || 0,
+    nextReconnectAt: whatsappStatus.nextReconnectAt || null
+  };
+}
 
 let currentSock = null;
 let qrShownSinceStart = false;
 let notifiedAdminForQr = false;
 let isStarting = false;
+let waSocketGeneration = 0;
+let waReconnectTimer = null;
+let waReconnectAttempt = 0;
+function scheduleWaReconnect(delayMs) {
+  if (waReconnectTimer) return;
+  const delay = Math.max(500, Math.min(60000, Number(delayMs) || 3000));
+  whatsappStatus.nextReconnectAt = new Date(Date.now() + delay).toISOString();
+  waReconnectTimer = setTimeout(() => {
+    waReconnectTimer = null;
+    whatsappStatus.nextReconnectAt = null;
+    startWhatsAppBot().catch(err => logger.error('WA reconnect: ' + err.message));
+  }, delay);
+  if (waReconnectTimer.unref) waReconnectTimer.unref();
+}
 
 export function isBotRunning() {
   return !!currentSock;
@@ -1621,17 +1664,18 @@ export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf
 
 export async function restartWhatsAppBot() {
   logger.info('WhatsApp: Memulai ulang bot...');
+  waSocketGeneration++;
+  if (waReconnectTimer) { clearTimeout(waReconnectTimer); waReconnectTimer = null; }
+  whatsappStatus.connection = 'connecting';
+  whatsappStatus.nextReconnectAt = null;
   if (currentSock) {
-    try {
-      currentSock.end();
-    } catch (e) {
+    try { currentSock.ev.removeAllListeners(); } catch (_) {}
+    try { currentSock.end(); } catch (e) {
       logger.error('WhatsApp: Gagal menghentikan socket lama:', e.message);
     }
+    currentSock = null;
   }
-  // Beri jeda sedikit agar socket lama benar-benar tertutup
-  setTimeout(() => {
-    startWhatsAppBot();
-  }, 1000);
+  scheduleWaReconnect(1000);
 }
 
 let defaultLidStore = null;
@@ -3579,6 +3623,7 @@ export async function startWhatsAppBot() {
     return;
   }
   isStarting = true;
+  const generation = ++waSocketGeneration;
   try {
     if (currentSock) {
       try {
@@ -3648,6 +3693,7 @@ export async function startWhatsAppBot() {
       logger: pino({ level: 'silent' })
     });
 
+    if (generation !== waSocketGeneration) { try { sock.end(); } catch (_) {} return; }
     currentSock = sock;
 
     sock.ev.on('creds.update', () => {
@@ -3685,6 +3731,7 @@ export async function startWhatsAppBot() {
     });
 
     sock.ev.on('connection.update', (update) => {
+      if (generation !== waSocketGeneration || sock !== currentSock) return;
       const { connection, lastDisconnect, qr } = update;
       whatsappStatus.lastUpdate = getCurrentDateInTimezone();
 
@@ -3712,6 +3759,7 @@ export async function startWhatsAppBot() {
         whatsappStatus.qr = null;
         whatsappStatus.qrImage = null;
         whatsappStatus.user = null;
+        // Nomor pengirim terakhir dipertahankan untuk UI; status tetap putus.
         const code = lastDisconnect?.error?.output?.statusCode;
         const errorMsg = lastDisconnect?.error?.message || '';
 
@@ -3744,7 +3792,7 @@ export async function startWhatsAppBot() {
           forceWaVersionRefresh = true;
           whatsappStatus.connection = 'connecting';
           const retryDelay = consecutiveLoggedOutCount <= 3 ? 2500 : 15000;
-          setTimeout(() => startWhatsAppBot(), retryDelay);
+          scheduleWaReconnect(retryDelay);
           return;
         }
 
@@ -3757,15 +3805,24 @@ export async function startWhatsAppBot() {
           cleanStaleSessionKeys(authFolder);
         }
 
-        logger.warn(`WhatsApp terputus (kode ${code}). Mencoba reconnect dalam ${code === DisconnectReason.restartRequired ? 0.5 : 3} detik...`);
-        const delay = code === DisconnectReason.restartRequired ? 500 : 3000;
-        setTimeout(() => startWhatsAppBot(), delay);
+        waReconnectAttempt = Math.min(waReconnectAttempt + 1, 6);
+        whatsappStatus.reconnectAttempt = waReconnectAttempt;
+        const delay = code === DisconnectReason.restartRequired ? 500
+          : Math.min(60000, 3000 * (2 ** (waReconnectAttempt - 1)));
+        logger.warn(`WhatsApp terputus (kode ${code}). Mencoba reconnect dalam ${Math.round(delay / 1000)} detik...`);
+        scheduleWaReconnect(delay);
       } else if (connection === 'open') {
         consecutiveLoggedOutCount = 0;
         whatsappStatus.qr = null;
         whatsappStatus.qrImage = null;
         whatsappStatus.connection = 'open';
         whatsappStatus.user = sock.user;
+        whatsappStatus.phoneNumber = String(sock.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '') || whatsappStatus._phoneNumber;
+        whatsappStatus.pushName = sock.user?.name || whatsappStatus._pushName;
+        whatsappStatus.lastOpenAt = new Date().toISOString();
+        whatsappStatus.nextReconnectAt = null;
+        waReconnectAttempt = 0;
+        whatsappStatus.reconnectAttempt = 0;
         logger.info('WhatsApp bot terhubung. Akun Bot JID: ' + (sock.user?.id || 'unknown') + ', Name: ' + (sock.user?.name || 'unknown'));
 
         // Pre-resolve admin LIDs

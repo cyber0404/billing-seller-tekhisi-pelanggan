@@ -46,6 +46,7 @@ const { liveDegradation } = require('../utils/networkHealthStatus');
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
 const cachedByRouter = new Map(); // routerId -> { payload, time }
 const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan)
+const lastGoodPppoeByRouter = new Map(); // routerId -> {clients, at}
 const CACHE_TTL_MS = 1000; // 1 second cache
 
 const isFixtureProcess = /[\\/]scripts[\\/]test-[^\\/]+\.js$/.test(String(process.argv[1] || ''));
@@ -1415,7 +1416,9 @@ function combinedTraffic(sources) {
   const clean = [];
   for (const source of Array.isArray(sources) ? sources : []) {
     if (!source || !source.iface) continue;
-    const key = `${source.routerId}|${source.iface.name}`;
+    // Satu peran hanya sekali: dua interface WAN dari router yang sama
+    // tidak boleh menggelembungkan gabungan/Peak.
+    const key = source.role ? `role:${source.role}` : `${source.routerId}|${source.iface.name}`;
     if (seen.has(key)) continue;
     seen.add(key);
     clean.push(source);
@@ -1431,7 +1434,7 @@ function combinedTraffic(sources) {
     partialRxBps: known.reduce((sum, x) => sum + (Number(x.iface.rxSpeedBps) || 0), 0),
     partialTxBps: known.reduce((sum, x) => sum + (Number(x.iface.txSpeedBps) || 0), 0),
     knownSourceCount: known.length,
-    complete: clean.length >= 2 || Boolean(clean[0] && clean[0].dualRole),
+    complete: Boolean(clean[0] && clean[0].dualRole) || (clean.some(x => x.role === 'pppoe') && clean.some(x => x.role === 'voucher')),
     sourceCount: clean.length,
     sources: clean.map(x => ({
       role: x.role,
@@ -1445,7 +1448,8 @@ function combinedTraffic(sources) {
       rateKnown: Boolean(x.iface.rateKnown),
       wanSource: x.iface.wanSource || x.wanSource || null,
       rxBytes: Number(x.iface.bytesIn) || 0,
-      txBytes: Number(x.iface.bytesOut) || 0
+      txBytes: Number(x.iface.bytesOut) || 0,
+      sampledAt: Number(x.iface.snapshotAt || x.sampledAt || 0) || null
     }))
   });
 }
@@ -1458,13 +1462,19 @@ function trafficCapacityFromSettings(settings) {
   };
 }
 
+function wibPartsSafe(at) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Number(at) || Date.now()));
+}
 function recordCombinedTraffic(combined, settings, now, force = false) {
   const capacity = trafficCapacityFromSettings(settings);
   if (!combined) {
     return trafficStatsStore.summary(now, capacity, {});
   }
   const complete = Boolean(combined.complete);
-  const known = Boolean(combined.rateKnown && complete);
+  const sourceTimes = (combined.sources || []).map(x => Number(x.sampledAt || 0)).filter(Boolean);
+  const sourcesAligned = sourceTimes.length < 2 ||
+    Math.max(...sourceTimes) - Math.min(...sourceTimes) <= 2500;
+  const known = Boolean(combined.rateKnown && complete && sourcesAligned);
   let peakForStore = null;
   if (known) {
     const total = combined.rxBps + combined.txBps;
@@ -1503,8 +1513,11 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
     });
   }
   lastTrafficStatsRecordAt = now;
-  const peak = pendingTrafficPeak;
+  let peak = pendingTrafficPeak;
   pendingTrafficPeak = null;
+  // Pending peak lama tidak boleh masuk agregasi hari/jam berikutnya.
+  if (peak && (now - Number(peak.at || 0) > 30000 ||
+      wibPartsSafe(peak.at) !== wibPartsSafe(now))) peak = null;
   try {
     return trafficStatsStore.record({
       at: now,
@@ -1714,7 +1727,7 @@ async function fetchMenu(conn, key) {
     return await Promise.race([
       request,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`Timeout membaca ${path}`)), 12000);
+        timer = setTimeout(() => { const e = new Error(`Timeout membaca ${path}`); e.code = 'NOC_MENU_TIMEOUT'; reject(e); }, 12000);
         if (timer.unref) timer.unref();
       })
     ]);
@@ -1757,6 +1770,10 @@ async function fetchRouterBundle(routerId, needs) {
       }
       if (!results[key].ok) {
         logger.debug(`[NOC Service] ${key} router ${routerId} error: ${results[key].error}`);
+        // Timeout meninggalkan request menggantung di koneksi yang sama;
+        // query berikutnya bisa menerima respons sisa dan terbaca 0.
+        // Berhenti di bundle ini, tutup koneksi, poll berikut koneksi baru.
+        if (String(results[key].error || '').startsWith('Timeout membaca')) break;
       }
     }
   } finally {
@@ -1806,7 +1823,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   }
   const snapshotAt = Number(ifaceRes.startedAt) || Number(ifaceRes.fetchedAt) || now;
   const formattedRaw = formatInterfaces(raw, prev, snapshotAt, detectedWanName)
-    .map(i => ({ ...i,
+    .map(i => ({ ...i, snapshotAt,
       bridgePort: bridgePorts.has(i.name) ? bridgePorts.get(i.name) : null,
       vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
   const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
@@ -2254,7 +2271,27 @@ async function fetchNocData(effectiveRouterId) {
       routerName: roles.pppoe ? roles.pppoe.name : null
     }
   );
-  pppoeClients.presenceEvents = feedPresenceTracker(pppoeBundle, now);
+  // Bacaan sesi jatuh 0/parsial berkala tidak boleh menimpa angka sehat:
+  // pakai bacaan bagus terakhir <=2 menit berlabel stale, dan jangan
+  // beri makan presence/top-panel dengan bacaan parsial itu.
+  let pppoePartialDrop = false;
+  if (pppoeClients.available && Number(pppoeClients.active) >= 20) {
+    lastGoodPppoeByRouter.set(String(pppoeId), { clients: { ...pppoeClients }, at: now });
+  } else {
+    const lastGood = lastGoodPppoeByRouter.get(String(pppoeId));
+    const currentActive = Number(pppoeClients.active);
+    if (lastGood && now - lastGood.at <= 120000 &&
+        (!pppoeClients.available || !Number.isFinite(currentActive) ||
+         currentActive < Number(lastGood.clients.active) * 0.5)) {
+      pppoePartialDrop = true;
+      Object.assign(pppoeClients, lastGood.clients, {
+        available: true, stale: true, staleAgeMs: now - lastGood.at,
+        source: 'data-terakhir'
+      });
+      warnings.push('Data PPPoE sesaat belum terbaca, menampilkan data terakhir');
+    }
+  }
+  pppoeClients.presenceEvents = pppoePartialDrop ? [] : feedPresenceTracker(pppoeBundle, now);
   pppoeClients.presence = presenceTracker.snapshot();
   const hotspotClients = summarizeHotspot(
     voucherBundle ? voucherBundle.results.hotspotActive : null,
@@ -2493,7 +2530,7 @@ async function fetchNocData(effectiveRouterId) {
     }
   }
   const topPanels = {
-    ...feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now),
+    ...(pppoePartialDrop ? topPanelsTracker.panels(now) : feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now)),
     topSellers: topSellerSales(now)
   };
   const payload = {
@@ -3037,10 +3074,10 @@ function toPublicNocData(payload) {
       } : null,
       hotspot: clients.hotspot || null,
       voucher: clients.voucher || clients.hotspot || null,
-      billing: { total: null, active: billing.active ?? null, suspended: null, available: billing.available !== false },
+      billing: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, available: billing.available !== false },
       apVoucher: apVoucherService.publicSummary(clients.apVoucher),
       categories: {
-        billingCustomers: { active: billing.active ?? null, available: billing.available !== false },
+        billingCustomers: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, available: billing.available !== false },
         apVoucher: apVoucherService.publicSummary(clients.apVoucher),
         voucherUsersOnline: clients.hotspot ? clients.hotspot.activeUsers : null,
         voucherOnlineFetchedAt: clients.hotspot
@@ -3102,7 +3139,7 @@ function toPublicNocData(payload) {
       frequentOffline: Array.isArray(d.topPanels.frequentOffline) ? d.topPanels.frequentOffline : [],
       topSellers: Array.isArray(d.topPanels.topSellers) ? d.topPanels.topSellers : null
     } : null,
-    security: { blockedCount: null, available: false },
+    security: d.security ? { blockedCount: d.security.blockedCount ?? null, available: d.security.available !== false } : { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
   };
 }

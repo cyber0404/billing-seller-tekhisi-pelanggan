@@ -338,7 +338,7 @@
           <button class="btn btn-g" onclick="checkStatus()"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.whatsapp.refresh_status', 'Refresh Status') %></button>
           <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
           <form method="POST" action="/admin/whatsapp/test-notification" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_test', 'Kirim uji notifikasi WhatsApp ke admin sekarang?') %>');">
-            <button class="btn btn-p"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Test Notif') %></button>
+            <button class="btn btn-p" id="wa-test-btn" disabled title="Aktif sesudah WhatsApp terhubung"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Test Notif') %></button>
           </form>
           <form method="POST" action="/admin/whatsapp/repair-keys" onsubmit="return confirm('Bersihkan cache pre-keys & sesi usang untuk mengatasi masalah pesan pending / Bad-MAC tanpa perlu scan QR ulang?');">
             <button class="btn btn-g" style="border-color: #3b82f6; color: #2563eb;"><i class="bi bi-wrench-adjustable"></i> Perbaiki Sesi (Anti Menunggu)</button>
@@ -389,6 +389,16 @@
       const connectedLabel = document.body.dataset.connectedLabel || 'Terhubung';
       const needScanLabel = document.body.dataset.needScanLabel || 'Perlu Pemindaian';
 
+      const testBtn = document.getElementById('wa-test-btn');
+      if (testBtn) {
+        testBtn.disabled = status.connection !== 'open';
+        testBtn.title = status.connection === 'open' ? 'Kirim uji notifikasi WhatsApp' : 'Aktif sesudah WhatsApp terhubung';
+      }
+      const senderInputEarly = document.getElementById('meta_business_phone');
+      if (senderInputEarly && !senderInputEarly.value.trim()) {
+        const earlyDigits = String(status.senderPhone || status.phoneNumber || status.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (earlyDigits.length >= 8) senderInputEarly.value = earlyDigits;
+      }
       if (status.connection === 'open') {
         icon.classList.add('status-open');
         text.innerText = connectedLabel;

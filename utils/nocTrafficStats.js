@@ -185,8 +185,11 @@ function createTrafficStatsStore(options = {}) {
     // Puncak lama sebelum konfirmasi anti-artefak tidak ditampilkan lagi:
     // sampel pertama sesudah restart pernah menghasilkan 2.097 Mbps palsu.
     // RX/TX puncak berasal dari sampel yang sama, bukan max terpisah.
-    if (sample.rateKnown && sample.peakConfirmed && peakRxBps !== null && peakTxBps !== null) {
-      const peakAt = Number(sample.peakAt || at);
+    const peakAtRaw = Number(sample.peakAt || at);
+    const peakFresh = Number.isFinite(peakAtRaw) && Math.abs(at - peakAtRaw) <= 30000 &&
+      wibParts(peakAtRaw).date === wibParts(at).date;
+    if (sample.rateKnown && sample.peakConfirmed && peakFresh && peakRxBps !== null && peakTxBps !== null) {
+      const peakAt = peakAtRaw;
       const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
       if (!peakBucket.peakConfirmed ||
           peakRxBps + peakTxBps > (peakBucket.peakTotalBps || 0)) {

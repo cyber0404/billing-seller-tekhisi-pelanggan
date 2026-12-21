@@ -7692,9 +7692,10 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
   let waConnectedPhone = '';
   if (!String(getSetting('meta_business_phone', '') || '').trim() && waGatewayType === 'baileys') {
     try {
-      const { whatsappStatus } = await import('../services/whatsappBot.mjs');
-      if (whatsappStatus && whatsappStatus.connection === 'open') {
-        const raw = String(whatsappStatus.phoneNumber || whatsappStatus.user?.id || '');
+      const { getWhatsappStatusSnapshot } = await import('../services/whatsappBot.mjs');
+      const whatsappStatus = getWhatsappStatusSnapshot();
+      if (whatsappStatus) {
+        const raw = String(whatsappStatus.senderPhone || whatsappStatus.phoneNumber || whatsappStatus.user?.id || '');
         const digits = raw.split('@')[0].split(':')[0].replace(/\D/g, '');
         if (digits.length >= 8) waConnectedPhone = digits;
       }
@@ -8306,11 +8307,13 @@ router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
         const token = getSetting('meta_access_token', '');
         res.json({ connection: (phoneId && token) ? 'open' : 'connecting', gateway: 'meta' });
       } else {
-        const { whatsappStatus, startWhatsAppBot, isBotRunning } = await import('../services/whatsappBot.mjs');
-        if (getSetting('whatsapp_enabled', true) && !isBotRunning() && whatsappStatus.connection !== 'open' && whatsappStatus.connection !== 'qr') {
+        const { getWhatsappStatusSnapshot, startWhatsAppBot, isBotRunning } = await import('../services/whatsappBot.mjs');
+        let snapshot = getWhatsappStatusSnapshot();
+        if (getSetting('whatsapp_enabled', true) && !isBotRunning() && snapshot.connection !== 'open' && snapshot.connection !== 'qr' && !snapshot.nextReconnectAt) {
           startWhatsAppBot().catch(err => logger.error('Auto start Baileys error: ' + err.message));
+          snapshot = getWhatsappStatusSnapshot();
         }
-        res.json(whatsappStatus);
+        res.json(snapshot);
       }
     } catch (e) {
       res.status(500).json({ error: e.message });
@@ -8319,6 +8322,20 @@ router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
 
 router.post('/whatsapp/test-notification', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), async (req, res) => {
   try {
+    // Tombol uji tidak boleh aktif/mengirim saat sesi putus: server
+    // memeriksa ulang, bukan percaya tombol UI saja.
+    if (!getSetting('whatsapp_enabled', true)) throw new Error('WhatsApp dimatikan di pengaturan.');
+    const gatewayType = getSetting('wa_gateway_type', 'baileys');
+    if (gatewayType === 'baileys') {
+      const { getWhatsappStatusSnapshot } = await import('../services/whatsappBot.mjs');
+      if (getWhatsappStatusSnapshot().connection !== 'open') {
+        throw new Error('WhatsApp belum terhubung. Tunggu status Terhubung, lalu coba lagi.');
+      }
+    } else if (gatewayType === 'fonnte' && !getSetting('fonnte_token', '')) {
+      throw new Error('Token Fonnte belum diatur.');
+    } else if (gatewayType === 'meta' && !(getSetting('meta_phone_number_id', '') && getSetting('meta_access_token', ''))) {
+      throw new Error('Meta WhatsApp belum lengkap diatur.');
+    }
     const waSvc = require('../services/whatsappService');
     const adminNumbers = getSetting('whatsapp_admin_numbers', []);
     const legacyNumbers = getSetting('admins', []);

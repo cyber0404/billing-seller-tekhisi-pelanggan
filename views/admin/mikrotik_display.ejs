@@ -4377,6 +4377,28 @@
         latestInterfacesRouter = data.interfacesRouter || { id: routerId, name: r.name || null, role: r.role || null };
         latestPppoeRouter = (data.routers && data.routers.pppoe) || null;
         try { renderTopPanels(data.topPanels || null); } catch (e) { console.error('Top panels render:', e); }
+        // Panel kanan diisi lebih dulu dan terisolasi: kegagalan
+        // traffic/grafik sesudah ini tidak membuatnya Belum terbaca.
+        try {
+          const earlyCl = data.clients || {};
+          const earlyBilling = earlyCl.billing || {};
+          const earlyCats = earlyCl.categories || {};
+          const earlyOps = data.operations || {};
+          const setEarly = (id, value) => { const el = document.getElementById(id); if (el && value !== null && value !== undefined) el.textContent = value; };
+          setEarly('cust-active-val', earlyBilling.active === null || earlyBilling.active === undefined ? null : `${earlyBilling.active} Pelanggan`);
+          setEarly('cust-suspended-val', earlyBilling.suspended === null || earlyBilling.suspended === undefined ? null : `${earlyBilling.suspended} Pelanggan`);
+          const earlyAp = earlyCl.apVoucher || {};
+          setEarly('ap-voucher-val', earlyAp.available ? `${earlyAp.online} / ${earlyAp.enabled} Online • ${earlyAp.offline} Offline` : null);
+          setEarly('voucher-users-val', earlyCats.voucherUsersOnline === null || earlyCats.voucherUsersOnline === undefined ? null : `${earlyCats.voucherUsersOnline} User`);
+          const earlyStock = earlyCats.voucherStock || earlyCl.voucherSource?.stock || {};
+          setEarly('voucher-stock-val', earlyStock.available ? `${earlyStock.availableStock} tersedia • ${earlyStock.used} terpakai` : null);
+          setEarly('open-tickets-val', earlyOps.openTickets === null || earlyOps.openTickets === undefined ? null : `${earlyOps.openTickets} tiket`);
+          const earlyBackup = earlyOps.lastBackup || {};
+          setEarly('last-backup-val', earlyBackup.modifiedAt ? `${new Date(earlyBackup.modifiedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} WIB` : null);
+          const earlySecret = earlyCats.pppoeSecrets || {};
+          setEarly('pppoe-secret-val', earlySecret.enabled === null || earlySecret.enabled === undefined ? null : `${earlySecret.online} / ${earlySecret.enabled} aktif • ${earlySecret.offline} offline • ${earlySecret.disabled} nonaktif (total ${earlySecret.total})`);
+          setEarly('sec-blocked-val', data.security && data.security.available !== false && data.security.blockedCount !== null && data.security.blockedCount !== undefined ? `${data.security.blockedCount} Kali` : null);
+        } catch (e) { console.error('Right panel early render:', e); }
 
         const tr = data.traffic || {};
         const wan = tr.wan || null;
