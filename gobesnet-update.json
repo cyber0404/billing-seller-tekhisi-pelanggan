@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.161617",
-  "notes": "audit live acs noc publik backup voucher traffic omzet peta apk",
+  "version": "2026.12.21.163155",
+  "notes": "Stok omzet voucher MikroTik Mikhmon audit batch paket APK v148",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "60d99f72df31ef64645aaeed7de007abdfe35237d2005ce5381e34f80cbf7c91",
-      "size": 1222
+      "sha256": "845798e2dc4193bee835108832614cf4b26f8c6fdfa04b662c2baf7532d9ec3f",
+      "size": 966
     },
     {
       "path": "public/css/admin.css",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "0af551782c0b6d22b94b967edf7ae6069634bcfb1c5babef266f5ccd1b01aa30",
-      "size": 424811
+      "sha256": "a786ff20e7347bbda4d519a29368cb7c94e6b6ef37a53153f77087020f35702b",
+      "size": 431719
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,8 +334,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "2b1c627ee1c15aa1af631297de95c8067cbf9fb39f11694f33e26a1acec549c3",
-      "size": 384297
+      "sha256": "b754998f3bcc374e157d2e0628e3963c0012dbbe3a4a9bf60739d4744c581aa1",
+      "size": 384718
     },
     {
       "path": "routes/customerPortal.js",
@@ -394,8 +394,8 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "51bb9fe4765f08a62b31ca9231ce09221c3b71b0e9cd220b193c82b59dd6dc8f",
-      "size": 21196
+      "sha256": "e912207cc66aba64e747b34d11b38d0d843a8fb8a9bb83d750f3fe91be9c9278",
+      "size": 21202
     },
     {
       "path": "scripts/test-admin-shell-audit.js",
@@ -559,8 +559,8 @@
     },
     {
       "path": "scripts/test-hotspot-voucher-router.js",
-      "sha256": "e232e2088ba637c6e6430a913aa7d76174b5532a48b9c6156d4ada2aafada8a0",
-      "size": 12673
+      "sha256": "6be85b0843ba55f6d219d7b157da3afcae7b921070e127f320b5b692dd4ddbec",
+      "size": 12911
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
@@ -629,8 +629,8 @@
     },
     {
       "path": "scripts/test-piutang-voucher-batch.js",
-      "sha256": "1350a9024bb6ec7955d8a2cdb0464006c9e516a57b1978731ec949344ebe8a29",
-      "size": 15806
+      "sha256": "ab801e6aa779095287237156c22e5fa0478c2b524537374ee887b6cb0b2c85e4",
+      "size": 16208
     },
     {
       "path": "scripts/test-premium-lock.js",
@@ -738,6 +738,11 @@
       "size": 12388
     },
     {
+      "path": "scripts/test-voucher-audit-source.js",
+      "sha256": "7d0404181e7c9fa9372ed98ad4960b9619cb5d9cb51484878ff434df56f3b1a4",
+      "size": 8810
+    },
+    {
       "path": "scripts/test-voucher-kasir-angka.js",
       "sha256": "266aeb6932bbcd1cce9e47bd5fef1a986713cd40a4f48ed3efc6ea4e7d2ec67a",
       "size": 5606
@@ -839,8 +844,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "2348f61cbd04d379f2d98ace4bdf034aa3cf273c58753e5ea04f09734cd3c4ec",
-      "size": 61267
+      "sha256": "4d177de7f6116d70e5f49f9185c5d5313b5b65c80b4fb93729da2a7c5a6c10c7",
+      "size": 61381
     },
     {
       "path": "services/inventoryService.js",
@@ -854,8 +859,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "048f9c2535c371183b426a30cdf21c15457908c9303e7f9951ef66eac9100040",
-      "size": 81445
+      "sha256": "84f756a4e3bee56cfb29d3ea7a227e8db283d0ee4ad9b14afb79619d818b46e1",
+      "size": 83655
     },
     {
       "path": "services/monitoringService.js",
@@ -864,13 +869,13 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "1b1cd3b725ab3e87e46cb40f439048a4c50462f1f503ed063a472dd111d29313",
-      "size": 20554
+      "sha256": "2736ade86e4ab454ec27a80c8ddb97b08282ec2519973471560d6f07499a1aec",
+      "size": 21561
     },
     {
       "path": "services/nocService.js",
-      "sha256": "c1de2f23b57f95e529e0f057d65d848236bb694d195adb4e30a3f4c5b0d5f17c",
-      "size": 115278
+      "sha256": "125b12571584f388c9ee16c9b2d96368264fdea56750312dd7cfc960ad31316c",
+      "size": 116182
     },
     {
       "path": "services/odpService.js",
@@ -1053,6 +1058,11 @@
       "size": 8614
     },
     {
+      "path": "services/voucherOmzetService.js",
+      "sha256": "af3fe138fbbfba6f2ef3e1b94676986c0c8bfabfe3119966f53a443317224b40",
+      "size": 5634
+    },
+    {
       "path": "services/voucherPaymentService.js",
       "sha256": "22e61311583d3c3fb348fde34f1ae993f72906ac8284292054959739ab853e39",
       "size": 8663
@@ -1089,8 +1099,8 @@
     },
     {
       "path": "utils/adminDashboardFinance.js",
-      "sha256": "34ac2b1a72e396d6bfd595fc916c83a2528c0695457fd67530025f0c403b91c9",
-      "size": 12041
+      "sha256": "d562a0b58e57201a4dc594c1dd786ef2d7b89424521d44cdcc9a8109d8008523",
+      "size": 12987
     },
     {
       "path": "utils/backupSchedule.js",
@@ -1209,8 +1219,13 @@
     },
     {
       "path": "utils/voucherPackageSync.js",
-      "sha256": "a414f0132ce7c57cdf91848597d77c86ffe8fd94b8225fec61c41600ee5f293a",
-      "size": 6561
+      "sha256": "39ad629b669307557443c824e8b2fad0aebc79e1f171446f8b72cd5b8e22f265",
+      "size": 5711
+    },
+    {
+      "path": "utils/voucherSourceSummary.js",
+      "sha256": "4a4e10d5b7b1573decef0f1f9aaefd8ccf936e28ffd44434865670756ea525ec",
+      "size": 13982
     },
     {
       "path": "version.txt",
@@ -1354,8 +1369,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "b75beeae179a9af3082f1a82e8e176e9821d9a45fafff9bf5eebb71e5ab8503c",
-      "size": 197275
+      "sha256": "1e82aa1fef140ad3d59c39257320b2c62377e833f30b682a2821508cbe0ee27a",
+      "size": 198931
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1389,8 +1404,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "0ee428eef19e6bb02ac8534f429ed6a487969175b2bff11463c2e7f11468dad8",
-      "size": 22576
+      "sha256": "9a529ee9970c8c6e699a8d1665781fce8840db97d9bfb5c21ac349bbf31f5fb6",
+      "size": 22707
     },
     {
       "path": "views/admin/payroll.ejs",
@@ -1479,8 +1494,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "9185ae6dfd710f09e3cdcc033f98c93c6a11a29c20d5f141705d1f34b4d47d6d",
-      "size": 41428
+      "sha256": "6b3b7ef84ab53aa56ed614ba3cf0a0ce1b9befe6c5edc40a7a8638e91d766fa2",
+      "size": 50963
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -1489,8 +1504,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "9a5a01a6facdee349ba73111c0cb83a27e1ec177f95ae80bfe8c8bc86690f988",
-      "size": 24726
+      "sha256": "7057a900088a76028a9fee5d88685259afea44d85ffa83a5f6dd3313839fc420",
+      "size": 30180
     },
     {
       "path": "views/admin/whatsapp.ejs",
