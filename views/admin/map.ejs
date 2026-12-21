@@ -567,7 +567,7 @@
     .tab-btn.active{background:var(--bg2);border-color:var(--border)}
     .tab-badge{background:var(--bg3);color:var(--muted)}
     .table-wrap{border-color:var(--border);overflow-x:auto}
-    .leaflet-popup-content-wrapper{background:var(--bg2);color:var(--text)}
+    .leaflet-popup-content-wrapper{background:var(--bg2);color:var(--text)}.leaflet-popup-content{max-width:min(340px,80vw);max-height:min(440px,64vh);overflow:auto;overflow-wrap:anywhere}
     .leaflet-popup-tip{background:var(--bg2)}
     .cp-avatar{color:var(--text)}
     .cp-chip{background:var(--bg3);color:var(--text)}
@@ -933,7 +933,7 @@
 
 <script>
   const I18N = {
-    layerOsm: "<%= t('admin.map.layers.osm', 'OpenStreetMap') %>",
+    layerOsm: "<%= t('admin.map.layers.road', 'Jalan (Google)') %>",
     layerHybrid: "<%= t('admin.map.layers.hybrid', 'Satelit (Hybrid)') %>",
     popupDescription: "<%= t('admin.map.popup.description', 'Deskripsi') %>",
     popupLocation: "<%= t('admin.map.popup.location', 'Lokasi') %>",
@@ -973,9 +973,9 @@
   let currentFilter = 'all';
 
   // Tile Layers
-  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const osm = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
     maxZoom: 19,
-    attribution: '© OpenStreetMap'
+    subdomains: ['mt0','mt1','mt2','mt3'], attribution: '© Google Maps'
   });
 
   const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
@@ -1039,7 +1039,7 @@
             <button class="btn btn-sm btn-p" onclick='editOdp(${JSON.stringify(odp)})'><i class="bi bi-pencil me-1"></i>${I18N.popupEdit}</button>
           </div>
         </div>
-      `);
+      `, {maxWidth:340,maxHeight:440,autoPan:true,autoPanPaddingTopLeft:[24,24],autoPanPaddingBottomRight:[24,24],keepInView:true});
 
       odpMap[odp.id] = {
         marker,
@@ -1147,7 +1147,7 @@
              ${cust.phone ? `<a href="${waLink}" target="_blank" class="btn btn-sm btn-wa"><i class="bi bi-whatsapp"></i> Chat</a>` : ''}
           </div>
         </div>
-      `);
+      `, {maxWidth:340,maxHeight:440,autoPan:true,autoPanPaddingTopLeft:[24,24],autoPanPaddingBottomRight:[24,24],keepInView:true});
 
       marker.on('popupopen', () => startCustomerTrafficPopup(cust.id));
       marker.on('popupclose', () => stopCustomerTrafficPopup(cust.id));

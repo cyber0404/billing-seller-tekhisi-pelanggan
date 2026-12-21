@@ -347,16 +347,16 @@
     });
 
     // OSM Layer
-    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const osm = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
       maxZoom: 19,
-      attribution: '© OpenStreetMap'
+      subdomains: ['mt0','mt1','mt2','mt3'], attribution: '© Google Maps'
     });
 
     googleHybrid.addTo(map);
 
     L.control.layers({
       "🛰️ Satelit (Google)": googleHybrid,
-      "🗺️ Standar (OSM)": osm
+      "🗺️ Jalan (Google)": osm
     }, null, { position: 'topright' }).addTo(map);
 
     const odpLayers = L.layerGroup().addTo(map);

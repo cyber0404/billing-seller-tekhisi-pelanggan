@@ -29,7 +29,7 @@
     .ap-form{display:grid;gap:10px;margin-top:12px}.ap-form label{font-weight:700}
     .ap-form input,.ap-form select,.ap-form textarea{width:100%;min-height:48px;font-size:16px;padding:10px;border-radius:10px}
     .ap-form button{min-height:52px;font-size:16px;font-weight:800}
-    #ap-map{height:520px;border-radius:14px;overflow:hidden;z-index:1}
+    #ap-map{height:520px;border-radius:14px;overflow:hidden;z-index:1;background:#dbe7ef}.leaflet-popup-content{max-width:min(320px,78vw);max-height:min(420px,62vh);overflow:auto;overflow-wrap:anywhere}.leaflet-popup-content img{max-width:100%}
     .ap-map-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;margin-bottom:14px}
     .ap-side{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;max-height:520px;overflow:auto}
     .ap-side h3{margin:4px 0 10px}.ap-side-item{display:block;width:100%;text-align:left;min-height:52px;padding:10px;margin:0 0 8px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);cursor:pointer}
@@ -240,15 +240,20 @@
 </div>
 <form id="odp-delete-form" method="POST" style="display:none"><input type="hidden" name="return_to" value="/admin/ap-voucher"></form>
 
+<script id="ap-items-data" type="application/json"><%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters};})).replace(/</g,'\\u003c') %></script>
+<script id="ap-odps-data" type="application/json"><%- JSON.stringify((odps || []).map(function(o){return {id:o.id,name:o.name,oltId:o.olt_id,oltName:o.olt_name,ponPort:o.pon_port,capacity:o.port_capacity,used:o.used_count,customerCount:o.customer_count,apCount:o.ap_count,remaining:o.remaining_ports,lat:o.lat,lng:o.lng,description:o.description,photoPath:o.photo_path};})).replace(/</g,'\\u003c') %></script>
+<script id="ap-customers-data" type="application/json"><%- JSON.stringify(mapCustomers || []).replace(/</g,'\\u003c') %></script>
 <script>
 (function(){
-  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters};})).replace(/</g,'\\u003c') %>;
-  var odps = <%- JSON.stringify((odps || []).map(function(o){return {id:o.id,name:o.name,oltId:o.olt_id,oltName:o.olt_name,ponPort:o.pon_port,capacity:o.port_capacity,used:o.used_count,customerCount:o.customer_count,apCount:o.ap_count,remaining:o.remaining_ports,lat:Number(o.lat),lng:Number(o.lng),description:o.description,photoPath:o.photo_path};})).replace(/</g,'\\u003c') %>;
-  var mapCustomers = <%- JSON.stringify(mapCustomers || []).replace(/</g,'\\u003c') %>;
+  function readJson(id){ try{ var v=JSON.parse(document.getElementById(id).textContent||'[]'); return Array.isArray(v)?v:[]; }catch(e){ console.error('Data peta tidak terbaca:',id,e); return []; } }
+  var items = readJson('ap-items-data');
+  var odps = readJson('ap-odps-data');
+  var mapCustomers = readJson('ap-customers-data');
   var map = null, pickTarget = null, tempMarker = null;
+  var popupOptions={maxWidth:320,maxHeight:420,autoPan:true,autoPanPaddingTopLeft:[24,24],autoPanPaddingBottomRight:[24,24],keepInView:true};
   var odpLayer = null, apLayer = null, customerLayer = null, odpMarkers = {}, apMarkers = {};
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-  function validCoord(lat,lng){ return Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180; }
+  function validCoord(lat,lng){ if(lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='') return false; lat=Number(lat); lng=Number(lng); return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&!(lat===0&&lng===0); }
   function distanceMeters(a,b,c,d){
     var rad=function(x){return x*Math.PI/180;}, dLat=rad(c-a), dLng=rad(d-b);
     var h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)*Math.sin(dLng/2);
@@ -259,12 +264,18 @@
       html:'<div class="ap-marker '+(kind==='odp'?'ap-marker-odp':'ap-marker-'+esc(status||'offline'))+'"><i class="bi '+(kind==='odp'?'bi-box-seam-fill':'bi-broadcast')+'"></i></div>'});
   }
   function openModal(id){ document.getElementById(id).classList.add('open'); }
-  function closeModals(){ document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); }
+  function resetPick(){
+    pickTarget=null;
+    if(map&&tempMarker){ map.removeLayer(tempMarker); tempMarker=null; }
+    document.getElementById('map-pick-note').textContent='Klik Tambah ODP/Tandai AP, lalu klik titik di peta.';
+    document.querySelectorAll('.ap-pick').forEach(function(b){b.textContent='Pilih Titik di Peta';});
+  }
+  function closeModals(){ document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); resetPick(); }
   document.querySelectorAll('.ap-modal-close').forEach(function(b){ b.addEventListener('click',closeModals); });
   document.querySelectorAll('.ap-modal').forEach(function(m){ m.addEventListener('click',function(e){ if(e.target===m) closeModals(); }); });
 
   function startPick(target,label){
-    pickTarget = target; closeModals();
+    document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); pickTarget = target;
     document.getElementById('map-pick-note').textContent = label;
     document.getElementById('ap-map').scrollIntoView({behavior:'smooth',block:'center'});
   }
@@ -350,12 +361,17 @@
   items.forEach(function(i){ side.appendChild(sideItem('ap',i)); });
   if(!odps.length && !items.length) side.innerHTML='<p class="ap-note">Belum ada ODP/AP.</p>';
 
-  try {
-    map = L.map('ap-map').setView([-7.7,108.5],11);
+  function initMap(){
+   try {
+    if(typeof L==='undefined') throw new Error('Leaflet belum termuat');
+    map = L.map('ap-map',{worldCopyJump:true}).setView([-7.7,108.5],11);
     var googleHybrid=L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{maxZoom:20,subdomains:['mt0','mt1','mt2','mt3'],attribution:'© Google Satellite'});
-    var osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+    var esriSatellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
+    var googleRoad=L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{maxZoom:20,subdomains:['mt0','mt1','mt2','mt3'],attribution:'© Google Maps'});
     googleHybrid.addTo(map);
-    L.control.layers({'Satelit (Google)':googleHybrid,'Standar (OSM)':osm}).addTo(map);
+    L.control.layers({'Satelit (Google)':googleHybrid,'Satelit (Esri)':esriSatellite,'Jalan (Google)':googleRoad}).addTo(map);
+    var tileErrors=0;
+    googleHybrid.on('tileerror',function(){ if(++tileErrors>=4&&map.hasLayer(googleHybrid)){ map.removeLayer(googleHybrid); esriSatellite.addTo(map); document.getElementById('map-pick-note').textContent='Tile Google gagal, peta memakai satelit Esri.'; } });
     odpLayer=L.layerGroup().addTo(map); apLayer=L.layerGroup().addTo(map); customerLayer=L.layerGroup();
     var bounds=[];
     odps.forEach(function(o){
@@ -380,7 +396,7 @@
         (i.ssidPppoe?'<br>SSID PPPoE: '+esc(i.ssidPppoe)+(i.vlanPppoe?' • VLAN '+esc(i.vlanPppoe):''):'')+
         (i.ssidVoucher?'<br>SSID Voucher: '+esc(i.ssidVoucher)+(i.vlanVoucher?' • VLAN '+esc(i.vlanVoucher):''):'')+
         (i.seller?'<br>Seller: '+esc(i.seller):'')+
-        '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • ±'+esc(i.odpDistanceMeters)+' m':''));
+        '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • ±'+esc(i.odpDistanceMeters)+' m':''),popupOptions);
       apMarkers[i.secret]=marker; bounds.push([i.lat,i.lng]);
     });
     mapCustomers.forEach(function(c){
@@ -388,9 +404,10 @@
       var rx=parseFloat(c.rxPower), weak=Number.isFinite(rx)&&rx<=-25;
       var color=weak?'#f59e0b':(c.status==='active'?'#2563eb':'#dc2626');
       var marker=L.circleMarker([c.lat,c.lng],{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(customerLayer);
-      marker.bindPopup('<b>'+esc(c.name)+'</b><br>Pelanggan PPPoE/ONU • '+esc(c.status)+(c.pppoeUsername?'<br>'+esc(c.pppoeUsername):'')+'<br>ODP: '+esc(c.odpName||'Belum dikaitkan')+(Number.isFinite(rx)?'<br>Rx: '+esc(rx)+' dBm'+(weak?' • ⚠ lemah':''):'<br>Rx: belum terbaca'));
+      marker.bindPopup('<b>'+esc(c.name)+'</b><br>Pelanggan PPPoE/ONU • '+esc(c.status)+(c.pppoeUsername?'<br>'+esc(c.pppoeUsername):'')+'<br>ODP: '+esc(c.odpName||'Belum dikaitkan')+(Number.isFinite(rx)?'<br>Rx: '+esc(rx)+' dBm'+(weak?' • ⚠ lemah':''):'<br>Rx: belum terbaca'),popupOptions);
     });
-    if(bounds.length) map.fitBounds(bounds,{padding:[30,30],maxZoom:16});
+    function refreshMapSize(){ if(!map) return; map.invalidateSize({pan:false}); if(bounds.length) map.fitBounds(bounds,{padding:[30,30],maxZoom:16}); }
+    requestAnimationFrame(refreshMapSize); setTimeout(refreshMapSize,250); window.addEventListener('resize',function(){ if(map) map.invalidateSize({pan:false}); });
     document.getElementById('toggle-odp').addEventListener('change',function(e){
       if(e.target.checked) odpLayer.addTo(map); else map.removeLayer(odpLayer);
     });
@@ -432,8 +449,17 @@
       target.form.querySelector('.ap-lng').value=e.latlng.lng.toFixed(6);
       target.form.scrollIntoView({behavior:'smooth',block:'center'});
     });
-  } catch(e) {
-    document.getElementById('ap-map').textContent='Peta belum bisa dimuat. Latitude/longitude tetap bisa diisi manual.';
+   } catch(e) {
+    console.error('Peta AP gagal dimuat:',e);
+    document.getElementById('ap-map').innerHTML='<div style="padding:24px;font-weight:700">Peta belum bisa dimuat. Periksa koneksi internet, lalu muat ulang halaman. Latitude/longitude tetap bisa diisi manual.</div>';
+   }
+  }
+  if(typeof L!=='undefined') initMap();
+  else {
+    var leafletFallback=document.createElement('script');
+    leafletFallback.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    leafletFallback.onload=initMap; leafletFallback.onerror=initMap;
+    document.head.appendChild(leafletFallback);
   }
   var search = document.getElementById('ap-search'), filter = document.getElementById('ap-filter');
   function apply(){

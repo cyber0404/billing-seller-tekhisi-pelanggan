@@ -233,4 +233,21 @@ ok(read('services/gobesnetUpdateService.js').includes("'services/apVoucherServic
     'migrasi AP odp_id aman');
 }
 
+{
+  const view = read('views/admin/ap_voucher.ejs');
+  ok(view.includes("lat===null") && view.includes("!(lat===0&&lng===0)"),
+    'koordinat null/kosong/0,0 tidak jadi marker dan tidak merusak bounds peta');
+  ok(view.includes('ap-items-data') && view.includes('ap-odps-data') && view.includes('readJson'),
+    'data peta JSON terpisah, satu data rusak tidak menjatuhkan peta');
+  ok(view.includes('invalidateSize') && view.includes('requestAnimationFrame(refreshMapSize)'),
+    'ukuran container peta disegarkan sesudah layout');
+  ok(view.includes('World_Imagery') && view.includes("tileerror") && !view.includes('tile.openstreetmap.org'),
+    'tile satelit fallback Esri dan OSM 403 dihapus');
+  ok(view.includes('function resetPick()') && view.includes('closeModals(); resetPick') === false &&
+     view.includes("querySelectorAll('.ap-modal-close')"),
+    'batal modal membersihkan prompt pilih titik');
+  ok(view.includes('popupOptions') && view.includes('keepInView:true') &&
+     read('views/admin/map.ejs').includes('keepInView:true'),
+    'popup AP dan PPPoE tidak terpotong tepi peta');
+}
 console.log(`AP VOUCHER OK (${checks} pemeriksaan)`);

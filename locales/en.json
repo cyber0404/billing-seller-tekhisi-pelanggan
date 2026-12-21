@@ -855,7 +855,7 @@
         "description": "Description"
       },
       "layers": {
-        "osm": "OpenStreetMap",
+        "road": "Jalan (Google)",
         "hybrid": "Satellite (Hybrid)"
       },
       "popup": {

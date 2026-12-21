@@ -123,14 +123,14 @@ eq(capacityStatus(80e6, 0, { rxMbps: 100 }).status, 'warning', 'kapasitas 80 war
 eq(capacityStatus(95e6, 0, { rxMbps: 100 }).status, 'critical', 'kapasitas 95 critical');
 eq(capacityStatus(500e6, 0, {}).status, 'unconfigured', 'kapasitas kosong tidak dikarang');
 
-// Peta: default Google hybrid semua permukaan, OSM tetap pilihan.
+// Peta: default Google hybrid semua permukaan, tile OSM 403 dihapus.
 for (const f of ['views/admin/ap_voucher.ejs', 'views/admin/map.ejs', 'views/admin/map_mobile.ejs', 'views/tech/map.ejs']) {
   const src = read(f);
   ok(src.includes("lyrs=y") && src.includes('googleHybrid.addTo(map)'), `${f} default Google hybrid`);
-  ok(src.includes('tile.openstreetmap.org') && src.includes('© OpenStreetMap'), `${f} OSM tetap pilihan + atribusi`);
-  ok(!/osm\.addTo\(map\)/.test(src), `${f} OSM bukan default 403`);
+  ok(!src.includes('tile.openstreetmap.org') && src.includes('lyrs=m'), `${f} tanpa tile OSM 403, jalan Google tersedia`);
+  ok(!/osm\.addTo\(map\)/.test(src), `${f} layer jalan bukan default`);
 }
-ok(read('views/admin/ap_voucher.ejs').includes("attribution: '© Google Satellite'"), 'atribusi Google AP benar');
+ok(read('views/admin/ap_voucher.ejs').includes("attribution:'© Google Satellite'"), 'atribusi Google AP benar');
 
 // Settings UI + endpoint admin.
 const settingsEjs = read('views/admin/settings.ejs');

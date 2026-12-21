@@ -89,9 +89,9 @@
   const map = L.map('map').setView([officeCoords.lat, officeCoords.lng], 13);
 
   // Layers
-  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const osm = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
     maxZoom: 19,
-    attribution: '© OpenStreetMap'
+    subdomains: ['mt0','mt1','mt2','mt3'], attribution: '© Google Maps'
   });
 
   const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
@@ -104,7 +104,7 @@
 
   const baseMaps = {
     "Satelit": googleHybrid,
-    "Standard": osm
+    "Jalan": osm
   };
 
   L.control.layers(baseMaps).addTo(map);
