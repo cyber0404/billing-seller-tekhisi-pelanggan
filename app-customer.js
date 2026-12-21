@@ -117,6 +117,9 @@ const cookieSecure = getSetting('cookie_secure', isProduction);
 const trustProxySetting = getSetting('trust_proxy', true);
 app.set('trust proxy', trustProxySetting ? 1 : false);
 
+// Header keamanan dasar (tanpa CSP ketat agar inline script lama tetap jalan)
+app.disable('x-powered-by');
+app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','SAMEORIGIN');res.setHeader('Referrer-Policy','same-origin');if(req.secure||req.headers['x-forwarded-proto']==='https')res.setHeader('Strict-Transport-Security','max-age=31536000');next();});
 // Middleware dasar
 app.use(express.json({
   limit: '1mb',
@@ -162,7 +165,7 @@ app.use(session({
 // Middleware Proteksi CSRF berbasis Referer/Origin (Aman untuk production tanpa merubah EJS)
 app.use((req, res, next) => {
   const method = req.method;
-  if (['POST', 'PUT', 'DELETE'].includes(method)) {
+  if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
     const origin = req.headers.origin;
     const referer = req.headers.referer;
     const host = req.headers.host;
