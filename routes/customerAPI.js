@@ -21,6 +21,20 @@ const voucherPaymentSvc = require('../services/voucherPaymentService');
 const adminSvc = require('../services/adminService');
 const agentSvc = require('../services/agentService');
 const techSvc = require('../services/techService');
+const techStockReports = require('../services/techStockReportService');
+const sopChecklist = require('../utils/techSopChecklist');
+const techStockHoldings = require('../services/techStockHoldingService');
+const techStockTransfers = require('../services/techStockTransferService');
+const customerTicketRatings = require('../services/customerTicketRatingService');
+const ticketChat = require('../services/ticketChatService');
+const techChatTemplates = require('../utils/techChatTemplates');
+const ticketChatArchives = require('../services/ticketChatArchiveService');
+const techRouteHistory = require('../services/techRouteHistoryService');
+const techLocations = require('../services/techLocationService');
+const techGeofence = require('../services/techGeofenceService');
+const techBattery = require('../services/techBatteryService');
+const techGpsAlert = require('../services/techGpsAlertService');
+const techGpsIntegrity = require('../services/techGpsIntegrityService');
 const mikrotikService = require('../services/mikrotikService');
 const qrisUtil = require('../utils/qrisUtil');
 const uniqueCodeService = require('../services/uniqueCodeService');
@@ -36,6 +50,54 @@ const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
 try { adminNotify.start(); } catch (_) {}
+
+
+function notifyCustomerTicketRating(result) {
+  if (!result || result.duplicate) return;
+  try {
+    const { rating, ticket } = result;
+    const low = Number(rating.stars) <= 2;
+    adminNotify.notify({
+      dedupeKey: `ticket_rating:${ticket.id}`,
+      type: low ? 'ticket_rating_low' : 'ticket_rating',
+      severity: low ? 'warning' : 'info',
+      title: low
+        ? `⭐ Penilaian rendah ${rating.stars}/5 tiket #${ticket.id}`
+        : `⭐ Penilaian pelanggan ${rating.stars}/5 tiket #${ticket.id}`,
+      body: `${ticket.customer_name || 'Pelanggan'} menilai teknisi ${ticket.technician_name || '-'} ` +
+        `${rating.stars}/5 untuk "${ticket.subject || 'tiket'}".` +
+        (rating.comment ? ` Komentar: ${rating.comment}` : '') +
+        (low ? ' Mohon admin tindak lanjuti.' : ''),
+      speech: low
+        ? `Penilaian rendah ${rating.stars} dari 5 untuk tiket ${ticket.id}. Mohon admin tindak lanjuti.`
+        : `Penilaian pelanggan ${rating.stars} dari 5 untuk tiket ${ticket.id}.`,
+      payload: { ticketId: ticket.id, technicianId: ticket.technician_id || null, stars: rating.stars }
+    });
+  } catch (e) { logger.warn('[TicketRating] notifikasi: ' + e.message); }
+}
+
+// Chat teknisi<->pelanggan: admin selalu bisa melihat semua; pesan baru dari
+// pelanggan/teknisi jadi notifikasi admin (bukan pembayaran, kasir tidak ikut).
+function notifyTicketChat(result, actorRole) {
+  if (!result || result.duplicate || actorRole === 'admin') return;
+  try {
+    const { message, ticket } = result;
+    const fromCustomer = actorRole === 'customer';
+    adminNotify.notify({
+      dedupeKey: `ticket_chat:${message.id}`,
+      type: 'ticket_chat',
+      severity: 'info',
+      title: `💬 Chat tiket #${ticket.id} dari ${fromCustomer ? 'pelanggan' : 'teknisi'}`,
+      body: `${message.senderName}: ${String(message.message || '').slice(0, 300)} ` +
+        `(pelanggan ${ticket.customer_name || '-'}, teknisi ${ticket.technician_name || 'belum ditugaskan'})`,
+      speech: `Pesan chat baru pada tiket ${ticket.id} dari ${fromCustomer ? 'pelanggan' : 'teknisi'} ${message.senderName}.`,
+      payload: { ticketId: ticket.id, messageId: message.id, senderRole: actorRole }
+    });
+  } catch (e) { logger.warn('[TicketChat] notifikasi: ' + e.message); }
+}
+function ticketChatError(res, e) {
+  return res.status(e.status || e.statusCode || 500).json({ success: false, message: e.message });
+}
 
 // Helper Token JWT / HMAC
 function b64urlEncode(input) {
@@ -558,7 +620,7 @@ router.get('/app/admin/notifications', requireAdminApiAuth, (req, res) => {
     const afterId = Number(req.query.afterId) || 0;
     res.json({
       success: true,
-      data: adminNotify.listNotifications(afterId, Number(req.query.limit) || 100),
+      data: adminNotify.listNotifications(afterId, Number(req.query.limit) || 100, req.admin?.role || ''),
       latestNotificationId: adminNotify.latestNotificationId()
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
@@ -567,7 +629,7 @@ router.get('/app/admin/notifications/history', requireAdminApiAuth, (req, res) =
   try {
     res.json({
       success: true,
-      data: adminNotify.listNotificationHistory(Number(req.query.limit) || 100),
+      data: adminNotify.listNotificationHistory(Number(req.query.limit) || 100, req.admin?.role || ''),
       latestNotificationId: adminNotify.latestNotificationId()
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
@@ -2588,6 +2650,28 @@ router.get('/app/admin/technicians', requireAdminApiAuth, (req, res) => {
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+// GPS real-time teknisi: khusus admin utama, kasir tidak boleh memantau.
+router.get('/app/admin/technicians/live-locations', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.listLive(), generated_at: new Date().toISOString() });
+  } catch (e) { res.status(e.statusCode || 500).json({ success: false, message: e.message }); }
+});
+router.get('/app/admin/technicians/:id/route', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.routeFor(req.params.id) });
+  } catch (e) { res.status(e.statusCode || 500).json({ success: false, message: e.message }); }
+});
+router.get('/app/admin/technicians/:id/location-history', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.history(req.params.id, req.query.limit) });
+  } catch (e) { res.status(e.statusCode || 500).json({ success: false, message: e.message }); }
+});
+router.get('/app/admin/tickets/:id/nearest-technicians', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.nearestTechniciansForTicket(req.params.id) });
+  } catch (e) { res.status(e.statusCode || 500).json({ success: false, message: e.message }); }
+});
+
 // ─── ADMIN NATIVE: KASIR ────────────────────────────────────────────────────
 router.get('/app/admin/cashiers', requireAdminApiAuth, (req, res) => {
   try {
@@ -2721,11 +2805,127 @@ router.get('/app/admin/inventory', requireAdminApiAuth, (req, res) => {
     const inventorySvc = require('../services/inventoryService');
     const items = inventorySvc.getAllItems() || [];
     const lowStock = items.filter(i => (i.stock_available || 0) <= (i.min_stock || 5));
-    res.json({ success: true, data: { items, lowStockCount: lowStock.length } });
+    // Stok per teknisi: siapa membawa apa (admin utama saja; kasir cukup
+    // melihat stok gudang, tidak mengelola bawaan teknisi).
+    const isAdminUtama = req.admin && (req.admin.role === 'admin' || req.admin.role === 'root');
+    let technicians = [];
+    let holdingsByTechnician = [];
+    if (isAdminUtama) {
+      try {
+        technicians = db.prepare(
+          'SELECT id, name, phone FROM technicians WHERE is_active = 1 ORDER BY name ASC'
+        ).all() || [];
+        holdingsByTechnician = techStockHoldings.summaryByTechnician();
+      } catch (_) { technicians = []; holdingsByTechnician = []; }
+    }
+    res.json({
+      success: true,
+      data: { items, lowStockCount: lowStock.length, technicians, holdingsByTechnician }
+    });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
+// Serah terima stok bawaan teknisi oleh admin utama (gudang <-> teknisi).
+function adminStockHoldingTransfer(direction) {
+  return (req, res) => {
+    try {
+      const body = req.body || {};
+      const input = {
+        ...body,
+        actor: req.admin?.name || req.admin?.username || 'Admin',
+        clientRef: body.clientRef || body.client_ref || body.clientOpId || ''
+      };
+      const data = direction === 'issue'
+        ? techStockHoldings.issueToTechnician(input)
+        : techStockHoldings.returnFromTechnician(input);
+      res.status(data.duplicate ? 200 : 201).json({
+        success: true, data,
+        message: data.duplicate
+          ? 'Serah terima stok sudah pernah tercatat, tidak dipindah lagi.'
+          : direction === 'issue'
+            ? `${data.quantity} ${data.unit} ${data.item_name} diserahkan ke ${data.technician_name}. Bawaan sekarang ${data.holding_quantity}, gudang ${data.gudang_available}.`
+            : `${data.quantity} ${data.unit} ${data.item_name} kembali ke gudang dari ${data.technician_name}. Bawaan sekarang ${data.holding_quantity}, gudang ${data.gudang_available}.`
+      });
+    } catch (e) {
+      res.status(e.statusCode || 500).json({ success: false, message: e.message });
+    }
+  };
+}
+router.post('/app/admin/stock-holdings/issue', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('issue'));
+router.post('/app/admin/stock-holdings/return', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('return'));
+
 // ─── ADMIN NATIVE: TIKET DUKUNGAN ───────────────────────────────────────────
+// ── Admin: SEMUA chat teknisi<->pelanggan (kasir ditolak, admin utama saja) ──
+router.get('/app/admin/ticket-chats', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = ticketChat.listConversationsForAdmin({
+      q: req.query.q, limit: req.query.limit,
+      includeEmpty: String(req.query.includeEmpty || '') === '1'
+    });
+    res.json({ success: true, data: data.conversations, totalUnread: data.totalUnread });
+  } catch (e) { ticketChatError(res, e); }
+});
+router.get('/app/admin/tickets/:id/chat', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'admin', id: 0, name: req.admin?.name || req.admin?.username || 'Admin' };
+    const data = ticketChat.listMessages(actor, req.params.id, req.query);
+    res.json({ success: true, data: data.messages, ticket: data.ticket, unread: data.unread });
+  } catch (e) { ticketChatError(res, e); }
+});
+router.post('/app/admin/tickets/:id/chat', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'admin', id: 0, name: req.admin?.name || req.admin?.username || 'Admin' };
+    const result = ticketChat.postMessage(actor, req.params.id, req.body || {});
+    res.status(result.duplicate ? 200 : 201).json({ success: true, duplicate: result.duplicate, data: result.message, profanityWarning: result.profanityWarning || null });
+  } catch (e) { ticketChatError(res, e); }
+});
+router.post('/app/admin/tickets/:id/chat/read', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'admin', id: 0, name: 'Admin' };
+    const data = ticketChat.markRead(actor, req.params.id, req.body?.upToId);
+    res.json({ success: true, unread: data.unread, message: 'Chat ditandai terbaca.' });
+  } catch (e) { ticketChatError(res, e); }
+});
+// Arsip chat per tiket (admin utama saja): daftar, isi, snapshot, ekspor.
+router.get('/app/admin/ticket-chat-archives', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: ticketChatArchives.listTicketChatArchives(db, {
+      search: req.query.q || '', limit: req.query.limit
+    }) });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.get('/app/admin/tickets/:id/chat-archive', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: ticketChatArchives.getTicketChatArchive(db, req.params.id, {
+      search: req.query.q || '', limit: req.query.limit, offset: req.query.offset
+    }) });
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
+router.post('/app/admin/tickets/:id/chat-archive', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = ticketChatArchives.archiveTicketChat(db, req.params.id, {
+      archivedBy: req.admin?.name || req.admin?.username || 'Admin'
+    });
+    res.json({ success: true, message: 'Arsip chat tiket tersimpan.', data });
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
+router.get('/app/admin/tickets/:id/chat-archive/export', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const archive = ticketChatArchives.getTicketChatArchive(db, req.params.id, { includeAll: true });
+    res.set('Content-Type', 'text/plain; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="arsip-chat-tiket-${Number(req.params.id)}.txt"`);
+    res.send(ticketChatArchives.formatTranscript(archive));
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
 router.get('/app/admin/tickets', requireAdminApiAuth, (req, res) => {
   try {
     const rows = db.prepare(`
@@ -2742,7 +2942,25 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, (req, res) 
   try {
     const { ticketId, status, note } = req.body;
     if (!ticketId) return res.status(400).json({ success: false, message: 'ID tiket tidak valid' });
-    db.prepare('UPDATE tickets SET status = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(status || 'resolved', Number(ticketId));
+    const finalStatus = String(status || 'resolved').trim().toLowerCase();
+    if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(finalStatus)) {
+      return res.status(400).json({ success: false, message: 'Status tiket tidak valid' });
+    }
+    if (['resolved', 'closed'].includes(finalStatus)) {
+      const ticket = db.prepare('SELECT id, status, technician_id, stock_usage_status FROM tickets WHERE id = ?').get(Number(ticketId));
+      if (!ticket) return res.status(404).json({ success: false, message: 'Tiket tidak ditemukan' });
+      const hasStockReport = techStockReports.validTicketStockReport(Number(ticketId));
+      if (ticket.technician_id && !['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase()) && !hasStockReport) {
+        return res.status(409).json({ success: false, message: 'Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).' });
+      }
+      if (ticket.technician_id && !['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) {
+        const missingEvidence = ticketEvidenceMissing(Number(ticketId));
+        if (missingEvidence.length) {
+          return res.status(409).json({ success: false, message: `Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.` });
+        }
+      }
+    }
+    db.prepare('UPDATE tickets SET status = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(finalStatus, Number(ticketId));
     res.json({ success: true, message: 'Status tiket berhasil diperbarui' });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -2854,6 +3072,7 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
     if (!prevTicket) return res.status(404).json({success:false,message:'Tiket tidak ditemukan'});
     const isAdminTech = ['admin','root','cashier'].includes(req.tech?.role);
     if (!isAdminTech && prevTicket.technician_id && Number(prevTicket.technician_id)!==Number(techId)) return res.status(403).json({success:false,message:'Tiket milik teknisi lain'});
+    assertLegacyTicketStockDeclaration(req, ticketId, techId, status);
     techSvc.updateTicketStatus(ticketId, techId, status, { notes });
 
     // Laporan pengerjaan via antrean WA anti-dobel (admin lengkap + konsumen ringkas),
@@ -3327,6 +3546,9 @@ router.post('/app/tech/attendance/checkin', requireTechApiAuth, techUpload.singl
     const { note, photo } = req.body || {};
     // GPS wajib dari perangkat; koordinat kantor tidak dipakai sebagai pengganti.
     const gps = techLatLng(req.body?.lat, req.body?.lng, true);
+    if (techGpsIntegrity._boolOrNull(req.body?.isMock ?? req.body?.is_mock) === true) {
+      throw techErr(400, 'GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi.');
+    }
     const lat = String(gps.lat);
     const lng = String(gps.lng);
     // Foto absensi wajib & terverifikasi server-side (multipart field photo / base64).
@@ -3353,6 +3575,12 @@ router.post('/app/tech/attendance/checkin', requireTechApiAuth, techUpload.singl
         time: techNowLocal(), lat, lng, note: String(note || ''), photoPath
       });
     } catch (e) { logger.warn('[TechWA] absen masuk: ' + e.message); }
+    try {
+      techRouteHistory.recordPoint(db, {
+        technicianId: techId, lat: gps.lat, lng: gps.lng, source: 'checkin',
+        note: 'Absen masuk', clientRef: 'checkin-' + Number(result.lastInsertRowid)
+      });
+    } catch (e) { logger.warn('[TechRoute] titik absen masuk: ' + e.message); }
     res.json({ success: true, message: '✅ Check-in berhasil dicatat!', id: result.lastInsertRowid });
   } catch (e) {
     res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Gagal check-in: ' + e.message });
@@ -3390,6 +3618,9 @@ router.post('/app/tech/attendance/checkout', requireTechApiAuth, techUpload.sing
     const { note, photo } = req.body || {};
     // GPS wajib dari perangkat; koordinat kantor tidak dipakai sebagai pengganti.
     const gps = techLatLng(req.body?.lat, req.body?.lng, true);
+    if (techGpsIntegrity._boolOrNull(req.body?.isMock ?? req.body?.is_mock) === true) {
+      throw techErr(400, 'GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi.');
+    }
     const lat = String(gps.lat);
     const lng = String(gps.lng);
     // Foto absensi wajib & terverifikasi server-side (multipart field photo / base64).
@@ -3417,9 +3648,125 @@ router.post('/app/tech/attendance/checkout', requireTechApiAuth, techUpload.sing
       });
     } catch (e) { logger.warn('[TechWA] absen pulang: ' + e.message); }
 
+    try {
+      techRouteHistory.recordPoint(db, {
+        technicianId: techId, lat: gps.lat, lng: gps.lng, source: 'checkout',
+        note: 'Absen pulang', clientRef: 'checkout-' + today.id
+      });
+    } catch (e) { logger.warn('[TechRoute] titik absen pulang: ' + e.message); }
+    try { techLocations.stop(techId); } catch (_) {}
     res.json({ success: true, message: '✅ Check-out berhasil dicatat! Terima kasih atas dedikasi Anda hari ini.' });
   } catch (e) {
     res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Gagal check-out: ' + e.message });
+  }
+});
+
+// ─── TEKNISI NATIVE: GPS REAL-TIME + RUTE TUGAS TERDEKAT ───────────────────
+// Gerbang router.use di atas mewajibkan absen masuk untuk endpoint ini,
+// jadi pelacakan berhenti diterima sesudah absen pulang.
+router.post('/app/tech/location', requireTechApiAuth, express.json(), (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    if (actor.isAdmin) throw techErr(403, 'GPS live hanya dikirim dari akun teknisi yang bertugas.');
+    const result = techLocations.record(actor.techId, req.body || {});
+    // GPS palsu/mencurigakan: titik dikarantina server, admin
+    // diperingatkan sekali per episode (pengingat maks tiap 30 menit).
+    if (result.integrity?.notify) {
+      try { adminNotify.notify({ ts: Date.now(), ...result.integrity.notify }); }
+      catch (e) { logger.warn('[TechGpsIntegrity] ' + e.message); }
+    }
+    if (result.quarantined) {
+      return res.json({ success: true, data: { ...result, geofence: null, battery: null, gps: null } });
+    }
+    // Geofence area tugas dievaluasi langsung dari titik segar ini;
+    // peringatan masuk antrean notifikasi admin (kasir tidak menerima),
+    // statusnya dikembalikan ke APK teknisi.
+    let geofence = null;
+    try {
+      geofence = techGeofence.evaluateTechnician(actor.techId, Date.now(), (ev) =>
+        adminNotify.notify({ ts: Date.now(), ...ev }));
+    } catch (e) { logger.warn('[TechGeofence] ' + e.message); }
+    // Baterai HP teknisi dievaluasi dari titik segar yang sama:
+    // <=20% peringatan admin sekali, <=10% kritis, pulih saat cas/>=30%.
+    let battery = null;
+    try {
+      battery = techBattery.evaluateTechnician(actor.techId, Date.now(), (ev) =>
+        adminNotify.notify({ ts: Date.now(), ...ev }));
+    } catch (e) { logger.warn('[TechBattery] ' + e.message); }
+    // Titik segar ini juga membuktikan GPS menyala lagi: kabar pulih
+    // ke admin sekali bila sebelumnya diperingatkan mati.
+    let gps = null;
+    try {
+      gps = techGpsAlert.evaluateTechnician(actor.techId, Date.now(), (ev) =>
+        adminNotify.notify({ ts: Date.now(), ...ev }));
+    } catch (e) { logger.warn('[TechGpsAlert] ' + e.message); }
+    res.json({ success: true, data: { ...result, geofence, battery, gps } });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+router.post('/app/tech/location/stop', requireTechApiAuth, express.json(), (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    if (actor.isAdmin) throw techErr(403, 'GPS live hanya dihentikan dari akun teknisi yang bertugas.');
+    res.json({ success: true, data: techLocations.stop(actor.techId) });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+// Riwayat rute per hari: titik GPS real-time di atas + absen masuk/pulang
+// digabung server. Batch offline tetap bisa dikirim ke route-points.
+router.post('/app/tech/route-points', requireTechApiAuth, express.json({ limit: '512kb' }), (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    if (actor.isAdmin) throw techErr(403, 'Titik rute hanya dari akun teknisi.');
+    const body = req.body || {};
+    if (Array.isArray(body.points)) {
+      return res.json({ success: true, data: techRouteHistory.recordPoints(db, actor.techId, body.points) });
+    }
+    const result = techRouteHistory.recordPoint(db, { ...body, technicianId: actor.techId });
+    return res.json({ success: true, data: { saved: result.saved, duplicate: result.duplicate, throttled: result.throttled } });
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+router.get('/app/tech/route-history', requireTechApiAuth, (req, res) => {
+  try {
+    const role = String(req.tech?.role || '');
+    if (role === 'cashier') throw techErr(403, 'Kasir tidak dapat melihat riwayat rute teknisi.');
+    const actor = resolveTechActor(req, { requireTechId: role !== 'tech' });
+    return res.json({ success: true, data: techRouteHistory.getDailyRoute(db, { technicianId: actor.techId, date: req.query.date }) });
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+// Admin utama: ringkasan rute semua teknisi per tanggal + rincian satu teknisi.
+router.get('/app/admin/tech-route-history', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const date = req.query.date;
+    const technicianId = Number(req.query.technicianId || 0) || null;
+    return res.json({ success: true, data: {
+      date: techRouteHistory.validDateText(date) || techRouteHistory.todayWib(),
+      summaries: techRouteHistory.listDailySummaries(db, { date }),
+      latest: techRouteHistory.latestPointsToday(db, { date }),
+      route: technicianId ? techRouteHistory.getDailyRoute(db, { technicianId, date }) : null
+    } });
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+router.get('/app/tech/location/route', requireTechApiAuth, (req, res) => {
+  try {
+    const role = String(req.tech?.role || '');
+    if (role === 'cashier') throw techErr(403, 'Kasir tidak dapat melihat GPS dan rute teknisi.');
+    const actor = resolveTechActor(req, { requireTechId: role !== 'tech' });
+    const route = techLocations.routeFor(actor.techId);
+    try {
+      route.geofence = techGeofence.statusByTechnician().get(Number(actor.techId)) || null;
+    } catch (_) { route.geofence = null; }
+    res.json({ success: true, data: route });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.message });
   }
 });
 
@@ -4159,24 +4506,107 @@ router.post('/wifi/reboot', requireCustomerApiAuth, async (req, res) => {
 // ─── 7. TIKET BANTUAN & LAPOR GANGGUAN ─────────────────────────────────────────
 router.get('/tickets', requireCustomerApiAuth, (req, res) => {
   const customerId = req.customer.id;
+  customerTicketRatings.ensureSchema();
+  // Perkiraan tiba teknisi (tanpa koordinat teknisi) untuk tiket terbuka.
+  let etaByTicket = {};
+  try { etaByTicket = techLocations.etaForCustomerTickets(customerId) || {}; } catch (_) {}
   const tickets = db.prepare(`
-    SELECT * FROM tickets 
-    WHERE customer_id = ? 
-    ORDER BY id DESC
+    SELECT t.*, tech.name AS technician_name,
+      r.stars AS rating_stars_value, r.comment AS rating_comment_value,
+      r.created_at AS rating_created_at
+    FROM tickets t
+    LEFT JOIN technicians tech ON tech.id = t.technician_id
+    LEFT JOIN tech_ticket_ratings r ON r.ticket_id = t.id
+    WHERE t.customer_id = ?
+    ORDER BY t.id DESC
   `).all(customerId) || [];
 
   res.json({
     success: true,
-    data: tickets.map(t => ({
-      id: t.id,
-      ticketNo: `#TCK-${t.id}`,
-      title: t.subject || 'Gangguan Layanan',
-      description: t.message || '',
-      status: t.status || 'open',
-      createdAt: t.created_at,
-      updatedAt: t.updated_at
-    }))
+    data: tickets.map(t => {
+      const completed = ['resolved', 'closed'].includes(String(t.status || '').toLowerCase());
+      const stars = t.rating_stars_value ?? t.rating_stars ?? null;
+      return {
+        id: t.id,
+        ticketNo: `#TCK-${t.id}`,
+        title: t.subject || 'Gangguan Layanan',
+        description: t.message || '',
+        status: t.status || 'open',
+        technicianName: t.technician_name || null,
+        eta: etaByTicket[Number(t.id)] || null,
+        completedAt: t.completed_at || null,
+        canRate: completed && stars === null,
+        rating: stars === null ? null : {
+          stars: Number(stars),
+          comment: t.rating_comment_value || t.rating_comment || '',
+          ratedAt: t.rating_created_at || t.rated_at || null
+        },
+        unreadChatCount: (() => { try { return ticketChat.unreadFor({ role: 'customer', id: customerId }, t.id); } catch (_) { return 0; } })(),
+        createdAt: t.created_at,
+        updatedAt: t.updated_at
+      };
+    })
   });
+});
+
+
+router.post('/tickets/:id/rating', requireCustomerApiAuth, (req, res) => {
+  try {
+    const result = customerTicketRatings.submitCustomerRating({
+      customerId: req.customer.id,
+      ticketId: req.params.id,
+      stars: req.body?.stars ?? req.body?.rating,
+      comment: req.body?.comment || '',
+      source: 'customer_api'
+    });
+    notifyCustomerTicketRating(result);
+    res.status(result.duplicate ? 200 : 201).json({
+      success: true,
+      duplicate: result.duplicate,
+      message: result.duplicate
+        ? 'Penilaian tiket ini sudah tercatat sebelumnya.'
+        : 'Terima kasih, penilaian Anda sudah tercatat.',
+      data: {
+        ticketId: result.rating.ticket_id,
+        stars: result.rating.stars,
+        comment: result.rating.comment || '',
+        ratedAt: result.rating.created_at,
+        needsFollowUp: result.needsFollowUp
+      }
+    });
+  } catch (e) {
+    res.status(e.status || e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+
+// ── Chat pelanggan <-> teknisi per tiket (admin melihat semua) ──
+router.get('/tickets/:id/chat', requireCustomerApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'customer', id: req.customer.id, name: req.customer.name };
+    const data = ticketChat.listMessages(actor, req.params.id, req.query);
+    res.json({ success: true, data: data.messages, ticket: data.ticket, unread: data.unread });
+  } catch (e) { ticketChatError(res, e); }
+});
+router.post('/tickets/:id/chat', requireCustomerApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'customer', id: req.customer.id, name: req.customer.name };
+    const result = ticketChat.postMessage(actor, req.params.id, req.body || {});
+    notifyTicketChat(result, 'customer');
+    res.status(result.duplicate ? 200 : 201).json({
+      success: true, duplicate: result.duplicate, data: result.message,
+      profanityWarning: result.profanityWarning || null,
+      message: result.ticket.technician_id
+        ? 'Pesan terkirim ke teknisi. Admin juga dapat melihat percakapan ini.'
+        : 'Pesan tersimpan. Teknisi yang mengambil tiket dan admin dapat melihat percakapan ini.'
+    });
+  } catch (e) { ticketChatError(res, e); }
+});
+router.post('/tickets/:id/chat/read', requireCustomerApiAuth, (req, res) => {
+  try {
+    const actor = { role: 'customer', id: req.customer.id, name: req.customer.name };
+    const data = ticketChat.markRead(actor, req.params.id, req.body?.upToId);
+    res.json({ success: true, unread: data.unread, message: 'Chat ditandai terbaca.' });
+  } catch (e) { ticketChatError(res, e); }
 });
 
 router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
@@ -4337,12 +4767,17 @@ router.post('/tech/tickets/:id/take', requireTechApiAuth, (req, res) => {
 router.post('/tech/tickets/:id/update', requireTechApiAuth, express.json(), (req, res) => {
   try {
     const { status, notes } = req.body || {};
+    const finalStatus = String(status || 'resolved').trim().toLowerCase();
+    if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(finalStatus)) {
+      return res.status(400).json({ success: false, message: 'Status tiket tidak valid.' });
+    }
     const techSvc = require('../services/techService');
+    assertLegacyTicketStockDeclaration(req, req.params.id, req.tech.techId, finalStatus);
     if (techSvc.updateTicket) {
-      techSvc.updateTicket(req.params.id, req.tech.techId, { status: status || 'resolved', notes: notes || '' });
+      techSvc.updateTicket(req.params.id, req.tech.techId, { status: finalStatus, notes: notes || '' });
     } else {
       db.prepare(`UPDATE tickets SET status = ?, technician_notes = ?, updated_at = (NOW_LOCAL()) WHERE id = ?`)
-        .run(status || 'resolved', notes || '', req.params.id);
+        .run(finalStatus, notes || '', req.params.id);
     }
     res.json({ success: true, message: 'Status tiket berhasil diperbarui.' });
   } catch (e) {
@@ -5465,7 +5900,9 @@ const TECH_TICKET_SELECT = `
          c.pppoe_username AS customer_pppoe_username, c.odp_id AS customer_odp_id,
          c.pon_port AS customer_pon_port, tech.name AS technician_name,
          (SELECT COUNT(*) FROM tech_ticket_photos p WHERE p.ticket_id = t.id AND p.phase = 'before') AS before_photo_count,
-         (SELECT COUNT(*) FROM tech_ticket_photos p WHERE p.ticket_id = t.id AND p.phase = 'after') AS after_photo_count
+         (SELECT COUNT(*) FROM tech_ticket_photos p WHERE p.ticket_id = t.id AND p.phase = 'after') AS after_photo_count,
+         (SELECT COUNT(*) FROM tech_ticket_photos p WHERE p.ticket_id = t.id AND p.phase = 'rx') AS rx_photo_count,
+         (SELECT COUNT(*) FROM tech_ticket_photos p WHERE p.ticket_id = t.id AND p.phase = 'speedtest') AS speedtest_photo_count
   FROM tickets t
   LEFT JOIN customers c ON c.id = t.customer_id
   LEFT JOIN technicians tech ON tech.id = t.technician_id`;
@@ -5635,8 +6072,38 @@ function validateLivePhotoMeta(input, label) {
     accuracy: techNum(input.accuracy ?? input.accuracyM ?? input.accuracy_m)
   };
 }
+// Screenshot RX/speed test: memang dari galeri/tangkapan layar, bukan kamera.
+// Tetap wajib cap waktu ambil/pilih + GPS lokasi teknisi agar bukti tidak
+// bisa memakai screenshot lama dari tempat lain tanpa ketahuan admin.
+function validateScreenshotMeta(input, label) {
+  const src = String(input.source || input.photoSource || 'screenshot').trim().toLowerCase();
+  if (!['screenshot', 'gallery', 'galeri', 'screen', 'tangkapan_layar'].includes(src)) {
+    throw techErr(400, `${label} wajib screenshot hasil cek (source=screenshot).`);
+  }
+  const capturedAt = parseTechDateTime(input.capturedAt || input.captured_at || input.takenAt);
+  if (!capturedAt) throw techErr(400, `${label} wajib menyertakan waktu screenshot (capturedAt).`);
+  const capturedMs = new Date(capturedAt.replace(' ', 'T')).getTime();
+  const nowMs = new Date(techNowLocal().replace(' ', 'T')).getTime();
+  if (capturedMs > nowMs + 10 * 60 * 1000) throw techErr(400, `Waktu ${label} berada di masa depan, periksa jam perangkat.`);
+  if (capturedMs < nowMs - 30 * 24 * 60 * 60 * 1000) throw techErr(400, `Waktu ${label} lebih dari 30 hari lalu, ambil screenshot baru.`);
+  const { lat, lng } = techLatLng(input.lat, input.lng, true);
+  return {
+    source: 'screenshot', isLiveCamera: 0, capturedAt, lat, lng,
+    accuracy: techNum(input.accuracy ?? input.accuracyM ?? input.accuracy_m)
+  };
+}
+function ticketEvidenceMissing(ticketId) {
+  const rows = db.prepare(
+    "SELECT phase, COUNT(*) AS c FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
+  ).all(ticketId);
+  const have = new Set(rows.filter(r => Number(r.c) > 0).map(r => r.phase));
+  const missing = [];
+  if (!have.has('rx')) missing.push('screenshot RX/redaman');
+  if (!have.has('speedtest')) missing.push('screenshot speed test');
+  return missing;
+}
 function insertTicketPhoto(actor, ticket, phase, imageInput, metaInput, clientPhotoId) {
-  if (!['before', 'after', 'other'].includes(phase)) throw techErr(400, 'phase foto harus before, after, atau other.');
+  if (!['before', 'after', 'other', 'rx', 'speedtest'].includes(phase)) throw techErr(400, 'phase foto harus before, after, rx, speedtest, atau other.');
   if (clientPhotoId) {
     const existing = db.prepare('SELECT * FROM tech_ticket_photos WHERE technician_id = ? AND client_photo_id = ?').get(actor.techId, String(clientPhotoId));
     if (existing) {
@@ -5644,7 +6111,9 @@ function insertTicketPhoto(actor, ticket, phase, imageInput, metaInput, clientPh
       return { ...existing, duplicate: true };
     }
   }
-  const meta = validateLivePhotoMeta(metaInput || {}, phase === 'before' ? 'Foto sebelum' : phase === 'after' ? 'Foto sesudah' : 'Foto');
+  const meta = phase === 'rx' ? validateScreenshotMeta(metaInput || {}, 'Screenshot RX/redaman')
+    : phase === 'speedtest' ? validateScreenshotMeta(metaInput || {}, 'Screenshot speed test')
+    : validateLivePhotoMeta(metaInput || {}, phase === 'before' ? 'Foto sebelum' : phase === 'after' ? 'Foto sesudah' : 'Foto');
   const buffer = imageInput?.buffer || decodeBase64Image(imageInput?.base64 || imageInput?.photo || imageInput?.data, 'Foto');
   if (!buffer) throw techErr(400, 'Foto wajib dikirim (multipart field photo, atau base64).');
   const saved = saveVerifiedImage(buffer, 'tickets', `ticket-${ticket.id}-${phase}`, 1024);
@@ -5751,23 +6220,10 @@ function saveChecklistCore(actor, ticketId, input) {
   return { checklist, allDone: checklist.every(x => x.done) };
 }
 function saveRatingCore(actor, ticketId, input) {
-  const row = getTechTicketRow(ticketId);
-  assertTechTicketAccess(actor, row);
-  const stars = techInt(input.stars ?? input.rating);
-  if (!stars || stars < 1 || stars > 5) throw techErr(400, 'Bintang penilaian harus 1 sampai 5.');
-  const comment = String(input.comment || '').trim().slice(0, 1000);
-  const techId = row.technician_id || actor.techId || null;
-  const run = db.transaction(() => {
-    db.prepare(`
-      INSERT INTO tech_ticket_ratings (ticket_id, technician_id, customer_id, stars, comment, rated_by)
-      VALUES (?, ?, ?, ?, ?, 'customer')
-      ON CONFLICT(ticket_id) DO UPDATE SET stars = excluded.stars, comment = excluded.comment, created_at = (NOW_LOCAL())
-    `).run(row.id, techId, row.customer_id || null, stars, comment);
-    db.prepare('UPDATE tickets SET rating_stars = ?, rating_comment = ?, rated_at = (NOW_LOCAL()), updated_at = (NOW_LOCAL()) WHERE id = ?')
-      .run(stars, comment, row.id);
-    return db.prepare('SELECT * FROM tech_ticket_ratings WHERE ticket_id = ?').get(row.id);
-  });
-  return run();
+  // Penilaian adalah suara pelanggan, bukan isian teknisi/admin.
+  // Jalur sah: portal pelanggan, API pelanggan, atau WhatsApp pelanggan
+  // sesudah tiket resolved/closed.
+  throw techErr(403, 'Penilaian hanya bisa diberikan pelanggan pemilik tiket sesudah tiket selesai, lewat portal/API/WhatsApp pelanggan.');
 }
 function saveOpticalCore(actor, ticketId, input) {
   const row = getTechTicketRow(ticketId);
@@ -5816,93 +6272,285 @@ function saveToolsLeftCore(actor, ticketId, input) {
   db.prepare('UPDATE tickets SET tools_left = ?, updated_at = (NOW_LOCAL()) WHERE id = ?').run(tools, row.id);
   return { toolsLeft: tools };
 }
-// Bahan dipakai: kurangi stok + inventory_logs + tech_ticket_materials dalam satu transaksi.
-function addMaterialsCore(actor, ticketId, input) {
+// ── Laporan stok teknisi wajib ─────────────────────────────────────────────
+// Satu pintu untuk bahan tiket, deklarasi tidak pakai bahan, dan laporan
+// pengeluaran mandiri. Service memotong stok + menulis laporan/log dalam
+// satu transaksi; status awal selalu pending verifikasi admin.
+function ticketStockMaterials(ticketId) {
+  return db.prepare(`
+    SELECT m.*, i.name AS item_name
+    FROM tech_ticket_materials m
+    LEFT JOIN inventory_items i ON i.id = m.item_id
+    WHERE m.ticket_id = ?
+      AND COALESCE(m.verification_status, 'pending') != 'rejected'
+    ORDER BY m.id ASC
+  `).all(ticketId);
+}
+function latestTicketStockReport(ticketId) {
+  const reports = techStockReports.listTechStockReports({ ticketId, limit: 20 });
+  return reports.find(r => r.status !== 'rejected') || reports[0] || null;
+}
+function saveStockReportPhoto(input, file, prefix) {
+  const buffer = file?.buffer || decodeBase64Image(
+    input.stockPhoto || input.stock_photo || input.photo || input.photoBase64,
+    'Foto bukti laporan stok'
+  );
+  if (!buffer) return '';
+  return saveVerifiedImage(buffer, 'stock-reports', prefix, 1024).filePath;
+}
+function existingAfterPhotoPath(ticketId) {
+  const row = db.prepare(`
+    SELECT file_path FROM tech_ticket_photos
+    WHERE ticket_id = ? AND phase = 'after'
+    ORDER BY id DESC LIMIT 1
+  `).get(ticketId);
+  return row?.file_path || '';
+}
+function existingAfterPhotoMeta(ticketId) {
+  const row = db.prepare(`
+    SELECT source, is_live_camera, captured_at, lat, lng, accuracy_m, watermark_text
+    FROM tech_ticket_photos
+    WHERE ticket_id = ? AND phase = 'after'
+    ORDER BY id DESC LIMIT 1
+  `).get(ticketId);
+  if (!row) return null;
+  return {
+    source: row.source, isLiveCamera: row.is_live_camera === 1,
+    capturedAt: row.captured_at, lat: row.lat, lng: row.lng,
+    accuracy: row.accuracy_m, watermarkText: row.watermark_text || ''
+  };
+}
+function stockReportEvidenceComplete(report) {
+  if (!report || !report.photo_path || report.photo_source !== 'camera' ||
+      Number(report.photo_is_live_camera || 0) !== 1 || !report.photo_captured_at ||
+      report.photo_lat === null || report.photo_lat === undefined ||
+      report.photo_lng === null || report.photo_lng === undefined ||
+      (Number(report.photo_lat) === 0 && Number(report.photo_lng) === 0)) return false;
+  return report.usage_status !== 'none' ||
+    String(report.no_material_reason || '').trim().length >= 10;
+}
+function refreshStockReportEvidence(report, input, options, photoPath) {
+  if (stockReportEvidenceComplete(report) &&
+      (!photoPath || report.photo_path === photoPath)) return report;
+  const meta = techStockReports.normalizePhotoMeta({
+    ...input,
+    stockPhotoMeta: options.photoMeta || input.stockPhotoMeta || input.photoMeta ||
+      input.afterPhotoMeta || null
+  });
+  const reason = report.usage_status === 'none'
+    ? techStockReports.noMaterialReason(input) : (report.no_material_reason || '');
+  if (report.usage_status === 'none' && reason.length < 10) {
+    throw techErr(400, 'Tidak pakai bahan wajib alasan jelas minimal 10 karakter.');
+  }
+  db.prepare(`
+    UPDATE tech_stock_reports
+    SET photo_path = ?, photo_source = ?, photo_is_live_camera = ?,
+        photo_captured_at = ?, photo_lat = ?, photo_lng = ?,
+        photo_accuracy_m = ?, photo_watermark_text = ?,
+        no_material_reason = ?, note = CASE WHEN usage_status = 'none' THEN ? ELSE note END,
+        updated_at = (NOW_LOCAL())
+    WHERE id = ?
+  `).run(photoPath || report.photo_path, meta.source, meta.isLiveCamera,
+    meta.capturedAt, meta.lat, meta.lng, meta.accuracy, meta.watermarkText || '',
+    reason, reason, report.id);
+  return techStockReports.getTechStockReport(report.id);
+}
+function ensureTicketStockReport(actor, row, input = {}, options = {}) {
+  const items = techStockReports.parseItems(input);
+  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
+  if (!usageStatus) {
+    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+  }
+  const existingMaterials = ticketStockMaterials(row.id);
+  const existingReport = latestTicketStockReport(row.id);
+  const photoPath = options.photoPath || existingReport?.photo_path || existingAfterPhotoPath(row.id);
+  if (options.requirePhoto !== false && !photoPath) {
+    throw techErr(400, 'Foto bukti laporan stok wajib ada (foto sesudah pekerjaan atau foto bahan).');
+  }
+  const base = {
+    technicianId: actor.techId,
+    technicianName: actor.tech?.name || 'Teknisi',
+    ticketId: row.id,
+    customerId: row.customer_id || null,
+    customerName: row.customer_name || '',
+    usageStatus,
+    note: input.stockNote || input.stock_note || input.purpose || '',
+    noMaterialReason: techStockReports.noMaterialReason(input),
+    photoPath,
+    stockPhotoMeta: options.photoMeta || input.stockPhotoMeta || input.stock_photo_meta ||
+      input.photoMeta || input.photo_meta || input.afterPhotoMeta || input.after_photo_meta || null,
+    photoSource: input.photoSource || input.photo_source || input.source,
+    isLiveCamera: input.isLiveCamera ?? input.liveCamera ?? input.is_live_camera,
+    capturedAt: input.photoCapturedAt || input.capturedAt || input.captured_at,
+    lat: input.photoLat ?? input.lat ?? input.latitude ?? input.gps_lat,
+    lng: input.photoLng ?? input.lng ?? input.longitude ?? input.gps_lng,
+    accuracy: input.photoAccuracyM ?? input.accuracy ?? input.accuracyM,
+    source: options.source || 'ticket',
+    clientReportId: input.clientStockReportId || input.client_stock_report_id || input.clientReportId || null,
+    requirePhoto: options.requirePhoto !== false
+  };
+  if (usageStatus === 'none') {
+    if (existingMaterials.length || (existingReport && existingReport.usage_status === 'used' && existingReport.status !== 'rejected')) {
+      throw techErr(409, 'Tiket ini sudah punya bahan tercatat, deklarasi tidak pakai bahan ditolak.');
+    }
+    if (existingReport && existingReport.usage_status === 'none' && existingReport.status !== 'rejected') {
+      const refreshed = refreshStockReportEvidence(existingReport, input, options, photoPath);
+      db.prepare('UPDATE tickets SET stock_usage_status = ?, stock_report_id = ? WHERE id = ?')
+        .run('none', refreshed.id, row.id);
+      return { report: refreshed, materials: [] };
+    }
+    const report = techStockReports.createTechStockReport({ ...base, items: [] });
+    return { report, materials: [] };
+  }
+  // used
+  if (existingReport && existingReport.usage_status === 'none' && existingReport.status !== 'rejected') {
+    throw techErr(409, 'Tiket ini sudah dinyatakan tidak pakai bahan; laporan bahan susulan kirim lewat laporan stok mandiri agar diverifikasi admin.');
+  }
+  if (items.length) {
+    const report = techStockReports.createTechStockReport({ ...base, items });
+    return { report, materials: report.materials || report.items || [] };
+  }
+  if (existingReport && existingReport.usage_status === 'used' && existingReport.status !== 'rejected') {
+    const refreshed = refreshStockReportEvidence(existingReport, input, options, photoPath);
+    db.prepare('UPDATE tickets SET stock_usage_status = ?, stock_report_id = ? WHERE id = ?')
+      .run('used', refreshed.id, row.id);
+    return { report: refreshed, materials: existingMaterials };
+  }
+  if (existingMaterials.length) {
+    // Bahan lama sebelum fitur laporan: stok sudah terpotong saat dicatat,
+    // kaitkan ke laporan pending tanpa memotong lagi.
+    const report = techStockReports.createTechStockReport({
+      ...base, items: [], allowExistingMaterials: true
+    });
+    const attached = techStockReports.attachExistingTicketMaterials(report.id, row.id, actor.techId);
+    return { report: techStockReports.getTechStockReport(report.id), materials: attached };
+  }
+  throw techErr(400, 'Ada bahan terpakai wajib diisi minimal satu barang dan jumlahnya, atau pilih tidak pakai bahan.');
+}
+function addMaterialsCore(actor, ticketId, input, options = {}) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
-  let items = input.items || input.materials || null;
-  if (!items && (input.itemId || input.item_id)) items = [input];
-  if (typeof items === 'string') { try { items = JSON.parse(items); } catch (_) { throw techErr(400, 'items bahan harus array JSON.'); } }
-  if (!Array.isArray(items) || !items.length) throw techErr(400, 'Daftar bahan tidak boleh kosong.');
-  if (items.length > 50) throw techErr(400, 'Maksimal 50 bahan per kiriman.');
-  const results = [];
-  const run = db.transaction(() => {
-    for (const raw of items) {
-      const itemId = techInt(raw.itemId ?? raw.item_id);
-      const stockId = techInt(raw.stockId ?? raw.stock_id);
-      const serial = String(raw.serialNumber || raw.serial_number || '').trim();
-      const qty = techInt(raw.quantity ?? raw.qty ?? 1);
-      const clientItemId = raw.clientItemId ? String(raw.clientItemId) : null;
-      if (!itemId && !stockId && !serial) throw techErr(400, 'Setiap bahan wajib itemId/stockId/serialNumber.');
-      if (!qty || qty < 1 || qty > 100000) throw techErr(400, 'Jumlah bahan tidak valid.');
-      if (clientItemId) {
-        const dup = db.prepare('SELECT * FROM tech_ticket_materials WHERE technician_id = ? AND client_item_id = ?').get(actor.techId, clientItemId);
-        if (dup) { results.push({ ...dup, duplicate: true }); continue; }
-      }
-      let stock = null;
-      if (stockId) stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockId);
-      else if (serial) stock = db.prepare('SELECT * FROM inventory_stock WHERE serial_number = ?').get(serial);
-      if ((stockId || serial) && !stock) throw techErr(404, 'Unit stok bahan tidak ditemukan.');
-      const resolvedItemId = itemId || stock.item_id;
-      const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(resolvedItemId);
-      if (!item) throw techErr(404, 'Barang inventory tidak ditemukan.');
-      if (stock && Number(stock.item_id) !== Number(resolvedItemId)) throw techErr(400, 'Unit stok tidak cocok dengan barang.');
-      const available = db.prepare("SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'").get(resolvedItemId).s;
-      if (available < qty) throw techErr(409, `Stok ${item.name} tidak cukup: tersedia ${available} ${item.unit || 'pcs'}, diminta ${qty}.`);
-      let usedStockId = stock ? stock.id : null;
-      if (stock) {
-        if (stock.status !== 'available') throw techErr(409, `Unit stok ${item.name} statusnya ${stock.status}, tidak tersedia.`);
-        if (stock.serial_number) {
-          if (qty !== 1) throw techErr(400, 'Barang berserial hanya bisa dipakai 1 unit per serial.');
-          db.prepare("UPDATE inventory_stock SET status = 'assigned', assigned_to_customer_id = ?, updated_at = (NOW_LOCAL()) WHERE id = ?")
-            .run(row.customer_id || null, stock.id);
-        } else if (Number(stock.quantity) > qty) {
-          db.prepare('UPDATE inventory_stock SET quantity = quantity - ?, updated_at = (NOW_LOCAL()) WHERE id = ?').run(qty, stock.id);
-        } else if (Number(stock.quantity) === qty) {
-          db.prepare("UPDATE inventory_stock SET quantity = 0, status = 'out', assigned_to_customer_id = ?, updated_at = (NOW_LOCAL()) WHERE id = ?")
-            .run(row.customer_id || null, stock.id);
-        } else {
-          throw techErr(409, `Batch stok ini hanya ${stock.quantity}, tidak cukup untuk ${qty}.`);
-        }
-      } else {
-        // FIFO batch non-serial / tanpa serial terpilih.
-        const batches = db.prepare("SELECT * FROM inventory_stock WHERE item_id = ? AND status = 'available' AND (serial_number IS NULL OR TRIM(serial_number) = '') ORDER BY created_at ASC, id ASC").all(resolvedItemId);
-        const fifoAvailable = batches.reduce((s, b) => s + Number(b.quantity || 0), 0);
-        if (fifoAvailable < qty) throw techErr(409, `Stok ${item.name} tanpa serial tidak cukup (${fifoAvailable}); pilih serialNumber untuk unit berserial.`);
-        let need = qty;
-        for (const b of batches) {
-          if (need <= 0) break;
-          if (!usedStockId) usedStockId = b.id;
-          if (Number(b.quantity) <= need) {
-            db.prepare("UPDATE inventory_stock SET quantity = 0, status = 'out', updated_at = (NOW_LOCAL()) WHERE id = ?").run(b.id);
-            need -= Number(b.quantity);
-          } else {
-            db.prepare('UPDATE inventory_stock SET quantity = quantity - ?, updated_at = (NOW_LOCAL()) WHERE id = ?').run(need, b.id);
-            need = 0;
-          }
-        }
-      }
-      const remaining = db.prepare("SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'").get(resolvedItemId).s;
-      const note = String(raw.note || '').trim().slice(0, 500);
-      const mat = db.prepare(`
-        INSERT INTO tech_ticket_materials (ticket_id, technician_id, item_id, stock_id, quantity, unit, note, client_item_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(row.id, actor.techId, resolvedItemId, usedStockId, qty, item.unit || 'pcs', note, clientItemId);
-      db.prepare(`
-        INSERT INTO inventory_logs (item_id, stock_id, type, quantity, remaining_stock, actor, recipient, reference_no, note, ticket_id, technician_id, client_ref)
-        VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(resolvedItemId, usedStockId, -qty, remaining, actor.tech?.name || 'Teknisi',
-        row.customer_name ? `Pelanggan: ${row.customer_name}` : 'Tiket lapangan',
-        `TIKET-${row.id}`, note || `Bahan tiket #${row.id}: ${item.name}`, row.id, actor.techId,
-        clientItemId ? `tech-material:${actor.techId}:${clientItemId}` : '');
-      results.push({
-        id: Number(mat.lastInsertRowid), ticket_id: row.id, item_id: resolvedItemId, item_name: item.name,
-        stock_id: usedStockId, quantity: qty, unit: item.unit || 'pcs', remaining_stock: remaining, duplicate: false
-      });
-    }
+  if (['resolved', 'closed'].includes(String(row.status).toLowerCase())) {
+    throw techErr(409, 'Tiket sudah selesai; laporan stok susulan kirim lewat laporan stok mandiri agar diverifikasi admin.');
+  }
+  const photoPath = options.photoPath || existingAfterPhotoPath(row.id);
+  const result = ensureTicketStockReport(actor, row, { ...input, stockUsage: 'used' }, {
+    photoPath,
+    photoMeta: options.photoMeta || input.stockPhotoMeta || input.photoMeta ||
+      (!options.photoPath ? existingAfterPhotoMeta(row.id) : null),
+    requirePhoto: true,
+    source: options.source || 'ticket_materials'
   });
-  run();
-  return results;
+  const materials = result.materials || [];
+  materials.report = result.report;
+  return materials;
+}
+function createStandaloneStockReportCore(actor, input = {}, file = null) {
+  if (actor.isAdmin || !actor.techId) {
+    throw techErr(403, 'Laporan stok mandiri hanya untuk akun teknisi.');
+  }
+  let ticket = null;
+  let customer = null;
+  const ticketId = techInt(input.ticketId ?? input.ticket_id);
+  const customerId = techInt(input.customerId ?? input.customer_id);
+  if (ticketId) {
+    ticket = getTechTicketRow(ticketId);
+    assertOwnTicket(actor, ticket);
+    if (customerId && Number(ticket.customer_id || 0) !== Number(customerId)) {
+      throw techErr(400, 'customerId tidak cocok dengan pelanggan tiket.');
+    }
+    customer = { id: ticket.customer_id, name: ticket.customer_name || '' };
+  } else if (customerId) {
+    customer = db.prepare('SELECT id, name, area FROM customers WHERE id = ?').get(customerId);
+    assertTechCustomerAccess(actor, customer);
+  }
+  const savedPhotoPath = saveStockReportPhoto(input, file, `stock-tech-${actor.techId}`);
+  try {
+    const report = techStockReports.createTechStockReport({
+      technicianId: actor.techId,
+      technicianName: actor.tech?.name || 'Teknisi',
+      ticketId: ticket?.id || null,
+      customerId: customer?.id || null,
+      customerName: customer?.name || '',
+      usageStatus: 'used',
+      items: techStockReports.parseItems(input),
+      note: input.note || input.purpose || input.reason || '',
+      photoPath: savedPhotoPath,
+      stockPhotoMeta: input.stockPhotoMeta || input.stock_photo_meta || input.photoMeta || input.photo_meta || null,
+      photoSource: input.photoSource || input.photo_source || input.source,
+      isLiveCamera: input.isLiveCamera ?? input.liveCamera ?? input.is_live_camera,
+      capturedAt: input.photoCapturedAt || input.capturedAt || input.captured_at,
+      lat: input.photoLat ?? input.lat ?? input.latitude ?? input.gps_lat,
+      lng: input.photoLng ?? input.lng ?? input.longitude ?? input.gps_lng,
+      accuracy: input.photoAccuracyM ?? input.accuracy ?? input.accuracyM,
+      source: 'standalone',
+      clientReportId: input.clientStockReportId || input.client_stock_report_id || input.clientReportId || null,
+      requirePhoto: true,
+      requireNote: true
+    });
+    if (savedPhotoPath && report.photo_path !== savedPhotoPath) removeUploadedFile(savedPhotoPath);
+    return report;
+  } catch (e) {
+    if (savedPhotoPath) removeUploadedFile(savedPhotoPath);
+    throw e;
+  }
+}
+function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
+  const finalStatus = String(status || '').toLowerCase();
+  if (!['resolved', 'closed'].includes(finalStatus)) return null;
+  const row = getTechTicketRow(ticketId);
+  if (['resolved', 'closed'].includes(String(row.status).toLowerCase())) return null;
+  const existingReport = techStockReports.validTicketStockReport(row.id);
+  const input = req.body || {};
+  const items = techStockReports.parseItems(input);
+  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
+  if (!existingReport && !usageStatus) {
+    throw techErr(400, 'Tiket tidak bisa diselesaikan tanpa laporan stok: kirim stockUsage="used" beserta bahan dan foto bukti, atau stockUsage="none" beserta foto bukti. Gunakan penyelesaian lengkap di aplikasi teknisi.');
+  }
+  const actorTechId = techInt(techId) || techInt(row.technician_id);
+  if (!actorTechId || Number(row.technician_id || 0) !== Number(actorTechId)) {
+    throw techErr(403, 'Laporan stok penyelesaian hanya bisa dikirim teknisi pemilik tiket.');
+  }
+  const tech = techSvc.getTechById(actorTechId);
+  const actor = { techId: actorTechId, tech, isAdmin: false, role: 'tech' };
+  // Checklist SOP baku wajib juga lewat jalur lama, dicek sebelum stok
+  // dipotong: kiriman checklist lengkap disimpan, atau yang sudah
+  // tersimpan lengkap diterima.
+  const sopInput = (input.checklist === undefined || input.checklist === null ||
+    (Array.isArray(input.checklist) && !input.checklist.length))
+    ? (row.checklist_json || []) : input.checklist;
+  const sopResult = sopChecklist.validateSopChecklist(sopInput);
+  if (!sopResult.ok) {
+    throw techErr(400, sopChecklist.sopChecklistError(sopResult.missing) +
+      ' Gunakan penyelesaian lengkap di aplikasi teknisi.');
+  }
+  db.prepare('UPDATE tickets SET checklist_json = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
+    .run(JSON.stringify(sopResult.checklist), row.id);
+  const photoPath = saveStockReportPhoto(input, null, `stock-ticket-${row.id}`);
+  try {
+    // Screenshot RX + speed test wajib juga lewat jalur lama.
+    const rxInput = input.rxScreenshot || input.rx_screenshot || input.rxPhoto;
+    const speedInput = input.speedtestScreenshot || input.speedtest_screenshot || input.speedScreenshot;
+    if (rxInput) insertTicketPhoto(actor, row, 'rx', { base64: rxInput },
+      input.rxScreenshotMeta || input.rxPhotoMeta || input.screenshotMeta || input, input.rxClientPhotoId);
+    if (speedInput) insertTicketPhoto(actor, row, 'speedtest', { base64: speedInput },
+      input.speedtestScreenshotMeta || input.speedScreenshotMeta || input.screenshotMeta || input, input.speedtestClientPhotoId);
+    const missingEvidence = ticketEvidenceMissing(row.id);
+    if (missingEvidence.length) {
+      throw techErr(400, `Tiket tidak bisa diselesaikan tanpa ${missingEvidence.join(' dan ')} sesudah pemasangan/perbaikan. Kirim screenshot hasil cek RX dan speed test dari aplikasi teknisi.`);
+    }
+    if (existingReport) return existingReport;
+    return ensureTicketStockReport(actor, row, input, {
+      photoPath: photoPath || existingAfterPhotoPath(row.id),
+      photoMeta: input.stockPhotoMeta || input.photoMeta || input.afterPhotoMeta ||
+        (!photoPath ? existingAfterPhotoMeta(row.id) : null),
+      requirePhoto: true,
+      source: 'legacy_ticket_update'
+    }).report;
+  } catch (e) {
+    if (photoPath) removeUploadedFile(photoPath);
+    throw e;
+  }
 }
 function createTechTicketCore(actor, input) {
   const customerId = techInt(input.customerId ?? input.customer_id);
@@ -5934,16 +6582,25 @@ function completeTicketCore(actor, ticketId, input, files) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
   if (['resolved', 'closed'].includes(String(row.status).toLowerCase())) {
-    return { ticket: techTicketApi(row), alreadyCompleted: true };
+    return {
+      ticket: techTicketApi(row), alreadyCompleted: true,
+      materials: ticketStockMaterials(row.id), stockReport: latestTicketStockReport(row.id)
+    };
   }
   if (!row.arrived_at && !row.work_started_at) {
     throw techErr(409, 'Catat event sampai (arrived) atau mulai kerja terlebih dahulu sebelum menyelesaikan tiket.');
   }
   const notes = String(input.notes || input.completionNotes || input.technicianNotes || '').trim();
   if (notes.length < 3) throw techErr(400, 'Catatan penyelesaian wajib diisi.');
-  const checklist = normalizeChecklist(input.checklist ?? []);
-  if (!checklist.length) throw techErr(400, 'Checklist penyelesaian wajib diisi.');
-  if (!checklist.every(x => x.done)) throw techErr(400, 'Semua checklist wajib selesai (done=true).');
+  // Checklist SOP baku wajib lengkap sebelum selesai: semua item SOP
+  // harus dicentang, checklist sembarang/satu item tidak lagi lolos.
+  // Bila kiriman kosong, checklist lengkap yang sudah tersimpan diterima.
+  const sopInput = (input.checklist === undefined || input.checklist === null ||
+    (Array.isArray(input.checklist) && !input.checklist.length))
+    ? (row.checklist_json || []) : input.checklist;
+  const sopResult = sopChecklist.validateSopChecklist(sopInput);
+  if (!sopResult.ok) throw techErr(400, sopChecklist.sopChecklistError(sopResult.missing));
+  const checklist = sopResult.checklist;
   const toolsLeft = String(input.toolsLeft ?? input.tools_left ?? '').trim();
   if (!toolsLeft) throw techErr(400, 'Alat tertinggal wajib dinyatakan (isi "tidak ada" bila tidak ada).');
   const signatureName = String(input.signatureName || input.signerName || '').trim();
@@ -5958,9 +6615,29 @@ function completeTicketCore(actor, ticketId, input, files) {
   const afterMeta = input.afterPhotoMeta || input.photoMeta || input;
   if (!beforeInput && Number(row.before_photo_count) < 1) throw techErr(400, 'Foto sebelum wajib ada (kamera langsung + GPS + waktu).');
   if (!afterInput && Number(row.after_photo_count) < 1) throw techErr(400, 'Foto sesudah wajib ada (kamera langsung + GPS + waktu).');
+  // Screenshot RX + speed test sesudah pemasangan/perbaikan: WAJIB.
+  const rxInput = files?.rx || (input.rxScreenshot || input.rx_screenshot ? { base64: input.rxScreenshot || input.rx_screenshot } : null);
+  const speedInput = files?.speedtest || (input.speedtestScreenshot || input.speedtest_screenshot ? { base64: input.speedtestScreenshot || input.speedtest_screenshot } : null);
+  if (!rxInput && Number(row.rx_photo_count || 0) < 1) throw techErr(400, 'Screenshot RX/redaman wajib ada sesudah pemasangan/perbaikan (hasil cek modem/OLT, cap waktu + GPS).');
+  if (!speedInput && Number(row.speedtest_photo_count || 0) < 1) throw techErr(400, 'Screenshot speed test wajib ada sesudah pemasangan/perbaikan (hasil speed test, cap waktu + GPS).');
   const warrantyDays = input.warrantyDays === undefined || input.warrantyDays === null || input.warrantyDays === ''
     ? null : techInt(input.warrantyDays);
   if (warrantyDays !== null && (warrantyDays < 0 || warrantyDays > 3650)) throw techErr(400, 'warrantyDays harus 0..3650.');
+  // Laporan stok wajib dinyatakan eksplisit. Bahan yang dikirim tanpa
+  // deklarasi tetap diterima sebagai used demi antrean aplikasi lama,
+  // tetapi selesai tanpa bahan DAN tanpa deklarasi tidak lagi bisa lolos.
+  const stockItems = techStockReports.parseItems(input);
+  const stockUsage = techStockReports.normalizeUsageStatus(input, stockItems);
+  if (!stockUsage) {
+    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+  }
+  if (stockUsage === 'none' && ticketStockMaterials(row.id).length) {
+    throw techErr(409, 'Tiket ini sudah punya bahan tercatat, deklarasi tidak pakai bahan ditolak.');
+  }
+  if (stockUsage === 'used' && !stockItems.length && !ticketStockMaterials(row.id).length &&
+      !(latestTicketStockReport(row.id)?.usage_status === 'used')) {
+    throw techErr(400, 'Ada bahan terpakai wajib diisi minimal satu barang dan jumlahnya, atau pilih tidak pakai bahan.');
+  }
   const savedFiles = [];
   try {
     const run = db.transaction(() => {
@@ -5968,10 +6645,37 @@ function completeTicketCore(actor, ticketId, input, files) {
         const p = insertTicketPhoto(actor, row, 'before', beforeInput, beforeMeta, input.beforeClientPhotoId);
         if (p.file_path) savedFiles.push(p.file_path);
       }
+      let afterPhotoPath = existingAfterPhotoPath(row.id);
       if (afterInput) {
         const p = insertTicketPhoto(actor, row, 'after', afterInput, afterMeta, input.afterClientPhotoId);
-        if (p.file_path) savedFiles.push(p.file_path);
+        if (p.file_path) { savedFiles.push(p.file_path); afterPhotoPath = p.file_path; }
       }
+      let rxPhotoPath = null; let speedtestPhotoPath = null;
+      if (rxInput) {
+        const p = insertTicketPhoto(actor, row, 'rx', rxInput,
+          input.rxScreenshotMeta || input.rxPhotoMeta || input.screenshotMeta || input, input.rxClientPhotoId);
+        if (p.file_path) { savedFiles.push(p.file_path); rxPhotoPath = p.file_path; }
+      }
+      if (speedInput) {
+        const p = insertTicketPhoto(actor, row, 'speedtest', speedInput,
+          input.speedtestScreenshotMeta || input.speedScreenshotMeta || input.screenshotMeta || input, input.speedtestClientPhotoId);
+        if (p.file_path) { savedFiles.push(p.file_path); speedtestPhotoPath = p.file_path; }
+      }
+      // Foto bahan khusus bila dikirim; bila tidak, foto sesudah pekerjaan
+      // yang memang wajib kamera+GPS menjadi bukti laporan stok.
+      let stockPhotoPath = afterPhotoPath;
+      let stockPhotoMeta = afterInput ? afterMeta : existingAfterPhotoMeta(row.id);
+      if (files?.stock || input.stockPhoto || input.stock_photo) {
+        stockPhotoPath = saveStockReportPhoto(input, files?.stock, `stock-ticket-${row.id}`);
+        if (stockPhotoPath) savedFiles.push(stockPhotoPath);
+        // Foto barang khusus tidak boleh meminjam GPS/waktu foto sesudah.
+        stockPhotoMeta = input.stockPhotoMeta || input.stock_photo_meta ||
+          input.photoMeta || input.photo_meta || null;
+      }
+      const stockResult = ensureTicketStockReport(actor, row, input, {
+        photoPath: stockPhotoPath, photoMeta: stockPhotoMeta,
+        requirePhoto: true, source: 'ticket_complete'
+      });
       const sig = saveVerifiedImage(sigBuffer, 'signatures', `ticket-${row.id}-signature`, 200);
       savedFiles.push(sig.filePath);
       const now = techNowLocal();
@@ -5994,15 +6698,16 @@ function completeTicketCore(actor, ticketId, input, files) {
         VALUES (?, ?, 'completed', ?, ?, ?, ?, '{}')
       `).run(row.id, actor.techId, notes.slice(0, 500), techNum(afterMeta.lat), techNum(afterMeta.lng),
         input.clientEventId ? String(input.clientEventId) : null);
-      let materials = [];
-      if (input.materials || input.items) materials = addMaterialsCore(actor, row.id, input);
+      const materials = stockResult.materials || [];
+      const stockReport = stockResult.report;
       let optical = null;
       if (input.rxDbm !== undefined || input.txDbm !== undefined || input.attenuationDb !== undefined) optical = saveOpticalCore(actor, row.id, input);
       let speed = null;
       if (input.downMbps !== undefined || input.upMbps !== undefined) speed = saveSpeedtestResultCore(actor, row.id, input);
-      let rating = null;
-      if (input.stars !== undefined || input.rating !== undefined) rating = saveRatingCore(actor, row.id, input);
-      return { materials, optical, speed, rating };
+      // Bintang dari APK teknisi lama sengaja diabaikan agar penyelesaian
+      // tiket tidak gagal dan penilaian tidak bisa dimanipulasi teknisi.
+      const rating = null;
+      return { materials, stockReport, optical, speed, rating, rxPhotoPath, speedtestPhotoPath };
     });
     const extra = run();
     const doneTicket = techTicketApi(getTechTicketRow(row.id));
@@ -6019,7 +6724,8 @@ function completeTicketCore(actor, ticketId, input, files) {
     for (const f of savedFiles) {
       const registered = db.prepare('SELECT id FROM tech_ticket_photos WHERE file_path = ?').get(f);
       const sigRegistered = db.prepare('SELECT id FROM tickets WHERE customer_signature_path = ?').get(f);
-      if (!registered && !sigRegistered) removeUploadedFile(f);
+      const stockRegistered = db.prepare('SELECT id FROM tech_stock_reports WHERE photo_path = ?').get(f);
+      if (!registered && !sigRegistered && !stockRegistered) removeUploadedFile(f);
     }
     throw e;
   }
@@ -6099,6 +6805,8 @@ router.get('/app/tech/dashboard/full', requireTechApiAuth, (req, res) => {
       WHERE date(t.scheduled_at) = ? AND (t.technician_id = ? OR (t.status = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}))
       ORDER BY t.scheduled_at ASC LIMIT 20`).all(tomorrowRow.d, actor.techId, ...filter.params).map(techTicketApi);
     const unreadChat = db.prepare("SELECT COUNT(*) AS c FROM tech_chat_messages WHERE technician_id = ? AND sender_role = 'admin' AND is_read_by_tech = 0").get(actor.techId).c;
+    let unreadCustomerChat = 0;
+    try { unreadCustomerChat = ticketChat.unreadTotalForTech(actor.techId); } catch (_) {}
     const rating = db.prepare('SELECT COUNT(*) AS c, AVG(stars) AS avg FROM tech_ticket_ratings WHERE technician_id = ?').get(actor.techId);
     res.json({
       success: true,
@@ -6108,6 +6816,7 @@ router.get('/app/tech/dashboard/full', requireTechApiAuth, (req, res) => {
         baru: data.baru, proses: data.proses, selesai: data.selesai,
         terlambat: data.terlambat, jadwalHariIni: data.jadwalHariIni, jadwalBesok,
         unreadChat,
+        unreadCustomerChat,
         rating: { count: rating.c, average: rating.avg === null ? null : Math.round(rating.avg * 100) / 100 }
       }
     });
@@ -6352,18 +7061,24 @@ router.get('/app/tech/tickets/:id/checklist', requireTechApiAuth, (req, res) => 
     const row = getTechTicketRow(req.params.id);
     assertTechTicketAccess(actor, row);
     const saved = techTicketApi(row).checklist;
-    let template = [];
+    let template = sopChecklist.sopChecklistTemplate();
     try {
       const raw = getSetting('tech_checklist_template', '');
       const parsed = typeof raw === 'string' && raw.trim() ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed)) template = normalizeChecklist(parsed);
+      if (Array.isArray(parsed) && parsed.length) {
+        // Template admin hanya menambah item; item SOP baku tetap wajib.
+        const extra = normalizeChecklist(parsed).filter(item =>
+          !sopChecklist.SOP_CHECKLIST_ITEMS.some(l =>
+            sopChecklist.normalizeLabel(l) === sopChecklist.normalizeLabel(item.label)));
+        template = [...sopChecklist.sopChecklistTemplate(), ...extra];
+      }
     } catch (_) {}
     res.json({
       success: true,
       data: {
         checklist: saved,
         template,
-        note: template.length ? null : 'Template checklist belum diatur admin (setting tech_checklist_template); teknisi mengisi checklist sendiri saat penyelesaian.'
+        note: 'Checklist SOP baku wajib dicentang semua sebelum tiket bisa diselesaikan.'
       }
     });
   } catch (e) { handleTechError(res, e); }
@@ -6383,24 +7098,223 @@ router.get('/app/tech/tickets/:id/materials', requireTechApiAuth, (req, res) => 
     res.json({ success: true, data: materials });
   } catch (e) { handleTechError(res, e); }
 });
-router.post('/app/tech/tickets/:id/materials', requireTechApiAuth, (req, res) => {
+router.post('/app/tech/tickets/:id/materials', requireTechApiAuth, techUpload.single('photo'), (req, res) => {
+  let savedPhotoPath = '';
   try {
     const actor = resolveTechActor(req);
-    const data = addMaterialsCore(actor, req.params.id, req.body || {});
-    res.status(201).json({ success: true, data, message: 'Bahan tercatat dan stok berkurang.' });
+    const body = { ...(req.body || {}) };
+    for (const key of ['materials', 'items', 'stockPhotoMeta', 'photoMeta', 'afterPhotoMeta']) {
+      if (typeof body[key] === 'string' && ['[', '{'].includes(body[key].trim().charAt(0))) {
+        try { body[key] = JSON.parse(body[key]); } catch (_) {}
+      }
+    }
+    if (req.file || body.stockPhoto || body.photo) {
+      savedPhotoPath = saveStockReportPhoto(body, req.file, `stock-ticket-${req.params.id}`);
+    }
+    const data = addMaterialsCore(actor, req.params.id, body, { photoPath: savedPhotoPath });
+    if (savedPhotoPath && data.report?.photo_path !== savedPhotoPath) removeUploadedFile(savedPhotoPath);
+    res.status(201).json({
+      success: true, data, report: data.report || null,
+      message: 'Bahan tercatat, stok berkurang, laporan menunggu verifikasi admin.'
+    });
+  } catch (e) {
+    if (savedPhotoPath) removeUploadedFile(savedPhotoPath);
+    handleTechError(res, e);
+  }
+});
+// Laporan pengeluaran/penggunaan stok di luar penyelesaian tiket.
+// Wajib barang+jumlah, keperluan, dan foto bukti; stok langsung berkurang
+// dan laporan masuk antre verifikasi admin.
+router.post('/app/tech/stock-usage', requireTechApiAuth, techUpload.single('photo'), (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    const body = { ...(req.body || {}) };
+    for (const key of ['materials', 'items', 'stockPhotoMeta', 'photoMeta', 'afterPhotoMeta']) {
+      if (typeof body[key] === 'string' && ['[', '{'].includes(body[key].trim().charAt(0))) {
+        try { body[key] = JSON.parse(body[key]); } catch (_) {}
+      }
+    }
+    const report = createStandaloneStockReportCore(actor, body, req.file || null);
+    res.status(report.duplicate ? 200 : 201).json({
+      success: true, data: report,
+      message: report.duplicate
+        ? 'Laporan stok sudah pernah diterima, stok tidak dipotong lagi.'
+        : 'Laporan stok tercatat, stok berkurang, menunggu verifikasi admin.'
+    });
+  } catch (e) { handleTechError(res, e); }
+});
+router.get('/app/tech/stock-usage', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const data = techStockReports.listTechStockReports({
+      technicianId: actor.techId,
+      status: req.query.status || '',
+      limit: req.query.limit || 100
+    });
+    res.json({ success: true, data, pending: data.filter(r => r.status === 'pending').length });
+  } catch (e) { handleTechError(res, e); }
+});
+router.get('/app/tech/stock-usage/:id', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    const report = techStockReports.getTechStockReport(req.params.id);
+    if (!report) throw techErr(404, 'Laporan stok tidak ditemukan.');
+    if (!actor.isAdmin && Number(report.technician_id) !== Number(actor.techId)) {
+      throw techErr(403, 'Laporan stok milik teknisi lain.');
+    }
+    res.json({ success: true, data: report });
+  } catch (e) { handleTechError(res, e); }
+});
+// ── Stok bawaan saya (per teknisi) ──
+// Teknisi mengambil barang dari gudang / mengembalikan sisa; tercatat
+// sebagai bawaan dirinya. Admin juga bisa atas nama teknisi tertentu.
+router.get('/app/tech/stock-holdings', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const holdings = techStockHoldings.listHoldings({ technicianId: actor.techId });
+    res.json({
+      success: true,
+      data: {
+        technician_id: actor.techId,
+        technician_name: actor.tech?.name || '',
+        holdings,
+        total_kinds: holdings.length,
+        total_quantity: holdings.reduce((sum, h) => sum + Number(h.quantity || 0), 0)
+      }
+    });
+  } catch (e) { handleTechError(res, e); }
+});
+function techStockHoldingTransfer(direction) {
+  return (req, res) => {
+    try {
+      const actor = resolveTechActor(req, { requireTechId: true });
+      const body = req.body || {};
+      const input = {
+        ...body,
+        technicianId: actor.techId,
+        actor: actor.isAdmin
+          ? (req.admin?.name || req.admin?.username || 'Admin')
+          : (actor.tech?.name || 'Teknisi'),
+        clientRef: body.clientRef || body.client_ref || body.clientOpId || ''
+      };
+      const data = direction === 'issue'
+        ? techStockHoldings.issueToTechnician(input)
+        : techStockHoldings.returnFromTechnician(input);
+      res.status(data.duplicate ? 200 : 201).json({
+        success: true, data,
+        message: data.duplicate
+          ? 'Serah terima stok sudah pernah tercatat, tidak dipindah lagi.'
+          : direction === 'issue'
+            ? `${data.quantity} ${data.unit} ${data.item_name} kini bawaan Anda (${data.holding_quantity}), gudang sisa ${data.gudang_available}.`
+            : `${data.quantity} ${data.unit} ${data.item_name} kembali ke gudang. Bawaan Anda sekarang ${data.holding_quantity}.`
+      });
+    } catch (e) { handleTechError(res, e); }
+  };
+}
+router.post('/app/tech/stock-holdings/take', requireTechApiAuth, techStockHoldingTransfer('issue'));
+router.post('/app/tech/stock-holdings/return', requireTechApiAuth, techStockHoldingTransfer('return'));
+
+// ── Serah terima stok antar teknisi ──
+// Pengirim mengajukan dari bawaan sendiri; penerima wajib menerima/menolak.
+// Pemegang hanya berpindah saat diterima (service, satu transaksi).
+function notifyStockTransfer(transfer, event) {
+  try {
+    const itemsText = (transfer.items || [])
+      .map(i => `${i.item_name || 'Barang'} x${i.quantity} ${i.unit || 'pcs'}`).join(', ');
+    const titles = {
+      created: '🤝 Serah terima stok menunggu penerima',
+      accepted: '✅ Serah terima stok diterima',
+      rejected: '↩️ Serah terima stok ditolak',
+      cancelled: '🚫 Serah terima stok dibatalkan'
+    };
+    adminNotify.notify({
+      dedupeKey: `stock_transfer:${transfer.id}:${event}`,
+      type: 'stock_transfer', severity: 'info',
+      title: titles[event] || titles.created,
+      body: `${transfer.from_technician_name || 'Teknisi'} -> ${transfer.to_technician_name || 'Teknisi'}: ${itemsText}.` +
+        (transfer.decision_note ? ` Catatan: ${transfer.decision_note}` : ''),
+      speech: event === 'created'
+        ? `Serah terima stok dari ${transfer.from_technician_name || 'teknisi'} menunggu diterima ${transfer.to_technician_name || 'teknisi'}.`
+        : `Serah terima stok ${event === 'accepted' ? 'diterima' : event === 'rejected' ? 'ditolak' : 'dibatalkan'}.`,
+      payload: { stockTransferId: transfer.id,
+        fromTechnicianId: transfer.from_technician_id,
+        toTechnicianId: transfer.to_technician_id }
+    });
+  } catch (e) { logger.warn('[StockTransfer] notifikasi: ' + e.message); }
+}
+function createStockTransferCore(actor, body = {}) {
+  if (actor.isAdmin) throw techErr(403, 'Serah terima antar teknisi dibuat dari akun teknisi pengirim.');
+  const transfer = techStockTransfers.createTransfer({
+    ...body,
+    fromTechnicianId: actor.techId,
+    clientTransferId: body.clientTransferId || body.client_transfer_id || body.clientOpId || null
+  });
+  if (!transfer.duplicate) notifyStockTransfer(transfer, 'created');
+  return transfer;
+}
+function decideStockTransferCore(actor, transferId, body = {}) {
+  const transfer = techStockTransfers.decideTransfer(transferId, {
+    decision: body.decision || body.status,
+    note: body.note || body.decisionNote || '',
+    actorTechnicianId: actor.techId || null,
+    isAdmin: actor.isAdmin === true
+  });
+  notifyStockTransfer(transfer, transfer.status);
+  return transfer;
+}
+router.get('/app/tech/stock-transfers', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const transfers = techStockTransfers.listTransfers({
+      technicianId: actor.techId, status: req.query.status || '', limit: req.query.limit || 100
+    });
+    const technicians = db.prepare(
+      'SELECT id, name, area FROM technicians WHERE is_active = 1 AND id != ? ORDER BY name ASC'
+    ).all(actor.techId);
+    res.json({ success: true, data: {
+      technician_id: actor.techId,
+      balances: techStockTransfers.listBalances(actor.techId),
+      transfers,
+      technicians,
+      pending_incoming: transfers.filter(t =>
+        t.status === 'pending' && Number(t.to_technician_id) === Number(actor.techId)).length
+    } });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/stock-transfers', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const transfer = createStockTransferCore(actor, req.body || {});
+    res.status(transfer.duplicate ? 200 : 201).json({ success: true, data: transfer,
+      message: transfer.duplicate
+        ? 'Serah terima sudah pernah diajukan, tidak dibuat dobel.'
+        : `Serah terima diajukan ke ${transfer.to_technician_name}; menunggu diterima penerima.` });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/stock-transfers/:id/decide', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req);
+    const transfer = decideStockTransferCore(actor, req.params.id, req.body || {});
+    const messages = {
+      accepted: 'Serah terima diterima; stok kini bawaan Anda.',
+      rejected: 'Serah terima ditolak; stok tetap bawaan pengirim.',
+      cancelled: 'Serah terima dibatalkan; stok tetap bawaan pengirim.'
+    };
+    res.json({ success: true, data: transfer, message: messages[transfer.status] || 'Serah terima diperbarui.' });
   } catch (e) { handleTechError(res, e); }
 });
 const techCompleteUpload = techUpload.fields([
   { name: 'photoBefore', maxCount: 1 }, { name: 'beforePhoto', maxCount: 1 },
   { name: 'photoAfter', maxCount: 1 }, { name: 'afterPhoto', maxCount: 1 },
-  { name: 'signature', maxCount: 1 }
+  { name: 'signature', maxCount: 1 }, { name: 'stockPhoto', maxCount: 1 }, { name: 'photo', maxCount: 1 },
+  { name: 'rxScreenshot', maxCount: 1 }, { name: 'speedtestScreenshot', maxCount: 1 }
 ]);
 router.post('/app/tech/tickets/:id/complete', requireTechApiAuth, techCompleteUpload, (req, res) => {
   try {
     const actor = resolveTechActor(req);
     const body = { ...(req.body || {}) };
     // Field multipart yang berisi JSON / metadata bersarang.
-    for (const key of ['checklist', 'materials', 'items', 'beforePhotoMeta', 'afterPhotoMeta', 'photoMeta']) {
+    for (const key of ['checklist', 'materials', 'items', 'beforePhotoMeta', 'afterPhotoMeta', 'photoMeta', 'rxScreenshotMeta', 'speedtestScreenshotMeta', 'screenshotMeta']) {
       if (typeof body[key] === 'string' && body[key].trim().startsWith('[') || typeof body[key] === 'string' && body[key].trim().startsWith('{')) {
         try { body[key] = JSON.parse(body[key]); } catch (_) {}
       }
@@ -6409,7 +7323,10 @@ router.post('/app/tech/tickets/:id/complete', requireTechApiAuth, techCompleteUp
     const files = {
       before: (f.photoBefore?.[0] || f.beforePhoto?.[0]) ? { buffer: (f.photoBefore?.[0] || f.beforePhoto?.[0]).buffer } : null,
       after: (f.photoAfter?.[0] || f.afterPhoto?.[0]) ? { buffer: (f.photoAfter?.[0] || f.afterPhoto?.[0]).buffer } : null,
-      signature: f.signature?.[0] ? { buffer: f.signature[0].buffer } : null
+      signature: f.signature?.[0] ? { buffer: f.signature[0].buffer } : null,
+      stock: (f.stockPhoto?.[0] || f.photo?.[0]) ? { buffer: (f.stockPhoto?.[0] || f.photo?.[0]).buffer } : null,
+      rx: f.rxScreenshot?.[0] ? { buffer: f.rxScreenshot[0].buffer } : null,
+      speedtest: f.speedtestScreenshot?.[0] ? { buffer: f.speedtestScreenshot[0].buffer } : null
     };
     const result = completeTicketCore(actor, req.params.id, body, files);
     res.json({ success: true, data: result, message: result.alreadyCompleted ? 'Tiket sudah selesai sebelumnya.' : 'Tiket selesai.' });
@@ -6460,7 +7377,8 @@ router.get('/app/tech/tickets/:id/warranty', requireTechApiAuth, (req, res) => {
 // ── Inventory & ODP terdekat ──
 router.get('/app/tech/inventory', requireTechApiAuth, (req, res) => {
   try {
-    resolveTechActor(req);
+    const actor = resolveTechActor(req);
+    techStockHoldings.ensureTechStockHoldingSchema(db);
     const q = String(req.query.q || '').trim();
     const categoryId = techInt(req.query.categoryId);
     const onlyAvailable = techBool(req.query.onlyAvailable);
@@ -6468,21 +7386,32 @@ router.get('/app/tech/inventory', requireTechApiAuth, (req, res) => {
     let where = '1=1';
     if (q) { where += ' AND (i.name LIKE ? OR i.brand LIKE ? OR i.model LIKE ? OR c.name LIKE ?)'; const like = `%${q.replace(/[%_]/g, '')}%`; params.push(like, like, like, like); }
     if (categoryId) { where += ' AND i.category_id = ?'; params.push(categoryId); }
-    if (onlyAvailable) where += " AND COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'),0) > 0";
+    if (onlyAvailable) where += " AND COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND (s.status = 'available' OR (s.status = 'with_technician' AND s.holder_technician_id = " + Number(actor.techId || 0) + "))),0) > 0";
     const items = db.prepare(`
       SELECT i.*, c.name AS category_name,
         COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'),0) AS stock_available,
         COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'assigned'),0) AS stock_assigned,
+        COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician'),0) AS stock_with_technician,
+        COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician' AND s.holder_technician_id = ${Number(actor.techId || 0)}),0) AS stock_mine,
         COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'broken'),0) AS stock_broken
       FROM inventory_items i LEFT JOIN inventory_categories c ON c.id = i.category_id
       WHERE ${where} ORDER BY i.name ASC LIMIT 500
     `).all(...params).map(item => ({
       ...item,
       low_stock: Number(item.stock_available) <= Number(item.min_stock || 0),
-      available_units: db.prepare(`SELECT id, serial_number, quantity, condition, location FROM inventory_stock WHERE item_id = ? AND status = 'available' ORDER BY created_at ASC, id ASC LIMIT 100`).all(item.id)
+      available_units: db.prepare(`SELECT id, serial_number, quantity, condition, location FROM inventory_stock WHERE item_id = ? AND status = 'available' ORDER BY created_at ASC, id ASC LIMIT 100`).all(item.id),
+      my_units: actor.techId
+        ? db.prepare(`SELECT id, serial_number, quantity, condition, location FROM inventory_stock WHERE item_id = ? AND status = 'with_technician' AND holder_technician_id = ? ORDER BY created_at ASC, id ASC LIMIT 100`).all(item.id, actor.techId)
+        : []
     }));
     const categories = db.prepare('SELECT * FROM inventory_categories ORDER BY name ASC').all();
-    res.json({ success: true, data: { items, categories }, total: items.length });
+    const myHoldings = actor.techId
+      ? techStockHoldings.listHoldings({ technicianId: actor.techId }) : [];
+    res.json({
+      success: true,
+      data: { items, categories, my_holdings: myHoldings, technician_id: actor.techId || null },
+      total: items.length
+    });
   } catch (e) { handleTechError(res, e); }
 });
 function odpPortInfo(odpId) {
@@ -6627,6 +7556,66 @@ router.post('/app/tech/chat/read', requireTechApiAuth, (req, res) => {
   } catch (e) { handleTechError(res, e); }
 });
 
+// ── Chat teknisi <-> pelanggan per tiket (admin melihat semua) ──
+// Teknisi hanya tiket miliknya; admin utama boleh melihat/membalas semua;
+// kasir ditolak tegas (kasir hanya pembayaran).
+function ticketChatActorFromTechReq(req) {
+  const role = String(req.tech?.role || '');
+  if (role === 'cashier') throw techErr(403, 'Kasir tidak dapat mengakses chat teknisi-pelanggan.');
+  if (role === 'admin' || role === 'root') {
+    return { role: 'admin', id: 0, name: String(req.tech?.name || req.tech?.username || 'Admin') };
+  }
+  const actor = resolveTechActor(req, { requireTechId: true });
+  return { role: 'tech', id: actor.techId, name: actor.tech?.name || 'Teknisi' };
+}
+router.get('/app/tech/tickets/:id/customer-chat', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = ticketChatActorFromTechReq(req);
+    const data = ticketChat.listMessages(actor, req.params.id, req.query);
+    res.json({ success: true, data: data.messages, ticket: data.ticket, unread: data.unread });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/tickets/:id/customer-chat', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = ticketChatActorFromTechReq(req);
+    const result = ticketChat.postMessage(actor, req.params.id, req.body || {});
+    notifyTicketChat(result, actor.role);
+    res.status(result.duplicate ? 200 : 201).json({ success: true, duplicate: result.duplicate, data: result.message, profanityWarning: result.profanityWarning || null });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/tickets/:id/customer-chat/read', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = ticketChatActorFromTechReq(req);
+    const data = ticketChat.markRead(actor, req.params.id, req.body?.upToId);
+    res.json({ success: true, unread: data.unread, message: 'Chat ditandai terbaca.' });
+  } catch (e) { handleTechError(res, e); }
+});
+
+// ── Template balasan chat sopan teknisi ──
+// Ketuk template -> teks sopan terisi otomatis (nama pelanggan, nama
+// teknisi, salam sesuai jam WIB), masih bisa diedit sebelum dikirim.
+// Kasir ditolak (kasir hanya pembayaran). Bila ticketId diisi, akses
+// tiket divalidasi sama seperti chat-nya.
+router.get('/app/tech/chat-templates', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = ticketChatActorFromTechReq(req);
+    let customerName = String(req.query.customerName || '').trim();
+    let technicianName = actor.name;
+    const ticketId = techInt(req.query.ticketId);
+    if (ticketId) {
+      const ticket = ticketChat.getTicket(ticketId);
+      ticketChat.assertAccess(actor, ticket);
+      customerName = ticket.customer_name || customerName;
+      technicianName = ticket.technician_name || technicianName;
+    }
+    res.json({
+      success: true,
+      data: techChatTemplates.listTemplates({ customerName, technicianName, ticketId }),
+      note: 'Ketuk template untuk mengisi pesan, periksa dulu, lalu kirim.'
+    });
+  } catch (e) { handleTechError(res, e); }
+});
+
 // ── SOP ──
 router.get('/app/tech/sop', requireTechApiAuth, (req, res) => {
   try {
@@ -6717,8 +7706,40 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
         return res.json({ success: true, duplicate: true, data: { group: dup, tickets, created: tickets.length, skipped: [] } });
       }
     }
-    const area = String(body.area || '').trim();
+    const area = String(body.area || '').trim().slice(0, 200);
     const odpId = techInt(body.odpId ?? body.odp_id);
+    const cause = String(body.cause || '').trim().slice(0, 200);
+    const latitude = body.latitude === undefined || body.latitude === null || body.latitude === ''
+      ? null : Number(body.latitude);
+    const longitude = body.longitude === undefined || body.longitude === null || body.longitude === ''
+      ? null : Number(body.longitude);
+    const accuracy = body.accuracy === undefined || body.accuracy === null || body.accuracy === ''
+      ? null : Number(body.accuracy);
+    if ((latitude === null) !== (longitude === null) ||
+        (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+        (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
+        (accuracy !== null && (!Number.isFinite(accuracy) || accuracy < 0))) {
+      throw techErr(400, 'GPS darurat tidak valid.');
+    }
+    const clientCreatedAt = String(body.clientCreatedAt || '').trim().slice(0, 40);
+    // Anti laporan berulang: teknisi sama + judul/area/ODP sama dalam
+    // 15 menit dianggap laporan yang sama, tidak membuat grup/WA baru.
+    if (actor.techId) {
+      const recent = db.prepare(`
+        SELECT * FROM tech_emergency_groups
+        WHERE technician_id = ? AND LOWER(TRIM(title)) = ? AND LOWER(TRIM(area)) = ?
+          AND COALESCE(odp_id, 0) = COALESCE(?, 0)
+          AND created_at >= datetime(NOW_LOCAL(), '-15 minutes')
+        ORDER BY created_at DESC LIMIT 1
+      `).get(actor.techId, title.toLowerCase(), area.toLowerCase(), odpId || null);
+      if (recent) {
+        const tickets = db.prepare(`${TECH_TICKET_SELECT} WHERE t.emergency_group_id = ? ORDER BY t.id ASC`).all(recent.id).map(techTicketApi);
+        return res.json({
+          success: true, duplicate: true, recentDuplicate: true,
+          data: { group: recent, groupId: recent.id, tickets, created: 0, skipped: [], targetCustomers: recent.customer_count }
+        });
+      }
+    }
     let customerIds = Array.isArray(body.customerIds) ? body.customerIds.map(techInt).filter(Boolean) : [];
     if (!customerIds.length && !area && !odpId) {
       throw techErr(400, 'Pilih sasaran darurat: customerIds, area, atau odpId.');
@@ -6754,6 +7775,14 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
       dueAt = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     }
     const assignToMe = !actor.isAdmin && techBool(body.assignToMe);
+    const reporterName = actor.tech?.name || req.tech?.name || 'Teknisi';
+    const ticketMessage = [
+      message,
+      cause ? `Penyebab: ${cause}` : null,
+      area ? `Area: ${area}` : null,
+      latitude !== null ? `GPS pelapor: ${latitude}, ${longitude}` : null,
+      `Dilaporkan oleh: ${reporterName}`
+    ].filter(Boolean).join('\n');
     const groupId = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
     const createdIds = [];
     const skipped = [];
@@ -6765,13 +7794,17 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
           INSERT INTO tickets (customer_id, subject, message, status, technician_id, priority, category, scheduled_at, due_at,
             source, is_emergency, emergency_group_id, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, 'darurat', ?, ?, 'emergency', 1, ?, (NOW_LOCAL()), (NOW_LOCAL()))
-        `).run(cust.id, title, message, assignToMe ? 'in_progress' : 'open', assignToMe ? actor.techId : null,
+        `).run(cust.id, title, ticketMessage, assignToMe ? 'in_progress' : 'open', assignToMe ? actor.techId : null,
           priority, scheduledAt, dueAt, groupId);
         createdIds.push(Number(info.lastInsertRowid));
       }
-      db.prepare(`INSERT INTO tech_emergency_groups (id, technician_id, title, message, area, odp_id, customer_count, ticket_count, client_request_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(groupId, actor.techId || null, title, message, area, odpId || null, customers.length, createdIds.length, clientRequestId);
+      db.prepare(`INSERT INTO tech_emergency_groups
+        (id, technician_id, title, message, area, odp_id, customer_count, ticket_count,
+         cause, latitude, longitude, accuracy, client_created_at, client_request_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(groupId, actor.techId || null, title, message, area, odpId || null,
+          customers.length, createdIds.length, cause, latitude, longitude, accuracy,
+          clientCreatedAt, clientRequestId);
     });
     run();
     const tickets = createdIds.map(id => techTicketApi(getTechTicketRow(id)));
@@ -6779,13 +7812,20 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
       if (createdIds.length) {
         techWaNotify.notifyEmergency({
           groupId, title, message, area, odpId, created: createdIds.length,
-          targetCustomers: customers.length, techName: actor.tech?.name || req.tech?.name
+          targetCustomers: customers.length, techName: reporterName,
+          cause, latitude, longitude, reporterPhone: actor.tech?.phone || ''
+        });
+        // Satu event kritis aplikasi untuk admin + semua teknisi
+        // (menembus jam tenang), bukan notifikasi per tiket.
+        techMonitoring.notifyEmergencyMass({
+          groupId, title, message, area, cause, created: createdIds.length,
+          targetCustomers: customers.length, techName: reporterName, latitude, longitude
         });
       }
     } catch (e) { logger.warn('[TechWA] darurat: ' + e.message); }
     res.status(201).json({
       success: true, duplicate: false,
-      data: { groupId, created: createdIds.length, ticketIds: createdIds, tickets, skipped, targetCustomers: customers.length }
+      data: { groupId, cause, area, created: createdIds.length, ticketIds: createdIds, tickets, skipped, targetCustomers: customers.length }
     });
   } catch (e) { handleTechError(res, e); }
 });
@@ -6911,15 +7951,55 @@ function runTechSyncOp(actor, op, fileMap) {
         fileFor(p.photoField) || { base64: p.photo || p.base64 }, p, p.clientPhotoId);
     }
     case 'ticket_complete': return completeTicketCore(actor, ticketId, p, {
-      before: fileFor(p.beforePhotoField), after: fileFor(p.afterPhotoField), signature: fileFor(p.signatureField)
+      before: fileFor(p.beforePhotoField), after: fileFor(p.afterPhotoField),
+      signature: fileFor(p.signatureField), stock: fileFor(p.stockPhotoField || p.photoField),
+      rx: fileFor(p.rxScreenshotField || p.rxPhotoField),
+      speedtest: fileFor(p.speedtestScreenshotField || p.speedScreenshotField)
     });
     case 'checklist': return saveChecklistCore(actor, ticketId, p);
-    case 'materials': case 'material': return addMaterialsCore(actor, ticketId, p);
+    case 'materials': case 'material': {
+      const stockFile = fileFor(p.stockPhotoField || p.photoField);
+      const photoPath = stockFile || p.stockPhoto || p.photo
+        ? saveStockReportPhoto(p, stockFile, `stock-ticket-${ticketId}`) : '';
+      try {
+        const data = addMaterialsCore(actor, ticketId, p, { photoPath });
+        if (photoPath && data.report?.photo_path !== photoPath) removeUploadedFile(photoPath);
+        return { materials: data, report: data.report || null };
+      } catch (e) {
+        if (photoPath) removeUploadedFile(photoPath);
+        throw e;
+      }
+    }
+    case 'stock_usage': case 'stock_report':
+      return createStandaloneStockReportCore(actor, { ...p, ticketId: p.ticketId ?? ticketId }, fileFor(p.stockPhotoField || p.photoField));
+    case 'stock_holding_take': case 'stock_take':
+      return techStockHoldings.issueToTechnician({
+        ...p, technicianId: actor.techId,
+        actor: actor.tech?.name || 'Teknisi',
+        clientRef: p.clientRef || p.client_ref || op.clientOpId || ''
+      });
+    case 'stock_holding_return': case 'stock_return':
+      return techStockHoldings.returnFromTechnician({
+        ...p, technicianId: actor.techId,
+        actor: actor.tech?.name || 'Teknisi',
+        clientRef: p.clientRef || p.client_ref || op.clientOpId || ''
+      });
+    case 'stock_transfer': case 'stock_handover':
+      return createStockTransferCore(actor, { ...p, clientTransferId: p.clientTransferId || op.clientOpId });
+    case 'stock_transfer_decide':
+      return decideStockTransferCore(actor, p.transferId ?? p.transfer_id, p);
     case 'rating': return saveRatingCore(actor, ticketId, p);
     case 'optical': return saveOpticalCore(actor, ticketId, p);
     case 'speedtest_result': return saveSpeedtestResultCore(actor, ticketId, p);
     case 'tools_left': return saveToolsLeftCore(actor, ticketId, p);
     case 'chat_message': return postChatCore(actor, p);
+    case 'ticket_customer_chat': case 'customer_chat': {
+      const result = ticketChat.postMessage(
+        { role: 'tech', id: actor.techId, name: actor.tech?.name || 'Teknisi' },
+        p.ticketId ?? ticketId, p);
+      notifyTicketChat(result, 'tech');
+      return result.message;
+    }
     case 'daily_report': return saveDailyReportCore(actor, p);
     default: throw techErr(400, `type operasi sync tidak dikenal: ${type || '(kosong)'}`);
   }
