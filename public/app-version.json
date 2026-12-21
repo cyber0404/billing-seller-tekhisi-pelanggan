@@ -1,11 +1,11 @@
 {
   "success": true,
   "data": {
-    "versionCode": 31,
-    "versionName": "1.4.9",
-    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v149.apk",
+    "versionCode": 32,
+    "versionName": "1.5.0",
+    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v150.apk",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v149: omzet tiga kolom sama web — kiri PPPoE hari ini dan bulan ini, tengah Voucher hari ini dan bulan ini, kanan Total PPPoE + Voucher 1 bulan berdasarkan tanggal bayar/penjualan. Android 7 ke atas."
+    "releaseNotes": "APK Billing v150: omzet sama web — kiri PPPoE hari ini diterima dan bulan ini tagihan periode lunas, tengah Voucher hari/bulan, kanan Total 1 Bulan PPPoE bulan + Voucher bulan. Android 7 ke atas."
   },
-  "releaseNotes": "APK Billing v149: omzet tiga kolom sama web — kiri PPPoE hari ini dan bulan ini, tengah Voucher hari ini dan bulan ini, kanan Total PPPoE + Voucher 1 bulan berdasarkan tanggal bayar/penjualan. Android 7 ke atas."
+  "releaseNotes": "APK Billing v150: omzet sama web — kiri PPPoE hari ini diterima dan bulan ini tagihan periode lunas, tengah Voucher hari/bulan, kanan Total 1 Bulan PPPoE bulan + Voucher bulan. Android 7 ke atas."
 }
