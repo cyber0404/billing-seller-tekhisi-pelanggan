@@ -1906,7 +1906,17 @@
     .noc-main > .col-card:last-child {
       padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
       scrollbar-width: thin;
+      display: grid;
+      grid-template-rows: auto auto minmax(150px, 1fr) minmax(190px, 1.15fr) auto;
+      align-content: stretch;
     }
+    .noc-main > .col-card:last-child .ont-alert-box {
+      max-height: none; overflow-y: auto; overflow-x: hidden;
+    }
+    .noc-main > .col-card:last-child .vitals-list {
+      min-height: 190px; overflow-y: auto; overflow-x: hidden;
+    }
+    .noc-main > .col-card:last-child .vital-item { flex: none; }
     @media (max-height: 700px) and (min-width: 981px) {
       .noc-container { padding-bottom: 54px; }
       .noc-main > .col-card:last-child { padding-bottom: 12px; }
@@ -3883,16 +3893,22 @@
       renderCombinedPeak(txBps, 'upload');
 
       const sourceFor = (role, wan) => {
-        if (wan && wan.interface) {
-          return { rxBps: wan.rxBps, txBps: wan.txBps, interface: wan.interface,
-            routerName: wan.routerName || null,
-            rateKnown: Boolean(wan.rateKnown), wanSource: wan.wanSource || null };
-        }
-        const src = combined && Array.isArray(combined.sources)
-          ? combined.sources.find(x => x.role === role) : null;
-        return src ? { rxBps: src.rxBps, txBps: src.txBps,
-          interface: src.interface || null, routerName: src.routerName || null,
-          rateKnown: Boolean(src.rateKnown), wanSource: src.wanSource || null } : null;
+        // Pola sederhana upstream: satu sumber per router. Tolak
+        // bentuk gabungan (interface "ether1 + ether1") agar PPPoE
+        // tidak pernah menampilkan total gabungan, dan tolak sampel
+        // 0 belum-sah agar Voucher tidak jatuh 0 sesaat.
+        const clean = (x) => {
+          if (!x || !x.interface || String(x.interface).includes('+')) return null;
+          const rx = Number(x.rxBps); const tx = Number(x.txBps);
+          if (!Number.isFinite(rx) || !Number.isFinite(tx)) return null;
+          if (!x.rateKnown && rx === 0 && tx === 0 &&
+              lastGoodRouterSpeed[role]) return null;
+          return { rxBps: rx, txBps: tx, interface: x.interface,
+            routerName: x.routerName || null,
+            rateKnown: Boolean(x.rateKnown), wanSource: x.wanSource || null };
+        };
+        return clean(wan) || clean(combined && Array.isArray(combined.sources)
+          ? combined.sources.find(x => x.role === role) : null);
       };
       const renderRouterSpeedo = (role, wan, label) => {
         let source = sourceFor(role, wan);
@@ -4414,7 +4430,7 @@
         const combinedBox = document.getElementById('combined-traffic-box');
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
-        renderLiveSpeed(combined, data.timestamp, tr.wanPppoe || tr.wan || null, tr.wanVoucher || null);
+        renderLiveSpeed(combined, data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
         const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
           (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
@@ -4650,7 +4666,7 @@
           `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
         // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher
         // kanan dari sampel yang sama, bukan interface terpilih grafik.
-        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp, tr.wanPppoe || tr.wan || null, tr.wanVoucher || null);
+        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;

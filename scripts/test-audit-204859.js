@@ -1,0 +1,23 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.join(__dirname,'..');let n=0;const ok=(c,m)=>{assert(c,m);n++;};
+const read=r=>fs.readFileSync(path.join(root,r),'utf8');
+const view=read('views/admin/mikrotik_display.ejs');
+const wa=read('services/whatsappBot.mjs'),waView=read('views/admin/whatsapp.ejs'),route=read('routes/adminPortal.js');
+const stats=require('../utils/nocTrafficStats');
+ok(view.includes("String(x.interface).includes('+')"),'PPPoE menolak bentuk gabungan');
+ok(view.includes('lastGoodRouterSpeed[role]) return null'),'Voucher 0 belum-sah tidak menimpa last-good');
+ok(!view.includes('tr.wanPppoe || tr.wan'),'tidak ada fallback wan ambigu');
+ok(view.includes('grid-template-rows: auto auto minmax(150px, 1fr) minmax(190px, 1.15fr) auto'),'panel kanan grid anti-overlap');
+ok(view.includes('.noc-main > .col-card:last-child .ont-alert-box'),'kotak ONT scroll sendiri');
+ok(wa.includes('auto-reconnect dihentikan'),'WA loggedOut berulang berhenti, tidak paksa QR');
+ok(waView.includes('opsional untuk Baileys'),'nomor pengirim opsional Baileys');
+ok(route.includes('tidak memaksa bot/QR jalan'),'simpan gateway tidak memaksa QR');
+// Peak artefak 6669 ditolak & tidak tampil dari simpanan lama
+const at=Date.parse('2026-12-21T20:00:00+07:00');
+const store=stats.createTrafficStatsStore({});
+let out=store.record({at,sources:[],rxBps:500e6,txBps:50e6,peakRxBps:5981e6,peakTxBps:687e6,peakAt:at,peakConfirmed:true,rateKnown:true,complete:true});
+ok(!out.peakToday,'peak 6669 artefak ditolak');
+out=store.record({at:at+1000,sources:[],rxBps:500e6,txBps:50e6,peakRxBps:700e6,peakTxBps:80e6,peakAt:at+1000,peakConfirmed:true,rateKnown:true,complete:true});
+ok(out.peakToday&&out.peakToday.totalMbps===780,'peak wajar tercatat');
+console.log(`test-audit-204859: ${n} lulus`);

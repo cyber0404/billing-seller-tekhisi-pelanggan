@@ -6,6 +6,9 @@ const path = require('path');
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const MAX_GAP_MS = 10 * 60 * 1000;
 const RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
+// Gabungan dua uplink gigabit tidak masuk akal di atas 2,5 Gbps;
+// puncak lama 6.669 Mbps adalah artefak counter, jangan tampil lagi.
+const MAX_PLAUSIBLE_PEAK_BPS = 2500 * 1000 * 1000;
 
 function wibParts(at) {
   const d = new Date(Number(at) + WIB_OFFSET_MS);
@@ -188,7 +191,8 @@ function createTrafficStatsStore(options = {}) {
     const peakAtRaw = Number(sample.peakAt || at);
     const peakFresh = Number.isFinite(peakAtRaw) && Math.abs(at - peakAtRaw) <= 30000 &&
       wibParts(peakAtRaw).date === wibParts(at).date;
-    if (sample.rateKnown && sample.peakConfirmed && peakFresh && peakRxBps !== null && peakTxBps !== null) {
+    if (sample.rateKnown && sample.peakConfirmed && peakFresh && peakRxBps !== null && peakTxBps !== null &&
+        peakRxBps + peakTxBps <= MAX_PLAUSIBLE_PEAK_BPS) {
       const peakAt = peakAtRaw;
       const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
       if (!peakBucket.peakConfirmed ||
@@ -214,7 +218,8 @@ function createTrafficStatsStore(options = {}) {
     const todayRows = rows.filter((r) => r && r.date === parts.date);
     const monthRows = rows.filter((r) => r && r.month === parts.month);
     const sum = (list, key) => list.reduce((total, r) => total + (Number(r[key]) || 0), 0);
-    const peak = todayRows.filter(r => r && r.peakConfirmed).reduce((best, row) => {
+    const peak = todayRows.filter(r => r && r.peakConfirmed &&
+      Number(r.peakTotalBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS).reduce((best, row) => {
       if (!best || Number(row.peakTotalBps || 0) > Number(best.peakTotalBps || 0)) return row;
       return best;
     }, null);
@@ -306,5 +311,6 @@ module.exports = {
   formatBytesId,
   formatGapId,
   wibParts,
-  MAX_GAP_MS
+  MAX_GAP_MS,
+  MAX_PLAUSIBLE_PEAK_BPS
 };

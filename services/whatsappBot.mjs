@@ -3779,7 +3779,18 @@ export async function startWhatsAppBot() {
           lastLoggedOutAt = nowTs;
           consecutiveLoggedOutCount++;
 
-          logger.warn(`[WA] Sesi ter-logout (kode ${code}). Membersihkan auth lama agar QR Code baru muncul (percobaan #${consecutiveLoggedOutCount})...`);
+          // Jangan paksa QR/reconnect berulang (risiko banned):
+          // sekali bersihkan auth untuk QR baru, sesudah itu berhenti
+          // dan tunggu admin pencet Refresh/Reset sendiri.
+          if (consecutiveLoggedOutCount > 1) {
+            whatsappStatus.connection = 'close';
+            whatsappStatus.qr = null;
+            whatsappStatus.qrImage = null;
+            whatsappStatus.nextReconnectAt = null;
+            logger.warn('[WA] Sesi ter-logout berulang; auto-reconnect dihentikan, tunggu tindakan admin.');
+            return;
+          }
+          logger.warn(`[WA] Sesi ter-logout (kode ${code}). Membersihkan auth lama agar QR Code baru muncul...`);
           try {
             if (fs.existsSync(authFolder)) {
               fs.rmSync(authFolder, { recursive: true, force: true });
@@ -3788,11 +3799,9 @@ export async function startWhatsAppBot() {
           } catch (cleanErr) {
             logger.warn(`[WA] Gagal membersihkan folder auth: ${cleanErr.message}`);
           }
-
           forceWaVersionRefresh = true;
           whatsappStatus.connection = 'connecting';
-          const retryDelay = consecutiveLoggedOutCount <= 3 ? 2500 : 15000;
-          scheduleWaReconnect(retryDelay);
+          scheduleWaReconnect(15000);
           return;
         }
 

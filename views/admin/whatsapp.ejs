@@ -102,11 +102,9 @@
             </select>
           </div>
           <div class="fg">
-            <label class="fl">Nomor WA Pengirim (Telepon Bisnis)</label>
+            <label class="fl">Nomor WA Pengirim (opsional untuk Baileys)</label>
             <input class="fc" id="meta_business_phone" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
-            <% if (typeof waConnectedPhone !== 'undefined' && waConnectedPhone) { %>
-            <div style="font-size:11px; color:var(--muted); margin-top:4px">Terisi otomatis dari nomor sesi WhatsApp yang sedang terhubung.</div>
-            <% } %>
+            <div style="font-size:11px; color:var(--muted); margin-top:4px">Boleh kosong untuk Baileys; nomor sesi terhubung tampil otomatis bila ada. Tidak wajib diisi dan tidak memaksa scan QR.</div>
           </div>
         </div>
 

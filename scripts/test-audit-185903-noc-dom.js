@@ -119,10 +119,10 @@ sandbox.renderLiveSpeed({
 }, now + 4000,
 { interface: 'ether1-HIMNET', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' },
 { interface: 'ether1', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' });
-ok(makeEl('pppoe-download').textContent.includes('0'), 'sampel pertama PPPoE tampil 0 bukan --');
-ok(makeEl('voucher-download').textContent.includes('0'), 'sampel pertama Voucher tampil 0 bukan --');
+ok(makeEl('pppoe-download').textContent.includes('500.00'), 'sampel 0 belum-sah tidak menimpa PPPoE bagus');
+ok(makeEl('voucher-download').textContent.includes('100.00'), 'sampel 0 belum-sah tidak menimpa Voucher bagus (anti jatuh 0)');
 ok(makeEl('kpi-rx-val').textContent === '0', 'kartu gabungan sampel pertama tampil 0 bukan --');
-ok(makeEl('pppoe-detail').textContent.includes('menunggu sampel'), 'detail jujur menunggu sampel berikutnya');
-ok(makeEl('voucher-detail').textContent.includes('perkiraan nama/port'), 'fallback WAN berlabel perkiraan di panel kanan');
+ok(makeEl('pppoe-detail').textContent.includes('PPPoE saja'), 'detail PPPoE saja bukan gabungan');
+ok(makeEl('voucher-detail').textContent.includes('Voucher saja'), 'detail Voucher saja');
 
 console.log(`test-audit-185903-noc-dom: ${passed} lulus`);

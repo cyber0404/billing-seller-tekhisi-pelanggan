@@ -7755,11 +7755,8 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, 
       fonnte_country_code: String(fonnte_country_code || '62').trim()
     }, ['meta_access_token', 'meta_verify_token', 'fonnte_token']));
 
-    if ((wa_gateway_type || 'baileys') === 'baileys') {
-      import('../services/whatsappBot.mjs').then(m => m.startWhatsAppBot()).catch(e => {
-        logger.error('Failed to start Baileys bot on gateway change: ' + e.message);
-      });
-    }
+    // Simpan pengaturan tidak memaksa bot/QR jalan; bot mulai dari
+    // startup/Refresh admin saja (anti loop QR & risiko banned).
 
     req.session._msg = { type: 'success', text: 'Pengaturan WhatsApp Gateway (Baileys / Fonnte / Meta) berhasil disimpan.' };
   } catch (e) {
