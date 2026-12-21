@@ -702,7 +702,14 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
+      min-width: 0;
       font-size: 11px;
+    }
+    .vital-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vital-val {
+      min-width: 0; max-width: 58%; text-align: right;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 
     .vital-key {
@@ -801,7 +808,7 @@
     /* Peringatan merah RX terburuk + offline terlama */
     .ont-alert-box {
       flex: 0 1 auto;
-      max-height: 44%;
+      max-height: 38%;
       overflow: hidden;
       min-height: 0;
       border: 1px solid rgba(244,63,94,.55);
@@ -1896,7 +1903,10 @@
 
     /* Tombol Chat AI melayang tidak boleh menimpa isi panel kanan/
        ticker: beri ruang bawah pada kolom kanan & container. */
-    .noc-main > .col-card:last-child { padding-bottom: 58px; }
+    .noc-main > .col-card:last-child {
+      padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
+      scrollbar-width: thin;
+    }
     @media (max-height: 700px) and (min-width: 981px) {
       .noc-container { padding-bottom: 54px; }
       .noc-main > .col-card:last-child { padding-bottom: 12px; }
@@ -3816,17 +3826,22 @@
       // yang lebih baru (penyebab angka terasa mundur/tidak real-time).
       if (timestamp && lastLiveSpeedAt && Number(timestamp) < lastLiveSpeedAt - 250) return;
       const usable = combined && (combined.rateKnown ||
-        Number(combined.knownSourceCount || 0) > 0);
-      if (!usable && lastGoodSpeed && Date.now() - lastGoodSpeed.at < 10000) {
+        Number(combined.knownSourceCount || 0) > 0 ||
+        Number(combined.rxBps) > 0 || Number(combined.txBps) > 0 ||
+        (Array.isArray(combined.sources) && combined.sources.some(x =>
+          Number(x.rxBps) > 0 || Number(x.txBps) > 0)));
+      if (!usable && lastGoodSpeed && Date.now() - lastGoodSpeed.at < 30000) {
         combined = lastGoodSpeed.combined;
       } else if (usable) {
         lastGoodSpeed = { combined, at: Date.now() };
       }
-      const known = Boolean(combined && combined.rateKnown && combined.complete);
-      const partial = Boolean(combined && !known &&
-        (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
-      const rxBps = known ? combined.rxBps : partial ? combined.partialRxBps : null;
-      const txBps = known ? combined.txBps : partial ? combined.partialTxBps : null;
+      const known = Boolean(combined && combined.rateKnown &&
+        (combined.complete || Number(combined.knownSourceCount || 0) >= 2));
+      const partial = Boolean(combined && !known && usable);
+      const rxBps = known ? combined.rxBps
+        : partial ? (combined.partialRxBps ?? combined.rxBps) : null;
+      const txBps = known ? combined.txBps
+        : partial ? (combined.partialTxBps ?? combined.txBps) : null;
       const rxF = rxBps === null || rxBps === undefined ? { val: '--', unit: '' } : formatSpeed(rxBps);
       const txF = txBps === null || txBps === undefined ? { val: '--', unit: '' } : formatSpeed(txBps);
       const setText = (id, text) => {
@@ -3881,7 +3896,7 @@
         if (source) {
           lastGoodRouterSpeed[role] = { source, at: Date.now() };
         } else if (lastGoodRouterSpeed[role] &&
-            Date.now() - lastGoodRouterSpeed[role].at < 10000) {
+            Date.now() - lastGoodRouterSpeed[role].at < 30000) {
           source = lastGoodRouterSpeed[role].source;
         }
         const downloadBps = source ? source.rxBps : null;
@@ -4356,7 +4371,7 @@
         latestPppoeInterfacesData = data.pppoeInterfaces || [];
         latestInterfacesRouter = data.interfacesRouter || { id: routerId, name: r.name || null, role: r.role || null };
         latestPppoeRouter = (data.routers && data.routers.pppoe) || null;
-        renderTopPanels(data.topPanels || null);
+        try { renderTopPanels(data.topPanels || null); } catch (e) { console.error('Top panels render:', e); }
 
         const tr = data.traffic || {};
         const wan = tr.wan || null;
@@ -4477,6 +4492,9 @@
                   ? `Peringatan kapasitas gabungan ${capacityPercent}% (mulai 80%).${capacityPartialNote}`
                   : `Kapasitas aman. RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps.${capacityPartialNote}`;
 
+        // Grafik tidak boleh memblokir panel kanan/klien bila Chart.js
+        // atau selector gagal render di TV/browser lama.
+        try {
         // Selector dibangun ulang tiap router/interface berubah: opsi
         // interface router lama tidak boleh tertinggal sesudah rotasi.
         const selector = document.getElementById('interface-chart-selector');
@@ -4708,6 +4726,9 @@
           voucherChart.update('none');
         }
         if (trafficChart) trafficChart.update('none');
+        } catch (chartErr) {
+          console.error('NOC chart render:', chartErr);
+        }
 
         // 3. Klien: PPPoE dari MikroTik PPPoE, Voucher dari MikroTik Voucher
         const cl = data.clients || {};
@@ -4876,16 +4897,18 @@
         }
 
         document.getElementById('cust-active-val').textContent =
-          billing.available === false ? '--' : `${billing.active || 0} Pelanggan`;
+          billing.available === false || billing.active === null || billing.active === undefined
+            ? 'Belum terbaca' : `${billing.active} Pelanggan`;
         document.getElementById('cust-suspended-val').textContent =
-          billing.available === false ? '--' : `${billing.suspended || 0} Pelanggan`;
+          billing.available === false || billing.suspended === null || billing.suspended === undefined
+            ? 'Belum terbaca' : `${billing.suspended} Pelanggan`;
         const apVoucher = cl.apVoucher || {};
         const categories = cl.categories || {};
         document.getElementById('ap-voucher-val').textContent = apVoucher.available
           ? `${apVoucher.online} / ${apVoucher.enabled} Online • ${apVoucher.offline} Offline` : 'Belum terbaca';
         document.getElementById('voucher-users-val').textContent =
           categories.voucherUsersOnline === null || categories.voucherUsersOnline === undefined
-            ? '--' : `${categories.voucherUsersOnline} User`;
+            ? 'Belum terbaca' : `${categories.voucherUsersOnline} User`;
         const voucherStock = categories.voucherStock || cl.voucherSource?.stock || {};
         document.getElementById('voucher-stock-val').textContent = voucherStock.available
           ? `${voucherStock.availableStock} tersedia • ${voucherStock.used} terpakai` : 'Belum terbaca';
@@ -4910,15 +4933,16 @@
         document.getElementById('pppoe-secret-val').textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
           categories.pppoeSecrets.enabled !== undefined
-            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline • ${categories.pppoeSecrets.disabled} nonaktif (total ${categories.pppoeSecrets.total})` : '--';
+            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline • ${categories.pppoeSecrets.disabled} nonaktif (total ${categories.pppoeSecrets.total})` : 'Belum terbaca';
         document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'
           : acs.available === false
             ? 'ACS offline'
             : `${acs.online || 0}/${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('sec-blocked-val').textContent =
-          data.security && data.security.available !== false
-            ? `${data.security.blockedCount || 0} Kali` : '--';
+          data.security && data.security.available !== false &&
+          data.security.blockedCount !== null && data.security.blockedCount !== undefined
+            ? `${data.security.blockedCount} Kali` : 'Belum terbaca';
 
         const pppoeSpark = document.getElementById('pppoe-spark-fill');
         if (pppoeSpark) pppoeSpark.style.width = `${pppoe.activePercent || 0}%`;

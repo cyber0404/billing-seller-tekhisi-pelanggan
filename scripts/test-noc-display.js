@@ -136,18 +136,18 @@ const mikrotikStub = {
     ];
   },
   async getConnection(routerId) {
-    const fixture = String(routerId) === '2' ? voucherFixture() : pppoeFixture();
+    const makeFixture = () => String(routerId) === '2' ? voucherFixture() : pppoeFixture();
     return {
       api: {
         async send(words) {
           const menuPath = String(words[0]).replace(/\/print$/, '');
-          return fixture[menuPath] || [];
+          return makeFixture()[menuPath] || [];
         },
         async close() {}
       },
       client: {
         menu(menuPath) {
-          return { get: async () => fixture[menuPath] || [] };
+          return { get: async () => makeFixture()[menuPath] || [] };
         }
       }
     };
@@ -293,6 +293,20 @@ async function main() {
   eq(fmt[0].rateKnown, false, 'counter reset rate belum diketahui');
   I.formatInterfaces(iface(20, 20, 'ether2'), prev, 18_000, null);
   ok(!prev.has('ether1-ISP'), 'acuan interface hilang dibuang');
+
+  // Snapshot lama selesai belakangan tidak menimpa baseline baru,
+  // dan artefak delta Gbps tidak ditampilkan sebagai rate nyata.
+  const prevRace = new Map();
+  I.formatInterfaces(iface(100_000_000, 10_000_000), prevRace, 100_000, 'ether1-ISP');
+  fmt = I.formatInterfaces(iface(175_000_000, 15_000_000), prevRace, 102_000, 'ether1-ISP');
+  eq(fmt[0].rxSpeedBps, 300_000_000, 'rate normal sebelum snapshot mundur');
+  fmt = I.formatInterfaces(iface(120_000_000, 11_000_000), prevRace, 101_000, 'ether1-ISP');
+  eq(fmt[0].rxSpeedBps, 300_000_000, 'snapshot mundur mempertahankan rate sah');
+  fmt = I.formatInterfaces(iface(250_000_000, 20_000_000), prevRace, 104_000, 'ether1-ISP');
+  eq(fmt[0].rxSpeedBps, 300_000_000, 'baseline tidak mundur oleh snapshot lama');
+  fmt = I.formatInterfaces(iface(2_250_000_000, 20_000_000), prevRace, 105_000, 'ether1-ISP');
+  eq(fmt[0].rateKnown, false, 'artefak >2,5 Gbps ditolak');
+  eq(fmt[0].rxSpeedBps, 0, 'artefak Gbps tidak tampil');
 
   // Traffic agregat: arah pelanggan + kelengkapan.
   const dyn = [

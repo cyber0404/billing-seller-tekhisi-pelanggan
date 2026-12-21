@@ -178,7 +178,10 @@ function createTopPanelsTracker(options = {}) {
   function panels(now = Date.now(), limit = 5) {
     if (!loaded) load();
     const day = wibDayKey(now);
-    const rows = [...users.values()].map(u => ({
+    // Daftar PPPoE = pelanggan tagihan saja. AP Voucher memang
+    // memakai secret PPPoE, tetapi kategorinya terpisah dan tidak
+    // boleh mengisi peringkat PPPoE pelanggan.
+    const rows = [...users.values()].filter(u => u.category !== 'ap').map(u => ({
       label: u.label,
       secret: u.secret,
       category: u.category,

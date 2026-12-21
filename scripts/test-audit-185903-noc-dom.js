@@ -71,6 +71,25 @@ sandbox.renderLiveSpeed({
 ok(makeEl('pppoe-download').textContent.includes('400.00'), 'nilai nyata tanpa flag tetap tampil PPPoE');
 ok(makeEl('voucher-download').textContent.includes('100.00'), 'nilai nyata tanpa flag tetap tampil Voucher');
 
+// Sampel SSE null/gagal sesaat tidak menghapus angka bagus jadi --.
+sandbox.renderLiveSpeed(null, now + 2000, null, null);
+ok(makeEl('pppoe-download').textContent.includes('400.00'), 'sampel null mempertahankan speedometer PPPoE');
+ok(makeEl('kpi-rx-val').textContent === '500.00', 'sampel null mempertahankan kartu gabungan');
+// Flag complete/knownSourceCount hilang tetapi nilai sumber nyata ada.
+sandbox.renderLiveSpeed({
+  rateKnown: false, complete: false, rxBps: 600000000, txBps: 70000000,
+  sources: [
+    { role: 'pppoe', interface: 'ether1-HIMNET', rxBps: 500000000, txBps: 60000000, rateKnown: false },
+    { role: 'voucher', interface: 'ether1', rxBps: 100000000, txBps: 10000000, rateKnown: false }
+  ]
+}, now + 3000, null, null);
+ok(makeEl('kpi-rx-val').textContent === '600.00', 'nilai gabungan nyata tanpa flag tetap tampil');
+ok(makeEl('voucher-download').textContent.includes('100.00'), 'sumber Voucher nyata tanpa flag tetap tampil');
+ok(ejs.includes('Grafik tidak boleh memblokir panel kanan'), 'render grafik terisolasi dari panel kanan');
+ok(ejs.includes('overflow-y: auto; overflow-x: hidden;'), 'kolom kanan bisa scroll tanpa overlap');
+ok(noc.includes('Jangan pernah menimpa baseline sampler live'), 'seed bundle tidak menimpa counter live');
+ok(noc.includes('sampleCombinedPending'), 'sampler gabungan didedupe global');
+
 // Server: delta poll lambat + sampel live + total user satu snapshot.
 ok(noc.includes('deltaSec < 120'), 'delta counter poll lambat tidak kedaluwarsa 20 detik');
 ok(noc.includes('getLiveTrafficSample()') && noc.includes('knownSourceCount'),
@@ -78,7 +97,7 @@ ok(noc.includes('getLiveTrafficSample()') && noc.includes('knownSourceCount'),
 ok(noc.includes("hotspotClients.totalSource = 'stok-voucher'"),
   'total user satu snapshot stok (5075 vs 5076)');
 ok(ejs.includes('Kartu atas SELALU total gabungan'), 'KPI tidak ditimpa pilihan grafik');
-ok(ejs.includes('max-height: 44%') && ejs.includes('.ont-alert-title {\n      display: none;'),
+ok(ejs.includes('max-height: 38%') && ejs.includes('.ont-alert-title {\n      display: none;'),
   'panel kanan anti-overlap judul dobel hilang');
 ok(ejs.includes('Data NOC terbaca'), 'ticker tidak stuck Memuat sesudah poll sukses');
 console.log(`test-audit-185903-noc-dom: ${passed} lulus`);

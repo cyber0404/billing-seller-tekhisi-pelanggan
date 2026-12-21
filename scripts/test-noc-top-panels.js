@@ -22,7 +22,7 @@ tracker.observe(roster, new Map([
   ['AP-01', { downBytes: 500000000, upBytes: 50000000 }]
 ]), t0);
 let p = tracker.panels(t0);
-ok(p.available && p.tracked === 3, 'panel tersedia 3 secret');
+ok(p.available && p.tracked === 2, 'panel PPPoE pelanggan 2 secret, AP terpisah');
 ok(p.topBandwidth.length === 0, 'baseline byte tidak dikarang');
 ok(p.longestOffline.length === 1 && p.longestOffline[0].secret === 'sari', 'offline baseline tampil');
 ok(p.frequentOffline.length === 0, 'baseline offline tidak dihitung sering');
@@ -49,8 +49,10 @@ tracker.observe(roster, new Map([
 p = tracker.panels(t0 + 360000);
 ok(p.topBandwidth[0].secret === 'budi' && p.topBandwidth[0].totalBytes === 660000000,
   'bandwidth terbanyak budi delta teramati');
-ok(p.topBandwidth[1].secret === 'AP-01' && p.topBandwidth[1].category === 'ap',
-  'AP voucher ikut panel bandwidth');
+ok(!p.topBandwidth.some(r => r.category === 'ap') &&
+  !p.longestOffline.some(r => r.category === 'ap') &&
+  !p.frequentOffline.some(r => r.category === 'ap'),
+  'AP voucher tidak masuk daftar PPPoE pelanggan');
 ok(p.frequentOffline[0].secret === 'budi' && p.frequentOffline[0].offlineCount === 2,
   'sering offline 2 kali');
 ok(p.longestOffline[0].secret === 'budi' && p.longestOffline[0].offlineMs === 120000,
