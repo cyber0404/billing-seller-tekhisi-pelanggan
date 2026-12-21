@@ -50,6 +50,16 @@ const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
 const { getAdminDashboardFinance, getMonthlyFinance } = require('../utils/adminDashboardFinance');
+async function adminFinanceWithVoucherSource() {
+  let voucherSource = null;
+  try {
+    voucherSource = await Promise.race([
+      require('../services/voucherOmzetService').getVoucherSourceSummary({ includeStock: false }),
+      new Promise(resolve => setTimeout(() => resolve(null), 4000))
+    ]);
+  } catch (_) {}
+  return getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null);
+}
 const securityWatchdog = require('../services/securityWatchdogService');
 let apiLoginRateLimiter = (req, res, next) => next();
 try {
@@ -545,7 +555,7 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
     const onuOnline = acsStats && Number.isFinite(Number(acsStats.online)) ? Number(acsStats.online) : null;
     
     const finance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? getAdminDashboardFinance(db) : null;
+      ? await adminFinanceWithVoucherSource() : null;
 
     res.json({
       success: true,
@@ -618,7 +628,7 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
   try {
     const billing = billingSvc.getDashboardStats();
     const dashboardFinance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? getAdminDashboardFinance(db) : null;
+      ? await adminFinanceWithVoucherSource() : null;
     // techMonitoring gagal/unknown/0 mencurigakan -> fallback snapshot
     // NOC cache segar dengan label sumber+umur; belum terbaca = null,
     // bukan 0 palsu. Kegagalan monitoring tidak menggagalkan dashboard.

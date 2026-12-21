@@ -1,0 +1,307 @@
+'use strict';
+/**
+ * Satu sumber kebenaran voucher hotspot:
+ * - Profile/harga/durasi: metadata Mikhmon on-login MikroTik Voucher.
+ * - Stok: /ip/hotspot/user + /ip/hotspot/active MikroTik Voucher.
+ *   Belum terpakai hanya bila user aktif, uptime 0, dan comment masih
+ *   comment generate (vc-/up-/kosong). Comment tanggal kedaluwarsa
+ *   atau uptime > 0 = sudah terpakai. Disabled dipisah.
+ * - Omzet tercatat Billing: penjualan seller/agent (amount_sell) +
+ *   pesanan publik paid/fulfilled. Topup seller tidak dihitung lagi.
+ * - Omzet aktivasi Mikhmon: /system/script comment=mikhmon yang
+ *   dibuat on-login saat voucher pertama dipakai. Kode yang sudah
+ *   tercatat sebagai penjualan seller/publik tidak ditambah lagi,
+ *   supaya uang yang sama tidak dobel. Aktivasi batch/offline yang
+ *   belum tercatat Billing ditambah sebagai komponen terpisah.
+ * - Bila MikroTik/laporan tidak terbaca, angka aktivasi/stok null
+ *   (belum terbaca), bukan 0 palsu; total omzet ditandai sebagian.
+ */
+const { parseMikhmonOnLogin, formatVoucherValidity } = require('./mikhmonParser');
+const { isUsedEvidence, isDisabled } = require('./voucherBatchSync');
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const MONTH_ABBR = ['', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function dateKey(y, m, d) { return `${y}-${pad2(m)}-${pad2(d)}`; }
+function parseReportDate(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return dateKey(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = s.match(/^([a-z]{3})\/(\d{1,2})\/(\d{4})$/);
+  if (m && MONTHS[m[1]]) return dateKey(Number(m[3]), MONTHS[m[1]], Number(m[2]));
+  m = s.match(/^(\d{1,2})\/([a-z]{3})\/(\d{4})$/);
+  if (m && MONTHS[m[2]]) return dateKey(Number(m[3]), MONTHS[m[2]], Number(m[1]));
+  m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+  if (m) return dateKey(Number(m[3]), Number(m[2]), Number(m[1]));
+  return null;
+}
+function ownerForMonth(year, month) { return `${MONTH_ABBR[month]}${year}`; }
+function jakartaParts(now = new Date()) {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now).reduce((o, x) => (o[x.type] = x.value, o), {});
+  return { year: Number(p.year), month: Number(p.month), day: Number(p.day) };
+}
+function shiftDay(parts, delta) {
+  const d = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + delta));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+function parseMikhmonReportScript(row) {
+  if (!row || String(row.comment || '').trim().toLowerCase() !== 'mikhmon') return null;
+  const parts = String(row.name || '').split('-|-');
+  if (parts.length < 8) return null;
+  const date = parseReportDate(parts[0]);
+  if (!date) return null;
+  const amountRaw = String(parts[3] || '').replace(/[^\d]/g, '');
+  const amount = amountRaw ? Number(amountRaw) : 0;
+  return {
+    id: row.id || row['.id'] || null,
+    date,
+    time: String(parts[1] || '').trim(),
+    user: String(parts[2] || '').trim(),
+    amount: Number.isFinite(amount) ? amount : 0,
+    amountKnown: amount > 0,
+    address: String(parts[4] || '').trim(),
+    mac: String(parts[5] || '').trim(),
+    validity: String(parts[6] || '').trim(),
+    profile: String(parts[7] || '').trim(),
+    comment: parts.slice(8).join('-|-').trim(),
+    owner: String(row.owner || '').trim()
+  };
+}
+
+function profileEvidence(profiles) {
+  const map = new Map();
+  const conflicts = new Set();
+  for (const p of (Array.isArray(profiles) ? profiles : [])) {
+    const name = String((p && p.name) || '').trim();
+    if (!name) continue;
+    const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '');
+    const price = meta ? Math.floor(Number(meta.price) || 0) : 0;
+    const validity = meta ? String(meta.validity || '').trim() : '';
+    const prev = map.get(name);
+    if (prev && (prev.price !== price || prev.validity !== validity)) {
+      conflicts.add(name);
+      map.delete(name);
+      continue;
+    }
+    if (!conflicts.has(name)) {
+      map.set(name, {
+        profile_name: name,
+        price,
+        validity,
+        validity_label: validity ? formatVoucherValidity(validity) : null,
+        has_metadata: !!(price > 0 && validity)
+      });
+    }
+  }
+  return { profiles: map, conflicts };
+}
+
+function summarizeHotspotStock(users, active, profiles) {
+  if (!Array.isArray(users)) {
+    return {
+      available: false, total: null, availableStock: null, used: null,
+      onlineUsers: null, onlineSessions: null, disabled: null,
+      unknown: null, byProfile: [], source: 'MikroTik Voucher belum terbaca'
+    };
+  }
+  const evidence = profileEvidence(profiles).profiles;
+  const online = new Set((Array.isArray(active) ? active : [])
+    .map(r => String((r && (r.user || r.name)) || '').trim().toLowerCase()).filter(Boolean));
+  const by = new Map();
+  const ensure = (name) => {
+    if (!by.has(name)) {
+      const meta = evidence.get(name) || {};
+      by.set(name, {
+        profile_name: name,
+        price: meta.price || null,
+        validity: meta.validity || null,
+        validity_label: meta.validity_label || null,
+        total: 0, availableStock: 0, used: 0, onlineUsers: 0, disabled: 0, unknown: 0
+      });
+    }
+    return by.get(name);
+  };
+  for (const name of evidence.keys()) ensure(name);
+  let availableStock = 0, used = 0, disabled = 0, unknown = 0;
+  for (const u of users) {
+    const name = String((u && u.name) || '').trim();
+    if (!name) { unknown++; continue; }
+    const row = ensure(String(u.profile || '').trim() || 'Profile tidak tercatat');
+    row.total++;
+    if (online.has(name.toLowerCase())) row.onlineUsers++;
+    if (isDisabled(u)) { disabled++; row.disabled++; }
+    else if (isUsedEvidence(u) || online.has(name.toLowerCase())) { used++; row.used++; }
+    else { availableStock++; row.availableStock++; }
+  }
+  return {
+    available: true,
+    total: users.length,
+    availableStock,
+    used,
+    onlineUsers: Array.isArray(active) ? online.size : null,
+    onlineSessions: Array.isArray(active) ? active.length : null,
+    disabled,
+    unknown,
+    byProfile: [...by.values()].sort((a, b) => (a.price || 0) - (b.price || 0)
+      || a.profile_name.localeCompare(b.profile_name)),
+    source: 'MikroTik Voucher: hotspot user + sesi aktif'
+  };
+}
+
+function safeAll(db, sql, params) {
+  try { return db.prepare(sql).all(...(params || [])) || []; } catch (_) { return []; }
+}
+function safeGet(db, sql, params) {
+  try { return db.prepare(sql).get(...(params || [])) || {}; } catch (_) { return {}; }
+}
+
+/** Penjualan yang benar-benar tercatat Billing, per hari/kemarin/bulan. */
+function recordedVoucherSales(db, routerId) {
+  const rid = Number(routerId) > 0 ? Number(routerId) : null;
+  const agent = safeGet(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','-1 day','localtime') THEN amount_sell ELSE 0 END),0) AS yesterday_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','-1 day','localtime') THEN 1 ELSE 0 END),0) AS yesterday_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN amount_sell ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
+    FROM agent_transactions
+    WHERE type='voucher_sale' AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+  const pub = safeGet(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN price ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','-1 day','localtime') THEN price ELSE 0 END),0) AS yesterday_amount,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','-1 day','localtime') THEN 1 ELSE 0 END),0) AS yesterday_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN price ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
+    FROM public_voucher_orders
+    WHERE status IN ('paid','fulfilled') AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+  const bucket = (key) => ({
+    amount: Number(agent[`${key}_amount`] || 0) + Number(pub[`${key}_amount`] || 0),
+    count: Number(agent[`${key}_count`] || 0) + Number(pub[`${key}_count`] || 0),
+    seller: { amount: Number(agent[`${key}_amount`] || 0), count: Number(agent[`${key}_count`] || 0) },
+    public: { amount: Number(pub[`${key}_amount`] || 0), count: Number(pub[`${key}_count`] || 0) }
+  });
+  return { today: bucket('today'), yesterday: bucket('yesterday'), month: bucket('month') };
+}
+
+function recordedVoucherCodes(db, routerId) {
+  const rid = Number(routerId) > 0 ? Number(routerId) : null;
+  const codes = new Set();
+  for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
+      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> ''
+        AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
+    codes.add(String(r.code).trim().toLowerCase());
+  }
+  for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
+      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> ''
+        AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
+    codes.add(String(r.code).trim().toLowerCase());
+  }
+  return codes;
+}
+
+/**
+ * Gabung omzet tercatat + aktivasi Mikhmon belum tercatat.
+ * reports: [{routerId, ok, rows, error}] baris /system/script mentah.
+ */
+function mergeVoucherOmzet(db, reports, opts = {}) {
+  const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
+  const recorded = recordedVoucherSales(db, routerId);
+  const codes = recordedVoucherCodes(db, routerId);
+  const nowParts = jakartaParts(opts.now || new Date());
+  const today = dateKey(nowParts.year, nowParts.month, nowParts.day);
+  const y = shiftDay(nowParts, -1);
+  const yesterday = dateKey(y.year, y.month, y.day);
+  const monthPrefix = `${nowParts.year}-${pad2(nowParts.month)}`;
+  const activation = {
+    today: { amount: 0, count: 0, unknownAmount: 0 },
+    yesterday: { amount: 0, count: 0, unknownAmount: 0 },
+    month: { amount: 0, count: 0, unknownAmount: 0 }
+  };
+  const list = Array.isArray(reports) ? reports : [];
+  const okReports = list.filter(r => r && r.ok);
+  const seen = new Set();
+  let parsed = 0, duplicatesRecorded = 0, duplicatesReport = 0;
+  for (const report of okReports) {
+    for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
+      const item = parseMikhmonReportScript(row);
+      if (!item || !item.user) continue;
+      const key = `${report.routerId || ''}|${item.date}|${item.time}|${item.user.toLowerCase()}`;
+      if (seen.has(key)) { duplicatesReport++; continue; }
+      seen.add(key);
+      parsed++;
+      if (codes.has(item.user.toLowerCase())) { duplicatesRecorded++; continue; }
+      const add = (bucket) => {
+        bucket.count++;
+        if (item.amountKnown) bucket.amount += item.amount;
+        else bucket.unknownAmount++;
+      };
+      if (item.date === today) add(activation.today);
+      if (item.date === yesterday) add(activation.yesterday);
+      if (item.date.startsWith(monthPrefix)) add(activation.month);
+    }
+  }
+  const reportAvailable = list.length > 0 && okReports.length === list.length;
+  const partial = !reportAvailable
+    || activation.today.unknownAmount > 0
+    || activation.month.unknownAmount > 0;
+  const totalBucket = (key) => ({
+    amount: recorded[key].amount + activation[key].amount,
+    count: recorded[key].count + activation[key].count,
+    recorded: recorded[key],
+    activationUnrecorded: activation[key]
+  });
+  return {
+    available: true,
+    partial,
+    reportAvailable,
+    reportRouters: list.map(r => ({
+      routerId: r.routerId ?? null, ok: !!r.ok,
+      rows: Array.isArray(r.rows) ? r.rows.length : null,
+      error: r.ok ? null : String(r.error || 'Laporan Mikhmon belum terbaca')
+    })),
+    parsedActivations: parsed,
+    duplicatesRecorded,
+    duplicatesReport,
+    today: totalBucket('today'),
+    yesterday: totalBucket('yesterday'),
+    month: totalBucket('month'),
+    source: reportAvailable
+      ? 'Penjualan seller/publik tercatat + aktivasi Mikhmon belum tercatat'
+      : 'Penjualan seller/publik tercatat; aktivasi Mikhmon belum terbaca'
+  };
+}
+
+const STATUS_LABELS = {
+  ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
+  partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
+  used: 'Terpakai', missing: 'Tidak ditemukan di MikroTik',
+  disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif',
+  paid: 'Dibayar', fulfilled: 'Voucher terbuat', cancelled: 'Dibatalkan',
+  canceled: 'Dibatalkan', expired: 'Kedaluwarsa'
+};
+function voucherStatusLabel(status) {
+  const key = String(status || '').trim().toLowerCase();
+  return STATUS_LABELS[key] || 'Status tidak dikenal';
+}
+
+module.exports = {
+  parseReportDate,
+  parseMikhmonReportScript,
+  profileEvidence,
+  summarizeHotspotStock,
+  recordedVoucherSales,
+  recordedVoucherCodes,
+  mergeVoucherOmzet,
+  voucherStatusLabel,
+  ownerForMonth,
+  jakartaParts,
+  shiftDay
+};

@@ -63,6 +63,8 @@ const hotspotUsersCache = new Map(); // key -> { ts, data }
 const hotspotUsersPending = new Map(); // key -> Promise
 const hotspotSummaryCache = new Map();
 const hotspotSummaryPending = new Map();
+const mikhmonReportCache = new Map();
+const mikhmonReportPending = new Map();
 const HOTSPOT_USERS_CACHE_MS = 10000;
 function invalidateHotspotUsersCache(routerId) {
   hotspotUsersCache.delete(cacheKey(routerId, 'hotspotUsers'));
@@ -1339,6 +1341,59 @@ async function getHotspotSummary(routerId = null) {
   return pending;
 }
 
+/**
+ * Laporan aktivasi Mikhmon: on-login profile membuat /system/script
+ * comment=mikhmon, owner=bulan+tahun (mis. dec2026), nama berisi
+ * tanggal/jam/user/harga/profile. Hanya baca metadata laporan;
+ * isi source script dan data voucher aktif tidak disentuh.
+ */
+async function getMikhmonReportScripts(routerId = null, owners = []) {
+  const ownerList = [...new Set((Array.isArray(owners) ? owners : [])
+    .map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+  const ck = cacheKey(routerId, `mikhmonReport:${ownerList.join(',') || 'all'}`);
+  const hit = mikhmonReportCache.get(ck);
+  if (hit && Date.now() - hit.ts < 30000) return hit.data;
+  if (mikhmonReportPending.has(ck)) return mikhmonReportPending.get(ck);
+  const failed = cachedFailure(ck);
+  if (failed) throw new Error(failed.message);
+  const pending = (async () => {
+    let conn = null;
+    try {
+      conn = await getConnection(routerId);
+      const rows = [];
+      const targets = ownerList.length ? ownerList : [null];
+      for (const owner of targets) {
+        const query = ['/system/script/print',
+          '=.proplist=.id,name,owner,comment,source', '?comment=mikhmon'];
+        if (owner) query.push(`?owner=${owner}`);
+        const found = await withTimeout(conn.api.send(query), 20000,
+          'getMikhmonReportScripts');
+        for (const row of (Array.isArray(found) ? found : [])) {
+          rows.push({
+            id: row['.id'] || row.id || null,
+            name: row.name || '',
+            owner: row.owner || '',
+            comment: row.comment || '',
+            source: row.source || ''
+          });
+        }
+      }
+      failureCache.delete(ck);
+      mikhmonReportCache.set(ck, { ts: Date.now(), data: rows });
+      return rows;
+    } catch (e) {
+      rememberFailure(ck, e);
+      logThrottled(ck, 'warn', `Error getting Mikhmon report scripts: ${e.message}`);
+      throw e;
+    } finally {
+      mikhmonReportPending.delete(ck);
+      if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+    }
+  })();
+  mikhmonReportPending.set(ck, pending);
+  return pending;
+}
+
 async function addHotspotUser(data, routerId = null) {
   let conn = null;
   try {
@@ -2195,6 +2250,7 @@ module.exports = {
   deletePppoeSecret,
   getHotspotUsers,
   getHotspotSummary,
+  getMikhmonReportScripts,
   addHotspotUser,
   updateHotspotUser,
   deleteHotspotUser,

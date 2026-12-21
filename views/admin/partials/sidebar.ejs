@@ -200,7 +200,7 @@
           <div class="sb-router-label">
             <i class="bi bi-router"></i> Router Filter
           </div>
-          <select class="form-select form-select-sm sb-router-select" aria-label="Router Filter" onchange="window.location.href='/admin/set-active-router?router_id=' + this.value">
+          <select class="form-select form-select-sm sb-router-select" aria-label="Router Filter" onchange="window.location.href='<%= (typeof sidebarRouterPage !== 'undefined' && sidebarRouterPage) ? sidebarRouterPage + '?router_id=' : '/admin/set-active-router?router_id=' %>' + encodeURIComponent(this.value)">
             <% const _sidebarRouterId = (typeof sidebarSelectedRouterId !== 'undefined') ? sidebarSelectedRouterId : selectedRouterId; %>
             <option value="all" <%= (!_sidebarRouterId) ? 'selected' : '' %>>🌐 Semua Router (<%= allActiveRouters.length %>)</option>
             <% allActiveRouters.forEach(r => { %>

@@ -92,7 +92,7 @@ eq(roles.chooseUplink([
 'ether1', 'uplink manual aktif tetap menang');
 
 const api = read('routes/customerAPI.js');
-ok(api.includes('getAdminDashboardFinance(db)'), 'API memakai omzet terpisah');
+ok(api.includes('adminFinanceWithVoucherSource()'), 'API memakai omzet terpisah');
 ok(api.includes("req.admin?.role === 'admin'"), 'nominal hanya Admin utama');
 ok(api.includes("position: 'Teknisi'"), 'teknisi ada jabatan');
 ok(api.includes('statusLabel'), 'status teknisi/backup manusia');
@@ -264,7 +264,7 @@ ok(api.includes('unpaidCustomers: Number(dashboardFinance.unpaid.due.customers)'
 ok(!api.includes('unpaidCustomers: Number(unpaid.customers'), 'unpaidCustomers bukan semua periode');
 const webDash = read('views/admin/dashboard.ejs');
 ok(webDash.includes('Tagihan bulan ini lunas (periode') && webDash.includes('Diterima bulan ini (tanggal bayar/penjualan') && webDash.includes('Diterima hari ini'), 'web label period/received sama APK');
-ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db)'), 'web dashboard finance sama API');
+ok(read('routes/adminPortal.js').includes('adminFinanceWithVoucherSource()'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');
 ok(tech.includes('pppoeActive: null, hotspotActive: null'), 'query gagal sesi null bukan 0');

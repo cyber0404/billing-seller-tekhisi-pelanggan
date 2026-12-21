@@ -25,6 +25,29 @@
     .pill { display:inline-flex; align-items:center; gap:6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
     .pill b { color: var(--text); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
+    .voucher-stats { grid-template-columns: repeat(4, minmax(0,1fr)); margin-bottom: 14px; }
+    .source-card { margin-bottom: 20px; }
+    .source-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+    .source-box { border:1px solid var(--border); border-radius:12px; padding:12px; min-width:0; }
+    .source-box .label { font-size:12px; color:var(--muted); font-weight:700; }
+    .source-box .value { font-size:20px; font-weight:800; margin-top:4px; overflow-wrap:anywhere; }
+    .source-box .sub { font-size:12px; color:var(--muted); margin-top:3px; }
+    .batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .batch-tools input { min-width:220px; }
+    .pagination { display:flex; gap:8px; align-items:center; justify-content:flex-end; padding:10px 4px; flex-wrap:wrap; }
+    .sync-btn[disabled] { opacity:.75; cursor:wait; }
+    @media (max-width: 900px) {
+      .voucher-stats, .source-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .mtabs { overflow-x:auto; flex-wrap:nowrap; }
+      .mtab { white-space:nowrap; }
+      .kv .fg, .kv .fg.w120, .kv .fg.w160 { flex:1 1 160px; min-width:0; }
+      .router-selector span { display:none; }
+    }
+    @media (max-width: 560px) {
+      .voucher-stats, .source-grid { grid-template-columns:1fr; }
+      .batch-tools, .batch-tools input, .batch-tools select { width:100%; }
+      .pagination { justify-content:space-between; }
+    }
   </style>
 </head>
 <body>
@@ -61,11 +84,27 @@
       <a href="/admin/routers" class="mtab <%= mTab==='routers' ? 'active' : '' %>"><i class="bi bi-hdd-network"></i> Router</a>
     </div>
 
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
-      <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.batches', 'Batch') %></div><div class="sc-val" id="stat-batches">0</div></div>
-      <div class="sc s"><i class="bi bi-ticket sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.vouchers', 'Voucher') %></div><div class="sc-val" id="stat-vouchers">0</div></div>
-      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.used', 'Terpakai') %></div><div class="sc-val" id="stat-used">0</div></div>
-      <div class="sc d"><i class="bi bi-circle sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.unused', 'Belum') %></div><div class="sc-val" id="stat-unused">0</div></div>
+    <div class="stat-grid voucher-stats">
+      <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label">Batch sesuai filter</div><div class="sc-val" id="stat-batches">—</div></div>
+      <div class="sc s"><i class="bi bi-ticket sc-icon"></i><div class="sc-label">Voucher batch tercatat</div><div class="sc-val" id="stat-vouchers">—</div></div>
+      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label">Batch terpakai</div><div class="sc-val" id="stat-used">—</div></div>
+      <div class="sc d"><i class="bi bi-shield-check sc-icon"></i><div class="sc-label">Stok batch siap terverifikasi</div><div class="sc-val" id="stat-unused">—</div></div>
+    </div>
+
+    <div class="card source-card">
+      <div class="card-hd">
+        <h6><i class="bi bi-hdd-network"></i> Stok &amp; Omzet MikroTik Voucher</h6>
+        <button class="btn btn-p btn-sm" id="btnSyncSource" onclick="reloadBatches(true)"><i class="bi bi-arrow-repeat"></i> Sinkron Sekarang</button>
+      </div>
+      <div class="card-bd">
+        <div class="source-grid">
+          <div class="source-box"><div class="label">Stok tersedia di MikroTik</div><div class="value" id="source-stock">Memuat…</div><div class="sub" id="source-stock-sub">Hotspot user belum terpakai</div></div>
+          <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="source-used">Memuat…</div><div class="sub" id="source-used-sub">User hotspot MikroTik</div></div>
+          <div class="source-box"><div class="label">Omzet voucher hari ini</div><div class="value" id="source-omzet-today">Memuat…</div><div class="sub" id="source-omzet-today-sub">Seller/publik + aktivasi Mikhmon</div></div>
+          <div class="source-box"><div class="label">Omzet voucher bulan ini</div><div class="value" id="source-omzet-month">Memuat…</div><div class="sub" id="source-omzet-month-sub">Seller/publik + aktivasi Mikhmon</div></div>
+        </div>
+        <div class="hint" id="sourceHint" style="margin-top:10px" aria-live="polite">Membaca hotspot user, sesi aktif, dan laporan aktivasi Mikhmon…</div>
+      </div>
     </div>
 
     <div class="card" style="margin-bottom:20px">
@@ -118,7 +157,7 @@
           </div>
         </div>
         <div class="hint" style="margin-top:10px" id="modeHint">
-          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profile. Harga bisa diisi manual (kalau kosong akan pakai dari profile).') %>
+          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profile. Harga mengikuti profile MikroTik setiap ganti profile. Prefix, karakter, dan panjang kode mengikuti Paket Voucher.') %>
         </div>
       </div>
     </div>
@@ -138,7 +177,15 @@
             </select>
           </div>
           <button class="btn btn-g btn-sm" onclick="openModal('voucherTemplateModal')"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Template Print') %></button>
-          <button class="btn btn-g btn-sm" onclick="reloadBatches()"><i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %></button>
+          <div class="batch-tools">
+            <input class="fc" id="batchSearch" type="search" placeholder="Cari ID, profil, pembuat, router…" oninput="onBatchSearch()">
+            <select class="fc" id="batchPageSize" onchange="onBatchPageSize()" aria-label="Jumlah batch per halaman">
+              <option value="10">10 / halaman</option>
+              <option value="20" selected>20 / halaman</option>
+              <option value="50">50 / halaman</option>
+            </select>
+            <button class="btn btn-g btn-sm" onclick="reloadBatches()"><i class="bi bi-arrow-clockwise"></i> Muat Ulang</button>
+          </div>
         </div>
       </div>
       <div id="batchFilterHint" class="hint" style="padding:8px 4px" aria-live="polite"></div>
@@ -160,6 +207,11 @@
             <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="pagination">
+        <span class="hint" id="batchPageInfo">Memuat…</span>
+        <button class="btn btn-g btn-sm" id="batchPrev" onclick="changeBatchPage(-1)">Sebelumnya</button>
+        <button class="btn btn-g btn-sm" id="batchNext" onclick="changeBatchPage(1)">Berikutnya</button>
       </div>
     </div>
   </div>
@@ -379,6 +431,33 @@
   }
 
   let profilesCache = [];
+  let batchPage = 1;
+  let batchTotalPages = 1;
+  let batchSearchTimer = null;
+  const STATUS_LABELS = {
+    ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
+    partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
+    used: 'Terpakai', missing: 'Tidak ditemukan di MikroTik',
+    disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif'
+  };
+  function statusLabel(status, fallback) {
+    return fallback || STATUS_LABELS[String(status || '').toLowerCase()] || 'Status tidak dikenal';
+  }
+  function fmtNum(v) {
+    return v === null || v === undefined ? 'Belum terbaca' : Number(v).toLocaleString('id-ID');
+  }
+  function fmtRp(v) {
+    return v === null || v === undefined ? 'Belum terbaca' : 'Rp ' + Number(v).toLocaleString('id-ID');
+  }
+  function onBatchSearch() {
+    clearTimeout(batchSearchTimer);
+    batchSearchTimer = setTimeout(() => { batchPage = 1; reloadBatches(); }, 350);
+  }
+  function onBatchPageSize() { batchPage = 1; reloadBatches(); }
+  function changeBatchPage(delta) {
+    batchPage = Math.max(1, Math.min(batchTotalPages, batchPage + delta));
+    reloadBatches();
+  }
 
   async function loadProfiles() {
     const routerId = getRouterId();
@@ -419,12 +498,31 @@
     const name = document.getElementById('profileName')?.value;
     const raw = profilesCache.find(p => p.name === name);
     const meta = raw ? parseMikhmonOnLogin(raw.onLogin || raw['on-login']) : null;
-    if (!meta) return document.getElementById('profileHint').innerText = '';
-    document.getElementById('profileHint').innerText = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
-    const priceEl = document.getElementById('price');
-    if (priceEl && (priceEl.value === '' || Number(priceEl.value) === 0)) {
-      priceEl.value = Number(meta.price || 0) ? String(Number(meta.price || 0)) : '';
+    const hint = document.getElementById('profileHint');
+    if (!meta) {
+      hint.innerText = name ? 'Profile belum memiliki harga/durasi Mikhmon.' : '';
+      document.getElementById('price').value = '';
+      return;
     }
+    const pkg = raw.package_config || null;
+    // Harga SELALU mengikuti profile yang dipilih. Dulu hanya diisi
+    // bila kosong, sehingga harga profile pertama stuck.
+    document.getElementById('price').value = String(Number(meta.price || 0));
+    if (pkg) {
+      document.getElementById('prefix').value = pkg.prefix || '';
+      document.getElementById('charset').value = pkg.charset || 'mixed';
+      document.getElementById('codeLength').value = Number(pkg.code_length || 6);
+    }
+    let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
+    if (pkg) {
+      text += ` • Kode: ${pkg.prefix ? 'prefix ' + pkg.prefix + ', ' : ''}${pkg.charset}, panjang ${pkg.code_length}`;
+      if (pkg.price_conflict || pkg.validity_conflict) {
+        text += ` • Konflik paket: Rp ${Number(pkg.price||0).toLocaleString('id-ID')} / ${pkg.validity}; harga/durasi tidak diubah otomatis`;
+      }
+    } else {
+      text += ' • Konfigurasi paket belum ada; prefix/karakter/panjang memakai isian form';
+    }
+    hint.innerText = text;
   }
 
   function onModeChanged() {
@@ -472,70 +570,118 @@
     }
   }
 
-  async function reloadBatches() {
+  function updateVoucherSource(source) {
+    const stock = source && source.stock;
+    const omzet = source && source.omzet;
+    document.getElementById('source-stock').innerText =
+      stock && stock.available ? fmtNum(stock.availableStock) : 'Belum terbaca';
+    document.getElementById('source-stock-sub').innerText = stock && stock.available
+      ? `dari ${fmtNum(stock.total)} user hotspot • nonaktif ${fmtNum(stock.disabled)}`
+      : 'MikroTik Voucher belum terbaca';
+    document.getElementById('source-used').innerText = stock && stock.available
+      ? `${fmtNum(stock.used)} / ${fmtNum(stock.onlineUsers)}` : 'Belum terbaca';
+    document.getElementById('source-used-sub').innerText = stock && stock.available
+      ? `terpakai / user online • ${fmtNum(stock.onlineSessions)} sesi`
+      : 'Sesi hotspot belum terbaca';
+    const fillOmzet = (id, subId, bucket) => {
+      document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
+      document.getElementById(subId).innerText = bucket
+        ? `${fmtNum(bucket.count)} transaksi • tercatat ${fmtRp(bucket.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(bucket.activationUnrecorded?.amount)}`
+        : 'Omzet belum terbaca';
+    };
+    fillOmzet('source-omzet-today', 'source-omzet-today-sub', omzet && omzet.today);
+    fillOmzet('source-omzet-month', 'source-omzet-month-sub', omzet && omzet.month);
+    document.getElementById('sourceHint').innerText = omzet
+      ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Angka masih sebagian sampai laporan Mikhmon terbaca.' : ''}`
+      : 'Sumber stok/omzet MikroTik belum terbaca; angka batch di bawah hanya data tercatat Billing.';
+  }
+
+  async function reloadBatches(forceSync) {
     const routerId = getRouterId();
-    const url = `/admin/api/vouchers/batches?routerId=${routerId}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    const batches = Array.isArray(data) ? data : (Array.isArray(data.rows) ? data.rows : []);
-    const list = document.getElementById('batches-list');
-    const hint = document.getElementById('batchFilterHint');
-    const batchesFiltered = Number(data.batchesFiltered ?? batches.length);
-    const vouchersFiltered = Number(data.vouchersFiltered ?? batches.reduce((a, b) => a + Number(b.vouchers_count || 0), 0));
-    const usedFiltered = Number(data.usedFiltered ?? batches.reduce((a, b) => a + Number(b.used_count || 0), 0));
-    if (hint) {
-      const batchesAll = Number(data.batchesAll ?? batchesFiltered);
-      const vouchersAll = Number(data.vouchersAll ?? vouchersFiltered);
-      const scope = routerId === 'all' ? 'dari semua router' : 'untuk router terpilih (termasuk batch lama tanpa router tercatat)';
-      if (batchesAll > 0) {
-        let txt = 'Menampilkan ' + batches.length + ' dari ' + batchesFiltered + ' batch • ' +
-          vouchersFiltered + ' voucher ' + scope + '.';
-        if (routerId !== 'all' && batchesAll > batchesFiltered) {
-          txt += ' Keseluruhan ' + batchesAll + ' batch (' + vouchersAll + ' voucher).';
+    const q = String(document.getElementById('batchSearch')?.value || '').trim();
+    const pageSize = Number(document.getElementById('batchPageSize')?.value || 20);
+    const params = new URLSearchParams({
+      routerId, q, page: String(batchPage), pageSize: String(pageSize)
+    });
+    if (forceSync) params.set('sync', '1');
+    const syncBtn = document.getElementById('btnSyncSource');
+    if (forceSync && syncBtn) {
+      syncBtn.disabled = true;
+      syncBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Menyinkronkan…';
+    }
+    try {
+      const res = await fetch(`/admin/api/vouchers/batches?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal memuat batch voucher');
+      const batches = Array.isArray(data.rows) ? data.rows : [];
+      batchPage = Number(data.page || 1);
+      batchTotalPages = Number(data.totalPages || 1);
+      const list = document.getElementById('batches-list');
+      const hint = document.getElementById('batchFilterHint');
+      const batchesFiltered = Number(data.batchesFiltered || 0);
+      const vouchersFiltered = Number(data.vouchersFiltered || 0);
+      const usedFiltered = Number(data.usedFiltered || 0);
+      const readyFiltered = Number(data.readyFiltered || 0);
+      updateVoucherSource(data.voucherSource);
+      if (hint) {
+        const scope = routerId === 'all' ? 'semua router' : 'router terpilih saja';
+        let txt = `Menampilkan ${batches.length} dari ${batchesFiltered} batch • ${vouchersFiltered} voucher (${scope}).`;
+        txt += ` Stok batch siap terverifikasi ${readyFiltered}; belum terverifikasi ${Number(data.unverifiedFiltered || 0)}.`;
+        if (Number(data.batchesLegacy || 0) > 0) {
+          txt += ` Batch lama tanpa router: ${data.batchesLegacy} batch / ${data.vouchersLegacy} voucher, tidak dihitung ke router mana pun.`;
         }
-        if (data.truncated) txt += ' Daftar dibatasi 200 batch terbaru; kartu statistik tetap menghitung semua batch sesuai filter.';
-        hint.innerHTML = esc(txt) + (routerId !== 'all' && batchesAll > batchesFiltered
+        hint.innerHTML = esc(txt) + (routerId !== 'all' && Number(data.batchesLegacy || 0) > 0
           ? ' <a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>' : '');
+      }
+      document.getElementById('batchPageInfo').innerText =
+        `Halaman ${batchPage} dari ${batchTotalPages}`;
+      document.getElementById('batchPrev').disabled = batchPage <= 1;
+      document.getElementById('batchNext').disabled = batchPage >= batchTotalPages;
+      if (!batches.length) {
+        list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' +
+          (q ? 'Tidak ada batch yang cocok dengan pencarian.' : I18N.noBatches) + '</td></tr>';
       } else {
-        hint.textContent = '';
+        list.innerHTML = batches.map(b => {
+          const status = String(b.status || '');
+          const stClass = status === 'ready' ? 's' : (status === 'failed' ? 'd' : 'w');
+          const created = b.created_at ? new Date(b.created_at).toLocaleString('id-ID') : '-';
+          const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
+          const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
+          const routerName = b.router_name || 'Router tidak tercatat';
+          const selectedStyle = String(document.getElementById('print_style')?.value || 'cards');
+          const printHref = selectedStyle === 'cards'
+            ? `/admin/vouchers/batches/${b.id}/print`
+            : `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
+          return `
+            <tr>
+              <td class="mono">#${esc(b.id)}</td>
+              <td>${esc(routerName)}${b.legacy ? '<div class="hint">Belum terverifikasi routernya</div>' : ''}</td>
+              <td>${esc(b.profile_name || '-')}<div class="hint">${esc(b.validity_label || b.validity || '')} • Rp ${Number(b.price||0).toLocaleString('id-ID')}</div></td>
+              <td>${qty}<div class="hint">Siap ${Number(b.ready_count || 0)}</div></td>
+              <td>${used}</td>
+              <td><span class="badge ${stClass}">${esc(statusLabel(status, b.status_label))}</span></td>
+              <td>${esc(created)}</td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap">
+                <button class="btn btn-g btn-sm" onclick="openDetail(${Number(b.id) || 0})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
+                <button class="btn btn-p btn-sm sync-btn" onclick="syncBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-repeat"></i> Sinkron</button>
+                <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
+                <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
+                <button class="btn btn-g btn-sm" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+      updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered, readyFiltered });
+    } catch (e) {
+      document.getElementById('batches-list').innerHTML =
+        '<tr><td colspan="8" class="text-center text-muted">Gagal memuat: ' + esc(e.message) + '</td></tr>';
+      updateVoucherSource(null);
+    } finally {
+      if (syncBtn) {
+        syncBtn.disabled = false;
+        syncBtn.innerHTML = '<i class="bi bi-arrow-repeat"></i> Sinkron Sekarang';
       }
     }
-    if (!Array.isArray(batches) || batches.length === 0) {
-      list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' + I18N.noBatches + '</td></tr>';
-      updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered });
-      return;
-    }
-    list.innerHTML = batches.map(b => {
-      const status = String(b.status || '-');
-      const stClass = status === 'ready' ? 's' : (status === 'failed' ? 'd' : (status === 'partial' ? 'w' : 'w'));
-      const created = b.created_at ? new Date(b.created_at).toLocaleString('id-ID') : '-';
-      const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
-      const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
-      const routerName = b.router_name || 'Router tidak tercatat';
-      const selectedStyle = String(document.getElementById('print_style')?.value || 'cards');
-      const printHref = selectedStyle === 'cards'
-        ? `/admin/vouchers/batches/${b.id}/print`
-        : `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
-      return `
-        <tr>
-          <td class="mono">#${esc(b.id)}</td>
-          <td>${esc(routerName)}</td>
-          <td>${esc(b.profile_name || '-')}</td>
-          <td>${qty}</td>
-          <td>${used}</td>
-          <td><span class="badge ${stClass}">${esc(status)}</span></td>
-          <td>${esc(created)}</td>
-          <td style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn btn-g btn-sm" onclick="openDetail(${Number(b.id) || 0})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
-            <button class="btn btn-g btn-sm" onclick="syncBatch(${Number(b.id) || 0})"><i class="bi bi-arrow-repeat"></i> ${I18N.actionSync}</button>
-            <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
-            <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
-            <button class="btn btn-g btn-sm" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
-          </td>
-        </tr>
-      `;
-    }).join('');
-    updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered });
   }
 
   async function saveVoucherTemplate() {
@@ -567,12 +713,13 @@
   }
 
   function updateStats(batches, totals) {
-    // Kartu statistik = total sesuai filter dari server, bukan hanya
-    // baris yang tampil (daftar dibatasi 200 batch terbaru).
+    // Kartu statistik = total sesuai filter dari server. Stok siap
+    // hanya voucher terverifikasi; legacy/missing/failed/pending
+    // tidak dianggap stok tersedia.
     const totalBatches = Number(totals?.batchesFiltered ?? batches.length);
     const totalV = Number(totals?.vouchersFiltered ?? batches.reduce((a, b) => a + (Number(b.vouchers_count || 0)), 0));
     const used = Number(totals?.usedFiltered ?? batches.reduce((a, b) => a + (Number(b.used_count || 0)), 0));
-    const unused = Math.max(0, totalV - used);
+    const unused = Number(totals?.readyFiltered ?? 0);
     document.getElementById('stat-batches').innerText = totalBatches;
     document.getElementById('stat-vouchers').innerText = totalV;
     document.getElementById('stat-used').innerText = used;
@@ -593,6 +740,9 @@
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${esc(data.batch.validity_label || data.batch.validity || '-')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-cash-coin"></i> <b>Rp ${Number(data.batch.price||0).toLocaleString('id-ID')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-collection"></i> <b>${data.batch.qty_created || 0}/${data.batch.qty_total || 0}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill">Status <b>${esc(statusLabel(data.batch.status, data.batch.status_label))}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill">Siap terverifikasi <b>${Number(data.batch.ready_count || 0)}</b></span>`);
+    if (data.batch.legacy) meta.insertAdjacentHTML('beforeend', '<span class="pill">Batch lama: router belum tercatat, stok belum terverifikasi</span>');
 
     if (data.truncated) {
       meta.insertAdjacentHTML('beforeend', `<span class="pill">Menampilkan ${Array.isArray(data.vouchers) ? data.vouchers.length : 0} dari ${Number(data.vouchersTotal || 0)} voucher (dibatasi)</span>`);
@@ -614,7 +764,7 @@
         <tr>
           <td class="mono">${esc(v.code)}</td>
           <td class="mono">${esc(v.password)}</td>
-          <td><span class="badge ${stClass}">${esc(st)}</span></td>
+          <td><span class="badge ${stClass}">${esc(statusLabel(st, v.status_label))}</span></td>
           <td>${esc(usedAt)}</td>
           <td><div class="hint">${esc(seenAt)}</div><div class="hint">${esc(seen)}</div></td>
         </tr>
@@ -623,21 +773,25 @@
     openModal('batchDetailModal');
   }
 
-  async function syncBatch(id) {
+  async function syncBatch(id, btn) {
     const routerId = getRouterId();
     const url = routerId ? `/admin/api/vouchers/batches/${id}/sync?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}/sync`;
+    const oldHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Menyinkronkan…'; }
     try {
       const res = await fetch(url, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || I18N.syncFailed);
       await reloadBatches();
-      let msg = `${I18N.syncDonePrefix} ${data.usedNew || 0}, ${I18N.syncDoneMiddle} ${data.missing || 0}`;
+      let msg = `Sinkron selesai. Terpakai baru: ${data.usedNew || 0}, tidak ditemukan di MikroTik: ${data.missing || 0}`;
       if (data.profileMismatch) msg += `, profile beda/suspended dibiarkan ${data.profileMismatch}`;
       if (data.disabled) msg += `, disabled dibiarkan ${data.disabled}`;
       if (data.duplicates) msg += `, kode ganda dilewati ${data.duplicates}`;
       alert(msg);
     } catch (e) {
       alert(e.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
     }
   }
 

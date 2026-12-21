@@ -2105,6 +2105,13 @@ async function fetchNocData(effectiveRouterId) {
           ? (voucherBundle.results.hotspotServers.data || []) : []
       })
     : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
+  let voucherSource = null;
+  try {
+    voucherSource = await Promise.race([
+      require('./voucherOmzetService').getVoucherSourceSummary({ routerId: voucherId }),
+      new Promise(resolve => setTimeout(() => resolve(null), 4000))
+    ]);
+  } catch (_) {}
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
@@ -2163,6 +2170,7 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: pppoeClients,
       hotspot: hotspotClients,
       voucher: hotspotClients,
+      voucherSource,
       billing: customerStats,
       apVoucher,
       categories: {
@@ -2170,6 +2178,8 @@ async function fetchNocData(effectiveRouterId) {
         apVoucher: apVoucherService.publicSummary(apVoucher),
         voucherUsersOnline: hotspotClients.activeUsers,
         voucherSessionsOnline: hotspotClients.activeSessions,
+        voucherStock: voucherSource ? voucherSource.stock : null,
+        voucherOmzet: voucherSource ? voucherSource.omzet : null,
         pppoeSecrets: {
           total: pppoeClients.total, online: pppoeClients.active,
           offline: pppoeClients.offline, disabled: pppoeClients.disabled,
@@ -2445,6 +2455,14 @@ function toPublicNocData(payload) {
         billingCustomers: { active: billing.active ?? null, available: billing.available !== false },
         apVoucher: apVoucherService.publicSummary(clients.apVoucher),
         voucherUsersOnline: clients.hotspot ? clients.hotspot.activeUsers : null,
+        voucherStock: clients.voucherSource && clients.voucherSource.stock ? {
+          available: !!clients.voucherSource.stock.available,
+          total: clients.voucherSource.stock.total ?? null,
+          availableStock: clients.voucherSource.stock.availableStock ?? null,
+          used: clients.voucherSource.stock.used ?? null,
+          onlineUsers: clients.voucherSource.stock.onlineUsers ?? null,
+          disabled: clients.voucherSource.stock.disabled ?? null
+        } : null,
         pppoeSecrets: clients.pppoe ? {
           total: clients.pppoe.total, online: clients.pppoe.active, offline: clients.pppoe.offline
         } : null

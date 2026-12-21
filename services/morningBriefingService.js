@@ -70,21 +70,32 @@ class MorningBriefingService {
       logger.warn(`[MorningBriefing] Gagal query invoice: ${err.message}`);
     }
 
-    // 2. PENJUALAN VOUCHER HOTSPOT
+    // 2. PENJUALAN VOUCHER HOTSPOT — sumber yang sama dengan web/APK/NOC:
+    // seller + publik tercatat + aktivasi Mikhmon belum tercatat.
+    // Nominal hanya metrik internal; pesan briefing ke pegawai tetap
+    // tanpa nominal keuangan, cukup jumlah transaksi dan stok.
     try {
-      const yesterdayVch = db.prepare(`
-        SELECT COUNT(*) as count, COALESCE(SUM(price), 0) as total 
-        FROM public_voucher_orders 
-        WHERE status = 'paid' AND date(paid_at) = date('now', '-1 day', 'localtime')
-      `).get();
-      if (yesterdayVch) metrics.vouchers.yesterday = yesterdayVch;
-
-      const thisMonthVch = db.prepare(`
-        SELECT COUNT(*) as count, COALESCE(SUM(price), 0) as total 
-        FROM public_voucher_orders 
-        WHERE status = 'paid' AND strftime('%Y-%m', paid_at) = strftime('%Y-%m', 'now', 'localtime')
-      `).get();
-      if (thisMonthVch) metrics.vouchers.thisMonth = thisMonthVch;
+      const voucherSource = await Promise.race([
+        require('./voucherOmzetService').getVoucherSourceSummary(),
+        new Promise(resolve => setTimeout(() => resolve(null), 8000))
+      ]);
+      if (voucherSource && voucherSource.omzet) {
+        metrics.vouchers.today = {
+          count: voucherSource.omzet.today.count,
+          total: voucherSource.omzet.today.amount
+        };
+        metrics.vouchers.yesterday = {
+          count: voucherSource.omzet.yesterday.count,
+          total: voucherSource.omzet.yesterday.amount
+        };
+        metrics.vouchers.thisMonth = {
+          count: voucherSource.omzet.month.count,
+          total: voucherSource.omzet.month.amount
+        };
+        metrics.vouchers.partial = !!voucherSource.omzet.partial;
+        metrics.vouchers.source = voucherSource.omzet.source;
+        metrics.vouchers.stock = voucherSource.stock;
+      }
     } catch (_) {}
 
     // 3. KESEHATAN JARINGAN (PPPOE MIKROTIK & ONT ACS)
@@ -237,6 +248,11 @@ class MorningBriefingService {
       ? `• AP Voucher: *${cat.apVoucher.online} / ${cat.apVoucher.enabled} online* | Offline *${cat.apVoucher.offline}*\n`
       : `• AP Voucher: *belum terbaca*\n`;
     msg += `• User Voucher Online: *${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? 'belum terbaca' : cat.voucherUsersOnline}*\n`;
+    const vch = m.vouchers || {};
+    msg += `• Transaksi Voucher Hari Ini: *${vch.today ? vch.today.count : 'belum terbaca'}* | Bulan Ini: *${vch.thisMonth ? vch.thisMonth.count : 'belum terbaca'}*${vch.partial ? ' (sebagian, aktivasi Mikhmon belum terbaca)' : ''}\n`;
+    msg += vch.stock && vch.stock.available
+      ? `• Stok Voucher MikroTik: *${vch.stock.availableStock} tersedia* | Terpakai *${vch.stock.used}* | Total user *${vch.stock.total}*\n`
+      : `• Stok Voucher MikroTik: *belum terbaca*\n`;
     msg += cat.pppoeSecrets && cat.pppoeSecrets.total !== null && cat.pppoeSecrets.total !== undefined
       ? `• Secret PPPoE: *${cat.pppoeSecrets.online} / ${cat.pppoeSecrets.total} online* (pelanggan + AP voucher)\n`
       : `• Secret PPPoE: *${m.network.activePppoe} sesi online*\n`;

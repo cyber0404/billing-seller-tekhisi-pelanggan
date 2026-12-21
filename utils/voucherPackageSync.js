@@ -1,35 +1,18 @@
 'use strict';
 /**
- * Sinkron Paket Voucher (tabel voucher_packages) dari Hotspot User
- * Profile MikroTik — profile adalah sumber kebenaran harga & durasi
- * (metadata Mikhmon on-login: validity mis. 7d / 4w).
+ * Sinkron Paket Voucher dari Hotspot User Profile MikroTik.
+ * Profile adalah bukti harga/durasi yang sedang berlaku di MikroTik,
+ * tetapi sinkron TIDAK mengubah harga/durasi baris lama dan TIDAK
+ * mengadopsi baris legacy tanpa keputusan Imam/admin. Perbedaan
+ * ditandai sebagai konflik agar keputusan pemilik jelas.
  *
- * Keamanan (wajib):
- * - HANYA tabel voucher_packages yang disentuh. Masa aktif voucher yang
- *   sudah terjual/terbuat (vouchers, voucher_batches) dan transaksi
- *   (public_voucher_orders) TIDAK pernah diubah sinkron ini.
- * - Baris yang sudah ada: price + validity dikoreksi ke profile hanya
- *   bila nama profile cocok persis dan metadata sah (harga > 0, durasi
- *   terbaca > 0). Mis. 7-Hari yang tersimpan 4w kembali 7d. Prefix,
- *   panjang kode, charset, dan status aktif pilihan admin TIDAK diubah.
- * - Profile voucher yang belum ada barisnya (mis. 30-Hari 4w):
- *   ditambahkan Nonaktif, supaya tampil di admin untuk diperiksa dulu
- *   dan tidak tiba-tiba terjual tanpa keputusan admin. Sinkron tidak
- *   pernah mengaktifkan paket.
- * - Baris legacy router_id NULL dengan profile yang sama dan belum ada
- *   baris router mana pun untuk profile itu: diadopsi ke router ini
- *   (router_id diisi) + dikoreksi, bukan diduplikasi. Bila sudah ada
- *   baris router lain untuk profile yang sama, legacy dibiarkan apa
- *   adanya (ambigu) dan baris router ini ditambah Nonaktif.
- * - Profile tanpa metadata harga/durasi (default, member, dll) dilewati;
- *   namanya tetap dianggap "ada" sehingga paketnya tidak ditandai hilang.
- * - Baris DB yang profilenya sudah tidak ada di MikroTik (mis. 30-Hari
- *   dihapus dari MikroTik) TIDAK dihapus dan TIDAK diubah statusnya;
- *   hanya dilaporkan di stale/staleNames agar admin yang memutuskan.
- * - Daftar profile kosong = tidak ada bukti: tidak ada perubahan dan
- *   tidak ada yang ditandai hilang (MikroTik bisa saja terbaca kosong).
- * - Profile ganda dengan metadata bertentangan = ambigu, dilewati.
- * - Semua perubahan dalam satu transaksi bila driver mendukungnya.
+ * Yang boleh dilakukan sinkron:
+ * - profile berharga sah yang belum punya baris router ini ditambah
+ *   Nonaktif (mis. 30-Hari), supaya tampil dan diperiksa dulu;
+ * - baris lama dibiarkan apa adanya, konflik harga/durasi dilaporkan;
+ * - baris legacy router_id NULL dibiarkan, dilaporkan terpisah;
+ * - profile hilang dari MikroTik dilaporkan stale, tidak dihapus;
+ * - voucher/transaksi aktif tidak disentuh sama sekali.
  */
 const { parseMikhmonOnLogin, parseVoucherValiditySeconds } = require('./mikhmonParser');
 
@@ -38,14 +21,14 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
   const result = {
     routerId: rid, profiles: 0, inserted: 0, updated: 0, unchanged: 0,
     skipped: 0, stale: 0, staleNames: [], legacyAdopted: 0,
-    conflicts: 0, empty: false
+    legacy: 0, legacyNames: [], conflicts: 0, conflictRows: [],
+    profileConflicts: 0, empty: false
   };
   if (!db || !(rid > 0) || !Array.isArray(profiles)) return result;
   if (profiles.length === 0) { result.empty = true; return result; }
 
-  // Kumpulkan bukti profile: nama persis -> metadata sah tunggal.
-  const seenNames = new Set();       // semua nama profile yang terbaca
-  const evidence = new Map();        // nama -> {price, validity}
+  const seenNames = new Set();
+  const evidence = new Map();
   const conflictNames = new Set();
   for (const p of profiles) {
     const name = String((p && p.name) || '').trim();
@@ -64,16 +47,15 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
       evidence.set(name, { price, validity });
     }
   }
-  result.conflicts = conflictNames.size;
+  result.profileConflicts = conflictNames.size;
   result.profiles = evidence.size;
 
   const run = () => {
     const allRows = db.prepare(
       'SELECT id, router_id, profile_name, price, validity, is_active FROM voucher_packages'
     ).all();
-    const mine = new Map();   // profile -> baris router ini
-    const legacy = new Map(); // profile -> [baris router_id NULL]
-    const otherRouter = new Set(); // profile yang punya baris router lain
+    const mine = new Map();
+    const legacy = new Map();
     for (const r of allRows) {
       const name = String(r.profile_name);
       if (r.router_id === null || r.router_id === undefined) {
@@ -81,52 +63,63 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
         legacy.get(name).push(r);
       } else if (Number(r.router_id) === rid) {
         mine.set(name, r);
-      } else {
-        otherRouter.add(name);
       }
     }
-
     const insert = db.prepare(`
       INSERT INTO voucher_packages (router_id, profile_name, price, validity, prefix, code_length, charset, is_active, updated_at)
       VALUES (?, ?, ?, ?, '', 6, 'mixed', 0, (NOW_LOCAL()))
       ON CONFLICT(router_id, profile_name) DO NOTHING
     `);
-    const update = db.prepare(
-      'UPDATE voucher_packages SET price = ?, validity = ?, updated_at = (NOW_LOCAL()) WHERE id = ?'
-    );
-    const adopt = db.prepare(
-      'UPDATE voucher_packages SET router_id = ?, price = ?, validity = ?, updated_at = (NOW_LOCAL()) WHERE id = ? AND router_id IS NULL'
-    );
 
     for (const [name, meta] of evidence) {
       const row = mine.get(name);
       if (row) {
-        if (Number(row.price) !== meta.price || String(row.validity || '').trim() !== meta.validity) {
-          update.run(meta.price, meta.validity, row.id);
-          result.updated++;
+        const priceConflict = Number(row.price) !== meta.price;
+        const validityConflict = String(row.validity || '').trim() !== meta.validity;
+        if (priceConflict || validityConflict) {
+          result.conflicts++;
+          result.conflictRows.push({
+            id: row.id, router_id: rid, profile_name: name,
+            package_price: Number(row.price || 0),
+            mikrotik_price: meta.price,
+            package_validity: String(row.validity || ''),
+            mikrotik_validity: meta.validity,
+            price_conflict: priceConflict,
+            validity_conflict: validityConflict
+          });
         } else {
           result.unchanged++;
         }
         continue;
       }
       const legacyRows = legacy.get(name) || [];
-      if (legacyRows.length === 1 && !otherRouter.has(name)) {
-        // Satu-satunya baris profile ini dan routernya belum tercatat:
-        // koreksi baris itu sendiri, jangan buat duplikat Nonaktif yang
-        // membiarkan baris aktif lama (mis. 7-Hari 4w) tetap terjual.
-        const info = adopt.run(rid, meta.price, meta.validity, legacyRows[0].id);
-        if (info && Number(info.changes) > 0) {
-          result.legacyAdopted++;
-          result.updated++;
-          continue;
+      if (legacyRows.length) {
+        result.legacy += legacyRows.length;
+        result.legacyNames.push(name);
+        for (const legacyRow of legacyRows) {
+          const priceConflict = Number(legacyRow.price) !== meta.price;
+          const validityConflict = String(legacyRow.validity || '').trim() !== meta.validity;
+          if (priceConflict || validityConflict) {
+            result.conflicts++;
+            result.conflictRows.push({
+              id: legacyRow.id, router_id: null, profile_name: name,
+              package_price: Number(legacyRow.price || 0),
+              mikrotik_price: meta.price,
+              package_validity: String(legacyRow.validity || ''),
+              mikrotik_validity: meta.validity,
+              price_conflict: priceConflict,
+              validity_conflict: validityConflict,
+              legacy: true
+            });
+          }
         }
       }
+      // Tetap tampilkan profile router ini sebagai Nonaktif, termasuk
+      // bila ada legacy. Legacy tidak diadopsi/dihapus diam-diam.
       const info = insert.run(rid, name, meta.price, meta.validity);
       if (info && Number(info.changes) > 0) result.inserted++;
       else result.unchanged++;
     }
-
-    // Hilang dari MikroTik: laporkan saja, jangan hapus/ubah status.
     for (const name of mine.keys()) {
       if (!seenNames.has(name)) {
         result.stale++;

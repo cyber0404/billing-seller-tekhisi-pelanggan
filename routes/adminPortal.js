@@ -204,6 +204,7 @@ const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds,
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
+const { voucherStatusLabel } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -2064,7 +2065,14 @@ router.get('/', requireAdminSession, requireSidebarMenuAccess('dashboard'), asyn
     // periode ini lunas + voucher bulan ini) vs received (diterima
     // menurut paid_at). Hanya baca hitung.
     let dashboardFinance = null;
-    try { dashboardFinance = require('../utils/adminDashboardFinance').getAdminDashboardFinance(db); } catch (_) {}
+    try {
+      const voucherSource = await Promise.race([
+        require('../services/voucherOmzetService').getVoucherSourceSummary({ includeStock: false }),
+        new Promise(resolve => setTimeout(() => resolve(null), 4000))
+      ]);
+      dashboardFinance = require('../utils/adminDashboardFinance')
+        .getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null);
+    } catch (_) {}
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
       activePage: 'dashboard', billing, custStats, settings, dashboardFinance
@@ -3095,7 +3103,9 @@ router.get('/vouchers/packages', requireAdminSession, requireSidebarMenuAccess('
   const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
   res.render('admin/vouchers_packages', {
     title: 'Paket Voucher Hotspot', company: company(), activePage: 'voucher_packages',
-    routers, selectedRouterId, explicitAll, ...roleRouterLabels(), msg: flashMsg(req)
+    routers, selectedRouterId, explicitAll, ...roleRouterLabels(), msg: flashMsg(req),
+    sidebarSelectedRouterId: explicitAll ? null : selectedRouterId,
+    sidebarRouterPage: '/admin/vouchers/packages'
   });
 });
 
@@ -3122,14 +3132,18 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
     const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
     const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
     const forceSync = String(req.query.sync || '') === '1';
-    // Profile MikroTik sumber kebenaran harga/durasi: koreksi baris basi
-    // (7-Hari tersimpan 4w) dan tampilkan profile yang belum ada barisnya
-    // (30-Hari) sebagai Nonaktif. MikroTik tak terbaca = data DB tetap
-    // tampil + status sinkron jujur, bukan daftar kosong.
+    // Profile MikroTik adalah bukti harga/durasi. Sinkron hanya
+    // menambah profile baru sebagai Nonaktif (mis. 30-Hari) dan
+    // menandai konflik; harga/durasi baris lama tidak diubah tanpa
+    // keputusan Imam/admin. Pilihan halaman kosong tetap membaca
+    // router Voucher nyata, bukan berhenti tanpa profile.
     const isCashierOnly = req.session?.isCashier && !req.session?.isAdmin;
+    const fallbackRouterId = roleRouterLabels().voucherRouter?.id || null;
+    const effectiveRouterId = explicitAll ? null
+      : (selectedRouterId || fallbackRouterId);
     const syncTargets = isCashierOnly ? [] : (explicitAll
       ? routers.map(r => r.id)
-      : (selectedRouterId ? [selectedRouterId] : []));
+      : (effectiveRouterId ? [effectiveRouterId] : []));
     const sync = [];
     for (const rid of syncTargets) {
       try {
@@ -3138,18 +3152,18 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         sync.push({ routerId: Number(rid), ok: false, error: e.message });
       }
     }
-    // Paket legacy router_id NULL tetap tampil di filter router mana pun
-    // (berlabel "Router tidak tercatat"), sama seperti batch legacy:
-    // menyembunyikannya membuat paket aktif lama tak terlihat admin.
+    // Filter router tertentu hanya router itu. Legacy router_id NULL
+    // dihitung terpisah dan hanya tampil penuh pada Semua Router,
+    // supaya tidak terhitung di semua router.
     let rows;
-    if (!explicitAll && selectedRouterId && selectedRouterId > 0) {
+    if (!explicitAll && effectiveRouterId && Number(effectiveRouterId) > 0) {
       rows = db.prepare(`
         SELECT vp.*, r.name AS router_name
         FROM voucher_packages vp
         LEFT JOIN routers r ON r.id = vp.router_id
-        WHERE vp.router_id = ? OR vp.router_id IS NULL
+        WHERE vp.router_id = ?
         ORDER BY vp.price ASC
-      `).all(selectedRouterId);
+      `).all(effectiveRouterId);
     } else {
       rows = db.prepare(`
         SELECT vp.*, r.name AS router_name
@@ -3158,27 +3172,62 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         ORDER BY vp.price ASC
       `).all();
     }
-    // Profile hilang dari MikroTik: tandai barisnya, jangan hapus dan
-    // jangan ubah status aktifnya — admin yang memutuskan.
+    const legacyCount = Number(db.prepare(
+      'SELECT COUNT(*) AS c FROM voucher_packages WHERE router_id IS NULL'
+    ).get()?.c || 0);
     const staleByRouter = new Map();
+    const conflictById = new Map();
     for (const x of sync) {
       if (x && x.ok && Array.isArray(x.staleNames) && x.staleNames.length) {
         staleByRouter.set(Number(x.routerId), new Set(x.staleNames));
       }
+      for (const c of (x && Array.isArray(x.conflictRows) ? x.conflictRows : [])) {
+        conflictById.set(Number(c.id), c);
+      }
     }
+    let voucherSource = null;
+    try {
+      voucherSource = await Promise.race([
+        require('../services/voucherOmzetService').getVoucherSourceSummary({
+          routerId: explicitAll ? null : effectiveRouterId,
+          force: forceSync
+        }),
+        new Promise(resolve => setTimeout(() => resolve(null), 6000))
+      ]);
+    } catch (_) {}
+    const stockByProfile = new Map(
+      ((voucherSource && voucherSource.stock.byProfile) || [])
+        .map(x => [String(x.profile_name), x])
+    );
     res.json({
       ok: true,
-      selectedRouterId: explicitAll ? null : selectedRouterId,
+      selectedRouterId: explicitAll ? null : effectiveRouterId,
       explicitAll,
+      legacyCount,
       sync,
-      rows: rows.map(r => ({
-        ...r,
-        router_name: r.router_name || 'Router tidak tercatat',
-        validity_label: formatVoucherValidity(r.validity),
-        duration_mismatch: voucherNameDurationMismatch(r.profile_name, r.validity),
-        profile_missing: !!(r.router_id != null
-          && staleByRouter.get(Number(r.router_id))?.has(String(r.profile_name)))
-      }))
+      voucherSource,
+      rows: rows.map(r => {
+        const conflict = conflictById.get(Number(r.id)) || null;
+        const stock = stockByProfile.get(String(r.profile_name)) || null;
+        return {
+          ...r,
+          router_name: r.router_name || 'Router tidak tercatat',
+          legacy: r.router_id === null || r.router_id === undefined,
+          validity_label: formatVoucherValidity(r.validity),
+          duration_mismatch: voucherNameDurationMismatch(r.profile_name, r.validity),
+          profile_missing: !!(r.router_id != null
+            && staleByRouter.get(Number(r.router_id))?.has(String(r.profile_name))),
+          conflict,
+          mikrotik_price: conflict ? conflict.mikrotik_price : null,
+          mikrotik_validity: conflict ? conflict.mikrotik_validity : null,
+          mikrotik_validity_label: conflict
+            ? formatVoucherValidity(conflict.mikrotik_validity) : null,
+          stock_available: stock ? stock.availableStock : null,
+          stock_used: stock ? stock.used : null,
+          stock_online: stock ? stock.onlineUsers : null,
+          stock_total: stock ? stock.total : null
+        };
+      })
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -6567,7 +6616,9 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
     routers, selectedRouterId, explicitAll, ...roleRouterLabels(),
-    msg: flashMsg(req), settings: settingsForRender(getSettings())
+    msg: flashMsg(req), settings: settingsForRender(getSettings()),
+    sidebarSelectedRouterId: explicitAll ? null : selectedRouterId,
+    sidebarRouterPage: '/admin/vouchers'
   });
 });
 
@@ -6947,56 +6998,97 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSideb
   res.send(lines.join('\n'));
 });
 
-router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
-  // routerId kosong/all = semua router. Router tertentu tetap
-  // menyertakan batch legacy router_id NULL ("Router tidak tercatat")
-  // supaya batch lama tidak hilang dari daftar; total keseluruhan
-  // dikembalikan agar UI jujur bila filter menyembunyikan batch lain.
+router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
+  // Filter router tertentu hanya router itu. Batch legacy tanpa
+  // router dihitung terpisah, tidak masuk stok router mana pun.
   const rawRouterId = String(req.query.routerId ?? '').trim();
   if (rawRouterId && rawRouterId !== 'all' && !(Number(rawRouterId) > 0)) {
     return res.status(400).json({ error: 'Filter router tidak valid' });
   }
   const routerId = (rawRouterId && rawRouterId !== 'all')
     ? Number(rawRouterId) : null;
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const pageSize = Math.max(5, Math.min(100, Number(req.query.pageSize) || 20));
+  const like = `%${q.replace(/[%_]/g, '')}%`;
+  const where = `(? IS NULL OR b.router_id = ?)
+    AND (? = '' OR b.profile_name LIKE ? OR CAST(b.id AS TEXT) LIKE ?
+      OR COALESCE(b.created_by,'') LIKE ? OR COALESCE(r.name,'') LIKE ?)`;
+  const params = [routerId, routerId, q, like, like, like, like];
+  const filtered = db.prepare(`
+    SELECT COUNT(DISTINCT b.id) AS batches_filtered,
+      COUNT(v.id) AS vouchers_filtered,
+      SUM(CASE WHEN v.used_at IS NOT NULL OR v.status='used' THEN 1 ELSE 0 END) AS used_filtered,
+      SUM(CASE WHEN b.router_id IS NOT NULL
+        AND v.used_at IS NULL AND COALESCE(v.status,'') IN ('created','ready','seen')
+        THEN 1 ELSE 0 END) AS ready_filtered,
+      SUM(CASE WHEN COALESCE(v.status,'') IN ('missing','failed','pending')
+        THEN 1 ELSE 0 END) AS unverified_filtered
+    FROM voucher_batches b
+    LEFT JOIN routers r ON r.id = b.router_id
+    LEFT JOIN vouchers v ON v.batch_id = b.id
+    WHERE ${where}
+  `).get(...params) || {};
+  const totalPages = Math.max(1, Math.ceil(Number(filtered.batches_filtered || 0) / pageSize));
+  const safePage = Math.min(page, totalPages);
   const rows = db.prepare(`
     SELECT
       b.*,
       r.name AS router_name,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id) AS vouchers_count,
-      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id AND v.used_at IS NOT NULL) AS used_count
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND (v.used_at IS NOT NULL OR v.status='used')) AS used_count,
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND b.router_id IS NOT NULL AND v.used_at IS NULL
+        AND COALESCE(v.status,'') IN ('created','ready','seen')) AS ready_count,
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
     FROM voucher_batches b
     LEFT JOIN routers r ON r.id = b.router_id
-    WHERE (? IS NULL OR b.router_id = ? OR b.router_id IS NULL)
+    WHERE ${where}
     ORDER BY b.id DESC
-    LIMIT 200
-  `).all(routerId, routerId);
+    LIMIT ? OFFSET ?
+  `).all(...params, pageSize, (safePage - 1) * pageSize);
   const totals = db.prepare(`
     SELECT
       (SELECT COUNT(1) FROM voucher_batches) AS batches_all,
-      (SELECT COUNT(1) FROM vouchers) AS vouchers_all
+      (SELECT COUNT(1) FROM vouchers) AS vouchers_all,
+      (SELECT COUNT(1) FROM voucher_batches WHERE router_id IS NULL) AS batches_legacy,
+      (SELECT COUNT(1) FROM vouchers v JOIN voucher_batches b ON b.id=v.batch_id
+        WHERE b.router_id IS NULL) AS vouchers_legacy
   `).get() || {};
-  // Total SESUAI filter (bukan hanya 200 baris pertama) agar kartu
-  // statistik dan petunjuk filter jujur walau batch sangat banyak.
-  const filtered = db.prepare(`
-    SELECT COUNT(DISTINCT b.id) AS batches_filtered,
-      COUNT(v.id) AS vouchers_filtered,
-      SUM(CASE WHEN v.used_at IS NOT NULL THEN 1 ELSE 0 END) AS used_filtered
-    FROM voucher_batches b
-    LEFT JOIN vouchers v ON v.batch_id = b.id
-    WHERE (? IS NULL OR b.router_id = ? OR b.router_id IS NULL)
-  `).get(routerId, routerId) || {};
+  let voucherSource = null;
+  try {
+    voucherSource = await Promise.race([
+      require('../services/voucherOmzetService').getVoucherSourceSummary({
+        routerId, force: String(req.query.sync || '') === '1'
+      }),
+      new Promise(resolve => setTimeout(() => resolve(null), 6000))
+    ]);
+  } catch (_) {}
   res.json({
     rows: rows.map(r => ({
       ...r,
       router_name: r.router_name || 'Router tidak tercatat',
+      legacy: r.router_id === null || r.router_id === undefined,
+      status_label: voucherStatusLabel(r.status),
       validity_label: formatVoucherValidity(r.validity)
     })),
     routerId,
+    q,
+    page: safePage,
+    pageSize,
+    totalPages,
     batchesAll: Number(totals.batches_all || 0),
     vouchersAll: Number(totals.vouchers_all || 0),
+    batchesLegacy: Number(totals.batches_legacy || 0),
+    vouchersLegacy: Number(totals.vouchers_legacy || 0),
     batchesFiltered: Number(filtered.batches_filtered || 0),
     vouchersFiltered: Number(filtered.vouchers_filtered || 0),
     usedFiltered: Number(filtered.used_filtered || 0),
+    readyFiltered: Number(filtered.ready_filtered || 0),
+    unverifiedFiltered: Number(filtered.unverified_filtered || 0),
+    voucherSource,
     truncated: Number(filtered.batches_filtered || 0) > rows.length
   });
 });
@@ -7008,7 +7100,13 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       b.*,
       r.name AS router_name,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id) AS vouchers_count,
-      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id AND v.used_at IS NOT NULL) AS used_count
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND (v.used_at IS NOT NULL OR v.status='used')) AS used_count,
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND b.router_id IS NOT NULL AND v.used_at IS NULL
+        AND COALESCE(v.status,'') IN ('created','ready','seen')) AS ready_count,
+      (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
     FROM voucher_batches b
     LEFT JOIN routers r ON r.id = b.router_id
     WHERE b.id = ?
@@ -7026,9 +7124,11 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
     batch: {
       ...batch,
       router_name: batch.router_name || 'Router tidak tercatat',
+      legacy: batch.router_id === null || batch.router_id === undefined,
+      status_label: voucherStatusLabel(batch.status),
       validity_label: formatVoucherValidity(batch.validity)
     },
-    vouchers,
+    vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status) })),
     vouchersTotal: Number(batch.vouchers_count || 0),
     truncated: Number(batch.vouchers_count || 0) > vouchers.length
   });
@@ -7042,15 +7142,9 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(5000, Number(req.body.qty) || 0));
-    const prefix = String(req.body.prefix || '').trim();
-    const codeLength = Math.max(4, Math.min(16, Number(req.body.codeLength) || 6));
-    const mode = String(req.body.mode || 'voucher');
-    const charset = String(req.body.charset || 'numbers');
     const priceInput = req.body.price;
-    
     if (!profileName) return res.status(400).json({ error: 'Profile wajib diisi' });
     if (!qty) return res.status(400).json({ error: 'Jumlah voucher wajib diisi' });
-    if (prefix.length >= codeLength) return res.status(400).json({ error: 'Prefix terlalu panjang' });
 
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
     const profile = profiles.find(p => p.name === profileName);
@@ -7058,6 +7152,32 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
 
     const meta = parseMikhmonOnLogin(profile.onLogin || profile['on-login']);
     if (!meta || !meta.validity) return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi (Format Mikhmon)' });
+
+    // Konfigurasi paket adalah fallback resmi prefix/karakter/panjang
+    // kode. Isian form yang dikirim eksplisit tetap dihormati.
+    let pkg = null;
+    try {
+      pkg = db.prepare(`
+        SELECT prefix, code_length, charset FROM voucher_packages
+        WHERE router_id = ? AND profile_name = ?
+      `).get(routerId, profileName) || null;
+    } catch (_) {}
+    const has = (key) => req.body[key] !== undefined && req.body[key] !== null
+      && String(req.body[key]).trim() !== '';
+    const prefix = has('prefix') ? String(req.body.prefix).trim()
+      : String((pkg && pkg.prefix) || '').trim();
+    const codeLength = Math.max(4, Math.min(16,
+      Number(has('codeLength') ? req.body.codeLength : (pkg && pkg.code_length)) || 6));
+    const mode = String(req.body.mode || 'voucher').trim().toLowerCase();
+    const charset = String(has('charset') ? req.body.charset
+      : ((pkg && pkg.charset) || 'numbers')).trim().toLowerCase();
+    if (!['voucher', 'member'].includes(mode)) {
+      return res.status(400).json({ error: 'Mode voucher tidak valid' });
+    }
+    if (!['numbers', 'letters', 'mixed'].includes(charset)) {
+      return res.status(400).json({ error: 'Karakter kode tidak valid' });
+    }
+    if (prefix.length >= codeLength) return res.status(400).json({ error: 'Prefix terlalu panjang' });
 
     const createdBy = req.session?.isAdmin ? (req.session.adminUser || 'admin') : (req.session.cashierName || 'kasir');
     let price = Number(meta.price || 0);
@@ -7332,15 +7452,38 @@ router.post('/api/mikrotik/pppoe-profiles/:id/delete', requireAdmin, async (req,
 // Hotspot User Profiles CRUD
 router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res) => {
   try {
-    const rows = await mikrotikService.getHotspotUserProfiles(roleRouterIdOrDefault(req.query.routerId, 'voucher'));
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+    const rows = await mikrotikService.getHotspotUserProfiles(routerId);
+    let packageRows = [];
+    try {
+      packageRows = db.prepare(`
+        SELECT profile_name, price, validity, prefix, code_length, charset, is_active
+        FROM voucher_packages WHERE router_id = ?
+      `).all(routerId);
+    } catch (_) {}
+    const packageByProfile = new Map(packageRows.map(r => [String(r.profile_name), r]));
     res.json((Array.isArray(rows) ? rows : []).map((r) => {
       const meta = parseMikhmonOnLogin(r.onLogin || r['on-login'] || '');
+      const pkg = packageByProfile.get(String(r.name || '')) || null;
       return {
         ...r,
         id: r.id || r['.id'],
+        router_id: routerId,
+        mikrotik_price: meta ? Number(meta.price || 0) : null,
+        mikrotik_validity: meta ? meta.validity : null,
         validity_label: meta && meta.validity ? formatVoucherValidity(meta.validity) : '',
         duration_mismatch: meta && meta.validity ? voucherNameDurationMismatch(r.name, meta.validity) : null,
-        session_timeout_label: r.sessionTimeout ? formatVoucherValidity(r.sessionTimeout) : ''
+        session_timeout_label: r.sessionTimeout ? formatVoucherValidity(r.sessionTimeout) : '',
+        package_config: pkg ? {
+          price: Number(pkg.price || 0),
+          validity: pkg.validity,
+          prefix: pkg.prefix || '',
+          code_length: Number(pkg.code_length || 6),
+          charset: pkg.charset || 'mixed',
+          is_active: Number(pkg.is_active || 0),
+          price_conflict: !!(meta && Number(pkg.price || 0) !== Number(meta.price || 0)),
+          validity_conflict: !!(meta && String(pkg.validity || '') !== String(meta.validity || ''))
+        } : null
       };
     }));
   } catch (e) {

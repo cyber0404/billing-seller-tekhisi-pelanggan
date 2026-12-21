@@ -40,7 +40,8 @@ const untouched = (raw, name) => {
   eq(raw.prepare('SELECT status FROM vouchers WHERE id=1').get().status, 'used', name + ': voucher terjual tidak diubah');
 };
 
-// Legacy NULL 7-Hari aktif 4w -> diadopsi + dikoreksi 7d, bukan duplikat.
+// Legacy NULL 7-Hari aktif 4w -> tidak diadopsi/diubah; profile router
+// ini tampil Nonaktif dan konflik ditandai untuk keputusan Imam.
 {
   const raw = freshDb();
   raw.exec(`INSERT INTO voucher_packages (router_id, profile_name, price, validity, prefix, code_length, charset, is_active)
@@ -51,15 +52,18 @@ const untouched = (raw, name) => {
     { name: '30-Hari', onLogin: ':put (",rem,40000,4w,50000,,Disable,");' },
     { name: 'default', onLogin: '' }
   ]);
-  eq(r.legacyAdopted, 1, 'legacy 7-Hari diadopsi');
-  eq(r.inserted, 1, '30-Hari ditambah');
-  const rows = raw.prepare('SELECT * FROM voucher_packages ORDER BY profile_name').all();
-  eq(rows.length, 2, 'tidak ada duplikat paket');
-  const seven = rows.find(x => x.profile_name === '7-Hari');
-  eq(seven.router_id, 2, 'legacy kini tercatat router voucher');
-  eq(seven.validity, '7d', '7-Hari terkoreksi 4w -> 7d');
+  eq(r.legacyAdopted, 0, 'legacy 7-Hari tidak diadopsi diam-diam');
+  eq(r.inserted, 2, '7-Hari router ini + 30-Hari ditambah Nonaktif');
+  eq(r.conflicts, 1, 'legacy 7-Hari konflik durasi ditandai');
+  const rows = raw.prepare('SELECT * FROM voucher_packages ORDER BY profile_name, router_id').all();
+  eq(rows.length, 3, 'legacy dipertahankan terpisah');
+  const seven = rows.find(x => x.profile_name === '7-Hari' && x.router_id === null);
+  eq(seven.router_id, null, 'legacy tetap tanpa router');
+  eq(seven.validity, '4w', 'legacy 7-Hari tidak diubah otomatis');
   eq(seven.is_active, 1, 'status aktif admin dipertahankan');
   eq(seven.prefix, 'GN-', 'prefix dipertahankan');
+  eq(rows.find(x => x.profile_name === '7-Hari' && x.router_id === 2).is_active, 0,
+    '7-Hari router ini Nonaktif sampai keputusan Imam');
   eq(rows.find(x => x.profile_name === '30-Hari').is_active, 0, '30-Hari baru Nonaktif');
   untouched(raw, 'legacy');
   raw.close();
@@ -100,7 +104,7 @@ const untouched = (raw, name) => {
     { name: '7-Hari', onLogin: ':put (",rem,15000,7d,20000,,Disable,");' },
     { name: '7-Hari', onLogin: ':put (",rem,15000,4w,50000,,Disable,");' }
   ]);
-  eq(r.conflicts, 1, 'profile ganda bertentangan = konflik');
+  eq(r.profileConflicts, 1, 'profile ganda bertentangan = konflik profile');
   eq(raw.prepare("SELECT validity FROM voucher_packages WHERE profile_name='7-Hari'").get().validity,
     '4w', 'konflik tidak mengubah data paket');
   untouched(raw, 'aman');
@@ -176,15 +180,15 @@ const billingView = read('views/admin/billing.ejs');
 ok('tagihan piutang bercakupan filter + periode depan', billingView.includes('piutang <%= _scope %>') && billingView.includes('termasuk periode depan'));
 ok('tagihan persen dari ringkasan server', billingView.includes('summary.collectionPercent') && billingView.includes('summary.collectionCountPercent'));
 const portal = read('routes/adminPortal.js');
-ok('paket legacy tampil di filter', portal.includes('WHERE vp.router_id = ? OR vp.router_id IS NULL'));
+ok('paket legacy terpisah dari filter router', portal.includes('legacyCount') && !portal.includes('WHERE vp.router_id = ? OR vp.router_id IS NULL'));
 ok('paket profile hilang ditandai', portal.includes('profile_missing') && portal.includes('staleByRouter'));
 ok('batch legacy sync router voucher', portal.includes("roleRouterIdOrDefault(req.query.routerId, 'voucher')") && portal.includes('classifyBatchSync(list, users, batch.profile_name)'));
 ok('batch total terfilter', portal.includes('batchesFiltered') && portal.includes('usedFiltered'));
 ok('batch detail legacy berlabel', portal.includes("router_name: batch.router_name || 'Router tidak tercatat'"));
 const pkgView = read('views/admin/vouchers_packages.ejs');
-ok('paket status sinkron jujur', pkgView.includes('staleNames') && pkgView.includes('profile tidak ada di MikroTik') && pkgView.includes('voucher yang sudah terjual tidak diubah'));
+ok('paket status sinkron jujur', pkgView.includes('staleNames') && pkgView.includes('profile tidak ada di MikroTik') && pkgView.includes('voucher aktif tidak diubah'));
 const vchView = read('views/admin/vouchers.ejs');
-ok('manajemen statistik total terfilter', vchView.includes('batchesFiltered') && vchView.includes('dibatasi 200 batch terbaru'));
+ok('manajemen statistik total terfilter + pagination', vchView.includes('batchesFiltered') && vchView.includes('batchPageInfo'));
 ok('manajemen profile semua-router dijelaskan', vchView.includes('batch baru dibuat di router Voucher tersebut'));
 ok('manajemen hasil sync suspended', vchView.includes('profile beda/suspended dibiarkan'));
 

@@ -91,7 +91,7 @@ function periodAndUnpaid(db, month, year) {
   };
 }
 
-function getAdminDashboardFinance(db) {
+function getAdminDashboardFinance(db, voucherOmzet) {
   const nowRow = one(db, `SELECT CAST(strftime('%m','now','localtime') AS INTEGER) AS m,
     CAST(strftime('%Y','now','localtime') AS INTEGER) AS y`);
   const month = Number(nowRow.m) || (new Date().getMonth() + 1);
@@ -122,8 +122,16 @@ function getAdminDashboardFinance(db) {
   const combine = (a, b) => ({ amount: a.amount + b.amount, count: a.count + b.count });
   const pppoeToday = bucket(pppoe, 'today');
   const pppoeMonth = bucket(pppoe, 'month');
-  const voucherToday = combine(bucket(agentVoucher, 'today'), bucket(publicVoucher, 'today'));
-  const voucherMonth = combine(bucket(agentVoucher, 'month'), bucket(publicVoucher, 'month'));
+  const recordedToday = combine(bucket(agentVoucher, 'today'), bucket(publicVoucher, 'today'));
+  const recordedMonth = combine(bucket(agentVoucher, 'month'), bucket(publicVoucher, 'month'));
+  // Bila layanan sumber voucher tersedia, total voucher = penjualan
+  // tercatat + aktivasi Mikhmon belum tercatat (tanpa dobel kode).
+  const voucherToday = voucherOmzet && voucherOmzet.today
+    ? { amount: Number(voucherOmzet.today.amount || 0), count: Number(voucherOmzet.today.count || 0) }
+    : recordedToday;
+  const voucherMonth = voucherOmzet && voucherOmzet.month
+    ? { amount: Number(voucherOmzet.month.amount || 0), count: Number(voucherOmzet.month.count || 0) }
+    : recordedMonth;
   const received = {
     definition: 'paid_at',
     label: 'Diterima (tanggal bayar/penjualan)',
@@ -156,6 +164,17 @@ function getAdminDashboardFinance(db) {
     periodBill,
     received,
     unpaid,
+    voucherSource: voucherOmzet ? {
+      partial: !!voucherOmzet.partial,
+      reportAvailable: !!voucherOmzet.reportAvailable,
+      source: voucherOmzet.source || null,
+      today: voucherOmzet.today || null,
+      month: voucherOmzet.month || null
+    } : {
+      partial: true, reportAvailable: false,
+      source: 'Penjualan seller/publik tercatat; aktivasi Mikhmon belum terbaca',
+      today: null, month: null
+    },
     // Kompatibilitas APK lama: pppoe/voucher/total/thisMonth/
     // todayRevenue = DITERIMA menurut paid_at (bukan periode
     // tagihan). APK baru wajib memakai periodBill/received berlabel.

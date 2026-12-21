@@ -2286,6 +2286,14 @@
             <span class="vital-val" id="voucher-users-val" style="color:var(--purple)">--</span>
           </div>
           <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-ticket-perforated"></i> Stok Voucher</span>
+            <span class="vital-val" id="voucher-stock-val" style="color:var(--purple)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-cash-coin"></i> Omzet Voucher</span>
+            <span class="vital-val" id="voucher-omzet-val" style="color:var(--purple)">--</span>
+          </div>
+          <div class="vital-item">
             <span class="vital-key"><i class="bi bi-key"></i> Secret PPPoE</span>
             <span class="vital-val" id="pppoe-secret-val" style="color:var(--blue)">--</span>
           </div>
@@ -4324,7 +4332,13 @@
             ? '<i class="bi bi-exclamation-triangle"></i> MikroTik Voucher belum terhubung'
             : hotspot.available === false
               ? '<i class="bi bi-exclamation-triangle"></i> Data voucher belum terbaca'
-              : `<i class="bi bi-people"></i> Sesi aktif • ${fmtNum(hotspot.activeUsers)} user online`;
+              : (() => {
+                  const source = cl.voucherSource || {};
+                  const stock = source.stock || {};
+                  const omzet = source.omzet || {};
+                  const rp = (v) => v === null || v === undefined ? '--' : 'Rp ' + Number(v).toLocaleString('id-ID');
+                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (sebagian)' : ''}`;
+                })();
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.
         // Belum dikonfigurasi / tidak terjangkau / belum ada ONT / redaman
@@ -4461,6 +4475,13 @@
         document.getElementById('voucher-users-val').textContent =
           categories.voucherUsersOnline === null || categories.voucherUsersOnline === undefined
             ? '--' : `${categories.voucherUsersOnline} User`;
+        const voucherStock = categories.voucherStock || cl.voucherSource?.stock || {};
+        document.getElementById('voucher-stock-val').textContent = voucherStock.available
+          ? `${voucherStock.availableStock} tersedia • ${voucherStock.used} terpakai` : 'Belum terbaca';
+        const voucherOmzet = categories.voucherOmzet || cl.voucherSource?.omzet || null;
+        document.getElementById('voucher-omzet-val').textContent = voucherOmzet
+          ? `Hari ini Rp ${Number(voucherOmzet.today?.amount || 0).toLocaleString('id-ID')} • Bulan Rp ${Number(voucherOmzet.month?.amount || 0).toLocaleString('id-ID')}${voucherOmzet.partial ? ' (sebagian)' : ''}`
+          : 'Belum terbaca';
         document.getElementById('pppoe-secret-val').textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.total !== null
             ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.total}` : '--';

@@ -75,19 +75,21 @@ const profiles = [
   { name: 'default', onLogin: '' }
 ];
 const sync = syncVoucherPackagesFromProfiles(db, 2, profiles);
-eq(sync.updated, 1, '7-Hari dikoreksi');
+eq(sync.updated, 0, '7-Hari lama tidak diubah otomatis');
+eq(sync.conflicts, 1, '7-Hari konflik harga/durasi ditandai');
 eq(sync.inserted, 1, '30-Hari ditambahkan');
 eq(sync.skipped, 1, 'profile default tanpa metadata dilewati');
 eq(sync.stale, 1, 'paket lama tanpa profile dihitung stale, tidak dihapus');
 const rows = raw.prepare('SELECT * FROM voucher_packages WHERE router_id=2 ORDER BY price').all();
 const seven = rows.find(r => r.profile_name === '7-Hari');
 const thirty = rows.find(r => r.profile_name === '30-Hari');
-eq(seven.validity, '7d', '7-Hari validity kembali 7d (bukan 4w/28 hari)');
-eq(seven.price, 20000, '7-Hari harga dari profile');
+eq(seven.validity, '4w', '7-Hari paket lama tetap 28 hari sampai keputusan Imam');
+eq(seven.price, 99999, '7-Hari harga lama tidak diubah otomatis');
 eq(seven.prefix, 'GN-', 'prefix admin dipertahankan');
 eq(seven.code_length, 8, 'panjang kode admin dipertahankan');
 eq(seven.is_active, 1, 'status aktif admin dipertahankan');
-eq(formatVoucherValidity(seven.validity), '7 hari (7d)', 'label 7-Hari = 7 hari');
+eq(formatVoucherValidity(seven.validity), '28 hari (4w)', 'label paket lama jujur 28 hari');
+eq(sync.conflictRows[0].mikrotik_validity, '7d', 'konflik menyebut durasi MikroTik 7d');
 ok(thirty, '30-Hari tampil sesudah sinkron');
 eq(thirty.validity, '4w', '30-Hari validity profile 4w');
 eq(formatVoucherValidity(thirty.validity), '28 hari (4w)', 'label 30-Hari jujur 28 hari (4w)');
@@ -119,8 +121,8 @@ ok(portal.includes('syncVoucherPackagesForRouter') && portal.includes("req.query
 ok(portal.includes('paginateHotspotUsers(users'), 'API hotspot-users pagination server');
 ok(portal.includes("roleRouterIdOrDefault(req.query.routerId, 'pppoe')"),
   'endpoint PPPoE kosong ke router PPPoE nyata');
-ok(portal.includes('OR b.router_id IS NULL') && portal.includes('batchesAll'),
-  'batch legacy NULL tampil + total keseluruhan jujur');
+ok(portal.includes('batchesLegacy') && portal.includes('batchesAll'),
+  'batch legacy NULL dihitung terpisah + total keseluruhan jujur');
 ok(portal.includes("const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');\n    const profileName"),
   'buat batch tercatat router Voucher nyata');
 
@@ -140,7 +142,7 @@ const batchSql = `SELECT b.*, r.name AS router_name,
   (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id) AS vouchers_count
   FROM voucher_batches b LEFT JOIN routers r ON r.id = b.router_id
   WHERE (? IS NULL OR b.router_id = ? OR b.router_id IS NULL) ORDER BY b.id DESC`;
-eq(raw2.prepare(batchSql).all(2, 2).length, 2, 'filter Voucher: 2 batch tampil (termasuk legacy NULL)');
+eq(raw2.prepare(batchSql.replace(' OR b.router_id IS NULL','')).all(2, 2).length, 1, 'filter Voucher: legacy tidak masuk router tertentu');
 eq(raw2.prepare(batchSql).all(null, null)
   .reduce((a, b) => a + b.vouchers_count, 0), 20, 'semua router: 20 voucher');
 raw2.close();
