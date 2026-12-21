@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.181659",
-  "notes": "Audit 175901 NOC tanpa omzet grafik WAN speedometer gabungan",
+  "version": "2026.12.21.182550",
+  "notes": "NOC panel ringkas 4 bagian grafik Mikhmon speed live SSE",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "4a36c47454c4924b1f545e098bf9ab039c3a6f9870e528313718e6b4b748b5b9",
-      "size": 124465
+      "sha256": "b1748ece50f01d2c9775a8219943faa4089e9bfb387e92bb9ab47141985eca1f",
+      "size": 125524
     },
     {
       "path": "config/customerTag.js",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "6b83f355f1761b36434a951bbdce3a6ba9178298243703deaaa12b65184281c5",
-      "size": 431753
+      "sha256": "ab6304dd54f88d00d09a34f13a549b6d15389bef045cdef0209d77377b4a6dfe",
+      "size": 432693
     },
     {
       "path": "routes/agentPortal.js",
@@ -609,13 +609,18 @@
     },
     {
       "path": "scripts/test-noc-display.js",
-      "sha256": "dfec6e08cdfecde46c43db6c9751f46f949a0f93e4904e75c8a169374789857d",
-      "size": 33139
+      "sha256": "5406487ab8c7f51fb48df075b6e26733157b60724639f80688f11910ddc33c1b",
+      "size": 33320
     },
     {
       "path": "scripts/test-noc-ont-offline.js",
       "sha256": "770958465508953106fbc7b8ac63bebf75c1e5581167ae91d673766fd0e2db78",
       "size": 9200
+    },
+    {
+      "path": "scripts/test-noc-top-panels.js",
+      "sha256": "f6d6e95c6b0f73d494bc880a5c26a580ecbb6235823cffc392e7b73a7a1cbc65",
+      "size": 4877
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -754,8 +759,8 @@
     },
     {
       "path": "scripts/test-voucher-audit-source.js",
-      "sha256": "7422aba233ad672eb6230de992fce84949f2925bd619fe2acacffa19acdcadee",
-      "size": 16236
+      "sha256": "80fb7f7538cb9fd6cb3ae60edb53ce03e91fdbca302be722e3de63b78f3350a8",
+      "size": 16288
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -859,8 +864,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "66affe823d56acfc12ad986e98ecdd10f91276dcbe5b146d954b79d9f99aa658",
-      "size": 61531
+      "sha256": "c0b65a61b9e8c6bc13a7ec9394035702a889f126f387dd8f05e22351e3715e0c",
+      "size": 61594
     },
     {
       "path": "services/inventoryService.js",
@@ -874,8 +879,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "c1f5e49842b9363d37c09d65dfa76498e9c59af144d2e5e0974dab17b496532d",
-      "size": 85601
+      "sha256": "75d762af882ddd81351584ca599911417ba0e3b89a045a438d83ca32eab74430",
+      "size": 85991
     },
     {
       "path": "services/monitoringService.js",
@@ -889,8 +894,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "e360894965be2c198a4410d2cdb8dc8269c8eae1bc0f49426f407072c27cc6b9",
-      "size": 125347
+      "sha256": "f63c7b2255febf8b138970eeff769476ff2458805bb8e22bb3e739d736006211",
+      "size": 132066
     },
     {
       "path": "services/odpService.js",
@@ -1183,6 +1188,11 @@
       "size": 10404
     },
     {
+      "path": "utils/nocTopPanels.js",
+      "sha256": "433a3caf26615b2fdd0a3827e55d9b12a3e2c7b4e95d1776f7cdc1d8be87b7cc",
+      "size": 8308
+    },
+    {
       "path": "utils/nocTrafficStats.js",
       "sha256": "6d845989987fb362c4be2fa7aadadd9cb0a8178e518652bd4b57f513e36096da",
       "size": 12591
@@ -1389,8 +1399,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "fa24b459da7dddce75efd34f81edd3d8c4badcda28ed97370dbc16c5f9933c97",
-      "size": 214607
+      "sha256": "9f49f708698b4f004b92e2691aa13ace9ab506daa7568580bf781f13a8e2c6a4",
+      "size": 220420
     },
     {
       "path": "views/admin/monitoring.ejs",
