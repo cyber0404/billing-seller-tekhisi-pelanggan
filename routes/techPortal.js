@@ -9,6 +9,10 @@ const mikrotikService = require('../services/mikrotikService');
 const db = require('../config/database');
 const oltSvc = require('../services/oltService');
 const attendanceSvc = require('../services/attendanceService');
+const techStockReports = require('../services/techStockReportService');
+const techStockHoldings = require('../services/techStockHoldingService');
+const sopChecklist = require('../utils/techSopChecklist');
+const inventorySvc = require('../services/inventoryService');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -117,6 +121,32 @@ function flashMsg(req) {
 
 function company() { return getSetting('company_header', 'ISP App'); }
 
+function parseTechWebStockItems(body = {}) {
+  const ids = Array.isArray(body.stock_item_id) ? body.stock_item_id : [body.stock_item_id];
+  const qtys = Array.isArray(body.stock_qty) ? body.stock_qty : [body.stock_qty];
+  const items = [];
+  ids.forEach((id, i) => {
+    const itemId = Number(id || 0);
+    const quantity = Number(qtys[i] || 0);
+    if (!itemId && !quantity) return;
+    if (!itemId || !Number.isInteger(quantity) || quantity < 1) {
+      throw new Error('Setiap bahan wajib dipilih barangnya dan jumlahnya minimal 1.');
+    }
+    items.push({ itemId, quantity });
+  });
+  return items;
+}
+function techWebInventoryItems(techId) {
+  try {
+    const items = inventorySvc.getAllItems() || [];
+    const mine = new Map(
+      techStockHoldings.listHoldings({ technicianId: techId })
+        .map(h => [Number(h.item_id), Number(h.quantity || 0)])
+    );
+    return items.map(item => ({ ...item, stock_mine: mine.get(Number(item.id)) || 0 }));
+  } catch (_) { return []; }
+}
+
 router.use((req, res, next) => {
   res.locals.session = req.session;
   res.locals.settings = getSettings();
@@ -183,12 +213,15 @@ router.get('/', requireTechSession, (req, res) => {
   const myTickets = techSvc.getAssignedTickets(techId);
   
   res.render('tech/dashboard', {
-    title: 'Dashboard Teknisi', 
-    company: company(), 
+    title: 'Dashboard Teknisi',
+    company: company(),
     techName: req.session.techName,
     activePage: 'dashboard',
     stats,
     tickets: myTickets,
+    inventoryItems: techWebInventoryItems(techId),
+    myStockHoldings: (() => { try { return techStockHoldings.listHoldings({ technicianId: techId }); } catch (_) { return []; } })(),
+    stockClientReportId: `tech-web-stock-${techId}-${Date.now()}`,
     msg: flashMsg(req)
   });
 });
@@ -243,6 +276,48 @@ router.get('/map', requireTechSession, (req, res) => {
   });
 });
 
+// --- LAPORAN STOK MANDIRI ---
+router.post('/stock-usage', requireTechSession, upload.single('photo'), (req, res) => {
+  try {
+    const items = parseTechWebStockItems(req.body || {});
+    const note = String(req.body.purpose || req.body.note || '').trim();
+    if (!req.file) throw new Error('Foto bukti laporan stok wajib dikirim.');
+    const report = techStockReports.createTechStockReport({
+      technicianId: req.session.techId,
+      technicianName: req.session.techName || 'Teknisi',
+      usageStatus: 'used',
+      items,
+      note,
+      photoPath: '/uploads/tickets/' + req.file.filename,
+      photoSource: req.body.photo_source,
+      isLiveCamera: req.body.is_live_camera,
+      capturedAt: req.body.photo_captured_at,
+      lat: req.body.gps_lat,
+      lng: req.body.gps_lng,
+      accuracy: req.body.gps_accuracy,
+      source: 'tech_web_standalone',
+      clientReportId: String(req.body.client_report_id || '').trim() || null,
+      requirePhoto: true,
+      requireNote: true
+    });
+    if (report.duplicate && req.file && report.photo_path !== '/uploads/tickets/' + req.file.filename) {
+      try { fs.unlinkSync(req.file.path); } catch (_) {}
+    }
+    req.session._msg = {
+      type: 'success',
+      text: report.duplicate
+        ? 'Laporan stok sudah pernah diterima, stok tidak dipotong lagi.'
+        : 'Laporan stok tercatat, stok berkurang, menunggu verifikasi admin.'
+    };
+  } catch (e) {
+    if (req.file) {
+      try { fs.unlinkSync(req.file.path); } catch (_) {}
+    }
+    req.session._msg = { type: 'error', text: 'Gagal laporan stok: ' + e.message };
+  }
+  res.redirect('/tech');
+});
+
 // --- ACTIONS ---
 router.post('/tickets/:id/take', requireTechSession, (req, res) => {
   try {
@@ -254,19 +329,26 @@ router.post('/tickets/:id/take', requireTechSession, (req, res) => {
   res.redirect('/tech');
 });
 
-router.post('/tickets/:id/update', requireTechSession, upload.array('photos', 10), async (req, res) => {
+router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'photos', maxCount: 10 }, { name: 'rx_screenshot', maxCount: 1 }, { name: 'speedtest_screenshot', maxCount: 1 }]), async (req, res) => {
   try {
-    const { status, notes } = req.body;
+    const status = String(req.body.status || '').trim().toLowerCase();
+    const notes = req.body.notes;
+    if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(status)) {
+      throw new Error('Status tiket tidak valid.');
+    }
     const ticketId = req.params.id;
     const techId = req.session.techId;
     
     // Prepare photo data
     let photoPaths = [];
     let photoMetadata = [];
-    
-    if (req.files && req.files.length > 0) {
-      photoPaths = req.files.map(f => '/uploads/tickets/' + f.filename);
-      photoMetadata = req.files.map((f, idx) => ({
+    const uploadedPhotos = Array.isArray(req.files) ? req.files : (req.files?.photos || []);
+    const rxScreenshotFile = Array.isArray(req.files) ? null : (req.files?.rx_screenshot?.[0] || null);
+    const speedtestScreenshotFile = Array.isArray(req.files) ? null : (req.files?.speedtest_screenshot?.[0] || null);
+
+    if (uploadedPhotos.length > 0) {
+      photoPaths = uploadedPhotos.map(f => '/uploads/tickets/' + f.filename);
+      photoMetadata = uploadedPhotos.map((f, idx) => ({
         filename: f.filename,
         originalName: f.originalname,
         size: f.size,
@@ -276,6 +358,111 @@ router.post('/tickets/:id/update', requireTechSession, upload.array('photos', 10
       }));
     }
     
+    if (['resolved', 'closed'].includes(status)) {
+      const ticket = db.prepare(`
+        SELECT t.*, c.name AS customer_name FROM tickets t
+        LEFT JOIN customers c ON c.id = t.customer_id WHERE t.id = ?
+      `).get(ticketId);
+      if (!ticket) throw new Error('Tiket tidak ditemukan.');
+      if (Number(ticket.technician_id || 0) !== Number(techId)) {
+        throw new Error('Tiket bukan milik Anda; ambil tiket terlebih dahulu.');
+      }
+      if (!['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) {
+        // Checklist SOP baku wajib lengkap sebelum selesai; dicek paling
+        // awal agar penolakan tidak sempat memotong stok. Checklist
+        // lengkap yang sudah tersimpan juga diterima.
+        const webChecklist = sopChecklist.checklistFromWebForm(req.body || {});
+        let sopResult = sopChecklist.validateSopChecklist(webChecklist);
+        if (!sopResult.ok) {
+          const savedResult = sopChecklist.savedSopChecklist(ticket.checklist_json);
+          if (savedResult.ok) sopResult = savedResult;
+        }
+        if (!sopResult.ok) throw new Error(sopChecklist.sopChecklistError(sopResult.missing));
+        db.prepare('UPDATE tickets SET checklist_json = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
+          .run(JSON.stringify(sopResult.checklist), Number(ticketId));
+        const stockItems = parseTechWebStockItems(req.body || {});
+        const usageStatus = techStockReports.normalizeUsageStatus(req.body || {}, stockItems);
+        if (!usageStatus) {
+          throw new Error('Laporan stok wajib: pilih ada bahan terpakai atau tidak pakai bahan sebelum tiket selesai.');
+        }
+        if (!photoPaths.length) throw new Error('Foto bukti pekerjaan/laporan stok wajib dikirim.');
+        const prior = techStockReports.validTicketStockReport(Number(ticketId));
+        if (prior && prior.usage_status !== usageStatus) {
+          throw new Error('Deklarasi stok berbeda dengan laporan yang sudah masuk; hubungi admin untuk koreksi.');
+        }
+        const evidenceInput = {
+          noMaterialReason: req.body.no_material_reason || req.body.stock_note || '',
+          photoSource: req.body.photo_source,
+          isLiveCamera: req.body.is_live_camera,
+          capturedAt: req.body.photo_captured_at,
+          lat: req.body.gps_lat,
+          lng: req.body.gps_lng,
+          accuracy: req.body.gps_accuracy
+        };
+        if (prior && prior.id && !stockItems.length) {
+          const complete = prior.photo_source === 'camera' &&
+            Number(prior.photo_is_live_camera || 0) === 1 && prior.photo_captured_at &&
+            prior.photo_lat !== null && prior.photo_lng !== null &&
+            (usageStatus !== 'none' || String(prior.no_material_reason || '').trim().length >= 10);
+          if (!complete) {
+            techStockReports.updateTechStockReportEvidence(prior.id, evidenceInput, photoPaths[0]);
+          }
+        } else if (!prior || stockItems.length) {
+          const stockHash = require('crypto').createHash('sha256')
+            .update(JSON.stringify({ usageStatus, stockItems })).digest('hex').slice(0, 16);
+          techStockReports.createTechStockReport({
+            technicianId: techId,
+            technicianName: req.session.techName || 'Teknisi',
+            ticketId: Number(ticketId),
+            customerId: ticket.customer_id || null,
+            customerName: ticket.customer_name || '',
+            usageStatus,
+            items: stockItems,
+            note: String(req.body.stock_note || '').trim(),
+            ...evidenceInput,
+            photoPath: photoPaths[0],
+            source: 'tech_web_ticket_complete',
+            clientReportId: `tech-web-ticket-${ticketId}-${stockHash}`,
+            requirePhoto: true
+          });
+        }
+        // Screenshot RX + speed test wajib sesudah pemasangan/perbaikan.
+        const evidenceMeta = {
+          capturedAt: req.body.photo_captured_at || getNowLocalISO().replace('T', ' ').slice(0, 19),
+          lat: parseFloat(req.body.gps_lat), lng: parseFloat(req.body.gps_lng),
+          accuracy: parseFloat(req.body.gps_accuracy) || null
+        };
+        if (!Number.isFinite(evidenceMeta.lat) || !Number.isFinite(evidenceMeta.lng)) {
+          throw new Error('GPS wajib terkunci untuk screenshot RX dan speed test.');
+        }
+        const insertEvidence = (phase, file) => {
+          if (!file) return;
+          const filePath = '/uploads/tickets/' + file.filename;
+          db.prepare(`INSERT INTO tech_ticket_photos
+            (ticket_id, technician_id, phase, file_path, file_name, mime_type, size_bytes,
+             source, is_live_camera, captured_at, lat, lng, accuracy_m, technician_name, customer_name, watermark_text)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'screenshot', 0, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(Number(ticketId), techId, phase, filePath, file.filename, file.mimetype || '', file.size || 0,
+              evidenceMeta.capturedAt, evidenceMeta.lat, evidenceMeta.lng, evidenceMeta.accuracy,
+              req.session.techName || 'Teknisi', ticket.customer_name || '',
+              `${req.session.techName || 'Teknisi'} • ${ticket.customer_name || 'Pelanggan'} • ${evidenceMeta.capturedAt} • ${evidenceMeta.lat},${evidenceMeta.lng}`);
+          photoPaths.push(filePath);
+          photoMetadata.push({ phase, filename: file.filename, uploadedAt: getNowLocalISO(), lat: evidenceMeta.lat, lng: evidenceMeta.lng });
+        };
+        insertEvidence('rx', rxScreenshotFile);
+        insertEvidence('speedtest', speedtestScreenshotFile);
+        const evidencePhases = new Set(db.prepare(
+          "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
+        ).all(Number(ticketId)).map(r => r.phase));
+        const missingEvidence = [];
+        if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
+        if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
+        if (missingEvidence.length) {
+          throw new Error(`Penyelesaian wajib menyertakan ${missingEvidence.join(' dan ')} sesudah pemasangan/perbaikan.`);
+        }
+      }
+    }
+
     // Update ticket with photos and notes
     techSvc.updateTicketStatus(ticketId, techId, status, {
       notes: notes || '',
