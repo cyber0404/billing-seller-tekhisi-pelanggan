@@ -37,6 +37,20 @@
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
 
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd">
+        <h6><i class="bi bi-broadcast-pin"></i> GPS Real-Time Teknisi &amp; Rute Terdekat</h6>
+        <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="text-muted" id="liveGpsUpdated" style="font-size:12px">Memuat posisi…</span>
+          <a class="btn btn-g btn-sm" href="/admin/technicians/route-history"><i class="bi bi-signpost-split"></i> Riwayat Rute per Hari</a>
+        </span>
+      </div>
+      <div style="padding:12px 16px">
+        <div class="hint" style="margin-bottom:10px">Posisi hanya dikirim sesudah teknisi absen masuk dan berhenti sesudah absen pulang. Panel ini khusus admin utama; kasir tidak dapat melihatnya. Peringatan keluar area tugas muncul bila teknisi yang sudah tiba/mulai kerja menjauh lebih dari 500 m dari titik tugas selama 3 menit; perjalanan menuju tugas tidak diperingatkan.</div>
+        <div id="liveGpsList" class="text-muted">Memuat…</div>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-hd">
         <h6><i class="bi bi-list-ul"></i> <%= t('admin.technicians.list', 'Daftar Teknisi Lapangan') %></h6>
@@ -76,7 +90,7 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick='editTech(<%- JSON.stringify(tech) %>)'><i class="bi bi-pencil"></i></button>
+                      <button class="btn btn-g btn-icon btn-sm" onclick="editTech(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(tech)) %>')))"><i class="bi bi-pencil"></i></button>
                       <form action="/admin/technicians/<%= tech.id %>/delete" method="POST" onsubmit="return confirm(I18N.confirmDeleteTechnician)">
                         <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                       </form>
@@ -192,6 +206,126 @@ function editTech(t) {
   document.getElementById('e-status').value = t.is_active;
   openModal('editTechModal');
 }
+</script>
+
+<script>
+(function () {
+  var box = document.getElementById('liveGpsList');
+  var updated = document.getElementById('liveGpsUpdated');
+  if (!box) return;
+  function el(tag, text, style) {
+    var node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (style) node.setAttribute('style', style);
+    return node;
+  }
+  function distance(m) {
+    if (m === null || m === undefined) return 'jarak belum diketahui';
+    return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+  }
+  function age(sec) {
+    if (sec === null || sec === undefined) return 'belum pernah kirim GPS';
+    if (sec < 60) return sec + ' detik lalu';
+    if (sec < 3600) return Math.floor(sec / 60) + ' menit lalu';
+    return Math.floor(sec / 3600) + ' jam lalu';
+  }
+  function statusText(t) {
+    if (!t.checked_in) return 'Belum absen masuk / sudah pulang';
+    return ({online:'GPS online', stale:'GPS mulai basi', offline:'GPS offline', stopped:'GPS berhenti', never:'GPS belum terkirim'})[t.gps_status] || t.gps_status;
+  }
+  function render(rows) {
+    box.textContent = '';
+    if (!rows.length) { box.textContent = 'Belum ada teknisi.'; return; }
+    rows.forEach(function (t) {
+      var row = el('div', '', 'display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border,#334155)');
+      var left = el('div', '', 'min-width:0;flex:1');
+      var title = el('strong', t.name + ' — ' + statusText(t));
+      left.appendChild(title);
+      var loc = t.location;
+      var detail = loc
+        ? ('Terakhir ' + age(loc.age_seconds) + ' • akurasi ±' + Math.round(loc.accuracy_m || 0) + ' m' +
+           (loc.speed_kmh !== null ? ' • ' + loc.speed_kmh + ' km/jam' : '') +
+           (loc.battery_percent !== null && loc.battery_percent !== undefined
+             ? ' • baterai ' + loc.battery_percent + '%' +
+               (loc.battery_charging ? ' (mengisi daya)'
+                 : loc.battery_percent <= 10 ? ' 🚨 KRITIS'
+                 : loc.battery_percent <= 20 ? ' 🪫 RENDAH' : '')
+             : ''))
+        : 'Belum ada titik GPS tersimpan.';
+      left.appendChild(el('div', detail, 'font-size:12px;color:var(--muted);margin-top:3px'));
+      if (t.nearest_task) {
+        left.appendChild(el('div',
+          'Tugas terdekat: ' + t.nearest_task.customer_name + ' (' + distance(t.nearest_task.distance_from_technician_m) + ')' +
+          (t.nearest_task.eta_text ? ' • perkiraan tiba ' + t.nearest_task.eta_text : '') + ' — ' + t.nearest_task.subject,
+          'font-size:12px;margin-top:3px'));
+      } else if (loc) {
+        left.appendChild(el('div', 'Tidak ada tugas terbuka berkoordinat untuk rute.', 'font-size:12px;color:var(--muted);margin-top:3px'));
+      }
+      if (t.gps_integrity && t.gps_integrity.active) {
+        var fakeReasons = (t.gps_integrity.reasons || []).join('; ');
+        left.appendChild(el('div',
+          (t.gps_integrity.status === 'mock'
+            ? '🚨 GPS PALSU terdeteksi (mock location)'
+            : '⚠️ GPS mencurigakan') +
+          (fakeReasons ? ': ' + fakeReasons : '') +
+          '. Titik mencurigakan dikarantina; posisi di atas adalah titik tepercaya terakhir. Hubungi teknisi agar memakai GPS asli.',
+          'font-size:12px;color:#dc2626;font-weight:700;margin-top:4px'));
+      }
+      if (t.geofence && t.geofence.phase === 'outside') {
+        left.appendChild(el('div',
+          '⚠️ Keluar area tugas: ' + distance(t.geofence.distance_m) +
+          ' dari titik tugas' + (t.geofence.ticket_id ? ' #' + t.geofence.ticket_id : '') +
+          (t.geofence.outside_minutes ? ' selama ±' + t.geofence.outside_minutes + ' menit' : '') +
+          '. Mohon dicek / hubungi teknisi.',
+          'font-size:12px;color:#dc2626;font-weight:700;margin-top:4px'));
+      } else if (t.geofence && t.geofence.phase === 'outside_pending') {
+        left.appendChild(el('div',
+          'Teknisi mulai menjauh dari area tugas (' + distance(t.geofence.distance_m) +
+          '), menunggu konfirmasi 3 menit sebelum peringatan.',
+          'font-size:12px;color:#d97706;margin-top:4px'));
+      } else if (t.geofence && t.geofence.phase === 'inside') {
+        left.appendChild(el('div',
+          'Di dalam area tugas (' + distance(t.geofence.distance_m) + ' dari titik tugas).',
+          'font-size:12px;color:#16a34a;margin-top:4px'));
+      }
+      if (t.tasks_without_gps_count) {
+        left.appendChild(el('div', t.tasks_without_gps_count + ' tugas belum punya koordinat pelanggan.', 'font-size:12px;color:#d97706;margin-top:3px'));
+      }
+      row.appendChild(left);
+      var actions = el('div', '', 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end');
+      if (loc && loc.maps_url) {
+        var a = el('a', 'Lihat Posisi', '');
+        a.href = loc.maps_url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-g btn-sm';
+        actions.appendChild(a);
+      }
+      var h = el('a', 'Riwayat Rute', '');
+      h.href = '/admin/technicians/route-history?technicianId=' + t.technician_id;
+      h.className = 'btn btn-g btn-sm';
+      actions.appendChild(h);
+      if (t.route_maps_url) {
+        var r = el('a', 'Rute Tugas', '');
+        r.href = t.route_maps_url; r.target = '_blank'; r.rel = 'noopener'; r.className = 'btn btn-p btn-sm';
+        actions.appendChild(r);
+      }
+      row.appendChild(actions);
+      box.appendChild(row);
+    });
+  }
+  function load() {
+    fetch('/admin/technicians/live-locations', { headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (json) {
+        render(json.data || []);
+        if (updated) updated.textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
+      })
+      .catch(function () {
+        box.textContent = 'Gagal memuat GPS teknisi. Coba muat ulang halaman.';
+        if (updated) updated.textContent = 'Gagal diperbarui';
+      });
+  }
+  load();
+  setInterval(load, 10000);
+})();
 </script>
 </body>
 </html>

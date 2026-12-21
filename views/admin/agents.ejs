@@ -71,10 +71,10 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2" style="flex-wrap:wrap">
-                      <button class="btn btn-p btn-sm" onclick='openTopup(<%- JSON.stringify(a) %>)' title="Topup Saldo"><i class="bi bi-cash-stack"></i></button>
+                      <button class="btn btn-p btn-sm" onclick="openTopup(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Topup Saldo"><i class="bi bi-cash-stack"></i></button>
                       <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-                        <button class="btn btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7" onclick='openPriceModal(<%- JSON.stringify(a) %>)' title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
-                        <button class="btn btn-g btn-sm" onclick='editAgent(<%- JSON.stringify(a) %>)' title="Edit Agen"><i class="bi bi-pencil"></i></button>
+                        <button class="btn btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7" onclick="openPriceModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
+                        <button class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Edit Agen"><i class="bi bi-pencil"></i></button>
                         <form action="/admin/agents/<%= a.id %>/delete" method="POST" onsubmit="return confirm(I18N.confirmDeleteAgent)" style="display:inline">
                           <button type="submit" class="btn btn-d btn-sm" title="Hapus Agen"><i class="bi bi-trash"></i></button>
                         </form>

@@ -1228,7 +1228,38 @@
                     <% tickets.forEach(t => { %>
                       <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); background:rgba(30,41,59,0.4);">
                         <td class="fw-bold text-info">#TK-<%= t.id %></td>
-                        <td class="text-white"><%= t.subject %></td>
+                        <td class="text-white">
+                          <div><%= t.subject %></div>
+                          <% if (t.technician_name) { %><div class="small" style="color:#cbd5e1;">Teknisi: <%= t.technician_name %></div><% } %>
+                          <div class="mt-2"><a href="/customer/tickets/<%= t.id %>/chat" class="btn btn-info btn-sm fw-bold" style="border-radius:10px;">💬 Chat Teknisi</a></div>
+                          <% if (t.eta && t.eta.eta_text) { %>
+                            <div class="small mt-1" style="color:#7dd3fc;">
+                              🛵 <%= t.eta.state === 'en_route' ? 'Perkiraan tiba: ' + t.eta.eta_text : t.eta.eta_text %>
+                              <% if (t.eta.state === 'en_route') { %><span style="color:#94a3b8;">(perkiraan dari GPS teknisi, bisa berubah di jalan)</span><% } %>
+                            </div>
+                          <% } %>
+                          <% if (['resolved','closed'].includes(String(t.status || '').toLowerCase())) { %>
+                            <% if (t.rating_stars) { %>
+                              <div class="mt-2 small" style="color:#fde68a;">
+                                Penilaian Anda: <%= '★'.repeat(Number(t.rating_stars)) %><%= '☆'.repeat(Math.max(0, 5 - Number(t.rating_stars))) %> (<%= t.rating_stars %>/5)
+                                <% if (t.rating_comment) { %><div style="color:#e2e8f0;">“<%= t.rating_comment %>”</div><% } %>
+                              </div>
+                            <% } else { %>
+                              <form action="/customer/tickets/<%= t.id %>/rating" method="POST" class="mt-2 p-2" style="background:rgba(15,23,42,.55);border:1px solid rgba(251,191,36,.35);border-radius:12px;min-width:240px;">
+                                <div class="small fw-bold" style="color:#fde68a;">Beri penilaian hasil pengerjaan</div>
+                                <div class="d-flex gap-2 my-2" role="radiogroup" aria-label="Penilaian bintang tiket <%= t.id %>">
+                                  <% [1,2,3,4,5].forEach(star => { %>
+                                    <label class="small text-white" style="cursor:pointer;">
+                                      <input type="radio" name="stars" value="<%= star %>" required> <%= star %>★
+                                    </label>
+                                  <% }) %>
+                                </div>
+                                <input type="text" name="comment" maxlength="1000" class="form-control form-control-sm mb-2" placeholder="Komentar (wajib bila 1-2 bintang)">
+                                <button type="submit" class="btn btn-warning btn-sm fw-bold w-100">Kirim Penilaian</button>
+                              </form>
+                            <% } %>
+                          <% } %>
+                        </td>
                         <td class="text-muted"><%= t.created_at %></td>
                         <td>
                           <span class="badge <%= t.status === 'open' ? 'bg-warning text-dark' : t.status === 'in_progress' ? 'bg-info text-dark' : 'bg-success' %>" style="border-radius:8px;">

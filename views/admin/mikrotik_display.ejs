@@ -2488,6 +2488,74 @@
       lastBriefingHour: -1
     };
 
+    // Pengumuman suara user PPPoE offline/online/>1 hari.
+    // Event dibuat server (konfirmasi offline 5 menit anti kedip,
+    // pengingat >1 hari berkala 12 jam, gangguan massal diringkas).
+    // Layar hanya membunyikan event BARU sesudah halaman dibuka dan
+    // hanya bila AI Voice ON saat event tiba: event lama tidak diputar
+    // ulang sesudah reload / voice baru dinyalakan (anti spam).
+    // Antrean dibunyikan satu-satu bergantian, tidak saling menimpa.
+    let lastPresenceEventId = null;
+    let presenceSpeechQueue = [];
+    let presenceSpeakingUntil = 0;
+    function presenceEventText(ev) {
+      const label = String(ev.label || 'tanpa nama');
+      if (ev.type === 'offline') {
+        return `User ${label} baru saja offline, sudah terkonfirmasi 5 menit. Kita tunggu 5 menit ke depan, mohon dipantau.`;
+      }
+      if (ev.type === 'online') {
+        return `User ${label} baru saja online kembali.`;
+      }
+      if (ev.type === 'long-offline') {
+        return `User ${label} telah offline lebih dari 1 hari. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
+      }
+      if (ev.type === 'offline-mass') {
+        return `Peringatan: ${ev.count} user baru saja offline bersamaan, antara lain ${label}. Mohon periksa jaringan.`;
+      }
+      if (ev.type === 'online-mass') {
+        return `Pemberitahuan: ${ev.count} user baru saja online kembali bersamaan, antara lain ${label}.`;
+      }
+      if (ev.type === 'long-offline-mass') {
+        return `Peringatan: ${ev.count} user telah offline lebih dari 1 hari, antara lain ${label}. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
+      }
+      return '';
+    }
+    function processPresenceSpeechQueue() {
+      if (!isNocVoiceEnabled || isListeningVoice) return;
+      if (isAiVoiceSpeaking && Date.now() < presenceSpeakingUntil) return;
+      const text = presenceSpeechQueue.shift();
+      if (!text) return;
+      // Perkiraan durasi bicara + jeda; watchdog ini juga melepas
+      // antrean bila ucapan disela chat AI / voice dimatikan, karena
+      // callback selesai ucapan lama memang sengaja diabaikan.
+      presenceSpeakingUntil = Date.now() + Math.min(30000, 4000 + text.length * 90);
+      speakNocVoice(text, () => {
+        presenceSpeakingUntil = 0;
+        processPresenceSpeechQueue();
+      });
+    }
+    function consumePresenceEvents(pppoeClients) {
+      const list = pppoeClients && Array.isArray(pppoeClients.presenceEvents)
+        ? pppoeClients.presenceEvents : [];
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      if (lastPresenceEventId === null) {
+        // Poll pertama: tandai semua event yang sudah ada sebagai
+        // terlewat, jangan bunyikan riwayat lama.
+        lastPresenceEventId = maxId;
+        return;
+      }
+      for (const ev of list) {
+        if (!(Number(ev.id) > lastPresenceEventId)) continue;
+        lastPresenceEventId = Number(ev.id);
+        if (!isNocVoiceEnabled) continue; // tiba saat voice OFF: lewati
+        const text = presenceEventText(ev);
+        if (text && presenceSpeechQueue.length < 10) {
+          presenceSpeechQueue.push(text);
+        }
+      }
+      processPresenceSpeechQueue();
+    }
+
     let chartHistory = {
       labels: [],
       rx: [],
@@ -2523,6 +2591,8 @@
         icon.style.color = '';
         text.textContent = 'AI Voice';
         hud.classList.remove('active');
+        presenceSpeechQueue = [];
+        presenceSpeakingUntil = 0;
         stopNocVoiceRecognition();
         stopNocVoice();
       }
@@ -4258,6 +4328,8 @@
           }
         }
         updateAutoSyncLabel();
+
+        consumePresenceEvents(pppoe);
 
         // Announcer suara: kunci alarm per router + interface.
         if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {

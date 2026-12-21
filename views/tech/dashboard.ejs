@@ -16,6 +16,58 @@
   </div>
 </div>
 
+<div class="t-card mb-4">
+  <div class="fw-bold mb-1"><i class="bi bi-backpack me-1"></i>Stok Saya (dibawa Anda)</div>
+  <% const myHoldings = (typeof myStockHoldings !== 'undefined' && Array.isArray(myStockHoldings)) ? myStockHoldings : []; %>
+  <% if (!myHoldings.length) { %>
+    <div class="text-secondary small">Belum ada barang tercatat sebagai bawaan Anda. Ambil dari gudang lewat APK teknisi atau minta admin menyerahkan.</div>
+  <% } else { %>
+    <ul class="small mb-1" style="padding-left:18px; line-height:1.7;">
+      <% myHoldings.forEach(h => { %>
+        <li><strong><%= h.item_name || 'Barang' %></strong> — <%= h.quantity %> <%= h.unit || 'pcs' %><% if (h.serial_numbers && h.serial_numbers.length) { %> • SN <%= h.serial_numbers.join(', ') %><% } %></li>
+      <% }) %>
+    </ul>
+    <div class="text-secondary small">Laporan pemakaian memotong bawaan ini dulu. Sisa tidak terpakai kembalikan ke gudang lewat APK/admin.</div>
+  <% } %>
+</div>
+
+<div class="t-card mb-4">
+  <div class="fw-bold mb-1"><i class="bi bi-box-seam me-1"></i>Laporan Pengeluaran / Penggunaan Stok</div>
+  <div class="text-secondary small mb-3">
+    Wajib dilaporkan setiap memakai barang, misalnya 1 router, dropcore 500 meter,
+    patchcore 10, atau ties. Stok langsung berkurang dan admin memverifikasi foto serta jumlahnya.
+  </div>
+  <form method="POST" action="/tech/stock-usage" enctype="multipart/form-data" class="stock-evidence-form">
+    <input type="hidden" name="client_report_id" value="<%= typeof stockClientReportId !== 'undefined' ? stockClientReportId : '' %>">
+    <% for (let row = 0; row < 4; row++) { %>
+      <div class="row g-2 mb-2">
+        <div class="col-8">
+          <select name="stock_item_id" class="form-select" aria-label="Pilih barang stok" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+            <option value="">Pilih barang…</option>
+            <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
+              <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="col-4">
+          <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah barang terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+        </div>
+      </div>
+    <% } %>
+    <input type="text" name="purpose" required class="form-control mb-2" placeholder="Keperluan, contoh: pasang pelanggan / perbaikan ODP" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+    <label class="form-label small fw-bold"><i class="bi bi-camera me-1"></i>Foto barang kamera langsung + cap waktu & GPS <span class="text-danger">*</span></label>
+    <input type="file" name="photo" required accept="image/*" capture="environment" class="form-control mb-2 stock-evidence-photo" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+    <input type="hidden" name="photo_source" value="camera">
+    <input type="hidden" name="is_live_camera" value="true">
+    <input type="hidden" name="photo_captured_at" class="stock-photo-captured-at" value="">
+    <input type="hidden" name="gps_lat" class="stock-photo-lat" value="">
+    <input type="hidden" name="gps_lng" class="stock-photo-lng" value="">
+    <input type="hidden" name="gps_accuracy" class="stock-photo-accuracy" value="">
+    <div class="form-text small mb-3 stock-photo-status">Ambil foto barang terpasang; waktu dan GPS dicatat saat foto dipilih. Tanpa GPS laporan ditolak.</div>
+    <button type="submit" class="btn btn-warning btn-action fw-bold"><i class="bi bi-send-check me-2"></i>Kirim Laporan Stok</button>
+  </form>
+</div>
+
 <h6 class="mb-3 text-secondary fw-bold text-uppercase" style="font-size: 13px; letter-spacing: 1px;">
   <i class="bi bi-list-task me-1"></i> <%= t('tech.dashboard.active_tasks', 'Tugas Aktif Anda') %> (<%= tickets.length %>)
 </h6>
@@ -105,10 +157,57 @@
                   <div class="form-text small">Catatan ini akan dilihat oleh admin dan pelanggan</div>
                 </div>
 
+
+                <!-- Checklist SOP wajib sebelum selesai -->
+                <div class="mb-3">
+                  <label class="form-label small fw-bold">
+                    <i class="bi bi-card-checklist me-1"></i>Checklist SOP <span class="text-danger">*</span>
+                  </label>
+                  <div style="font-size:13px;">
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="0" required> Kabel dropcore &amp; konektor diperiksa / diganti bila rusak</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="1" required> Redaman RX dicek dan dalam batas wajar</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="2" required> Modem/ONU online, lampu PON/LOS normal</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="3" required> PPPoE terhubung, IP didapat</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="4" required> WiFi SSID &amp; password sesuai permintaan pelanggan</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="5" required> Internet dites di HP pelanggan (browsing / speed test)</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="6" required> Kabel dirapikan, ODP ditutup kembali</label>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="7" required> Pelanggan diberi tahu hasil &amp; cara lapor bila gangguan lagi</label>
+                  </div>
+                  <div class="form-text small">Semua item SOP wajib dicentang. Tanpa checklist lengkap tiket tidak bisa selesai.</div>
+                </div>
+
+                <!-- Laporan stok wajib -->
+                <div class="mb-3">
+                  <label class="form-label small fw-bold">
+                    <i class="bi bi-box-seam me-1"></i>Laporan Stok Barang <span class="text-danger">*</span>
+                  </label>
+                  <div class="d-flex gap-3 flex-wrap mb-2" style="font-size:13px;">
+                    <label><input type="radio" name="stockUsage" value="used" required> Ada bahan terpakai</label>
+                    <label><input type="radio" name="stockUsage" value="none" required> Tidak pakai bahan</label>
+                  </div>
+                  <% for (let row = 0; row < 4; row++) { %>
+                    <div class="row g-2 mb-2">
+                      <div class="col-8">
+                        <select name="stock_item_id" class="form-select" aria-label="Pilih bahan terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                          <option value="">Pilih barang…</option>
+                          <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
+                            <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
+                          <% }) %>
+                        </select>
+                      </div>
+                      <div class="col-4">
+                        <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah bahan terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                      </div>
+                    </div>
+                  <% } %>
+                  <div class="form-text small">Contoh: router 1, dropcore 500, patchcore 10, ties 10. Bila tidak memakai apa pun, pilih “Tidak pakai bahan” dan isi alasannya.</div>
+                  <textarea name="no_material_reason" class="form-control mt-2 no-material-reason" rows="2" minlength="10" placeholder="Alasan tidak pakai bahan, contoh: hanya setting ulang modem, tidak ada barang diganti" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;"></textarea>
+                </div>
+
                 <!-- Upload Foto -->
                 <div class="mb-3">
                   <label class="form-label small fw-bold">
-                    <i class="bi bi-camera me-1"></i>Foto Pekerjaan <span class="text-muted">(Opsional, max 10 foto)</span>
+                    <i class="bi bi-camera me-1"></i>Foto Bukti Pekerjaan & Stok <span class="text-danger">*</span> <span class="text-muted">(max 10 foto)</span>
                   </label>
                   <input 
                     type="file" 
@@ -117,20 +216,36 @@
                     accept="image/*"
                     multiple
                     capture="environment"
-                    onchange="previewPhotos(this, <%= ticket.id %>)"
+                    onchange="previewPhotos(this, <%= ticket.id %>); stampStockPhoto(this)"
                     style="background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 13px;"
                   >
                   <div class="form-text small">
-                    <i class="bi bi-info-circle me-1"></i>Unggah foto sebelum/sesudah pekerjaan, foto perangkat, atau foto level sinyal. Maks. 5MB per foto.
+                    <i class="bi bi-info-circle me-1"></i>Foto barang/pekerjaan wajib kamera langsung; cap waktu dan GPS dicatat saat foto dipilih. Tanpa GPS penyelesaian ditolak. Maks. 5MB per foto.
                   </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label small fw-bold"><i class="bi bi-activity me-1"></i>Screenshot RX / Redaman <span class="text-danger">*</span></label>
+                  <input type="file" name="rx_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                  <div class="form-text small">Wajib: screenshot hasil cek RX/redaman modem atau OLT sesudah pemasangan/perbaikan.</div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label small fw-bold"><i class="bi bi-speedometer2 me-1"></i>Screenshot Speed Test <span class="text-danger">*</span></label>
+                  <input type="file" name="speedtest_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                  <div class="form-text small">Wajib: screenshot hasil speed test sesudah pemasangan/perbaikan. Tanpa keduanya tiket tidak bisa selesai.</div>
                 </div>
 
                 <!-- Preview Foto -->
                 <div id="photoPreview<%= ticket.id %>" class="row g-2 mb-3" style="display: none;"></div>
 
                 <!-- GPS Location (Hidden) -->
-                <input type="hidden" id="gpsLat<%= ticket.id %>" name="gps_lat" value="">
-                <input type="hidden" id="gpsLng<%= ticket.id %>" name="gps_lng" value="">
+                <input type="hidden" id="gpsLat<%= ticket.id %>" name="gps_lat" class="stock-photo-lat" value="">
+                <input type="hidden" id="gpsLng<%= ticket.id %>" name="gps_lng" class="stock-photo-lng" value="">
+                <input type="hidden" name="photo_source" value="camera">
+                <input type="hidden" name="is_live_camera" value="true">
+                <input type="hidden" name="photo_captured_at" class="stock-photo-captured-at" value="">
+                <input type="hidden" name="gps_accuracy" class="stock-photo-accuracy" value="">
+                <div class="form-text small stock-photo-status">GPS dan cap waktu foto belum terkunci.</div>
                 
                 <div class="alert alert-warning small mb-0" style="font-size: 12px;">
                   <i class="bi bi-geo-alt-fill me-1"></i>Lokasi GPS akan otomatis tersimpan saat Anda menyelesaikan tugas.
@@ -154,6 +269,57 @@
 <% } %>
 
 <script>
+function stockLocalTime(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+    ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+}
+function stampStockPhoto(input) {
+  const form = input.closest('form');
+  if (!form || !input.files || !input.files.length) return;
+  const captured = stockLocalTime(new Date());
+  const set = (selector, value) => { const el = form.querySelector(selector); if (el) el.value = value; };
+  const status = form.querySelector('.stock-photo-status');
+  set('.stock-photo-captured-at', captured);
+  if (status) status.textContent = 'Cap waktu foto ' + captured + '; mengunci GPS…';
+  if (!navigator.geolocation) {
+    if (status) status.textContent = 'GPS tidak tersedia di perangkat ini; laporan stok akan ditolak.';
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(function(position) {
+    set('.stock-photo-lat', position.coords.latitude);
+    set('.stock-photo-lng', position.coords.longitude);
+    set('.stock-photo-accuracy', position.coords.accuracy || '');
+    if (status) status.textContent = 'Foto tercap ' + captured + ' • GPS ' +
+      position.coords.latitude.toFixed(6) + ', ' + position.coords.longitude.toFixed(6);
+  }, function() {
+    if (status) status.textContent = 'GPS belum terkunci; aktifkan lokasi lalu ambil ulang foto.';
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+}
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('.stock-evidence-photo').forEach(function(input) {
+    input.addEventListener('change', function() { stampStockPhoto(input); });
+  });
+  document.querySelectorAll('.stock-evidence-form').forEach(function(form) {
+    form.addEventListener('submit', function(event) {
+      const none = form.querySelector('input[name="stockUsage"][value="none"]:checked');
+      const reason = form.querySelector('.no-material-reason');
+      if (none && (!reason || reason.value.trim().length < 10)) {
+        event.preventDefault();
+        alert('Tidak pakai bahan wajib alasan jelas minimal 10 karakter.');
+        if (reason) reason.focus();
+        return;
+      }
+      const captured = form.querySelector('.stock-photo-captured-at');
+      const lat = form.querySelector('.stock-photo-lat');
+      const lng = form.querySelector('.stock-photo-lng');
+      if (!captured || !captured.value || !lat || !lat.value || !lng || !lng.value) {
+        event.preventDefault();
+        alert('Foto barang wajib cap waktu dan GPS. Aktifkan lokasi, lalu ambil ulang foto sesudah GPS terkunci.');
+      }
+    });
+  });
+});
 // Preview photos before upload
 function previewPhotos(input, ticketId) {
   const previewContainer = document.getElementById('photoPreview' + ticketId);

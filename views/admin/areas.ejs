@@ -81,7 +81,7 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick='editArea(<%- JSON.stringify(a) %>)' title="Edit Area"><i class="bi bi-pencil"></i></button>
+                      <button class="btn btn-g btn-icon btn-sm" onclick="editArea(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Edit Area"><i class="bi bi-pencil"></i></button>
                       <form action="/admin/areas/<%= a.id %>/delete" method="POST" onsubmit="return confirm('Hapus area &quot;<%= a.name %>&quot;?')">
                         <button type="submit" class="btn btn-d btn-icon btn-sm" title="Hapus Area"><i class="bi bi-trash"></i></button>
                       </form>

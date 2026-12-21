@@ -57,7 +57,7 @@
 
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'danger':'success' %> d-flex align-items-center gap-2 flex-wrap">
-        <span><%- msg.text %></span>
+        <span><%= msg.text %></span>
       </div>
     <% } %>
 

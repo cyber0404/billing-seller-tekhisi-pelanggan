@@ -11,6 +11,35 @@ function cleanTicketNames(row) {
 }
 const cleanTicketRows = (rows) => (rows || []).map(cleanTicketNames);
 
+// Pengaman terakhir di lapisan service: tiket teknisi (perbaikan/
+// pemasangan) tidak boleh berubah menjadi selesai sebelum laporan stok
+// sah masuk, dari pintu mana pun fungsi ini dipanggil.
+function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId) {
+  const finalStatus = String(nextStatus || '').trim().toLowerCase();
+  if (!['resolved', 'closed'].includes(finalStatus)) return;
+  const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
+  if (!ticket) throw new Error('Tiket tidak ditemukan.');
+  if (['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) return;
+  const technicianId = nextTechnicianId === undefined ? ticket.technician_id : nextTechnicianId;
+  if (!technicianId) return;
+  const evidenceRows = db.prepare(
+    "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
+  ).all(ticket.id);
+  const evidencePhases = new Set(evidenceRows.map(r => r.phase));
+  const missingEvidence = [];
+  if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
+  if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
+  if (missingEvidence.length) {
+    throw new Error(`Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.`);
+  }
+  const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
+  if (!valid) {
+    throw new Error('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).');
+  }
+  // Checklist SOP baku wajib lengkap (semua item dicentang teknisi).
+  require('../utils/techSopChecklist').assertSavedSopChecklistComplete(ticket.checklist_json);
+}
+
 function getAllTickets(status = null) {
   let query = `
     SELECT t.*, 
@@ -60,7 +89,10 @@ function createTicket(customerId, subject, message, extraData = {}) {
   const { customerPhotos, customerPhotoMetadata, technicianId, status } = extraData;
   const custId = (customerId && parseInt(customerId, 10) > 0) ? parseInt(customerId, 10) : 0;
   const techId = (technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null;
-  const initialStatus = status || (techId ? 'in_progress' : 'open');
+  const initialStatus = String(status || (techId ? 'in_progress' : 'open')).trim().toLowerCase();
+  if (!['open', 'in_progress', 'pending'].includes(initialStatus)) {
+    throw new Error('Tiket baru tidak bisa langsung selesai: teknisi wajib mengerjakan dan mengirim laporan stok dulu (ada bahan terpakai atau tidak pakai bahan).');
+  }
   
   return db.prepare(`
     INSERT INTO tickets (customer_id, subject, message, status, technician_id, customer_photos, customer_photo_metadata, created_at, updated_at)
@@ -77,6 +109,14 @@ function createTicket(customerId, subject, message, extraData = {}) {
 }
 
 function updateTicketStatus(id, status, technicianId = undefined) {
+  const finalStatus = String(status || '').trim().toLowerCase();
+  if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(finalStatus)) {
+    throw new Error('Status tiket tidak valid.');
+  }
+  assertStockReportBeforeComplete(id, finalStatus,
+    technicianId === undefined ? undefined
+      : ((technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null));
+  status = finalStatus;
   if (technicianId !== undefined) {
     const techId = (technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null;
     return db.prepare(`

@@ -3,7 +3,10 @@
  * - Absen masuk/pulang -> WA admin saja (nama, jam, lokasi, foto).
  * - Laporan pengerjaan selesai -> WA admin lengkap + WA konsumen ringkas
  *   (foto sesudah, garansi, penilaian).
- * - Gangguan massal & tiket terlambat -> WA admin.
+ * - Gangguan massal -> WA admin + semua teknisi aktif (pelapor dikecualikan).
+ * - Tiket terlambat -> WA admin.
+ * - Tiket belum selesai >4 jam -> WA admin + teknisi penanggung jawab
+ *   (eskalasi 4/8/24 jam lalu harian; darurat massal digabung per grup).
  * Anti dobel: setiap kiriman punya dedupe_key unik di antrean database.
  * Bila WA error/offline, antrean dicoba lagi berkala (retry), tidak hilang.
  * Jalur WA lunas/tagihan TIDAK disentuh layanan ini.
@@ -14,6 +17,7 @@ const crypto = require('crypto');
 const db = require('../config/database');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const ticketAge = require('../utils/ticketAgeReminder');
 
 let tableReady = false;
 function ensureTable() {
@@ -84,6 +88,14 @@ function enqueue({ dedupeKey, phone, role = 'admin', type, message, imagePath = 
   const queued = info.changes > 0;
   if (queued) kick();
   return { queued, duplicate: !queued };
+}
+function technicianPhones() {
+  try {
+    const rows = db.prepare(
+      "SELECT phone FROM technicians WHERE is_active = 1 AND phone IS NOT NULL AND TRIM(phone) <> ''"
+    ).all();
+    return [...new Set(rows.map(r => normalizePhone(r.phone)).filter(p => p.length >= 10))];
+  } catch (_) { return []; }
 }
 function enqueueAdmins({ dedupeBase, type, message, imagePath = '' }) {
   const phones = adminPhones();
@@ -257,7 +269,7 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
       `🛠️ Teknisi: ${techName || ticket.technician_name || '-'}`,
       ticket.completion_notes ? `📝 Catatan: ${String(ticket.completion_notes).slice(0, 300)}` : null,
       `🛡️ ${warranty}`,
-      '⭐ Mohon beri penilaian bintang di aplikasi GobesNet Billing. Terima kasih 🙏',
+      `⭐ Mohon beri penilaian hasil pengerjaan: balas WA ini dengan \`nilai #${ticket.id} 5 komentar\` (bintang 1-5), atau lewat portal pelanggan. Terima kasih 🙏`,
       photoUrl ? `📸 Foto hasil: ${photoUrl}` : null
     ].filter(Boolean);
     const r = enqueue({
@@ -270,22 +282,39 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
   return { queued };
 }
 
-function notifyEmergency({ groupId, title, message, area, odpId, created, targetCustomers, techName }) {
+function notifyEmergency({ groupId, title, message, area, odpId, created, targetCustomers, techName, cause, latitude, longitude, reporterPhone }) {
+  const hasGps = latitude !== null && latitude !== undefined && longitude !== null && longitude !== undefined;
   const lines = [
-    '🚨 *GANGGUAN MASSAL*',
+    '🚨 *DARURAT GANGGUAN MASSAL*',
     `📌 ${title}`,
+    cause ? `⚠️ Penyebab: ${cause}` : null,
     `📝 ${String(message || '').slice(0, 1000)}`,
     area ? `📍 Area: ${area}` : null,
     odpId ? `🔌 ODP: ${odpId}` : null,
+    hasGps ? `📡 GPS pelapor: ${latitude}, ${longitude}` : null,
+    hasGps ? `🗺️ ${mapsLink(latitude, longitude)}` : null,
     `🎫 Tiket dibuat: ${created} dari ${targetCustomers} pelanggan sasaran`,
     `🛠️ Dilaporkan: ${techName || 'Teknisi'}`,
-    `⏰ ${nowLocal()}`
+    `⏰ ${nowLocal()}`,
+    'Mohon admin + teknisi segera tindak lanjuti.'
   ].filter(Boolean);
-  return enqueueAdmins({
-    dedupeBase: `emergency:${groupId}`,
-    type: 'emergency',
-    message: lines.join('\n')
-  });
+  const text = lines.join('\n');
+  // Admin + semua teknisi aktif sama-sama tahu; satu nomor hanya sekali
+  // walau merangkap admin/teknisi, pelapor tidak dikirimi laporan sendiri.
+  const reporter = normalizePhone(reporterPhone || '');
+  const recipients = new Map();
+  for (const phone of technicianPhones()) recipients.set(phone, 'technician');
+  for (const phone of adminPhones()) recipients.set(phone, 'admin');
+  if (reporter) recipients.delete(reporter);
+  let queued = 0;
+  for (const [phone, role] of recipients) {
+    const r = enqueue({
+      dedupeKey: `emergency:${groupId}:${role}:${phone}`,
+      phone, role, type: 'emergency', message: text
+    });
+    if (r.queued) queued++;
+  }
+  return { recipients: recipients.size, queued };
 }
 
 function notifyDailyReport({ techId, techName, report, stats }) {
@@ -355,6 +384,79 @@ function scanOverdue() {
   return { scanned: rows.length, queued };
 }
 
+/**
+ * Pengingat WA tiket belum selesai >4 jam ke admin + teknisi penanggung
+ * jawab (kasir tidak ikut). Sekali per tier eskalasi (4/8/24 jam, lalu
+ * tiap 24 jam) lewat dedupe_key; scan berulang tidak spam.
+ */
+function scanTicketAgeReminders() {
+  ensureTable();
+  let groups = [];
+  try {
+    groups = ticketAge.groupStaleTickets(ticketAge.listStaleTickets(db));
+  } catch (e) {
+    logger.warn('[TechWA] scan tiket >4 jam gagal: ' + e.message);
+    return { scanned: 0, queued: 0 };
+  }
+  let queued = 0;
+  for (const g of groups) {
+    const first = g.tickets[0];
+    // Tier 4 jam: bila WA "tiket terlambat" (jatuh tempo) untuk tiket ini
+    // sudah terkirim/terantre, jangan dobel di jam yang sama. Eskalasi
+    // 8/24 jam tetap dikirim agar tiket yang menggantung terus diingatkan.
+    if (!g.isEmergencyGroup && g.tierHours === 4) {
+      try {
+        const overdueSent = db.prepare(
+          "SELECT 1 FROM tech_wa_notifications WHERE dedupe_key LIKE ? LIMIT 1"
+        ).get(`ticket:${first.id}:overdue:%`);
+        if (overdueSent) continue;
+      } catch (_) {}
+    }
+    const ageLabel = ticketAge.formatAge(g.ageMinutes);
+    const techNames = [...new Set(g.tickets.map(t => t.technician_name).filter(Boolean))];
+    let lines;
+    if (g.isEmergencyGroup) {
+      const names = g.tickets.map(t => t.customer_name).filter(Boolean).slice(0, 5).join(', ');
+      lines = [
+        '🚨 *DARURAT MASSAL BELUM SELESAI*',
+        `⏰ Sudah ${ageLabel} belum selesai (${g.tickets.length} tiket)`,
+        `📌 ${g.subject || 'Gangguan massal'}`,
+        names ? `👤 Pelanggan: ${names}${g.tickets.length > 5 ? ', …' : ''}` : null,
+        `🛠️ Teknisi: ${techNames.join(', ') || 'belum diambil'}`,
+        'Mohon admin + teknisi segera tindak lanjuti.'
+      ];
+    } else {
+      lines = [
+        '⏰ *PENGINGAT TIKET BELUM SELESAI*',
+        `🎫 #${first.id} — ${first.subject || '-'}`,
+        `👤 Pelanggan: ${first.customer_name || '-'}${first.customer_area ? ` (${first.customer_area})` : ''}`,
+        `🛠️ Teknisi: ${first.technician_name || 'belum diambil — mohon admin tugaskan'}`,
+        `📌 Prioritas: ${first.priority || 'normal'} • Status: ${first.status}`,
+        `⌛ Dibuat: ${first.created_at} (sudah ${ageLabel} belum selesai)`,
+        first.due_at ? `🎯 Jatuh tempo: ${first.due_at}` : null
+      ];
+    }
+    const message = lines.filter(Boolean).join('\n');
+    const base = ticketAge.dedupeBase(g);
+    queued += enqueueAdmins({ dedupeBase: base, type: 'ticket_age_reminder', message }).queued;
+    // Teknisi penanggung jawab ikut diingatkan; nomor yang sama dengan
+    // admin hanya sekali (dedupe per nomor di bawah + kunci admin beda
+    // peran, jadi cek daftar admin dulu).
+    const admins = new Set(adminPhones());
+    const techPhones = [...new Set(g.tickets
+      .map(t => normalizePhone(t.technician_phone || ''))
+      .filter(p => p.length >= 10 && !admins.has(p)))];
+    for (const phone of techPhones) {
+      const r = enqueue({
+        dedupeKey: `${base}:technician:${phone}`, phone, role: 'technician',
+        type: 'ticket_age_reminder', message
+      });
+      if (r.queued) queued++;
+    }
+  }
+  return { scanned: groups.length, queued };
+}
+
 // ── Penjadwal ringan: retry antrean tiap menit, scan terlambat tiap 5 menit ──
 let started = false;
 function start() {
@@ -362,16 +464,17 @@ function start() {
   started = true;
   try { ensureTable(); } catch (_) {}
   const t1 = setInterval(() => { processQueue().catch(() => {}); }, 60 * 1000);
-  const t2 = setInterval(() => { try { scanOverdue(); } catch (_) {} }, 5 * 60 * 1000);
+  const t2 = setInterval(() => { try { scanOverdue(); scanTicketAgeReminders(); } catch (_) {} }, 5 * 60 * 1000);
   if (t1.unref) t1.unref();
   if (t2.unref) t2.unref();
   // Scan awal sesudah server siap (tiket terlambat lama ikut terlaporkan sekali).
-  const t0 = setTimeout(() => { try { scanOverdue(); } catch (_) {} processQueue().catch(() => {}); }, 30 * 1000);
+  const t0 = setTimeout(() => { try { scanOverdue(); scanTicketAgeReminders(); } catch (_) {} processQueue().catch(() => {}); }, 30 * 1000);
   if (t0.unref) t0.unref();
 }
 
 module.exports = {
-  enqueue, enqueueAdmins, adminPhones, processQueue, scanOverdue, start,
+  enqueue, enqueueAdmins, adminPhones, technicianPhones, processQueue, scanOverdue,
+  scanTicketAgeReminders, start,
   notifyAttendance, notifyTicketCompleted, notifyEmergency, notifyDailyReport,
   __setSenderForTest
 };

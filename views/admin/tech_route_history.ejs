@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
+  <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
+  <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Riwayat Rute Teknisi | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'technicians', company }) %>
+<%
+  const fmtKm = m => (Number(m || 0) < 1000)
+    ? Math.round(Number(m || 0)) + ' m'
+    : (Number(m || 0) / 1000).toFixed(2).replace('.', ',') + ' km';
+  const fmtDur = min => {
+    min = Number(min || 0);
+    if (min < 60) return min + ' menit';
+    return Math.floor(min / 60) + ' jam ' + (min % 60) + ' menit';
+  };
+  const jam = s => s ? String(s).slice(11, 16) : '-';
+  const sourceLabel = s => ({
+    checkin: 'Absen masuk', checkout: 'Absen pulang', gps: 'GPS',
+    ticket: 'Tiket', photo: 'Foto', emergency: 'Darurat', manual: 'Manual'
+  })[s] || s;
+  const pts = route && route.points ? route.points : [];
+  let mapsUrl = null;
+  if (pts.length >= 2) {
+    const step = Math.max(1, Math.floor(pts.length / 10));
+    const sampled = pts.filter((p, i) => i % step === 0 || i === pts.length - 1).slice(0, 12);
+    mapsUrl = 'https://www.google.com/maps/dir/?api=1&travelmode=driving'
+      + '&origin=' + encodeURIComponent(sampled[0].lat + ',' + sampled[0].lng)
+      + '&destination=' + encodeURIComponent(sampled[sampled.length - 1].lat + ',' + sampled[sampled.length - 1].lng)
+      + (sampled.length > 2
+        ? '&waypoints=' + encodeURIComponent(sampled.slice(1, -1).map(p => p.lat + ',' + p.lng).join('|'))
+        : '');
+  } else if (pts.length === 1) {
+    mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(pts[0].lat + ',' + pts[0].lng);
+  }
+%>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title">
+      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-signpost-split"></i>
+      <span>Riwayat Rute Teknisi</span>
+    </div>
+    <div class="tb-right">
+      <a class="btn btn-g btn-sm" href="/admin/technicians"><i class="bi bi-arrow-left"></i> Teknisi</a>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd">
+        <h6><i class="bi bi-calendar3"></i> Pilih Tanggal &amp; Teknisi</h6>
+      </div>
+      <form method="GET" action="/admin/technicians/route-history"
+            style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding:12px 16px">
+        <div class="fg" style="margin:0">
+          <label class="fl">Tanggal</label>
+          <input type="date" name="date" class="fc" value="<%= date %>" required>
+        </div>
+        <div class="fg" style="margin:0;min-width:200px;flex:1">
+          <label class="fl">Teknisi</label>
+          <select name="technicianId" class="fs">
+            <% summaries.forEach(s => { %>
+              <option value="<%= s.technician_id %>" <%= Number(s.technician_id) === Number(selectedTechId) ? 'selected' : '' %>>
+                <%= s.technician_name %> — <%= s.summary.point_count %> titik, <%= fmtKm(s.summary.distance_m) %>
+              </option>
+            <% }) %>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-p"><i class="bi bi-search"></i> Lihat Rute</button>
+        <% if (mapsUrl) { %>
+          <a class="btn btn-g" href="<%= mapsUrl %>" target="_blank" rel="noopener">
+            <i class="bi bi-map"></i> Buka di Peta
+          </a>
+        <% } %>
+      </form>
+      <div class="hint" style="padding:0 16px 12px">
+        Rute hanya tercatat pada jam kerja (sesudah absen masuk sampai absen pulang).
+        Jarak dihitung dari titik GPS; lompatan sinyal yang tidak masuk akal tidak dihitung.
+        Panel ini khusus admin utama.
+      </div>
+    </div>
+
+    <% if (!route || pts.length === 0) { %>
+      <div class="card">
+        <div style="padding:24px 16px;text-align:center" class="text-muted">
+          Belum ada titik rute pada tanggal <%= date %><%= route ? ' untuk ' + route.technician_name : '' %>.
+          Titik muncul sesudah teknisi absen masuk dan APK mengirim GPS.
+        </div>
+      </div>
+    <% } else { %>
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-hd">
+          <h6><i class="bi bi-person-badge"></i> <%= route.technician_name %> — <%= date %></h6>
+          <span class="text-muted" style="font-size:12px"><%= pts.length %> titik</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:12px 16px">
+          <div><div class="text-muted" style="font-size:12px">Jarak tempuh</div>
+            <strong style="font-size:20px"><%= fmtKm(route.summary.distance_m) %></strong></div>
+          <div><div class="text-muted" style="font-size:12px">Mulai — selesai</div>
+            <strong style="font-size:20px"><%= jam(route.summary.start_at) %> — <%= jam(route.summary.end_at) %></strong></div>
+          <div><div class="text-muted" style="font-size:12px">Durasi tercatat</div>
+            <strong style="font-size:20px"><%= fmtDur(route.summary.duration_minutes) %></strong></div>
+          <div><div class="text-muted" style="font-size:12px">Bergerak / berhenti</div>
+            <strong style="font-size:20px"><%= fmtDur(route.summary.moving_minutes) %> / <%= fmtDur(route.summary.stopped_minutes) %></strong></div>
+          <div><div class="text-muted" style="font-size:12px">Jeda GPS terlama</div>
+            <strong style="font-size:20px"><%= fmtDur(route.summary.max_gap_minutes) %></strong></div>
+          <div><div class="text-muted" style="font-size:12px">Titik berhenti lama</div>
+            <strong style="font-size:20px"><%= route.summary.stops.length %>×</strong></div>
+        </div>
+        <% if (route.summary.stops.length) { %>
+          <div style="padding:0 16px 12px">
+            <div class="text-muted" style="font-size:12px;margin-bottom:6px">Berhenti ≥10 menit di satu titik:</div>
+            <% route.summary.stops.forEach(stop => { %>
+              <div style="font-size:13px;padding:4px 0">
+                <i class="bi bi-geo-alt"></i>
+                <%= jam(stop.from_at) %> — <%= jam(stop.until_at) %> (<%= fmtDur(stop.minutes) %>)
+                <a href="https://www.google.com/maps/search/?api=1&query=<%= encodeURIComponent(stop.lat + ',' + stop.lng) %>"
+                   target="_blank" rel="noopener">lihat titik</a>
+              </div>
+            <% }) %>
+          </div>
+        <% } %>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <h6><i class="bi bi-clock-history"></i> Garis Waktu Rute</h6>
+        </div>
+        <div class="tbl-wrap">
+          <table class="dtbl">
+            <thead>
+              <tr><th>Jam</th><th>Keterangan</th><th>Koordinat</th><th>Akurasi</th><th></th></tr>
+            </thead>
+            <tbody>
+              <% pts.forEach(p => { %>
+                <tr>
+                  <td><strong><%= jam(p.recorded_at) %></strong></td>
+                  <td><%= sourceLabel(p.source) %><%= p.note ? ' — ' + p.note : '' %></td>
+                  <td><%= Number(p.lat).toFixed(6) %>, <%= Number(p.lng).toFixed(6) %></td>
+                  <td><%= p.accuracy_m !== null && p.accuracy_m !== undefined ? '±' + Math.round(p.accuracy_m) + ' m' : '-' %></td>
+                  <td>
+                    <a class="btn btn-g btn-sm" target="_blank" rel="noopener"
+                       href="https://www.google.com/maps/search/?api=1&query=<%= encodeURIComponent(p.lat + ',' + p.lng) %>">Peta</a>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <% } %>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-hd">
+        <h6><i class="bi bi-people"></i> Ringkasan Semua Teknisi — <%= date %></h6>
+      </div>
+      <div class="tbl-wrap">
+        <table class="dtbl">
+          <thead>
+            <tr><th>Teknisi</th><th>Titik</th><th>Jarak</th><th>Mulai — Selesai</th><th></th></tr>
+          </thead>
+          <tbody>
+            <% if (!summaries.length) { %>
+              <tr><td colspan="5" class="text-center text-muted" style="padding:20px">Belum ada teknisi.</td></tr>
+            <% } %>
+            <% summaries.forEach(s => { %>
+              <tr>
+                <td><strong><%= s.technician_name %></strong></td>
+                <td><%= s.summary.point_count %></td>
+                <td><%= fmtKm(s.summary.distance_m) %></td>
+                <td><%= s.summary.start_at ? jam(s.summary.start_at) + ' — ' + jam(s.summary.end_at) : 'Belum ada rute' %></td>
+                <td>
+                  <a class="btn btn-g btn-sm"
+                     href="/admin/technicians/route-history?date=<%= date %>&amp;technicianId=<%= s.technician_id %>">Lihat</a>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

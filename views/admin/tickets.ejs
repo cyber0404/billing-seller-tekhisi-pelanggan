@@ -108,6 +108,15 @@
                 <% } else { %>
                   <span class="text-muted small"><%= t('admin.tickets.no_technician', 'Belum ada') %></span>
                 <% } %>
+                <% if (ticket.rating_stars) { %>
+                  <div style="font-size:12px;color:#d97706" title="<%= ticket.rating_comment || '' %>">
+                    <%= '★'.repeat(Number(ticket.rating_stars)) %><%= '☆'.repeat(Math.max(0, 5 - Number(ticket.rating_stars))) %>
+                    <%= ticket.rating_stars %>/5
+                    <% if (ticket.rating_comment) { %><span class="text-muted">— <%= ticket.rating_comment %></span><% } %>
+                  </div>
+                <% } else if (['resolved','closed'].includes(String(ticket.status || '').toLowerCase())) { %>
+                  <div class="text-muted small">⭐ Menunggu penilaian pelanggan</div>
+                <% } %>
               </td>
               <td>
                 <% if(ticket.status==='open'){%><span class="badge bd"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></span>
@@ -137,6 +146,13 @@
                     data-subject="<%= ticket.subject %>">
                     <i class="bi bi-images"></i>
                   </button>
+                <% } %>
+                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %>
+                <button class="btn btn-g btn-icon btn-sm chat-archive-btn" title="Arsip Chat Tiket"
+                  data-id="<%= ticket.id %>" data-customer="<%= ticket.customer_name %>"
+                  data-subject="<%= ticket.subject %>">
+                  <i class="bi bi-archive"></i>
+                </button>
                 <% } %>
                 <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.tickets.confirm.delete', 'Hapus keluhan ini?') %>')">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
@@ -237,6 +253,7 @@
             <option value="in_progress"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>
             <option value="resolved"><%= t('admin.tickets.status.resolved', 'Selesai') %></option>
           </select>
+          <div class="form-text small">Tiket yang ditugaskan ke teknisi hanya bisa diselesaikan sesudah laporan stok masuk (ada bahan terpakai atau tidak pakai bahan).</div>
         </div>
       </div>
       <div class="mf">
@@ -263,6 +280,31 @@
     </div>
     <div class="mf">
       <button type="button" class="btn btn-g" onclick="closeModal('photoModal')">Tutup</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Modal Arsip Chat Per Tiket -->
+<div class="mo" id="chatArchiveModal">
+  <div class="mb" style="max-width:820px">
+    <div class="mh">
+      <span class="mt"><i class="bi bi-archive"></i> Arsip Chat Per Tiket</span>
+      <button class="mc" onclick="closeModal('chatArchiveModal')">&times;</button>
+    </div>
+    <div class="mbody">
+      <div class="fw-bold" id="archiveTitle"></div>
+      <div class="text-muted small" id="archiveMeta" style="margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <input class="fc" id="archiveSearch" placeholder="Cari kata di chat…" style="flex:1;min-width:180px">
+        <button type="button" class="btn btn-g btn-sm" id="archiveSearchBtn"><i class="bi bi-search"></i> Cari</button>
+        <button type="button" class="btn btn-p btn-sm" id="archiveSaveBtn"><i class="bi bi-archive"></i> Simpan Arsip</button>
+        <a class="btn btn-g btn-sm" id="archiveExportBtn" href="#"><i class="bi bi-download"></i> Ekspor .txt</a>
+      </div>
+      <div id="archiveMessages" style="max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px"></div>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn btn-g" onclick="closeModal('chatArchiveModal')">Tutup</button>
     </div>
   </div>
 </div>
@@ -364,6 +406,84 @@ document.addEventListener('click', function(e) {
   }
   
   openModal('photoModal');
+});
+
+
+// Arsip chat per tiket (admin): muat, cari, snapshot, ekspor.
+let archiveTicketId = null;
+async function loadChatArchive() {
+  if (!archiveTicketId) return;
+  const box = document.getElementById('archiveMessages');
+  const meta = document.getElementById('archiveMeta');
+  box.textContent = 'Memuat arsip chat…';
+  const q = encodeURIComponent(document.getElementById('archiveSearch').value.trim());
+  try {
+    const r = await fetch('/admin/tickets/' + archiveTicketId + '/chat-archive' + (q ? '?q=' + q : ''));
+    const j = await r.json();
+    if (!j.success) throw new Error(j.message || 'Gagal memuat arsip.');
+    const a = j.data;
+    meta.textContent = a.total_messages + ' pesan'
+      + (a.archived ? ' • sudah diarsipkan ' + (a.archived_at || '') + ' oleh ' + (a.archived_by || 'Admin') : ' • belum di-snapshot')
+      + (q ? ' • hasil cari: ' + a.filtered_messages : '');
+    document.getElementById('archiveExportBtn').href =
+      '/admin/tickets/' + archiveTicketId + '/chat-archive/export';
+    box.innerHTML = '';
+    if (!a.messages.length) {
+      const empty = document.createElement('div');
+      empty.className = 'text-muted text-center';
+      empty.style.padding = '24px';
+      empty.textContent = q ? 'Tidak ada pesan cocok dengan pencarian.' : 'Belum ada chat pada tiket ini.';
+      box.appendChild(empty);
+      return;
+    }
+    a.messages.forEach(m => {
+      const item = document.createElement('div');
+      item.style.cssText = 'border:1px solid var(--border,#334155);border-radius:10px;padding:8px 10px';
+      const head = document.createElement('div');
+      head.className = 'small text-muted';
+      head.textContent = (m.created_at || '-') + ' • ' + (m.sender_name || m.sender_role)
+        + ' (' + m.sender_role + ')';
+      const body = document.createElement('div');
+      body.style.whiteSpace = 'pre-wrap';
+      body.textContent = m.message || '';
+      item.appendChild(head); item.appendChild(body);
+      if (m.attachment_path) {
+        const att = document.createElement('div');
+        att.className = 'small text-muted';
+        att.textContent = 'Lampiran: ' + m.attachment_path;
+        item.appendChild(att);
+      }
+      box.appendChild(item);
+    });
+  } catch (e) {
+    box.textContent = 'Gagal memuat arsip: ' + e.message;
+  }
+}
+document.addEventListener('click', function(e) {
+  const btn = e.target.closest('.chat-archive-btn');
+  if (!btn) return;
+  archiveTicketId = btn.dataset.id;
+  document.getElementById('archiveTitle').textContent =
+    'Tiket #' + btn.dataset.id + ' — ' + (btn.dataset.customer || '') + ' • ' + (btn.dataset.subject || '');
+  document.getElementById('archiveSearch').value = '';
+  openModal('chatArchiveModal');
+  loadChatArchive();
+});
+document.getElementById('archiveSearchBtn').addEventListener('click', loadChatArchive);
+document.getElementById('archiveSearch').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); loadChatArchive(); }
+});
+document.getElementById('archiveSaveBtn').addEventListener('click', async function() {
+  if (!archiveTicketId) return;
+  this.disabled = true;
+  try {
+    const r = await fetch('/admin/tickets/' + archiveTicketId + '/chat-archive', { method: 'POST' });
+    const j = await r.json();
+    if (!j.success) throw new Error(j.message || 'Gagal menyimpan arsip.');
+    await loadChatArchive();
+  } catch (e) {
+    document.getElementById('archiveMeta').textContent = 'Gagal menyimpan arsip: ' + e.message;
+  } finally { this.disabled = false; }
 });
 
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);

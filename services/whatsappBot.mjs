@@ -19,6 +19,10 @@ const customerSvc = require('./customerService.js');
 const agentSvc = require('./agentService.js');
 const { formatIndonesianPeriod, formatUnpaidInvoicesSummary } = require('./whatsappService.js');
 const telegramAi = require('./telegramAiService.js');
+const techStockReports = require('./techStockReportService.js');
+const sopChecklist = require('../utils/techSopChecklist.js');
+const customerTicketRatings = require('./customerTicketRatingService.js');
+const techLocations = require('./techLocationService.js');
 function recordWaChat(direction, phone, text, status, metaId, pushName) {
   try {
     if (!phone || !text) return;
@@ -894,7 +898,7 @@ export function parseCommand(text, isAdmin) {
 
   if (!isAdmin && cmd === 'admin') return { cmd: 'admincontact', rest: '' };
   if (cmd === 'cekvoucher') return { cmd: 'cekvoucher_cust', rest };
-  if (['cekpaket','lapor','riwayatbayar','gantipaket','cekpromo','jadwalteknisi','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','lokasi','jamkerja','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu'].includes(cmd)) return { cmd, rest };
+  if (['cekpaket','lapor','riwayatbayar','gantipaket','cekpromo','jadwalteknisi','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','nilai','lokasi','jamkerja','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu'].includes(cmd)) return { cmd, rest };
   if (cmd === 'isolir' && !isAdmin) return { cmd: 'isolirinfo', rest: '' };
   if (cmd === 'daftar' && !rest) return { cmd: 'daftarinfo', rest: '' };
   // Customer Commands
@@ -1977,7 +1981,7 @@ function waCustMenu() {
     '`cekvoucher` voucher • `gantipaket nama` • `cekpromo` • `isolir` alasan isolir',
     '`kirimulang` bukti bayar • `pindahalamat alamat` • `berhenti alasan`',
     '`cekusage` pemakaian • `kecepatan` • `gangguan` • `jadwalbayar`',
-    '`referral` • `survei 1-5` • `lokasi` • `jamkerja` • `daftar` info pasang baru',
+    '`referral` • `nilai 1-5 komentar` • `lokasi` • `jamkerja` • `daftar` info pasang baru',
     '`cekodp area` • `antrean` • `garansi` • `sewa` • `kabelputus` • `lampu`',
     '`restartjadwal` • `blokirdevice` • `tamu`'
   ].join('\n'));
@@ -2034,7 +2038,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     waPendingConfirm.set(phone, { action: 'reboot', data: { tag, label }, expires: Date.now() + 120000 });
     await reply(`🔄 Reboot modem *${label}*? Internet putus ±2-5 menit.\nBalas *ya* untuk lanjut, *batal* untuk batal.`); return true;
   }
-  const custCmds = ['cekpaket','lapor','admincontact','riwayatbayar','cekvoucher_cust','gantipaket','cekpromo','jadwalteknisi','isolirinfo','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','lokasi','jamkerja','daftarinfo','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu','cektagihan_qris'];
+  const custCmds = ['cekpaket','lapor','admincontact','riwayatbayar','cekvoucher_cust','gantipaket','cekpromo','jadwalteknisi','isolirinfo','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','nilai','lokasi','jamkerja','daftarinfo','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu','cektagihan_qris'];
   if (custCmds.includes(cmd)) {
     const cust = waCustomerByPhone(phone);
     const needCust = !['lokasi','jamkerja','daftarinfo','cekodp','kabelputus','lampu','gangguan','cekpromo'].includes(cmd);
@@ -2062,13 +2066,49 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
       const subj = { lapor:'Laporan gangguan WA', gantipaket:'Pengajuan ganti paket', pindahalamat:'Pengajuan pindah alamat', berhenti:'Pengajuan berhenti berlangganan' }[cmd];
       const id = waTicket(cust, subj, rest); await reply(`✅ Tiket #${id} dibuat: *${subj}*\n${rest}\nAdmin/teknisi akan menindaklanjuti.`); return true;
     }
-    if (cmd === 'jadwalteknisi' || cmd === 'antrean') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,tech.name tech FROM tickets t LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.customer_id=? AND t.status IN ('open','in_progress') ORDER BY t.id", cust.id) || []; await reply(rows.length ? rows.map(t=>`• Tiket #${t.id} ${t.subject} — ${t.status}${t.tech?', teknisi '+t.tech:''} (${t.created_at})`).join('\n') + '\nJadwal kunjungan pasti belum tercatat di sistem bila belum dihubungi teknisi.' : 'Tidak ada tiket/antrean aktif untuk Anda.'); return true; }
+    if (cmd === 'jadwalteknisi' || cmd === 'antrean') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,tech.name tech FROM tickets t LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.customer_id=? AND t.status IN ('open','in_progress') ORDER BY t.id", cust.id) || []; let etaByTicket = {}; try { etaByTicket = techLocations.etaForCustomerTickets(cust.id) || {}; } catch (_) {} await reply(rows.length ? rows.map(t=>{ const eta = etaByTicket[Number(t.id)]; const etaText = eta?.eta_text ? `\n  🛵 ${eta.state === 'en_route' ? 'Perkiraan tiba: ' + eta.eta_text + ' (perkiraan dari GPS teknisi, bisa berubah di jalan)' : eta.eta_text}` : ''; return `• Tiket #${t.id} ${t.subject} — ${t.status}${t.tech?', teknisi '+t.tech:''} (${t.created_at})${etaText}`; }).join('\n') : 'Tidak ada tiket/antrean aktif untuk Anda.'); return true; }
     if (cmd === 'isolirinfo') { const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || []; await reply(`Status layanan: *${cust.status||'-'}*\nTagihan belum bayar: ${unpaid.length} (${rpWa(unpaid.reduce((s,i)=>s+Number(i.amount||0),0))})\n${String(cust.status).toLowerCase().includes('suspend')||String(cust.status).toLowerCase().includes('isolir')?'Layanan terisolir, aktif lagi sesudah tagihan lunas. Ketik `cektagihan`.':'Tidak tercatat terisolir.'}`); return true; }
     if (cmd === 'jadwalbayar') { await reply(`📅 Jatuh tempo/isolir Anda: tanggal *${cust.isolate_day || getSetting('isolir_day','belum diatur')}* tiap bulan. Ketik \`cektagihan\` untuk nominal.`); return true; }
     if (cmd === 'cekusage') { const now = getCurrentDateInTimezone(); const u = waSafeGet('SELECT * FROM customer_usage WHERE customer_id=? AND period_month=? AND period_year=?', cust.id, now.getMonth()+1, now.getFullYear()); const gb = b => (Number(b||0)/1073741824).toFixed(2)+' GB'; await reply(u ? `📊 Pemakaian bulan ini\nDownload: ${gb(u.bytes_in)}\nUpload: ${gb(u.bytes_out)}\nTerakhir: ${u.updated_at||'-'}` : 'Data pemakaian bulan ini belum tersedia di sistem.'); return true; }
     if (cmd === 'kecepatan') { await reply(`🚀 Paket Anda ${cust.speed_down||'-'}/${cust.speed_up||'-'} Mbps. Tes di speedtest.net dekat modem pakai WiFi 5GHz/kabel, kirim hasilnya lewat \`lapor hasil speedtest ...\` bila jauh di bawah paket.`); return true; }
     if (cmd === 'referral') { const bonus = getSetting('referral_bonus',''); await reply(`🤝 Kode referral Anda: *GBS-${cust.id}*\n${bonus?'Bonus: '+bonus:'Bonus referral belum diatur di sistem, tanyakan admin sebelum menjanjikan bonus ke tetangga.'}`); return true; }
-    if (cmd === 'survei') { const n = parseInt(rest,10); if (!(n>=1&&n<=5)) { await reply('Format: `survei 5` (nilai 1-5, boleh tambah komentar)'); return true; } const id = waTicket(cust, 'Survei kepuasan '+n+'/5', rest); await reply(`Terima kasih, nilai ${n}/5 tercatat (tiket #${id}).`); return true; }
+    if (cmd === 'survei' || cmd === 'nilai') {
+      // Format: nilai 5 komentar  |  nilai #123 5 komentar
+      // Tanpa nomor tiket: tiket selesai terbaru milik pelanggan yang belum dinilai.
+      const m = String(rest || '').trim().match(/^(?:#?(\d+)\s+)?([1-5])(?:\s+([\s\S]+))?$/);
+      if (!m) { await reply('Format penilaian sesudah tiket selesai: `nilai 5 komentar` atau `nilai #123 5 komentar`. Bintang 1-5; nilai 1-2 wajib alasan.'); return true; }
+      try {
+        const ticketId = m[1] ? Number(m[1]) : customerTicketRatings.latestRateableTicket(cust.id)?.id;
+        if (!ticketId) { await reply('Belum ada tiket selesai yang menunggu penilaian untuk akun Anda.'); return true; }
+        const result = customerTicketRatings.submitCustomerRating({
+          customerId: cust.id, ticketId, stars: Number(m[2]),
+          comment: m[3] || '', source: 'customer_whatsapp'
+        });
+        if (!result.duplicate) {
+          try {
+            require('./adminNotifyService.js').notify({
+              dedupeKey: `ticket_rating:${result.ticket.id}`,
+              type: result.needsFollowUp ? 'ticket_rating_low' : 'ticket_rating',
+              severity: result.needsFollowUp ? 'warning' : 'info',
+              title: result.needsFollowUp
+                ? `⭐ Penilaian rendah ${result.rating.stars}/5 tiket #${result.ticket.id}`
+                : `⭐ Penilaian pelanggan ${result.rating.stars}/5 tiket #${result.ticket.id}`,
+              body: `${result.ticket.customer_name || cust.name || 'Pelanggan'} menilai teknisi ${result.ticket.technician_name || '-'} ${result.rating.stars}/5 untuk "${result.ticket.subject || 'tiket'}".` +
+                (result.rating.comment ? ` Komentar: ${result.rating.comment}` : '') +
+                (result.needsFollowUp ? ' Mohon admin tindak lanjuti.' : ''),
+              speech: result.needsFollowUp
+                ? `Penilaian rendah ${result.rating.stars} dari 5 untuk tiket ${result.ticket.id}. Mohon admin tindak lanjuti.`
+                : `Penilaian pelanggan ${result.rating.stars} dari 5 untuk tiket ${result.ticket.id}.`,
+              payload: { ticketId: result.ticket.id, technicianId: result.ticket.technician_id || null, stars: result.rating.stars }
+            });
+          } catch (_) {}
+        }
+        await reply(result.duplicate
+          ? `Penilaian tiket #${result.ticket.id} sudah tercatat sebelumnya: ${result.rating.stars}/5. Terima kasih.`
+          : `⭐ Terima kasih, penilaian ${result.rating.stars}/5 untuk tiket #${result.ticket.id} sudah tercatat.${result.needsFollowUp ? ' Admin akan menindaklanjuti masukan Anda.' : ''}`);
+      } catch (e) { await reply('⚠️ ' + e.message); }
+      return true;
+    }
     if (cmd === 'garansi') { await reply(cust.install_date ? `Tanggal pasang tercatat: ${cust.install_date}. Masa garansi perangkat belum tercatat di sistem, admin yang memastikan.` : 'Tanggal pasang/garansi belum tercatat di sistem.'); return true; }
     if (cmd === 'sewa') { await reply('Status modem sewa/milik sendiri belum tercatat di sistem. Admin yang memastikan dari data pemasangan.'); return true; }
     if (cmd === 'restartjadwal') { await reply('Reboot otomatis terjadwal belum tersedia di sistem. Ketik `reboot` untuk restart sekarang.'); return true; }
@@ -2096,7 +2136,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
   if (cmd === 'baru') { const rows = waSafeAll("SELECT id,name,area,created_at FROM customers ORDER BY id DESC LIMIT 10") || []; await reply('🆕 Pelanggan terbaru\n' + rows.map(c=>`• #${c.id} ${c.name} (${c.area||'-'}) ${c.created_at||''}`).join('\n')); return true; }
   if (cmd === 'stok') { const rows = waSafeAll("SELECT i.name,i.unit,i.min_stock,COALESCE(SUM(s.quantity),0) qty FROM inventory_items i LEFT JOIN inventory_stock s ON s.item_id=i.id AND s.status='available' GROUP BY i.id ORDER BY qty ASC LIMIT 20"); await reply(rows===null||!rows.length ? 'Data stok belum tersedia/kosong di sistem.' : '📦 *Stok*\n'+rows.map(r=>`• ${r.name}: ${r.qty} ${r.unit}${r.qty<=r.min_stock?' ⚠️ menipis':''}`).join('\n')); return true; }
   if (cmd === 'jadwal' || cmd === 'tiket') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,c.name cust,tech.name tech FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.status IN ('open','in_progress') ORDER BY t.id LIMIT 15") || []; await reply(rows.length ? rows.map(t=>`• #${t.id} ${t.cust||'Umum'} — ${t.subject} (${t.status}${t.tech?', '+t.tech:''})`).join('\n') : 'Tidak ada tiket aktif.'); return true; }
-  if (cmd === 'selesaiket') { const id = parseInt(rest,10); if (!id) { await reply('Format: `selesaiket ID`'); return true; } const r = waSafeGet('SELECT id FROM tickets WHERE id=?', id); if (!r) { await reply('Tiket tidak ditemukan.'); return true; } db.prepare("UPDATE tickets SET status='resolved', updated_at=(NOW_LOCAL()) WHERE id=?").run(id); await reply(`✅ Tiket #${id} selesai.`); return true; }
+  if (cmd === 'selesaiket') { const id = parseInt(rest,10); if (!id) { await reply('Format: `selesaiket ID`'); return true; } const r = waSafeGet('SELECT id,status,technician_id,stock_usage_status,checklist_json FROM tickets WHERE id=?', id); if (!r) { await reply('Tiket tidak ditemukan.'); return true; } const hasStockReport = techStockReports.validTicketStockReport(id); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && !hasStockReport) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. Teknisi wajib mengirim laporan stok dulu: ada bahan terpakai atau tidak pakai bahan.`); return true; } const evidencePhases = new Set((waSafeAll("SELECT phase FROM tech_ticket_photos WHERE ticket_id=? AND phase IN ('rx','speedtest') GROUP BY phase", id) || []).map(x => x.phase)); const missingEvidence = []; if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman'); if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test'); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && missingEvidence.length) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. Teknisi wajib mengirim ${missingEvidence.join(' dan ')} dulu sesudah pemasangan/perbaikan.`); return true; } const sopResult = sopChecklist.savedSopChecklist(r.checklist_json); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && !sopResult.ok) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. ` + sopChecklist.sopChecklistError(sopResult.missing)); return true; } db.prepare("UPDATE tickets SET status='resolved', updated_at=(NOW_LOCAL()) WHERE id=?").run(id); await reply(`✅ Tiket #${id} selesai.`); return true; }
   if (cmd === 'cekserver') { const os = require('os'); await reply(`🖥️ Beban: ${os.loadavg().map(x=>x.toFixed(2)).join(' ')}\nRAM bebas: ${(os.freemem()/1073741824).toFixed(2)}/${(os.totalmem()/1073741824).toFixed(2)} GB\nUptime server: ${(os.uptime()/3600).toFixed(1)} jam`); return true; }
   if (cmd === 'cekwa') { await reply(`💬 WhatsApp bot: ${whatsappStatus.connection}\nNomor: ${whatsappStatus.phoneNumber||'-'}`); return true; }
   if (cmd === 'cekups') { await reply('Data UPS belum tersedia di sistem (belum ada sensor/monitoring UPS).'); return true; }

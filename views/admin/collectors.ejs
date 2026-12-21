@@ -86,7 +86,7 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick='editCollector(<%- JSON.stringify(c) %>)'><i class="bi bi-pencil"></i></button>
+                      <button class="btn btn-g btn-icon btn-sm" onclick="editCollector(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(c)) %>')))"><i class="bi bi-pencil"></i></button>
                       <form action="/admin/collectors/<%= c.id %>/delete" method="POST" onsubmit="return confirm('Hapus kolektor ini?')">
                         <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                       </form>

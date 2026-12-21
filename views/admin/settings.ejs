@@ -215,6 +215,27 @@
                   </select>
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim ringkasan harian omzet, jaringan & keamanan setiap pagi ke Telegram Admin</div>
                 </div>
+                <div class="fg">
+                  <label class="fl">Laporan Harian Teknisi Otomatis ke Admin</label>
+                  <select class="fs" name="tech_daily_admin_report_enabled">
+                    <option value="true" <%= settings.tech_daily_admin_report_enabled !== false ? 'selected' : '' %>>Aktif</option>
+                    <option value="false" <%= settings.tech_daily_admin_report_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                  </select>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Rekap absen, tiket, stok, kendala, dan teknisi yang belum lapor dikirim ke WhatsApp admin + notifikasi APK admin. Tanpa nominal keuangan.</div>
+                </div>
+                <div class="fg">
+                  <label class="fl">Jam Laporan Harian Teknisi (WIB)</label>
+                  <input class="fc" type="time" name="tech_daily_admin_report_time" value="<%= settings.tech_daily_admin_report_time || '17:10' %>">
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Bawaan 17.10 WIB. Bila server sempat mati, rekap hari itu tetap dikejar sesudah jam ini dan hanya terkirim sekali.</div>
+                </div>
+                <div class="fg">
+                  <label class="fl">Backup Otomatis ke Telegram</label>
+                  <select class="fs" name="auto_backup_enabled">
+                    <option value="true" <%= settings.auto_backup_enabled !== false ? 'selected' : '' %>>Aktif</option>
+                    <option value="false" <%= settings.auto_backup_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                  </select>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Backup database & pengaturan terjadwal. Perubahan jadwal berlaku sesudah aplikasi restart.</div>
+                </div>
               </div>
             </div>
           </div>

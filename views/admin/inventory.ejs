@@ -155,6 +155,13 @@
         </div>
       </div>
       <div class="inv-stat-card">
+        <div class="inv-stat-icon" style="background:#fef3c7; color:#d97706;"><i class="bi bi-backpack"></i></div>
+        <div class="inv-stat-info">
+          <div class="inv-stat-val" style="color:#d97706;"><%= stats ? (stats.total_stock_with_technician || 0) : 0 %></div>
+          <div class="inv-stat-lbl">Dibawa Teknisi</div>
+        </div>
+      </div>
+      <div class="inv-stat-card">
         <div class="inv-stat-icon" style="background:#fee2e2; color:#dc2626;"><i class="bi bi-exclamation-triangle"></i></div>
         <div class="inv-stat-info">
           <div class="inv-stat-val" style="color:<%= (stats && stats.low_stock_count > 0) ? '#dc2626' : 'var(--text)' %>;">
@@ -173,6 +180,12 @@
       <button class="inv-tab <%= (query && query.tab === 'logs') ? 'active' : '' %>" id="tabbtn-logs" onclick="switchTab('logs')">
         <i class="bi bi-clock-history"></i> Riwayat & Sisa Stok
       </button>
+      <button class="inv-tab <%= (query && query.tab === 'tech-stock') ? 'active' : '' %>" id="tabbtn-tech-stock" onclick="switchTab('tech-stock')">
+        <i class="bi bi-person-check"></i> Laporan Stok Teknisi<% if ((typeof techStockPendingCount !== 'undefined' ? techStockPendingCount : 0) > 0) { %> <span class="badge" style="background:#dc2626;color:#fff;"><%= techStockPendingCount %> menunggu</span><% } %>
+      </button>
+      <button class="inv-tab <%= (query && query.tab === 'tech-holdings') ? 'active' : '' %>" id="tabbtn-tech-holdings" onclick="switchTab('tech-holdings')">
+        <i class="bi bi-backpack"></i> Stok per Teknisi
+      </button>
       <button class="inv-tab <%= (query && query.tab === 'categories') ? 'active' : '' %>" id="tabbtn-categories" onclick="switchTab('categories')">
         <i class="bi bi-tags"></i> Kategori Barang (<%= categories.length %>)
       </button>
@@ -181,7 +194,7 @@
     <!-- ========================================== -->
     <!-- TAB 1: DAFTAR BARANG                       -->
     <!-- ========================================== -->
-    <div id="tab-items" class="tab-content" style="<%= (query && (query.tab === 'logs' || query.tab === 'categories')) ? 'display:none;' : '' %>">
+    <div id="tab-items" class="tab-content" style="<%= (query && (query.tab === 'logs' || query.tab === 'categories' || query.tab === 'tech-stock' || query.tab === 'tech-holdings')) ? 'display:none;' : '' %>">
       <div class="card">
         <div class="card-hd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
           <h6 style="margin:0;"><i class="bi bi-box-seam"></i> Daftar Master Barang & Status Stok</h6>
@@ -206,6 +219,7 @@
                 <th>Nama Barang & Spesifikasi</th>
                 <th>Kategori</th>
                 <th class="num">Stok Gudang</th>
+                <th class="num">Dibawa Teknisi</th>
                 <th class="num">Terpasang</th>
                 <th class="num">Rusak</th>
                 <th class="num">Batas Min</th>
@@ -241,6 +255,9 @@
                           <i class="bi bi-exclamation-triangle-fill" title="Stok sudah di bawah minimum (<%= item.min_stock %>)"></i>
                         <% } %>
                       </span>
+                    </td>
+                    <td class="num" style="font-size:12px;<%= (item.stock_with_technician || 0) > 0 ? ' color:#d97706; font-weight:600;' : ' color:var(--muted);' %>">
+                      <%= item.stock_with_technician || 0 %> <%= item.unit %>
                     </td>
                     <td class="num text-muted" style="font-size:12px;">
                       <%= item.stock_assigned || 0 %> <%= item.unit %>
@@ -281,7 +298,7 @@
                 <% }) %>
               <% } else { %>
                 <tr>
-                  <td colspan="7" class="text-center" style="padding:40px; color:var(--muted);">
+                  <td colspan="8" class="text-center" style="padding:40px; color:var(--muted);">
                     <i class="bi bi-inbox" style="font-size:32px; display:block; margin-bottom:8px;"></i>
                     Belum ada data barang inventaris. Klik tombol <b>"Tambah Barang"</b> di atas untuk menambahkan.
                   </td>
@@ -315,6 +332,8 @@
               <option value="adjust" <%= (query && query.log_type === 'adjust') ? 'selected' : '' %>>Opname (Penyesuaian)</option>
               <option value="return" <%= (query && query.log_type === 'return') ? 'selected' : '' %>>Pengembalian (Copotan)</option>
               <option value="broken" <%= (query && query.log_type === 'broken') ? 'selected' : '' %>>Rusak / Afkir</option>
+              <option value="tech_issue" <%= (query && query.log_type === 'tech_issue') ? 'selected' : '' %>>Dibawa Teknisi</option>
+              <option value="tech_return" <%= (query && query.log_type === 'tech_return') ? 'selected' : '' %>>Kembali dari Teknisi</option>
             </select>
             <div class="sinput">
               <i class="bi bi-search"></i>
@@ -366,6 +385,8 @@
                         else if (log.type === 'adjust') { bClass = 'log-badge-adjust'; bLabel = 'Opname'; }
                         else if (log.type === 'return') { bClass = 'log-badge-return'; bLabel = 'Kembali'; }
                         else if (log.type === 'broken') { bClass = 'log-badge-broken'; bLabel = 'Rusak'; }
+                        else if (log.type === 'tech_issue') { bClass = 'log-badge-assigned'; bLabel = 'Dibawa Teknisi'; }
+                        else if (log.type === 'tech_return') { bClass = 'log-badge-return'; bLabel = 'Kembali dari Teknisi'; }
                       %>
                       <span class="log-badge <%= bClass %>"><%= bLabel %></span>
                     </td>
@@ -401,6 +422,206 @@
               <% } %>
             </tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB: LAPORAN STOK TEKNISI + VERIFIKASI     -->
+    <!-- ========================================== -->
+    <div id="tab-tech-stock" class="tab-content" style="<%= (query && query.tab === 'tech-stock') ? '' : 'display:none;' %>">
+      <div class="card">
+        <div class="card-hd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <h6 style="margin:0;"><i class="bi bi-person-check"></i> Laporan Pengeluaran / Penggunaan Stok Teknisi</h6>
+            <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">
+              Teknisi wajib melaporkan bahan dengan foto kamera cap waktu + GPS, atau menyatakan tidak pakai bahan beserta alasannya, sebelum tiket selesai.
+              Stok langsung berkurang saat laporan masuk; admin memeriksa foto dan jumlahnya di sini.
+              Menolak laporan mengembalikan stok dari alokasi asal.
+            </p>
+          </div>
+          <form method="GET" action="/admin/inventory" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="hidden" name="tab" value="tech-stock">
+            <select class="fc fc-sm" name="report_status" onchange="this.form.submit()" aria-label="Filter status laporan stok teknisi">
+              <option value="" <%= (!query || !query.report_status) ? 'selected' : '' %>>Semua status</option>
+              <option value="pending" <%= (query && query.report_status === 'pending') ? 'selected' : '' %>>Menunggu verifikasi</option>
+              <option value="verified" <%= (query && query.report_status === 'verified') ? 'selected' : '' %>>Terverifikasi</option>
+              <option value="rejected" <%= (query && query.report_status === 'rejected') ? 'selected' : '' %>>Ditolak</option>
+            </select>
+          </form>
+        </div>
+        <div class="card-bd">
+          <% const stockReports = (typeof techStockReports !== 'undefined' && Array.isArray(techStockReports)) ? techStockReports : []; %>
+          <% if (!stockReports.length) { %>
+            <div class="text-center text-muted" style="padding:36px;">
+              <i class="bi bi-inbox" style="font-size:30px; display:block; margin-bottom:8px;"></i>
+              Belum ada laporan stok teknisi pada filter ini.
+            </div>
+          <% } %>
+          <% stockReports.forEach(report => { %>
+            <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--bg2);">
+              <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start;">
+                <% if (report.photo_path) { %>
+                  <a href="<%= report.photo_path %>" target="_blank" rel="noopener" title="Buka foto bukti laporan stok">
+                    <img src="<%= report.photo_path %>" alt="Foto bukti laporan stok teknisi" style="width:132px; height:96px; object-fit:cover; border-radius:10px; border:1px solid var(--border);">
+                  </a>
+                <% } else { %>
+                  <div class="text-muted" style="width:132px; min-height:96px; display:flex; align-items:center; justify-content:center; border:1px dashed var(--border); border-radius:10px; font-size:12px; text-align:center; padding:8px;">Foto bukti tidak ada</div>
+                <% } %>
+                <div style="flex:1 1 320px; min-width:240px;">
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <strong>Laporan #<%= report.id %> — <%= report.technician_name || 'Teknisi' %></strong>
+                    <% if (report.status === 'pending') { %><span class="badge" style="background:#fef3c7;color:#92400e;">Menunggu verifikasi</span>
+                    <% } else if (report.status === 'verified') { %><span class="badge" style="background:#dcfce7;color:#166534;">Terverifikasi</span>
+                    <% } else { %><span class="badge" style="background:#fee2e2;color:#991b1b;">Ditolak</span><% } %>
+                    <span class="badge" style="background:var(--bg3);color:var(--text);"><%= report.usage_status === 'none' ? 'Tidak pakai bahan' : 'Ada bahan terpakai' %></span>
+                  </div>
+                  <div class="text-muted fs12" style="margin-top:6px; line-height:1.6;">
+                    <%= report.created_at || '-' %>
+                    <% if (report.ticket_id) { %> • Tiket #<%= report.ticket_id %><%= report.ticket_subject ? ' — ' + report.ticket_subject : '' %><% } %>
+                    <% if (report.customer_name) { %> • Pelanggan: <%= report.customer_name %><% } %>
+                    <% if (report.usage_status === 'none') { %><br><strong>Alasan tidak pakai bahan:</strong> <%= report.no_material_reason || report.note || 'Belum tercatat (laporan lama)' %><% } else if (report.note) { %><br>Keperluan: <%= report.note %><% } %>
+                    <% if (report.photo_captured_at || report.photo_lat !== null && report.photo_lat !== undefined) { %>
+                      <br>Foto barang: <%= report.photo_captured_at || '-' %> • GPS <%= report.photo_lat ?? '-' %>, <%= report.photo_lng ?? '-' %><%= report.photo_accuracy_m !== null && report.photo_accuracy_m !== undefined ? ' (±' + Math.round(report.photo_accuracy_m) + ' m)' : '' %> • <%= report.photo_source === 'camera' ? 'kamera langsung' : 'sumber belum tercatat' %>
+                    <% } else { %><br><span style="color:#b45309;">Cap waktu/GPS foto belum tercatat (laporan lama).</span><% } %>
+                    <% if (report.verified_by) { %><br>Diproses <%= report.verified_by %><%= report.verified_at ? ' • ' + report.verified_at : '' %><%= report.verification_note ? ' • ' + report.verification_note : '' %><% } %>
+                  </div>
+                  <% if (report.items && report.items.length) { %>
+                    <ul style="margin:8px 0 0; padding-left:18px; font-size:13px;">
+                      <% report.items.forEach(item => { %>
+                        <li><strong><%= item.item_name || 'Barang' %></strong> — <%= item.quantity %> <%= item.unit || 'pcs' %><%= item.serial_number ? ' • SN ' + item.serial_number : '' %><%= item.note ? ' • ' + item.note : '' %></li>
+                      <% }) %>
+                    </ul>
+                  <% } else if (report.usage_status === 'none') { %>
+                    <div class="fs12" style="margin-top:8px;">Teknisi menyatakan pekerjaan ini tidak menggunakan stok barang. Alasan di atas wajib diperiksa admin.</div>
+                  <% } %>
+                </div>
+                <% if (report.status === 'pending') { %>
+                  <form method="POST" action="/admin/inventory/tech-stock-reports/<%= report.id %>/verify" style="flex:1 1 260px; min-width:230px;">
+                    <label class="fl" for="stock-verify-note-<%= report.id %>">Catatan verifikasi / alasan penolakan</label>
+                    <textarea class="fc" id="stock-verify-note-<%= report.id %>" name="note" rows="2" placeholder="Wajib diisi bila menolak"></textarea>
+                    <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                      <button class="btn btn-sm" name="decision" value="verified" style="background:#16a34a;color:#fff;" onclick="return confirm('Verifikasi laporan stok ini? Stok yang sudah berkurang tetap tercatat terpakai.');">
+                        <i class="bi bi-check-circle"></i> Verifikasi
+                      </button>
+                      <button class="btn btn-sm" name="decision" value="rejected" style="background:#dc2626;color:#fff;" onclick="return confirm('Tolak laporan ini? Stok akan dikembalikan dari alokasi asal.');">
+                        <i class="bi bi-x-circle"></i> Tolak &amp; Kembalikan Stok
+                      </button>
+                    </div>
+                  </form>
+                <% } %>
+              </div>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB: STOK PER TEKNISI (BARANG BAWAAN)      -->
+    <!-- ========================================== -->
+    <div id="tab-tech-holdings" class="tab-content" style="<%= (query && query.tab === 'tech-holdings') ? '' : 'display:none;' %>">
+      <div class="card">
+        <div class="card-hd">
+          <h6 style="margin:0;"><i class="bi bi-backpack"></i> Stok per Teknisi — Barang Dibawa Siapa</h6>
+          <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">
+            Serahkan barang dari gudang ke teknisi di sini (atau teknisi mengambil sendiri dari APK).
+            Laporan pemakaian teknisi memotong stok bawaannya dulu, jadi gudang tidak terpotong dua kali.
+            Sisa yang tidak terpakai dikembalikan ke gudang agar tercatat lagi.
+          </p>
+        </div>
+        <div class="card-bd">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px;">
+            <form method="POST" action="/admin/inventory/tech-holdings/issue" style="flex:1 1 340px; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
+              <strong style="font-size:13px;">🎒 Serahkan ke Teknisi</strong>
+              <label class="fl" style="margin-top:10px;">Teknisi</label>
+              <select class="fc" name="technician_id" required>
+                <option value="">— Pilih teknisi —</option>
+                <% (technicians || []).forEach(t => { %><option value="<%= t.id %>"><%= t.name %></option><% }) %>
+              </select>
+              <label class="fl" style="margin-top:8px;">Barang (stok gudang)</label>
+              <select class="fc" name="item_id" required>
+                <option value="">— Pilih barang —</option>
+                <% items.forEach(i => { %><option value="<%= i.id %>"><%= i.name %> (gudang: <%= i.stock_available || 0 %> <%= i.unit %>)</option><% }) %>
+              </select>
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <input class="fc" type="number" name="quantity" min="1" value="1" required aria-label="Jumlah diserahkan" style="flex:1;">
+                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Serial number" style="flex:2;">
+              </div>
+              <input class="fc" type="text" name="note" placeholder="Catatan (opsional)" style="margin-top:8px;">
+              <button class="btn btn-sm" style="background:#d97706;color:#fff;margin-top:10px;" onclick="return confirm('Serahkan barang ini sebagai bawaan teknisi?');">
+                <i class="bi bi-backpack"></i> Serahkan
+              </button>
+            </form>
+            <form method="POST" action="/admin/inventory/tech-holdings/return" style="flex:1 1 340px; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
+              <strong style="font-size:13px;">📦 Kembalikan ke Gudang</strong>
+              <label class="fl" style="margin-top:10px;">Teknisi</label>
+              <select class="fc" name="technician_id" required>
+                <option value="">— Pilih teknisi —</option>
+                <% (technicians || []).forEach(t => { %><option value="<%= t.id %>"><%= t.name %></option><% }) %>
+              </select>
+              <label class="fl" style="margin-top:8px;">Barang (bawaan teknisi)</label>
+              <select class="fc" name="item_id" required>
+                <option value="">— Pilih barang —</option>
+                <% items.forEach(i => { %><option value="<%= i.id %>"><%= i.name %> (dibawa teknisi: <%= i.stock_with_technician || 0 %> <%= i.unit %>)</option><% }) %>
+              </select>
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <input class="fc" type="number" name="quantity" min="1" value="1" required aria-label="Jumlah dikembalikan" style="flex:1;">
+                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Serial number" style="flex:2;">
+              </div>
+              <input class="fc" type="text" name="note" placeholder="Catatan (opsional)" style="margin-top:8px;">
+              <button class="btn btn-sm" style="background:#16a34a;color:#fff;margin-top:10px;" onclick="return confirm('Kembalikan barang ini ke gudang?');">
+                <i class="bi bi-box-arrow-in-down"></i> Kembalikan
+              </button>
+            </form>
+          </div>
+          <% const holdingsByTech = (typeof techStockHoldingsByTech !== 'undefined' && Array.isArray(techStockHoldingsByTech)) ? techStockHoldingsByTech : []; %>
+          <% if (!holdingsByTech.length) { %>
+            <div class="text-center text-muted" style="padding:32px;">
+              <i class="bi bi-backpack" style="font-size:30px; display:block; margin-bottom:8px;"></i>
+              Belum ada barang yang dibawa teknisi. Serahkan dari form di atas atau teknisi mengambil dari APK.
+            </div>
+          <% } %>
+          <% const transferRows = (typeof techStockTransfers !== 'undefined' && Array.isArray(techStockTransfers)) ? techStockTransfers : []; %>
+          <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:16px; background:var(--bg2);">
+            <strong style="font-size:13px;">🤝 Serah Terima Antar Teknisi</strong>
+            <p style="margin:4px 0 10px; font-size:12px; color:var(--muted);">
+              Teknisi mengajukan dari APK, penerima wajib menerima/menolak. Barang hanya berpindah pemegang sesudah diterima; pending bisa dibatalkan admin.
+            </p>
+            <% if (!transferRows.length) { %>
+              <div class="text-muted" style="font-size:13px;">Belum ada serah terima antar teknisi.</div>
+            <% } %>
+            <% transferRows.forEach(tr => { %>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid var(--border); font-size:13px;">
+                <div>
+                  <strong>#<%= tr.id %> <%= tr.from_technician_name || 'Teknisi' %> → <%= tr.to_technician_name || 'Teknisi' %></strong>
+                  <span class="badge" style="background:<%= tr.status === 'accepted' ? '#dcfce7;color:#166534' : tr.status === 'pending' ? '#fef3c7;color:#92400e' : '#fee2e2;color:#991b1b' %>;"><%= tr.status === 'pending' ? 'menunggu penerima' : tr.status === 'accepted' ? 'diterima' : tr.status === 'rejected' ? 'ditolak' : 'dibatalkan' %></span>
+                  <div class="text-muted" style="margin-top:3px;">
+                    <%= (tr.items || []).map(i => (i.item_name || 'Barang') + ' x' + i.quantity + ' ' + (i.unit || 'pcs') + (i.serial_number ? ' SN ' + i.serial_number : '')).join(', ') %>
+                    <% if (tr.note) { %> • <%= tr.note %><% } %>
+                    <% if (tr.decision_note) { %> • Keputusan: <%= tr.decision_note %><% } %>
+                    <% if (tr.created_at) { %> • <%= tr.created_at %><% } %>
+                  </div>
+                </div>
+                <% if (tr.status === 'pending') { %>
+                  <form method="POST" action="/admin/inventory/tech-stock-transfers/<%= tr.id %>/cancel" onsubmit="return confirm('Batalkan serah terima ini? Stok tetap bawaan pengirim.');">
+                    <button class="btn btn-g btn-sm text-danger" type="submit">Batalkan</button>
+                  </form>
+                <% } %>
+              </div>
+            <% }) %>
+          </div>
+          <% holdingsByTech.forEach(entry => { %>
+            <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--bg2);">
+              <strong>🎒 <%= entry.technician_name %></strong>
+              <span class="badge" style="background:#fef3c7;color:#92400e;"><%= entry.item_kinds %> macam • total <%= entry.total_quantity %></span>
+              <ul style="margin:8px 0 0; padding-left:18px; font-size:13px; line-height:1.7;">
+                <% entry.items.forEach(h => { %>
+                  <li><strong><%= h.item_name || 'Barang' %></strong> — <%= h.quantity %> <%= h.unit || 'pcs' %><% if (h.serial_numbers && h.serial_numbers.length) { %> • SN <%= h.serial_numbers.join(', ') %><% } %><% if (h.updated_at) { %> <span class="text-muted fs11">(terakhir berubah <%= h.updated_at %>)</span><% } %></li>
+                <% }) %>
+              </ul>
+            </div>
+          <% }) %>
         </div>
       </div>
     </div>
@@ -1125,6 +1346,8 @@
           else if (l.type === 'adjust') { bClass = 'log-badge-adjust'; bLabel = 'Opname'; }
           else if (l.type === 'return') { bClass = 'log-badge-return'; bLabel = 'Kembali'; }
           else if (l.type === 'broken') { bClass = 'log-badge-broken'; bLabel = 'Rusak'; }
+          else if (l.type === 'tech_issue') { bClass = 'log-badge-assigned'; bLabel = 'Dibawa Teknisi'; }
+          else if (l.type === 'tech_return') { bClass = 'log-badge-return'; bLabel = 'Kembali dari Teknisi'; }
 
           tbody.innerHTML += `
             <tr>
@@ -1154,6 +1377,8 @@
           let stBadge = '<span class="badge bp">Tersedia di Gudang</span>';
           if (s.status === 'assigned') {
             stBadge = `<span class="badge" style="background:#e0f2fe; color:#0369a1;">Terpasang: ${s.customer_name || s.pppoe_user || 'Pelanggan'}</span>`;
+          } else if (s.status === 'with_technician') {
+            stBadge = `<span class="badge" style="background:#fef3c7; color:#92400e;">Dibawa: ${s.holder_name || 'Teknisi'}</span>`;
           } else if (s.status === 'broken') {
             stBadge = '<span class="badge" style="background:#fee2e2; color:#dc2626;">Rusak / Afkir</span>';
           } else if (s.status === 'out') {

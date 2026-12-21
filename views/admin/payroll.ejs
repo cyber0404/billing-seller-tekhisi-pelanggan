@@ -192,7 +192,7 @@
             </div>
             <div class="action-row">
               <% if(slip.status==='draft'){%>
-              <button type="button" class="btn btn-p btn-sm" onclick='openEditSlipModal(<%- JSON.stringify(slip) %>)'><i class="bi bi-pencil-square"></i> Ubah Rincian</button>
+              <button type="button" class="btn btn-p btn-sm" onclick="openEditSlipModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(slip)) %>')))"><i class="bi bi-pencil-square"></i> Ubah Rincian</button>
               <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/approve" style="display:inline" onsubmit="return confirm('Setujui slip ini?')"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-check-lg"></i> Approve</button></form>
               <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/delete" style="display:inline" onsubmit="return confirm('Hapus slip ini?')"><button type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i></button></form>
               <%}else if(slip.status==='approved'){%>
