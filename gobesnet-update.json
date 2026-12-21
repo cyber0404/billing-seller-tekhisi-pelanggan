@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.211417",
-  "notes": "WA jangan paksa QR nomor opsional NOC Voucher anti 0 PPPoE bukan gabungan Peak artefak panel kanan",
+  "version": "2026.12.22.045906",
+  "notes": "Fix tes WA jam tenang dan PERMANENT_FILES test-audit-204859",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -799,8 +799,8 @@
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
-      "sha256": "fea7f1873553d3ffe074d5c6de1c52e93a193109dbbda434451cba840b2c6267",
-      "size": 5551
+      "sha256": "3f9c44c4c320512a8dafde27d6a1b8547c19d0d1d615697fd5308b47e480cbd7",
+      "size": 6864
     },
     {
       "path": "services/acsServerService.js",
@@ -899,8 +899,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "4e28841b3dd7e7e298ba67369461614aeea0ad71e049ee231366390b1e412533",
-      "size": 61854
+      "sha256": "009f4cd951c999327f415bb629fdf07faa983b1ae11087e20502b03ce5a45a31",
+      "size": 61888
     },
     {
       "path": "services/inventoryService.js",
