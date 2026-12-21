@@ -83,7 +83,9 @@ if (ejs) {
 // Rombak total index GobesNet: tema, paket geser, status real, tanpa Bootstrap
 ok('tema terang redup gelap + tersimpan', ['data-theme="light"', 'data-theme="dim"', 'data-theme="dark"', 'gobesnet_portal_theme', 'themeToggle'].every((x) => login.includes(x)));
 ok('bawaan gelap navy premium pilihan tengah', login.includes('<html lang="<%= lang || \'id\' %>" data-theme="dark">') && login.includes('Premium navy') && login.includes('id="themeLabel">Gelap<'));
-ok('paket geser snap + panah', login.includes('pkg-track') && login.includes('scroll-snap-type:x mandatory') && login.includes('pkgPrev') && login.includes('pkgNext'));
+ok('paket HP snap + panah + titik tanpa scrollbar kasar', ['pkg-track','scroll-snap-type:x mandatory','pkgPrev','pkgNext','pkgDots','scrollbar-width:none','.pkg-track::-webkit-scrollbar{display:none'].every((x) => login.includes(x)));
+ok('paket tablet 2 kolom desktop grid semua terlihat', login.includes('@media (min-width:640px)') && login.includes('grid-template-columns:repeat(2,minmax(0,1fr))') && login.includes('@media (min-width:992px)') && login.includes('grid-template-columns:repeat(var(--pkg-cols,4),minmax(0,1fr))') && login.includes('--pkg-cols:<%= Math.min(Math.max(list.length, 1), 6) %>'));
+ok('paket kartu sama tinggi tombol sejajar bawah', login.includes('.pkg-actions{margin-top:auto') && login.includes('align-items:stretch') && login.includes('height:100%'));
 ok('status jaringan real dari settings', login.includes('portal_network_status') && login.includes('net-pill'));
 ok('tanpa bootstrap css/js, dialog PWA sendiri', !login.includes('bootstrap.min.css') && !login.includes('bootstrap.bundle') && login.includes('<dialog'));
 ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portalStats', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));

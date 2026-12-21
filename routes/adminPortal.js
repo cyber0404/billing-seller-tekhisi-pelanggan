@@ -848,17 +848,32 @@ async function onuDistanceRows(){
   }catch(_){return [];}
 }
 // ─── ODP & MAP MANAGEMENT ───────────────────────────────────────────────────
-router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, res) => {
-  const customers = withoutPassword(customerSvc.getAllCustomers());
+router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (req, res) => {
+  // Panel topologi sama persis dengan AP Voucher: AP diambil dari ringkasan
+  // NOC yang sama (secret tidak diinput Billing = AP voucheran).
+  let apSummary = { available: false, items: [] };
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.getNocData(null);
+    apSummary = (data.clients && data.clients.apVoucher) || apSummary;
+  } catch (e) { logger.error('[MapTopology] ' + e.message); }
+  const onuRows = await onuDistanceRows();
+  const customers = topologySvc.matchOnuDistances(withoutPassword(customerSvc.getAllCustomers()), onuRows);
   const odps = odpSvc.getAllOdps();
-  
-  res.render('admin/map', { 
-    title: 'Peta PPPoE', 
-    company: company(), 
-    activePage: 'map', 
+  const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.locationName||i.secretName,
+    secret:i.secretName, status:i.status, lat:i.latitude, lng:i.longitude, seller:i.sellerName,
+    mode:i.apModeLabel, ssidPppoe:i.ssidPppoe, ssidVoucher:i.ssidVoucher, vlanPppoe:i.vlanPppoe,
+    vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName }));
+  res.render('admin/map', {
+    title: 'Peta PPPoE',
+    company: company(),
+    activePage: 'map',
     customers,
     odps,
-    topology: topologySvc.buildLinks({odps, customers: topologySvc.matchOnuDistances(customers, []), ...topologySlack()}),
+    apItems,
+    topology: topologySvc.buildLinks({odps,
+      aps: topologySvc.matchOnuDistances((apSummary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows),
+      customers, ...topologySlack()}),
     olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })),
     msg: flashMsg(req),
     settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
@@ -1270,7 +1285,7 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   const allCustomers = topologySvc.matchOnuDistances(customerSvc.getAllCustomers(), onuRows);
   res.render('admin/ap_voucher', {
     title: 'AP Voucher', company: company(), activePage: 'ap_voucher',
-    summary, categories, topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).filter(i=>i.profileId).map(i=>({id:i.profileId,location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
+    summary, categories, topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
   });
 });
 router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {

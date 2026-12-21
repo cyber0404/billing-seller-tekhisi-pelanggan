@@ -86,4 +86,44 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
   const updater=read('services/gobesnetUpdateService.js');
   ok(updater.includes("'services/topologyService.js'")&&updater.includes("'scripts/test-topology-map.js'"),'file topologi permanen updater');
 }
+
+// Regresi audit live 113105: hitungan belum tersambung tidak kontradiksi.
+{
+  const t=topo.buildLinks({
+    nodes:[{id:9,node_type:'olt',name:'OLT Tanpa Server',lat:-7.7,lng:108.5}],
+    odps:[{id:1,name:'ODP-A',lat:-7.71,lng:108.51},{id:2,name:'ODP-B',lat:-7.72,lng:108.52}],
+    aps:[{id:'secret:AP-X',secret_name:'AP-X',latitude:null,longitude:null,odp_id:null,ap_mode:'voucher',status:'online'},
+         {id:5,secret_name:'AP-Y',latitude:-7.713,longitude:108.513,odp_id:null,ap_mode:'voucher',status:'online'}],
+    customers:[{id:1,name:'Tanpa ODP GPS',status:'active',lat:-7.71,lng:108.51,odp_id:null},
+               {id:2,name:'Tanpa ODP Tanpa GPS',status:'active',lat:null,lng:null,odp_id:null}]
+  });
+  ok(t.counts.odpUnconnected===2&&t.counts.apUnconnected===2&&t.counts.nodeUnconnected===1,'belum tersambung ODP/AP/OLT dihitung benar');
+  ok(t.counts.infraUnconnected===5,'angka utama belum tersambung = ODP+AP+Server/OLT');
+  ok(t.counts.customerUnconnected===2,'pelanggan belum ODP dihitung terpisah termasuk tanpa GPS');
+  ok(typeof t.hasUndo==='boolean','status Undo tersedia untuk tombol disabled');
+}
+
+// Regresi UI audit 113105 di kedua peta.
+{
+  const ap=read('views/admin/ap_voucher.ejs'),map=read('views/admin/map.ejs'),routes=read('routes/adminPortal.js');
+  ok(!/Array\.isArray\(v\)\?v:\[\]/.test(ap),'data topologi objek tidak lagi dibuang jadi array kosong (Kabel 0)');
+  for(const [name,view] of [['AP',ap],['PPPoE',map]]){
+    ok(/Tambah Server\/OLT/.test(view)&&/Sambungkan Kabel/.test(view)&&/Sambungkan Banyak ODP/.test(view)&&/Undo/.test(view)&&/Fokus Jalur/.test(view)&&/Layer Server\/OLT/.test(view)&&/Layer Kabel/.test(view)&&/topology-count/.test(view),'panel topologi sama di peta '+name);
+    ok(/bulk-search/.test(view)&&/ODP tujuan dikecualikan/.test(view)&&/isParent/.test(view),'bulk cari ODP + tujuan tidak ikut centang '+name);
+    ok(/Escape/.test(view)&&/Undo \(kosong\)/.test(view)&&/hasUndo/.test(view),'Escape tutup dialog + Undo disabled kosong '+name);
+    ok(/infraUnconnected/.test(view)&&/odpUnconnected/.test(view)&&/apUnconnected/.test(view),'hitungan belum tersambung rincian '+name);
+    ok(/fitBounds\(.*maxZoom:15/.test(view.replace(/\s+/g,' '))||/maxZoom:15/.test(view),'zoom awal klaster ODP '+name);
+    ok(/autoPanPaddingTopLeft:\[24,90\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
+  }
+  ok(/setMarkerVisible\(odpLayer/.test(ap)&&/keep\.has\('odp:'/.test(ap),'Fokus Jalur AP menyaring marker induk-anak');
+  ok(/clearFocus\(\)/.test(map)&&/keep\.has\(l\.childType/.test(map),'Fokus Jalur PPPoE menyaring marker/garis induk-anak');
+  ok(/syncLabelVisibility/.test(map)&&/map\.getZoom\(\) < 16/.test(map)&&/zIndexOffset: 1000/.test(map),'label PPPoE hanya zoom dekat, ODP prioritas klik');
+  ok(/Aktif di Peta/.test(map)&&/tanpa GPS dari/.test(map)&&/Semua di Peta/.test(map),'hitungan Aktif/Semua dijelaskan tanpa GPS');
+  ok(/Sedang online/.test(ap)&&/belum ada trafik terukur/.test(ap)&&/preset gobes\.net\.wifi\.id/.test(ap)&&/preset 200/.test(ap),'kartu AP online/traffic 0/SSID-VLAN jujur tidak kontradiksi');
+  ok(/ap-unconnected/.test(ap)&&/is-unconnected/.test(ap)&&/topo-unconnected/.test(map),'tanda kuning belum tersambung marker/daftar');
+  ok(/calc\(100vw - 16px\)/.test(ap)&&/max-width:430px/.test(ap)&&/max-width:430px/.test(map),'HP 360-430 toolbar/dialog/popup tidak meluber');
+  ok(/secret:'\+i\.secretName/.test(routes)&&!/filter\(i=>i\.profileId\)/.test(routes),'AP tanpa profil tetap dihitung belum tersambung');
+  ok(/gobes-map-state/.test(map)&&/gobes-ap-scroll/.test(ap),'reload simpan tidak reset tab/scroll');
+}
+
 console.log(`SEMUA LULUS: ${checks} pemeriksaan peta topologi`);

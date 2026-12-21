@@ -343,8 +343,11 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
     add('ap',{...a,name:a.location_name||a.secret_name,lat:a.latitude,lng:a.longitude},'odp',a.odp_id?odpById.get(Number(a.odp_id)):null,vlans,a.status||'unknown');
   }
   for(const c of customers){
-    if(!c.odp_id&&!coord(c.lat,c.lng))continue;
-    add('customer',c,'odp',c.odp_id?odpById.get(Number(c.odp_id)):null,[100],c.status||'unknown');
+    // Pelanggan tanpa ODP tetap dihitung belum tersambung kabel, walau
+    // juga tanpa GPS; alasannya dibedakan supaya angka bisa dijelaskan.
+    if(!c.odp_id){unconnected.push({type:'customer',id:c.id,name:c.name||('#'+c.id),
+      reason:coord(c.lat,c.lng)?'belum dikaitkan ODP':'belum dikaitkan ODP dan tanpa GPS'});continue;}
+    add('customer',c,'odp',odpById.get(Number(c.odp_id)),[100],c.status||'unknown');
   }
 
   // Jarak trunk OLT->ODP: jumlah segmen rantai induk. Isi manual menang
@@ -367,8 +370,19 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
         trunkOltOdpM:link.trunkOltOdpM,mapOdpOnuM:link.distanceMeters,slackPercent,slackMeters});
     }
   }
-  return {nodes,links,unconnected,slack:{percent:Math.min(100,Math.max(0,numOrNull(slackPercent)??10)),meters:Math.min(1000,Math.max(0,numOrNull(slackMeters)??20))},
+  let undoRow=null;
+  try{undoRow=db.prepare('SELECT label FROM topology_undo WHERE id=1').get();}catch(_){}
+  const cnt=t=>unconnected.filter(x=>x.type===t).length;
+  return {nodes,links,unconnected,hasUndo:!!undoRow,undoLabel:undoRow?undoRow.label:'',
+    slack:{percent:Math.min(100,Math.max(0,numOrNull(slackPercent)??10)),meters:Math.min(1000,Math.max(0,numOrNull(slackMeters)??20))},
     counts:{nodes:nodes.length,links:links.length,unconnected:unconnected.length,
-      odpUnconnected:unconnected.filter(x=>x.type==='odp').length}};
+      // Angka utama "belum tersambung" = ODP+AP+OLT/Server, sesuai yang
+      // ditandai kuning di peta. Pelanggan belum ODP dihitung terpisah.
+      infraUnconnected:cnt('odp')+cnt('ap')+cnt('node'),
+      odpUnconnected:cnt('odp'),apUnconnected:cnt('ap'),nodeUnconnected:cnt('node'),
+      customerUnconnected:cnt('customer'),
+      server:nodes.filter(n=>n.node_type==='server').length,
+      olt:nodes.filter(n=>n.node_type==='olt').length,
+      odp:odps.length,ap:aps.length,customer:customers.length}};
 }
 module.exports={ensureTables,getNodes,saveNode,deleteNode,connect,setPath,bulkConnectOdp,undoLast,buildLinks,parsePath,cleanPath,distanceMeters,estimateCableDistance,matchOnuDistances,_internals:{coord,odpParentChainHas}};
