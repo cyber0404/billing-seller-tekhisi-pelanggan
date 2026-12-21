@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.175901",
-  "notes": "Audit 174145 isolir per pelanggan broadcast 28 Mikhmon hotspot ACS overlay backup interface",
+  "version": "2026.12.21.181335",
+  "notes": "Audit 175901 Mikhmon ACS overlay Jalur timestamp backup kering NOC tanpa omzet",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -314,8 +314,8 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "5f4b419d0c10155db9b1ce6be6269cbe5ee3ca491725aef5d685c13fbc27dacd",
-      "size": 99794
+      "sha256": "4a7576df66a6c54937c155450f3f86729959ef3185012e451fbef46d8bd72958",
+      "size": 100546
     },
     {
       "path": "routes/adminPortal.js",
@@ -451,6 +451,11 @@
       "path": "scripts/test-audit-174145-isolir.js",
       "sha256": "9e55afa9976ad983e8068f4722cce2017e852517d6201edb4b7179e9b1607799",
       "size": 6466
+    },
+    {
+      "path": "scripts/test-audit-175901.js",
+      "sha256": "edf43eef1db77db2d1ff4c8caa8b4755774a296d82fa7a056de9df5d8f670b2e",
+      "size": 4156
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -749,8 +754,8 @@
     },
     {
       "path": "scripts/test-voucher-audit-source.js",
-      "sha256": "604492b81573028e4affba24a0430dbc5bbfc87ff5d890b6b44528a23fb0b317",
-      "size": 16216
+      "sha256": "7422aba233ad672eb6230de992fce84949f2925bd619fe2acacffa19acdcadee",
+      "size": 16236
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -809,8 +814,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "6a070985d0044227c8c3f3a0fcbe50c6ff1931a75a1da198f59cb40ee2d251b4",
-      "size": 30596
+      "sha256": "6e0e1bfaba86a4fe29227a7d4c62615805b094e5499d42fcb995c4a7ef2eece2",
+      "size": 32495
     },
     {
       "path": "services/billingService.js",
@@ -854,8 +859,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "d81213dafb2a2e68d250b265881f57e4c8060a2b73b8f7bd2c1e46c6f5d2faf5",
-      "size": 61497
+      "sha256": "66affe823d56acfc12ad986e98ecdd10f91276dcbe5b146d954b79d9f99aa658",
+      "size": 61531
     },
     {
       "path": "services/inventoryService.js",
@@ -884,8 +889,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "38e72770ee3e36a614ddda772a3d41b638aefbcdaf887ee7e51ef71fd24e55e8",
-      "size": 121141
+      "sha256": "5ea8990eac8bdd5cee852019f495c69b2e252b087c07636331df3d25718a323d",
+      "size": 123241
     },
     {
       "path": "services/odpService.js",
@@ -1239,8 +1244,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "a23748d7023ebce72608724edcddac3dc4ab2943c7950f0f59f64d3622314c3c",
-      "size": 19107
+      "sha256": "3c97af3420f72bea13ff16c1b73c4835a41fba775b525972dc7af966814c4dfa",
+      "size": 19496
     },
     {
       "path": "version.txt",
@@ -1254,8 +1259,8 @@
     },
     {
       "path": "views/admin/acs.ejs",
-      "sha256": "bf78a9c6a93ea98aa24d6a914ce1df7bc9e171081f499ff9af130ec1122aeaf7",
-      "size": 74907
+      "sha256": "2511bc04e5d321b670f04fa9f1f95623457af91bc468dc5580ed986c45effd55",
+      "size": 75000
     },
     {
       "path": "views/admin/acs_device.ejs",
@@ -1384,8 +1389,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "eea5141305dd2a45e3551a74b28f3299d1d23ba575ad499fee7a782286c767ad",
-      "size": 201296
+      "sha256": "1361a3573b0cd229bbe9648e21037c4fed5b0fcf06485a7739cc3f87a0c7a552",
+      "size": 203141
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1469,8 +1474,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "b6a047cd73a0f44e52311f23b299739cd515283eeacf9bf16691520bd7126581",
-      "size": 109992
+      "sha256": "5efbf79fa6bd0447d8c20c9f970eb134d6f406c845eb0fbd0a12f2d85dd44c01",
+      "size": 110624
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1509,8 +1514,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "22cc4df5dbe567ee33df63c239a17fe8084f35590ac9212988560b2156a19086",
-      "size": 51025
+      "sha256": "2b17a37bd0399a77a69bbe4f8b92fb66656e8c51eaaeeff25dca5f00bcb7ed06",
+      "size": 51670
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -1519,8 +1524,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "11ed678f441a6ecc81b8f4f2fbd58e31be7bddbdb7ba06df66797262734678e2",
-      "size": 32312
+      "sha256": "b4b37c72c484692c94dfeb9c29f2ce3e9fd385d683db098bde02b2ba3c375243",
+      "size": 32644
     },
     {
       "path": "views/admin/whatsapp.ejs",
