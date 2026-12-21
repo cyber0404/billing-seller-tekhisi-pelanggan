@@ -2718,8 +2718,8 @@ router.get('/app/map', async (req, res) => {
     let onuRows = [];
     try {
       const stats = await oltSvc.getAllOltsStats(true);
-      const list = Array.isArray(stats) ? stats : (stats && stats.olts) || [];
-      onuRows = list.flatMap(o => Array.isArray(o.onus) ? o.onus : []);
+      const list = Array.isArray(stats) ? stats : (stats && stats.onus) || [];
+      onuRows = list;
     } catch (_) {}
     let summary = { available: false, items: [] };
     let categories = {};

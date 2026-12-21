@@ -1217,8 +1217,8 @@ export const whatsappStatus = {
         return token ? 'open' : 'close';
       }
       if (gw === 'meta') {
-        const token = getSetting('wa_meta_token', '');
-        return token ? 'open' : 'close';
+        const token = getSetting('meta_access_token', '');
+        return (token && getSetting('meta_phone_number_id', '')) ? 'open' : 'close';
       }
     } catch (_) {}
     return this._connection || 'connecting';

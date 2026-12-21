@@ -41,8 +41,9 @@ function getOdpById(id) {
 function validateOdp(data) {
   const name = String(data.name || '').trim();
   if (!name) throw new Error('Nama ODP wajib diisi.');
+  if (String(data.lat ?? '').trim() === '' || String(data.lng ?? '').trim() === '') throw new Error('Koordinat ODP wajib diisi.');
   const lat = Number(data.lat), lng = Number(data.lng);
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) throw new Error('Koordinat ODP tidak valid.');
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) throw new Error('Koordinat ODP tidak valid.');
   const capacity = data.port_capacity === undefined || data.port_capacity === null || String(data.port_capacity).trim() === '' ? 16 : Number(data.port_capacity);
   if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1024) throw new Error('Kapasitas port ODP harus 1-1024.');
   const oltId = data.olt_id ? Number(data.olt_id) : null;
@@ -92,6 +93,8 @@ function updateOdp(id, raw) {
 function deleteOdp(id) {
   const odp = getOdpById(id);
   if (!odp) throw new Error('ODP tidak ditemukan.');
+  const childCount = Number(db.prepare("SELECT COUNT(*) AS c FROM odps WHERE parent_type='odp' AND parent_id=?").get(id)?.c || 0);
+  if (childCount) throw new Error(`ODP ${odp.name} masih menjadi induk ${childCount} ODP lain. Pindahkan anaknya dulu.`);
   if (odp.customer_count || odp.ap_count) {
     throw new Error(`ODP ${odp.name} masih dipakai ${odp.customer_count} pelanggan dan ${odp.ap_count} AP. Pindahkan dulu sebelum menghapus.`);
   }

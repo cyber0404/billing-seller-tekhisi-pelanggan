@@ -15,4 +15,9 @@ let threw=false;try{validateBirthDate('1990-02-30')}catch(_){threw=true} ok(thre
 ok(read('services/customerService.js').includes('Pindahkan pelanggan dulu'),'paket dipakai tidak bisa nonaktif');
 ok(read('routes/financePortal.js').includes("'/expenses/:id/delete', restrictToAdmin"),'hapus keuangan admin saja');
 ok(!read('views/login.ejs').includes('Virtual Account Bank, dan E-Wallet'),'portal tidak klaim VA/e-wallet');
+ok(!read('services/whatsappBot.mjs').includes('wa_meta_token'),'Meta key benar');
+ok(read('services/oltService.js').includes('secret_name AS secret'),'OLT AP secret_name');
+ok(read('routes/adminPortal.js').includes('stats.onus'),'peta jarak ONU stats.onus');
+ok(read('services/backupService.js').includes('Restore dibatalkan'),'restore fail-closed');
+ok(read('routes/customerPortal.js').includes('activePkg'),'voucher publik paket aktif wajib');
 console.log(`test-audit-051709: ${n} lulus`);

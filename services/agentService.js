@@ -623,6 +623,10 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     }
   }
 
+  if (price && !pkgMeta) {
+    const master = db.prepare('SELECT is_active FROM voucher_packages WHERE router_id IS ? AND profile_name=? LIMIT 1').get(price.router_id ?? null, price.profile_name);
+    if (master && !master.is_active) throw new Error('Paket voucher ini nonaktif dan tidak bisa dijual.');
+  }
   if (!price) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
 
   const buyPrice = Math.max(0, Number(price.buy_price || 0) || 0);

@@ -17,6 +17,7 @@ const waGuard = require('../utils/waGuard');
  * @param {object} options Opsi tambahan: { templateName, parameters, langCode, url, filename }
  */
 async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
+  if (!getSetting('whatsapp_enabled', true)) throw new Error('WA_DISABLED: WhatsApp dimatikan di pengaturan.');
   const gatewayType = getSetting('wa_gateway_type', 'baileys'); // 'baileys', 'fonnte', or 'meta'
   // Kiriman ditahan penjaga anti-spam harus terlihat sebagai error
   // khusus WA_GUARD_HELD di SEMUA gateway, bukan false diam-diam:

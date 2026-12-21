@@ -2761,7 +2761,7 @@ function enrichOnusWithCustomerData(onus) {
     const nameMap = new Map();
     let apMap = new Map();
     try {
-      const aps = db.prepare(`SELECT secret, location_name FROM ap_voucher_profiles`).all() || [];
+      const aps = db.prepare(`SELECT secret_name AS secret, location_name FROM ap_voucher_profiles`).all() || [];
       apMap = new Map(aps.filter(a => a.secret).map(a => [String(a.secret).trim().toLowerCase(), a]));
     } catch (_) {}
 

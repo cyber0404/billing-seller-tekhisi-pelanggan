@@ -39,6 +39,10 @@ function getNasSecret(nasIp) {
   } catch (err) {
     logger.error(`[RADIUS] Error getNasSecret: ${err.message}`);
   }
+  try {
+    const anyNas = db.prepare('SELECT COUNT(*) AS c FROM radius_nas').get()?.c || 0;
+    if (anyNas > 0) return '';
+  } catch (_) {}
   return defaultSecret;
 }
 
@@ -179,11 +183,19 @@ function handleAuthMessage(msg, rinfo) {
     return;
   }
 
+  const _st = String(user.status || '').toLowerCase();
+  if (!['active','ditangguhkan','suspended','isolir','isolated','inactive','ready','created',''].includes(_st)) {
+    logger.warn(`[RADIUS Auth] Reject '${username}' - status tidak dikenal`);
+    sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo); return;
+  }
+  if (['pending','missing','failed'].includes(_st)) {
+    sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo); return;
+  }
   const isolirAction = getSetting('radius_isolir_action', 'pool');
   const isolirPool = getSetting('radius_isolir_pool', 'isolir');
 
   // Penanganan Status Terisolir / Non-Aktif
-  if (user.status === 'suspended' || user.status === 'isolir' || user.status === 'inactive') {
+  if (['suspended','isolir','isolated','inactive'].includes(String(user.status || '').toLowerCase())) {
     if (isolirAction === 'reject') {
       logger.warn(`[RADIUS Auth] Reject '${username}' - Status terisolir`);
       sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo);

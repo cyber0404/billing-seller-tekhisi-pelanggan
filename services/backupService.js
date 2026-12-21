@@ -158,7 +158,7 @@ async function restoreDatabase(backupFileName) {
         throw new Error('Integritas SQLite gagal (file backup corrupt).');
       }
       const tableCheck = testDb.prepare("SELECT count(*) as c FROM sqlite_master WHERE type='table' AND name IN ('customers', 'invoices', 'users')").get();
-      if (!tableCheck || tableCheck.c === 0) {
+      if (!tableCheck || tableCheck.c < 3) {
         throw new Error('Struktur database tidak cocok (tabel sistem billing tidak ditemukan).');
       }
     } catch (valErr) {
@@ -172,7 +172,8 @@ async function restoreDatabase(backupFileName) {
     // 2. Buat backup keselamatan (pre-restore backup) dari database saat ini
     const preRestoreBackup = await backupDatabase();
     if (!preRestoreBackup.success) {
-      logger.warn('[Backup] Gagal membuat pre-restore backup: ' + preRestoreBackup.error);
+      if (testDb) { try { testDb.close(); } catch(_) {} }
+      return { success: false, error: 'Restore dibatalkan: backup keselamatan gagal dibuat: ' + (preRestoreBackup.error || '-') };
     }
 
     // 3. Terapkan pemulihan menggunakan SQLite Online Backup API (Aman dari OS file lock & WAL corruption)
@@ -262,7 +263,8 @@ function restoreSettings(backupFileName) {
     // 1. Verifikasi validitas JSON
     const content = fs.readFileSync(backupFilePath, 'utf8');
     try {
-      JSON.parse(content);
+      const parsed = JSON.parse(content);
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || !Object.keys(parsed).length) throw new Error('settings kosong/bukan objek');
     } catch (jsonErr) {
       return {
         success: false,
@@ -272,6 +274,7 @@ function restoreSettings(backupFileName) {
 
     // 2. Buat pre-restore backup settings
     const preRestoreBackup = backupSettings();
+    if (!preRestoreBackup.success) return { success: false, error: 'Restore dibatalkan: backup keselamatan settings gagal dibuat.' };
 
     // 3. Restore file
     fs.copyFileSync(backupFilePath, settingsPath);
@@ -421,6 +424,7 @@ function listBackups() {
  * Hapus backup lama berdasarkan retention policy
  */
 function cleanupOldBackups(retentionDays = 30) {
+  retentionDays = Math.max(1, Math.min(365, parseInt(retentionDays, 10) || 30));
   try {
     const result = listBackups();
     if (!result.success) {

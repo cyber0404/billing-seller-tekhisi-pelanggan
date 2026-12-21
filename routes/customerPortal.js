@@ -973,19 +973,7 @@ router.get('/voucher', publicRateLimiter, async (req, res) => {
         if (price > 0) return { price, validity };
       }
 
-      // ── Fallback: voucher_batches ──────────────────
-      const row = db.prepare(`
-        SELECT price, validity
-        FROM voucher_batches
-        WHERE router_id IS ? AND profile_name = ? AND price > 0
-        ORDER BY id DESC
-        LIMIT 1
-      `).get(rid, name);
-      if (!row) return null;
-      const price = Number(row.price || 0) || 0;
-      const validity = String(row.validity || '').trim();
-      if (price <= 0) return null;
-      return { price, validity };
+      return null;
     } catch {
       return null;
     }
@@ -1385,6 +1373,8 @@ router.post('/public/voucher/create-payment', publicRateLimiter, async (req, res
         const list = Array.isArray(raw) ? raw : [];
         const found = list.find(p => String(p?.name || '').trim() === profileName);
         if (!found) continue;
+        const activePkg = getConfiguredVoucherPrice(router.id ?? null, profileName);
+        if (!activePkg) continue;
         const meta = parseMikhmonOnLogin(found.onLogin || found['on-login'] || '');
         let price = Number(meta?.price || 0) || 0;
         let validity = String(meta?.validity || '').trim();

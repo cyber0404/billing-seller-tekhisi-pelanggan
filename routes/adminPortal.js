@@ -917,8 +917,8 @@ function topologySlack(){return {slackPercent:Number(getSetting('topology_slack_
 async function onuDistanceRows(){
   try{
     const stats=await oltSvc.getAllOltsStats(true);
-    const list=Array.isArray(stats)?stats:(stats&&stats.olts)||[];
-    return list.flatMap(o=>Array.isArray(o.onus)?o.onus:[]);
+    const list=Array.isArray(stats)?stats:(stats&&stats.onus)||[];
+    return list;
   }catch(_){return [];}
 }
 // ─── ODP & MAP MANAGEMENT ───────────────────────────────────────────────────
@@ -7163,10 +7163,11 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     let pkg = null;
     try {
       pkg = db.prepare(`
-        SELECT prefix, code_length, charset FROM voucher_packages
+        SELECT prefix, code_length, charset, is_active FROM voucher_packages
         WHERE router_id = ? AND profile_name = ?
       `).get(routerId, profileName) || null;
     } catch (_) {}
+    if (pkg && !pkg.is_active) return res.status(400).json({ error: 'Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.' });
     const has = (key) => req.body[key] !== undefined && req.body[key] !== null
       && String(req.body[key]).trim() !== '';
     const prefix = has('prefix') ? String(req.body.prefix).trim()
@@ -8217,7 +8218,11 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
             await new Promise(r => setTimeout(r, randomDelay));
 
             // Format Pesan dengan Spintax
-            let formattedMsg = message.replace(/{{nama}}/gi, cust.name || 'Pelanggan');
+            let formattedMsg = message.replace(/{{nama}}/gi, cust.name || 'Pelanggan')
+              .replace(/{{tagihan}}/gi, Number(cust.unpaid_amount || cust.total_unpaid || 0).toLocaleString('id-ID'))
+              .replace(/{{rincian}}/gi, cust.unpaid_periods || cust.period_text || '-')
+              .replace(/{{paket}}/gi, cust.package_name || '-')
+              .replace(/{{link}}/gi, (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login');
 
             const { parseSpintax } = await import('../services/whatsappBot.mjs');
             formattedMsg = parseSpintax(formattedMsg);
