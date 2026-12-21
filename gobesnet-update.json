@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.164409",
-  "notes": "Audit live 163155 stok omzet voucher NOC rekonsiliasi paket AP interface sertifikat",
+  "version": "2026.12.21.170933",
+  "notes": "Ikon publik 3D hidup bergerak saat scroll hover fokus dan NOC TV v108 WebView saja",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -284,8 +284,8 @@
     },
     {
       "path": "public/noc-app-version.json",
-      "sha256": "59e52f69fa5b284326f284b133a9e02f4575dfef8bec85646672bb9e39d9841a",
-      "size": 512
+      "sha256": "d00744e0cc3378c8cb71352183a4b7c63e87fb1fa7a501f8a9a8ba4c35265c98",
+      "size": 531
     },
     {
       "path": "public/privacy-policy.html",
@@ -514,8 +514,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "4646d95e051e4ebbceef422a61ade1310db223d931a00bd1c1d6820544ff035e",
-      "size": 27561
+      "sha256": "12849e9b6748089e261c61c7f93ccf80c0ee3913a06ffdf0595a691feb3b1c10",
+      "size": 27902
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -1609,8 +1609,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "e505a02c51681d189d386f0832582b085b8123844738e45f81e39ebcfa49eead",
-      "size": 78618
+      "sha256": "ebb3c17dc1d9b3dc53ec908600004e98c356b4c603aa81d48d9ce3c4967d0c7c",
+      "size": 83144
     },
     {
       "path": "views/login_otp.ejs",
