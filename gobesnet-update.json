@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.204048",
-  "notes": "WA anti-spam guard pause darurat jam tenang dedupe rate limit + NOC traffic voucher interface label jujur + voucher seller isolir broadcast backup jadwal",
+  "version": "2026.12.21.204859",
+  "notes": "WA sesi stabil nomor pengirim test terkunci NOC PPPoE anti 0 Peak se-waktu panel kanan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "4cd3ef80276f1becdca070b36db8fc92022c43575d927fd576cf378269a667f9",
-      "size": 435442
+      "sha256": "dd6bde4dad6dd12bd51fe23806ac03d16665a10030328a458b54b7ed36354381",
+      "size": 436531
     },
     {
       "path": "routes/agentPortal.js",
@@ -471,6 +471,11 @@
       "path": "scripts/test-audit-185903-noc-dom.js",
       "sha256": "59627cd3c139d31696211fe8ca11a56d07c25118ef106bcfb11a06bc61930efe",
       "size": 7342
+    },
+    {
+      "path": "scripts/test-audit-204048.js",
+      "sha256": "c223796077ce58f76b45dcbba7e78fee86f7c82e5374c9fea674190f38780704",
+      "size": 2417
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -889,8 +894,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "f3ccf5db4d4f32ba4f1234d0975a9d5965888dae0c24b74c36793159f078f0c3",
-      "size": 61820
+      "sha256": "4e28841b3dd7e7e298ba67369461614aeea0ad71e049ee231366390b1e412533",
+      "size": 61854
     },
     {
       "path": "services/inventoryService.js",
@@ -919,8 +924,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "20ce50f6d216fbb27220114fa842eedb5425ccb9fc41034ced4e6d790d3d5909",
-      "size": 146302
+      "sha256": "6ecc071272aad4a891ee059afbc9ebd259925cb5106b46fbf7701bc58f5911c3",
+      "size": 148944
     },
     {
       "path": "services/odpService.js",
@@ -1119,8 +1124,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "0c98f6740e72f913b3e0c0e8299591dd4476edeffcc0e311bea610e5cb31d695",
-      "size": 186714
+      "sha256": "040aad51b912eb702e54fb004e4c8092b6fbee81c024f006df7d9687dd73bd57",
+      "size": 189779
     },
     {
       "path": "services/whatsappService.js",
@@ -1219,8 +1224,8 @@
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "6d845989987fb362c4be2fa7aadadd9cb0a8178e518652bd4b57f513e36096da",
-      "size": 12591
+      "sha256": "3ad8a371be4907bf452fad48080ad97d7b2c6f964592466eaba85d2c53c8bdc8",
+      "size": 12780
     },
     {
       "path": "utils/nocUserPresence.js",
@@ -1429,8 +1434,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "aedcc82ed088e8c1c484016619c1d9237c04e3b28dd3a78a4c686d3487c74bb4",
-      "size": 230122
+      "sha256": "141b3fc0244daa4abc7bd0d749c9e8f5b8d1d0d654f136a46c2d052a1eb29f64",
+      "size": 232634
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1569,8 +1574,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "e8b58edaf836468910376805fcdb2e59502f987dc8e000ccefb0ae11947ef728",
-      "size": 29558
+      "sha256": "a194c897f717ff730c0e2b30f6c7fbb62e87dd2d6be4a7a1c7b828467b5bad6b",
+      "size": 30274
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
