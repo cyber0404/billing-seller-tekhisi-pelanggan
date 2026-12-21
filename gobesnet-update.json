@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.182550",
-  "notes": "NOC panel ringkas 4 bagian grafik Mikhmon speed live SSE",
+  "version": "2026.12.21.182740",
+  "notes": "NOC panel ringkas speed live SSE speedometer glow",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -619,8 +619,8 @@
     },
     {
       "path": "scripts/test-noc-top-panels.js",
-      "sha256": "f6d6e95c6b0f73d494bc880a5c26a580ecbb6235823cffc392e7b73a7a1cbc65",
-      "size": 4877
+      "sha256": "16971600500fa6424ef54b2d2e306b28158ac7b51b9e2071a8650e92d2266609",
+      "size": 5094
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -1399,8 +1399,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "9f49f708698b4f004b92e2691aa13ace9ab506daa7568580bf781f13a8e2c6a4",
-      "size": 220420
+      "sha256": "b92ba386cd03ae3c7a76cf4877c6085575ca60024ab986481e367ede27b4af65",
+      "size": 224114
     },
     {
       "path": "views/admin/monitoring.ejs",
