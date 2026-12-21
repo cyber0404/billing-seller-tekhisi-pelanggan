@@ -1,11 +1,11 @@
 {
   "success": true,
   "data": {
-    "versionCode": 29,
-    "versionName": "1.4.7",
-    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v147.apk",
+    "versionCode": 30,
+    "versionName": "1.4.8",
+    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v148.apk",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v147: data pelanggan jujur (speedtest/RX/status belum terbaca bila server belum memberi, tidak ada sukses palsu), Kasir hanya pembayaran dan menu aman, omzet PPPoE+Voucher satu definisi, traffic null bukan 0, peta token header dan layar error jelas, notifikasi DND per akun jam tenang WIB, Teknisi semua tiket anti-dobel termasuk selesai, draft checklist/chat tersimpan, tambah pelanggan tanpa password/tanggal/paket karangan. Android 7 ke atas."
+    "releaseNotes": "APK Billing v148: omzet berlabel jelas Tagihan bulan lunas periode + Voucher dan Diterima hari/bulan tgl bayar sama web, pelanggan/AP/user voucher/traffic tidak 0 palsu, Peta PPPoE dan Peta Voucher berdampingan dan tidak error, menu mic tidak menutupi, tombol Teknisi Absensi/Lihat/Kerjakan lebih proporsional. Android 7 ke atas."
   },
-  "releaseNotes": "APK Billing v147: data pelanggan jujur (speedtest/RX/status belum terbaca bila server belum memberi, tidak ada sukses palsu), Kasir hanya pembayaran dan menu aman, omzet PPPoE+Voucher satu definisi, traffic null bukan 0, peta token header dan layar error jelas, notifikasi DND per akun jam tenang WIB, Teknisi semua tiket anti-dobel termasuk selesai, draft checklist/chat tersimpan, tambah pelanggan tanpa password/tanggal/paket karangan. Android 7 ke atas."
+  "releaseNotes": "APK Billing v148: omzet berlabel jelas Tagihan bulan lunas periode + Voucher dan Diterima hari/bulan tgl bayar sama web, pelanggan/AP/user voucher/traffic tidak 0 palsu, Peta PPPoE dan Peta Voucher berdampingan dan tidak error, menu mic tidak menutupi, tombol Teknisi Absensi/Lihat/Kerjakan lebih proporsional. Android 7 ke atas."
 }
