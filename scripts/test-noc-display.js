@@ -469,7 +469,7 @@ async function main() {
   const store = createTrafficStatsStore({ filePath: statsFile });
   const t0 = Date.UTC(2026, 11, 21, 12, 0, 0); // 19.00 WIB
   store.record({ at: t0, sources: [{ key: '1|ether1', rxBytes: 0, txBytes: 0 }, { key: '2|ether1', rxBytes: 0, txBytes: 0 }], rxBps: 0, txBps: 0, rateKnown: true, capacity: { rxMbps: 100, txMbps: 100 } });
-  let stats = store.record({ at: t0 + 60_000, sources: [{ key: '1|ether1', rxBytes: 600_000_000, txBytes: 300_000_000 }, { key: '2|ether1', rxBytes: 400_000_000, txBytes: 200_000_000 }], rxBps: 80_000_000, txBps: 40_000_000, rateKnown: true, capacity: { rxMbps: 100, txMbps: 100 } });
+  let stats = store.record({ at: t0 + 60_000, sources: [{ key: '1|ether1', rxBytes: 600_000_000, txBytes: 300_000_000 }, { key: '2|ether1', rxBytes: 400_000_000, txBytes: 200_000_000 }], rxBps: 80_000_000, txBps: 40_000_000, peakRxBps: 80_000_000, peakTxBps: 40_000_000, peakAt: t0 + 60_000, peakConfirmed: true, rateKnown: true, complete: true, capacity: { rxMbps: 100, txMbps: 100 } });
   eq(stats.month.totalBytes, 1_500_000_000, 'total bulan gabungan byte persis');
   eq(formatBytesId(stats.month.totalBytes), '1,50 GB', 'format total GB Indonesia');
   eq(formatBytesId(2_500_000_000_000), '2,50 TB', 'format total TB Indonesia');

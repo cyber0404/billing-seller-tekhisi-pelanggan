@@ -29,11 +29,13 @@ const path = require('path');
 const axios = require('axios');
 const db = require('../config/database');
 const mikrotikService = require('./mikrotikService');
-const { getSetting, getSettings } = require('../config/settingsManager');
+const settingsManager = require('../config/settingsManager');
+const { getSetting, getSettings } = settingsManager;
 const { logger } = require('../config/logger');
 const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
 const { createPresenceTracker } = require('../utils/nocUserPresence');
 const apVoucherService = require('./apVoucherService');
+const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
@@ -112,6 +114,8 @@ function feedPresenceTracker(pppoeBundle, now) {
   return presenceTracker.recentEvents(now);
 }
 let pendingTrafficPeak = null;
+let lastCombinedKnownSample = null;
+let suspectTrafficPeak = null;
 
 let cachedBlockedCount = 0;
 let lastBlockedCountCheck = 0;
@@ -964,11 +968,11 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     if (prev && prev.time < now) {
       const deltaSec = (now - prev.time) / 1000;
       const countersOk = cls.bytesIn >= prev.bytesIn && cls.bytesOut >= prev.bytesOut;
-      if (deltaSec > 0.3 && deltaSec < 20 && countersOk) {
+      if (deltaSec >= 1 && deltaSec < 20 && countersOk) {
         rxSpeedBps = Math.round(((cls.bytesIn - prev.bytesIn) * 8) / deltaSec);
         txSpeedBps = Math.round(((cls.bytesOut - prev.bytesOut) * 8) / deltaSec);
         rateKnown = true;
-      } else if (deltaSec <= 0.3 && countersOk) {
+      } else if (deltaSec < 1 && countersOk) {
         // Poll bersamaan (dua layar / sampler + layar): jangan timpa
         // sampel acuan, tampilkan rate terakhir yang benar-benar terhitung
         // agar poll berikutnya tetap punya jendela delta yang cukup.
@@ -1015,6 +1019,7 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
       dropsIn: toCount(firstDefined(i, ['rx-drop', 'rx-drops', 'rxDrop'])),
       dropsOut: toCount(firstDefined(i, ['tx-drop', 'tx-drops', 'txDrop'])),
       linkDowns: cls.linkDowns,
+      speed: i.speed || i['speed'] || null,
       lastLinkUpTime: cls.lastLinkUpTime
     };
   });
@@ -1171,15 +1176,43 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
   if (!combined) {
     return trafficStatsStore.summary(now, capacity, {});
   }
-  if (combined.rateKnown &&
-      (!pendingTrafficPeak || combined.rxBps + combined.txBps >
-        pendingTrafficPeak.rxBps + pendingTrafficPeak.txBps)) {
-    pendingTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now };
+  const complete = Boolean(combined.complete);
+  const known = Boolean(combined.rateKnown && complete);
+  let peakForStore = null;
+  if (known) {
+    const total = combined.rxBps + combined.txBps;
+    const prev = lastCombinedKnownSample;
+    const prevFresh = prev && now - prev.at <= 30000 && now >= prev.at;
+    const jump = prevFresh && total > Math.max(prev.total * 4, prev.total + 500e6);
+    if (!prevFresh) {
+      // Sampel pertama sesudah restart/server hidup: angka tampil boleh,
+      // tetapi belum boleh menjadi puncak hari. Tunggu sampel berikutnya.
+      suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+    } else if (jump) {
+      const suspect = suspectTrafficPeak;
+      if (suspect && now - suspect.at <= 30000 &&
+          total >= suspect.total * 0.5 && total <= suspect.total * 2) {
+        peakForStore = suspect.total >= total ? suspect :
+          { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+        suspectTrafficPeak = null;
+      } else {
+        suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+      }
+    } else {
+      suspectTrafficPeak = null;
+      peakForStore = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+    }
+    lastCombinedKnownSample = { at: now, total };
+    if (peakForStore &&
+        (!pendingTrafficPeak || peakForStore.total >
+          pendingTrafficPeak.rxBps + pendingTrafficPeak.txBps)) {
+      pendingTrafficPeak = peakForStore;
+    }
   }
   if (!force && now - lastTrafficStatsRecordAt < 10000) {
     return trafficStatsStore.summary(now, capacity, {
-      rxBps: combined.rateKnown ? combined.rxBps : null,
-      txBps: combined.rateKnown ? combined.txBps : null
+      rxBps: known ? combined.rxBps : null,
+      txBps: known ? combined.txBps : null
     });
   }
   lastTrafficStatsRecordAt = now;
@@ -1195,17 +1228,20 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
       })),
       rxBps: combined.rxBps,
       txBps: combined.txBps,
-      peakRxBps: peak ? peak.rxBps : combined.rxBps,
-      peakTxBps: peak ? peak.txBps : combined.txBps,
-      peakAt: peak ? peak.at : now,
-      rateKnown: combined.rateKnown,
+      peakRxBps: peak ? peak.rxBps : null,
+      peakTxBps: peak ? peak.txBps : null,
+      peakAt: peak ? peak.at : null,
+      peakConfirmed: Boolean(peak),
+      rateKnown: known,
+      complete,
+      expectedSources: complete ? combined.sourceCount : combined.sourceCount + 1,
       capacity
     });
   } catch (err) {
     logger.warn(`[NOC Service] statistik traffic tidak tersimpan: ${err.message}`);
     return trafficStatsStore.summary(now, capacity, {
-      rxBps: combined.rateKnown ? combined.rxBps : null,
-      txBps: combined.rateKnown ? combined.txBps : null
+      rxBps: known ? combined.rxBps : null,
+      txBps: known ? combined.txBps : null
     });
   }
 }
@@ -1401,23 +1437,36 @@ async function fetchRouterBundle(routerId, needs) {
   return { routerId, connected: true, error: null, results };
 }
 
-function bundleInterfaces(bundle, now) {
-  if (!bundle || !bundle.connected) return { formatted: [], wanName: null };
+function bundleInterfaces(bundle, now, settingsOverride) {
+  if (!bundle || !bundle.connected) return { formatted: [], wanName: null, detectedWanName: null };
   const ifaceRes = bundle.results.interfaces;
   if (!ifaceRes || !ifaceRes.ok) {
     // Query interface gagal sesaat: jangan hapus sampel acuan rate.
-    return { formatted: [], wanName: null };
+    return { formatted: [], wanName: null, detectedWanName: null };
   }
   const raw = ifaceRes.data;
   const routeRes = bundle.results.routes;
-  const wanName = detectWanInterface(routeRes && routeRes.ok ? routeRes.data : null, raw);
+  const detectedWanName = detectWanInterface(routeRes && routeRes.ok ? routeRes.data : null, raw);
   const key = String(bundle.routerId);
   let prev = previousTrafficSamples.get(key);
   if (!prev) {
     prev = new Map();
     previousTrafficSamples.set(key, prev);
   }
-  return { formatted: formatInterfaces(raw, prev, now, wanName), wanName };
+  let settings = settingsOverride;
+  if (!settings) {
+    try { settings = getSettings() || {}; } catch (_) { settings = {}; }
+  }
+  const formattedRaw = formatInterfaces(raw, prev, now, detectedWanName);
+  const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, detectedWanName);
+  const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
+  for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
+  formatted.sort((a, b) => {
+    if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
+    if (Boolean(a.isDynamic) !== Boolean(b.isDynamic)) return a.isDynamic ? 1 : -1;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+  return { formatted, wanName, detectedWanName };
 }
 
 /**
@@ -1724,7 +1773,7 @@ async function fetchNocData(effectiveRouterId) {
       return { formatted: [], wanName: null };
     }
     const k = String(id);
-    if (!ifacesByRouter.has(k)) ifacesByRouter.set(k, bundleInterfaces(bundle, now));
+    if (!ifacesByRouter.has(k)) ifacesByRouter.set(k, bundleInterfaces(bundle, now, settings));
     return ifacesByRouter.get(k);
   };
   const mainIfaces = ifacesFor(effectiveRouterId, mainBundle);
@@ -1833,7 +1882,17 @@ async function fetchNocData(effectiveRouterId) {
     } : null
   ]);
   if (roles.voucher && voucherBundle && voucherBundle.connected && !voucherWanIface) {
-    warnings.push('Interface uplink MikroTik Voucher belum teridentifikasi');
+    const candidate = voucherIfaces.formatted.find(i => i.recommendedUplink);
+    warnings.push(candidate
+      ? `Uplink MikroTik Voucher belum dipilih. Rekomendasi ${candidate.name}: buka Pengaturan → MikroTik lalu pencet Pakai Ini`
+      : 'Interface uplink MikroTik Voucher belum teridentifikasi. Buka Pengaturan → MikroTik untuk memilih Uplink Utama');
+  }
+  for (const [label, ifaces] of [['PPPoE', pppoeIfaces], ['Voucher', voucherIfaces]]) {
+    for (const iface of ifaces.formatted || []) {
+      if (iface.needsMonitorPrompt) {
+        warnings.push(`Port ${iface.name} MikroTik ${label} sekarang aktif dan ada traffic, mau dimonitor? Buka Pengaturan → MikroTik lalu pencet Ya, Monitor`);
+      }
+    }
   }
   const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
   if (trafficStats.capacity.status === 'critical') {
@@ -1935,6 +1994,20 @@ async function fetchNocData(effectiveRouterId) {
     interfacesRouter: { id: effectiveRouterId, name: mainRouterName || null, role: mainRole },
     // Interface router peran lain hanya dikirim bila bukan router terpilih
     // (tab PPPoE Dynamic tetap dari MikroTik PPPoE walau layar di Voucher).
+    interfaceSetup: {
+      pppoe: {
+        routerId: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
+        uplink: pppoeIfaces.wanName, detectedUplink: pppoeIfaces.detectedWanName || null,
+        recommendedUplink: (pppoeIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+        activeUnused: pppoeIfaces.formatted.filter(i => i.needsMonitorPrompt).map(i => i.name)
+      },
+      voucher: {
+        routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null,
+        uplink: voucherIfaces.wanName, detectedUplink: voucherIfaces.detectedWanName || null,
+        recommendedUplink: (voucherIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+        activeUnused: voucherIfaces.formatted.filter(i => i.needsMonitorPrompt).map(i => i.name)
+      }
+    },
     pppoeInterfaces: String(pppoeId) === String(effectiveRouterId) ? [] : pppoeIfaces.formatted,
     voucherInterfaces: String(voucherId) === String(effectiveRouterId) ? [] : voucherIfaces.formatted,
     clients: {
@@ -1990,7 +2063,7 @@ async function sampleCombinedTrafficOnly() {
     if (seen.has(String(entry.id))) continue;
     seen.add(String(entry.id));
     const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
-    const ifaces = bundleInterfaces(bundle, now);
+    const ifaces = bundleInterfaces(bundle, now, settings);
     const wan = ifaces.wanName
       ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
     if (wan) {
@@ -2059,7 +2132,12 @@ function publicInterfaces(list) {
       isDynamic: dynamic,
       rxSpeedBps: Number(i && i.rxSpeedBps) || 0,
       txSpeedBps: Number(i && i.txSpeedBps) || 0,
-      rateKnown: Boolean(i && i.rateKnown)
+      rateKnown: Boolean(i && i.rateKnown),
+      manualRole: dynamic ? null : ((i && i.manualRole) || null),
+      effectiveRole: dynamic ? null : ((i && i.effectiveRole) || null),
+      roleLabel: dynamic ? null : ((i && i.roleLabel) || null),
+      recommendedUplink: Boolean(i && i.recommendedUplink),
+      needsMonitorPrompt: Boolean(i && i.needsMonitorPrompt)
     };
   });
 }
@@ -2226,6 +2304,71 @@ function toPublicNocData(payload) {
   };
 }
 
+async function getMikrotikInterfaceSetup() {
+  let settings = {};
+  try { settings = getSettings() || {}; } catch (_) {}
+  const routers = getNocRouters();
+  const roles = resolveRouterRoles(routers, settings, getRoleRouterId('pppoe'), getRouterUsageHints());
+  const wanted = [
+    roles.pppoe ? { role: 'pppoe', entry: roles.pppoe, label: 'MikroTik PPPoE' } : null,
+    roles.voucher ? { role: 'voucher', entry: roles.voucher, label: 'MikroTik Voucher' } : null
+  ].filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (const item of wanted) {
+    if (seen.has(String(item.entry.id))) continue;
+    seen.add(String(item.entry.id));
+    const bundle = await fetchRouterBundle(item.entry.id, ['interfaces', 'routes']);
+    const ifaces = bundleInterfaces(bundle, Date.now(), settings);
+    out.push({
+      role: item.role,
+      label: item.label,
+      routerId: item.entry.id,
+      routerName: item.entry.name || item.label,
+      connected: Boolean(bundle && bundle.connected),
+      error: bundle && bundle.connected ? null : 'MikroTik belum terhubung',
+      uplink: ifaces.wanName,
+      detectedUplink: ifaces.detectedWanName || null,
+      recommendedUplink: (ifaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+      interfaces: ifaces.formatted.filter(i => !i.isDynamic).map(i => ({
+        name: i.name, type: i.type, comment: i.comment || '',
+        running: i.running, disabled: i.disabled,
+        status: i.status, statusLabel: i.statusLabel, alarm: i.alarm,
+        rxSpeedBps: i.rxSpeedBps, txSpeedBps: i.txSpeedBps, rateKnown: i.rateKnown,
+        bytesIn: i.bytesIn, bytesOut: i.bytesOut,
+        manualRole: i.manualRole, effectiveRole: i.effectiveRole, roleLabel: i.roleLabel,
+        recommendedRole: i.recommendedRole, recommendedUplink: i.recommendedUplink,
+        recommendationReason: i.recommendationReason,
+        needsMonitorPrompt: i.needsMonitorPrompt
+      }))
+    });
+  }
+  return {
+    routers: out,
+    capacity: trafficCapacityFromSettings(settings),
+    note: 'Penandaan hanya di aplikasi Billing, tidak mengubah port MikroTik.'
+  };
+}
+
+async function setMikrotikInterfaceRole(routerId, interfaceName, role) {
+  const setup = await getMikrotikInterfaceSetup();
+  const router = setup.routers.find(r => String(r.routerId) === String(routerId));
+  if (!router) throw new Error('Router MikroTik PPPoE/Voucher tidak dikenal.');
+  if (!router.connected) throw new Error('MikroTik belum terhubung, pilihan belum disimpan.');
+  const iface = router.interfaces.find(i => i.name === String(interfaceName || '').trim());
+  if (!iface) throw new Error('Interface tidak ditemukan di MikroTik tersebut.');
+  let settings = {};
+  try { settings = getSettings() || {}; } catch (_) {}
+  const roles = interfaceRoles.setRole(settings, router.routerId, iface.name, role);
+  if (typeof settingsManager.saveSettings !== 'function') {
+    throw new Error('Penyimpanan pengaturan belum tersedia.');
+  }
+  const ok = settingsManager.saveSettings({ mikrotik_interface_roles: roles });
+  if (!ok) throw new Error('Gagal menyimpan pilihan interface.');
+  cachedByRouter.clear();
+  return getMikrotikInterfaceSetup();
+}
+
 module.exports = {
   getNocRouters,
   getNocData,
@@ -2233,6 +2376,9 @@ module.exports = {
   // Statistik ACS dari sumber terkonfigurasi yang sama dengan NOC
   // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
   getAcsStatsFresh: fetchMultiServerAcsStats,
+  getAcsStatsCached: getAggregatedAcsStats,
+  getMikrotikInterfaceSetup,
+  setMikrotikInterfaceRole,
   getRoleRouterId,
   // Diekspor untuk uji fixture lokal (fungsi murni, tanpa jaringan).
   _internals: {

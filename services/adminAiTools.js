@@ -157,14 +157,6 @@ const adminToolDeclarations = [
     }
   },
   {
-    name: 'check_digiflazz_balance',
-    description: 'Mengecek sisa saldo deposit Digiflazz (PPOB / Pulsa) Admin',
-    parameters: {
-      type: 'OBJECT',
-      properties: {}
-    }
-  },
-  {
     name: 'topup_agent',
     description: 'Mentransfer / top up saldo agen reseller voucher atau pembayaran',
     parameters: {
@@ -628,12 +620,6 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
         return `Pembuatan tagihan bulanan untuk periode bulan ${m} tahun ${y} telah selesai. Sebanyak ${r?.created || 0} tagihan baru berhasil diproses.`;
       }
 
-      // 13. Cek Saldo Digiflazz
-      case 'check_digiflazz_balance': {
-        const r = await agentSvc.digiflazzCheckBalance();
-        const dep = Number(r?.deposit || 0).toLocaleString('id-ID');
-        return `Sisa saldo deposit Digiflazz Anda saat ini tercatat sebesar ${dep} rupiah dan berstatus aktif.`;
-      }
 
       // 14. Top Up Saldo Agent
       case 'topup_agent': {

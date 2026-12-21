@@ -24,7 +24,6 @@ const PREMIUM_MENU_KEYS = Object.freeze([
   'whatsapp_live_chat',
   'voice_assistant',
   'promo_slides',
-  'digiflazz',
   'payroll',
   'backup',
   'monitoring',

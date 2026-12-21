@@ -974,7 +974,6 @@
     attribution: '© Google Satellite'
   });
 
-  osm.addTo(map);
   googleHybrid.addTo(map);
 
   const baseMaps = {
@@ -1593,7 +1592,7 @@
         
         drawingMap = L.map('cable-drawing-map').setView([lat, lng], 17);
         L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-          maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
+          maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '© Google Satellite'
         }).addTo(drawingMap);
 
         const customer = customers.find(c => c.id === customerId);
@@ -1674,7 +1673,7 @@
     if (!pickerMap) {
       pickerMap = L.map('picker-map').setView([lat, lng], 16);
       L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-        maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
+        maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '© Google Satellite'
       }).addTo(pickerMap);
       
       const odpIcon = L.divIcon({
@@ -1708,7 +1707,7 @@
     if (!editPickerMap) {
       editPickerMap = L.map('edit-picker-map').setView([lat, lng], 16);
       L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-        maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
+        maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '© Google Satellite'
       }).addTo(editPickerMap);
       
       const odpIcon = L.divIcon({

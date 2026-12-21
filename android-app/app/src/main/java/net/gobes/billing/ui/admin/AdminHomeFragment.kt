@@ -96,7 +96,6 @@ class AdminHomeFragment : Fragment() {
         // Kategori 5: Server & Integrasi
         binding.btnMenuMonitoring.setOnClickListener { openFragment(AdminMonitoringFragment()) }
         binding.btnMenuWhatsapp.setOnClickListener { openFragment(AdminWhatsAppFragment()) }
-        binding.btnMenuDigiflazz.visibility = android.view.View.GONE
         binding.btnMenuSettings.setOnClickListener { openFragment(AdminSettingsFragment()) }
         binding.btnMenuBackup.setOnClickListener { openFragment(AdminBackupFragment()) }
         binding.btnMenuAudit.setOnClickListener { openFragment(AdminAuditLogFragment()) }
@@ -269,7 +268,11 @@ class AdminHomeFragment : Fragment() {
                     13f, "#7DD3FC", true))
                 val total = d.optJSONObject("trafficTotal")
                 val wan = total?.optJSONObject("wan")
-                net.addView(aText("🌐 Traffic total ↓ ${fmtBps(bpsOf(wan, "rxBps"))} ↑ ${fmtBps(bpsOf(wan, "txBps"))}", 13f, "#E2E8F0"))
+                val trafficPartial = total?.optBoolean("partial", false) == true || wan?.optBoolean("partial", false) == true
+                net.addView(aText(
+                    "🌐 Traffic gabungan uplink ↓ ${fmtBps(bpsOf(wan, "rxBps"))} ↑ ${fmtBps(bpsOf(wan, "txBps"))}" +
+                        if (trafficPartial) " (sebagian, uplink belum lengkap)" else "",
+                    13f, "#E2E8F0"))
                 val routers = d.optJSONArray("routers") ?: JSONArray()
                 for (i in 0 until routers.length()) {
                     val r = routers.optJSONObject(i) ?: continue

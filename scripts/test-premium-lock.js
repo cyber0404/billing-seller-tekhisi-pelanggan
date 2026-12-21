@@ -25,8 +25,8 @@ const activation = require(path.join(root, 'config/premiumActivation.js'));
 
 const EXPECTED_PREMIUM = ['noc_wallboard', 'radius_server', 'map', 'acs_pro',
   'onu_provision', 'olts', 'broadcast', 'whatsapp_live_chat', 'voice_assistant',
-  'promo_slides', 'digiflazz', 'payroll', 'backup', 'monitoring', 'audit_logs'];
-ok('daftar premium persis 15 menu disetujui Imam',
+  'promo_slides', 'payroll', 'backup', 'monitoring', 'audit_logs'];
+ok('daftar premium persis 14 menu disetujui Imam',
   JSON.stringify([...PREMIUM_MENU_KEYS]) === JSON.stringify(EXPECTED_PREMIUM));
 ok('minimal donasi lifetime Rp250.000', DONATION_MINIMUM_IDR === 250000);
 ok('aktivasi amount selaras', activation.ACTIVATION_AMOUNT_IDR === 250000 && activation.ACTIVATION_PLAN === 'lifetime');
@@ -91,7 +91,7 @@ for (const key of EXPECTED_PREMIUM) {
     app.includes(`rejectLockedPremium(req, res, '${key}'`);
   ok('guard server menu premium: ' + key, guarded);
 }
-for (const frag of ["requireSidebarMenuAccess('digiflazz')", "requireSidebarMenuAccess('backup')",
+for (const frag of ["requireSidebarMenuAccess('backup')",
   "requireSidebarMenuAccess('broadcast')", "requireSidebarMenuAccess('payroll')"]) {
   ok('guard subroute premium ' + frag, admin.split(frag).length - 1 >= 3);
 }
@@ -141,7 +141,8 @@ if (!nodeModules) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gobes-premium-'));
     for (const rel of ['config/database.js', 'config/sidebarPremium.js',
       'config/premiumActivation.js',
-      'config/settingsManager.js', 'config/logger.js', 'services/sidebarMenuService.js']) {
+      'config/settingsManager.js', 'config/logger.js', 'services/sidebarMenuService.js',
+      'services/techStockReportService.js', 'services/techStockTransferService.js']) {
       fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
       fs.copyFileSync(path.join(root, rel), path.join(dir, rel));
     }
@@ -233,7 +234,7 @@ if (!nodeModules) {
   r = runFixture(fresh, probe);
   ok('sesudah aktivasi OLT tampil bertahan', r.states.olts === 'visible' && r.olts.allowed === true);
   ok('premium disembunyikan tetap tidak tampil', r.states.map === 'hidden');
-  ok('premium lain tetap terkunci sampai dibuka admin', r.states.backup === 'locked' && r.states.digiflazz === 'locked');
+  ok('premium lain tetap terkunci, Digiflazz bukan menu', r.states.backup === 'locked' && !('digiflazz' in r.states));
   ok('ID instalasi tetap sesudah restart', r.info.installId === freshInstallId && r.info.activated === true);
 
   // C) Belum aktivasi: tanpa kode premium tetap terkunci.
@@ -271,7 +272,7 @@ if (!nodeModules) {
   ok('fixture lama: profil existing', r.profile === 'existing');
   ok('fixture lama: OLT hidden dipertahankan', r.states.olts === 'hidden');
   ok('fixture lama: Peta locked dipertahankan', r.states.map === 'locked');
-  ok('fixture lama: Digiflazz visible dipertahankan', r.states.digiflazz === 'visible');
+  ok('fixture lama: Digiflazz hilang dari state menu', !('digiflazz' in r.states));
   for (const k of EXPECTED_PREMIUM.filter((x) => !['olts', 'map'].includes(x))) {
     ok('fixture lama premium tampil seperti dulu: ' + k, r.states[k] === 'visible');
   }

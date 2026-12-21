@@ -20,7 +20,6 @@ const reports = read('views/admin/reports.ejs');
 const attendance = read('views/admin/attendance.ejs');
 const routers = read('views/admin/routers.ejs');
 const mikrotik = read('views/admin/mikrotik.ejs');
-const digi = read('views/admin/digiflazz.ejs');
 const expenses = read('views/admin/finance/expenses.ejs');
 const promo = read('views/admin/promo_slides.ejs');
 const packages = read('views/admin/packages.ejs');
@@ -58,9 +57,8 @@ ok('tanggal absensi divalidasi route', admin.includes('_rawDate'));
 ok('total absensi semua tipe', attendance.includes('stats.reduce'));
 ok('foto absensi hanya /uploads/', attendance.includes("v.startsWith('/uploads/')"));
 
-// Digiflazz
-ok('total=aktif+nonaktif digiflazz', admin.includes('COALESCE(status,0)<>1'));
-ok('hasil filter digiflazz jujur', admin.includes('filteredCount') && digi.includes('hasil filter'));
+// Digiflazz admin dihapus; data historis PPOB tetap ada.
+ok('halaman Digiflazz admin hilang', !admin.includes("res.render('admin/digiflazz'") && admin.includes('Halaman Digiflazz sudah dihapus'));
 
 // Pengeluaran
 ok('total pengeluaran dari SQL penuh', finance.includes('total_all') && expenses.includes('_totalAll'));

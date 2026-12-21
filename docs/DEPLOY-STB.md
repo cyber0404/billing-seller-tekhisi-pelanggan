@@ -46,7 +46,7 @@ Edit `settings.json` sebelum start pertama:
 Instalasi **baru** (database belum ada sebelum start pertama): menu premium
 terkunci secara bawaan — NOC Wallboard, RADIUS Server, Peta Jaringan,
 GenieACS Pro, ONU Provision, Manajemen OLT, Broadcast WhatsApp, Live Chat
-WA, Voice AI, Promo Slides, Digiflazz, Gaji & Payroll, Backup & Recovery,
+WA, Voice AI, Promo Slides, Gaji & Payroll, Backup & Recovery,
 Monitoring Sistem, dan Log Aktivitas. Aktivasi dengan **donasi lifetime
 minimal Rp250.000 sekali donasi** (boleh lebih), berlaku **lifetime untuk
 1 device/instalasi**. Setiap instalasi mempunyai **ID instalasi unik** di

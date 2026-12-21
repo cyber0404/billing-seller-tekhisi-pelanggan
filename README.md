@@ -77,8 +77,8 @@ Sistem manajemen ISP yang mengintegrasikan **penagihan**, **GenieACS**, **OLT (S
 - Pengaturan **pengingat tagihan otomatis** (template pesan + jadwal via cron).
 - Tes notifikasi, reset sesi autentikasi bot; integrasi ke tagihan (kirim info invoice via WhatsApp).
 - Perintah via WhatsApp:
-  - **Admin**: menu admin, billing tools, Mikrotik tools, **cek saldo Digiflazz**, **beli pulsa Digiflazz**, **topup saldo agent**.
-  - **Agent**: **beli pulsa Digiflazz** dan cek status transaksi.
+  - **Admin**: menu admin, billing tools, Mikrotik tools, **topup saldo agent**.
+  - **Agent**: jual voucher dan bayar tagihan pelanggan.
 
 ### Telegram (opsional)
 - Bot admin (aktifkan di `settings.json`); sinkronisasi dari panel bila tersedia.
@@ -92,9 +92,7 @@ Sistem manajemen ISP yang mengintegrasikan **penagihan**, **GenieACS**, **OLT (S
 
 ### Agen / mitra penjualan
 - Portal agen: **bayar tagihan** pelanggan (uang saldo agen), **jual voucher**, **cetak struk** transaksi.
-- Portal agen: **transaksi pulsa/produk digital Digiflazz** (UI kategori→brand→nominal, status update via webhook Digiflazz).
 - Admin: kelola agen, **top-up saldo**, **harga khusus** per agen, laporan agen.
-- Admin: dashboard Digiflazz (sync produk, cek transaksi, webhook).
 
 ### Portal pelanggan (self-service)
 - Halaman informasi: **syarat & ketentuan**, **privasi**, **tentang**, **kontak**.
@@ -178,9 +176,9 @@ folder, masuk ke folder `billing-seller-tekhisi-pelanggan`.
 ### Menu premium & donasi aktivasi
 
 Instalasi **baru** (database belum ada sebelum start pertama): menu premium
-terkunci secara bawaan — NOC Wallboard, RADIUS Server, Peta Jaringan,
+terkunci secara bawaan — NOC Wallboard, RADIUS Server, Peta PPPoE,
 GenieACS Pro, ONU Provision, Manajemen OLT, Broadcast WhatsApp, Live Chat
-WA, Voice AI, Promo Slides, Digiflazz, Gaji & Payroll, Backup & Recovery,
+WA, Voice AI, Promo Slides, Gaji & Payroll, Backup & Recovery,
 Monitoring Sistem, dan Log Aktivitas. Aktivasi dengan **donasi lifetime
 minimal Rp250.000 sekali donasi** (boleh lebih), berlaku **lifetime untuk
 1 device/instalasi**. Setiap instalasi mempunyai **ID instalasi unik** di
@@ -353,7 +351,7 @@ Agar aplikasi Android dapat terhubung ke server billing Anda (lokal IP, VPN, ata
 4. Ubah **Server Base URL** ke alamat server yang baru, lalu tap **Simpan**.
 
 #### 🖨️ Pengaturan Printer Thermal Bluetooth (58mm / 80mm):
-Di menu **Setup Server & Printer Bluetooth**, Anda juga dapat menghubungkan printer thermal Bluetooth untuk cetak struk voucher hotspot, struk token/pulsa PPOB, dan bukti pelunasan tagihan secara nirkabel.
+Di menu **Setup Server & Printer Bluetooth**, Anda juga dapat menghubungkan printer thermal Bluetooth untuk cetak struk voucher hotspot dan bukti pelunasan tagihan secara nirkabel.
 
 ---
 

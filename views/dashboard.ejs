@@ -937,17 +937,6 @@
         <div class="action-icon ai-reboot"><i class="bi bi-arrow-clockwise"></i></div>
         <div class="action-label">Restart Modem</div>
       </div>
-      <% if (showPPOB) { %>
-      <a href="/customer/ppob" class="action-item">
-        <div class="action-icon ai-ppob"><i class="bi bi-lightning-charge-fill"></i></div>
-        <div class="action-label">Pulsa & PPOB</div>
-      </a>
-      <% } else { %>
-      <div class="action-item" onclick="openNotifDrawer()">
-        <div class="action-icon ai-ppob"><i class="bi bi-bell-fill"></i></div>
-        <div class="action-label">Notifikasi</div>
-      </div>
-      <% } %>
       <div class="action-item" onclick="const m = new bootstrap.Modal(document.getElementById('ticketModal')); m.show();">
         <div class="action-icon ai-ticket"><i class="bi bi-headset"></i></div>
         <div class="action-label">Bantuan / Tiket</div>

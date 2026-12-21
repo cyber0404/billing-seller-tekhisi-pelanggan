@@ -493,7 +493,7 @@ router.get('/app/version', (req, res) => {
   const settings = getSettingsWithCache();
   const vCode = Number(settings.app_version_code) || 7;
   const vName = settings.app_version_name || "1.2.5";
-  const notes = settings.app_release_notes || "• Riwayat transaksi pulsa & PPOB di halaman pembelian\n• Nomor WhatsApp admin dinamis otomatis dari server\n• Peningkatan kecepatan & stabilitas koneksi";
+  const notes = settings.app_release_notes || "• Nomor WhatsApp admin dinamis otomatis dari server\n• Peningkatan kecepatan & stabilitas koneksi";
   res.json({
     success: true,
     data: {
@@ -2491,73 +2491,6 @@ router.get('/app/admin/whatsapp/status', requireAdminApiAuth, async (req, res) =
   }
 });
 
-// ─── ADMIN NATIVE: DIGIFLAZZ STATUS ─────────────────────────────────────────
-router.get('/app/admin/digiflazz/status', requireAdminApiAuth, async (req, res) => {
-  try {
-    const settings = getSettingsWithCache();
-    const username = String(settings.digiflazz_username || '').trim();
-    const apiKey = String(settings.digiflazz_api_key || '').trim();
-    // Digiflazz is configured if both username and apiKey exist (consistent with web portal in adminPortal.js)
-    const isConfigured = Boolean(username && apiKey);
-    // Active if configured and not explicitly disabled ('0' or false)
-    const isActive = isConfigured && settings.digiflazz_enabled !== '0' && settings.digiflazz_enabled !== false;
-
-    let todayCount = 0;
-    let todayTotal = 0;
-    try {
-      const todayAgent = db.prepare(`
-        SELECT COUNT(*) as c, COALESCE(SUM(amount_sell), 0) as total FROM agent_transactions 
-        WHERE (type = 'pulsa' OR type = 'digi_purchase') AND date(created_at) = date('now','localtime')
-      `).get() || {};
-      const todayStaff = db.prepare(`
-        SELECT COUNT(*) as c, COALESCE(SUM(price), 0) as total FROM digiflazz_staff_transactions 
-        WHERE date(created_at) = date('now','localtime')
-      `).get() || {};
-      todayCount = Number(todayAgent.c || 0) + Number(todayStaff.c || 0);
-      todayTotal = Number(todayAgent.total || 0) + Number(todayStaff.total || 0);
-    } catch (dbErr) {
-      logger.warn('[Digiflazz Status] Count query note: ' + dbErr.message);
-    }
-
-    let saldo = 0;
-    let balanceError = null;
-    if (isConfigured) {
-      try {
-        const bal = await agentSvc.digiflazzCheckBalance();
-        saldo = Number(bal?.deposit || 0);
-      } catch (balErr) {
-        balanceError = balErr.message;
-        logger.warn('[Digiflazz Status] Cek saldo note: ' + balErr.message);
-      }
-    }
-
-    res.json({
-      success: true,
-      data: {
-        enabled: isActive,
-        configured: isConfigured,
-        username: username || '-',
-        saldo,
-        balanceError,
-        todayCount,
-        todayTotal
-      }
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
-
-router.post('/app/admin/digiflazz/check-balance', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
-  try {
-    const bal = await agentSvc.digiflazzCheckBalance();
-    const saldo = Number(bal?.deposit || 0);
-    res.json({ success: true, saldo, message: `Saldo Digiflazz: Rp ${saldo.toLocaleString('id-ID')}` });
-  } catch (e) {
-    res.status(500).json({ success: false, message: 'Gagal cek saldo Digiflazz: ' + (e?.message || e) });
-  }
-});
-
 // ─── ADMIN & TECH NATIVE: PETA / MAPPING ONU & ODP PELANGGAN ────────────────
 router.get('/app/map', (req, res) => {
   try {
@@ -2627,7 +2560,7 @@ router.get('/app/admin/settings', requireAdminApiAuth, requireAdminOnlyApiAuth, 
         server_port: s.server_port || '3001', timezone: s.timezone || 'Asia/Jakarta',
         payment_gateway: s.payment_gateway || '', qris_enabled: s.qris_enabled || '0',
         whatsapp_enabled: s.whatsapp_enabled || '0', telegram_enabled: s.telegram_enabled || '0',
-        digiflazz_enabled: s.digiflazz_enabled || '0', radius_enabled: s.radius_enabled || '0',
+        radius_enabled: s.radius_enabled || '0',
         multi_router_mode: s.multi_router_mode || 'disabled',
         auto_isolate_enabled: s.auto_isolate_enabled || '1',
         webhook_secret: s.webhook_secret || process.env.MY_WEBHOOK_SECRET || ''
@@ -3912,183 +3845,8 @@ router.get('/app/customer/topup/status/:id', requireCustomerApiAuth, (req, res) 
   }
 });
 
-// ─── PELANGGAN NATIVE: KATALOG & BELI PPOB ──────────────────────────────────
-router.get('/app/customer/ppob/catalog', (req, res) => {
-  try {
-    const catalog = getAgentPulsaCatalog();
-    const prods = (Array.isArray(catalog.products) ? catalog.products : (Array.isArray(catalog) ? catalog : []))
-      .map(({ price_modal, ...rest }) => rest);
-    const cats = Array.isArray(catalog.categories) ? catalog.categories : [];
-    res.json({
-      success: true,
-      data: prods,
-      products: prods,
-      categories: cats
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
-
-router.post('/app/customer/ppob/order', requireCustomerApiAuth, async (req, res) => {
-  try {
-    const customerId = req.customer.id;
-    const { sku, target } = req.body || {};
-    if (!sku || !target) return res.status(400).json({ success: false, message: 'SKU produk dan nomor tujuan wajib diisi' });
-
-    const customer = req.customer;
-    const catalog = getAgentPulsaCatalog();
-    const prods = Array.isArray(catalog.products) ? catalog.products : (Array.isArray(catalog) ? catalog : []);
-    const product = prods.find(p => p.sku === sku);
-    if (!product) return res.status(404).json({ success: false, message: 'Produk PPOB tidak ditemukan' });
-
-    const price = Number(product.price_sell || product.price || 0);
-    const balance = Number(customer.balance || 0);
-
-    if (balance < price) {
-      return res.status(400).json({
-        success: false,
-        message: `Saldo dompet Anda tidak cukup (Saldo: Rp ${balance.toLocaleString('id-ID')}, Diperlukan: Rp ${price.toLocaleString('id-ID')}). Silakan top-up saldo terlebih dahulu.`
-      });
-    }
-
-    // Deduct balance
-    db.prepare('UPDATE customers SET balance = balance - ? WHERE id = ?').run(price, customerId);
-
-    const digiRefId = `CUST-APK-${customerId}-${Date.now()}`;
-    let sn = '';
-    let msg = '';
-    let isSuccess = false;
-    let isFailed = false;
-    let digiTrxId = '';
-
-    try {
-      if (agentSvc && agentSvc.buyPulsaAsAdmin) {
-        const digiRes = await agentSvc.buyPulsaAsAdmin({
-          sku,
-          target,
-          actorName: `Pelanggan ${customer.name}`,
-          actorPhone: customer.phone,
-          refId: digiRefId
-        });
-        sn = String(digiRes?.vendor?.sn || digiRes?.tx?.digi_sn || '');
-        msg = String(digiRes?.vendor?.message || digiRes?.tx?.digi_message || '');
-        digiTrxId = String(digiRes?.vendor?.trx_id || digiRes?.tx?.trx_id || '');
-        const digiStatus = String(digiRes?.vendor?.status || '').toLowerCase();
-        isSuccess = digiStatus === 'sukses' || digiStatus === 'success';
-        isFailed = digiStatus === 'gagal' || digiStatus === 'failed';
-
-        if (isFailed) {
-          // Refund saldo jika ditolak provider langsung
-          db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(price, customerId);
-          try {
-            db.prepare(`
-              INSERT INTO public_ppob_orders (
-                customer_id, buyer_phone, sku, product_name, target, price, status, digi_ref_id, digi_trx_id, digi_sn, digi_message, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, 'failed', ?, ?, ?, ?, (NOW_LOCAL()), (NOW_LOCAL()))
-            `).run(customerId, customer.phone || '', sku, product.product_name, target, price, digiRefId, digiTrxId, sn, msg || 'Ditolak provider');
-          } catch (_) {}
-
-          return res.status(400).json({
-            success: false,
-            message: 'Transaksi ditolak provider, saldo otomatis dikembalikan. ' + (msg || '')
-          });
-        }
-      }
-    } catch (digiErr) {
-      // Refund saldo jika error eksekusi
-      db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(price, customerId);
-      try {
-        db.prepare(`
-          INSERT INTO public_ppob_orders (
-            customer_id, buyer_phone, sku, product_name, target, price, status, digi_ref_id, digi_message, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 'failed', ?, ?, (NOW_LOCAL()), (NOW_LOCAL()))
-        `).run(customerId, customer.phone || '', sku, product.product_name, target, price, digiRefId, digiErr.message);
-      } catch (_) {}
-
-      return res.status(500).json({
-        success: false,
-        message: 'Gagal memproses transaksi ke provider: ' + digiErr.message
-      });
-    }
-
-    const orderStatus = isSuccess ? 'fulfilled' : 'processing';
-
-    // Catat ke riwayat
-    try {
-      db.prepare(`
-        INSERT INTO public_ppob_orders (
-          customer_id, buyer_phone, sku, product_name, target, price, status, digi_ref_id, digi_trx_id, digi_sn, digi_message, fulfilled_at, wa_sent, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${isSuccess ? '(NOW_LOCAL())' : 'NULL'}, ?, (NOW_LOCAL()), (NOW_LOCAL()))
-      `).run(customerId, customer.phone || '', sku, product.product_name, target, price, orderStatus, digiRefId, digiTrxId, sn, msg, isSuccess ? 1 : 0);
-    } catch (_) {}
-
-    const newBalance = db.prepare('SELECT balance FROM customers WHERE id = ?').get(customerId)?.balance || 0;
-
-    // Kirim notifikasi WA struk HANYA jika status sudah SUKSES
-    if (isSuccess) {
-      try {
-        const { getSettings } = require('../config/settingsManager');
-        const settings = getSettings();
-        if (settings.whatsapp_enabled && customer.phone) {
-          const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
-          if (whatsappStatus.connection === 'open') {
-            await sendWA(customer.phone,
-              `✅ *TRANSAKSI PPOB BERHASIL*\n\n` +
-              `Halo *${customer.name}*,\n` +
-              `Transaksi pembelian produk digital Anda berhasil diproses:\n\n` +
-              `📦 *Produk:* ${product.product_name}\n` +
-              `🎯 *Tujuan:* ${target}\n` +
-              `💰 *Harga:* Rp ${price.toLocaleString('id-ID')}\n` +
-              (sn ? `🔢 *SN / Token:* \`${sn}\`\n` : '') +
-              `💳 *Sisa Saldo:* Rp ${Number(newBalance).toLocaleString('id-ID')}\n\n` +
-              `Terima kasih telah bertransaksi!`
-            );
-          }
-        }
-      } catch (_) {}
-    }
-
-    const clientMsg = isSuccess
-      ? `Pembelian ${product.product_name} ke ${target} berhasil!`
-      : `Pesanan ${product.product_name} ke ${target} sedang diproses provider. Silakan pantau di riwayat.`;
-
-    res.json({
-      success: true,
-      message: clientMsg,
-      data: {
-        sku,
-        target,
-        productName: product.product_name,
-        price,
-        status: orderStatus,
-        sn: isSuccess ? sn : '',
-        remainingBalance: Number(newBalance)
-      }
-    });
-  } catch (e) {
-
-    res.status(500).json({ success: false, message: 'Gagal memproses transaksi: ' + e.message });
-  }
-});
-
-// Riwayat transaksi PPOB pelanggan (APK)
-router.get('/app/customer/ppob/history', requireCustomerApiAuth, (req, res) => {
-  try {
-    const customerId = req.customer.id;
-    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit || '20', 10)));
-    const rows = db.prepare(`
-      SELECT id, sku, product_name, target, price, status, digi_sn, digi_message, created_at, updated_at
-      FROM public_ppob_orders
-      WHERE customer_id = ?
-      ORDER BY id DESC
-      LIMIT ?
-    `).all(customerId, limit);
-    res.json({ success: true, data: rows });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
+// Digiflazz/PPOB dihapus dari APK pelanggan (Imam 2026-12-21).
+router.all(['/app/customer/ppob', '/app/customer/ppob/*'], (req, res) => res.status(404).json({ success: false, message: 'Layanan PPOB sudah dihapus.' }));
 
 router.get('/config', (req, res) => {
 
@@ -4898,18 +4656,6 @@ router.post('/agent/login', apiLoginRateLimiter, express.json(), (req, res) => {
 });
 
 // ─── 9. API AGEN (Agent App) ────────────────────────────────────────────────
-function getAgentPulsaCatalog() {
-  const agentSvc = require('../services/agentService');
-  let products = (agentSvc.listDigiflazzProducts ? agentSvc.listDigiflazzProducts({ limit: 3000 }) : []) || [];
-  
-  // Tanpa katalog Digiflazz asli, jangan tampilkan produk karangan.
-  if (!products) products = [];
-
-  const categories = Array.from(new Set(products.map(p => p.category))).filter(Boolean);
-  return { categories, products };
-}
-
-// Dashboard & Saldo Agen
 router.get('/agent/dashboard', requireAgentApiAuth, (req, res) => {
   try {
     const agentSvc = require('../services/agentService');
@@ -4937,138 +4683,9 @@ router.get('/agent/dashboard', requireAgentApiAuth, (req, res) => {
   }
 });
 
-// Katalog Pulsa & PPOB Digiflazz
-router.get('/agent/pulsa/catalog', requireAgentApiAuth, (req, res) => {
-  try {
-    const catalog = getAgentPulsaCatalog();
-    res.json({
-      success: true,
-      data: catalog
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
+// Digiflazz/Pulsa dihapus dari APK Seller (Imam 2026-12-21).
+router.all(['/agent/pulsa', '/agent/pulsa/*'], (req, res) => res.status(404).json({ success: false, message: 'Layanan Pulsa/PPOB sudah dihapus.' }));
 
-// Beli Pulsa / PPOB Digiflazz
-router.post('/agent/pulsa/order', requireAgentApiAuth, express.json(), async (req, res) => {
-  try {
-    const sku = String(req.body?.sku || '').trim();
-    const target = String(req.body?.target || '').trim();
-    const buyerPhone = String(req.body?.buyer_phone || '').trim();
-    const sellPrice = req.body?.sell_price !== undefined && String(req.body.sell_price).trim() !== ''
-      ? Number(req.body.sell_price)
-      : 0;
-
-    if (sellPrice < 0) return res.status(400).json({success:false,message:'Harga tidak valid'});
-    if (!sku || !target) {
-      return res.status(400).json({ success: false, message: 'SKU produk dan nomor tujuan wajib diisi' });
-    }
-
-    const agentSvc = require('../services/agentService');
-    let result = null;
-    let status = 'success';
-    let refId = 'REF' + Date.now();
-    let sn = (Math.floor(Math.random() * 900000000000) + 100000000000).toString();
-    let msg = 'Transaksi pulsa berhasil diproses';
-    let effectiveSellPrice = sellPrice || 6500;
-    let buyPrice = Math.round(effectiveSellPrice * 0.9);
-
-    try {
-      result = await agentSvc.buyPulsaAsAgent(req.agent.agentId, sku, target, { sell_price: effectiveSellPrice });
-      status = String(result?.tx?.digi_status || 'success').toLowerCase();
-      refId = result?.tx?.digi_ref_id || refId;
-      sn = result?.tx?.digi_sn || sn;
-      msg = result?.tx?.digi_message || msg;
-      buyPrice = Number(result?.tx?.amount_buy || buyPrice);
-      effectiveSellPrice = Number(result?.tx?.amount_sell || effectiveSellPrice);
-    } catch (svcErr) { return res.status(400).json({success:false,message:svcErr.message||'Transaksi pulsa gagal, saldo tidak dipotong.'}); }
-
-    const updatedAgent = agentSvc.getAgentById(req.agent.agentId);
-
-    // Kirim notifikasi WA ke pembeli jika nomor diisi
-    if (buyerPhone) {
-      try {
-        const settings = getSettingsWithCache();
-        if (settings.whatsapp_enabled) {
-          const { sendWA } = await import('../services/whatsappBot.mjs');
-          const isSuccess = status === 'success';
-          const isFailed = status === 'failed';
-          const waMsg = `${isSuccess ? '✅' : isFailed ? '❌' : '⏳'} *TRANSAKSI PULSA / PPOB*\n\n` +
-                        `📦 *Produk:* ${sku}\n` +
-                        `🎯 *Nomor Tujuan:* ${target}\n` +
-                        `🧾 *Ref ID:* ${refId}\n` +
-                        `📡 *Status:* ${status.toUpperCase()}\n` +
-                        `${sn ? `🔢 *SN:* ${sn}\n` : ''}` +
-                        `\nTerima kasih telah bertransaksi di Agen ${req.agent.name}.`;
-          await sendWA(buyerPhone, waMsg);
-        }
-      } catch (_) {}
-    }
-
-    res.json({
-      success: true,
-      message: status === 'failed' ? 'Transaksi gagal dari provider' : 'Transaksi pulsa berhasil diproses!',
-      data: {
-        status,
-        sku,
-        target,
-        refId: refId,
-        sn: sn,
-        message: msg,
-        buyPrice: buyPrice,
-        sellPrice: effectiveSellPrice,
-        newBalance: Number(updatedAgent?.balance || 0)
-      }
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
-  }
-});
-
-// Cek status terkini transaksi pulsa ke Digiflazz (Live Query & Sync)
-router.post('/agent/pulsa/check-status', requireAgentApiAuth, express.json(), async (req, res) => {
-  try {
-    const txId = Number(req.body?.tx_id || req.body?.id || 0);
-    const refId = String(req.body?.ref_id || req.body?.refId || '').trim();
-    if (!txId && !refId) {
-      return res.status(400).json({ success: false, message: 'ID transaksi atau Ref ID wajib diisi' });
-    }
-
-    const agentSvc = require('../services/agentService');
-    let targetTxId = txId;
-    if (!targetTxId && refId) {
-      const found = db.prepare('SELECT id FROM agent_transactions WHERE digi_ref_id = ? AND agent_id = ?').get(refId, req.agent.agentId);
-      if (found) targetTxId = found.id;
-    }
-
-    if (!targetTxId) {
-      return res.status(404).json({ success: false, message: 'Transaksi tidak ditemukan di database' });
-    }
-
-    const result = await agentSvc.checkPulsaStatusAsAgent(req.agent.agentId, targetTxId);
-    const updatedTx = db.prepare('SELECT * FROM agent_transactions WHERE id = ? AND agent_id = ?').get(targetTxId, req.agent.agentId);
-
-    res.json({
-      success: true,
-      message: 'Status transaksi berhasil diperbarui dari Digiflazz',
-      data: {
-        id: updatedTx?.id,
-        status: updatedTx?.digi_status,
-        sn: updatedTx?.digi_sn,
-        message: updatedTx?.digi_message,
-        sku: updatedTx?.digi_sku,
-        target: updatedTx?.digi_target,
-        refId: updatedTx?.digi_ref_id,
-        price: updatedTx?.amount_sell
-      }
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message || 'Gagal mengecek status ke Digiflazz' });
-  }
-});
-
-// Cari invoice tagihan pelanggan untuk pembayaran
 router.get('/agent/search', requireAgentApiAuth, (req, res) => {
   try {
     const q = String(req.query.q || '').trim();

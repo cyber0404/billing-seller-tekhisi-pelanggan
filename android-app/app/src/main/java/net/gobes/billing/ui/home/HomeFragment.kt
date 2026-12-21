@@ -93,11 +93,6 @@ class HomeFragment : Fragment() {
             startActivity(Intent(context, CreateTicketActivity::class.java))
         }
 
-        binding.cardPpobPulsa.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, CustomerPpobFragment())
-                .addToBackStack(null).commit()
-        }
 
         binding.cardTopupWallet.setOnClickListener {
             parentFragmentManager.beginTransaction()

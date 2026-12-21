@@ -125,7 +125,7 @@ function classifyBlocked(rawMessage) {
   }
 
   // 6) Keuangan & pembayaran spesifik (cara bayar umum tetap boleh).
-  if (/\b(omzet|omset|pendapatan|penghasilan perusahaan|keuntungan perusahaan|laba perusahaan|kas perusahaan|saldo (perusahaan|gateway|digiflazz|server)|total tunggakan|piutang)\b/.test(q)
+  if (/\b(omzet|omset|pendapatan|penghasilan perusahaan|keuntungan perusahaan|laba perusahaan|kas perusahaan|saldo (perusahaan|gateway|server)|total tunggakan|piutang)\b/.test(q)
     || /\b(status|riwayat|bukti|detail|rincian)\b[^.]{0,25}\b(pembayaran|bayar|transfer|tagihan)\b/.test(q)
     || /\btagihan\b[^.]{0,40}\b(saya|dia|pelanggan|atas nama|berapa|belum lunas|nunggak)\b/.test(q)
     || /\b(berapa|total)\b[^.]{0,30}\b(tunggakan|tagihan belum|yang belum bayar)\b/.test(q)

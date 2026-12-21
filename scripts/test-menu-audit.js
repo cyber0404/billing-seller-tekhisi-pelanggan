@@ -44,7 +44,7 @@ ok('footer sidebar ikut tema', sb.includes('class="sb-footer"') && css.includes(
 
 // Menu lengkap
 const menus = [...menuSvc.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
-ok('48 menu + 2 kontrol sidebar terdaftar', menus.length === 50 && menus[menus.length-1] === '/admin/logout');
+ok('47 menu + 2 kontrol sidebar terdaftar', menus.length === 49 && menus[menus.length-1] === '/admin/logout');
 for (const href of ['/admin/vouchers','/admin/vouchers/orders','/admin/whatsapp/templates','/admin/routers','/admin/olts']) ok('menu ada '+href, menus.includes(href));
 ok('menu OLT premium terkunci instalasi baru, lama tetap tampil', menuSvc.includes('olts: STATE_LOCKED') && menuSvc.includes("profile === 'existing' ? STATE_VISIBLE : STATE_LOCKED"));
 const adminPortal = read('routes/adminPortal.js');
@@ -58,6 +58,22 @@ ok('live chat bukan kunci whatsapp', !adminPortal.includes("'/whatsapp/live-chat
 ok('promo/ewallet bukan kunci settings', !adminPortal.includes("requireSidebarMenuAccess('settings'), (req, res) => {\n  try {\n    const slides") && adminPortal.includes("requireSidebarMenuAccess('ewallet_logs')"));
 ok('assetVersion dari manifest+mtime', menuSvc.includes('getAssetVersion') && menuSvc.includes('gobesnet-update.json') && menuSvc.includes('mtimeMs'));
 ok('menu Update GobesNet ada', menus.includes('/admin/update'));
+ok('Peta PPPoE tepat di atas AP Voucher satu grup utama',
+  menus.indexOf('/admin/map') + 1 === menus.indexOf('/admin/ap-voucher') &&
+  menuSvc.includes("labelDefault: 'Peta PPPoE'") &&
+  /key: 'ap_voucher', section: 'main'/.test(menuSvc));
+ok('nama Peta Jaringan lama hilang dari menu/locale/judul',
+  !menuSvc.includes('Peta Jaringan') &&
+  !read('locales/id.json').includes('Peta Jaringan') &&
+  adminPortal.includes("title: 'Peta PPPoE'") &&
+  read('routes/techPortal.js').includes("title: 'Peta PPPoE'"));
+ok('Digiflazz hilang dari menu/Ctrl+K dan URL admin 404',
+  !menus.includes('/admin/digiflazz') && !menuSvc.includes("key: 'digiflazz'") &&
+  adminPortal.includes("router.all(['/digiflazz', '/digiflazz/*']") &&
+  adminPortal.includes('Halaman Digiflazz sudah dihapus'));
+ok('URL lama Peta PPPoE dan AP Voucher tidak putus',
+  menus.includes('/admin/map') && menus.includes('/admin/ap-voucher') &&
+  adminPortal.includes("router.get('/map'") && adminPortal.includes("router.get('/ap-voucher'"));
 ok('tanpa update AliJaya di menu', !menus.some(m => m.includes('alijaya')));
 
 // Avatar Voice: gambar hilang -> robot, bukan hitam kosong

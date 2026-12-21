@@ -599,7 +599,7 @@ async function loadStats() {
     document.getElementById('stat-total').textContent   = total;
     document.getElementById('stat-online').textContent  = online;
     document.getElementById('stat-offline').textContent = offline;
-    document.getElementById('stat-warning').textContent = (d.warning === null || d.warning === undefined) ? '—' : d.warning;
+    document.getElementById('stat-warning').textContent = (d.warning !== null && d.warning !== undefined) ? d.warning : ((d.critical !== null && d.critical !== undefined) ? d.critical : '—');
     document.getElementById('m-total').textContent  = total;
     document.getElementById('m-online').textContent = online;
     document.getElementById('m-offline').textContent= offline;
@@ -612,7 +612,9 @@ async function loadStats() {
     const _warnSub = document.getElementById('onu-warning-sub');
     if (_totalSub) _totalSub.textContent = d.source === 'OLT' ? 'Semua ONU di PON (OLT)' : 'Modem inform TR-069 (ACS)';
     if (_onlineSub) _onlineSub.textContent = d.source === 'OLT' ? 'Status PON online' : 'Inform <15 mnt / PPPoE aktif';
-    if (_warnSub) _warnSub.textContent = 'Sinyal lemah Rx ≤ -25 dBm'
+    if (_warnSub) _warnSub.textContent = ((d.warning === null || d.warning === undefined) && d.critical !== null && d.critical !== undefined
+        ? 'Kritis Rx ≤ -27 dBm (sumber NOC)'
+        : 'Sinyal lemah Rx ≤ -25 dBm')
       + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • Rx terbaca ' + d.rxKnown + ' dari ' + total : ' • Rx belum terbaca')
       + (Number(d.losCount || 0) > 0 ? ' • LOS ' + d.losCount : '');
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
@@ -626,7 +628,7 @@ async function loadStats() {
       (d.oltCompareStatus === 'partial' ? ' • pembanding OLT sebagian (' + (d.oltCompareErrors || 0) + ' OLT belum terbaca)' : '') +
       (d.oltCachedAt ? ' • pembanding OLT data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.oltCachedAt).getTime()) / 1000))) + (d.oltStale ? ' (cache basi)' : '') : '') +
       (d.acsPartial ? ' • sebagian sumber ACS tidak terjangkau (' + (d.acsFailedServers || []).join(', ') + '), angka dari ACS yang menjawab' : '') +
-      (d.warning === null || d.warning === undefined ? ' • Sinyal lemah belum terbaca (Rx tidak tersedia)' : '') +
+      ((d.warning === null || d.warning === undefined) && (d.critical === null || d.critical === undefined) ? ' • Sinyal lemah belum terbaca (Rx tidak tersedia)' : '') +
       (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
     // Cache basi: muat ulang terbatas sampai refresh latar selesai,

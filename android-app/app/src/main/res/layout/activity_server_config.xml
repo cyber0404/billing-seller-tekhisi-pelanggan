@@ -192,7 +192,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text=" Agen &amp; Reseller (Jual Voucher, PPOB)"
+                android:text=" Agen &amp; Reseller (Jual Voucher)"
                 android:textColor="@color/text_white"
                 android:textSize="13sp" />
 

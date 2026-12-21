@@ -77,12 +77,6 @@ class AgentHomeFragment : Fragment() {
             testPrintBluetooth()
         }
 
-        binding.btnGotoPulsa.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, AgentPulsaFragment())
-                .addToBackStack(null)
-                .commit()
-        }
 
         binding.btnGotoBilling.setOnClickListener {
             parentFragmentManager.beginTransaction()

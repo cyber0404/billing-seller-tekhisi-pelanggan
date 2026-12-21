@@ -138,7 +138,7 @@ class AdminAgentsFragment : Fragment() {
             setPadding(32, 28, 32, 28)
         }
         val tvHeaderTitle = TextView(ctx).apply {
-            text = "🏪 Mitra Agen Voucher & PPOB"
+            text = "🏪 Mitra Agen Voucher"
             setTextColor(colorWhite)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)

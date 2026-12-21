@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.gobes.billing.util.NestedSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/swipe_refresh"
     android:layout_width="match_parent"
@@ -511,56 +511,12 @@
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
 
-                <!-- Row 4: PPOB Pulsa & Topup Saldo -->
+                <!-- Row 4: Topup Saldo -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:orientation="horizontal">
-
-                    <!-- Service 5: Pulsa / PPOB -->
-                    <androidx.cardview.widget.CardView
-                        android:id="@+id/card_ppob_pulsa"
-                        android:layout_width="0dp"
-                        android:layout_height="96dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        app:cardBackgroundColor="@color/card_dark"
-                        app:cardCornerRadius="14dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:orientation="vertical"
-                            android:padding="8dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="📱"
-                                android:textSize="22sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:text="Beli Pulsa &amp; PLN"
-                                android:textColor="@color/text_white"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Pulsa / Token"
-                                android:textColor="@color/accent"
-                                android:textSize="10sp" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
 
                     <!-- Service 6: Topup Dompet -->
                     <androidx.cardview.widget.CardView
@@ -811,4 +767,4 @@
 
         </LinearLayout>
     </ScrollView>
-</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</net.gobes.billing.util.NestedSwipeRefreshLayout>

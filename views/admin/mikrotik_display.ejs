@@ -3822,9 +3822,9 @@
         const combinedBox = document.getElementById('combined-traffic-box');
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
-        const combinedKnown = Boolean(combined && combined.rateKnown);
+        const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
-          Number(combined.knownSourceCount || 0) > 0);
+          (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
         const combinedRx = combinedKnown ? formatSpeed(combined.rxBps)
           : combinedPartial ? formatSpeed(combined.partialRxBps || 0) : { val: '--', unit: '' };
         const combinedTx = combinedKnown ? formatSpeed(combined.txBps)
@@ -3870,6 +3870,7 @@
           monthNotes.push(`celah pencatatan ${Math.round(monthStats.gapSeconds / 60)} menit tidak dihitung`);
         }
         if (Number(monthStats.resets || 0) > 0) monthNotes.push('counter router sempat reset');
+        if (monthStats.partial) monthNotes.push('sebagian periode uplink belum lengkap');
         document.getElementById('combined-month-detail').textContent = !trafficStats.available
           ? 'Pencatatan dimulai sesudah update'
           : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;

@@ -208,55 +208,10 @@ const gobesnetUpdate = require('../services/gobesnetUpdateService');
 const voiceTts = require('../services/voiceTtsService');
 const securityWatchdog = require('../services/securityWatchdogService');
 
-const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
-const digiflazzApi = axios.create({
-  baseURL: DIGIFLAZZ_URL,
-  timeout: 30000,
-  headers: { 'Content-Type': 'application/json' }
-});
-
-function digiflazzCreds() {
-  const username = String(getSetting('digiflazz_username', '') || '').trim();
-  const apiKey = String(getSetting('digiflazz_api_key', '') || '').trim();
-  return { username, apiKey };
-}
-
-function digiflazzConfigured() {
-  const { username, apiKey } = digiflazzCreds();
-  return Boolean(username && apiKey);
-}
-
-function digiflazzSign(refId) {
-  const { username, apiKey } = digiflazzCreds();
-  if (!username || !apiKey) throw new Error('Digiflazz belum dikonfigurasi');
-  return crypto.createHash('md5').update(username + apiKey + String(refId || '')).digest('hex');
-}
-
 async function extractQrTextFromImageBuffer(buffer) {
   const buf = buffer && Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
   if (!buf.length) return '';
   return await qrisUtil.decodeQrisPayloadFromBuffer(buf);
-}
-
-async function digiflazzCekSaldo() {
-  const { username } = digiflazzCreds();
-  const sign = digiflazzSign('depo');
-  const response = await digiflazzApi.post('/cek-saldo', { cmd: 'deposit', username, sign });
-  const data = response?.data?.data;
-  if (data?.rc) throw new Error(String(data?.message || 'Gagal cek saldo Digiflazz'));
-  return data;
-}
-
-async function digiflazzPriceListAll() {
-  const { username } = digiflazzCreds();
-  const sign = digiflazzSign('pricelist');
-  const response = await digiflazzApi.post('/price-list', { cmd: 'prepaid', username, sign });
-  const data = response?.data?.data;
-  if (!Array.isArray(data)) {
-    const msg = response?.data?.data?.message || response?.data?.message || 'Gagal mengambil price list Digiflazz';
-    throw new Error(String(msg));
-  }
-  return data;
 }
 
 const pppoeTrafficSamples = new Map();
@@ -874,7 +829,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, r
   const odps = odpSvc.getAllOdps();
   
   res.render('admin/map', { 
-    title: 'Peta Jaringan', 
+    title: 'Peta PPPoE', 
     company: company(), 
     activePage: 'map', 
     customers, 
@@ -4234,7 +4189,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
         AND strftime('%m', date) = ?
     `).get(yStr, loopMStr)?.t || 0;
 
-    // Modal PPOB Digiflazz pada bulan m
+    // Modal produk digital historis pada bulan m
     const digiCost = db.prepare(`
       SELECT SUM(digi_price) as t 
       FROM agent_transactions 
@@ -4304,7 +4259,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
-    expensesByCategory.push({ category: 'Modal PPOB (Digiflazz)', total: digiflazzCostYear });
+    expensesByCategory.push({ category: 'Modal Produk Digital (riwayat)', total: digiflazzCostYear });
   }
   expensesByCategory.sort((a, b) => b.total - a.total);
 
@@ -4471,7 +4426,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
   const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
-    expensesByCategory.push({ category: 'Modal PPOB (Digiflazz)', total: digiflazzCostYear });
+    expensesByCategory.push({ category: 'Modal Produk Digital (riwayat)', total: digiflazzCostYear });
   }
   expensesByCategory.sort((a, b) => b.total - a.total);
 
@@ -4632,16 +4587,42 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
-  const digiflazzWebhookUrl = `${baseUrl}/webhook/digiflazz`;
   const paymentWebhookUrl = `${baseUrl}/customer/payment/callback`;
   res.render('admin/settings', {
     title: 'Pengaturan Sistem', company: company(), activePage: 'settings',
     settings, msg: flashMsg(req),
-    digiflazzWebhookUrl,
     paymentWebhookUrl,
     qrisStaticPayloadSaved: Boolean(String(rawSettings.qris_static_payload || '').trim()),
     donationQrisPayloadSaved: Boolean(String(rawSettings.donation_qris_payload || '').trim())
   });
+});
+
+
+// Pengaturan -> MikroTik: penandaan interface hanya di aplikasi.
+// Admin saja; tidak mengubah port/interface MikroTik.
+router.get('/api/settings/mikrotik-interfaces', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.getMikrotikInterfaceSetup();
+    return res.json({ ok: true, ...data });
+  } catch (e) {
+    return res.status(502).json({ ok: false, error: 'Data interface MikroTik belum terbaca: ' + e.message });
+  }
+});
+router.post('/api/settings/mikrotik-interface-role', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), express.json(), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.setMikrotikInterfaceRole(
+      req.body && req.body.routerId,
+      req.body && req.body.interfaceName,
+      req.body && req.body.role
+    );
+    return res.json({ ok: true, message: 'Pilihan interface tersimpan. Berlaku langsung tanpa restart.', ...data });
+  } catch (e) {
+    return res.status(400).json({ ok: false, error: e.message });
+  }
 });
 
 // URL webhook MacroDroid lengkap (berisi secret_key) TIDAK ditanam di HTML.
@@ -4667,12 +4648,10 @@ router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebar
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
-  const digiflazzWebhookUrl = `${baseUrl}/webhook/digiflazz`;
   const paymentWebhookUrl = `${baseUrl}/customer/payment/callback`;
   res.render('admin/settings', {
     title: 'Log Notifikasi E-Wallet (Webhook)', company: company(), activePage: 'ewallet_logs',
     settings, msg: flashMsg(req),
-    digiflazzWebhookUrl,
     paymentWebhookUrl,
     viewMode: 'ewallet_logs'
   });
@@ -4754,196 +4733,10 @@ router.post('/settings/logo-upload', requireAdminSession, restrictToAdmin, qrisU
   res.redirect('/admin/settings');
 });
 
-router.get('/digiflazz', requireAdminSession, requireSidebarMenuAccess('digiflazz'), restrictToAdmin, async (req, res) => {
-  const settings = settingsForRender(getSettings());
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-  const host = req.get('host');
-  const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
-  const digiflazzWebhookUrl = `${baseUrl}/webhook/digiflazz`;
-  let digi = { configured: digiflazzConfigured(), deposit: null, error: null };
-  if (digi.configured) {
-    try {
-      const data = await digiflazzCekSaldo();
-      digi.deposit = Number(data?.deposit || 0);
-    } catch (e) {
-      digi.error = String(e?.message || e || '');
-    }
-  }
-
-  const q = String(req.query.q || '').trim();
-  const category = String(req.query.category || '').trim();
-  const status = String(req.query.status || '').trim();
-
-  const where = [];
-  const params = [];
-  if (q) {
-    where.push("(sku LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
-    const like = `%${q.replace(/[\\%_]/g, (ch) => '\\' + ch)}%`;
-    params.push(like, like, like, like);
-  }
-  if (category) {
-    where.push('category = ?');
-    params.push(category);
-  }
-  if (status === 'active') where.push('status = 1');
-  if (status === 'inactive') where.push('COALESCE(status,0) <> 1'); // sama dgn hitungan Nonaktif di stats
-
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const products = db.prepare(`SELECT * FROM digiflazz_products ${whereSql} ORDER BY category, brand, price_sell LIMIT 300`).all(...params);
-  const filteredCount = Number(db.prepare(`SELECT COUNT(1) AS c FROM digiflazz_products ${whereSql}`).get(...params)?.c || 0);
-  const categories = db.prepare("SELECT category FROM digiflazz_products WHERE category IS NOT NULL AND TRIM(category)<>'' GROUP BY category ORDER BY category").all().map(r => r.category);
-  // Nonaktif = semua yang bukan aktif (termasuk status kosong/lain),
-  // supaya Total = Aktif + Nonaktif selalu klop.
-  const stats = db.prepare('SELECT COUNT(1) AS total, SUM(CASE WHEN status=1 THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN COALESCE(status,0)<>1 THEN 1 ELSE 0 END) AS inactive FROM digiflazz_products').get();
-  const lastSync = db.prepare('SELECT * FROM digiflazz_sync_logs ORDER BY id DESC LIMIT 1').get();
-  const webhookLogs = db.prepare(
-    `
-    SELECT id, created_at, ref_id, status, signature_ok, matched_agent_tx_id, ip
-    FROM digiflazz_webhook_logs
-    ORDER BY id DESC
-    LIMIT 80
-  `
-  ).all();
-
-  const recentPulsaTx = db.prepare(
-    `
-    SELECT t.*, a.name AS agent_name, a.username AS agent_username
-    FROM agent_transactions t
-    JOIN agents a ON a.id = t.agent_id
-    WHERE t.type = 'pulsa'
-    ORDER BY t.id DESC
-    LIMIT 60
-  `
-  ).all();
-
-  res.render('admin/digiflazz', {
-    title: 'Digiflazz',
-    company: company(),
-    activePage: 'digiflazz',
-    msg: flashMsg(req),
-    settings,
-    digi,
-    digiflazzWebhookUrl,
-    q,
-    category,
-    status,
-    products,
-    filteredCount,
-    categories,
-    stats,
-    lastSync,
-    recentPulsaTx,
-    webhookLogs
-  });
-});
-
-router.post('/digiflazz/check-balance', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
-  if (!digiflazzConfigured()) {
-    req.session._msg = { type: 'error', text: 'Cek Saldo tidak tersedia: Digiflazz belum dikonfigurasi (isi Username & API Key di Pengaturan dulu).' };
-    return res.redirect('/admin/digiflazz');
-  }
-  try {
-    const data = await digiflazzCekSaldo();
-    const depo = Number(data?.deposit || 0);
-    req.session._msg = { type: 'success', text: `Saldo Digiflazz: Rp ${depo.toLocaleString('id-ID')}` };
-  } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal cek saldo Digiflazz: ' + (e?.message || e) };
-  }
-  res.redirect('/admin/digiflazz');
-});
-
-router.post('/digiflazz/sync-products', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), async (req, res) => {
-  if (!digiflazzConfigured()) {
-    req.session._msg = { type: 'error', text: 'Sync Produk tidak tersedia: Digiflazz belum dikonfigurasi (isi Username & API Key di Pengaturan dulu).' };
-    return res.redirect('/admin/digiflazz');
-  }
-  try {
-    const markup = Math.max(0, Math.floor(Number(getSetting('digiflazz_markup', 0) || 0)));
-    const list = await digiflazzPriceListAll();
-
-    const selectOne = db.prepare('SELECT sku, product_name, category, brand, price_modal, price_sell, status FROM digiflazz_products WHERE sku = ?');
-    const upsert = db.prepare(
-      `
-      INSERT INTO digiflazz_products (sku, product_name, category, brand, price_modal, price_sell, status, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, (NOW_LOCAL()))
-      ON CONFLICT(sku) DO UPDATE SET
-        product_name=excluded.product_name,
-        category=excluded.category,
-        brand=excluded.brand,
-        price_modal=excluded.price_modal,
-        price_sell=excluded.price_sell,
-        status=excluded.status,
-        updated_at=(NOW_LOCAL())
-    `
-    );
-
-    const run = db.transaction(() => {
-      const summary = { total: 0, received: list.length, inserted: 0, updated: 0, active: 0, inactive: 0, skipped: 0 };
-      for (const p of list) {
-        const sku = String(p?.buyer_sku_code || '').trim();
-        if (!sku) { summary.skipped++; continue; }
-
-        const priceModal = Number(p?.price ?? p?.buyer_price ?? 0) || 0;
-        if (priceModal <= 0) {
-          summary.skipped++;
-          continue;
-        }
-        // Total jujur = produk yang benar-benar diproses/disimpan,
-        // sehingga Total = Aktif + Nonaktif selalu klop.
-        summary.total++;
-
-        const status = p?.buyer_product_status ? 1 : 0;
-        if (status === 1) summary.active++;
-        else summary.inactive++;
-
-        const existing = selectOne.get(sku);
-        const name = String(p?.product_name || sku).trim();
-        const cat = String(p?.category || '').trim();
-        const brand = String(p?.brand || '').trim();
-        const priceSell = Math.floor(priceModal + markup);
-
-        if (!existing) summary.inserted++;
-        else {
-          const changed =
-            String(existing.product_name || '') !== name ||
-            String(existing.category || '') !== cat ||
-            String(existing.brand || '') !== brand ||
-            Number(existing.price_modal || 0) !== Math.floor(priceModal) ||
-            Number(existing.price_sell || 0) !== priceSell ||
-            Number(existing.status || 0) !== status;
-          if (changed) summary.updated++;
-        }
-
-        upsert.run(sku, name, cat, brand, Math.floor(priceModal), priceSell, status);
-      }
-
-      db.prepare(
-        'INSERT INTO digiflazz_sync_logs (total, inserted, updated, active, inactive) VALUES (?, ?, ?, ?, ?)'
-      ).run(summary.total, summary.inserted, summary.updated, summary.active, summary.inactive);
-
-      return summary;
-    });
-
-    const s = run();
-    req.session._msg = { type: 'success', text: `Sync Digiflazz OK | Diterima: ${s.received} | Diproses: ${s.total} | Baru: ${s.inserted} | Update: ${s.updated} | Aktif: ${s.active} | Nonaktif: ${s.inactive} | Dilewati (tanpa SKU/harga): ${s.skipped}` };
-  } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal sync produk Digiflazz: ' + (e?.message || e) };
-  }
-  res.redirect('/admin/digiflazz');
-});
-
-router.post('/digiflazz/products/update-price', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('digiflazz'), express.urlencoded({ extended: true }), (req, res) => {
-  try {
-    const sku = String(req.body.sku || '').trim();
-    const priceSell = Math.max(0, Math.floor(Number(req.body.price_sell || 0) || 0));
-    if (!sku) throw new Error('SKU wajib');
-    const info = db.prepare('UPDATE digiflazz_products SET price_sell=?, updated_at=(NOW_LOCAL()) WHERE sku=?').run(priceSell, sku);
-    if (info.changes === 0) throw new Error('SKU tidak ditemukan');
-    req.session._msg = { type: 'success', text: `Harga jual diperbarui: ${sku}` };
-  } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal update harga: ' + (e?.message || e) };
-  }
-  res.redirect('/admin/digiflazz');
+// Halaman Digiflazz dihapus Imam 2026-12-21 karena tidak digunakan.
+// Data historis dipertahankan; permukaan admin wajib 404 jujur.
+router.all(['/digiflazz', '/digiflazz/*'], requireAdminSession, restrictToAdmin, (req, res) => {
+  return res.status(404).send('Halaman Digiflazz sudah dihapus dan tidak digunakan lagi.');
 });
 
 // Nama PM2 + port health-check mengikuti proses yang BENAR-BENAR jalan:
@@ -5119,7 +4912,6 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       }
     }
     if (newSettings.whatsapp_broadcast_delay) newSettings.whatsapp_broadcast_delay = parseInt(newSettings.whatsapp_broadcast_delay);
-    if (newSettings.digiflazz_markup !== undefined) newSettings.digiflazz_markup = parseInt(newSettings.digiflazz_markup) || 0;
     
     newSettings.login_otp_enabled = (newSettings.login_otp_enabled === 'true');
     newSettings.telegram_enabled = (newSettings.telegram_enabled === 'true');
@@ -5920,6 +5712,69 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   // total:null + error jujur — JANGAN 0, karena 0 terbaca seolah memang
   // tidak ada ONU padahal sumbernya yang gagal.
   let acsError = null;
+  // Sumber pertama harus sama persis dengan NOC/Monitoring. Dulu Dashboard
+  // memakai jalur customerDevice sendiri; bila jalur itu 404/timeout dan
+  // fallback OLT dingin melewati batas tunggu, kartu tampil belum terbaca
+  // padahal NOC membaca 227 ONT dari ACS yang sama.
+  try {
+    const nocService = require('../services/nocService');
+    const nocAcs = await Promise.race([
+      nocService.getAcsStatsCached(),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+    ]);
+    if (nocAcs && Number(nocAcs.total) > 0 && nocAcs.available !== false) {
+      let oltTotal = null, oltCachedAt = null, oltStale = false;
+      let oltCompareStatus = 'unread', oltCompareErrors = 0;
+      try {
+        const olt = await Promise.race([
+          oltSvc.getAllOltsStats(true),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+        ]);
+        if (olt && Number.isFinite(Number(olt.onus_total)) && olt.onus_total !== null) {
+          oltTotal = Number(olt.onus_total);
+          oltCachedAt = olt.cached_at || null;
+          oltStale = Boolean(olt.stale);
+          oltCompareErrors = Array.isArray(olt.errors) ? olt.errors.length : 0;
+          oltCompareStatus = (olt.error || oltCompareErrors > 0) ? 'partial' : 'ok';
+        }
+      } catch (_) {}
+      const total = Number(nocAcs.total) || 0;
+      const online = Number(nocAcs.online) || 0;
+      return res.json({
+        ok: true, source: 'ACS',
+        sourceDetail: 'ACS yang sama dengan NOC/Monitoring',
+        total, online, offline: Math.max(0, total - online),
+        // NOC menghitung kritis <=-27, bukan sinyal lemah <=-25.
+        // Jangan melabeli angka kritis sebagai sinyal lemah.
+        warning: null,
+        critical: nocAcs.critical ?? null,
+        staleCritical: nocAcs.staleCritical ?? null,
+        weakThresholdDbm: -25, criticalThresholdDbm: -27,
+        rxKnown: nocAcs.rxKnown ?? null,
+        rxUnknown: nocAcs.rxUnknown ?? null,
+        losCount: null,
+        acsTotal: total, oltTotal,
+        acsPartial: Boolean(nocAcs.partial), acsFailedServers: [],
+        oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
+        oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
+        stale: Boolean(nocAcs.stale),
+        cached_at: nocAcs.lastSuccessAt || nocAcs.lastUpdated || null,
+        offlineDevices: (Array.isArray(nocAcs.longestOffline) ? nocAcs.longestOffline : [])
+          .slice(0, 5).map(x => ({
+            name: x.label || 'ONT', serialNumber: '-',
+            detail: x.offlineMinutes !== null && x.offlineMinutes !== undefined
+              ? `Offline ${x.offlineMinutes} menit` : null,
+            lastInform: null
+          })),
+        lastUpdate: getNowLocalISO()
+      });
+    }
+    if (nocAcs && nocAcs.configured && !nocAcs.available && !nocAcs.pending) {
+      acsError = 'ACS NOC belum terhubung';
+    }
+  } catch (e) {
+    acsError = e.message;
+  }
   try {
     const result = await customerDevice.listAllDevices(999999);
     if (!result.ok) {

@@ -2057,7 +2057,7 @@ router.get('/dashboard', async (req, res) => {
   }
 
   const states = sidebarMenuSvc.getStoredMenuStates();
-  const showPPOB = states['digiflazz'] === 'visible';
+  const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
 
   res.render('dashboard', {
     customer: deviceData || fallbackCustomer(loginId),
@@ -2455,7 +2455,7 @@ router.post('/change-tag', async (req, res) => {
     const ownProfile = sessionProfile(req);
     const invoices = ownProfile ? billingSvc.getInvoicesByCustomerId(ownProfile.id) : [];
     const states = sidebarMenuSvc.getStoredMenuStates();
-    const showPPOB = states['digiflazz'] === 'visible';
+    const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
     return res.render('dashboard', {
       customer: data || fallbackCustomer(oldTag),
       profile: ownProfile || null,
@@ -2510,7 +2510,7 @@ router.post('/change-tag', async (req, res) => {
   const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
 
   const states = sidebarMenuSvc.getStoredMenuStates();
-  const showPPOB = states['digiflazz'] === 'visible';
+  const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
   res.render('dashboard', {
     customer: deviceData || fallbackCustomer(resolvedPhone),
     profile: profile || null,
@@ -3514,7 +3514,7 @@ router.post('/payment/callback', express.json({
                 `💰 *Nominal:* Rp ${Number(topupReq.amount).toLocaleString('id-ID')}\n` +
                 `💳 *Total Saldo:* Rp ${Number(currentBalance).toLocaleString('id-ID')}\n` +
                 `🏷️ *Via:* ${gateway}\n\n` +
-                `Saldo sudah bisa digunakan untuk membeli pulsa/token di portal pelanggan.`;
+                `Saldo tercatat di akun pelanggan.`;
               await sendWA(customer.phone, waMsg);
             }
           } catch(waErr) { logger.error('[Topup Webhook] WA error: ' + waErr.message); }
@@ -3780,159 +3780,13 @@ function adjustCustomerBalance(customerId, delta, note = '') {
   })();
 }
 
-// Halaman PPOB & saldo untuk pelanggan (wajib login)
-router.get('/ppob', (req, res) => {
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  if (states['digiflazz'] !== 'visible') {
-    return res.redirect('/customer');
-  }
-  const settings = getSettingsWithCache();
-  
-  // Debug logging
-  logger.info(`[PPOB] Session phone: ${req.session?.phone ? 'ada' : 'TIDAK ADA'}`); // isi session tidak dicatat di log
-  
-  if (!req.session.phone) {
-    logger.warn('[PPOB] Session phone tidak ditemukan, redirect ke login');
-    return res.redirect('/customer/login?next=/customer/ppob');
-  }
-
-  const customer = customerSvc.findCustomerByAny(req.session.phone);
-  if (!customer) {
-    logger.warn('[PPOB] Customer tidak ditemukan untuk phone: ' + req.session.phone);
-    return res.redirect('/customer/login');
-  }
-
-  // Get category filter from URL parameter
-  const categoryFilter = String(req.query.category || '').trim();
-
-  const digiflazzConfigured = Boolean(
-    String(settings.digiflazz_username || '').trim() &&
-    String(settings.digiflazz_api_key || '').trim()
-  );
-  const products = digiflazzConfigured
-    ? agentSvc.listDigiflazzProducts({ include_inactive: false, limit: 3000 })
-    : [];
-  
-  // Filter products by category if specified
-  const filteredProducts = categoryFilter
-    ? products.filter(p => String(p.category || '').trim() === categoryFilter)
-    : products;
-  
-  const brandsMap = new Map();
-  for (const p of filteredProducts) {
-    const brand = String(p.brand || '').trim() || '-';
-    const cat = String(p.category || '').trim() || '-';
-    const key = `${cat}__${brand}`;
-    if (!brandsMap.has(key)) brandsMap.set(key, { key, name: brand, category: cat, items: [] });
-    brandsMap.get(key).items.push(p);
-  }
-  const history = db.prepare(`SELECT * FROM public_ppob_orders WHERE customer_id = ? ORDER BY id DESC LIMIT 20`).all(customer.id);
-
-  res.render('customer/ppob', {
-    settings,
-    customer: { ...customer, balance: getCustomerBalance(customer.id) },
-    digiflazzConfigured,
-    digiflazzCategories: [...new Set(products.map(p => String(p.category||'').trim()).filter(Boolean))].sort(),
-    digiflazzBrandsData: Array.from(brandsMap.values()),
-    selectedCategory: categoryFilter || null,
-    history,
-    error: req.query.err ? String(req.query.err) : null,
-    info: req.query.info ? String(req.query.info) : null,
-  });
-});
-
-// Beli PPOB pakai saldo (wajib login)
-router.post('/ppob/buy', express.urlencoded({ extended: true }), async (req, res) => {
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  if (states['digiflazz'] !== 'visible') {
-    return res.redirect('/customer');
-  }
-  const redirectErr = (msg) => res.redirect('/customer/ppob?err=' + encodeURIComponent(msg));
-  if (!req.session.phone) return res.redirect('/customer/login');
-
-  const customer = customerSvc.findCustomerByAny(req.session.phone);
-  if (!customer) return redirectErr('Sesi tidak valid, silakan login ulang.');
-
-  const sku = String(req.body.sku || '').trim();
-  const target = String(req.body.target || '').trim().replace(/\s+/g, '');
-  const productName = String(req.body.product_name || sku).trim();
-  const price = parseInt(req.body.price || '0');
-
-  if (!sku || !target || !price) return redirectErr('Data pesanan tidak lengkap.');
-
-  const balance = getCustomerBalance(customer.id);
-  if (balance < price) return redirectErr(`Saldo tidak cukup. Saldo Anda: Rp ${balance.toLocaleString('id-ID')}, diperlukan: Rp ${price.toLocaleString('id-ID')}. Silakan top-up terlebih dahulu.`);
-
-  // Potong saldo
-  adjustCustomerBalance(customer.id, -price, `Beli PPOB ${productName} -> ${target}`);
-
-  const digiRefId = `CUST-${customer.id}-${Date.now()}`;
-
-  // Catat pesanan awal status processing
-  const ins = db.prepare(`INSERT INTO public_ppob_orders (customer_id, buyer_phone, sku, product_name, target, price, status, digi_ref_id) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?)`).run(customer.id, customer.phone, sku, productName, target, price, digiRefId);
-  const orderId = Number(ins.lastInsertRowid);
-
-  // Eksekusi Digiflazz
-  try {
-    const digiResult = await agentSvc.buyPulsaAsAdmin({
-      sku,
-      target,
-      actorName: `Pelanggan ${customer.name}`,
-      actorPhone: customer.phone,
-      refId: digiRefId
-    });
-    const digiSn = String(digiResult?.vendor?.sn || '');
-    const digiTrxId = String(digiResult?.vendor?.trx_id || '');
-    const digiMsg = String(digiResult?.vendor?.message || '');
-    const digiStatus = String(digiResult?.vendor?.status || 'pending').toLowerCase();
-    const isSuccess = digiStatus === 'sukses' || digiStatus === 'success';
-    const isFailed = digiStatus === 'gagal' || digiStatus === 'failed';
-
-    // 1. Jika Gagal Langsung dari Provider
-    if (isFailed) {
-      adjustCustomerBalance(customer.id, price, `Refund PPOB gagal - ${sku} -> ${target}`);
-      db.prepare(`UPDATE public_ppob_orders SET status='failed', digi_message=?, digi_trx_id=?, updated_at=(NOW_LOCAL()) WHERE id=?`).run(digiMsg || 'Gagal dari provider', digiTrxId, orderId);
-      return redirectErr('Transaksi ditolak provider, saldo otomatis dikembalikan. ' + (digiMsg || ''));
-    }
-
-    // 2. Jika Langsung Sukses (SN sudah ada)
-    if (isSuccess) {
-      db.prepare(`UPDATE public_ppob_orders SET status='fulfilled', fulfilled_at=(NOW_LOCAL()), digi_trx_id=?, digi_sn=?, digi_message=?, wa_sent=1, updated_at=(NOW_LOCAL()) WHERE id=?`).run(digiTrxId, digiSn, digiMsg, orderId);
-
-      const settings2 = getSettingsWithCache();
-      if (settings2.whatsapp_enabled && customer.phone) {
-        try {
-          const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-          if (whatsappStatus.connection === 'open') {
-            await sendWA(customer.phone, `✅ *PPOB BERHASIL*\n\n📦 *Produk:* ${productName}\n🎯 *Tujuan:* ${target}\n💰 *Nominal:* Rp ${price.toLocaleString('id-ID')}\n${digiSn ? `🔢 *SN:* ${digiSn}\n` : ''}💳 *Sisa Saldo:* Rp ${getCustomerBalance(customer.id).toLocaleString('id-ID')}\n\nTerima kasih!`);
-          }
-        } catch (waErr) { logger.error('[PPOB] WA error: ' + waErr.message); }
-      }
-
-      return res.redirect('/customer/ppob?info=' + encodeURIComponent(`Berhasil! ${productName} → ${target}${digiSn ? '. SN: ' + digiSn : ''}`));
-    }
-
-    // 3. Jika Masih Pending / Processing (JANGAN kirim WA dulu)
-    db.prepare(`UPDATE public_ppob_orders SET status='processing', digi_trx_id=?, digi_sn=?, digi_message=?, updated_at=(NOW_LOCAL()) WHERE id=?`).run(digiTrxId, digiSn, digiMsg || 'Sedang diproses oleh provider', orderId);
-
-    return res.redirect('/customer/ppob?info=' + encodeURIComponent(`Pesanan ${productName} ke ${target} sedang diproses provider. Notifikasi WA akan dikirim setelah berhasil.`));
-  } catch (e) {
-    logger.error('[PPOB] Digiflazz error: ' + e.message);
-    adjustCustomerBalance(customer.id, price, `Refund PPOB error - ${sku}`);
-    db.prepare(`UPDATE public_ppob_orders SET status='failed', digi_message=?, updated_at=(NOW_LOCAL()) WHERE id=?`).run(e.message, orderId);
-    return redirectErr('Gagal memproses transaksi, saldo dikembalikan. ' + e.message);
-  }
-});
-
+// Digiflazz/PPOB dihapus dari semua permukaan (Imam 2026-12-21).
+router.all(['/ppob', '/ppob/*'], (req, res) => res.status(404).send('Layanan PPOB sudah dihapus dan tidak digunakan lagi.'));
 
 // ─── TOP-UP SALDO via Payment Gateway ────────────────────────────────────────
 
 // Halaman request top-up saldo pelanggan
 router.get('/topup', async (req, res) => {
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  if (states['digiflazz'] !== 'visible') {
-    return res.redirect('/customer');
-  }
   const settings = getSettingsWithCache();
   if (!req.session.phone) return res.redirect('/customer/login?next=/customer/topup');
   const customer = customerSvc.findCustomerByAny(req.session.phone);
@@ -3999,10 +3853,6 @@ router.get('/topup', async (req, res) => {
 
 // Proses request top-up → redirect ke Payment Gateway atau QRIS Dinamis
 router.post('/topup/create', express.urlencoded({ extended: true }), async (req, res) => {
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  if (states['digiflazz'] !== 'visible') {
-    return res.redirect('/customer');
-  }
   const settings = getSettingsWithCache();
   const redirectErr = (msg) => res.redirect('/customer/topup?err=' + encodeURIComponent(msg));
   if (!req.session.phone) return res.redirect('/customer/login');

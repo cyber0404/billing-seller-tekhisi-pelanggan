@@ -1028,17 +1028,6 @@ function initTelegram() {
     }
   });
 
-  bot.onText(/\/saldodigi/i, async (msg) => {
-    if (!isAdmin(msg)) return;
-    const chatId = msg.chat.id;
-    try {
-      const r = await agentSvc.digiflazzCheckBalance();
-      bot.sendMessage(chatId, `💳 *SALDO DIGIFLAZZ*\n\n💰 Deposit: Rp ${Number(r?.deposit || 0).toLocaleString('id-ID')}`, { parse_mode: 'Markdown' });
-    } catch (e) {
-      bot.sendMessage(chatId, '❌ Gagal cek saldo Digiflazz: ' + e.message);
-    }
-  });
-
   bot.onText(/\/topup\s+(\S+)\s+(\d+)(?:\s+(.+))?/i, async (msg, match) => {
     if (!isAdmin(msg)) return;
     const chatId = msg.chat.id;

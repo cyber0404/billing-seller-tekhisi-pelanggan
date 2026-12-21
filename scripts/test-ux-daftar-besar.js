@@ -1,7 +1,7 @@
 'use strict';
 /* Regresi UX: pagination/saring daftar besar, label Memuat jujur,
    Log Aktivitas login+update, nama teknisi terkuotasi, peringatan paket
-   Nonaktif berpelanggan, tombol Sync Digiflazz disabled, pesan sesi habis
+   Nonaktif berpelanggan, halaman Digiflazz admin dihapus, pesan sesi habis
    sesudah restart update. Tanpa menyentuh pembayaran. */
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const root = path.resolve(__dirname, '..');
@@ -59,10 +59,9 @@ const pkg = read('views/admin/packages.ejs');
 ok('paket Nonaktif berpelanggan diperingatkan',
   pkg.includes('_inactiveWithCust') && pkg.includes('Masih dipakai') && pkg.includes('pelanggan</strong>'));
 
-const digi = read('views/admin/digiflazz.ejs');
-ok('Sync Digiflazz disabled jelas + alasan',
-  digi.includes('aria-disabled="true"') && digi.includes('cursor:not-allowed') &&
-  digi.includes('belum dikonfigurasi') && digi.includes('nonaktif sampai Username & API Key'));
+ok('halaman Digiflazz admin dihapus, URL 404 jujur',
+  !require('fs').existsSync(require('path').join(root, 'views/admin/digiflazz.ejs')) &&
+  portal.includes('Halaman Digiflazz sudah dihapus'));
 
 const upd = read('views/admin/update.ejs');
 ok('sesi habis sesudah restart = login lagi, bukan gagal',
@@ -171,10 +170,10 @@ let ejs; try { ejs = require('ejs'); } catch (_) {
 }
 if (ejs) {
   for (const f of ['customers', 'acs', 'mikrotik', 'billing', 'agent_reports', 'routers',
-    'technicians', 'packages', 'digiflazz', 'update', 'audit_logs']) {
+    'technicians', 'packages', 'update', 'audit_logs']) {
     ejs.compile(read('views/admin/' + f + '.ejs'), { filename: path.join(root, 'views/admin', f + '.ejs') });
   }
-  ok('compile 11 view admin diubah', true);
+  ok('compile 10 view admin diubah', true);
   // Render peringatan paket + nama teknisi terkuotasi + label audit
   const t = (k, fb) => fb || k;
   const base = { lang: 'id', t, company: 'Gobes Net', session: {}, msg: null,

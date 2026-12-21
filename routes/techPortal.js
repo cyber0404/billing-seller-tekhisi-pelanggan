@@ -266,7 +266,7 @@ router.get('/map', requireTechSession, (req, res) => {
   }
   
   res.render('tech/map', { 
-    title: 'Peta Jaringan', 
+    title: 'Peta PPPoE', 
     company: company(), 
     activePage: 'map', 
     customers, 

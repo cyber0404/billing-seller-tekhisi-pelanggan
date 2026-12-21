@@ -71,6 +71,8 @@ class AgentHistoryFragment : Fragment() {
 
         binding.rvHistory.layoutManager = LinearLayoutManager(context)
         binding.rvHistory.adapter = adapter
+        binding.rvHistory.itemAnimator = null
+        binding.rvHistory.setHasFixedSize(false)
 
         binding.swipeRefresh.setOnRefreshListener {
             loadTransactions()
@@ -302,7 +304,7 @@ class AgentHistoryFragment : Fragment() {
             detailsCard.addView(vBox)
         }
 
-        // Pulsa Specific Highlight
+        // Detail produk digital historis
         if (digiSku.isNotEmpty()) {
             addRow("Produk / SKU", digiSku, android.graphics.Color.WHITE, true)
             if (digiTarget.isNotEmpty()) addRow("Nomor Tujuan", digiTarget, android.graphics.Color.parseColor("#38BDF8"), true, 15f)
@@ -350,27 +352,6 @@ class AgentHistoryFragment : Fragment() {
 
         var dialog: AlertDialog? = null
 
-        // Check Status Button for Pending Pulsa
-        if (type == "pulsa" && isPending) {
-            val btnCheckStatus = Button(ctx).apply {
-                text = "🔄 Cek Status Terkini ke Digiflazz"
-                setTextColor(android.graphics.Color.WHITE)
-                textSize = 13f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#D97706")) // Amber 600
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 4, 0, 10)
-                }
-                setOnClickListener {
-                    checkPulsaStatusLive(tx, dialog)
-                }
-            }
-            layout.addView(btnCheckStatus)
-        }
-
         dialog = AlertDialog.Builder(ctx)
             .setTitle("🔍 Detail Transaksi & Cetak Ulang")
             .setView(scroll)
@@ -379,67 +360,6 @@ class AgentHistoryFragment : Fragment() {
             }
             .setNegativeButton("Tutup", null)
             .show()
-    }
-
-    private fun checkPulsaStatusLive(tx: JSONObject, dialog: AlertDialog?) {
-        val ctx = context ?: return
-        val txId = tx.optLong("id", 0)
-        if (txId <= 0) return
-
-        val progress = android.app.ProgressDialog(ctx).apply {
-            setMessage("Mengecek status terkini ke server Digiflazz...")
-            setCancelable(false)
-            show()
-        }
-
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/agent/pulsa/check-status"
-            val bodyJson = JSONObject().apply { put("tx_id", txId) }.toString()
-            val respStr = withContext(Dispatchers.IO) {
-                try {
-                    val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
-                    val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
-                        .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
-                } catch (_: Exception) { null }
-            }
-
-            progress.dismiss()
-
-            if (respStr != null) {
-                try {
-                    val json = JSONObject(respStr)
-                    val data = json.optJSONObject("data")
-                    val newStatus = data?.optString("status", "pending") ?: "pending"
-                    val newSn = data?.optString("sn", "") ?: ""
-                    val newMsg = data?.optString("message", "") ?: ""
-
-                    tx.put("digi_status", newStatus)
-                    if (newSn.isNotEmpty()) tx.put("digi_sn", newSn)
-                    if (newMsg.isNotEmpty()) tx.put("digi_message", newMsg)
-
-                    dialog?.dismiss()
-
-                    if (newStatus.equals("success", true)) {
-                        Toast.makeText(ctx, "✅ Transaksi SUKSES! SN: $newSn", Toast.LENGTH_LONG).show()
-                    } else if (newStatus.equals("failed", true)) {
-                        Toast.makeText(ctx, "❌ Transaksi GAGAL dari provider!", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(ctx, "⏳ Transaksi masih dalam proses provider.", Toast.LENGTH_SHORT).show()
-                    }
-
-                    // Re-open updated dialog and refresh list
-                    loadTransactions()
-                    showTransactionDetailDialog(tx)
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "Gagal memproses respon: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                Toast.makeText(ctx, "Gagal terhubung ke server untuk cek status", Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     private fun reprintTransactionBluetooth(tx: JSONObject) {
@@ -497,7 +417,7 @@ class AgentHistoryFragment : Fragment() {
     private fun formatTypeLabel(type: String): String {
         return when (type) {
             "voucher_sale" -> "VOUCHER HOTSPOT"
-            "pulsa" -> "PULSA / PPOB"
+            "pulsa" -> "PRODUK DIGITAL (RIWAYAT)"
             "invoice", "bill_payment" -> "BAYAR TAGIHAN"
             "topup" -> "TOP UP SALDO"
             else -> type.uppercase()

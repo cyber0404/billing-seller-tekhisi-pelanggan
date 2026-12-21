@@ -248,9 +248,12 @@ class TechMonitorFragment : Fragment() {
         root.addView(sectionTitle("Traffic Semua Jaringan"))
         val total = d.optJSONObject("trafficTotal")
         val tCard = card()
-        tCard.addView(text(trafficLine("🌐 Total WAN", total?.optJSONObject("wan")), 15f, "#FFFFFF", true))
+        tCard.addView(text(trafficLine("🌐 Gabungan Uplink", total?.optJSONObject("combined") ?: total?.optJSONObject("wan")), 15f, "#FFFFFF", true))
         tCard.addView(text(trafficLine("🏠 PPPoE", total?.optJSONObject("pppoe")), 13f, "#E2E8F0"))
         tCard.addView(text(trafficLine("🎟️ Voucher", total?.optJSONObject("voucher")), 13f, "#E2E8F0"))
+        if (total?.optBoolean("partial", false) == true) {
+            tCard.addView(text("⚠️ Traffic gabungan masih sebagian. Admin pilih Uplink Utama Voucher di Pengaturan → MikroTik.", 12f, "#FBBF24", true))
+        }
         val history = d.optJSONArray("trafficHistory") ?: JSONArray()
         val totalPoints = mutableListOf<Triple<Long, Double, Double>>()
         for (i in 0 until history.length()) {
@@ -289,7 +292,7 @@ class TechMonitorFragment : Fragment() {
                 c.addView(text(r.optString("error", "Tidak merespons"), 12f, "#FCA5A5"))
             } else {
                 val traffic = r.optJSONObject("traffic")
-                c.addView(text(trafficLine("🌐 WAN ${traffic?.optString("wanInterface", "")}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
+                c.addView(text(trafficLine("🌐 Uplink ${traffic?.optString("wanInterface", "").ifBlank { "belum dipilih" }}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🏠 PPPoE", traffic?.optJSONObject("pppoe")) +
                     " • ${r.optInt("pppoeActive")} sesi", 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🎟️ Voucher", traffic?.optJSONObject("voucher")) +

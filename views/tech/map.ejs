@@ -91,17 +91,16 @@
   // Layers
   const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: '© OSM'
+    attribution: '© OpenStreetMap'
   });
 
   const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
     maxZoom: 20,
     subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-    attribution: '© Google Sat'
+    attribution: '© Google Satellite'
   });
 
-  osm.addTo(map); // Default set to OSM first
-  googleHybrid.addTo(map); // Then overlay satellite
+  googleHybrid.addTo(map); // Default Google hybrid; OSM tetap pilihan layer
 
   const baseMaps = {
     "Satelit": googleHybrid,

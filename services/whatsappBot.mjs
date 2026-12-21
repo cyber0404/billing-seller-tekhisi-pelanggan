@@ -797,9 +797,6 @@ export function parseCommand(text, isAdmin) {
     return { cmd: 'listonu', admin: true };
   }
 
-  if (isAdmin && ['saldodigi', 'ceksaldodigi', 'digisaldo', 'ceksaldo.digi'].includes(cmd)) {
-    return { cmd: 'digiflazz_balance', admin: true };
-  }
 
   if (isAdmin && ['topup', 'topupagent', 'tfagent', 'transferagent', 'depositagent'].includes(cmd) && parts.length >= 3) {
     return { cmd: 'topupagent', admin: true, agentKey: parts[1], amount: parts[2], note: parts.slice(3).join(' ') };
@@ -888,13 +885,6 @@ export function parseCommand(text, isAdmin) {
     return { cmd: 'gantisandi', rest: newPass };
   }
 
-  if (['pulsa', 'belipulsa'].includes(cmd) && parts.length >= 3) {
-    const sellPrice = parts.length >= 4 ? Number(String(parts[3]).replace(/[^\d]/g, '')) : 0;
-    return { cmd: 'agent_pulsa', sku: parts[1], target: parts[2], sellPrice: Number.isFinite(sellPrice) ? sellPrice : 0 };
-  }
-  if (['cekpulsa', 'statuspulsa'].includes(cmd) && parts.length >= 2) {
-    return { cmd: 'agent_pulsa_check', txId: parts[1] };
-  }
 
   if (!isAdmin && cmd === 'admin') return { cmd: 'admincontact', rest: '' };
   if (cmd === 'cekvoucher') return { cmd: 'cekvoucher_cust', rest };
@@ -1162,9 +1152,6 @@ ${sep}
 🏢 *${companyHeader}*
 ${sep}
 
-🏦 *Digiflazz:*
-💳 \`saldodigi\` — Cek saldo deposit Digiflazz
-
 👥 *Agent:*
 💸 \`topup\` _nama/username/id/nohp nominal_ — Transfer saldo ke agent
 
@@ -1194,10 +1181,6 @@ ${sep}
 📶 \`ganti ssid\` / \`gantissid\` _TAG_ _namaSSID_ — Ubah SSID ONU
 🔑 \`ganti sandi\` / \`gantisandi\` _TAG_ _password_ — Ubah password ONU (min 8)
 🤖 \`tanya\` / \`ai\` _pertanyaan_ — Tanya Asisten AI (atau kirim pertanyaan langsung)
-
-⚡ *Digiflazz (Admin):*
-⚡ \`pulsa\` _SKU TARGET_ — Transaksi pulsa/produk
-🔎 \`cekpulsa\` _TXID_ — Cek status transaksi
 
 ${sep}
 ${footerInfo ? footerInfo : '💡 _Tanpa TAG = perintah untuk device yang terikat ke WA Anda._'}`;
@@ -2021,7 +2004,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     return true;
   }
   // Teknisi tidak boleh perintah keuangan/sistem lama
-  if (role === 'teknisi' && ['lunas','generate','isolir','buka','ringkasan','topupagent','digiflazz_balance','confirm_delete_customer','addpppoe','editpppoe','delpppoe','addhotspot','delhotspot','vcr','kickuser'].includes(cmd)) {
+  if (role === 'teknisi' && ['lunas','generate','isolir','buka','ringkasan','topupagent','confirm_delete_customer','addpppoe','editpppoe','delpppoe','addhotspot','delhotspot','vcr','kickuser'].includes(cmd)) {
     await reply('❌ Perintah ini khusus Owner/NOC.'); return true;
   }
   if (cmd === 'menu') { await reply(isAdmin ? waCustMenu() + '\n\n' + waAdminMenu(role) : waCustMenu()); return true; }
@@ -2356,8 +2339,7 @@ export async function processIncomingCommand({
               '💳 `saldo` — Cek sisa saldo & komisi agent\n' +
               '💰 `bayar <nama/nohp/id>` — Bayar tagihan pelanggan (potong saldo)\n' +
               '🎟️ `vcr` / `vcr <paket>` — Buat voucher hotspot (potong saldo)\n' +
-              '⚡ `pulsa <SKU> <TARGET>` — Beli pulsa/produk Digiflazz\n' +
-              '🔎 `cekpulsa <TXID>` — Cek status transaksi pulsa';
+              '🎟️ Voucher dan pembayaran tagihan tersedia dari menu Agent.';
           }
           await reply(body);
           return true;
@@ -2531,19 +2513,6 @@ export async function processIncomingCommand({
           return true;
         }
 
-        if (parsed.admin && parsed.cmd === 'digiflazz_balance') {
-          if (!isAdmin) {
-            await reply('❌ Akses ditolak. Perintah ini khusus admin.');
-            return true;
-          }
-          try {
-            const r = await agentSvc.digiflazzCheckBalance();
-            await reply(`🏦 *SALDO DIGIFLAZZ*\n\n💳 Deposit: Rp ${Number(r?.deposit || 0).toLocaleString('id-ID')}`);
-          } catch (e) {
-            await reply('❌ Gagal cek saldo Digiflazz: ' + e.message);
-          }
-          return true;
-        }
 
         if (parsed.admin && parsed.cmd === 'topupagent') {
           if (!isAdmin) {
@@ -2616,16 +2585,7 @@ export async function processIncomingCommand({
           try {
             const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
             if (!agent) {
-              if (isAdmin) {
-                const r = await agentSvc.digiflazzCheckBalance().catch(() => null);
-                const digiDeposit = Number(r?.deposit || 0);
-                await reply(
-                  `🏦 *SALDO DIGIFLAZZ (ADMIN)*\n\n` +
-                  `💳 Deposit: *Rp ${digiDeposit.toLocaleString('id-ID')}*\n\n` +
-                  `💡 _Nomor ini adalah Admin. Untuk cek saldo agent, daftarkan nomor ini di Menu Agent._`
-                );
-                return true;
-              }
+              if (isAdmin) { await reply('Nomor ini admin. Untuk cek saldo agent, daftarkan nomor ini di Menu Agent.'); return true; }
               await reply('❌ Nomor WhatsApp ini belum terdaftar sebagai Agent aktif.');
               return true;
             }
@@ -2662,8 +2622,7 @@ export async function processIncomingCommand({
               '💳 `saldo` — Cek sisa saldo & komisi agent\n' +
               '💰 `bayar <nama/nohp/id>` — Bayar tagihan pelanggan (potong saldo)\n' +
               '🎟️ `vcr` / `vcr <paket>` — Buat voucher hotspot (potong saldo)\n' +
-              '⚡ `pulsa <SKU> <TARGET>` — Beli pulsa/produk Digiflazz\n' +
-              '🔎 `cekpulsa <TXID>` — Cek status transaksi pulsa';
+              '🎟️ Voucher dan pembayaran tagihan tersedia dari menu Agent.';
           }
           await reply(body);
           return true;
@@ -3007,19 +2966,6 @@ export async function processIncomingCommand({
           return true;
         }
 
-        if (parsed.admin && parsed.cmd === 'digiflazz_balance') {
-          if (!isAdmin) {
-            await reply('❌ Akses ditolak. Perintah ini khusus admin.');
-            return true;
-          }
-          try {
-            const r = await agentSvc.digiflazzCheckBalance();
-            await reply(`🏦 *SALDO DIGIFLAZZ*\n\n💳 Deposit: Rp ${Number(r?.deposit || 0).toLocaleString('id-ID')}`);
-          } catch (e) {
-            await reply('❌ Gagal cek saldo Digiflazz: ' + e.message);
-          }
-          return true;
-        }
 
         if (parsed.admin && parsed.cmd === 'topupagent') {
           if (!isAdmin) {
@@ -3092,16 +3038,7 @@ export async function processIncomingCommand({
           try {
             const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
             if (!agent) {
-              if (isAdmin) {
-                const r = await agentSvc.digiflazzCheckBalance().catch(() => null);
-                const digiDeposit = Number(r?.deposit || 0);
-                await reply(
-                  `🏦 *SALDO DIGIFLAZZ (ADMIN)*\n\n` +
-                  `💳 Deposit: *Rp ${digiDeposit.toLocaleString('id-ID')}*\n\n` +
-                  `💡 _Nomor ini adalah Admin. Untuk cek saldo agent, daftarkan nomor ini di Menu Agent._`
-                );
-                return true;
-              }
+              if (isAdmin) { await reply('Nomor ini admin. Untuk cek saldo agent, daftarkan nomor ini di Menu Agent.'); return true; }
               await reply('❌ Nomor WhatsApp ini belum terdaftar sebagai Agent aktif.');
               return true;
             }
@@ -3123,7 +3060,6 @@ export async function processIncomingCommand({
               `• \`bayar <nama/nohp/id>\` — Bayar tagihan pelanggan\n` +
               `• \`vcr\` — Lihat daftar paket voucher hotspot\n` +
               `• \`vcr <paket>\` — Buat voucher hotspot\n` +
-              `• \`pulsa <sku> <nomor>\` — Beli pulsa/produk Digiflazz`;
 
             await reply(msg);
           } catch (e) {
@@ -3399,211 +3335,6 @@ export async function processIncomingCommand({
             await reply('❌ Gagal membuat voucher: ' + e.message);
           }
           return true;
-        }
-
-        if (parsed.cmd === 'agent_pulsa') {
-          try {
-            /* phone already defined */
-            const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
-
-            const sku = String(parsed.sku || '').trim();
-            const target = String(parsed.target || '').trim();
-            const sellPrice = Math.max(0, Math.floor(Number(parsed.sellPrice || 0) || 0));
-
-            if (agent) {
-              const result = await agentSvc.buyPulsaAsAgent(agent.id, sku, target, { sell_price: sellPrice });
-              const status = String(result?.tx?.digi_status || 'pending').toLowerCase();
-              const icon = status === 'success' ? '✅' : status === 'failed' ? '❌' : '⏳';
-
-              const lines = [];
-              lines.push(`${icon} *TRANSAKSI PULSA*`);
-              lines.push('');
-              lines.push(`👤 Agent: *${agent.name}* (@${agent.username})`);
-              lines.push(`📦 SKU: *${sku}*`);
-              lines.push(`🎯 Target: *${target}*`);
-              lines.push(`🧾 TX ID: *#${result?.tx?.id || '-'}*`);
-              lines.push(`🧾 Ref ID: *${result?.tx?.digi_ref_id || '-'}*`);
-              lines.push(`📡 Status: *${status.toUpperCase()}*`);
-              if (result?.tx?.digi_sn) lines.push(`🔢 SN: *${result.tx.digi_sn}*`);
-              if (result?.tx?.digi_message) lines.push(`💬 Pesan: ${result.tx.digi_message}`);
-              lines.push(`💰 Potong Saldo: Rp ${(Number(result?.tx?.amount_sell || 0) || 0).toLocaleString('id-ID')}`);
-              lines.push(`💳 Sisa Saldo: Rp ${(Number(result?.agent?.balance || 0) || 0).toLocaleString('id-ID')}`);
-              if (status === 'pending') lines.push(`\nKetik: \`cekpulsa ${result?.tx?.id || ''}\` untuk cek ulang.`);
-              await reply(lines.join('\n'));
-              return true;
-            }
-
-            if (!isAdmin) {
-              await reply('❌ Nomor ini tidak terdaftar sebagai agent.');
-              return true;
-            }
-
-            const result = await agentSvc.buyPulsaAsAdmin({
-              sku,
-              target,
-              actorPhone: phone || '',
-              actorName: 'WhatsApp Admin'
-            });
-            const status = String(result?.tx?.status || 'pending').toLowerCase();
-            const icon = status === 'success' ? '✅' : status === 'failed' ? '❌' : '⏳';
-            const lines = [];
-            lines.push(`${icon} *TRANSAKSI PULSA (ADMIN)*`);
-            lines.push('');
-            lines.push(`📦 SKU: *${sku}*`);
-            lines.push(`🎯 Target: *${target}*`);
-            lines.push(`🧾 TX ID: *#${result?.tx?.id || '-'}*`);
-            lines.push(`🧾 Ref ID: *${result?.tx?.ref_id || '-'}*`);
-            lines.push(`📡 Status: *${status.toUpperCase()}*`);
-            if (result?.tx?.sn) lines.push(`🔢 SN: *${result.tx.sn}*`);
-            if (result?.tx?.message) lines.push(`💬 Pesan: ${result.tx.message}`);
-            if (Number(result?.tx?.price || 0) > 0) lines.push(`💰 Harga Vendor: Rp ${Number(result.tx.price || 0).toLocaleString('id-ID')}`);
-            if (status === 'pending') lines.push(`\nKetik: \`cekpulsa ${result?.tx?.id || ''}\` untuk cek ulang.`);
-            await reply(lines.join('\n'));
-          } catch (e) {
-            await reply('❌ Gagal transaksi pulsa: ' + e.message);
-          }
-          return true;
-        }
-
-        if (parsed.cmd === 'agent_pulsa_check') {
-          try {
-            /* phone already defined */
-            const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
-            const txId = Number(String(parsed.txId || '').replace(/[^\d]/g, '')) || 0;
-            if (!txId) {
-              await reply('❌ Format salah. Gunakan: `cekpulsa TXID`');
-              return true;
-            }
-
-            if (agent) {
-              const result = await agentSvc.checkPulsaStatusAsAgent(agent.id, txId);
-              const status = String(result?.tx?.digi_status || 'pending').toLowerCase();
-              const icon = status === 'success' ? '✅' : status === 'failed' ? '❌' : '⏳';
-              const lines = [];
-              lines.push(`${icon} *STATUS PULSA*`);
-              lines.push('');
-              lines.push(`🧾 TX ID: *#${txId}*`);
-              lines.push(`🧾 Ref ID: *${result?.tx?.digi_ref_id || '-'}*`);
-              lines.push(`📡 Status: *${status.toUpperCase()}*`);
-              if (result?.tx?.digi_sn) lines.push(`🔢 SN: *${result.tx.digi_sn}*`);
-              if (result?.tx?.digi_message) lines.push(`💬 Pesan: ${result.tx.digi_message}`);
-              await reply(lines.join('\n'));
-              return true;
-            }
-
-            if (!isAdmin) {
-              await reply('❌ Nomor ini tidak terdaftar sebagai agent.');
-              return true;
-            }
-
-            const result = await agentSvc.checkPulsaStatusAsAdmin(txId);
-            const status = String(result?.tx?.status || 'pending').toLowerCase();
-            const icon = status === 'success' ? '✅' : status === 'failed' ? '❌' : '⏳';
-            const lines = [];
-            lines.push(`${icon} *STATUS PULSA (ADMIN)*`);
-            lines.push('');
-            lines.push(`🧾 TX ID: *#${txId}*`);
-            lines.push(`🧾 Ref ID: *${result?.tx?.ref_id || '-'}*`);
-            lines.push(`📡 Status: *${status.toUpperCase()}*`);
-            if (result?.tx?.sn) lines.push(`🔢 SN: *${result.tx.sn}*`);
-            if (result?.tx?.message) lines.push(`💬 Pesan: ${result.tx.message}`);
-            await reply(lines.join('\n'));
-          } catch (e) {
-            await reply('❌ Gagal cek status pulsa: ' + e.message);
-          }
-          return true;
-        }
-
-        if (parsed.admin && parsed.targetTag) {
-          if (!isAdmin) {
-            await reply('❌ Akses ditolak. Perintah ini khusus admin.');
-            return true;
-          }
-          const targetTag = await resolveTargetTagForAdmin(parsed.targetTag);
-          const targetDevice = await customerDevice.resolveDeviceToken(targetTag);
-          if (!targetDevice) {
-            await reply(`❌ Target *${parsed.targetTag}* tidak ditemukan di GenieACS.`);
-            return true;
-          }
-          if (parsed.cmd === 'info') {
-            const data = await customerDevice.getCustomerDeviceData(targetTag);
-            await reply(formatInfo(data));
-            return true;
-          }
-          if (parsed.cmd === 'cekterhubung') {
-            const data = await customerDevice.getCustomerDeviceData(targetTag);
-            await reply(formatCekTerhubung(data));
-            return true;
-          }
-          if (parsed.cmd === 'gantissid') {
-            if (!parsed.rest) {
-              await reply('❌ Format salah. Gunakan: \`gantissid TAG namaSSID\`');
-              return true;
-            }
-            const ok = await customerDevice.updateSSID(targetTag, parsed.rest);
-            if (ok) {
-              await reply(`✅ SSID untuk *${targetTag}* berhasil diubah menjadi:\n\n📶 *${parsed.rest}*`);
-              // Kirim notifikasi ke pelanggan
-              const now = getNowLocal();
-              const cust = customerSvc.findCustomerByAny(targetTag);
-              const custName = cust?.name ? `👤 *Pelanggan:* ${cust.name}\n` : '';
-              const notifMsg =
-                `📶 *PERUBAHAN SSID WIFI*\n\n` +
-                custName +
-                `🏷️ *Tag/ID:* ${targetTag}\n` +
-                `🕒 *Waktu:* ${now}\n\n` +
-                `SSID WiFi Anda sudah diperbarui oleh Admin menjadi:\n` +
-                `📡 *${parsed.rest}*\n\n` +
-                `Jika perangkat belum tersambung, silakan pilih SSID baru di HP/laptop Anda.\n` +
-                `⚠️ Jangan bagikan info ini ke orang lain.`;
-              const notifSent = await notifyCustomer(currentSockInstance, currentLidStore, targetTag, notifMsg);
-              if (notifSent) {
-                await reply(`📤 Notifikasi terkirim ke pelanggan *${targetTag}*`);
-              } else {
-                await reply(`⚠️ Tidak dapat mengirim notifikasi ke pelanggan *${targetTag}* (nomor belum terdaftar)`);
-              }
-            } else {
-              await reply('❌ Gagal mengubah SSID.');
-            }
-            return true;
-          }
-          if (parsed.cmd === 'gantisandi') {
-            if (!parsed.rest || parsed.rest.length < 8) {
-              await reply('❌ Sandi minimal 8 karakter.');
-              return true;
-            }
-            const ok = await customerDevice.updatePassword(targetTag, parsed.rest);
-            if (ok) {
-              await reply('✅ Password WiFi berhasil diubah.');
-              // Kirim notifikasi ke pelanggan
-              const now = getNowLocal();
-              const cust = customerSvc.findCustomerByAny(targetTag);
-              const custName = cust?.name ? `👤 *Pelanggan:* ${cust.name}\n` : '';
-              const notifMsg =
-                `🔑 *PERUBAHAN PASSWORD WIFI*\n\n` +
-                custName +
-                `🏷️ *Tag/ID:* ${targetTag}\n` +
-                `🕒 *Waktu:* ${now}\n\n` +
-                `Password WiFi Anda sudah diperbarui oleh Admin menjadi:\n` +
-                `🔐 *${parsed.rest}*\n\n` +
-                `Silakan gunakan password baru untuk terhubung.\n` +
-                `⚠️ Jangan bagikan password ini ke orang lain.`;
-              const notifSent = await notifyCustomer(currentSockInstance, currentLidStore, targetTag, notifMsg);
-              if (notifSent) {
-                await reply(`📤 Notifikasi terkirim ke pelanggan *${targetTag}*`);
-              } else {
-                await reply(`⚠️ Tidak dapat mengirim notifikasi ke pelanggan *${targetTag}* (nomor belum terdaftar)`);
-              }
-            } else {
-              await reply('❌ Gagal mengubah password.');
-            }
-            return true;
-          }
-          if (parsed.cmd === 'reboot') {
-            const r = await customerDevice.requestReboot(targetTag);
-            await reply(`🔄 *${targetTag}*\n\n${r.message}`);
-            return true;
-          }
         }
 
         if (parsed.cmd === 'daftar') {

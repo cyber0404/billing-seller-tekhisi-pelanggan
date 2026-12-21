@@ -740,45 +740,30 @@
             </div>
           </div>
 
-          <div class="form-row" style="margin-top:20px">
-            <div class="fg">
-              <label class="fl">Digiflazz Username</label>
-              <input class="fc" name="digiflazz_username" value="<%= settings.digiflazz_username || '' %>" placeholder="username digiflazz">
+
+          <!-- Penandaan interface MikroTik: hanya aplikasi, bukan port router -->
+          <div id="mikrotik-interface-panel" style="margin-top:20px;background:rgba(56,189,248,.07);padding:16px;border-radius:12px;border:1px solid rgba(56,189,248,.35)">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+              <div>
+                <div style="font-size:18px;font-weight:900"><i class="bi bi-diagram-3"></i> Interface MikroTik PPPoE &amp; Voucher</div>
+                <div class="hint" style="margin-top:4px">
+                  Pilih <b>Uplink Utama</b>, <b>Dipakai</b>, atau <b>Tidak Dipakai</b> untuk tiap interface.
+                  Pilihan tersimpan permanen dan berlaku langsung tanpa restart. Penandaan hanya di aplikasi Billing, tidak mengubah port MikroTik.
+                  Interface Tidak Dipakai tidak bunyi LINK DOWN.
+                </div>
+              </div>
+              <button type="button" class="btn btn-g" id="mikrotik-interface-refresh" style="min-height:52px;font-size:16px;font-weight:800">
+                <i class="bi bi-arrow-clockwise"></i> Muat Ulang Interface
+              </button>
             </div>
-            <div class="fg">
-              <label class="fl">Digiflazz API Key</label>
-              <input autocomplete="new-password" class="fc" type="password" name="digiflazz_api_key" value="" placeholder="api key digiflazz">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Digiflazz Webhook Secret</label>
-              <input autocomplete="new-password" type="password" class="fc" name="digiflazz_webhook_secret" value="" placeholder="secret untuk verifikasi webhook">
-              <div style="font-size:10px; color:var(--muted); margin-top:4px">Header yang dicek: <span class="mono">X-Hub-Signature</span> (HMAC-SHA1) dan event di <span class="mono">X-Digiflazz-Event</span>.</div>
-            </div>
-            <div class="fg">
-              <label class="fl">Digiflazz Webhook ID (Opsional)</label>
-              <input class="fc" name="digiflazz_webhook_id" value="<%= settings.digiflazz_webhook_id || '' %>" placeholder="contoh: ABC123">
-              <div style="font-size:10px; color:var(--muted); margin-top:4px">Dipakai untuk validasi ping event (hook_id). Tidak wajib untuk transaksi.</div>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Webhook URL</label>
-              <div class="hint"><span class="mono"><%= (typeof digiflazzWebhookUrl !== 'undefined' && digiflazzWebhookUrl) ? digiflazzWebhookUrl : ('http://' + (settings.server_host || 'localhost') + ':' + (settings.server_port || 3001) + '/webhook/digiflazz') %></span></div>
+            <div id="mikrotik-interface-status" class="hint" style="margin:12px 0;font-size:15px">Memuat interface MikroTik…</div>
+            <div id="mikrotik-interface-list"></div>
+            <div class="hint" style="margin-top:10px">
+              Cara memilih uplink Voucher: cari interface bertanda <b>Rekomendasi Uplink</b> (misalnya ether1 atau vlan200), lalu pencet <b>Pakai Ini</b> sekali.
+              Sesudah itu traffic gabungan PPPoE + Voucher terbaca. Kapasitas Mbps diisi pada kolom di atas sesuai kapasitas asli.
             </div>
           </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Digiflazz Markup (Rp)</label>
-              <input class="fc" type="number" name="digiflazz_markup" value="<%= settings.digiflazz_markup || 0 %>" min="0">
-              <div style="font-size:10px; color:var(--muted); margin-top:4px">Dipakai saat Sync Produk: harga jual = modal + markup.</div>
-            </div>
-            <div class="fg">
-              <label class="fl">Halaman Admin Digiflazz</label>
-              <div class="hint"><a href="/admin/digiflazz" style="color:var(--brand);font-weight:700;text-decoration:none">Buka Dashboard Digiflazz</a></div>
-            </div>
-          </div>
+
         </div>
 
         <!-- Admin Auth -->
@@ -1463,6 +1448,119 @@ function toggleAiProviderFields() {
 if (document.getElementById('ai_provider_select')) {
   toggleAiProviderFields();
 }
+
+
+// Interface MikroTik PPPoE & Voucher (Pengaturan -> MikroTik)
+(function () {
+  var listEl = document.getElementById('mikrotik-interface-list');
+  var statusEl = document.getElementById('mikrotik-interface-status');
+  var refreshBtn = document.getElementById('mikrotik-interface-refresh');
+  if (!listEl || !statusEl) return;
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c];
+    });
+  }
+  function fmtBps(v, known) {
+    if (!known || v === null || v === undefined) return 'belum terbaca';
+    var n = Number(v) || 0;
+    if (n >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' Gbps';
+    if (n >= 1e6) return (n / 1e6).toFixed(2).replace('.', ',') + ' Mbps';
+    if (n >= 1e3) return Math.round(n / 1e3) + ' Kbps';
+    return Math.round(n) + ' bps';
+  }
+  function roleButton(router, iface, role, label) {
+    var active = iface.manualRole === role;
+    var recommended = role === 'uplink' && iface.recommendedUplink && !iface.manualRole;
+    var text = recommended ? 'Pakai Ini — Uplink Utama' : label;
+    return '<button type="button" class="btn ' + (active ? 'btn-p' : 'btn-g') + ' mikrotik-role-btn" ' +
+      'data-router-id="' + esc(router.routerId) + '" data-interface="' + esc(iface.name) + '" data-role="' + role + '" ' +
+      'aria-pressed="' + (active ? 'true' : 'false') + '" ' +
+      'style="min-height:56px;flex:1 1 150px;font-size:16px;font-weight:900">' +
+      (active ? '✓ ' : '') + esc(text) + '</button>';
+  }
+  function render(data) {
+    var routers = data.routers || [];
+    if (!routers.length) {
+      statusEl.textContent = 'MikroTik PPPoE/Voucher belum terkonfigurasi.';
+      listEl.innerHTML = '';
+      return;
+    }
+    statusEl.innerHTML = routers.map(function (r) {
+      return '<b>' + esc(r.label) + ':</b> ' + (r.connected
+        ? (r.uplink ? 'Uplink Utama <b>' + esc(r.uplink) + '</b>' :
+            (r.recommendedUplink ? 'uplink belum dipilih, rekomendasi <b>' + esc(r.recommendedUplink) + '</b>' : 'uplink belum teridentifikasi'))
+        : 'belum terhubung');
+    }).join(' &nbsp;•&nbsp; ');
+    listEl.innerHTML = routers.map(function (router) {
+      var rows = (router.interfaces || []).map(function (iface) {
+        var prompt = iface.needsMonitorPrompt
+          ? '<div style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55);padding:12px;border-radius:10px;margin:10px 0">' +
+              '<b>Port ini sekarang aktif dan ada traffic, mau dimonitor?</b><br>' +
+              '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
+              '" data-interface="' + esc(iface.name) + '" data-role="used" style="min-height:56px;margin-top:8px;font-size:16px;font-weight:900">Ya, Monitor</button></div>'
+          : '';
+        var rec = iface.recommendedUplink
+          ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Uplink</span>' +
+            (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '</span>' : '')
+          : '';
+        return '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--card)">' +
+          '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
+            '<div><div style="font-size:18px;font-weight:900">' + esc(iface.name) + '</div>' +
+            '<div class="hint">' + esc(iface.type || '') + (iface.comment ? ' • ' + esc(iface.comment) : '') + '</div>' + rec + '</div>' +
+            '<div style="text-align:right"><b>' + esc(iface.statusLabel || '-') + '</b><br>' +
+            '<span class="hint">↓ ' + fmtBps(iface.rxSpeedBps, iface.rateKnown) + ' • ↑ ' + fmtBps(iface.txSpeedBps, iface.rateKnown) + '</span><br>' +
+            '<span class="hint">Pilihan: ' + esc(iface.manualRole ? iface.roleLabel : 'belum dipilih') + '</span></div>' +
+          '</div>' + prompt +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+            roleButton(router, iface, 'uplink', 'Uplink Utama') +
+            roleButton(router, iface, 'used', 'Dipakai') +
+            roleButton(router, iface, 'unused', 'Tidak Dipakai') +
+          '</div></div>';
+      }).join('');
+      return '<div style="margin-top:16px"><h6 style="font-size:17px;margin:0 0 6px">' + esc(router.label) +
+        ' — ' + esc(router.routerName) + '</h6>' +
+        (router.connected ? rows : '<div class="alert alert-d">MikroTik belum terhubung. Interface belum bisa dipilih.</div>') +
+        '</div>';
+    }).join('');
+    listEl.querySelectorAll('.mikrotik-role-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { saveRole(btn); });
+    });
+  }
+  async function load() {
+    statusEl.textContent = 'Memuat interface MikroTik…';
+    try {
+      var res = await fetch('/admin/api/settings/mikrotik-interfaces', { credentials: 'same-origin', cache: 'no-store' });
+      var data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Data interface belum terbaca');
+      render(data);
+    } catch (e) {
+      statusEl.textContent = e.message;
+      listEl.innerHTML = '';
+    }
+  }
+  async function saveRole(btn) {
+    var buttons = listEl.querySelectorAll('.mikrotik-role-btn');
+    buttons.forEach(function (b) { b.disabled = true; });
+    statusEl.textContent = 'Menyimpan pilihan ' + btn.dataset.interface + '…';
+    try {
+      var res = await fetch('/admin/api/settings/mikrotik-interface-role', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routerId: btn.dataset.routerId, interfaceName: btn.dataset.interface, role: btn.dataset.role })
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menyimpan pilihan interface');
+      render(data);
+      statusEl.innerHTML = '<b>' + esc(data.message || 'Pilihan interface tersimpan.') + '</b> ' + statusEl.innerHTML;
+    } catch (e) {
+      statusEl.textContent = e.message;
+      buttons.forEach(function (b) { b.disabled = false; });
+    }
+  }
+  if (refreshBtn) refreshBtn.addEventListener('click', load);
+  load();
+})();
 
 setTimeout(loadEwalletLogs, 200);
 setTimeout(updateNotifHint, 250);

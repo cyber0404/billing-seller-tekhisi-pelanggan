@@ -16,6 +16,7 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const mikrotikService = require('./mikrotikService');
 const apVoucherService = require('./apVoucherService');
+const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 
 const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikasi
 const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
@@ -155,12 +156,29 @@ function rateBps(routerKey, ifaceName, rxBytes, txBytes, now) {
   return { rxBps: Math.round(drx * 8 / dt), txBps: Math.round(dtx * 8 / dt), rateKnown: true };
 }
 function sumRates(list) {
-  const known = list.filter(r => r && r.rateKnown);
-  if (!known.length) return { rxBps: null, txBps: null, rateKnown: false };
+  const rows = Array.isArray(list) ? list : [];
+  const known = rows.filter(r => r && r.rateKnown);
+  if (!known.length) {
+    return { rxBps: null, txBps: null, rateKnown: false, complete: false, partial: rows.length > 0 };
+  }
   return {
     rxBps: known.reduce((a, r) => a + (r.rxBps || 0), 0),
     txBps: known.reduce((a, r) => a + (r.txBps || 0), 0),
-    rateKnown: true
+    rateKnown: known.length === rows.length,
+    complete: known.length === rows.length,
+    partial: known.length !== rows.length,
+    knownCount: known.length,
+    sourceCount: rows.length
+  };
+}
+function clientDirection(rate) {
+  // Interface sesi/hotspot: TX router = download ke klien,
+  // RX router = upload dari klien. Samakan dengan NOC/web.
+  if (!rate) return { rxBps: null, txBps: null, rateKnown: false, complete: false, partial: false };
+  return {
+    ...rate,
+    rxBps: rate.txBps,
+    txBps: rate.rxBps
   };
 }
 
@@ -283,20 +301,35 @@ async function fetchRouter(router, now) {
         rx: num(f['rx-byte'] !== undefined ? f['rx-byte'] : (f['rx-bytes'] !== undefined ? f['rx-bytes'] : f.rxByte)),
         tx: num(f['tx-byte'] !== undefined ? f['tx-byte'] : (f['tx-bytes'] !== undefined ? f['tx-bytes'] : f.txByte)),
         type: String(f.type || '').toLowerCase(),
-        running: boolVal(f.running)
+        running: boolVal(f.running),
+        comment: String(f.comment || ''),
+        disabled: boolVal(f.disabled)
       });
     }
     let wanName = null;
-    if (Array.isArray(routes)) {
+    let settings = {};
+    try { settings = getSettingsWithCache() || {}; } catch (_) {}
+    const manualUplink = [...byName.values()].find(f =>
+      interfaceRoles.roleFor(settings, router.id, f.name) === 'uplink');
+    if (manualUplink) wanName = manualUplink.name;
+    if (!wanName && Array.isArray(routes)) {
       const def = routes.find(r => String(r['dst-address'] || r.dstAddress || '') === '0.0.0.0/0' && boolVal(r.active !== undefined ? r.active : true));
       const gw = def ? String(def['immediate-gw'] || def.immediateGw || def.gateway || '') : '';
       const m = gw.match(/%(.+)$/) || gw.match(/^([A-Za-z][\w\-]*\d*)$/);
       if (m && byName.has(m[1].toLowerCase())) wanName = byName.get(m[1].toLowerCase()).name;
     }
     if (!wanName) {
-      const guess = [...byName.values()].find(f => /^(ether1|wan|uplink|sfp1)$/i.test(f.name) && f.running)
-        || [...byName.values()].find(f => /wan|uplink/i.test(f.name));
+      // Jangan menebak ether1 sebagai uplink Voucher. Hanya nama yang
+      // secara eksplisit WAN/uplink/ISP yang boleh jadi petunjuk; selain
+      // itu Imam memilih Pakai Ini di Pengaturan -> MikroTik.
+      const guess = [...byName.values()].find(f => f.running &&
+        /(^|[^a-z0-9])(wan|uplink|isp)([^a-z0-9]|$)/i.test(`${f.name} ${f.comment || ''}`) &&
+        !interfaceRoles.roleFor(settings, router.id, f.name));
       if (guess) wanName = guess.name;
+    }
+    if (wanName && interfaceRoles.roleFor(settings, router.id, wanName) &&
+        interfaceRoles.roleFor(settings, router.id, wanName) !== 'uplink') {
+      wanName = null;
     }
     base.traffic.wanInterface = wanName;
     if (wanName) {
@@ -304,12 +337,16 @@ async function fetchRouter(router, now) {
       base.traffic.wan = rateBps(router.key, f.name, f.rx, f.tx, now);
     }
     const pppoeIfaces = [...byName.values()].filter(f => /^<?pppoe-/i.test(f.name) || f.type === 'pppoe-in');
-    base.traffic.pppoe = sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now)));
+    base.traffic.pppoe = clientDirection(sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now))));
     const hsIfaceNames = new Set((Array.isArray(hsServers) ? hsServers : [])
       .map(s => String(s.interface || '').trim().toLowerCase()).filter(Boolean));
-    const voucherIfaces = [...byName.values()].filter(f =>
+    let voucherIfaces = [...byName.values()].filter(f =>
       hsIfaceNames.has(f.name.toLowerCase()) && f.name.toLowerCase() !== String(wanName || '').toLowerCase());
-    base.traffic.voucher = sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now)));
+    const voucherBridges = voucherIfaces.filter(f => /bridge/i.test(f.type || f.name));
+    if (voucherBridges.length && voucherBridges.length < voucherIfaces.length) {
+      voucherIfaces = voucherBridges;
+    }
+    base.traffic.voucher = clientDirection(sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now))));
     return base;
   } catch (e) {
     base.error = String(e && e.message || e || 'tidak terjangkau');
@@ -797,7 +834,15 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   };
 
   // Traffic total + simpan sampel grafik.
-  const totalWan = sumRates(routers.map(r => r.traffic.wan));
+  const connectedRouters = routers.filter(r => r.connected);
+  const totalWan = sumRates(connectedRouters.map(r => r.traffic.wan));
+  if (connectedRouters.length !== routers.length || connectedRouters.some(r => !r.traffic.wanInterface)) {
+    totalWan.complete = false;
+    totalWan.partial = true;
+    totalWan.rateKnown = false;
+  }
+  totalWan.uplinkInterfaces = connectedRouters
+    .map(r => r.traffic.wanInterface ? `${r.name}: ${r.traffic.wanInterface}` : `${r.name}: belum dipilih`);
   const totalPppoe = sumRates(routers.map(r => r.traffic.pppoe));
   const totalVoucher = sumRates(routers.map(r => r.traffic.voucher));
   try {
@@ -836,7 +881,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     counts,
     routers: routers.map(({ pppoeSessions, hotspotSessions, pppSecrets, ...r }) => r),
     apVoucher,
-    trafficTotal: { wan: totalWan, pppoe: totalPppoe, voucher: totalVoucher },
+    trafficTotal: { wan: totalWan, combined: totalWan, pppoe: totalPppoe, voucher: totalVoucher, complete: Boolean(totalWan.complete), partial: Boolean(totalWan.partial) },
     trafficHistory,
     users,
     offlineLongest,

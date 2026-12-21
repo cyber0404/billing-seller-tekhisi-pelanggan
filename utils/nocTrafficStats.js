@@ -102,8 +102,8 @@ function createTrafficStatsStore(options = {}) {
       state.hourly[parts.hourKey] = {
         hourKey: parts.hourKey, date: parts.date, month: parts.month,
         hour: parts.hour, rxBytes: 0, txBytes: 0,
-        peakRxBps: 0, peakTxBps: 0, peakTotalBps: 0, peakAt: null,
-        samples: 0, gapSeconds: 0, resets: 0, firstAt: at, lastAt: at
+        peakRxBps: 0, peakTxBps: 0, peakTotalBps: 0, peakAt: null, peakConfirmed: false,
+        samples: 0, partialSamples: 0, gapSeconds: 0, resets: 0, firstAt: at, lastAt: at
       };
     }
     return state.hourly[parts.hourKey];
@@ -164,19 +164,25 @@ function createTrafficStatsStore(options = {}) {
     }
 
     bucket.samples += 1;
+    if (sample.complete === false) bucket.partialSamples = (bucket.partialSamples || 0) + 1;
     bucket.lastAt = at;
     const rxBps = finiteNonNegative(sample.rxBps);
     const txBps = finiteNonNegative(sample.txBps);
     const peakRxBps = finiteNonNegative(sample.peakRxBps) ?? rxBps;
     const peakTxBps = finiteNonNegative(sample.peakTxBps) ?? txBps;
-    if (sample.rateKnown && peakRxBps !== null && peakTxBps !== null) {
+    // Puncak lama sebelum konfirmasi anti-artefak tidak ditampilkan lagi:
+    // sampel pertama sesudah restart pernah menghasilkan 2.097 Mbps palsu.
+    // RX/TX puncak berasal dari sampel yang sama, bukan max terpisah.
+    if (sample.rateKnown && sample.peakConfirmed && peakRxBps !== null && peakTxBps !== null) {
       const peakAt = Number(sample.peakAt || at);
       const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
-      peakBucket.peakRxBps = Math.max(peakBucket.peakRxBps || 0, peakRxBps);
-      peakBucket.peakTxBps = Math.max(peakBucket.peakTxBps || 0, peakTxBps);
-      if (peakRxBps + peakTxBps > (peakBucket.peakTotalBps || 0)) {
+      if (!peakBucket.peakConfirmed ||
+          peakRxBps + peakTxBps > (peakBucket.peakTotalBps || 0)) {
+        peakBucket.peakRxBps = peakRxBps;
+        peakBucket.peakTxBps = peakTxBps;
         peakBucket.peakTotalBps = peakRxBps + peakTxBps;
         peakBucket.peakAt = peakAt;
+        peakBucket.peakConfirmed = true;
       }
     }
     state.lastRecordedAt = Math.max(state.lastRecordedAt || 0, at);
@@ -193,7 +199,7 @@ function createTrafficStatsStore(options = {}) {
     const todayRows = rows.filter((r) => r && r.date === parts.date);
     const monthRows = rows.filter((r) => r && r.month === parts.month);
     const sum = (list, key) => list.reduce((total, r) => total + (Number(r[key]) || 0), 0);
-    const peak = todayRows.reduce((best, row) => {
+    const peak = todayRows.filter(r => r && r.peakConfirmed).reduce((best, row) => {
       if (!best || Number(row.peakTotalBps || 0) > Number(best.peakTotalBps || 0)) return row;
       return best;
     }, null);
@@ -209,13 +215,16 @@ function createTrafficStatsStore(options = {}) {
       // bulan dan tidak ada celah/reset; selain itu UI wajib melabeli
       // "sejak pencatatan aktif".
       monthComplete: Boolean(startedAt && startedAt <= monthStartWib + MAX_GAP_MS &&
-        sum(monthRows, 'gapSeconds') === 0 && sum(monthRows, 'resets') === 0),
+        sum(monthRows, 'gapSeconds') === 0 && sum(monthRows, 'resets') === 0 &&
+        sum(monthRows, 'partialSamples') === 0),
       today: {
         date: parts.date,
         rxBytes: Math.round(sum(todayRows, 'rxBytes')),
         txBytes: Math.round(sum(todayRows, 'txBytes')),
         totalBytes: Math.round(sum(todayRows, 'rxBytes') + sum(todayRows, 'txBytes')),
         samples: sum(todayRows, 'samples'),
+        partialSamples: sum(todayRows, 'partialSamples'),
+        partial: sum(todayRows, 'partialSamples') > 0,
         gapSeconds: sum(todayRows, 'gapSeconds'),
         resets: sum(todayRows, 'resets')
       },
@@ -237,6 +246,8 @@ function createTrafficStatsStore(options = {}) {
         txBytes: Math.round(sum(monthRows, 'txBytes')),
         totalBytes: Math.round(sum(monthRows, 'rxBytes') + sum(monthRows, 'txBytes')),
         samples: sum(monthRows, 'samples'),
+        partialSamples: sum(monthRows, 'partialSamples'),
+        partial: sum(monthRows, 'partialSamples') > 0,
         gapSeconds: sum(monthRows, 'gapSeconds'),
         resets: sum(monthRows, 'resets')
       },

@@ -1,5 +1,5 @@
 'use strict';
-/* Fokus: Digiflazz belum dikonfigurasi (tombol disabled+alasan, total jujur)
+/* Fokus: Digiflazz admin dihapus, PPOB/data historis aman
    + privasi log/HTML/export (kode voucher, kolom PASSWORD, secret tersamar).
    Statis + fungsional ringan (stub winston, tanpa DB/server). */
 const fs = require('fs'), path = require('path'), assert = require('assert');
@@ -9,30 +9,15 @@ const read = r => fs.readFileSync(path.join(root, r), 'utf8');
 let n = 0; const ok = (name, c) => { assert(c, name); n++; console.log('ok -', name); };
 
 const admin = read('routes/adminPortal.js');
-const digi = read('views/admin/digiflazz.ejs');
-
-/* --- Digiflazz belum dikonfigurasi --- */
-ok('Cek Saldo disabled + alasan saat belum dikonfigurasi',
-  /Cek Saldo tidak tersedia: Digiflazz belum dikonfigurasi/.test(digi) &&
-  /disabled aria-disabled="true"[^>]*Cek Saldo|Cek Saldo[^<]*\(belum dikonfigurasi\)/.test(digi.replace(/\n/g, ' ')) &&
-  digi.includes("Cek Saldo<%= !digi?.configured ? ' (belum dikonfigurasi)' : '' %>"));
-ok('Sync disabled + alasan saat belum dikonfigurasi',
-  digi.includes('Sync tidak tersedia: Digiflazz belum dikonfigurasi') &&
-  digi.includes("Sync Produk<%= !digi?.configured ? ' (belum dikonfigurasi)' : '' %>"));
-ok('status menjelaskan kedua tombol nonaktif',
-  digi.includes('tombol Cek Saldo & Sync Produk nonaktif sampai Username & API Key'));
-ok('empty-state tidak menyuruh Sync saat belum dikonfigurasi',
-  digi.includes('Isi Username & API Key Digiflazz di Pengaturan dulu, lalu Sync Produk'));
-ok('POST cek-saldo & sync ditolak jelas bila belum dikonfigurasi (server-side)',
-  admin.includes("text: 'Cek Saldo tidak tersedia: Digiflazz belum dikonfigurasi") &&
-  admin.includes("text: 'Sync Produk tidak tersedia: Digiflazz belum dikonfigurasi"));
-ok('filter Nonaktif sama dengan hitungan stats (COALESCE<>1)',
-  admin.includes("where.push('COALESCE(status,0) <> 1')") &&
-  admin.includes('SUM(CASE WHEN COALESCE(status,0)<>1 THEN 1 ELSE 0 END) AS inactive'));
-ok('total sync jujur: diproses = aktif+nonaktif, diterima/dilewati terpisah',
-  admin.includes('received: list.length') && admin.includes('summary.skipped++') &&
-  admin.includes('Diterima: ${s.received} | Diproses: ${s.total}') &&
-  !admin.includes('skippedNoPrice'));
+/* --- Digiflazz admin dihapus, service PPOB/data historis dipertahankan --- */
+ok('halaman/menu/route Digiflazz admin hilang',
+  !fs.existsSync(path.join(root, 'views/admin/digiflazz.ejs')) &&
+  !read('services/sidebarMenuService.js').includes("key: 'digiflazz'") &&
+  admin.includes('Halaman Digiflazz sudah dihapus') &&
+  !admin.includes("res.render('admin/digiflazz'"));
+ok('webhook historis dan tabel data tidak dihapus',
+  read('app-customer.js').includes("/webhook/digiflazz") &&
+  read('config/database.js').includes('digiflazz_staff_transactions'));
 
 /* --- Kolom PASSWORD dihilangkan (teknisi/kasir/kolektor/agent/pelanggan) --- */
 for (const [view, colspan] of [['views/admin/technicians.ejs', '6'],
