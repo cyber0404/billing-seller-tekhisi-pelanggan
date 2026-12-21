@@ -1,14 +1,14 @@
 {
-  "version": "2026.12.21.071546",
-  "notes": "audit keseluruhan teknisi stok gps chat notif noc suara offline apk sederhana",
+  "version": "2026.12.21.095904",
+  "notes": "apk billing v145 kasir teknisi admin bruteforce noc tv v105 android 6",
   "appVersion": "2.0.0",
   "packageJson": {
-    "sha256": "7e13df7d701495849da6a29ae1f5fe6928e8134d7f30ddb5c1d5147eb6740854",
-    "size": 1339
+    "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
+    "size": 1429
   },
   "packageLock": {
-    "sha256": "708da26f42cc97fcc44768aacfff41264305bb5ce9b9c804c70b2e41e7de63bd",
-    "size": 246923
+    "sha256": "4e38aecd6be64861ba8d90c44956a485ecaf7b23fcc732f62e307d6025eed7c7",
+    "size": 246967
   },
   "packageCompatibility": {
     "dependencyNames": [
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "c49a17f560e8c956f81aff5c154f80c598957c915aee3aefe1f7ffa769c967bd",
-      "size": 564
+      "sha256": "a9855863da7d40f2977f4c187c4bf1c49819e52980304997f535549f35090f4b",
+      "size": 598
     },
     {
       "path": "public/css/admin.css",
@@ -269,8 +269,8 @@
     },
     {
       "path": "public/js/soundbox.js",
-      "sha256": "64686af0a81a23d6bcfff81836763332ab36be3c8c3d68300567c4b43254e1db",
-      "size": 13438
+      "sha256": "1d1037d130909c1d8f9080d0efe4f7b98d2fb50ab51ccd8c913059c7b1c38b33",
+      "size": 13659
     },
     {
       "path": "public/kebijakan-privasi.html",
@@ -281,6 +281,11 @@
       "path": "public/manifest.webmanifest",
       "sha256": "214ec2594819b34be70f5d816d0a9e8586d3b29014b33cfe466ff942081df68f",
       "size": 660
+    },
+    {
+      "path": "public/noc-app-version.json",
+      "sha256": "f33c76a66f41d1570f7f3442d0b9452f976709d835069c60c24747841212f574",
+      "size": 457
     },
     {
       "path": "public/privacy-policy.html",
@@ -314,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "791b176171fee4fe048f44071a42509c51f255b6c3523a671a2999f13c212132",
-      "size": 406812
+      "sha256": "5a72fcc556936cd662022e47ef563bf5711ac036e980d052d0581b30cdcf6202",
+      "size": 406858
     },
     {
       "path": "routes/agentPortal.js",
@@ -324,13 +329,13 @@
     },
     {
       "path": "routes/collectorPortal.js",
-      "sha256": "1a0c5e334106e4ec6ab4c3a72c7d5c32e6c5066bc0a431d40353be94194ed673",
-      "size": 22710
+      "sha256": "f262de2061f9540743d1806e84b9956c6b1710bca3c40cf0030ec972be7cb03d",
+      "size": 23054
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "caad7420bab1c183d49920eed4f599e28f899936df33b12799436d55602522e9",
-      "size": 379647
+      "sha256": "df910a62ad5970331480001d17e10f7473853c67cb8dcf9731b0e73abfb57348",
+      "size": 381487
     },
     {
       "path": "routes/customerPortal.js",
@@ -398,6 +403,11 @@
       "size": 2276
     },
     {
+      "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
+      "sha256": "c8cf1b028ac29ee0d7041e7bdb417967875190b1f96947ddba15e0f5e6aeb604",
+      "size": 6078
+    },
+    {
       "path": "scripts/test-apk-sederhana-langkah.js",
       "sha256": "91274e631aeff71383e32472f303681e36fb26ead5bfdfd095e07952b4458e1e",
       "size": 5727
@@ -424,8 +434,8 @@
     },
     {
       "path": "scripts/test-audit-lanjutan.js",
-      "sha256": "a05b5efc8f72c2443304127e72b2d3a137153452ca3f68ca33e38b2f0c1c7907",
-      "size": 13957
+      "sha256": "38c3369d0c627f7b1147adf3df0633b60ba06a6d56a2c82ed593e79625b8de45",
+      "size": 13945
     },
     {
       "path": "scripts/test-audit-olt-backup-secret.js",
@@ -684,8 +694,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "4deb11d559e9bb07d38b96f5cede18d1fdfae3ec48ba57d7e0e55d97cc21b0d9",
-      "size": 34752
+      "sha256": "04cd058f2a7ac0ef522b88c8c6c273b3f4e8bd1070410ed036b6ec6fb2e45ba5",
+      "size": 34331
     },
     {
       "path": "services/adminService.js",
@@ -764,8 +774,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "881197b54aad9919fbf4d0fa16540783fd3d30266267255ea57089388f97cb64",
-      "size": 60035
+      "sha256": "822ceab86b7b0835ad6c182f0f65a80b28ec4405b9b7fae0ec9dba12709fb92d",
+      "size": 60120
     },
     {
       "path": "services/inventoryService.js",
@@ -839,8 +849,8 @@
     },
     {
       "path": "services/securityWatchdogService.js",
-      "sha256": "c19dd7e77f824fe5a6ee2e3e577e31822ae3cc5acb3f94ca6a64a5f08ad6f8dc",
-      "size": 50163
+      "sha256": "77b6db69cbc7303301d08621b920eaa87b986a5a941e40de6a4ba40ba327c4c8",
+      "size": 52329
     },
     {
       "path": "services/selfHealingService.js",
@@ -854,8 +864,8 @@
     },
     {
       "path": "services/soundboxService.js",
-      "sha256": "f7b35affac993912c8d6a6e93665682100f2e301fef135eb32c5cf50fa38e4e8",
-      "size": 4836
+      "sha256": "3700385345f50666f40a508502568bda4949f4ccc380d471ff7172370c16f72d",
+      "size": 5020
     },
     {
       "path": "services/sysadminService.js",
