@@ -12,7 +12,7 @@ function walk(dir) {
     .flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : [dir + '/' + e.name]);
 }
 const adminViews = walk('views/admin').filter(f => f.endsWith('.ejs'));
-ok('53 view admin + partial', adminViews.length === 54);
+ok('56 view admin + partial', adminViews.length === 56);
 
 for (const rel of adminViews) {
   const s = read(rel);
