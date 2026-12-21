@@ -175,6 +175,15 @@ const VALIDATION_RULES = {
     type: 'boolean',
     description: 'Enable daily Telegram morning briefing'
   },
+  tech_daily_admin_report_enabled: {
+    type: 'boolean',
+    description: 'Enable automatic daily technician report to admin'
+  },
+  tech_daily_admin_report_time: {
+    type: 'string',
+    pattern: /^([01]\d|2[0-3]):[0-5]\d$/,
+    description: 'Daily technician report time (HH:MM)'
+  },
   security_auto_block_enabled: {
     type: 'boolean',
     description: 'Enable automatic firewall/hotspot blocking on brute force'
