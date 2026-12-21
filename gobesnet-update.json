@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.185903",
-  "notes": "speedometer PPPoE kiri Voucher kanan real-time counter WAN panel kanan Peak layout omzet fisik",
+  "version": "2026.12.21.190632",
+  "notes": "audit 185903 speedometer panel kanan total gabungan user layout",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -468,6 +468,11 @@
       "size": 3392
     },
     {
+      "path": "scripts/test-audit-185903-noc-dom.js",
+      "sha256": "0b627e5ab58429776e51cabc1a0497e88ea2d9c42cd28d22d1514d9ed2c65e00",
+      "size": 4300
+    },
+    {
       "path": "scripts/test-audit-dashboard-paket.js",
       "sha256": "91e1871ad0ed0f8f44d9617f8fd76d1eb327749771ee0277dbbcac1cf273f3d3",
       "size": 6698
@@ -874,8 +879,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "63b4769b5a57be8bbb5c63ee2a6e69f05a09009f97ba9321a4d1e272c93f6aee",
-      "size": 61666
+      "sha256": "420a913d3a0ccfecbf297c1878f33ce372398b985b0222b0aab62afcd649f1ca",
+      "size": 61708
     },
     {
       "path": "services/inventoryService.js",
@@ -904,8 +909,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "2ddf1720a75784327e813b06a735b4bbac7557b13dcd949bfa5f38de808771c5",
-      "size": 137767
+      "sha256": "2c72c31716e0826ec613ebeb4dc784b2136d626504dc48c8804cc71b71b84dab",
+      "size": 139678
     },
     {
       "path": "services/odpService.js",
@@ -1409,8 +1414,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "74a025326ed7ce6c22e295a1b48d4f41b9c2237e9f0bb68408366aa1226e330e",
-      "size": 228535
+      "sha256": "2aaf7f1dbec767059cd1186d8b752d97fd9b85a3ed491681502dc1b424f672f1",
+      "size": 228575
     },
     {
       "path": "views/admin/monitoring.ejs",
