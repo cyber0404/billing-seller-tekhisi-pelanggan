@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.111118",
-  "notes": "peta satu master odp pppoe ap voucher",
+  "version": "2026.12.21.112022",
+  "notes": "perbaiki peta ap blank master odp",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -169,13 +169,13 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "d97362cf175e4719f9b24f39436166ec25d4fbb81054b5d79cc85cbd1ea0a1bb",
-      "size": 46484
+      "sha256": "b8565db850178d3b8e6b732d824fce8c893c9ad1ca47c7cee42413e450b5c4a6",
+      "size": 46486
     },
     {
       "path": "locales/id.json",
-      "sha256": "f99dfe71f7bfe3de5a877f0e135820df042e25502e3f786b8f61eb2be403acfc",
-      "size": 47927
+      "sha256": "8e5f34eccf64886548cf0e39e675a863d3d25e001599e6b4698beea3b8faf373",
+      "size": 47929
     },
     {
       "path": "middleware/attendanceUpload.js",
@@ -404,8 +404,8 @@
     },
     {
       "path": "scripts/test-ap-voucher.js",
-      "sha256": "60aaf63da2dab8b5e4e49ea1e4042459c12438149b9b4c1028675ce0baa9f245",
-      "size": 15563
+      "sha256": "c00153273f5222952c2d752371f2bdcc306a09a8660aeea0f70910bf59e9e8c8",
+      "size": 16664
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
@@ -679,8 +679,8 @@
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
-      "sha256": "ec9edd6ccc9d64b3d3f4a9bff8a54463068eb4478577ae892b312786c1db0093",
-      "size": 13173
+      "sha256": "2a6fae50e4f31803d7a6321db3fd7176d583c0a9bce2d236a51a9415d6831df2",
+      "size": 13183
     },
     {
       "path": "scripts/test-ux-daftar-besar.js",
@@ -1154,8 +1154,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "3973c890714e8f95786df13c8d45380a43e5a858c835b598253a1ed788d49c86",
-      "size": 40100
+      "sha256": "bfde4d3776fde045f656bce5a3497abbe8b51be4f08a40fdac63a78bf058ea5e",
+      "size": 42813
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1249,13 +1249,13 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "b8d1db53a810c697be3b56d1189699294cca7b3ee2fe58d666e54287ad9a7eb5",
-      "size": 80527
+      "sha256": "355f0fd8ad469ac9cdf38e45b81bf1dffe9891412c89c090aeb4b4792014a5b5",
+      "size": 80925
     },
     {
       "path": "views/admin/map_mobile.ejs",
-      "sha256": "e9bc526b91a1827e5b32b8f9ce7c33c22bb8e10f566c0228d21dee6bca4a16d4",
-      "size": 20507
+      "sha256": "cc6fa252b06b747213033c3b18c5cbaaaa12614ae9d909b193060bc3e1917a21",
+      "size": 20545
     },
     {
       "path": "views/admin/mikrotik.ejs",
@@ -1564,8 +1564,8 @@
     },
     {
       "path": "views/tech/map.ejs",
-      "sha256": "9ee35b6839098f2a944358fb8813f179b72c8d0d6044bbdc3de34a26d8c3af99",
-      "size": 9633
+      "sha256": "d24bbfc14cb472704f781f8cf58686410629d145cb72c126c7a7d1fff1a7e229",
+      "size": 9667
     },
     {
       "path": "views/tech/monitoring.ejs",
