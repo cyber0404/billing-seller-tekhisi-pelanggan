@@ -72,71 +72,217 @@ function isDynamic(iface) {
   return Boolean(iface && iface.isDynamic) || type === 'pppoe-in' || /^<pppoe[- >]/i.test(name);
 }
 
-function recommendation(iface, detectedWanName) {
+function truthy(v) {
+  return v === true || v === 1 || /^(true|yes|1)$/i.test(String(v || '').trim());
+}
+function field(row, names) {
+  for (const n of names) if (row && row[n] !== undefined && row[n] !== null && row[n] !== '') return row[n];
+  return null;
+}
+function ipv4ToInt(ip) {
+  const parts = String(ip || '').trim().split('.');
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const v = Number(part);
+    if (v > 255) return null;
+    n = (n * 256) + v;
+  }
+  return n >>> 0;
+}
+function ipInCidr(ip, cidr) {
+  const [net, bitsRaw] = String(cidr || '').split('/');
+  const ipN = ipv4ToInt(ip); const netN = ipv4ToInt(net);
+  const bits = bitsRaw === undefined ? 32 : Number(bitsRaw);
+  if (ipN === null || netN === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  if (bits === 0) return true;
+  const mask = (0xffffffff << (32 - bits)) >>> 0;
+  return (ipN & mask) === (netN & mask);
+}
+
+/**
+ * Bukti uplink nyata MikroTik. Urutan: rute default aktif ->
+ * PPPoE client default-route -> DHCP client default-route -> NAT keluar.
+ * Nama interface dan besar traffic BUKAN bukti pasti.
+ */
+function detectUplinkEvidence(input = {}) {
+  const interfaces = Array.isArray(input.interfaces) ? input.interfaces : [];
+  const names = new Set(interfaces.map(i => String(i.name || '')).filter(Boolean));
+  const routesReadable = input.routes !== null && input.routes !== undefined;
+  const routes = Array.isArray(input.routes) ? input.routes : [];
+  const addresses = Array.isArray(input.ipAddresses) ? input.ipAddresses : [];
+
+  const ifaceFromText = (value) => {
+    const text = String(value || '').trim();
+    if (names.has(text)) return text;
+    const pct = text.match(/%([^%\s]+)/);
+    if (pct && names.has(pct[1])) return pct[1];
+    const via = text.match(/via\s+(\S+)/i);
+    if (via && names.has(via[1])) return via[1];
+    return null;
+  };
+  const ifaceForGatewayIp = (gateway) => {
+    const ip = String(gateway || '').trim().split('%')[0];
+    if (ipv4ToInt(ip) === null) return null;
+    // Alamat lokal router: gateway satu subnet dengan interface ini.
+    let best = null;
+    for (const row of addresses) {
+      const iface = String(field(row, ['interface', 'actual-interface']) || '');
+      const cidr = field(row, ['address']);
+      if (!names.has(iface) || !cidr || truthy(row.disabled)) continue;
+      if (ipInCidr(ip, cidr)) {
+        const bits = Number(String(cidr).split('/')[1] || 32);
+        if (!best || bits > best.bits) best = { name: iface, bits };
+      }
+    }
+    if (best) return best.name;
+    // Rute connected: dst jaringan gateway dengan immediate-gw interface.
+    for (const r of routes) {
+      if (truthy(r.disabled) || !truthy(r.active)) continue;
+      const dst = field(r, ['dst-address', 'dstAddress']);
+      if (!dst || dst === '0.0.0.0/0' || !ipInCidr(ip, dst)) continue;
+      const found = ifaceFromText(field(r, ['immediate-gw', 'immediateGw'])) ||
+        ifaceFromText(field(r, ['gateway-status', 'gatewayStatus'])) ||
+        ifaceFromText(r.gateway);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  if (routesReadable) {
+    const defaults = routes
+      .filter(r => String(field(r, ['dst-address', 'dstAddress']) || '').trim() === '0.0.0.0/0')
+      .filter(r => !truthy(r.disabled))
+      .sort((a, b) => (truthy(b.active) - truthy(a.active)) ||
+        ((Number(a.distance) || 0) - (Number(b.distance) || 0)));
+    const activeDefaults = defaults.filter(r => truthy(r.active));
+    // Route aktif ada tetapi interface tak terbaca: jangan lompat ke route mati.
+    for (const r of (activeDefaults.length ? activeDefaults : defaults)) {
+      const gateway = String(r.gateway || '').trim() || null;
+      const found = ifaceFromText(field(r, ['immediate-gw', 'immediateGw'])) ||
+        ifaceFromText(field(r, ['gateway-status', 'gatewayStatus'])) ||
+        ifaceFromText(gateway) || ifaceForGatewayIp(gateway);
+      if (found) {
+        return { name: found, source: 'default-route', gateway,
+          reason: `rute internet 0.0.0.0/0 keluar lewat ${found}`,
+          routeReadable: true, definite: true };
+      }
+    }
+  }
+
+  const pppoeClients = Array.isArray(input.pppoeClients) ? input.pppoeClients : [];
+  for (const c of pppoeClients) {
+    const name = String(c.name || '');
+    const addDefault = String(field(c, ['add-default-route', 'addDefaultRoute']) || '').toLowerCase();
+    if (names.has(name) && !truthy(c.disabled) && truthy(c.running) && addDefault !== 'no') {
+      return { name, source: 'pppoe-client', gateway: null,
+        reason: `PPPoE client ${name} aktif dan memasang rute internet`,
+        routeReadable: routesReadable, definite: true };
+    }
+  }
+  const dhcpClients = Array.isArray(input.dhcpClients) ? input.dhcpClients : [];
+  for (const c of dhcpClients) {
+    const name = String(c.interface || '');
+    const addDefault = String(field(c, ['add-default-route', 'addDefaultRoute']) || '').toLowerCase();
+    if (names.has(name) && !truthy(c.disabled) &&
+        String(c.status || '').toLowerCase() === 'bound' && addDefault !== 'no') {
+      return { name, source: 'dhcp-client', gateway: String(c.gateway || '') || null,
+        reason: `DHCP client di ${name} terikat dan memasang rute internet`,
+        routeReadable: routesReadable, definite: true };
+    }
+  }
+  const natRules = Array.isArray(input.natRules) ? input.natRules : [];
+  const natIfaces = [...new Set(natRules
+    .filter(r => !truthy(r.disabled) &&
+      String(r.chain || '').toLowerCase() === 'srcnat' &&
+      /^(masquerade|src-nat)$/i.test(String(r.action || '')))
+    .map(r => String(field(r, ['out-interface', 'outInterface']) || ''))
+    .filter(n => names.has(n)))];
+  if (natIfaces.length === 1) {
+    return { name: natIfaces[0], source: 'nat', gateway: null,
+      reason: `NAT keluar internet memakai ${natIfaces[0]}`,
+      routeReadable: routesReadable, definite: true };
+  }
+  return { name: null, source: null, gateway: null, reason: null,
+    routeReadable: routesReadable, definite: false };
+}
+
+function recommendation(iface, evidence) {
+  const ev = evidence && typeof evidence === 'object' ? evidence
+    : (evidence ? { name: evidence, definite: true, reason: 'dipakai rute internet MikroTik' } : null);
   if (!iface || isDynamic(iface) || iface.disabled) {
-    return { recommendedRole: null, recommendedUplink: false, score: -1, reason: null };
+    return { recommendedRole: null, recommendedUplink: false, candidateUplink: false, score: -1, reason: null };
   }
   const name = String(iface.name || '');
   const text = `${name} ${iface.comment || ''}`.toLowerCase();
-  const rate = Math.max(0, Number(iface.rxSpeedBps) || 0) + Math.max(0, Number(iface.txSpeedBps) || 0);
+  const rx = Math.max(0, Number(iface.rxSpeedBps) || 0);
+  const tx = Math.max(0, Number(iface.txSpeedBps) || 0);
+  const rate = rx + tx;
   const bytes = Math.max(0, Number(iface.bytesIn) || 0) + Math.max(0, Number(iface.bytesOut) || 0);
+  const special = /payment|pembayaran|hotspot|voucher|olt|pon|onu|ont|lokal|local|management|mgmt|bridge|distribusi|pelanggan|klien|client/.test(text) ||
+    /(^|[^a-z0-9])lan([^a-z0-9]|$)/.test(text);
 
-  // Ether8-Ke Payment dan fungsi khusus lain tidak diasumsikan uplink.
-  const special = /payment|pembayaran|hotspot|voucher|olt|pon|onu|ont|lokal|local|management|mgmt|bridge/.test(text) || /(^|[^a-z0-9])lan([^a-z0-9]|$)/.test(text);
+  // Skor kandidat hanya pembanding, bukan rekomendasi pasti.
   let score = 0;
   const reasons = [];
-  if (detectedWanName && name === detectedWanName) {
-    score += 100;
-    reasons.push('dipakai rute internet MikroTik');
-  }
   if (/(^|[^a-z0-9])(isp|wan|uplink|internet|gateway)([^a-z0-9]|$)/.test(text)) {
-    score += 45;
-    reasons.push('nama/komentar menunjukkan uplink');
+    score += 25; reasons.push('nama/komentar menunjukkan uplink');
   }
-  if (/^vlan\d+/i.test(name)) {
-    score += 18;
-    reasons.push('interface VLAN yang mungkin jalur uplink');
-  }
-  if (/^ether1(?:$|[^0-9])/i.test(name) || /^sfp/i.test(name)) score += 10;
-  if (iface.running) score += 15;
+  if (/^ether1(?:$|[^0-9])/i.test(name) || /^sfp/i.test(name)) score += 8;
+  // VLAN tidak diberi bonus: vlan200 bisa uplink, bisa juga distribusi.
+  if (iface.running) score += 10;
   if (iface.rateKnown && rate > 0) {
-    score += Math.min(35, Math.log10(rate + 1) * 5);
+    score += Math.min(20, Math.log10(rate + 1) * 3);
+    // Arah dari sisi MikroTik: uplink internet biasanya RX (download
+    // masuk router) jauh lebih besar dari TX. Distribusi ke klien
+    // kebalikannya: TX keluar router besar. Pola live vlan200/ether4
+    // RX kecil TX besar = mirip distribusi, bukan uplink.
+    if (rx >= tx * 2 && rx > 1e6) { score += 25; reasons.push('pola RX jauh lebih besar dari TX, mirip download internet'); }
+    else if (tx >= rx * 2 && tx > 1e6) { score -= 25; reasons.push('pola TX jauh lebih besar dari RX, mirip distribusi ke klien'); }
     reasons.push('traffic nyata terbaca');
-  } else if (bytes > 0) {
-    score += 5;
-  }
-  if (special && !(detectedWanName && name === detectedWanName)) score -= 80;
+  } else if (bytes > 0) score += 3;
+  if (iface.bridgePort) { score -= 30; reasons.push('anggota bridge, biasanya distribusi lokal'); }
+  if (special) score -= 60;
 
-  const recommendedUplink = score >= 45 && iface.running;
-  let recommendedRole = null;
-  if (recommendedUplink) recommendedRole = 'uplink';
+  const isEvidence = Boolean(ev && ev.definite && ev.name === name);
+  const candidateUplink = Boolean(iface.running && score >= 35 && !special);
+  let recommendedRole;
+  if (isEvidence) recommendedRole = 'uplink';
   else if (iface.running || bytes > 0 || iface.linkDowns > 0 || special) recommendedRole = 'used';
   else recommendedRole = 'unused';
   return {
     recommendedRole,
-    recommendedUplink,
+    recommendedUplink: isEvidence,
+    candidateUplink,
     score: Math.round(score),
-    reason: reasons.length ? reasons.join(', ') : null
+    reason: isEvidence ? ev.reason : (reasons.length ? reasons.join(', ') : null)
   };
 }
 
-function applyRoles(interfaces, settings, routerId, detectedWanName) {
+function applyRoles(interfaces, settings, routerId, evidence) {
   const list = Array.isArray(interfaces) ? interfaces : [];
-  const recs = list.map(iface => recommendation(iface, detectedWanName));
-  // Hanya kandidat skor tertinggi yang ditandai rekomendasi uplink,
-  // supaya tombol Pakai Ini tidak membingungkan.
-  let bestIdx = -1;
-  recs.forEach((rec, idx) => {
-    if (rec.recommendedUplink && (bestIdx < 0 || rec.score > recs[bestIdx].score)) bestIdx = idx;
-  });
+  const ev = evidence && typeof evidence === 'object' ? evidence
+    : (evidence ? { name: evidence, definite: true, reason: 'dipakai rute internet MikroTik' } : null);
+  const recs = list.map(iface => recommendation(iface, ev));
+  // Kandidat teratas hanya untuk ditampilkan sebagai kandidat belum
+  // pasti bila bukti rute/DHCP/PPPoE/NAT tidak terbaca.
+  let bestCandidateIdx = -1;
+  if (!(ev && ev.definite && ev.name)) {
+    recs.forEach((rec, idx) => {
+      if (rec.candidateUplink && (bestCandidateIdx < 0 || rec.score > recs[bestCandidateIdx].score)) {
+        bestCandidateIdx = idx;
+      }
+    });
+  }
 
   return list.map((iface, idx) => {
     const manualRole = isDynamic(iface) ? null : roleFor(settings, routerId, iface.name);
     const rec = recs[idx];
-    const recommendedUplink = idx === bestIdx;
-    const recommendedRole = recommendedUplink ? 'uplink'
-      : (rec.recommendedRole === 'uplink' ? 'used' : rec.recommendedRole);
-    const effectiveRole = manualRole || (iface.isWan ? 'uplink' : recommendedRole);
+    const recommendedUplink = rec.recommendedUplink;
+    const candidateUplink = idx === bestCandidateIdx;
+    const recommendedRole = rec.recommendedRole;
+    const effectiveRole = manualRole || recommendedRole;
     const rate = Math.max(0, Number(iface.rxSpeedBps) || 0) + Math.max(0, Number(iface.txSpeedBps) || 0);
     const activeUnused = manualRole === 'unused' && Boolean(iface.running) &&
       Boolean(iface.rateKnown) && rate >= 1000;
@@ -161,11 +307,14 @@ function applyRoles(interfaces, settings, routerId, detectedWanName) {
       roleLabel: ROLE_LABELS[effectiveRole] || null,
       recommendedRole,
       recommendedUplink,
-      recommendationReason: recommendedUplink ? rec.reason : null,
+      candidateUplink,
+      recommendationReason: (recommendedUplink || candidateUplink) ? rec.reason : null,
       recommendationScore: rec.score,
+      uplinkEvidence: recommendedUplink,
+      uplinkEvidenceSource: recommendedUplink && ev ? ev.source || null : null,
       activeUnused,
       needsMonitorPrompt: activeUnused,
-      isWan: manualRole ? manualRole === 'uplink' : Boolean(iface.isWan),
+      isWan: manualRole ? manualRole === 'uplink' : recommendedUplink,
       status,
       statusLabel,
       alarm
@@ -200,6 +349,7 @@ module.exports = {
   rolesFromSettings,
   roleFor,
   setRole,
+  detectUplinkEvidence,
   recommendation,
   applyRoles,
   chooseUplink

@@ -12,16 +12,69 @@ const eq = (a, b, msg) => { checks++; assert.strictEqual(a, b, `${msg}: ${a} !==
 const roles = require('../utils/mikrotikInterfaceRoles');
 const { createTrafficStatsStore, capacityStatus } = require('../utils/nocTrafficStats');
 
-// Rekomendasi: vlan200 traffic nyata menang; ether8 payment tidak diasumsikan.
-let ifaces = roles.applyRoles([
-  { name: 'ether1', type: 'ether', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 20e6, txSpeedBps: 5e6, bytesIn: 9e9, bytesOut: 2e9 },
-  { name: 'vlan200', type: 'vlan', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 180e6, txSpeedBps: 30e6, bytesIn: 8e10, bytesOut: 9e9 },
+// Pola live 2026-12-21: ether1 RX besar (uplink), vlan200/ether4
+// TX besar (distribusi). Tanpa bukti rute tidak ada rekomendasi pasti;
+// kandidat teratas ether1, vlan200 tidak boleh menang karena nama VLAN.
+const liveIfaces = [
+  { name: 'ether1', type: 'ether', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 58.08e6, txSpeedBps: 9.24e6, bytesIn: 9e9, bytesOut: 2e9 },
+  { name: 'vlan200', type: 'vlan', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 8.97e6, txSpeedBps: 57.27e6, bytesIn: 8e9, bytesOut: 9e9, vlanParent: 'ether4' },
+  { name: 'ether4', type: 'ether', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 9.27e6, txSpeedBps: 57.73e6, bytesIn: 8e9, bytesOut: 9e9 },
   { name: 'ether8-Ke Payment', type: 'ether', running: false, status: 'down', statusLabel: 'LINK DOWN', alarm: true, rateKnown: true, rxSpeedBps: 0, txSpeedBps: 0, bytesIn: 100, bytesOut: 100 },
   { name: 'bridge-hotspot', type: 'bridge', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 10e6, txSpeedBps: 90e6, bytesIn: 1e9, bytesOut: 9e9 }
-], {}, 2, null);
-eq(ifaces.find(i => i.recommendedUplink).name, 'vlan200', 'rekomendasi uplink dari traffic nyata');
-eq(ifaces.find(i => i.name.startsWith('ether8')).recommendedUplink, false, 'ether8 payment tidak diasumsikan');
-eq(roles.chooseUplink(ifaces, {}, 2, null), null, 'tanpa pilihan/deteksi uplink belum dikarang');
+];
+let ifaces = roles.applyRoles(liveIfaces, {}, 2, null);
+eq(ifaces.some(i => i.recommendedUplink), false, 'tanpa bukti rute tidak ada rekomendasi pasti');
+eq(ifaces.find(i => i.candidateUplink).name, 'ether1', 'kandidat pola RX besar ether1, bukan vlan200');
+eq(ifaces.find(i => i.name === 'vlan200').candidateUplink, false, 'vlan200 TX besar mirip distribusi');
+eq(ifaces.find(i => i.name.startsWith('ether8')).candidateUplink, false, 'ether8 payment tidak diasumsikan');
+eq(roles.chooseUplink(ifaces, {}, 2, null), null, 'tanpa pilihan/bukti uplink belum dikarang');
+
+// Bukti rute mengalahkan pola traffic: route ether1 -> rekomendasi ether1.
+let ev = roles.detectUplinkEvidence({
+  routes: [{ 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1', 'immediate-gw': '192.168.1.1%ether1', active: 'true', distance: '1' }],
+  interfaces: liveIfaces
+});
+eq(ev.name, 'ether1', 'rute default ether1 terbaca');
+eq(ev.source, 'default-route', 'sumber bukti rute default');
+ifaces = roles.applyRoles(liveIfaces, {}, 2, ev);
+eq(ifaces.find(i => i.recommendedUplink).name, 'ether1', 'rekomendasi dari rute ether1');
+eq(ifaces.some(i => i.candidateUplink), false, 'ada bukti rute, kandidat disembunyikan');
+eq(roles.chooseUplink(ifaces, {}, 2, ev.name), 'ether1', 'uplink terdeteksi rute dipakai');
+
+// Route vlan200 sungguhan tetap menang walau pola traffic mirip distribusi
+// (mis. topologi dibalik): bukti rute utama, traffic hanya pembanding.
+ev = roles.detectUplinkEvidence({
+  routes: [{ 'dst-address': '0.0.0.0/0', gateway: '10.0.0.1', 'gateway-status': '10.0.0.1 reachable via vlan200', active: 'true' }],
+  interfaces: liveIfaces
+});
+eq(ev.name, 'vlan200', 'rute default vlan200 RouterOS6 terbaca');
+ifaces = roles.applyRoles(liveIfaces, {}, 2, ev);
+eq(ifaces.find(i => i.recommendedUplink).name, 'vlan200', 'rute vlan200 mengalahkan pola traffic');
+
+// Gateway IP tanpa immediate-gw: resolusi subnet alamat lokal router.
+ev = roles.detectUplinkEvidence({
+  routes: [{ 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1', active: 'true' }],
+  interfaces: liveIfaces,
+  ipAddresses: [{ address: '192.168.1.2/24', interface: 'ether1' },
+    { address: '10.10.0.1/24', interface: 'vlan200' }]
+});
+eq(ev.name, 'ether1', 'gateway IP satu subnet ether1');
+
+// Route tidak terbaca: DHCP/PPPoE client/NAT jadi bukti berikutnya.
+ev = roles.detectUplinkEvidence({ routes: null, interfaces: liveIfaces,
+  dhcpClients: [{ interface: 'ether1', status: 'bound', 'add-default-route': 'yes', gateway: '192.168.1.1' }] });
+eq(ev.name, 'ether1', 'DHCP client ether1 bukti uplink');
+eq(ev.source, 'dhcp-client', 'sumber DHCP');
+ev = roles.detectUplinkEvidence({ routes: null,
+  interfaces: [...liveIfaces, { name: 'pppoe-out1', type: 'pppoe-out', running: true }],
+  pppoeClients: [{ name: 'pppoe-out1', interface: 'ether1', running: 'true', 'add-default-route': 'yes' }] });
+eq(ev.name, 'pppoe-out1', 'PPPoE client bukti uplink');
+ev = roles.detectUplinkEvidence({ routes: [], interfaces: liveIfaces,
+  natRules: [{ chain: 'srcnat', action: 'masquerade', 'out-interface': 'ether1' }] });
+eq(ev.name, 'ether1', 'NAT keluar ether1 bukti uplink');
+ev = roles.detectUplinkEvidence({ routes: null, interfaces: liveIfaces });
+eq(ev.name, null, 'route tidak terbaca tanpa bukti lain = belum pasti');
+eq(ev.routeReadable, false, 'route tidak terbaca ditandai jujur');
 
 // Pilihan manual permanen di settings, satu uplink per router.
 let settings = { mikrotik_interface_roles: roles.setRole({}, 2, 'vlan200', 'uplink') };
@@ -83,7 +136,11 @@ ok(read('views/admin/ap_voucher.ejs').includes("attribution: '© Google Satellit
 const settingsEjs = read('views/admin/settings.ejs');
 for (const text of ['Interface MikroTik PPPoE &amp; Voucher', 'Uplink Utama', 'Tidak Dipakai',
   'Pakai Ini — Uplink Utama', 'Ya, Monitor', 'Port ini sekarang aktif',
-  'tidak mengubah port MikroTik', '/admin/api/settings/mikrotik-interfaces']) {
+  'tidak mengubah port MikroTik', '/admin/api/settings/mikrotik-interfaces',
+  'Rekomendasi Uplink — terbukti rute', 'Kandidat — belum pasti',
+  'kabel internet masuk', 'RX masuk router', 'TX keluar router',
+  'Pilihan manual', 'Status aplikasi', 'belum dikunci manual',
+  'Uplink Utama pilihan Imam', 'Uplink terdeteksi dari rute']) {
   ok(settingsEjs.includes(text), `settings memuat ${text}`);
 }
 const admin = read('routes/adminPortal.js');
@@ -95,8 +152,10 @@ ok(admin.includes("warning: null") && admin.includes('critical: nocAcs.critical'
 // NOC service: manual uplink, prompt, peak guard, combined complete.
 const noc = read('services/nocService.js');
 for (const text of ['mikrotikInterfaceRoles', 'chooseUplink', 'needsMonitorPrompt',
-  'Pakai Ini', 'Ya, Monitor', 'Sampel pertama sesudah restart',
-  'peakConfirmed', 'getMikrotikInterfaceSetup', 'setMikrotikInterfaceRole']) {
+  'Ya, Monitor', 'Sampel pertama sesudah restart',
+  'peakConfirmed', 'getMikrotikInterfaceSetup', 'setMikrotikInterfaceRole',
+  'detectUplinkEvidence', 'dhcpClients', 'pppoeClients', 'natRules',
+  'bridgePorts', 'vlans', 'candidateUplink', 'jangan asal pencet kandidat']) {
   ok(noc.includes(text), `nocService memuat ${text}`);
 }
 ok(read('views/admin/mikrotik_display.ejs').includes('combined.rateKnown && combined.complete'),

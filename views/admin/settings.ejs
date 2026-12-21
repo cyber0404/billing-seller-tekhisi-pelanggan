@@ -759,8 +759,10 @@
             <div id="mikrotik-interface-status" class="hint" style="margin:12px 0;font-size:15px">Memuat interface MikroTik…</div>
             <div id="mikrotik-interface-list"></div>
             <div class="hint" style="margin-top:10px">
-              Cara memilih uplink Voucher: cari interface bertanda <b>Rekomendasi Uplink</b> (misalnya ether1 atau vlan200), lalu pencet <b>Pakai Ini</b> sekali.
-              Sesudah itu traffic gabungan PPPoE + Voucher terbaca. Kapasitas Mbps diisi pada kolom di atas sesuai kapasitas asli.
+              Rekomendasi Uplink hanya muncul bila rute internet MikroTik terbukti keluar lewat interface itu.
+              Bila hanya bertanda <b>Kandidat — belum pasti</b>, jangan asal pencet: pilih interface tempat <b>kabel internet masuk</b> ke MikroTik itu.
+              ↓ RX = traffic masuk ke MikroTik, ↑ TX = traffic keluar dari MikroTik. Di uplink internet biasanya RX besar; di jalur distribusi ke klien biasanya TX besar.
+              Kapasitas Mbps diisi pada kolom di atas sesuai kapasitas asli.
             </div>
           </div>
 
@@ -1487,10 +1489,15 @@ if (document.getElementById('ai_provider_select')) {
       return;
     }
     statusEl.innerHTML = routers.map(function (r) {
-      return '<b>' + esc(r.label) + ':</b> ' + (r.connected
-        ? (r.uplink ? 'Uplink Utama <b>' + esc(r.uplink) + '</b>' :
-            (r.recommendedUplink ? 'uplink belum dipilih, rekomendasi <b>' + esc(r.recommendedUplink) + '</b>' : 'uplink belum teridentifikasi'))
-        : 'belum terhubung');
+      if (!r.connected) return '<b>' + esc(r.label) + ':</b> belum terhubung';
+      var ev = r.uplinkEvidence || {};
+      var text;
+      if (r.uplink && r.uplinkManual) text = 'Uplink Utama pilihan Imam <b>' + esc(r.uplink) + '</b>';
+      else if (r.uplink) text = 'Uplink terdeteksi dari rute <b>' + esc(r.uplink) + '</b> (belum dikunci manual)';
+      else if (r.candidateUplink) text = 'uplink belum pasti, kandidat <b>' + esc(r.candidateUplink) + '</b> — pilih jalur kabel internet masuk';
+      else text = 'uplink belum teridentifikasi dari rute — pilih jalur kabel internet masuk';
+      if (ev.reason && r.uplink && !r.uplinkManual) text += ' <span class="hint">(' + esc(ev.reason) + ')</span>';
+      return '<b>' + esc(r.label) + ':</b> ' + text;
     }).join(' &nbsp;•&nbsp; ');
     listEl.innerHTML = routers.map(function (router) {
       var rows = (router.interfaces || []).map(function (iface) {
@@ -1501,16 +1508,27 @@ if (document.getElementById('ai_provider_select')) {
               '" data-interface="' + esc(iface.name) + '" data-role="used" style="min-height:56px;margin-top:8px;font-size:16px;font-weight:900">Ya, Monitor</button></div>'
           : '';
         var rec = iface.recommendedUplink
-          ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Uplink</span>' +
+          ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Uplink — terbukti rute</span>' +
             (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '</span>' : '')
-          : '';
+          : (iface.candidateUplink
+            ? '<span style="background:#713f12;color:#fef3c7;padding:4px 9px;border-radius:999px;font-weight:900">Kandidat — belum pasti</span>' +
+              (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '. Pilih hanya bila ini jalur kabel internet masuk.</span>' : '')
+            : '');
+        var konteks = (iface.vlanParent ? 'VLAN di atas ' + iface.vlanParent : '') +
+          (iface.bridgePort ? (iface.vlanParent ? ' • ' : '') + 'anggota bridge ' + iface.bridgePort : '');
+        var statusAplikasi = iface.manualRole ? iface.roleLabel
+          : (iface.recommendedUplink ? 'Uplink terdeteksi dari rute (belum dikunci manual)'
+            : (iface.candidateUplink ? 'Kandidat uplink — belum pasti' : 'Saran: ' + (iface.roleLabel || 'Dipakai')));
         return '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--card)">' +
           '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
             '<div><div style="font-size:18px;font-weight:900">' + esc(iface.name) + '</div>' +
-            '<div class="hint">' + esc(iface.type || '') + (iface.comment ? ' • ' + esc(iface.comment) : '') + '</div>' + rec + '</div>' +
+            '<div class="hint">' + esc(iface.type || '') + (iface.comment ? ' • ' + esc(iface.comment) : '') +
+              (konteks ? ' • ' + esc(konteks) : '') + '</div>' + rec + '</div>' +
             '<div style="text-align:right"><b>' + esc(iface.statusLabel || '-') + '</b><br>' +
-            '<span class="hint">↓ ' + fmtBps(iface.rxSpeedBps, iface.rateKnown) + ' • ↑ ' + fmtBps(iface.txSpeedBps, iface.rateKnown) + '</span><br>' +
-            '<span class="hint">Pilihan: ' + esc(iface.manualRole ? iface.roleLabel : 'belum dipilih') + '</span></div>' +
+            '<span class="hint">↓ RX masuk router ' + fmtBps(iface.rxSpeedBps, iface.rateKnown) +
+              ' • ↑ TX keluar router ' + fmtBps(iface.txSpeedBps, iface.rateKnown) + '</span><br>' +
+            '<span class="hint">Pilihan manual: ' + esc(iface.manualRole ? iface.roleLabel : 'belum dipilih') +
+              ' • Status aplikasi: ' + esc(statusAplikasi) + '</span></div>' +
           '</div>' + prompt +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
             roleButton(router, iface, 'uplink', 'Uplink Utama') +

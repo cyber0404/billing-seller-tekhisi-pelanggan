@@ -340,53 +340,12 @@ function classifyInterface(raw, opts = {}) {
  * Tanpa bukti -> null (jangan menebak interface pertama sebagai WAN).
  */
 function detectWanInterface(routesRaw, interfacesRaw) {
-  const ifaces = Array.isArray(interfacesRaw) ? interfacesRaw : [];
-  const names = new Set(ifaces.map(i => String(i.name || '')));
-  // routesRaw null = query route gagal: WAN jujur belum teridentifikasi,
-  // jangan menebak dari nama interface.
-  if (routesRaw === null || routesRaw === undefined) return null;
-  const routes = Array.isArray(routesRaw) ? routesRaw : [];
-
-  const ifaceFromRoute = (r) => {
-    const immediate = String(firstDefined(r, ['immediate-gw', 'immediateGw']) || '');
-    const pct = immediate.match(/%([^%\s]+)/);
-    if (pct && names.has(pct[1])) return pct[1];
-    const gwStatus = String(firstDefined(r, ['gateway-status', 'gatewayStatus']) || '');
-    const via = gwStatus.match(/via\s+(\S+)/i);
-    if (via && names.has(via[1])) return via[1];
-    const gw = String(r.gateway || '').trim();
-    if (gw && names.has(gw)) return gw;
-    const gwPct = gw.match(/%([^%\s]+)/);
-    if (gwPct && names.has(gwPct[1])) return gwPct[1];
-    return null;
-  };
-
-  const defaults = routes
-    .filter(r => String(r['dst-address'] || r.dstAddress || '').trim() === '0.0.0.0/0')
-    .filter(r => !toBool(r.disabled))
-    .sort((a, b) => {
-      const activeA = toBool(a.active) ? 0 : 1;
-      const activeB = toBool(b.active) ? 0 : 1;
-      if (activeA !== activeB) return activeA - activeB;
-      return toCount(a.distance) - toCount(b.distance);
-    });
-  // Route default tidak aktif hanya bukti bila tidak ada default aktif
-  // sama sekali; jangan melompat ke route mati saat route aktifnya ada
-  // tetapi interface-nya tidak terbaca (itu WAN belum teridentifikasi).
-  const activeDefaults = defaults.filter(r => toBool(r.active));
-  for (const r of (activeDefaults.length ? activeDefaults : defaults)) {
-    const found = ifaceFromRoute(r);
-    if (found) return found;
-  }
-
-  const keyword = /(^|[^a-z0-9])(isp|wan|uplink)([^a-z0-9]|$)/;
-  const candidates = ifaces.filter(i =>
-    !toBool(i.disabled) && !isPppoeSessionInterface(i) &&
-    keyword.test(`${String(i.name || '')} ${String(i.comment || '')}`.toLowerCase()));
-  const running = candidates.find(i => toBool(i.running));
-  if (running) return running.name;
-  if (candidates.length) return candidates[0].name;
-  return null;
+  // Hanya bukti rute default. Nama ISP/WAN dan traffic bukan bukti pasti;
+  // tanpa rute terbaca hasilnya null, bukan tebakan.
+  const ev = interfaceRoles.detectUplinkEvidence({
+    routes: routesRaw, interfaces: interfacesRaw
+  });
+  return ev.definite ? ev.name : null;
 }
 
 /** Hasil fetch yang jujur: kegagalan tidak ditelan menjadi []. */
@@ -1383,8 +1342,16 @@ const MENU_PROPLISTS = {
   pppSecrets: 'name,service,disabled,profile,comment',
   hotspotActive: 'user,address,mac-address,server,uptime',
   hotspotUsers: 'name,disabled,profile',
-  hotspotServers: 'name,interface,disabled'
+  hotspotServers: 'name,interface,disabled',
+  dhcpClients: 'interface,status,add-default-route,gateway,disabled',
+  pppoeClients: 'name,interface,running,disabled,add-default-route',
+  natRules: 'chain,action,out-interface,disabled',
+  ipAddresses: 'address,interface,actual-interface,disabled',
+  bridgePorts: 'interface,bridge,disabled',
+  vlans: 'name,interface,vlan-id,disabled,running'
 };
+const INTERFACE_EVIDENCE_NEEDS = ['interfaces', 'routes', 'dhcpClients',
+  'pppoeClients', 'natRules', 'ipAddresses', 'bridgePorts', 'vlans'];
 const MENU_PATHS = {
   resource: '/system/resource',
   health: '/system/health',
@@ -1394,7 +1361,13 @@ const MENU_PATHS = {
   pppSecrets: '/ppp/secret',
   hotspotActive: '/ip/hotspot/active',
   hotspotUsers: '/ip/hotspot/user',
-  hotspotServers: '/ip/hotspot'
+  hotspotServers: '/ip/hotspot',
+  dhcpClients: '/ip/dhcp-client',
+  pppoeClients: '/interface/pppoe-client',
+  natRules: '/ip/firewall/nat',
+  ipAddresses: '/ip/address',
+  bridgePorts: '/interface/bridge/port',
+  vlans: '/interface/vlan'
 };
 
 async function fetchMenu(conn, key) {
@@ -1438,15 +1411,30 @@ async function fetchRouterBundle(routerId, needs) {
 }
 
 function bundleInterfaces(bundle, now, settingsOverride) {
-  if (!bundle || !bundle.connected) return { formatted: [], wanName: null, detectedWanName: null };
+  if (!bundle || !bundle.connected) return { formatted: [], wanName: null, detectedWanName: null, evidence: null };
   const ifaceRes = bundle.results.interfaces;
   if (!ifaceRes || !ifaceRes.ok) {
     // Query interface gagal sesaat: jangan hapus sampel acuan rate.
-    return { formatted: [], wanName: null, detectedWanName: null };
+    return { formatted: [], wanName: null, detectedWanName: null, evidence: null };
   }
   const raw = ifaceRes.data;
-  const routeRes = bundle.results.routes;
-  const detectedWanName = detectWanInterface(routeRes && routeRes.ok ? routeRes.data : null, raw);
+  const okData = (key) => {
+    const r = bundle.results[key];
+    return r && r.ok ? r.data : null;
+  };
+  const evidence = interfaceRoles.detectUplinkEvidence({
+    routes: okData('routes'), interfaces: raw,
+    dhcpClients: okData('dhcpClients'), pppoeClients: okData('pppoeClients'),
+    natRules: okData('natRules'), ipAddresses: okData('ipAddresses')
+  });
+  const detectedWanName = evidence.definite ? evidence.name : null;
+  // Bridge/VLAN hanya konteks kandidat: anggota bridge biasanya
+  // distribusi; VLAN dicatat induknya, tidak diasumsikan uplink.
+  const bridgePorts = new Map((okData('bridgePorts') || [])
+    .filter(r => !toBool(r.disabled))
+    .map(r => [String(r.interface || ''), String(r.bridge || '')]));
+  const vlanParents = new Map((okData('vlans') || [])
+    .map(r => [String(r.name || ''), String(r.interface || '')]));
   const key = String(bundle.routerId);
   let prev = previousTrafficSamples.get(key);
   if (!prev) {
@@ -1457,8 +1445,11 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   if (!settings) {
     try { settings = getSettings() || {}; } catch (_) { settings = {}; }
   }
-  const formattedRaw = formatInterfaces(raw, prev, now, detectedWanName);
-  const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, detectedWanName);
+  const formattedRaw = formatInterfaces(raw, prev, now, detectedWanName)
+    .map(i => ({ ...i,
+      bridgePort: bridgePorts.has(i.name) ? bridgePorts.get(i.name) : null,
+      vlanParent: vlanParents.get(i.name) || null }));
+  const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
   const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
   for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
   formatted.sort((a, b) => {
@@ -1466,7 +1457,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
     if (Boolean(a.isDynamic) !== Boolean(b.isDynamic)) return a.isDynamic ? 1 : -1;
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
-  return { formatted, wanName, detectedWanName };
+  return { formatted, wanName, detectedWanName, evidence };
 }
 
 /**
@@ -1713,9 +1704,9 @@ async function fetchNocData(effectiveRouterId) {
     if (!needsByRouter.has(k)) needsByRouter.set(k, { id, needs: new Set() });
     for (const key of keys) needsByRouter.get(k).needs.add(key);
   };
-  addNeeds(effectiveRouterId, ['resource', 'health', 'interfaces', 'routes']);
-  addNeeds(pppoeId, ['resource', 'health', 'interfaces', 'routes', 'pppActive', 'pppSecrets']);
-  addNeeds(voucherId, ['resource', 'health', 'interfaces', 'routes', 'hotspotActive', 'hotspotUsers', 'hotspotServers']);
+  addNeeds(effectiveRouterId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
+  addNeeds(pppoeId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS, 'pppActive', 'pppSecrets']);
+  addNeeds(voucherId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS, 'hotspotActive', 'hotspotUsers', 'hotspotServers']);
 
   const bundles = new Map();
   await Promise.all([...needsByRouter.values()].map(async ({ id, needs }) => {
@@ -1882,10 +1873,10 @@ async function fetchNocData(effectiveRouterId) {
     } : null
   ]);
   if (roles.voucher && voucherBundle && voucherBundle.connected && !voucherWanIface) {
-    const candidate = voucherIfaces.formatted.find(i => i.recommendedUplink);
+    const candidate = voucherIfaces.formatted.find(i => i.candidateUplink);
     warnings.push(candidate
-      ? `Uplink MikroTik Voucher belum dipilih. Rekomendasi ${candidate.name}: buka Pengaturan → MikroTik lalu pencet Pakai Ini`
-      : 'Interface uplink MikroTik Voucher belum teridentifikasi. Buka Pengaturan → MikroTik untuk memilih Uplink Utama');
+      ? `Uplink MikroTik Voucher belum pasti. Kandidat ${candidate.name} hanya dari pola traffic/nama: buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk, jangan asal pencet kandidat`
+      : 'Interface uplink MikroTik Voucher belum teridentifikasi dari rute. Buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk sebagai Uplink Utama');
   }
   for (const [label, ifaces] of [['PPPoE', pppoeIfaces], ['Voucher', voucherIfaces]]) {
     for (const iface of ifaces.formatted || []) {
@@ -1998,13 +1989,17 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: {
         routerId: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
         uplink: pppoeIfaces.wanName, detectedUplink: pppoeIfaces.detectedWanName || null,
+        uplinkEvidence: pppoeIfaces.evidence || null,
         recommendedUplink: (pppoeIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+        candidateUplink: (pppoeIfaces.formatted.find(i => i.candidateUplink) || {}).name || null,
         activeUnused: pppoeIfaces.formatted.filter(i => i.needsMonitorPrompt).map(i => i.name)
       },
       voucher: {
         routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null,
         uplink: voucherIfaces.wanName, detectedUplink: voucherIfaces.detectedWanName || null,
+        uplinkEvidence: voucherIfaces.evidence || null,
         recommendedUplink: (voucherIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+        candidateUplink: (voucherIfaces.formatted.find(i => i.candidateUplink) || {}).name || null,
         activeUnused: voucherIfaces.formatted.filter(i => i.needsMonitorPrompt).map(i => i.name)
       }
     },
@@ -2062,7 +2057,7 @@ async function sampleCombinedTrafficOnly() {
   for (const { role, entry } of entries) {
     if (seen.has(String(entry.id))) continue;
     seen.add(String(entry.id));
-    const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
+    const bundle = await fetchRouterBundle(entry.id, INTERFACE_EVIDENCE_NEEDS);
     const ifaces = bundleInterfaces(bundle, now, settings);
     const wan = ifaces.wanName
       ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
@@ -2137,6 +2132,7 @@ function publicInterfaces(list) {
       effectiveRole: dynamic ? null : ((i && i.effectiveRole) || null),
       roleLabel: dynamic ? null : ((i && i.roleLabel) || null),
       recommendedUplink: Boolean(i && i.recommendedUplink),
+      candidateUplink: Boolean(i && i.candidateUplink),
       needsMonitorPrompt: Boolean(i && i.needsMonitorPrompt)
     };
   });
@@ -2318,7 +2314,7 @@ async function getMikrotikInterfaceSetup() {
   for (const item of wanted) {
     if (seen.has(String(item.entry.id))) continue;
     seen.add(String(item.entry.id));
-    const bundle = await fetchRouterBundle(item.entry.id, ['interfaces', 'routes']);
+    const bundle = await fetchRouterBundle(item.entry.id, INTERFACE_EVIDENCE_NEEDS);
     const ifaces = bundleInterfaces(bundle, Date.now(), settings);
     out.push({
       role: item.role,
@@ -2328,8 +2324,11 @@ async function getMikrotikInterfaceSetup() {
       connected: Boolean(bundle && bundle.connected),
       error: bundle && bundle.connected ? null : 'MikroTik belum terhubung',
       uplink: ifaces.wanName,
+      uplinkManual: Boolean(ifaces.formatted.find(i => i.manualRole === 'uplink')),
       detectedUplink: ifaces.detectedWanName || null,
+      uplinkEvidence: ifaces.evidence || null,
       recommendedUplink: (ifaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
+      candidateUplink: (ifaces.formatted.find(i => i.candidateUplink) || {}).name || null,
       interfaces: ifaces.formatted.filter(i => !i.isDynamic).map(i => ({
         name: i.name, type: i.type, comment: i.comment || '',
         running: i.running, disabled: i.disabled,
@@ -2338,7 +2337,9 @@ async function getMikrotikInterfaceSetup() {
         bytesIn: i.bytesIn, bytesOut: i.bytesOut,
         manualRole: i.manualRole, effectiveRole: i.effectiveRole, roleLabel: i.roleLabel,
         recommendedRole: i.recommendedRole, recommendedUplink: i.recommendedUplink,
+        candidateUplink: i.candidateUplink,
         recommendationReason: i.recommendationReason,
+        bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null,
         needsMonitorPrompt: i.needsMonitorPrompt
       }))
     });
