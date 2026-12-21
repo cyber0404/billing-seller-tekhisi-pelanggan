@@ -4,6 +4,7 @@
  */
 const db = require('../config/database');
 const { logger } = require('../config/logger');
+const techHoldings = require('./techStockHoldingService');
 
 // ─── DEFAULT CATEGORIES SEEDER ───────────────────────────────────────────
 function seedDefaultCategories() {
@@ -88,10 +89,12 @@ function getItemBrokenStock(itemId) {
 // ─── ITEMS ───────────────────────────────────────────────────────────────
 function getAllItems(search = '', categoryId = null) {
   seedDefaultCategories();
+  techHoldings.ensureTechStockHoldingSchema(db);
   let query = `
     SELECT i.*, c.name as category_name, 
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'), 0) as stock_available,
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'assigned'), 0) as stock_assigned,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician'), 0) as stock_with_technician,
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'broken'), 0) as stock_broken
     FROM inventory_items i
     LEFT JOIN inventory_categories c ON i.category_id = c.id
@@ -116,6 +119,7 @@ function getItemById(id) {
     SELECT i.*, c.name as category_name,
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'), 0) as stock_available,
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'assigned'), 0) as stock_assigned,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician'), 0) as stock_with_technician,
            COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'broken'), 0) as stock_broken
     FROM inventory_items i
     LEFT JOIN inventory_categories c ON i.category_id = c.id
@@ -127,12 +131,17 @@ function getItemDetail(id) {
   const item = getItemById(id);
   if (!item) return null;
 
+  techHoldings.ensureTechStockHoldingSchema(db);
   const stockList = db.prepare(`
-    SELECT s.*, cust.name as customer_name, cust.pppoe_username as pppoe_user
+    SELECT s.*, cust.name as customer_name, cust.pppoe_username as pppoe_user,
+           tech.name as holder_name
     FROM inventory_stock s
     LEFT JOIN customers cust ON s.assigned_to_customer_id = cust.id
+    LEFT JOIN technicians tech ON tech.id = s.holder_technician_id
     WHERE s.item_id = ?
-    ORDER BY CASE WHEN s.status = 'available' THEN 1 WHEN s.status = 'assigned' THEN 2 ELSE 3 END, s.created_at DESC
+    ORDER BY CASE WHEN s.status = 'available' THEN 1
+                  WHEN s.status = 'with_technician' THEN 2
+                  WHEN s.status = 'assigned' THEN 3 ELSE 4 END, s.created_at DESC
   `).all(id);
 
   const logs = db.prepare(`
@@ -306,8 +315,9 @@ function issueStock(data, actor = 'Admin') {
       const targetCustomer = customer_id ? Number(customer_id) : null;
 
       db.prepare(`
-        UPDATE inventory_stock 
-        SET status = ?, assigned_to_customer_id = ?, updated_at = (NOW_LOCAL())
+        UPDATE inventory_stock
+        SET status = ?, assigned_to_customer_id = ?, holder_technician_id = NULL,
+            updated_at = (NOW_LOCAL())
         WHERE id = ?
       `).run(targetStatus, targetCustomer, stockIdTarget);
 
@@ -321,11 +331,16 @@ function issueStock(data, actor = 'Admin') {
 
       // Ambil batch stok yang available terurut dari yang paling lama masuk (FIFO)
       const batches = db.prepare(`
-        SELECT id, quantity 
-        FROM inventory_stock 
+        SELECT id, quantity
+        FROM inventory_stock
         WHERE item_id = ? AND status = 'available'
+          AND (serial_number IS NULL OR TRIM(serial_number) = '')
         ORDER BY created_at ASC, id ASC
       `).all(item_id);
+      const fifoQty = batches.reduce((sum, b) => sum + Number(b.quantity || 0), 0);
+      if (fifoQty < qtyToDeduct) {
+        throw new Error(`Stok ${item.name} tanpa serial di gudang hanya ${fifoQty} ${item.unit}; unit berserial wajib dipilih serial number-nya.`);
+      }
 
       let needed = qtyToDeduct;
       for (const b of batches) {
@@ -408,8 +423,9 @@ function adjustStock(data, actor = 'Admin') {
       // Stok fisik lebih sedikit dari sistem -> Kurangi selisih dari stok yang ada
       let neededToReduce = Math.abs(diff);
       const batches = db.prepare(`
-        SELECT id, quantity FROM inventory_stock 
+        SELECT id, quantity FROM inventory_stock
         WHERE item_id = ? AND status = 'available'
+          AND (serial_number IS NULL OR TRIM(serial_number) = '')
         ORDER BY created_at ASC, id ASC
       `).all(item_id);
 
@@ -468,8 +484,9 @@ function returnStock(data, actor = 'Admin') {
       if (existing) {
         // Kembalikan unit yang sudah ada ke gudang
         db.prepare(`
-          UPDATE inventory_stock 
-          SET status = 'available', condition = ?, assigned_to_customer_id = NULL, location = 'Gudang Utama', updated_at = (NOW_LOCAL()), note = ?
+          UPDATE inventory_stock
+          SET status = 'available', condition = ?, assigned_to_customer_id = NULL,
+              holder_technician_id = NULL, location = 'Gudang Utama', updated_at = (NOW_LOCAL()), note = ?
           WHERE id = ?
         `).run(cond, note || 'Pengembalian / Copotan', existing.id);
         stockId = existing.id;
@@ -575,6 +592,7 @@ function getInventoryStats() {
     SELECT 
       COALESCE(SUM(CASE WHEN status = 'available' THEN quantity ELSE 0 END), 0) as available,
       COALESCE(SUM(CASE WHEN status = 'assigned' THEN quantity ELSE 0 END), 0) as assigned,
+      COALESCE(SUM(CASE WHEN status = 'with_technician' THEN quantity ELSE 0 END), 0) as with_technician,
       COALESCE(SUM(CASE WHEN status = 'broken' THEN quantity ELSE 0 END), 0) as broken
     FROM inventory_stock
   `).get();
@@ -594,6 +612,7 @@ function getInventoryStats() {
     total_categories: totalCategories,
     total_stock_available: Number(stockSummary?.available || 0),
     total_stock_assigned: Number(stockSummary?.assigned || 0),
+    total_stock_with_technician: Number(stockSummary?.with_technician || 0),
     total_stock_broken: Number(stockSummary?.broken || 0),
     low_stock_count: lowStockCount
   };
