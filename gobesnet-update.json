@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.045906",
-  "notes": "Fix tes WA jam tenang dan PERMANENT_FILES test-audit-204859",
+  "version": "2026.12.22.051709",
+  "notes": "Web NOC speedometer satu counter ACS ONT layout Peak",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -469,8 +469,8 @@
     },
     {
       "path": "scripts/test-audit-185903-noc-dom.js",
-      "sha256": "14547cce38337113db77013e8199d4337a016d33d4e4177ed1cf04f28f4306a4",
-      "size": 7333
+      "sha256": "bd3b1751caa7b624bb9fcc4b4c4615dd17b5ca1d89a36c9fbdbe3ad199006b99",
+      "size": 7385
     },
     {
       "path": "scripts/test-audit-204048.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "scripts/test-audit-fokus-c.js",
-      "sha256": "c4cdd89c0c2eef7d0d890a49dcd1f8b36c55014dc534518573936798654f4674",
-      "size": 11162
+      "sha256": "400a28420b3ba1de876cddcf6684401c5277388f84a62c32129c0bf8a81ae22e",
+      "size": 11178
     },
     {
       "path": "scripts/test-audit-lanjutan.js",
@@ -628,6 +628,11 @@
       "size": 6182
     },
     {
+      "path": "scripts/test-noc-acs-ont-layout.js",
+      "sha256": "563a6304ab79535f4f42c0d6963db5dfc0eb23ccf1fbc1361aa155136f945cdf",
+      "size": 8912
+    },
+    {
       "path": "scripts/test-noc-ai-chat.js",
       "sha256": "15a3c6dafe6cecd4d6dd01f26db81d638d29e126381ee906ed8c18f4f490b42e",
       "size": 37486
@@ -641,6 +646,11 @@
       "path": "scripts/test-noc-ont-offline.js",
       "sha256": "770958465508953106fbc7b8ac63bebf75c1e5581167ae91d673766fd0e2db78",
       "size": 9200
+    },
+    {
+      "path": "scripts/test-noc-speedometer-satu-counter.js",
+      "sha256": "76bc586aafc49d079e350de4b8011f49e13df157499d647cc79654160b9effe6",
+      "size": 11384
     },
     {
       "path": "scripts/test-noc-top-panels.js",
@@ -899,8 +909,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "009f4cd951c999327f415bb629fdf07faa983b1ae11087e20502b03ce5a45a31",
-      "size": 61888
+      "sha256": "020d64c37197c1595c0d9cf3c40f60ea42fa0e7b6f96a867d8b6dc45eb70d1f8",
+      "size": 61978
     },
     {
       "path": "services/inventoryService.js",
@@ -929,8 +939,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "6ecc071272aad4a891ee059afbc9ebd259925cb5106b46fbf7701bc58f5911c3",
-      "size": 148944
+      "sha256": "bfb90cf9db21f823e501b5f936eb1b6376a3e8d87a64714c54ab6cdfcf71bc20",
+      "size": 157687
     },
     {
       "path": "services/odpService.js",
@@ -1229,8 +1239,8 @@
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "a451d28107cd06a46379233e5e9ff59e944838984fcd3865e7acbc6cad7e5749",
-      "size": 13115
+      "sha256": "9d598235d32336039ffe9c5792694c35c3ead0f69e057d1eda8012429dcb7ae1",
+      "size": 13562
     },
     {
       "path": "utils/nocUserPresence.js",
@@ -1439,8 +1449,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "c42c9db81b1d167c85e124b8b5fd899baddd4bdf47dcea93aa6e19ad91e73cef",
-      "size": 233411
+      "sha256": "0ffe121bcfcf26d0857e4d73fcc407d83fd230cdfbfe8336b40ca0ce39b44a88",
+      "size": 242691
     },
     {
       "path": "views/admin/monitoring.ejs",
