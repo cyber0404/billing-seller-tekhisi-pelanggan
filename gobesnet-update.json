@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.174145",
-  "notes": "Audit NOC voucher online Mikhmon ACS overlay backup",
+  "version": "2026.12.21.175901",
+  "notes": "Audit 174145 isolir per pelanggan broadcast 28 Mikhmon hotspot ACS overlay backup interface",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -448,6 +448,11 @@
       "size": 8134
     },
     {
+      "path": "scripts/test-audit-174145-isolir.js",
+      "sha256": "9e55afa9976ad983e8068f4722cce2017e852517d6201edb4b7179e9b1607799",
+      "size": 6466
+    },
+    {
       "path": "scripts/test-audit-dashboard-paket.js",
       "sha256": "91e1871ad0ed0f8f44d9617f8fd76d1eb327749771ee0277dbbcac1cf273f3d3",
       "size": 6698
@@ -479,8 +484,8 @@
     },
     {
       "path": "scripts/test-audit-round3.js",
-      "sha256": "5f23759cd42fe907bbe72e6becaf2d3bb33a9d78d5db8add43464fc9d43d8566",
-      "size": 2058
+      "sha256": "045e3eef5a693c4b4865a1bb0a0dc51bfcf7c563eae78a7b8d7234c0ab9bf7c9",
+      "size": 2121
     },
     {
       "path": "scripts/test-audit-secret-livechat-voucher.js",
@@ -744,8 +749,8 @@
     },
     {
       "path": "scripts/test-voucher-audit-source.js",
-      "sha256": "068e5ec8124906fb8a311548e9058ca47d7d240aaf228cd157b5ad5fc0910e80",
-      "size": 16163
+      "sha256": "604492b81573028e4affba24a0430dbc5bbfc87ff5d890b6b44528a23fb0b317",
+      "size": 16216
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -804,8 +809,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "4523a457a45179dddb0616fd0aba38a1dce822d323c1f6be106bf5974e457f70",
-      "size": 29967
+      "sha256": "6a070985d0044227c8c3f3a0fcbe50c6ff1931a75a1da198f59cb40ee2d251b4",
+      "size": 30596
     },
     {
       "path": "services/billingService.js",
@@ -814,8 +819,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "c1366e7c017351684bea63978a5a5891b02d3d023b9909b1bc6afa895323fc39",
-      "size": 37120
+      "sha256": "4f47d001ce8c6bd2d7fbbbb8edb2a1c1ae3a548f9961b22ddf90088f61b64319",
+      "size": 38681
     },
     {
       "path": "services/customerDeviceService.js",
@@ -849,8 +854,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "c0266f3d513aca3da1e2bd8162d324e248910ebde08d85afcefecb439a8358a4",
-      "size": 61427
+      "sha256": "d81213dafb2a2e68d250b265881f57e4c8060a2b73b8f7bd2c1e46c6f5d2faf5",
+      "size": 61497
     },
     {
       "path": "services/inventoryService.js",
@@ -864,8 +869,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "854f2ea2ada87b7b985e45f927ff80d9f93d0a27b7e68a1de8e2521cb2ddc9fa",
-      "size": 83641
+      "sha256": "c1f5e49842b9363d37c09d65dfa76498e9c59af144d2e5e0974dab17b496532d",
+      "size": 85601
     },
     {
       "path": "services/monitoringService.js",
@@ -879,8 +884,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "bd705ffb85c51321eef816fb3c1b721856b690ccd7bd27cf8569bc61c4b78b24",
-      "size": 120250
+      "sha256": "38e72770ee3e36a614ddda772a3d41b638aefbcdaf887ee7e51ef71fd24e55e8",
+      "size": 121141
     },
     {
       "path": "services/odpService.js",
@@ -1133,6 +1138,11 @@
       "size": 2733
     },
     {
+      "path": "utils/isolirSchedule.js",
+      "sha256": "b2232ee1dae5cdf4b29089e7483c8d8de885a57dbec4b4d0dd71dd995b232a2c",
+      "size": 4337
+    },
+    {
       "path": "utils/mikhmonParser.js",
       "sha256": "9c25e12332bed4bc72d81b8da8b6d08b48c8bfaf59c2598238407cfc0003c4a4",
       "size": 7898
@@ -1284,8 +1294,8 @@
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "64d3de821bdf992a6430e3a2f0d89f2ed28b7a50f7fba8f978e50dc48e9116d0",
-      "size": 16070
+      "sha256": "5a43a167a9a8e2d03247d85abde697c460a5b9e1810f6c21edbee0c4d049be02",
+      "size": 16591
     },
     {
       "path": "views/admin/billing.ejs",
@@ -1369,13 +1379,13 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "b02d1b81fb0b1cdc91c3a2eb1760c58eee51c3462616964582e8d3f6784c3340",
-      "size": 82104
+      "sha256": "64591c01bb6062e1b0f7bcfe8a15d351ba5851c69ce742802797ba4b56ce2aa6",
+      "size": 82375
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "89fd9d7ad5f989d7a912af60b39eab6d9b07c90638aa1ad205bd13ea44033181",
-      "size": 199974
+      "sha256": "eea5141305dd2a45e3551a74b28f3299d1d23ba575ad499fee7a782286c767ad",
+      "size": 201296
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1459,8 +1469,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "acb8f21c68f5aa561b008ee053be101b87e5ede92c851b3cfcd52cf520bb4756",
-      "size": 108518
+      "sha256": "b6a047cd73a0f44e52311f23b299739cd515283eeacf9bf16691520bd7126581",
+      "size": 109992
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
