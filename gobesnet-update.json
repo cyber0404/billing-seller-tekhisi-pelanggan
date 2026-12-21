@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.062143",
-  "notes": "Fix audit 055138 Kas RADIUS OLT NOC peta voucher backup monitoring Voice",
+  "version": "2026.12.22.064118",
+  "notes": "Fix voucher 30-Hari nonaktif omzet laporan seller Mikhmon batch label WA print template NOC ONT teks Seller",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -174,8 +174,8 @@
     },
     {
       "path": "locales/id.json",
-      "sha256": "f3d400e77d633f28e28792db3dbd7f3f4c9c2504520b51d128a3c4b2765ce94a",
-      "size": 48321
+      "sha256": "b352578d5563b7bcb8647f731ec7145fe849f9f5e8544d09861d2334f983178a",
+      "size": 49672
     },
     {
       "path": "middleware/attendanceUpload.js",
@@ -319,13 +319,13 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e9f0c13fc33122789141061792d471169ba33dc6bc72038668ad2047f3339254",
-      "size": 439327
+      "sha256": "e01c034b44c63ef085d5a2e7de124101d2e5e220d93b5259f61868fbdca3bc1f",
+      "size": 445228
     },
     {
       "path": "routes/agentPortal.js",
-      "sha256": "e23d73644319a4a1acde58bcbbf9836fcd98f977807ab69a178400106f5d175e",
-      "size": 23856
+      "sha256": "63e8af65ddc54204cd655adf6e3c2adcba693736f249eecc32fdc82b2ea32dc4",
+      "size": 24038
     },
     {
       "path": "routes/collectorPortal.js",
@@ -639,8 +639,8 @@
     },
     {
       "path": "scripts/test-noc-acs-ont-layout.js",
-      "sha256": "563a6304ab79535f4f42c0d6963db5dfc0eb23ccf1fbc1361aa155136f945cdf",
-      "size": 8912
+      "sha256": "3d61a576dc2636ed6a1c07d09a185d885b1bc87ce410693575f874c6ac4b60e5",
+      "size": 9187
     },
     {
       "path": "scripts/test-noc-ai-chat.js",
@@ -656,6 +656,11 @@
       "path": "scripts/test-noc-ont-offline.js",
       "sha256": "770958465508953106fbc7b8ac63bebf75c1e5581167ae91d673766fd0e2db78",
       "size": 9200
+    },
+    {
+      "path": "scripts/test-noc-ont-rincian-layout.js",
+      "sha256": "a592ece6a673cb5dfd2f8d8222e25af1cf27749c755f477804962e57175168b1",
+      "size": 9759
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -689,8 +694,8 @@
     },
     {
       "path": "scripts/test-piutang-voucher-batch.js",
-      "sha256": "ab801e6aa779095287237156c22e5fa0478c2b524537374ee887b6cb0b2c85e4",
-      "size": 16208
+      "sha256": "0419806bc9ccb71c114828746da6a7dd15865785520993950efbd905ded1f451",
+      "size": 16209
     },
     {
       "path": "scripts/test-premium-lock.js",
@@ -808,9 +813,19 @@
       "size": 16284
     },
     {
+      "path": "scripts/test-voucher-batch-label-print-seller.js",
+      "sha256": "825896e922c9b308e83936e3f6301054c8589f6a260d7303733071f070766015",
+      "size": 9151
+    },
+    {
       "path": "scripts/test-voucher-kasir-angka.js",
       "sha256": "266aeb6932bbcd1cce9e47bd5fef1a986713cd40a4f48ed3efc6ea4e7d2ec67a",
       "size": 5606
+    },
+    {
+      "path": "scripts/test-voucher-report-finance.js",
+      "sha256": "3ee87c7d031d2c06555df4c3c05aa166a941ccdb033d90e7cd492f76e231d341",
+      "size": 2061
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
@@ -849,8 +864,8 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "cadfe16b835e203baaebec677e5cdb1143bd9912287d9d0971513d3cfb72d3c9",
-      "size": 22349
+      "sha256": "d266011f2269ac191bbbdde14be3b22bda54d51f6b15cc019f461d7e629dda63",
+      "size": 22606
     },
     {
       "path": "services/apVoucherService.js",
@@ -919,8 +934,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "dc954de530bd6879184cfe202227b4497a79bbc9ae55ee7ded4fbc8e1e40d3ec",
-      "size": 62070
+      "sha256": "914788eb63e5d5802dc2d16a53f06eea5fdfee28d7325657e64029b092e7ba36",
+      "size": 62247
     },
     {
       "path": "services/inventoryService.js",
@@ -949,8 +964,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "a2289ec1b4aca15c9ba34004fd0cae8b6abb8df3590b9ae4e956d0f3fccf0844",
-      "size": 158487
+      "sha256": "53413cf7f556716ab32d43011866162b1c4df235f6cc1f48e4ccfda0c37ba69b",
+      "size": 158686
     },
     {
       "path": "services/odpService.js",
@@ -1313,9 +1328,14 @@
       "size": 5813
     },
     {
+      "path": "utils/voucherReportFinance.js",
+      "sha256": "7282db7b459dd06d7e1374f14a02192d0c5e025a17571858a90f2b6c5501f4d8",
+      "size": 2893
+    },
+    {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "2dc23e749cd71536f3015ac870fe5ce06292ea104aa74afcf235f9ed19781570",
-      "size": 27541
+      "sha256": "e0291f8026c3bebf97c56ab281e0b1f0c19273eb13ce71725a4caf4c39b953b8",
+      "size": 29351
     },
     {
       "path": "utils/waGuard.js",
@@ -1344,13 +1364,13 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "fa26dbde80b8a68bd8f08b2d48af9c6fb46098d0473786a7cbc3ed2702aa724a",
-      "size": 7281
+      "sha256": "640c6fe263e451f5485a29a1f0963c7bedcc4713cbfc2f8f9459581b06df5689",
+      "size": 7648
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "4f0b92e8079733259aab0cf747de39c4f91ed3796a8bdd5c1716a818555127cc",
-      "size": 31293
+      "sha256": "2dd2ae314252d2b4fac8d3345a025edcb55559f29dc4c3cc15bca83adc195f75",
+      "size": 32957
     },
     {
       "path": "views/admin/ap_voucher.ejs",
@@ -1464,8 +1484,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "0ffe121bcfcf26d0857e4d73fcc407d83fd230cdfbfe8336b40ca0ce39b44a88",
-      "size": 242691
+      "sha256": "68ac8de561481ba30d5e7b60c5a0a374d76ac78e4299e19039c93f683f603cb5",
+      "size": 247815
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1519,8 +1539,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "6e0e4ba61c54a672217b7f47c398e4075c13cdbeae522fa7d2174433727ab379",
-      "size": 6749
+      "sha256": "043fda46d22275682f7e4c12fcb5ff3c8cc8404df88b990220ac995743a62e74",
+      "size": 6702
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -1534,13 +1554,13 @@
     },
     {
       "path": "views/admin/reports.ejs",
-      "sha256": "49eab126b7c3656f8b8db3e8ac16e293c5f03ca91b33ca673df237986c6b164a",
-      "size": 26713
+      "sha256": "1550ef724c09219b33b4c7aeee1c0af31d1462015540e257e8b804978afdf0c4",
+      "size": 28972
     },
     {
       "path": "views/admin/reports_print.ejs",
-      "sha256": "9f61d8f602f0e696cca6da7890c8129963c225523fcb250365440da867891ad5",
-      "size": 14026
+      "sha256": "d5bb524dbd90618307ccf0c8e571d0e4c692ab97435398d67564d7b069a5dd51",
+      "size": 14780
     },
     {
       "path": "views/admin/routers.ejs",
@@ -1589,18 +1609,18 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "89364d03746defd8e0fa897de5f99a573cf631623ba866cc51b26f9586163178",
-      "size": 52771
+      "sha256": "42f34a405482e2681306e46b260062cca111047101864da976884cf257136c74",
+      "size": 56570
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
-      "sha256": "51a7ab5617d1373568e41a062c475b14ba10adb4a3f24aed77862a4b49e4cfc9",
-      "size": 15874
+      "sha256": "866f42b9cfd66a546e0d4053a7d41604612d4b29a340cedee0ef273237053875",
+      "size": 16381
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "b152d1ff5156b09b465188e64affa94c6c2d26255f3f561671538dcb79f352d8",
-      "size": 33066
+      "sha256": "40ee7c7c0fa7a710e5965006e05f509ab481cea6bbe14b89bf418853a908b69f",
+      "size": 39151
     },
     {
       "path": "views/admin/whatsapp.ejs",
@@ -1634,8 +1654,8 @@
     },
     {
       "path": "views/agent/print_thermal_voucher.ejs",
-      "sha256": "fc2f872f205b5158a04c0ccee0be490404ea0fae9c3fbd7b02e3b1d24c26a833",
-      "size": 4589
+      "sha256": "2980bd1e4c28fdebc82bca6c415bedf45f64a69de0c9f04229c838442b3bf506",
+      "size": 4647
     },
     {
       "path": "views/app_connect.ejs",
