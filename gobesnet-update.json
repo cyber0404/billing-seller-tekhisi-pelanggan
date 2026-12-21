@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.21.103850",
+  "version": "2026.12.21.104158",
   "notes": "perbaiki rekomendasi uplink voucher bukti rute",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "f9c0adfa8d91be6e9d2e46a877dd1be4142dd4d0476f520189383613828ef1e0",
-      "size": 614
+      "sha256": "a9855863da7d40f2977f4c187c4bf1c49819e52980304997f535549f35090f4b",
+      "size": 598
     },
     {
       "path": "public/css/admin.css",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "d61535b937fa996cea257320b871869731b0161b71b5f718b8f5156ba8c8fc4e",
-      "size": 403523
+      "sha256": "1dc622b9263331f093bac3f8d22c1e88dab15b7467fab0013533fa9e78cfce8f",
+      "size": 403703
     },
     {
       "path": "routes/agentPortal.js",
@@ -404,8 +404,8 @@
     },
     {
       "path": "scripts/test-ap-voucher.js",
-      "sha256": "24318c79a5dc097283ec693ce44ea9c523c77e486117d41212202dd0564c14d0",
-      "size": 6246
+      "sha256": "7ac2427a87ba202fb7bf70224db3eac2e4382ef0974c2337d5e8388b22b7c24c",
+      "size": 9998
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
@@ -724,8 +724,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "7357c10f16f0dbbd2ff19f488b326c9312a336b947ce8df02f2b64fa943f7784",
-      "size": 19406
+      "sha256": "9388b15e2decd89b5a310c766d888e67255f415b4bdb6cf291a5202b01ce10ae",
+      "size": 25494
     },
     {
       "path": "services/areaService.js",
@@ -819,8 +819,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "82806ead18ccf7de599c0f4c1e642c67687d410f0c3412151967fbe14f7e6610",
-      "size": 101742
+      "sha256": "8f249d9d6a7623e5aeb43de97c95c9605692df9d2e27562dec4900ecea777294",
+      "size": 102218
     },
     {
       "path": "services/odpService.js",
@@ -1154,8 +1154,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "35460cc1332817173c51059d39d4a1fa1aec8c534c18f4bfa8890d257e986f1b",
-      "size": 12760
+      "sha256": "07e9bdf6432d914dc233c8ef5e7b4fd2b0b1fdb6855ee5cf184bac83a4ccd615",
+      "size": 16607
     },
     {
       "path": "views/admin/areas.ejs",
