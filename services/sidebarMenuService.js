@@ -68,6 +68,7 @@ const MENU_DEFINITIONS = [
   { key: 'payroll', section: 'finance', href: '/admin/payroll', icon: 'bi bi-wallet2', labelKey: 'admin.nav.payroll', labelDefault: 'Gaji & Payroll', roles: ['admin'], activePages: ['payroll'] },
 
   { key: 'tickets', section: 'service', href: '/admin/tickets', icon: 'bi bi-headset', labelKey: 'admin.nav.customer_tickets', labelDefault: 'Keluhan Pelanggan', roles: ['admin', 'cashier'], activePages: ['tickets'] },
+  { key: 'ticket_chats', section: 'service', href: '/admin/ticket-chats', icon: 'bi bi-chat-left-dots-fill', labelKey: 'admin.nav.ticket_chats', labelDefault: 'Chat Teknisi–Pelanggan', roles: ['admin'], activePages: ['ticket_chats'] },
   { key: 'inventory', section: 'service', href: '/admin/inventory', icon: 'bi bi-boxes', labelKey: 'admin.nav.inventory', labelDefault: 'Inventaris (Stok)', roles: ['admin', 'cashier'], activePages: ['inventory'] },
   { key: 'attendance', section: 'service', href: '/admin/attendance', icon: 'bi bi-calendar-check', labelKey: 'admin.nav.attendance', labelDefault: 'Absensi Karyawan', roles: ['admin', 'cashier'], activePages: ['attendance'] },
 
@@ -120,6 +121,7 @@ const DEFAULT_MENU_STATES = {
   cashiers_reports: STATE_VISIBLE,
   collector_payments: STATE_VISIBLE,
   tickets: STATE_VISIBLE,
+  ticket_chats: STATE_VISIBLE,
   inventory: STATE_VISIBLE,
   attendance: STATE_VISIBLE,
   payroll: STATE_LOCKED,
