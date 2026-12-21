@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.182740",
-  "notes": "NOC panel ringkas speed live SSE speedometer glow",
+  "version": "2026.12.21.182903",
+  "notes": "NOC panel ringkas speed live speedometer glow font digital",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -619,8 +619,8 @@
     },
     {
       "path": "scripts/test-noc-top-panels.js",
-      "sha256": "16971600500fa6424ef54b2d2e306b28158ac7b51b9e2071a8650e92d2266609",
-      "size": 5094
+      "sha256": "1a98d23e1acebc87e0eeeea5ec34fd776c8a8db3954ca2cb47bbbdd5c9000d4e",
+      "size": 5208
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -1399,8 +1399,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "b92ba386cd03ae3c7a76cf4877c6085575ca60024ab986481e367ede27b4af65",
-      "size": 224114
+      "sha256": "6c0a89524dc16fae4b3622b301d7570e2cd614300c9c438782e3734bb49139ee",
+      "size": 224612
     },
     {
       "path": "views/admin/monitoring.ejs",
