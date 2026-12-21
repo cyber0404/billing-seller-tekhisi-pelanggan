@@ -36,41 +36,44 @@ class ProfileFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val session = CustomerApplication.sessionManager
 
+        binding.tvProfileSubtitle.text = "Profil " + session.getPortalDisplayName()
         binding.tvCustomerName.text = session.getCustomerName()
+            .ifBlank { session.getPortalDisplayName() }
         binding.tvCustomerPhone.text = session.getCustomerPhone()
         binding.tvServerUrl.text = "Server: " + session.getServerBaseUrl()
 
         val staff = session.isAdmin() || session.isTech() || session.isCashier()
         binding.cardNotificationSound.visibility = if (staff) View.VISIBLE else View.GONE
         if (staff) {
-            val dnd = net.gobes.billing.service.NotificationPolicy.hasDndAccess(requireContext())
-            binding.tvNotificationStatus.text = when {
-                session.isCashier() -> "Kasir hanya menerima notifikasi pembayaran. Jam tenang 22.00-06.00 tanpa bunyi."
-                dnd -> "Admin/Teknisi menerima semua notifikasi. Kritis bunyi keras dan diizinkan menembus Jangan Ganggu."
-                else -> "Admin/Teknisi menerima semua notifikasi. Kritis bunyi keras menembus jam tenang aplikasi; untuk menembus Jangan Ganggu, beri izin di bawah."
-            }
-            binding.btnDndAccess.visibility =
-                if (!session.isCashier() && !dnd) View.VISIBLE else View.GONE
+            refreshNotificationStatus()
             binding.btnTestSound.text =
-                if (session.isCashier()) "Tes Suara Pembayaran" else "Tes Suara Kritis"
+                if (session.isCashier()) "Tes Suara Pembayaran" else "Tes Notifikasi & Suara Kritis"
             binding.btnTestSound.setOnClickListener {
                 if (session.isCashier()) {
                     net.gobes.billing.service.SoundboxSpeakerHelper.speak(
                         requireContext(), "Tes suara pembayaran GobesNet berhasil.")
                 } else {
-                    net.gobes.billing.service.NotificationPolicy.ensureChannels(requireContext())
+                    val ctx = requireContext()
+                    val intent = Intent(ctx, net.gobes.billing.ui.main.MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    val pending = android.app.PendingIntent.getActivity(ctx, 9899, intent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                    net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx, pending)
                     net.gobes.billing.service.SoundboxSpeakerHelper.speak(
-                        requireContext(),
+                        ctx,
                         "Tes suara kritis GobesNet. Peringatan keamanan akan terdengar seperti ini.",
                         critical = true)
+                    refreshNotificationStatus()
                 }
             }
             binding.btnDndAccess.setOnClickListener {
-                try {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                } catch (_: Exception) {
+                if (!net.gobes.billing.service.NotificationPolicy.openDndSettings(requireContext()))
                     Toast.makeText(context, "Buka Pengaturan HP, lalu izinkan Akses Jangan Ganggu untuk GobesNet.", Toast.LENGTH_LONG).show()
-                }
+            }
+            binding.btnFullScreenAccess.setOnClickListener {
+                if (!net.gobes.billing.service.NotificationPolicy.openFullScreenSettings(requireContext()))
+                    Toast.makeText(context, "Popup layar penuh tidak tersedia atau sudah diizinkan Android versi ini.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -132,6 +135,32 @@ class ProfileFragment : Fragment() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
             startActivity(intent)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (_binding != null) refreshNotificationStatus()
+    }
+
+    private fun refreshNotificationStatus() {
+        val session = CustomerApplication.sessionManager
+        if (!(session.isAdmin() || session.isTech() || session.isCashier())) return
+        if (session.isCashier()) {
+            binding.tvNotificationStatus.text = "Kasir hanya menerima notifikasi pembayaran, tidak tembus Jangan Ganggu. Jam tenang 22.00-06.00 tanpa bunyi."
+            binding.btnDndAccess.visibility = View.GONE
+            binding.btnFullScreenAccess.visibility = View.GONE
+        } else {
+            net.gobes.billing.service.NotificationPolicy.ensureChannels(requireContext())
+            binding.tvNotificationStatus.text =
+                "Admin/Teknisi menerima semua notifikasi.\n" +
+                net.gobes.billing.service.NotificationPolicy.statusText(requireContext())
+            binding.btnDndAccess.visibility = View.VISIBLE
+            binding.btnDndAccess.text = if (net.gobes.billing.service.NotificationPolicy.hasDndAccess(requireContext()))
+                "Pengaturan Izin Jangan Ganggu: DIBERIKAN" else "Pengaturan Izin Jangan Ganggu: BELUM DIBERIKAN"
+            binding.btnFullScreenAccess.visibility = View.VISIBLE
+            binding.btnFullScreenAccess.text = if (net.gobes.billing.service.NotificationPolicy.canUseFullScreenIntent(requireContext()))
+                "Popup Layar Penuh Kritis: DIIZINKAN" else "Pengaturan Popup Layar Penuh Kritis: BELUM DIIZINKAN"
         }
     }
 

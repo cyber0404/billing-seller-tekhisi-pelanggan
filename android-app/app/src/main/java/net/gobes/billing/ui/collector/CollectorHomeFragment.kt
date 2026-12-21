@@ -168,16 +168,21 @@ class CollectorHomeFragment : Fragment() {
 
         for (c in allCustomers) {
             val cId = c.optInt("id")
-            val name = c.optString("name", "Pelanggan")
-            val phone = c.optString("phone", "-")
-            val address = c.optString("address", "-")
-            val status = c.optString("status", "active").lowercase()
-            val pkgName = c.optString("package_name", "Paket Internet")
-            val pkgPrice = c.optDouble("package_price", 0.0)
+            fun clean(key: String): String {
+                val v = c.optString(key, "").trim()
+                return if (v.equals("null", true) || v == "-") "" else v
+            }
+            val name = clean("name").ifBlank { "Nama belum terbaca" }
+            val phone = clean("phone").ifBlank { "nomor belum terbaca" }
+            val address = clean("address").ifBlank { "alamat belum terbaca" }
+            val status = clean("status").lowercase()
+            val pkgName = clean("package_name").ifBlank { "paket belum terbaca" }
             val invId = c.optInt("invoice_id", 0)
-            val invStatus = c.optString("invoice_status", "unpaid").lowercase()
-            val invAmount = c.optDouble("invoice_amount", pkgPrice)
-            val period = "${c.optInt("period_month")}/${c.optInt("period_year")}"
+            val invStatus = clean("invoice_status").lowercase()
+            val invAmount = if (c.has("invoice_amount") && !c.isNull("invoice_amount"))
+                c.optDouble("invoice_amount") else null
+            val period = if (c.optInt("period_month") in 1..12 && c.optInt("period_year") > 0)
+                "${c.optInt("period_month")}/${c.optInt("period_year")}" else "periode belum terbaca"
 
             val isPaid = invStatus == "paid"
 
@@ -237,7 +242,8 @@ class CollectorHomeFragment : Fragment() {
 
             // Details
             val tvDetails = TextView(ctx).apply {
-                text = "\uD83D\uDCCD $address\n\uD83D\uDCF1 $phone | \uD83D\uDCE6 Paket: $pkgName\n\uD83D\uDCB0 Tagihan: ${fmt.format(invAmount)} ($period)"
+                text = "📍 $address\n📱 $phone | 📦 Paket: $pkgName\n💰 Tagihan: " +
+                    (invAmount?.let { fmt.format(it) } ?: "belum terbaca") + " ($period)"
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
                 setPadding(0, 8, 0, 12)
@@ -256,20 +262,24 @@ class CollectorHomeFragment : Fragment() {
                     textSize = 10.5f
                     setTextColor(ContextCompat.getColor(ctx, R.color.success))
                     setOnClickListener {
-                        confirmCollectPayment(invId, cId, name, invAmount, period, phone)
+                        if (invAmount == null || invId <= 0) {
+                            Toast.makeText(ctx, "Tagihan belum terbaca, muat ulang dulu", Toast.LENGTH_SHORT).show()
+                        } else confirmCollectPayment(invId, cId, name, invAmount, period, phone)
                     }
                 }
                 btnRow.addView(btnPay)
             }
 
-            if (phone.isNotEmpty() && phone != "-") {
+            if (phone.any { it.isDigit() }) {
                 val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 80, 1f).apply { marginEnd = 6 }
                     text = "\uD83D\uDCAC WhatsApp"
                     textSize = 10.5f
                     setTextColor(ContextCompat.getColor(ctx, R.color.accent))
                     setOnClickListener {
-                        openWhatsApp(phone, name, invAmount, period)
+                        if (invAmount == null) {
+                            Toast.makeText(ctx, "Nominal tagihan belum terbaca", Toast.LENGTH_SHORT).show()
+                        } else openWhatsApp(phone, name, invAmount, period)
                     }
                 }
                 btnRow.addView(btnWa)
@@ -281,7 +291,9 @@ class CollectorHomeFragment : Fragment() {
                 textSize = 10.5f
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                 setOnClickListener {
-                    printReceipt(invId, name, invAmount, period)
+                    if (invAmount == null) {
+                        Toast.makeText(ctx, "Nominal tagihan belum terbaca", Toast.LENGTH_SHORT).show()
+                    } else printReceipt(invId, name, invAmount, period)
                 }
             }
             btnRow.addView(btnPrint)
@@ -345,7 +357,7 @@ class CollectorHomeFragment : Fragment() {
                         is80mm = session.isPrinter80mm(),
                         companyName = session.getIspName(),
                         companyAddress = "Kolektor Resmi Lapangan",
-                        companyPhone = session.getAdminPhone().ifBlank { "0812-3456-7890" },
+                        companyPhone = session.getAdminPhone(),
                         invoiceNumber = if (invId > 0) "#INV-$invId" else "#INV-TAGIH",
                         customerName = customerName,
                         packageName = "Langganan Internet",
@@ -394,7 +406,7 @@ class CollectorHomeFragment : Fragment() {
                 is80mm = session.isPrinter80mm(),
                 companyName = session.getIspName(),
                 companyAddress = "Kolektor Resmi Lapangan",
-                companyPhone = session.getAdminPhone().ifBlank { "0812-3456-7890" },
+                companyPhone = session.getAdminPhone(),
                 invoiceNumber = if (invId > 0) "#INV-$invId" else "#INV-TAGIH",
                 customerName = customerName,
                 packageName = "Langganan Internet",

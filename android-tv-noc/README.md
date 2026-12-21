@@ -94,7 +94,7 @@ Pola sama seperti APK Billing, file versi terpisah agar tidak bentrok:
   `https://www.gobes.my.id/noc-app-version.json` dan lokal
   `http://192.168.4.53:3001/noc-app-version.json`).
 - APK rilis: `public/downloads/GobesNet-NOC-TV-vNNN.apk`, nama unik per versi.
-- Aplikasi mengecek otomatis sekali saat dibuka (tertunda 8 detik, gagal
+- Aplikasi mengecek otomatis sekali saat dibuka (sesudah wallboard siap + 20 detik, gagal
   diam-diam, popup hanya bila versi lebih baru, tidak pernah paksa) dan
   ada tombol besar **CEK UPDATE APLIKASI** di Pengaturan.
 - Unduhan hanya HTTPS dari repo GitHub GobesNet / www.gobes.my.id; paket
@@ -102,5 +102,11 @@ Pola sama seperti APK Billing, file versi terpisah agar tidak bentrok:
   Izin "pasang aplikasi tidak dikenal" diminta sekali bila belum diberikan.
 - Preset server wallboard: `https://www.gobes.my.id/noc`
   (lokal: `http://192.168.4.53:3001/noc`).
+
+v1.0.7: loading premium dengan status/progres nyata (bukan persen palsu),
+probe TCP ringan tanpa memanggil API data berat, timeout lalu fallback
+server berikutnya, tombol Coba Lagi/Pengaturan, retry backoff anti-spam,
+cache aset statis, proksi TLS root bundel juga untuk CDN font/ikon
+wallboard, cek update sesudah data wallboard benar-benar tampil.
 
 GobesNet NOC TV — Created by Cyber 004.

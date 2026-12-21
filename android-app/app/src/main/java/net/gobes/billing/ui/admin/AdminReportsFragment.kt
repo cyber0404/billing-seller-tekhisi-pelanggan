@@ -71,12 +71,16 @@ class AdminReportsFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) {
+            return net.gobes.billing.util.RoleGuard.cashierLockedView(requireContext(), "Laporan Keuangan")
+        }
         _binding = FragmentAdminReportsBinding.inflate(inflater, container, false)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (net.gobes.billing.util.RoleGuard.isCashier()) return
 
         binding.swipeRefresh.setColorSchemeColors(colorAccent, colorBlue, colorGreen)
         binding.swipeRefresh.setProgressBackgroundColorSchemeColor(colorCardDark)
@@ -154,8 +158,21 @@ class AdminReportsFragment : Fragment() {
 
         val income = data.optDouble("income", 0.0)
         val prevIncome = data.optDouble("prevIncome", 0.0)
+        // Pecahan satu definisi omzet (PPPoE + Voucher) bila server
+        // mengirimnya. Server lama hanya mengirim income PPPoE periode
+        // invoice: labelnya jujur PPPoE saja, bukan total omzet.
+        fun optMoney(vararg keys: String): Double? {
+            for (k in keys) if (data.has(k) && !data.isNull(k)) return data.optDouble(k)
+            val fin = data.optJSONObject("finance")
+            if (fin != null) for (k in keys) if (fin.has(k) && !fin.isNull(k)) return fin.optDouble(k)
+            return null
+        }
+        val pppoeIncome = optMoney("pppoeIncome", "incomePppoe", "pppoe")
+        val voucherIncome = optMoney("voucherIncome", "incomeVoucher", "voucher")
+        val hasBreakdown = pppoeIncome != null && voucherIncome != null
+        val totalIncome = if (hasBreakdown) pppoeIncome!! + voucherIncome!! else income
         val expense = data.optDouble("expense", 0.0)
-        val netProfit = data.optDouble("netProfit", income - expense)
+        val netProfit = if (hasBreakdown) totalIncome - expense else data.optDouble("netProfit", income - expense)
         val paidCount = data.optInt("paidCount", 0)
         val unpaidCount = data.optInt("unpaidCount", 0)
         val recentPayments = data.optJSONArray("recentPayments") ?: JSONArray()
@@ -231,13 +248,14 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvIncomeLabel = TextView(ctx).apply {
-            text = "💵 Total Pendapatan (Omset)"
+            text = if (hasBreakdown) "💵 Omzet Total (PPPoE + Voucher)"
+                else "💵 Pendapatan PPPoE Saja (Voucher Belum Termasuk)"
             setTextColor(colorTextMuted)
             textSize = 13f
         }
 
         val tvIncomeVal = TextView(ctx).apply {
-            text = fmt.format(income)
+            text = fmt.format(totalIncome)
             setTextColor(colorGreen)
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
@@ -245,7 +263,10 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvPrevIncome = TextView(ctx).apply {
-            text = "Bulan sebelumnya: ${fmt.format(prevIncome)}"
+            text = (if (hasBreakdown)
+                    "PPPoE ${fmt.format(pppoeIncome!!)} • Voucher ${fmt.format(voucherIncome!!)}\n"
+                else "Server belum mengirim pecahan voucher; angka ini PPPoE saja.\n") +
+                "Bulan sebelumnya: ${fmt.format(prevIncome)}"
             setTextColor(colorTextMuted)
             textSize = 11.5f
         }
@@ -297,7 +318,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvProfitLabel = TextView(ctx).apply {
-            text = "📈 Laba Bersih (Net Profit)"
+            text = if (hasBreakdown) "📈 Laba Bersih (Omzet Total - Pengeluaran)" else "📈 Laba PPPoE Saja (Voucher Belum Termasuk)"
             setTextColor(colorTextMuted)
             textSize = 13f
         }
@@ -312,7 +333,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvProfitFormula = TextView(ctx).apply {
-            text = "Formula: Pendapatan (${fmt.format(income)}) - Beban (${fmt.format(expense)})"
+            text = "Formula: ${if (hasBreakdown) "Omzet Total" else "Pendapatan PPPoE"} (${fmt.format(totalIncome)}) - Pengeluaran (${fmt.format(expense)})"
             setTextColor(colorTextMuted)
             textSize = 11.5f
         }

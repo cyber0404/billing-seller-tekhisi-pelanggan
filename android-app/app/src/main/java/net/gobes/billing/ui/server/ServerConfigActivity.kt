@@ -30,12 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class ServerConfigActivity : AppCompatActivity() {
     private lateinit var binding: ActivityServerConfigBinding
@@ -269,31 +264,15 @@ class ServerConfigActivity : AppCompatActivity() {
         }
     }
 
-    private fun getUnsafeOkHttpClient(): OkHttpClient {
-        return try {
-            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-
-            val sslContext = SSLContext.getInstance("SSL")
-            sslContext.init(null, trustAllCerts, SecureRandom())
-
-            OkHttpClient.Builder()
-                .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .build()
-        } catch (_: Exception) {
-            OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .build()
-        }
-    }
+    private fun getOkHttpClient(): OkHttpClient =
+        // TLS diverifikasi sistem; tidak ada trust-all. Server HTTPS
+        // self-signed akan ditolak (disengaja); server LAN HTTP polos
+        // tetap bisa diuji lewat network_security_config.
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
 
 
     private data class ProbeResult(val baseUrl: String, val ispName: String)
@@ -304,7 +283,7 @@ class ServerConfigActivity : AppCompatActivity() {
      * URL yang terbukti menjawab, atau null bila tidak ada yang terhubung.
      */
     private fun probeServer(rawUrl: String): ProbeResult? {
-        val client = getUnsafeOkHttpClient()
+        val client = getOkHttpClient()
         for (candidate in SessionManager.candidateServerUrls(rawUrl)) {
             try {
                 val response = client.newCall(

@@ -221,7 +221,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
     /**
      * Ambil webhook_secret dari server yang sedang dikonfigurasi lewat
-     * endpoint settings admin yang sama di server upstream AliJaya maupun
+     * endpoint settings admin yang sama di server upstream Gobes Net maupun
      * GobesNet (GET /api/customer/app/admin/settings, Bearer token admin).
      * Tidak ada secret bawaan/hardcoded di APK: bila server belum punya
      * secret di settings (mis. hanya diatur lewat .env MY_WEBHOOK_SECRET)

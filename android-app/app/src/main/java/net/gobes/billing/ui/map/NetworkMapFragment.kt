@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
+import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -19,9 +20,27 @@ import androidx.fragment.app.Fragment
 import net.gobes.billing.CustomerApplication
 
 class NetworkMapFragment : Fragment() {
+    companion object {
+        fun newInstance(type: String): NetworkMapFragment = NetworkMapFragment().apply {
+            arguments = Bundle().apply { putString("map_type", if (type == "voucher") "voucher" else "pppoe") }
+        }
+    }
+    private val mapType: String get() = if (arguments?.getString("map_type") == "voucher") "voucher" else "pppoe"
 
     private var webView: WebView? = null
     private var progressBar: ProgressBar? = null
+    private var errorBox: LinearLayout? = null
+    private var errorText: TextView? = null
+
+    private fun showMapError(message: String) {
+        progressBar?.visibility = View.GONE
+        errorText?.text = message
+        errorBox?.visibility = View.VISIBLE
+    }
+
+    private fun hideMapError() {
+        errorBox?.visibility = View.GONE
+    }
 
     private fun getBaseUrl(): String {
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
@@ -57,6 +76,8 @@ class NetworkMapFragment : Fragment() {
         }
 
         val btnBack = ImageButton(ctx).apply {
+            minimumWidth = (48 * resources.displayMetrics.density).toInt()
+            minimumHeight = (48 * resources.displayMetrics.density).toInt()
             setImageResource(android.R.drawable.ic_menu_revert)
             setBackgroundColor(Color.TRANSPARENT)
             setColorFilter(Color.WHITE)
@@ -80,14 +101,14 @@ class NetworkMapFragment : Fragment() {
         }
 
         val tvTitle = TextView(ctx).apply {
-            text = "🗺️ Peta / Mapping ONU"
+            text = if (mapType == "voucher") "Peta Voucher" else "Peta PPPoE"
             setTextColor(Color.WHITE)
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
         }
 
         val tvSubtitle = TextView(ctx).apply {
-            text = "ODP, Pelanggan, Jalur Kabel & Navigasi"
+            text = if (mapType == "voucher") "Server • OLT • ODP • AP Voucher • Edit Kabel" else "Server • OLT • ODP • Pelanggan • Edit Kabel"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 11.5f
         }
@@ -97,6 +118,8 @@ class NetworkMapFragment : Fragment() {
         topBar.addView(textLayout)
 
         val btnRefresh = ImageButton(ctx).apply {
+            minimumWidth = (48 * resources.displayMetrics.density).toInt()
+            minimumHeight = (48 * resources.displayMetrics.density).toInt()
             setImageResource(android.R.drawable.ic_menu_rotate)
             setBackgroundColor(Color.TRANSPARENT)
             setColorFilter(Color.parseColor("#38BDF8"))
@@ -124,7 +147,28 @@ class NetworkMapFragment : Fragment() {
         }
         rootLayout.addView(progressBar)
 
-        // 3. WebView
+        // 3. Layar error jelas (SSL/gagal muat) + coba lagi
+        errorBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#7F1D1D"))
+            setPadding(32, 24, 32, 24)
+            visibility = View.GONE
+        }
+        errorText = TextView(ctx).apply {
+            text = "Peta gagal dimuat."
+            setTextColor(Color.WHITE); textSize = 14f
+            gravity = android.view.Gravity.CENTER
+        }
+        errorBox?.addView(errorText)
+        errorBox?.addView(Button(ctx).apply {
+            text = "🔄 Coba Lagi"
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+            setOnClickListener { hideMapError(); loadMapUrl() }
+        })
+        rootLayout.addView(errorBox)
+
+        // 4. WebView
         webView = WebView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -147,20 +191,24 @@ class NetworkMapFragment : Fragment() {
         val s = wv.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
-        s.allowFileAccess = true
-        s.allowContentAccess = true
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        s.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        s.allowUniversalAccessFromFileURLs = false
         s.setSupportZoom(true)
         s.builtInZoomControls = false
         s.displayZoomControls = false
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         s.setGeolocationEnabled(true)
         s.cacheMode = WebSettings.LOAD_DEFAULT
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(wv, true)
+        cookieManager.setAcceptThirdPartyCookies(wv, false)
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -176,13 +224,46 @@ class NetworkMapFragment : Fragment() {
                 origin: String?,
                 callback: GeolocationPermissions.Callback?
             ) {
-                callback?.invoke(origin, true, false)
+                // Geolocation hanya untuk origin server billing sendiri,
+                // bukan situs/iframe pihak ketiga mana pun.
+                val allowed = isServerOrigin(origin)
+                if (allowed && androidx.core.content.ContextCompat.checkSelfPermission(
+                        requireContext(), android.Manifest.permission.ACCESS_FINE_LOCATION
+                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(
+                        arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 4601
+                    )
+                    Toast.makeText(context,
+                        "Izin lokasi belum diberikan; izinkan lalu muat ulang peta.",
+                        Toast.LENGTH_LONG).show()
+                    callback?.invoke(origin, false, false)
+                    return
+                }
+                callback?.invoke(origin, allowed, false)
             }
         }
 
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                hideMapError()
+            }
+
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                 handler?.cancel()
+                showMapError("⚠️ Koneksi SSL peta tidak valid/tidak aman. Peta TIDAK dibuka. " +
+                    "Periksa sertifikat dan alamat server, lalu coba lagi.")
+            }
+
+            override fun onReceivedError(
+                view: WebView?, request: WebResourceRequest?, error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    showMapError("⚠️ Peta gagal dimuat: " +
+                        (error?.description?.toString() ?: "server tidak menjawab") +
+                        ". Periksa koneksi/alamat server, lalu coba lagi.")
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -204,13 +285,30 @@ class NetworkMapFragment : Fragment() {
         }
     }
 
+    private fun isServerOrigin(origin: String?): Boolean {
+        if (origin.isNullOrBlank()) return false
+        return try {
+            val o = Uri.parse(origin)
+            val base = Uri.parse(getBaseUrl())
+            o.scheme.equals(base.scheme, true) &&
+                o.host.equals(base.host, true) &&
+                effectivePort(o) == effectivePort(base)
+        } catch (_: Exception) { false }
+    }
+
+    private fun effectivePort(uri: Uri): Int =
+        if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+
     private fun loadMapUrl() {
-        val url = "${getBaseUrl()}/api/customer/app/map?token=${getToken()}"
-        webView?.loadUrl(url)
+        // Token lewat header Authorization, BUKAN query URL (tidak bocor
+        // ke riwayat/log/proxy). Server extractToken menerima header ini.
+        val url = getBaseUrl() + "/api/customer/app/map?type=" + mapType
+        webView?.loadUrl(url, mapOf("Authorization" to "Bearer " + getToken()))
     }
 
     private fun reloadMap() {
-        webView?.reload()
+        // reload() kehilangan header auth; muat ulang dengan header.
+        loadMapUrl()
     }
 
     override fun onDestroyView() {

@@ -22,6 +22,19 @@ class NocServerLogicTest {
         assertFalse(NocServerLogic.isProxiableHttps("http://www.gobes.my.id/noc"))
         assertFalse(NocServerLogic.isProxiableHttps("https://evil.example.com/noc"))
         assertFalse(NocServerLogic.isProxiableHttps("bukan url"))
+        // CDN font/ikon wallboard ikut diproksi agar TLS Android 6 lolos.
+        assertTrue(NocServerLogic.isProxiableHttps("https://fonts.googleapis.com/css2?family=Inter"))
+        assertTrue(NocServerLogic.isProxiableHttps("https://fonts.gstatic.com/s/inter/font.woff2"))
+        assertTrue(NocServerLogic.isProxiableHttps("https://cdn.jsdelivr.net/npm/bootstrap-icons/font.woff2"))
+        assertFalse(NocServerLogic.isProxiableHttps("https://fonts.googleapis.com.evil.example.com/x"))
+    }
+
+    @Test fun sameEndpointAbaikanPath() {
+        assertTrue(NocServerLogic.sameEndpoint(
+            "http://192.168.4.53:3001/noc", "http://192.168.4.53:3001/noc?x=1"))
+        assertFalse(NocServerLogic.sameEndpoint(
+            NocServerLogic.LOCAL_URL, NocServerLogic.PUBLIC_URL))
+        assertFalse(NocServerLogic.sameEndpoint(null, NocServerLogic.PUBLIC_URL))
     }
     @Test fun apiDataUrl() {
         assertEquals("http://192.168.4.53:3001/api/noc/data",

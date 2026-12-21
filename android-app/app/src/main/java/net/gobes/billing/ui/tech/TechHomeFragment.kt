@@ -83,7 +83,7 @@ class TechHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi Lapangan" }
+        binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
 
         adapter = TechTasksAdapter(
             tasks = displayedTasks,
@@ -99,16 +99,24 @@ class TechHomeFragment : Fragment() {
         binding.rvTechTasks.setHasFixedSize(false)
 
         binding.swipeRefresh.setOnRefreshListener { fetchDashboardData() }
-
-        binding.btnTechCreateCustomer.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, TechCreateCustomerFragment())
-                .addToBackStack(null).commit()
+        // Footer versi asli dari build, bukan teks karangan.
+        binding.tvTechVersion.text =
+            "GobesNet Billing v" + net.gobes.billing.BuildConfig.VERSION_NAME +
+            " (" + net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004"
+        // Recycler tidak menjebak scroll halaman: tinggi mengikuti layar.
+        binding.rvTechTasks.layoutParams = binding.rvTechTasks.layoutParams.apply {
+            height = (resources.displayMetrics.heightPixels * 0.62).toInt()
         }
 
-        binding.btnTechMap.setOnClickListener {
+
+        binding.btnTechMapPppoe.setOnClickListener {
             parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment())
+                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe"))
+                .addToBackStack(null).commit()
+        }
+        binding.btnTechMapVoucher.setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher"))
                 .addToBackStack(null).commit()
         }
 
@@ -174,6 +182,10 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun updateFilterButtonStyles() {
+        binding.btnFilterAssigned.text = "Tugas Saya (${allAssignedTasks.size})"
+        binding.btnFilterOpen.text = "Pool (${allOpenTasks.size})"
+        binding.btnFilterAll.text = "Semua (${(allAssignedTasks + allOpenTasks + allResolvedTasks).distinctBy { it.id }.size})"
+        binding.btnFilterResolved.text = "Selesai (${allResolvedTasks.size})"
         val activeBg = android.graphics.Color.parseColor("#2563EB")
         val inactiveBg = android.graphics.Color.parseColor("#334155")
 
@@ -191,8 +203,10 @@ class TechHomeFragment : Fragment() {
             0 -> displayedTasks.addAll(allAssignedTasks)
             1 -> displayedTasks.addAll(allOpenTasks)
             2 -> {
-                displayedTasks.addAll(allAssignedTasks)
-                displayedTasks.addAll(allOpenTasks)
+                // Semua termasuk selesai, anti-dobel per id.
+                displayedTasks.addAll(
+                    (allAssignedTasks + allOpenTasks + allResolvedTasks).distinctBy { it.id }
+                )
             }
             3 -> displayedTasks.addAll(allResolvedTasks)
         }
@@ -211,7 +225,11 @@ class TechHomeFragment : Fragment() {
         binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
-            val url = "${getBaseUrl()}/api/customer/app/tech/dashboard?techId=${if (techId > 0) techId else 1}"
+            // Tanpa id akun jangan pakai id teknisi lain (dulu 1);
+            // server mengambil identitas dari token.
+            val url = if (techId > 0)
+                "${getBaseUrl()}/api/customer/app/tech/dashboard?techId=$techId"
+            else "${getBaseUrl()}/api/customer/app/tech/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -231,18 +249,12 @@ class TechHomeFragment : Fragment() {
                     if (data != null) {
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = tech.optString("name", "Teknisi Lapangan")
-                            val area = tech.optString("area", "Semua Area")
+                            val name = tech.optString("name", "Teknisi Lapangan").trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
+                            val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
                             binding.tvTechName.text = "$name (Online)"
                             binding.tvTechArea.text = "📍 Area: $area"
                         }
 
-                        val stats = data.optJSONObject("stats")
-                        if (stats != null) {
-                            binding.tvCountAssigned.text = stats.optInt("inProgress", 0).toString()
-                            binding.tvCountOpen.text = stats.optInt("open", 0).toString()
-                            binding.tvCountResolved.text = stats.optInt("resolved", 0).toString()
-                        }
 
                         allAssignedTasks.clear()
                         val assignedArr = data.optJSONArray("assignedTickets") ?: JSONArray()
@@ -265,6 +277,11 @@ class TechHomeFragment : Fragment() {
                             allResolvedTasks.add(parseTaskItem(item, isAssigned = false, isOpen = false))
                         }
 
+                        // Statistik sesuai daftar yang tampil di tab.
+                        binding.tvCountAssigned.text = allAssignedTasks.size.toString()
+                        binding.tvCountOpen.text = allOpenTasks.size.toString()
+                        binding.tvCountResolved.text = allResolvedTasks.size.toString()
+                        updateFilterButtonStyles()
                         applyFilter()
                     }
                 } catch (_: Exception) {}
@@ -273,16 +290,23 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun parseTaskItem(obj: JSONObject, isAssigned: Boolean, isOpen: Boolean): TechTaskItem {
+        fun clean(vararg keys: String): String {
+            for (key in keys) {
+                val v = obj.optString(key, "").trim()
+                if (v.isNotEmpty() && !v.equals("null", true) && v != "-") return v
+            }
+            return ""
+        }
         return TechTaskItem(
             id = obj.optInt("id", 0),
-            customerName = obj.optString("customer_name", "Pelanggan"),
-            customerPhone = obj.optString("customer_phone", "-"),
-            customerAddress = obj.optString("customer_address", "Alamat Belum Terisi"),
-            subject = obj.optString("subject", obj.optString("title", "Keluhan Teknis")),
-            message = obj.optString("message", obj.optString("description", "-")),
-            status = obj.optString("status", "open"),
-            notes = obj.optString("technician_notes", ""),
-            createdAt = obj.optString("created_at", "-"),
+            customerName = clean("customer_name").ifBlank { "Nama belum terbaca" },
+            customerPhone = clean("customer_phone").ifBlank { "Nomor belum terbaca" },
+            customerAddress = clean("customer_address").ifBlank { "Alamat belum terbaca" },
+            subject = clean("subject", "title").ifBlank { "Keluhan belum terbaca" },
+            message = clean("message", "description").ifBlank { "Isi keluhan belum terbaca" },
+            status = clean("status").lowercase(),
+            notes = clean("technician_notes"),
+            createdAt = clean("created_at").ifBlank { "belum terbaca" },
             isAssignedToMe = isAssigned,
             isOpenPool = isOpen
         )
@@ -345,8 +369,10 @@ class TechHomeFragment : Fragment() {
         } else if (task.status == "in_progress") {
             // Selesaikan tiket dengan catatan
             showCompleteDialog(task)
-        } else {
+        } else if (task.status in setOf("resolved", "closed", "done", "completed", "selesai")) {
             Toast.makeText(context, "Tiket #${task.id} sudah selesai.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Status tiket #${task.id} belum terbaca, muat ulang dulu.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -380,7 +406,7 @@ class TechHomeFragment : Fragment() {
             val url = "${getBaseUrl()}/api/customer/app/tech/tickets/take"
             val bodyJson = JSONObject().apply {
                 put("ticketId", ticketId)
-                put("techId", if (techId > 0) techId else 1)
+                if (techId > 0) put("techId", techId)
             }.toString()
 
             val respStr = withContext(Dispatchers.IO) {
@@ -398,14 +424,14 @@ class TechHomeFragment : Fragment() {
                 try {
                     val json = JSONObject(respStr)
                     val msg = json.optString("message", "Tiket #$ticketId berhasil diambil!")
-                    if (json.optBoolean("success", true)) {
+                    if (json.optBoolean("success", false)) {
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()
                     } else {
                         Toast.makeText(context, "⚠️ $msg", Toast.LENGTH_LONG).show()
                     }
                 } catch (_: Exception) {
-                    Toast.makeText(context, "Tiket #$ticketId berhasil diambil!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Jawaban server tidak terbaca, tiket belum tentu terambil. Muat ulang.", Toast.LENGTH_LONG).show()
                     fetchDashboardData()
                 }
             } else {
@@ -420,7 +446,7 @@ class TechHomeFragment : Fragment() {
             val url = "${getBaseUrl()}/api/customer/app/tech/tickets/update"
             val bodyJson = JSONObject().apply {
                 put("ticketId", ticketId)
-                put("techId", if (techId > 0) techId else 1)
+                if (techId > 0) put("techId", techId)
                 put("status", status)
                 put("notes", notes)
             }.toString()
@@ -440,14 +466,14 @@ class TechHomeFragment : Fragment() {
                 try {
                     val json = JSONObject(respStr)
                     val msg = json.optString("message", "Status tiket berhasil diperbarui!")
-                    if (json.optBoolean("success", true)) {
+                    if (json.optBoolean("success", false)) {
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()
                     } else {
                         Toast.makeText(context, "⚠️ $msg", Toast.LENGTH_LONG).show()
                     }
                 } catch (_: Exception) {
-                    Toast.makeText(context, "Status tiket #$ticketId berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Jawaban server tidak terbaca, status belum tentu berubah. Muat ulang.", Toast.LENGTH_LONG).show()
                     fetchDashboardData()
                 }
             } else {
@@ -497,8 +523,8 @@ class TechTasksAdapter(
         }
 
         // Status Badge & Action Button styling
-        when (task.status) {
-            "resolved", "closed" -> {
+        when (task.status.lowercase()) {
+            "resolved", "closed", "done", "completed", "selesai" -> {
                 b.tvTaskStatus.text = "🟢 SELESAI"
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
@@ -509,7 +535,7 @@ class TechTasksAdapter(
                 b.btnTaskAction.alpha = 0.7f
             }
             "in_progress" -> {
-                b.tvTaskStatus.text = "🔵 DIPROSES"
+                b.tvTaskStatus.text = "🔵 SEDANG DIKERJAKAN"
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#2563EB"))
                 b.btnTaskAction.text = "✅ Selesaikan"

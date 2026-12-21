@@ -80,6 +80,7 @@ class AdminPackagesFragment : Fragment() {
     }
 
     private fun loadPackages() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 

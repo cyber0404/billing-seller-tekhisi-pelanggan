@@ -53,7 +53,7 @@ class AdminWebhookGatewayFragment : Fragment() {
     private lateinit var contentContainer: LinearLayout
 
     // Secret hanya berasal dari server terkonfigurasi (endpoint settings
-    // admin, sama di upstream AliJaya maupun GobesNet) atau isian manual
+    // admin, sama di upstream Gobes Net maupun GobesNet) atau isian manual
     // admin. Tidak ada secret bawaan/hardcoded di APK.
     private var serverWebhookSecret = ""
 

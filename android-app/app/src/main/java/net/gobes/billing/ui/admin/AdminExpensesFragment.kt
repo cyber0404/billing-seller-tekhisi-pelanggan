@@ -93,6 +93,7 @@ class AdminExpensesFragment : Fragment() {
     }
 
     private fun loadExpenses() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 

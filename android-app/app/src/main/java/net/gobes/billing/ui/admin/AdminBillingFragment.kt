@@ -13,13 +13,16 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.R
 import net.gobes.billing.databinding.FragmentAdminBillingBinding
+import net.gobes.billing.databinding.ItemAdminBillingCustomerBinding
+import net.gobes.billing.databinding.ItemAdminBillingHistoryBinding
 import net.gobes.billing.util.BluetoothPrinterHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +44,7 @@ class AdminBillingFragment : Fragment() {
     private var allCustomers = mutableListOf<JSONObject>()
     private var paidInvoices = mutableListOf<JSONObject>()
     private var activeFilter = "all" // all, unpaid, isolated, deferred, history
+    private val billingAdapter = BillingAdapter()
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -79,6 +83,13 @@ class AdminBillingFragment : Fragment() {
                 loadCustomers(binding.etSearch.text.toString().trim())
             }
         }
+
+        // RecyclerView dengan tinggi item wrap_content; animator dimatikan
+        // agar perubahan data tidak menganimasikan kartu menimpa kartu lain.
+        binding.rvBilling.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvBilling.adapter = billingAdapter
+        binding.rvBilling.itemAnimator = null
+        binding.rvBilling.setHasFixedSize(false)
 
         updatePrinterBadge()
         setupFilterChips()
@@ -208,11 +219,6 @@ class AdminBillingFragment : Fragment() {
     }
 
     private fun renderCustomers() {
-        val container = binding.layoutCustomerContainer
-        container.removeAllViews()
-        container.addView(binding.pbLoading)
-        container.addView(binding.tvEmpty)
-
         val filtered = allCustomers.filter { c ->
             val status = c.optString("status", "active").lowercase()
             val unpaidCount = c.optInt("unpaid_count", 0)
@@ -225,244 +231,147 @@ class AdminBillingFragment : Fragment() {
             }
         }
 
-        if (filtered.isEmpty()) {
-            binding.tvEmpty.visibility = View.VISIBLE
-            return
-        }
-        binding.tvEmpty.visibility = View.GONE
-
-        val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
-
-        for (c in filtered) {
-            val cId = c.optInt("id")
-            val name = c.optString("name", "Pelanggan")
-            val phone = c.optString("phone", "-")
-            val pppoe = c.optString("pppoe_username", "-")
-            val status = c.optString("status", "active").lowercase()
-            val pkgName = c.optString("package_name", "Paket Internet")
-            val pkgPrice = c.optDouble("package_price", 0.0)
-            val balance = c.optDouble("balance", 0.0)
-            val unpaidCount = c.optInt("unpaid_count", 0)
-            val unpaidInvId = c.optInt("latest_unpaid_invoice_id", 0)
-            val unpaidAmt = c.optDouble("latest_unpaid_amount", pkgPrice)
-            val unpaidPeriod = c.optString("latest_unpaid_period", "-")
-
-            val card = CardView(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 0, 0, 24)
-                }
-                radius = 28f
-                setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.card_dark))
-            }
-
-            val cardContent = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(36, 32, 36, 32)
-            }
-
-            // Top row
-            val topRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-
-            val tvName = TextView(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = name
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
-                textSize = 15f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            val tvBadge = TextView(ctx).apply {
-                setPadding(18, 6, 18, 6)
-                textSize = 10.5f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-
-                when (status) {
-                    "suspended", "isolated" -> {
-                        text = "\uD83D\uDD34 TERISOLIR"
-                        setTextColor(ContextCompat.getColor(ctx, R.color.danger))
-                    }
-                    "ditangguhkan", "deferred" -> {
-                        text = "\uD83D\uDFE1 DITANGGUHKAN"
-                        setTextColor(ContextCompat.getColor(ctx, R.color.warning))
-                    }
-                    else -> {
-                        text = "\uD83D\uDFE2 AKTIF"
-                        setTextColor(ContextCompat.getColor(ctx, R.color.success))
-                    }
-                }
-            }
-
-            topRow.addView(tvName)
-            topRow.addView(tvBadge)
-            cardContent.addView(topRow)
-
-            // Info rows
-            val tvDetails = TextView(ctx).apply {
-                text = "\uD83D\uDC64 PPPoE: $pppoe | \uD83D\uDCF1 WA: $phone\n\uD83D\uDCE6 Paket: $pkgName (${fmt.format(pkgPrice)}) | \uD83D\uDCB0 Saldo: ${fmt.format(balance)}\n" +
-                        if (unpaidCount > 0) "\u26A0\uFE0F Tunggakan: $unpaidCount bln (#INV-$unpaidInvId: ${fmt.format(unpaidAmt)})"
-                        else "\u2705 Tagihan LUNAS"
-                setTextColor(ContextCompat.getColor(ctx, if (unpaidCount > 0) R.color.warning else R.color.text_muted))
-                textSize = 11.5f
-                setPadding(0, 10, 0, 14)
-            }
-            cardContent.addView(tvDetails)
-
-            // Action Buttons Row
-            val btnRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-
-            // 1. Bayar Button
-            if (unpaidCount > 0 && unpaidInvId > 0) {
-                val btnPay = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { marginEnd = 6 }
-                    text = "\uD83D\uDCB3 Bayar"
-                    textSize = 10.5f
-                    setTextColor(ContextCompat.getColor(ctx, R.color.success))
-                    setOnClickListener {
-                        confirmPayInvoice(unpaidInvId, name, pkgName, unpaidAmt, unpaidPeriod)
-                    }
-                }
-                btnRow.addView(btnPay)
-            }
-
-            // 2. Saldo Button
-            val btnTopup = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { marginEnd = 6 }
-                text = "💰 Saldo"
-                textSize = 10.5f
-                setTextColor(ContextCompat.getColor(ctx, R.color.accent))
-                setOnClickListener {
-                    showCustomerTopupDialog(cId, name, balance)
-                }
-            }
-            btnRow.addView(btnTopup)
-
-            // 3. Isolir Button
-            if (status != "suspended" && status != "isolated") {
-                val btnIsolate = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { marginEnd = 6 }
-                    text = "\uD83D\uDD12 Isolir"
-                    textSize = 10.5f
-                    setTextColor(ContextCompat.getColor(ctx, R.color.danger))
-                    setOnClickListener {
-                        confirmIsolateCustomer(cId, name)
-                    }
-                }
-                btnRow.addView(btnIsolate)
-            }
-
-            // 4. Buka Isolir (Ditangguhkan) Button
-            val btnDefer = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 1.1f)
-                text = "\uD83D\uDD13 Tangguhkan"
-                textSize = 10.5f
-                setTextColor(ContextCompat.getColor(ctx, R.color.warning))
-                setOnClickListener {
-                    confirmUnisolateAndDefer(cId, name)
-                }
-            }
-            btnRow.addView(btnDefer)
-
-            cardContent.addView(btnRow)
-            card.addView(cardContent)
-            container.addView(card)
-        }
+        billingAdapter.submit(filtered, history = false)
+        binding.tvEmpty.text = "Tidak ada data"
+        binding.tvEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun renderPaidHistory() {
-        val container = binding.layoutCustomerContainer
-        container.removeAllViews()
-        container.addView(binding.pbLoading)
-        container.addView(binding.tvEmpty)
+        billingAdapter.submit(paidInvoices, history = true)
+        binding.tvEmpty.text = "Belum ada riwayat tagihan lunas"
+        binding.tvEmpty.visibility = if (paidInvoices.isEmpty()) View.VISIBLE else View.GONE
+    }
 
-        if (paidInvoices.isEmpty()) {
-            binding.tvEmpty.text = "Belum ada riwayat tagihan lunas"
-            binding.tvEmpty.visibility = View.VISIBLE
-            return
+    /**
+     * Adapter daftar Billing. Setiap bind mengatur ulang teks, warna,
+     * visibilitas tombol, dan listener agar view hasil recycle tidak
+     * menampilkan sisa data pelanggan sebelumnya.
+     */
+    private inner class BillingAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        private var items: List<JSONObject> = emptyList()
+        private var history: Boolean = false
+
+        fun submit(newItems: List<JSONObject>, history: Boolean) {
+            items = newItems
+            this.history = history
+            notifyDataSetChanged()
         }
-        binding.tvEmpty.visibility = View.GONE
 
-        val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        override fun getItemViewType(position: Int): Int = if (history) 1 else 0
 
-        for (inv in paidInvoices) {
-            val invId = inv.optInt("id")
-            val cName = inv.optString("customer_name", "Pelanggan")
-            val phone = inv.optString("customer_phone", "-")
-            val pkgName = inv.optString("package_name", "Langganan Internet")
-            val amount = inv.optDouble("amount", 0.0)
-            val period = "${inv.optInt("period_month")}/${inv.optInt("period_year")}"
-            val paidAt = inv.optString("paid_at", "Lunas")
-            val paidBy = inv.optString("paid_by_name", "Admin")
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return if (viewType == 1) {
+                HistoryHolder(ItemAdminBillingHistoryBinding.inflate(inflater, parent, false))
+            } else {
+                CustomerHolder(ItemAdminBillingCustomerBinding.inflate(inflater, parent, false))
+            }
+        }
 
-            val card = CardView(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 0, 0, 20)
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val item = items[position]
+            if (holder is HistoryHolder) holder.bind(item) else (holder as CustomerHolder).bind(item)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        private inner class CustomerHolder(
+            private val itemBinding: ItemAdminBillingCustomerBinding
+        ) : RecyclerView.ViewHolder(itemBinding.root) {
+
+            fun bind(c: JSONObject) {
+                val ctx = itemBinding.root.context
+                val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+                val cId = c.optInt("id")
+                val name = c.optString("name", "Pelanggan")
+                val phone = c.optString("phone", "-")
+                val pppoe = c.optString("pppoe_username", "-")
+                val status = c.optString("status", "active").lowercase()
+                val pkgName = c.optString("package_name", "Paket Internet")
+                val pkgPrice = c.optDouble("package_price", 0.0)
+                val balance = c.optDouble("balance", 0.0)
+                val unpaidCount = c.optInt("unpaid_count", 0)
+                val unpaidInvId = c.optInt("latest_unpaid_invoice_id", 0)
+                val unpaidAmt = c.optDouble("latest_unpaid_amount", pkgPrice)
+                val unpaidPeriod = c.optString("latest_unpaid_period", "-")
+
+                itemBinding.tvName.text = name
+                when (status) {
+                    "suspended", "isolated" -> {
+                        itemBinding.tvBadge.text = "\uD83D\uDD34 TERISOLIR"
+                        itemBinding.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.danger))
+                    }
+                    "ditangguhkan", "deferred" -> {
+                        itemBinding.tvBadge.text = "\uD83D\uDFE1 DITANGGUHKAN"
+                        itemBinding.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.warning))
+                    }
+                    else -> {
+                        itemBinding.tvBadge.text = "\uD83D\uDFE2 AKTIF"
+                        itemBinding.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.success))
+                    }
                 }
-                radius = 24f
-                setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.card_dark))
-            }
 
-            val cardContent = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
-            }
-
-            // Top Row
-            val topRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-
-            val tvTitle = TextView(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = "#INV-$invId • $cName"
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
-                textSize = 14.5f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            val tvBadge = TextView(ctx).apply {
-                text = "\u2705 LUNAS"
-                setTextColor(ContextCompat.getColor(ctx, R.color.success))
-                textSize = 11f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-
-            topRow.addView(tvTitle)
-            topRow.addView(tvBadge)
-            cardContent.addView(topRow)
-
-            // Info
-            val tvDetails = TextView(ctx).apply {
-                text = "\uD83D\uDCB0 Jumlah: ${fmt.format(amount)} ($period)\n\uD83D\uDCE6 Paket: $pkgName | \uD83D\uDCF1 $phone\n\uD83D\uDCC5 Bayar: $paidAt ($paidBy)"
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
-                textSize = 11.5f
-                setPadding(0, 8, 0, 12)
-            }
-            cardContent.addView(tvDetails)
-
-            // Reprint Button
-            val btnReprint = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    80
+                itemBinding.tvDetails.text =
+                    "\uD83D\uDC64 PPPoE: $pppoe | \uD83D\uDCF1 WA: $phone\n" +
+                    "\uD83D\uDCE6 Paket: $pkgName (${fmt.format(pkgPrice)}) | \uD83D\uDCB0 Saldo: ${fmt.format(balance)}\n" +
+                    if (unpaidCount > 0) "\u26A0\uFE0F Tunggakan: $unpaidCount bln (#INV-$unpaidInvId: ${fmt.format(unpaidAmt)})"
+                    else "\u2705 Tagihan LUNAS"
+                itemBinding.tvDetails.setTextColor(
+                    ContextCompat.getColor(ctx, if (unpaidCount > 0) R.color.warning else R.color.text_muted)
                 )
-                text = "\uD83D\uDDA8 Cetak Ulang Struk (Bluetooth)"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(ctx, R.color.accent))
-                setOnClickListener {
+
+                val showPay = unpaidCount > 0 && unpaidInvId > 0
+                itemBinding.btnPay.visibility = if (showPay) View.VISIBLE else View.GONE
+                itemBinding.btnPay.setOnClickListener(
+                    if (showPay) View.OnClickListener {
+                        confirmPayInvoice(unpaidInvId, name, pkgName, unpaidAmt, unpaidPeriod)
+                    } else null
+                )
+
+                itemBinding.btnTopup.setOnClickListener {
+                    showCustomerTopupDialog(cId, name, balance)
+                }
+
+                val cashier = net.gobes.billing.util.RoleGuard.isCashier()
+                val showIsolate = !cashier && status != "suspended" && status != "isolated"
+                itemBinding.btnIsolate.visibility = if (showIsolate) View.VISIBLE else View.GONE
+                itemBinding.btnIsolate.setOnClickListener(
+                    if (showIsolate) View.OnClickListener {
+                        confirmIsolateCustomer(cId, name)
+                    } else null
+                )
+
+                itemBinding.btnDefer.visibility = if (cashier) View.GONE else View.VISIBLE
+                itemBinding.btnDefer.setOnClickListener(
+                    if (cashier) null else View.OnClickListener {
+                        confirmUnisolateAndDefer(cId, name)
+                    }
+                )
+            }
+        }
+
+        private inner class HistoryHolder(
+            private val itemBinding: ItemAdminBillingHistoryBinding
+        ) : RecyclerView.ViewHolder(itemBinding.root) {
+
+            fun bind(inv: JSONObject) {
+                val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+                val invId = inv.optInt("id")
+                val cName = inv.optString("customer_name", "Pelanggan")
+                val phone = inv.optString("customer_phone", "-")
+                val pkgName = inv.optString("package_name", "Langganan Internet")
+                val amount = inv.optDouble("amount", 0.0)
+                val period = "${inv.optInt("period_month")}/${inv.optInt("period_year")}"
+                val paidAt = inv.optString("paid_at", "Lunas")
+                val paidBy = inv.optString("paid_by_name", "Admin")
+
+                itemBinding.tvTitle.text = "#INV-$invId • $cName"
+                itemBinding.tvBadge.text = "\u2705 LUNAS"
+                itemBinding.tvDetails.text =
+                    "\uD83D\uDCB0 Jumlah: ${fmt.format(amount)} ($period)\n" +
+                    "\uD83D\uDCE6 Paket: $pkgName | \uD83D\uDCF1 $phone\n" +
+                    "\uD83D\uDCC5 Bayar: $paidAt ($paidBy)"
+                itemBinding.btnReprint.setOnClickListener {
                     printBluetoothReceipt(
                         invoiceNumber = "#INV-$invId",
                         customerName = cName,
@@ -473,10 +382,6 @@ class AdminBillingFragment : Fragment() {
                     )
                 }
             }
-            cardContent.addView(btnReprint)
-
-            card.addView(cardContent)
-            container.addView(card)
         }
     }
 
@@ -586,7 +491,7 @@ class AdminBillingFragment : Fragment() {
                 is80mm = session.isPrinter80mm(),
                 companyName = session.getIspName(),
                 companyAddress = "KASIR / ADMIN RESMI",
-                companyPhone = session.getAdminPhone().ifBlank { "0812-3456-7890" },
+                companyPhone = session.getAdminPhone(),
                 invoiceNumber = invoiceNumber,
                 customerName = customerName,
                 packageName = packageName,

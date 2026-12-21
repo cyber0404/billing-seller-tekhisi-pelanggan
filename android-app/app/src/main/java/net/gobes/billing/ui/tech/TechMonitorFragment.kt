@@ -54,7 +54,10 @@ class TechMonitorFragment : Fragment() {
     private var data: JSONObject? = null
     private var filterState = "semua"
     private var searchQuery = ""
+    private var userVisibleLimit = 20
     private var highlightCustomerId: Int = 0
+    private var scrollView: ScrollView? = null
+    private var searchField: EditText? = null
 
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -71,9 +74,10 @@ class TechMonitorFragment : Fragment() {
         highlightCustomerId = arguments?.getInt("customer_id", 0) ?: 0
         val ctx = requireContext()
         val scroll = ScrollView(ctx).apply { setBackgroundColor(Color.parseColor("#0B132B")) }
+        scrollView = scroll
         root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(28))
+            setPadding(dp(14), dp(14), dp(14), dp(144))
         }
         scroll.addView(root)
         return scroll
@@ -89,6 +93,12 @@ class TechMonitorFragment : Fragment() {
                 if (isResumed) refresh(force = false)
             }
         }
+    }
+
+    private fun clean(obj: JSONObject, key: String, fallback: String): String {
+        if (obj.isNull(key)) return fallback
+        val value = obj.optString(key, "").trim()
+        return if (value.isBlank() || value.equals("null", true) || value.equals("N/A", true) || value == "-") fallback else value
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -202,10 +212,15 @@ class TechMonitorFragment : Fragment() {
 
     private fun render() {
         val d = data ?: return
+        // Refresh otomatis tidak boleh menghilangkan posisi scroll,
+        // fokus, dan kursor pencarian yang sedang dipakai.
+        val savedScrollY = scrollView?.scrollY ?: 0
+        val searchHadFocus = searchField?.hasFocus() == true
+        val savedSelection = searchField?.selectionStart ?: searchQuery.length
         // Pertahankan shell (judul + tombol + pengaturan), gambar ulang sisanya.
         while (root.childCount > 3) root.removeViewAt(3)
         val counts = d.optJSONObject("counts") ?: JSONObject()
-        val time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date(d.optLong("serverTime", System.currentTimeMillis())))
+        val time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }.format(Date(d.optLong("serverTime", System.currentTimeMillis()))) + " WIB"
         statusText.text = "Terakhir diperbarui $time • ${d.optInt("routersConfigured", 0)} MikroTik • otomatis tiap 30 detik"
 
         // ── Ringkasan user ──
@@ -255,19 +270,22 @@ class TechMonitorFragment : Fragment() {
             tCard.addView(text("⚠️ Traffic gabungan masih sebagian. Admin pilih Uplink Utama Voucher di Pengaturan → MikroTik.", 12f, "#FBBF24", true))
         }
         val history = d.optJSONArray("trafficHistory") ?: JSONArray()
-        val totalPoints = mutableListOf<Triple<Long, Double, Double>>()
+        // Sampel null = belum terbaca, BUKAN 0: grafik putus di celah itu.
+        val totalPoints = mutableListOf<Triple<Long, Double?, Double?>>()
         for (i in 0 until history.length()) {
             val h = history.optJSONObject(i) ?: continue
             if (h.optString("routerKey") != "total") continue
-            totalPoints.add(Triple(h.optLong("ts"), h.optDouble("rxBps", 0.0), h.optDouble("txBps", 0.0)))
+            totalPoints.add(Triple(h.optLong("ts"), bps(h, "rxBps"), bps(h, "txBps")))
         }
         tCard.addView(text("Grafik traffic 1 jam terakhir (↓ biru, ↑ hijau)", 12f, "#94A3B8")
             .apply { setPadding(0, dp(8), 0, 0) })
         tCard.addView(TrafficChartView(requireContext(), totalPoints).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140))
         })
-        if (totalPoints.size < 2) {
+        if (totalPoints.count { it.second != null || it.third != null } < 2) {
             tCard.addView(text("Grafik terisi dari sampel nyata tiap menit; tunggu beberapa menit.", 11f, "#94A3B8"))
+        } else if (totalPoints.any { it.second == null || it.third == null }) {
+            tCard.addView(text("Celah pada grafik = sampel belum terbaca (bukan 0).", 11f, "#94A3B8"))
         }
         root.addView(tCard)
 
@@ -292,7 +310,7 @@ class TechMonitorFragment : Fragment() {
                 c.addView(text(r.optString("error", "Tidak merespons"), 12f, "#FCA5A5"))
             } else {
                 val traffic = r.optJSONObject("traffic")
-                c.addView(text(trafficLine("🌐 Uplink ${traffic?.optString("wanInterface", "").ifBlank { "belum dipilih" }}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
+                c.addView(text(trafficLine("🌐 Uplink ${traffic?.optString("wanInterface", "")?.ifBlank { "belum dipilih" } ?: "belum dipilih"}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🏠 PPPoE", traffic?.optJSONObject("pppoe")) +
                     " • ${r.optInt("pppoeActive")} sesi", 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🎟️ Voucher", traffic?.optJSONObject("voucher")) +
@@ -339,16 +357,17 @@ class TechMonitorFragment : Fragment() {
             for (i in 0 until olts.length()) {
                 val o = olts.optJSONObject(i) ?: continue
                 oCard.addView(text(
-                    "• ${o.optString("name")}: ${o.optString("status", "-")} ${o.optInt("online")}/${o.optInt("total")} ONU" +
-                        " • suhu ${o.optString("temp", "—")} • CPU ${o.optString("cpu", "—")} • RAM ${o.optString("ram", "—")}",
+                    "• ${clean(o, "name", "OLT")}: ${clean(o, "status", "status belum terbaca")} ${o.optInt("online")}/${o.optInt("total")} ONU" +
+                        " • suhu ${clean(o, "temp", "Belum terbaca")} • CPU ${clean(o, "cpu", "Belum terbaca")} • RAM ${clean(o, "ram", "Belum terbaca")}",
                     12f, "#E2E8F0"
                 ))
             }
             val pons = olt.optJSONArray("pons") ?: JSONArray()
             if (pons.length() > 0) {
                 oCard.addView(text("Kapasitas PON", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
-                for (i in 0 until pons.length()) {
-                    val p = pons.optJSONObject(i) ?: continue
+                val ponList = (0 until pons.length()).mapNotNull { pons.optJSONObject(it) }
+                    .sortedWith(compareBy<JSONObject>({ clean(it, "oltName", "") }, { clean(it, "ponPort", "999").toIntOrNull() ?: 999 }))
+                for (p in ponList) {
                     val cap = if (p.isNull("capacity")) "kapasitas belum diketahui" else
                         "${p.optInt("onuCount")}/${p.optInt("capacity")} (${p.optDouble("usedPercent")}%)" +
                             if (p.optBoolean("capacityAssumed", false)) " asumsi ${p.optString("ponType").uppercase()}" else ""
@@ -356,15 +375,15 @@ class TechMonitorFragment : Fragment() {
                     val predText = when {
                         pred == null -> ""
                         !pred.isNull("estimatedDaysToFull") ->
-                            " • prediksi penuh ±${pred.optInt("estimatedDaysToFull")} hari (${pred.optString("estimatedFullDate")})"
-                        else -> " • ${pred.optString("note", "")}"
+                            " • penuh ±${pred.optInt("estimatedDaysToFull")} hari"
+                        else -> " • prediksi belum ada data"
                     }
                     val icon = when {
                         p.optBoolean("full", false) -> "🚨"
                         p.optBoolean("nearFull", false) -> "⚠️"
                         else -> "🟢"
                     }
-                    oCard.addView(text("$icon PON ${p.optString("ponPort")} ${p.optString("oltName", "")}: $cap$predText", 12f, "#E2E8F0"))
+                    oCard.addView(text("$icon PON ${clean(p, "ponPort", "belum terbaca")} ${clean(p, "oltName", "")}: $cap$predText", 12f, "#E2E8F0"))
                 }
             }
             val weakest = olt.optJSONArray("weakestRx") ?: JSONArray()
@@ -372,10 +391,11 @@ class TechMonitorFragment : Fragment() {
                 oCard.addView(text("RX terlemah", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
                 for (i in 0 until minOf(weakest.length(), 10)) {
                     val w = weakest.optJSONObject(i) ?: continue
+                    val rxDbm = if (w.isNull("rxDbm")) null else w.optDouble("rxDbm", Double.NaN).takeIf { !it.isNaN() }
                     oCard.addView(text(
-                        "• ${w.optString("customerName", w.optString("name"))}: ${w.optDouble("rxDbm")} dBm" +
-                            " (PON ${w.optString("ponPort", "-")}${if (w.optBoolean("online", false)) "" else ", offline"})",
-                        12f, if (w.optDouble("rxDbm") < -27) "#F87171" else "#E2E8F0"
+                        "• ${clean(w, "displayLabel", clean(w, "name", "Belum cocok secret"))}: ${rxDbm?.let { "$it dBm" } ?: "RX belum terbaca"}" +
+                            " (PON ${clean(w, "ponPort", "belum terbaca")}${if (w.optBoolean("online", false)) "" else ", offline"})",
+                        12f, if (rxDbm != null && rxDbm < -27) "#F87171" else "#E2E8F0"
                     ))
                 }
             }
@@ -451,6 +471,7 @@ class TechMonitorFragment : Fragment() {
         // ── Daftar user + cari + filter ──
         root.addView(sectionTitle("Daftar User"))
         val search = EditText(requireContext()).apply {
+            searchField = this
             hint = "Cari nama / PPPoE / area…"
             setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
             setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -458,7 +479,7 @@ class TechMonitorFragment : Fragment() {
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
                     val q = s?.toString().orEmpty()
-                    if (q != searchQuery) { searchQuery = q; renderUserListOnly() }
+                    if (q != searchQuery) { searchQuery = q; userVisibleLimit = 20; renderUserListOnly() }
                 }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -467,24 +488,35 @@ class TechMonitorFragment : Fragment() {
         root.addView(search)
         val chips = HorizontalScrollView(requireContext()).apply { isHorizontalScrollBarEnabled = false }
         val chipRow = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((label, state) in listOf("Semua" to "semua", "🟢 Online" to "online", "🔴 Offline" to "offline", "⛔ Terisolir" to "isolated")) {
+        for ((label, state) in listOf("Semua" to "semua", "🟢 Online" to "online", "🔴 Offline" to "offline", "⛔ Isolir" to "isolated")) {
             chipRow.addView(Button(requireContext()).apply {
                 text = label; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
                 backgroundTintList = android.content.res.ColorStateList.valueOf(
                     Color.parseColor(if (filterState == state) "#2563EB" else "#334155")
                 )
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)
                 ).apply { marginEnd = dp(6); topMargin = dp(8) }
-                setOnClickListener { filterState = state; render() }
+                setPadding(dp(18), 0, dp(18), 0); includeFontPadding = false; maxLines = 1
+                setOnClickListener { filterState = state; userVisibleLimit = 20; render() }
             })
         }
+        chipRow.setPadding(0, 0, dp(88), 0)
         chips.addView(chipRow)
         root.addView(chips)
         val listCard = card()
         listCard.tag = "user_list"
         root.addView(listCard)
         fillUserList(listCard)
+
+        scrollView?.post {
+            scrollView?.scrollTo(0, savedScrollY)
+            if (searchHadFocus) {
+                searchField?.requestFocus()
+                val len = searchField?.text?.length ?: 0
+                searchField?.setSelection(savedSelection.coerceIn(0, len))
+            }
+        }
 
         if (highlightCustomerId > 0) {
             val users = d.optJSONArray("users") ?: JSONArray()
@@ -507,29 +539,39 @@ class TechMonitorFragment : Fragment() {
     private fun fillUserList(listCard: LinearLayout) {
         listCard.removeAllViews()
         val users = data?.optJSONArray("users") ?: JSONArray()
-        var shown = 0
+        val q = searchQuery.trim().lowercase()
+        val filtered = mutableListOf<JSONObject>()
         for (i in 0 until users.length()) {
             val u = users.optJSONObject(i) ?: continue
             if (filterState != "semua" && u.optString("state") != filterState) continue
-            val q = searchQuery.trim().lowercase()
             if (q.isNotEmpty()) {
                 val hay = "${u.optString("name")} ${u.optString("pppoeUsername")} ${u.optString("area")} ${u.optString("odpName")}".lowercase()
                 if (!hay.contains(q)) continue
             }
-            if (shown >= 200) {
-                listCard.addView(text("…dan lainnya, persempit pencarian/filter.", 12f, "#94A3B8"))
-                break
-            }
+            filtered.add(u)
+        }
+        val shown = minOf(userVisibleLimit, filtered.size)
+        listCard.addView(text("Menampilkan $shown dari ${filtered.size} user", 12.5f, "#38BDF8", true).apply { setPadding(0, dp(4), 0, dp(6)) })
+        for (u in filtered.take(shown)) {
             val sub = when (u.optString("state")) {
-                "offline" -> "offline ${u.optString("offlineDuration", "")} • ${u.optString("area", "-")}"
-                "isolated" -> "terisolir • ${u.optString("area", "-")}"
-                "online" -> "online • ${u.optString("area", "-")}"
-                else -> "belum diketahui • ${u.optString("area", "-")}"
+                "offline" -> "offline ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"
+                "isolated" -> "isolir • ${clean(u, "area", "area belum diatur")}"
+                "online" -> "online • ${clean(u, "area", "area belum diatur")}"
+                else -> "belum diketahui • ${clean(u, "area", "area belum diatur")}"
             }
             listCard.addView(userRow(u, sub))
-            shown++
         }
-        if (shown == 0) listCard.addView(text("Tidak ada user pada filter ini.", 13f, "#94A3B8"))
+        if (filtered.isEmpty()) listCard.addView(text("Tidak ada user pada pencarian/filter ini.", 13f, "#94A3B8"))
+        if (shown < filtered.size) {
+            listCard.addView(Button(requireContext()).apply {
+                text = "Tampilkan Berikutnya (${filtered.size - shown} lagi)"
+                textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2563EB"))
+                minHeight = dp(56); setPadding(dp(16), dp(12), dp(16), dp(12))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(8) }
+                setOnClickListener { userVisibleLimit += 20; renderUserListOnly() }
+            })
+        }
     }
 
     private fun userRow(u: JSONObject, subtitle: String): TextView {
@@ -675,7 +717,7 @@ class TechMonitorFragment : Fragment() {
 /** Grafik garis traffic 1 jam (download biru, upload hijau), data nyata server. */
 class TrafficChartView(
     context: android.content.Context,
-    private val points: List<Triple<Long, Double, Double>>
+    private val points: List<Triple<Long, Double?, Double?>>
 ) : View(context) {
     private val rxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#38BDF8"); style = Paint.Style.STROKE; strokeWidth = 4f
@@ -696,19 +738,26 @@ class TrafficChartView(
             val y = h * i / 4
             canvas.drawLine(0f, y, w, y, gridPaint)
         }
-        if (points.size < 2) {
+        val known = points.flatMap { listOfNotNull(it.second, it.third) }
+        if (known.size < 2) {
             canvas.drawText("Menunggu sampel traffic…", 16f, h / 2, labelPaint)
             return
         }
         val now = System.currentTimeMillis()
         val from = now - 60 * 60 * 1000L
-        val maxV = max(1.0, points.maxOf { max(it.second, it.third) })
-        fun path(pick: (Triple<Long, Double, Double>) -> Double): Path {
+        val maxV = max(1.0, known.max())
+        fun path(pick: (Triple<Long, Double?, Double?>) -> Double?): Path {
             val p = Path()
             var started = false
             for (pt in points) {
+                val value = pick(pt)
+                if (value == null) {
+                    // Celah data belum terbaca: garis putus, tidak turun ke 0.
+                    started = false
+                    continue
+                }
                 val x = ((pt.first - from).toFloat() / (now - from)) * w
-                val y = h - (pick(pt) / maxV).toFloat() * (h - 24f) - 8f
+                val y = h - (value / maxV).toFloat() * (h - 24f) - 8f
                 if (!started) { p.moveTo(x, y); started = true } else p.lineTo(x, y)
             }
             return p

@@ -94,8 +94,8 @@ class TechProfileFragment : Fragment() {
                     if (data != null) {
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = tech.optString("name", "Teknisi Lapangan")
-                            val area = tech.optString("area", "Semua Wilayah")
+                            val name = tech.optString("name", "Teknisi Lapangan").trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
+                            val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
                             binding.tvProfileName.text = name
                             binding.tvProfileArea.text = "📍 Area: $area"
                         }

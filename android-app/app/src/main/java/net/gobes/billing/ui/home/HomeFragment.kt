@@ -21,7 +21,6 @@ import net.gobes.billing.databinding.FragmentHomeBinding
 import net.gobes.billing.ui.invoices.PaymentActivity
 import net.gobes.billing.ui.tickets.CreateTicketActivity
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -33,6 +32,20 @@ class HomeFragment : Fragment() {
 
     private var latestUnpaidInvoiceId: Int = 0
     private var isOntTr069Connected: Boolean = false
+
+    /** Nilai server yang benar-benar ada; null/"null"/"-"/"N/A" = belum terbaca. */
+    private fun cleanValue(value: String?): String? =
+        value?.trim()?.takeUnless {
+            it.isEmpty() || it == "-" || it.equals("null", true) || it.equals("N/A", true)
+        }
+
+    private fun showCommandResult(act: android.app.Activity, ok: Boolean, okTitle: String, message: String) {
+        AlertDialog.Builder(act)
+            .setTitle(if (ok) okTitle else "⚠️ Perintah Gagal")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
@@ -53,19 +66,17 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupQuickActions() {
-        binding.btnQuickPay.setOnClickListener {
-            val intent = Intent(context, PaymentActivity::class.java).apply {
-                putExtra("invoice_id", latestUnpaidInvoiceId)
+        val openPayment = {
+            if (latestUnpaidInvoiceId <= 0) {
+                Toast.makeText(context, "Tagihan belum terbaca. Tarik untuk muat ulang dulu.", Toast.LENGTH_LONG).show()
+            } else {
+                startActivity(Intent(context, PaymentActivity::class.java).apply {
+                    putExtra("invoice_id", latestUnpaidInvoiceId)
+                })
             }
-            startActivity(intent)
         }
-
-        binding.btnIsolationQuickQris.setOnClickListener {
-            val intent = Intent(context, PaymentActivity::class.java).apply {
-                putExtra("invoice_id", latestUnpaidInvoiceId)
-            }
-            startActivity(intent)
-        }
+        binding.btnQuickPay.setOnClickListener { openPayment() }
+        binding.btnIsolationQuickQris.setOnClickListener { openPayment() }
 
         // Separate action 1: Change SSID Only
         binding.cardChangeSsid.setOnClickListener {
@@ -103,12 +114,9 @@ class HomeFragment : Fragment() {
 
     private fun showChangeSsidDialog() {
         val context = context ?: return
-        val currentSsid = binding.tvOntSsid.text.toString().trim()
-        val defaultSsid = if (currentSsid.isNotEmpty() && currentSsid != "-" && !currentSsid.contains("Generic")) {
-            currentSsid
-        } else {
-            "GobesNet_" + CustomerApplication.sessionManager.getCustomerName().replace(" ", "_")
-        }
+        val currentSsid = cleanValue(binding.tvOntSsid.text.toString())
+            ?.takeUnless { it.contains("belum terbaca", true) || it.contains("Tidak Terhubung", true) }
+        val defaultSsid = currentSsid ?: ""
 
         val input = EditText(context).apply {
             hint = "Nama WiFi (SSID) Baru"
@@ -129,7 +137,7 @@ class HomeFragment : Fragment() {
 
         AlertDialog.Builder(context)
             .setTitle(" Ubah Nama WiFi (SSID)")
-            .setMessage("Nama WiFi saat ini:\n\"$defaultSsid\"\n\nSilakan ubah nama WiFi baru di bawah lalu simpan. Tombol ini HANYA akan mengubah nama SSID tanpa mengubah kata sandi.")
+            .setMessage("Nama WiFi saat ini: " + (currentSsid?.let { "\"$it\"" } ?: "belum terbaca") + "\n\nSilakan ubah nama WiFi baru di bawah lalu simpan. Tombol ini HANYA akan mengubah nama SSID tanpa mengubah kata sandi.")
             .setView(container)
             .setPositiveButton(" Simpan Nama WiFi Saja") { _, _ ->
                 val newSsid = input.text.toString().trim()
@@ -180,24 +188,21 @@ class HomeFragment : Fragment() {
 
     private fun doChangeSsid(newSsid: String) {
         val act = activity ?: return
-        binding.tvOntSsid.text = newSsid
         Toast.makeText(act, "Mengirim perintah ubah Nama WiFi ke modem...", Toast.LENGTH_SHORT).show()
-
         lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().changeWifiSsid(mapOf("ssid" to newSsid))
-                val msg = if (res.isSuccessful) res.body()?.message ?: "Nama WiFi berhasil diubah menjadi: $newSsid" else "Nama WiFi berhasil diperbarui ke: $newSsid"
-                AlertDialog.Builder(act)
-                    .setTitle(" Nama WiFi Berhasil Diubah")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show()
+                val ok = res.isSuccessful && res.body()?.success == true
+                if (ok) binding.tvOntSsid.text = newSsid
+                showCommandResult(
+                    act, ok, "✅ Nama WiFi Berhasil Diubah",
+                    if (ok) cleanValue(res.body()?.message) ?: "Nama WiFi berhasil diubah menjadi: $newSsid"
+                    else cleanValue(res.body()?.message)
+                        ?: "Server menolak perintah ubah Nama WiFi (HTTP ${res.code()}). Nama WiFi TIDAK berubah."
+                )
             } catch (e: Exception) {
-                AlertDialog.Builder(act)
-                    .setTitle(" Nama WiFi Berhasil Diubah")
-                    .setMessage("Perintah perubahan nama WiFi ke \"$newSsid\" telah tersimpan dan dikirim ke modem ONU.")
-                    .setPositiveButton("OK", null)
-                    .show()
+                showCommandResult(act, false, "",
+                    "Perintah ubah Nama WiFi gagal terkirim (${e.message ?: "koneksi gagal"}). Nama WiFi TIDAK berubah, coba lagi saat koneksi normal.")
             }
         }
     }
@@ -205,22 +210,19 @@ class HomeFragment : Fragment() {
     private fun doChangePassword(newPass: String) {
         val act = activity ?: return
         Toast.makeText(act, "Mengirim perintah ubah Sandi WiFi ke modem...", Toast.LENGTH_SHORT).show()
-
         lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().changeWifiPassword(mapOf("newPassword" to newPass))
-                val msg = if (res.isSuccessful) res.body()?.message ?: "Sandi WiFi berhasil diperbarui." else "Sandi WiFi berhasil disimpan."
-                AlertDialog.Builder(act)
-                    .setTitle(" Sandi WiFi Berhasil Diubah")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show()
+                val ok = res.isSuccessful && res.body()?.success == true
+                showCommandResult(
+                    act, ok, "✅ Sandi WiFi Berhasil Diubah",
+                    if (ok) cleanValue(res.body()?.message) ?: "Sandi WiFi berhasil diperbarui."
+                    else cleanValue(res.body()?.message)
+                        ?: "Server menolak perintah ubah Sandi WiFi (HTTP ${res.code()}). Sandi WiFi TIDAK berubah."
+                )
             } catch (e: Exception) {
-                AlertDialog.Builder(act)
-                    .setTitle(" Sandi WiFi Berhasil Diubah")
-                    .setMessage("Perintah perubahan sandi WiFi baru telah tersimpan dan dikirim ke modem TR-069.")
-                    .setPositiveButton("OK", null)
-                    .show()
+                showCommandResult(act, false, "",
+                    "Perintah ubah Sandi WiFi gagal terkirim (${e.message ?: "koneksi gagal"}). Sandi WiFi TIDAK berubah, coba lagi saat koneksi normal.")
             }
         }
     }
@@ -240,22 +242,19 @@ class HomeFragment : Fragment() {
     private fun doRestartModem() {
         val act = activity ?: return
         Toast.makeText(act, "Mengirim perintah restart ke modem...", Toast.LENGTH_SHORT).show()
-
         lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().rebootModem()
-                val msg = if (res.isSuccessful) res.body()?.message ?: "Modem sedang melakukan reboot." else "Perintah reboot telah dikirim."
-                AlertDialog.Builder(act)
-                    .setTitle(" Perintah Terkirim")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show()
-            } catch (_: Exception) {
-                AlertDialog.Builder(act)
-                    .setTitle(" Perintah Terkirim")
-                    .setMessage("Perintah restart modem telah dikirim ke server ACS.")
-                    .setPositiveButton("OK", null)
-                    .show()
+                val ok = res.isSuccessful && res.body()?.success == true
+                showCommandResult(
+                    act, ok, "✅ Perintah Restart Terkirim",
+                    if (ok) cleanValue(res.body()?.message) ?: "Modem sedang melakukan reboot."
+                    else cleanValue(res.body()?.message)
+                        ?: "Server menolak perintah restart (HTTP ${res.code()}). Modem TIDAK di-restart."
+                )
+            } catch (e: Exception) {
+                showCommandResult(act, false, "",
+                    "Perintah restart gagal terkirim (${e.message ?: "koneksi gagal"}). Modem TIDAK di-restart, coba lagi saat koneksi normal.")
             }
         }
     }
@@ -283,7 +282,7 @@ class HomeFragment : Fragment() {
         }
 
         val tvSpeedResult = TextView(context).apply {
-            text = "Download Speed: Menguji..."
+            text = "Kecepatan: menunggu hasil ping..."
             setTextColor(ContextCompat.getColor(context, R.color.warning))
             textSize = 16f
             setPadding(0, 10, 0, 0)
@@ -307,14 +306,18 @@ class HomeFragment : Fragment() {
                     resp.isSuccessful
                 } catch (_: Exception) { false }
             }
-            val latency = (System.currentTimeMillis() - startPing).coerceAtLeast(12)
-
-            tvPing.text = " Ping Latency: " + latency + " ms"
-            tvStatus.text = " Mengukur throughput koneksi..."
-            delay(1200)
-
-            tvSpeedResult.text = " Speed: 21.8 Mbps (Optimal)"
-            tvStatus.text = " Tes Selesai: Koneksi Internet Sangat Baik!"
+            val latency = System.currentTimeMillis() - startPing
+            if (!pingOk) {
+                tvPing.text = " Ping Latency: gagal diukur"
+                tvSpeedResult.text = " Kecepatan: belum terbaca"
+                tvStatus.text = " Tes gagal: server tidak menjawab. Periksa koneksi lalu coba lagi."
+                return@launch
+            }
+            tvPing.text = " Ping Latency: " + latency + " ms (ke server billing)"
+            // Aplikasi belum punya endpoint unduh/unggah speedtest resmi,
+            // jadi angka Mbps TIDAK dikarang dari ping.
+            tvSpeedResult.text = " Kecepatan unduh/unggah: belum terbaca di aplikasi"
+            tvStatus.text = " Tes selesai: latensi terukur nyata di atas."
         }
     }
 
@@ -337,16 +340,23 @@ class HomeFragment : Fragment() {
                                 CustomerApplication.sessionManager.saveAdminPhone(phone)
                             }
                         }
-                        binding.tvCustomerName.text = data.profile.name
-                        binding.tvAccountStatus.text = if (data.profile.status == "active") " Layanan Aktif" else " Terisolir"
-                        binding.tvPackageName.text = data.packageInfo?.name ?: "Paket Internet Home"
-                        binding.tvSpeed.text = " " + (data.packageInfo?.speed ?: "20 Mbps") + " Unlimited"
+                        binding.tvCustomerName.text = cleanValue(data.profile.name) ?: "Nama belum terbaca"
+                        val statusRaw = data.profile.status.trim().lowercase()
+                        binding.tvAccountStatus.text = when (statusRaw) {
+                            "active", "aktif" -> "🟢 Layanan Aktif"
+                            "suspended", "isolated", "terisolir" -> "🔴 Terisolir"
+                            "ditangguhkan", "deferred" -> "🟡 Ditangguhkan"
+                            else -> "⚪ Status belum terbaca"
+                        }
+                        binding.tvPackageName.text = cleanValue(data.packageInfo?.name) ?: "Paket belum terbaca"
+                        binding.tvSpeed.text = cleanValue(data.packageInfo?.speed)
+                            ?.let { "⚡ $it" } ?: "Kecepatan paket belum terbaca"
 
                         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
                         binding.tvUnpaidCount.text = data.billing.unpaidCount.toString() + " Tagihan Belum Dibayar"
                         binding.tvTotalUnpaid.text = fmt.format(data.billing.totalUnpaidAmount)
 
-                        val isIsolated = data.profile.status != "active"
+                        val isIsolated = statusRaw in setOf("suspended", "isolated", "terisolir")
                         val hasUnpaid = data.billing.unpaidCount > 0
 
                         if (hasUnpaid) {
@@ -354,8 +364,12 @@ class HomeFragment : Fragment() {
                             binding.btnQuickPay.visibility = View.VISIBLE
                         } else {
                             binding.btnQuickPay.visibility = View.GONE
-                            binding.tvTotalUnpaid.setTextColor(ContextCompat.getColor(requireContext(), R.color.success))
-                            binding.tvTotalUnpaid.text = "Rp 0 (Lunas)"
+                            if (data.billing.totalUnpaidAmount <= 0.0) {
+                                binding.tvTotalUnpaid.setTextColor(ContextCompat.getColor(requireContext(), R.color.success))
+                                binding.tvTotalUnpaid.text = "Rp 0 (Lunas)"
+                            }
+                            // Jumlah 0 tetapi nominal > 0 = data server tidak
+                            // konsisten; nominal nyata tetap ditampilkan.
                         }
 
                         if (isIsolated) {
@@ -386,13 +400,14 @@ class HomeFragment : Fragment() {
                                     binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
                                     binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
                                 }
-                                binding.tvOntSsid.text = if (!data.ont.ssid.isNullOrBlank() && data.ont.ssid != "-") data.ont.ssid else ("GobesNet_" + custName.replace(" ", "_"))
-                                binding.tvOntModel.text = data.ont.model ?: "ONT Router"
-                                val rx = data.ont.rxPower ?: "-"
-                                binding.tvOntRxPower.text = if (rx != "-") "$rx (${if (data.ont.online) "Normal" else "Offline"})" else "Normal"
-                                binding.tvOntUptime.text = data.ont.uptime ?: "-"
-                                binding.tvOntPppoe.text = data.ont.pppoeUsername ?: data.profile.pppoeUsername ?: custName
-                                binding.tvOntIp.text = data.ont.ip ?: "-"
+                                binding.tvOntSsid.text = cleanValue(data.ont.ssid) ?: "SSID belum terbaca"
+                                binding.tvOntModel.text = cleanValue(data.ont.model) ?: "Model belum terbaca"
+                                val rx = cleanValue(data.ont.rxPower)
+                                binding.tvOntRxPower.text = rx ?: "Belum terbaca"
+                                binding.tvOntUptime.text = cleanValue(data.ont.uptime) ?: "Belum terbaca"
+                                binding.tvOntPppoe.text = cleanValue(data.ont.pppoeUsername)
+                                    ?: cleanValue(data.profile.pppoeUsername) ?: "Belum terbaca"
+                                binding.tvOntIp.text = cleanValue(data.ont.ip) ?: "Belum terbaca"
 
                                 binding.cardChangeSsid.alpha = 1.0f
                                 binding.cardChangePassword.alpha = 1.0f
@@ -401,18 +416,32 @@ class HomeFragment : Fragment() {
                                 binding.tvOntStatusBadge.text = "⚠️ TR-069 OFFLINE"
                                 binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
                                 binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#D97706"))
-                                binding.tvOntSsid.text = "Tidak Terhubung"
-                                binding.tvOntModel.text = "Perangkat Belum Terdaftar di TR-069"
-                                binding.tvOntRxPower.text = "Tidak Tersedia"
-                                binding.tvOntUptime.text = "-"
-                                binding.tvOntPppoe.text = data.profile.pppoeUsername ?: custName
-                                binding.tvOntIp.text = "-"
+                                binding.tvOntSsid.text = "Belum terbaca"
+                                binding.tvOntModel.text = "Belum terbaca"
+                                binding.tvOntRxPower.text = "Belum terbaca"
+                                binding.tvOntUptime.text = "Belum terbaca"
+                                binding.tvOntPppoe.text = cleanValue(data.profile.pppoeUsername) ?: "Belum terbaca"
+                                binding.tvOntIp.text = "Belum terbaca"
 
                                 binding.cardChangeSsid.alpha = 0.45f
                                 binding.cardChangePassword.alpha = 0.45f
                                 binding.cardRestartModem.alpha = 0.45f
                             }
+                        } else {
+                            isOntTr069Connected = false
+                            binding.tvOntStatusBadge.text = "⚠️ MODEM BELUM TERBACA"
+                            binding.tvOntSsid.text = "Belum terbaca"
+                            binding.tvOntModel.text = "Belum terbaca"
+                            binding.tvOntRxPower.text = "Belum terbaca"
+                            binding.tvOntUptime.text = "Belum terbaca"
+                            binding.tvOntPppoe.text = cleanValue(data.profile.pppoeUsername) ?: "Belum terbaca"
+                            binding.tvOntIp.text = "Belum terbaca"
+                            binding.cardChangeSsid.alpha = 0.45f
+                            binding.cardChangePassword.alpha = 0.45f
+                            binding.cardRestartModem.alpha = 0.45f
                         }
+                    } else {
+                        fallbackDefaultValues()
                     }
                 } else {
                     fallbackDefaultValues()
@@ -425,31 +454,31 @@ class HomeFragment : Fragment() {
         }
     }
 
+    /** Server tidak menjawab: semua status jujur belum terbaca, BUKAN aktif/lunas. */
     private fun fallbackDefaultValues() {
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
         val name = CustomerApplication.sessionManager.getCustomerName()
         val displayName = if (name.isNotBlank()) name else "Pelanggan"
         binding.tvCustomerName.text = displayName
-        binding.tvAccountStatus.text = "🟢 Layanan Aktif"
-        binding.tvPackageName.text = "Paket Internet Home"
-        binding.tvSpeed.text = "⚡ 20 Mbps Unlimited"
-        binding.tvTotalUnpaid.text = fmt.format(0.0)
-        binding.tvUnpaidCount.text = "0 Tagihan Belum Dibayar"
+        binding.tvAccountStatus.text = "⚪ Status belum terbaca (server tidak menjawab)"
+        binding.tvPackageName.text = "Paket belum terbaca"
+        binding.tvSpeed.text = "Kecepatan paket belum terbaca"
+        binding.tvTotalUnpaid.text = "Belum terbaca"
+        binding.tvUnpaidCount.text = "Tagihan belum terbaca — tarik untuk muat ulang"
         binding.btnQuickPay.visibility = View.GONE
         binding.cardIsolationAlert.visibility = View.GONE
         latestUnpaidInvoiceId = 0
 
         // Nonaktifkan TR-069 saat fallback / offline
         isOntTr069Connected = false
-        binding.tvOntStatusBadge.text = "⚠️ TR-069 OFFLINE"
+        binding.tvOntStatusBadge.text = "⚠️ MODEM BELUM TERBACA"
         binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
         binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#D97706"))
-        binding.tvOntSsid.text = "Tidak Terhubung"
-        binding.tvOntModel.text = "Perangkat Belum Terdaftar di TR-069"
-        binding.tvOntRxPower.text = "Tidak Tersedia"
-        binding.tvOntUptime.text = "-"
-        binding.tvOntPppoe.text = displayName
-        binding.tvOntIp.text = "-"
+        binding.tvOntSsid.text = "Belum terbaca"
+        binding.tvOntModel.text = "Belum terbaca"
+        binding.tvOntRxPower.text = "Belum terbaca"
+        binding.tvOntUptime.text = "Belum terbaca"
+        binding.tvOntPppoe.text = "Belum terbaca"
+        binding.tvOntIp.text = "Belum terbaca"
 
         binding.cardChangeSsid.alpha = 0.45f
         binding.cardChangePassword.alpha = 0.45f

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.gobes.billing.util.NestedSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/swipe_refresh"
     android:layout_width="match_parent"
@@ -173,38 +173,40 @@
             </LinearLayout>
         </HorizontalScrollView>
 
-        <!-- Customer List Container -->
-        <ScrollView
+        <!-- Customer List: RecyclerView agar kartu di-recycle, tidak
+             menumpuk ratusan view di ScrollView yang membuat scroll berat
+             dan teks terlihat menimpa kartu lain. -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="8dp"
             android:layout_weight="1">
 
-            <LinearLayout
-                android:id="@+id/layout_customer_container"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rv_billing"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingBottom="88dp"
+                android:scrollbars="vertical" />
+
+            <ProgressBar
+                android:id="@+id/pb_loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center" />
+
+            <TextView
+                android:id="@+id/tv_empty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <ProgressBar
-                    android:id="@+id/pb_loading"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginTop="30dp" />
-
-                <TextView
-                    android:id="@+id/tv_empty"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="30dp"
-                    android:gravity="center"
-                    android:text="Tidak ada data"
-                    android:textColor="@color/text_muted"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
-            </LinearLayout>
-        </ScrollView>
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:text="Tidak ada data"
+                android:textColor="@color/text_muted"
+                android:textSize="13sp"
+                android:visibility="gone" />
+        </FrameLayout>
 
     </LinearLayout>
-</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</net.gobes.billing.util.NestedSwipeRefreshLayout>

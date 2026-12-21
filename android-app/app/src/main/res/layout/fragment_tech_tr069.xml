@@ -33,16 +33,10 @@
                 android:textColor="@color/text_white"
                 android:textSize="17sp"
                 android:textStyle="bold" />
-            <Button
-                android:id="@+id/btn_open_onu_map"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:backgroundTint="#0D9488"
-                android:text="🗺️ Peta ONU"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                app:cornerRadius="10dp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+            <Button android:id="@+id/btn_open_onu_map" android:layout_width="0dp" android:layout_height="64dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:backgroundTint="#2563EB" android:drawableStart="@drawable/ic_menu_map_pppoe" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta PPPoE" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
+            <Button android:id="@+id/btn_open_voucher_map" android:layout_width="0dp" android:layout_height="64dp" android:layout_marginStart="4dp" android:layout_weight="1" android:backgroundTint="#059669" android:drawableStart="@drawable/ic_menu_map_voucher" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta Voucher" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
         </LinearLayout>
 
         <EditText
@@ -79,7 +73,7 @@
             android:layout_marginTop="10dp"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingBottom="16dp" />
+            android:paddingBottom="112dp" />
 
     </LinearLayout>
 </net.gobes.billing.util.NestedSwipeRefreshLayout>

@@ -4,7 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 class SessionManager(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("gobesnet_customer_prefs", Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences("gobesnet_customer_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_FIRST_TIME_DONE = "key_first_time_done"
@@ -175,12 +176,24 @@ class SessionManager(context: Context) {
         // server yang sama tidak perlu membuang sinkronisasi gateway.
         val previousAuthority = previousBase.substringAfter("://", previousBase)
         val newAuthority = sanitizedBase.substringAfter("://", sanitizedBase)
-        if (previousBase.isNotEmpty() && previousAuthority != newAuthority) {
+        val previousPortal = prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) ?: PORTAL_CUSTOMER
+        val serverChanged = previousBase.isNotEmpty() && previousAuthority != newAuthority
+        if (serverChanged) {
             editor.remove(KEY_GATEWAY_SECRET)
                 .remove(KEY_GATEWAY_CUSTOM_URL)
                 .putBoolean(KEY_GATEWAY_ENABLED, false)
                 .remove(KEY_WEB_SESSION_COOKIE)
                 .remove(KEY_VOICE_API_TOKEN)
+                .remove(KEY_ISP_NAME)
+                .remove(KEY_ADMIN_PHONE)
+        }
+        // Token/cookie akun lama TIDAK boleh ikut ke server atau portal
+        // lain. Login baru memanggil saveConfig sebelum token disimpan,
+        // jadi jalur login tidak menghapus token yang baru diterbitkan.
+        if ((serverChanged || previousPortal != portalType) &&
+            !(prefs.getString(KEY_AUTH_TOKEN, "") ?: "").isBlank()
+        ) {
+            clearAccountKeys(editor)
         }
         editor.apply()
     }
@@ -189,17 +202,89 @@ class SessionManager(context: Context) {
 
     /** Reset netral: kosongkan server (bukan kembali ke server tertentu). */
     fun resetToDefault() {
-        prefs.edit()
+        val scope = accountScopeKey()
+        val editor = prefs.edit()
             .putBoolean(KEY_FIRST_TIME_DONE, false)
             .putString(KEY_SERVER_URL, DEFAULT_SERVER_URL)
             .putString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
             .putString(KEY_CUSTOM_PATH, "")
-            .remove(KEY_GATEWAY_SECRET)
-            .remove(KEY_GATEWAY_CUSTOM_URL)
-            .putBoolean(KEY_GATEWAY_ENABLED, false)
+            .remove(KEY_ISP_NAME)
+            .remove(KEY_ADMIN_PHONE)
+        clearAccountKeys(editor)
+        editor.apply()
+        clearExternalLastIds(scope)
+    }
+
+    /** Kunci semua data milik akun (bukan alamat server) untuk dihapus. */
+    private fun clearAccountKeys(editor: SharedPreferences.Editor): SharedPreferences.Editor {
+        // last-id ter-scope akun ini ikut dibersihkan agar login berikutnya
+        // mulai dari baseline, bukan mewarisi posisi akun/server lama.
+        val scope = accountScopeKey()
+        return editor
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_CUSTOMER_ID)
+            .remove(KEY_CUSTOMER_NAME)
+            .remove(KEY_CUSTOMER_PHONE)
             .remove(KEY_WEB_SESSION_COOKIE)
             .remove(KEY_VOICE_API_TOKEN)
-            .apply()
+            .remove(KEY_GATEWAY_SECRET)
+            .remove(KEY_GATEWAY_CUSTOM_URL)
+            .remove(KEY_GATEWAY_PACKAGES)
+            .putBoolean(KEY_GATEWAY_ENABLED, false)
+            .putBoolean(KEY_GATEWAY_MONITOR_ALL, false)
+            .remove(KEY_PRINTER_MAC)
+            .remove(KEY_PRINTER_NAME)
+            .remove(KEY_PRINTER_80MM)
+            .remove(KEY_SOUNDBOX_LAST_ID)
+            .remove("key_ticket_last_id")
+            .remove(KEY_SOUNDBOX_LAST_ID + "_" + scope)
+            .remove("key_ticket_last_id_" + scope)
+    }
+
+    /**
+     * Bersihkan sisa akun lama sebelum login akun baru (server tetap).
+     * Dipanggil LoginActivity sebelum token baru disimpan.
+     */
+    fun clearPreviousAccount() {
+        val scope = accountScopeKey()
+        val editor = prefs.edit()
+        clearAccountKeys(editor)
+        editor.apply()
+        clearExternalLastIds(scope)
+    }
+
+    /** last-id poller di berkas prefs lain, per role/teknisi. */
+    private fun clearExternalLastIds(scope: String) {
+        try {
+            for (role in listOf(PORTAL_ADMIN, PORTAL_CASHIER, PORTAL_TECH)) {
+                appContext.getSharedPreferences("admin_notify_" + role, Context.MODE_PRIVATE)
+                    .edit().remove("last_id").apply()
+                appContext.getSharedPreferences("admin_notify_" + role + "_" + scope, Context.MODE_PRIVATE)
+                    .edit().remove("last_id").apply()
+            }
+            appContext.getSharedPreferences("tech_monitor", Context.MODE_PRIVATE)
+                .edit().remove("last_event_id").apply()
+            appContext.getSharedPreferences("tech_monitor_" + scope, Context.MODE_PRIVATE)
+                .edit().remove("last_event_id").apply()
+            // Draft chat/checklist teknisi milik akun lama tidak ikut akun baru.
+            val techOps = appContext.getSharedPreferences("tech_ops", Context.MODE_PRIVATE)
+            val editor = techOps.edit()
+            for (key in techOps.all.keys) {
+                if (key.startsWith("draft_") || key.startsWith("checklist_")) editor.remove(key)
+            }
+            editor.apply()
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Scope last-id/draft: server + portal + id akun (hash, bukan token).
+     * Akun/server lain tidak mewarisi posisi notifikasi akun sebelumnya.
+     */
+    fun accountScopeKey(): String {
+        val raw = getServerBaseUrl().trimEnd('/') + "|" + getPortalType() + "|" + getCustomerId()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
     // Bluetooth Printer Preferences
@@ -271,15 +356,24 @@ class SessionManager(context: Context) {
 
     fun isLoggedIn(): Boolean = !getAuthToken().isNullOrBlank()
 
+    /**
+     * Logout bersih: token, cookie web, token Voice AI, secret gateway,
+     * printer, portal, dan semua last-id dibersihkan. Alamat server dan
+     * nama ISP dipertahankan (konfigurasi perangkat, bukan akun) agar
+     * login ulang tidak perlu mengetik server lagi.
+     */
     fun logout() {
-        prefs.edit()
-            .remove(KEY_AUTH_TOKEN)
-            .remove(KEY_CUSTOMER_ID)
-            .remove(KEY_CUSTOMER_NAME)
-            .remove(KEY_CUSTOMER_PHONE)
-            .remove(KEY_WEB_SESSION_COOKIE)
-            .remove(KEY_VOICE_API_TOKEN)
-            .apply()
+        val scope = accountScopeKey()
+        val editor = prefs.edit()
+            .putString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
+            .putString(KEY_CUSTOM_PATH, "")
+        clearAccountKeys(editor)
+        editor.apply()
+        clearExternalLastIds(scope)
+        try {
+            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.CookieManager.getInstance().flush()
+        } catch (_: Exception) {}
     }
 
     // ─── AUTO-PAYMENT GATEWAY (KHUSUS ADMIN) ──────────────────────────────────
@@ -333,8 +427,12 @@ class SessionManager(context: Context) {
     fun saveVoiceApiToken(token: String) =
         prefs.edit().putString(KEY_VOICE_API_TOKEN, token.trim()).apply()
 
-    fun getSoundboxLastSeenId(): Long = runCatching { prefs.getLong(KEY_SOUNDBOX_LAST_ID, 0L) }.getOrDefault(0L)
-    fun saveSoundboxLastSeenId(id: Long) = prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID, id).apply()
-    fun getTicketLastSeenId(): Long = runCatching { prefs.getLong("key_ticket_last_id", 0L) }.getOrDefault(0L)
-    fun saveTicketLastSeenId(id: Long) = prefs.edit().putLong("key_ticket_last_id", id).apply()
+    fun getSoundboxLastSeenId(): Long =
+        runCatching { prefs.getLong(KEY_SOUNDBOX_LAST_ID + "_" + accountScopeKey(), 0L) }.getOrDefault(0L)
+    fun saveSoundboxLastSeenId(id: Long) =
+        prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID + "_" + accountScopeKey(), id).apply()
+    fun getTicketLastSeenId(): Long =
+        runCatching { prefs.getLong("key_ticket_last_id_" + accountScopeKey(), 0L) }.getOrDefault(0L)
+    fun saveTicketLastSeenId(id: Long) =
+        prefs.edit().putLong("key_ticket_last_id_" + accountScopeKey(), id).apply()
 }

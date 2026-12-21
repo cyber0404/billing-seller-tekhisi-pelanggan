@@ -69,10 +69,18 @@ class TechTr069Fragment : Fragment() {
 
         binding.rvOnus.layoutManager = LinearLayoutManager(requireContext())
         binding.rvOnus.adapter = adapter
+        binding.rvOnus.itemAnimator = null
+        binding.rvOnus.setHasFixedSize(false)
 
         binding.btnOpenOnuMap.setOnClickListener {
             parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment())
+                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe"))
+                .addToBackStack(null)
+                .commit()
+        }
+        binding.btnOpenVoucherMap.setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher"))
                 .addToBackStack(null)
                 .commit()
         }
@@ -350,16 +358,22 @@ class TechTr069Fragment : Fragment() {
         inner class ViewHolder(private val binding: ItemTechOnuBinding) : RecyclerView.ViewHolder(binding.root) {
             fun bind(item: JSONObject) {
                 val ctx = itemView.context
-                val custName = item.optString("customerName", "Pelanggan")
-                val pppoeUser = item.optString("pppoeUsername", "-")
-                val phone = item.optString("customerPhone", "-")
-                val sn = item.optString("serialNumber", "-")
-                val model = item.optString("model", "ONT Router")
-                val isOnline = item.optString("status").equals("online", ignoreCase = true)
-                val rxPower = item.optString("rxPower", "-")
-                val ssid = item.optString("ssid", "-")
-                val ip = item.optString("pppoeIP", "-")
-                val uptime = item.optString("uptime", "-")
+                fun clean(key: String): String {
+                    val v = item.optString(key, "").trim()
+                    return if (v.equals("null", true) || v == "-" ||
+                        v.equals("N/A", true)) "" else v
+                }
+                val custName = clean("customerName").ifBlank { "Nama belum terbaca" }
+                val pppoeUser = clean("pppoeUsername").ifBlank { "belum terbaca" }
+                val phone = clean("customerPhone").ifBlank { "nomor belum terbaca" }
+                val sn = clean("serialNumber").ifBlank { "belum terbaca" }
+                val model = clean("model").ifBlank { "Model belum terbaca" }
+                val status = clean("status").lowercase()
+                val isOnline = status == "online"
+                val rxPower = clean("rxPower").ifBlank { "belum terbaca" }
+                val ssid = clean("ssid").ifBlank { "belum terbaca" }
+                val ip = clean("pppoeIP").ifBlank { "belum terbaca" }
+                val uptime = clean("uptime").ifBlank { "belum terbaca" }
 
                 binding.tvOnuCustName.text = custName
                 binding.tvOnuPppoeUser.text = "PPPoE: $pppoeUser  |  📞 $phone"
@@ -369,14 +383,22 @@ class TechTr069Fragment : Fragment() {
                 binding.tvOnuSsid.text = "WiFi: $ssid"
                 binding.tvOnuIpUptime.text = "🌐 IP: $ip  |  ⏱️ $uptime"
 
-                if (isOnline) {
-                    binding.tvOnuStatusBadge.text = "🟢 ONLINE"
-                    binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
-                    binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
-                } else {
-                    binding.tvOnuStatusBadge.text = "🔴 OFFLINE"
-                    binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
-                    binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
+                when {
+                    isOnline -> {
+                        binding.tvOnuStatusBadge.text = "🟢 ONLINE"
+                        binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
+                        binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
+                    }
+                    status == "offline" -> {
+                        binding.tvOnuStatusBadge.text = "🔴 OFFLINE"
+                        binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
+                        binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
+                    }
+                    else -> {
+                        binding.tvOnuStatusBadge.text = "STATUS BELUM TERBACA"
+                        binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
+                        binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
+                    }
                 }
 
                 binding.btnChangeSsid.setOnClickListener { onChangeSsid(item) }

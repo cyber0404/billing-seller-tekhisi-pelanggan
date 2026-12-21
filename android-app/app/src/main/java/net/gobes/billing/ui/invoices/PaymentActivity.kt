@@ -32,14 +32,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class PaymentActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPaymentBinding
@@ -235,27 +230,12 @@ class PaymentActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun getUnsafeOkHttpClient(): OkHttpClient {
-        val builder = OkHttpClient.Builder()
+    private fun getOkHttpClient(): OkHttpClient =
+        // TLS diverifikasi sistem; tidak ada trust-all.
+        OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
-
-        try {
-            val trustAllCerts = arrayOf<TrustManager>(
-                object : X509TrustManager {
-                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                    override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-                }
-            )
-            val sslContext = SSLContext.getInstance("SSL")
-            sslContext.init(null, trustAllCerts, SecureRandom())
-            builder.sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-            builder.hostnameVerifier { _, _ -> true }
-        } catch (_: Exception) {}
-
-        return builder.build()
-    }
+            .build()
 
     private fun loadInvoiceAndQris() {
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
@@ -274,7 +254,7 @@ class PaymentActivity : AppCompatActivity() {
             // 1. Fetch JSON details
             val jsonStr = withContext(Dispatchers.IO) {
                 try {
-                    val client = getUnsafeOkHttpClient()
+                    val client = getOkHttpClient()
                     val reqBuilder = Request.Builder().url(url)
                     if (!token.isNullOrBlank()) {
                         reqBuilder.addHeader("Authorization", "Bearer $token")
@@ -333,7 +313,7 @@ class PaymentActivity : AppCompatActivity() {
             // 2. Fetch QR Image Bitmap from server as double verification
             val bitmap = withContext(Dispatchers.IO) {
                 try {
-                    val client = getUnsafeOkHttpClient()
+                    val client = getOkHttpClient()
                     val req = Request.Builder().url(qrisImgUrl).build()
                     val resp = client.newCall(req).execute()
                     if (resp.isSuccessful) {
@@ -363,7 +343,7 @@ class PaymentActivity : AppCompatActivity() {
 
         return withContext(Dispatchers.IO) {
             try {
-                val client = getUnsafeOkHttpClient()
+                val client = getOkHttpClient()
                 val reqBuilder = Request.Builder().url(url)
                 if (!token.isNullOrBlank()) {
                     reqBuilder.addHeader("Authorization", "Bearer $token")

@@ -38,14 +38,34 @@ object NocServerLogic {
 
     fun isLocal(url: String): Boolean = url.equals(LOCAL_URL, ignoreCase = true)
 
-    /** Host HTTPS yang boleh diproksi WebView dengan root CA bundel. */
+    /**
+     * Host HTTPS yang boleh diproksi WebView dengan root CA bundel:
+     * server GobesNet plus CDN font/ikon yang memang dipakai wallboard
+     * (fonts.googleapis.com, fonts.gstatic.com, cdn.jsdelivr.net).
+     * Di luar daftar ini WebView jalan langsung seperti biasa.
+     */
+    private val PROXIABLE_HOSTS = setOf(
+        "www.gobes.my.id",
+        "gobes.my.id",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "cdn.jsdelivr.net"
+    )
+
     fun isProxiableHttps(url: String): Boolean = try {
         val uri = URI(url)
         "https".equals(uri.scheme, ignoreCase = true) &&
-            (uri.host.equals("www.gobes.my.id", ignoreCase = true) ||
-                uri.host.equals("gobes.my.id", ignoreCase = true))
+            uri.host?.lowercase() in PROXIABLE_HOSTS
     } catch (_: Exception) {
         false
+    }
+
+    /** True bila dua URL menunjuk host+port yang sama (abaikan path). */
+    fun sameEndpoint(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val ea = NocLoadingLogic.endpoint(a) ?: return false
+        val eb = NocLoadingLogic.endpoint(b) ?: return false
+        return ea.host.equals(eb.host, ignoreCase = true) && ea.port == eb.port
     }
 
     /** URL API data dari URL wallboard, hanya potong suffix /noc di akhir. */

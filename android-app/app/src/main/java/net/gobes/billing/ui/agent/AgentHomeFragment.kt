@@ -87,6 +87,10 @@ class AgentHomeFragment : Fragment() {
 
         updatePrinterBadge()
         fetchAgentDashboard()
+        if (arguments?.getBoolean("open_topup", false) == true) {
+            arguments?.remove("open_topup")
+            view.post { if (isAdded) showTopupDialog() }
+        }
     }
 
     private fun updatePrinterBadge() {
@@ -170,19 +174,35 @@ class AgentHomeFragment : Fragment() {
             val profile = priceObj.optString("profile_name", "Paket Hotspot")
             val validity = priceObj.optString("validity", "24 Jam").ifEmpty { "24 Jam" }
             val router = priceObj.optString("router_name", "Default Hotspot").ifEmpty { "Default Hotspot" }
-            val sellPrice = priceObj.optLong("sell_price", 5000)
-            val buyPrice = priceObj.optLong("buy_price", Math.round(sellPrice * 0.85).toLong())
-            val profit = Math.max(0, sellPrice - buyPrice)
+            // Harga hanya dari server; tidak ada harga/profit karangan
+            // (dulu sell 5000 dan buy 85% sell bila field hilang).
+            val sellPrice = if (priceObj.has("sell_price") && !priceObj.isNull("sell_price"))
+                priceObj.optLong("sell_price") else null
+            val buyPrice = if (priceObj.has("buy_price") && !priceObj.isNull("buy_price"))
+                priceObj.optLong("buy_price") else null
+            val profit = if (sellPrice != null && buyPrice != null) sellPrice - buyPrice else null
 
             view.findViewById<TextView>(R.id.tv_voucher_profile).text = profile
             view.findViewById<TextView>(R.id.tv_voucher_router).text = "📡 $router"
-            view.findViewById<TextView>(R.id.tv_voucher_sell_price).text = formatRupiah(sellPrice)
-            view.findViewById<TextView>(R.id.tv_voucher_buy_price).text = "Potong Saldo: ${formatRupiah(buyPrice)}"
+            view.findViewById<TextView>(R.id.tv_voucher_sell_price).text =
+                sellPrice?.let { formatRupiah(it) } ?: "Harga belum terbaca"
+            view.findViewById<TextView>(R.id.tv_voucher_buy_price).text =
+                buyPrice?.let { "Potong Saldo: ${formatRupiah(it)}" } ?: "Potong Saldo: belum terbaca"
             view.findViewById<TextView>(R.id.tv_voucher_validity).text = "⏱️ $validity"
-            view.findViewById<TextView>(R.id.tv_voucher_profit).text = "💰 Profit ${formatRupiah(profit)}"
+            view.findViewById<TextView>(R.id.tv_voucher_profit).text =
+                profit?.let { "💰 Profit ${formatRupiah(it)}" } ?: "💰 Profit belum terbaca"
 
-            view.findViewById<Button>(R.id.btn_sell_voucher).setOnClickListener {
-                showSellVoucherDialog(pId, profile, validity, sellPrice, buyPrice)
+            val btnSell = view.findViewById<Button>(R.id.btn_sell_voucher)
+            val priceKnown = sellPrice != null && buyPrice != null && pId > 0
+            btnSell.isEnabled = priceKnown
+            btnSell.alpha = if (priceKnown) 1f else 0.5f
+            btnSell.text = if (priceKnown) btnSell.text else "Harga Belum Terbaca"
+            btnSell.setOnClickListener {
+                if (sellPrice != null && buyPrice != null) {
+                    showSellVoucherDialog(pId, profile, validity, sellPrice, buyPrice)
+                } else {
+                    Toast.makeText(ctx, "Harga voucher belum terbaca dari server. Tarik untuk muat ulang.", Toast.LENGTH_LONG).show()
+                }
             }
 
             container.addView(view)
@@ -333,10 +353,14 @@ class AgentHomeFragment : Fragment() {
                         val prof = data?.optString("profile", profile) ?: profile
                         val valStr = data?.optString("validity", validity) ?: validity
                         val priceFmt = data?.optString("priceFormatted", formatRupiah(sellPrice)) ?: formatRupiah(sellPrice)
-                        val newBal = data?.optLong("newBalance", agentBalance - Math.round(sellPrice * 0.85)) ?: (agentBalance - Math.round(sellPrice * 0.85))
-
-                        agentBalance = newBal
-                        binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        // Saldo baru hanya dari server; bila tidak dikirim,
+                        // muat ulang dashboard, jangan hitung karangan 85%.
+                        if (data != null && data.has("newBalance") && !data.isNull("newBalance")) {
+                            agentBalance = data.optLong("newBalance")
+                            binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        } else {
+                            fetchAgentDashboard()
+                        }
 
                         showVoucherReceiptDialog(code, pass, prof, valStr, priceFmt, buyerPhone)
                     } else {

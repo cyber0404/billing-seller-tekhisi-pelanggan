@@ -51,8 +51,9 @@ data class Package(
 )
 
 data class OntInfo(
-    val available: Boolean = true,
-    val online: Boolean = true,
+    // Hilang dari JSON = belum diketahui, bukan online/available.
+    val available: Boolean = false,
+    val online: Boolean = false,
     val tr069Connected: Boolean = false,
     val model: String? = null,
     val serialNumber: String? = null,

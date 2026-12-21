@@ -434,7 +434,8 @@ class AdminVouchersFragment : Fragment() {
             actionRow.addView(btnPrintA4)
             actionRow.addView(btnPrintThermal)
             actionRow.addView(btnCopy)
-            actionRow.addView(btnDelete)
+            // Hapus batch voucher khusus Admin, bukan Kasir.
+            if (!net.gobes.billing.util.RoleGuard.isCashier()) actionRow.addView(btnDelete)
             cardLayout.addView(actionRow)
 
             card.addView(cardLayout)
@@ -1736,6 +1737,7 @@ class AdminVouchersFragment : Fragment() {
 
     // ─── DELETE BATCH ───────────────────────────────────────────────────────
     private fun confirmDeleteBatch(batchId: Int, profileName: String) {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
 
         val delDialog = AlertDialog.Builder(ctx)

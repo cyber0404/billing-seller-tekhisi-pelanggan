@@ -6,9 +6,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
+import net.gobes.billing.BuildConfig
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.databinding.ActivitySplashBinding
 import net.gobes.billing.ui.main.MainActivity
+import net.gobes.billing.util.CrashLog
 
 @SuppressLint("CustomSplashScreen")
 class SplashActivity : AppCompatActivity() {
@@ -20,25 +22,14 @@ class SplashActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.tvIspName.text = CustomerApplication.sessionManager.getIspName()
+        binding.tvVersion.text = "Versi " + BuildConfig.VERSION_NAME + " \u2022 GobesNet \u2022 Created by Cyber 004"
 
         Thread {
             try {
                 val session = CustomerApplication.sessionManager
                 val base = session.getServerBaseUrl().removeSuffix("/")
-                // Klien yang sama seperti ApiClient agar server HTTPS
-                // self-signed tetap bisa dikenali nama ISP-nya.
-                val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(
-                    object : javax.net.ssl.X509TrustManager {
-                        override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
-                        override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
-                        override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf()
-                    }
-                )
-                val sslContext = javax.net.ssl.SSLContext.getInstance("SSL")
-                sslContext.init(null, trustAllCerts, java.security.SecureRandom())
+                // TLS diverifikasi sistem; tidak ada trust-all.
                 val client = okhttp3.OkHttpClient.Builder()
-                    .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as javax.net.ssl.X509TrustManager)
-                    .hostnameVerifier { _, _ -> true }
                     .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
                     .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
                     .build()
@@ -52,7 +43,7 @@ class SplashActivity : AppCompatActivity() {
                         if (name.isNotBlank()) {
                             session.saveIspName(name)
                             runOnUiThread {
-                                binding.tvIspName.text = name
+                                if (!isFinishing && !isDestroyed) binding.tvIspName.text = name
                             }
                         }
                         val phone = json.optString("companyPhone", json.optString("adminPhone", ""))
@@ -64,7 +55,23 @@ class SplashActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }.start()
 
+        val crash = CrashLog.read(this)
+        if (crash != null) {
+            CrashLog.clear(this)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Catatan Error Terakhir")
+                .setMessage(crash)
+                .setPositiveButton("Lanjut") { _, _ -> lanjut() }
+                .setCancelable(false)
+                .show()
+            return
+        }
+        lanjut()
+    }
+
+    private fun lanjut() {
         Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
             val session = CustomerApplication.sessionManager
             val targetClass = if (session.isFirstTimeSetup()) {
                 net.gobes.billing.ui.server.ServerConfigActivity::class.java

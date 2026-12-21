@@ -5,4 +5,5 @@
     <string name="title_vouchers">Voucher</string>
     <string name="title_tickets">Bantuan</string>
     <string name="title_profile">Profil</string>
+    <string name="widget_tech_monitor_desc">User online/offline/terisolir dan traffic GobesNet</string>
 </resources>

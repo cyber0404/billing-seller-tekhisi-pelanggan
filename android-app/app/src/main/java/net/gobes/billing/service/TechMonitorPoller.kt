@@ -51,8 +51,8 @@ object TechMonitorPoller {
     fun setQuietHoursEnabled(context: Context, v: Boolean) =
         prefs(context).edit().putBoolean("quiet_hours", v).apply()
 
-    /** Jam tenang malam 22.00–06.00 waktu HP. */
-    fun inQuietHours(context: Context, hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean =
+    /** Jam tenang malam 22.00–06.00 WIB (bukan zona waktu HP). */
+    fun inQuietHours(context: Context, hour: Int = NotificationPolicy.wibHour()): Boolean =
         isQuietHoursEnabled(context) && (hour >= 22 || hour < 6)
 
     fun start(context: Context) {
@@ -81,35 +81,48 @@ object TechMonitorPoller {
         val token = session.getAuthToken()
         if (base.isBlank() || token.isBlank()) return
         val p = prefs(context)
-        val afterId = p.getLong("last_event_id", -1L)
-        val url = if (afterId < 0) "$base/api/customer/app/tech/monitoring/events?afterId=0&limit=1"
-            else "$base/api/customer/app/tech/monitoring/events?afterId=$afterId&limit=50"
-        val req = Request.Builder().url(url)
-            .addHeader("Authorization", "Bearer $token")
-            .addHeader("Accept", "application/json")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                // 403 = belum absen masuk; diam saja, gerbang absen yang bicara.
-                if (resp.code != 403) Log.w(TAG, "Poll monitoring HTTP ${resp.code}")
-                return
+        // last_event_id per server + akun; pengaturan suara/jam tenang
+        // tetap pengaturan perangkat di berkas yang sama.
+        val lastKey = "last_event_id_" + session.accountScopeKey()
+        var afterId = p.getLong(lastKey, -1L)
+        var pages = 0
+        while (pages < 20) {
+            pages++
+            val url = if (afterId < 0) "$base/api/customer/app/tech/monitoring/events?afterId=0&limit=1"
+                else "$base/api/customer/app/tech/monitoring/events?afterId=$afterId&limit=50"
+            val req = Request.Builder().url(url)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/json")
+                .build()
+            var done = true
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    // 403 = belum absen masuk; diam saja, gerbang absen yang bicara.
+                    if (resp.code != 403) Log.w(TAG, "Poll monitoring HTTP ${resp.code}")
+                    return
+                }
+                val json = JSONObject(resp.body?.string() ?: "{}")
+                val latest = json.optLong("latestEventId", 0)
+                if (afterId < 0) {
+                    // Pertama jalan: baseline saja, jangan bunyikan riwayat lama.
+                    p.edit().putLong(lastKey, latest).apply()
+                    return
+                }
+                val events = json.optJSONArray("data") ?: return
+                var maxId = afterId
+                for (i in 0 until events.length()) {
+                    val ev = events.optJSONObject(i) ?: continue
+                    val id = ev.optLong("id", 0)
+                    if (id > maxId) maxId = id
+                    if (id > afterId) notifyEvent(context, ev)
+                }
+                if (maxId > afterId) {
+                    p.edit().putLong(lastKey, maxId).apply()
+                    afterId = maxId
+                }
+                done = events.length() < 50 || afterId >= latest
             }
-            val json = JSONObject(resp.body?.string() ?: "{}")
-            val latest = json.optLong("latestEventId", 0)
-            if (afterId < 0) {
-                // Pertama jalan: baseline saja, jangan bunyikan riwayat lama.
-                p.edit().putLong("last_event_id", latest).apply()
-                return
-            }
-            val events = json.optJSONArray("data") ?: return
-            var maxId = afterId
-            for (i in 0 until events.length()) {
-                val ev = events.optJSONObject(i) ?: continue
-                val id = ev.optLong("id", 0)
-                if (id > maxId) maxId = id
-                if (id > afterId) notifyEvent(context, ev)
-            }
-            if (maxId > afterId) p.edit().putLong("last_event_id", maxId).apply()
+            if (done) break
         }
     }
 
@@ -129,24 +142,21 @@ object TechMonitorPoller {
             if (customerId > 0) putExtra("open_customer_id", customerId)
         }
         val pending = PendingIntent.getActivity(
-            context, 9100 + (ev.optLong("id", 0) % 1000).toInt(), intent,
+            context, NotificationPolicy.notificationId(910000, ev.optLong("id", 0)), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(context, NotificationPolicy.channelFor(type, severity))
+        val builder = NotificationCompat.Builder(context, NotificationPolicy.channelFor(context, type, severity))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setCategory(if (critical) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_MESSAGE)
         if (quiet) {
             builder.setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true)
         } else if (critical) {
-            builder.setPriority(NotificationCompat.PRIORITY_MAX)
-                .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
-                .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-                .setVibrate(longArrayOf(0, 400, 200, 400, 200, 600))
+            NotificationPolicy.applyCritical(context, builder, pending)
         } else {
             builder.setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
@@ -154,7 +164,7 @@ object TechMonitorPoller {
         }
         try {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.notify(9200 + (ev.optLong("id", 0) % 500).toInt(), builder.build())
+            manager.notify(NotificationPolicy.notificationId(920000, ev.optLong("id", 0)), builder.build())
         } catch (_: SecurityException) {
             // Izin notifikasi belum diberikan; riwayat tetap ada di dashboard.
         }

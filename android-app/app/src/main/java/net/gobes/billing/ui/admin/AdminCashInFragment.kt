@@ -50,6 +50,11 @@ class AdminCashInFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) {
+            contentContainer.removeAllViews()
+            contentContainer.addView(net.gobes.billing.util.RoleGuard.cashierLockedView(requireContext(), "Pemasukan Kas"))
+            return
+        }
         val container = contentContainer
         swipeRefresh.isRefreshing = true
         lifecycleScope.launch {

@@ -10,6 +10,7 @@ import android.net.http.SslError
 import android.os.Bundle
 import android.os.Environment
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.*
 import android.widget.Toast
@@ -40,11 +41,9 @@ import net.gobes.billing.ui.login.LoginActivity
 import net.gobes.billing.ui.profile.ProfileFragment
 import net.gobes.billing.ui.server.ServerConfigActivity
 import net.gobes.billing.ui.tech.TechAttendanceFragment
-import net.gobes.billing.ui.tech.TechCreateCustomerFragment
 import net.gobes.billing.ui.tech.TechHomeFragment
 import net.gobes.billing.ui.tech.TechMikrotikFragment
 import net.gobes.billing.ui.tech.TechMonitorFragment
-import net.gobes.billing.ui.tech.TechProfileFragment
 import net.gobes.billing.ui.tech.TechTr069Fragment
 import net.gobes.billing.ui.tickets.TicketsFragment
 import kotlinx.coroutines.Dispatchers
@@ -149,9 +148,18 @@ class MainActivity : AppCompatActivity() {
             if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
         }
 
-        binding.fabVoiceAi.setOnClickListener {
-            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
-        }
+        setupDraggableVoiceMic()
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager, f: Fragment) {
+                    val hideMic = f is AdminVoiceAssistantFragment ||
+                        f is net.gobes.billing.ui.map.NetworkMapFragment ||
+                        f is CollectorMapFragment
+                    binding.fabVoiceAi.visibility =
+                        if (voiceAllowed && !hideMic) View.VISIBLE else View.GONE
+                }
+            }, false
+        )
 
         binding.btnPrinterStatus.setOnClickListener {
             startActivity(Intent(this, ServerConfigActivity::class.java))
@@ -179,6 +187,104 @@ class MainActivity : AppCompatActivity() {
         }
 
         fetchServerHeader()
+    }
+
+    /** Mic bisa digeser ke mana saja, ditekan lama untuk kecil/besar.
+     * Ketuk singkat tetap membuka Voice AI. Posisi disimpan agar tidak
+     * menutupi tombol yang sama setiap aplikasi dibuka. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDraggableVoiceMic() {
+        val fab = binding.fabVoiceAi
+        val prefs = getSharedPreferences("voice_mic_position", Context.MODE_PRIVATE)
+        fun applyMinimized(minimized: Boolean) {
+            fab.scaleX = if (minimized) 0.86f else 1f
+            fab.scaleY = if (minimized) 0.86f else 1f
+            fab.alpha = if (minimized) 0.78f else 1f
+            fab.contentDescription = if (minimized)
+                "Asisten Suara AI kecil. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk membesarkan."
+            else "Asisten Suara AI. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk mengecilkan."
+        }
+        applyMinimized(prefs.getBoolean("minimized", false))
+        fun clampMic(save: Boolean = false) {
+            val parent = fab.parent as? View ?: return
+            if (parent.width == 0 || parent.height == 0 || fab.width == 0) return
+            val margin = 8f
+            val minTx = -(fab.left.toFloat()) + margin
+            val maxTx = parent.width - fab.right.toFloat() - margin
+            val minTy = -(fab.top.toFloat()) + margin
+            // Jangan tutupi bottom nav; area Kirim/peta disembunyikan total.
+            val maxTy = binding.bottomNav.top - fab.bottom.toFloat() - margin
+            val clampedX = fab.translationX.coerceIn(minOf(minTx, maxTx), maxOf(minTx, maxTx))
+            val clampedY = fab.translationY.coerceIn(minOf(minTy, maxTy), maxOf(minTy, maxTy))
+            fab.translationX = clampedX
+            fab.translationY = clampedY
+            if (save) prefs.edit().putFloat("translation_x", clampedX).putFloat("translation_y", clampedY).apply()
+        }
+        fab.post {
+            fab.translationX = prefs.getFloat("translation_x", 0f)
+            fab.translationY = prefs.getFloat("translation_y", 0f)
+            // Posisi lama di luar layar (rotasi/ganti HP) di-clamp/reset.
+            clampMic(save = true)
+        }
+        fab.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clampMic() }
+        var downRawX = 0f; var downRawY = 0f
+        var startTx = 0f; var startTy = 0f; var downAt = 0L; var dragged = false
+        fab.setOnLongClickListener {
+            val wasMinimized = prefs.getBoolean("minimized", false)
+            val moved = kotlin.math.abs(fab.translationX) > 4f || kotlin.math.abs(fab.translationY) > 4f
+            if (wasMinimized && moved) {
+                // Tekan lama ketiga: reset posisi ke pojok bawaan.
+                fab.translationX = 0f; fab.translationY = 0f
+                prefs.edit().putFloat("translation_x", 0f).putFloat("translation_y", 0f)
+                    .putBoolean("minimized", false).apply()
+                applyMinimized(false)
+                Toast.makeText(this, "Posisi mic direset ke pojok kanan bawah.", Toast.LENGTH_SHORT).show()
+            } else {
+                val minimized = !wasMinimized
+                prefs.edit().putBoolean("minimized", minimized).apply()
+                applyMinimized(minimized)
+                Toast.makeText(this, if (minimized) "Mic dikecilkan. Tekan lama lagi untuk reset posisi." else "Mic dibesarkan.", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+        fab.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX; downRawY = event.rawY
+                    startTx = view.translationX; startTy = view.translationY
+                    downAt = event.eventTime; dragged = false
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX; val dy = event.rawY - downRawY
+                    if (kotlin.math.abs(dx) > 12f || kotlin.math.abs(dy) > 12f) dragged = true
+                    if (dragged) {
+                        val parent = view.parent as? View
+                        val maxLeftMove = -(view.left + startTx) + 8f
+                        val maxRightMove = if (parent != null) (parent.width - view.right - startTx - 8f) else dx
+                        val maxUpMove = -(view.top + startTy) + 8f
+                        val maxDownMove = if (parent != null) (binding.bottomNav.top - view.bottom - startTy - 8f) else dy
+                        view.translationX = startTx + dx.coerceIn(minOf(maxLeftMove, maxRightMove), maxOf(maxLeftMove, maxRightMove))
+                        view.translationY = startTy + dy.coerceIn(minOf(maxUpMove, maxDownMove), maxOf(maxUpMove, maxDownMove))
+                    }
+                    dragged
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (dragged) {
+                        prefs.edit().putFloat("translation_x", view.translationX).putFloat("translation_y", view.translationY).apply()
+                        true
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP && event.eventTime - downAt < 500) {
+                        view.performClick(); true
+                    } else false
+                }
+                else -> false
+            }
+        }
+        fab.setOnClickListener {
+            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
+        }
     }
 
     private fun fetchServerHeader() {
@@ -222,9 +328,9 @@ class MainActivity : AppCompatActivity() {
             SessionManager.PORTAL_AGENT -> {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_ticket)
                 binding.navText1.text = "Voucher"
-                binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_phone)
-                binding.navText2.text = "Tagihan"
-                binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
+                binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
+                binding.navText2.text = "Saldo"
+                binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_phone)
                 binding.navText3.text = "Tagihan"
                 binding.navIcon4.setImageResource(net.gobes.billing.R.drawable.ic_nav_history)
                 binding.navText4.text = "Riwayat"
@@ -232,7 +338,11 @@ class MainActivity : AppCompatActivity() {
                 binding.navText5.text = "Profil"
 
                 binding.navItem1.setOnClickListener { showNativeFragment(0, AgentHomeFragment()) }
-                binding.navItem2.setOnClickListener { showNativeFragment(1, AgentBillingFragment()) }
+                binding.navItem2.setOnClickListener {
+                    showNativeFragment(1, AgentHomeFragment().apply {
+                        arguments = android.os.Bundle().apply { putBoolean("open_topup", true) }
+                    })
+                }
                 binding.navItem3.setOnClickListener { showNativeFragment(2, AgentBillingFragment()) }
                 binding.navItem4.setOnClickListener { showNativeFragment(3, AgentHistoryFragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, ProfileFragment()) }
@@ -263,7 +373,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_dashboard)
                 binding.navText1.text = "SPK Tugas"
                 binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_add)
-                binding.navText2.text = "Pasang Baru"
+                binding.navText2.text = "Monitoring"
                 binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_users)
                 binding.navText3.text = "MikroTik"
                 binding.navIcon4.setImageResource(net.gobes.billing.R.drawable.ic_nav_help)
@@ -272,7 +382,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navText5.text = "Absensi"
 
                 binding.navItem1.setOnClickListener { if (guardTechAttendance()) showNativeFragment(0, TechHomeFragment()) }
-                binding.navItem2.setOnClickListener { if (guardTechAttendance()) showNativeFragment(1, TechCreateCustomerFragment()) }
+                binding.navItem2.setOnClickListener { if (guardTechAttendance()) showNativeFragment(1, net.gobes.billing.ui.tech.TechMonitorFragment()) }
                 binding.navItem3.setOnClickListener { if (guardTechAttendance()) showNativeFragment(2, TechMikrotikFragment()) }
                 binding.navItem4.setOnClickListener { if (guardTechAttendance()) showNativeFragment(3, TechTr069Fragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, TechAttendanceFragment()) }
@@ -298,7 +408,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navItem2.setOnClickListener { showNativeFragment(1, CollectorHistoryFragment()) }
                 binding.navItem3.setOnClickListener { showNativeFragment(2, CollectorMapFragment()) }
                 binding.navItem4.setOnClickListener { showNativeFragment(3, CollectorAttendanceFragment()) }
-                binding.navItem5.setOnClickListener { showNativeFragment(4, TechProfileFragment()) }
+                binding.navItem5.setOnClickListener { showNativeFragment(4, ProfileFragment()) }
 
                 showNativeFragment(0, CollectorHomeFragment())
             }
@@ -318,7 +428,10 @@ class MainActivity : AppCompatActivity() {
                 binding.navItem1.setOnClickListener { showNativeFragment(0, HomeFragment()) }
                 binding.navItem2.setOnClickListener { showNativeFragment(1, InvoicesFragment()) }
                 binding.navItem3.setOnClickListener { showNativeFragment(2, TicketsFragment()) }
-                binding.navItem4.setOnClickListener { showNativeFragment(3, TicketsFragment()) }
+                binding.navItem4.setOnClickListener {
+                    highlightTab(3)
+                    startActivity(Intent(this, net.gobes.billing.ui.tickets.CreateTicketActivity::class.java))
+                }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, ProfileFragment()) }
 
                 showNativeFragment(0, HomeFragment())
@@ -475,14 +588,18 @@ class MainActivity : AppCompatActivity() {
 
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.allowFileAccess = true
-        settings.allowContentAccess = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = false
         settings.setSupportZoom(true)
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.userAgentString = settings.userAgentString + " GobesNetSuperApp/2.0 (Android Native App)"
 
@@ -492,7 +609,7 @@ class MainActivity : AppCompatActivity() {
         // Enable Cookies
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.setAcceptThirdPartyCookies(webView, false)
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -511,7 +628,7 @@ class MainActivity : AppCompatActivity() {
                 handler?.cancel()
                 binding.progressBar.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
-                showErrorView("Koneksi SSL tidak valid atau tidak aman")
+                showErrorView("Koneksi SSL tidak valid atau tidak aman. Halaman TIDAK dibuka. Periksa sertifikat/alamat server, lalu coba lagi.")
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -637,7 +754,7 @@ class MainActivity : AppCompatActivity() {
     private fun showErrorView(msg: String) {
         binding.layoutError.visibility = View.VISIBLE
         binding.tvErrorMessage.text = msg
-        binding.tvErrorUrl.text = "URL: " + lastLoadedUrl
+        binding.tvErrorUrl.text = "URL: " + lastLoadedUrl.substringBefore("?")
     }
 
     override fun onResume() {

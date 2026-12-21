@@ -23,10 +23,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import net.gobes.nocdisplay.databinding.ActivityMainBinding
 import net.gobes.nocdisplay.mikrotik.MikrotikRepository
 import net.gobes.nocdisplay.model.NocSnapshot
+import net.gobes.nocdisplay.net.NocLoadingLogic
 import net.gobes.nocdisplay.net.NocServerLogic
 import net.gobes.nocdisplay.net.NocTls
 import net.gobes.nocdisplay.settings.AppSettings
@@ -54,6 +56,15 @@ class MainActivity : AppCompatActivity() {
     private var webThemeIndex = 0
     private var activeServerUrl: String = AppSettings.DEFAULT_SERVER_URL
     private var candidateIndex = 0
+    private var loadGeneration = 0
+    private var retryAttempt = 0
+    private var loadingStartedAt = 0L
+    private var loadingWatchdogJob: Job? = null
+    private var loadingElapsedJob: Job? = null
+    private var updateCheckScheduled = false
+    private var wallboardReady = false
+    private var lastLoadStartedAt = 0L
+    private var pageFinishedGeneration = -1
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss 'WIB'", Locale("id", "ID"))
     private val dateFormat = SimpleDateFormat("EEEE, dd MMM yyyy", Locale("id", "ID"))
@@ -71,21 +82,17 @@ class MainActivity : AppCompatActivity() {
 
         setupUI()
         setupEngineMode()
-
-        // Cek update online sekali saat aplikasi dibuka, tertunda agar
-        // wallboard tampil dulu. Gagal/offline diam saja, popup hanya
-        // bila ada versi lebih baru (pola APK Billing, tidak paksa).
-        lifecycleScope.launch {
-            delay(8_000L)
-            if (!isFinishing && !isDestroyed) {
-                NocUpdateHelper.checkForUpdate(this@MainActivity, manual = false)
-            }
-        }
+        // Cek update dijadwalkan sesudah wallboard benar-benar siap,
+        // bukan 8 detik saat STB masih memuat halaman/data.
     }
 
     override fun onResume() {
         super.onResume()
         hideSystemUI()
+        if (appSettings.useWebEngine) {
+            binding.webViewNoc.onResume()
+            binding.webViewNoc.resumeTimers()
+        }
         // Sesudah izin "pasang aplikasi" diberikan di Pengaturan TV,
         // tawarkan installer untuk APK yang sudah terunduh.
         NocUpdateHelper.resumePendingInstall(this)
@@ -126,6 +133,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettingsFromOffline.setOnClickListener {
             openSettingsDialog()
         }
+        binding.btnLoadingRetry.setOnClickListener { loadNocWeb() }
+        binding.btnLoadingSettings.setOnClickListener { openSettingsDialog() }
 
         // WebView configuration for TV Leanback
         setupWebView()
@@ -142,10 +151,24 @@ class MainActivity : AppCompatActivity() {
                 setSupportZoom(false)
                 builtInZoomControls = false
                 mediaPlaybackRequiresUserGesture = false
+                // Cache HTTP bawaan WebView: aset statis dari cache,
+                // halaman/API tetap divalidasi server (LOAD_DEFAULT).
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "GobesNetNocTV/1.0.6 (Android TV Leanback; Mobile Safari)"
+                allowFileAccess = false
+                allowContentAccess = false
+                loadsImagesAutomatically = true
+                blockNetworkImage = false
+                blockNetworkLoads = false
+                setGeolocationEnabled(false)
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = false
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                }
+                userAgentString = "GobesNetNocTV/1.0.7 (Android TV Leanback; Mobile Safari)"
             }
             setBackgroundColor(Color.parseColor("#050B14"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             isFocusable = true
             isFocusableInTouchMode = true
 
@@ -171,28 +194,79 @@ class MainActivity : AppCompatActivity() {
                             connectTimeout = 10_000
                             readTimeout = 20_000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "GobesNetNocTV/1.0.6")
+                            setRequestProperty("User-Agent", "GobesNetNocTV/1.0.7")
                             request.requestHeaders?.forEach { (k, v) ->
-                                if (!k.equals("Host", true)) setRequestProperty(k, v)
+                                if (!k.equals("Host", true) &&
+                                    !k.equals("Accept-Encoding", true) &&
+                                    !k.equals("Connection", true)) {
+                                    setRequestProperty(k, v)
+                                }
                             }
+                            // Accept-Encoding TIDAK dipasang manual: bila
+                            // HttpURLConnection yang memasangnya, ia juga
+                            // membuka gzip otomatis sehingga stream ke
+                            // WebView sudah polos.
                         }
                         val code = conn.responseCode
                         val type = conn.contentType ?: "text/html"
                         val mime = type.substringBefore(';').trim().ifEmpty { "text/html" }
-                        val encoding = type.substringAfter("charset=", "UTF-8").trim()
-                        val stream = if (code in 200..399) conn.inputStream else conn.errorStream
-                        WebResourceResponse(mime, encoding, code, conn.responseMessage ?: "OK", conn.headerFields.filterKeys { it != null }.mapValues { it.value.joinToString(",") }, stream)
+                        val encoding = type.split(';')
+                            .map { it.trim() }
+                            .firstOrNull { it.startsWith("charset=", true) }
+                            ?.substringAfter('=')?.trim()?.trim('"')
+                            ?.ifEmpty { "UTF-8" } ?: "UTF-8"
+                        val stream = when {
+                            code == 204 || code == 304 -> java.io.ByteArrayInputStream(ByteArray(0))
+                            code in 200..399 -> conn.inputStream
+                            else -> conn.errorStream
+                                ?: java.io.ByteArrayInputStream(ByteArray(0))
+                        }
+                        // Header hop-by-hop dan hasil dekompresi tidak
+                        // boleh diteruskan apa adanya ke WebView.
+                        val drop = setOf(
+                            "content-encoding", "content-length",
+                            "transfer-encoding", "connection",
+                            "keep-alive", "set-cookie"
+                        )
+                        val headers = conn.headerFields
+                            .filterKeys { it != null && it.lowercase() !in drop }
+                            .mapValues { it.value.joinToString(",") }
+                            .toMutableMap()
+                        val cacheSeconds = NocLoadingLogic.staticCacheSeconds(url)
+                        if (code in 200..299 && cacheSeconds > 0 &&
+                            headers.keys.none { it.equals("Cache-Control", true) }) {
+                            headers["Cache-Control"] = "public, max-age=$cacheSeconds"
+                        }
+                        val reason = (conn.responseMessage ?: "OK")
+                            .filter { it.code in 32..126 }.trim().ifEmpty { "OK" }
+                        WebResourceResponse(mime, encoding, code, reason, headers, stream)
                     } catch (_: Exception) {
                         null
                     }
                 }
 
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (appSettings.useWebEngine && !wallboardReady) {
+                        showLoading(
+                            step = 2,
+                            detail = NocServerLogic.label(activeServerUrl)
+                        )
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (!hasWebError) {
+                    // Callback halaman lama (gagal/fallback) tidak boleh
+                    // menandai server baru sebagai siap.
+                    if (!url.isNullOrBlank() &&
+                        !NocServerLogic.sameEndpoint(url, activeServerUrl)) return
+                    if (!hasWebError && appSettings.useWebEngine) {
+                        pageFinishedGeneration = loadGeneration
                         binding.offlineOverlay.visibility = View.GONE
                         binding.webViewNoc.visibility = View.VISIBLE
-                        cancelRetryTimer()
+                        showLoading(step = 3, detail = "Data pertama sedang diambil dari server")
+                        waitForWallboardData(loadGeneration)
                     }
                 }
 
@@ -219,12 +293,13 @@ class MainActivity : AppCompatActivity() {
                     // Server menjawab 404/500: jangan tampilkan halaman
                     // error mentah di TV, tampilkan overlay + retry.
                     if (request?.isForMainFrame == true &&
-                        (errorResponse?.statusCode ?: 0) >= 400
+                        (errorResponse?.statusCode ?: 0) >= 400 &&
+                        !tryNextCandidate("Server menjawab HTTP ${errorResponse?.statusCode}")
                     ) {
                         hasWebError = true
                         showOfflineOverlay(
                             title = "Server NOC Menjawab HTTP ${errorResponse?.statusCode}",
-                            subtitle = "Target: ${appSettings.serverUrl}"
+                            subtitle = "Target: $activeServerUrl"
                         )
                         scheduleAutoRetry()
                     }
@@ -250,7 +325,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    super.onProgressChanged(view, newProgress)
+                    if (!wallboardReady) {
+                        val progress = NocLoadingLogic.progressPercent(newProgress)
+                        binding.loadingProgress.isIndeterminate = progress <= 0
+                        binding.loadingProgress.progress = progress
+                        if (progress in 1..99) {
+                            binding.tvLoadingDetail.text =
+                                "${NocServerLogic.label(activeServerUrl)} • $progress%"
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -259,11 +347,14 @@ class MainActivity : AppCompatActivity() {
             // Mode 1: High-Performance Web Engine (Identik 100% noc.ejs)
             stopNativePoller()
             binding.nativeContainer.visibility = View.GONE
-            loadNocWeb()
+            loadNocWeb(force = true)
         } else {
             // Mode 2: Standalone Native Socket MikroTik
             binding.webViewNoc.visibility = View.GONE
             binding.offlineOverlay.visibility = View.GONE
+            hideLoading()
+            wallboardReady = true
+            scheduleUpdateCheckAfterReady(dataConfirmed = true)
             binding.nativeContainer.visibility = View.VISIBLE
             applyTheme(appSettings.themeMode)
             startClock()
@@ -271,51 +362,215 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadNocWeb() {
+    private fun showLoading(step: Int, detail: String, showActions: Boolean = false) {
+        binding.loadingOverlay.visibility = View.VISIBLE
+        binding.loadingOverlay.bringToFront()
+        binding.tvLoadingStatus.text =
+            NocLoadingLogic.stepLabel(step, NocServerLogic.label(activeServerUrl))
+        binding.tvLoadingDetail.text = detail
+        binding.loadingActions.visibility = if (showActions) View.VISIBLE else View.GONE
+        if (showActions) binding.btnLoadingRetry.requestFocus()
+    }
+
+    private fun hideLoading() {
+        loadingWatchdogJob?.cancel()
+        loadingWatchdogJob = null
+        loadingElapsedJob?.cancel()
+        loadingElapsedJob = null
+        binding.loadingOverlay.visibility = View.GONE
+    }
+
+    private fun startLoadingElapsed(generation: Int) {
+        loadingStartedAt = System.currentTimeMillis()
+        loadingElapsedJob?.cancel()
+        loadingElapsedJob = lifecycleScope.launch {
+            while (isActive && generation == loadGeneration && !wallboardReady) {
+                delay(1_000L)
+                val seconds = ((System.currentTimeMillis() - loadingStartedAt) / 1000L)
+                    .coerceAtLeast(0L)
+                if (seconds >= 8L && binding.loadingActions.visibility != View.VISIBLE) {
+                    binding.loadingActions.visibility = View.VISIBLE
+                    binding.tvLoadingDetail.text =
+                        "Masih memuat ${seconds} detik. Server lambat atau belum terjangkau."
+                    if (settingsDialog?.isShowing != true) {
+                        binding.btnLoadingRetry.requestFocus()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleUpdateCheckAfterReady(dataConfirmed: Boolean) {
+        // Cek update hanya sesudah data wallboard benar-benar tampil,
+        // bukan sekadar halaman termuat.
+        if (!dataConfirmed || updateCheckScheduled) return
+        updateCheckScheduled = true
+        lifecycleScope.launch {
+            delay(20_000L)
+            if (!isFinishing && !isDestroyed && wallboardReady) {
+                NocUpdateHelper.checkForUpdate(this@MainActivity, manual = false)
+            } else {
+                // Wallboard dimuat ulang di tengah jalan: izinkan
+                // penjadwalan ulang sesudah siap lagi.
+                updateCheckScheduled = false
+            }
+        }
+    }
+
+    private fun markWallboardReady(dataConfirmed: Boolean) {
+        val firstReady = !wallboardReady
+        wallboardReady = true
+        if (dataConfirmed) retryAttempt = 0
+        hasWebError = false
+        cancelRetryTimer()
+        hideLoading()
+        binding.offlineOverlay.visibility = View.GONE
+        binding.webViewNoc.visibility = View.VISIBLE
+        if (firstReady || dataConfirmed) {
+            scheduleUpdateCheckAfterReady(dataConfirmed)
+        }
+    }
+
+    private fun waitForWallboardData(generation: Int) {
+        lifecycleScope.launch {
+            val startedAt = System.currentTimeMillis()
+            var loadingReleased = false
+            while (isActive && generation == loadGeneration && !hasWebError) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed >= NocLoadingLogic.DATA_CONFIRM_TIMEOUT_MS) break
+                // Callback evaluateJavascript yang tidak pernah kembali
+                // tidak boleh menggantung coroutine selamanya.
+                val ready = withTimeoutOrNull(1_200L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                        binding.webViewNoc.evaluateJavascript(
+                            "(function(){var o=document.getElementById('loading-overlay');" +
+                                "var p=document.getElementById('header-pulse-text');" +
+                                "return (!o || o.style.opacity==='0' || " +
+                                "getComputedStyle(o).opacity==='0') && p && " +
+                                "p.textContent.trim()!=='' && " +
+                                "p.textContent.trim()!=='MEMUAT';})()"
+                        ) { value ->
+                            if (cont.isActive) cont.resumeWith(Result.success(value == "true"))
+                        }
+                    }
+                } ?: false
+                if (ready) {
+                    markWallboardReady(dataConfirmed = true)
+                    return@launch
+                }
+                if (!loadingReleased &&
+                    elapsed >= NocLoadingLogic.DATA_READY_TIMEOUT_MS) {
+                    // Halaman sudah termuat: jangan kunci TV di loading
+                    // native. Overlay data bawaan wallboard tetap memberi
+                    // status jujur; cek update menunggu data terkonfirmasi.
+                    loadingReleased = true
+                    markWallboardReady(dataConfirmed = false)
+                }
+                delay(500L)
+            }
+        }
+    }
+
+    private fun loadNocWeb(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force &&
+            !NocLoadingLogic.manualRetryAllowed(lastLoadStartedAt, now)) {
+            return
+        }
+        lastLoadStartedAt = now
+        val generation = ++loadGeneration
+        pageFinishedGeneration = -1
+        wallboardReady = false
         hasWebError = false
         cancelRetryTimer()
         candidateIndex = 0
         val candidates = NocServerLogic.candidates(appSettings.serverUrl)
+        activeServerUrl = candidates.first()
         binding.offlineOverlay.visibility = View.GONE
         binding.webViewNoc.visibility = View.VISIBLE
-        // Probe berurutan: lokal LAN dulu untuk preset bawaan, agar
-        // STB Android 6 langsung jalan tanpa edit URL manual.
+        binding.loadingProgress.isIndeterminate = true
+        binding.loadingProgress.progress = 0
+        showLoading(step = 1, detail = "Server lokal dicoba lebih dulu")
+        startLoadingElapsed(generation)
+
         lifecycleScope.launch {
-            val chosen = withContext(Dispatchers.IO) {
-                candidates.firstOrNull { probeServer(it) } ?: candidates.first()
+            // Probe TCP ringan saja. Dulu probe memanggil /api/noc/data
+            // yang berat, lalu wallboard memanggil API yang sama lagi.
+            var chosen: String? = null
+            for ((index, candidate) in candidates.withIndex()) {
+                if (generation != loadGeneration) return@launch
+                activeServerUrl = candidate
+                candidateIndex = index
+                showLoading(
+                    step = 1,
+                    detail = if (index == 0) "Mencoba jalur tercepat lebih dulu"
+                    else "Jalur sebelumnya belum menjawab, mencoba cadangan"
+                )
+                if (probeWithTimeout(candidate)) {
+                    chosen = candidate
+                    break
+                }
             }
-            candidateIndex = candidates.indexOf(chosen).coerceAtLeast(0)
+            if (generation != loadGeneration) return@launch
+            if (chosen == null) {
+                hasWebError = true
+                showLoading(
+                    step = 1,
+                    detail = "Semua server belum menjawab. Periksa kabel/jaringan STB.",
+                    showActions = true
+                )
+                scheduleAutoRetry()
+                return@launch
+            }
             activeServerUrl = chosen
-            if (!NocServerLogic.isLocal(chosen) || candidates.size > 1) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Server NOC: " + NocServerLogic.label(chosen),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+            showLoading(step = 2, detail = NocServerLogic.label(chosen))
+            startPageWatchdog(generation)
             binding.webViewNoc.loadUrl(chosen)
         }
     }
 
-    private fun probeServer(serverUrl: String): Boolean = try {
-        val conn = NocTls.apply(
-            this,
-            java.net.URL(NocServerLogic.apiDataUrl(serverUrl)).openConnection()
-                as java.net.HttpURLConnection
-        ).apply {
-            connectTimeout = 4_000
-            readTimeout = 6_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "GobesNetNocTV/1.0.6")
+    private fun startPageWatchdog(generation: Int) {
+        loadingWatchdogJob?.cancel()
+        loadingWatchdogJob = lifecycleScope.launch {
+            delay(NocLoadingLogic.PAGE_TIMEOUT_MS)
+            // Halaman sudah selesai dimuat = fase data, bukan timeout
+            // halaman; jangan pindah server hanya karena data lambat.
+            if (generation != loadGeneration || wallboardReady || hasWebError ||
+                pageFinishedGeneration == generation) return@launch
+            if (!tryNextCandidate("Wallboard terlalu lama memuat")) {
+                hasWebError = true
+                showLoading(
+                    step = 2,
+                    detail = "Batas waktu 20 detik tercapai. Tekan Coba Lagi atau Pengaturan.",
+                    showActions = true
+                )
+                scheduleAutoRetry()
+            }
         }
-        try {
-            // 500/503 JSON dari server asli tetap membuktikan server hidup.
-            conn.responseCode in 200..399 || conn.responseCode in listOf(500, 503)
-        } finally {
-            conn.disconnect()
+    }
+
+    /**
+     * Probe dibatasi total (termasuk DNS yang tidak tunduk timeout
+     * socket): UI tidak pernah menggantung menunggu resolver.
+     */
+    private suspend fun probeWithTimeout(serverUrl: String): Boolean =
+        withTimeoutOrNull(NocLoadingLogic.probeTimeoutMs(serverUrl) + 2_000L) {
+            withContext(Dispatchers.IO) { probeServer(serverUrl) }
+        } ?: false
+
+    private fun probeServer(serverUrl: String): Boolean {
+        val endpoint = NocLoadingLogic.endpoint(serverUrl) ?: return false
+        return try {
+            java.net.Socket().use { socket ->
+                socket.connect(
+                    java.net.InetSocketAddress(endpoint.host, endpoint.port),
+                    NocLoadingLogic.probeTimeoutMs(serverUrl)
+                )
+                socket.isConnected
+            }
+        } catch (_: Exception) {
+            false
         }
-    } catch (_: Exception) {
-        false
     }
 
     private fun tryNextCandidate(reason: String): Boolean {
@@ -325,18 +580,31 @@ class MainActivity : AppCompatActivity() {
         candidateIndex = next
         activeServerUrl = candidates[next]
         hasWebError = false
-        Toast.makeText(
-            this,
-            "$reason. Mencoba " + NocServerLogic.label(activeServerUrl) + "...",
-            Toast.LENGTH_LONG
-        ).show()
-        binding.offlineOverlay.visibility = View.GONE
-        binding.webViewNoc.visibility = View.VISIBLE
-        binding.webViewNoc.loadUrl(activeServerUrl)
+        wallboardReady = false
+        val generation = ++loadGeneration
+        pageFinishedGeneration = -1
+        showLoading(step = 1, detail = "$reason. Mencoba jalur cadangan…")
+        startLoadingElapsed(generation)
+        lifecycleScope.launch {
+            val reachable = probeWithTimeout(activeServerUrl)
+            if (generation != loadGeneration) return@launch
+            if (!reachable) {
+                if (!tryNextCandidate(reason)) {
+                    hasWebError = true
+                    showLoading(step = 1, detail = "Server cadangan belum menjawab.", showActions = true)
+                    scheduleAutoRetry()
+                }
+                return@launch
+            }
+            showLoading(step = 2, detail = NocServerLogic.label(activeServerUrl))
+            startPageWatchdog(generation)
+            binding.webViewNoc.loadUrl(activeServerUrl)
+        }
         return true
     }
 
     private fun showOfflineOverlay(title: String, subtitle: String) {
+        hideLoading()
         binding.webViewNoc.visibility = View.GONE
         binding.offlineOverlay.visibility = View.VISIBLE
         binding.tvOfflineTitle.text = title
@@ -344,18 +612,29 @@ class MainActivity : AppCompatActivity() {
         binding.btnRetryNow.requestFocus()
     }
 
-    private fun scheduleAutoRetry() {
+    private fun scheduleAutoRetry(incrementAttempt: Boolean = true) {
         cancelRetryTimer()
         retryJob = lifecycleScope.launch {
-            var seconds = 5
+            if (incrementAttempt) retryAttempt += 1
+            var seconds = NocLoadingLogic.retryDelaySeconds(retryAttempt)
             while (isActive && seconds > 0) {
-                binding.tvRetryCountdown.text = "Mencoba menghubungkan kembali dalam ${seconds}s..."
+                val text = "Mencoba menghubungkan kembali dalam ${seconds}s..."
+                binding.tvRetryCountdown.text = text
+                if (binding.loadingOverlay.visibility == View.VISIBLE &&
+                    binding.loadingActions.visibility == View.VISIBLE) {
+                    binding.tvLoadingDetail.text = text
+                }
                 delay(1000L)
                 seconds--
             }
-            if (isActive) {
+            if (isActive && !wallboardReady) {
                 binding.tvRetryCountdown.text = "Sedang menghubungkan..."
-                loadNocWeb()
+                if (settingsDialog?.isShowing == true) {
+                    // Jangan hilang diam-diam saat Pengaturan terbuka.
+                    scheduleAutoRetry(incrementAttempt = false)
+                } else {
+                    loadNocWeb(force = true)
+                }
             }
         }
     }
@@ -586,12 +865,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        if (appSettings.useWebEngine) {
+            binding.webViewNoc.onPause()
+            binding.webViewNoc.pauseTimers()
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        loadGeneration += 1
+        hideLoading()
         settingsDialog?.dismiss()
         settingsDialog = null
         super.onDestroy()
         stopNativePoller()
         cancelRetryTimer()
+        (binding.webViewNoc.parent as? android.view.ViewGroup)
+            ?.removeView(binding.webViewNoc)
         binding.webViewNoc.destroy()
     }
 }

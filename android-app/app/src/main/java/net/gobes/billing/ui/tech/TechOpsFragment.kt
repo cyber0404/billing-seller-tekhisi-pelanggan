@@ -47,8 +47,6 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -72,7 +70,7 @@ import kotlin.math.sqrt
  * Halaman Teknisi Lengkap (satu halaman): dashboard tugas, cari pelanggan,
  * ruang kerja kunjungan (jadwal, perjalanan, foto kamera wajib, checklist,
  * tanda tangan), cek teknis satu halaman (RX/redaman, PPPoE, modem, reboot,
- * SSID/password, speed test), scan QR, stok/bahan, ODP terdekat, darurat
+ * SSID/password, speed test), stok/bahan, ODP terdekat, darurat
  * massal, riwayat + penilaian, chat, SOP, laporan harian, garansi, alat
  * tertinggal, antrean offline, dan hemat baterai.
  *
@@ -298,16 +296,6 @@ class TechOpsFragment : Fragment() {
         if (isAdded) { renderWorkspace(); renderExtras() }
     }
 
-    private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
-        val contents = result.contents
-        if (contents.isNullOrBlank()) {
-            toast("Scan QR dibatalkan")
-        } else if (::etSearch.isInitialized) {
-            etSearch.setText(contents.trim())
-            toast("QR terbaca, mencari pelanggan/perangkat…")
-            searchCustomers(contents.trim())
-        }
-    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -328,7 +316,7 @@ class TechOpsFragment : Fragment() {
         scrollView = scroll
         root = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 28, 28, 48)
+            setPadding(28, 28, 28, (144 * resources.displayMetrics.density).toInt())
         }
         scroll.addView(root)
         swipe.addView(scroll)
@@ -497,7 +485,7 @@ class TechOpsFragment : Fragment() {
         val step1 = stepBox()
         step1.addView(sectionTitle("1️⃣ LANGKAH 1 — Pilih Tugas"))
         step1.addView(stepHint("Cari pelanggan atau tekan tombol besar \u201CKerjakan Tugas Ini\u201D pada tugas di bawah. Sesudah dipilih, layar langsung pindah ke Langkah 2."))
-        // Cari pelanggan ketik langsung + scan QR
+        // Cari pelanggan ketik langsung
         step1.addView(sectionTitle("🔎 Cari Pelanggan"))
         etSearch = input("Ketik nama / nomor HP / PPPoE / SN modem…")
         etSearch.addTextChangedListener(object : TextWatcher {
@@ -517,18 +505,6 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         step1.addView(etSearch)
-        step1.addView(btn("📷 Scan QR Kamera (stiker modem / ODP)", "#0D9488") {
-            qrLauncher.launch(
-                ScanOptions().apply {
-                    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    setPrompt("Arahkan kamera ke QR Code")
-                    setCameraId(0)
-                    setBeepEnabled(true)
-                    setBarcodeImageEnabled(false)
-                    setOrientationLocked(false)
-                }
-            )
-        })
         searchBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         step1.addView(searchBox)
 
@@ -573,6 +549,13 @@ class TechOpsFragment : Fragment() {
 
         // Navigasi langkah juga di bawah, agar tidak perlu gulir ke atas.
         root.addView(buildStepNav(top = false))
+        root.addView(
+            tv(
+                "GobesNet Billing v" + net.gobes.billing.BuildConfig.VERSION_NAME +
+                    " (" + net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004",
+                11f, Color.parseColor("#64748B")
+            ).apply { gravity = Gravity.CENTER; setPadding(0, 18, 0, 8) }
+        )
         showStep(0, scrollTop = false)
 
         renderWorkspace()
@@ -1295,7 +1278,7 @@ class TechOpsFragment : Fragment() {
         val proses = count("proses", tasks.count { str(it, "status").lowercase() == "in_progress" })
         val selesai = count("selesai", tasks.count { isResolved(it) })
         val terlambat = count("terlambat", tasks.count { isOverdue(it) })
-        val jadwal = count("jadwalHariIni", 0)
+        val jadwal = count("jadwalHariIni", tasks.count { it.optString("_bucket") == "jadwal" })
         val darurat = count("daruratAktif", emergencyItems.length())
         tvCounts.text = "🆕 Baru: $baru   🔵 Proses: $proses\n" +
             "✅ Selesai: $selesai   🔴 Terlambat: $terlambat\n" +
@@ -1353,7 +1336,13 @@ class TechOpsFragment : Fragment() {
             val (label, color) = priorityLabel(task)
             val card = card()
             val box = inner(card)
-            val status = str(task, "status").ifEmpty { "open" }
+            val status = when (str(task, "status").lowercase()) {
+                "in_progress", "proses" -> "Sedang Dikerjakan"
+                "resolved", "closed" -> "Selesai"
+                "assigned" -> "Ditugaskan"
+                "open", "" -> "Baru"
+                else -> "Status belum diketahui"
+            }
             box.addView(
                 tv(
                     "● $label • Tiket #${task.optInt("id")} • $status",
@@ -1423,7 +1412,7 @@ class TechOpsFragment : Fragment() {
         rxScreenshotLoc = null; speedtestScreenshotLoc = null
         notesDraft = ""; signatureNameDraft = str(task, "customer_name", "name")
         toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
-        materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""; checklistStates.fill(false); signatureView?.clear()
+        materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""; restoreChecklist(task.optInt("id", 0)); signatureView?.clear()
         renderTasks()
         renderWorkspace()
         loadOpsCheck()
@@ -1623,6 +1612,43 @@ class TechOpsFragment : Fragment() {
         "Pelanggan diberi tahu hasil & cara lapor bila gangguan lagi"
     )
     private val checklistStates = BooleanArray(checklistItems.size)
+
+    // Draft checklist/chat per akun + tiket, tersimpan di perangkat.
+    private fun draftKey(kind: String, ticketId: Int): String =
+        kind + "_" + CustomerApplication.sessionManager.accountScopeKey() + "_" + ticketId
+
+    private fun restoreChecklist(ticketId: Int) {
+        val saved = if (ticketId > 0) store.draft(draftKey("checklist", ticketId)) else ""
+        checklistItems.indices.forEach { i ->
+            checklistStates[i] = saved.getOrNull(i) == '1'
+        }
+    }
+
+    private fun saveChecklist() {
+        val tid = selectedTask?.optInt("id", 0) ?: 0
+        if (tid <= 0) return
+        store.putDraft(
+            draftKey("checklist", tid),
+            checklistStates.joinToString("") { if (it) "1" else "0" }
+        )
+    }
+
+    private fun bindChatDraft(field: android.widget.EditText, kind: String) {
+        val tid = selectedTask?.optInt("id", 0) ?: 0
+        val key = draftKey(kind, tid)
+        val saved = store.draft(key)
+        if (saved.isNotEmpty() && field.text.isNullOrEmpty()) {
+            field.setText(saved)
+            field.setSelection(field.text.length)
+        }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                store.putDraft(key, s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
     private val materialQty = mutableMapOf<String, String>()
     private val standaloneStockQty = mutableMapOf<String, String>()
     private val holdingQty = mutableMapOf<String, String>() // ambil/kembalikan bawaan
@@ -1784,6 +1810,7 @@ class TechOpsFragment : Fragment() {
                 isChecked = checklistStates[index]
                 setOnCheckedChangeListener { _, checked ->
                     checklistStates[index] = checked
+                    saveChecklist()
                     renderWorkspace()
                 }
             })
@@ -2493,6 +2520,8 @@ class TechOpsFragment : Fragment() {
         notesDraft = ""; signatureNameDraft = ""
         toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
         checklistStates.fill(false)
+        (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+            ?.let { store.clearDraft(draftKey("checklist", it)) }
         materialQty.clear()
         stockUsageDraft = null
         stockReportClientId = ""
@@ -3619,6 +3648,7 @@ class TechOpsFragment : Fragment() {
         extraBox.addView(box)
         renderCustomerChatMessages()
         val etMessage = input("Tulis pesan untuk pelanggan…")
+        bindChatDraft(etMessage, "draft_customer_chat")
         extraBox.addView(etMessage)
         extraBox.addView(btn("📨 Kirim ke Pelanggan", "#0D9488") {
             val tid = selectedTask?.optInt("id", 0) ?: 0
@@ -3705,6 +3735,7 @@ class TechOpsFragment : Fragment() {
         extraBox.addView(box)
         renderChatMessages()
         val etMessage = input("Tulis pesan…")
+        bindChatDraft(etMessage, "draft_admin_chat")
         // Template balasan sopan: ketuk -> pesan terisi otomatis (nama
         // pelanggan, nama teknisi, salam jam WIB), periksa/edit dulu
         // sebelum kirim. Daftar sama dengan server

@@ -159,6 +159,7 @@ class AdminSettingsFragment : Fragment() {
         headerLayout.addView(tvHeaderDesc)
         headerCard.addView(headerLayout)
         container.addView(headerCard)
+        container.addView(notificationCard(ctx))
 
         // 1.5 Auto-Payment Gateway Card
         val gatewayCard = CardView(ctx).apply {
@@ -359,7 +360,49 @@ class AdminSettingsFragment : Fragment() {
         layout.addView(tvErr)
         layout.addView(btnRetry)
         card.addView(layout)
+        container.addView(notificationCard(ctx))
         container.addView(card)
+    }
+
+    private fun notificationCard(ctx: android.content.Context): CardView {
+        net.gobes.billing.service.NotificationPolicy.ensureChannels(ctx)
+        val card = CardView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,0,0,20) }
+            radius = 24f; setCardBackgroundColor(Color.parseColor("#3B1020"))
+        }
+        val layout = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(32,28,32,28) }
+        layout.addView(TextView(ctx).apply { text="🚨 Notifikasi Kritis Tembus Jangan Ganggu"; setTextColor(colorWhite); textSize=16f; typeface=Typeface.DEFAULT_BOLD })
+        layout.addView(TextView(ctx).apply {
+            text = net.gobes.billing.service.NotificationPolicy.statusText(ctx) +
+                "\nHanya kritis Admin/Teknisi. Nonkritis dan pembayaran Kasir tidak bypass DND."
+            setTextColor(Color.parseColor("#FECDD3")); textSize=12f; setPadding(0,8,0,14)
+        })
+        fun action(label:String, color:String, click:()->Unit) = Button(ctx).apply {
+            text=label; setTextColor(Color.WHITE); textSize=12.5f; typeface=Typeface.DEFAULT_BOLD
+            minHeight=(56*resources.displayMetrics.density).toInt()
+            backgroundTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(color))
+            layoutParams=LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply{setMargins(0,0,0,10)}
+            setOnClickListener{click()}
+        }
+        layout.addView(action(
+            if (net.gobes.billing.service.NotificationPolicy.hasDndAccess(ctx)) "Pengaturan Izin Jangan Ganggu: DIBERIKAN" else "Pengaturan Izin Jangan Ganggu: BELUM DIBERIKAN",
+            "#DC2626") {
+            if (!net.gobes.billing.service.NotificationPolicy.openDndSettings(ctx))
+                Toast.makeText(ctx,"Buka Pengaturan HP lalu izinkan Akses Jangan Ganggu GobesNet.",Toast.LENGTH_LONG).show()
+        })
+        layout.addView(action(
+            if (net.gobes.billing.service.NotificationPolicy.canUseFullScreenIntent(ctx)) "Popup Layar Penuh Kritis: DIIZINKAN" else "Pengaturan Popup Layar Penuh Kritis: BELUM DIIZINKAN",
+            "#7C3AED") {
+            if (!net.gobes.billing.service.NotificationPolicy.openFullScreenSettings(ctx))
+                Toast.makeText(ctx,"Popup layar penuh tidak tersedia atau sudah diizinkan Android versi ini.",Toast.LENGTH_LONG).show()
+        })
+        layout.addView(action("Tes Notifikasi & Suara Kritis","#B45309") {
+            val intent=android.content.Intent(ctx, net.gobes.billing.ui.main.MainActivity::class.java).apply{flags=android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP}
+            val pending=android.app.PendingIntent.getActivity(ctx,9899,intent,android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+            net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx,pending)
+            net.gobes.billing.service.SoundboxSpeakerHelper.speak(ctx,"Tes suara kritis GobesNet. Peringatan keamanan akan terdengar seperti ini.",critical=true)
+        })
+        card.addView(layout); return card
     }
 
     override fun onDestroyView() {

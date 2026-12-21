@@ -6,11 +6,20 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="16dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="144dp">
 
         <!-- Top Technician Info Bar -->
         <LinearLayout
@@ -49,7 +58,7 @@
                 android:background="#1E3A8A"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="5dp"
-                android:text="📍 Area: Semua"
+                android:text="📍 Area: belum diatur"
                 android:textColor="#FFFFFF"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -193,7 +202,7 @@
             android:backgroundTint="#0891B2"
             android:text="1️⃣  ABSENSI DULU"
             android:textColor="#FFFFFF"
-            android:textSize="19sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <Button
@@ -204,7 +213,7 @@
             android:backgroundTint="#2563EB"
             android:text="2️⃣  LIHAT TUGAS SAYA"
             android:textColor="#FFFFFF"
-            android:textSize="19sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <Button
@@ -215,7 +224,7 @@
             android:backgroundTint="#16A34A"
             android:text="3️⃣  KERJAKAN TUGAS"
             android:textColor="#FFFFFF"
-            android:textSize="19sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -234,29 +243,38 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btn_tech_create_customer"
+                android:id="@+id/btn_tech_map_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="64dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
-                android:backgroundTint="#334155"
-                android:text="➕ Pasang Baru"
+                android:backgroundTint="#2563EB"
+                android:drawableStart="@drawable/ic_menu_map_pppoe"
+                android:drawablePadding="8dp"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:text="Peta PPPoE"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
-                android:id="@+id/btn_tech_map"
+                android:id="@+id/btn_tech_map_voucher"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="64dp"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
-                android:backgroundTint="#334155"
-                android:text="🗺️ Peta ONU"
+                android:backgroundTint="#059669"
+                android:drawableStart="@drawable/ic_menu_map_voucher"
+                android:drawablePadding="8dp"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:text="Peta Voucher"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
 
         <Button
             android:id="@+id/btn_tech_monitor"
@@ -271,9 +289,13 @@
 
         <!-- Filter Tabs / Buttons -->
         <HorizontalScrollView
+            android:id="@+id/hsv_tech_task_tabs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:clipToPadding="false"
+            android:fillViewport="false"
+            android:paddingEnd="88dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -359,11 +381,21 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rv_tech_tasks"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
+            android:layout_height="520dp"
             android:layout_marginTop="10dp"
-            android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingBottom="16dp" />
+            android:nestedScrollingEnabled="true"
+            android:paddingBottom="112dp" />
 
+        <TextView
+            android:id="@+id/tv_tech_version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="16dp"
+            android:text=""
+            android:textColor="#64748B"
+            android:textSize="11sp" />
     </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 </net.gobes.billing.util.NestedSwipeRefreshLayout>

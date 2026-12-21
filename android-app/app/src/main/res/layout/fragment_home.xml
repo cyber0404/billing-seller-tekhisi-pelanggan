@@ -135,7 +135,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text=" Layanan Aktif"
+                                android:text="Status belum terbaca"
                                 android:textColor="@color/success"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
@@ -165,7 +165,7 @@
                                 android:id="@+id/tv_package_name"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Paket Internet Home"
+                                android:text="Paket belum terbaca"
                                 android:textColor="@color/text_white"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -174,7 +174,7 @@
                                 android:id="@+id/tv_speed"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text=" 20 Mbps Unlimited"
+                                android:text="Kecepatan paket belum terbaca"
                                 android:textColor="@color/accent"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -221,7 +221,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Rp 0"
+                        android:text="Belum terbaca"
                         android:textColor="@color/warning"
                         android:textSize="26sp"
                         android:textStyle="bold" />
@@ -231,7 +231,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="0 Tagihan Belum Dibayar"
+                        android:text="Tagihan belum terbaca"
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
 
@@ -601,7 +601,7 @@
                             android:layout_height="wrap_content"
                             android:paddingHorizontal="10dp"
                             android:paddingVertical="3dp"
-                            android:text=" ONLINE"
+                            android:text="BELUM TERBACA"
                             android:textColor="@color/success"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -634,7 +634,7 @@
                                 android:id="@+id/tv_ont_ssid"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Syafaat"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/warning"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -656,7 +656,7 @@
                                 android:id="@+id/tv_ont_model"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="ZTE F460"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/text_white"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -685,7 +685,7 @@
                                 android:id="@+id/tv_ont_rx_power"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="-26.77 dBm (Normal)"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/success"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -707,7 +707,7 @@
                                 android:id="@+id/tv_ont_uptime"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1d 22:36:08"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/text_white"
                                 android:textSize="13sp" />
                         </LinearLayout>
@@ -735,7 +735,7 @@
                                 android:id="@+id/tv_ont_pppoe"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="diva"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/accent"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
@@ -757,7 +757,7 @@
                                 android:id="@+id/tv_ont_ip"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="192.168.10.134"
+                                android:text="Belum terbaca"
                                 android:textColor="@color/text_muted"
                                 android:textSize="12sp" />
                         </LinearLayout>

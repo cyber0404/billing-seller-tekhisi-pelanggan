@@ -126,8 +126,19 @@ object NocUpdateHelper {
                 }
                 try {
                     if (conn.responseCode !in 200..299) continue
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    if (body.length > 64_000) continue
+                    // Baca terbatas: file versi kecil, respons raksasa
+                    // dari server rusak tidak boleh memenuhi memori STB.
+                    val body = conn.inputStream.use { input ->
+                        val buffer = ByteArray(64_001)
+                        var total = 0
+                        while (total < buffer.size) {
+                            val read = input.read(buffer, total, buffer.size - total)
+                            if (read <= 0) break
+                            total += read
+                        }
+                        if (total > 64_000) return@use null
+                        String(buffer, 0, total, Charsets.UTF_8)
+                    } ?: continue
                     val root = JSONObject(body)
                     val data = root.optJSONObject("data") ?: root
                     val info = NocUpdateLogic.validate(
@@ -238,6 +249,7 @@ object NocUpdateHelper {
     ): File {
         var url = info.downloadUrl
         var conn: HttpURLConnection? = null
+        var finalResponse = false
         // Ikuti redirect manual agar host tujuan tetap terverifikasi.
         for (hop in 0..5) {
             conn?.disconnect()
@@ -262,7 +274,12 @@ object NocUpdateHelper {
                 continue
             }
             if (code !in 200..299) throw IllegalStateException("Server menjawab HTTP $code")
+            finalResponse = true
             break
+        }
+        if (!finalResponse) {
+            conn?.disconnect()
+            throw IllegalStateException("Redirect unduhan terlalu banyak")
         }
         val connection = conn ?: throw IllegalStateException("Koneksi unduhan gagal")
         try {
@@ -326,7 +343,32 @@ object NocUpdateHelper {
         if (!NocUpdateLogic.isNewer(archiveCode, currentCode)) {
             return "versi file ($archiveCode) tidak lebih baru dari terpasang ($currentCode)"
         }
-        return null
+        // Tanda tangan harus sama dengan aplikasi terpasang; installer
+        // Android juga menolak, tetapi gagal lebih awal lebih jelas.
+        return if (sameSigningCertificate(activity, apkFile)) null
+        else "tanda tangan file berbeda dari aplikasi terpasang"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sameSigningCertificate(activity: Activity, apkFile: File): Boolean {
+        return try {
+            val pm = activity.packageManager
+            val flags = android.content.pm.PackageManager.GET_SIGNATURES
+            val installed = pm.getPackageInfo(activity.packageName, flags)
+            val archive = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return false
+            val installedCerts = installed.signatures?.map {
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+            }?.toSet().orEmpty()
+            val archiveCerts = archive.signatures?.map {
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+            }?.toSet().orEmpty()
+            installedCerts.isNotEmpty() && installedCerts == archiveCerts
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun canInstall(activity: Activity): Boolean =

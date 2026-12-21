@@ -59,7 +59,7 @@
                     android:background="#1B3A57"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="3dp"
-                    android:text="📍 Area: Semua Wilayah"
+                    android:text="📍 Area: belum diatur"
                     android:textColor="@color/text_white"
                     android:textSize="11sp" />
             </LinearLayout>

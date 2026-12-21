@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Bypass Jangan Ganggu hanya untuk kritis Admin/Teknisi, dan hanya
+         bila pengguna memberi Akses Jangan Ganggu di pengaturan HP. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Popup layar penuh hanya peringatan kritis Admin/Teknisi; Android 14+ tetap meminta izin pengguna. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Telepon WhatsApp pelanggan satu klik (APK teknisi): diminta saat

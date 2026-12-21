@@ -69,33 +69,50 @@ object AdminNotifyPoller {
         val base = session.getServerBaseUrl().trimEnd('/')
         val token = session.getAuthToken()
         if (base.isBlank() || token.isBlank()) return
-        val prefs = context.getSharedPreferences("admin_notify_" + role, Context.MODE_PRIVATE)
-        val afterId = prefs.getLong("last_id", -1L)
-        val url = "$base/api/customer/app/admin/notifications?afterId=${if (afterId < 0) 0 else afterId}&limit=50"
-        val req = Request.Builder().url(url)
-            .addHeader("Authorization", "Bearer $token")
-            .addHeader("Accept", "application/json")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                Log.w(TAG, "Poll notifikasi admin HTTP ${resp.code}")
-                return
+        // last_id per server + akun + role, bukan per role saja.
+        val prefs = context.getSharedPreferences(
+            "admin_notify_" + role + "_" + session.accountScopeKey(), Context.MODE_PRIVATE
+        )
+        var afterId = prefs.getLong("last_id", -1L)
+        // Pagination sampai habis: limit 50 tidak boleh melewatkan event
+        // ke-51 dst. Server mengurutkan id ASC sesudah afterId.
+        var pages = 0
+        while (pages < 20) {
+            pages++
+            val url = "$base/api/customer/app/admin/notifications?afterId=${if (afterId < 0) 0 else afterId}&limit=50"
+            val req = Request.Builder().url(url)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/json")
+                .build()
+            var fetched = 0
+            var done = true
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "Poll notifikasi admin HTTP ${resp.code}")
+                    return
+                }
+                val json = JSONObject(resp.body?.string() ?: "{}")
+                val latest = json.optLong("latestNotificationId", 0)
+                if (afterId < 0) {
+                    prefs.edit().putLong("last_id", latest).apply()
+                    return
+                }
+                val events = json.optJSONArray("data") ?: return
+                fetched = events.length()
+                var maxId = afterId
+                for (i in 0 until events.length()) {
+                    val ev = events.optJSONObject(i) ?: continue
+                    val id = ev.optLong("id", 0)
+                    if (id > maxId) maxId = id
+                    if (id > afterId) notifyEvent(context, ev)
+                }
+                if (maxId > afterId) {
+                    prefs.edit().putLong("last_id", maxId).apply()
+                    afterId = maxId
+                }
+                done = fetched < 50 || afterId >= latest
             }
-            val json = JSONObject(resp.body?.string() ?: "{}")
-            val latest = json.optLong("latestNotificationId", 0)
-            if (afterId < 0) {
-                prefs.edit().putLong("last_id", latest).apply()
-                return
-            }
-            val events = json.optJSONArray("data") ?: return
-            var maxId = afterId
-            for (i in 0 until events.length()) {
-                val ev = events.optJSONObject(i) ?: continue
-                val id = ev.optLong("id", 0)
-                if (id > maxId) maxId = id
-                if (id > afterId) notifyEvent(context, ev)
-            }
-            if (maxId > afterId) prefs.edit().putLong("last_id", maxId).apply()
+            if (done) break
         }
     }
 
@@ -121,10 +138,10 @@ object AdminNotifyPoller {
             putExtra("open_admin_dashboard", role != SessionManager.PORTAL_TECH)
         }
         val pending = PendingIntent.getActivity(
-            context, 9400 + (ev.optLong("id", 0) % 500).toInt(), intent,
+            context, NotificationPolicy.notificationId(940000, ev.optLong("id", 0)), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(context, NotificationPolicy.channelFor(type, severity))
+        val builder = NotificationCompat.Builder(context, NotificationPolicy.channelFor(context, type, severity))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
@@ -134,17 +151,14 @@ object AdminNotifyPoller {
             .setCategory(if (critical) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_MESSAGE)
         when {
             quiet -> builder.setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true)
-            critical -> builder.setPriority(NotificationCompat.PRIORITY_MAX)
-                .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
-                .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-                .setVibrate(longArrayOf(0, 400, 200, 400, 200, 600))
+            critical -> NotificationPolicy.applyCritical(context, builder, pending)
             else -> builder.setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
                 .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
         }
         try {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.notify(9500 + (ev.optLong("id", 0) % 500).toInt(), builder.build())
+            manager.notify(NotificationPolicy.notificationId(950000, ev.optLong("id", 0)), builder.build())
         } catch (_: SecurityException) {}
         if (quiet) return
         val speech = ev.optString("speech", "").trim()

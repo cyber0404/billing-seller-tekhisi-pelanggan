@@ -74,6 +74,8 @@ class TechOdpFragment : Fragment() {
 
         binding.rvOdps.layoutManager = LinearLayoutManager(context)
         binding.rvOdps.adapter = adapter
+        binding.rvOdps.itemAnimator = null
+        binding.rvOdps.setHasFixedSize(false)
 
         binding.swipeRefresh.setOnRefreshListener { fetchOdps() }
 

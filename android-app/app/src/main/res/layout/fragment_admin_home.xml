@@ -9,7 +9,9 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:padding="16dp">
+        android:clipToPadding="false"
+        android:padding="16dp"
+        android:paddingBottom="112dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -77,7 +79,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Omset Bulan Ini"
+                            android:text="Omzet Total Bulan Ini (PPPoE + Voucher)"
                             android:textColor="#38BDF8"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -97,7 +99,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Hari ini: Rp 0"
+                            android:text="Pecahan PPPoE/Voucher belum terbaca"
                             android:textColor="#4ADE80"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
@@ -373,7 +375,7 @@
                 <Button
                     android:id="@+id/btn_action_customers"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
@@ -385,7 +387,7 @@
                 <Button
                     android:id="@+id/btn_action_billing"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#3B82F6"
@@ -404,7 +406,7 @@
                 <Button
                     android:id="@+id/btn_action_history"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#1D4ED8"
@@ -416,7 +418,7 @@
                 <Button
                     android:id="@+id/btn_menu_packages"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0284C7"
@@ -435,7 +437,7 @@
                 <Button
                     android:id="@+id/btn_menu_tickets"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0369A1"
@@ -447,7 +449,7 @@
                 <Button
                     android:id="@+id/btn_menu_areas"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#1E40AF"
@@ -479,7 +481,7 @@
                 <Button
                     android:id="@+id/btn_action_mikrotik"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0D9488"
@@ -491,12 +493,14 @@
                 <Button
                     android:id="@+id/btn_menu_routers"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0891B2"
                     app:cornerRadius="12dp"
-                    android:text="🖧 Router List"
+                    android:drawableStart="@drawable/ic_menu_router"
+                    android:drawablePadding="8dp"
+                    android:text="Daftar Router"
                     android:textColor="#FFFFFF"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -510,7 +514,7 @@
                 <Button
                     android:id="@+id/btn_menu_olt"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0F766E"
@@ -522,7 +526,7 @@
                 <Button
                     android:id="@+id/btn_menu_odp"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#155E75"
@@ -541,7 +545,7 @@
                 <Button
                     android:id="@+id/btn_action_tr069"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0284C7"
@@ -553,7 +557,7 @@
                 <Button
                     android:id="@+id/btn_menu_vouchers"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#059669"
@@ -570,14 +574,38 @@
                 android:layout_marginTop="6dp"
                 android:orientation="horizontal">
                 <Button
-                    android:id="@+id/btn_menu_map"
-                    android:layout_width="match_parent"
-                    android:layout_height="50dp"
-                    android:backgroundTint="#0D9488"
-                    app:cornerRadius="12dp"
-                    android:text="🗺️ Peta / Mapping ONU &amp; ODP"
+                    android:id="@+id/btn_menu_map_pppoe"
+                    android:layout_width="0dp"
+                    android:layout_height="64dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#2563EB"
+                    app:cornerRadius="14dp"
+                    android:drawableStart="@drawable/ic_menu_map_pppoe"
+                    android:drawablePadding="8dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:paddingHorizontal="10dp"
+                    android:text="Peta PPPoE"
                     android:textColor="#FFFFFF"
-                    android:textSize="13sp"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+                <Button
+                    android:id="@+id/btn_menu_map_voucher"
+                    android:layout_width="0dp"
+                    android:layout_height="64dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#059669"
+                    app:cornerRadius="14dp"
+                    android:drawableStart="@drawable/ic_menu_map_voucher"
+                    android:drawablePadding="8dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:paddingHorizontal="10dp"
+                    android:text="Peta Voucher"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -602,7 +630,7 @@
                 <Button
                     android:id="@+id/btn_menu_reports"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#16A34A"
@@ -614,7 +642,7 @@
                 <Button
                     android:id="@+id/btn_menu_expenses"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#DC2626"
@@ -633,7 +661,7 @@
                 <Button
                     android:id="@+id/btn_menu_cashin"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#15803D"
@@ -645,7 +673,7 @@
                 <Button
                     android:id="@+id/btn_menu_approval"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#D97706"
@@ -677,7 +705,7 @@
                 <Button
                     android:id="@+id/btn_menu_tech"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#7C3AED"
@@ -689,12 +717,14 @@
                 <Button
                     android:id="@+id/btn_menu_agent"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#9333EA"
                     app:cornerRadius="12dp"
-                    android:text="🏪 Mitra Agen &amp; Topup"
+                    android:drawableStart="@drawable/ic_menu_seller"
+                    android:drawablePadding="8dp"
+                    android:text="Seller Voucher"
                     android:textColor="#FFFFFF"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -708,7 +738,7 @@
                 <Button
                     android:id="@+id/btn_menu_cashier"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#6366F1"
@@ -720,7 +750,7 @@
                 <Button
                     android:id="@+id/btn_menu_collector"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#6D28D9"
@@ -739,7 +769,7 @@
                 <Button
                     android:id="@+id/btn_menu_inventory"
                     android:layout_width="match_parent"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:backgroundTint="#475569"
                     app:cornerRadius="12dp"
                     android:text="📦 Gudang &amp; Inventaris Barang"
@@ -769,7 +799,7 @@
                 <Button
                     android:id="@+id/btn_menu_monitoring"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#334155"
@@ -781,7 +811,7 @@
                 <Button
                     android:id="@+id/btn_menu_whatsapp"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#15803D"
@@ -800,12 +830,11 @@
                 <Button
                     android:id="@+id/btn_menu_settings"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:backgroundTint="#475569"
+                    android:backgroundTint="#0F766E"
                     app:cornerRadius="12dp"
-                    android:text="⚙️ Pengaturan"
+                    android:text="⚙️ Pengaturan Aplikasi &amp; ISP"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -819,7 +848,7 @@
                 <Button
                     android:id="@+id/btn_menu_backup"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
@@ -831,7 +860,7 @@
                 <Button
                     android:id="@+id/btn_menu_audit"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#374151"

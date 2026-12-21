@@ -55,6 +55,11 @@ class AdminCollectorPaymentsFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) {
+            contentContainer.removeAllViews()
+            contentContainer.addView(net.gobes.billing.util.RoleGuard.cashierLockedView(requireContext(), "Approval Kolektor"))
+            return
+        }
         swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {

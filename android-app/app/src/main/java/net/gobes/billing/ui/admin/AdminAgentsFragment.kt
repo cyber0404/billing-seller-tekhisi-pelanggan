@@ -138,7 +138,7 @@ class AdminAgentsFragment : Fragment() {
             setPadding(32, 28, 32, 28)
         }
         val tvHeaderTitle = TextView(ctx).apply {
-            text = "🏪 Mitra Agen Voucher"
+            text = "Seller Voucher"
             setTextColor(colorWhite)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
@@ -183,7 +183,7 @@ class AdminAgentsFragment : Fragment() {
         // 2. Agent Cards
         for (agent in agentList) {
             val agentId = agent.optInt("id")
-            val name = agent.optString("name", "Mitra Agen")
+            val name = agent.optString("name", "Seller Voucher")
             val username = agent.optString("username", "-")
             val phone = agent.optString("phone", "-")
             val balance = agent.optDouble("balance", 0.0)
@@ -358,7 +358,7 @@ class AdminAgentsFragment : Fragment() {
         layout.addView(chipsRow2)
 
         AlertDialog.Builder(ctx)
-            .setTitle("➕ Top-Up Saldo Mitra Agen")
+            .setTitle("Top-Up Saldo Seller Voucher")
             .setView(layout)
             .setPositiveButton("Top-Up Sekarang") { _, _ ->
                 val amountStr = etAmount.text.toString().trim()

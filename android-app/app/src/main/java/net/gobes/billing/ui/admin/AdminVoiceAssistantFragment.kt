@@ -290,6 +290,8 @@ class AdminVoiceAssistantFragment : Fragment() {
                 text = label
                 setTextColor(Color.WHITE); textSize = 11f; typeface = Typeface.DEFAULT_BOLD
                 setPadding(24, 12, 24, 12)
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                gravity = Gravity.CENTER
                 val chipBg = GradientDrawable().apply {
                     setColor(Color.parseColor("#334155"))
                     cornerRadius = 999f
@@ -322,11 +324,20 @@ class AdminVoiceAssistantFragment : Fragment() {
         }
         contentContainer.addView(transcriptContainer)
 
-        // Initial greeting bubble
+        // Sapaan mengikuti peran akun yang login (Admin/Teknisi), bukan
+        // selalu Administrator.
+        val roleLabel = when {
+            session.isAdmin() -> "Admin"
+            session.isTech() -> "Teknisi"
+            else -> session.getPortalDisplayName()
+        }
+        val userName = session.getCustomerName().trim()
+            .takeUnless { it.isBlank() || it.equals("Pelanggan", true) }
+        val greetingName = if (userName != null) "$roleLabel $userName" else roleLabel
         addMessageBubble(
             isUser = false,
-            message = "Halo Administrator! Saya Asisten AI GobesNet. Silakan ketuk tombol mic di atas atau ketik pertanyaan seputar tagihan, pelanggan isolir, router, atau panduan teknis lainnya.",
-            speechText = "Halo Administrator, saya Asisten AI GobesNet. Silakan bicara langsung atau ketik pertanyaan Anda."
+            message = "Halo $greetingName! Saya Cindy, Asisten AI GobesNet. Silakan ketuk tombol mic di atas atau ketik pertanyaan seputar tagihan, pelanggan isolir, router, atau panduan teknis lainnya.",
+            speechText = "Halo $greetingName, saya Cindy, Asisten AI GobesNet. Silakan bicara langsung atau ketik pertanyaan Anda."
         )
     }
 
@@ -347,7 +358,7 @@ class AdminVoiceAssistantFragment : Fragment() {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#8B5CF6"))
             }
-            val size = (44 * resources.displayMetrics.density).toInt()
+            val size = (48 * resources.displayMetrics.density).toInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 setMargins(0, 0, 10, 0)
             }
@@ -382,6 +393,8 @@ class AdminVoiceAssistantFragment : Fragment() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#3B82F6"))
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+            minWidth = (72 * resources.displayMetrics.density).toInt()
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             setOnClickListener {
                 val q = etInput.text.toString().trim()
@@ -428,9 +441,12 @@ class AdminVoiceAssistantFragment : Fragment() {
                 val speech = response.optString("speechText", answer)
                 addMessageBubble(isUser = false, message = answer, speechText = speech)
                 tvOrbStatus.text = "AI sedang berbicara..."
-                SoundboxSpeakerHelper.speak(ctx, speech, withChime = false) {
+                SoundboxSpeakerHelper.speak(ctx, speech, withChime = false, onComplete = {
                     tvOrbStatus.text = "Ketuk bola untuk berbicara langsung"
-                }
+                }, onError = { err ->
+                    tvOrbStatus.text = "Suara gagal: $err"
+                    Toast.makeText(ctx, "Suara AI gagal: $err", Toast.LENGTH_LONG).show()
+                })
             } else {
                 tvOrbStatus.text = "Ketuk bola untuk berbicara langsung"
                 val err = response.optString("error", "Terjadi kesalahan saat memproses pertanyaan.")
@@ -465,7 +481,10 @@ class AdminVoiceAssistantFragment : Fragment() {
                 try {
                     val payload = JSONObject().apply {
                         put("message", question)
-                        put("isAdmin", true)
+                        // isAdmin mengikuti peran asli; Teknisi tidak
+                        // menyamar sebagai Admin ke server.
+                        put("isAdmin", session.isAdmin())
+                        put("role", session.getPortalType())
                     }
                     val body = payload.toString()
                         .toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -515,10 +534,10 @@ class AdminVoiceAssistantFragment : Fragment() {
         val error = when {
             isAuthFailure(lastCode) && session.getWebSessionCookie().isBlank() ->
                 "Sesi web admin belum terbentuk di HP ini, jadi server menolak Asisten AI (HTTP $lastCode). " +
-                    "Silakan logout lalu login ulang sekali sebagai admin agar sesi web terbentuk, kemudian coba lagi."
+                    "Silakan logout lalu login ulang sekali sebagai " + session.getPortalDisplayName() + " agar sesi web terbentuk, kemudian coba lagi."
             isAuthFailure(lastCode) ->
                 "Sesi web admin tampaknya sudah kedaluwarsa, jadi server menolak Asisten AI (HTTP $lastCode). " +
-                    "Silakan logout lalu login ulang sekali sebagai admin agar sesi web diperbarui, kemudian coba lagi."
+                    "Silakan logout lalu login ulang sekali sebagai " + session.getPortalDisplayName() + " agar sesi web diperbarui, kemudian coba lagi."
             lastCode > 0 -> "Gagal menghubungi server (HTTP $lastCode)"
             else -> "Koneksi terputus"
         }
@@ -569,13 +588,17 @@ class AdminVoiceAssistantFragment : Fragment() {
                 setTextColor(Color.parseColor("#38BDF8"))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, 10, 0, 0)
+                setPadding(0, 14, 0, 14)
+                minHeight = (48 * resources.displayMetrics.density).toInt()
                 isClickable = true
                 setOnClickListener {
                     tvOrbStatus.text = "AI sedang berbicara..."
-                    SoundboxSpeakerHelper.speak(ctx, speechText, withChime = false) {
+                    SoundboxSpeakerHelper.speak(ctx, speechText, withChime = false, onComplete = {
                         tvOrbStatus.text = "Ketuk bola untuk berbicara langsung"
-                    }
+                    }, onError = { err ->
+                        tvOrbStatus.text = "Suara gagal: $err"
+                        Toast.makeText(ctx, "Suara AI gagal: $err", Toast.LENGTH_LONG).show()
+                    })
                 }
             }
             inner.addView(btnReplay)
@@ -596,7 +619,7 @@ class AdminVoiceAssistantFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        SoundboxSpeakerHelper.shutdown()
+        SoundboxSpeakerHelper.stopCurrentPlayback()
         super.onDestroyView()
     }
 }

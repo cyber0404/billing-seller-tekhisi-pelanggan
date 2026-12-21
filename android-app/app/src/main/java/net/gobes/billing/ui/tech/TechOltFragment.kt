@@ -77,9 +77,9 @@ class TechOltFragment : Fragment() {
         binding.btnSendReboot.text = "Mengirim Perintah Reboot..."
 
         lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/tech/onu/restart"
+            val url = "${getBaseUrl()}/api/customer/app/tech/tr069/device/reboot"
             val jsonBody = JSONObject().apply {
-                put("pppoeUsername", target)
+                put("tag", target)
             }.toString()
 
             val respStr = withContext(Dispatchers.IO) {
@@ -118,7 +118,7 @@ class TechOltFragment : Fragment() {
     private fun fetchOlts() {
         binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/tech/olts"
+            val url = "${getBaseUrl()}/api/customer/app/admin/olts"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -158,10 +158,12 @@ class TechOltFragment : Fragment() {
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val name = obj.optString("name", "OLT")
-            val brand = obj.optString("brand", "ZTE / Huawei / VSOL").uppercase()
+            val brand = obj.optString("brand", "").uppercase().ifEmpty { "Merek tidak tersedia" }
             val host = obj.optString("host", "-")
-            val ponCount = obj.optInt("pon_count", 8)
-            val status = obj.optString("status", "online")
+            // API admin/olts tidak melaporkan jumlah PON/status live;
+            // tampilkan apa adanya, jangan dikarang.
+            val ponCount = obj.optInt("pon_count", 0)
+            val status = if (obj.optInt("is_active", 1) == 1) "terdaftar aktif" else "nonaktif"
 
             val card = CardView(requireContext()).apply {
                 radius = 12f * resources.displayMetrics.density
@@ -188,7 +190,7 @@ class TechOltFragment : Fragment() {
             }
 
             val tvDetail = TextView(context).apply {
-                text = "🌐 Host: $host | PON Port: $ponCount Port | Status: 🟢 Terhubung"
+                text = "🌐 Host: $host" + (if (ponCount > 0) " | PON Port: $ponCount" else "") + " | Status: $status"
                 setTextColor(0xFF38BDF8.toInt())
                 textSize = 11f
                 setPadding(0, 6, 0, 0)

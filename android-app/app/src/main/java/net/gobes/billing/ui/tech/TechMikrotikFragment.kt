@@ -3,6 +3,7 @@ package net.gobes.billing.ui.tech
 import android.content.Context
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
@@ -64,14 +65,21 @@ class TechMikrotikFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        // Tambah/edit/hapus secret khusus Admin. Teknisi hanya lihat
+        // daftar + kick sesi aktif (tindakan lapangan yang aman).
+        val canManage = CustomerApplication.sessionManager.isAdmin()
         adapter = PppoeAdapter(
+            canManage = canManage,
             onEdit = { secret -> showEditPppoeDialog(secret) },
             onKick = { secret -> showKickConfirmDialog(secret) },
             onDelete = { secret -> showDeleteConfirmDialog(secret) }
         )
+        binding.btnAddPppoe.visibility = if (canManage) View.VISIBLE else View.GONE
 
         binding.rvPppoe.layoutManager = LinearLayoutManager(requireContext())
         binding.rvPppoe.adapter = adapter
+        binding.rvPppoe.itemAnimator = null
+        binding.rvPppoe.setHasFixedSize(false)
 
         binding.swipeRefresh.setOnRefreshListener {
             loadPppoeSecrets()
@@ -142,7 +150,7 @@ class TechMikrotikFragment : Fragment() {
                             allSecrets.add(obj)
                             if (obj.optBoolean("active")) activeCount++
                         }
-                        binding.tvMikrotikSummary.text = "Total Secret: ${allSecrets.size} | Aktif Online: $activeCount"
+                        binding.tvMikrotikSummary.text = "Total Secret: ${allSecrets.size} | 🟢 Online: $activeCount | ⚪ Offline: ${allSecrets.size - activeCount}"
                         filterList(binding.etSearchPppoe.text.toString())
                     } else {
                         binding.tvMikrotikSummary.text = json.optString("message", "Gagal memuat PPPoE")
@@ -174,6 +182,10 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun showAddPppoeDialog() {
+        if (!CustomerApplication.sessionManager.isAdmin()) {
+            Toast.makeText(requireContext(), "Tambah/edit/hapus secret khusus Admin.", Toast.LENGTH_LONG).show()
+            return
+        }
         val ctx = requireContext()
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -181,7 +193,7 @@ class TechMikrotikFragment : Fragment() {
         }
 
         val etUser = EditText(ctx).apply { hint = "Username PPPoE (cth: pelanggan_12)" }
-        val etPass = EditText(ctx).apply { hint = "Password PPPoE" }
+        val etPass = EditText(ctx).apply { hint = "Password PPPoE"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val spProfile = Spinner(ctx).apply {
             val list = if (profileList.isNotEmpty()) profileList else listOf("default")
             val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, list)
@@ -236,8 +248,9 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Selesai"), Toast.LENGTH_SHORT).show()
-                    if (resJson.optBoolean("success")) loadPppoeSecrets()
+                    val ok = resp.isSuccessful && resJson.optBoolean("success", false)
+                    Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Selesai" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
+                    if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -248,9 +261,12 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun showEditPppoeDialog(secret: JSONObject) {
+        if (!CustomerApplication.sessionManager.isAdmin()) {
+            Toast.makeText(requireContext(), "Tambah/edit/hapus secret khusus Admin.", Toast.LENGTH_LONG).show()
+            return
+        }
         val ctx = requireContext()
         val username = secret.optString("name")
-        val currentPass = secret.optString("password")
         val currentProfile = secret.optString("profile")
 
         val layout = LinearLayout(ctx).apply {
@@ -259,8 +275,9 @@ class TechMikrotikFragment : Fragment() {
         }
 
         val etPass = EditText(ctx).apply {
-            hint = "Password Baru"
-            setText(currentPass)
+            // Password lama tidak ditampilkan terang; kosong = tetap.
+            hint = "Password Baru (kosong = tidak diubah)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val spProfile = Spinner(ctx).apply {
             val list = if (profileList.isNotEmpty()) profileList else listOf(currentProfile, "default")
@@ -279,6 +296,8 @@ class TechMikrotikFragment : Fragment() {
             .setTitle("✏️ Edit Secret: $username")
             .setView(layout)
             .setPositiveButton("Perbarui") { _, _ ->
+                // Kosong = password lama tetap (server tidak mengubahnya);
+                // password lama memang tidak pernah dikirim ke APK.
                 val newPass = etPass.text.toString().trim()
                 val newProfile = spProfile.selectedItem?.toString() ?: currentProfile
                 executeUpdatePppoe(username, newPass, newProfile)
@@ -304,8 +323,9 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Berhasil"), Toast.LENGTH_SHORT).show()
-                    if (resJson.optBoolean("success")) loadPppoeSecrets()
+                    val ok = resp.isSuccessful && resJson.optBoolean("success", false)
+                    Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Berhasil" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
+                    if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -340,8 +360,9 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Kicked"), Toast.LENGTH_SHORT).show()
-                    loadPppoeSecrets()
+                    val ok = resp.isSuccessful && resJson.optBoolean("success", false)
+                    Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Sesi diputus" else "Gagal memutus sesi (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
+                    if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -352,6 +373,10 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun showDeleteConfirmDialog(secret: JSONObject) {
+        if (!CustomerApplication.sessionManager.isAdmin()) {
+            Toast.makeText(requireContext(), "Tambah/edit/hapus secret khusus Admin.", Toast.LENGTH_LONG).show()
+            return
+        }
         val username = secret.optString("name")
         AlertDialog.Builder(requireContext())
             .setTitle("🗑️ Hapus User PPPoE")
@@ -376,8 +401,9 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Terhapus"), Toast.LENGTH_SHORT).show()
-                    if (resJson.optBoolean("success")) loadPppoeSecrets()
+                    val ok = resp.isSuccessful && resJson.optBoolean("success", false)
+                    Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Terhapus" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
+                    if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -393,6 +419,7 @@ class TechMikrotikFragment : Fragment() {
     }
 
     class PppoeAdapter(
+        private val canManage: Boolean,
         private val onEdit: (JSONObject) -> Unit,
         private val onKick: (JSONObject) -> Unit,
         private val onDelete: (JSONObject) -> Unit
@@ -420,34 +447,44 @@ class TechMikrotikFragment : Fragment() {
             fun bind(item: JSONObject) {
                 val ctx = itemView.context
                 val username = item.optString("name")
-                val password = item.optString("password")
+                val hasPassword = item.optBoolean("hasPassword", false)
                 val profile = item.optString("profile", "default")
                 val isActive = item.optBoolean("active")
-                val ip = item.optString("activeIp", "-")
-                val uptime = item.optString("activeUptime", "-")
+                val ip = listOf("activeIp", "ip", "address", "remote-address", "remoteAddress")
+                    .firstNotNullOfOrNull { key -> item.optString(key).trim().takeUnless { it.isBlank() || it == "-" || it.equals("null", true) } }
+                    ?: "belum terbaca"
+                val uptime = item.optString("activeUptime", "").trim().takeUnless { it.isBlank() || it == "-" || it.equals("null", true) } ?: "belum terbaca"
 
                 binding.tvPppoeUser.text = username
                 binding.tvPppoeProfile.text = "Profile: $profile"
-                binding.tvPppoePassword.text = "Pass: $password"
+                // Password tidak pernah tampil terang di daftar.
+                binding.tvPppoePassword.visibility = View.VISIBLE
+                binding.tvPppoePassword.text =
+                    if (!hasPassword) "Pass: belum terbaca" else "Pass: ••••••••"
 
+                val disabled = item.optBoolean("disabled", false)
+                binding.tvPppoeSessionInfo.visibility = View.VISIBLE
                 if (isActive) {
                     binding.tvPppoeStatusBadge.text = "🟢 ONLINE"
                     binding.tvPppoeStatusBadge.setTextColor(android.graphics.Color.WHITE)
                     binding.tvPppoeStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
-                    binding.tvPppoeSessionInfo.visibility = View.VISIBLE
-                    binding.tvPppoeSessionInfo.text = "🌐 IP: $ip   |   ⏱️ $uptime"
+                    // IP hanya dari sesi aktif; offline tidak menampilkan
+                    // remote-address statis seolah IP sesi.
+                    binding.tvPppoeSessionInfo.text = "🌐 IP sesi: $ip   |   ⏱️ $uptime"
                     binding.btnKickPppoe.visibility = View.VISIBLE
                 } else {
-                    binding.tvPppoeStatusBadge.text = "⚪ OFFLINE"
+                    binding.tvPppoeStatusBadge.text = if (disabled) "⛔ NONAKTIF" else "⚪ OFFLINE"
                     binding.tvPppoeStatusBadge.setTextColor(android.graphics.Color.WHITE)
                     binding.tvPppoeStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
-                    binding.tvPppoeSessionInfo.visibility = View.GONE
+                    binding.tvPppoeSessionInfo.text = "🌐 IP sesi: — (offline)"
                     binding.btnKickPppoe.visibility = View.GONE
                 }
 
-                binding.btnEditPppoe.setOnClickListener { onEdit(item) }
+                binding.btnEditPppoe.visibility = if (canManage) View.VISIBLE else View.GONE
+                binding.btnDeletePppoe.visibility = if (canManage) View.VISIBLE else View.GONE
+                binding.btnEditPppoe.setOnClickListener(if (canManage) View.OnClickListener { onEdit(item) } else null)
                 binding.btnKickPppoe.setOnClickListener { onKick(item) }
-                binding.btnDeletePppoe.setOnClickListener { onDelete(item) }
+                binding.btnDeletePppoe.setOnClickListener(if (canManage) View.OnClickListener { onDelete(item) } else null)
             }
         }
     }

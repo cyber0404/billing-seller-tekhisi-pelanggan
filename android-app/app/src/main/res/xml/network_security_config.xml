@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sertifikat TLS selalu diverifikasi sistem (tidak ada trust-all).
+  Domain resmi Gobes Net wajib HTTPS (cleartext dilarang).
+  Cleartext HTTP hanya terpaksa diizinkan secara umum karena pengguna
+  dapat memasukkan server billing kompatibel sendiri di LAN/IP lokal
+  (mis. preset http://192.168.4.53:3001) yang alamatnya tidak bisa
+  didaftarkan satu per satu di file ini. Risiko sisa: koneksi ke server
+  HTTP polos tidak terenkripsi; gunakan HTTPS untuk server publik.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">gobes.my.id</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

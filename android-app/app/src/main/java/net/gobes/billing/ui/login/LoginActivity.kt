@@ -100,13 +100,26 @@ class LoginActivity : AppCompatActivity() {
                 )
 
                 val res = ApiClient.getService().login(body)
-                if (res.isSuccessful && res.body()?.success == true) {
-                    val token = res.body()?.token ?: ""
-                    val role = res.body()?.role ?: SessionManager.PORTAL_CUSTOMER
+                val token = res.body()?.token?.trim().orEmpty()
+                val role = res.body()?.role?.trim().orEmpty()
+                val knownRoles = setOf(
+                    SessionManager.PORTAL_CUSTOMER, SessionManager.PORTAL_AGENT,
+                    SessionManager.PORTAL_TECH, SessionManager.PORTAL_ADMIN,
+                    SessionManager.PORTAL_CASHIER, SessionManager.PORTAL_COLLECTOR
+                )
+                if (res.isSuccessful && res.body()?.success == true && token.isNotBlank() && role in knownRoles) {
                     val cust = res.body()?.customer
                     val user = res.body()?.user
 
                     val session = CustomerApplication.sessionManager
+                    // Akun lama dibersihkan total dulu (token, secret, printer,
+                    // last-id, draft) agar tidak bocor ke akun baru.
+                    session.clearPreviousAccount()
+                    try {
+                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                        android.webkit.CookieManager.getInstance().flush()
+                    } catch (_: Exception) {}
+                    session.saveConfig(session.getServerBaseUrl(), role)
                     session.saveAuthToken(token)
                     // Sesi web admin untuk polling Soundbox Kasir (suara pembayaran/error/brute force)
                     if (role == SessionManager.PORTAL_ADMIN) {
@@ -115,17 +128,17 @@ class LoginActivity : AppCompatActivity() {
                         )
                         if (cookie.isNotBlank()) session.saveWebSessionCookie(cookie)
                     } else {
-                        // Kasir/Teknisi/role lain tidak memakai sesi web admin:
-                        // soundbox web berisi brute force yang bukan untuk kasir.
+                        // Kasir/role lain tidak menyimpan sesi web admin.
                         session.saveWebSessionCookie("")
                     }
-                    session.saveConfig(session.getServerBaseUrl(), role)
 
                     if (cust != null) {
                         session.saveCustomerInfo(cust.id, cust.name, cust.phone)
                     } else if (user != null) {
                         session.saveCustomerInfo(user.id, user.name, user.phone ?: "")
                     }
+                    // cust/user kosong: identitas lama sudah dibersihkan,
+                    // tidak ada nama/id akun sebelumnya yang tertinggal.
 
                     Toast.makeText(this@LoginActivity, "Login berhasil sebagai " + session.getPortalDisplayName() + "!", Toast.LENGTH_SHORT).show()
                     val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
@@ -134,7 +147,10 @@ class LoginActivity : AppCompatActivity() {
                     startActivity(intent)
                     finish()
                 } else {
-                    val err = res.body()?.message ?: "Login gagal. Username atau password salah."
+                    val err = res.body()?.message?.takeIf { it.isNotBlank() }
+                        ?: if (res.isSuccessful && res.body()?.success == true)
+                            "Login ditolak: server tidak memberi token/peran yang valid."
+                        else "Login gagal. Username atau password salah."
                     Toast.makeText(this@LoginActivity, err, Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {

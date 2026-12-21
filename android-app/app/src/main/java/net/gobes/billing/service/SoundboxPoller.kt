@@ -70,9 +70,18 @@ object SoundboxPoller {
         val appContext = context.applicationContext
         job = scope.launch {
             var initialized = CustomerApplication.sessionManager.getSoundboxLastSeenId() > 0
+            var initializedScope = CustomerApplication.sessionManager.accountScopeKey()
             while (isActive) {
                 try {
                     val session = CustomerApplication.sessionManager
+                    // Ganti akun/server: baseline ulang, jangan bunyikan
+                    // event lama akun baru dan jangan warisi posisi lama.
+                    if (session.accountScopeKey() != initializedScope) {
+                        initializedScope = session.accountScopeKey()
+                        initialized = session.getSoundboxLastSeenId() > 0
+                        ticketInitialized = false
+                        ticketScope = initializedScope
+                    }
                     val role = session.getPortalType()
                     val cookie = session.getWebSessionCookie()
                     val base = session.getServerBaseUrl().trimEnd('/')
@@ -89,7 +98,8 @@ object SoundboxPoller {
                         client.newCall(req).execute().use { resp ->
                             if (resp.isSuccessful) {
                                 val json = JSONObject(resp.body?.string() ?: "{}")
-                                val events = json.optJSONArray("events")
+                                val events = if (json.has("success") && !json.optBoolean("success", false))
+                                    null else json.optJSONArray("events")
                                 if (events != null) {
                                     var maxId = afterId
                                     val fresh = mutableListOf<Triple<Long, String, Boolean>>()
@@ -124,9 +134,14 @@ object SoundboxPoller {
     }
 
     private var ticketInitialized = false
+    private var ticketScope = ""
     private fun pollTickets(context: Context, base: String) {
         try {
             val session = CustomerApplication.sessionManager
+            if (session.accountScopeKey() != ticketScope) {
+                ticketScope = session.accountScopeKey()
+                ticketInitialized = false
+            }
             val token = session.getAuthToken()
             if (token.isBlank()) return
             val req = Request.Builder().url("$base/api/customer/app/admin/tickets")
@@ -134,6 +149,9 @@ object SoundboxPoller {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) { Log.w(TAG, "Poll tiket HTTP ${resp.code}"); return }
                 val json = JSONObject(resp.body?.string() ?: "{}")
+                if (!json.optBoolean("success", false)) {
+                    Log.w(TAG, "Poll tiket ditolak server"); return
+                }
                 val arr = json.optJSONObject("data")?.optJSONArray("tickets") ?: json.optJSONArray("data") ?: return
                 val afterId = session.getTicketLastSeenId()
                 var maxId = afterId

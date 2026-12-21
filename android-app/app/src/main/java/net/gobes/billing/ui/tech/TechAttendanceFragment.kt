@@ -256,6 +256,24 @@ class TechAttendanceFragment : Fragment() {
                     "Absen pulang wajib sesudah laporan harian terkirim ke server.";
                 setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 0, 0, 16)
             })
+            // Teknisi wajib bisa membuka Pengaturan Aplikasi (izin Jangan
+            // Ganggu, popup kritis, update, logout) tanpa menunggu absen.
+            contentContainer.addView(Button(ctx).apply {
+                text = "⚙️ Pengaturan Aplikasi & Notifikasi"
+                textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0F766E"))
+                minHeight = (56 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, 16) }
+                setOnClickListener {
+                    parentFragmentManager.beginTransaction()
+                        .replace(net.gobes.billing.R.id.fragment_container,
+                            net.gobes.billing.ui.profile.ProfileFragment())
+                        .addToBackStack(null).commit()
+                }
+            })
 
             val card = CardView(ctx).apply {
                 radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f
