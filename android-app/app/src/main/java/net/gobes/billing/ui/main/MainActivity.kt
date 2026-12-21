@@ -30,12 +30,10 @@ import net.gobes.billing.ui.admin.AdminPaidHistoryFragment
 import net.gobes.billing.ui.agent.AgentBillingFragment
 import net.gobes.billing.ui.agent.AgentHistoryFragment
 import net.gobes.billing.ui.agent.AgentHomeFragment
-import net.gobes.billing.ui.agent.AgentPulsaFragment
 import net.gobes.billing.ui.collector.CollectorAttendanceFragment
 import net.gobes.billing.ui.collector.CollectorHistoryFragment
 import net.gobes.billing.ui.collector.CollectorHomeFragment
 import net.gobes.billing.ui.collector.CollectorMapFragment
-import net.gobes.billing.ui.home.CustomerPpobFragment
 import net.gobes.billing.ui.home.HomeFragment
 import net.gobes.billing.ui.invoices.InvoicesFragment
 import net.gobes.billing.ui.login.LoginActivity
@@ -45,6 +43,7 @@ import net.gobes.billing.ui.tech.TechAttendanceFragment
 import net.gobes.billing.ui.tech.TechCreateCustomerFragment
 import net.gobes.billing.ui.tech.TechHomeFragment
 import net.gobes.billing.ui.tech.TechMikrotikFragment
+import net.gobes.billing.ui.tech.TechMonitorFragment
 import net.gobes.billing.ui.tech.TechProfileFragment
 import net.gobes.billing.ui.tech.TechTr069Fragment
 import net.gobes.billing.ui.tickets.TicketsFragment
@@ -61,6 +60,11 @@ class MainActivity : AppCompatActivity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var lastLoadedUrl: String = ""
     private var currentTabIsNative: Boolean = true
+    // Absen harian wajib teknisi: menu tugas terkunci sebelum check-in.
+    private var techCheckedIn: Boolean = false
+    private var techGateChecking: Boolean = false
+    private var pendingMonitorCustomerId: Int = 0
+    private var pendingOpenMonitoring: Boolean = false
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -98,7 +102,31 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupSwipeRefresh()
         setupNavigationMode()
+        try { net.gobes.billing.util.AppUpdateHelper.checkForUpdate(this, showToastIfLatest = false) } catch (_: Exception) {}
         setupErrorView()
+        // Izin notifikasi popup monitoring/soundbox (Android 13+).
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4401)
+            }
+        } catch (_: Exception) {}
+        if (session.getPortalType() == SessionManager.PORTAL_TECH &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                requestPermissions(
+                    arrayOf(
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    ), 4402
+                )
+            } catch (_: Exception) {}
+        }
+        handleMonitorIntent(intent)
     }
 
     private fun setupTopBar() {
@@ -115,11 +143,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnVoiceAssistant.setOnClickListener {
-            showNativeFragment(99, AdminVoiceAssistantFragment())
+            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
         }
 
         binding.fabVoiceAi.setOnClickListener {
-            showNativeFragment(99, AdminVoiceAssistantFragment())
+            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
         }
 
         binding.btnPrinterStatus.setOnClickListener {
@@ -135,6 +163,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("🚪 Konfirmasi Keluar")
                 .setMessage("Apakah Anda yakin ingin keluar (logout) dari akun " + session.getPortalDisplayName() + "?")
                 .setPositiveButton("Ya, Keluar") { _, _ ->
+                    try { net.gobes.billing.service.TechLocationService.stop(this) } catch (_: Exception) {}
                     session.logout()
                     val intent = Intent(this, net.gobes.billing.ui.login.LoginActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -191,7 +220,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_ticket)
                 binding.navText1.text = "Voucher"
                 binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_phone)
-                binding.navText2.text = "Pulsa"
+                binding.navText2.text = "Tagihan"
                 binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
                 binding.navText3.text = "Tagihan"
                 binding.navIcon4.setImageResource(net.gobes.billing.R.drawable.ic_nav_history)
@@ -200,7 +229,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navText5.text = "Profil"
 
                 binding.navItem1.setOnClickListener { showNativeFragment(0, AgentHomeFragment()) }
-                binding.navItem2.setOnClickListener { showNativeFragment(1, AgentPulsaFragment()) }
+                binding.navItem2.setOnClickListener { showNativeFragment(1, AgentBillingFragment()) }
                 binding.navItem3.setOnClickListener { showNativeFragment(2, AgentBillingFragment()) }
                 binding.navItem4.setOnClickListener { showNativeFragment(3, AgentHistoryFragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, ProfileFragment()) }
@@ -239,13 +268,16 @@ class MainActivity : AppCompatActivity() {
                 binding.navIcon5.setImageResource(net.gobes.billing.R.drawable.ic_nav_attendance)
                 binding.navText5.text = "Absensi"
 
-                binding.navItem1.setOnClickListener { showNativeFragment(0, TechHomeFragment()) }
-                binding.navItem2.setOnClickListener { showNativeFragment(1, TechCreateCustomerFragment()) }
-                binding.navItem3.setOnClickListener { showNativeFragment(2, TechMikrotikFragment()) }
-                binding.navItem4.setOnClickListener { showNativeFragment(3, TechTr069Fragment()) }
+                binding.navItem1.setOnClickListener { if (guardTechAttendance()) showNativeFragment(0, TechHomeFragment()) }
+                binding.navItem2.setOnClickListener { if (guardTechAttendance()) showNativeFragment(1, TechCreateCustomerFragment()) }
+                binding.navItem3.setOnClickListener { if (guardTechAttendance()) showNativeFragment(2, TechMikrotikFragment()) }
+                binding.navItem4.setOnClickListener { if (guardTechAttendance()) showNativeFragment(3, TechTr069Fragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, TechAttendanceFragment()) }
 
-                showNativeFragment(0, TechHomeFragment())
+                // Mulai terkunci di Absensi; terbuka otomatis bila sudah check-in hari ini.
+                techCheckedIn = false
+                showNativeFragment(4, TechAttendanceFragment())
+                checkTechAttendance(navigateHomeIfCheckedIn = true)
             }
             SessionManager.PORTAL_COLLECTOR -> {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
@@ -274,7 +306,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
                 binding.navText2.text = "Tagihan"
                 binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_phone)
-                binding.navText3.text = "Beli Pulsa"
+                binding.navText3.text = "Tiket"
                 binding.navIcon4.setImageResource(net.gobes.billing.R.drawable.ic_nav_help)
                 binding.navText4.text = "Bantuan"
                 binding.navIcon5.setImageResource(net.gobes.billing.R.drawable.ic_nav_user)
@@ -282,11 +314,120 @@ class MainActivity : AppCompatActivity() {
 
                 binding.navItem1.setOnClickListener { showNativeFragment(0, HomeFragment()) }
                 binding.navItem2.setOnClickListener { showNativeFragment(1, InvoicesFragment()) }
-                binding.navItem3.setOnClickListener { showNativeFragment(2, CustomerPpobFragment()) }
+                binding.navItem3.setOnClickListener { showNativeFragment(2, TicketsFragment()) }
                 binding.navItem4.setOnClickListener { showNativeFragment(3, TicketsFragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, ProfileFragment()) }
 
                 showNativeFragment(0, HomeFragment())
+            }
+        }
+    }
+
+    /** True bila boleh membuka tugas. Admin/portal lain tidak terkunci. */
+    private fun guardTechAttendance(): Boolean {
+        val session = CustomerApplication.sessionManager
+        if (session.getPortalType() != SessionManager.PORTAL_TECH) return true
+        if (techCheckedIn) return true
+        Toast.makeText(
+            this,
+            "🔒 Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.",
+            Toast.LENGTH_LONG
+        ).show()
+        showNativeFragment(4, TechAttendanceFragment())
+        checkTechAttendance(navigateHomeIfCheckedIn = true)
+        return false
+    }
+
+    /** Notifikasi/widget monitoring: buka dashboard (tetap hormati gerbang absen). */
+    private fun handleMonitorIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra("open_admin_dashboard", false) == true) {
+            showNativeFragment(0, AdminHomeFragment())
+            return
+        }
+        if (intent == null || !intent.getBooleanExtra("open_monitoring", false)) return
+        pendingOpenMonitoring = true
+        pendingMonitorCustomerId = intent.getIntExtra("open_customer_id", 0)
+        val session = CustomerApplication.sessionManager
+        if (session.getPortalType() == SessionManager.PORTAL_TECH && !techCheckedIn) {
+            checkTechAttendance(navigateHomeIfCheckedIn = false)
+            return
+        }
+        openMonitoring()
+    }
+
+    private fun openMonitoring() {
+        pendingOpenMonitoring = false
+        val customerId = pendingMonitorCustomerId
+        pendingMonitorCustomerId = 0
+        showNativeFragment(0, TechMonitorFragment.newInstance(customerId))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleMonitorIntent(intent)
+    }
+
+    /** Dipanggil TechAttendanceFragment sesudah check-in/check-out berhasil. */
+    fun onTechAttendanceChanged(checkedIn: Boolean) {
+        techCheckedIn = checkedIn
+        if (checkedIn) {
+            Toast.makeText(this, "✅ Absen masuk tercatat. Tugas terbuka.", Toast.LENGTH_SHORT).show()
+            if (pendingOpenMonitoring) openMonitoring()
+            else showNativeFragment(0, TechHomeFragment())
+        } else {
+            Toast.makeText(this, "🏁 Absen pulang tercatat. Tugas terkunci.", Toast.LENGTH_SHORT).show()
+            showNativeFragment(4, TechAttendanceFragment())
+        }
+    }
+
+    private fun checkTechAttendance(navigateHomeIfCheckedIn: Boolean) {
+        val session = CustomerApplication.sessionManager
+        if (session.getPortalType() != SessionManager.PORTAL_TECH || techGateChecking) return
+        techGateChecking = true
+        val base = session.getServerBaseUrl().removeSuffix("/")
+        val token = session.getAuthToken()
+        lifecycleScope.launch(Dispatchers.IO) {
+            var checkedIn = false
+            var verified = false
+            try {
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder()
+                    .url("$base/api/customer/app/tech/attendance/today")
+                    .addHeader("Authorization", "Bearer $token")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string()
+                    if (resp.isSuccessful && !body.isNullOrBlank()) {
+                        val data = JSONObject(body).optJSONObject("data")
+                        if (data != null) {
+                            verified = true
+                            checkedIn = data.optBoolean("checkedIn", false) ||
+                                data.optString("status", "none") == "checked_in"
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Gagal verifikasi = tetap terkunci (fail closed), absensi bisa ditarik refresh.
+            }
+            withContext(Dispatchers.Main) {
+                techGateChecking = false
+                if (isFinishing || isDestroyed) return@withContext
+                techCheckedIn = verified && checkedIn
+                if (techCheckedIn && pendingOpenMonitoring) {
+                    openMonitoring()
+                } else if (techCheckedIn && navigateHomeIfCheckedIn) {
+                    showNativeFragment(0, TechHomeFragment())
+                } else if (!techCheckedIn) {
+                    // Pastikan layar yang tampil Absensi, bukan tugas lama.
+                    val current = supportFragmentManager.findFragmentById(binding.fragmentContainer.id)
+                    if (current !is TechAttendanceFragment) {
+                        showNativeFragment(4, TechAttendanceFragment())
+                    }
+                }
             }
         }
     }
@@ -499,11 +640,19 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         setupTopBar()
-        net.gobes.billing.service.SoundboxPoller.start(this)
+        // Periksa ulang absensi teknisi (ganti hari / check-out dari perangkat lain).
+        checkTechAttendance(navigateHomeIfCheckedIn = false)
+        try { net.gobes.billing.service.SoundboxPoller.start(this) } catch (_: Exception) {}
+        try { net.gobes.billing.service.TechMonitorPoller.start(this) } catch (_: Exception) {}
+        try { net.gobes.billing.service.AdminNotifyPoller.start(this) } catch (_: Exception) {}
+        try { net.gobes.billing.service.TechLocationService.start(this) } catch (_: Exception) {}
+        try { net.gobes.billing.widget.TechMonitorWidgetProvider.refreshAll(this) } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         net.gobes.billing.service.SoundboxPoller.stop()
+        net.gobes.billing.service.TechMonitorPoller.stop()
+        net.gobes.billing.service.AdminNotifyPoller.stop()
         super.onDestroy()
     }
 

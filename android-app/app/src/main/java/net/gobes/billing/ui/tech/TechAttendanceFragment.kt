@@ -8,7 +8,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.view.Gravity
@@ -58,6 +60,7 @@ class TechAttendanceFragment : Fragment() {
     private var ivSelfiePreview: ImageView? = null
     private var tvPlaceholder: TextView? = null
     private var btnCapturePhoto: Button? = null
+    private var btnSubmitAttendance: Button? = null
     private var dynamicCompanyName: String = "GOBESNET"
 
     private val takePictureLauncher = registerForActivityResult(
@@ -65,8 +68,9 @@ class TechAttendanceFragment : Fragment() {
     ) { bitmap ->
         if (bitmap != null) {
             val loc = getCurrentLocation()
-            val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "-6.252119"
-            val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "107.920527"
+            // GPS tidak tersedia ditulis jujur, tidak diganti koordinat karangan.
+            val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
+            val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "tidak tersedia"
             val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi Lapangan" }
 
             val watermarked = addGeotagWatermark(
@@ -88,6 +92,12 @@ class TechAttendanceFragment : Fragment() {
             btnCapturePhoto?.apply {
                 text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            }
+            btnSubmitAttendance?.apply {
+                isEnabled = true
+                alpha = 1f
+                text = if (text.contains("Check-Out")) "🏁 Selesai Tugas / Check-Out"
+                    else "🟢 Masuk / Check-In Sekarang"
             }
             Toast.makeText(context, "📸 Foto selfie berhasil diambil & ditampilkan!", Toast.LENGTH_SHORT).show()
         } else {
@@ -128,6 +138,13 @@ class TechAttendanceFragment : Fragment() {
         }
     }
 
+    @Volatile private var lastLocationWasMock = false
+
+    private fun isMockLocation(location: Location): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock
+        else @Suppress("DEPRECATION") location.isFromMockProvider
+    } catch (_: Exception) { false }
+
     private fun getCurrentLocation(): Pair<Double, Double>? {
         val ctx = context ?: return null
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
@@ -136,7 +153,11 @@ class TechAttendanceFragment : Fragment() {
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 val gpsLoc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 val netLoc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                val best = gpsLoc ?: netLoc
+                val candidates = listOfNotNull(gpsLoc, netLoc)
+                // GPS palsu tidak boleh dipakai absen: pilih titik asli;
+                // bila hanya mock yang ada, absen ditolak dengan pesan jelas.
+                val best = candidates.firstOrNull { !isMockLocation(it) }
+                lastLocationWasMock = best == null && candidates.any { isMockLocation(it) }
                 if (best != null) {
                     return Pair(best.latitude, best.longitude)
                 }
@@ -231,7 +252,8 @@ class TechAttendanceFragment : Fragment() {
                 setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4)
             })
             contentContainer.addView(TextView(ctx).apply {
-                text = "Pencatatan kehadiran harian teknisi dengan foto selfie & Geo-Tagging posisi.";
+                text = "🔒 Absen masuk WAJIB (foto kamera + GPS) sebelum membuka tugas & laporan kegiatan. " +
+                    "Absen pulang wajib sesudah laporan harian terkirim ke server.";
                 setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 0, 0, 16)
             })
 
@@ -241,7 +263,16 @@ class TechAttendanceFragment : Fragment() {
             }
             val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
 
+            if (today == null) {
+                contentContainer.addView(TextView(ctx).apply {
+                    text = "⚠️ Status absensi belum bisa diverifikasi ke server. Tugas tetap terkunci. " +
+                        "Periksa koneksi lalu tarik layar ke bawah untuk mencoba lagi."
+                    setTextColor(Color.parseColor("#FBBF24")); textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16)
+                })
+            }
             val status = today?.optString("status", "none") ?: "none"
+            val dailyReportSubmitted = today?.optBoolean("dailyReportSubmitted", false) ?: false
             val checkInTime = today?.optString("check_in_time", "-") ?: "-"
             val checkOutTime = today?.optString("check_out_time", "-") ?: "-"
             dynamicCompanyName = today?.optString("companyName", dynamicCompanyName) ?: dynamicCompanyName
@@ -271,15 +302,33 @@ class TechAttendanceFragment : Fragment() {
             // GPS indicator
             val curLoc = getCurrentLocation()
             inner.addView(TextView(ctx).apply {
-                text = if (curLoc != null) "📡 GPS: Terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})" else "📡 GPS: Menggunakan titik koordinat kantor"
+                text = if (curLoc != null) "📡 GPS: Terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})" else "📡 GPS: belum terkunci (cap foto akan menulis GPS tidak tersedia)"
                 setTextColor(if (curLoc != null) Color.parseColor("#4ADE80") else Color.parseColor("#94A3B8"))
                 textSize = 11.5f; setPadding(0, 0, 0, 12)
             })
 
-            // Selfie Photo Section with Geo-tagging
-            if (status == "none" || status == "checked_in") {
+            if (status == "checked_in") {
                 inner.addView(TextView(ctx).apply {
-                    text = "📸 Foto Selfie + Geo-Tagging (Kamera)"
+                    text = if (dailyReportSubmitted)
+                        "📋 Laporan kegiatan hari ini sudah terkirim. Absen pulang bisa dilakukan."
+                    else
+                        "📋 Laporan kegiatan hari ini BELUM terkirim. Kirim dulu di SPK Tugas → Laporan Harian, baru absen pulang."
+                    setTextColor(if (dailyReportSubmitted) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
+                    textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 12)
+                })
+            }
+            if (status == "checked_out") {
+                inner.addView(TextView(ctx).apply {
+                    text = "🏁 Sudah absen pulang. Tugas terkunci. Bila masih ada tugas, absen masuk lagi di bawah."
+                    setTextColor(Color.parseColor("#7DD3FC")); textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 12)
+                })
+            }
+
+            // Selfie Photo Section with Geo-tagging
+            if (status == "none" || status == "checked_in" || status == "checked_out") {
+                inner.addView(TextView(ctx).apply {
+                    text = "📸 Foto Selfie WAJIB Kamera Langsung + Geo-Tagging (bukan galeri)"
                     setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 4, 0, 6)
                 })
 
@@ -332,11 +381,11 @@ class TechAttendanceFragment : Fragment() {
 
                 // Capture Button
                 btnCapturePhoto = Button(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 100).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (64 * resources.displayMetrics.density).toInt()).apply {
                         setMargins(0, 0, 0, 12)
                     }
                     text = if (capturedSelfieBitmap != null) "🔄 Ganti Foto Selfie (Geo-Tagged)" else "📸 Buka Kamera & Ambil Foto Selfie (Geo-Tag)"
-                    setTextColor(Color.WHITE); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
                     backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
                     setOnClickListener {
                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -350,37 +399,37 @@ class TechAttendanceFragment : Fragment() {
 
                 val etNote = EditText(ctx).apply {
                     hint = "Catatan kehadiran / tugas hari ini (opsional)..."
-                    setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 12.5f
+                    setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 16f
                     background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field); setPadding(24, 18, 24, 18)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 4, 0, 16) }
                 }
                 inner.addView(etNote)
 
-                if (status == "none") {
+                if (status == "none" || status == "checked_out") {
                     val btnCheckin = Button(ctx).apply {
-                        text = "🟢 Masuk / Check-In Sekarang"
+                        text = if (capturedSelfieBitmap != null) "🟢 Masuk / Check-In Sekarang" else "🔒 Ambil Foto Kamera Dulu untuk Check-In"
+                        isEnabled = capturedSelfieBitmap != null
+                        alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
                         setBackgroundColor(Color.parseColor("#16A34A"))
-                        setTextColor(Color.WHITE); textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 110)
+                        setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (72 * resources.displayMetrics.density).toInt())
                         setOnClickListener { submitAttendance("checkin", etNote.text.toString().trim()) }
                     }
+                    btnSubmitAttendance = btnCheckin
                     inner.addView(btnCheckin)
                 } else {
                     val btnCheckout = Button(ctx).apply {
-                        text = "🏁 Selesai Tugas / Check-Out"
+                        text = if (capturedSelfieBitmap != null) "🏁 Selesai Tugas / Check-Out" else "🔒 Ambil Foto Kamera Dulu untuk Check-Out"
+                        isEnabled = capturedSelfieBitmap != null
+                        alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
                         setBackgroundColor(Color.parseColor("#DC2626"))
-                        setTextColor(Color.WHITE); textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 110)
+                        setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (72 * resources.displayMetrics.density).toInt())
                         setOnClickListener { submitAttendance("checkout", etNote.text.toString().trim()) }
                     }
+                    btnSubmitAttendance = btnCheckout
                     inner.addView(btnCheckout)
                 }
-            } else {
-                inner.addView(TextView(ctx).apply {
-                    text = "✅ Anda telah menyelesaikan absensi hari ini. Terima kasih atas kerja keras Anda!"
-                    setTextColor(Color.parseColor("#4ADE80")); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, 8, 0, 0)
-                })
             }
 
             card.addView(inner)
@@ -390,7 +439,23 @@ class TechAttendanceFragment : Fragment() {
 
     private fun submitAttendance(type: String, note: String) {
         val ctx = context ?: return
+        if (capturedSelfieBitmap == null) {
+            Toast.makeText(ctx, "Foto selfie dari kamera wajib sebelum absensi", Toast.LENGTH_LONG).show()
+            return
+        }
         val loc = getCurrentLocation()
+        if (loc == null) {
+            Toast.makeText(
+                ctx,
+                if (lastLocationWasMock)
+                    "🚨 GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi."
+                else
+                    "📡 GPS belum terkunci. Aktifkan lokasi & izinkan akses lokasi, lalu coba lagi. Absensi wajib GPS.",
+                Toast.LENGTH_LONG
+            ).show()
+            checkPermissions()
+            return
+        }
 
         var base64Photo = ""
         capturedSelfieBitmap?.let { bmp ->
@@ -414,6 +479,7 @@ class TechAttendanceFragment : Fragment() {
                         if (loc != null) {
                             put("lat", loc.first.toString())
                             put("lng", loc.second.toString())
+                            put("isMock", false)
                         }
                     }
                     val body = payload.toString().toRequestBody("application/json".toMediaType())
@@ -430,6 +496,10 @@ class TechAttendanceFragment : Fragment() {
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
             if (success) {
                 capturedSelfieBitmap = null
+                // Buka/kunci tugas di MainActivity.
+                (activity as? net.gobes.billing.ui.main.MainActivity)
+                    ?.onTechAttendanceChanged(type == "checkin")
+                return@launch
             }
             fetchAttendance()
         }

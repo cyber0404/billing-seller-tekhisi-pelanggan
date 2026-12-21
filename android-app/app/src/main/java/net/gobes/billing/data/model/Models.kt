@@ -124,13 +124,33 @@ data class VoucherPackage(
     val description: String?
 )
 
+data class TicketEta(
+    val state: String?,
+    val eta_minutes: Int?,
+    val eta_text: String?,
+    val arrival_at: String?,
+    val technician_name: String?
+)
+
 data class Ticket(
     val id: Int,
     val ticketNo: String,
     val title: String,
     val description: String,
     val status: String,
-    val priority: String,
+    val priority: String?,
+    val technicianName: String?,
+    val eta: TicketEta?,
+    val unreadChatCount: Int? = 0,
     val createdAt: String,
     val updatedAt: String?
+)
+
+data class TicketChatMessage(
+    val id: Int,
+    val ticketId: Int,
+    val senderRole: String,
+    val senderName: String?,
+    val message: String,
+    val createdAt: String?
 )

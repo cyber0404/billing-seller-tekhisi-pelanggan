@@ -5,7 +5,11 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.appcompat.app.AlertDialog
 import android.widget.TextView
 import android.widget.Toast
 import androidx.cardview.widget.CardView
@@ -97,6 +101,27 @@ class TicketsFragment : Fragment() {
                             textSize = 12f
                         }
 
+                        val etaText = t.eta?.eta_text?.takeIf { it.isNotBlank() }
+                        if (etaText != null || !t.technicianName.isNullOrBlank()) {
+                            val tvEta = TextView(ctx).apply {
+                                text = buildString {
+                                    if (!t.technicianName.isNullOrBlank()) {
+                                        append("Teknisi: ").append(t.technicianName)
+                                    }
+                                    if (etaText != null) {
+                                        if (isNotEmpty()) append("\n")
+                                        append("🛵 ")
+                                        if (t.eta?.state == "en_route") append("Perkiraan tiba: ")
+                                        append(etaText)
+                                    }
+                                }
+                                setTextColor(ContextCompat.getColor(ctx, R.color.accent))
+                                textSize = 12f
+                                setPadding(0, 8, 0, 0)
+                            }
+                            inner.addView(tvEta)
+                        }
+
                         val tvDate = TextView(ctx).apply {
                             text = "Dilaporkan: " + t.createdAt
                             setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
@@ -104,10 +129,17 @@ class TicketsFragment : Fragment() {
                             setPadding(0, 10, 0, 0)
                         }
 
+                        val unread = t.unreadChatCount ?: 0
+                        val btnChat = Button(ctx).apply {
+                            text = if (unread > 0) "💬 Chat Teknisi ($unread baru)" else "💬 Chat Teknisi"
+                            setOnClickListener { openTicketChat(t.id, t.title) }
+                        }
+
                         inner.addView(tvHeader)
                         inner.addView(tvTitle)
                         inner.addView(tvDesc)
                         inner.addView(tvDate)
+                        inner.addView(btnChat)
 
                         card.addView(inner)
                         binding.layoutTicketList.addView(card)
@@ -122,6 +154,95 @@ class TicketsFragment : Fragment() {
                 binding.swipeRefresh.isRefreshing = false
             }
         }
+    }
+
+    // Chat pelanggan <-> teknisi per tiket; admin melihat semua percakapan.
+    private fun openTicketChat(ticketId: Int, title: String) {
+        val ctx = context ?: return
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 20, 36, 8) }
+        val scroll = ScrollView(ctx).apply { addView(listBox) }
+        val input = EditText(ctx).apply { hint = "Tulis pesan untuk teknisi…" }
+        val rootBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 700))
+            addView(input)
+            addView(TextView(ctx).apply {
+                text = "Percakapan ini juga dapat dilihat admin Gobes Net."
+                textSize = 11f
+                setPadding(36, 4, 36, 12)
+            })
+        }
+        fun render(messages: List<net.gobes.billing.data.model.TicketChatMessage>) {
+            listBox.removeAllViews()
+            if (messages.isEmpty()) {
+                listBox.addView(TextView(ctx).apply {
+                    text = "Belum ada pesan. Tulis pesan pertama untuk teknisi."
+                    textSize = 13f
+                })
+            }
+            for (m in messages) {
+                val label = when (m.senderRole) {
+                    "customer" -> "Anda"
+                    "admin" -> "Admin"
+                    else -> "Teknisi"
+                }
+                listBox.addView(TextView(ctx).apply {
+                    text = "${m.senderName ?: label} ($label): ${m.message}\n${m.createdAt ?: ""}"
+                    textSize = 13f
+                    setPadding(18, 12, 18, 12)
+                })
+            }
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        fun load() {
+            lifecycleScope.launch {
+                try {
+                    val res = ApiClient.getService().getTicketChat(ticketId)
+                    if (res.isSuccessful && res.body()?.success == true) {
+                        render(res.body()?.data ?: emptyList())
+                        ApiClient.getService().markTicketChatRead(ticketId, emptyMap())
+                    } else {
+                        Toast.makeText(ctx, "Gagal memuat chat", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "Error: " + e.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("💬 Chat Teknisi — $title")
+            .setView(rootBox)
+            .setPositiveButton("Kirim") { _, _ ->
+                val message = input.text.toString().trim()
+                if (message.isEmpty()) {
+                    Toast.makeText(ctx, "Pesan kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    try {
+                        val res = ApiClient.getService().sendTicketChat(
+                            ticketId,
+                            mapOf(
+                                "message" to message,
+                                "clientMessageId" to "cust-$ticketId-${System.currentTimeMillis()}"
+                            )
+                        )
+                        if (res.isSuccessful && res.body()?.success == true) {
+                            Toast.makeText(ctx, "Pesan terkirim ke teknisi", Toast.LENGTH_SHORT).show()
+                            loadTickets()
+                        } else {
+                            Toast.makeText(ctx, "Gagal mengirim pesan", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(ctx, "Error: " + e.message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNeutralButton("Muat Ulang") { _, _ -> load() }
+            .setNegativeButton("Tutup", null)
+            .show()
+        load()
     }
 
     override fun onDestroyView() {

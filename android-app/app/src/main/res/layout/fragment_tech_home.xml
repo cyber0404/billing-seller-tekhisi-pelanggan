@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.gobes.billing.util.NestedSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/swipe_refresh"
     android:layout_width="match_parent"
@@ -94,7 +94,7 @@
                         android:layout_marginTop="2dp"
                         android:text="Tugas Saya"
                         android:textColor="#F8FAFC"
-                        android:textSize="11sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
@@ -131,7 +131,7 @@
                         android:layout_marginTop="2dp"
                         android:text="Pool Baru"
                         android:textColor="#F8FAFC"
-                        android:textSize="11sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
@@ -168,55 +168,106 @@
                         android:layout_marginTop="2dp"
                         android:text="Selesai"
                         android:textColor="#F8FAFC"
-                        android:textSize="11sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
         </LinearLayout>
 
-        <!-- Quick Tech Action Row -->
+        <!-- Tombol besar berurutan: satu layar, satu tugas, langkah 1-2-3.
+             Teknisi di lapangan cukup ikuti nomornya dari atas ke bawah. -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Mulai dari sini, ikuti nomornya 👇"
+            android:textColor="#F8FAFC"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_tech_attendance"
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#0891B2"
+            android:text="1️⃣  ABSENSI DULU"
+            android:textColor="#FFFFFF"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_tech_my_tasks"
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#2563EB"
+            android:text="2️⃣  LIHAT TUGAS SAYA"
+            android:textColor="#FFFFFF"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_tech_ops"
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#16A34A"
+            android:text="3️⃣  KERJAKAN TUGAS"
+            android:textColor="#FFFFFF"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Menu lain (jarang dipakai)"
+            android:textColor="@color/text_muted"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_tech_create_customer"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="56dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="3dp"
-                android:backgroundTint="#2563EB"
-                android:text="➕ Pasang"
+                android:layout_marginEnd="4dp"
+                android:backgroundTint="#334155"
+                android:text="➕ Pasang Baru"
                 android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btn_tech_map"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="56dp"
                 android:layout_weight="1"
-                android:layout_marginHorizontal="3dp"
-                android:backgroundTint="#0D9488"
+                android:layout_marginStart="4dp"
+                android:backgroundTint="#334155"
                 android:text="🗺️ Peta ONU"
                 android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btn_tech_attendance"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginStart="3dp"
-                android:backgroundTint="#0891B2"
-                android:text="📍 Absensi"
-                android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_tech_monitor"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#334155"
+            android:text="📡 Monitoring Jaringan"
+            android:textColor="#FFFFFF"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
 
         <!-- Filter Tabs / Buttons -->
         <HorizontalScrollView
@@ -233,48 +284,48 @@
                 <Button
                     android:id="@+id/btn_filter_assigned"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#2563EB"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="18dp"
                     android:text="Tugas Saya"
                     android:textColor="#FFFFFF"
-                    android:textSize="11.5sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btn_filter_open"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#334155"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="18dp"
                     android:text="Pool Tiket Baru"
                     android:textColor="#E2E8F0"
-                    android:textSize="11.5sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btn_filter_all"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#334155"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="18dp"
                     android:text="Semua Tiket"
                     android:textColor="#E2E8F0"
-                    android:textSize="11.5sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btn_filter_resolved"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="56dp"
                     android:backgroundTint="#334155"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="18dp"
                     android:text="Riwayat Selesai"
                     android:textColor="#E2E8F0"
-                    android:textSize="11.5sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </HorizontalScrollView>
@@ -315,4 +366,4 @@
             android:paddingBottom="16dp" />
 
     </LinearLayout>
-</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</net.gobes.billing.util.NestedSwipeRefreshLayout>

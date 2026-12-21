@@ -344,9 +344,94 @@ class AdminTicketsFragment : Fragment() {
             }
             cardLayout.addView(tvDate)
 
+            val btnChat = Button(ctx).apply {
+                text = "💬 Lihat Chat Teknisi–Pelanggan"
+                setOnClickListener { openAdminTicketChat(id, custName) }
+            }
+            cardLayout.addView(btnChat)
+
             card.addView(cardLayout)
             container.addView(card)
         }
+    }
+
+    // Admin melihat SEMUA chat teknisi<->pelanggan dan boleh membalas sebagai Admin.
+    private fun openAdminTicketChat(ticketId: Int, custName: String) {
+        val ctx = context ?: return
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 20, 36, 8) }
+        val scroll = android.widget.ScrollView(ctx).apply { addView(listBox) }
+        val input = android.widget.EditText(ctx).apply { hint = "Balas sebagai Admin…" }
+        val rootBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700))
+            addView(input)
+        }
+        fun render(arr: JSONArray) {
+            listBox.removeAllViews()
+            if (arr.length() == 0) {
+                listBox.addView(TextView(ctx).apply {
+                    text = "Belum ada chat teknisi–pelanggan pada tiket ini."
+                    textSize = 13f
+                })
+            }
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val role = m.optString("senderRole", m.optString("sender_role"))
+                val label = when (role) { "customer" -> "Pelanggan"; "admin" -> "Admin"; else -> "Teknisi" }
+                listBox.addView(TextView(ctx).apply {
+                    text = "${m.optString("senderName", label)} ($label): ${m.optString("message")}\n${m.optString("createdAt")}"
+                    textSize = 13f
+                    setPadding(18, 12, 18, 12)
+                })
+            }
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        fun load() {
+            lifecycleScope.launch {
+                val arr = withContext(Dispatchers.IO) {
+                    try {
+                        val req = Request.Builder()
+                            .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat?limit=200")
+                            .addHeader("Authorization", "Bearer ${getToken()}")
+                            .build()
+                        val resp = httpClient().newCall(req).execute()
+                        val body = resp.body?.string()
+                        if (resp.isSuccessful && body != null) {
+                            JSONObject(body).optJSONArray("data") ?: JSONArray()
+                        } else JSONArray()
+                    } catch (_: Exception) { JSONArray() }
+                }
+                if (isAdded) render(arr)
+            }
+        }
+        androidx.appcompat.app.AlertDialog.Builder(ctx)
+            .setTitle("💬 Chat Tiket #$ticketId — $custName")
+            .setView(rootBox)
+            .setPositiveButton("Kirim sebagai Admin") { _, _ ->
+                val message = input.text.toString().trim()
+                if (message.isEmpty()) return@setPositiveButton
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            val payload = JSONObject()
+                                .put("message", message)
+                                .put("clientMessageId", "admin-$ticketId-${System.currentTimeMillis()}")
+                            val req = Request.Builder()
+                                .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat")
+                                .addHeader("Authorization", "Bearer ${getToken()}")
+                                .post(okhttp3.RequestBody.create(
+                                    okhttp3.MediaType.parse("application/json"),
+                                    payload.toString()))
+                                .build()
+                            httpClient().newCall(req).execute().close()
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            .setNeutralButton("Muat Ulang") { _, _ -> load() }
+            .setNegativeButton("Tutup", null)
+            .show()
+        load()
     }
 
     private fun renderErrorUI() {

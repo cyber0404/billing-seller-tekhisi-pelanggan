@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.gobes.billing.util.NestedSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/swipe_refresh"
     android:layout_width="match_parent"
@@ -65,25 +65,25 @@
                     <EditText
                         android:id="@+id/et_reboot_target"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="56dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="PPPoE Username atau No. HP Pelanggan"
                         android:paddingHorizontal="14dp"
                         android:textColor="@color/text_white"
                         android:textColorHint="@color/text_muted"
-                        android:textSize="13sp" />
+                        android:textSize="14sp" />
 
                     <Button
                         android:id="@+id/btn_send_reboot"
                         style="@style/Widget.Material3.Button"
                         android:layout_width="match_parent"
-                        android:layout_height="42dp"
+                        android:layout_height="56dp"
                         android:layout_marginTop="10dp"
                         android:backgroundTint="@color/primary"
                         android:text="Kirim Perintah Reboot"
                         android:textColor="@color/text_white"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
@@ -142,4 +142,4 @@
 
         </LinearLayout>
     </ScrollView>
-</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</net.gobes.billing.util.NestedSwipeRefreshLayout>

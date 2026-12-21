@@ -20,6 +20,9 @@ import androidx.lifecycle.lifecycleScope
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.databinding.FragmentAdminTechniciansBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -43,6 +46,8 @@ class AdminTechniciansFragment : Fragment() {
     private val colorBlue = Color.parseColor("#3B82F6")
 
     private var technicianList = mutableListOf<JSONObject>()
+    private var liveLocationByTech = mutableMapOf<Int, JSONObject>()
+    private var liveRefreshJob: Job? = null
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -71,23 +76,45 @@ class AdminTechniciansFragment : Fragment() {
         }
 
         loadTechnicians()
+        liveRefreshJob?.cancel()
+        liveRefreshJob = lifecycleScope.launch {
+            while (isActive) {
+                delay(15_000)
+                if (_binding != null) loadTechnicians(showRefresh = false)
+            }
+        }
     }
 
-    private fun loadTechnicians() {
-        binding.swipeRefresh.isRefreshing = true
+    private fun loadTechnicians(showRefresh: Boolean = true) {
+        if (showRefresh) binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/technicians"
-            val responseStr = withContext(Dispatchers.IO) {
-                try {
-                    val req = Request.Builder().url(url)
+            val responsePair = withContext(Dispatchers.IO) {
+                fun fetch(path: String): String? = try {
+                    val req = Request.Builder().url("${getBaseUrl()}$path")
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    httpClient().newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.string() else null
+                    }
                 } catch (_: Exception) { null }
+                fetch("/api/customer/app/admin/technicians") to
+                    fetch("/api/customer/app/admin/technicians/live-locations")
             }
+            val responseStr = responsePair.first
+            val liveStr = responsePair.second
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
+            if (liveStr != null) {
+                try {
+                    val liveArr = JSONObject(liveStr).optJSONArray("data") ?: JSONArray()
+                    liveLocationByTech.clear()
+                    for (i in 0 until liveArr.length()) {
+                        val row = liveArr.optJSONObject(i) ?: continue
+                        liveLocationByTech[row.optInt("technician_id")] = row
+                    }
+                } catch (_: Exception) {}
+            }
 
             if (responseStr != null) {
                 try {
@@ -231,6 +258,68 @@ class AdminTechniciansFragment : Fragment() {
             }
             cardLayout.addView(tvDetails)
 
+            val live = liveLocationByTech[tech.optInt("id")]
+            val location = live?.optJSONObject("location")
+            val gpsStatus = live?.optString("gps_status", "never") ?: "never"
+            val checkedIn = live?.optBoolean("checked_in", false) ?: false
+            val gpsLabel = when {
+                !checkedIn -> "Belum absen masuk / sudah pulang"
+                gpsStatus == "online" -> "GPS online"
+                gpsStatus == "stale" -> "GPS mulai basi"
+                gpsStatus == "offline" -> "GPS offline"
+                gpsStatus == "stopped" -> "GPS berhenti"
+                else -> "GPS belum terkirim"
+            }
+            val ageSeconds = location?.optLong("age_seconds", -1L) ?: -1L
+            val ageLabel = when {
+                ageSeconds < 0 -> "belum pernah kirim"
+                ageSeconds < 60 -> "$ageSeconds detik lalu"
+                ageSeconds < 3600 -> "${ageSeconds / 60} menit lalu"
+                else -> "${ageSeconds / 3600} jam lalu"
+            }
+            val integrity = live?.optJSONObject("gps_integrity")
+            val integrityLabel = if (integrity?.optBoolean("active", false) == true) {
+                val reasons = integrity.optJSONArray("reasons")
+                val reasonText = if (reasons != null && reasons.length() > 0)
+                    reasons.optString(0) else "titik GPS tidak wajar"
+                "\n" + if (integrity.optString("status") == "mock")
+                    "🚨 GPS PALSU terdeteksi: $reasonText. Titik dikarantina."
+                else "⚠️ GPS mencurigakan: $reasonText. Titik dikarantina."
+            } else ""
+            val nearest = live?.optJSONObject("nearest_task")
+            val nearestLabel = if (nearest != null) {
+                val meters = nearest.optLong("distance_from_technician_m", -1L)
+                val distance = when {
+                    meters < 0 -> "jarak belum diketahui"
+                    meters < 1000 -> "$meters m"
+                    else -> String.format(java.util.Locale.US, "%.1f km", meters / 1000.0)
+                }
+                "\n🎯 Tugas terdekat: ${nearest.optString("customer_name")} ($distance)" +
+                    nearest.optString("eta_text", "").takeIf { it.isNotBlank() }?.let { " • perkiraan tiba $it" }.orEmpty()
+            } else ""
+            val tvGps = TextView(ctx).apply {
+                text = "🛰️ $gpsLabel • $ageLabel" +
+                    (if (location != null && !location.isNull("accuracy_m"))
+                        " • akurasi ±${location.optDouble("accuracy_m").toInt()} m" else "") +
+                    (if (location != null && !location.isNull("battery_percent")) {
+                        val pct = location.optInt("battery_percent")
+                        " • baterai $pct%" + when {
+                            location.optBoolean("battery_charging", false) -> " (mengisi daya)"
+                            pct <= 10 -> " 🚨 KRITIS"
+                            pct <= 20 -> " 🪫 RENDAH"
+                            else -> ""
+                        }
+                    } else "") +
+                    nearestLabel + integrityLabel
+                setTextColor(
+                    if (integrityLabel.isNotEmpty()) colorRed
+                    else if (gpsStatus == "online" && checkedIn) colorGreen else colorYellow)
+                textSize = 12.5f
+                setPadding(0, 0, 0, 16)
+                setLineSpacing(4f, 1f)
+            }
+            cardLayout.addView(tvGps)
+
             // Actions Row
             val actionsRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -260,12 +349,43 @@ class AdminTechniciansFragment : Fragment() {
                 actionsRow.addView(btnCall)
             }
 
+            val mapsUrl = location?.optString("maps_url", "") ?: ""
+            if (mapsUrl.isNotBlank()) {
+                val btnMap = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f).apply { marginEnd = 8 }
+                    text = "🗺️ Posisi"
+                    textSize = 11f
+                    setTextColor(colorAccent)
+                    setOnClickListener { openUrl(mapsUrl) }
+                }
+                actionsRow.addView(btnMap)
+            }
+            val routeUrl = live?.optString("route_maps_url", "") ?: ""
+            if (routeUrl.isNotBlank()) {
+                val btnRoute = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f)
+                    text = "🧭 Rute Tugas"
+                    textSize = 11f
+                    setTextColor(colorGreen)
+                    setOnClickListener { openUrl(routeUrl) }
+                }
+                actionsRow.addView(btnRoute)
+            }
+
             if (actionsRow.childCount > 0) {
                 cardLayout.addView(actionsRow)
             }
 
             card.addView(cardLayout)
             container.addView(card)
+        }
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Tidak dapat membuka peta", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -326,6 +446,8 @@ class AdminTechniciansFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        liveRefreshJob?.cancel()
+        liveRefreshJob = null
         super.onDestroyView()
         _binding = null
     }

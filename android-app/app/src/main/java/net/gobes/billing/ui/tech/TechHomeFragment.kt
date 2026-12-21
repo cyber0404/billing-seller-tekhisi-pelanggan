@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -56,6 +57,10 @@ class TechHomeFragment : Fragment() {
     private lateinit var adapter: TechTasksAdapter
     private var currentFilterMode = 0 // 0 = Assigned, 1 = Open Pool, 2 = All, 3 = Resolved
 
+    private val whatsAppCallPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { WhatsAppCall.onPermissionResult(this) }
+
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -83,12 +88,15 @@ class TechHomeFragment : Fragment() {
         adapter = TechTasksAdapter(
             tasks = displayedTasks,
             onWhatsAppClick = { task -> openWhatsApp(task) },
+            onWhatsAppCallClick = { task -> callWhatsApp(task) },
             onMapsClick = { task -> openMaps(task) },
             onActionClick = { task -> handleTaskAction(task) }
         )
 
         binding.rvTechTasks.layoutManager = LinearLayoutManager(context)
         binding.rvTechTasks.adapter = adapter
+        binding.rvTechTasks.itemAnimator = null
+        binding.rvTechTasks.setHasFixedSize(false)
 
         binding.swipeRefresh.setOnRefreshListener { fetchDashboardData() }
 
@@ -104,10 +112,38 @@ class TechHomeFragment : Fragment() {
                 .addToBackStack(null).commit()
         }
 
+        binding.btnTechMonitor.setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, TechMonitorFragment())
+                .addToBackStack(null).commit()
+        }
+
+        binding.btnTechOps.setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, TechOpsFragment())
+                .addToBackStack(null).commit()
+        }
+
         binding.btnTechAttendance.setOnClickListener {
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, TechAttendanceFragment())
                 .addToBackStack(null).commit()
+        }
+
+        // Langkah 2 tombol besar: langsung ke daftar Tugas Saya di bawah.
+        binding.btnTechMyTasks.setOnClickListener {
+            currentFilterMode = 0
+            updateFilterButtonStyles()
+            applyFilter()
+            binding.rvTechTasks.post {
+                binding.rvTechTasks.smoothScrollToPosition(0)
+            }
+            Toast.makeText(
+                context,
+                if (allAssignedTasks.isEmpty()) "Belum ada tugas untuk Anda. Cek Pool Tiket Baru di bawah."
+                else "Ini tugas Anda. Tekan tombol besar di kartu untuk mulai.",
+                Toast.LENGTH_LONG
+            ).show()
         }
 
         setupFilterButtons()
@@ -269,6 +305,17 @@ class TechHomeFragment : Fragment() {
         }
     }
 
+    private fun callWhatsApp(task: TechTaskItem) {
+        val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
+        WhatsAppCall.call(
+            this,
+            task.customerPhone,
+            task.customerName,
+            "Halo Bapak/Ibu ${task.customerName}, saya $techName dari Tim Teknisi " +
+                "GobesNet terkait tiket #${task.id} (${task.subject})."
+        ) { permissions -> whatsAppCallPermissionLauncher.launch(permissions) }
+    }
+
     private fun openMaps(task: TechTaskItem) {
         val addr = task.customerAddress
         if (addr.isBlank() || addr == "-") {
@@ -304,24 +351,24 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun showCompleteDialog(task: TechTaskItem) {
-        val ctx = context ?: return
-        val layout = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
-        }
-        val etNotes = EditText(ctx).apply {
-            hint = "Catatan perbaikan / hasil pekerjaan (cth: Kabel diganti, redaman normal)"
-            minLines = 2
-        }
-        layout.addView(etNotes)
-
-        AlertDialog.Builder(ctx)
-            .setTitle("✅ Selesaikan Tiket #${task.id}")
-            .setMessage("Selesaikan tiket untuk ${task.customerName}. Notifikasi otomatis akan dikirim ke WhatsApp pelanggan.")
-            .setView(layout)
-            .setPositiveButton("Selesaikan") { _, _ ->
-                val notes = etNotes.text.toString().trim().ifEmpty { "Perbaikan selesai dilakukan dan layanan telah normal." }
-                updateTicketStatus(task.id, "resolved", notes)
+        // Tidak ada lagi selesai cepat tanpa laporan stok. Setiap
+        // perbaikan/pemasangan wajib lewat formulir pengerjaan lengkap:
+        // foto, checklist, laporan stok (bahan atau tidak pakai bahan),
+        // catatan, dan tanda tangan sebelum tiket bisa selesai.
+        AlertDialog.Builder(requireContext())
+            .setTitle("🧰 Selesaikan Tiket #${task.id}")
+            .setMessage(
+                "Tiket untuk ${task.customerName} diselesaikan di Teknisi Lengkap. " +
+                    "Laporan stok wajib dipilih: ada bahan terpakai (isi barang + jumlah) " +
+                    "atau tidak pakai bahan. Tanpa itu tiket tidak bisa selesai."
+            )
+            .setPositiveButton("Buka Formulir Pengerjaan") { _, _ ->
+                val fragment = TechOpsFragment().apply {
+                    arguments = Bundle().apply { putInt("initialTicketId", task.id) }
+                }
+                parentFragmentManager.beginTransaction()
+                    .replace(R.id.fragment_container, fragment)
+                    .addToBackStack(null).commit()
             }
             .setNegativeButton("Batal", null)
             .show()
@@ -418,6 +465,7 @@ class TechHomeFragment : Fragment() {
 class TechTasksAdapter(
     private val tasks: List<TechTaskItem>,
     private val onWhatsAppClick: (TechTaskItem) -> Unit,
+    private val onWhatsAppCallClick: (TechTaskItem) -> Unit,
     private val onMapsClick: (TechTaskItem) -> Unit,
     private val onActionClick: (TechTaskItem) -> Unit
 ) : RecyclerView.Adapter<TechTasksAdapter.ViewHolder>() {
@@ -492,6 +540,7 @@ class TechTasksAdapter(
         }
 
         b.btnTaskWhatsapp.setOnClickListener { onWhatsAppClick(task) }
+        b.btnTaskWhatsappCall.setOnClickListener { onWhatsAppCallClick(task) }
         b.btnTaskMaps.setOnClickListener { onMapsClick(task) }
         b.btnTaskAction.setOnClickListener { onActionClick(task) }
     }

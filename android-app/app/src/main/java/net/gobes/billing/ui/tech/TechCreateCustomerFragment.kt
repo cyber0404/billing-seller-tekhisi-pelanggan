@@ -74,7 +74,8 @@ class TechCreateCustomerFragment : Fragment() {
         fun addLabel(txt: String) = form.addView(TextView(ctx).apply { text = txt; setTextColor(Color.parseColor("#38BDF8")); textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 12, 0, 4) })
         fun createInput(h: String, def: String = ""): EditText {
             return EditText(ctx).apply {
-                hint = h; setText(def); setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 13.5f
+                hint = h; setText(def); setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 16f
+                minHeight = (60 * resources.displayMetrics.density).toInt()
                 background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field); setPadding(24, 18, 24, 18)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             }
@@ -125,8 +126,8 @@ class TechCreateCustomerFragment : Fragment() {
         form.addView(etNotes)
 
         val btnSubmit = Button(ctx).apply {
-            text = "🚀 Daftarkan Pelanggan Sekarang"; setBackgroundColor(Color.parseColor("#2563EB")); setTextColor(Color.WHITE); textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120).apply { setMargins(0, 28, 0, 8) }
+            text = "🚀 Daftarkan Pelanggan Sekarang"; setBackgroundColor(Color.parseColor("#2563EB")); setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (72 * resources.displayMetrics.density).toInt()).apply { setMargins(0, 28, 0, 8) }
             setOnClickListener { submitCustomer() }
         }
         form.addView(btnSubmit)

@@ -40,7 +40,7 @@
                 android:paddingVertical="5dp"
                 android:text="DIPROSES"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -52,7 +52,7 @@
             android:layout_marginTop="8dp"
             android:text="Nama Pelanggan"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="19sp"
             android:textStyle="bold" />
 
         <TextView
@@ -62,7 +62,7 @@
             android:layout_marginTop="2dp"
             android:text="08123456789"
             android:textColor="#38BDF8"
-            android:textSize="13sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <!-- Address with pin icon -->
@@ -73,7 +73,7 @@
             android:layout_marginTop="4dp"
             android:text="📍 Alamat Pelanggan..."
             android:textColor="#CBD5E1"
-            android:textSize="12sp" />
+            android:textSize="14sp" />
 
         <!-- Subject & Category -->
         <LinearLayout
@@ -90,7 +90,7 @@
                 android:layout_height="wrap_content"
                 android:text="Subjek / Kendala: Internet Lambat / Putus"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -100,7 +100,7 @@
                 android:layout_marginTop="3dp"
                 android:text="Pesan keluhan pelanggan..."
                 android:textColor="#94A3B8"
-                android:textSize="12sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/tv_task_notes"
@@ -122,7 +122,7 @@
             android:layout_marginTop="8dp"
             android:text="Dibuat: 2026-08-24 14:00"
             android:textColor="#94A3B8"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <!-- Divider -->
         <View
@@ -141,21 +141,36 @@
             <Button
                 android:id="@+id/btn_task_whatsapp"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="56dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#15803D"
                 android:padding="0dp"
-                android:text="💬 WhatsApp"
+                android:text="💬 Chat WA"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <!-- WhatsApp call button -->
+            <Button
+                android:id="@+id/btn_task_whatsapp_call"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#16A34A"
+                android:padding="0dp"
+                android:text="📞 Telepon WA"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <!-- Maps button -->
             <Button
                 android:id="@+id/btn_task_maps"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
@@ -163,23 +178,22 @@
                 android:padding="0dp"
                 android:text="📍 Rute Lokasi"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
+
+        </LinearLayout>
 
             <!-- Status Action Button (Ambil / Proses / Selesai) -->
             <Button
                 android:id="@+id/btn_task_action"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1.2"
+                android:layout_width="match_parent"
+                android:layout_height="68dp"
+                android:layout_marginTop="8dp"
                 android:backgroundTint="#2563EB"
                 android:padding="0dp"
                 android:text="✅ Selesaikan"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
-        </LinearLayout>
-
     </LinearLayout>
 </androidx.cardview.widget.CardView>

@@ -7,8 +7,13 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.cardview.widget.CardView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -17,14 +22,20 @@ import net.gobes.billing.CustomerApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.NumberFormat
-import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+/**
+ * Gudang & Inventaris admin: stok gudang, stok per teknisi (barang
+ * dibawa siapa), dan serah terima gudang <-> teknisi.
+ * Laporan pemakaian teknisi memotong bawaannya dulu di server.
+ */
 class AdminInventoryFragment : Fragment() {
     private fun httpClient() = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private fun getBaseUrl(): String { val b = CustomerApplication.sessionManager.getServerBaseUrl(); return if (b.endsWith("/")) b.dropLast(1) else b }
@@ -48,45 +59,221 @@ class AdminInventoryFragment : Fragment() {
         fetchData()
     }
 
+    private fun title(text: String, size: Float = 15f): TextView =
+        TextView(requireContext()).apply {
+            this.text = text; setTextColor(Color.WHITE); textSize = size
+            typeface = Typeface.DEFAULT_BOLD; setPadding(0, 18, 0, 8)
+        }
+
+    private fun note(text: String, color: String = "#94A3B8"): TextView =
+        TextView(requireContext()).apply {
+            this.text = text; setTextColor(Color.parseColor(color)); textSize = 12.5f
+            setPadding(0, 0, 0, 10)
+        }
+
+    private fun cardBox(bg: String = "#1E293B"): LinearLayout {
+        val card = CardView(requireContext()).apply {
+            radius = 24f; setCardBackgroundColor(Color.parseColor(bg)); cardElevation = 4f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+        val inner = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16)
+        }
+        card.addView(inner)
+        contentContainer.addView(card)
+        return inner
+    }
+
+    private fun spinner(labels: List<String>): Spinner {
+        val sp = Spinner(requireContext())
+        sp.adapter = ArrayAdapter(
+            requireContext(), android.R.layout.simple_spinner_dropdown_item, labels
+        )
+        sp.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 4, 0, 8) }
+        return sp
+    }
+
     private fun fetchData() {
         val container = contentContainer
         swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/inventory").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
-            swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
+            if (!isAdded) return@launch
+            swipeRefresh.isRefreshing = false; container.removeAllViews()
             val data = json?.optJSONObject("data")
             val lowStock = data?.optInt("lowStockCount", 0) ?: 0
+            val items = data?.optJSONArray("items") ?: JSONArray()
+            val technicians = data?.optJSONArray("technicians") ?: JSONArray()
+            val holdings = data?.optJSONArray("holdingsByTechnician") ?: JSONArray()
 
-            container.addView(TextView(ctx).apply { text = "📦 Gudang & Inventaris"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4) })
+            container.addView(TextView(requireContext()).apply { text = "📦 Gudang & Inventaris"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4) })
+            if (json == null) {
+                container.addView(note("Data inventaris tidak bisa dimuat dari server. Tarik untuk memuat ulang.", "#FCA5A5"))
+                return@launch
+            }
             if (lowStock > 0) {
-                container.addView(TextView(ctx).apply { text = "⚠️ $lowStock barang stok menipis!"; setTextColor(Color.parseColor("#FACC15")); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
+                container.addView(TextView(requireContext()).apply { text = "⚠️ $lowStock barang stok gudang menipis!"; setTextColor(Color.parseColor("#FACC15")); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
             } else {
-                container.addView(TextView(ctx).apply { text = "Semua stok dalam batas aman"; setTextColor(Color.parseColor("#4ADE80")); textSize = 12f; setPadding(0, 0, 0, 16) })
+                container.addView(TextView(requireContext()).apply { text = "Semua stok gudang dalam batas aman"; setTextColor(Color.parseColor("#4ADE80")); textSize = 12f; setPadding(0, 0, 0, 8) })
             }
 
-            val items = data?.optJSONArray("items") ?: JSONArray()
-            if (items.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada item barang di inventaris"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            // ── Stok per teknisi ──
+            container.addView(title("🎒 Stok per Teknisi (dibawa siapa)"))
+            if (holdings.length() == 0) {
+                container.addView(note("Belum ada barang yang dibawa teknisi. Serahkan lewat form di bawah, atau teknisi mengambil sendiri dari APK-nya."))
+            } else {
+                for (i in 0 until holdings.length()) {
+                    val entry = holdings.optJSONObject(i) ?: continue
+                    val box = cardBox("#292018")
+                    box.addView(TextView(requireContext()).apply {
+                        text = "🎒 ${entry.optString("technician_name", "Teknisi")} • ${entry.optInt("item_kinds")} macam • total ${entry.optInt("total_quantity")}"
+                        setTextColor(Color.parseColor("#FDE68A")); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                    })
+                    val held = entry.optJSONArray("items") ?: JSONArray()
+                    for (j in 0 until held.length()) {
+                        val h = held.optJSONObject(j) ?: continue
+                        val serials = h.optJSONArray("serial_numbers")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }
+                        } ?: emptyList()
+                        box.addView(TextView(requireContext()).apply {
+                            text = "• ${h.optString("item_name", "Barang")}: ${h.optInt("quantity")} ${h.optString("unit", "pcs")}" +
+                                if (serials.isNotEmpty()) " • SN ${serials.joinToString(", ")}" else ""
+                            setTextColor(Color.parseColor("#E2E8F0")); textSize = 12.5f
+                        })
+                    }
+                }
+            }
 
+            // ── Serah terima ──
+            if (technicians.length() > 0 && items.length() > 0) {
+                container.addView(title("🔁 Serah Terima Bawaan Teknisi"))
+                val box = cardBox()
+                box.addView(note("Pilih teknisi, barang, dan jumlah. Serahkan = gudang berkurang, bawaan teknisi bertambah. Kembalikan = sebaliknya. Laporan pemakaian teknisi memotong bawaannya dulu."))
+                val techLabels = (0 until technicians.length()).map {
+                    technicians.optJSONObject(it)?.optString("name", "Teknisi") ?: "Teknisi"
+                }
+                val itemLabels = (0 until items.length()).map {
+                    val item = items.optJSONObject(it)
+                    "${item?.optString("name", "Barang")} (gudang ${item?.optInt("stock_available", 0)}, dibawa ${item?.optInt("stock_with_technician", 0)} ${item?.optString("unit", "pcs")})"
+                }
+                val spTech = spinner(techLabels)
+                val spItem = spinner(itemLabels)
+                val etQty = EditText(requireContext()).apply {
+                    hint = "Jumlah"; inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
+                }
+                val etSerial = EditText(requireContext()).apply {
+                    hint = "Serial number (wajib bila barang berserial)"
+                    setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
+                }
+                box.addView(spTech); box.addView(spItem); box.addView(etQty); box.addView(etSerial)
+                val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+                val btnIssue = Button(requireContext()).apply {
+                    text = "🎒 Serahkan"; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B45309"))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(3, 8, 3, 4) }
+                    setOnClickListener {
+                        transfer(technicians, items, spTech, spItem, etQty, etSerial, issue = true)
+                    }
+                }
+                val btnReturn = Button(requireContext()).apply {
+                    text = "📦 Kembalikan"; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#166534"))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(3, 8, 3, 4) }
+                    setOnClickListener {
+                        transfer(technicians, items, spTech, spItem, etQty, etSerial, issue = false)
+                    }
+                }
+                row.addView(btnIssue); row.addView(btnReturn)
+                box.addView(row)
+            }
+
+            // ── Daftar barang ──
+            container.addView(title("📦 Daftar Barang & Stok Gudang"))
+            if (items.length() == 0) {
+                container.addView(TextView(requireContext()).apply { text = "Belum ada item barang di inventaris"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 24, 0, 24) })
+                return@launch
+            }
             for (i in 0 until items.length()) {
-                val item = items.getJSONObject(i)
-                val qty = item.optInt("quantity", 0)
+                val item = items.optJSONObject(i) ?: continue
+                val gudang = item.optInt("stock_available", 0)
+                val dibawa = item.optInt("stock_with_technician", 0)
+                val terpasang = item.optInt("stock_assigned", 0)
                 val minStock = item.optInt("min_stock", 5)
-                val isLow = qty <= minStock
-
-                val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor(if (isLow) "#2D2418" else "#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
-                val inner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 16, 24, 16); gravity = Gravity.CENTER_VERTICAL }
-                inner.addView(LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(TextView(ctx).apply { text = item.optString("name", "-"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
-                    addView(TextView(ctx).apply { text = "Kategori: ${item.optString("category", "-")} • Satuan: ${item.optString("unit", "pcs")}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f })
-                })
-                inner.addView(TextView(ctx).apply {
-                    text = "$qty ${item.optString("unit", "pcs")}"
-                    setTextColor(Color.parseColor(if (isLow) "#FACC15" else "#4ADE80"))
+                val isLow = gudang <= minStock
+                val unit = item.optString("unit", "pcs")
+                val box = cardBox(if (isLow) "#2D2418" else "#1E293B")
+                box.addView(TextView(requireContext()).apply {
+                    text = item.optString("name", "-"); setTextColor(Color.WHITE)
                     textSize = 14f; typeface = Typeface.DEFAULT_BOLD
                 })
-                card.addView(inner); container.addView(card)
+                box.addView(TextView(requireContext()).apply {
+                    text = "Kategori: ${item.optString("category_name", "-")} • Satuan: $unit • Min: $minStock"
+                    setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
+                })
+                box.addView(TextView(requireContext()).apply {
+                    text = "Gudang: $gudang $unit" +
+                        (if (dibawa > 0) " • 🎒 Dibawa teknisi: $dibawa $unit" else "") +
+                        (if (terpasang > 0) " • Terpasang: $terpasang $unit" else "")
+                    setTextColor(Color.parseColor(if (isLow) "#FACC15" else "#4ADE80"))
+                    textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+                })
             }
+        }
+    }
+
+    private fun transfer(
+        technicians: JSONArray, items: JSONArray,
+        spTech: Spinner, spItem: Spinner,
+        etQty: EditText, etSerial: EditText, issue: Boolean
+    ) {
+        val tech = technicians.optJSONObject(spTech.selectedItemPosition)
+        val item = items.optJSONObject(spItem.selectedItemPosition)
+        val qty = etQty.text.toString().trim().toIntOrNull() ?: 0
+        if (tech == null || item == null) {
+            Toast.makeText(requireContext(), "Pilih teknisi dan barang dulu", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (qty <= 0) {
+            Toast.makeText(requireContext(), "Isi jumlah dulu", Toast.LENGTH_LONG).show()
+            return
+        }
+        val body = JSONObject()
+            .put("technicianId", tech.optInt("id"))
+            .put("itemId", item.optInt("id"))
+            .put("quantity", qty)
+            .put("clientRef", UUID.randomUUID().toString())
+        val serial = etSerial.text.toString().trim()
+        if (serial.isNotEmpty()) body.put("serialNumber", serial)
+        val path = if (issue) "/api/customer/app/admin/stock-holdings/issue"
+            else "/api/customer/app/admin/stock-holdings/return"
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val req = Request.Builder().url("${getBaseUrl()}$path")
+                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .post(body.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    httpClient().newCall(req).execute().use { resp ->
+                        val text = resp.body?.string().orEmpty()
+                        val parsed = try { JSONObject(text) } catch (_: Exception) { null }
+                        (resp.isSuccessful && parsed?.optBoolean("success") == true) to
+                            (parsed?.optString("message")?.takeIf { it.isNotBlank() }
+                                ?: if (resp.isSuccessful) "Berhasil" else "Gagal (${resp.code})")
+                    }
+                } catch (e: Exception) {
+                    false to ("Gagal menghubungi server: " + (e.message ?: "jaringan"))
+                }
+            }
+            if (!isAdded) return@launch
+            Toast.makeText(requireContext(), result.second, Toast.LENGTH_LONG).show()
+            if (result.first) fetchData()
         }
     }
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.gobes.billing.util.NestedSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/swipe_refresh"
     android:layout_width="match_parent"
@@ -32,7 +32,7 @@
         <EditText
             android:id="@+id/et_search_odp"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="56dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_input_field"
             android:drawableStart="@android:drawable/ic_menu_search"
@@ -41,7 +41,7 @@
             android:paddingHorizontal="14dp"
             android:textColor="@color/text_white"
             android:textColorHint="@color/text_muted"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <!-- Stats summary -->
         <TextView
@@ -64,4 +64,4 @@
             android:paddingBottom="16dp" />
 
     </LinearLayout>
-</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</net.gobes.billing.util.NestedSwipeRefreshLayout>

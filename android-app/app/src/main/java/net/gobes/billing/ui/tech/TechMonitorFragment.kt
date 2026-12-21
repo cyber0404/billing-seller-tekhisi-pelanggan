@@ -1,0 +1,714 @@
+package net.gobes.billing.ui.tech
+
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.gobes.billing.service.TechMonitorPoller
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.max
+
+/**
+ * Dashboard Monitoring Teknisi (v144): user online/offline/terisolir,
+ * traffic semua MikroTik (berapa pun) + total, PPPoE/voucher terpisah,
+ * grafik traffic 1 jam, OLT/ONU/RX terlemah/PON, offline terlama,
+ * sering putus-nyambung, peta gangguan area/ODP, riwayat notifikasi,
+ * buat tiket dari user offline, Mode TV NOC.
+ * Angka apa adanya dari server; belum terbaca ditampilkan "—".
+ */
+class TechMonitorFragment : Fragment() {
+    private lateinit var root: LinearLayout
+    private lateinit var statusText: TextView
+    private var data: JSONObject? = null
+    private var filterState = "semua"
+    private var searchQuery = ""
+    private var highlightCustomerId: Int = 0
+
+    private val whatsAppCallPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { WhatsAppCall.onPermissionResult(this) }
+
+    companion object {
+        fun newInstance(customerId: Int = 0): TechMonitorFragment =
+            TechMonitorFragment().apply {
+                arguments = Bundle().apply { putInt("customer_id", customerId) }
+            }
+    }
+
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        highlightCustomerId = arguments?.getInt("customer_id", 0) ?: 0
+        val ctx = requireContext()
+        val scroll = ScrollView(ctx).apply { setBackgroundColor(Color.parseColor("#0B132B")) }
+        root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(28))
+        }
+        scroll.addView(root)
+        return scroll
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        buildShell()
+        refresh(force = true)
+        lifecycleScope.launch {
+            while (isActive) {
+                delay(30_000)
+                if (isResumed) refresh(force = false)
+            }
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun text(s: String, size: Float = 13f, color: String = "#F8FAFC", bold: Boolean = false): TextView =
+        TextView(requireContext()).apply {
+            text = s; textSize = size; setTextColor(Color.parseColor(color))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun card(): LinearLayout = LinearLayout(requireContext()).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.parseColor("#1E293B"))
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+    }
+
+    private fun sectionTitle(s: String): TextView =
+        text(s, 15f, "#38BDF8", true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+
+    private fun button(label: String, color: String, onClick: () -> Unit): Button =
+        Button(requireContext()).apply {
+            text = label; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(color))
+            layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginEnd = dp(4) }
+            setOnClickListener { onClick() }
+        }
+
+    private fun buildShell() {
+        root.removeAllViews()
+        root.addView(text("📡 Monitoring Teknisi", 20f, "#FFFFFF", true))
+        statusText = text("Memuat data jaringan…", 12f, "#CBD5E1")
+        root.addView(statusText)
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        row.addView(button("🔄 Refresh", "#2563EB") { refresh(force = true) })
+        row.addView(button("📺 Mode TV NOC", "#7C3AED") {
+            try { startActivity(Intent(requireContext(), TechTvActivity::class.java)) }
+            catch (e: Exception) { toast("Mode TV gagal dibuka: ${e.message}") }
+        })
+        row.addView(button("🔔 Riwayat", "#0891B2") { showHistory() })
+        root.addView(row)
+
+        val settings = card()
+        val ctx = requireContext()
+        settings.addView(text("Notifikasi aplikasi (online/offline)", 13f, "#FFFFFF", true))
+        settings.addView(CheckBox(ctx).apply {
+            text = "Suara menyebut nama user offline/pulih"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            isChecked = TechMonitorPoller.isVoiceEnabled(ctx)
+            setOnCheckedChangeListener { _, v -> TechMonitorPoller.setVoiceEnabled(ctx, v) }
+        })
+        settings.addView(CheckBox(ctx).apply {
+            text = "Jam tenang malam 22.00–06.00 (kecuali gangguan massal/router mati)"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            isChecked = TechMonitorPoller.isQuietHoursEnabled(ctx)
+            setOnCheckedChangeListener { _, v -> TechMonitorPoller.setQuietHoursEnabled(ctx, v) }
+        })
+        settings.addView(text("Offline lebih dari 5 menit baru dibunyikan. Widget: tahan layar utama → Widget → GobesNet Monitoring.", 11f, "#94A3B8"))
+        root.addView(settings)
+    }
+
+    private fun refresh(force: Boolean) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TechOpsApi.get("/api/customer/app/tech/monitoring" + if (force) "?force=1" else "")
+            }
+            if (!isAdded) return@launch
+            if (result.ok) {
+                data = result.json?.optJSONObject("data")
+                render()
+            } else {
+                statusText.text = "⚠️ ${result.message}"
+                if (data == null) {
+                    root.addView(card().apply {
+                        addView(text("Data monitoring belum bisa dimuat. ${result.message}", 13f, "#FCA5A5"))
+                        addView(text("Pastikan server sudah diperbarui ke v144 dan Anda sudah absen masuk.", 12f, "#CBD5E1"))
+                    })
+                }
+            }
+        }
+    }
+
+    private fun fmtBps(v: Double?): String {
+        if (v == null || v.isNaN()) return "—"
+        return when {
+            v >= 1_000_000_000 -> String.format(Locale.US, "%.2f Gbps", v / 1e9)
+            v >= 1_000_000 -> String.format(Locale.US, "%.1f Mbps", v / 1e6)
+            v >= 1_000 -> String.format(Locale.US, "%.0f Kbps", v / 1e3)
+            else -> String.format(Locale.US, "%.0f bps", v)
+        }
+    }
+    private fun bps(obj: JSONObject?, key: String): Double? {
+        if (obj == null || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isNaN()) null else v
+    }
+    private fun trafficLine(label: String, obj: JSONObject?): String =
+        "$label ↓ ${fmtBps(bps(obj, "rxBps"))}  ↑ ${fmtBps(bps(obj, "txBps"))}" +
+            if (obj?.optBoolean("rateKnown", false) != true) " (mengukur…)" else ""
+
+    private fun render() {
+        val d = data ?: return
+        // Pertahankan shell (judul + tombol + pengaturan), gambar ulang sisanya.
+        while (root.childCount > 3) root.removeViewAt(3)
+        val counts = d.optJSONObject("counts") ?: JSONObject()
+        val time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date(d.optLong("serverTime", System.currentTimeMillis())))
+        statusText.text = "Terakhir diperbarui $time • ${d.optInt("routersConfigured", 0)} MikroTik • otomatis tiap 30 detik"
+
+        // ── Ringkasan user ──
+        root.addView(sectionTitle("User Pelanggan"))
+        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+        fun stat(label: String, value: Int, color: String, state: String) {
+            val c = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(6), dp(10), dp(6), dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = dp(4) }
+                setOnClickListener { filterState = state; render() }
+            }
+            c.addView(text(value.toString(), 22f, color, true).apply { gravity = Gravity.CENTER })
+            c.addView(text(label, 11f, "#E2E8F0", true).apply { gravity = Gravity.CENTER })
+            row.addView(c)
+        }
+        stat("🟢 Online", counts.optInt("online"), "#4ADE80", "online")
+        stat("🔴 Offline", counts.optInt("offline"), "#F87171", "offline")
+        stat("⛔ Terisolir", counts.optInt("isolated"), "#FBBF24", "isolated")
+        stat("👥 Total", counts.optInt("total"), "#38BDF8", "semua")
+        root.addView(row)
+        root.addView(text(
+            "Sesi aktif: PPPoE ${counts.optInt("pppoeActive")} • Voucher/Hotspot ${counts.optInt("voucherActive")}" +
+                if (counts.optInt("unknown") > 0) " • Belum diketahui ${counts.optInt("unknown")}" else "",
+            12f, "#CBD5E1"
+        ).apply { setPadding(0, dp(6), 0, 0) })
+
+        // ── Traffic total + grafik 1 jam ──
+        root.addView(sectionTitle("Traffic Semua Jaringan"))
+        val total = d.optJSONObject("trafficTotal")
+        val tCard = card()
+        tCard.addView(text(trafficLine("🌐 Total WAN", total?.optJSONObject("wan")), 15f, "#FFFFFF", true))
+        tCard.addView(text(trafficLine("🏠 PPPoE", total?.optJSONObject("pppoe")), 13f, "#E2E8F0"))
+        tCard.addView(text(trafficLine("🎟️ Voucher", total?.optJSONObject("voucher")), 13f, "#E2E8F0"))
+        val history = d.optJSONArray("trafficHistory") ?: JSONArray()
+        val totalPoints = mutableListOf<Triple<Long, Double, Double>>()
+        for (i in 0 until history.length()) {
+            val h = history.optJSONObject(i) ?: continue
+            if (h.optString("routerKey") != "total") continue
+            totalPoints.add(Triple(h.optLong("ts"), h.optDouble("rxBps", 0.0), h.optDouble("txBps", 0.0)))
+        }
+        tCard.addView(text("Grafik traffic 1 jam terakhir (↓ biru, ↑ hijau)", 12f, "#94A3B8")
+            .apply { setPadding(0, dp(8), 0, 0) })
+        tCard.addView(TrafficChartView(requireContext(), totalPoints).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140))
+        })
+        if (totalPoints.size < 2) {
+            tCard.addView(text("Grafik terisi dari sampel nyata tiap menit; tunggu beberapa menit.", 11f, "#94A3B8"))
+        }
+        root.addView(tCard)
+
+        // ── Tiap MikroTik ──
+        root.addView(sectionTitle("MikroTik (${d.optJSONArray("routers")?.length() ?: 0})"))
+        val routers = d.optJSONArray("routers") ?: JSONArray()
+        if (routers.length() == 0) {
+            root.addView(card().apply {
+                addView(text("Belum ada MikroTik aktif terdaftar di server.", 13f, "#FBBF24"))
+            })
+        }
+        for (i in 0 until routers.length()) {
+            val r = routers.optJSONObject(i) ?: continue
+            val c = card()
+            val up = r.optBoolean("connected", false)
+            c.addView(text(
+                "${if (up) "🟢" else "🚨"} ${r.optString("name")} (${r.optString("role")})" +
+                    if (up) "" else " — MATI/tidak terjangkau",
+                15f, if (up) "#FFFFFF" else "#F87171", true
+            ))
+            if (!up) {
+                c.addView(text(r.optString("error", "Tidak merespons"), 12f, "#FCA5A5"))
+            } else {
+                val traffic = r.optJSONObject("traffic")
+                c.addView(text(trafficLine("🌐 WAN ${traffic?.optString("wanInterface", "")}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
+                c.addView(text(trafficLine("🏠 PPPoE", traffic?.optJSONObject("pppoe")) +
+                    " • ${r.optInt("pppoeActive")} sesi", 13f, "#E2E8F0"))
+                c.addView(text(trafficLine("🎟️ Voucher", traffic?.optJSONObject("voucher")) +
+                    " • ${r.optInt("hotspotActive")} sesi", 13f, "#E2E8F0"))
+                val cpu = if (r.isNull("cpuLoadPercent")) "—" else "${r.optDouble("cpuLoadPercent").toInt()}%"
+                val ram = if (r.isNull("memoryUsedPercent")) "—" else "${r.optDouble("memoryUsedPercent")}%"
+                c.addView(text("CPU $cpu • RAM $ram • Uptime ${r.optString("uptime", "—")} • ${r.optString("boardName", "")} ${r.optString("version", "")}", 12f, "#CBD5E1"))
+                val health = r.optJSONObject("health")
+                if (health?.optBoolean("available", false) == true) {
+                    val temp = if (health.isNull("temperatureC")) "—" else "${health.optDouble("temperatureC")}°C"
+                    val volt = if (health.isNull("voltageV")) "—" else "${health.optDouble("voltageV")}V"
+                    c.addView(text("🌡️ Suhu $temp • Voltase $volt", 12f, "#CBD5E1"))
+                } else {
+                    c.addView(text("🌡️ Suhu/voltase belum terbaca dari router ini.", 12f, "#94A3B8"))
+                }
+                val ups = r.optJSONObject("ups")
+                if (ups?.optBoolean("available", false) == true) {
+                    c.addView(text(
+                        "🔋 UPS ${ups.optString("name", "UPS")}: ${if (ups.optBoolean("online", true)) "PLN normal" else "⚠️ pakai baterai"}" +
+                            " • baterai ${if (ups.isNull("batteryChargePercent")) "—" else ups.optDouble("batteryChargePercent").toInt().toString() + "%"}" +
+                            " • beban ${if (ups.isNull("loadPercent")) "—" else ups.optDouble("loadPercent").toInt().toString() + "%"}" +
+                            " • sisa ${ups.optString("runtimeLeft", "—")}",
+                        12f, "#E2E8F0"
+                    ))
+                } else {
+                    c.addView(text("🔋 ${ups?.optString("reason", "UPS belum terbaca.")}", 12f, "#94A3B8"))
+                }
+            }
+            root.addView(c)
+        }
+
+        // ── OLT / PON / RX ──
+        root.addView(sectionTitle("OLT & ONU"))
+        val olt = d.optJSONObject("olt")
+        val oCard = card()
+        if (olt?.optBoolean("available", false) != true) {
+            oCard.addView(text(olt?.optString("reason", "OLT belum terbaca.") ?: "OLT belum terbaca.", 13f, "#FBBF24"))
+        } else {
+            oCard.addView(text(
+                "ONU ${olt.optInt("online")}/${olt.optInt("total")} online • offline ${olt.optInt("offline")} • sinyal lemah ${olt.optInt("weak")}",
+                14f, "#FFFFFF", true
+            ))
+            val olts = olt.optJSONArray("olts") ?: JSONArray()
+            for (i in 0 until olts.length()) {
+                val o = olts.optJSONObject(i) ?: continue
+                oCard.addView(text(
+                    "• ${o.optString("name")}: ${o.optString("status", "-")} ${o.optInt("online")}/${o.optInt("total")} ONU" +
+                        " • suhu ${o.optString("temp", "—")} • CPU ${o.optString("cpu", "—")} • RAM ${o.optString("ram", "—")}",
+                    12f, "#E2E8F0"
+                ))
+            }
+            val pons = olt.optJSONArray("pons") ?: JSONArray()
+            if (pons.length() > 0) {
+                oCard.addView(text("Kapasitas PON", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
+                for (i in 0 until pons.length()) {
+                    val p = pons.optJSONObject(i) ?: continue
+                    val cap = if (p.isNull("capacity")) "kapasitas belum diketahui" else
+                        "${p.optInt("onuCount")}/${p.optInt("capacity")} (${p.optDouble("usedPercent")}%)" +
+                            if (p.optBoolean("capacityAssumed", false)) " asumsi ${p.optString("ponType").uppercase()}" else ""
+                    val pred = p.optJSONObject("prediction")
+                    val predText = when {
+                        pred == null -> ""
+                        !pred.isNull("estimatedDaysToFull") ->
+                            " • prediksi penuh ±${pred.optInt("estimatedDaysToFull")} hari (${pred.optString("estimatedFullDate")})"
+                        else -> " • ${pred.optString("note", "")}"
+                    }
+                    val icon = when {
+                        p.optBoolean("full", false) -> "🚨"
+                        p.optBoolean("nearFull", false) -> "⚠️"
+                        else -> "🟢"
+                    }
+                    oCard.addView(text("$icon PON ${p.optString("ponPort")} ${p.optString("oltName", "")}: $cap$predText", 12f, "#E2E8F0"))
+                }
+            }
+            val weakest = olt.optJSONArray("weakestRx") ?: JSONArray()
+            if (weakest.length() > 0) {
+                oCard.addView(text("RX terlemah", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
+                for (i in 0 until minOf(weakest.length(), 10)) {
+                    val w = weakest.optJSONObject(i) ?: continue
+                    oCard.addView(text(
+                        "• ${w.optString("customerName", w.optString("name"))}: ${w.optDouble("rxDbm")} dBm" +
+                            " (PON ${w.optString("ponPort", "-")}${if (w.optBoolean("online", false)) "" else ", offline"})",
+                        12f, if (w.optDouble("rxDbm") < -27) "#F87171" else "#E2E8F0"
+                    ))
+                }
+            }
+        }
+        root.addView(oCard)
+
+        // ── Offline terlama + flapping ──
+        val offlineLongest = d.optJSONArray("offlineLongest") ?: JSONArray()
+        if (offlineLongest.length() > 0) {
+            root.addView(sectionTitle("🔴 Offline Terlama (pencet untuk tindakan)"))
+            val c = card()
+            for (i in 0 until offlineLongest.length()) {
+                val u = offlineLongest.optJSONObject(i) ?: continue
+                c.addView(userRow(u, "offline ${u.optString("offlineDuration", "")} • ${u.optString("area", "-")}"))
+            }
+            root.addView(c)
+        }
+        val flapping = d.optJSONArray("flapping") ?: JSONArray()
+        if (flapping.length() > 0) {
+            root.addView(sectionTitle("⚠️ Sering Putus-Nyambung (24 jam)"))
+            val c = card()
+            for (i in 0 until flapping.length()) {
+                val f = flapping.optJSONObject(i) ?: continue
+                c.addView(text("• ${f.optString("name")} (${f.optString("area", "-")}): ${f.optInt("transitions24h")}x berubah, sekarang ${f.optString("state")}", 13f, "#FBBF24"))
+            }
+            root.addView(c)
+        }
+
+        // ── Peta gangguan area/ODP ──
+        val outage = d.optJSONObject("outageMap")
+        root.addView(sectionTitle("🗺️ Peta Gangguan Area / ODP"))
+        val mapCard = card()
+        val areas = outage?.optJSONArray("areas") ?: JSONArray()
+        if (areas.length() == 0) mapCard.addView(text("Belum ada data area.", 12f, "#94A3B8"))
+        for (i in 0 until areas.length()) {
+            val a = areas.optJSONObject(i) ?: continue
+            val icon = when {
+                a.optInt("offline") >= 5 -> "🚨"
+                a.optInt("offline") > 0 -> "⚠️"
+                else -> "🟢"
+            }
+            val rowText = text(
+                "$icon ${a.optString("area")}: online ${a.optInt("online")} • offline ${a.optInt("offline")} • isolir ${a.optInt("isolated")} / ${a.optInt("total")}",
+                13f, "#E2E8F0"
+            )
+            if (!a.isNull("lat") && !a.isNull("lng")) {
+                rowText.setOnClickListener { openMaps(a.optDouble("lat"), a.optDouble("lng"), a.optString("area")) }
+            }
+            mapCard.addView(rowText)
+        }
+        val odps = outage?.optJSONArray("odps") ?: JSONArray()
+        if (odps.length() > 0) {
+            mapCard.addView(text("ODP (pencet untuk rute)", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
+            for (i in 0 until minOf(odps.length(), 30)) {
+                val o = odps.optJSONObject(i) ?: continue
+                val icon = when {
+                    o.optInt("offline") >= 5 -> "🚨"
+                    o.optInt("offline") > 0 -> "⚠️"
+                    else -> "🟢"
+                }
+                val rowText = text(
+                    "$icon ${o.optString("name")}: online ${o.optInt("online")} • offline ${o.optInt("offline")} / ${o.optInt("total")}",
+                    13f, "#E2E8F0"
+                )
+                if (!o.isNull("lat") && !o.isNull("lng")) {
+                    rowText.setOnClickListener { openMaps(o.optDouble("lat"), o.optDouble("lng"), o.optString("name")) }
+                }
+                mapCard.addView(rowText)
+            }
+        }
+        root.addView(mapCard)
+
+        // ── Daftar user + cari + filter ──
+        root.addView(sectionTitle("Daftar User"))
+        val search = EditText(requireContext()).apply {
+            hint = "Cari nama / PPPoE / area…"
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
+            setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(12), dp(10), dp(12), dp(10))
+            if (searchQuery.isNotEmpty()) { setText(searchQuery); setSelection(searchQuery.length) }
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString().orEmpty()
+                    if (q != searchQuery) { searchQuery = q; renderUserListOnly() }
+                }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        root.addView(search)
+        val chips = HorizontalScrollView(requireContext()).apply { isHorizontalScrollBarEnabled = false }
+        val chipRow = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((label, state) in listOf("Semua" to "semua", "🟢 Online" to "online", "🔴 Offline" to "offline", "⛔ Terisolir" to "isolated")) {
+            chipRow.addView(Button(requireContext()).apply {
+                text = label; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    Color.parseColor(if (filterState == state) "#2563EB" else "#334155")
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
+                ).apply { marginEnd = dp(6); topMargin = dp(8) }
+                setOnClickListener { filterState = state; render() }
+            })
+        }
+        chips.addView(chipRow)
+        root.addView(chips)
+        val listCard = card()
+        listCard.tag = "user_list"
+        root.addView(listCard)
+        fillUserList(listCard)
+
+        if (highlightCustomerId > 0) {
+            val users = d.optJSONArray("users") ?: JSONArray()
+            for (i in 0 until users.length()) {
+                val u = users.optJSONObject(i) ?: continue
+                if (u.optInt("id") == highlightCustomerId) {
+                    highlightCustomerId = 0
+                    showCustomerActions(u)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun renderUserListOnly() {
+        val listCard = root.findViewWithTag<LinearLayout>("user_list") ?: return
+        fillUserList(listCard)
+    }
+
+    private fun fillUserList(listCard: LinearLayout) {
+        listCard.removeAllViews()
+        val users = data?.optJSONArray("users") ?: JSONArray()
+        var shown = 0
+        for (i in 0 until users.length()) {
+            val u = users.optJSONObject(i) ?: continue
+            if (filterState != "semua" && u.optString("state") != filterState) continue
+            val q = searchQuery.trim().lowercase()
+            if (q.isNotEmpty()) {
+                val hay = "${u.optString("name")} ${u.optString("pppoeUsername")} ${u.optString("area")} ${u.optString("odpName")}".lowercase()
+                if (!hay.contains(q)) continue
+            }
+            if (shown >= 200) {
+                listCard.addView(text("…dan lainnya, persempit pencarian/filter.", 12f, "#94A3B8"))
+                break
+            }
+            val sub = when (u.optString("state")) {
+                "offline" -> "offline ${u.optString("offlineDuration", "")} • ${u.optString("area", "-")}"
+                "isolated" -> "terisolir • ${u.optString("area", "-")}"
+                "online" -> "online • ${u.optString("area", "-")}"
+                else -> "belum diketahui • ${u.optString("area", "-")}"
+            }
+            listCard.addView(userRow(u, sub))
+            shown++
+        }
+        if (shown == 0) listCard.addView(text("Tidak ada user pada filter ini.", 13f, "#94A3B8"))
+    }
+
+    private fun userRow(u: JSONObject, subtitle: String): TextView {
+        val icon = when (u.optString("state")) {
+            "online" -> "🟢"; "offline" -> "🔴"; "isolated" -> "⛔"; else -> "⚪"
+        }
+        return text("$icon ${u.optString("name")} (${u.optString("pppoeUsername", "-")})\n   $subtitle", 13f, "#F8FAFC")
+            .apply {
+                setPadding(0, dp(6), 0, dp(6))
+                setOnClickListener { showCustomerActions(u) }
+            }
+    }
+
+    private fun showCustomerActions(u: JSONObject) {
+        val ctx = context ?: return
+        val stateLabel = when (u.optString("state")) {
+            "online" -> "🟢 Online"; "offline" -> "🔴 Offline ${u.optString("offlineDuration", "")}"
+            "isolated" -> "⛔ Terisolir"; else -> "⚪ Belum diketahui"
+        }
+        val detail = StringBuilder()
+        detail.append("$stateLabel\n")
+        detail.append("PPPoE: ${u.optString("pppoeUsername", "-")}\n")
+        detail.append("Area: ${u.optString("area", "-")} • ODP: ${u.optString("odpName", "-")} • PON: ${u.optString("ponPort", "-")}\n")
+        detail.append("Alamat: ${u.optString("address", "-")}\n")
+        detail.append("HP: ${u.optString("phone", "-")}")
+        u.optJSONObject("session")?.let {
+            detail.append("\nSesi: ${it.optString("address", "-")} • uptime ${it.optString("uptime", "-")} • ${it.optString("routerName", "")}")
+        }
+        val actions = mutableListOf<String>()
+        if (u.optString("state") == "offline") actions.add("🎫 Buat tiket gangguan")
+        actions.add("💬 Chat WhatsApp pelanggan")
+        actions.add("📞 Telepon WA pelanggan")
+        actions.add("☎️ Telepon biasa pelanggan")
+        actions.add("🗺️ Rute Maps")
+        AlertDialog.Builder(ctx)
+            .setTitle(u.optString("name"))
+            .setMessage(detail.toString())
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "🎫 Buat tiket gangguan" -> createTicket(u)
+                    "💬 Chat WhatsApp pelanggan" -> openWhatsApp(u)
+                    "📞 Telepon WA pelanggan" -> callWhatsApp(u)
+                    "☎️ Telepon biasa pelanggan" -> openPhone(u)
+                    "🗺️ Rute Maps" -> {
+                        if (!u.isNull("lat") && !u.isNull("lng")) {
+                            openMaps(u.optDouble("lat"), u.optDouble("lng"), u.optString("name"))
+                        } else if (!u.isNull("odpLat") && !u.isNull("odpLng")) {
+                            openMaps(u.optDouble("odpLat"), u.optDouble("odpLng"), u.optString("odpName", "ODP"))
+                        } else {
+                            val addr = u.optString("address", "")
+                            if (addr.isBlank()) toast("Koordinat/alamat pelanggan belum tersedia")
+                            else try {
+                                startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("geo:0,0?q=" + URLEncoder.encode(addr, "UTF-8"))))
+                            } catch (_: Exception) { toast("Aplikasi Maps tidak ditemukan") }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun createTicket(u: JSONObject) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TechOpsApi.post("/api/customer/app/tech/monitoring/ticket", JSONObject().apply {
+                    put("customerId", u.optInt("id"))
+                })
+            }
+            if (!isAdded) return@launch
+            if (result.ok) {
+                val ticket = result.json?.optJSONObject("data")
+                toast(result.json?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: "🎫 Tiket #${ticket?.optInt("id", 0)} dibuat untuk ${u.optString("name")}")
+            } else toast("Gagal buat tiket: ${result.message}")
+        }
+    }
+
+    private fun openWhatsApp(u: JSONObject) {
+        val phone = u.optString("phone", "").replace(Regex("[^0-9]"), "")
+        if (phone.isEmpty()) { toast("Nomor WhatsApp pelanggan tidak tersedia"); return }
+        val target = if (phone.startsWith("0")) "62" + phone.substring(1) else phone
+        val msg = "Halo Bapak/Ibu ${u.optString("name")}, kami dari GobesNet. Koneksi internet Anda terdeteksi offline, sedang kami cek. Mohon ditunggu ya."
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://wa.me/$target?text=" + URLEncoder.encode(msg, "UTF-8"))))
+        } catch (_: Exception) { toast("Aplikasi WhatsApp tidak ditemukan") }
+    }
+
+    private fun callWhatsApp(u: JSONObject) {
+        WhatsAppCall.call(
+            this,
+            u.optString("phone", ""),
+            u.optString("name"),
+            "Halo Bapak/Ibu ${u.optString("name")}, kami dari GobesNet. " +
+                "Koneksi internet Anda terdeteksi offline, sedang kami cek. Mohon ditunggu ya."
+        ) { permissions -> whatsAppCallPermissionLauncher.launch(permissions) }
+    }
+
+    private fun openPhone(u: JSONObject) {
+        val phone = u.optString("phone", "").replace(Regex("[^0-9+]"), "")
+        if (phone.isEmpty()) { toast("Nomor telepon pelanggan tidak tersedia"); return }
+        try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
+        catch (_: Exception) { toast("Aplikasi telepon tidak ditemukan") }
+    }
+
+    private fun openMaps(lat: Double, lng: Double, label: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("geo:$lat,$lng?q=$lat,$lng(${URLEncoder.encode(label, "UTF-8")})")))
+        } catch (_: Exception) { toast("Aplikasi Maps tidak ditemukan") }
+    }
+
+    private fun showHistory() {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TechOpsApi.get("/api/customer/app/tech/monitoring/events/history?limit=100")
+            }
+            if (!isAdded) return@launch
+            val ctx = context ?: return@launch
+            if (!result.ok) { toast("Riwayat gagal dimuat: ${result.message}"); return@launch }
+            val arr = result.json?.optJSONArray("data") ?: JSONArray()
+            val fmt = SimpleDateFormat("dd/MM HH:mm", Locale("id", "ID"))
+            val lines = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                lines.add("${fmt.format(Date(e.optLong("createdTs")))}  ${e.optString("title")}")
+            }
+            AlertDialog.Builder(ctx)
+                .setTitle("🔔 Riwayat Notifikasi Monitoring")
+                .setMessage(if (lines.isEmpty()) "Belum ada riwayat notifikasi." else lines.joinToString("\n\n"))
+                .setPositiveButton("Tutup", null)
+                .show()
+        }
+    }
+
+    private fun toast(msg: String) {
+        context?.let { Toast.makeText(it, msg, Toast.LENGTH_LONG).show() }
+    }
+}
+
+/** Grafik garis traffic 1 jam (download biru, upload hijau), data nyata server. */
+class TrafficChartView(
+    context: android.content.Context,
+    private val points: List<Triple<Long, Double, Double>>
+) : View(context) {
+    private val rxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#38BDF8"); style = Paint.Style.STROKE; strokeWidth = 4f
+    }
+    private val txPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#4ADE80"); style = Paint.Style.STROKE; strokeWidth = 4f
+    }
+    private val gridPaint = Paint().apply { color = Color.parseColor("#334155"); strokeWidth = 1f }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#94A3B8"); textSize = 26f
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0 || h <= 0) return
+        for (i in 1..3) {
+            val y = h * i / 4
+            canvas.drawLine(0f, y, w, y, gridPaint)
+        }
+        if (points.size < 2) {
+            canvas.drawText("Menunggu sampel traffic…", 16f, h / 2, labelPaint)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val from = now - 60 * 60 * 1000L
+        val maxV = max(1.0, points.maxOf { max(it.second, it.third) })
+        fun path(pick: (Triple<Long, Double, Double>) -> Double): Path {
+            val p = Path()
+            var started = false
+            for (pt in points) {
+                val x = ((pt.first - from).toFloat() / (now - from)) * w
+                val y = h - (pick(pt) / maxV).toFloat() * (h - 24f) - 8f
+                if (!started) { p.moveTo(x, y); started = true } else p.lineTo(x, y)
+            }
+            return p
+        }
+        canvas.drawPath(path { it.second }, rxPaint)
+        canvas.drawPath(path { it.third }, txPaint)
+        val maxLabel = when {
+            maxV >= 1e9 -> String.format(Locale.US, "%.1f Gbps", maxV / 1e9)
+            maxV >= 1e6 -> String.format(Locale.US, "%.0f Mbps", maxV / 1e6)
+            else -> String.format(Locale.US, "%.0f Kbps", maxV / 1e3)
+        }
+        canvas.drawText("maks $maxLabel", 12f, 30f, labelPaint)
+        canvas.drawText("-60m", 12f, h - 8f, labelPaint)
+        canvas.drawText("sekarang", w - 130f, h - 8f, labelPaint)
+    }
+}

@@ -65,4 +65,22 @@ interface ApiService {
     suspend fun createTicket(
         @Body body: Map<String, String>
     ): Response<ApiResponse<Unit>>
+
+    // Chat pelanggan <-> teknisi per tiket (admin melihat semua)
+    @GET("api/customer/tickets/{id}/chat")
+    suspend fun getTicketChat(
+        @Path("id") id: Int
+    ): Response<ApiResponse<List<TicketChatMessage>>>
+
+    @POST("api/customer/tickets/{id}/chat")
+    suspend fun sendTicketChat(
+        @Path("id") id: Int,
+        @Body body: Map<String, String>
+    ): Response<ApiResponse<TicketChatMessage>>
+
+    @POST("api/customer/tickets/{id}/chat/read")
+    suspend fun markTicketChatRead(
+        @Path("id") id: Int,
+        @Body body: Map<String, String>
+    ): Response<ApiResponse<Unit>>
 }

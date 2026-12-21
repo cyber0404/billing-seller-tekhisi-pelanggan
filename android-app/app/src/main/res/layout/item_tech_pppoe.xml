@@ -94,40 +94,40 @@
             <Button
                 android:id="@+id/btn_edit_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="56dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#2563EB"
                 app:cornerRadius="10dp"
                 android:text="✏️ Edit"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btn_kick_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="56dp"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#D97706"
                 app:cornerRadius="10dp"
                 android:text="⚡ Kick"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btn_delete_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#DC2626"
                 app:cornerRadius="10dp"
                 android:text="🗑️ Hapus"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
