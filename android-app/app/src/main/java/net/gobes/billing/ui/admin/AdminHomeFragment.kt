@@ -200,18 +200,15 @@ class AdminHomeFragment : Fragment() {
                                 val periodBill = finance.optJSONObject("periodBill")
                                 val received = finance.optJSONObject("received")
                                 if (periodBill != null && received != null) {
-                                    val pbPppoe = periodBill.optJSONObject("pppoe")
-                                    val pbVoucher = periodBill.optJSONObject("voucher")
+                                    val rcPppoeToday = received.optJSONObject("pppoe")?.optJSONObject("today")
+                                    val rcPppoeMonth = received.optJSONObject("pppoe")?.optJSONObject("month")
+                                    val rcVoucherToday = received.optJSONObject("voucher")?.optJSONObject("today")
+                                    val rcVoucherMonth = received.optJSONObject("voucher")?.optJSONObject("month")
                                     val rcMonth = received.optJSONObject("total")?.optJSONObject("month")
-                                    val rcToday = received.optJSONObject("total")?.optJSONObject("today")
-                                    val periodLabel = periodBill.optString("periodLabel", "bulan ini")
-                                    binding.tvOmsetMonth.text = money(amtOf(periodBill.optJSONObject("total")))
+                                    binding.tvOmsetMonth.text = money(amtOf(rcMonth))
                                     binding.tvOmsetToday.text =
-                                        "PPPoE periode $periodLabel lunas ${money(amtOf(pbPppoe))} " +
-                                        "(${intOrNull(pbPppoe, "count") ?: "?"}/${intOrNull(pbPppoe, "totalCount") ?: "?"} tagihan) • " +
-                                        "Voucher penjualan bulan ini ${money(amtOf(pbVoucher))} (${intOrNull(pbVoucher, "count") ?: "?"} transaksi)\n" +
-                                        "Diterima bulan ini (tgl bayar) ${money(amtOf(rcMonth))}\n" +
-                                        "Diterima hari ini ${money(amtOf(rcToday))}"
+                                        "PPPoE hari ini ${money(amtOf(rcPppoeToday))} • bulan ini ${money(amtOf(rcPppoeMonth))}\n" +
+                                        "Voucher hari ini ${money(amtOf(rcVoucherToday))} • bulan ini ${money(amtOf(rcVoucherMonth))}"
                                 } else {
                                     // Server lama: thisMonth = diterima
                                     // bulan ini (tgl bayar), bukan periode.
@@ -330,22 +327,47 @@ class AdminHomeFragment : Fragment() {
                     val periodBill = fin.optJSONObject("periodBill")
                     val received = fin.optJSONObject("received")
                     if (periodBill != null && received != null) {
-                        val pbTotal = bucketOf(periodBill.optJSONObject("total"))
                         val pbPppoe = periodBill.optJSONObject("pppoe")
-                        val pbVoucher = bucketOf(periodBill.optJSONObject("voucher"))
                         val rcMonth = bucketOf(received.optJSONObject("total")?.optJSONObject("month"))
                         val rcMonthPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("month"))
                         val rcMonthVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("month"))
-                        val rcToday = bucketOf(received.optJSONObject("total")?.optJSONObject("today"))
                         val rcTodayPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("today"))
                         val rcTodayVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("today"))
                         val periodLabel = periodBill.optString("periodLabel", "bulan ini")
-                        money.addView(aText("💰 Tagihan bulan ini lunas (periode $periodLabel) + voucher penjualan bulan ini: ${moneyText(pbTotal.first)}", 15f, "#4ADE80", true))
-                        money.addView(aText("PPPoE periode $periodLabel lunas ${moneyText(bucketOf(pbPppoe).first)} (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan) • Voucher penjualan bulan ini ${moneyText(pbVoucher.first)} (${countText(pbVoucher.second)} transaksi)", 13f, "#E2E8F0"))
-                        money.addView(aText("Diterima bulan ini (tgl bayar): ${moneyText(rcMonth.first)} (${countText(rcMonth.second)} transaksi)", 13f, "#E2E8F0", true))
-                        money.addView(aText("PPPoE ${moneyText(rcMonthPppoe.first)} (${countText(rcMonthPppoe.second)}) • Voucher ${moneyText(rcMonthVoucher.first)} (${countText(rcMonthVoucher.second)})", 13f, "#E2E8F0"))
-                        money.addView(aText("Diterima hari ini: ${moneyText(rcToday.first)} (${countText(rcToday.second)} transaksi)", 13f, "#E2E8F0", true))
-                        money.addView(aText("PPPoE ${moneyText(rcTodayPppoe.first)} (${countText(rcTodayPppoe.second)}) • Voucher ${moneyText(rcTodayVoucher.first)} (${countText(rcTodayVoucher.second)})", 13f, "#E2E8F0"))
+                        money.addView(aText("💰 Omzet PPPoE & Voucher", 15f, "#4ADE80", true))
+                        val omzetColumns = LinearLayout(requireContext()).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(8) }
+                        }
+                        fun omzetColumn(title: String, today: Pair<Double?, Int?>, month: Pair<Double?, Int?>): LinearLayout =
+                            LinearLayout(requireContext()).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                setPadding(dp(4), 0, dp(4), 0)
+                                addView(aText(title, 12f, "#94A3B8", true))
+                                addView(aText("Hari ini", 11f, "#CBD5E1"))
+                                addView(aText(moneyText(today.first), 20f, "#F8FAFC", true))
+                                addView(aText("${countText(today.second)} transaksi", 11f, "#94A3B8"))
+                                addView(aText("Bulan ini", 11f, "#CBD5E1"))
+                                addView(aText(moneyText(month.first), 13f, "#F8FAFC", true))
+                                addView(aText("${countText(month.second)} transaksi", 11f, "#94A3B8"))
+                            }
+                        omzetColumns.addView(omzetColumn("OMZET PPPoE", rcTodayPppoe, rcMonthPppoe))
+                        omzetColumns.addView(omzetColumn("OMZET VOUCHER", rcTodayVoucher, rcMonthVoucher))
+                        omzetColumns.addView(LinearLayout(requireContext()).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            setPadding(dp(4), 0, dp(4), 0)
+                            addView(aText("TOTAL 1 BULAN", 12f, "#94A3B8", true))
+                            addView(aText("PPPoE + Voucher", 11f, "#CBD5E1"))
+                            addView(aText(moneyText(rcMonth.first), 26f, "#4ADE80", true))
+                            addView(aText("PPPoE ${moneyText(rcMonthPppoe.first)} + Voucher ${moneyText(rcMonthVoucher.first)}", 11f, "#E2E8F0"))
+                            addView(aText("${countText(rcMonth.second)} transaksi", 11f, "#94A3B8"))
+                        })
+                        money.addView(omzetColumns)
+                        money.addView(aText("Berdasarkan tanggal bayar/penjualan. Tagihan periode $periodLabel lunas ${moneyText(bucketOf(pbPppoe).first)} (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan).", 11f, "#94A3B8"))
                     } else {
                         money.addView(aText("💰 Server lama: diterima bulan ini (tgl bayar) ${moneyText(if (fin.has("thisMonth") && !fin.isNull("thisMonth")) fin.optDouble("thisMonth") else null)} — tagihan periode ini lunas belum terbaca, perbarui server.", 13f, "#FBBF24", true))
                     }

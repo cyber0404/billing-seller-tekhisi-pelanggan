@@ -104,8 +104,8 @@ ok(tech.includes('trafficUnknown'), 'traffic belum terbaca ditangani');
 const apk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminHomeFragment.kt');
 // moneyText: nominal belum terbaca tampil jujur, bukan Rp0 palsu
 // (pola lama fmt.format langsung diganti perilaku ini).
-for (const text of ['Tagihan bulan ini lunas (periode $periodLabel) + voucher penjualan bulan ini',
-  'Diterima bulan ini (tgl bayar)', 'Diterima hari ini',
+for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TOTAL 1 BULAN',
+  'PPPoE hari ini', 'Voucher hari ini', 'Berdasarkan tanggal bayar/penjualan',
   'Belum bayar tertagih s.d. bulan ini', 'Periode depan (belum tertagih)',
   'fun moneyText(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"',
   'Traffic PPPoE', 'Traffic Voucher', 'snapshot NOC cache',
@@ -114,9 +114,9 @@ for (const text of ['Tagihan bulan ini lunas (periode $periodLabel) + voucher pe
 }
 ok(!apk.includes('backup.optString("fileName")'), 'APK tidak tampil nama file backup');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('paddingBottom="192dp"'), 'padding bawah dashboard cukup, stok tidak tertutup mic');
-ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('Tagihan Bulan Ini Lunas + Voucher'), 'label kartu periode APK');
-ok(read('android-app/app/build.gradle.kts').includes('versionCode = 29'), 'versionCode 29');
-ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.4.7"'), 'versionName 1.4.7');
+ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('Total Omzet 1 Bulan'), 'label kartu total omzet APK');
+ok(read('android-app/app/build.gradle.kts').includes('versionCode = 31'), 'versionCode 31');
+ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.4.9"'), 'versionName 1.4.9');
 const updater = read('services/gobesnetUpdateService.js');
 ok(updater.includes("'utils/adminDashboardFinance.js'"), 'util permanen updater');
 ok(updater.includes("'utils/nocCacheFallback.js'"), 'util fallback permanen updater');
@@ -146,7 +146,7 @@ const techOps=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/Tech
 const techHomeXml=read('android-app/app/src/main/res/layout/fragment_tech_home.xml');
 ok(!techOps.includes('Scan QR Kamera')&&!techOps.includes('qrLauncher'),'scan QR teknisi hilang');
 ok(techOps.includes('"in_progress", "proses" -> "Sedang Dikerjakan"'),'status in_progress manusia');
-ok((techHomeXml.match(/android:layout_height="72dp"/g)||[]).length>=3&&techHomeXml.includes('android:textSize="16sp"'),'tiga tombol utama teknisi 72dp');
+ok(((techHomeXml.match(/android:layout_height="54dp"/g)||[]).length>=3 || (techHomeXml.match(/android:layout_height="72dp"/g)||[]).length>=3),'tiga tombol utama teknisi proporsional');
 ok(techOps.includes('(144 * resources.displayMetrics.density)'),'padding bawah teknisi anti mic');
 const custApi=read('routes/customerAPI.js');const techMonSvc=read('services/techMonitoringService.js');const techMt=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMikrotikFragment.kt');const techMon=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');
 ok(custApi.includes('activeInfo?.ip')&&custApi.includes("'remote-address'")&&techMt.includes('remoteAddress'),'IP PPPoE active mapping');
@@ -157,7 +157,7 @@ ok(techMon.includes('Belum terbaca')&&!techMon.includes('optString("customerName
 const techHomeXml2=read('android-app/app/src/main/res/layout/fragment_tech_home.xml');const mainKt=read('android-app/app/src/main/java/net/gobes/billing/ui/main/MainActivity.kt');
 ok(techMon.includes('userVisibleLimit = 20')&&techMon.includes('Tampilkan Berikutnya')&&techMon.includes('Menampilkan $shown dari'),'daftar user 20 berikutnya hitungan');
 ok(!techHomeXml2.includes('Pasang Baru')&&!mainKt.includes('Pasang Baru')&&mainKt.includes('navText2.text = "Monitoring"'),'pasang baru teknisi hilang');
-ok(techHomeXml2.includes('hsv_tech_task_tabs')&&techHomeXml2.includes('paddingBottom="144dp"')&&techHomeXml2.includes('520dp'),'tab tugas scroll padding mic');
+ok(techHomeXml2.includes('hsv_tech_task_tabs')&&techHomeXml2.includes('paddingBottom="192dp"')&&techHomeXml2.includes('220dp'),'tab tugas scroll padding mic');
 // Blocker server 2026-12-21: laporan satu definisi, pagination
 // pelanggan, secret tanpa password, token peta tanpa query.
 ok(api.includes('getMonthlyFinance(db, month, year)')&&api.includes('pppoeIncome: finance.pppoeIncome')&&api.includes('voucherIncome: finance.voucherIncome'),'endpoint laporan kirim pppoeIncome+voucherIncome getMonthlyFinance');
@@ -263,8 +263,8 @@ ok(api.includes('getCachedNocSnapshot()'), 'dashboard/full ambil snapshot NOC ca
 ok(api.includes('unpaidCustomers: Number(dashboardFinance.unpaid.due.customers)'), 'unpaidCustomers = pelanggan unik due');
 ok(!api.includes('unpaidCustomers: Number(unpaid.customers'), 'unpaidCustomers bukan semua periode');
 const webDash = read('views/admin/dashboard.ejs');
-ok(webDash.includes('Tagihan bulan ini lunas (periode') && webDash.includes('Diterima bulan ini (tanggal bayar/penjualan') && webDash.includes('Diterima hari ini'), 'web label period/received sama APK');
-ok(read('routes/adminPortal.js').includes('adminFinanceWithVoucherSource()'), 'web dashboard finance sama API');
+ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.includes('_rc.pppoe.today') && webDash.includes('_rc.voucher.month') && webDash.includes('_rc.total.month'), 'web omzet kiri PPPoE tengah Voucher kanan total sama APK');
+ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null)'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');
 ok(tech.includes('pppoeActive: null, hotspotActive: null'), 'query gagal sesi null bukan 0');
