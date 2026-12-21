@@ -313,7 +313,7 @@
                             <tr>
                                 <th>Nama</th>
                                 <th>URL</th>
-                                <th>Location</th>
+                                <th>Lokasi</th>
                                 <th>Modem</th>
                                 <th>Aksi</th>
                             </tr>
@@ -323,8 +323,8 @@
                             <tr>
                                 <td><%= s.name %></td>
                                 <td><code><%= s.url %></code></td>
-                                <td><%= s.location %></td>
-                                <td><%= s.device_count %></td>
+                                <td><%= s.location || 'Belum diisi' %></td>
+                                <td><%= (s.device_count === null || s.device_count === undefined) ? 'Belum terbaca' : s.device_count %></td>
                                 <td>
                                     <% if (String(s.id) === 'builtin') { %>
                                         <div style="display:flex;align-items:center;gap:8px">

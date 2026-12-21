@@ -1507,11 +1507,22 @@ if (document.getElementById('ai_provider_select')) {
   }
   function summaryChips(router) {
     var ifaces = router.interfaces || [];
-    var ether1 = ifaces.find(function (i) { return String(i.name).toLowerCase() === 'ether1'; });
+    // Jalur Internet mengikuti bukti rute/pilihan, bukan nama ether1
+    // mentah: PPPoE ether1-HIMNET, Voucher ether1. Chip lama selalu
+    // mencari "ether1" sehingga PPPoE tampil tidak ditemukan.
+    var jalurName = router.uplink || router.recommendedUplink || null;
+    var jalur = jalurName
+      ? ifaces.find(function (i) { return i.name === jalurName; }) : null;
     var v100 = ifaces.find(function (i) { return Number(i.vlanId) === 100; });
     var v200 = ifaces.find(function (i) { return Number(i.vlanId) === 200; });
-    return '<div style="margin:8px 0">' + chip(router, 'ether1', ether1) +
-      chip(router, 'VLAN 100', v100) + chip(router, 'VLAN 200', v200) + '</div>';
+    var portAktif = ifaces.filter(function (i) {
+      return Boolean(i.running) && !i.disabled;
+    }).length;
+    return '<div style="margin:8px 0">' +
+      chip(router, 'Jalur Internet', jalur) +
+      chip(router, 'VLAN 100', v100) + chip(router, 'VLAN 200', v200) +
+      '<span style="display:inline-block;border:1px solid var(--border);border-radius:999px;padding:5px 11px;margin:2px 4px 2px 0;font-size:13px">' +
+      '<b>Port aktif:</b> ' + portAktif + ' dari ' + ifaces.length + ' port</span></div>';
   }
   function matches(router, iface) {
     var st = viewState[router.routerId] || {};

@@ -1999,6 +1999,9 @@ async function fetchNocData(effectiveRouterId) {
       routerName: roles.voucher ? roles.voucher.name : null
     }
   );
+  // Waktu bacaan online voucher selalu menyertai angkanya, supaya
+  // angka cache/rekonsiliasi tidak dikira bacaan detik ini.
+  hotspotClients.onlineFetchedAt = new Date(now).toISOString();
 
   // --- Traffic terpisah: WAN / PPPoE / Voucher (total = WAN, bukan
   // penjumlahan semua interface yang mencampur arah dan peran) ---
@@ -2180,6 +2183,7 @@ async function fetchNocData(effectiveRouterId) {
       }
       hotspotClients.available = true;
       hotspotClients.onlineSource = 'stok-voucher';
+      hotspotClients.onlineFetchedAt = voucherSource.fetchedAt || null;
       if (hotspotClients.enabled > 0) {
         hotspotClients.activePercent = Math.min(100,
           Number(((stockOnline / hotspotClients.enabled) * 100).toFixed(1)));
@@ -2530,6 +2534,8 @@ function toPublicNocData(payload) {
         billingCustomers: { active: billing.active ?? null, available: billing.available !== false },
         apVoucher: apVoucherService.publicSummary(clients.apVoucher),
         voucherUsersOnline: clients.hotspot ? clients.hotspot.activeUsers : null,
+        voucherOnlineFetchedAt: clients.hotspot
+          ? (clients.hotspot.onlineFetchedAt || null) : null,
         voucherStock: clients.voucherSource && clients.voucherSource.stock ? {
           available: !!clients.voucherSource.stock.available,
           total: clients.voucherSource.stock.total ?? null,

@@ -267,10 +267,15 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
       ? `${unknownActivations} aktivasi harga belum terbaca`
       : null;
   const totalBucket = (key) => ({
-    amount: recorded[key].amount + activation[key].amount,
-    count: recorded[key].count + activation[key].count,
+    // Laporan Mikhmon belum terbaca: aktivasi null (belum terbaca),
+    // BUKAN Rp0 — Rp0 bertentangan dengan label "belum terbaca" dan
+    // mengesankan aktivasi batch/offline memang nol. Total yang
+    // tampil hanya penjualan tercatat, berlabel sebagian.
+    amount: recorded[key].amount + (reportAvailable ? activation[key].amount : 0),
+    count: recorded[key].count + (reportAvailable ? activation[key].count : 0),
     recorded: recorded[key],
-    activationUnrecorded: activation[key]
+    activationUnrecorded: reportAvailable ? activation[key]
+      : { amount: null, count: null, unknownAmount: null }
   });
   return {
     available: true,

@@ -1,0 +1,71 @@
+'use strict';
+/** Audit 175901: Mikhmon/ACS/overlay/Jalur/timestamp/backup kering. */
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+const root = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+let n = 0;
+const ok = (cond, msg) => { assert(cond, msg); n++; };
+
+// Mikhmon belum terbaca: aktivasi null, bukan Rp0 bertentangan.
+const { mergeVoucherOmzet } = require('../utils/voucherSourceSummary');
+const fakeDb = { prepare: () => ({ all: () => [], get: () => ({}) }) };
+const unread = mergeVoucherOmzet(fakeDb,
+  [{ routerId: 1, ok: false, rows: null, error: 'timeout' }], {});
+ok(unread.reportAvailable === false, 'reportAvailable false');
+ok(unread.today.activationUnrecorded.amount === null, 'aktivasi hari null bukan 0');
+ok(unread.month.activationUnrecorded.amount === null, 'aktivasi bulan null bukan 0');
+ok(unread.month.activationUnrecorded.count === null, 'count aktivasi null');
+ok(unread.partialLabel === 'aktivasi Mikhmon belum terbaca', 'label sebagian beralasan');
+const readOk = mergeVoucherOmzet(fakeDb,
+  [{ routerId: 1, ok: true, rows: [] }], {});
+ok(readOk.today.activationUnrecorded.amount === 0, 'terbaca lengkap Rp0 sah');
+ok(readOk.partial === false, 'terbaca lengkap tidak sebagian');
+
+// Batch gagal muat: statistik Belum terbaca, bukan 0.
+const vouchers = read('views/admin/vouchers.ejs');
+ok(vouchers.includes("'stat-batches','stat-vouchers','stat-used','stat-unused'"),
+  'statistik batch belum terbaca saat gagal');
+ok(vouchers.includes('terbaca ${source.fetchedAt'), 'timestamp online voucher halaman batch');
+const packages = read('views/admin/vouchers_packages.ejs');
+ok(packages.includes('pkgUsedSub') && packages.includes('terbaca ${source.fetchedAt'),
+  'timestamp online voucher halaman paket');
+
+// ACS Servers location/modem tidak kosong.
+const acsRoute = read('routes/acsPortal.js');
+ok(acsRoute.includes("location: 'ACS eksternal dari Pengaturan Billing'"),
+  'legacy ACS punya lokasi');
+ok(acsRoute.includes('srv.device_count = allDevices.filter'),
+  'device_count dari perangkat terbaca');
+const acsView = read('views/admin/acs.ejs');
+ok(acsView.includes('<th>Lokasi</th>'), 'header Lokasi Indonesia');
+ok(acsView.includes("'Belum diisi'") && acsView.includes("'Belum terbaca'"),
+  'fallback lokasi/modem');
+
+// Overlay transisi tidak kosong.
+const noc = read('views/admin/mikrotik_display.ejs');
+ok(!noc.includes("overlay.textContent = '';"), 'overlay tidak dikosongkan');
+ok(noc.includes('onlineFetchedAt'), 'timestamp online voucher NOC tampil');
+
+// Label Jalur mengikuti rute, port aktif tampil.
+const settings = read('views/admin/settings.ejs');
+ok(settings.includes("chip(router, 'Jalur Internet', jalur)"),
+  'chip Jalur Internet dari uplink rute');
+ok(!settings.includes("chip(router, 'ether1', ether1)"),
+  'chip ether1 mentah hilang');
+ok(settings.includes('<b>Port aktif:</b>'), 'chip port aktif');
+
+// Timestamp online voucher di payload NOC.
+const nocSvc = read('services/nocService.js');
+ok(nocSvc.includes('hotspotClients.onlineFetchedAt = new Date(now).toISOString()'),
+  'onlineFetchedAt bundle');
+ok(nocSvc.includes('voucherOnlineFetchedAt'), 'onlineFetchedAt kategori');
+
+// Backup: tes restore kering ada, setting otomatis tidak diubah di sini.
+const backup = read('services/backupService.js');
+ok(backup.includes('async function verifyRestoreBackup'), 'verifyRestoreBackup ada');
+ok(backup.includes('.restore-test-'), 'salinan sementara restore test');
+ok(backup.includes('verifyRestoreBackup,'), 'verifyRestoreBackup diekspor');
+
+console.log(`test-audit-175901: ${n} lulus`);

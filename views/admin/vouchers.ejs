@@ -581,7 +581,7 @@
     document.getElementById('source-used').innerText = stock && stock.available
       ? `${fmtNum(stock.used)} / ${fmtNum(stock.onlineUsers)}` : 'Belum terbaca';
     document.getElementById('source-used-sub').innerText = stock && stock.available
-      ? `terpakai / user online • ${fmtNum(stock.onlineSessions)} sesi`
+      ? `terpakai / user online • ${fmtNum(stock.onlineSessions)} sesi • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
       : 'Sesi hotspot belum terbaca';
     const fillOmzet = (id, subId, bucket) => {
       document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
@@ -676,6 +676,13 @@
       document.getElementById('batches-list').innerHTML =
         '<tr><td colspan="8" class="text-center text-muted">Gagal memuat: ' + esc(e.message) + '</td></tr>';
       updateVoucherSource(null);
+      // Statistik batch gagal dimuat: "Belum terbaca", bukan 0/angka
+      // lama yang bertentangan dengan pesan gagal di tabel.
+      ['stat-batches','stat-vouchers','stat-used','stat-unused'].forEach(function (id) {
+        document.getElementById(id).innerText = 'Belum terbaca';
+      });
+      const hintEl = document.getElementById('batchFilterHint');
+      if (hintEl) hintEl.innerText = 'Data batch belum terbaca; stok MikroTik di atas tetap dari sumbernya sendiri.';
     } finally {
       if (syncBtn) {
         syncBtn.disabled = false;

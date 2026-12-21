@@ -783,7 +783,51 @@ function scheduleAutoBackup(options = {}) {
   return getAutoBackupStatus();
 }
 
+/**
+ * Tes restore kering: salin backup DB ke berkas sementara, periksa
+ * integritas + tabel inti, lalu hapus salinannya. Database live dan
+ * setting backup otomatis Imam TIDAK disentuh sama sekali.
+ */
+async function verifyRestoreBackup(backupFileName) {
+  const safeName = path.basename(String(backupFileName || ''));
+  const backupFilePath = path.join(backupDir, safeName);
+  if (!safeName || !fs.existsSync(backupFilePath)) {
+    return { success: false, error: `File backup tidak ditemukan: ${safeName}` };
+  }
+  const tmpPath = path.join(backupDir, `.restore-test-${process.pid}-${Date.now()}.db`);
+  let testDb = null;
+  try {
+    fs.copyFileSync(backupFilePath, tmpPath);
+    testDb = new Database(tmpPath, { readonly: true, fileMustExist: true });
+    const check = testDb.pragma('integrity_check');
+    if (!check || !check.length || check[0].integrity_check !== 'ok') {
+      throw new Error('Integritas SQLite gagal (file backup corrupt).');
+    }
+    const tables = testDb.prepare(
+      "SELECT count(*) as c FROM sqlite_master WHERE type='table'").get();
+    const core = testDb.prepare(
+      "SELECT count(*) as c FROM sqlite_master WHERE type='table' AND name IN ('customers','invoices','users')").get();
+    if (!core || core.c === 0) {
+      throw new Error('Struktur database tidak cocok (tabel sistem billing tidak ditemukan).');
+    }
+    return {
+      success: true, fileName: safeName,
+      size: fs.statSync(backupFilePath).size,
+      tables: tables ? tables.c : null, coreTables: core.c,
+      checkedAt: getNowLocalISO()
+    };
+  } catch (e) {
+    return { success: false, fileName: safeName, error: e.message };
+  } finally {
+    if (testDb) { try { testDb.close(); } catch (_) {} }
+    for (const suffix of ['', '-wal', '-shm']) {
+      try { if (fs.existsSync(tmpPath + suffix)) fs.unlinkSync(tmpPath + suffix); } catch (_) {}
+    }
+  }
+}
+
 module.exports = {
+  verifyRestoreBackup,
   backupDatabase,
   backupSettings,
   backupAll,

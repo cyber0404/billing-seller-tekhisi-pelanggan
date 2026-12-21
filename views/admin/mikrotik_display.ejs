@@ -2491,14 +2491,13 @@
       }
       const overlay = document.getElementById('loading-overlay');
       if (overlay) {
-        // Sembunyikan sungguhan + kosongkan teks: opacity 0 saja membuat
-        // teks "Menghubungkan..." tertinggal di DOM/aksesibilitas walau
-        // data sudah live.
+        // Sembunyikan sungguhan; isi spinner+teks DIPERTAHANKAN agar
+        // overlay yang tampil lagi saat transisi/rotasi tidak kosong.
+        // aria-hidden cukup untuk aksesibilitas.
         overlay.style.display = 'none';
         overlay.style.opacity = '0';
         overlay.style.pointerEvents = 'none';
         overlay.setAttribute('aria-hidden', 'true');
-        overlay.textContent = '';
       }
     }
     function resetChartSeries() {
@@ -4376,7 +4375,9 @@
                   const stock = source.stock || {};
                   const omzet = source.omzet || {};
                   const rp = (v) => v === null || v === undefined ? '--' : 'Rp ' + Number(v).toLocaleString('id-ID');
-                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`;
+                  const fetchedAt = hotspot.onlineFetchedAt || source.fetchedAt;
+                  const jam = fetchedAt ? wibTimeLabel(new Date(fetchedAt)) + ' WIB' : 'waktu belum terbaca';
+                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online (${jam}) • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`;
                 })();
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.

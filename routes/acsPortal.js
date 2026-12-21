@@ -68,10 +68,12 @@ function getACSServers(id = null) {
     }
 
     const legacyACS = getLegacyACS();
-    const legacyServer = legacyACS.acs_url ? { 
-        id: 'legacy', 
-        name: 'ACS Eksternal (NBI)', 
-        url: legacyACS.acs_url, 
+    const legacyServer = legacyACS.acs_url ? {
+        id: 'legacy',
+        name: 'ACS Eksternal (NBI)',
+        url: legacyACS.acs_url,
+        location: 'ACS eksternal dari Pengaturan Billing',
+        device_count: null,
         username: legacyACS.acs_user, 
         password: legacyACS.acs_pass 
     } : null;
@@ -1390,6 +1392,20 @@ router.get('/', async (req, res) => {
                 const results = await Promise.allSettled(targetServers.map(s => fetchDevicesFromACS(s, [], legacyACS, { activeSessionsMap })));
                 results.forEach(r => { if (r.status === 'fulfilled') allDevices = allDevices.concat(r.value.devices); });
             }
+        }
+
+        // Kolom Modem tab ACS Servers: hitung perangkat yang benar
+        // terbaca dari tiap server pada muatan ini (legacy/DB yang
+        // device_count-nya kosong tidak tampil kosong/0 palsu).
+        for (const srv of acsServers) {
+            const fetched = targetServers.some(s => String(s.id) === String(srv.id));
+            if (fetched) {
+                srv.device_count = allDevices.filter(
+                    d => String(d.acs_server_id) === String(srv.id)).length;
+            } else if (srv.device_count === undefined) {
+                srv.device_count = null;
+            }
+            if (!srv.location) srv.location = 'Belum diisi';
         }
 
         // Dedupe antar-server per serial (modem sama bisa ada di ACS

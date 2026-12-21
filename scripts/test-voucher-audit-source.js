@@ -272,8 +272,9 @@ ok(nocSrc.includes('Timeout membaca') && nocSrc.includes('onlineSource'),
   'NOC timeout per-menu + rekonsiliasi voucher online dari stok');
 ok(nocSrc.includes('acsEndpointMemory') && !nocSrc.includes('Promise.any'), 'ACS endpoint terbukti diingat, tidak menggandakan beban eksternal');
 const nocView = read('views/admin/mikrotik_display.ejs');
-ok(nocView.includes("overlay.style.display = 'none'") && nocView.includes("overlay.textContent = ''"),
-  'overlay Menghubungkan hilang sungguhan sesudah data live');
+ok(nocView.includes("overlay.style.display = 'none'") &&
+  !nocView.includes("overlay.textContent = ''"),
+  'overlay hilang sesudah live, isi dipertahankan agar transisi tidak kosong');
 ok(read('services/backupService.js').includes('Otomatis nonaktif, tetapi backup terakhir'),
   'backup lokal basi dikejar sekali walau jadwal otomatis nonaktif');
 
