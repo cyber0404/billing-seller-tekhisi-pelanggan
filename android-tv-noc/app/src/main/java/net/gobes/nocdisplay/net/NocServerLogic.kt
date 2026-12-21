@@ -3,37 +3,21 @@ package net.gobes.nocdisplay.net
 import java.net.URI
 
 /**
- * Urutan server yang dicoba aplikasi, logika murni agar bisa diuji.
- *
- * Aturan:
- * - URL bawaan lama https://www.gobes.my.id/noc (dan URL lokal) tidak
- *   memaksa Imam edit manual: coba server lokal LAN dulu (paling andal
- *   di STB Android 6, tanpa sertifikat), lalu HTTPS publik.
- * - URL yang sengaja diubah Imam dicoba pertama; bila gagal, cadangan
- *   lokal lalu publik dicoba dan statusnya ditampilkan jujur.
+ * Server wallboard tetap, tanpa input/login di TV:
+ * 1. Server lokal LAN (paling andal di STB Android 6, tanpa sertifikat).
+ * 2. Server publik HTTPS sebagai cadangan.
  */
 object NocServerLogic {
 
     const val LOCAL_URL = "http://192.168.4.53:3001/noc"
     const val PUBLIC_URL = "https://www.gobes.my.id/noc"
 
-    fun candidates(configured: String): List<String> {
-        val url = configured.trim().trimEnd('/')
-        val isPreset = url.isEmpty() ||
-            url.equals(PUBLIC_URL, ignoreCase = true) ||
-            url.equals(LOCAL_URL, ignoreCase = true) ||
-            url.equals("http://192.168.8.8:3001/noc", ignoreCase = true)
-        return if (isPreset) {
-            listOf(LOCAL_URL, PUBLIC_URL)
-        } else {
-            listOf(url, LOCAL_URL, PUBLIC_URL).distinct()
-        }
-    }
+    fun candidates(): List<String> = listOf(LOCAL_URL, PUBLIC_URL)
 
     fun label(url: String): String = when {
         url.equals(LOCAL_URL, ignoreCase = true) -> "Server lokal LAN (192.168.4.53)"
         url.equals(PUBLIC_URL, ignoreCase = true) -> "Server publik www.gobes.my.id"
-        else -> "Server pilihan Imam: $url"
+        else -> "Server NOC"
     }
 
     fun isLocal(url: String): Boolean = url.equals(LOCAL_URL, ignoreCase = true)

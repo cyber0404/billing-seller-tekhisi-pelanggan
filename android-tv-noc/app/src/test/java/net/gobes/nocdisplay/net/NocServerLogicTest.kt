@@ -6,16 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NocServerLogicTest {
-    @Test fun presetLokalDuluLaluPublik() {
+    @Test fun serverTetapLokalDuluLaluPublik() {
+        // WebView saja: tanpa input URL/login di TV.
         assertEquals(listOf(NocServerLogic.LOCAL_URL, NocServerLogic.PUBLIC_URL),
-            NocServerLogic.candidates("https://www.gobes.my.id/noc"))
-        assertEquals(listOf(NocServerLogic.LOCAL_URL, NocServerLogic.PUBLIC_URL),
-            NocServerLogic.candidates(""))
-    }
-    @Test fun urlUbahanImamPertama() {
-        val c = NocServerLogic.candidates("http://192.168.1.10:3001/noc")
-        assertEquals("http://192.168.1.10:3001/noc", c.first())
-        assertTrue(c.contains(NocServerLogic.LOCAL_URL))
+            NocServerLogic.candidates())
+        assertEquals("http://192.168.4.53:3001/noc", NocServerLogic.candidates().first())
+        assertEquals("https://www.gobes.my.id/noc", NocServerLogic.candidates().last())
     }
     @Test fun proksiHanyaHostGobesHttps() {
         assertTrue(NocServerLogic.isProxiableHttps("https://www.gobes.my.id/api/noc/data"))

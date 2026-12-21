@@ -2,80 +2,46 @@ package net.gobes.nocdisplay.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import net.gobes.nocdisplay.ui.theme.ThemeMode
 
+/**
+ * Pengaturan APK NOC TV v1.0.8+: WebView saja.
+ *
+ * Tidak ada lagi login/input MikroTik, URL server, port, username,
+ * password, atau interface. Server tetap: lokal LAN dulu, lalu publik
+ * (lihat NocServerLogic). Yang disimpan hanya tema wallboard dan
+ * pilihan mulai otomatis saat STB menyala.
+ */
 class AppSettings(context: Context) {
 
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
-    var host: String
-        get() = prefs.getString(KEY_HOST, "192.168.8.1") ?: "192.168.8.1"
-        set(value) = prefs.edit().putString(KEY_HOST, value.trim()).apply()
-
-    var port: Int
-        get() = prefs.getInt(KEY_PORT, 8722)
-        set(value) = prefs.edit().putInt(KEY_PORT, value).apply()
-
-    var username: String
-        get() = prefs.getString(KEY_USERNAME, "admin") ?: "admin"
-        set(value) = prefs.edit().putString(KEY_USERNAME, value.trim()).apply()
-
-    var password: String
-        get() = prefs.getString(KEY_PASSWORD, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_PASSWORD, value).apply()
-
-    var wanInterface: String
-        get() = prefs.getString(KEY_WAN, "ether1-ISP") ?: "ether1-ISP"
-        set(value) = prefs.edit().putString(KEY_WAN, value.trim()).apply()
-
-    var refreshIntervalMs: Long
-        get() = prefs.getLong(KEY_REFRESH, 2000L)
-        set(value) = prefs.edit().putLong(KEY_REFRESH, value.coerceAtLeast(1000L)).apply()
-
-    var themeMode: ThemeMode
-        get() {
-            val name = prefs.getString(KEY_THEME, ThemeMode.CYBERPUNK_NEON.name)
-            return try {
-                ThemeMode.valueOf(name ?: ThemeMode.CYBERPUNK_NEON.name)
-            } catch (_: Exception) {
-                ThemeMode.CYBERPUNK_NEON
-            }
+    init {
+        // Bersihkan sisa pengaturan lama (termasuk password MikroTik
+        // yang pernah tersimpan) agar tidak tertinggal di STB.
+        val legacy = listOf(
+            "pref_host", "pref_port", "pref_username", "pref_password",
+            "pref_wan_interface", "pref_refresh_ms", "pref_server_url",
+            "pref_use_web_engine", "pref_theme_mode"
+        ).filter { prefs.contains(it) }
+        if (legacy.isNotEmpty()) {
+            prefs.edit().apply { legacy.forEach { remove(it) } }.apply()
         }
-        set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
+    }
 
-    var serverUrl: String
-        get() {
-            val stored = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
-            // Default lama bawaan upstream (192.168.8.8) bukan server
-            // GobesNet; anggap belum diatur agar preset www berlaku.
-            // URL yang sengaja diubah Imam ke alamat lain tidak disentuh.
-            return if (stored.trim() == LEGACY_DEFAULT_SERVER_URL) DEFAULT_SERVER_URL else stored
-        }
-        set(value) = prefs.edit().putString(KEY_SERVER_URL, value.trim()).apply()
-
-    var useWebEngine: Boolean
-        get() = prefs.getBoolean(KEY_USE_WEB_ENGINE, true)
-        set(value) = prefs.edit().putBoolean(KEY_USE_WEB_ENGINE, value).apply()
+    /** Tema wallboard web: cyberpunk/matrix/sapphire/amoled/amber. */
+    var webTheme: String
+        get() = prefs.getString(KEY_WEB_THEME, DEFAULT_THEME) ?: DEFAULT_THEME
+        set(value) = prefs.edit().putString(KEY_WEB_THEME, value).apply()
 
     var autoStartOnBoot: Boolean
         get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
 
     companion object {
-        /** Preset server GobesNet (cadangan lokal: http://192.168.4.53:3001/noc). */
-        const val DEFAULT_SERVER_URL = "https://www.gobes.my.id/noc"
-        const val LOCAL_SERVER_URL = "http://192.168.4.53:3001/noc"
-        private const val LEGACY_DEFAULT_SERVER_URL = "http://192.168.8.8:3001/noc"
+        const val DEFAULT_THEME = "cyberpunk"
         private const val PREF_NAME = "gobesnet_noc_tv_prefs"
-        private const val KEY_SERVER_URL = "pref_server_url"
-        private const val KEY_USE_WEB_ENGINE = "pref_use_web_engine"
-        private const val KEY_HOST = "pref_host"
-        private const val KEY_PORT = "pref_port"
-        private const val KEY_USERNAME = "pref_username"
-        private const val KEY_PASSWORD = "pref_password"
-        private const val KEY_WAN = "pref_wan_interface"
-        private const val KEY_REFRESH = "pref_refresh_ms"
-        private const val KEY_THEME = "pref_theme_mode"
+        private const val KEY_WEB_THEME = "pref_web_theme"
         private const val KEY_AUTO_BOOT = "pref_auto_boot"
     }
 }
