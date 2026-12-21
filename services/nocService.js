@@ -1794,6 +1794,29 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
         pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled }
       }
     },
+    operations: (() => {
+      let openTickets = null, staleTickets24h = null;
+      try {
+        const row = db.prepare(`SELECT
+          SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
+            ('resolved','closed','cancelled','canceled','batal') THEN 1 ELSE 0 END) AS open_c,
+          SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
+            ('resolved','closed','cancelled','canceled','batal')
+            AND (julianday(NOW_LOCAL()) - julianday(
+              CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
+                   THEN scheduled_at ELSE created_at END)) * 24 >= 24
+            THEN 1 ELSE 0 END) AS stale_c
+          FROM tickets`).get() || {};
+        openTickets = Number(row.open_c || 0);
+        staleTickets24h = Number(row.stale_c || 0);
+      } catch (_) {}
+      let lastBackup = { modifiedAt: null, ageHours: null };
+      try {
+        const age = require('./backupService').latestLocalBackupAge();
+        lastBackup = { modifiedAt: age.modifiedAt || null, ageHours: age.ageHours ?? null };
+      } catch (_) {}
+      return { openTickets, staleTickets24h, lastBackup };
+    })(),
     acs: acsStats,
     attendanceEvents: recentAttendanceEvents(),
     security: { blockedCount: cachedBlockedCount || 0, available: false },
@@ -2248,7 +2271,13 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: pppoeClients,
       hotspot: hotspotClients,
       voucher: hotspotClients,
-      voucherSource,
+      // Tanpa omzet: hanya stok + waktu bacaan untuk NOC.
+      voucherSource: voucherSource ? {
+        available: voucherSource.available,
+        fetchedAt: voucherSource.fetchedAt || null,
+        stale: Boolean(voucherSource.stale),
+        stock: voucherSource.stock || null
+      } : null,
       billing: customerStats,
       apVoucher,
       categories: {
@@ -2257,7 +2286,8 @@ async function fetchNocData(effectiveRouterId) {
         voucherUsersOnline: hotspotClients.activeUsers,
         voucherSessionsOnline: hotspotClients.activeSessions,
         voucherStock: voucherSource ? voucherSource.stock : null,
-        voucherOmzet: voucherSource ? voucherSource.omzet : null,
+        // Privasi keuangan: omzet voucher TIDAK tampil/terkirim ke
+        // NOC live (keputusan Imam). NOC hanya operasional.
         pppoeSecrets: {
           total: pppoeClients.total, enabled: pppoeClients.enabled,
           online: pppoeClients.active,
@@ -2576,6 +2606,11 @@ function toPublicNocData(payload) {
       createdTs: e.createdTs, employeeName: e.employeeName || null,
       action: e.action || null, clock: e.clock || null
     })),
+    operations: d.operations ? {
+      openTickets: d.operations.openTickets ?? null,
+      staleTickets24h: d.operations.staleTickets24h ?? null,
+      lastBackup: d.operations.lastBackup || { modifiedAt: null, ageHours: null }
+    } : null,
     security: { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
   };

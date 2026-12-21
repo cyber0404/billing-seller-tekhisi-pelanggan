@@ -68,4 +68,15 @@ ok(backup.includes('async function verifyRestoreBackup'), 'verifyRestoreBackup a
 ok(backup.includes('.restore-test-'), 'salinan sementara restore test');
 ok(backup.includes('verifyRestoreBackup,'), 'verifyRestoreBackup diekspor');
 
+// NOC live tanpa omzet/keuangan, diganti info operasional.
+ok(!noc.includes('Omzet Voucher') && !noc.includes('voucher-omzet-val'),
+  'omzet voucher hilang dari NOC');
+for (const id of ['rx-weakest-val','ont-offline-longest-val','open-tickets-val','last-backup-val']) {
+  ok(noc.includes(id), 'baris operasional NOC ' + id);
+}
+ok(nocSvc.includes('openTickets') && nocSvc.includes('lastBackup'),
+  'payload operasional tiket+backup');
+ok(!nocSvc.includes('voucherOmzet: voucherSource'),
+  'payload NOC tidak mengirim omzet');
+
 console.log(`test-audit-175901: ${n} lulus`);

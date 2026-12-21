@@ -2294,8 +2294,20 @@
             <span class="vital-val" id="voucher-stock-val" style="color:var(--purple)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-cash-coin"></i> Omzet Voucher</span>
-            <span class="vital-val" id="voucher-omzet-val" style="color:var(--purple)">--</span>
+            <span class="vital-key"><i class="bi bi-reception-1"></i> RX Terlemah</span>
+            <span class="vital-val" id="rx-weakest-val" style="color:var(--rose)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-clock-history"></i> ONT Offline Terlama</span>
+            <span class="vital-val" id="ont-offline-longest-val" style="color:var(--amber)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-ticket-detailed"></i> Tiket Terbuka</span>
+            <span class="vital-val" id="open-tickets-val" style="color:var(--cyan)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-database-check"></i> Backup Terakhir</span>
+            <span class="vital-val" id="last-backup-val" style="color:var(--emerald)">--</span>
           </div>
           <div class="vital-item">
             <span class="vital-key"><i class="bi bi-key"></i> Secret PPPoE</span>
@@ -4373,11 +4385,9 @@
               : (() => {
                   const source = cl.voucherSource || {};
                   const stock = source.stock || {};
-                  const omzet = source.omzet || {};
-                  const rp = (v) => v === null || v === undefined ? '--' : 'Rp ' + Number(v).toLocaleString('id-ID');
                   const fetchedAt = hotspot.onlineFetchedAt || source.fetchedAt;
                   const jam = fetchedAt ? wibTimeLabel(new Date(fetchedAt)) + ' WIB' : 'waktu belum terbaca';
-                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online (${jam}) • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`;
+                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online (${jam}) • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)}`;
                 })();
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.
@@ -4454,7 +4464,7 @@
           if (hours < 24) return `${hours} jam ${minutes % 60} menit`;
           return `${Math.floor(hours / 24)} hari ${hours % 24} jam`;
         };
-        const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
+        const weakestRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
         const longestOffline = Array.isArray(acs.longestOffline) ? acs.longestOffline : [];
         const alertBox = document.getElementById('ont-alert-box');
         const alertCount = document.getElementById('ont-alert-count');
@@ -4518,10 +4528,24 @@
         const voucherStock = categories.voucherStock || cl.voucherSource?.stock || {};
         document.getElementById('voucher-stock-val').textContent = voucherStock.available
           ? `${voucherStock.availableStock} tersedia • ${voucherStock.used} terpakai` : 'Belum terbaca';
-        const voucherOmzet = categories.voucherOmzet || cl.voucherSource?.omzet || null;
-        document.getElementById('voucher-omzet-val').textContent = voucherOmzet
-          ? `Hari ini Rp ${Number(voucherOmzet.today?.amount || 0).toLocaleString('id-ID')} • Bulan Rp ${Number(voucherOmzet.month?.amount || 0).toLocaleString('id-ID')}${voucherOmzet.partial ? ' (' + (voucherOmzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`
-          : 'Belum terbaca';
+        // Pengganti omzet (privasi keuangan): info operasional penting.
+        const weakestRxItem = weakestRx.length ? weakestRx[0] : null;
+        document.getElementById('rx-weakest-val').textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
+          ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm`
+          : (acs.available === false ? 'ACS offline' : 'Tidak ada RX kritis');
+        const longestOffOnt = Array.isArray(acs.longestOffline) && acs.longestOffline.length ? acs.longestOffline[0] : null;
+        document.getElementById('ont-offline-longest-val').textContent = longestOff
+          ? `${longestOffOnt.displayLabel || longestOffOnt.label || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}`
+          : (acs.available === false ? 'ACS offline' : 'Semua ONT online');
+        const ops = data.operations || {};
+        document.getElementById('open-tickets-val').textContent =
+          ops.openTickets === null || ops.openTickets === undefined
+            ? 'Belum terbaca'
+            : `${ops.openTickets} tiket${ops.staleTickets24h ? ` • ${ops.staleTickets24h} lebih dari 1 hari` : ''}`;
+        const lastBackup = ops.lastBackup || {};
+        document.getElementById('last-backup-val').textContent = lastBackup.modifiedAt
+          ? `${new Date(lastBackup.modifiedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} WIB${lastBackup.ageHours !== null && lastBackup.ageHours !== undefined ? ` (${String(lastBackup.ageHours).replace('.', ',')} jam lalu)` : ''}`
+          : 'Belum ada backup';
         document.getElementById('pppoe-secret-val').textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
           categories.pppoeSecrets.enabled !== undefined
