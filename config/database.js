@@ -523,6 +523,7 @@ db.exec(`
     location TEXT DEFAULT 'Gudang Utama',
     status TEXT DEFAULT 'available', -- available, assigned, broken, lost
     assigned_to_customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    holder_technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
     price INTEGER DEFAULT 0,
     supplier TEXT DEFAULT '',
     note TEXT DEFAULT '',
@@ -1341,6 +1342,7 @@ try {
   addColumnIfMissing('inventory_logs', 'ticket_id', 'INTEGER');
   addColumnIfMissing('inventory_logs', 'technician_id', 'INTEGER');
   addColumnIfMissing('inventory_logs', 'client_ref', "TEXT DEFAULT ''");
+  addColumnIfMissing('inventory_stock', 'holder_technician_id', 'INTEGER');
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS tech_ticket_events (
@@ -1416,6 +1418,51 @@ try {
     CREATE INDEX IF NOT EXISTS idx_tech_chat_tech ON tech_chat_messages(technician_id, id);
     CREATE INDEX IF NOT EXISTS idx_tech_chat_ticket ON tech_chat_messages(ticket_id, id);
 
+    -- Arsip chat per tiket: snapshot transkrip agar tetap utuh walau tiket
+    -- selesai/dihapus (chat live memakai ON DELETE SET NULL).
+    CREATE TABLE IF NOT EXISTS ticket_chat_archives (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL UNIQUE,
+      ticket_subject TEXT DEFAULT '',
+      customer_name TEXT DEFAULT '',
+      technician_name TEXT DEFAULT '',
+      ticket_status TEXT DEFAULT '',
+      message_count INTEGER NOT NULL DEFAULT 0,
+      first_message_at TEXT DEFAULT '',
+      last_message_at TEXT DEFAULT '',
+      transcript_json TEXT NOT NULL DEFAULT '[]',
+      transcript_hash TEXT NOT NULL DEFAULT '',
+      archived_by TEXT DEFAULT '',
+      archived_at DATETIME DEFAULT (NOW_LOCAL()),
+      updated_at DATETIME DEFAULT (NOW_LOCAL())
+    );
+    CREATE INDEX IF NOT EXISTS idx_ticket_chat_archives_updated
+      ON ticket_chat_archives(updated_at DESC);
+
+    -- Chat teknisi <-> pelanggan per tiket; admin melihat semua percakapan.
+    CREATE TABLE IF NOT EXISTS ticket_chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      sender_role TEXT NOT NULL, -- customer|tech|admin
+      sender_id INTEGER DEFAULT 0,
+      sender_name TEXT DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      is_read_by_customer INTEGER DEFAULT 0,
+      is_read_by_tech INTEGER DEFAULT 0,
+      is_read_by_admin INTEGER DEFAULT 0,
+      client_message_id TEXT,
+      profanity_flagged INTEGER DEFAULT 0,
+      profanity_words TEXT DEFAULT '',
+      profanity_strong INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(sender_role, sender_id, client_message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ticket_chat_ticket ON ticket_chat_messages(ticket_id, id);
+    CREATE INDEX IF NOT EXISTS idx_ticket_chat_customer ON ticket_chat_messages(customer_id, id);
+    CREATE INDEX IF NOT EXISTS idx_ticket_chat_tech ON ticket_chat_messages(technician_id, id);
+
     CREATE TABLE IF NOT EXISTS tech_sop_documents (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       title TEXT NOT NULL,
@@ -1454,6 +1501,11 @@ try {
       odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL,
       customer_count INTEGER DEFAULT 0,
       ticket_count INTEGER DEFAULT 0,
+      cause TEXT DEFAULT '',
+      latitude REAL,
+      longitude REAL,
+      accuracy REAL,
+      client_created_at TEXT DEFAULT '',
       client_request_id TEXT,
       created_at DATETIME DEFAULT (NOW_LOCAL()),
       UNIQUE(technician_id, client_request_id)
@@ -1492,6 +1544,24 @@ try {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_logs_client_ref
       ON inventory_logs(client_ref) WHERE client_ref IS NOT NULL AND client_ref != '';
   `);
+
+  // Migrasi darurat massal lama: penyebab + GPS pelapor (database lama
+  // belum punya kolom ini; CREATE TABLE di atas hanya untuk instalasi baru).
+  const emergencyCols = db.prepare("PRAGMA table_info(tech_emergency_groups)").all().map(c => c.name);
+  for (const [col, ddl] of [
+    ['cause', "ALTER TABLE tech_emergency_groups ADD COLUMN cause TEXT DEFAULT ''"],
+    ['latitude', 'ALTER TABLE tech_emergency_groups ADD COLUMN latitude REAL'],
+    ['longitude', 'ALTER TABLE tech_emergency_groups ADD COLUMN longitude REAL'],
+    ['accuracy', 'ALTER TABLE tech_emergency_groups ADD COLUMN accuracy REAL'],
+    ['client_created_at', "ALTER TABLE tech_emergency_groups ADD COLUMN client_created_at TEXT DEFAULT ''"]
+  ]) {
+    if (!emergencyCols.includes(col)) db.exec(ddl);
+  }
+
+  // Laporan stok teknisi wajib + verifikasi admin. Service tidak membuka
+  // database sendiri saat dimuat (lazy), jadi aman dipanggil dari migrasi ini.
+  require('../services/techStockReportService').ensureTechStockReportSchema(db);
+  require('../services/techStockTransferService').ensureTechStockTransferSchema(db);
 } catch (e) {
   console.error('Failed to migrate technician API tables:', e);
 }
