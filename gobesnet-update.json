@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.112022",
-  "notes": "perbaiki peta ap blank master odp",
+  "version": "2026.12.21.113105",
+  "notes": "peta topologi server olt odp ap kabel jarak",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "239eb2e792ef7846d80c8a33ec866811630f8b0d79680003a0d45a580e5b1150",
-      "size": 406544
+      "sha256": "e994adf6892960c2569fd79d6b0581a624dcd50a94d2fb8e94c38298aa9e2afc",
+      "size": 410405
     },
     {
       "path": "routes/agentPortal.js",
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "4b94b0e38c008fae4bf1f4fe1f343f616cc5675522569168a19c60b267a62e7c",
-      "size": 76576
+      "sha256": "d06584b22c26415c6f53f337318e78740524c98130bd8e19036c7bbc71186bd0",
+      "size": 76636
     },
     {
       "path": "routes/voucherPaymentAPI.js",
@@ -678,6 +678,11 @@
       "size": 11542
     },
     {
+      "path": "scripts/test-topology-map.js",
+      "sha256": "8ebb424d07588c6f4b94834e8ee842b3b5611c07e65d8a2e726b298e61728bfe",
+      "size": 6841
+    },
+    {
       "path": "scripts/test-traffic-voucher-interface.js",
       "sha256": "2a6fae50e4f31803d7a6321db3fd7176d583c0a9bce2d236a51a9415d6831df2",
       "size": 13183
@@ -724,8 +729,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "e981aa50170803b46db58a6aba8b771430b70cfffcc9154bc30e75ea074237bd",
-      "size": 28721
+      "sha256": "1a425b70744a040358763674ae393f8ce5918b602996e78d05a130e21c116306",
+      "size": 28910
     },
     {
       "path": "services/areaService.js",
@@ -789,8 +794,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "80c8d751668f6baa82560d56fc4788b65dce097f8a40e40dcd414796354ffbb4",
-      "size": 60242
+      "sha256": "704383d4c95f30ef2221e73633f1e71390a8e1f2f5c8cbb7b4fdcee275b49e51",
+      "size": 60309
     },
     {
       "path": "services/inventoryService.js",
@@ -824,8 +829,8 @@
     },
     {
       "path": "services/odpService.js",
-      "sha256": "29fcbccae35f2832f06ebfba75c40c25c758dd26b2421e6f02a8cd138f3f3e3f",
-      "size": 5477
+      "sha256": "1660687b63474d8f858fcc6d1d8d4647246beb9cf0c611520f83c0f9c6359244",
+      "size": 6011
     },
     {
       "path": "services/oltService.js",
@@ -976,6 +981,11 @@
       "path": "services/ticketService.js",
       "sha256": "7c0db7e7d8e218f1c30f70f44fc0edfe2ef12b73a3f4ee238b409e9aa8548d73",
       "size": 6854
+    },
+    {
+      "path": "services/topologyService.js",
+      "sha256": "86d702ad10ab73e6b94ee0c04f5cdbc21467d596903faa7e4452a9a82c9fce0f",
+      "size": 22431
     },
     {
       "path": "services/uniqueCodeService.js",
@@ -1154,8 +1164,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "bfde4d3776fde045f656bce5a3497abbe8b51be4f08a40fdac63a78bf058ea5e",
-      "size": 42813
+      "sha256": "2f26d8a21b43fb25b8a4136a40bcdfaeb88a5e8d48818433a99f3bf725d6fbdd",
+      "size": 67636
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1249,8 +1259,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "355f0fd8ad469ac9cdf38e45b81bf1dffe9891412c89c090aeb4b4792014a5b5",
-      "size": 80925
+      "sha256": "80fb05263ad985927408bca0c0aa9697fc3efcdc35b62d81807b8dee2dddc123",
+      "size": 82681
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1564,8 +1574,8 @@
     },
     {
       "path": "views/tech/map.ejs",
-      "sha256": "d24bbfc14cb472704f781f8cf58686410629d145cb72c126c7a7d1fff1a7e229",
-      "size": 9667
+      "sha256": "bc17dbf3e3af731e10a60df3b551eb36e426be4d85ea61504f2126e927df530e",
+      "size": 11421
     },
     {
       "path": "views/tech/monitoring.ejs",
