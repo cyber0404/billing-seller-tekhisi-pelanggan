@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.184828",
-  "notes": "NOC panel kanan Peak gabungan layout chat omzet seller fisik batch",
+  "version": "2026.12.21.185903",
+  "notes": "speedometer PPPoE kiri Voucher kanan real-time counter WAN panel kanan Peak layout omzet fisik",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -454,8 +454,8 @@
     },
     {
       "path": "scripts/test-audit-175901.js",
-      "sha256": "9c3041f1554ccbfd92b46dc239a9d44ad38382b30f82a382eda8db2e71652b4c",
-      "size": 5184
+      "sha256": "64f4f66ff8ebd10fee06ac337e4ab9d48a2e7c50166afc64fd2480d3820822bf",
+      "size": 5887
     },
     {
       "path": "scripts/test-audit-182903-noc.js",
@@ -464,8 +464,8 @@
     },
     {
       "path": "scripts/test-audit-183826.js",
-      "sha256": "c10895943783bd362b66d23172dabce7f65f1e4e99c9c47c15f94cf627963489",
-      "size": 2641
+      "sha256": "20229f29b16e0094f14e419fc23bab1a73eea708d7afff0e60ff381e1ed83c6b",
+      "size": 3392
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -629,8 +629,8 @@
     },
     {
       "path": "scripts/test-noc-top-panels.js",
-      "sha256": "1a98d23e1acebc87e0eeeea5ec34fd776c8a8db3954ca2cb47bbbdd5c9000d4e",
-      "size": 5208
+      "sha256": "ab2060ae9ced64ee69bcac975c0e14e95ece7bd152d7cfcb15ef4e4181ef3cea",
+      "size": 5556
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -889,8 +889,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "027d41abb6c0fd41c9f45694e1830b694f56448d60752ea73be686a2660e8f83",
-      "size": 86231
+      "sha256": "530408321a8881e1a9b8849def7748dfdc6c19b8c043b65f9945e2eb5961bcfc",
+      "size": 86821
     },
     {
       "path": "services/monitoringService.js",
@@ -904,8 +904,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "99a207e00eed483f2b82b86b8efa1cdddccaf44554bb4ee230d260ca1759a5e9",
-      "size": 133033
+      "sha256": "2ddf1720a75784327e813b06a735b4bbac7557b13dcd949bfa5f38de808771c5",
+      "size": 137767
     },
     {
       "path": "services/odpService.js",
@@ -1089,8 +1089,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "926a75881717921baf2c5a3f5784731782cb0d2ea770cef943f3872fa8067f57",
-      "size": 8338
+      "sha256": "15486fa87bc00450e26d48b51d6733275491da8be0f26c6c0795b87e0937fe7e",
+      "size": 8623
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -1409,8 +1409,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "f2d111e84abf27e6d4071fb6fa0898c875f7b20a4dd6be14b1dca44b4d4001df",
-      "size": 225983
+      "sha256": "74a025326ed7ce6c22e295a1b48d4f41b9c2237e9f0bb68408366aa1226e330e",
+      "size": 228535
     },
     {
       "path": "views/admin/monitoring.ejs",
