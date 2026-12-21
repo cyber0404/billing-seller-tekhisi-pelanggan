@@ -89,4 +89,13 @@ ok(noc.includes('@media (max-width: 900px)'), 'grafik responsif bertumpuk layar 
 ok(nocSvc.includes('wanVoucher') && nocSvc.includes('historyVoucher'),
   'payload WAN Voucher + history');
 
+// Speedometer Download kiri / Upload kanan gabungan.
+ok(noc.includes('speedo-rx-needle') && noc.includes('speedo-tx-needle'),
+  'jarum speedometer Download/Upload');
+ok(noc.includes('Download Gabungan 2 MikroTik') &&
+  noc.includes('Upload Gabungan 2 MikroTik'), 'label speedometer gabungan');
+ok(noc.includes('skala maks') && noc.includes('(dinamis)'),
+  'skala dinamis jujur bukan kapasitas karangan');
+ok(noc.includes('Puncak sesi:'), 'puncak speedometer tampil');
+
 console.log(`test-audit-175901: ${n} lulus`);
