@@ -501,7 +501,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="GobesNet NOC TV v1.0.4 • Created by Cyber 004"
+                android:text="GobesNet NOC TV v1.0.5 • Created by Cyber 004"
                 android:textColor="#64748B"
                 android:textSize="10sp" />
 

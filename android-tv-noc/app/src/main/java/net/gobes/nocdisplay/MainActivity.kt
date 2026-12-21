@@ -139,7 +139,7 @@ class MainActivity : AppCompatActivity() {
                 builtInZoomControls = false
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "GobesNetNocTV/1.0.4 (Android TV Leanback; Mobile Safari)"
+                userAgentString = "GobesNetNocTV/1.0.5 (Android TV Leanback; Mobile Safari)"
             }
             setBackgroundColor(Color.parseColor("#050B14"))
             isFocusable = true

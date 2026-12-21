@@ -265,7 +265,9 @@ object NocUpdateHelper {
         }
         val connection = conn ?: throw IllegalStateException("Koneksi unduhan gagal")
         try {
-            val total = connection.contentLengthLong
+            // contentLengthLong baru ada di API 24; Android 6 (API 23)
+            // membaca header Content-Length langsung agar tetap Long.
+            val total = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             val target = File(dir, NocUpdateLogic.safeApkFileName(info.downloadUrl, info.versionName))
             val part = File(dir, target.name + ".part")

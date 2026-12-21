@@ -86,6 +86,8 @@ Buka browser di STB / Android TV dan akses URL download:
 
 ## ⬆ Update Online (v1.0.4+)
 
+v1.0.5 menurunkan `minSdk` ke 23 agar mendukung Android 6 (mis. STB B860H API 23).
+
 Pola sama seperti APK Billing, file versi terpisah agar tidak bentrok:
 
 - File versi: `public/noc-app-version.json` (GitHub raw, cadangan
