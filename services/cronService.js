@@ -806,6 +806,19 @@ function startCronJobs() {
   }));
 
 
+  // 12b. Laporan harian teknisi otomatis ke admin (WA admin + notif APK
+  // admin). Dicek tiap menit agar jamnya bisa diatur di Pengaturan dan
+  // server yang sempat mati tetap mengejar rekap hari yang sama; dedupe
+  // per tanggal di service memastikan tidak terkirim dobel.
+  scheduleJob('* * * * *', () => {
+    try {
+      const techDailyAdminReport = require('./techDailyAdminReportService');
+      techDailyAdminReport.maybeSendDailyAdminReport();
+    } catch (e) {
+      logger.error(`[CRON-TECH-DAILY-REPORT] Error: ${e.message}`);
+    }
+  });
+
   // Ucapan ulang tahun pelanggan jam 07.00, sekali setahun
   scheduleJob('0 7 * * *', async () => {
     try {
