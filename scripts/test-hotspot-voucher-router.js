@@ -164,9 +164,9 @@ ok(vchView.includes('value="all"') && vchView.includes('batchFilterHint') &&
    vchView.includes('Router tidak tercatat'),
   'Manajemen Voucher Semua Router + hint filter + label legacy jujur');
 const nocView = read('views/admin/mikrotik_display.ejs');
-ok(nocView.includes('id="kpi-hotspot-title"') && nocView.includes('id="voucher-box-title"') &&
+ok(nocView.includes('id="kpi-hotspot-title"') && !nocView.includes('id="voucher-box-title"') &&
    nocView.includes('Router tampilan utama'),
-  'NOC judul Voucher ikut nama router + selector berlabel');
+  'NOC judul Voucher ikut nama router, panel dobel kanan hilang + selector berlabel');
 const mtSvc = read('services/mikrotikService.js');
 ok(mtSvc.includes('hotspotUsersPending') && mtSvc.includes('normalizeHotspotUser') &&
    mtSvc.includes('limit-uptime,mac-address,disabled,comment,uptime'),
