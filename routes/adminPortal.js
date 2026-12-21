@@ -7375,6 +7375,30 @@ router.post('/api/mikrotik/hotspot-users/:id/delete', requireAdmin, async (req, 
   try { await mikrotikService.deleteHotspotUser(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+router.get('/api/mikrotik/traffic-stream', requireAdmin, async (req, res) => {
+  if (rejectLockedNocAdmin(req, res)) return;
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (res.flushHeaders) res.flushHeaders();
+  const nocService = require('../services/nocService');
+  let closed = false;
+  const send = async () => {
+    if (closed) return;
+    try {
+      const sample = await nocService.getLiveTrafficSample();
+      if (!closed) res.write(`data: ${JSON.stringify(sample)}\n\n`);
+    } catch (_) {
+      if (!closed) res.write(`data: ${JSON.stringify({ timestamp: Date.now(), combined: null })}\n\n`);
+    }
+  };
+  await send();
+  const timer = setInterval(send, 1000);
+  if (timer.unref) timer.unref();
+  req.on('close', () => { closed = true; clearInterval(timer); });
+});
+
 router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, res) => {
   if (rejectLockedNocAdmin(req, res)) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

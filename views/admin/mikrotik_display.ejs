@@ -927,6 +927,30 @@
       overflow: hidden;
     }
 
+    .top-panels-grid {
+      flex: 1; min-height: 0; overflow-y: auto; margin-top: 6px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      align-content: start;
+    }
+    @media (max-width: 900px) { .top-panels-grid { grid-template-columns: 1fr; } }
+    .top-panel {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);
+      border-radius: 8px; padding: 7px 9px; min-width: 0;
+    }
+    .top-panel-title {
+      font-size: 11px; font-weight: 700; color: var(--text-main);
+      margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .top-panel-row {
+      display: flex; justify-content: space-between; gap: 8px;
+      padding: 2.5px 0; border-top: 1px solid rgba(255,255,255,0.04);
+      font-size: 11px;
+    }
+    .top-panel-row:first-of-type { border-top: 0; }
+    .top-panel-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .top-panel-secret { color: var(--text-dim); font-size: 9.5px; }
+    .top-panel-value { font-family: 'JetBrains Mono'; font-weight: 700; white-space: nowrap; }
+    .top-panel-empty { font-size: 11px; color: var(--text-dim); padding: 4px 0; }
     .iface-filter-tabs {
       display: flex;
       align-items: center;
@@ -2210,6 +2234,7 @@
         <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Traffic gabungan dua MikroTik">
           <div class="card-title-bar" style="padding-bottom:0;border-bottom:0">
             <div><i class="bi bi-speedometer2"></i> Traffic Gabungan 2 MikroTik</div>
+            <span class="badge-pill" id="live-speed-age">Live: memuat…</span>
             <span class="badge-pill" id="combined-source-badge">Memuat status gabungan…</span>
           </div>
           <div class="combined-grid">
@@ -2263,34 +2288,33 @@
           </div>
         </section>
 
-        <!-- Active Interfaces Matrix Table -->
+        <!-- Panel ringkas pengganti tabel Interface (Imam: tabel
+             interface membingungkan). Empat bagian simpel saja. -->
         <div class="interfaces-box tech-frame">
           <div class="card-title-bar">
-            <div id="interfaces-title"><i class="bi bi-diagram-3"></i> Interface Router Terpilih</div>
-            <div class="iface-filter-tabs">
-              <button class="tab-pill active" id="tab-btn-phy" onclick="setIfaceFilter('wan_phy')">Physical & VLAN</button>
-              <button class="tab-pill" id="tab-btn-all" onclick="setIfaceFilter('all')">Semua</button>
-              <button class="tab-pill" id="tab-btn-ppp" onclick="setIfaceFilter('pppoe')">PPPoE Dynamic</button>
-              <span class="badge-pill" id="iface-count-badge" style="margin-left:4px">-- Iface</span>
-            </div>
+            <div><i class="bi bi-trophy"></i> Ringkasan Hari Ini</div>
+            <span class="badge-pill" id="top-panels-badge">Memuat…</span>
           </div>
-
-          <div class="iface-table-wrap">
-            <table class="noc-table">
-              <thead>
-                <tr>
-                  <th>Interface</th>
-                  <th>Tipe</th>
-                  <th>Status</th>
-                  <th style="text-align:right"><i class="bi bi-download"></i> RX Speed</th>
-                  <th style="text-align:right"><i class="bi bi-upload"></i> TX Speed</th>
-                  <th style="text-align:right">Total Data</th>
-                </tr>
-              </thead>
-              <tbody id="interfaces-tbody">
-                <tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:14px">Memuat data interface...</td></tr>
-              </tbody>
-            </table>
+          <div class="top-panels-grid">
+            <section class="top-panel" aria-label="5 PPPoE bandwidth terbanyak hari ini">
+              <div class="top-panel-title"><i class="bi bi-speedometer2" style="color:var(--cyan)"></i> 5 Bandwidth PPPoE Terbanyak Hari Ini</div>
+              <div id="top-bandwidth-list"><div class="top-panel-empty">Memuat…</div></div>
+            </section>
+            <section class="top-panel" aria-label="5 PPPoE offline terlama">
+              <div class="top-panel-title"><i class="bi bi-plug" style="color:var(--rose)"></i> 5 PPPoE Offline Terlama</div>
+              <div id="top-offline-list"><div class="top-panel-empty">Memuat…</div></div>
+            </section>
+            <section class="top-panel" aria-label="5 PPPoE paling sering offline hari ini">
+              <div class="top-panel-title"><i class="bi bi-arrow-repeat" style="color:var(--amber, #f59e0b)"></i> 5 PPPoE Sering Offline Hari Ini</div>
+              <div id="top-frequent-list"><div class="top-panel-empty">Memuat…</div></div>
+            </section>
+            <section class="top-panel" aria-label="5 Seller penjualan terbanyak hari ini">
+              <div class="top-panel-title"><i class="bi bi-shop" style="color:var(--emerald)"></i> 5 Seller Penjualan Terbanyak Hari Ini</div>
+              <div id="top-seller-list"><div class="top-panel-empty">Memuat…</div></div>
+            </section>
+          </div>
+          <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px">
+            Bandwidth dihitung sejak pencatatan aktif hari ini • Seller hanya jumlah transaksi, tanpa nominal
           </div>
         </div>
 
@@ -2507,6 +2531,7 @@
     let speedoPeakTxMbps = 0;
     let peakTxRate = null;
     let latestInterfacesData = [];
+    let latestTopPanels = null;
     let latestPppoeInterfacesData = [];
     let latestInterfacesRouter = null;
     let latestPppoeRouter = null;
@@ -3535,6 +3560,7 @@
       updateAutoSyncLabel();
       loadData();
       startPolling();
+      startLiveSpeedStream();
 
       // Android TV Leanback detection: hide unnecessary desktop buttons on TV screen
       if (navigator.userAgent.includes('GobesNetNocTV')) {
@@ -3592,6 +3618,42 @@
       txGradient.addColorStop(0, 'rgba(16, 185, 129, 0.32)');
       txGradient.addColorStop(1, 'rgba(16, 185, 129, 0.00)');
 
+      const makeChartOptions = () => ({
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 250 },
+          spanGaps: true,
+          plugins: {
+            legend: {
+              position: 'top', align: 'end',
+              labels: { color: '#94a3b8', boxWidth: 10,
+                font: { family: 'Inter', size: 10, weight: '600' } }
+            },
+            tooltip: {
+              mode: 'index', intersect: false,
+              backgroundColor: 'rgba(11, 15, 31, 0.95)',
+              borderColor: 'rgba(255, 255, 255, 0.1)', borderWidth: 1,
+              titleColor: '#f8fafc', bodyColor: '#cbd5e1',
+              callbacks: { label: function(context) {
+                return ` ${context.dataset.label}: ${Number(context.parsed.y || 0).toFixed(2)} Mbps`;
+              } }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(255, 255, 255, 0.03)' },
+              title: { display: true, text: 'Waktu (WIB)', color: '#64748b', font: { size: 9 } },
+              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 }, maxTicksLimit: 6, maxRotation: 0, autoSkip: true }
+            },
+            y: {
+              beginAtZero: true, suggestedMax: 10,
+              title: { display: true, text: 'Mbps', color: '#64748b', font: { size: 9 } },
+              grid: { color: 'rgba(255, 255, 255, 0.03)' },
+              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 },
+                callback: function(v) { return (v < 1 ? Number(v).toFixed(2) : Number(v).toFixed(0)) + ' M'; } }
+            }
+          }
+        });
       trafficChart = new Chart(ctx, {
         type: 'line',
         data: {
@@ -3623,55 +3685,7 @@
             }
           ]
         },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: { duration: 250 },
-          plugins: {
-            legend: {
-              position: 'top',
-              align: 'end',
-              labels: {
-                color: '#94a3b8',
-                boxWidth: 10,
-                font: { family: 'Inter', size: 10, weight: '600' }
-              }
-            },
-            tooltip: {
-              mode: 'index',
-              intersect: false,
-              backgroundColor: 'rgba(11, 15, 31, 0.95)',
-              borderColor: 'rgba(255, 255, 255, 0.1)',
-              borderWidth: 1,
-              titleColor: '#f8fafc',
-              bodyColor: '#cbd5e1',
-              titleFont: { family: 'JetBrains Mono', size: 10 },
-              bodyFont: { family: 'JetBrains Mono', size: 11 },
-              callbacks: {
-                label: function(context) {
-                  return ` ${context.dataset.label}: ${context.parsed.y.toFixed(2)} Mbps`;
-                }
-              }
-            }
-          },
-          scales: {
-            x: {
-              grid: { color: 'rgba(255, 255, 255, 0.03)' },
-              title: { display: true, text: 'Waktu (WIB)', color: '#64748b', font: { size: 9 } },
-              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 }, maxTicksLimit: 6 }
-            },
-            y: {
-              beginAtZero: true,
-              title: { display: true, text: 'Mbps', color: '#64748b', font: { size: 9 } },
-              grid: { color: 'rgba(255, 255, 255, 0.03)' },
-              ticks: {
-                color: '#64748b',
-                font: { family: 'JetBrains Mono', size: 9 },
-                callback: function(v) { return (v < 1 ? v.toFixed(2) : v.toFixed(0)) + ' M'; }
-              }
-            }
-          }
-        }
+        options: makeChartOptions()
       });
 
       // Grafik kanan: WAN Voucher, legend Download/Upload + skala
@@ -3700,7 +3714,7 @@
                 pointHoverBackgroundColor: '#f59e0b' }
             ]
           },
-          options: trafficChart.options
+          options: makeChartOptions()
         });
       }
     }
@@ -3721,6 +3735,87 @@
         return { val: (bps / 1000).toFixed(1), unit: 'kbps' };
       }
       return { val: Math.round(bps).toString(), unit: 'bps' };
+    }
+
+    // Total speed KPI + speedometer: SATU sumber gabungan 2 MikroTik,
+    // diperbarui SSE 1 detik (poll penuh hanya cadangan). Jarum,
+    // angka, dan total selalu sinkron; umur data tampil jujur.
+    let lastLiveSpeedAt = 0;
+    function renderLiveSpeed(combined, timestamp) {
+      const known = Boolean(combined && combined.rateKnown && combined.complete);
+      const partial = Boolean(combined && !known &&
+        (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
+      const rxBps = known ? combined.rxBps : partial ? combined.partialRxBps : null;
+      const txBps = known ? combined.txBps : partial ? combined.partialTxBps : null;
+      const rxF = rxBps === null || rxBps === undefined ? { val: '--', unit: '' } : formatSpeed(rxBps);
+      const txF = txBps === null || txBps === undefined ? { val: '--', unit: '' } : formatSpeed(txBps);
+      const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      };
+      setText('kpi-rx-val', rxF.val); setText('kpi-rx-unit', rxF.unit);
+      setText('kpi-tx-val', txF.val); setText('kpi-tx-unit', txF.unit);
+      const totalEl = document.getElementById('kpi-total-bandwidth');
+      if (totalEl) {
+        const totalF = rxBps === null || txBps === null
+          ? { val: '--', unit: '' } : formatSpeed(Number(rxBps) + Number(txBps));
+        totalEl.innerHTML = `<i class="bi bi-activity"></i> Total gabungan: ${totalF.val} ${totalF.unit}${partial ? ' (sebagian)' : ''}`;
+      }
+      setText('combined-rx', `${rxF.val}${rxF.unit ? ` ${rxF.unit}` : ''}`);
+      setText('combined-tx', `${txF.val}${txF.unit ? ` ${txF.unit}` : ''}`);
+      const speedoScale = (mbps, peak) => {
+        const need = Math.max(10, mbps * 1.25, peak * 1.1);
+        const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000];
+        return steps.find(x => x >= need) || Math.ceil(need / 1000) * 1000;
+      };
+      const renderSpeedo = (id, bps, isRx) => {
+        const mbps = bps === null || bps === undefined ? null : Number(bps) / 1e6;
+        if (mbps !== null) {
+          if (isRx && mbps > speedoPeakRxMbps) speedoPeakRxMbps = mbps;
+          if (!isRx && mbps > speedoPeakTxMbps) speedoPeakTxMbps = mbps;
+        }
+        const peak = isRx ? speedoPeakRxMbps : speedoPeakTxMbps;
+        const scale = speedoScale(mbps || 0, peak);
+        const frac = mbps === null ? 0 : Math.min(1, mbps / scale);
+        const needle = document.getElementById(`speedo-${id}-needle`);
+        if (needle) needle.style.transform = `rotate(${-90 + frac * 180}deg)`;
+        const arc = document.getElementById(`speedo-${id}-arc`);
+        if (arc) arc.style.strokeDashoffset = String(251.3 * (1 - frac));
+        setText(`speedo-${id}-scale`, `${scale.toLocaleString('id-ID')} Mbps`);
+        setText(`speedo-${id}-peak`, peak > 0
+          ? `Puncak sesi: ${peak.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
+          : 'Puncak sesi: -- • skala dinamis');
+      };
+      renderSpeedo('rx', rxBps, true);
+      renderSpeedo('tx', txBps, false);
+      if (timestamp) lastLiveSpeedAt = Number(timestamp) || Date.now();
+      const ageEl = document.getElementById('live-speed-age');
+      if (ageEl && lastLiveSpeedAt) {
+        const ageSec = Math.max(0, Math.round((Date.now() - lastLiveSpeedAt) / 1000));
+        ageEl.textContent = `Live ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
+        ageEl.style.color = ageSec <= 3 ? 'var(--emerald)' : 'var(--amber)';
+      }
+    }
+    let liveSpeedSource = null;
+    function startLiveSpeedStream() {
+      if (typeof EventSource === 'undefined' || liveSpeedSource) return;
+      const url = NOC_API_URL.includes('monitoring-display-data')
+        ? '/admin/api/mikrotik/traffic-stream' : '/api/noc/traffic-stream';
+      try {
+        liveSpeedSource = new EventSource(url);
+        liveSpeedSource.onmessage = (ev) => {
+          try {
+            const sample = JSON.parse(ev.data);
+            renderLiveSpeed(sample.combined || null, sample.timestamp);
+          } catch (_) {}
+        };
+        liveSpeedSource.onerror = () => {
+          // SSE putus: EventSource menyambung ulang sendiri; poll
+          // penuh tetap jalan sebagai cadangan angka.
+          const ageEl = document.getElementById('live-speed-age');
+          if (ageEl) ageEl.textContent = 'Live: menyambung ulang…';
+        };
+      } catch (_) { liveSpeedSource = null; }
     }
 
     function formatBytes(bytes) {
@@ -3765,12 +3860,10 @@
     }
 
     // Interface Filter Tab Switcher
-    function setIfaceFilter(filter) {
-      currentIfaceFilter = filter;
-      document.getElementById('tab-btn-phy').classList.toggle('active', filter === 'wan_phy');
-      document.getElementById('tab-btn-all').classList.toggle('active', filter === 'all');
-      document.getElementById('tab-btn-ppp').classList.toggle('active', filter === 'pppoe');
-      renderInterfaceTable();
+    function setIfaceFilter() {
+      // Tabel Interface sudah diganti panel Ringkasan Hari Ini;
+      // perintah suara lama tidak lagi mengubah apa pun.
+      renderTopPanels(latestTopPanels);
     }
 
     // Router Selector & Switcher
@@ -3780,7 +3873,7 @@
       latestInterfacesData = [];
       latestPppoeInterfacesData = [];
       lastAnnouncerState.downIfaces.clear();
-      renderInterfaceTable();
+      renderTopPanels(latestTopPanels);
       if (!hasLoadedData) {
         const overlay = document.getElementById('loading-overlay');
         if (overlay) {
@@ -3869,90 +3962,68 @@
       loadData(true);
     }
 
-    // Render Interface Table.
-    // Tab fisik/semua = router terpilih; tab PPPoE Dynamic selalu interface
-    // sesi dari MikroTik PPPoE (judulnya menyebut routernya), tidak pernah
-    // interface router voucher yang sedang dipilih.
-    function renderInterfaceTable() {
-      const tableBody = document.getElementById('interfaces-tbody');
-      if (!tableBody) return;
-
-      const selectedIfaces = latestInterfacesData || [];
-      const pppoeIfaces = latestPppoeInterfacesData.length
-        ? latestPppoeInterfacesData
-        : selectedIfaces.filter(i => i.isDynamic);
-      let filtered;
-      let sourceTotal;
-      if (currentIfaceFilter === 'wan_phy') {
-        filtered = selectedIfaces.filter(i => i.isWan || !i.isDynamic);
-        sourceTotal = selectedIfaces.length;
-      } else if (currentIfaceFilter === 'pppoe') {
-        filtered = pppoeIfaces.filter(i => i.isDynamic);
-        sourceTotal = filtered.length;
+    // Panel Ringkasan Hari Ini (pengganti tabel Interface):
+    // nama pelanggan/AP + secret, angka real, belum terbaca jujur.
+    function fmtOfflineMs(ms) {
+      if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'belum terbaca';
+      const totalMin = Math.floor(Number(ms) / 60000);
+      if (totalMin < 1) return 'baru saja';
+      if (totalMin < 60) return `${totalMin} menit`;
+      const jam = Math.floor(totalMin / 60);
+      if (jam < 24) return `${jam} jam ${totalMin % 60} menit`;
+      return `${Math.floor(jam / 24)} hari ${jam % 24} jam`;
+    }
+    function topPanelRows(rows, valueFn, emptyText) {
+      if (!Array.isArray(rows) || !rows.length) {
+        return `<div class="top-panel-empty">${escapeHtml(emptyText)}</div>`;
+      }
+      return rows.map((r, idx) => `
+        <div class="top-panel-row">
+          <span class="top-panel-name">${idx + 1}. ${escapeHtml(r.label || r.secret || '-')}
+            <span class="top-panel-secret">${escapeHtml(r.secret || '')}${r.category === 'ap' ? ' • AP Voucher' : ''}</span>
+          </span>
+          <span class="top-panel-value">${escapeHtml(valueFn(r))}</span>
+        </div>`).join('');
+    }
+    function renderTopPanels(tp) {
+      latestTopPanels = tp || latestTopPanels;
+      const data = latestTopPanels;
+      const badge = document.getElementById('top-panels-badge');
+      const bw = document.getElementById('top-bandwidth-list');
+      if (!bw) return;
+      if (!data || data.available === false) {
+        if (badge) badge.textContent = 'Belum terbaca';
+        const msg = '<div class="top-panel-empty">Data PPPoE belum terbaca</div>';
+        bw.innerHTML = msg;
+        document.getElementById('top-offline-list').innerHTML = msg;
+        document.getElementById('top-frequent-list').innerHTML = msg;
       } else {
-        filtered = selectedIfaces;
-        sourceTotal = selectedIfaces.length;
-      }
-
-      const titleEl = document.getElementById('interfaces-title');
-      if (titleEl) {
-        const roleLabel = (role) => role === 'dual' ? 'PPPoE + Voucher'
-          : role === 'pppoe' ? 'MikroTik PPPoE'
-          : role === 'voucher' ? 'MikroTik Voucher' : 'Router Terpilih';
-        if (currentIfaceFilter === 'pppoe') {
-          const name = latestPppoeRouter && latestPppoeRouter.name;
-          titleEl.innerHTML = `<i class="bi bi-diagram-3"></i> Sesi PPPoE Dinamis${name ? ` — ${escapeHtml(name)} (MikroTik PPPoE)` : ''}`;
-        } else {
-          const name = latestInterfacesRouter && latestInterfacesRouter.name;
-          const role = latestInterfacesRouter && latestInterfacesRouter.role;
-          titleEl.innerHTML = `<i class="bi bi-diagram-3"></i> Interface${name ? ` — ${escapeHtml(name)} (${roleLabel(role)})` : ' Router Terpilih'}`;
+        if (badge) {
+          badge.textContent = data.fetchedAt
+            ? `${wibTimeLabel(new Date(data.fetchedAt))} WIB` : 'Hari ini';
         }
+        bw.innerHTML = topPanelRows(data.topBandwidth,
+          r => formatBytes(r.totalBytes), 'Belum ada pemakaian tercatat hari ini');
+        document.getElementById('top-offline-list').innerHTML =
+          topPanelRows(data.longestOffline,
+            r => fmtOfflineMs(r.offlineMs), 'Tidak ada PPPoE offline');
+        document.getElementById('top-frequent-list').innerHTML =
+          topPanelRows(data.frequentOffline,
+            r => `${r.offlineCount} kali`, 'Belum ada yang offline hari ini');
       }
-      document.getElementById('iface-count-badge').textContent = `${filtered.length} / ${sourceTotal} Iface`;
-
-      if (filtered.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:14px">Tidak ada interface untuk filter ini.</td></tr>';
-        return;
+      const sellerEl = document.getElementById('top-seller-list');
+      if (sellerEl) {
+        const sellers = data ? data.topSellers : null;
+        sellerEl.innerHTML = !Array.isArray(sellers)
+          ? '<div class="top-panel-empty">Penjualan seller belum terbaca</div>'
+          : sellers.length
+            ? sellers.map((r, idx) => `
+              <div class="top-panel-row">
+                <span class="top-panel-name">${idx + 1}. ${escapeHtml(r.name || '-')}</span>
+                <span class="top-panel-value">${Number(r.salesCount) || 0} transaksi</span>
+              </div>`).join('')
+            : '<div class="top-panel-empty">Belum ada penjualan seller hari ini</div>';
       }
-
-      let rowsHtml = '';
-      filtered.forEach(i => {
-        const known = i.rateKnown === true;
-        const rxFormatted = known ? formatSpeed(i.rxSpeedBps || 0) : { val: '--', unit: '' };
-        const txFormatted = known ? formatSpeed(i.txSpeedBps || 0) : { val: '--', unit: '' };
-        const totalAccumulated = formatBytes((i.bytesIn || 0) + (i.bytesOut || 0));
-        const statusLabel = i.statusLabel || (i.running ? 'UP' : (i.disabled ? 'Nonaktif' : 'LINK DOWN'));
-
-        rowsHtml += `
-          <tr>
-            <td>
-              <div class="iface-name-col">
-                <span class="link-led ${i.status === 'up' ? 'up' : 'down'}" ${i.status === 'unused' || i.status === 'disabled' ? 'style="background:var(--text-dim);box-shadow:none"' : ''} title="${escapeHtml(statusLabel)}"></span>
-                <span style="${i.isWan ? 'color:var(--cyan);font-weight:700' : ''}">${escapeHtml(i.name)}</span>
-                ${i.isWan ? '<span class="badge-pill" style="color:var(--cyan);border-color:var(--cyan)">WAN</span>' : ''}
-                ${i.comment ? `<span style="font-size:9.5px;color:var(--text-dim)">[${escapeHtml(i.comment)}]</span>` : ''}
-              </div>
-            </td>
-            <td><span class="badge-pill">${escapeHtml(i.type || '-')}</span></td>
-            <td>
-              <span style="font-size:9.5px;font-weight:700;color:${i.status === 'up' ? 'var(--emerald)' : i.status === 'down' ? 'var(--rose)' : 'var(--text-dim)'}">
-                ${escapeHtml(statusLabel)}
-              </span>
-            </td>
-            <td style="text-align:right">
-              <span class="rate-pill rx">↓ ${rxFormatted.val} ${rxFormatted.unit}</span>
-            </td>
-            <td style="text-align:right">
-              <span class="rate-pill tx">↑ ${txFormatted.val} ${txFormatted.unit}</span>
-            </td>
-            <td style="text-align:right;font-family:'JetBrains Mono';font-size:10px;color:var(--text-muted)">
-              ${totalAccumulated}
-            </td>
-          </tr>
-        `;
-      });
-
-      tableBody.innerHTML = rowsHtml;
     }
 
     // Main Data Fetcher
@@ -3969,7 +4040,7 @@
         // Fetch menggantung tidak boleh membekukan wallboard selamanya:
         // batalkan sesudah 15 detik agar poll berikutnya jalan lagi.
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+        const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
         let res;
         try {
           res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
@@ -4143,7 +4214,7 @@
         latestPppoeInterfacesData = data.pppoeInterfaces || [];
         latestInterfacesRouter = data.interfacesRouter || { id: routerId, name: r.name || null, role: r.role || null };
         latestPppoeRouter = (data.routers && data.routers.pppoe) || null;
-        renderInterfaceTable();
+        renderTopPanels(data.topPanels || null);
 
         const tr = data.traffic || {};
         const wan = tr.wan || null;
@@ -4159,6 +4230,7 @@
         const combinedBox = document.getElementById('combined-traffic-box');
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
+        renderLiveSpeed(combined, data.timestamp);
         const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
           (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
@@ -4431,6 +4503,9 @@
           `<i class="bi bi-activity"></i> Total: ${totalFormatted.val} ${totalFormatted.unit}`;
         document.getElementById('kpi-rx-interface').innerHTML =
           `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
+        // KPI total speed wajib sinkron speedometer: sumber gabungan
+        // 2 MikroTik yang sama, bukan interface terpilih grafik.
+        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp);
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
@@ -4521,7 +4596,13 @@
           ...(chartHistory.tx.length ? chartHistory.tx : [0]),
           ...(voucherChartHistory.rx.length ? voucherChartHistory.rx : [0]),
           ...(voucherChartHistory.tx.length ? voucherChartHistory.tx : [0]));
-        if (trafficChart) trafficChart.options.scales.y.suggestedMax = sharedMax * 1.1;
+        const sharedSuggestedMax = Math.ceil(sharedMax * 1.1);
+        if (trafficChart && trafficChart.options.scales && trafficChart.options.scales.y) {
+          trafficChart.options.scales.y.suggestedMax = sharedSuggestedMax;
+        }
+        if (voucherChart && voucherChart.options.scales && voucherChart.options.scales.y) {
+          voucherChart.options.scales.y.suggestedMax = sharedSuggestedMax;
+        }
         if (voucherChart) {
           voucherChart.data.labels = voucherChartHistory.labels;
           voucherChart.data.datasets[0].data = voucherChartHistory.rx;
@@ -4896,7 +4977,12 @@
       } catch (err) {
         if (seq !== loadSeq) return;
         console.error('NOC Load Error:', err);
-        document.getElementById('header-pulse-text').textContent = 'DISCONNECTED';
+        // Data yang sudah tampil tidak dinyatakan DISCONNECTED hanya
+        // karena satu poll gagal/render tersendat: tandai basi jujur,
+        // poll berikut mengisi lagi. DISCONNECTED hanya bila belum
+        // pernah ada data sama sekali.
+        document.getElementById('header-pulse-text').textContent =
+          hasLoadedData ? 'DATA BASI' : 'DISCONNECTED';
         document.getElementById('header-pulse').style.color = 'var(--rose)';
         hideLoadingOverlay();
       } finally {

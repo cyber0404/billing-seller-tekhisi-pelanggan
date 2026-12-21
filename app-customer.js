@@ -2583,6 +2583,31 @@ app.get(['/noc', '/display/noc'], (req, res) => {
   });
 });
 
+// Traffic live 1 detik (SSE): total speed + speedometer sinkron dari
+// satu sampler bersama di server, MikroTik tidak diquery per layar.
+app.get(['/api/noc/traffic-stream', '/noc/traffic-stream'], async (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (res.flushHeaders) res.flushHeaders();
+  let closed = false;
+  const send = async () => {
+    if (closed) return;
+    try {
+      const sample = await nocService.getLiveTrafficSample();
+      if (!closed) res.write(`data: ${JSON.stringify(sample)}\n\n`);
+    } catch (_) {
+      if (!closed) res.write(`data: ${JSON.stringify({ timestamp: Date.now(), combined: null })}\n\n`);
+    }
+  };
+  await send();
+  const timer = setInterval(send, 1000);
+  if (timer.unref) timer.unref();
+  req.on('close', () => { closed = true; clearInterval(timer); });
+});
+
 app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
   if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

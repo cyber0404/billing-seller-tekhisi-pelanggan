@@ -511,8 +511,11 @@ async function main() {
   ok(view.includes("addOption('__PPPOE__'") && view.includes("addOption('__VOUCHER__'"),
     'grafik punya pilihan traffic PPPoE dan Voucher terpisah');
   ok(view.includes('newSelectorKey !== selectorKey'), 'selector interface dibangun ulang per router');
-  ok(view.includes('escapeHtml(i.name)') && view.includes('escapeHtml(data.warning)'),
-    'nama interface/peringatan di-escape');
+  ok(view.includes('escapeHtml(r.label') && view.includes('escapeHtml(data.warning)'),
+    'nama panel ringkas/peringatan di-escape');
+  ok(!view.includes('interfaces-tbody') && view.includes('top-bandwidth-list') &&
+    view.includes('top-seller-list'),
+    'tabel Interface diganti panel Ringkasan Hari Ini');
   ok(view.includes('ACS TR-069 belum dikonfigurasi') && view.includes('Redaman belum terbaca'),
     'label ACS jujur di view');
   ok(!view.includes('>Fiber OK<') && !view.includes('100% Active'),

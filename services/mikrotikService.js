@@ -1360,7 +1360,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
     .map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
   const ck = cacheKey(routerId, `mikhmonReport:${ownerList.join(',') || 'all'}`);
   const hit = mikhmonReportCache.get(ck);
-  if (hit && Date.now() - hit.ts < 30000) return hit.data;
+  if (hit && Date.now() - hit.ts < 60000) return hit.data;
   if (mikhmonReportPending.has(ck)) return mikhmonReportPending.get(ck);
   const failed = cachedFailure(ck);
   if (failed) {
@@ -1388,29 +1388,36 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
           });
         }
       };
+      // Query owner saja per bulan (varian kapital dec2026/Dec2026),
+      // comment disaring di aplikasi. Query majemuk comment+owner
+      // (?#&) dan query comment saja memindai seluruh /system/script
+      // bertahun-tahun di RB450Gx4 RouterOS 6 -> timeout berulang
+      // "aktivasi Mikhmon belum terbaca". Owner bulan ini jauh lebih
+      // sedikit dan cukup untuk omzet hari/kemarin/bulan.
       const targets = ownerList.length ? ownerList : [null];
+      let lastQueryError = null;
+      let anyQueryOk = false;
       for (const owner of targets) {
-        const query = ['/system/script/print',
-          '=.proplist=.id,name,owner,comment', '?comment=mikhmon'];
-        if (owner) query.push(`?owner=${owner}`, '?#&');
-        try {
-          const found = await withTimeout(conn.api.send(query), 20000,
-            'getMikhmonReportScripts');
-          pushRows(found, owner);
-        } catch (queryErr) {
-          if (!owner) throw queryErr;
-          // Query owner+comment gagal/timeout di RouterOS 6: coba
-          // sekali query comment saja (proplist ringan, tanpa source)
-          // lalu saring owner di aplikasi. Baru bila ini juga gagal
-          // laporan dinyatakan belum terbaca.
-          logger.warn(`[Mikhmon] Query owner ${owner} gagal (${queryErr.message}), coba comment saja.`);
-          const found = await withTimeout(conn.api.send(
-            ['/system/script/print',
-             '=.proplist=.id,name,owner,comment', '?comment=mikhmon']),
-            30000, 'getMikhmonReportScripts.fallback');
-          pushRows(found, owner);
+        const variants = owner
+          ? [...new Set([owner, owner.charAt(0).toUpperCase() + owner.slice(1)])]
+          : [null];
+        for (const variant of variants) {
+          const query = ['/system/script/print',
+            '=.proplist=.id,name,owner,comment'];
+          query.push(variant ? `?owner=${variant}` : '?comment=mikhmon');
+          try {
+            const found = await withTimeout(conn.api.send(query), 20000,
+              'getMikhmonReportScripts');
+            anyQueryOk = true;
+            pushRows((Array.isArray(found) ? found : []).filter(row =>
+              String(row.comment || '').trim().toLowerCase() === 'mikhmon'), owner);
+          } catch (queryErr) {
+            lastQueryError = queryErr;
+            logger.warn(`[Mikhmon] Query owner ${variant || 'comment'} gagal (${queryErr.message}).`);
+          }
         }
       }
+      if (lastQueryError && (!anyQueryOk || rows.length === 0)) throw lastQueryError;
       failureCache.delete(ck);
       mikhmonReportCache.set(ck, { ts: Date.now(), data: rows });
       return rows;

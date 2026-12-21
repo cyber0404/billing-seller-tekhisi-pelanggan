@@ -34,6 +34,7 @@ const { getSetting, getSettings } = settingsManager;
 const { logger } = require('../config/logger');
 const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
 const { createPresenceTracker } = require('../utils/nocUserPresence');
+const { createTopPanelsTracker } = require('../utils/nocTopPanels');
 const apVoucherService = require('./apVoucherService');
 const { extractOntIdentity, buildOntIdentityIndex, enrichOntAlert } = require('../utils/nocOntIdentity');
 const { createOntOfflineTracker, fmtDuration: fmtOntDuration } = require('../utils/nocOntOfflineAlerts');
@@ -63,6 +64,13 @@ const presenceTracker = createPresenceTracker({
     (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-user-presence.json'))
 });
 let customerLabelCache = { at: 0, map: new Map() };
+// Panel ringkas pengganti tabel Interface: bandwidth/offline harian
+// per secret PPPoE (pelanggan + AP voucher), persisten di data/.
+const topPanelsTracker = createTopPanelsTracker({
+  filePath: process.env.NOC_TOP_PANELS_FILE ||
+    (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-pppoe-daily.json'))
+});
+let topSellerCache = { at: 0, rows: null };
 // Insiden ONT offline >15 menit: suara Cindy + notifikasi aplikasi Admin/Teknisi saja (tanpa WA),
 // pengingat tiap 1 jam. State persisten anti dobel sesudah restart.
 const ontOfflineTracker = createOntOfflineTracker({
@@ -192,6 +200,121 @@ function feedPresenceTracker(pppoeBundle, now) {
     .filter(Boolean);
   presenceTracker.observe(roster, activeUsers, now);
   return presenceTracker.recentEvents(now);
+}
+
+/**
+ * Beri makan panel ringkas HANYA bila secret + sesi PPPoE benar
+ * terbaca. Semua secret aktif ikut: pelanggan tagihan berlabel nama
+ * pelanggan, secret tidak diinput Billing = AP Voucher berlabel
+ * lokasi AP (bila diisi) — secret selalu ikut tampil.
+ * Counter byte dari interface sesi <pppoe-username>: tx = download
+ * ke pelanggan/AP, rx = upload dari pelanggan/AP.
+ */
+function feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now) {
+  const activeRes = pppoeBundle && pppoeBundle.results.pppActive;
+  const secretsRes = pppoeBundle && pppoeBundle.results.pppSecrets;
+  if (!pppoeBundle || !pppoeBundle.connected ||
+      !activeRes || !activeRes.ok || !secretsRes || !secretsRes.ok) {
+    return topPanelsTracker.panels(now);
+  }
+  const labels = pppoeCustomerLabels(now);
+  const labelByLower = new Map(
+    [...labels.entries()].map(([u, name]) => [u.toLowerCase(), name]));
+  const apByLower = new Map(
+    ((apVoucher && apVoucher.items) || [])
+      .map(ap => [String(ap.secretName || '').toLowerCase(), ap]));
+  const roster = [];
+  for (const secret of secretsRes.data || []) {
+    const svc = String(secret.service || '').trim().toLowerCase();
+    if (!(svc === 'pppoe' || svc === 'any' || svc === '')) continue;
+    if (toBool(secret.disabled)) continue;
+    const username = String(secret.name || '').trim();
+    if (!username) continue;
+    const customerName = labels.get(username) || labelByLower.get(username.toLowerCase());
+    if (customerName) {
+      roster.push({ username, label: customerName, category: 'pelanggan' });
+    } else {
+      const ap = apByLower.get(username.toLowerCase());
+      roster.push({
+        username,
+        label: (ap && ap.locationName) || `AP Voucher ${username}`,
+        category: 'ap'
+      });
+    }
+  }
+  const ifaceByUser = new Map();
+  for (const iface of (pppoeIfaces && pppoeIfaces.formatted) || []) {
+    if (!iface.isDynamic) continue;
+    const uname = String(iface.name || '').replace(/^<pppoe-/i, '').replace(/>$/, '').trim();
+    if (!uname) continue;
+    const prev = ifaceByUser.get(uname.toLowerCase());
+    // Satu secret bisa >1 sesi (only-one=no): counter dijumlah.
+    ifaceByUser.set(uname.toLowerCase(), {
+      downBytes: (prev ? prev.downBytes : 0) + (Number(iface.bytesOut) || 0),
+      upBytes: (prev ? prev.upBytes : 0) + (Number(iface.bytesIn) || 0)
+    });
+  }
+  const active = new Map();
+  for (const row of activeRes.data || []) {
+    const svc = String(row.service || '').trim().toLowerCase();
+    if (!(svc === 'pppoe' || svc === '')) continue;
+    const username = String(row.name || row.user || '').trim();
+    if (!username || active.has(username)) continue;
+    active.set(username, ifaceByUser.get(username.toLowerCase()) || null);
+  }
+  topPanelsTracker.observe(roster, active, now);
+  return topPanelsTracker.panels(now);
+}
+
+/**
+ * 5 Seller penjualan voucher terbanyak hari ini: hanya jumlah
+ * transaksi, TANPA nominal/omzet (privasi keuangan di NOC live).
+ */
+function topSellerSales(now) {
+  if (topSellerCache.rows && now - topSellerCache.at < 60000) {
+    return topSellerCache.rows;
+  }
+  let rows = null;
+  try {
+    rows = db.prepare(`
+      SELECT a.name AS name, COUNT(*) AS sales_count
+      FROM agent_transactions t
+      JOIN agents a ON a.id = t.agent_id
+      WHERE t.type = 'voucher_sale'
+        AND date(t.created_at) = date('now', 'localtime')
+      GROUP BY t.agent_id, a.name
+      ORDER BY sales_count DESC, a.name ASC
+      LIMIT 5`).all().map(r => ({
+        name: String(r.name || '').trim() || 'Seller tanpa nama',
+        salesCount: Number(r.sales_count) || 0
+      }));
+  } catch (_) { rows = null; }
+  topSellerCache = { at: now, rows };
+  return rows;
+}
+
+function operationsSummary() {
+  let openTickets = null, staleTickets24h = null;
+  try {
+    const row = db.prepare(`SELECT
+      SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
+        ('resolved','closed','cancelled','canceled','batal') THEN 1 ELSE 0 END) AS open_c,
+      SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
+        ('resolved','closed','cancelled','canceled','batal')
+        AND (julianday(NOW_LOCAL()) - julianday(
+          CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
+               THEN scheduled_at ELSE created_at END)) * 24 >= 24
+        THEN 1 ELSE 0 END) AS stale_c
+      FROM tickets`).get() || {};
+    openTickets = Number(row.open_c || 0);
+    staleTickets24h = Number(row.stale_c || 0);
+  } catch (_) {}
+  let lastBackup = { modifiedAt: null, ageHours: null };
+  try {
+    const age = require('./backupService').latestLocalBackupAge();
+    lastBackup = { modifiedAt: age.modifiedAt || null, ageHours: age.ageHours ?? null };
+  } catch (_) {}
+  return { openTickets, staleTickets24h, lastBackup };
 }
 let pendingTrafficPeak = null;
 let lastCombinedKnownSample = null;
@@ -1794,29 +1917,8 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
         pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled }
       }
     },
-    operations: (() => {
-      let openTickets = null, staleTickets24h = null;
-      try {
-        const row = db.prepare(`SELECT
-          SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
-            ('resolved','closed','cancelled','canceled','batal') THEN 1 ELSE 0 END) AS open_c,
-          SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
-            ('resolved','closed','cancelled','canceled','batal')
-            AND (julianday(NOW_LOCAL()) - julianday(
-              CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
-                   THEN scheduled_at ELSE created_at END)) * 24 >= 24
-            THEN 1 ELSE 0 END) AS stale_c
-          FROM tickets`).get() || {};
-        openTickets = Number(row.open_c || 0);
-        staleTickets24h = Number(row.stale_c || 0);
-      } catch (_) {}
-      let lastBackup = { modifiedAt: null, ageHours: null };
-      try {
-        const age = require('./backupService').latestLocalBackupAge();
-        lastBackup = { modifiedAt: age.modifiedAt || null, ageHours: age.ageHours ?? null };
-      } catch (_) {}
-      return { openTickets, staleTickets24h, lastBackup };
-    })(),
+    operations: operationsSummary(),
+    topPanels: { ...topPanelsTracker.panels(now), topSellers: topSellerSales(now) },
     acs: acsStats,
     attendanceEvents: recentAttendanceEvents(),
     security: { blockedCount: cachedBlockedCount || 0, available: false },
@@ -2249,6 +2351,10 @@ async function fetchNocData(effectiveRouterId) {
       }
     }
   }
+  const topPanels = {
+    ...feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now),
+    topSellers: topSellerSales(now)
+  };
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
@@ -2338,6 +2444,8 @@ async function fetchNocData(effectiveRouterId) {
       }
     },
     acs: acsStats,
+    operations: operationsSummary(),
+    topPanels,
     attendanceEvents: recentAttendanceEvents(),
     security: securityStats,
     server: {
@@ -2372,7 +2480,9 @@ async function sampleCombinedTrafficOnly() {
   for (const { role, entry } of entries) {
     if (seen.has(String(entry.id))) continue;
     seen.add(String(entry.id));
-    const bundle = await fetchRouterBundle(entry.id, INTERFACE_EVIDENCE_NEEDS);
+    // Sampler live cukup interface+routes: bukti uplink dari rute
+    // default, tidak membebani MikroTik dengan menu lain tiap detik.
+    const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
     const ifaces = bundleInterfaces(bundle, now, settings);
     const wan = ifaces.wanName
       ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
@@ -2386,7 +2496,45 @@ async function sampleCombinedTrafficOnly() {
   }
   const combined = combinedTraffic(sources);
   if (combined) recordCombinedTraffic(combined, settings, now, true);
-  return combined;
+  const wanOf = (role) => {
+    const src = sources.find(x => x.role === role);
+    return src ? trafficShape(src.iface.name, src.iface.rxSpeedBps, src.iface.txSpeedBps, {
+      rateKnown: src.iface.rateKnown, routerId: src.routerId, routerName: src.routerName
+    }) : null;
+  };
+  return {
+    timestamp: now,
+    combined,
+    wanPppoe: wanOf('pppoe'),
+    wanVoucher: wanOf('voucher')
+  };
+}
+
+// Sampel traffic live bersama untuk SSE 1 detik: semua layar berbagi
+// satu bacaan MikroTik (dedupe 900ms), bukan tiap layar query sendiri.
+let liveTrafficCache = { at: 0, data: null };
+let liveTrafficPending = null;
+async function getLiveTrafficSample() {
+  const now = Date.now();
+  if (liveTrafficCache.data && now - liveTrafficCache.at < 900) {
+    return liveTrafficCache.data;
+  }
+  if (liveTrafficPending) return liveTrafficPending;
+  liveTrafficPending = (async () => {
+    try {
+      const sample = await sampleCombinedTrafficOnly();
+      const data = sample && sample.combined !== undefined ? sample
+        : { timestamp: Date.now(), combined: sample || null, wanPppoe: null, wanVoucher: null };
+      liveTrafficCache = { at: Date.now(), data };
+      return data;
+    } catch (_) {
+      return liveTrafficCache.data ||
+        { timestamp: Date.now(), combined: null, wanPppoe: null, wanVoucher: null };
+    } finally {
+      liveTrafficPending = null;
+    }
+  })();
+  return liveTrafficPending;
 }
 
 function ensureBackgroundSampler() {
@@ -2655,6 +2803,18 @@ function toPublicNocData(payload) {
       staleTickets24h: d.operations.staleTickets24h ?? null,
       lastBackup: d.operations.lastBackup || { modifiedAt: null, ageHours: null }
     } : null,
+    // Panel ringkas operasional saja: nama + secret + hitungan,
+    // seller hanya jumlah transaksi tanpa nominal/omzet.
+    topPanels: d.topPanels ? {
+      available: Boolean(d.topPanels.available),
+      day: d.topPanels.day || null,
+      fetchedAt: d.topPanels.fetchedAt || null,
+      tracked: d.topPanels.tracked ?? null,
+      topBandwidth: Array.isArray(d.topPanels.topBandwidth) ? d.topPanels.topBandwidth : [],
+      longestOffline: Array.isArray(d.topPanels.longestOffline) ? d.topPanels.longestOffline : [],
+      frequentOffline: Array.isArray(d.topPanels.frequentOffline) ? d.topPanels.frequentOffline : [],
+      topSellers: Array.isArray(d.topPanels.topSellers) ? d.topPanels.topSellers : null
+    } : null,
     security: { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
   };
@@ -2834,6 +2994,11 @@ module.exports = {
     publicInterfaces,
     presenceTracker,
     feedPresenceTracker,
+    topPanelsTracker,
+    feedTopPanels,
+    topSellerSales,
+    operationsSummary,
+    getLiveTrafficSample,
     ontOfflineTracker,
     enrichAcsOntIdentities,
     enrichOntAlerts,

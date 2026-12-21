@@ -194,7 +194,7 @@ const unknownOmzet = mergeVoucherOmzet(
   { routerId: 2 });
 eq(unknownOmzet.partial, true, 'field harga aktivasi kosong tetap sebagian');
 ok(/aktivasi harga belum terbaca/.test(unknownOmzet.partialLabel), 'label harga aktivasi belum terbaca beralasan');
-ok(read('views/admin/mikrotik_display.ejs').includes('partialLabel') && !read('views/admin/mikrotik_display.ejs').includes("(sebagian)'"), 'NOC omzet label beralasan, bukan (sebagian)');
+ok(!read('views/admin/mikrotik_display.ejs').includes('Omzet Voucher') && !read('views/admin/mikrotik_display.ejs').includes('partialLabel'), 'NOC live tanpa omzet voucher (keputusan Imam)');
 zeroOmzetDb.close();
 
 // Sinkron: 30-Hari Rp0 masuk tabel paket sebagai Nonaktif.
@@ -266,7 +266,7 @@ ok(pkg.includes('belum ada di tabel paket') && pkg.includes('Total tabel paket')
 // tidak parsial + overlay loading tidak tertinggal.
 ok(mt.includes("'=.proplist=.id,name,owner,comment'") && !mt.includes('owner,comment,source'),
   'laporan Mikhmon tanpa source berat agar tidak timeout');
-ok(mt.includes("'?#&'"), 'query laporan Mikhmon comment+owner eksplisit AND');
+ok(mt.includes('?owner=${variant}') && !mt.includes("'?#&'"), 'query laporan Mikhmon owner saja, tanpa query majemuk berat');
 const nocSrc = read('services/nocService.js');
 ok(nocSrc.includes('Timeout membaca') && nocSrc.includes('onlineSource'),
   'NOC timeout per-menu + rekonsiliasi voucher online dari stok');
