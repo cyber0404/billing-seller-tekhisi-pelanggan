@@ -143,6 +143,7 @@ const PERMANENT_FILES = [
   'scripts/test-audit-secret-livechat-voucher.js',
   'scripts/test-noc-display.js',
   'scripts/test-audit-182903-noc.js',
+  'scripts/test-audit-183826.js',
   'scripts/test-noc-top-panels.js',
   'scripts/test-noc-user-presence.js',
   'scripts/test-noc-ont-offline.js',
