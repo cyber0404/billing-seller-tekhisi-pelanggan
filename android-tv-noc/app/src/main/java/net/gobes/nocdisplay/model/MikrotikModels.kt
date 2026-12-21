@@ -43,11 +43,14 @@ data class InterfaceInfo(
     val rxBps: Long = 0L,
     val txBps: Long = 0L
 ) {
+    // rxBps/txBps sudah bit per detik (delta byte x 8 di repository),
+    // jadi ke Mbps cukup dibagi 1.000.000. Mengalikan 8 lagi membuat
+    // traffic tampil 8x lipat dari kenyataan.
     val rxMbps: Double
-        get() = (rxBps * 8.0) / 1_000_000.0
+        get() = rxBps / 1_000_000.0
 
     val txMbps: Double
-        get() = (txBps * 8.0) / 1_000_000.0
+        get() = txBps / 1_000_000.0
 }
 
 data class WanTrafficPoint(

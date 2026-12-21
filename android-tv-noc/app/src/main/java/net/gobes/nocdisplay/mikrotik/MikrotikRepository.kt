@@ -11,6 +11,7 @@ import net.gobes.nocdisplay.settings.AppSettings
 class MikrotikRepository(private val settings: AppSettings) {
 
     private var client: MikrotikSocketClient? = null
+    private var connectedKey: String? = null
     private val previousBytesMap = mutableMapOf<String, ByteStamp>()
     private var peakRx = 0.0
     private var peakTx = 0.0
@@ -29,7 +30,10 @@ class MikrotikRepository(private val settings: AppSettings) {
 
         try {
             var activeClient = client
-            if (activeClient == null || !activeClient.isConnected) {
+            // Ganti host/port/user/password di Pengaturan wajib koneksi
+            // ulang; koneksi lama tidak boleh terus dipakai diam-diam.
+            val endpointKey = "$host:$port:$user:${pass.hashCode()}"
+            if (activeClient == null || !activeClient.isConnected || connectedKey != endpointKey) {
                 activeClient?.close()
                 activeClient = MikrotikSocketClient(host, port, timeoutMs = 4000)
                 val ok = activeClient.connect(user, pass)
@@ -42,6 +46,7 @@ class MikrotikRepository(private val settings: AppSettings) {
                     )
                 }
                 client = activeClient
+                connectedKey = endpointKey
             }
 
             // 1. System Resource
@@ -141,13 +146,19 @@ class MikrotikRepository(private val settings: AppSettings) {
             }
 
             // Fallback WAN if not matched by name: pick physical interface with highest RX
+            var actualWanName = targetWan
             if (wanRx == 0.0 && parsedInterfaces.isNotEmpty()) {
                 val highestRx = parsedInterfaces.maxByOrNull { it.rxMbps }
                 if (highestRx != null && highestRx.rxMbps > 0.0) {
                     wanRx = highestRx.rxMbps
                     wanTx = highestRx.txMbps
+                    actualWanName = highestRx.name
                 }
             }
+            // Buang stamp interface yang sudah tidak ada (mis. sesi PPPoE
+            // lama) agar map tidak tumbuh tanpa batas di TV 24/7.
+            val currentNames = ifListRaw.mapNotNull { it["name"] }.toSet()
+            previousBytesMap.keys.retainAll(currentNames)
 
             if (wanRx > peakRx) peakRx = wanRx
             if (wanTx > peakTx) peakTx = wanTx
@@ -161,7 +172,7 @@ class MikrotikRepository(private val settings: AppSettings) {
                 pppoeCount = pppoeCount,
                 hotspotCount = hotspotCount,
                 interfaces = parsedInterfaces,
-                wanInterfaceName = targetWan,
+                wanInterfaceName = actualWanName,
                 wanRxMbps = wanRx,
                 wanTxMbps = wanTx,
                 peakRxMbps = peakRx,
@@ -171,6 +182,7 @@ class MikrotikRepository(private val settings: AppSettings) {
         } catch (e: Exception) {
             client?.close()
             client = null
+            connectedKey = null
             return@withContext NocSnapshot(
                 isConnected = false,
                 connectionError = e.message ?: "Koneksi ke MikroTik terputus",
@@ -201,5 +213,6 @@ class MikrotikRepository(private val settings: AppSettings) {
     fun close() {
         client?.close()
         client = null
+        connectedKey = null
     }
 }

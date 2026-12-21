@@ -44,7 +44,13 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
 
     var serverUrl: String
-        get() = prefs.getString(KEY_SERVER_URL, "http://192.168.8.8:3001/noc") ?: "http://192.168.8.8:3001/noc"
+        get() {
+            val stored = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
+            // Default lama bawaan upstream (192.168.8.8) bukan server
+            // GobesNet; anggap belum diatur agar preset www berlaku.
+            // URL yang sengaja diubah Imam ke alamat lain tidak disentuh.
+            return if (stored.trim() == LEGACY_DEFAULT_SERVER_URL) DEFAULT_SERVER_URL else stored
+        }
         set(value) = prefs.edit().putString(KEY_SERVER_URL, value.trim()).apply()
 
     var useWebEngine: Boolean
@@ -56,6 +62,10 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
 
     companion object {
+        /** Preset server GobesNet (cadangan lokal: http://192.168.4.53:3001/noc). */
+        const val DEFAULT_SERVER_URL = "https://www.gobes.my.id/noc"
+        const val LOCAL_SERVER_URL = "http://192.168.4.53:3001/noc"
+        private const val LEGACY_DEFAULT_SERVER_URL = "http://192.168.8.8:3001/noc"
         private const val PREF_NAME = "gobesnet_noc_tv_prefs"
         private const val KEY_SERVER_URL = "pref_server_url"
         private const val KEY_USE_WEB_ENGINE = "pref_use_web_engine"

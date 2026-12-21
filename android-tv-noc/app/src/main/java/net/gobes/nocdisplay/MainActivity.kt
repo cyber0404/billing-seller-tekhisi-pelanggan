@@ -11,6 +11,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceResponse
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +29,7 @@ import net.gobes.nocdisplay.mikrotik.MikrotikRepository
 import net.gobes.nocdisplay.model.NocSnapshot
 import net.gobes.nocdisplay.settings.AppSettings
 import net.gobes.nocdisplay.ui.SettingsDialog
+import net.gobes.nocdisplay.update.NocUpdateHelper
 import net.gobes.nocdisplay.ui.theme.NocTheme
 import net.gobes.nocdisplay.ui.theme.ThemeMode
 import net.gobes.nocdisplay.ui.views.InterfaceMatrixAdapter
@@ -44,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private var clockJob: Job? = null
     private var retryJob: Job? = null
     private var hasWebError = false
+    private var settingsDialog: SettingsDialog? = null
+    private var webThemeIndex = 0
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss 'WIB'", Locale("id", "ID"))
     private val dateFormat = SimpleDateFormat("EEEE, dd MMM yyyy", Locale("id", "ID"))
@@ -61,11 +67,24 @@ class MainActivity : AppCompatActivity() {
 
         setupUI()
         setupEngineMode()
+
+        // Cek update online sekali saat aplikasi dibuka, tertunda agar
+        // wallboard tampil dulu. Gagal/offline diam saja, popup hanya
+        // bila ada versi lebih baru (pola APK Billing, tidak paksa).
+        lifecycleScope.launch {
+            delay(8_000L)
+            if (!isFinishing && !isDestroyed) {
+                NocUpdateHelper.checkForUpdate(this@MainActivity, manual = false)
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         hideSystemUI()
+        // Sesudah izin "pasang aplikasi" diberikan di Pengaturan TV,
+        // tawarkan installer untuk APK yang sudah terunduh.
+        NocUpdateHelper.resumePendingInstall(this)
     }
 
     private fun hideSystemUI() {
@@ -120,7 +139,7 @@ class MainActivity : AppCompatActivity() {
                 builtInZoomControls = false
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "GobesNetNocTV/1.1.0 (Android TV Leanback; Mobile Safari)"
+                userAgentString = "GobesNetNocTV/1.0.4 (Android TV Leanback; Mobile Safari)"
             }
             setBackgroundColor(Color.parseColor("#050B14"))
             isFocusable = true
@@ -146,6 +165,41 @@ class MainActivity : AppCompatActivity() {
                         )
                         scheduleAutoRetry()
                     }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    // Server menjawab 404/500: jangan tampilkan halaman
+                    // error mentah di TV, tampilkan overlay + retry.
+                    if (request?.isForMainFrame == true &&
+                        (errorResponse?.statusCode ?: 0) >= 400
+                    ) {
+                        hasWebError = true
+                        showOfflineOverlay(
+                            title = "Server NOC Menjawab HTTP ${errorResponse?.statusCode}",
+                            subtitle = "Target: ${appSettings.serverUrl}"
+                        )
+                        scheduleAutoRetry()
+                    }
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    // Jangan lanjutkan koneksi tidak aman diam-diam.
+                    handler?.cancel()
+                    hasWebError = true
+                    showOfflineOverlay(
+                        title = "Sertifikat Server NOC Tidak Sah",
+                        subtitle = "Target: ${appSettings.serverUrl}"
+                    )
+                    scheduleAutoRetry()
                 }
             }
 
@@ -173,7 +227,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadNocWeb() {
         hasWebError = false
         cancelRetryTimer()
-        val url = appSettings.serverUrl.ifEmpty { "http://192.168.8.8:3001/noc" }
+        val url = appSettings.serverUrl.ifEmpty { AppSettings.DEFAULT_SERVER_URL }
         binding.offlineOverlay.visibility = View.GONE
         binding.webViewNoc.visibility = View.VISIBLE
         binding.webViewNoc.loadUrl(url)
@@ -209,17 +263,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSettingsDialog() {
+        // Tombol MENU berulang tidak boleh menumpuk dialog.
+        if (settingsDialog?.isShowing == true) return
         val dialog = SettingsDialog(this, appSettings, repository) { configChanged ->
             if (configChanged) {
                 setupEngineMode()
             }
         }
+        settingsDialog = dialog
+        dialog.setOnDismissListener { if (settingsDialog === dialog) settingsDialog = null }
         dialog.show()
     }
 
     private fun cycleTheme() {
         if (appSettings.useWebEngine) {
-            binding.webViewNoc.evaluateJavascript("if (typeof toggleTheme === 'function') toggleTheme();", null)
+            // Web wallboard menyediakan switchTheme(nama), bukan
+            // toggleTheme(); tombol tema lama mati di mode web.
+            val webThemes = listOf("cyberpunk", "matrix", "sapphire", "amoled", "amber")
+            webThemeIndex = (webThemeIndex + 1) % webThemes.size
+            binding.webViewNoc.evaluateJavascript(
+                "if (typeof switchTheme === 'function') switchTheme('${webThemes[webThemeIndex]}');",
+                null
+            )
+            Toast.makeText(this, "Tema: ${webThemes[webThemeIndex]}", Toast.LENGTH_SHORT).show()
             return
         }
         val modes = ThemeMode.values()
@@ -418,6 +484,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        settingsDialog?.dismiss()
+        settingsDialog = null
         super.onDestroy()
         stopNativePoller()
         cancelRetryTimer()

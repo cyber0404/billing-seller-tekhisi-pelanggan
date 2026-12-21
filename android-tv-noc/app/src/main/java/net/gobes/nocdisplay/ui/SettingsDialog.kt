@@ -18,6 +18,7 @@ import net.gobes.nocdisplay.databinding.DialogSettingsBinding
 import net.gobes.nocdisplay.mikrotik.MikrotikRepository
 import net.gobes.nocdisplay.settings.AppSettings
 import net.gobes.nocdisplay.ui.theme.ThemeMode
+import net.gobes.nocdisplay.update.NocUpdateHelper
 
 class SettingsDialog(
     context: Context,
@@ -66,6 +67,7 @@ class SettingsDialog(
     private fun setupListeners() {
         // Auto-hide virtual keyboard when moving focus to buttons or checkbox
         val buttonsAndBox = listOf(
+            binding.btnCheckUpdate,
             binding.btnSave,
             binding.btnTestConn,
             binding.btnClose,
@@ -242,6 +244,24 @@ class SettingsDialog(
             }
         }
 
+        binding.btnCheckUpdate.setOnClickListener {
+            hideKeyboard()
+            val activity = context as? android.app.Activity
+            if (activity == null) {
+                binding.tvTestStatus.visibility = View.VISIBLE
+                binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                binding.tvTestStatus.text = "Cek update tidak bisa dibuka dari layar ini."
+                return@setOnClickListener
+            }
+            NocUpdateHelper.checkForUpdate(activity, manual = true) { message, isError ->
+                binding.tvTestStatus.visibility = View.VISIBLE
+                binding.tvTestStatus.setTextColor(
+                    Color.parseColor(if (isError) "#EF4444" else "#00F2FE")
+                )
+                binding.tvTestStatus.text = message
+            }
+        }
+
         binding.btnSave.setOnClickListener {
             hideKeyboard()
 
@@ -257,7 +277,13 @@ class SettingsDialog(
             val host = binding.etHost.text.toString().trim()
             val portStr = binding.etPort.text.toString().trim()
             val port = portStr.toIntOrNull()
-            if (port != null && port in 1..65535) {
+            if (!binding.cbUseWebEngine.isChecked && (host.isEmpty() || port == null || port !in 1..65535)) {
+                binding.tvTestStatus.visibility = View.VISIBLE
+                binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                binding.tvTestStatus.text = "Host/port MikroTik tidak valid! Port harus angka 1 - 65535."
+                return@setOnClickListener
+            }
+            if (host.isNotEmpty() && port != null && port in 1..65535) {
                 settings.host = host
                 settings.port = port
             }

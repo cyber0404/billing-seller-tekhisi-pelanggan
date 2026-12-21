@@ -184,6 +184,15 @@ class MikrotikSocketClient(
                             msg = word.substring(9)
                         }
                     }
+                    // RouterOS mengirim !done sesudah !trap. Buang sampai
+                    // !done agar perintah berikutnya tidak membaca sisa
+                    // jawaban lama (protokol desync).
+                    while (true) {
+                        val tail = readSentence()
+                        if (tail.isEmpty() || tail.firstOrNull() == "!done" ||
+                            tail.firstOrNull() == "!fatal"
+                        ) break
+                    }
                     throw IOException(msg)
                 }
                 firstWord == "!fatal" -> {
@@ -274,6 +283,9 @@ class MikrotikSocketClient(
             else -> throw IOException("Invalid length prefix byte: $b")
         }
 
+        if (len < 0 || len > 1_000_000) {
+            throw IOException("Panjang kata API tidak wajar: $len")
+        }
         val buf = ByteArray(len)
         inStream.readFully(buf)
         return String(buf, StandardCharsets.UTF_8)

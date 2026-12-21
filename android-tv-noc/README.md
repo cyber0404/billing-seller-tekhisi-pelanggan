@@ -80,3 +80,25 @@ Buka browser di STB / Android TV dan akses URL download:
    - **Pilihan Tema:** Pilih tema favorit Anda
 3. Klik **[⚡ TEST KONEKSI]** untuk memastikan status terhubung sukses.
 4. Klik **[💾 SIMPAN & TERAPKAN]**.
+
+
+---
+
+## ⬆ Update Online (v1.0.4+)
+
+Pola sama seperti APK Billing, file versi terpisah agar tidak bentrok:
+
+- File versi: `public/noc-app-version.json` (GitHub raw, cadangan
+  `https://www.gobes.my.id/noc-app-version.json` dan lokal
+  `http://192.168.4.53:3001/noc-app-version.json`).
+- APK rilis: `public/downloads/GobesNet-NOC-TV-vNNN.apk`, nama unik per versi.
+- Aplikasi mengecek otomatis sekali saat dibuka (tertunda 8 detik, gagal
+  diam-diam, popup hanya bila versi lebih baru, tidak pernah paksa) dan
+  ada tombol besar **CEK UPDATE APLIKASI** di Pengaturan.
+- Unduhan hanya HTTPS dari repo GitHub GobesNet / www.gobes.my.id; paket
+  diverifikasi (package sama, versi lebih tinggi) sebelum installer dibuka.
+  Izin "pasang aplikasi tidak dikenal" diminta sekali bila belum diberikan.
+- Preset server wallboard: `https://www.gobes.my.id/noc`
+  (lokal: `http://192.168.4.53:3001/noc`).
+
+GobesNet NOC TV — Created by Cyber 004.
