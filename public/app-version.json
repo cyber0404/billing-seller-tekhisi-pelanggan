@@ -1,1 +1,11 @@
-{"success": true, "data": {"versionCode": 27, "versionName": "1.4.5", "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v145.apk", "forceUpdate": false, "releaseNotes": "APK Admin, Teknisi, Kasir: dashboard kasir terpisah, kasir hanya notifikasi pembayaran, admin dan teknisi semua notifikasi termasuk brute force bunyi kritis tembus jam tenang, tombol tes suara dan izin Jangan Ganggu, teknisi sederhana stok GPS chat darurat. Khusus HP Android 7 ke atas; Android 6 ke bawah tidak bisa memasang APK Billing ini."}}
+{
+  "success": true,
+  "data": {
+    "versionCode": 29,
+    "versionName": "1.4.7",
+    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v147.apk",
+    "forceUpdate": false,
+    "releaseNotes": "APK Billing v147: data pelanggan jujur (speedtest/RX/status belum terbaca bila server belum memberi, tidak ada sukses palsu), Kasir hanya pembayaran dan menu aman, omzet PPPoE+Voucher satu definisi, traffic null bukan 0, peta token header dan layar error jelas, notifikasi DND per akun jam tenang WIB, Teknisi semua tiket anti-dobel termasuk selesai, draft checklist/chat tersimpan, tambah pelanggan tanpa password/tanggal/paket karangan. Android 7 ke atas."
+  },
+  "releaseNotes": "APK Billing v147: data pelanggan jujur (speedtest/RX/status belum terbaca bila server belum memberi, tidak ada sukses palsu), Kasir hanya pembayaran dan menu aman, omzet PPPoE+Voucher satu definisi, traffic null bukan 0, peta token header dan layar error jelas, notifikasi DND per akun jam tenang WIB, Teknisi semua tiket anti-dobel termasuk selesai, draft checklist/chat tersimpan, tambah pelanggan tanpa password/tanggal/paket karangan. Android 7 ke atas."
+}
