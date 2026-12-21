@@ -329,7 +329,7 @@ class MorningBriefingService {
           claimed = true;
         } catch (_) {}
         try {
-          const r = await sendWhatsAppMessage(phone, msg);
+          const r = await sendWhatsAppMessage(phone, msg, { category: 'briefing' });
           if (r === false || r?.success === false) throw new Error(r?.message || 'WA gagal');
           sent++;
         } catch (e) {

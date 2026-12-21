@@ -65,6 +65,28 @@
     </div>
 
     <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
+    <!-- PENJAGA ANTI-SPAM + PAUSE DARURAT -->
+    <div class="card mb16" style="padding:16px 20px; border:1px solid <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '#ef4444' : 'var(--border)' %>;">
+      <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
+        <div>
+          <strong><i class="bi bi-shield-check"></i> Penjaga Anti-Spam WhatsApp</strong>
+          <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+            <% if (typeof waGuardPaused !== 'undefined' && waGuardPaused) { %>
+              <span style="color:#ef4444; font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.
+            <% } else { %>
+              Aktif: jeda antar pesan, anti dobel, batas per nomor, jam tenang 21.00–06.00, pemutus arus bila ledakan kiriman.
+            <% } %>
+          </div>
+        </div>
+        <form method="POST" action="/admin/whatsapp/guard-pause" onsubmit="return confirm('<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'Matikan pause darurat WA?' : 'Aktifkan PAUSE DARURAT WA sekarang?' %>');">
+          <input type="hidden" name="paused" value="<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '0' : '1' %>">
+          <button class="btn <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'btn-p' : 'btn-d' %>">
+            <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'Matikan Pause Darurat' : '⏸ Pause Darurat WA' %>
+          </button>
+        </form>
+      </div>
+    </div>
+
     <!-- PENGATURAN HYBRID GATEWAY (BAILEYS VS FONNTE VS META API) -->
     <div class="card mb16" style="padding: 20px;">
       <h6 style="margin-bottom: 15px; font-weight: 700; color: var(--primary);"><i class="bi bi-sliders"></i> Mode WhatsApp Gateway (Baileys / Fonnte / Meta API)</h6>

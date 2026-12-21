@@ -167,6 +167,8 @@ const PERMANENT_FILES = [
   'scripts/test-audit-lanjutan.js',
   'scripts/test-antrean-20261221.js',
   'scripts/test-anti-spam-notif.js',
+  'scripts/test-wa-guard-anti-spam.js',
+  'utils/waGuard.js',
   'scripts/test-apk-role-notifikasi-bruteforce.js',
   'scripts/test-apk-sederhana-langkah.js',
   'scripts/test-link-rusak.js',

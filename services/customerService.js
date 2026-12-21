@@ -697,7 +697,7 @@ async function suspendCustomer(id) {
             }
           }
 
-          await sendWA(customer.phone, formattedMsg);
+          await sendWA(customer.phone, formattedMsg, { category: 'notification' });
         }
       }
     } catch (waErr) {

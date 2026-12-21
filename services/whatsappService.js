@@ -3,6 +3,7 @@ const { getSetting } = require('../config/settingsManager');
 const db = require('../config/database');
 const metaWAService = require('./metaWhatsappService');
 const fonnteWAService = require('./fonnteWhatsappService');
+const waGuard = require('../utils/waGuard');
 
 /**
  * Unified WhatsApp Gateway Service
@@ -19,10 +20,13 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
   const gatewayType = getSetting('wa_gateway_type', 'baileys'); // 'baileys', 'fonnte', or 'meta'
 
   if (gatewayType === 'fonnte') {
-    // Mode FONNTE API GATEWAY (Cloud / Self-Hosted)
-    const res = await fonnteWAService.sendFonnteMessage(toPhone, messageText, options);
-    return res && res.success;
+    // Mode FONNTE API GATEWAY (Cloud / Self-Hosted) — lewat penjaga anti-spam
+    return waGuard.run({ to: toPhone, text: messageText, category: options.category, allowDuplicate: options.allowDuplicate }, async () => {
+      const res = await fonnteWAService.sendFonnteMessage(toPhone, messageText, options);
+      return !!(res && res.success);
+    });
   } else if (gatewayType === 'meta') {
+    return waGuard.run({ to: toPhone, text: messageText, category: options.category, allowDuplicate: options.allowDuplicate }, async () => {
     // Mode META API RESMI
     if (options.templateName) {
       // Kirim via Meta Template Message
@@ -36,6 +40,7 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
       // Kirim via Meta Direct Text Message
       return await metaWAService.sendMetaTextMessage(toPhone, messageText);
     }
+    });
   } else {
     // Mode BAILEYS WEB (Default Socket)
     const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');

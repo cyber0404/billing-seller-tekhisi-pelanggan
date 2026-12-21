@@ -1194,7 +1194,7 @@ class SecurityWatchdogService {
       const { sendWA } = await import('./whatsappBot.mjs');
       for (const phone of groups.recipients) {
         try {
-          const ok = await sendWA(phone, message, { spintax: false });
+          const ok = await sendWA(phone, message, { spintax: false, category: 'alert' });
           if (ok) result.whatsappSent++;
           else result.whatsappFailed++;
         } catch (err) {

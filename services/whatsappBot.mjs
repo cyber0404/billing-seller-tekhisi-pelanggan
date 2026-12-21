@@ -23,6 +23,7 @@ const techStockReports = require('./techStockReportService.js');
 const sopChecklist = require('../utils/techSopChecklist.js');
 const customerTicketRatings = require('./customerTicketRatingService.js');
 const techLocations = require('./techLocationService.js');
+const waGuard = require('../utils/waGuard.js');
 function recordWaChat(direction, phone, text, status, metaId, pushName) {
   try {
     if (!phone || !text) return;
@@ -1103,7 +1104,8 @@ async function notifyCustomer(sock, lidStore, tag, message) {
 
     if (targetJid) {
       logger.info(`[WA notifyCustomer] Mengirim pesan ke JID target: ${targetJid}`);
-      const res = await sock.sendMessage(targetJid, { text });
+      const res = await waGuard.run({ to: targetJid, text, category: 'notification' }, () => sock.sendMessage(targetJid, { text }));
+      if (!res) return false;
       if (res && res.key && res.message) {
         cacheSentMessage(res.key, res.message);
       }
@@ -1335,7 +1337,7 @@ export async function sendMonitoringAlert(message, priority = 'medium') {
     for (const jid of recipients) {
       try {
         if (gatewayType === 'fonnte' || gatewayType === 'meta') {
-          const ok = await sendWA(jid, formattedMessage);
+          const ok = await sendWA(jid, formattedMessage, { category: 'alert' });
           if (ok) {
             results.push({ jid, success: true });
             logger.info(`[WhatsApp] Alert monitoring terkirim ke ${jid}`);
@@ -1343,7 +1345,8 @@ export async function sendMonitoringAlert(message, priority = 'medium') {
             throw new Error(`Gagal mengirim alert via ${gatewayType}`);
           }
         } else {
-          const res = await currentSock.sendMessage(jid, { text: formattedMessage });
+          const res = await waGuard.run({ to: jid, text: formattedMessage, category: 'alert' },
+            () => currentSock.sendMessage(jid, { text: formattedMessage }));
           if (res && res.key && res.message) {
             cacheSentMessage(res.key, res.message);
           }
@@ -1390,6 +1393,10 @@ export async function simulateHumanTyping(sock, jid, text = '') {
 }
 
 export async function sendWA(to, text, options = {}) {
+  if (!options.__waGuarded) {
+    return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate },
+      () => sendWA(to, text, { ...options, __waGuarded: true }));
+  }
   if (options && options.image) {
     try {
       const imgRes = await sendWAImage(to, options.image, text, options);
@@ -1468,6 +1475,10 @@ export async function sendWA(to, text, options = {}) {
 }
 
 export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
+  if (!options.__waGuarded) {
+    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate },
+      () => sendWAImage(to, imageBuffer, caption, { ...options, __waGuarded: true }));
+  }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
 
   let finalCaption = caption;
@@ -1524,6 +1535,10 @@ export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
 }
 
 export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
+  if (!options.__waGuarded) {
+    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate },
+      () => sendWADocument(to, documentBuffer, filename, caption, mimetype, { ...options, __waGuarded: true }));
+  }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
 
   let finalCaption = caption;
@@ -1996,7 +2011,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     } else if (p.action === 'broadcast' || p.action === 'darurat') {
       const rows = waSafeAll("SELECT DISTINCT phone FROM customers WHERE phone<>'' AND (status='active' OR status IS NULL)" + (p.data.area ? " AND area LIKE ?" : ''), ...(p.data.area ? ['%' + p.data.area + '%'] : [])) || [];
       await reply(`📣 Broadcast ${p.data.area ? 'area ' + p.data.area + ' ' : ''}dimulai ke ${rows.length} nomor.`);
-      (async () => { let ok = 0; for (const r of rows) { try { if (await sendWA(r.phone, p.data.text)) ok++; } catch (_) {} await new Promise(x => setTimeout(x, 1200)); } logger.info(`[WA broadcast] terkirim ${ok}/${rows.length}`); })();
+      (async () => { let ok = 0; for (const r of rows) { try { if (await sendWA(r.phone, p.data.text, { category: 'broadcast' })) ok++; } catch (_) {} await new Promise(x => setTimeout(x, 1200)); } logger.info(`[WA broadcast] terkirim ${ok}/${rows.length}`); })();
     } else if (p.action === 'restartbilling') {
       await reply('♻️ Billing direstart sekarang.');
       setTimeout(() => process.exit(0), 800); // PM2 menghidupkan lagi
@@ -3772,7 +3787,7 @@ export async function startWhatsAppBot() {
             const msg = waWrap('🤖 *WHATSAPP BOT AKTIF*', body);
             for (const digits of toList) {
               const jid = `${digits}@s.whatsapp.net`;
-              sock.sendMessage(jid, { text: msg }).then(res => {
+              waGuard.run({ to: digits, text: msg, category: 'alert' }, () => sock.sendMessage(jid, { text: msg })).then(res => {
                 if (res && res.key && res.message) cacheSentMessage(res.key, res.message);
               }).catch(() => { });
             }
@@ -3822,7 +3837,8 @@ export async function startWhatsAppBot() {
             try {
               const isRaw = Boolean(options && (options.raw || options.noWrap));
               const textToSend = isRaw ? String(msg).trim() : waAutoWrap(msg);
-              const result = await sock.sendMessage(targetJid, { text: textToSend });
+              const result = await waGuard.run({ to: phone || targetJid, text: textToSend, category: 'reply' },
+                () => sock.sendMessage(targetJid, { text: textToSend }));
               if (result && result.key && result.message) {
                 cacheSentMessage(result.key, result.message);
               }

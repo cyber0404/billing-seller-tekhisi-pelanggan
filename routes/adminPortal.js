@@ -7702,6 +7702,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     waConnectedPhone,
     fonnteSettings,
     whatsappAiMode,
+    waGuardPaused: (() => { try { const v = db.getAppSetting('wa_guard_paused', 0); return v === 1 || v === '1' || v === true; } catch (_) { return false; } })(),
     isAdmin: !!req.session?.isAdmin,
     host: req.get('host') || 'localhost:3001'
   });
@@ -7742,6 +7743,19 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, 
     req.session._msg = { type: 'success', text: 'Pengaturan WhatsApp Gateway (Baileys / Fonnte / Meta) berhasil disimpan.' };
   } catch (e) {
     req.session._msg = { type: 'danger', text: 'Gagal menyimpan pengaturan: ' + e.message };
+  }
+  res.redirect('/admin/whatsapp');
+});
+
+router.post('/whatsapp/guard-pause', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {
+  try {
+    const paused = String(req.body.paused || '') === '1';
+    db.saveAppSetting('wa_guard_paused', paused ? 1 : 0);
+    req.session._msg = { type: paused ? 'danger' : 'success', text: paused
+      ? 'PAUSE DARURAT WA AKTIF: broadcast, briefing, dan notifikasi otomatis berhenti. Balasan bot, kirim manual, dan bukti pembayaran tetap jalan.'
+      : 'Pause darurat WA dimatikan. Kiriman otomatis jalan lagi dengan penjaga anti-spam.' };
+  } catch (e) {
+    req.session._msg = { type: 'danger', text: 'Gagal mengubah pause WA: ' + e.message };
   }
   res.redirect('/admin/whatsapp');
 });
@@ -8162,7 +8176,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
             formattedMsg = parseSpintax(formattedMsg);
             formattedMsg = addMessageVariation(formattedMsg, i);
 
-            await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg);
+            await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg, { category: 'broadcast' });
             global.broadcastStatus.sent++;
             messagesInCurrentHour++;
             global.broadcastStatus.messagesPerHour = messagesInCurrentHour;

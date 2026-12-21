@@ -436,7 +436,7 @@ function startCronJobs() {
           // Add subtle variation untuk menghindari spam detection
           formattedMsg = addMessageVariation(formattedMsg, i);
 
-          const sendOptions = {};
+          const sendOptions = { category: 'broadcast' };
           if (qrisImageBuffer) {
             sendOptions.image = qrisImageBuffer;
           }
@@ -864,7 +864,7 @@ function startCronJobs() {
         const age = Number(year) - Number(String(c.birth_date).slice(0,4));
         const msg = `🎂 *Selamat Ulang Tahun, ${c.name}!*\n\nKeluarga besar Gobes Net mengucapkan selamat ulang tahun yang ke-${age}. Semoga panjang umur, sehat selalu, rezeki lancar, dan semua harapan baik terkabul. 🙏\n\nTerima kasih sudah menjadi pelanggan setia Gobes Net.`;
         try {
-          const ok = await waSvc.sendWhatsAppMessage(c.phone, msg);
+          const ok = await waSvc.sendWhatsAppMessage(c.phone, msg, { category: 'notification' });
           if (ok) db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
         } catch (e) { logger.error('[CRON-BIRTHDAY] gagal kirim ke ' + c.name + ': ' + e.message); }
       }

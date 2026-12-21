@@ -126,7 +126,7 @@ function __setSenderForTest(fn) { senderOverride = fn; }
 
 async function defaultSender(phone, message, imagePath) {
   const { sendWhatsAppMessage } = require('./whatsappService');
-  const options = { spintax: false };
+  const options = { spintax: false, category: 'notification' };
   if (imagePath) {
     try {
       const full = path.join(__dirname, '../public', String(imagePath).replace(/^\//, ''));
@@ -148,9 +148,23 @@ async function processQueue(limit = 20) {
       String(getSetting('whatsapp_enabled', 'false')) !== 'true') {
     return { skipped: true, reason: 'whatsapp nonaktif, antrean menunggu' };
   }
+  // Penjaga anti-spam: pause darurat/jam tenang = antrean menunggu,
+  // percobaan tidak dibakar dan tidak ada kiriman yang meledak nanti.
+  if (!senderOverride) {
+    try {
+      const waGuard = require('../utils/waGuard');
+      const hold = waGuard.holdReason('notification');
+      if (hold) return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
+    } catch (_) {}
+  }
   processing = true;
   let sent = 0, failed = 0;
   try {
+    // Notifikasi basi >24 jam dibuang, jangan dikirim beruntun saat WA pulih.
+    try {
+      const stale = db.prepare(`UPDATE tech_wa_notifications SET status='failed', last_error='Kedaluwarsa >24 jam (anti-spam)' WHERE status='pending' AND created_at < datetime(NOW_LOCAL(), '-24 hours')`).run();
+      if (stale.changes) logger.warn(`[TechWA] ${stale.changes} notifikasi basi >24 jam dibuang (anti-spam).`);
+    } catch (_) {}
     const rows = db.prepare(`
       SELECT * FROM tech_wa_notifications
       WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= NOW_LOCAL())
@@ -165,7 +179,7 @@ async function processQueue(limit = 20) {
       } catch (e) {
         const attempts = Number(row.attempts || 0) + 1;
         const delayMin = Math.min(60, [1, 5, 15, 30, 60][Math.min(attempts - 1, 4)] || 60);
-        const status = attempts >= 20 ? 'failed' : 'pending';
+        const status = attempts >= 5 ? 'failed' : 'pending';
         db.prepare(`
           UPDATE tech_wa_notifications
           SET status=?, attempts=?, last_error=?,
