@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.114718",
-  "notes": "perbaiki audit topologi kartu paket",
+  "version": "2026.12.21.115308",
+  "notes": "perbaiki hash noc topologi paket",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -284,8 +284,8 @@
     },
     {
       "path": "public/noc-app-version.json",
-      "sha256": "59e52f69fa5b284326f284b133a9e02f4575dfef8bec85646672bb9e39d9841a",
-      "size": 512
+      "sha256": "8afe30d57f8ab9706a706c56ac75ea357313de031028e15970f85b5ecf10989a",
+      "size": 488
     },
     {
       "path": "public/privacy-policy.html",
