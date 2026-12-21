@@ -32,7 +32,7 @@ class SessionManager(context: Context) {
 
         // Netral: tidak ada server bawaan yang mengunci APK ke satu
         // operator. Pengguna mengisi alamat server billing mana pun yang
-        // kompatibel (upstream AliJaya, GobesNet, atau server sendiri)
+        // kompatibel (upstream Gobes Net, GobesNet, atau server sendiri)
         // lewat ServerConfigActivity / QR; kosong = belum dikonfigurasi.
         const val DEFAULT_SERVER_URL = ""
 
@@ -40,6 +40,7 @@ class SessionManager(context: Context) {
         const val PORTAL_AGENT = "agent"
         const val PORTAL_TECH = "tech"
         const val PORTAL_ADMIN = "admin"
+        const val PORTAL_CASHIER = "cashier"
         const val PORTAL_COLLECTOR = "collector"
         const val PORTAL_CUSTOM = "custom"
 
@@ -102,7 +103,7 @@ class SessionManager(context: Context) {
     }
 
     fun isFirstTimeSetup(): Boolean {
-        return !prefs.getBoolean(KEY_FIRST_TIME_DONE, false)
+        return runCatching { !prefs.getBoolean(KEY_FIRST_TIME_DONE, false) }.getOrDefault(true)
     }
 
     fun setFirstTimeSetupDone() {
@@ -114,21 +115,22 @@ class SessionManager(context: Context) {
     }
 
     fun getServerBaseUrl(): String {
-        val raw = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
+        val raw = runCatching { prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) }.getOrNull() ?: DEFAULT_SERVER_URL
         return sanitizeBaseUrl(raw)
     }
 
     fun saveServerBaseUrl(url: String) = saveServerUrl(url)
 
     fun getPortalType(): String {
-        return prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) ?: PORTAL_CUSTOMER
+        return runCatching { prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) }.getOrNull() ?: PORTAL_CUSTOMER
     }
 
     fun getPortalDisplayName(): String {
         return when (getPortalType()) {
             PORTAL_AGENT -> "Agen & Reseller"
             PORTAL_TECH -> "Teknisi Lapangan"
-            PORTAL_ADMIN -> "Admin & Kasir"
+            PORTAL_ADMIN -> "Admin"
+            PORTAL_CASHIER -> "Kasir"
             PORTAL_COLLECTOR -> "Kolektor Lapangan"
             else -> "Portal Pelanggan"
         }
@@ -138,12 +140,18 @@ class SessionManager(context: Context) {
         return when (getPortalType()) {
             PORTAL_AGENT -> "/agent/login"
             PORTAL_TECH -> "/tech/login"
-            PORTAL_ADMIN -> "/admin/login"
+            PORTAL_ADMIN, PORTAL_CASHIER -> "/admin/login"
             PORTAL_COLLECTOR -> "/collector/login"
             PORTAL_CUSTOM -> prefs.getString(KEY_CUSTOM_PATH, "/customer/login") ?: "/customer/login"
             else -> "/customer/login"
         }
     }
+
+    fun isAdmin(): Boolean = getPortalType() == PORTAL_ADMIN
+    fun isCashier(): Boolean = getPortalType() == PORTAL_CASHIER
+    fun isTech(): Boolean = getPortalType() == PORTAL_TECH
+    /** Admin & Teknisi menerima semua notifikasi; Kasir hanya pembayaran. */
+    fun receivesAllNotifications(): Boolean = isAdmin() || isTech()
 
     fun getFullPortalUrl(): String {
         val base = getServerBaseUrl()
@@ -211,10 +219,10 @@ class SessionManager(context: Context) {
         prefs.edit().putString(KEY_AUTH_TOKEN, token).apply()
     }
 
-    fun getAuthToken(): String = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
+    fun getAuthToken(): String = runCatching { prefs.getString(KEY_AUTH_TOKEN, "") }.getOrNull() ?: ""
     fun getRawAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
 
-    fun getIspName(): String = prefs.getString(KEY_ISP_NAME, "ISP NETWORK") ?: "ISP NETWORK"
+    fun getIspName(): String = runCatching { prefs.getString(KEY_ISP_NAME, "ISP NETWORK") }.getOrNull() ?: "ISP NETWORK"
 
     /** Nama ISP yang benar-benar tersimpan dari server, "" bila belum ada. */
     fun getStoredIspName(): String = (prefs.getString(KEY_ISP_NAME, "") ?: "").trim()
@@ -325,6 +333,8 @@ class SessionManager(context: Context) {
     fun saveVoiceApiToken(token: String) =
         prefs.edit().putString(KEY_VOICE_API_TOKEN, token.trim()).apply()
 
-    fun getSoundboxLastSeenId(): Long = prefs.getLong(KEY_SOUNDBOX_LAST_ID, 0L)
+    fun getSoundboxLastSeenId(): Long = runCatching { prefs.getLong(KEY_SOUNDBOX_LAST_ID, 0L) }.getOrDefault(0L)
     fun saveSoundboxLastSeenId(id: Long) = prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID, id).apply()
+    fun getTicketLastSeenId(): Long = runCatching { prefs.getLong("key_ticket_last_id", 0L) }.getOrDefault(0L)
+    fun saveTicketLastSeenId(id: Long) = prefs.edit().putLong("key_ticket_last_id", id).apply()
 }

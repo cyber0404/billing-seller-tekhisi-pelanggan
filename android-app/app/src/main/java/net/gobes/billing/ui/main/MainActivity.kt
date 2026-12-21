@@ -142,6 +142,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnPrinterStatus.setColorFilter(Color.parseColor("#94A3B8"))
         }
 
+        val voiceAllowed = session.isAdmin() || session.isTech()
+        binding.btnVoiceAssistant.visibility = if (voiceAllowed) View.VISIBLE else View.GONE
+        binding.fabVoiceAi.visibility = if (voiceAllowed) View.VISIBLE else View.GONE
         binding.btnVoiceAssistant.setOnClickListener {
             if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
         }
@@ -236,7 +239,7 @@ class MainActivity : AppCompatActivity() {
 
                 showNativeFragment(0, AgentHomeFragment())
             }
-            SessionManager.PORTAL_ADMIN -> {
+            SessionManager.PORTAL_ADMIN, SessionManager.PORTAL_CASHIER -> {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_dashboard)
                 binding.navText1.text = "Dashboard"
                 binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_users)

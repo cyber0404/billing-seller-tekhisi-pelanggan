@@ -4,7 +4,9 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -15,7 +17,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.URLEncoder
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import java.util.Locale
 
 object SoundboxSpeakerHelper {
@@ -24,6 +31,10 @@ object SoundboxSpeakerHelper {
     private var isTtsReady = false
     private var currentMediaPlayer: MediaPlayer? = null
     private val scope = CoroutineScope(Dispatchers.Main)
+    private var pendingLocal: Triple<Context, String, (() -> Unit)?>? = null
+    private var pendingError: ((String) -> Unit)? = null
+    @Volatile private var speakGeneration = 0
+    @Volatile private var pendingCritical = false
 
     fun init(context: Context) {
         if (tts != null) return
@@ -38,20 +49,26 @@ object SoundboxSpeakerHelper {
                         // Coba aktifkan suara Neural / High-Quality Indonesian jika tersedia di ponsel
                         try {
                             val voices = tts?.voices
-                            val neural = voices?.firstOrNull {
-                                it.locale.language == "id" && (it.quality >= Voice.QUALITY_VERY_HIGH || it.name.contains("network", ignoreCase = true))
-                            } ?: voices?.firstOrNull { it.locale.language == "id" && !it.name.contains("local", ignoreCase = true) }
+                            // Suara lokal saja: suara network bisa diam tanpa data/offline.
+                            val neural = voices?.filter { it.locale.language == "id" && !it.isNetworkConnectionRequired }
+                                ?.maxByOrNull { it.quality }
 
                             if (neural != null) {
                                 tts?.voice = neural
                                 Log.i(TAG, "Selected Neural/Network voice: ${neural.name}")
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                     tts?.setSpeechRate(1.0f)
                     tts?.setPitch(1.0f)
                     isTtsReady = true
                     Log.i(TAG, "Soundbox TTS Initialized successfully")
+                    pendingLocal?.let { (c, t, cb) -> val e = pendingError; val crit = pendingCritical; pendingLocal = null; pendingError = null; speakWithLocalTts(c, t, cb, e, crit) }
+                } else {
+                    Log.w(TAG, "TTS lokal init gagal status=$status")
+                    tts = null; isTtsReady = false
+                    val e = pendingError; pendingLocal = null; pendingError = null
+                    e?.invoke("Suara lokal HP tidak tersedia (kode $status). Aktifkan Text-to-Speech Bahasa Indonesia di Pengaturan HP.")
                 }
             }
         } catch (e: Exception) {
@@ -62,7 +79,7 @@ object SoundboxSpeakerHelper {
     /**
      * Memainkan bel kasir 2 nada (880Hz -> 1320Hz) sintetis berkualitas tinggi
      */
-    fun playChime() {
+    fun playChime(critical: Boolean = false) {
         try {
             val sampleRate = 44100
             val dur1 = 0.10 // 880Hz
@@ -86,7 +103,7 @@ object SoundboxSpeakerHelper {
             val audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setUsage(if (critical) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_EVENT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
@@ -109,6 +126,7 @@ object SoundboxSpeakerHelper {
     }
 
     fun stopCurrentPlayback() {
+        pendingLocal = null; pendingError = null
         try {
             currentMediaPlayer?.stop()
             currentMediaPlayer?.release()
@@ -129,112 +147,327 @@ object SoundboxSpeakerHelper {
         context: Context,
         text: String,
         withChime: Boolean = true,
-        onComplete: (() -> Unit)? = null
+        critical: Boolean = false,
+        onComplete: (() -> Unit)? = null,
+        onError: ((String) -> Unit)? = null
     ) {
         init(context)
         stopCurrentPlayback()
+        val generation = ++speakGeneration
+        // Kritis lewat jalur alarm agar terdengar saat HP silent dan
+        // jam tenang; volume alarm dinaikkan secukupnya (60%, bukan
+        // full) demi kejelasan tanpa memekakkan. Non-kritis jalur media.
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (critical) {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                val target = (max * 0.6f).toInt().coerceAtLeast(1)
+                if (max > 0 && am.getStreamVolume(AudioManager.STREAM_ALARM) < target) {
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+                }
+            } else {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && max > 0) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.3f).toInt().coerceAtLeast(1), 0)
+                }
+            }
+        } catch (_: Exception) {}
 
         scope.launch {
             if (withChime) {
-                playChime()
+                playChime(critical)
                 delay(380)
             }
-
             val clean = cleanForSpeech(text)
             if (clean.isBlank()) {
+                onError?.invoke("Teks suara kosong.")
                 onComplete?.invoke()
                 return@launch
             }
-
-            // Ambil Base URL server dari SessionManager
             var baseUrl = ""
             try {
                 baseUrl = CustomerApplication.sessionManager.getServerBaseUrl().trimEnd('/')
             } catch (_: Exception) {}
-
             if (baseUrl.isNotBlank()) {
-                playFromServerTts(context, clean, baseUrl, onComplete)
+                playFromServerTts(context, clean, baseUrl, generation, onComplete, onError, critical)
             } else {
-                speakWithLocalTts(context, clean, onComplete)
+                speakWithLocalTts(context, clean, onComplete, onError, critical)
             }
         }
+    }
+
+    private fun chunkText(text: String, maxLen: Int): List<String> {
+        val out = mutableListOf<String>()
+        var cur = ""
+        for (word in text.split(Regex("\\s+"))) {
+            if (word.isEmpty()) continue
+            if (cur.isNotEmpty() && cur.length + 1 + word.length > maxLen) {
+                out.add(cur); cur = word
+            } else {
+                cur = if (cur.isEmpty()) word else "$cur $word"
+            }
+            // Kata tunggal sangat panjang dipotong paksa.
+            while (cur.length > maxLen) {
+                out.add(cur.substring(0, maxLen)); cur = cur.substring(maxLen)
+            }
+        }
+        if (cur.isNotBlank()) out.add(cur)
+        return out
+    }
+
+    private fun isMp3(bytes: ByteArray): Boolean {
+        if (bytes.size < 500) return false
+        if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) return true
+        return bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0
     }
 
     private fun playFromServerTts(
         context: Context,
         cleanText: String,
         baseUrl: String,
-        onComplete: (() -> Unit)?
+        generation: Int,
+        onComplete: (() -> Unit)?,
+        onError: ((String) -> Unit)?,
+        critical: Boolean = false
     ) {
-        try {
-            val encoded = URLEncoder.encode(cleanText, "UTF-8")
-            // Server asli hanya menerima sesi web admin (cookie) atau token
-            // settings voice_api_token yang sama persis. Kirim cookie sesi
-            // web admin + Authorization + x-api-token lewat header
-            // MediaPlayer; token query hanya fallback (hasil sinkronisasi
-            // settings bila ada, else token bawaan).
+        // Teks panjang dipecah <=150 karakter per permintaan: URL GET
+        // jawaban AI panjang sebelumnya bisa ditolak server/proxy dan
+        // suara hilang diam-diam. Audio divalidasi header MP3, redirect
+        // login tidak diikuti, token disinkron ulang sekali bila 401/302.
+        scope.launch(Dispatchers.IO) {
             val session = CustomerApplication.sessionManager
-            val voiceToken = VoiceApiAuth.effectiveToken(session)
-            val ttsUrl = "$baseUrl/api/voice-assistant/tts?token=" +
-                URLEncoder.encode(voiceToken, "UTF-8") + "&text=$encoded"
-            val headers = mutableMapOf("x-api-token" to voiceToken)
-            val cookie = session.getWebSessionCookie().trim()
-            if (cookie.isNotEmpty()) headers["Cookie"] = cookie
-            val authToken = session.getAuthToken().trim()
-            if (authToken.isNotEmpty()) headers["Authorization"] = "Bearer $authToken"
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .build()
+            var voiceToken = VoiceApiAuth.effectiveToken(session)
+            var retriedAuth = false
+            var lastError = ""
 
+            fun download(chunk: String): File? {
+                val encoded = URLEncoder.encode(chunk, "UTF-8")
+                for (path in listOf("/admin/api/voice-assistant/tts", "/api/voice-assistant/tts")) {
+                    try {
+                        val url = "$baseUrl$path?text=$encoded" +
+                            if (voiceToken.isNotEmpty()) "&token=" + URLEncoder.encode(voiceToken, "UTF-8") else ""
+                        val builder = Request.Builder().url(url)
+                        if (voiceToken.isNotEmpty()) builder.addHeader("x-api-token", voiceToken)
+                        val appToken = try { session.getAuthToken() } catch (_: Exception) { "" }
+                        if (appToken.isNotEmpty()) builder.addHeader("Authorization", "Bearer $appToken")
+                        val cookie = session.getWebSessionCookie().trim()
+                        if (cookie.isNotEmpty()) builder.addHeader("Cookie", cookie)
+                        client.newCall(builder.build()).execute().use { resp ->
+                            val bytes = resp.body?.bytes()
+                            if (resp.isSuccessful && bytes != null && isMp3(bytes)) {
+                                val f = File(context.cacheDir, "ai_tts_${System.currentTimeMillis()}_${chunk.hashCode()}.mp3")
+                                f.writeBytes(bytes)
+                                return f
+                            }
+                            lastError = "$path HTTP ${resp.code} ${bytes?.size ?: 0}B"
+                            Log.w(TAG, "Server TTS gagal: $lastError")
+                            if ((resp.code == 401 || resp.code == 403 || resp.code in 300..399) && !retriedAuth) {
+                                retriedAuth = true
+                                val synced = VoiceApiAuth.syncTokenFromSettings(client, baseUrl, session)
+                                if (synced.isNotEmpty() && synced != voiceToken) {
+                                    voiceToken = synced
+                                    return download(chunk)
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        lastError = "$path ${e.message}"
+                        Log.w(TAG, "Server TTS error: $lastError")
+                    }
+                }
+                return null
+            }
+
+            val chunks = chunkText(cleanText, 150)
+            val files = mutableListOf<File>()
+            for (chunk in chunks) {
+                if (generation != speakGeneration) { files.forEach { it.delete() }; return@launch }
+                val f = download(chunk)
+                if (f == null) break
+                files.add(f)
+            }
+            if (files.size < chunks.size) {
+                files.forEach { it.delete() }
+                Log.w(TAG, "Server TTS gagal ($lastError), fallback TTS lokal")
+                withContext(Dispatchers.Main) {
+                    if (generation == speakGeneration) {
+                        speakWithLocalTts(context, cleanText, onComplete, { localErr ->
+                            onError?.invoke("Suara server gagal ($lastError). $localErr")
+                        }, critical)
+                    }
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                if (generation == speakGeneration) {
+                    playFilesSequentially(context, files, 0, cleanText, generation, onComplete, onError, critical)
+                } else files.forEach { it.delete() }
+            }
+        }
+    }
+
+    private fun playFilesSequentially(
+        context: Context,
+        files: List<File>,
+        index: Int,
+        cleanText: String,
+        generation: Int,
+        onComplete: (() -> Unit)?,
+        onError: ((String) -> Unit)?,
+        critical: Boolean = false
+    ) {
+        if (index >= files.size) { onComplete?.invoke(); return }
+        val file = files[index]
+        var settled = false
+        var started = false
+        var enhancer: LoudnessEnhancer? = null
+        fun fail(reason: String) {
+            if (settled) return; settled = true
+            files.forEach { it.delete() }
+            if (generation != speakGeneration) return
+            // Satu jalur suara saja: fallback lokal hanya bila audio server
+            // belum pernah bunyi. Bila sudah bunyi lalu gagal di tengah,
+            // jangan ulangi teks yang sama dengan TTS lokal (dobel).
+            if (started || index > 0) {
+                Log.w(TAG, "MediaPlayer TTS gagal sesudah bunyi: $reason, tidak fallback agar tidak dobel")
+                onError?.invoke("Audio server terputus di tengah ($reason).")
+                onComplete?.invoke()
+            } else {
+                Log.w(TAG, "MediaPlayer TTS gagal: $reason, fallback lokal")
+                speakWithLocalTts(context, cleanText, onComplete, { localErr ->
+                    onError?.invoke("Audio server tidak bisa diputar ($reason). $localErr")
+                }, critical)
+            }
+        }
+        try {
             val player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setUsage(if (critical) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                setDataSource(context, Uri.parse(ttsUrl), headers)
+                setVolume(1.0f, 1.0f)
+                // Audio TTS server pelan: perkuat gain +6 dB supaya jelas
+                // di volume HP normal, tanpa memaksa volume HP full.
+                try {
+                    enhancer = LoudnessEnhancer(audioSessionId).apply { setTargetGain(600); enabled = true }
+                } catch (_: Exception) {}
+                setDataSource(file.absolutePath)
                 setOnPreparedListener { mp ->
-                    mp.start()
+                    if (generation != speakGeneration) { mp.release(); return@setOnPreparedListener }
+                    started = true; mp.start()
                 }
                 setOnCompletionListener { mp ->
-                    mp.release()
+                    if (settled) return@setOnCompletionListener; settled = true
+                    try { enhancer?.release() } catch (_: Exception) {}
+                    mp.release(); file.delete()
                     if (currentMediaPlayer == mp) currentMediaPlayer = null
-                    onComplete?.invoke()
+                    if (generation == speakGeneration) {
+                        playFilesSequentially(context, files, index + 1, cleanText, generation, onComplete, onError, critical)
+                    }
                 }
                 setOnErrorListener { mp, what, extra ->
-                    Log.w(TAG, "Server TTS error (what=$what, extra=$extra). Falling back to local TTS.")
+                    try { enhancer?.release() } catch (_: Exception) {}
                     mp.release()
                     if (currentMediaPlayer == mp) currentMediaPlayer = null
-                    speakWithLocalTts(context, cleanText, onComplete)
+                    fail("kode $what/$extra")
                     true
                 }
                 prepareAsync()
             }
             currentMediaPlayer = player
+            // Watchdog hanya bila audio belum mulai bunyi dalam 6 detik.
+            // Audio yang sudah bunyi tidak boleh dipotong watchdog, karena
+            // fallback lokal sesudahnya membuat suara dobel.
+            scope.launch {
+                delay(6000)
+                if (!started && !settled && generation == speakGeneration && currentMediaPlayer == player) {
+                    try { player.release() } catch (_: Exception) {}
+                    currentMediaPlayer = null
+                    fail("timeout memutar audio")
+                }
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "Stream server TTS failed: ${e.message}. Using local TTS.")
-            speakWithLocalTts(context, cleanText, onComplete)
+            fail(e.message ?: "error pemutar")
         }
     }
 
-    private fun speakWithLocalTts(context: Context, text: String, onComplete: (() -> Unit)?) {
+    private fun speakWithLocalTts(
+        context: Context,
+        text: String,
+        onComplete: (() -> Unit)?,
+        onError: ((String) -> Unit)? = null,
+        critical: Boolean = false
+    ) {
+        try { currentMediaPlayer?.stop(); currentMediaPlayer?.release() } catch (_: Exception) {}
+        currentMediaPlayer = null
         if (!isTtsReady || tts == null) {
-            onComplete?.invoke()
+            pendingLocal = Triple(context, text, onComplete)
+            pendingError = onError
+            pendingCritical = critical
+            init(context)
+            scope.launch {
+                delay(5000)
+                if (pendingLocal?.second == text && !isTtsReady) {
+                    pendingLocal = null; pendingError = null
+                    Log.w(TAG, "TTS lokal tidak siap dalam 5 detik")
+                    onError?.invoke("Suara lokal HP tidak siap. Aktifkan Text-to-Speech Bahasa Indonesia di Pengaturan HP.")
+                    onComplete?.invoke()
+                }
+            }
             return
         }
-
+        // Teks panjang dipecah dan diantrekan; kegagalan utterance
+        // dilaporkan, bukan diam.
+        val chunks = chunkText(text, 900)
+        var remaining = chunks.size
+        var started = false
+        var reported = false
+        fun doneOne() {
+            remaining--
+            if (remaining <= 0) onComplete?.invoke()
+        }
+        fun report(msg: String) {
+            if (!reported) { reported = true; onError?.invoke(msg) }
+        }
         try {
-            val utteranceId = "soundbox_" + System.currentTimeMillis()
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) {
-                    scope.launch { onComplete?.invoke() }
-                }
+                override fun onStart(utteranceId: String?) { started = true }
+                override fun onDone(utteranceId: String?) { scope.launch { doneOne() } }
                 override fun onError(utteranceId: String?) {
-                    scope.launch { onComplete?.invoke() }
+                    scope.launch { report("Suara lokal HP gagal membacakan teks."); doneOne() }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    scope.launch { report("Suara lokal HP gagal (kode $errorCode). Periksa Text-to-Speech Bahasa Indonesia di Pengaturan HP."); doneOne() }
                 }
             })
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            val params = android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, if (critical) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC)
+            }
+            chunks.forEachIndexed { i, chunk ->
+                val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val r = tts?.speak(chunk, mode, params, "soundbox_${System.currentTimeMillis()}_$i")
+                if (r == TextToSpeech.ERROR) {
+                    report("Suara lokal HP menolak teks. Periksa Text-to-Speech Bahasa Indonesia di Pengaturan HP.")
+                    doneOne()
+                }
+            }
+            scope.launch {
+                delay(4000)
+                if (!started && remaining > 0) {
+                    report("Suara tidak mulai dalam 4 detik. Periksa volume media dan Text-to-Speech Bahasa Indonesia di Pengaturan HP.")
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Local TTS speak error: ${e.message}")
+            report("Suara lokal HP error: ${e.message}")
             onComplete?.invoke()
         }
     }

@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import android.provider.Settings
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import net.gobes.billing.CustomerApplication
@@ -38,6 +39,40 @@ class ProfileFragment : Fragment() {
         binding.tvCustomerName.text = session.getCustomerName()
         binding.tvCustomerPhone.text = session.getCustomerPhone()
         binding.tvServerUrl.text = "Server: " + session.getServerBaseUrl()
+
+        val staff = session.isAdmin() || session.isTech() || session.isCashier()
+        binding.cardNotificationSound.visibility = if (staff) View.VISIBLE else View.GONE
+        if (staff) {
+            val dnd = net.gobes.billing.service.NotificationPolicy.hasDndAccess(requireContext())
+            binding.tvNotificationStatus.text = when {
+                session.isCashier() -> "Kasir hanya menerima notifikasi pembayaran. Jam tenang 22.00-06.00 tanpa bunyi."
+                dnd -> "Admin/Teknisi menerima semua notifikasi. Kritis bunyi keras dan diizinkan menembus Jangan Ganggu."
+                else -> "Admin/Teknisi menerima semua notifikasi. Kritis bunyi keras menembus jam tenang aplikasi; untuk menembus Jangan Ganggu, beri izin di bawah."
+            }
+            binding.btnDndAccess.visibility =
+                if (!session.isCashier() && !dnd) View.VISIBLE else View.GONE
+            binding.btnTestSound.text =
+                if (session.isCashier()) "Tes Suara Pembayaran" else "Tes Suara Kritis"
+            binding.btnTestSound.setOnClickListener {
+                if (session.isCashier()) {
+                    net.gobes.billing.service.SoundboxSpeakerHelper.speak(
+                        requireContext(), "Tes suara pembayaran GobesNet berhasil.")
+                } else {
+                    net.gobes.billing.service.NotificationPolicy.ensureChannels(requireContext())
+                    net.gobes.billing.service.SoundboxSpeakerHelper.speak(
+                        requireContext(),
+                        "Tes suara kritis GobesNet. Peringatan keamanan akan terdengar seperti ini.",
+                        critical = true)
+                }
+            }
+            binding.btnDndAccess.setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Buka Pengaturan HP, lalu izinkan Akses Jangan Ganggu untuk GobesNet.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
 
         binding.btnCheckUpdate.setOnClickListener {
             val act = activity ?: return@setOnClickListener

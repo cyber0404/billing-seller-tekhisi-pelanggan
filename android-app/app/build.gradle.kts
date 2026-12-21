@@ -11,8 +11,8 @@ android {
         applicationId = "net.gobes.billing"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.3.4"
+        versionCode = 27
+        versionName = "1.4.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -44,8 +44,24 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            // Varian Google Play: update hanya lewat Play Store,
+            // tanpa izin install APK dari luar Play.
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            // Varian instal manual (APK): tombol Cek Update satu tombol
+            // tetap mengunduh & memasang APK dari server billing.
+            buildConfigField("boolean", "PLAY_STORE", "false")
+        }
+    }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

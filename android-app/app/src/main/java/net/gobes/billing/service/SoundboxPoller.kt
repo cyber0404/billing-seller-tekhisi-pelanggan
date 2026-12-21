@@ -33,7 +33,7 @@ object SoundboxPoller {
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false)
         .build()
-    private val speechQueue = ArrayDeque<String>()
+    private val speechQueue = ArrayDeque<Pair<String, Boolean>>()
     private var speaking = false
 
     /** Login sesi web admin/kasir agar cookie bisa dipakai polling. */
@@ -76,6 +76,9 @@ object SoundboxPoller {
                     val role = session.getPortalType()
                     val cookie = session.getWebSessionCookie()
                     val base = session.getServerBaseUrl().trimEnd('/')
+                    if ((role == SessionManager.PORTAL_ADMIN || role == SessionManager.PORTAL_TECH) && base.isNotBlank()) {
+                        pollTickets(appContext, base)
+                    }
                     if ((role == SessionManager.PORTAL_ADMIN) && cookie.isNotBlank() && base.isNotBlank()) {
                         val afterId = session.getSoundboxLastSeenId()
                         val req = Request.Builder()
@@ -89,20 +92,21 @@ object SoundboxPoller {
                                 val events = json.optJSONArray("events")
                                 if (events != null) {
                                     var maxId = afterId
-                                    val fresh = mutableListOf<Pair<Long, String>>()
+                                    val fresh = mutableListOf<Triple<Long, String, Boolean>>()
                                     for (i in 0 until events.length()) {
                                         val ev = events.optJSONObject(i) ?: continue
                                         val id = ev.optLong("id", 0)
                                         if (id > maxId) maxId = id
                                         if (id > afterId) {
                                             val speech = ev.optString("speech_text", "").trim()
-                                            if (speech.isNotBlank()) fresh.add(id to speech)
+                                            val critical = ev.optString("type", "") == "security_alert"
+                                            if (speech.isNotBlank()) fresh.add(Triple(id, speech, critical))
                                         }
                                     }
                                     if (maxId > afterId) session.saveSoundboxLastSeenId(maxId)
                                     // Poll pertama: catat saja, jangan bunyikan event lama
                                     if (initialized && session.isSoundboxSpeakerEnabled()) {
-                                        fresh.sortedBy { it.first }.forEach { enqueueSpeech(appContext, it.second) }
+                                        fresh.sortedBy { it.first }.forEach { enqueueSpeech(appContext, it.second, it.third) }
                                     }
                                     initialized = true
                                 }
@@ -119,14 +123,49 @@ object SoundboxPoller {
         }
     }
 
+    private var ticketInitialized = false
+    private fun pollTickets(context: Context, base: String) {
+        try {
+            val session = CustomerApplication.sessionManager
+            val token = session.getAuthToken()
+            if (token.isBlank()) return
+            val req = Request.Builder().url("$base/api/customer/app/admin/tickets")
+                .addHeader("Authorization", "Bearer $token").addHeader("Accept", "application/json").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) { Log.w(TAG, "Poll tiket HTTP ${resp.code}"); return }
+                val json = JSONObject(resp.body?.string() ?: "{}")
+                val arr = json.optJSONObject("data")?.optJSONArray("tickets") ?: json.optJSONArray("data") ?: return
+                val afterId = session.getTicketLastSeenId()
+                var maxId = afterId
+                val fresh = mutableListOf<Pair<Long, String>>()
+                for (i in 0 until arr.length()) {
+                    val t = arr.optJSONObject(i) ?: continue
+                    val id = t.optLong("id", 0)
+                    if (id > maxId) maxId = id
+                    if (id > afterId && ticketInitialized) {
+                        val name = t.optString("customer_name", "Pelanggan")
+                        val subj = t.optString("subject", "")
+                        val msg = t.optString("message", "")
+                        val time = t.optString("created_at", "")
+                        fresh.add(id to "Tiket gangguan baru. Pelanggan $name. Keluhan: $subj $msg. Waktu $time.")
+                    }
+                }
+                if (maxId > afterId) session.saveTicketLastSeenId(maxId)
+                ticketInitialized = true
+                if (session.isSoundboxSpeakerEnabled()) fresh.sortedBy { it.first }.forEach { enqueueSpeech(context, it.second) }
+            }
+        } catch (e: Exception) { Log.w(TAG, "Poll tiket gagal: ${e.message}") }
+    }
+
     fun stop() {
         job?.cancel()
         job = null
     }
 
     @Synchronized
-    private fun enqueueSpeech(context: Context, text: String) {
-        speechQueue.addLast(text)
+    private fun enqueueSpeech(context: Context, text: String, critical: Boolean = false) {
+        // Kritis (brute force) antre paling depan.
+        if (critical) speechQueue.addFirst(text to true) else speechQueue.addLast(text to false)
         if (!speaking) speakNext(context)
     }
 
@@ -138,10 +177,11 @@ object SoundboxPoller {
             return
         }
         speaking = true
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun advance() { if (settled.compareAndSet(false, true)) speakNext(context) }
         scope.launch(Dispatchers.Main) {
-            SoundboxSpeakerHelper.speak(context, next, withChime = true) {
-                speakNext(context)
-            }
+            SoundboxSpeakerHelper.speak(context, next.first, withChime = true, critical = next.second,
+                onComplete = { advance() }, onError = { advance() })
         }
     }
 }

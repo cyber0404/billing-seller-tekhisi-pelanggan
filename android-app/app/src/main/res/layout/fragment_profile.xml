@@ -111,6 +111,53 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
+        <!-- Notifikasi & Suara -->
+        <androidx.cardview.widget.CardView
+            android:id="@+id/card_notification_sound"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            app:cardBackgroundColor="#132742"
+            app:cardCornerRadius="14dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="NOTIFIKASI &amp; SUARA"
+                    android:textColor="@color/accent"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/tv_notification_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Memeriksa izin notifikasi..."
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp" />
+                <Button
+                    android:id="@+id/btn_test_sound"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="12dp"
+                    android:backgroundTint="@color/primary"
+                    android:text="Tes Suara"
+                    android:textColor="@color/text_white"
+                    android:textStyle="bold" />
+                <Button
+                    android:id="@+id/btn_dnd_access"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:text="Izinkan Tembus Jangan Ganggu"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
         <!-- Actions -->
         <Button
             android:id="@+id/btn_whatsapp_cs"

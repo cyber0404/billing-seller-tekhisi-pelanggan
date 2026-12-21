@@ -140,12 +140,8 @@ async function scanOnce(now = Date.now()) {
       const rows = db.prepare('SELECT * FROM soundbox_events WHERE id > ? ORDER BY id ASC LIMIT 100').all(wm);
       for (const r of rows) {
         if (r.type === 'security_alert') {
-          push({
-            dedupeKey: `login_failed:soundbox:${r.id}`, type: 'login_failed', severity: 'critical',
-            title: '🚨 Login gagal / brute force',
-            body: r.speech_text || r.title,
-            speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.'
-          });
+          // Notifikasi aplikasi dibuat sekali langsung oleh watchdog
+          // dengan dedupe insiden; scanner soundbox tidak membuat lagi.
         } else {
           push({
             dedupeKey: `payment:soundbox:${r.id}`, type: 'payment', severity: 'info',
@@ -401,14 +397,8 @@ async function scanOnce(now = Date.now()) {
         `SELECT * FROM audit_trail WHERE id > ? AND action LIKE '%BRUTE%'
          ORDER BY id ASC LIMIT 100`).all(wm);
       const all = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM audit_trail').get();
-      for (const r of rows) {
-        push({
-          dedupeKey: `login_failed:audit:${r.id}`, type: 'login_failed', severity: 'critical',
-          title: '🚨 Login gagal / brute force',
-          body: `${r.action} ${r.details || ''}`.trim().slice(0, 300),
-          speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.'
-        });
-      }
+      // Audit brute adalah catatan, bukan sumber notifikasi kedua.
+      // Watchdog membuat satu admin_notifications per insiden.
       if (all) setState('wm_audit', String(all.id), now);
     }
   } catch (e) { logger.warn('[AdminNotify] audit: ' + e.message); }

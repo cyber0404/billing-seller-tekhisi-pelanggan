@@ -219,6 +219,9 @@ class SecurityWatchdogService {
         amount: 0,
         customerName: `IP: ${ip} (Target: ${targetList})`
       });
+      this._notifyAppCritical(
+        `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`,
+        `Brute force portal ${type} dari IP ${ip}, target ${targetList}, ${record.count} kali gagal.`);
 
       const waMsg = 
         `🚨 *PERINGATAN KEAMANAN (BRUTE FORCE APLIKASI DIBLOKIR)*\n\n` +
@@ -937,6 +940,9 @@ class SecurityWatchdogService {
                   amount: 0,
                   customerName: `Router: ${r.name} | IP: ${attackerIp} | MAC: ${macAddress || '-'}`
                 });
+                this._notifyAppCritical(
+                  `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`,
+                  `Brute force ${data.type} ${data.service} di router ${r.name} dari IP ${attackerIp}, ${data.count} kali gagal.`);
 
                 // 2. KIRIM NOTIFIKASI SIAGA KE TELEGRAM ADMIN & WHATSAPP
                 const actionListText = autoBlockEnabled && actionResults.length > 0 
@@ -1090,6 +1096,19 @@ class SecurityWatchdogService {
     };
   }
 
+  /** Satu notifikasi aplikasi kritis per insiden (Admin+Teknisi, kasir tersaring). */
+  _notifyAppCritical(dedupeKey, body) {
+    try {
+      require('./adminNotifyService').notify({
+        dedupeKey, type: 'login_failed', severity: 'critical',
+        title: '🚨 Login gagal / brute force', body,
+        speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.'
+      });
+    } catch (err) {
+      logger.warn(`[SecurityWatchdog] Notifikasi aplikasi gagal: ${err.message}`);
+    }
+  }
+
   /**
    * Semua penerima WhatsApp peringatan keamanan: seluruh nomor admin
    * terdaftar (whatsapp_admin_numbers + legacy + admin/company phone)
@@ -1104,13 +1123,31 @@ class SecurityWatchdogService {
     } catch (err) {
       logger.warn(`[SecurityWatchdog] Gagal membaca nomor teknisi aktif: ${err.message}`);
     }
-    return collectSecurityAlertRecipients({
+    const groups = collectSecurityAlertRecipients({
       adminNumbers: getSetting('whatsapp_admin_numbers', []),
       legacyAdminNumbers: getSetting('admins', []),
       adminPhone: getSetting('admin_phone', ''),
       companyPhone: getSetting('company_phone', ''),
       technicians
     });
+    // Nomor kasir aktif tidak menerima brute force, kecuali nomor yang
+    // sama memang terdaftar eksplisit sebagai admin/teknisi aktif.
+    try {
+      const { normalizeSecurityPhone } = require('../utils/securityAlertRecipients');
+      const explicit = new Set([...groups.adminRecipients, ...groups.technicianRecipients]);
+      // company_phone bukan bukti admin eksplisit bila itu nomor kasir.
+      const company = normalizeSecurityPhone(getSetting('company_phone', ''));
+      const cashierPhones = new Set(
+        (db.prepare("SELECT phone FROM cashiers WHERE is_active = 1 AND phone IS NOT NULL AND TRIM(phone) <> ''").all() || [])
+          .map((c) => normalizeSecurityPhone(c.phone)).filter(Boolean));
+      groups.recipients = groups.recipients.filter((phone) =>
+        !(cashierPhones.has(phone) && phone === company &&
+          !groups.technicianRecipients.includes(phone) &&
+          !(getSetting('whatsapp_admin_numbers', []) || []).some((n) => normalizeSecurityPhone(n) === phone)));
+    } catch (err) {
+      logger.warn(`[SecurityWatchdog] Gagal menyaring nomor kasir: ${err.message}`);
+    }
+    return groups;
   }
 
   /**

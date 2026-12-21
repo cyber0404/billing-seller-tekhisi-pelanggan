@@ -49,6 +49,25 @@ try { techWaNotify.start(); } catch (_) {}
 const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
+const securityWatchdog = require('../services/securityWatchdogService');
+let apiLoginRateLimiter = (req, res, next) => next();
+try {
+  const rl = require('../middleware/rateLimiter');
+  if (typeof rl.loginRateLimiter === 'function') apiLoginRateLimiter = rl.loginRateLimiter;
+} catch (_) {}
+function apiLoginBlocked(req, res) {
+  if (!securityWatchdog.isIpBlocked(req.ip)) return false;
+  res.status(429).json({ success: false, message: 'Terlalu banyak percobaan login gagal. Akses sementara diblokir, coba lagi nanti.' });
+  return true;
+}
+function recordApiLogin(req, type, username, success) {
+  // Jangan menahan respons login menunggu WA; watchdog tetap mencatat,
+  // memblokir, dan broadcast di latar.
+  Promise.resolve(securityWatchdog.recordAppLoginAttempt({
+    type, username: String(username || '').slice(0, 64), ip: req.ip,
+    success, userAgent: req.headers['user-agent'] || ''
+  })).catch(() => {});
+}
 try { adminNotify.start(); } catch (_) {}
 
 
@@ -248,6 +267,29 @@ function requireAdminApiAuth(req, res, next) {
 }
 
 function requireAdminOnlyApiAuth(req,res,next){ if(req.admin&&(req.admin.role==='admin'||req.admin.role==='root'))return next(); return res.status(403).json({success:false,message:'Hanya Admin utama.'}); }
+
+// Notifikasi staf: Admin & Teknisi semua, Kasir hanya pembayaran
+// (penyaringan type di adminNotifyService.listNotifications).
+// Teknisi tidak terkunci absensi untuk notifikasi keamanan/gangguan.
+function requireStaffNotifyAuth(req, res, next) {
+  const payload = verifyApiToken(extractToken(req));
+  if (payload && payload.role === 'tech') {
+    try {
+      const techId = payload.techId || payload.id;
+      const tech = db.prepare('SELECT id, is_active FROM technicians WHERE id = ?').get(techId);
+      if (!tech || tech.is_active === 0) {
+        return res.status(401).json({ success: false, message: 'Akses ditolak: Akun teknisi tidak aktif.' });
+      }
+    } catch (_) {
+      return res.status(401).json({ success: false, message: 'Akses ditolak: Akun teknisi tidak valid.' });
+    }
+    req.admin = payload;
+    req.tech = payload;
+    req.user = payload;
+    return next();
+  }
+  return requireAdminApiAuth(req, res, next);
+}
 
 // 3. Middleware Autentikasi API Kolektor (Ketat)
 function requireCollectorApiAuth(req, res, next) {
@@ -615,7 +657,7 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
     res.status(500).json({ success: false, message: e.message });
   }
 });
-router.get('/app/admin/notifications', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/notifications', requireStaffNotifyAuth, (req, res) => {
   try {
     const afterId = Number(req.query.afterId) || 0;
     res.json({
@@ -625,7 +667,7 @@ router.get('/app/admin/notifications', requireAdminApiAuth, (req, res) => {
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
-router.get('/app/admin/notifications/history', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/notifications/history', requireStaffNotifyAuth, (req, res) => {
   try {
     res.json({
       success: true,
@@ -1421,7 +1463,7 @@ router.get('/app/cashier/attendance/today', requireAdminApiAuth, (req, res) => {
     const attendanceSvc = require('../services/attendanceService');
     const cashiersList = db.prepare('SELECT id, name, username FROM cashiers WHERE is_active = 1 ORDER BY name ASC').all() || [];
     
-    let cashierId = parseInt(req.query.cashier_id) || (cashiersList.length > 0 ? cashiersList[0].id : 1);
+    let cashierId = req.admin?.role === 'cashier' ? Number(req.admin.cashierId || req.admin.id) : (parseInt(req.query.cashier_id) || (cashiersList.length > 0 ? cashiersList[0].id : 1));
     let cashierName = 'Kasir Utama';
     
     const found = cashiersList.find(c => c.id === cashierId);
@@ -1455,7 +1497,7 @@ router.post('/app/cashier/attendance/checkin', requireAdminApiAuth, (req, res) =
   try {
     const attendanceSvc = require('../services/attendanceService');
     let { cashier_id, lat, lng, note, photo } = req.body || {};
-    let cashierId = parseInt(cashier_id) || (req.admin?.id || 1);
+    let cashierId = req.admin?.role === 'cashier' ? Number(req.admin.cashierId || req.admin.id) : (parseInt(cashier_id) || (req.admin?.id || 1));
     let cashierName = req.admin?.name || 'Kasir';
 
     const cRow = db.prepare('SELECT name FROM cashiers WHERE id = ?').get(cashierId);
@@ -1498,7 +1540,7 @@ router.post('/app/cashier/attendance/checkout', requireAdminApiAuth, (req, res) 
   try {
     const attendanceSvc = require('../services/attendanceService');
     let { cashier_id, lat, lng, note, photo } = req.body || {};
-    let cashierId = parseInt(cashier_id) || (req.admin?.id || 1);
+    let cashierId = req.admin?.role === 'cashier' ? Number(req.admin.cashierId || req.admin.id) : (parseInt(cashier_id) || (req.admin?.id || 1));
 
     const today = attendanceSvc.getTodayAttendance('cashier', cashierId);
     if (!today) {
@@ -4074,7 +4116,8 @@ router.get('/config', (req, res) => {
 });
 
 // ─── 2. AUTENTIKASI MULTI-ROLE (ADMIN, AGENT, KOLEKTOR, TEKNISI, PELANGGAN) ──
-router.post('/auth/login', (req, res) => {
+router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
+  if (apiLoginBlocked(req, res)) return;
   const { loginId, username, password } = req.body;
   const inputUser = String(loginId || username || '').trim();
   const inputPass = String(password || '').trim();
@@ -4193,7 +4236,7 @@ router.post('/auth/login', (req, res) => {
     }
 
     if (!passMatched) {
-      auditTrail.logLoginFailed({ portal: 'customer_api', username: inputUser, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+      recordApiLogin(req, 'customer_api', inputUser, false);
       return res.status(401).json({
         success: false,
         message: 'Password / PIN yang Anda masukkan salah.'
@@ -4226,7 +4269,7 @@ router.post('/auth/login', (req, res) => {
   }
 
   // Not matched anywhere
-  auditTrail.logLoginFailed({ portal: 'api', username: inputUser, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+  recordApiLogin(req, 'api', inputUser, false);
   return res.status(401).json({
     success: false,
     message: 'Username / No. WA atau Password salah. Periksa kembali akun Anda.'
@@ -4701,14 +4744,15 @@ function requireTechApiAuth(req, res, next) {
 }
 
 // Login teknisi via API
-router.post('/tech/login', express.json(), (req, res) => {
+router.post('/tech/login', apiLoginRateLimiter, express.json(), (req, res) => {
+  if (apiLoginBlocked(req, res)) return;
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username dan password harus diisi' });
     const techSvc = require('../services/techService');
     const tech = techSvc.authenticate ? techSvc.authenticate(username, password) : null;
     if (!tech) {
-      auditTrail.logLoginFailed({ portal: 'technician_api', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+      recordApiLogin(req, 'technician_api', username, false);
       return res.status(401).json({ success: false, message: 'Username atau password salah' });
     }
     const secret = getApiSecret();
@@ -4831,14 +4875,15 @@ function requireAgentApiAuth(req, res, next) {
 }
 
 // Login agen via API
-router.post('/agent/login', express.json(), (req, res) => {
+router.post('/agent/login', apiLoginRateLimiter, express.json(), (req, res) => {
+  if (apiLoginBlocked(req, res)) return;
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username dan password harus diisi' });
     const agentSvc = require('../services/agentService');
     const agent = agentSvc.authenticate ? agentSvc.authenticate(username, password) : null;
     if (!agent) {
-      auditTrail.logLoginFailed({ portal: 'agent_api', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah', throttleMs: 60000 });
+      recordApiLogin(req, 'agent_api', username, false);
       return res.status(401).json({ success: false, message: 'Username atau password salah' });
     }
     const secret = getApiSecret();

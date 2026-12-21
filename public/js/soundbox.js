@@ -171,6 +171,11 @@
   /**
    * Tampilkan Toast Notifikasi Pembayaran / Keamanan Mengambang di Pojok Layar
    */
+  function escapeHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
   function showSoundboxToast(ev) {
     const dedupeKey = [ev.type || '', ev.title || '', ev.customer_name || '', ev.amount || ''].join('|');
     const nowTs = Date.now();
@@ -234,12 +239,12 @@
       </div>
       <div style="flex: 1; min-width: 0;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-          <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: ${accentColor};">${ev.title || (isSecurity ? 'PERINGATAN KEAMANAN' : 'DANA MASUK')}</span>
+          <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: ${accentColor};">${escapeHtml(ev.title || (isSecurity ? 'PERINGATAN KEAMANAN' : 'DANA MASUK'))}</span>
           <span style="font-size: 10px; color: #94a3b8;">Baru saja</span>
         </div>
         ${isSecurity ? `
           <div style="font-size: 13px; font-weight: 700; color: #fca5a5; margin-top: 2px;">
-            ${ev.customer_name || 'Serangan Login Terdeteksi'}
+            ${escapeHtml(ev.customer_name || 'Serangan Login Terdeteksi')}
           </div>
           <div style="font-size: 11px; color: #cbd5e1; white-space: normal; line-height: 1.3; margin-top: 2px;">
             Akses IP penyerang diblokir sementara otomatis.
@@ -249,7 +254,7 @@
             Rp ${formattedAmt}
           </div>
           <div style="font-size: 12px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;">
-            ${ev.customer_name ? (ev.type === 'voucher' ? 'Paket: ' : 'Nama: ') + ev.customer_name : (ev.speech_text || '')}
+            ${escapeHtml(ev.customer_name ? (ev.type === 'voucher' ? 'Paket: ' : 'Nama: ') + ev.customer_name : (ev.speech_text || ''))}
           </div>
         `}
       </div>

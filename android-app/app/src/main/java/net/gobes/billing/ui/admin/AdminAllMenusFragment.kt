@@ -14,7 +14,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import net.gobes.billing.CustomerApplication
 import net.gobes.billing.R
+import net.gobes.billing.data.pref.SessionManager
 import net.gobes.billing.ui.tech.TechMikrotikFragment
 import net.gobes.billing.ui.tech.TechOdpFragment
 import net.gobes.billing.ui.tech.TechOltFragment
@@ -22,14 +24,14 @@ import net.gobes.billing.ui.tech.TechTr069Fragment
 
 class AdminAllMenusFragment : Fragment() {
 
-    data class MenuItem(val title: String, val category: String, val colorHex: String, val fragmentProvider: () -> Fragment)
+    data class MenuItem(val title: String, val category: String, val colorHex: String, val cashierAllowed: Boolean = false, val fragmentProvider: () -> Fragment)
 
     private val allMenus = listOf(
         // Operasional
-        MenuItem("👥 Pelanggan", "OPERASIONAL", "#2563EB") { AdminCustomersFragment() },
-        MenuItem("🧾 Billing & Kasir", "OPERASIONAL", "#3B82F6") { AdminBillingFragment() },
-        MenuItem("📊 Riwayat Bayar", "OPERASIONAL", "#1D4ED8") { AdminPaidHistoryFragment() },
-        MenuItem("📦 Paket Layanan", "OPERASIONAL", "#0284C7") { AdminPackagesFragment() },
+        MenuItem("👥 Pelanggan", "OPERASIONAL", "#2563EB", cashierAllowed = true) { AdminCustomersFragment() },
+        MenuItem("🧾 Billing & Kasir", "OPERASIONAL", "#3B82F6", cashierAllowed = true) { AdminBillingFragment() },
+        MenuItem("📊 Riwayat Bayar", "OPERASIONAL", "#1D4ED8", cashierAllowed = true) { AdminPaidHistoryFragment() },
+        MenuItem("📦 Paket Layanan", "OPERASIONAL", "#0284C7", cashierAllowed = true) { AdminPackagesFragment() },
         MenuItem("🎫 Tiket Gangguan", "OPERASIONAL", "#0369A1") { AdminTicketsFragment() },
         MenuItem("📍 Area Wilayah", "OPERASIONAL", "#1E40AF") { AdminAreasFragment() },
 
@@ -40,19 +42,19 @@ class AdminAllMenusFragment : Fragment() {
         MenuItem("🗃️ ODP Lapangan", "JARINGAN", "#155E75") { TechOdpFragment() },
         MenuItem("📡 Remote TR-069", "JARINGAN", "#0284C7") { TechTr069Fragment() },
         MenuItem("🗺️ Peta / Mapping ONU", "JARINGAN", "#0D9488") { net.gobes.billing.ui.map.NetworkMapFragment() },
-        MenuItem("🎟️ Voucher Hotspot", "JARINGAN", "#059669") { AdminVouchersFragment() },
+        MenuItem("🎟️ Voucher Hotspot", "JARINGAN", "#059669", cashierAllowed = true) { AdminVouchersFragment() },
 
         // Keuangan
-        MenuItem("📈 Laporan Keuangan", "KEUANGAN", "#16A34A") { AdminReportsFragment() },
-        MenuItem("💸 Pengeluaran Kas", "KEUANGAN", "#DC2626") { AdminExpensesFragment() },
-        MenuItem("💵 Pemasukan Kas", "KEUANGAN", "#15803D") { AdminCashInFragment() },
-        MenuItem("✅ Approval Kolektor", "KEUANGAN", "#D97706") { AdminCollectorPaymentsFragment() },
+        MenuItem("📈 Laporan Keuangan", "KEUANGAN", "#16A34A", cashierAllowed = true) { AdminReportsFragment() },
+        MenuItem("💸 Pengeluaran Kas", "KEUANGAN", "#DC2626", cashierAllowed = true) { AdminExpensesFragment() },
+        MenuItem("💵 Pemasukan Kas", "KEUANGAN", "#15803D", cashierAllowed = true) { AdminCashInFragment() },
+        MenuItem("✅ Approval Kolektor", "KEUANGAN", "#D97706", cashierAllowed = true) { AdminCollectorPaymentsFragment() },
 
         // Tim & Mitra
         MenuItem("🛠️ Daftar Teknisi", "TIM & MITRA", "#7C3AED") { AdminTechniciansFragment() },
         MenuItem("🏪 Mitra Agen & Topup", "TIM & MITRA", "#9333EA") { AdminAgentsFragment() },
         MenuItem("💰 Daftar Kasir", "TIM & MITRA", "#6366F1") { AdminCashiersFragment() },
-        MenuItem("📍 Absensi Kasir", "TIM & MITRA", "#0EA5E9") { CashierAttendanceFragment() },
+        MenuItem("📍 Absensi Kasir", "TIM & MITRA", "#0EA5E9", cashierAllowed = true) { CashierAttendanceFragment() },
         MenuItem("🛵 Kolektor Lapangan", "TIM & MITRA", "#6D28D9") { AdminCollectorsFragment() },
         MenuItem("📦 Gudang & Stok", "TIM & MITRA", "#475569") { AdminInventoryFragment() },
 
@@ -61,9 +63,9 @@ class AdminAllMenusFragment : Fragment() {
         MenuItem("⚡ Auto-Payment Gateway", "SERVER & SISTEM", "#F59E0B") { AdminWebhookGatewayFragment() },
         MenuItem("🎙️ Voice AI & Soundbox", "SERVER & SISTEM", "#8B5CF6") { AdminVoiceAssistantFragment() },
         MenuItem("💬 WhatsApp Bot", "SERVER & SISTEM", "#15803D") { AdminWhatsAppFragment() },
-        MenuItem("📱 Digiflazz PPOB", "SERVER & SISTEM", "#B45309") { AdminDigiflazzFragment() },
         MenuItem("⚙️ Pengaturan ISP", "SERVER & SISTEM", "#475569") { AdminSettingsFragment() },
         MenuItem("💾 Backup DB", "SERVER & SISTEM", "#2563EB") { AdminBackupFragment() },
+        MenuItem("⬆️ Cek Update Aplikasi", "SERVER & SISTEM", "#0EA5E9", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
         MenuItem("📋 Audit Log", "SERVER & SISTEM", "#374151") { AdminAuditLogFragment() }
     )
 
@@ -92,7 +94,9 @@ class AdminAllMenusFragment : Fragment() {
             setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4)
         })
         contentContainer.addView(TextView(ctx).apply {
-            text = "Akses langsung ke seluruh 24 modul administrator tanpa harus kembali ke beranda."
+            text = if (CustomerApplication.sessionManager.isCashier())
+                "Menu kasir: pelanggan, billing, pembayaran, voucher, keuangan, absensi dan update."
+            else "Akses langsung ke seluruh modul administrator tanpa harus kembali ke beranda."
             setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 0, 0, 16)
         })
 
@@ -125,11 +129,13 @@ class AdminAllMenusFragment : Fragment() {
     private fun renderMenuGrid(ctx: android.content.Context, q: String) {
         gridContainer.removeAllViews()
 
+        val roleMenus = if (CustomerApplication.sessionManager.isCashier())
+            allMenus.filter { it.cashierAllowed } else allMenus
         val filtered = if (q.isEmpty()) {
-            allMenus
+            roleMenus
         } else {
             val lower = q.lowercase()
-            allMenus.filter { it.title.lowercase().contains(lower) || it.category.lowercase().contains(lower) }
+            roleMenus.filter { it.title.lowercase().contains(lower) || it.category.lowercase().contains(lower) }
         }
 
         val categories = listOf("OPERASIONAL", "JARINGAN", "KEUANGAN", "TIM & MITRA", "SERVER & SISTEM")

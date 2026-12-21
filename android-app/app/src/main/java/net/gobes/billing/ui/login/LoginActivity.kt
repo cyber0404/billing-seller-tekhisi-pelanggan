@@ -114,6 +114,10 @@ class LoginActivity : AppCompatActivity() {
                             session.getServerBaseUrl(), loginId, pass
                         )
                         if (cookie.isNotBlank()) session.saveWebSessionCookie(cookie)
+                    } else {
+                        // Kasir/Teknisi/role lain tidak memakai sesi web admin:
+                        // soundbox web berisi brute force yang bukan untuk kasir.
+                        session.saveWebSessionCookie("")
                     }
                     session.saveConfig(session.getServerBaseUrl(), role)
 

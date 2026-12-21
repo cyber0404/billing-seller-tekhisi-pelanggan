@@ -84,7 +84,7 @@ function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', spee
     `).run(type, title, speechText, numAmount, customerName);
 
     // Bersihkan entri lama jika > 200 agar database tetap ramping
-    db.prepare('DELETE FROM soundbox_events WHERE id < (SELECT COALESCE(MAX(id), 0) - 200 FROM soundbox_events)').run();
+    db.prepare('DELETE FROM soundbox_events WHERE id < (SELECT COALESCE(MAX(id), 0) - 1000 FROM soundbox_events)').run();
 
     logger.info(`[Soundbox] Event #${res.lastInsertRowid} (${type}): ${speechText}`);
     return res.lastInsertRowid;
@@ -97,13 +97,15 @@ function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', spee
 /**
  * Mengambil event terbaru untuk polling browser
  */
-function getLatestEvents(afterId = 0, limit = 10) {
+function getLatestEvents(afterId = 0, limit = 10, role = '') {
   try {
     const after = Number(afterId || 0);
+    const cashierOnly = String(role || '').toLowerCase() === 'cashier';
+    const filter = cashierOnly ? "AND type != 'security_alert'" : '';
     if (after > 0) {
-      return db.prepare('SELECT * FROM soundbox_events WHERE id > ? ORDER BY id ASC LIMIT ?').all(after, limit);
+      return db.prepare(`SELECT * FROM soundbox_events WHERE id > ? ${filter} ORDER BY id ASC LIMIT ?`).all(after, limit);
     } else {
-      return db.prepare('SELECT * FROM soundbox_events ORDER BY id DESC LIMIT ?').all(limit).reverse();
+      return db.prepare(`SELECT * FROM soundbox_events WHERE 1=1 ${filter} ORDER BY id DESC LIMIT ?`).all(limit).reverse();
     }
   } catch (err) {
     logger.error('[Soundbox] Fetch error: ' + err.message);

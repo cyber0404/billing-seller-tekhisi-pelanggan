@@ -20,7 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -419,9 +421,8 @@ class AdminTicketsFragment : Fragment() {
                             val req = Request.Builder()
                                 .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat")
                                 .addHeader("Authorization", "Bearer ${getToken()}")
-                                .post(okhttp3.RequestBody.create(
-                                    okhttp3.MediaType.parse("application/json"),
-                                    payload.toString()))
+                                .post(payload.toString().toRequestBody(
+                                    "application/json".toMediaType()))
                                 .build()
                             httpClient().newCall(req).execute().close()
                         } catch (_: Exception) {}

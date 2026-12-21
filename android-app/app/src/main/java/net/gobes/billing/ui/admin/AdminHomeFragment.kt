@@ -4,16 +4,22 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.Color
+import android.graphics.Typeface
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import net.gobes.billing.CustomerApplication
+import net.gobes.billing.ui.tech.TechMonitorFragment
 import net.gobes.billing.databinding.FragmentAdminHomeBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
@@ -54,6 +60,7 @@ class AdminHomeFragment : Fragment() {
 
         binding.swipeRefresh.setOnRefreshListener {
             fetchDashboardData()
+            if (!CustomerApplication.sessionManager.isCashier()) fetchFullDashboard()
         }
 
         // Kategori 1: Operasional & Pelanggan
@@ -89,7 +96,7 @@ class AdminHomeFragment : Fragment() {
         // Kategori 5: Server & Integrasi
         binding.btnMenuMonitoring.setOnClickListener { openFragment(AdminMonitoringFragment()) }
         binding.btnMenuWhatsapp.setOnClickListener { openFragment(AdminWhatsAppFragment()) }
-        binding.btnMenuDigiflazz.setOnClickListener { openFragment(AdminDigiflazzFragment()) }
+        binding.btnMenuDigiflazz.visibility = android.view.View.GONE
         binding.btnMenuSettings.setOnClickListener { openFragment(AdminSettingsFragment()) }
         binding.btnMenuBackup.setOnClickListener { openFragment(AdminBackupFragment()) }
         binding.btnMenuAudit.setOnClickListener { openFragment(AdminAuditLogFragment()) }
@@ -111,7 +118,23 @@ class AdminHomeFragment : Fragment() {
                 .show()
         }
 
+        if (CustomerApplication.sessionManager.isCashier()) {
+            // Dashboard Kasir: pembayaran/billing/keuangan saja, tanpa
+            // gangguan, jaringan, monitoring, tim, server dan audit.
+            listOf(
+                binding.btnMenuTickets, binding.btnMenuAreas,
+                binding.btnActionMikrotik, binding.btnMenuRouters,
+                binding.btnMenuOlt, binding.btnMenuOdp, binding.btnActionTr069,
+                binding.btnMenuMap, binding.btnMenuTech, binding.btnMenuAgent,
+                binding.btnMenuCashier, binding.btnMenuCollector,
+                binding.btnMenuInventory, binding.btnMenuMonitoring,
+                binding.btnMenuWhatsapp, binding.btnMenuSettings,
+                binding.btnMenuBackup, binding.btnMenuAudit
+            ).forEach { it.visibility = View.GONE }
+        }
+
         fetchDashboardData()
+        if (!CustomerApplication.sessionManager.isCashier()) fetchFullDashboard()
     }
 
     private fun fetchDashboardData() {
@@ -167,6 +190,148 @@ class AdminHomeFragment : Fragment() {
                         }
                     }
                 } catch (_: Exception) {}
+            }
+        }
+    }
+
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun aText(s: String, size: Float = 13f, color: String = "#F8FAFC", bold: Boolean = false): TextView =
+        TextView(requireContext()).apply {
+            text = s; textSize = size; setTextColor(Color.parseColor(color))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+    private fun aCard(): LinearLayout = LinearLayout(requireContext()).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.parseColor("#1E293B"))
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+    }
+    private fun fmtBps(v: Double?): String {
+        if (v == null || v.isNaN()) return "—"
+        return when {
+            v >= 1e9 -> String.format(Locale.US, "%.2f Gbps", v / 1e9)
+            v >= 1e6 -> String.format(Locale.US, "%.1f Mbps", v / 1e6)
+            v >= 1e3 -> String.format(Locale.US, "%.0f Kbps", v / 1e3)
+            else -> String.format(Locale.US, "%.0f bps", v)
+        }
+    }
+    private fun bpsOf(obj: JSONObject?, key: String): Double? {
+        if (obj == null || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isNaN()) null else v
+    }
+
+    /** Dashboard Admin lengkap v144: keuangan, jaringan, tiket, absen, stok, backup, WA. */
+    private fun fetchFullDashboard() {
+        lifecycleScope.launch {
+            val responseStr = withContext(Dispatchers.IO) {
+                try {
+                    val req = Request.Builder()
+                        .url("${getBaseUrl()}/api/customer/app/admin/dashboard/full")
+                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .build()
+                    val resp = httpClient().newCall(req).execute()
+                    if (resp.isSuccessful) resp.body?.string() else null
+                } catch (_: Exception) { null }
+            }
+            if (!isAdded || _binding == null) return@launch
+            val container = binding.layoutAdminFull
+            container.removeAllViews()
+            if (responseStr == null) {
+                container.addView(aCard().apply {
+                    addView(aText("⚠️ Dashboard lengkap belum bisa dimuat (server perlu v144).", 13f, "#FBBF24"))
+                })
+                return@launch
+            }
+            try {
+                val d = JSONObject(responseStr).optJSONObject("data") ?: return@launch
+                val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+                val fin = d.optJSONObject("finance") ?: JSONObject()
+                val counts = d.optJSONObject("counts") ?: JSONObject()
+                val tickets = d.optJSONObject("tickets") ?: JSONObject()
+
+                val money = aCard()
+                money.addView(aText("💰 Omzet hari ini: ${fmt.format(fin.optDouble("todayRevenue"))} (${fin.optInt("todayPaidCount")} pembayaran)", 15f, "#4ADE80", true))
+                money.addView(aText("Omzet bulan ini: ${fmt.format(fin.optDouble("thisMonth"))}", 13f, "#E2E8F0"))
+                money.addView(aText("🔴 Belum bayar: ${fmt.format(fin.optDouble("unpaidAmount"))} • ${fin.optInt("unpaidCount")} tagihan • ${fin.optInt("unpaidCustomers")} pelanggan", 13f, "#FCA5A5", true))
+                container.addView(money)
+
+                val net = aCard()
+                net.addView(aText("📡 Jaringan: 🟢 ${counts.optInt("online")} online • 🔴 ${counts.optInt("offline")} offline • ⛔ ${counts.optInt("isolated")} terisolir • 🎟️ ${counts.optInt("voucherActive")} voucher", 14f, "#FFFFFF", true))
+                val total = d.optJSONObject("trafficTotal")
+                val wan = total?.optJSONObject("wan")
+                net.addView(aText("🌐 Traffic total ↓ ${fmtBps(bpsOf(wan, "rxBps"))} ↑ ${fmtBps(bpsOf(wan, "txBps"))}", 13f, "#E2E8F0"))
+                val routers = d.optJSONArray("routers") ?: JSONArray()
+                for (i in 0 until routers.length()) {
+                    val r = routers.optJSONObject(i) ?: continue
+                    val up = r.optBoolean("connected", false)
+                    val rw = r.optJSONObject("traffic")?.optJSONObject("wan")
+                    net.addView(aText(
+                        "${if (up) "🟢" else "🚨"} ${r.optString("name")} (${r.optString("role")})" +
+                            if (up) " ↓ ${fmtBps(bpsOf(rw, "rxBps"))} ↑ ${fmtBps(bpsOf(rw, "txBps"))} • PPPoE ${r.optInt("pppoeActive")} • Voucher ${r.optInt("hotspotActive")}"
+                            else " MATI/tidak terjangkau",
+                        12f, if (up) "#CBD5E1" else "#F87171"
+                    ))
+                }
+                val olt = d.optJSONObject("olt")
+                if (olt?.optBoolean("available", false) == true) {
+                    net.addView(aText("📶 OLT ONU ${olt.optInt("online")}/${olt.optInt("total")} online • sinyal lemah ${olt.optInt("weak")}", 12f, "#CBD5E1"))
+                } else {
+                    net.addView(aText("📶 ${olt?.optString("reason", "OLT belum terbaca.")}", 12f, "#94A3B8"))
+                }
+                net.setOnClickListener { openFragment(TechMonitorFragment()) }
+                container.addView(net)
+
+                val ops = aCard()
+                ops.addView(aText("🎫 Tiket: baru ${tickets.optInt("open")} • proses ${tickets.optInt("inProgress")} • selesai hari ini ${tickets.optInt("doneToday")} • darurat ${tickets.optInt("emergency")}", 13f, "#FFFFFF", true))
+                val att = d.optJSONObject("techAttendanceSummary") ?: JSONObject()
+                ops.addView(aText("📍 Absen teknisi: masuk ${att.optInt("checkedIn")} • pulang ${att.optInt("checkedOut")} • belum absen ${att.optInt("notYet")} / ${att.optInt("total")}", 13f, "#E2E8F0"))
+                val attList = d.optJSONArray("techAttendance") ?: JSONArray()
+                for (i in 0 until attList.length()) {
+                    val t = attList.optJSONObject(i) ?: continue
+                    val icon = when (t.optString("status")) {
+                        "checked_in" -> "🟢"; "checked_out" -> "🏁"; else -> "⚪"
+                    }
+                    ops.addView(aText("  $icon ${t.optString("name")} (${t.optString("area", "-")})", 12f, "#CBD5E1"))
+                }
+                container.addView(ops)
+
+                val sys = aCard()
+                val low = d.optJSONArray("lowStock") ?: JSONArray()
+                if (low.length() == 0) {
+                    sys.addView(aText("📦 Stok aman (tidak ada yang menipis)", 13f, "#4ADE80", true))
+                } else {
+                    sys.addView(aText("📦 Stok menipis (${low.length()})", 13f, "#FBBF24", true))
+                    for (i in 0 until minOf(low.length(), 10)) {
+                        val item = low.optJSONObject(i) ?: continue
+                        sys.addView(aText("  • ${item.optString("name")}: sisa ${item.optInt("stock")} ${item.optString("unit", "pcs")} (min ${item.optInt("min_stock")})", 12f, "#FCA5A5"))
+                    }
+                }
+                val backup = d.optJSONObject("backup")
+                if (backup?.optBoolean("available", false) == true) {
+                    val age = backup.optDouble("ageHours", 0.0)
+                    sys.addView(aText(
+                        "💾 Backup terakhir: ${backup.optString("fileName")} (${age} jam lalu)",
+                        13f, if (age > 36) "#F87171" else "#E2E8F0", age > 36
+                    ))
+                } else {
+                    sys.addView(aText("💾 ${backup?.optString("reason", "Backup belum ditemukan.")}", 13f, "#F87171", true))
+                }
+                val wa = d.optJSONObject("whatsapp")
+                val waConnected = wa?.optBoolean("connected", false) == true
+                sys.addView(aText(
+                    if (waConnected) "💬 WhatsApp terhubung${wa?.optString("phoneNumber", "")?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}"
+                    else "🚨 WhatsApp ${if (wa?.optBoolean("enabled", false) == true) "PUTUS (${wa.optString("connection", "-")})" else "nonaktif"}",
+                    13f, if (waConnected) "#4ADE80" else "#F87171", true
+                ))
+                container.addView(sys)
+            } catch (e: Exception) {
+                container.addView(aCard().apply {
+                    addView(aText("⚠️ Dashboard lengkap gagal dibaca: ${e.message}", 13f, "#FCA5A5"))
+                })
             }
         }
     }

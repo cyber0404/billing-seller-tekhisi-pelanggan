@@ -7530,7 +7530,7 @@ router.get('/api/soundbox/poll', requireAdminSession, (req, res) => {
   try {
     const soundboxSvc = require('../services/soundboxService');
     const afterId = Number(req.query.afterId || 0);
-    const events = soundboxSvc.getLatestEvents(afterId, 15);
+    const events = soundboxSvc.getLatestEvents(afterId, 15, req.session?.isCashier ? 'cashier' : 'admin');
     res.json({ success: true, events });
   } catch (err) {
     logger.error('[Soundbox Route] Poll error: ' + err.message);

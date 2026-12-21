@@ -7,6 +7,7 @@ const billingSvc = require('../services/billingService');
 const customerSvc = require('../services/customerService');
 const adminSvc = require('../services/adminService');
 const auditTrail = require('../services/auditTrailService');
+const securityWatchdog = require('../services/securityWatchdogService');
 const receivablePeriod = require('../utils/receivablePeriod');
 const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
@@ -51,7 +52,8 @@ router.get('/login', (req, res) => {
   res.render('collector/login', { title: 'Login Kolektor', company: company(), error: null });
 });
 
-router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), async (req, res) => {
+  if (securityWatchdog.isIpBlocked(req.ip)) return res.render('collector/login', { title: 'Login Kolektor', company: company(), error: 'Terlalu banyak percobaan login gagal. Coba lagi nanti.' });
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
   const collector = adminSvc.authenticateCollector(username, password);
@@ -63,7 +65,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
     req.session.collectorArea = collector.area || '';
     return res.redirect('/collector');
   }
-  auditTrail.logLoginFailed({ portal: 'collector', username, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'kredensial_salah' });
+  Promise.resolve(securityWatchdog.recordAppLoginAttempt({ type: 'collector', username: String(username).slice(0, 64), ip: req.ip, success: false, userAgent: req.headers['user-agent'] || '' })).catch(() => {});
   return res.render('collector/login', { title: 'Login Kolektor', company: company(), error: 'Username atau password salah!' });
 });
 

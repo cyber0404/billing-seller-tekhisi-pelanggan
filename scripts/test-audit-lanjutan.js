@@ -118,9 +118,9 @@ const { DatabaseSync } = require('node:sqlite');
   ok('helper logLoginFailed', audit.includes('function logLoginFailed'));
   ok('password/OTP tidak dicatat helper', !/logLoginFailed\(\{[^}]*password/.test(read('routes/customerAPI.js') + read('routes/customerPortal.js')));
   ok('watchdog audit per percobaan', read('services/securityWatchdogService.js').includes('auditTrail.logLoginFailed'));
-  ok('kolektor audit', read('routes/collectorPortal.js').includes("portal: 'collector'"));
+  ok('kolektor watchdog', read('routes/collectorPortal.js').includes("type: 'collector'"));
   ok('pelanggan OTP audit', read('routes/customerPortal.js').includes("reason: 'otp_salah'") || read('routes/customerPortal.js').includes('otp_terlalu_banyak_percobaan'));
-  ok('API audit', read('routes/customerAPI.js').includes("portal: 'technician_api'") && read('routes/customerAPI.js').includes("portal: 'agent_api'"));
+  ok('API watchdog', read('routes/customerAPI.js').includes("'technician_api'") && read('routes/customerAPI.js').includes("'agent_api'"));
   ok('notifikasi kritis hanya brute', read('services/adminNotifyService.js').includes("action LIKE '%BRUTE%'") && !read('services/adminNotifyService.js').includes("LOGIN_FAIL%' OR"));
   ok('label Login Gagal', read('views/admin/audit_logs.ejs').includes('Login Gagal'));
 }
