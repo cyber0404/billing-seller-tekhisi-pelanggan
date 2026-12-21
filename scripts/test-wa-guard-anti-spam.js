@@ -9,11 +9,16 @@ function read(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
 const guard = require('../utils/waGuard');
 
 (async () => {
+  // Kategori alert dipakai untuk tes dedupe/retry agar hasil sama di
+  // jam berapa pun: notification/broadcast/briefing memang ditahan
+  // jam tenang 21.00-06.00 WIB (diuji terpisah di bawah), sedangkan
+  // alert lolos jam tenang tetapi tetap kena dedupe 10 menit.
   // Dedupe: pesan identik kedua ditahan, fn hanya jalan sekali.
   let calls = 0;
   const fn = async () => { calls++; return true; };
-  const a = await guard.run({ to: '081200000001', text: 'halo sama', category: 'notification' }, fn);
-  const b = await guard.run({ to: '6281200000001', text: 'halo sama', category: 'notification' }, fn);
+  const a = await guard.run({ to: '081200000001', text: 'halo sama', category: 'alert' }, fn);
+  guard._state.lastSentAt = 0;
+  const b = await guard.run({ to: '6281200000001', text: 'halo sama', category: 'alert' }, fn);
   ok(a === true && b === false && calls === 1, 'dedupe pesan identik 10 menit');
 
   // Balasan bot: dedupe pendek 30 detik (peringatan berulang tidak
@@ -27,16 +32,16 @@ const guard = require('../utils/waGuard');
   // Kegagalan kirim tidak meracuni dedupe: retry boleh jalan.
   guard._state.lastSentAt = 0;
   let failCalls = 0;
-  const f1 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'notification' },
+  const f1 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'alert' },
     async () => { failCalls++; return false; });
   guard._state.lastSentAt = 0;
-  const f2 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'notification' },
+  const f2 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'alert' },
     async () => { failCalls++; return true; });
   ok(f1 === false && f2 === true && failCalls === 2, 'gagal kirim tidak ditahan dedupe saat retry');
 
   // onHeld memberi alasan agar pemanggil berhenti retry (WA_GUARD_HELD).
   let heldReason = null;
-  const h = await guard.run({ to: '081200000001', text: 'halo sama', category: 'notification',
+  const h = await guard.run({ to: '081200000001', text: 'halo sama', category: 'alert',
     onHeld: (r) => { heldReason = r; } }, fn);
   ok(h === false && /dedupe/.test(heldReason || ''), 'onHeld melaporkan alasan ditahan');
   ok(guard.isHeldError(guard.heldError('x')), 'heldError dikenali isHeldError');
@@ -47,10 +52,24 @@ const guard = require('../utils/waGuard');
   ok(guard.gapMsFor('reply') === 1500, 'jeda balasan 1,5 detik');
   ok(typeof guard.status().pending === 'number', 'status antrean tampil');
 
-  // Jam tenang: 21-06 WIB menahan broadcast, alert lolos.
+  // Jam tenang: 21-06 WIB menahan broadcast/briefing/notifikasi,
+  // alert/reply/pembayaran lolos. Diuji dengan jam suntikan agar
+  // lulus di jam berapa pun tes dijalankan (dulu tes dedupe memakai
+  // notification dan gagal tiap malam jam tenang).
+  ok(guard.isQuietHours(new Date('2026-12-21T14:00:00Z')) === true, '21.00 WIB masuk jam tenang');
+  ok(guard.isQuietHours(new Date('2026-12-21T15:00:00Z')) === true, '22.00 WIB jam tenang');
+  ok(guard.isQuietHours(new Date('2026-12-21T22:59:00Z')) === true, '05.59 WIB masih jam tenang');
+  ok(guard.isQuietHours(new Date('2026-12-21T23:00:00Z')) === false, '06.00 WIB jam tenang selesai');
+  ok(guard.isQuietHours(new Date('2026-12-21T05:00:00Z')) === false, '12.00 WIB bukan jam tenang');
   ok(guard.holdReason('reply') === null, 'reply tidak ditahan');
   ok(guard.holdReason('payment') === null, 'bukti pembayaran tidak ditahan');
   ok(guard.holdReason('alert') === null || /pause|pemutus/.test(guard.holdReason('alert')), 'alert lolos jam tenang');
+  for (const cat of ['broadcast', 'briefing', 'notification']) {
+    const reason = guard.holdReason(cat);
+    ok(guard.isPaused() ? reason === guard.isPaused()
+      : guard.isQuietHours() ? /jam tenang/.test(reason || '') : reason === null,
+      cat + (guard.isQuietHours() && !guard.isPaused() ? ' ditahan jam tenang' : ' sesuai jam/pause saat ini'));
+  }
 
   // Semua jalur kirim lewat penjaga.
   const bot = read('services/whatsappBot.mjs');
