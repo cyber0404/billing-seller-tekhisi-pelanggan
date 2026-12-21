@@ -113,7 +113,7 @@
                 android:layout_height="wrap_content"
                 android:text="⚡ Pengaturan Raw MikroTik (Mode Socket):"
                 android:textColor="#94A3B8"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="4dp" />
 
@@ -396,8 +396,8 @@
                     android:nextFocusLeft="@id/etPort"
                     android:nextFocusRight="@id/btnThemeMatrix"
                     android:text="CYBERPUNK"
-                    android:textColor="#00F2FE"
-                    android:textSize="10sp"
+                    android:textColor="@color/btn_text_theme"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <Button
@@ -410,8 +410,8 @@
                     android:nextFocusDown="@id/btnThemeAmoled"
                     android:nextFocusLeft="@id/btnThemeCyberpunk"
                     android:text="MATRIX"
-                    android:textColor="#00FF66"
-                    android:textSize="10sp"
+                    android:textColor="@color/btn_text_theme"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -435,8 +435,8 @@
                     android:nextFocusRight="@id/btnThemeAmoled"
                     android:nextFocusUp="@id/btnThemeCyberpunk"
                     android:text="SAPPHIRE"
-                    android:textColor="#00A2FF"
-                    android:textSize="9sp"
+                    android:textColor="@color/btn_text_theme"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <Button
@@ -452,8 +452,8 @@
                     android:nextFocusRight="@id/btnThemeAmber"
                     android:nextFocusUp="@id/btnThemeMatrix"
                     android:text="AMOLED"
-                    android:textColor="#FFFFFF"
-                    android:textSize="9sp"
+                    android:textColor="@color/btn_text_theme"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <Button
@@ -467,8 +467,8 @@
                     android:nextFocusLeft="@id/btnThemeAmoled"
                     android:nextFocusUp="@id/btnThemeMatrix"
                     android:text="AMBER"
-                    android:textColor="#FFAA00"
-                    android:textSize="9sp"
+                    android:textColor="@color/btn_text_theme"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -501,9 +501,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="GobesNet NOC TV v1.0.5 • Created by Cyber 004"
-                android:textColor="#64748B"
-                android:textSize="10sp" />
+                android:text="GobesNet NOC TV v1.0.6 • Created by Cyber 004"
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
 
             <!-- BIG PROMINENT SAVE BUTTON (DIRECT FOCUS TARGET) -->
             <Button
@@ -541,7 +541,7 @@
                     android:nextFocusLeft="@id/cbAutoBoot"
                     android:nextFocusRight="@id/btnClose"
                     android:nextFocusUp="@id/btnSave"
-                    android:text="⚡ TEST KONEKSI"
+                    android:text="⚡ TES KONEKSI"
                     android:textColor="@color/btn_text_test"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -556,8 +556,9 @@
                     android:nextFocusUp="@id/btnSave"
                     android:paddingHorizontal="14dp"
                     android:text="TUTUP"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                    android:textColor="@color/btn_text_close"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
         </LinearLayout>

@@ -86,7 +86,7 @@ Buka browser di STB / Android TV dan akses URL download:
 
 ## ⬆ Update Online (v1.0.4+)
 
-v1.0.5 menurunkan `minSdk` ke 23 agar mendukung Android 6 (mis. STB B860H API 23).
+v1.0.5 menurunkan `minSdk` ke 23 agar mendukung Android 6 (mis. STB B860H API 23). v1.0.6: preset mencoba server lokal LAN 192.168.4.53:3001 dulu lalu https://www.gobes.my.id, root CA publik modern dibundel untuk koneksi HTTPS di TV lama, tombol Pengaturan kontras tinggi.
 
 Pola sama seperti APK Billing, file versi terpisah agar tidak bentrok:
 

@@ -27,6 +27,8 @@ import kotlinx.coroutines.withContext
 import net.gobes.nocdisplay.databinding.ActivityMainBinding
 import net.gobes.nocdisplay.mikrotik.MikrotikRepository
 import net.gobes.nocdisplay.model.NocSnapshot
+import net.gobes.nocdisplay.net.NocServerLogic
+import net.gobes.nocdisplay.net.NocTls
 import net.gobes.nocdisplay.settings.AppSettings
 import net.gobes.nocdisplay.ui.SettingsDialog
 import net.gobes.nocdisplay.update.NocUpdateHelper
@@ -50,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private var hasWebError = false
     private var settingsDialog: SettingsDialog? = null
     private var webThemeIndex = 0
+    private var activeServerUrl: String = AppSettings.DEFAULT_SERVER_URL
+    private var candidateIndex = 0
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss 'WIB'", Locale("id", "ID"))
     private val dateFormat = SimpleDateFormat("EEEE, dd MMM yyyy", Locale("id", "ID"))
@@ -139,13 +143,50 @@ class MainActivity : AppCompatActivity() {
                 builtInZoomControls = false
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "GobesNetNocTV/1.0.5 (Android TV Leanback; Mobile Safari)"
+                userAgentString = "GobesNetNocTV/1.0.6 (Android TV Leanback; Mobile Safari)"
             }
             setBackgroundColor(Color.parseColor("#050B14"))
             isFocusable = true
             isFocusableInTouchMode = true
 
             webViewClient = object : WebViewClient() {
+                /**
+                 * WebView Android 6 tidak bisa memakai root CA bundel.
+                 * Permintaan GET ke www.gobes.my.id diproksi lewat
+                 * HttpURLConnection dengan trust store gabungan
+                 * (sistem + root bundel), validasi sertifikat penuh.
+                 * Bukan proceed semua SSL error.
+                 */
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val url = request?.url?.toString() ?: return null
+                    if (request.method != "GET" || !NocServerLogic.isProxiableHttps(url)) return null
+                    return try {
+                        val conn = NocTls.apply(
+                            this@MainActivity,
+                            java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                        ).apply {
+                            connectTimeout = 10_000
+                            readTimeout = 20_000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "GobesNetNocTV/1.0.6")
+                            request.requestHeaders?.forEach { (k, v) ->
+                                if (!k.equals("Host", true)) setRequestProperty(k, v)
+                            }
+                        }
+                        val code = conn.responseCode
+                        val type = conn.contentType ?: "text/html"
+                        val mime = type.substringBefore(';').trim().ifEmpty { "text/html" }
+                        val encoding = type.substringAfter("charset=", "UTF-8").trim()
+                        val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                        WebResourceResponse(mime, encoding, code, conn.responseMessage ?: "OK", conn.headerFields.filterKeys { it != null }.mapValues { it.value.joinToString(",") }, stream)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (!hasWebError) {
@@ -158,12 +199,14 @@ class MainActivity : AppCompatActivity() {
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     super.onReceivedError(view, request, error)
                     if (request?.isForMainFrame == true) {
-                        hasWebError = true
-                        showOfflineOverlay(
-                            title = "Koneksi ke Server NOC Terputus",
-                            subtitle = "Target: ${appSettings.serverUrl}"
-                        )
-                        scheduleAutoRetry()
+                        if (!tryNextCandidate("Server tidak terjangkau")) {
+                            hasWebError = true
+                            showOfflineOverlay(
+                                title = "Koneksi ke Server NOC Terputus",
+                                subtitle = "Dicoba: ${NocServerLogic.candidates(appSettings.serverUrl).joinToString(" lalu ")}"
+                            )
+                            scheduleAutoRetry()
+                        }
                     }
                 }
 
@@ -193,13 +236,17 @@ class MainActivity : AppCompatActivity() {
                     error: SslError?
                 ) {
                     // Jangan lanjutkan koneksi tidak aman diam-diam.
+                    // Sertifikat tidak dikenal TV lama: coba server
+                    // berikutnya (lokal LAN) otomatis.
                     handler?.cancel()
-                    hasWebError = true
-                    showOfflineOverlay(
-                        title = "Sertifikat Server NOC Tidak Sah",
-                        subtitle = "Target: ${appSettings.serverUrl}"
-                    )
-                    scheduleAutoRetry()
+                    if (!tryNextCandidate("Sertifikat server tidak dikenali TV ini")) {
+                        hasWebError = true
+                        showOfflineOverlay(
+                            title = "Sertifikat Server NOC Tidak Dikenali TV Ini",
+                            subtitle = "Target: $activeServerUrl. Periksa server lokal 192.168.4.53."
+                        )
+                        scheduleAutoRetry()
+                    }
                 }
             }
 
@@ -227,10 +274,66 @@ class MainActivity : AppCompatActivity() {
     private fun loadNocWeb() {
         hasWebError = false
         cancelRetryTimer()
-        val url = appSettings.serverUrl.ifEmpty { AppSettings.DEFAULT_SERVER_URL }
+        candidateIndex = 0
+        val candidates = NocServerLogic.candidates(appSettings.serverUrl)
         binding.offlineOverlay.visibility = View.GONE
         binding.webViewNoc.visibility = View.VISIBLE
-        binding.webViewNoc.loadUrl(url)
+        // Probe berurutan: lokal LAN dulu untuk preset bawaan, agar
+        // STB Android 6 langsung jalan tanpa edit URL manual.
+        lifecycleScope.launch {
+            val chosen = withContext(Dispatchers.IO) {
+                candidates.firstOrNull { probeServer(it) } ?: candidates.first()
+            }
+            candidateIndex = candidates.indexOf(chosen).coerceAtLeast(0)
+            activeServerUrl = chosen
+            if (!NocServerLogic.isLocal(chosen) || candidates.size > 1) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Server NOC: " + NocServerLogic.label(chosen),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            binding.webViewNoc.loadUrl(chosen)
+        }
+    }
+
+    private fun probeServer(serverUrl: String): Boolean = try {
+        val conn = NocTls.apply(
+            this,
+            java.net.URL(NocServerLogic.apiDataUrl(serverUrl)).openConnection()
+                as java.net.HttpURLConnection
+        ).apply {
+            connectTimeout = 4_000
+            readTimeout = 6_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "GobesNetNocTV/1.0.6")
+        }
+        try {
+            // 500/503 JSON dari server asli tetap membuktikan server hidup.
+            conn.responseCode in 200..399 || conn.responseCode in listOf(500, 503)
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun tryNextCandidate(reason: String): Boolean {
+        val candidates = NocServerLogic.candidates(appSettings.serverUrl)
+        val next = candidateIndex + 1
+        if (next >= candidates.size) return false
+        candidateIndex = next
+        activeServerUrl = candidates[next]
+        hasWebError = false
+        Toast.makeText(
+            this,
+            "$reason. Mencoba " + NocServerLogic.label(activeServerUrl) + "...",
+            Toast.LENGTH_LONG
+        ).show()
+        binding.offlineOverlay.visibility = View.GONE
+        binding.webViewNoc.visibility = View.VISIBLE
+        binding.webViewNoc.loadUrl(activeServerUrl)
+        return true
     }
 
     private fun showOfflineOverlay(title: String, subtitle: String) {

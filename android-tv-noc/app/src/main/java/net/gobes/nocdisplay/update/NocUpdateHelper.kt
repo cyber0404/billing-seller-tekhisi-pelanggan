@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.gobes.nocdisplay.net.NocTls
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -71,7 +72,7 @@ object NocUpdateHelper {
 
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                val info = withContext(Dispatchers.IO) { fetchUpdateInfo() }
+                val info = withContext(Dispatchers.IO) { fetchUpdateInfo(activity) }
                 if (activity.isFinishing || activity.isDestroyed) return@launch
                 val (currentCode, currentName) = currentVersion(activity)
                 when {
@@ -102,7 +103,7 @@ object NocUpdateHelper {
             } catch (e: Exception) {
                 Log.w(TAG, "Cek update error: ${e.message}")
                 if (manual && !activity.isFinishing && !activity.isDestroyed) {
-                    val msg = "Gagal memeriksa pembaruan: ${e.message ?: "tidak diketahui"}"
+                    val msg = "Gagal memeriksa pembaruan. " + NocTls.friendlyError(e)
                     onStatus?.invoke(msg, true)
                     Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                 }
@@ -113,10 +114,10 @@ object NocUpdateHelper {
     }
 
     /** Ambil + parsir file versi dari sumber pertama yang menjawab sah. */
-    private fun fetchUpdateInfo(): NocUpdateLogic.UpdateInfo? {
+    private fun fetchUpdateInfo(activity: Activity): NocUpdateLogic.UpdateInfo? {
         for (url in NocUpdateLogic.VERSION_URLS) {
             try {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                val conn = NocTls.apply(activity, URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10_000
                     readTimeout = 15_000
                     requestMethod = "GET"
@@ -202,7 +203,7 @@ object NocUpdateHelper {
                         }
                     }
                 } catch (e: Exception) {
-                    error = e.message ?: "tidak diketahui"
+                    error = NocTls.friendlyError(e)
                     null
                 }
             }
@@ -240,7 +241,7 @@ object NocUpdateHelper {
         // Ikuti redirect manual agar host tujuan tetap terverifikasi.
         for (hop in 0..5) {
             conn?.disconnect()
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = NocTls.apply(activity, URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 60_000
                 requestMethod = "GET"

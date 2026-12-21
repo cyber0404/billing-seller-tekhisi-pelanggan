@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.gobes.nocdisplay.databinding.DialogSettingsBinding
 import net.gobes.nocdisplay.mikrotik.MikrotikRepository
+import net.gobes.nocdisplay.net.NocServerLogic
+import net.gobes.nocdisplay.net.NocTls
 import net.gobes.nocdisplay.settings.AppSettings
 import net.gobes.nocdisplay.ui.theme.ThemeMode
 import net.gobes.nocdisplay.update.NocUpdateHelper
@@ -139,20 +141,15 @@ class SettingsDialog(
 
                 binding.tvTestStatus.visibility = View.VISIBLE
                 binding.tvTestStatus.setTextColor(Color.parseColor("#00F2FE"))
-                binding.tvTestStatus.text = "Menguji koneksi ke Server NOC: $sUrl..."
+                binding.tvTestStatus.text = "Menguji server lokal lalu publik (URL tersimpan: $sUrl)..."
 
                 CoroutineScope(Dispatchers.IO).launch {
+                    var lastError: Exception? = null
+                    for (candidate in NocServerLogic.candidates(sUrl)) {
                     try {
-                        // Potong hanya suffix "/noc" di akhir path, agar URL
-                        // seperti https://noc.domain/noc tidak rusak.
-                        val trimmed = sUrl.trimEnd('/')
-                        val testUrl = when {
-                            trimmed.endsWith("/api/noc/data") -> trimmed
-                            trimmed.endsWith("/noc") -> trimmed.removeSuffix("/noc") + "/api/noc/data"
-                            else -> "$trimmed/api/noc/data"
-                        }
+                        val testUrl = NocServerLogic.apiDataUrl(candidate)
                         val url = java.net.URL(testUrl)
-                        val conn = url.openConnection() as java.net.HttpURLConnection
+                        val conn = NocTls.apply(context, url.openConnection() as java.net.HttpURLConnection)
                         // MikroTik yang senyap bisa membuat server menjawab
                         // lambat; 4 detik terlalu ketat.
                         conn.connectTimeout = 10000
@@ -177,11 +174,11 @@ class SettingsDialog(
                                 code in 200..399 && offlineWarning.isNotEmpty() -> {
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#F59E0B"))
                                     binding.tvTestStatus.text =
-                                        "⚠ Server terhubung, MikroTik belum terhubung: $offlineWarning"
+                                        "⚠ Terhubung ke " + NocServerLogic.label(candidate) + ", MikroTik belum terhubung: $offlineWarning"
                                 }
                                 code in 200..399 -> {
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#10B981"))
-                                    binding.tvTestStatus.text = "✓ Berhasil terhubung ke Server Web NOC (HTTP $code)!"
+                                    binding.tvTestStatus.text = "✓ Berhasil terhubung ke " + NocServerLogic.label(candidate) + " (HTTP $code)!"
                                 }
                                 // Server repo asli menjawab 500 JSON
                                 // {"error":"Tidak bisa konek ke MikroTik ..."}
@@ -194,7 +191,7 @@ class SettingsDialog(
                                 code in listOf(500, 503) && serverError.isNotEmpty() -> {
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#F59E0B"))
                                     binding.tvTestStatus.text =
-                                        "⚠ Server terhubung, MikroTik belum terhubung: $serverError"
+                                        "⚠ Terhubung ke " + NocServerLogic.label(candidate) + ", MikroTik belum terhubung: $serverError"
                                 }
                                 else -> {
                                     binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
@@ -206,10 +203,17 @@ class SettingsDialog(
                                 }
                             }
                         }
+                        break
                     } catch (e: Exception) {
+                        lastError = e
+                        continue
+                    }
+                    }
+                    if (lastError != null && binding.tvTestStatus.text.toString().startsWith("Menguji")) {
                         withContext(Dispatchers.Main) {
                             binding.tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
-                            binding.tvTestStatus.text = "✗ Gagal koneksi: ${e.message}"
+                            binding.tvTestStatus.text = "✗ " + NocTls.friendlyError(lastError!!) +
+                                " Server lokal dan publik sudah dicoba."
                         }
                     }
                 }
@@ -321,13 +325,19 @@ class SettingsDialog(
     }
 
     private fun highlightThemeButton() {
-        val activeAlpha = 1.0f
-        val inactiveAlpha = 0.5f
-
-        binding.btnThemeCyberpunk.alpha = if (selectedTheme == ThemeMode.CYBERPUNK_NEON) activeAlpha else inactiveAlpha
-        binding.btnThemeMatrix.alpha = if (selectedTheme == ThemeMode.EMERALD_MATRIX) activeAlpha else inactiveAlpha
-        binding.btnThemeSapphire.alpha = if (selectedTheme == ThemeMode.SAPPHIRE_BLUE) activeAlpha else inactiveAlpha
-        binding.btnThemeAmoled.alpha = if (selectedTheme == ThemeMode.AMOLED_DARK) activeAlpha else inactiveAlpha
-        binding.btnThemeAmber.alpha = if (selectedTheme == ThemeMode.AMBER_SUNSET) activeAlpha else inactiveAlpha
+        // Tanpa alpha pudar: teks tombol harus terbaca di foto TV.
+        // Tema terpilih ditandai centang.
+        val buttons = listOf(
+            binding.btnThemeCyberpunk to ThemeMode.CYBERPUNK_NEON,
+            binding.btnThemeMatrix to ThemeMode.EMERALD_MATRIX,
+            binding.btnThemeSapphire to ThemeMode.SAPPHIRE_BLUE,
+            binding.btnThemeAmoled to ThemeMode.AMOLED_DARK,
+            binding.btnThemeAmber to ThemeMode.AMBER_SUNSET
+        )
+        for ((button, mode) in buttons) {
+            button.alpha = 1.0f
+            val base = button.text.toString().removePrefix("✓ ")
+            button.text = if (selectedTheme == mode) "✓ $base" else base
+        }
     }
 }
