@@ -2,6 +2,7 @@
 // Peringatan aneh/anomali + cek kesehatan berbasis data real.
 // Baca saja: tidak mengubah data, pembayaran, atau pengaturan.
 const fs = require('fs');
+const tls = require('tls');
 const path = require('path');
 const db = require('../config/database');
 const receivablePeriod = require('../utils/receivablePeriod');
@@ -69,9 +70,51 @@ function getAnomalies(now = new Date()) {
     const packages = db.prepare('SELECT profile_name, validity FROM voucher_packages').all();
     const mismatched = packages.filter((p) => voucherNameDurationMismatch(p.profile_name, p.validity));
     if (mismatched.length) add('warning', 'Paket voucher nama ≠ durasi', `${mismatched.length} paket: ${mismatched.slice(0, 3).map((p) => p.profile_name).join(', ')}. Perbaiki nama profile atau durasi di MikroTik.`, '/admin/vouchers/packages');
-    const stale = safeCount("SELECT COUNT(*) AS c FROM voucher_packages WHERE COALESCE(is_stale,0) = 1");
-    if (stale > 0) add('warning', 'Profile voucher hilang dari MikroTik', `${stale} paket ditandai stale oleh sinkron voucher.`, '/admin/vouchers/packages');
   } catch (_) {}
+
+  const lowStock = safeCount(`SELECT COUNT(*) AS c FROM (
+    SELECT i.id FROM inventory_items i
+    LEFT JOIN inventory_stock s ON s.item_id = i.id AND s.status = 'available'
+    GROUP BY i.id HAVING COALESCE(SUM(s.quantity), 0) <= COALESCE(i.min_stock, 5))`);
+  if (lowStock > 0) add('warning', 'Stok kritis', `${lowStock} barang stok tersedia di bawah/sama ambang minimum. Periksa Inventaris sebelum kehabisan.`, '/admin/inventory');
+  const pendingStockReports = safeCount("SELECT COUNT(*) AS c FROM tech_stock_reports WHERE status = 'pending'");
+  if (pendingStockReports > 0) add('warning', 'Laporan stok teknisi menunggu verifikasi', `${pendingStockReports} laporan pengeluaran/penggunaan stok teknisi belum diverifikasi admin. Stok sudah berkurang; periksa foto dan jumlahnya.`, '/admin/inventory?tab=tech-stock');
+
+  const rejectedStockNeedsCorrection = safeCount(`
+    SELECT COUNT(DISTINCT t.id) AS c
+    FROM tickets t
+    JOIN tech_stock_reports r ON r.ticket_id = t.id AND r.status = 'rejected'
+    WHERE t.technician_id IS NOT NULL
+      AND t.status IN ('resolved', 'closed')
+      AND NOT EXISTS (
+        SELECT 1 FROM tech_stock_reports v
+        WHERE v.ticket_id = t.id
+          AND v.status IN ('pending', 'verified')
+          AND TRIM(COALESCE(v.photo_path, '')) != ''
+      )`);
+  if (rejectedStockNeedsCorrection > 0) add('critical', 'Laporan stok ditolak perlu koreksi',
+    `${rejectedStockNeedsCorrection} tiket selesai laporan stoknya ditolak admin dan belum ada laporan koreksi sah. Stok sudah dikembalikan; teknisi wajib kirim laporan stok koreksi.`,
+    '/admin/inventory?tab=tech-stock');
+
+  // Tiket belum selesai >4 jam (umur dari dibuat/jadwal, bukan jatuh tempo).
+  const staleTickets = safeCount(`
+    SELECT COUNT(*) AS c FROM tickets
+    WHERE LOWER(COALESCE(status, 'open')) NOT IN ('resolved', 'closed', 'cancelled', 'canceled', 'batal')
+      AND (julianday(NOW_LOCAL()) - julianday(
+        CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
+             THEN scheduled_at ELSE created_at END)) * 24 * 60 >= 239.5`);
+  const staleTickets24h = safeCount(`
+    SELECT COUNT(*) AS c FROM tickets
+    WHERE LOWER(COALESCE(status, 'open')) NOT IN ('resolved', 'closed', 'cancelled', 'canceled', 'batal')
+      AND (julianday(NOW_LOCAL()) - julianday(
+        CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
+             THEN scheduled_at ELSE created_at END)) * 24 * 60 >= 1439.5`);
+  if (staleTickets24h > 0) add('critical', 'Tiket belum selesai lebih dari 1 hari',
+    `${staleTickets24h} tiket sudah lebih dari 24 jam belum selesai${staleTickets > staleTickets24h ? ` (total ${staleTickets} tiket melewati 4 jam)` : ''}. Pengingat WA + aplikasi sudah dikirim ke admin dan teknisi penanggung jawab; mohon ditindaklanjuti.`,
+    '/admin/tickets');
+  else if (staleTickets > 0) add('warning', 'Tiket belum selesai lebih dari 4 jam',
+    `${staleTickets} tiket sudah melewati 4 jam belum selesai. Pengingat dikirim ke admin dan teknisi penanggung jawab.`,
+    '/admin/tickets');
 
   const loginFailed24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action = 'LOGIN_FAILED' AND created_at >= datetime(NOW_LOCAL(), '-24 hours')");
   if (loginFailed24h >= 5) add('warning', 'Login gagal berulang 24 jam', `${loginFailed24h} percobaan login gagal tercatat. Periksa Log Aktivitas.`, '/admin/audit-logs');
@@ -86,6 +129,29 @@ function getAnomalies(now = new Date()) {
   else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${backup.ageHours} jam).`, '/admin/backup');
 
   return { anomalies, backup, checkedAt: now.toISOString() };
+}
+
+
+// Sertifikat domain publik (edge, mis. Cloudflare): cache 6 jam, timeout 3 dtk.
+let certCache = { at: 0, host: '', status: 'warning', detail: 'Belum diperiksa' };
+function refreshCert() {
+  let host = '';
+  try { const u = new URL(String(getSetting('public_base_url', '') || '')); if (u.protocol !== 'https:') throw 0; host = u.hostname; } catch (_) {
+    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'public_base_url bukan https, sertifikat tidak diperiksa' }; return;
+  }
+  if (certCache.host === host && Date.now() - certCache.at < 6 * 3600000) return;
+  certCache = { at: Date.now(), host, status: 'warning', detail: `Memeriksa sertifikat ${host}…` };
+  const sock = tls.connect({ host, port: 443, servername: host, timeout: 3000 }, () => {
+    try {
+      const c = sock.getPeerCertificate(); const validTo = c && c.valid_to ? new Date(c.valid_to) : null;
+      const days = validTo ? Math.floor((validTo - Date.now()) / 86400000) : null;
+      certCache = { at: Date.now(), host, status: days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
+        detail: days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toISOString().slice(0,10)})` };
+    } catch (_) { certCache = { at: Date.now(), host, status: 'warning', detail: `Sertifikat ${host} belum terbaca` }; }
+    sock.end();
+  });
+  sock.on('timeout', () => { certCache = { at: Date.now(), host, status: 'warning', detail: `Cek sertifikat ${host} timeout` }; sock.destroy(); });
+  sock.on('error', () => { certCache = { at: Date.now(), host, status: 'warning', detail: `Cek sertifikat ${host} gagal (jaringan/DNS)` }; });
 }
 
 function getHealthChecks(monitoringHealth) {
@@ -116,6 +182,8 @@ function getHealthChecks(monitoringHealth) {
     const diskN = disk && disk !== 'N/A' ? parseFloat(String(disk).replace('%', '')) : null;
     checks.push({ name: 'Disk host', status: diskN === null ? 'warning' : diskN > 90 ? 'critical' : diskN > 75 ? 'warning' : 'ok', detail: disk || 'belum terbaca' });
   }
+  refreshCert();
+  checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail });
   checks.push({ name: 'Router / ACS / OLT / WhatsApp', status: 'warning', detail: 'Tidak dicek dari ringkasan ini agar halaman cepat; lihat Dashboard, MikroTik, ACS, OLT, WhatsApp untuk status real.' });
   return checks;
 }
