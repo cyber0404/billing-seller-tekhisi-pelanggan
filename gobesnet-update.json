@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.171434",
-  "notes": "Omzet tiga kolom PPPoE Voucher total APK v149 ikon publik 3D hidup dan NOC TV v108 WebView saja",
+  "version": "2026.12.21.173516",
+  "notes": "Omzet PPPoE bulan periode lunas publik ACS interface logis APK v150",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "520535f61da0305e9eb5d0d7765eee655715b72d0bfb0e73a313fa1de684e740",
-      "size": 734
+      "sha256": "c3213d255457d73ae2912bad2299a743815ec6ef7d02d8510ae5091a4709522b",
+      "size": 702
     },
     {
       "path": "public/css/admin.css",
@@ -384,8 +384,8 @@
     },
     {
       "path": "scripts/test-acs-noc-public-status.js",
-      "sha256": "cc732697bc700419f5a8768fe01525c3f2266713de297d692979f5bc158ae400",
-      "size": 12527
+      "sha256": "39bf0d3c8f92c13792126f63ab0dc21944da8043a75d8274e9d9878152e0b6b5",
+      "size": 13668
     },
     {
       "path": "scripts/test-acs-radius-isolir.js",
@@ -394,8 +394,8 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "19e2c85e53214ceac7200e90fdf0eaf6d9bf4a3c1cf40786a57a7afbdebf895d",
-      "size": 21397
+      "sha256": "cf67b4bff23135196bfc4c114e4480181e24cad132816d1b79b47811c592470a",
+      "size": 22222
     },
     {
       "path": "scripts/test-admin-shell-audit.js",
@@ -664,8 +664,8 @@
     },
     {
       "path": "scripts/test-subset-ap-interface-cert.js",
-      "sha256": "6f6e8ae46ab2023cc1deea8d0d7136de97aeba91af7f1613bb23c3fdaa0e7f7c",
-      "size": 11219
+      "sha256": "36056fd84950f5e640799af73ff906232d7b8804c34f7cdb8092ad4d4ccf51fa",
+      "size": 12268
     },
     {
       "path": "scripts/test-tech-daily-admin-report.js",
@@ -744,8 +744,8 @@
     },
     {
       "path": "scripts/test-voucher-audit-source.js",
-      "sha256": "df61dc6c77836e11e4078677f74e92f11324a54f1237124466e232a86adffdc1",
-      "size": 14657
+      "sha256": "e309b7a8c1a71fd6a123239af3b2f9b5b842d85357a0af955e655cef11785d18",
+      "size": 15136
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -874,13 +874,13 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "96ed2406d359c0032dc4f38eb5c75384ba8249555c7ba563ac21b584d659c0ee",
-      "size": 21778
+      "sha256": "1b3cd4bf467ae38f5848d210111d48754bf240cc520d1e4366dc1e05d848acef",
+      "size": 21882
     },
     {
       "path": "services/nocService.js",
-      "sha256": "4d67223aa715a94c94dc7307b122090da663fb72bb3c4d9502e9ffa5c725224d",
-      "size": 117976
+      "sha256": "67199b250812c972976a69e8a8e0cc967975ee5e27e80c4a5918f4f44271f649",
+      "size": 118072
     },
     {
       "path": "services/odpService.js",
@@ -1104,8 +1104,8 @@
     },
     {
       "path": "utils/adminDashboardFinance.js",
-      "sha256": "d562a0b58e57201a4dc594c1dd786ef2d7b89424521d44cdcc9a8109d8008523",
-      "size": 12987
+      "sha256": "2574877ecc2106d1aa94a2bd85b4d397c773aac1ce82849ea628418325dfbdf6",
+      "size": 14049
     },
     {
       "path": "utils/backupSchedule.js",
@@ -1139,13 +1139,13 @@
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
-      "sha256": "10cc163d1e24a9ee4cf5381b98f02cced4e4d61c2bea84e5d93b7fc7217094cf",
-      "size": 18098
+      "sha256": "91b4fecda10dbc78cbb8f708c75d0e4769a99eae9adea119af540654296703bb",
+      "size": 19371
     },
     {
       "path": "utils/networkHealthStatus.js",
-      "sha256": "ad4396c4b715674bd59600f0b53d67acbe9385053ea1f0b1d6e3b787ebc66f00",
-      "size": 5319
+      "sha256": "9d1199213e94515920df2b09e622365b0d34a2d96ab4cd7f22fcd3451ace33ca",
+      "size": 6724
     },
     {
       "path": "utils/nocAiChat.js",
@@ -1229,8 +1229,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "eb6428153b0cf90eba3d5a7fffe4c816027dfe71e045cf604b07db158fba5a83",
-      "size": 18646
+      "sha256": "a23748d7023ebce72608724edcddac3dc4ab2943c7950f0f59f64d3622314c3c",
+      "size": 19107
     },
     {
       "path": "version.txt",
@@ -1329,8 +1329,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "9c161bb787ac5a338e18abc4ee88dc159aee632cf8bf7abc49e35069f5e4c1ca",
-      "size": 86696
+      "sha256": "e1ecf480d379a47e680b450b93cc504815ffaad66cc1cd010d91275ffc5f5157",
+      "size": 87097
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
@@ -1374,8 +1374,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "5e5c5c8896711c9951b37408e592f2cba2dbf33837e6f36638000fc29383ba49",
-      "size": 199176
+      "sha256": "8b7c5f9011d3bfb5b03e38bd23379a6ebe8f9043e395e8b74a73fb322ac10e61",
+      "size": 199295
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1459,8 +1459,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "d9a9c1b1b320ffde02c7a6cdf2e3aa402acb5318152a09fd0eaeeb35ff0e54c3",
-      "size": 108363
+      "sha256": "acb8f21c68f5aa561b008ee053be101b87e5ede92c851b3cfcd52cf520bb4756",
+      "size": 108518
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1499,8 +1499,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "6b3b7ef84ab53aa56ed614ba3cf0a0ce1b9befe6c5edc40a7a8638e91d766fa2",
-      "size": 50963
+      "sha256": "22cc4df5dbe567ee33df63c239a17fe8084f35590ac9212988560b2156a19086",
+      "size": 51025
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
