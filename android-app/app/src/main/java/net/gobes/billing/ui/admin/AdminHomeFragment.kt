@@ -199,15 +199,26 @@ class AdminHomeFragment : Fragment() {
                                 fun money(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"
                                 val periodBill = finance.optJSONObject("periodBill")
                                 val received = finance.optJSONObject("received")
+                                val omzet = finance.optJSONObject("omzet")
                                 if (periodBill != null && received != null) {
-                                    val rcPppoeToday = received.optJSONObject("pppoe")?.optJSONObject("today")
-                                    val rcPppoeMonth = received.optJSONObject("pppoe")?.optJSONObject("month")
-                                    val rcVoucherToday = received.optJSONObject("voucher")?.optJSONObject("today")
-                                    val rcVoucherMonth = received.optJSONObject("voucher")?.optJSONObject("month")
-                                    val rcMonth = received.optJSONObject("total")?.optJSONObject("month")
+                                    // Sama web: PPPoE hari ini diterima,
+                                    // bulan ini tagihan periode lunas;
+                                    // total = PPPoE bulan + Voucher bulan.
+                                    val omPppoe = omzet?.optJSONObject("pppoe")
+                                    val omVoucher = omzet?.optJSONObject("voucher")
+                                    val rcPppoeToday = omPppoe?.optJSONObject("today")
+                                        ?: received.optJSONObject("pppoe")?.optJSONObject("today")
+                                    val rcPppoeMonth = omPppoe?.optJSONObject("month")
+                                        ?: periodBill.optJSONObject("pppoe")
+                                    val rcVoucherToday = omVoucher?.optJSONObject("today")
+                                        ?: received.optJSONObject("voucher")?.optJSONObject("today")
+                                    val rcVoucherMonth = omVoucher?.optJSONObject("month")
+                                        ?: received.optJSONObject("voucher")?.optJSONObject("month")
+                                    val rcMonth = omzet?.optJSONObject("totalMonth")
+                                        ?: periodBill.optJSONObject("total")
                                     binding.tvOmsetMonth.text = money(amtOf(rcMonth))
                                     binding.tvOmsetToday.text =
-                                        "PPPoE hari ini ${money(amtOf(rcPppoeToday))} • bulan ini ${money(amtOf(rcPppoeMonth))}\n" +
+                                        "PPPoE hari ini diterima ${money(amtOf(rcPppoeToday))} • bulan ini tagihan periode lunas ${money(amtOf(rcPppoeMonth))}\n" +
                                         "Voucher hari ini ${money(amtOf(rcVoucherToday))} • bulan ini ${money(amtOf(rcVoucherMonth))}"
                                 } else {
                                     // Server lama: thisMonth = diterima
@@ -326,13 +337,20 @@ class AdminHomeFragment : Fragment() {
                     val money = aCard()
                     val periodBill = fin.optJSONObject("periodBill")
                     val received = fin.optJSONObject("received")
+                    val omzet = fin.optJSONObject("omzet")
                     if (periodBill != null && received != null) {
                         val pbPppoe = periodBill.optJSONObject("pppoe")
-                        val rcMonth = bucketOf(received.optJSONObject("total")?.optJSONObject("month"))
-                        val rcMonthPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("month"))
-                        val rcMonthVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("month"))
-                        val rcTodayPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("today"))
-                        val rcTodayVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("today"))
+                        val omPppoe = omzet?.optJSONObject("pppoe")
+                        val omVoucher = omzet?.optJSONObject("voucher")
+                        val rcMonth = bucketOf(omzet?.optJSONObject("totalMonth")
+                            ?: periodBill.optJSONObject("total"))
+                        val rcMonthPppoe = bucketOf(omPppoe?.optJSONObject("month") ?: pbPppoe)
+                        val rcMonthVoucher = bucketOf(omVoucher?.optJSONObject("month")
+                            ?: received.optJSONObject("voucher")?.optJSONObject("month"))
+                        val rcTodayPppoe = bucketOf(omPppoe?.optJSONObject("today")
+                            ?: received.optJSONObject("pppoe")?.optJSONObject("today"))
+                        val rcTodayVoucher = bucketOf(omVoucher?.optJSONObject("today")
+                            ?: received.optJSONObject("voucher")?.optJSONObject("today"))
                         val periodLabel = periodBill.optString("periodLabel", "bulan ini")
                         money.addView(aText("💰 Omzet PPPoE & Voucher", 15f, "#4ADE80", true))
                         val omzetColumns = LinearLayout(requireContext()).apply {
@@ -341,21 +359,21 @@ class AdminHomeFragment : Fragment() {
                                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply { topMargin = dp(8) }
                         }
-                        fun omzetColumn(title: String, today: Pair<Double?, Int?>, month: Pair<Double?, Int?>): LinearLayout =
+                        fun omzetColumn(title: String, todayLabel: String, today: Pair<Double?, Int?>, monthLabel: String, month: Pair<Double?, Int?>, monthCountLabel: String = "transaksi"): LinearLayout =
                             LinearLayout(requireContext()).apply {
                                 orientation = LinearLayout.VERTICAL
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                 setPadding(dp(4), 0, dp(4), 0)
                                 addView(aText(title, 12f, "#94A3B8", true))
-                                addView(aText("Hari ini", 11f, "#CBD5E1"))
+                                addView(aText(todayLabel, 11f, "#CBD5E1"))
                                 addView(aText(moneyText(today.first), 20f, "#F8FAFC", true))
                                 addView(aText("${countText(today.second)} transaksi", 11f, "#94A3B8"))
-                                addView(aText("Bulan ini", 11f, "#CBD5E1"))
+                                addView(aText(monthLabel, 11f, "#CBD5E1"))
                                 addView(aText(moneyText(month.first), 13f, "#F8FAFC", true))
-                                addView(aText("${countText(month.second)} transaksi", 11f, "#94A3B8"))
+                                addView(aText("${countText(month.second)} $monthCountLabel", 11f, "#94A3B8"))
                             }
-                        omzetColumns.addView(omzetColumn("OMZET PPPoE", rcTodayPppoe, rcMonthPppoe))
-                        omzetColumns.addView(omzetColumn("OMZET VOUCHER", rcTodayVoucher, rcMonthVoucher))
+                        omzetColumns.addView(omzetColumn("OMZET PPPoE", "Hari ini diterima", rcTodayPppoe, "Bulan ini — tagihan periode lunas", rcMonthPppoe, "tagihan lunas"))
+                        omzetColumns.addView(omzetColumn("OMZET VOUCHER", "Hari ini terjual", rcTodayVoucher, "Bulan ini terjual", rcMonthVoucher))
                         omzetColumns.addView(LinearLayout(requireContext()).apply {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -367,7 +385,7 @@ class AdminHomeFragment : Fragment() {
                             addView(aText("${countText(rcMonth.second)} transaksi", 11f, "#94A3B8"))
                         })
                         money.addView(omzetColumns)
-                        money.addView(aText("Berdasarkan tanggal bayar/penjualan. Tagihan periode $periodLabel lunas ${moneyText(bucketOf(pbPppoe).first)} (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan).", 11f, "#94A3B8"))
+                        money.addView(aText("PPPoE hari ini = uang masuk hari ini. PPPoE bulan ini = tagihan periode $periodLabel yang sudah lunas, kapan pun dibayarnya (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan). Voucher = penjualan hari/bulan ini.", 11f, "#94A3B8"))
                     } else {
                         money.addView(aText("💰 Server lama: diterima bulan ini (tgl bayar) ${moneyText(if (fin.has("thisMonth") && !fin.isNull("thisMonth")) fin.optDouble("thisMonth") else null)} — tagihan periode ini lunas belum terbaca, perbarui server.", 13f, "#FBBF24", true))
                     }

@@ -4337,7 +4337,7 @@
                   const stock = source.stock || {};
                   const omzet = source.omzet || {};
                   const rp = (v) => v === null || v === undefined ? '--' : 'Rp ' + Number(v).toLocaleString('id-ID');
-                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (sebagian)' : ''}`;
+                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online • stok ${fmtNum(stock.availableStock)} • terpakai ${fmtNum(stock.used)} • omzet hari ini ${rp(omzet.today?.amount)}${omzet.partial ? ' (' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`;
                 })();
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.
@@ -4480,7 +4480,7 @@
           ? `${voucherStock.availableStock} tersedia • ${voucherStock.used} terpakai` : 'Belum terbaca';
         const voucherOmzet = categories.voucherOmzet || cl.voucherSource?.omzet || null;
         document.getElementById('voucher-omzet-val').textContent = voucherOmzet
-          ? `Hari ini Rp ${Number(voucherOmzet.today?.amount || 0).toLocaleString('id-ID')} • Bulan Rp ${Number(voucherOmzet.month?.amount || 0).toLocaleString('id-ID')}${voucherOmzet.partial ? ' (sebagian)' : ''}`
+          ? `Hari ini Rp ${Number(voucherOmzet.today?.amount || 0).toLocaleString('id-ID')} • Bulan Rp ${Number(voucherOmzet.month?.amount || 0).toLocaleString('id-ID')}${voucherOmzet.partial ? ' (' + (voucherOmzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}`
           : 'Belum terbaca';
         document.getElementById('pppoe-secret-val').textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&

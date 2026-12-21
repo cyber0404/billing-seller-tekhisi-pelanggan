@@ -255,9 +255,17 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
     }
   }
   const reportAvailable = list.length > 0 && okReports.length === list.length;
-  const partial = !reportAvailable
-    || activation.today.unknownAmount > 0
-    || activation.month.unknownAmount > 0;
+  const unknownActivations = Math.max(
+    activation.today.unknownAmount, activation.month.unknownAmount);
+  const partial = !reportAvailable || unknownActivations > 0;
+  // Label beralasan, bukan "(sebagian)" ambigu: NOC/Paket/Dashboard
+  // wajib menyebut komponen mana yang belum terbaca. Laporan terbaca
+  // lengkap (termasuk aktivasi Rp0) = partialLabel null, angka penuh.
+  const partialLabel = !reportAvailable
+    ? 'aktivasi Mikhmon belum terbaca'
+    : unknownActivations > 0
+      ? `${unknownActivations} aktivasi harga belum terbaca`
+      : null;
   const totalBucket = (key) => ({
     amount: recorded[key].amount + activation[key].amount,
     count: recorded[key].count + activation[key].count,
@@ -267,6 +275,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
   return {
     available: true,
     partial,
+    partialLabel,
     reportAvailable,
     reportRouters: list.map(r => ({
       routerId: r.routerId ?? null, ok: !!r.ok,

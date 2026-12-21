@@ -8,10 +8,14 @@
  * dan ada AP voucher offline. Sekarang:
  *  - Pengumuman manual maintenance/issue admin tetap menang.
  *  - Pilihan manual "normal" TIDAK menimpa bukti live yang segar:
- *    NOC offline/berperingatan, ACS terkonfigurasi tapi tidak
- *    terjangkau/sebagian/basi, RX tidak terbaca sama sekali, ONT
- *    online <90%, atau AP voucher terverifikasi ada yang offline
+ *    MikroTik PPPoE/Voucher tidak terhubung, ONT online <90%
+ *    (ACS terbaca), atau AP voucher terverifikasi ada yang offline
  *    -> publik membaca kendala sebagian (tanpa nama/angka/IP detail).
+ *  - ACS offline/sebagian/basi atau RX belum terbaca SENDIRIAN bukan
+ *    gangguan layanan pelanggan: bila MikroTik terbukti online,
+ *    publik tetap normal (ACS hanya pemantauan modem, urusan internal
+ *    NOC). Peringatan internal lain (interface, kapasitas, uplink
+ *    belum pasti) juga tidak membuat publik "belum pasti".
  *  - Tanpa bukti live yang segar (snapshot belum ada / umur data
  *    melewati batas), publik tidak diklaim normal: status
  *    "belum dapat dipastikan".
@@ -41,23 +45,53 @@ function snapshotAgeMs(noc, now) {
   return Math.max(0, now - base);
 }
 
+function mikrotikOnline(noc) {
+  if (!noc || noc.offline) return false;
+  const clients = noc.clients || {};
+  const checks = [];
+  for (const key of ['pppoe', 'hotspot', 'voucher']) {
+    const c = clients[key];
+    if (c && c.configured) checks.push(c.connected === true);
+  }
+  const hw = noc.hardware || {};
+  for (const key of ['pppoe', 'voucher']) {
+    const h = hw[key];
+    if (h && h.configured) checks.push(h.connected === true);
+  }
+  // Bukti online eksplisit: minimal satu MikroTik terkonfigurasi
+  // terhubung dan tidak ada yang terkonfigurasi tapi putus.
+  if (checks.length) return checks.some(Boolean) && checks.every(Boolean);
+  return noc.ok === true || noc.offline === false;
+}
+
 function liveDegradation(noc, now, maxAgeMs) {
   const reasons = [];
   if (!noc || typeof noc !== 'object') return reasons;
   if (noc.offline) reasons.push('noc-offline');
-  if (noc.warning) reasons.push('noc-warning');
+  const clients = noc.clients || {};
+  for (const key of ['pppoe', 'hotspot']) {
+    const c = clients[key];
+    if (c && c.configured && c.connected === false) {
+      reasons.push(key === 'pppoe' ? 'pppoe-router-offline' : 'voucher-router-offline');
+    }
+  }
+  // Warning NOC hanya menurunkan status publik bila isinya router
+  // belum terhubung/terkonfigurasi. Warning ACS/interface/kapasitas/
+  // uplink adalah urusan internal, bukan kendala layanan publik.
+  if (!reasons.length && noc.warning &&
+      /MikroTik[^•]*(belum terhubung|belum terkonfigurasi)/.test(String(noc.warning)) &&
+      !mikrotikOnline(noc)) {
+    reasons.push('noc-warning');
+  }
   const acs = noc.acs || {};
-  if (acs.configured && !acs.pending) {
-    if (!acs.available) reasons.push('acs-offline');
-    else if (acs.partial) reasons.push('acs-partial');
-    const acsStamp = num(acs.lastSuccessAt) || num(acs.lastUpdated);
-    if (acs.available && acsStamp && now - acsStamp > maxAgeMs) reasons.push('acs-stale');
-    if (acs.stale) reasons.push('acs-stale');
+  if (acs.configured && !acs.pending && acs.available && !acs.stale) {
     const total = num(acs.total);
     const online = num(acs.online);
-    if (total !== null && total > 0) {
-      if (num(acs.rxKnown) === 0) reasons.push('rx-unread');
-      if (online !== null && online / total < 0.9) reasons.push('ont-many-offline');
+    const acsStamp = num(acs.lastSuccessAt) || num(acs.lastUpdated);
+    const acsFresh = !acsStamp || now - acsStamp <= maxAgeMs;
+    if (acsFresh && total !== null && total > 0 &&
+        online !== null && online / total < 0.9) {
+      reasons.push('ont-many-offline');
     }
   }
   const ap = (noc.clients && noc.clients.apVoucher) || noc.apVoucher || {};
@@ -126,4 +160,4 @@ function derivePublicNetworkStatus(input = {}) {
   };
 }
 
-module.exports = { derivePublicNetworkStatus, liveDegradation, snapshotAgeMs, DEFAULT_MAX_AGE_MS };
+module.exports = { derivePublicNetworkStatus, liveDegradation, mikrotikOnline, snapshotAgeMs, DEFAULT_MAX_AGE_MS };

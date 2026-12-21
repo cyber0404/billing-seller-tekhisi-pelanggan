@@ -92,9 +92,11 @@ eq(omzet.today.amount, 50000, 'total omzet hari ini gabungan tanpa dobel');
 eq(omzet.today.count, 4, 'transaksi hari ini seller/publik/aktivasi');
 eq(omzet.duplicatesRecorded, 1, 'kode seller yang aktivasi tidak dihitung dobel');
 eq(omzet.partial, false, 'laporan terbaca = omzet lengkap');
+eq(omzet.partialLabel, null, 'omzet lengkap tanpa label sebagian');
 const partial = mergeVoucherOmzet(db, [{ routerId: 2, ok: false, rows: null, error: 'offline' }], { routerId: 2 });
 eq(partial.today.amount, 25000, 'laporan gagal hanya omzet tercatat');
 eq(partial.partial, true, 'laporan gagal ditandai sebagian');
+eq(partial.partialLabel, 'aktivasi Mikhmon belum terbaca', 'label sebagian menyebut alasan, bukan ambigu');
 raw.close();
 
 eq(voucherStatusLabel('ready'), 'Siap', 'status ready Indonesia');
@@ -191,6 +193,8 @@ const unknownOmzet = mergeVoucherOmzet(
     comment: 'mikhmon' }] }],
   { routerId: 2 });
 eq(unknownOmzet.partial, true, 'field harga aktivasi kosong tetap sebagian');
+ok(/aktivasi harga belum terbaca/.test(unknownOmzet.partialLabel), 'label harga aktivasi belum terbaca beralasan');
+ok(read('views/admin/mikrotik_display.ejs').includes('partialLabel') && !read('views/admin/mikrotik_display.ejs').includes("(sebagian)'"), 'NOC omzet label beralasan, bukan (sebagian)');
 zeroOmzetDb.close();
 
 // Sinkron: 30-Hari Rp0 masuk tabel paket sebagai Nonaktif.

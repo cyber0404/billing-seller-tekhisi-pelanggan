@@ -64,6 +64,14 @@ eq(f.periodBill.pppoe.totalCount, 4, 'Total tagihan periode ini');
 eq(f.periodBill.voucher.amount, 25000, 'Voucher penjualan bulan di periodBill');
 eq(f.periodBill.total.amount, 920000, 'PeriodBill total berlabel');
 ok(f.periodBill.total.amount !== f.received.total.month.amount, 'period vs received memang beda definisi');
+// Tampilan tiga kolom keputusan Imam: kiri hari diterima + bulan
+// periode lunas, tengah voucher, kanan total bulan = kiri bulan +
+// tengah bulan (895rb + 25rb = 920rb), bukan diterima bulan 1,12jt.
+eq(f.omzet.pppoe.today.amount, 880000, 'Omzet kiri hari ini diterima');
+eq(f.omzet.pppoe.month.amount, 895000, 'Omzet kiri bulan ini tagihan periode lunas');
+eq(f.omzet.voucher.month.amount, 25000, 'Omzet tengah voucher bulan');
+eq(f.omzet.totalMonth.amount, 920000, 'Omzet kanan total 1 bulan');
+eq(f.omzet.pppoe.month.amount + f.omzet.voucher.month.amount, f.omzet.totalMonth.amount, 'kiri bulan + tengah bulan = kanan total');
 // Belum bayar: pelanggan unik per kelompok.
 eq(f.unpaid.period.count, 1, 'Belum bayar periode ini jumlah');
 eq(f.unpaid.period.customers, 1, 'Belum bayar periode ini pelanggan unik');
@@ -105,7 +113,7 @@ const apk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/Admin
 // moneyText: nominal belum terbaca tampil jujur, bukan Rp0 palsu
 // (pola lama fmt.format langsung diganti perilaku ini).
 for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TOTAL 1 BULAN',
-  'PPPoE hari ini', 'Voucher hari ini', 'Berdasarkan tanggal bayar/penjualan',
+  'PPPoE hari ini diterima', 'Voucher hari ini', 'Hari ini diterima', 'Bulan ini — tagihan periode lunas', 'kapan pun dibayarnya',
   'Belum bayar tertagih s.d. bulan ini', 'Periode depan (belum tertagih)',
   'fun moneyText(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"',
   'Traffic PPPoE', 'Traffic Voucher', 'snapshot NOC cache',
@@ -115,8 +123,8 @@ for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TO
 ok(!apk.includes('backup.optString("fileName")'), 'APK tidak tampil nama file backup');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('paddingBottom="192dp"'), 'padding bawah dashboard cukup, stok tidak tertutup mic');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('Total Omzet 1 Bulan'), 'label kartu total omzet APK');
-ok(read('android-app/app/build.gradle.kts').includes('versionCode = 31'), 'versionCode 31');
-ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.4.9"'), 'versionName 1.4.9');
+ok(read('android-app/app/build.gradle.kts').includes('versionCode = 32'), 'versionCode 32');
+ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.5.0"'), 'versionName 1.5.0');
 const updater = read('services/gobesnetUpdateService.js');
 ok(updater.includes("'utils/adminDashboardFinance.js'"), 'util permanen updater');
 ok(updater.includes("'utils/nocCacheFallback.js'"), 'util fallback permanen updater');
@@ -263,7 +271,7 @@ ok(api.includes('getCachedNocSnapshot()'), 'dashboard/full ambil snapshot NOC ca
 ok(api.includes('unpaidCustomers: Number(dashboardFinance.unpaid.due.customers)'), 'unpaidCustomers = pelanggan unik due');
 ok(!api.includes('unpaidCustomers: Number(unpaid.customers'), 'unpaidCustomers bukan semua periode');
 const webDash = read('views/admin/dashboard.ejs');
-ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.includes('_rc.pppoe.today') && webDash.includes('_rc.voucher.month') && webDash.includes('_rc.total.month'), 'web omzet kiri PPPoE tengah Voucher kanan total sama APK');
+ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.includes('_om.pppoe.today') && webDash.includes('_om.pppoe.month') && webDash.includes('_om.voucher.month') && webDash.includes('_om.totalMonth') && webDash.includes('Hari ini diterima') && webDash.includes('tagihan <%= _pb.periodLabel %> lunas'), 'web omzet kiri PPPoE tengah Voucher kanan total sama APK');
 ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null)'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');

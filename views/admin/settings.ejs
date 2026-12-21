@@ -1551,7 +1551,9 @@ if (document.getElementById('ai_provider_select')) {
         : '');
     var konteks = (iface.vlanParent ? 'VLAN ' + (iface.vlanId || '') + ' di atas ' + iface.vlanParent : '') +
       (iface.bridgePort ? (iface.vlanParent ? ' • ' : '') + 'anggota bridge ' + iface.bridgePort : '');
-    var statusAplikasi = iface.needsMonitorPrompt
+    var statusAplikasi = iface.logicalUnusedIgnored
+      ? 'Interface logis aktif — tanda kosong lama diabaikan, tampil sebagai ' + (iface.roleLabel || 'Jalur Layanan')
+      : iface.needsMonitorPrompt
       ? 'Ditandai kosong — ternyata aktif, perlu dicek'
       : iface.manualRole && iface.recommendedUplink && iface.manualRole !== 'uplink'
         ? 'Terbukti Jalur Internet dari rute, tanda manual belum selaras'

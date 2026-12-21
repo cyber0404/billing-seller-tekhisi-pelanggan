@@ -66,6 +66,17 @@ function setRole(settings, routerId, interfaceName, roleRaw) {
   return roles;
 }
 
+const LOGICAL_TYPES = new Set(['vlan', 'bridge', 'wireguard', 'ovpn-out',
+  'ovpn-in', 'l2tp-out', 'l2tp-in', 'pptp-out', 'pptp-in', 'sstp-out',
+  'sstp-in', 'eoip', 'gre', 'gre6', 'ipip', 'ipip6', 'vrrp', 'pppoe-out',
+  'loopback', 'bonding', 'vxlan', 'geneve']);
+function isLogicalInterface(iface) {
+  if (!iface) return false;
+  const type = String(iface.type || '').toLowerCase();
+  const name = String(iface.name || '').trim().toLowerCase();
+  return LOGICAL_TYPES.has(type) || name === 'lo' ||
+    Boolean(iface.vlanParent || iface.vlanId);
+}
 function isDynamic(iface) {
   const name = String(iface && iface.name || '');
   const type = String(iface && iface.type || '').toLowerCase();
@@ -318,28 +329,43 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     const recommendedUplink = rec.recommendedUplink;
     const candidateUplink = idx === bestCandidateIdx;
     const recommendedRole = rec.recommendedRole;
-    const effectiveRole = manualRole || recommendedRole;
     const rate = Math.max(0, Number(iface.rxSpeedBps) || 0) + Math.max(0, Number(iface.txSpeedBps) || 0);
     const running = truthy(iface.running);
     const disabled = truthy(iface.disabled);
     const trafficMeasured = Boolean(iface.rateKnown) && rate >= 1000;
-    // Link aktif saja sudah membuktikan port tidak kosong. Syarat lama
-    // (rateKnown + >=1 Kbps) membuat prompt hilang pada sampel pertama,
-    // jeda poll >=20 detik, counter reset, atau traffic sesaat kecil,
-    // sehingga port aktif tetap berlabel "Port Kosong (tidak dimonitor)".
-    // Bukti rute juga wajib diluruskan walau link sedang tidak running.
-    const activeUnused = manualRole === 'unused' && !disabled &&
+    const logical = isLogicalInterface(iface);
+    // Interface logis (VLAN 100/200, WireGuard, loopback, bridge, VPN)
+    // bukan port fisik: running/traffic-nya memang layanan yang sedang
+    // jalan, bukan "port kosong ternyata aktif". Tanda kosong lama pada
+    // interface logis aktif diabaikan labelnya (tampil Jalur Layanan)
+    // tanpa peringatan/prompt berulang; port fisik ether/sfp aktif
+    // tetap diperingatkan agar Imam meluruskan tandanya.
+    const logicalActive = logical && !disabled &&
+      (running || trafficMeasured || recommendedUplink);
+    const logicalUnusedIgnored = manualRole === 'unused' && logicalActive;
+    const effectiveRole = logicalUnusedIgnored
+      ? (recommendedUplink ? 'uplink' : 'used')
+      : (manualRole || recommendedRole);
+    // Link aktif saja sudah membuktikan port fisik tidak kosong.
+    const activeUnused = manualRole === 'unused' && !disabled && !logical &&
       (running || recommendedUplink);
 
     let status = iface.status;
     let statusLabel = iface.statusLabel;
     let alarm = Boolean(iface.alarm);
-    if (manualRole === 'unused' && !disabled) {
+    if (logicalUnusedIgnored) {
+      status = 'up';
+      statusLabel = recommendedUplink
+        ? 'Jalur Internet (interface logis aktif)'
+        : 'Jalur Layanan (interface logis aktif)';
+      alarm = false;
+    } else if (manualRole === 'unused' && !disabled) {
       status = 'unused';
-      // "Port Kosong aktif" membingungkan: sebut tandanya dan kenyataannya.
       statusLabel = activeUnused
         ? 'Ditandai kosong — ternyata aktif, perlu dicek'
-        : 'Port Kosong (tidak dimonitor)';
+        : logical
+          ? 'Tidak dimonitor (interface logis)'
+          : 'Port Kosong (tidak dimonitor)';
       alarm = false;
     } else if ((manualRole === 'used' || manualRole === 'uplink') &&
         !running && !disabled && !isDynamic(iface)) {
@@ -360,6 +386,8 @@ function applyRoles(interfaces, settings, routerId, evidence) {
       uplinkEvidence: recommendedUplink,
       uplinkEvidenceSource: recommendedUplink && ev ? ev.source || null : null,
       activeUnused,
+      isLogical: logical,
+      logicalUnusedIgnored,
       needsMonitorPrompt: activeUnused,
       trafficMeasured,
       activeUnusedReason: !activeUnused ? null
@@ -409,5 +437,6 @@ module.exports = {
   detectUplinkEvidence,
   recommendation,
   applyRoles,
+  isLogicalInterface,
   chooseUplink
 };

@@ -93,6 +93,7 @@ class MorningBriefingService {
           total: voucherSource.omzet.month.amount
         };
         metrics.vouchers.partial = !!voucherSource.omzet.partial;
+        metrics.vouchers.partialLabel = voucherSource.omzet.partialLabel || null;
         metrics.vouchers.source = voucherSource.omzet.source;
         metrics.vouchers.stock = voucherSource.stock;
       }
@@ -249,7 +250,7 @@ class MorningBriefingService {
       : `• AP Voucher: *belum terbaca*\n`;
     msg += `• User Voucher Online: *${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? 'belum terbaca' : cat.voucherUsersOnline}*\n`;
     const vch = m.vouchers || {};
-    msg += `• Transaksi Voucher Hari Ini: *${vch.today ? vch.today.count : 'belum terbaca'}* | Bulan Ini: *${vch.thisMonth ? vch.thisMonth.count : 'belum terbaca'}*${vch.partial ? ' (sebagian, aktivasi Mikhmon belum terbaca)' : ''}\n`;
+    msg += `• Transaksi Voucher Hari Ini: *${vch.today ? vch.today.count : 'belum terbaca'}* | Bulan Ini: *${vch.thisMonth ? vch.thisMonth.count : 'belum terbaca'}*${vch.partial ? ' (' + (vch.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}\n`;
     msg += vch.stock && vch.stock.available
       ? `• Stok Voucher MikroTik: *${vch.stock.availableStock} tersedia* | Terpakai *${vch.stock.used}* | Total user *${vch.stock.total}*\n`
       : `• Stok Voucher MikroTik: *belum terbaca*\n`;

@@ -79,12 +79,23 @@ eq(st.status, 'normal', 'live sehat segar = normal');
 eq(st.text, 'Semua Layanan Jaringan Normal', 'teks normal hanya bila terbukti sehat');
 
 const degradedAcs = { ...healthy, warning: 'ACS TR-069 belum terhubung',
+  clients: { pppoe: { configured: true, connected: true },
+    hotspot: { configured: true, connected: true },
+    apVoucher: { available: true, offline: 0, total: 76 } },
   acs: { ...healthy.acs, available: false, rxKnown: 0 } };
 st = derivePublicNetworkStatus({ manualStatus: 'normal', manualText: 'Semua Normal', noc: degradedAcs, now });
-eq(st.status, 'issue', 'manual normal tidak menimpa ACS offline live');
-ok(!st.text.includes('Semua Normal') && !/227|ACS|AP|secret|10\./.test(st.text),
-  'teks publik generik tanpa detail sensitif: ' + st.text);
-ok(st.reasons.includes('acs-offline'), 'alasan acs-offline tercatat internal');
+eq(st.status, 'normal', 'ACS offline saja + MikroTik online = publik normal, bukan belum pasti/kendala');
+eq(st.reasons.length, 0, 'ACS offline sendirian bukan alasan publik');
+st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
+  noc: { ...degradedAcs, warning: 'Port ether6 ditandai kosong, tetapi sekarang aktif',
+    acs: { ...healthy.acs, stale: true, rxKnown: 0 } } });
+eq(st.status, 'normal', 'ACS basi/RX belum terbaca + warning interface internal tidak menurunkan publik');
+st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
+  noc: { ...healthy, clients: { pppoe: { configured: true, connected: false },
+    hotspot: { configured: true, connected: true },
+    apVoucher: { available: true, offline: 0 } } } });
+eq(st.status, 'issue', 'MikroTik PPPoE putus = publik kendala');
+ok(st.reasons.includes('pppoe-router-offline'), 'alasan router PPPoE putus');
 
 st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
   noc: { ...healthy, clients: { apVoucher: { available: true, offline: 2, total: 76 } } } });
@@ -93,7 +104,11 @@ ok(st.reasons.includes('ap-offline'), 'alasan ap-offline');
 
 st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
   noc: { ...healthy, acs: { ...healthy.acs, rxKnown: 0 } } });
-eq(st.status, 'issue', 'RX tidak terbaca sama sekali bukan normal');
+eq(st.status, 'normal', 'RX belum terbaca sendirian urusan pemantauan, bukan kendala publik');
+st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
+  noc: { ...healthy, acs: { ...healthy.acs, online: 100 } } });
+eq(st.status, 'issue', 'ONT online <90% terbaca ACS = publik kendala sebagian');
+ok(st.reasons.includes('ont-many-offline'), 'alasan ONT banyak offline');
 
 st = derivePublicNetworkStatus({ manualStatus: 'normal', now,
   noc: { ...healthy, timestamp: now - 30 * 60000 } });
@@ -205,7 +220,7 @@ ok(settingsView.includes('Ikut Status Live') && !settingsView.includes('Semua Se
   try { ejs = require('ejs'); } catch (_) {}
   if (ejs) {
     const t = (k, f) => f || k;
-    const degraded = derivePublicNetworkStatus({ manualStatus: 'normal', noc: degradedAcs, now });
+    const degraded = derivePublicNetworkStatus({ manualStatus: 'normal', noc: { ...healthy, clients: { apVoucher: { available: true, offline: 2, total: 76 } } }, now });
     const html = ejs.render(login, {
       settings: { company_header: 'GOBES NET', portal_network_status: 'normal' },
       packages: [], error: null, lang: 'id', t, publicNetworkStatus: degraded

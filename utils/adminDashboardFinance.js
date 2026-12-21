@@ -160,12 +160,38 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       count: period.paid.count + voucherMonth.count
     }
   };
+  // Tampilan omzet tiga kolom (keputusan Imam 2026-12-21): kiri
+  // PPPoE hari ini = uang diterima hari ini (paid_at), bulan ini =
+  // tagihan periode berjalan yang lunas (period_month, kapan pun
+  // dibayar); tengah Voucher hari/bulan = penjualan; kanan Total
+  // 1 Bulan = PPPoE bulan (periode lunas) + Voucher bulan. Dengan
+  // definisi ini angka bulan kiri + tengah selalu sama dengan kanan
+  // dan sama kartu Tagihan Bulan Ini Lunas di atasnya.
+  const omzet = {
+    definition: 'pppoe_today_received_month_period_paid_plus_voucher_sales',
+    periodLabel: period.label,
+    pppoe: {
+      today: pppoeToday,
+      month: {
+        amount: period.paid.amount, count: period.paid.count,
+        totalCount: period.total.count,
+        label: `Tagihan ${period.label} lunas`
+      }
+    },
+    voucher: { today: voucherToday, month: voucherMonth },
+    totalMonth: {
+      amount: period.paid.amount + voucherMonth.amount,
+      count: period.paid.count + voucherMonth.count
+    }
+  };
   return {
+    omzet,
     periodBill,
     received,
     unpaid,
     voucherSource: voucherOmzet ? {
       partial: !!voucherOmzet.partial,
+      partialLabel: voucherOmzet.partialLabel || null,
       reportAvailable: !!voucherOmzet.reportAvailable,
       source: voucherOmzet.source || null,
       today: voucherOmzet.today || null,

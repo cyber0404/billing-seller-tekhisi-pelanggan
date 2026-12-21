@@ -173,6 +173,20 @@ const roles = require('../utils/mikrotikInterfaceRoles');
   eq(byName.ether4.needsMonitorPrompt, false, 'port mati tetap Port Kosong');
   eq(byName.ether4.statusLabel, 'Port Kosong (tidak dimonitor)', 'label port mati tetap');
   eq(byName.ether5.needsMonitorPrompt, false, 'port nonaktif tidak diprompt');
+  // Interface logis aktif bukan false positive port kosong.
+  const logical = roles.applyRoles([
+    { name: '100-PPPoE', type: 'vlan', vlanId: 100, running: true, rateKnown: true, rxSpeedBps: 1e6, txSpeedBps: 1e6 },
+    { name: 'lo', type: 'loopback', running: true, rateKnown: true, rxSpeedBps: 1000, txSpeedBps: 1000 },
+    { name: 'wg1', type: 'wireguard', running: true, rateKnown: false },
+    { name: 'ether6', type: 'ether', running: true, rateKnown: false }
+  ], { mikrotik_interface_roles: { '1': {
+    '100-PPPoE': 'unused', lo: 'unused', wg1: 'unused', ether6: 'unused' } } }, 1, null);
+  const lb = Object.fromEntries(logical.map(i => [i.name, i]));
+  eq(lb['100-PPPoE'].needsMonitorPrompt, false, 'VLAN aktif tidak prompt port kosong');
+  eq(lb['100-PPPoE'].effectiveRole, 'used', 'VLAN aktif tampil Jalur Layanan');
+  eq(lb.lo.needsMonitorPrompt, false, 'loopback tidak prompt');
+  eq(lb.wg1.needsMonitorPrompt, false, 'WireGuard aktif tidak prompt');
+  eq(lb.ether6.needsMonitorPrompt, true, 'port fisik ether aktif tetap prompt');
 }
 
 // --- 3) Sertifikat: checking eksplisit + halaman memuat ulang sekali. ---

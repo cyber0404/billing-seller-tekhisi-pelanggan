@@ -2555,7 +2555,8 @@ async function getMikrotikInterfaceSetup() {
         recommendationReason: i.recommendationReason,
         bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null, vlanId: i.vlanId || null,
         needsMonitorPrompt: i.needsMonitorPrompt,
-        activeUnused: Boolean(i.activeUnused),
+        activeUnused: Boolean(i.activeUnused), isLogical: Boolean(i.isLogical),
+        logicalUnusedIgnored: Boolean(i.logicalUnusedIgnored),
         trafficMeasured: Boolean(i.trafficMeasured),
         activeUnusedReason: i.activeUnusedReason || null
       }))
