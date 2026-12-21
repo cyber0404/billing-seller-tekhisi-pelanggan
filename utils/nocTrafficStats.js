@@ -191,7 +191,12 @@ function createTrafficStatsStore(options = {}) {
     const peakAtRaw = Number(sample.peakAt || at);
     const peakFresh = Number.isFinite(peakAtRaw) && Math.abs(at - peakAtRaw) <= 30000 &&
       wibParts(peakAtRaw).date === wibParts(at).date;
-    if (sample.rateKnown && sample.peakConfirmed && peakFresh && peakRxBps !== null && peakTxBps !== null &&
+    // Peak hanya dari gabungan lengkap yang terkonfirmasi: sampel
+    // sebagian (satu MikroTik) tidak boleh jadi "puncak gabungan",
+    // dan tiap arah juga dibatasi masuk akal, bukan hanya totalnya.
+    if (sample.rateKnown && sample.peakConfirmed && sample.complete !== false &&
+        peakFresh && peakRxBps !== null && peakTxBps !== null &&
+        peakRxBps <= MAX_PLAUSIBLE_PEAK_BPS && peakTxBps <= MAX_PLAUSIBLE_PEAK_BPS &&
         peakRxBps + peakTxBps <= MAX_PLAUSIBLE_PEAK_BPS) {
       const peakAt = peakAtRaw;
       const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
@@ -219,6 +224,8 @@ function createTrafficStatsStore(options = {}) {
     const monthRows = rows.filter((r) => r && r.month === parts.month);
     const sum = (list, key) => list.reduce((total, r) => total + (Number(r[key]) || 0), 0);
     const peak = todayRows.filter(r => r && r.peakConfirmed &&
+      Number(r.peakRxBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS &&
+      Number(r.peakTxBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS &&
       Number(r.peakTotalBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS).reduce((best, row) => {
       if (!best || Number(row.peakTotalBps || 0) > Number(best.peakTotalBps || 0)) return row;
       return best;

@@ -848,6 +848,10 @@ function extractRxFromParams(params) {
  * Gabung perangkat antar-server ACS per serial: status kritis dinilai dari
  * last_inform TERBARU, supaya data kritis basi dari satu server tidak
  * menjadi alarm segar hanya karena server lain baru inform.
+ * Baris terbaru menang UTUH: flag online baris lama tidak di-OR, karena
+ * itu membuat ONT terhitung online padahal inform terbarunya sudah basi
+ * (online di panel, tetapi kritisnya dihitung basi dan tidak masuk
+ * daftar offline — tiga angka saling bertentangan).
  */
 function mergeOntDevice(map, key, entry) {
   if (!key) return;
@@ -855,11 +859,71 @@ function mergeOntDevice(map, key, entry) {
   if (!existing) { map.set(key, entry); return; }
   const existingMs = existing.lastInformMs || 0;
   const entryMs = entry.lastInformMs || 0;
-  if (entryMs >= existingMs) {
-    map.set(key, { ...entry, online: existing.online || entry.online });
-  } else {
-    existing.online = existing.online || entry.online;
+  if (entryMs >= existingMs) map.set(key, entry);
+}
+
+/** Kunci identitas ONT ternormalisasi (serial/deviceId/label). */
+function ontIdentityKeys(entry) {
+  const identity = (entry && entry.identity) || {};
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const keys = [];
+  const serial = norm(identity.serial || (entry && entry.serial));
+  const deviceId = norm(identity.deviceId || (entry && entry.deviceId));
+  if (serial) keys.push('sn:' + serial);
+  if (deviceId && deviceId !== serial) keys.push('id:' + deviceId);
+  if (!keys.length) {
+    const label = norm(entry && entry.label);
+    // Label generik bukan identitas: ONT tanpa serial/id tidak boleh
+    // melebur jadi satu hanya karena sama-sama berlabel "ONT".
+    if (label && !['ont', 'onu', 'modem', '-'].includes(label)) keys.push('label:' + label);
   }
+  return keys;
+}
+
+/**
+ * Dedupe daftar ONT (dalam satu server maupun gabungan antar-server):
+ * perangkat yang sama dikenali lewat serial ATAU deviceId, baris dengan
+ * last_inform terbaru menang. Tanpa ini total per-server (baris mentah)
+ * tidak sama dengan total gabungan dan ONT yang sama terhitung dua kali
+ * bila satu server mengirim serial sedangkan server lain hanya id.
+ */
+function dedupeOntDevices(devices) {
+  const byKey = new Map();
+  const result = [];
+  for (const entry of Array.isArray(devices) ? devices : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const keys = ontIdentityKeys(entry);
+    let slot = null;
+    for (const k of keys) {
+      if (byKey.has(k)) { slot = byKey.get(k); break; }
+    }
+    if (!slot) {
+      slot = { entry };
+      result.push(slot);
+    } else if ((entry.lastInformMs || 0) >= (slot.entry.lastInformMs || 0)) {
+      slot.entry = entry;
+    }
+    for (const k of keys) byKey.set(k, slot);
+  }
+  return result.map(s => s.entry);
+}
+
+/**
+ * Waktu inform terakhir perangkat ACS eksternal, jalur yang sama dengan
+ * Dashboard (customerDeviceService.mapDeviceData): _lastInform, lalu
+ * Events.Inform, lalu LastInform TR-069. Dulu NOC hanya membaca
+ * _lastInform sehingga ONT yang terbaca online di Dashboard bisa
+ * terhitung offline (tanpa waktu inform) di NOC.
+ */
+function ontInformMs(device) {
+  if (!device || typeof device !== 'object') return NaN;
+  const raw = device._lastInform ||
+    (device.Events && device.Events.Inform) ||
+    unwrapValue(device.InternetGatewayDevice && device.InternetGatewayDevice.DeviceInfo &&
+      device.InternetGatewayDevice.DeviceInfo['1'] &&
+      device.InternetGatewayDevice.DeviceInfo['1'].LastInform) ||
+    null;
+  return raw ? new Date(raw).getTime() : NaN;
 }
 
 function tallyOntDevices(devices, now = Date.now()) {
@@ -869,14 +933,20 @@ function tallyOntDevices(devices, now = Date.now()) {
   const allDevices = [];
   for (const d of devices) {
     const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null, now);
-    const isOnline = Boolean(d.online || ev.online);
+    // Satu definisi online: inform terakhir segar <=15 menit. Flag
+    // online bawaan baris hanya dipakai bila waktu inform memang tidak
+    // ada; bila ada, flag lama tidak boleh menimpa kesegaran inform
+    // (ONT online di hitungan tetapi kritis-basi di daftar peringatan).
+    const isOnline = d.lastInformMs ? ev.online : Boolean(d.online);
     if (isOnline) online++;
     if (ev.critical) critical++;
     else if (ev.staleCritical) staleCritical++;
     // "0 kritis" hanya bermakna bila redaman memang terbaca.
     if (ev.rx === null) rxUnknown++; else rxKnown++;
     const label = String(d.label || d.serial || d.id || 'ONT').trim() || 'ONT';
-    const ageMs = d.lastInformMs ? Math.max(0, now - d.lastInformMs) : null;
+    // Inform dari masa depan (jam modem meleset) bukan "0 menit lalu":
+    // umurnya belum terbaca, bukan offline 0 menit yang menyesatkan.
+    const ageMs = d.lastInformMs && now >= d.lastInformMs ? now - d.lastInformMs : null;
     const identity = d.identity || extractOntIdentity(d);
     const base = {
       label, deviceLabel: label, identity,
@@ -949,8 +1019,6 @@ function fetchMultiServerAcsStats() {
 }
 async function fetchMultiServerAcsStatsOnce() {
   const now = Date.now();
-  const deviceMap = new Map();
-  const serversStats = [];
   const settings = getSettings() || {};
   let extraServers = [];
   try {
@@ -965,23 +1033,21 @@ async function fetchMultiServerAcsStatsOnce() {
   const sources = resolveAcsSources({ settings, env: process.env, extraServers });
   const configured = sources.length > 0;
 
-  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], devices: [], worstRxTotal: 0, longestOfflineTotal: 0 };
-  const pushServer = (name, source, total, tally, error) => {
-    serversStats.push({
-      name, source, configured: true, available: !error,
-      total, ...tally,
-      // Pesan error mentah bisa memuat URL/IP internal; wallboard publik
-      // cukup tahu sumbernya tidak terjangkau (detail ada di log server).
-      ...(error ? { error: 'tidak terjangkau' } : {})
-    });
-  };
+  // Tally kosong dibuat baru tiap server: objek bersama membuat daftar
+  // RX/offline antar-server berbagi referensi yang sama.
+  const emptyTally = () => ({ online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], devices: [], worstRxTotal: 0, longestOfflineTotal: 0 });
+  const serverStat = (name, source, total, tally, error) => ({
+    name, source, configured: true, available: !error,
+    total, ...tally,
+    // Pesan error mentah bisa memuat URL/IP internal; wallboard publik
+    // cukup tahu sumbernya tidak terjangkau (detail ada di log server).
+    ...(error ? { error: 'tidak terjangkau' } : {})
+  });
+  // Total per-server = ONT unik sesudah dedupe, sama definisinya dengan
+  // total gabungan; baris mentah dobel tidak menggelembungkan chip ACS.
   const ingest = (devices) => {
-    for (const entry of devices) {
-      mergeOntDevice(deviceMap,
-        String((entry.identity && entry.identity.serial) || entry.label || '').trim().toLowerCase(),
-        entry);
-    }
-    return tallyOntDevices(devices, now);
+    const unique = dedupeOntDevices(devices);
+    return { devices: unique, tally: tallyOntDevices(unique, now) };
   };
   const entryFrom = (label, identity, rx, informMs) => ({
     label: String(label || 'ONT'), identity, rx,
@@ -1002,8 +1068,8 @@ async function fetchMultiServerAcsStatsOnce() {
             extractRxFromDevice({ params }),
             r.last_inform ? new Date(r.last_inform).getTime() : NaN);
         });
-        pushServer(src.name, src.source, rows.length, ingest(devices));
-        return;
+        const ing = ingest(devices);
+        return { stat: serverStat(src.name, src.source, ing.devices.length, ing.tally), devices: ing.devices };
       }
       const auth = (src.username && src.password)
         ? { username: src.username, password: src.password } : undefined;
@@ -1039,23 +1105,27 @@ async function fetchMultiServerAcsStatsOnce() {
       }
       if (!rows) throw lastErr || new Error('ACS tidak terjangkau');
       const devices = rows.map((d) => {
-        const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
-        return entryFrom(sn, extractOntIdentity(d), extractRxFromDevice(d),
-          d._lastInform ? new Date(d._lastInform).getTime() : NaN);
+        const identity = extractOntIdentity(d);
+        return entryFrom(identity.serial || identity.deviceId || d._id,
+          identity, extractRxFromDevice(d), ontInformMs(d));
       });
-      pushServer(src.name, src.source, rows.length, ingest(devices));
+      const ing = ingest(devices);
+      return { stat: serverStat(src.name, src.source, ing.devices.length, ing.tally), devices: ing.devices };
     } catch (e) {
       logger.debug(`[NOC Service] ACS ${src.name} error: ${e.message}`);
-      pushServer(src.name, src.source, 0, emptyTally, e);
+      return { stat: serverStat(src.name, src.source, 0, emptyTally(), e), devices: [] };
     }
   })());
-  await Promise.all(jobs);
-
-  const totals = tallyOntDevices([...deviceMap.values()], now);
+  // Promise.all menjaga urutan sumber konfigurasi: chip per-server di
+  // panel tidak bertukar posisi mengikuti siapa yang menjawab duluan.
+  const results = await Promise.all(jobs);
+  const serversStats = results.map(r => r.stat);
+  const uniqueDevices = dedupeOntDevices(results.flatMap(r => r.devices));
+  const totals = tallyOntDevices(uniqueDevices, now);
   const anyAvailable = serversStats.some(srv => srv.available);
   const anyError = serversStats.some(srv => !srv.available);
   const candidate = {
-    total: deviceMap.size,
+    total: uniqueDevices.length,
     online: totals.online,
     critical: totals.critical,
     staleCritical: totals.staleCritical,
@@ -1066,8 +1136,8 @@ async function fetchMultiServerAcsStatsOnce() {
     devices: totals.devices,
     worstRxTotal: totals.worstRxTotal,
     longestOfflineTotal: totals.longestOfflineTotal,
-    onlinePercent: deviceMap.size > 0
-      ? Number(((totals.online / deviceMap.size) * 100).toFixed(1)) : null,
+    onlinePercent: uniqueDevices.length > 0
+      ? Number(((totals.online / uniqueDevices.length) * 100).toFixed(1)) : null,
     configured,
     available: configured && anyAvailable,
     partial: configured && anyAvailable && anyError,
@@ -1108,6 +1178,10 @@ async function fetchMultiServerAcsStatsOnce() {
       worstRxTotal: cachedAcsStats.worstRxTotal,
       longestOfflineTotal: cachedAcsStats.longestOfflineTotal,
       onlinePercent: cachedAcsStats.onlinePercent,
+      // Angka yang tampil adalah data terakhir, bukan bacaan sekarang:
+      // tandai partial+basi agar semua label panel menyebutnya begitu,
+      // bukan sebagian panel bilang offline dan sebagian tampak live.
+      partial: true,
       stale: true
     };
   } else {
@@ -1179,7 +1253,13 @@ const previousTrafficSamples = new Map();
 // Sampler live 1 detik cukup membaca counter interface ini saja
 // (satu baris), tidak membaca 246 interface + routes tiap detik.
 const liveWanIdentity = new Map(); // routerId -> { name, at }
-const liveWanPrevCounter = new Map(); // routerId|iface -> {bytesIn,bytesOut,time,rxSpeedBps,txSpeedBps,rateKnown}
+// SATU sumber counter delta WAN (pola AliJaya): bundle poll penuh,
+// sampler live 1 detik, dan discovery semuanya memberi makan rantai
+// counter yang sama per router|interface lewat observeWanCounter().
+// Dulu bundle dan sampler live punya baseline masing-masing, jadi
+// speedometer bergantian membaca dua delta berbeda (0 / sebagian /
+// gabungan) tergantung jalur mana yang terakhir menulis.
+const wanCounterState = new Map(); // routerId|iface -> {bytesIn,bytesOut,time,rxSpeedBps,txSpeedBps,rateKnown}
 const liveWanDiscoveryAt = new Map(); // routerId -> waktu identifikasi WAN terakhir (anti bundle tiap detik)
 const liveWanConnections = new Map(); // routerId -> { conn, lastUsedAt }
 
@@ -1235,6 +1315,57 @@ function counterRate(prev, rxBytes, txBytes, at) {
   out.txBps = txBps;
   out.rateKnown = true;
   return out;
+}
+
+/**
+ * Satu-satunya rantai delta counter WAN per router|interface.
+ * Semua pembaca counter WAN (bundle poll penuh, sampler live 1 detik,
+ * discovery) wajib lewat sini; tidak ada baseline kedua.
+ * - Observasi lama/sama waktu (bundle selesai diproses belakangan):
+ *   baseline tidak mundur, rate terakhir yang sah dikembalikan.
+ * - Jeda <0,3 detik: baseline tidak digeser, rate terakhir tampil.
+ * - Sampel pertama/reset/basi/artefak: rateKnown=false TETAPI nilai
+ *   tampil adalah rate sah terakhir (bukan 0), supaya speedometer
+ *   tidak jatuh 0 bergantian; flag false menjaga Peak/kapasitas
+ *   tidak memakai nilai basi itu. Belum pernah ada rate sah -> 0.
+ */
+function observeWanCounter(routerId, ifaceName, rxBytes, txBytes, at) {
+  const key = `${routerId}|${ifaceName}`;
+  const prev = wanCounterState.get(key) || null;
+  const lastRate = {
+    rxBps: prev ? (prev.rxSpeedBps || 0) : 0,
+    txBps: prev ? (prev.txSpeedBps || 0) : 0
+  };
+  if (prev && !(at > prev.time)) {
+    // Byte yang dikembalikan byte baseline (sesuai sampledAt), bukan
+    // byte snapshot lama: statistik bulan tidak boleh mundur/reset.
+    return { ...lastRate, rateKnown: Boolean(prev.rateKnown),
+      bytesIn: prev.bytesIn, bytesOut: prev.bytesOut,
+      intervalMs: null, sampledAt: prev.time, staleObservation: true };
+  }
+  const rate = counterRate(prev, rxBytes, txBytes, at);
+  if (rate.keepPrev) {
+    return { rxBps: rate.rxBps, txBps: rate.txBps,
+      rateKnown: rate.rateKnown, intervalMs: rate.intervalMs,
+      bytesIn: prev.bytesIn, bytesOut: prev.bytesOut,
+      sampledAt: prev.time, staleObservation: false };
+  }
+  // Baseline selalu maju ke observasi terbaru (termasuk reset/basi/
+  // artefak) agar delta berikutnya jujur; nilai tampil hanya diganti
+  // bila delta ini sah, selain itu rate sah terakhir dipertahankan.
+  wanCounterState.set(key, {
+    bytesIn: rxBytes, bytesOut: txBytes, time: at,
+    rxSpeedBps: rate.rateKnown ? rate.rxBps : lastRate.rxBps,
+    txSpeedBps: rate.rateKnown ? rate.txBps : lastRate.txBps,
+    rateKnown: rate.rateKnown
+  });
+  return {
+    rxBps: rate.rateKnown ? rate.rxBps : lastRate.rxBps,
+    txBps: rate.rateKnown ? rate.txBps : lastRate.txBps,
+    rateKnown: rate.rateKnown, intervalMs: rate.intervalMs,
+    bytesIn: rxBytes, bytesOut: txBytes,
+    sampledAt: at, staleObservation: false
+  };
 }
 
 function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
@@ -1436,6 +1567,10 @@ function combinedTraffic(sources) {
     knownSourceCount: known.length,
     complete: Boolean(clean[0] && clean[0].dualRole) || (clean.some(x => x.role === 'pppoe') && clean.some(x => x.role === 'voucher')),
     sourceCount: clean.length,
+    // Waktu sampel counter terbaru: penentu tunggal "sampel mana yang
+    // lebih baru" antara SSE dan poll penuh (bukan waktu fetch mulai).
+    sampledAt: Math.max(0, ...clean.map(x =>
+      Number(x.iface.snapshotAt || x.sampledAt || 0) || 0)) || null,
     sources: clean.map(x => ({
       role: x.role,
       routerId: x.routerId,
@@ -1474,9 +1609,21 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
   const sourceTimes = (combined.sources || []).map(x => Number(x.sampledAt || 0)).filter(Boolean);
   const sourcesAligned = sourceTimes.length < 2 ||
     Math.max(...sourceTimes) - Math.min(...sourceTimes) <= 2500;
+  // Waktu sampel counter, bukan waktu pemanggil mulai fetch: poll
+  // penuh membawa timestamp awal fetch yang lebih tua dari counter-nya,
+  // dan sampel yang sama bisa tercatat dua kali (SSE + poll).
+  const at = Math.max(Number(now) || 0,
+    Number(combined.sampledAt || 0) || 0,
+    ...(sourceTimes.length ? sourceTimes : [0])) || Date.now();
+  now = at;
   const known = Boolean(combined.rateKnown && complete && sourcesAligned);
   let peakForStore = null;
-  if (known) {
+  // Sampel yang sama/lebih lama tidak boleh mengonfirmasi lonjakan
+  // dirinya sendiri menjadi Peak (dulu SSE + poll mencatat sampel
+  // live yang sama dua kali, artefak langsung terkonfirmasi).
+  const duplicateSample = Boolean(lastCombinedKnownSample &&
+    at <= lastCombinedKnownSample.at);
+  if (known && !duplicateSample) {
     const total = combined.rxBps + combined.txBps;
     const prev = lastCombinedKnownSample;
     const prevFresh = prev && now - prev.at <= 30000 && now >= prev.at;
@@ -1512,7 +1659,7 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
       txBps: known ? combined.txBps : null
     });
   }
-  lastTrafficStatsRecordAt = now;
+  lastTrafficStatsRecordAt = Math.max(lastTrafficStatsRecordAt, now);
   let peak = pendingTrafficPeak;
   pendingTrafficPeak = null;
   // Pending peak lama tidak boleh masuk agregasi hari/jam berikutnya.
@@ -1833,21 +1980,21 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   if (wanName) {
     liveWanIdentity.set(String(bundle.routerId),
       { name: wanName, source: wanChoice.source, at: Date.now() });
-    const wanIfaceSeed = formatted.find(i => i.name === wanName);
-    if (wanIfaceSeed) {
-      const seedKey = `${bundle.routerId}|${wanName}`;
-      const seedPrev = liveWanPrevCounter.get(seedKey);
-      // Jangan pernah menimpa baseline sampler live dengan counter
-      // bundle: snapshot bundle bisa beberapa detik lebih tua dari
-      // timestamp prosesnya, lalu delta live berikutnya meledak Gbps.
-      if (!seedPrev) {
-        liveWanPrevCounter.set(seedKey, {
-          bytesIn: wanIfaceSeed.bytesIn, bytesOut: wanIfaceSeed.bytesOut,
-          time: snapshotAt,
-          rxSpeedBps: wanIfaceSeed.rxSpeedBps, txSpeedBps: wanIfaceSeed.txSpeedBps,
-          rateKnown: wanIfaceSeed.rateKnown
-        });
-      }
+    const wanIface = formatted.find(i => i.name === wanName);
+    if (wanIface) {
+      // Rate WAN hanya dari satu rantai counter bersama (observeWanCounter),
+      // bukan delta bundle sendiri: snapshot bundle yang lebih tua dari
+      // sampel live terakhir mengembalikan rate live terakhir, snapshot
+      // yang lebih baru memajukan rantai yang sama untuk sampler live.
+      const observed = observeWanCounter(bundle.routerId, wanName,
+        wanIface.bytesIn, wanIface.bytesOut, snapshotAt);
+      wanIface.rxSpeedBps = observed.rxBps;
+      wanIface.txSpeedBps = observed.txBps;
+      wanIface.rateKnown = observed.rateKnown;
+      wanIface.intervalMs = observed.intervalMs;
+      wanIface.snapshotAt = observed.sampledAt;
+      wanIface.bytesIn = observed.bytesIn;
+      wanIface.bytesOut = observed.bytesOut;
     }
   }
   for (const iface of formatted) {
@@ -1940,13 +2087,22 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     customerStats.available = true;
   } catch (_) {}
 
-  let acsStats = cachedAcsStats;
+  let acsStats = withAcsAge(cachedAcsStats);
   try {
     acsStats = await Promise.race([
       getAggregatedAcsStats(),
-      new Promise(resolve => setTimeout(() => resolve(cachedAcsStats), 1000))
+      new Promise(resolve => setTimeout(() => resolve(withAcsAge(cachedAcsStats)), 1000))
     ]);
   } catch (_) {}
+  // Bentuk ACS sama dengan payload normal: tanpa daftar devices mentah
+  // (label serial belum diperkaya identitas) dan umur data eksplisit,
+  // supaya panel tidak berubah label hanya karena MikroTik offline.
+  const { devices: _offlineOntDevices, ...acsPublicStats } = acsStats || {};
+  acsStats = {
+    ...acsPublicStats,
+    ontOfflineEvents: ontOfflineTracker.recentEvents(now),
+    ontOffline: ontOfflineTracker.snapshot()
+  };
 
   const hostTotalMem = os.totalmem();
   const hostFreeMem = os.freemem();
@@ -2189,7 +2345,9 @@ async function fetchNocData(effectiveRouterId) {
         rateKnown: wanIface.rateKnown,
         wanSource: pppoeIfaces.wanSource || null,
         routerId: pppoeId,
-        routerName: roles.pppoe ? roles.pppoe.name : null
+        routerName: roles.pppoe ? roles.pppoe.name : null,
+        sampledAt: wanIface.snapshotAt || null,
+        intervalMs: wanIface.intervalMs ?? null
       })
     : null;
   if (roles.pppoe && pppoeBundle && pppoeBundle.connected && !wanTraffic) {
@@ -2233,7 +2391,9 @@ async function fetchNocData(effectiveRouterId) {
           rateKnown: voucherWanIfaceEarly.rateKnown,
           wanSource: voucherIfaces.wanSource || null,
           routerId: voucherId,
-          routerName: roles.voucher ? roles.voucher.name : null
+          routerName: roles.voucher ? roles.voucher.name : null,
+          sampledAt: voucherWanIfaceEarly.snapshotAt || null,
+          intervalMs: voucherWanIfaceEarly.intervalMs ?? null
         })
     : null;
   const voucherHistoryKey = `voucher|${voucherId}|${voucherWanTraffic ? voucherWanTraffic.interface : '-'}`;
@@ -2359,28 +2519,26 @@ async function fetchNocData(effectiveRouterId) {
       }
     }
   }
-  // Poll penuh bisa lambat (ribuan user hotspot + ratusan interface):
-  // speedometer/total jangan -- hanya karena delta bundle kedaluwarsa.
-  // Sampel counter WAN 1 detik yang sama dengan SSE dipakai bila ada.
+  // Satu sumber counter: bundle dan sampler live sudah satu rantai
+  // delta. Poll penuh cukup memakai sampel counter TERBARU (live 1
+  // detik yang sama dengan SSE) bila tidak kehilangan router yang
+  // sudah terbaca bundle; perbandingan knownSourceCount lama membuat
+  // pilihan berfluktuasi tiap poll (gabungan <-> sebagian <-> 0).
   try {
     const liveSample = await Promise.race([
       getLiveTrafficSample(false),
       new Promise(resolve => setTimeout(() => resolve(null), 1500))
     ]);
-    const liveAgeMs = liveSample && liveSample.timestamp
-      ? Date.now() - Number(liveSample.timestamp) : Infinity;
-    const liveIntervals = [liveSample && liveSample.wanPppoe,
-      liveSample && liveSample.wanVoucher]
-      .map(x => x && x.intervalMs).filter(x => x !== null && x !== undefined);
-    const bundleKnownCount = combinedTr
-      ? Number(combinedTr.knownSourceCount || 0) : 0;
-    if (liveSample && liveSample.combined && liveAgeMs <= 2500 &&
-        liveIntervals.every(x => Number(x) <= 2500) &&
-        Number(liveSample.combined.knownSourceCount || 0) > 0 &&
-        Number(liveSample.combined.knownSourceCount || 0) >= bundleKnownCount) {
-      combinedTr = liveSample.combined;
-      if (liveSample.wanPppoe && liveSample.wanPppoe.rateKnown) wanTraffic = liveSample.wanPppoe;
-      if (liveSample.wanVoucher && liveSample.wanVoucher.rateKnown) voucherWanTraffic = liveSample.wanVoucher;
+    const liveCombined = liveSample && liveSample.combined;
+    const liveAt = Number((liveCombined && liveCombined.sampledAt) ||
+      (liveSample && liveSample.timestamp) || 0);
+    const bundleAt = Number((combinedTr && combinedTr.sampledAt) || 0);
+    if (liveCombined && liveAt >= bundleAt &&
+        Number(liveCombined.sourceCount || 0) >=
+          Number((combinedTr && combinedTr.sourceCount) || 0)) {
+      combinedTr = liveCombined;
+      if (liveSample.wanPppoe) wanTraffic = liveSample.wanPppoe;
+      if (liveSample.wanVoucher) voucherWanTraffic = liveSample.wanVoucher;
     }
   } catch (_) {}
   const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
@@ -2562,6 +2720,12 @@ async function fetchNocData(effectiveRouterId) {
       hotspot: voucherTr,
       voucher: voucherTr,
       combined: combinedTr,
+      // Waktu sampel counter traffic (bukan waktu fetch mulai):
+      // klien membandingkan ini dengan sampel SSE agar poll lama
+      // tidak menimpa speedometer yang lebih baru.
+      sampledAt: (combinedTr && combinedTr.sampledAt) ||
+        Math.max(Number((wanTraffic && wanTraffic.sampledAt) || 0),
+          Number((voucherWanTraffic && voucherWanTraffic.sampledAt) || 0)) || null,
       stats: trafficStats,
       total: wanTraffic,
       // Titik lama (layar sempat mati) tidak ditampilkan sebagai grafik kini.
@@ -2669,9 +2833,12 @@ async function sampleLiveWanCounter(role, entry, dualRole) {
   const identity = liveWanIdentity.get(String(entry.id));
   if (!identity) return null; // nama divalidasi dari baris counter; jangan kedaluwarsa jadi --
   let conn;
-  const startedAt = Date.now();
   try {
     conn = await liveWanConnection(entry.id);
+    // Timestamp tepat sebelum query dikirim (sesudah koneksi/login):
+    // counter dibaca router di awal print. Dulu timestamp diambil
+    // sebelum login, jeda delta menggelembung lalu menyusut bergantian.
+    const startedAt = Date.now();
     const rows = await Promise.race([
       conn.api.send(['/interface/print',
         '=.proplist=name,rx-byte,tx-byte,running,disabled',
@@ -2689,21 +2856,15 @@ async function sampleLiveWanCounter(role, entry, dualRole) {
     const at = startedAt;
     const rxBytes = toCount(firstDefined(row, ['rx-byte', 'rxByte']));
     const txBytes = toCount(firstDefined(row, ['tx-byte', 'txByte']));
-    const key = `${entry.id}|${identity.name}`;
-    const prev = liveWanPrevCounter.get(key);
-    const rate = counterRate(prev, rxBytes, txBytes, at);
-    if (!rate.keepPrev) {
-      liveWanPrevCounter.set(key, {
-        bytesIn: rxBytes, bytesOut: txBytes, time: at,
-        rxSpeedBps: rate.rxBps, txSpeedBps: rate.txBps, rateKnown: rate.rateKnown
-      });
-    }
+    // Rantai delta yang sama dengan bundle (observeWanCounter).
+    const rate = observeWanCounter(entry.id, identity.name, rxBytes, txBytes, at);
     return {
       role, routerId: entry.id, routerName: entry.name || null, dualRole,
-      sampledAt: at, intervalMs: rate.intervalMs,
+      sampledAt: rate.sampledAt, intervalMs: rate.intervalMs,
       iface: {
         name: identity.name, rxSpeedBps: rate.rxBps, txSpeedBps: rate.txBps,
-        rateKnown: rate.rateKnown, bytesIn: rxBytes, bytesOut: txBytes,
+        rateKnown: rate.rateKnown, bytesIn: rate.bytesIn, bytesOut: rate.bytesOut,
+        snapshotAt: rate.sampledAt, intervalMs: rate.intervalMs,
         wanSource: identity.source || null
       }
     };
@@ -2750,20 +2911,12 @@ async function sampleCombinedTrafficOnce() {
       const wan = ifaces.wanName
         ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
       if (!wan) return null;
-      // Seed counter jalur cepat agar sampel detik berikut langsung
-      // punya delta 1 detik yang jujur.
-      const seedAt = Number(bundle.results.interfaces.startedAt) ||
-        Number(bundle.results.interfaces.fetchedAt) || Date.now();
-      if (!liveWanPrevCounter.has(`${entry.id}|${wan.name}`)) {
-        liveWanPrevCounter.set(`${entry.id}|${wan.name}`, {
-          bytesIn: wan.bytesIn, bytesOut: wan.bytesOut, time: seedAt,
-          rxSpeedBps: wan.rxSpeedBps, txSpeedBps: wan.txSpeedBps,
-          rateKnown: wan.rateKnown
-        });
-      }
+      // bundleInterfaces sudah memberi makan rantai counter bersama;
+      // tidak ada seed baseline kedua untuk jalur cepat.
       return {
         role, routerId: entry.id, routerName: entry.name || null, dualRole,
-        sampledAt: seedAt, intervalMs: null, iface: wan
+        sampledAt: wan.snapshotAt || Date.now(),
+        intervalMs: wan.intervalMs ?? null, iface: wan
       };
     }));
   }
@@ -2844,10 +2997,14 @@ async function getLiveTrafficSample(isUserRequest = true) {
       const sample = await sampleCombinedTrafficOnly();
       const data = sample && sample.combined !== undefined ? sample
         : { timestamp: Date.now(), combined: sample || null, wanPppoe: null, wanVoucher: null };
+      // Sampel dengan sumber terbaca selalu dipakai walau delta-nya
+      // sedang re-baseline (rateKnown false, nilai = rate sah
+      // terakhir): mengembalikan cache lama bertimestamp tua membuat
+      // klien menolaknya dan speedometer membeku/bergantian.
       const usable = data.combined &&
-        Number(data.combined.knownSourceCount || 0) > 0;
+        Number(data.combined.sourceCount || 0) > 0;
       if (!usable && liveTrafficCache.data && liveTrafficCache.data.combined &&
-          Number(liveTrafficCache.data.combined.knownSourceCount || 0) > 0 &&
+          Number(liveTrafficCache.data.combined.sourceCount || 0) > 0 &&
           Date.now() - liveTrafficCache.at < 30000) {
         return liveTrafficCache.data;
       }
@@ -2881,15 +3038,15 @@ function ensureBackgroundSampler() {
           } catch (_) {}
           await getNocData(samplerId, false);
         } else if (now - lastTrafficStatsRecordAt >= 60000) {
-          await sampleCombinedTrafficOnly();
+          await getLiveTrafficSample(false);
         }
         return;
       }
       // Layar aktif: cukup counter WAN dua MikroTik (pola sampler
-      // upstream 2,5 detik). Bundle penuh sudah dibaca poll UI;
-      // mengulang bundle penuh di sampler membebani MikroTik dan
-      // membuat durasi print interface berubah-ubah (artefak rate).
-      await sampleCombinedTrafficOnly();
+      // upstream 2,5 detik), lewat jalur sampel bersama yang sama
+      // dengan SSE agar cache/baseline tidak maju diam-diam di
+      // belakang layar. Bundle penuh sudah dibaca poll UI.
+      await getLiveTrafficSample(false);
     } catch (_) {}
   }, 2500);
   if (timer.unref) timer.unref();
@@ -2938,7 +3095,8 @@ function publicTrafficShape(tr) {
     rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
     rateKnown: tr.rateKnown !== false,
     sessions: tr.sessions ?? null,
-    routerName: tr.routerName || null
+    routerName: tr.routerName || null,
+    sampledAt: tr.sampledAt ?? null
   };
 }
 function publicHardware(h) {
@@ -2988,6 +3146,7 @@ function publicCombinedTraffic(tr) {
     knownSourceCount: tr.knownSourceCount ?? null,
     complete: Boolean(tr.complete),
     sourceCount: tr.sourceCount ?? null,
+    sampledAt: tr.sampledAt ?? null,
     sources: (Array.isArray(tr.sources) ? tr.sources : []).map(x => ({
       role: x.role || null,
       routerName: x.routerName || null,
@@ -3053,6 +3212,8 @@ function toPublicNocData(payload) {
       hotspot: publicTrafficShape(traffic.hotspot),
       voucher: publicTrafficShape(traffic.voucher),
       combined: publicCombinedTraffic(traffic.combined),
+      sampledAt: traffic.sampledAt ??
+        (traffic.combined && traffic.combined.sampledAt) ?? null,
       stats: publicTrafficStats(traffic.stats),
       total: publicTrafficShape(traffic.total),
       history: Array.isArray(traffic.history) ? traffic.history : []
@@ -3307,10 +3468,13 @@ module.exports = {
     resolveRouterRoles,
     formatInterfaces,
     counterRate,
+    observeWanCounter,
     pppoeTraffic,
     hotspotTraffic,
     tallyOntDevices,
     mergeOntDevice,
+    dedupeOntDevices,
+    ontInformMs,
     bundleInterfaces,
     settle,
     shapeRouterHardware,

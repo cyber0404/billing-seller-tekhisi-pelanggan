@@ -1902,21 +1902,46 @@
     }
 
     /* Tombol Chat AI melayang tidak boleh menimpa isi panel kanan/
-       ticker: beri ruang bawah pada kolom kanan & container. */
-    .noc-main > .col-card:last-child {
-      padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
-      scrollbar-width: thin;
-      display: grid;
-      grid-template-rows: auto auto minmax(150px, 1fr) minmax(190px, 1.15fr) auto;
-      align-content: stretch;
+       ticker: beri ruang bawah pada kolom kanan & container.
+       Grid zero-scroll ini HANYA layar lebar: dulu berlaku juga di
+       HP/tablet (blok ini sesudah media query sempit) sehingga panel
+       kanan dipaksa grid bertinggi minimum + padding bawah 58px
+       walau halaman sudah ditata bertumpuk dan bisa digeser. */
+    @media (min-width: 981px) {
+      .noc-main > .col-card:last-child {
+        padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
+        scrollbar-width: thin;
+        display: grid;
+        grid-template-rows: auto auto minmax(150px, 1fr) minmax(190px, 1.15fr) auto;
+        align-content: stretch;
+      }
+      /* Kotak peringatan tidak ikut menggulir: hanya dua daftar di
+         dalamnya, supaya tidak ada tiga scrollbar bersarang yang
+         memotong baris setengah-setengah. */
+      .noc-main > .col-card:last-child .ont-alert-box {
+        max-height: none; overflow: hidden;
+      }
+      .noc-main > .col-card:last-child .vitals-list {
+        min-height: 190px; overflow-y: auto; overflow-x: hidden;
+      }
+      .noc-main > .col-card:last-child .vital-item { flex: none; }
     }
-    .noc-main > .col-card:last-child .ont-alert-box {
-      max-height: none; overflow-y: auto; overflow-x: hidden;
+    @media (max-width: 980px) {
+      .noc-container { padding-bottom: 76px; }
+      .noc-main > .col-card:last-child {
+        display: flex; flex-direction: column;
+        padding-bottom: 12px; overflow: visible;
+      }
+      .noc-main > .col-card:last-child .ont-alert-box {
+        max-height: none; overflow: visible; flex: none;
+      }
+      .noc-main > .col-card:last-child .ont-alert-list {
+        max-height: 280px; overflow-y: auto; overflow-x: hidden;
+      }
+      .noc-main > .col-card:last-child .vitals-list {
+        min-height: 0; overflow: visible; flex: none;
+      }
     }
-    .noc-main > .col-card:last-child .vitals-list {
-      min-height: 190px; overflow-y: auto; overflow-x: hidden;
-    }
-    .noc-main > .col-card:last-child .vital-item { flex: none; }
     @media (max-height: 700px) and (min-width: 981px) {
       .noc-container { padding-bottom: 54px; }
       .noc-main > .col-card:last-child { padding-bottom: 12px; }
@@ -1942,6 +1967,76 @@
       .chart-box { min-height: 250px; }
       .interfaces-box { min-height: 230px; }
     }
+
+    /* ============================================================
+       TEKS PANEL KANAN / KPI TIDAK TERPOTONG
+       Label + nilai panjang (nama pelanggan/AP, secret, tanggal
+       backup, redaman) membungkus ke baris berikut dengan spasi
+       konsisten, bukan ellipsis/keluar kartu. Aturan lama
+       white-space:nowrap di .vital-key/.vital-val/.ont-alert-*
+       membuat nilai seperti "150/157 aktif • 7 offline (total 157)"
+       dan meta peringatan ONT terpotong di kolom 230-300px.
+       ============================================================ */
+    .vital-item { align-items: flex-start; line-height: 1.35; }
+    .vital-key {
+      flex: 1 1 auto; min-width: 0;
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: break-word;
+    }
+    .vital-key i { flex-shrink: 0; margin-top: 1px; }
+    .vital-val {
+      flex: 0 1 auto; min-width: 0; max-width: 62%;
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: anywhere; line-height: 1.35;
+    }
+    .ont-alert-box { gap: 7px; padding: 8px; }
+    .ont-alert-section-title { line-height: 1.35; margin-bottom: 4px; overflow-wrap: break-word; }
+    .ont-alert-list { gap: 4px; padding-right: 2px; }
+    .ont-alert-row { padding: 5px 7px; align-items: start; }
+    .ont-alert-label, .ont-alert-meta {
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: anywhere; line-height: 1.35;
+    }
+    .ont-alert-meta { margin-top: 1px; }
+    .ont-alert-value { margin-top: 1px; }
+    .ont-alert-empty { overflow-wrap: break-word; }
+    /* Label rasio ONT bertumpuk: dua label panjang tidak lagi
+       berebut satu baris sempit sampai keluar kartu. */
+    .ont-ratio-labels {
+      flex-direction: column; align-items: stretch;
+      gap: 2px; line-height: 1.4;
+    }
+    .ont-ratio-labels > span { min-width: 0; overflow-wrap: anywhere; }
+    .ratio-labels > span { min-width: 0; overflow-wrap: anywhere; }
+    /* Chip per-server ACS: nama server panjang membungkus di dalam
+       chip, tidak mendorong panel melebar/terpotong. */
+    .ont-servers-breakdown {
+      display: flex; flex-wrap: wrap; gap: 4px;
+      margin-top: 5px; padding-top: 5px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      font-size: 9px; line-height: 1.4; color: var(--text-dim);
+    }
+    .ont-server-chip {
+      max-width: 100%; padding: 2px 6px; border-radius: 4px;
+      background: rgba(255,255,255,0.05);
+      white-space: normal; overflow-wrap: anywhere;
+    }
+    .ont-server-chip b { color: var(--text-light); }
+    /* Badge berisi kalimat (redaman/ONT online) boleh membungkus;
+       badge angka pendek tetap satu baris secara alami. */
+    .kpi-sub .badge-pill, .card-title-bar .badge-pill {
+      white-space: normal; overflow-wrap: anywhere;
+      line-height: 1.3; text-align: center;
+    }
+    .top-panel-title {
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: break-word; line-height: 1.35;
+    }
+    .hardware-role, .hardware-name {
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: anywhere; line-height: 1.3;
+    }
+    .stat-bar-header > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
   </style>
 </head>
 <body>
@@ -2421,11 +2516,11 @@
           <div class="ratio-bar">
             <div class="ratio-fill emerald" id="ont-bar-fill" style="width: 0%"></div>
           </div>
-          <div class="ratio-labels">
+          <div class="ratio-labels ont-ratio-labels">
             <span id="ont-bar-online">Online: --</span>
             <span id="ont-bar-critical" style="color:var(--text-dim)">Redaman kritis: --</span>
           </div>
-          <div id="ont-servers-breakdown" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.06);font-size:8px;color:var(--text-dim)"></div>
+          <div id="ont-servers-breakdown" class="ont-servers-breakdown" style="display:none"></div>
         </div>
 
         <!-- Peringatan merah: RX terburuk + offline terlama -->
@@ -2434,13 +2529,13 @@
             <span><i class="bi bi-exclamation-triangle-fill"></i> Peringatan ONT</span>
             <span class="badge-pill" id="ont-alert-count" style="color:var(--rose)">Memuat</span>
           </div>
-          <div>
+          <div id="ont-worst-section">
             <div class="ont-alert-section-title">RX Terburuk (≤ -27 dBm)</div>
             <div class="ont-alert-list" id="ont-worst-rx-list">
               <div class="ont-alert-empty">Memuat data RX…</div>
             </div>
           </div>
-          <div>
+          <div id="ont-offline-section">
             <div class="ont-alert-section-title">Offline Terlama (inform terakhir &gt;15 menit)</div>
             <div class="ont-alert-list" id="ont-longest-offline-list">
               <div class="ont-alert-empty">Memuat data offline…</div>
@@ -3850,10 +3945,13 @@
       // menunggu delta 1 detik berikutnya): tampil 0 berlabel
       // sebagian seperti upstream, bukan --.
       const partial = Boolean(combined && !known && usable);
-      const rxBps = known ? combined.rxBps
-        : partial ? (combined.partialRxBps ?? combined.rxBps) : null;
-      const txBps = known ? combined.txBps
-        : partial ? (combined.partialTxBps ?? combined.txBps) : null;
+      // Nilai tampil selalu jumlah sumber pada sampel ini (sumber yang
+      // sedang re-baseline membawa rate sah terakhir dari server;
+      // sampel null memakai gabungan bagus terakhir di atas).
+      // partialRxBps hanya menjumlah sumber rateKnown, jadi memakainya
+      // membuat KPI bergantian gabungan <-> satu router <-> 0.
+      const rxBps = combined ? combined.rxBps : null;
+      const txBps = combined ? combined.txBps : null;
       const rxF = rxBps === null || rxBps === undefined ? { val: '--', unit: '' } : formatSpeed(rxBps);
       const txF = txBps === null || txBps === undefined ? { val: '--', unit: '' } : formatSpeed(txBps);
       const setText = (id, text) => {
@@ -3879,10 +3977,14 @@
         return steps.find(x => x >= need) || Math.ceil(need / 1000) * 1000;
       };
       // Puncak KPI tetap puncak GABUNGAN (kartu total), terpisah dari
-      // puncak tiap speedometer router.
+      // puncak tiap speedometer router. Hanya sampel gabungan lengkap
+      // yang sah (known) boleh menaikkan puncak: sampel sebagian/
+      // re-baseline berlabel gabungan pernah mengacaukan Peak sesi,
+      // dan nilai di atas 2.500 Mbps adalah artefak, bukan puncak.
       const renderCombinedPeak = (bps, direction) => {
         const mbps = bps === null || bps === undefined ? null : Number(bps) / 1e6;
-        if (mbps !== null && mbps > speedoPeakMbps.combined[direction]) {
+        if (known && mbps !== null && mbps <= 2500 &&
+            mbps > speedoPeakMbps.combined[direction]) {
           speedoPeakMbps.combined[direction] = mbps;
         }
         const peak = speedoPeakMbps.combined[direction];
@@ -3893,22 +3995,28 @@
       renderCombinedPeak(txBps, 'upload');
 
       const sourceFor = (role, wan) => {
-        // Pola sederhana upstream: satu sumber per router. Tolak
-        // bentuk gabungan (interface "ether1 + ether1") agar PPPoE
-        // tidak pernah menampilkan total gabungan, dan tolak sampel
-        // 0 belum-sah agar Voucher tidak jatuh 0 sesaat.
+        // Satu sampel, satu sumber per router: speedometer membaca
+        // sumber per-peran dari sampel gabungan yang sama dengan KPI
+        // (wanPppoe/wanVoucher hanya cadangan bila sumber peran itu
+        // tidak ada di sampel). Dulu wan didahulukan padahal bisa
+        // berasal dari snapshot bundle yang lebih tua/berbeda delta
+        // dari combined, jadi jarum bergantian nilai sendiri/gabungan.
+        // Tolak bentuk gabungan (interface "ether1 + ether1") agar
+        // PPPoE tidak pernah menampilkan total gabungan, dan tolak
+        // sampel 0 belum-sah agar Voucher tidak jatuh 0 sesaat.
+        // Interface boleh kosong (proyeksi publik menyembunyikannya).
         const clean = (x) => {
-          if (!x || !x.interface || String(x.interface).includes('+')) return null;
+          if (!x || (x.interface && String(x.interface).includes('+'))) return null;
           const rx = Number(x.rxBps); const tx = Number(x.txBps);
           if (!Number.isFinite(rx) || !Number.isFinite(tx)) return null;
           if (!x.rateKnown && rx === 0 && tx === 0 &&
               lastGoodRouterSpeed[role]) return null;
-          return { rxBps: rx, txBps: tx, interface: x.interface,
+          return { rxBps: rx, txBps: tx, interface: x.interface || null,
             routerName: x.routerName || null,
             rateKnown: Boolean(x.rateKnown), wanSource: x.wanSource || null };
         };
-        return clean(wan) || clean(combined && Array.isArray(combined.sources)
-          ? combined.sources.find(x => x.role === role) : null);
+        return clean(combined && Array.isArray(combined.sources)
+          ? combined.sources.find(x => x.role === role) : null) || clean(wan);
       };
       const renderRouterSpeedo = (role, wan, label) => {
         let source = sourceFor(role, wan);
@@ -3922,10 +4030,16 @@
         const uploadBps = source ? source.txBps : null;
         const downloadMbps = downloadBps === null ? null : Number(downloadBps) / 1e6;
         const uploadMbps = uploadBps === null ? null : Number(uploadBps) / 1e6;
-        if (downloadMbps !== null && downloadMbps > speedoPeakMbps[role].download) {
+        // Puncak sesi router hanya dari delta sah router itu sendiri
+        // (bukan nilai basi re-baseline/artefak >2.500 Mbps).
+        if (source && source.rateKnown && downloadMbps !== null &&
+            downloadMbps <= 2500 &&
+            downloadMbps > speedoPeakMbps[role].download) {
           speedoPeakMbps[role].download = downloadMbps;
         }
-        if (uploadMbps !== null && uploadMbps > speedoPeakMbps[role].upload) {
+        if (source && source.rateKnown && uploadMbps !== null &&
+            uploadMbps <= 2500 &&
+            uploadMbps > speedoPeakMbps[role].upload) {
           speedoPeakMbps[role].upload = uploadMbps;
         }
         const peak = speedoPeakMbps[role];
@@ -4430,7 +4544,7 @@
         const combinedBox = document.getElementById('combined-traffic-box');
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
-        renderLiveSpeed(combined, data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
+        renderLiveSpeed(combined, tr.sampledAt || (combined && combined.sampledAt) || data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
         const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
           (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
@@ -4666,7 +4780,7 @@
           `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
         // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher
         // kanan dari sampel yang sama, bukan interface terpilih grafik.
-        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
+        if (tr.combined) renderLiveSpeed(tr.combined, tr.sampledAt || tr.combined.sampledAt || data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
@@ -4829,7 +4943,10 @@
           opticalAlert.textContent = 'ACS: --';
           opticalAlert.style.color = 'var(--amber)';
         } else if (acs.available === false) {
-          ontSummary.innerHTML = '<i class="bi bi-modem"></i> ACS TR-069 belum terhubung';
+          // Angka terakhir tetap disebut sebagai data terakhir di semua
+          // panel, bukan hilang di KPI tetapi tampil seolah live di kanan.
+          ontSummary.innerHTML = '<i class="bi bi-modem"></i> ACS TR-069 belum terhubung' +
+            (acs.total ? ` • data terakhir ${acs.online || 0}/${acs.total} online` : '');
           opticalAlert.textContent = 'ACS: offline';
           opticalAlert.style.color = 'var(--rose)';
         } else {
@@ -4850,31 +4967,41 @@
           } else if ((acs.rxUnknown || 0) > 0) {
             // Sebagian RX belum terbaca: yang terbaca memang tidak kritis,
             // tetapi "Redaman OK" polos mengklaim semua modem aman.
-            opticalAlert.textContent = `Redaman terbaca OK • ${acs.rxUnknown} RX belum terbaca`;
+            opticalAlert.textContent = `${acs.rxUnknown} RX belum terbaca`;
             opticalAlert.style.color = 'var(--amber)';
           } else if (acs.partial) {
             // Sebagian server ACS offline: modem di server itu belum
             // masuk hitungan, jadi redaman belum bisa diklaim OK semua.
-            opticalAlert.textContent = 'Redaman sebagian belum terbaca (ACS offline)';
+            opticalAlert.textContent = 'Redaman belum lengkap (ACS offline)';
             opticalAlert.style.color = 'var(--amber)';
           } else {
             opticalAlert.textContent = 'Redaman OK';
             opticalAlert.style.color = 'var(--emerald)';
           }
         }
+        // Persen/bar mengikuti angka yang sama dengan label di bawahnya:
+        // saat ACS putus tetapi data terakhir dipertahankan, bar tidak
+        // jatuh ke 0% seolah semua ONT offline.
+        const acsHasCounts = !acsPending && acs.configured !== false &&
+          Number(acs.total) > 0 &&
+          acs.onlinePercent !== null && acs.onlinePercent !== undefined;
         document.getElementById('ont-ratio-num').textContent =
-          acs.available && acs.onlinePercent !== null && acs.onlinePercent !== undefined
-            ? `${acs.onlinePercent}%` : '--%';
+          acsHasCounts ? `${acs.onlinePercent}%` : '--%';
         document.getElementById('ont-bar-fill').style.width =
-          `${acs.available ? (acs.onlinePercent || 0) : 0}%`;
+          `${acsHasCounts ? Math.min(100, Math.max(0, acs.onlinePercent || 0)) : 0}%`;
         document.getElementById('ont-bar-online').textContent = acsPending
           ? 'Online: memuat…'
           : acs.configured === false ? 'ACS belum dikonfigurasi'
-          : acs.available === false ? `ACS belum terhubung${acs.total ? ` • data terakhir ${acs.online || 0}/${acs.total}` : ''}`
-          : `Online (inform ≤15 mnt): ${acs.online || 0} / ${acs.total || 0}${acs.stale ? ' • data terakhir' : ''}`;
-        document.getElementById('ont-bar-critical').textContent = acs.available
-          ? `Redaman kritis (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
-          : 'Redaman kritis: --';
+          : acs.available === false ? `ACS belum terhubung${acs.total ? ` • data terakhir ${acs.online || 0} / ${acs.total} online` : ''}`
+          : `Online (inform ≤15 menit): ${acs.online || 0} / ${acs.total || 0}${acs.stale ? ' • data terakhir' : ''}`;
+        document.getElementById('ont-bar-critical').textContent = acsPending
+          ? 'Redaman kritis: memuat…'
+          : acs.configured === false ? 'Redaman kritis: ACS belum diatur'
+          : acs.available
+            ? `Kritis (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+            : acs.total
+              ? `Kritis data terakhir (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+              : 'Redaman kritis: --';
         document.getElementById('ont-bar-critical').style.color =
           (acs.critical || 0) > 0 ? 'var(--rose)'
           : ((acs.staleCritical || 0) > 0 || (acs.rxUnknown || 0) > 0) ? 'var(--amber)' : 'var(--text-dim)';
@@ -4884,6 +5011,7 @@
         const formatAge = (ms) => {
           if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'waktu belum terbaca';
           const minutes = Math.floor(Number(ms) / 60000);
+          if (minutes < 1) return 'kurang dari 1 menit';
           if (minutes < 60) return `${minutes} menit`;
           const hours = Math.floor(minutes / 60);
           if (hours < 24) return `${hours} jam ${minutes % 60} menit`;
@@ -4894,14 +5022,33 @@
         const alertBox = document.getElementById('ont-alert-box');
         const alertCount = document.getElementById('ont-alert-count');
         const hasOntAlert = worstRx.length > 0 || longestOffline.length > 0;
-        alertBox.classList.toggle('is-clear', acs.available && !hasOntAlert);
+        // Hijau "aman" hanya bila ACS terbaca, ada ONT, semua RX terbaca,
+        // dan tidak ada peringatan. RX belum terbaca / belum ada ONT /
+        // sebagian ACS offline tidak boleh tampil hijau seperti aman.
+        const ontClear = Boolean(acs.available && !acsPending && !hasOntAlert &&
+          Number(acs.total) > 0 && !(acs.rxUnknown > 0) && !acs.partial && !acs.stale);
+        alertBox.classList.toggle('is-clear', ontClear);
         alertCount.textContent = acsPending ? 'Memuat'
           : acs.configured === false ? 'ACS belum diatur'
           : acs.available === false ? 'ACS offline'
-          : hasOntAlert ? `${acs.worstRxTotal ?? worstRx.length} RX • ${acs.longestOfflineTotal ?? longestOffline.length} offline` : 'Aman';
-        alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)' : 'var(--emerald)';
+          : hasOntAlert ? `${acs.worstRxTotal ?? worstRx.length} RX • ${acs.longestOfflineTotal ?? longestOffline.length} offline`
+          : !(acs.total > 0) ? 'Belum ada ONT'
+          : (acs.rxUnknown > 0) ? `${acs.rxUnknown} RX belum terbaca`
+          : acs.partial ? 'Sebagian ACS offline' : 'Aman';
+        alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)'
+          : ontClear ? 'var(--emerald)' : 'var(--amber)';
+        // Ruang dua daftar mengikuti isi: daftar kosong tidak memakan
+        // separuh kotak dan menyisakan spasi kosong besar.
+        const rxSection = document.getElementById('ont-worst-section');
+        const offlineSection = document.getElementById('ont-offline-section');
+        if (rxSection) rxSection.style.flexGrow = worstRx.length ? String(Math.min(4, worstRx.length)) : '0.4';
+        if (offlineSection) offlineSection.style.flexGrow = longestOffline.length ? String(Math.min(4, longestOffline.length)) : '0.4';
+        const ontEmptyText = (kind) => acsPending
+          ? `Memuat data ${kind}…`
+          : acs.configured === false ? 'ACS TR-069 belum dikonfigurasi.'
+          : `Data ${kind} belum terbaca dari ACS.`;
         document.getElementById('ont-worst-rx-list').innerHTML = !acs.available && !worstRx.length
-          ? '<div class="ont-alert-empty">Data RX belum terbaca dari ACS.</div>'
+          ? `<div class="ont-alert-empty">${ontEmptyText('RX')}</div>`
           : worstRx.length ? worstRx.map(item => `
               <div class="ont-alert-row">
                 <div style="min-width:0">
@@ -4910,9 +5057,11 @@
                 </div>
                 <span class="ont-alert-value ${item.rx <= -30 ? '' : 'warning'}">${escapeHtml(item.rx)} dBm</span>
               </div>`).join('')
-          : '<div class="ont-alert-empty">Tidak ada RX ≤ -27 dBm.</div>';
+          : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.'
+              : !(acs.rxKnown > 0) ? 'RX belum terbaca dari ACS.'
+              : 'Tidak ada RX ≤ -27 dBm.'}</div>`;
         document.getElementById('ont-longest-offline-list').innerHTML = !acs.available && !longestOffline.length
-          ? '<div class="ont-alert-empty">Data offline belum terbaca dari ACS.</div>'
+          ? `<div class="ont-alert-empty">${ontEmptyText('offline')}</div>`
           : longestOffline.length ? longestOffline.map(item => `
               <div class="ont-alert-row">
                 <div style="min-width:0">
@@ -4921,7 +5070,7 @@
                 </div>
                 <span class="ont-alert-value">${formatAge(item.offlineMs)}</span>
               </div>`).join('')
-          : '<div class="ont-alert-empty">Tidak ada ONT offline.</div>';
+          : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT offline.'}</div>`;
 
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
@@ -4929,9 +5078,7 @@
             ontServersBox.innerHTML = acs.servers.map(s => {
               const label = escapeHtml(s.name || 'ACS');
               const value = s.available === false ? 'tidak terhubung' : `${s.online}/${s.total}`;
-              return `<span style="background:rgba(255,255,255,0.05);padding:1px 5px;border-radius:3px;white-space:nowrap" title="${label}: ${escapeHtml(value)}">
-                <i class="bi bi-hdd-network" style="color:${s.available === false ? 'var(--rose)' : 'var(--cyan)'};font-size:7.5px"></i> ${label}: <b style="color:var(--text-light)">${escapeHtml(value)}</b>
-              </span>`;
+              return `<span class="ont-server-chip" title="${label}: ${escapeHtml(value)}"><i class="bi bi-hdd-network" style="color:${s.available === false ? 'var(--rose)' : 'var(--cyan)'};font-size:8px"></i> ${label}: <b>${escapeHtml(value)}</b></span>`;
             }).join('');
             ontServersBox.style.display = 'flex';
           } else {
@@ -4956,14 +5103,25 @@
         document.getElementById('voucher-stock-val').textContent = voucherStock.available
           ? `${voucherStock.availableStock} tersedia • ${voucherStock.used} terpakai` : 'Belum terbaca';
         // Pengganti omzet (privasi keuangan): info operasional penting.
+        // Status memuat/belum diatur/offline sama di semua label panel;
+        // data terakhir yang dipertahankan diberi penanda eksplisit.
+        const acsStatusText = acsPending ? 'Memuat…'
+          : acs.configured === false ? 'ACS belum diatur'
+          : acs.available === false ? 'ACS offline' : null;
+        const acsRetainedSuffix = acs.available === false && acs.total ? ' (data terakhir)' : '';
         const weakestRxItem = weakestRx.length ? weakestRx[0] : null;
-        document.getElementById('rx-weakest-val').textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
-          ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm`
-          : (acs.available === false ? 'ACS offline' : 'Tidak ada RX kritis');
+        const rxWeakestEl = document.getElementById('rx-weakest-val');
+        rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
+          ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
+          : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT'
+            : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis'));
+        rxWeakestEl.title = rxWeakestEl.textContent;
         const longestOffOnt = Array.isArray(acs.longestOffline) && acs.longestOffline.length ? acs.longestOffline[0] : null;
-        document.getElementById('ont-offline-longest-val').textContent = longestOffOnt
-          ? `${longestOffOnt.displayLabel || longestOffOnt.label || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}`
-          : (acs.available === false ? 'ACS offline' : 'Semua ONT online');
+        const ontOfflineEl = document.getElementById('ont-offline-longest-val');
+        ontOfflineEl.textContent = longestOffOnt
+          ? `${longestOffOnt.displayLabel || longestOffOnt.label || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}${acsRetainedSuffix}`
+          : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT' : 'Semua ONT online'));
+        ontOfflineEl.title = ontOfflineEl.textContent;
         const ops = data.operations || {};
         document.getElementById('open-tickets-val').textContent =
           ops.openTickets === null || ops.openTickets === undefined
@@ -4973,15 +5131,19 @@
         document.getElementById('last-backup-val').textContent = lastBackup.modifiedAt
           ? `${new Date(lastBackup.modifiedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} WIB${lastBackup.ageHours !== null && lastBackup.ageHours !== undefined ? ` (${String(lastBackup.ageHours).replace('.', ',')} jam lalu)` : ''}`
           : 'Belum ada backup';
-        document.getElementById('pppoe-secret-val').textContent =
+        const pppoeSecretEl = document.getElementById('pppoe-secret-val');
+        pppoeSecretEl.textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
           categories.pppoeSecrets.enabled !== undefined
-            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline • ${categories.pppoeSecrets.disabled} nonaktif (total ${categories.pppoeSecrets.total})` : 'Belum terbaca';
+            ? `${categories.pppoeSecrets.online}/${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline${categories.pppoeSecrets.disabled ? ` • ${categories.pppoeSecrets.disabled} nonaktif` : ''} (total ${categories.pppoeSecrets.total})` : 'Belum terbaca';
+        pppoeSecretEl.title = pppoeSecretEl.textContent;
         document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'
-          : acs.available === false
-            ? 'ACS offline'
-            : `${acs.online || 0}/${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
+          : acs.configured === false
+            ? 'ACS belum diatur'
+            : acs.available === false
+              ? (acs.total ? `ACS offline • data terakhir ${acs.online || 0}/${acs.total}` : 'ACS offline')
+              : `${acs.online || 0}/${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('sec-blocked-val').textContent =
           data.security && data.security.available !== false &&
           data.security.blockedCount !== null && data.security.blockedCount !== undefined
@@ -5040,8 +5202,12 @@
           if (acs.available && (acs.critical || 0) > 0) {
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤-27 dBm)</span>`);
           }
-          if (acs.available && worstRx.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(worstRx[0].displayLabel || worstRx[0].label || 'Belum cocok secret')} ${escapeHtml(worstRx[0].rx)} dBm</span>`);
+          // RX terburuk basi (ONT sudah offline lama) bukan alarm
+          // berjalan: daftar peringatan tetap menampilkannya berlabel
+          // offline, ticker hanya mengangkat yang inform-nya segar.
+          const freshWorstRx = worstRx.find(item => item.fresh);
+          if (acs.available && freshWorstRx) {
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(freshWorstRx.displayLabel || freshWorstRx.label || 'Belum cocok secret')} ${escapeHtml(freshWorstRx.rx)} dBm</span>`);
           }
           if (acs.available && longestOffline.length > 0) {
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> OFFLINE TERLAMA: ${escapeHtml(longestOffline[0].displayLabel || longestOffline[0].label || 'Belum cocok secret')} ${formatAge(longestOffline[0].offlineMs)}</span>`);

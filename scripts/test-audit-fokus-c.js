@@ -88,7 +88,7 @@ ok('briefing ACS tak terhubung = tidak terbaca, bukan 0/0',
 // ── NOC redaman + voltase ─────────────────────────────────────────────────
 const noc = read('views/admin/mikrotik_display.ejs');
 ok('NOC redaman sebagian belum terbaca tidak OK polos',
-  noc.includes('RX belum terbaca') && noc.includes("opticalAlert.textContent = `Redaman terbaca OK"));
+  noc.includes('RX belum terbaca') && noc.includes("opticalAlert.textContent = `${acs.rxUnknown} RX belum terbaca`"));
 ok('NOC voltase/suhu dua MikroTik tidak terbaca ditulis jujur',
   noc.includes("byId('voltage').textContent") &&
   noc.includes("byId('temp').textContent") &&

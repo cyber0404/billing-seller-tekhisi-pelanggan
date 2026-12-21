@@ -87,7 +87,8 @@ ok(makeEl('kpi-rx-val').textContent === '600.00', 'nilai gabungan nyata tanpa fl
 ok(makeEl('voucher-download').textContent.includes('100.00'), 'sumber Voucher nyata tanpa flag tetap tampil');
 ok(ejs.includes('Grafik tidak boleh memblokir panel kanan'), 'render grafik terisolasi dari panel kanan');
 ok(ejs.includes('overflow-y: auto; overflow-x: hidden;'), 'kolom kanan bisa scroll tanpa overlap');
-ok(noc.includes('Jangan pernah menimpa baseline sampler live'), 'seed bundle tidak menimpa counter live');
+ok(noc.includes('function observeWanCounter(') && !noc.includes('liveWanPrevCounter'),
+  'satu rantai counter WAN bersama bundle+live, tanpa baseline kedua');
 ok(noc.includes('sampleCombinedPending'), 'sampler gabungan didedupe global');
 
 // Server: delta poll lambat + sampel live + total user satu snapshot.
