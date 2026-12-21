@@ -339,9 +339,26 @@
         <% if (typeof healthChecks !== 'undefined' && healthChecks) { %>
           <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
             <% healthChecks.forEach(function(c) { %>
-              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : c.status === 'info' ? 'rgba(56,189,248,.16);color:#7dd3fc' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'info' ? 'Info' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %></div></div>
+              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : c.status === 'info' ? 'rgba(56,189,248,.16);color:#7dd3fc' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.checking ? 'Memeriksa' : c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'info' ? 'Info' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %><% if (c.checking) { %> Halaman ini dimuat ulang otomatis sesudah cek selesai.<% } %></div></div>
             <% }) %>
           </div>
+          <% const certCheck = healthChecks.find(function(c) { return c.checking; }); %>
+          <% if (certCheck) { %>
+          <script>
+          (function () {
+            // Cek sertifikat berjalan async di server; tanpa muat ulang,
+            // tulisan "Memeriksa" macet di layar walau cek sudah selesai.
+            // Pengaman sessionStorage: paling sering sekali per 30 detik.
+            try {
+              var last = Number(sessionStorage.getItem('gobes-cert-reload') || 0);
+              if (Date.now() - last < 30000) return;
+              sessionStorage.setItem('gobes-cert-reload', String(Date.now()));
+            } catch (e) {}
+            setTimeout(function () { location.reload(); },
+              <%= Math.min(8000, Math.max(1500, Number(certCheck.retryAfterMs || 5500) + 500)) %>);
+          })();
+          </script>
+          <% } %>
         <% } %>
       </div>
     </div>

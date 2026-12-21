@@ -13,8 +13,10 @@ const eq = (a, b, name) => { assert.strictEqual(a, b, `${name}: ${a} !== ${b}`);
 const { DatabaseSync } = require('node:sqlite');
 const {
   parseMikhmonReportScript, summarizeHotspotStock, mergeVoucherOmzet,
-  voucherStatusLabel
+  reconcilePackageStock, voucherStatusLabel
 } = require('../utils/voucherSourceSummary');
+const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 
 // Laporan Mikhmon /system/script.
 const report = parseMikhmonReportScript({
@@ -154,5 +156,105 @@ ok(updater.includes("'services/voucherOmzetService.js'") &&
    updater.includes("'utils/voucherSourceSummary.js'") &&
    updater.includes("'scripts/test-voucher-audit-source.js'"),
   'file sumber voucher + tes masuk permanen update');
+
+// --- Regresi audit live: 30-Hari Rp0, aktivasi Rp0, rekonsiliasi
+// profil lain, cache NOC tidak saling mengusir. ---
+const zeroScript = ':put (",rem,0,4w2d,0,,Disable,");';
+eq(parseMikhmonOnLogin(zeroScript), null,
+  'jalur penjualan tetap menolak harga Rp0');
+eq(parseMikhmonOnLogin(zeroScript, { allowZeroPrice: true }).price, 0,
+  'tampilan/sinkron membaca harga Rp0 eksplisit 30-Hari');
+eq(parseMikhmonOnLogin(':put (",rem,0,4w2d,,,Disable,");', { allowZeroPrice: true }), null,
+  'field harga kosong bukan Rp0');
+const zeroReport = parseMikhmonReportScript({
+  name: `${reportDate}-|-11:00:00-|-FREE30-|-0-|-10.0.0.3-|-BB-|-4w2d-|-30-Hari-|-vc-admin`,
+  owner: `${monthAbbr}${todayParts.year}`, comment: 'mikhmon'
+});
+eq(zeroReport.amountKnown, true, 'aktivasi Mikhmon Rp0 terbaca, bukan belum terbaca');
+const zeroOmzetDb = new DatabaseSync(':memory:');
+zeroOmzetDb.exec(`
+  CREATE TABLE agent_transactions (type TEXT, router_id INTEGER, voucher_code TEXT, amount_sell INTEGER, created_at TEXT);
+  CREATE TABLE public_voucher_orders (router_id INTEGER, voucher_code TEXT, price INTEGER, status TEXT, paid_at TEXT, fulfilled_at TEXT, created_at TEXT);`);
+const zeroOmzet = mergeVoucherOmzet(
+  { prepare: (sql) => zeroOmzetDb.prepare(sql) },
+  [{ routerId: 2, ok: true, rows: [{
+    name: `${reportDate}-|-11:00:00-|-FREE30-|-0-|-10.0.0.3-|-BB-|-4w2d-|-30-Hari-|-vc-admin`,
+    comment: 'mikhmon' }] }],
+  { routerId: 2 });
+eq(zeroOmzet.partial, false, 'omzet aktivasi Rp0 lengkap, tidak sebagian');
+eq(zeroOmzet.today.count, 1, 'aktivasi Rp0 tetap terhitung transaksi');
+eq(zeroOmzet.today.amount, 0, 'aktivasi Rp0 nominalnya nol');
+const unknownOmzet = mergeVoucherOmzet(
+  { prepare: (sql) => zeroOmzetDb.prepare(sql) },
+  [{ routerId: 2, ok: true, rows: [{
+    name: `${reportDate}-|-11:00:00-|-NOAMT-|--|-10.0.0.3-|-BB-|-1d-|-1-Hari-|-vc-admin`,
+    comment: 'mikhmon' }] }],
+  { routerId: 2 });
+eq(unknownOmzet.partial, true, 'field harga aktivasi kosong tetap sebagian');
+zeroOmzetDb.close();
+
+// Sinkron: 30-Hari Rp0 masuk tabel paket sebagai Nonaktif.
+const pkgDb = new DatabaseSync(':memory:');
+pkgDb.exec(`CREATE TABLE voucher_packages (
+  id INTEGER PRIMARY KEY, router_id INTEGER, profile_name TEXT,
+  price INTEGER, validity TEXT, prefix TEXT, code_length INTEGER,
+  charset TEXT, is_active INTEGER, updated_at TEXT,
+  UNIQUE(router_id, profile_name))`);
+pkgDb.function('NOW_LOCAL', () => '2026-12-21 16:00:00');
+const syncZero = syncVoucherPackagesFromProfiles(
+  { prepare: (sql) => pkgDb.prepare(sql), exec: (sql) => pkgDb.exec(sql) }, 2,
+  [{ name: '30-Hari', onLogin: zeroScript }, { name: 'default', onLogin: '' }]);
+eq(syncZero.inserted, 1, '30-Hari Rp0 tersinkron, tidak hilang dari paket');
+const zeroRow = pkgDb.prepare(
+  "SELECT price, validity, is_active FROM voucher_packages WHERE profile_name='30-Hari'").get();
+eq(zeroRow.price, 0, '30-Hari tersimpan Rp0 apa adanya');
+eq(zeroRow.is_active, 0, '30-Hari Rp0 Nonaktif sampai diberi harga');
+pkgDb.close();
+
+// Rekonsiliasi: profil lain 85 user bernama, total tabel = total stok.
+const manyUsers = [
+  { name: 'A', profile: '1-Hari', comment: 'vc', uptime: '0s' },
+  { name: 'B', profile: '1-Hari', comment: 'vc', uptime: '0s' },
+  { name: '', profile: '1-Hari', comment: 'vc', uptime: '0s' },
+  ...Array.from({ length: 85 }, (_, i) => (
+    { name: 'L' + i, profile: 'Profil-Lain', comment: 'vc', uptime: '0s' })),
+  { name: 'C', profile: '30-Hari', comment: 'vc', uptime: '0s' }
+];
+const reconStock = summarizeHotspotStock(manyUsers, [], [
+  { name: '1-Hari', onLogin: ':put (",rem,3000,1d,5000,,Disable,");' },
+  { name: '30-Hari', onLogin: zeroScript }
+]);
+eq(reconStock.byProfile.find(x => x.profile_name === '30-Hari').price, 0,
+  'stok per profile mempertahankan harga Rp0');
+eq(reconStock.byProfile.reduce((a, x) => a + x.total, 0), reconStock.total,
+  'jumlah stok per profile = total stok (user tanpa nama terhitung)');
+const recon = reconcilePackageStock([
+  { id: 1, router_id: 2, profile_name: '1-Hari', price: 5000, validity: '1d' },
+  { id: 2, router_id: null, profile_name: 'Profil-Lain', price: 1, validity: '1d', legacy: true }
+], { available: true, total: reconStock.total, unknown: reconStock.unknown,
+     routers: [{ routerId: 2, routerName: 'Voucher', available: true, byProfile: reconStock.byProfile }] });
+eq(recon.reconciliation.otherTotal, 86, 'profil lain + 30-Hari terhitung rekonsiliasi');
+eq(recon.reconciliation.difference, 0, 'total tabel rekonsiliasi cocok dengan stok MikroTik');
+ok(recon.rows.some(r => r.profile_name === '30-Hari' && r.not_in_package_table),
+  '30-Hari tampil sebagai baris penanda bila belum ada di tabel paket');
+eq(recon.rows.find(r => r.legacy).stock_total, null,
+  'baris legacy tidak ditempeli stok router (tidak dobel)');
+const reconUnavailable = reconcilePackageStock(
+  [{ id: 1, router_id: 2, profile_name: '1-Hari' }], null);
+eq(reconUnavailable.rows[0].stock_total, null,
+  'stok belum terbaca tetap null, bukan baris karangan');
+
+// Cache sumber voucher: multi-slot + stale-while-revalidate.
+const omzetSvc = read('services/voucherOmzetService.js');
+ok(omzetSvc.includes('const caches = new Map()') &&
+   omzetSvc.includes('STALE_MS') && omzetSvc.includes('stale: true'),
+  'cache voucher per lingkup + stale-while-revalidate untuk NOC');
+ok(!omzetSvc.includes('let cache = { ts: 0'),
+  'cache satu slot yang saling mengusir sudah hilang');
+ok(portal.includes('reconcilePackageStock') &&
+   portal.includes('stockReconciliation'),
+  'API paket mengirim rekonsiliasi stok');
+ok(pkg.includes('belum ada di tabel paket') && pkg.includes('Total tabel paket'),
+  'tabel paket menampilkan profil lain + total rekonsiliasi');
 
 console.log('\n' + n + ' tes lulus');

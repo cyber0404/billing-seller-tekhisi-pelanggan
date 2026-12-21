@@ -261,6 +261,16 @@
           parts.push('Paket lama tanpa router: ' + Number(data.legacyCount) +
             ', tidak dihitung ke router terpilih dan hanya tampil penuh di Semua Router.');
         }
+        const recon = data.stockReconciliation || {};
+        if (Array.isArray(recon.otherProfiles) && recon.otherProfiles.length) {
+          parts.push('<span style="color:var(--warning,#f59e0b)">Profile MikroTik belum ada di tabel paket: ' +
+            esc(recon.otherProfiles.map(x => x.profile_name + ' (' + Number(x.total || 0).toLocaleString('id-ID') + ' user)').join(', ')) +
+            ' — ditampilkan sebagai baris penanda di tabel agar total stok rekonsiliasi.</span>');
+        }
+        if (recon.available && Number(recon.difference || 0) !== 0) {
+          parts.push('<span style="color:var(--warning,#f59e0b)">Selisih stok tabel vs MikroTik: ' +
+            Number(recon.difference).toLocaleString('id-ID') + ' user belum terjelaskan.</span>');
+        }
         if (staleNames.length) {
           parts.push('<span style="color:var(--warning,#f59e0b)">Profile tidak ditemukan lagi di MikroTik: ' +
             esc(staleNames.join(', ')) +
@@ -277,25 +287,34 @@
 
       list.innerHTML = currentPackages.map((p, idx) => {
         const routerName = p.router_name || 'Router tidak tercatat';
-        const charsetText = p.charset === 'numbers' ? 'Angka' : (p.charset === 'letters' ? 'Huruf Kecil' : 'Campuran');
+        const charsetText = p.charset === 'numbers' ? 'Angka' : (p.charset === 'letters' ? 'Huruf Kecil' : (p.charset === 'mixed' ? 'Campuran' : '—'));
         const statusBadge = p.is_active ? '<span class="badge bs">Aktif</span>' : '<span class="badge bd">Nonaktif</span>';
         return `
           <tr>
             <td>${esc(routerName)}${p.legacy ? '<div class="hint">Legacy, router belum tercatat</div>' : ''}</td>
-            <td class="fw6">${esc(p.profile_name || '-')}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
-            <td class="fw6" style="color:var(--success)">Rp ${Number(p.price || 0).toLocaleString('id-ID')}${p.conflict?.price_conflict ? `<div class="conflict-note">MikroTik Rp ${Number(p.mikrotik_price || 0).toLocaleString('id-ID')}</div>` : ''}</td>
+            <td class="fw6">${esc(p.profile_name || '-')}${p.not_in_package_table ? ' <span class="badge bw" title="Profile ini ada di MikroTik tetapi belum ada di tabel paket">belum ada di tabel paket</span>' : ''}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
+            <td class="fw6" style="color:var(--success)">${p.price === null || p.price === undefined ? '<span class="text-muted">Belum ada harga</span>' : 'Rp ' + Number(p.price).toLocaleString('id-ID') + (Number(p.price) === 0 ? '<div class="hint">belum diberi harga di MikroTik</div>' : '')}${p.conflict?.price_conflict ? `<div class="conflict-note">MikroTik Rp ${Number(p.mikrotik_price || 0).toLocaleString('id-ID')}</div>` : ''}</td>
             <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${p.conflict?.validity_conflict ? `<div class="conflict-note">MikroTik ${esc(p.mikrotik_validity_label || p.mikrotik_validity)}</div>` : ''}${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profile di MikroTik mengikuti durasi nyata, atau ubah durasi profile mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
             <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>
             <td>${p.stock_available === null || p.stock_available === undefined ? '<span class="text-muted">Belum terbaca</span>' : `<b>${Number(p.stock_available).toLocaleString('id-ID')}</b> tersedia<div class="hint">terpakai ${Number(p.stock_used || 0).toLocaleString('id-ID')} • online ${Number(p.stock_online || 0).toLocaleString('id-ID')} • total ${Number(p.stock_total || 0).toLocaleString('id-ID')}</div>`}</td>
             <td>${statusBadge}</td>
-            <td>${canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
-              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>'}
+            <td>${p.not_in_package_table ? '<span class="text-muted">Sinkronkan / tambah paket</span>' : (canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
+              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>')}
             </td>
           </tr>
         `;
-      }).join('');
+      }).join('') + (() => {
+        const recon = data.stockReconciliation || {};
+        if (!recon.available) return '';
+        const other = Number(recon.otherTotal || 0);
+        return `<tr style="font-weight:800;border-top:2px solid var(--border,#334155)">
+          <td colspan="7">Total tabel paket${other ? ' (termasuk profil lain ' + other.toLocaleString('id-ID') + ' user)' : ''}</td>
+          <td>${Number(recon.tableAvailableStock || 0).toLocaleString('id-ID')} tersedia<div class="hint">terpakai ${Number(recon.tableUsed || 0).toLocaleString('id-ID')} • total ${Number(recon.tableTotal || 0).toLocaleString('id-ID')} dari ${Number(recon.stockTotal || 0).toLocaleString('id-ID')} user hotspot</div></td>
+          <td colspan="2">${Number(recon.difference || 0) === 0 ? 'Rekonsiliasi cocok' : 'Selisih ' + Number(recon.difference).toLocaleString('id-ID')}</td>
+        </tr>`;
+      })();
     } catch (e) {
       if (statusEl) statusEl.innerHTML = '<span style="color:var(--danger,#ef4444)">Gagal memuat paket voucher: ' + esc(e.message) + '</span>';
       list.innerHTML = '<tr><td colspan="10" class="text-center text-danger" style="padding:24px;">Gagal memuat paket voucher.</td></tr>';

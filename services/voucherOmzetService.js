@@ -12,8 +12,17 @@ const {
   ownerForMonth, jakartaParts, shiftDay
 } = require('../utils/voucherSourceSummary');
 
-let cache = { ts: 0, key: '', data: null };
-let pending = null;
+// Cache per lingkup router+jenis, BUKAN satu slot bersama: dulu
+// panggilan Dashboard/APK (omzet saja, router kosong), halaman
+// Voucher/Paket (router eksplisit), dan NOC (router Voucher) saling
+// mengusir cache satu sama lain, sehingga tiap permukaan membaca
+// ulang MikroTik (stok ribuan user + laporan Mikhmon) dan race
+// timeout NOC kalah -> "belum terbaca" padahal halaman Voucher
+// berhasil membaca angka yang sama.
+const caches = new Map(); // key -> { ts, data }
+const pendings = new Map(); // key -> Promise
+const FRESH_MS = 30000;
+const STALE_MS = 5 * 60 * 1000;
 
 function voucherRouters(routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
@@ -34,16 +43,68 @@ function voucherRouters(routerId) {
   return rows.length === 1 ? [{ id: rows[0].id, name: rows[0].name }] : [];
 }
 
+function cacheKeyFor(routerId, includeStock, routers) {
+  const ids = (routers || []).map(r => r.id).join(',') || 'none';
+  // Lingkup omzet tercatat (router tertentu vs semua) ikut kunci agar
+  // angka tercatat tidak tercampur antar filter.
+  return `${ids}|${routerId || 'all'}|${includeStock ? 'stock' : 'omzet'}`;
+}
+
+function isDegraded(data, includeStock) {
+  if (!data) return true;
+  if (includeStock && !(data.stock && data.stock.available)) return true;
+  return !(data.omzet && data.omzet.reportAvailable);
+}
+
+function startFetch(key, routerId, includeStock, routers) {
+  if (pendings.has(key)) return pendings.get(key);
+  const promise = (async () => {
+    const data = await fetchVoucherSourceSummary(routerId, includeStock, routers);
+    const prev = caches.get(key);
+    // Kegagalan sesaat tidak menimpa bacaan bagus terakhir: tampilkan
+    // data terakhir (bertanda stale + fetchedAt lama) sambil mencoba
+    // lagi, bukan berubah jadi "belum terbaca". Lewat batas stale,
+    // hasil terbaru apa adanya yang dipakai.
+    if (prev && isDegraded(data, includeStock) && !isDegraded(prev.data, includeStock)
+        && Date.now() - prev.ts < STALE_MS) {
+      return { ...prev.data, stale: true, cacheAgeMs: Date.now() - prev.ts };
+    }
+    caches.set(key, { ts: Date.now(), data });
+    return data;
+  })();
+  pendings.set(key, promise);
+  promise.catch(() => {}).finally(() => {
+    if (pendings.get(key) === promise) pendings.delete(key);
+  });
+  return promise;
+}
+
 async function getVoucherSourceSummary(opts = {}) {
   const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
   const includeStock = opts.includeStock !== false;
-  const key = `${routerId || 'voucher'}|${includeStock ? 'stock' : 'omzet'}`;
-  if (!opts.force && cache.data && cache.key === key && Date.now() - cache.ts < 30000) {
-    return cache.data;
+  const routers = voucherRouters(routerId);
+  const fullKey = cacheKeyFor(routerId, true, routers);
+  const ownKey = cacheKeyFor(routerId, includeStock, routers);
+  // Permintaan omzet saja boleh memakai cache lengkap (stok+omzet)
+  // lingkup yang sama; sebaliknya tidak.
+  const lookupKey = !includeStock && caches.has(fullKey) ? fullKey : ownKey;
+  const entry = caches.get(lookupKey);
+  if (!opts.force && entry) {
+    const age = Date.now() - entry.ts;
+    if (age < FRESH_MS) return entry.data;
+    if (age < STALE_MS) {
+      // Stale-while-revalidate: jawab seketika dengan bacaan terakhir
+      // (NOC tidak menunggu MikroTik), refresh jalan di latar.
+      startFetch(lookupKey, routerId, lookupKey === fullKey, routers)
+        .catch(() => {});
+      return { ...entry.data, stale: true, cacheAgeMs: age };
+    }
   }
-  if (!opts.force && pending && pending.key === key) return pending.promise;
-  const promise = (async () => {
-    const routers = voucherRouters(routerId);
+  return startFetch(ownKey, routerId, includeStock, routers);
+}
+
+async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
+  {
     const parts = jakartaParts(new Date());
     const yesterday = shiftDay(parts, -1);
     const owners = [...new Set([
@@ -138,12 +199,7 @@ async function getVoucherSourceSummary(opts = {}) {
           : 'Stok MikroTik Voucher belum terbaca'
       }
     };
-    cache = { ts: Date.now(), key, data };
     return data;
-  })();
-  pending = { key, promise };
-  try { return await promise; } finally {
-    if (pending && pending.promise === promise) pending = null;
   }
 }
 

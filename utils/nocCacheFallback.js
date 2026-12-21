@@ -117,7 +117,11 @@ function mergeNocCacheFallback(monitoring, nocSnapshot, now = Date.now()) {
     if (secretOnline !== null) { counts.pppoeActive = secretOnline; mark('counts.pppoeActive'); }
     if (secretTotal !== null || secretOnline !== null) {
       counts.pppoeSecrets = {
-        total: secretTotal, online: secretOnline,
+        total: secretTotal,
+        enabled: finiteOrNull(secret.enabled ?? (clients.pppoe && clients.pppoe.enabled) ?? nocAp.secretEnabled),
+        online: secretOnline,
+        offline: finiteOrNull(secret.offline ?? (clients.pppoe && clients.pppoe.offline) ?? nocAp.secretOffline),
+        disabled: finiteOrNull(secret.disabled ?? (clients.pppoe && clients.pppoe.disabled) ?? nocAp.disabledSecretTotal),
         billingSecretTotal: finiteOrNull(nocAp.billingSecretTotal ?? secret.billingSecretTotal),
         billingSecretOnline: billingOnline
       };

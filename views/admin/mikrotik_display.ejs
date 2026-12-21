@@ -4311,7 +4311,7 @@
         document.getElementById('kpi-pppoe-title').textContent =
           `PPPoE (${pppoe.routerName || 'MikroTik PPPoE'})`;
         document.getElementById('kpi-pppoe-online').textContent = fmtNum(pppoe.active);
-        document.getElementById('kpi-pppoe-total').textContent = `/ ${fmtNum(pppoe.total)} terdaftar`;
+        document.getElementById('kpi-pppoe-total').textContent = `/ ${fmtNum(pppoe.enabled)} aktif (total ${fmtNum(pppoe.total)} terdaftar)`;
         document.getElementById('kpi-pppoe-offline').innerHTML = pppoe.configured === false
           ? '<i class="bi bi-exclamation-triangle"></i> MikroTik PPPoE belum terkonfigurasi'
           : pppoe.connected === false
@@ -4483,8 +4483,9 @@
           ? `Hari ini Rp ${Number(voucherOmzet.today?.amount || 0).toLocaleString('id-ID')} • Bulan Rp ${Number(voucherOmzet.month?.amount || 0).toLocaleString('id-ID')}${voucherOmzet.partial ? ' (sebagian)' : ''}`
           : 'Belum terbaca';
         document.getElementById('pppoe-secret-val').textContent =
-          categories.pppoeSecrets && categories.pppoeSecrets.total !== null
-            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.total}` : '--';
+          categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
+          categories.pppoeSecrets.enabled !== undefined
+            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline • ${categories.pppoeSecrets.disabled} nonaktif (total ${categories.pppoeSecrets.total})` : '--';
         document.getElementById('right-ont-badge').textContent = acs.pending
           ? 'Memuat ONT'
           : acs.available === false

@@ -245,7 +245,7 @@ class MorningBriefingService {
     msg += `📡 *JARINGAN*\n`;
     msg += `• Pelanggan Tagihan: *${m.customers.active} aktif* | Terisolir *${m.customers.suspended}*\n`;
     msg += cat.apVoucher && cat.apVoucher.available
-      ? `• AP Voucher: *${cat.apVoucher.online} / ${cat.apVoucher.enabled} online* | Offline *${cat.apVoucher.offline}*\n`
+      ? `• AP Voucher: *${cat.apVoucher.online} / ${cat.apVoucher.enabled} aktif online* | Offline *${cat.apVoucher.offline}* | Nonaktif *${cat.apVoucher.disabled}* (total AP *${cat.apVoucher.total}*)\n`
       : `• AP Voucher: *belum terbaca*\n`;
     msg += `• User Voucher Online: *${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? 'belum terbaca' : cat.voucherUsersOnline}*\n`;
     const vch = m.vouchers || {};
@@ -253,8 +253,8 @@ class MorningBriefingService {
     msg += vch.stock && vch.stock.available
       ? `• Stok Voucher MikroTik: *${vch.stock.availableStock} tersedia* | Terpakai *${vch.stock.used}* | Total user *${vch.stock.total}*\n`
       : `• Stok Voucher MikroTik: *belum terbaca*\n`;
-    msg += cat.pppoeSecrets && cat.pppoeSecrets.total !== null && cat.pppoeSecrets.total !== undefined
-      ? `• Secret PPPoE: *${cat.pppoeSecrets.online} / ${cat.pppoeSecrets.total} online* (pelanggan + AP voucher)\n`
+    msg += cat.pppoeSecrets && cat.pppoeSecrets.enabled !== null && cat.pppoeSecrets.enabled !== undefined
+      ? `• Secret PPPoE: *${cat.pppoeSecrets.online} / ${cat.pppoeSecrets.enabled} aktif online* | Offline *${cat.pppoeSecrets.offline}* | Nonaktif *${cat.pppoeSecrets.disabled}* (total secret *${cat.pppoeSecrets.total}*, pelanggan + AP voucher)\n`
       : `• Secret PPPoE: *${m.network.activePppoe} sesi online*\n`;
     if (!m.network.acsConfigured) msg += `• ONT (ACS): *belum dikonfigurasi*\n`;
     else if (!m.network.acsAvailable) msg += `• ONT (ACS): *tidak terbaca (ACS belum terhubung)*\n`;

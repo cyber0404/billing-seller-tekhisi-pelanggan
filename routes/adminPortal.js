@@ -204,7 +204,7 @@ const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds,
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
-const { voucherStatusLabel } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, reconcilePackageStock } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -3195,20 +3195,12 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         new Promise(resolve => setTimeout(() => resolve(null), 6000))
       ]);
     } catch (_) {}
-    const stockByProfile = new Map(
-      ((voucherSource && voucherSource.stock.byProfile) || [])
-        .map(x => [String(x.profile_name), x])
-    );
-    res.json({
-      ok: true,
-      selectedRouterId: explicitAll ? null : effectiveRouterId,
-      explicitAll,
-      legacyCount,
-      sync,
-      voucherSource,
-      rows: rows.map(r => {
+    // Stok ditempel per router+profile dan profile MikroTik yang
+    // belum ada di tabel paket (mis. 30-Hari/profil lain) ditambah
+    // sebagai baris penanda, supaya total tabel rekonsiliasi dengan
+    // total stok MikroTik, bukan selisih tanpa nama.
+    const mappedRows = rows.map(r => {
         const conflict = conflictById.get(Number(r.id)) || null;
-        const stock = stockByProfile.get(String(r.profile_name)) || null;
         return {
           ...r,
           router_name: r.router_name || 'Router tidak tercatat',
@@ -3221,13 +3213,20 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
           mikrotik_price: conflict ? conflict.mikrotik_price : null,
           mikrotik_validity: conflict ? conflict.mikrotik_validity : null,
           mikrotik_validity_label: conflict
-            ? formatVoucherValidity(conflict.mikrotik_validity) : null,
-          stock_available: stock ? stock.availableStock : null,
-          stock_used: stock ? stock.used : null,
-          stock_online: stock ? stock.onlineUsers : null,
-          stock_total: stock ? stock.total : null
+            ? formatVoucherValidity(conflict.mikrotik_validity) : null
         };
-      })
+      });
+    const reconciled = reconcilePackageStock(
+      mappedRows, voucherSource ? voucherSource.stock : null);
+    res.json({
+      ok: true,
+      selectedRouterId: explicitAll ? null : effectiveRouterId,
+      explicitAll,
+      legacyCount,
+      sync,
+      voucherSource,
+      stockReconciliation: reconciled.reconciliation,
+      rows: reconciled.rows
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });

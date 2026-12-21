@@ -169,6 +169,7 @@ const PERMANENT_FILES = [
   'scripts/test-hotspot-voucher-router.js',
   'scripts/test-piutang-voucher-batch.js',
   'scripts/test-voucher-audit-source.js',
+  'scripts/test-subset-ap-interface-cert.js',
   'scripts/test-router-filter-noc-banner.js',
   'scripts/test-gobesnet-update.js',
   'scripts/test-logo-gobesnet.js',

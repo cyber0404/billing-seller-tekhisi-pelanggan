@@ -152,12 +152,58 @@ function salesBySeller() {
   return map;
 }
 function interfaceForSecret(interfaces, secretName) {
+  return interfacesForSecret(interfaces, secretName, [])[0] || null;
+}
+
+/**
+ * Interface sesi milik satu secret AP.
+ * Sumber utama adalah kolom `interface` pada baris /ppp/active (sudah
+ * diambil NOC): nama interface statis/binding tidak selalu berbentuk
+ * <pppoe-secret>, dan menebak dari pola nama saja membuat AP online
+ * seperti AP Remote tampil "belum terukur". Pola <pppoe-...>/pppoe-...
+ * hanya cadangan, dengan kecocokan persis (termasuk huruf besar/kecil)
+ * didahulukan agar secret bernama mirip tidak saling mengambil traffic.
+ * Satu secret boleh login bersamaan (only-one=no), jadi semua sesi
+ * dikembalikan untuk dijumlah, bukan hanya sesi pertama.
+ */
+function interfacesForSecret(interfaces, secretName, activeSessions) {
+  const list = Array.isArray(interfaces) ? interfaces : [];
+  const byExactName = new Map();
+  for (const i of list) {
+    const name = norm(i && i.name);
+    if (name && !byExactName.has(name)) byExactName.set(name, i);
+  }
+  const picked = [];
+  const pickedNames = new Set();
+  const add = (iface) => {
+    const name = norm(iface && iface.name);
+    if (iface && name && !pickedNames.has(name)) {
+      pickedNames.add(name);
+      picked.push(iface);
+    }
+  };
+  // 1) Nama interface persis dari sesi aktif MikroTik.
+  for (const session of activeSessions || []) {
+    const ifaceName = norm(session && session.interface);
+    if (ifaceName) add(byExactName.get(ifaceName));
+  }
+  if (picked.length) return picked;
+  // 2) Cadangan pola nama sesi PPPoE, persis dulu baru abaikan kapital.
+  const wantedExact = norm(secretName);
   const wanted = key(secretName);
-  return (interfaces || []).find(i => {
+  const patternMatches = [];
+  for (const i of list) {
     const name = norm(i && i.name);
     const m = name.match(/^<pppoe-(.+)>$/i) || name.match(/^pppoe-(.+)$/i);
-    return m && key(m[1]) === wanted;
-  }) || null;
+    if (m && key(m[1]) === wanted) patternMatches.push({ iface: i, exact: m[1] === wantedExact });
+  }
+  const exact = patternMatches.filter(x => x.exact);
+  // Tanpa kecocokan persis, varian kapital yang ambigu (>1 interface
+  // berbeda hanya kapital) tidak dipilih salah satu secara acak.
+  const chosen = exact.length ? exact
+    : (patternMatches.length === 1 ? patternMatches : []);
+  for (const x of chosen) add(x.iface);
+  return picked;
 }
 
 function distanceMeters(lat1,lng1,lat2,lng2){
@@ -181,9 +227,15 @@ function classify(input = {}) {
     return svc === 'pppoe' || svc === '';
   });
   const activeByUser = new Map();
+  const sessionsByUser = new Map();
   for (const r of activeRows) {
     const u = norm(r.name || r.user);
-    if (u && !activeByUser.has(key(u))) activeByUser.set(key(u), r);
+    if (!u) continue;
+    if (!activeByUser.has(key(u))) activeByUser.set(key(u), r);
+    // only-one=no: satu secret bisa punya beberapa sesi bersamaan;
+    // traffic AP adalah jumlah semua sesinya.
+    if (!sessionsByUser.has(key(u))) sessionsByUser.set(key(u), []);
+    sessionsByUser.get(key(u)).push(r);
   }
   const profileBySecret = new Map((input.profiles || []).map(p => [key(p.secret_name), p]));
   const odpById = new Map((input.odps || []).map(o => [Number(o.id), o]));
@@ -241,6 +293,7 @@ function classify(input = {}) {
   const seen = new Set();
   const aps = [];
   let billingSecretOnline = 0, billingSecretTotal = 0, disabledTotal = 0;
+  let secretOnline = 0, secretDisabledOnline = 0;
 
   for (const secret of input.secrets || []) {
     const svc = key(secret.service);
@@ -250,6 +303,12 @@ function classify(input = {}) {
     seen.add(key(name));
     const disabled = boolVal(secret.disabled);
     if (disabled) disabledTotal++;
+    // Penyebut/pembilang secret harus satu definisi dengan AP/pelanggan:
+    // secret nonaktif tidak masuk online (sesi lamanya dicatat terpisah),
+    // supaya online + offline = enabled dan total = enabled + nonaktif.
+    if (activeByUser.has(key(name))) {
+      if (disabled) secretDisabledOnline++; else secretOnline++;
+    }
     if (billingByUser.has(key(name))) {
       billingSecretTotal++;
       if (!disabled && activeByUser.has(key(name))) billingSecretOnline++;
@@ -258,7 +317,8 @@ function classify(input = {}) {
     const active = activeByUser.get(key(name)) || null;
     const profile = profileBySecret.get(key(name)) || {};
     const state = stateBySecret.get(key(name)) || {};
-    const iface = interfaceForSecret(input.interfaces, name);
+    const sessionIfaces = interfacesForSecret(
+      input.interfaces, name, sessionsByUser.get(key(name)) || []);
     const sellerAgentId = profile.seller_agent_id ? Number(profile.seller_agent_id) : null;
     const sale = sellerAgentId ? sales.get(sellerAgentId) : null;
     const status = disabled ? 'disabled' : active ? 'online' : 'offline';
@@ -311,18 +371,51 @@ function classify(input = {}) {
       // ringkasan hotspot MikroTik Voucher.
       ...(() => { const v = voucherUsersFor(profile); return {
         voucherUsersOnline: v.count, voucherUsersNote: v.note }; })(),
-      traffic: iface ? {
-        interface: iface.name,
+      traffic: (() => {
+        if (!sessionIfaces.length) {
+          // AP online tetapi interface sesinya tidak ketemu: sebut
+          // alasannya, jangan tampil seolah traffic memang 0/belum ada.
+          return active && !disabled ? {
+            interface: null, interfaces: [], sessions: (sessionsByUser.get(key(name)) || []).length,
+            downloadBps: null, uploadBps: null,
+            downloadMbps: null, uploadMbps: null,
+            rateKnown: false, partial: false,
+            scope: 'total_jalur_ap',
+            scopeNote: 'AP online, tetapi interface sesinya belum ditemukan di daftar interface MikroTik PPPoE, jadi traffic belum bisa diukur.',
+            bytesIn: null, bytesOut: null
+          } : null;
+        }
+        const known = sessionIfaces.filter(i => i.rateKnown);
+        const allKnown = known.length === sessionIfaces.length;
         // Interface sesi: tx = download ke AP, rx = upload dari AP.
-        downloadBps: iface.rateKnown ? Number(iface.txSpeedBps || 0) : null,
-        uploadBps: iface.rateKnown ? Number(iface.rxSpeedBps || 0) : null,
-        downloadMbps: iface.rateKnown ? Number((Number(iface.txSpeedBps || 0) / 1e6).toFixed(2)) : null,
-        uploadMbps: iface.rateKnown ? Number((Number(iface.rxSpeedBps || 0) / 1e6).toFixed(2)) : null,
-        rateKnown: Boolean(iface.rateKnown),
-        scope: 'total_jalur_ap',
-        scopeNote: 'Traffic total jalur AP dari satu interface secret; tidak dipisah PPPoE dan Voucher.',
-        bytesIn: finiteOrNull(iface.bytesIn), bytesOut: finiteOrNull(iface.bytesOut)
-      } : null,
+        // Sebagian sesi belum terukur: tampilkan jumlah yang benar-benar
+        // terukur berlabel sebagian, bukan "belum terukur" seluruhnya.
+        const downloadBps = known.length
+          ? known.reduce((sum, i) => sum + Number(i.txSpeedBps || 0), 0) : null;
+        const uploadBps = known.length
+          ? known.reduce((sum, i) => sum + Number(i.rxSpeedBps || 0), 0) : null;
+        const sumBytes = (field) => sessionIfaces.every(i => finiteOrNull(i[field]) !== null)
+          ? sessionIfaces.reduce((sum, i) => sum + Number(i[field]), 0) : null;
+        return {
+          interface: sessionIfaces.map(i => i.name).join(', '),
+          interfaces: sessionIfaces.map(i => i.name),
+          sessions: sessionIfaces.length,
+          downloadBps, uploadBps,
+          downloadMbps: downloadBps === null ? null
+            : Number((downloadBps / 1e6).toFixed(2)),
+          uploadMbps: uploadBps === null ? null
+            : Number((uploadBps / 1e6).toFixed(2)),
+          rateKnown: allKnown,
+          partial: known.length > 0 && !allKnown,
+          scope: 'total_jalur_ap',
+          scopeNote: allKnown
+            ? 'Traffic total jalur AP dari interface sesi secret; tidak dipisah PPPoE dan Voucher.'
+            : known.length
+              ? 'Traffic baru sebagian sesi AP yang terukur; sesi lain belum terbaca. Total jalur AP, tidak dipisah PPPoE dan Voucher.'
+              : 'Interface sesi AP ditemukan, tetapi laju traffic belum terbaca (sampel pertama/sesi baru).',
+          bytesIn: sumBytes('bytesIn'), bytesOut: sumBytes('bytesOut')
+        };
+      })(),
       sales: sale ? { ...sale } : null,
       salesNote: sellerAgentId
         ? 'Penjualan berdasarkan seller yang dipetakan ke AP ini.'
@@ -351,7 +444,10 @@ function classify(input = {}) {
     configured: aps.filter(a => a.configured).length,
     unconfigured: aps.filter(a => !a.configured).length,
     secretTotal: seen.size,
-    secretOnline: [...activeByUser.keys()].filter(u => seen.has(u)).length,
+    secretEnabled: seen.size - disabledTotal,
+    secretOnline,
+    secretDisabledOnline,
+    secretOffline: (seen.size - disabledTotal) - secretOnline,
     billingSecretTotal,
     billingSecretOnline,
     disabledSecretTotal: disabledTotal,
@@ -608,5 +704,5 @@ module.exports = {
   ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
   OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
-  _internals: { interfaceForSecret, fmtDuration, billingCustomers, distanceMeters }
+  _internals: { interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters }
 };

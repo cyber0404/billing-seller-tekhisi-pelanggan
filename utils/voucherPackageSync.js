@@ -8,7 +8,8 @@
  *
  * Yang boleh dilakukan sinkron:
  * - profile berharga sah yang belum punya baris router ini ditambah
- *   Nonaktif (mis. 30-Hari), supaya tampil dan diperiksa dulu;
+ *   Nonaktif (mis. 30-Hari, termasuk yang harganya masih Rp0 eksplisit
+ *   di MikroTik), supaya tampil dan diperiksa dulu, bukan hilang;
  * - baris lama dibiarkan apa adanya, konflik harga/durasi dilaporkan;
  * - baris legacy router_id NULL dibiarkan, dilaporkan terpisah;
  * - profile hilang dari MikroTik dilaporkan stale, tidak dihapus;
@@ -34,11 +35,11 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
     const name = String((p && p.name) || '').trim();
     if (!name) { result.skipped++; continue; }
     seenNames.add(name);
-    const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '');
+    const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '', { allowZeroPrice: true });
     const validity = meta ? String(meta.validity || '').trim() : '';
     const price = meta ? Math.floor(Number(meta.price)) : 0;
     const seconds = validity ? parseVoucherValiditySeconds(validity) : null;
-    if (!meta || !(price > 0) || !(seconds > 0)) { result.skipped++; continue; }
+    if (!meta || !(price >= 0) || !(seconds > 0)) { result.skipped++; continue; }
     const prev = evidence.get(name);
     if (prev && (prev.price !== price || prev.validity !== validity)) {
       conflictNames.add(name);

@@ -450,26 +450,38 @@ function summarizePppoe(activeRes, secretsRes, meta = {}) {
     routerId: meta.routerId !== undefined ? meta.routerId : null,
     routerName: meta.routerName || null,
     active: null, activeUsers: null, sessions: null, orphanActive: null,
+    disabledActive: null,
     offline: null, disabled: null, enabled: null, total: null, activePercent: null
   };
   if (meta.configured === false || meta.connected === false) return base;
 
-  let secretNames = null;
+  // Identitas secret sama dengan klasifikasi AP/pelanggan: nama dipangkas
+  // dan kapital diabaikan, baris dobel/nama kosong tidak menggelembungkan
+  // penyebut. Dulu total memakai jumlah baris mentah sedangkan online
+  // memakai nama persis, jadi secret bernama mirip beda kapital membuat
+  // online + offline != enabled dan persennya salah.
+  const identity = (v) => String(v || '').trim().toLowerCase();
+  let secretByName = null;
   if (secretsRes && secretsRes.ok) {
     const secrets = (secretsRes.data || []).filter(s => {
       const svc = String(s.service || '').trim().toLowerCase();
       return svc === 'pppoe' || svc === 'any' || svc === '';
     });
-    secretNames = new Set();
-    let disabled = 0;
+    secretByName = new Map();
     for (const s of secrets) {
-      const name = String(s.name || '').trim();
-      if (name) secretNames.add(name);
-      if (toBool(s.disabled)) disabled++;
+      const name = identity(s.name);
+      if (!name) continue;
+      const disabled = toBool(s.disabled);
+      const prev = secretByName.get(name);
+      // Baris dobel: satu identitas; yang tidak nonaktif menang agar
+      // secret yang masih bisa login tidak dihitung nonaktif.
+      if (!prev || (prev.disabled && !disabled)) {
+        secretByName.set(name, { disabled });
+      }
     }
-    base.total = secrets.length;
-    base.disabled = disabled;
-    base.enabled = secrets.length - disabled;
+    base.total = secretByName.size;
+    base.disabled = [...secretByName.values()].filter(s => s.disabled).length;
+    base.enabled = base.total - base.disabled;
   }
 
   if (activeRes && activeRes.ok) {
@@ -478,26 +490,25 @@ function summarizePppoe(activeRes, secretsRes, meta = {}) {
       return svc === 'pppoe' || svc === '';
     });
     base.sessions = sessions.length;
-    const users = new Set(sessions.map(s => String(s.name || s.user || '').trim()).filter(Boolean));
+    const users = new Set(sessions
+      .map(s => identity(s.name || s.user)).filter(Boolean));
     base.activeUsers = users.size;
-    if (secretNames) {
+    if (secretByName) {
       let matched = 0;
+      let disabledActive = 0;
       let orphan = 0;
       for (const u of users) {
-        if (secretNames.has(u)) matched++; else orphan++;
+        const secret = secretByName.get(u);
+        if (!secret) orphan++;
+        else if (secret.disabled) disabledActive++;
+        else matched++;
       }
       base.active = matched;
+      base.disabledActive = disabledActive;
       base.orphanActive = orphan;
-      // Offline = secret aktif (tidak disabled) yang tidak sedang online.
-      const secrets = (secretsRes.data || []).filter(s => {
-        const svc = String(s.service || '').trim().toLowerCase();
-        return svc === 'pppoe' || svc === 'any' || svc === '';
-      });
-      let offline = 0;
-      for (const s of secrets) {
-        if (!toBool(s.disabled) && !users.has(String(s.name || '').trim())) offline++;
-      }
-      base.offline = offline;
+      // Offline = secret tidak nonaktif yang tidak sedang online,
+      // sehingga active + offline = enabled persis.
+      base.offline = base.enabled - matched;
       // Persen dari secret yang tidak nonaktif: secret disabled memang
       // tidak diharapkan online, jadi tidak menekan rasio.
       base.activePercent = base.enabled > 0
@@ -1744,7 +1755,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
         billingCustomers: customerStats,
         apVoucher: { available: false, total: null, online: null, offline: null },
         voucherUsersOnline: hotspot.activeUsers,
-        pppoeSecrets: { total: pppoe.total, online: pppoe.active, offline: pppoe.offline }
+        pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled }
       }
     },
     acs: acsStats,
@@ -1998,8 +2009,10 @@ async function fetchNocData(effectiveRouterId) {
     for (const iface of ifaces.formatted || []) {
       if (iface.needsMonitorPrompt) {
         warnings.push(iface.recommendedUplink
-          ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi terbukti jalur internet dari rute dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
-          : `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`);
+          ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi terbukti jalur internet dari rute${iface.trafficMeasured ? ' dan ada traffic' : ''}. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
+          : iface.trafficMeasured
+            ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`
+            : `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif (link menyala, traffic ${iface.rateKnown ? 'sedang 0/kecil' : 'belum terbaca'}). Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`);
       }
     }
   }
@@ -2181,7 +2194,8 @@ async function fetchNocData(effectiveRouterId) {
         voucherStock: voucherSource ? voucherSource.stock : null,
         voucherOmzet: voucherSource ? voucherSource.omzet : null,
         pppoeSecrets: {
-          total: pppoeClients.total, online: pppoeClients.active,
+          total: pppoeClients.total, enabled: pppoeClients.enabled,
+          online: pppoeClients.active,
           offline: pppoeClients.offline, disabled: pppoeClients.disabled,
           billingSecretTotal: apVoucher.billingSecretTotal ?? null,
           billingSecretOnline: apVoucher.billingSecretOnline ?? null
@@ -2464,7 +2478,9 @@ function toPublicNocData(payload) {
           disabled: clients.voucherSource.stock.disabled ?? null
         } : null,
         pppoeSecrets: clients.pppoe ? {
-          total: clients.pppoe.total, online: clients.pppoe.active, offline: clients.pppoe.offline
+          total: clients.pppoe.total, enabled: clients.pppoe.enabled,
+          online: clients.pppoe.active, offline: clients.pppoe.offline,
+          disabled: clients.pppoe.disabled
         } : null
       }
     },
@@ -2538,7 +2554,10 @@ async function getMikrotikInterfaceSetup() {
         candidateUplink: i.candidateUplink,
         recommendationReason: i.recommendationReason,
         bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null, vlanId: i.vlanId || null,
-        needsMonitorPrompt: i.needsMonitorPrompt
+        needsMonitorPrompt: i.needsMonitorPrompt,
+        activeUnused: Boolean(i.activeUnused),
+        trafficMeasured: Boolean(i.trafficMeasured),
+        activeUnusedReason: i.activeUnusedReason || null
       }))
     });
   }
@@ -2582,6 +2601,13 @@ async function setMikrotikInterfaceRoles(routerId, assignments) {
     const name = String(a && (a.interfaceName || a.name) || '').trim();
     const iface = router.interfaces.find(i => i.name === name);
     if (!iface) throw new Error('Interface tidak ditemukan di MikroTik tersebut: ' + name);
+    // Jalur massal hanya untuk port mati. Penandaan satu per satu tetap
+    // boleh untuk port aktif atas keputusan Imam, tetapi bulk tidak boleh
+    // menyapu port aktif/rekomendasi rute menjadi Port Kosong.
+    if (String(a.role || '').trim().toLowerCase() === 'unused' &&
+        (iface.running || iface.recommendedUplink || iface.candidateUplink)) {
+      throw new Error('Port ' + iface.name + ' sedang aktif/terbukti dipakai, tidak ditandai kosong secara massal. Tandai satu per satu di Pengaturan bila memang disengaja.');
+    }
     return { name: iface.name, role: a.role };
   });
   let roles = interfaceRoles.rolesFromSettings(settings);

@@ -54,7 +54,8 @@ function parseMikhmonReportScript(row) {
   if (parts.length < 8) return null;
   const date = parseReportDate(parts[0]);
   if (!date) return null;
-  const amountRaw = String(parts[3] || '').replace(/[^\d]/g, '');
+  const amountField = String(parts[3] || '').trim();
+  const amountRaw = amountField.replace(/[^\d]/g, '');
   const amount = amountRaw ? Number(amountRaw) : 0;
   return {
     id: row.id || row['.id'] || null,
@@ -62,7 +63,10 @@ function parseMikhmonReportScript(row) {
     time: String(parts[1] || '').trim(),
     user: String(parts[2] || '').trim(),
     amount: Number.isFinite(amount) ? amount : 0,
-    amountKnown: amount > 0,
+    // Rp0 yang tertulis eksplisit adalah harga terbaca (voucher gratis/
+    // belum diberi harga), bukan "belum terbaca". Hanya field harga
+    // kosong/tanpa angka yang tidak diketahui nominalnya.
+    amountKnown: /\d/.test(amountField),
     address: String(parts[4] || '').trim(),
     mac: String(parts[5] || '').trim(),
     validity: String(parts[6] || '').trim(),
@@ -78,7 +82,7 @@ function profileEvidence(profiles) {
   for (const p of (Array.isArray(profiles) ? profiles : [])) {
     const name = String((p && p.name) || '').trim();
     if (!name) continue;
-    const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '');
+    const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '', { allowZeroPrice: true });
     const price = meta ? Math.floor(Number(meta.price) || 0) : 0;
     const validity = meta ? String(meta.validity || '').trim() : '';
     const prev = map.get(name);
@@ -93,7 +97,7 @@ function profileEvidence(profiles) {
         price,
         validity,
         validity_label: validity ? formatVoucherValidity(validity) : null,
-        has_metadata: !!(price > 0 && validity)
+        has_metadata: !!(meta && validity)
       });
     }
   }
@@ -117,9 +121,11 @@ function summarizeHotspotStock(users, active, profiles) {
       const meta = evidence.get(name) || {};
       by.set(name, {
         profile_name: name,
-        price: meta.price || null,
-        validity: meta.validity || null,
-        validity_label: meta.validity_label || null,
+        // Harga Rp0 eksplisit dipertahankan 0; tanpa metadata = null.
+        price: meta.has_metadata ? meta.price : null,
+        validity: meta.has_metadata ? meta.validity : null,
+        validity_label: meta.has_metadata ? meta.validity_label : null,
+        has_metadata: !!meta.has_metadata,
         total: 0, availableStock: 0, used: 0, onlineUsers: 0, disabled: 0, unknown: 0
       });
     }
@@ -129,9 +135,9 @@ function summarizeHotspotStock(users, active, profiles) {
   let availableStock = 0, used = 0, disabled = 0, unknown = 0;
   for (const u of users) {
     const name = String((u && u.name) || '').trim();
-    if (!name) { unknown++; continue; }
-    const row = ensure(String(u.profile || '').trim() || 'Profile tidak tercatat');
+    const row = ensure(String((u && u.profile) || '').trim() || 'Profile tidak tercatat');
     row.total++;
+    if (!name) { unknown++; row.unknown++; continue; }
     if (online.has(name.toLowerCase())) row.onlineUsers++;
     if (isDisabled(u)) { disabled++; row.disabled++; }
     else if (isUsedEvidence(u) || online.has(name.toLowerCase())) { used++; row.used++; }
@@ -279,6 +285,106 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
   };
 }
 
+/**
+ * Rekonsiliasi tabel paket vs stok MikroTik per router+profile.
+ * Dulu stok ditempel hanya dari nama profile: profile MikroTik yang
+ * belum punya baris paket (mis. 30-Hari/profil lain) tidak tampil,
+ * sehingga jumlah stok tabel selisih dari total stok kartu, dan nama
+ * profile yang sama di dua router/legacy terhitung dobel. Di sini
+ * profile yang belum ada di tabel paket ditambah sebagai baris
+ * penanda (bukan baris DB, tidak bisa diedit/dihapus dari tabel)
+ * supaya total tabel = total stok MikroTik dan selisihnya bernama.
+ */
+function reconcilePackageStock(packageRows, stock) {
+  const rows = (Array.isArray(packageRows) ? packageRows : []).map(r => ({ ...r }));
+  const stockRouters = stock && Array.isArray(stock.routers) && stock.routers.length
+    ? stock.routers
+    : (stock && Array.isArray(stock.byProfile)
+      ? [{ routerId: null, routerName: null, available: stock.available, byProfile: stock.byProfile }]
+      : []);
+  const available = !!(stock && stock.available);
+  const byKey = new Map();
+  for (const sr of stockRouters) {
+    if (!sr || sr.available === false) continue;
+    for (const prof of (Array.isArray(sr.byProfile) ? sr.byProfile : [])) {
+      byKey.set(`${sr.routerId ?? ''}|${String(prof.profile_name || '')}`,
+        { routerId: sr.routerId ?? null, routerName: sr.routerName || null, prof });
+    }
+  }
+  const represented = new Set();
+  for (const row of rows) {
+    const hasRouter = row.router_id !== null && row.router_id !== undefined;
+    const hit = available && hasRouter
+      ? byKey.get(`${row.router_id}|${String(row.profile_name || '')}`) : null;
+    if (hit) represented.add(`${row.router_id}|${String(row.profile_name || '')}`);
+    row.stock_available = hit ? hit.prof.availableStock : null;
+    row.stock_used = hit ? hit.prof.used : null;
+    row.stock_online = hit ? hit.prof.onlineUsers : null;
+    row.stock_disabled = hit ? hit.prof.disabled : null;
+    row.stock_unknown = hit ? hit.prof.unknown : null;
+    row.stock_total = hit ? hit.prof.total : null;
+    row.not_in_package_table = false;
+  }
+  const otherProfiles = [];
+  if (available) {
+    for (const [key, hit] of byKey) {
+      if (represented.has(key)) continue;
+      const prof = hit.prof;
+      otherProfiles.push({
+        profile_name: prof.profile_name,
+        router_id: hit.routerId,
+        total: Number(prof.total || 0),
+        availableStock: Number(prof.availableStock || 0),
+        used: Number(prof.used || 0)
+      });
+      rows.push({
+        id: null,
+        router_id: hit.routerId,
+        router_name: hit.routerName || 'Router tidak tercatat',
+        profile_name: prof.profile_name,
+        price: prof.price,
+        validity: prof.validity,
+        validity_label: prof.validity_label
+          || (prof.validity ? formatVoucherValidity(prof.validity) : null),
+        prefix: '',
+        code_length: null,
+        charset: null,
+        is_active: 0,
+        legacy: false,
+        not_in_package_table: true,
+        stock_available: prof.availableStock,
+        stock_used: prof.used,
+        stock_online: prof.onlineUsers,
+        stock_disabled: prof.disabled,
+        stock_unknown: prof.unknown,
+        stock_total: prof.total
+      });
+    }
+  }
+  const sum = (list, field) => list.reduce(
+    (a, r) => a + (r[field] === null || r[field] === undefined ? 0 : Number(r[field] || 0)), 0);
+  const tableTotal = available ? sum(rows, 'stock_total') : null;
+  const stockTotal = available && stock.total !== null && stock.total !== undefined
+    ? Number(stock.total) : null;
+  return {
+    rows,
+    reconciliation: {
+      available,
+      stockTotal,
+      tableTotal,
+      tableAvailableStock: available ? sum(rows, 'stock_available') : null,
+      tableUsed: available ? sum(rows, 'stock_used') : null,
+      otherTotal: available
+        ? otherProfiles.reduce((a, x) => a + x.total, 0) : null,
+      otherAvailableStock: available
+        ? otherProfiles.reduce((a, x) => a + x.availableStock, 0) : null,
+      otherProfiles,
+      unknown: available ? Number(stock.unknown || 0) : null,
+      difference: available && stockTotal !== null ? stockTotal - tableTotal : null
+    }
+  };
+}
+
 const STATUS_LABELS = {
   ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
   partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
@@ -300,6 +406,7 @@ module.exports = {
   recordedVoucherSales,
   recordedVoucherCodes,
   mergeVoucherOmzet,
+  reconcilePackageStock,
   voucherStatusLabel,
   ownerForMonth,
   jakartaParts,

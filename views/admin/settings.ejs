@@ -1534,8 +1534,10 @@ if (document.getElementById('ai_provider_select')) {
     var prompt = iface.needsMonitorPrompt
       ? '<div style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55);padding:12px;border-radius:10px;margin:10px 0">' +
           (iface.recommendedUplink
-            ? '<b>Port ini ditandai kosong, tetapi terbukti jalur internet dari rute dan ada traffic. Luruskan tandanya jadi Jalur Internet?</b><br>'
-            : '<b>Port ini ditandai kosong, tetapi sekarang aktif dan ada traffic, jadi sebenarnya bukan kosong. Mau dimonitor sebagai Jalur Layanan?</b><br>') +
+            ? '<b>Port ini ditandai kosong, tetapi terbukti jalur internet dari rute' + (iface.trafficMeasured ? ' dan ada traffic' : '') + '. Luruskan tandanya jadi Jalur Internet?</b><br>'
+            : iface.trafficMeasured
+              ? '<b>Port ini ditandai kosong, tetapi sekarang aktif dan ada traffic, jadi sebenarnya bukan kosong. Mau dimonitor sebagai Jalur Layanan?</b><br>'
+              : '<b>Port ini ditandai kosong, tetapi sekarang aktif (link menyala), jadi sebenarnya bukan kosong. Trafficnya ' + (iface.rateKnown ? 'sedang 0/kecil saat ini' : 'belum terbaca') + '. Mau dimonitor sebagai Jalur Layanan?</b><br>') +
           '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
           '" data-interface="' + esc(iface.name) + '" data-role="' + promptRole + '" style="min-height:52px;margin-top:8px;font-size:15px;font-weight:900">' +
           (iface.recommendedUplink ? 'Ya, Jadikan Jalur Internet' : 'Ya, Monitor') + '</button></div>'
@@ -1708,7 +1710,7 @@ if (document.getElementById('ai_provider_select')) {
     // membuat label membingungkan dan traffic gabungan hilang.
     var assignments = (router.interfaces || [])
       .filter(function (i) {
-        return i.name !== keep && !i.running && !i.recommendedUplink &&
+        return i.name !== keep && !i.running && !i.disabled && !i.recommendedUplink &&
           !i.candidateUplink && i.manualRole !== 'uplink' && i.manualRole !== 'used';
       })
       .map(function (i) { return { interfaceName: i.name, role: 'unused' }; });

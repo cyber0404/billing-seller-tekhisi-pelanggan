@@ -320,13 +320,21 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     const recommendedRole = rec.recommendedRole;
     const effectiveRole = manualRole || recommendedRole;
     const rate = Math.max(0, Number(iface.rxSpeedBps) || 0) + Math.max(0, Number(iface.txSpeedBps) || 0);
-    const activeUnused = manualRole === 'unused' && Boolean(iface.running) &&
-      Boolean(iface.rateKnown) && rate >= 1000;
+    const running = truthy(iface.running);
+    const disabled = truthy(iface.disabled);
+    const trafficMeasured = Boolean(iface.rateKnown) && rate >= 1000;
+    // Link aktif saja sudah membuktikan port tidak kosong. Syarat lama
+    // (rateKnown + >=1 Kbps) membuat prompt hilang pada sampel pertama,
+    // jeda poll >=20 detik, counter reset, atau traffic sesaat kecil,
+    // sehingga port aktif tetap berlabel "Port Kosong (tidak dimonitor)".
+    // Bukti rute juga wajib diluruskan walau link sedang tidak running.
+    const activeUnused = manualRole === 'unused' && !disabled &&
+      (running || recommendedUplink);
 
     let status = iface.status;
     let statusLabel = iface.statusLabel;
     let alarm = Boolean(iface.alarm);
-    if (manualRole === 'unused' && !iface.disabled) {
+    if (manualRole === 'unused' && !disabled) {
       status = 'unused';
       // "Port Kosong aktif" membingungkan: sebut tandanya dan kenyataannya.
       statusLabel = activeUnused
@@ -334,7 +342,7 @@ function applyRoles(interfaces, settings, routerId, evidence) {
         : 'Port Kosong (tidak dimonitor)';
       alarm = false;
     } else if ((manualRole === 'used' || manualRole === 'uplink') &&
-        !iface.running && !iface.disabled && !isDynamic(iface)) {
+        !running && !disabled && !isDynamic(iface)) {
       status = 'down';
       statusLabel = 'LINK DOWN';
       alarm = true;
@@ -353,6 +361,12 @@ function applyRoles(interfaces, settings, routerId, evidence) {
       uplinkEvidenceSource: recommendedUplink && ev ? ev.source || null : null,
       activeUnused,
       needsMonitorPrompt: activeUnused,
+      trafficMeasured,
+      activeUnusedReason: !activeUnused ? null
+        : recommendedUplink && trafficMeasured ? 'route-and-traffic'
+        : recommendedUplink ? 'route'
+        : trafficMeasured ? 'running-and-traffic'
+        : 'running',
       isWan: manualRole ? manualRole === 'uplink' : recommendedUplink,
       status,
       statusLabel,

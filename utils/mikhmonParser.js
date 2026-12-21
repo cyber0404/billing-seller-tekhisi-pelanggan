@@ -15,10 +15,18 @@
 
 /**
  * @param {string} script - Isi field on-login dari hotspot user profile MikroTik
+ * @param {{allowZeroPrice?: boolean}} [opts] allowZeroPrice hanya untuk
+ *   tampilan/sinkron paket: profile berharga eksplisit Rp0 (mis. 30-Hari
+ *   belum diberi harga) tetap terbaca agar tidak hilang dari tabel paket.
+ *   Jalur penjualan/generate tetap memakai bawaan (harga wajib > 0).
  * @returns {{ validity: string, price: number, cost: number } | null}
  */
-function parseMikhmonOnLogin(script) {
+function parseMikhmonOnLogin(script, opts) {
   if (!script) return null;
+  const allowZeroPrice = !!(opts && opts.allowZeroPrice);
+  // Harga 0 hanya sah bila memang tertulis angka 0, bukan field kosong.
+  const priceOk = (price, raw) => price > 0
+    || (allowZeroPrice && price === 0 && /\d/.test(String(raw || '')));
   const s = String(script).trim();
 
   // Format 1: :put (",rem,COST,VALIDITY,PRICE,...)
@@ -32,7 +40,7 @@ function parseMikhmonOnLogin(script) {
     const priceStr = String(putMatch[3] || '').trim();
     const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
 
-    if (validity && price > 0) {
+    if (validity && priceOk(price, priceStr)) {
       return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
     }
   }
@@ -43,7 +51,7 @@ function parseMikhmonOnLogin(script) {
   if (shortMatch) {
     const price = Number(shortMatch[1]) || 0;
     const validity = String(shortMatch[2] || '').trim();
-    if (price > 0 && validity) {
+    if (priceOk(price, shortMatch[1]) && validity) {
       return { price, validity, cost: 0 };
     }
   }
@@ -76,7 +84,7 @@ function parseMikhmonOnLogin(script) {
     const priceStr = String(parts[remIdx + 3] || '').trim();
     const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
 
-    if (validity && price > 0) {
+    if (validity && priceOk(price, priceStr)) {
       return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
     }
   }

@@ -92,12 +92,35 @@
       Traffic secret adalah total jalur AP, tidak dipisah PPPoE/Voucher. Karena VLAN 200 dan SSID voucher sama di semua AP,
       user voucher per AP tetap <b>belum bisa dipetakan</b> secara jujur; yang tampil adalah total user voucher hotspot.</div>
     </div>
-    <% const ap = summary || {}; const cat = categories || {}; %>
+    <% const ap = summary || {}; const cat = categories || {};
+       const apTrafficLabel = function(item) {
+         const tr = item && item.traffic;
+         if (!tr) return item && item.status === 'online'
+           ? 'Belum terbaca (interface sesi belum ditemukan)' : 'Belum terbaca';
+         if (tr.downloadBps === null || tr.downloadBps === undefined ||
+             tr.uploadBps === null || tr.uploadBps === undefined) {
+           return tr.scopeNote || 'Belum terbaca';
+         }
+         const fmt = function(bps) {
+           const n = Number(bps) || 0;
+           if (n >= 1000000) return (n / 1000000).toFixed(2).replace('.', ',') + ' Mbps';
+           if (n > 0) return Math.max(1, Math.round(n / 1000)) + ' Kbps';
+           return '0 Mbps';
+         };
+         const down = Number(tr.downloadBps) || 0;
+         const up = Number(tr.uploadBps) || 0;
+         if (down === 0 && up === 0) {
+           return item.status === 'online'
+             ? 'Online, belum ada trafik terukur saat ini' : '0 Mbps (AP tidak online)';
+         }
+         return '↓ ' + fmt(down) + ' / ↑ ' + fmt(up) +
+           (tr.partial ? ' (baru sebagian sesi terukur)' : '');
+       }; %>
     <div class="ap-grid">
       <div class="ap-stat"><small>Pelanggan Tagihan Aktif</small><b><%= cat.billingCustomers ? (cat.billingCustomers.active ?? '--') : '--' %></b><small>Terisolir <%= cat.billingCustomers ? (cat.billingCustomers.suspended ?? '--') : '--' %></small></div>
-      <div class="ap-stat"><small>AP Voucher Online</small><b><%= ap.online ?? '--' %> / <%= ap.enabled ?? '--' %></b><small>Offline <%= ap.offline ?? '--' %> • Nonaktif <%= ap.disabled ?? '--' %></small></div>
+      <div class="ap-stat"><small>AP Voucher Online</small><b><%= ap.online ?? '--' %> / <%= ap.enabled ?? '--' %> aktif</b><small>Offline <%= ap.offline ?? '--' %> • Nonaktif <%= ap.disabled ?? '--' %> • total AP <%= ap.total ?? '--' %></small></div>
       <div class="ap-stat"><small>User Voucher Online</small><b><%= cat.voucherUsersOnline ?? '--' %></b><small>Sesi <%= cat.voucherSessionsOnline ?? '--' %></small></div>
-      <div class="ap-stat"><small>Secret PPPoE</small><b><%= cat.pppoeSecrets ? (cat.pppoeSecrets.online ?? '--') : '--' %> / <%= cat.pppoeSecrets ? (cat.pppoeSecrets.total ?? '--') : '--' %></b><small>Pelanggan + AP voucher</small></div>
+      <div class="ap-stat"><small>Secret PPPoE</small><b><%= cat.pppoeSecrets ? (cat.pppoeSecrets.online ?? '--') : '--' %> / <%= cat.pppoeSecrets ? (cat.pppoeSecrets.enabled ?? '--') : '--' %> aktif</b><small>Offline <%= cat.pppoeSecrets ? (cat.pppoeSecrets.offline ?? '--') : '--' %> • Nonaktif <%= cat.pppoeSecrets ? (cat.pppoeSecrets.disabled ?? '--') : '--' %> • total secret <%= cat.pppoeSecrets ? (cat.pppoeSecrets.total ?? '--') : '--' %> (pelanggan + AP voucher)</small></div>
     </div>
     <% if (!ap.available) { %>
       <div class="alert alert-d">Data MikroTik PPPoE belum terbaca. Daftar AP belum bisa dipastikan, angka tidak dikarang.</div>
@@ -161,7 +184,7 @@
           <div><small>Seller</small><b><%= item.sellerName || 'Belum dipilih' %></b></div>
           <div><small>ODP</small><b><%= item.odpName || 'Belum dikaitkan' %><%= item.odpDistanceMeters !== null && item.odpDistanceMeters !== undefined ? ' • ±' + item.odpDistanceMeters + ' m' : '' %></b></div>
           <div><small>Lama offline</small><b><%= item.status === 'offline' ? (item.offlineDuration || 'baru terdeteksi') : item.status === 'online' ? 'Sedang online' : 'Nonaktif di MikroTik' %></b></div>
-          <div><small>Traffic total jalur AP</small><b><%= !item.traffic || !item.traffic.rateKnown ? 'Belum terbaca' : (Number(item.traffic.downloadMbps)===0 && Number(item.traffic.uploadMbps)===0 ? (item.status==='online' ? 'Online, belum ada trafik terukur saat ini' : '0 Mbps (AP tidak online)') : ('↓ ' + item.traffic.downloadMbps + ' / ↑ ' + item.traffic.uploadMbps + ' Mbps')) %></b></div>
+          <div><small>Traffic total jalur AP</small><b><%= apTrafficLabel(item) %></b></div>
           <div><small>User voucher di AP ini</small><b><%= item.voucherUsersOnline === null || item.voucherUsersOnline === undefined ? 'Belum bisa dipetakan' : item.voucherUsersOnline %></b></div>
           <% if (item.sales) { %>
           <div><small>Penjualan seller hari ini</small><b><%= item.sales.todayCount %> voucher • Rp<%= Number(item.sales.todayAmount||0).toLocaleString('id-ID') %></b></div>

@@ -157,24 +157,33 @@ function getAnomalies(now = new Date()) {
 // Watchdog wajib: socket yang tidak pernah selesai tidak boleh membuat
 // status macet "Memeriksa" selama masa cache.
 let certCache = { at: 0, host: '', status: 'warning', detail: 'Belum diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 };
+// Generasi cek: hasil socket lama (host berganti / sudah dinyatakan
+// timeout) tidak boleh menimpa cache hasil yang lebih baru.
+let certGeneration = 0;
 function refreshCert() {
   let host = '';
   try { const u = new URL(String(getSetting('public_base_url', '') || '')); if (u.protocol !== 'https:') throw 0; host = u.hostname; } catch (_) {
+    certGeneration++;
     certCache = { at: Date.now(), host: '', status: 'warning', detail: 'public_base_url bukan https, sertifikat tidak diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
   }
   const now = Date.now();
   if (certCache.host === host && certCache.checking && now - certCache.startedAt < 5000) return;
   if (certCache.host === host && certCache.checking && now - certCache.startedAt >= 5000) {
+    certGeneration++;
     certCache = { at: now, host, status: 'warning', detail: `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
     return;
   }
   if (certCache.host === host && now < (certCache.nextRetryAt || 0)) return;
   if (certCache.host === host && !certCache.checking && now - certCache.at < 6 * 3600000 && certCache.status !== 'warning') return;
-  if (certCache.host === host && !certCache.checking && certCache.status === 'warning' && now - certCache.at < 60000) return;
+  // Status warning mengikuti nextRetryAt (30 detik) saja; aturan 60 detik
+  // lama membuat janji "dicoba lagi otomatis" tidak ditepati.
+  const generation = ++certGeneration;
   certCache = { at: now, host, status: 'info', detail: `Memeriksa sertifikat ${host}…`, checking: true, startedAt: now, nextRetryAt: 0 };
   let done = false;
+  let watchdog = null;
   const finish = (status, detail) => {
-    if (done) return; done = true;
+    if (done || generation !== certGeneration) return; done = true;
+    if (watchdog) clearTimeout(watchdog);
     certCache = { at: Date.now(), host, status, detail, checking: false, startedAt: 0,
       nextRetryAt: status === 'warning' ? Date.now() + 30000 : 0 };
   };
@@ -183,21 +192,22 @@ function refreshCert() {
     sock = tls.connect({ host, port: 443, servername: host, timeout: 3000 }, () => {
       try {
         const c = sock.getPeerCertificate(); const validTo = c && c.valid_to ? new Date(c.valid_to) : null;
-        const days = validTo ? Math.floor((validTo - Date.now()) / 86400000) : null;
+        const days = validTo && Number.isFinite(validTo.getTime())
+          ? Math.floor((validTo - Date.now()) / 86400000) : null;
         finish(days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
           days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toISOString().slice(0,10)})`);
       } catch (_) { finish('warning', `Sertifikat ${host} belum terbaca`); }
       try { sock.end(); } catch (_) {}
     });
   } catch (_) { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); return; }
-  const watchdog = setTimeout(() => {
+  watchdog = setTimeout(() => {
     finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`);
     try { sock.destroy(); } catch (_) {}
   }, 4000);
   if (watchdog.unref) watchdog.unref();
-  sock.on('timeout', () => { clearTimeout(watchdog); finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
-  sock.on('error', () => { clearTimeout(watchdog); finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); });
-  sock.on('close', () => clearTimeout(watchdog));
+  sock.on('timeout', () => { finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
+  sock.on('error', () => { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); });
+  sock.on('close', () => { if (watchdog) clearTimeout(watchdog); });
 }
 
 function getHealthChecks(monitoringHealth) {
@@ -239,7 +249,11 @@ function getHealthChecks(monitoringHealth) {
     checks.push({ name: 'Disk host', status: diskN === null ? 'warning' : diskN > 90 ? 'critical' : diskN > 75 ? 'warning' : 'ok', detail: disk || 'belum terbaca' });
   }
   refreshCert();
-  checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail });
+  checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail,
+    checking: Boolean(certCache.checking),
+    retryAfterMs: certCache.checking
+      ? Math.max(1000, 5000 - (Date.now() - (certCache.startedAt || Date.now())))
+      : Math.max(0, (certCache.nextRetryAt || 0) - Date.now()) });
   checks.push({ name: 'Router / ACS / OLT / WhatsApp', status: 'info', detail: 'Tidak dicek dari ringkasan ini agar halaman cepat; lihat Dashboard, MikroTik, ACS, OLT, WhatsApp untuk status real.' });
   return checks;
 }

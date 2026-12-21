@@ -842,10 +842,12 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       .flatMap(r => r.hotspotSessions.map(x => x.username.toLowerCase()))).size
     : null;
   counts.pppoeSecrets = apVoucher.available ? {
-    total: apVoucher.secretTotal, online: apVoucher.secretOnline,
+    total: apVoucher.secretTotal, enabled: apVoucher.secretEnabled,
+    online: apVoucher.secretOnline, offline: apVoucher.secretOffline,
+    disabled: apVoucher.disabledSecretTotal,
     billingSecretTotal: apVoucher.billingSecretTotal,
     billingSecretOnline: apVoucher.billingSecretOnline
-  } : { total: null, online: null };
+  } : { total: null, enabled: null, online: null, offline: null, disabled: null };
   const offlineLongest = users.filter(u => u.state === 'offline')
     .sort((a, b) => (a.offlineSinceTs || now) - (b.offlineSinceTs || now)).slice(0, 20);
 
