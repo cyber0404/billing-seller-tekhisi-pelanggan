@@ -892,6 +892,21 @@
       padding: 4px;
     }
 
+    .wan-chart-grid {
+      flex: 1; min-height: 0; display: grid;
+      grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px;
+    }
+    .wan-chart-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .wan-chart-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 6px; font-size: 11px; font-weight: 800; color: var(--text-light);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .wan-chart-panel .chart-canvas-wrap { margin-top: 4px; }
+    @media (max-width: 900px) {
+      .wan-chart-grid { grid-template-columns: 1fr; }
+      .wan-chart-panel .chart-canvas-wrap { min-height: 130px; }
+    }
     .chart-canvas-wrap canvas {
       position: absolute;
       top: 0;
@@ -2149,12 +2164,31 @@
                 </select>
                 <i class="bi bi-chevron-down ctrl-select-icon"></i>
               </div>
-              <span class="badge-pill" id="chart-max-rate" style="color:var(--cyan)">Max: --</span>
             </div>
           </div>
 
-          <div class="chart-canvas-wrap">
-            <canvas id="traffic-live-chart"></canvas>
+          <div class="wan-chart-grid">
+            <div class="wan-chart-panel">
+              <div class="wan-chart-head">
+                <span id="chart-pppoe-title"><i class="bi bi-router"></i> WAN PPPoE (kiri)</span>
+                <span class="badge-pill" id="chart-max-rate" style="color:var(--cyan)">Max: --</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="traffic-live-chart" aria-label="Grafik WAN PPPoE Download Upload Mbps waktu WIB"></canvas>
+              </div>
+            </div>
+            <div class="wan-chart-panel">
+              <div class="wan-chart-head">
+                <span id="chart-voucher-title"><i class="bi bi-ticket-perforated"></i> WAN Voucher (kanan)</span>
+                <span class="badge-pill" id="chart-voucher-max" style="color:var(--purple)">Max: --</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="traffic-voucher-chart" aria-label="Grafik WAN Voucher Download Upload Mbps waktu WIB"></canvas>
+              </div>
+            </div>
+          </div>
+          <div style="font-size:10px;color:var(--text-dim);margin-top:4px">
+            Skala Mbps sama untuk dua grafik • Download/Upload • waktu WIB
           </div>
         </div>
 
@@ -2426,6 +2460,7 @@
     let pollInterval = null;
     let pollIntervalMs = 2500;
     let trafficChart = null;
+    let voucherChart = null;
     let selectedInterface = '__WAN__';
     let currentIfaceFilter = 'wan_phy'; // 'wan_phy', 'all', 'pppoe'
     let isAutoCycleEnabled = false;
@@ -2779,6 +2814,7 @@
       rx: [],
       tx: []
     };
+    let voucherChartHistory = { labels: [], rx: [], tx: [] };
     const MAX_CHART_POINTS = 30;
 
     // Toggle AI Voice ON / OFF
@@ -3583,10 +3619,12 @@
           scales: {
             x: {
               grid: { color: 'rgba(255, 255, 255, 0.03)' },
-              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 }, maxTicksLimit: 12 }
+              title: { display: true, text: 'Waktu (WIB)', color: '#64748b', font: { size: 9 } },
+              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 }, maxTicksLimit: 6 }
             },
             y: {
               beginAtZero: true,
+              title: { display: true, text: 'Mbps', color: '#64748b', font: { size: 9 } },
               grid: { color: 'rgba(255, 255, 255, 0.03)' },
               ticks: {
                 color: '#64748b',
@@ -3597,6 +3635,36 @@
           }
         }
       });
+
+      // Grafik kanan: WAN Voucher, legend Download/Upload + skala
+      // Mbps + waktu WIB sama dengan grafik kiri PPPoE.
+      const voucherCanvas = document.getElementById('traffic-voucher-chart');
+      if (voucherCanvas) {
+        const vctx = voucherCanvas.getContext('2d');
+        const vRxGrad = vctx.createLinearGradient(0, 0, 0, 160);
+        vRxGrad.addColorStop(0, 'rgba(168, 85, 247, 0.32)');
+        vRxGrad.addColorStop(1, 'rgba(168, 85, 247, 0.00)');
+        const vTxGrad = vctx.createLinearGradient(0, 0, 0, 160);
+        vTxGrad.addColorStop(0, 'rgba(245, 158, 11, 0.32)');
+        vTxGrad.addColorStop(1, 'rgba(245, 158, 11, 0.00)');
+        voucherChart = new Chart(vctx, {
+          type: 'line',
+          data: {
+            labels: [],
+            datasets: [
+              { label: 'Download', data: [], borderColor: '#a855f7',
+                backgroundColor: vRxGrad, borderWidth: 2, fill: true,
+                tension: 0.35, pointRadius: 1, pointHoverRadius: 5,
+                pointHoverBackgroundColor: '#a855f7' },
+              { label: 'Upload', data: [], borderColor: '#f59e0b',
+                backgroundColor: vTxGrad, borderWidth: 2, fill: true,
+                tension: 0.35, pointRadius: 1, pointHoverRadius: 5,
+                pointHoverBackgroundColor: '#f59e0b' }
+            ]
+          },
+          options: trafficChart.options
+        });
+      }
     }
 
     // Format Speed
@@ -4348,6 +4416,50 @@
           trafficChart.data.datasets[1].data = chartHistory.tx;
           trafficChart.update('none');
         }
+        // Grafik kanan WAN Voucher: history server + titik live rate
+        // WAN Voucher (ether1), bukan hotspot campuran.
+        const wanVoucher = tr.wanVoucher || null;
+        const pppoeTitleEl = document.getElementById('chart-pppoe-title');
+        if (pppoeTitleEl) pppoeTitleEl.innerHTML =
+          `<i class="bi bi-router"></i> WAN PPPoE${wanName ? ': ' + escapeHtml(wanName) : ' (belum teridentifikasi)'}`;
+        const voucherTitleEl = document.getElementById('chart-voucher-title');
+        if (voucherTitleEl) voucherTitleEl.innerHTML =
+          `<i class="bi bi-ticket-perforated"></i> WAN Voucher${wanVoucher && wanVoucher.interface ? ': ' + escapeHtml(wanVoucher.interface) : ' (belum teridentifikasi)'}`;
+        if (Array.isArray(tr.historyVoucher) && tr.historyVoucher.length > 0 &&
+            voucherChartHistory.labels.length === 0) {
+          tr.historyVoucher.forEach(pt => {
+            voucherChartHistory.labels.push(pt.label);
+            voucherChartHistory.rx.push(pt.rxMbps);
+            voucherChartHistory.tx.push(pt.txMbps);
+          });
+        } else if (wanVoucher && wanVoucher.rateKnown) {
+          voucherChartHistory.labels.push(wibTimeLabel(new Date()));
+          voucherChartHistory.rx.push(Number((wanVoucher.rxBps / 1e6).toFixed(2)));
+          voucherChartHistory.tx.push(Number((wanVoucher.txBps / 1e6).toFixed(2)));
+        }
+        while (voucherChartHistory.labels.length > MAX_CHART_POINTS) {
+          voucherChartHistory.labels.shift();
+          voucherChartHistory.rx.shift();
+          voucherChartHistory.tx.shift();
+        }
+        if (voucherChartHistory.rx.length) {
+          const vMax = Math.max(...voucherChartHistory.rx, ...voucherChartHistory.tx);
+          document.getElementById('chart-voucher-max').textContent = `Max: ${vMax.toFixed(1)} Mbps`;
+        }
+        // Skala Y sama persis dua grafik agar perbandingan jujur.
+        const sharedMax = Math.max(10,
+          ...(chartHistory.rx.length ? chartHistory.rx : [0]),
+          ...(chartHistory.tx.length ? chartHistory.tx : [0]),
+          ...(voucherChartHistory.rx.length ? voucherChartHistory.rx : [0]),
+          ...(voucherChartHistory.tx.length ? voucherChartHistory.tx : [0]));
+        if (trafficChart) trafficChart.options.scales.y.suggestedMax = sharedMax * 1.1;
+        if (voucherChart) {
+          voucherChart.data.labels = voucherChartHistory.labels;
+          voucherChart.data.datasets[0].data = voucherChartHistory.rx;
+          voucherChart.data.datasets[1].data = voucherChartHistory.tx;
+          voucherChart.update('none');
+        }
+        if (trafficChart) trafficChart.update('none');
 
         // 3. Klien: PPPoE dari MikroTik PPPoE, Voucher dari MikroTik Voucher
         const cl = data.clients || {};

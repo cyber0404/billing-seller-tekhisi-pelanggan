@@ -79,4 +79,14 @@ ok(nocSvc.includes('openTickets') && nocSvc.includes('lastBackup'),
 ok(!nocSvc.includes('voucherOmzet: voucherSource'),
   'payload NOC tidak mengirim omzet');
 
+// Grafik WAN bagi dua: PPPoE kiri, Voucher kanan, skala sama.
+ok(noc.includes('wan-chart-grid') && noc.includes('traffic-voucher-chart'),
+  'dua grafik WAN berdampingan');
+ok(noc.includes('WAN PPPoE') && noc.includes('WAN Voucher'), 'judul PPPoE/Voucher');
+ok(noc.includes('Skala Mbps sama') && noc.includes('Waktu (WIB)'),
+  'skala Mbps + waktu WIB jelas');
+ok(noc.includes('@media (max-width: 900px)'), 'grafik responsif bertumpuk layar sempit');
+ok(nocSvc.includes('wanVoucher') && nocSvc.includes('historyVoucher'),
+  'payload WAN Voucher + history');
+
 console.log(`test-audit-175901: ${n} lulus`);

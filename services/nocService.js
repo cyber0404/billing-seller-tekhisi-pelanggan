@@ -1999,6 +1999,42 @@ async function fetchNocData(effectiveRouterId) {
     }
   }
 
+  // WAN Voucher (ether1) untuk grafik kanan NOC, terpisah dari WAN
+  // PPPoE (ether1-HIMNET) grafik kiri. History sendiri per interface.
+  const voucherWanIfaceEarly = voucherIfaces.wanName
+    ? voucherIfaces.formatted.find(i => i.name === voucherIfaces.wanName) : null;
+  const voucherWanTraffic = voucherWanIfaceEarly
+    ? trafficShape(voucherWanIfaceEarly.name,
+        voucherWanIfaceEarly.rxSpeedBps, voucherWanIfaceEarly.txSpeedBps, {
+          rateKnown: voucherWanIfaceEarly.rateKnown,
+          routerId: voucherId,
+          routerName: roles.voucher ? roles.voucher.name : null
+        })
+    : null;
+  const voucherHistoryKey = `voucher|${voucherId}|${voucherWanTraffic ? voucherWanTraffic.interface : '-'}`;
+  let historyVoucher = trafficWaveHistory.get(voucherHistoryKey);
+  if (!historyVoucher) {
+    historyVoucher = [];
+    trafficWaveHistory.set(voucherHistoryKey, historyVoucher);
+  }
+  if (voucherWanTraffic && voucherWanTraffic.rateKnown) {
+    const lastPoint = historyVoucher[historyVoucher.length - 1];
+    if (!lastPoint || (now - lastPoint.time >= 1500)) {
+      historyVoucher.push({
+        time: now,
+        label: new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit',
+          second: '2-digit', hourCycle: 'h23'
+        }).format(new Date(now)),
+        interface: voucherWanTraffic.interface,
+        routerId: voucherId,
+        rxMbps: voucherWanTraffic.rxMbps,
+        txMbps: voucherWanTraffic.txMbps
+      });
+      if (historyVoucher.length > MAX_HISTORY_POINTS) historyVoucher.shift();
+    }
+  }
+
   // --- Klien: PPPoE dari MikroTik PPPoE, Voucher dari MikroTik Voucher ---
   const pppoeClients = summarizePppoe(
     pppoeBundle ? pppoeBundle.results.pppActive : null,
@@ -2234,6 +2270,10 @@ async function fetchNocData(effectiveRouterId) {
       totalRxMbps: wanTraffic ? wanTraffic.rxMbps : 0,
       totalTxMbps: wanTraffic ? wanTraffic.txMbps : 0,
       wan: wanTraffic,
+      wanPppoe: wanTraffic,
+      wanVoucher: voucherWanTraffic,
+      historyPppoe: history.filter(pt => now - pt.time <= 120000),
+      historyVoucher: historyVoucher.filter(pt => now - pt.time <= 120000),
       pppoe: pppoeTr,
       hotspot: voucherTr,
       voucher: voucherTr,
@@ -2533,6 +2573,10 @@ function toPublicNocData(payload) {
       totalRxBps: traffic.totalRxBps ?? 0, totalTxBps: traffic.totalTxBps ?? 0,
       totalRxMbps: traffic.totalRxMbps ?? 0, totalTxMbps: traffic.totalTxMbps ?? 0,
       wan: publicTrafficShape(traffic.wan),
+      wanPppoe: publicTrafficShape(traffic.wanPppoe || traffic.wan),
+      wanVoucher: publicTrafficShape(traffic.wanVoucher),
+      historyPppoe: Array.isArray(traffic.historyPppoe) ? traffic.historyPppoe : [],
+      historyVoucher: Array.isArray(traffic.historyVoucher) ? traffic.historyVoucher : [],
       pppoe: publicTrafficShape(traffic.pppoe),
       hotspot: publicTrafficShape(traffic.hotspot),
       voucher: publicTrafficShape(traffic.voucher),
