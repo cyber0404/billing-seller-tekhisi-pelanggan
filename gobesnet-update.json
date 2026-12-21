@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.115308",
-  "notes": "perbaiki hash noc topologi paket",
+  "version": "2026.12.21.120257",
+  "notes": "perbaiki bug audit 115308",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -204,8 +204,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "57bfb36ce8a7b0d7df3d6ede2929d562b046ffc03aa8b74598aae226105eb9b5",
-      "size": 43011
+      "sha256": "0e9087e058417a2ca2d49fdc0b81a05640e5fd7d222306b9cdfed067613ab7d7",
+      "size": 43152
     },
     {
       "path": "public/css/style.css",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "415988330a640b63124d47aeed3cac656101b608cebbd5340aa79bd4f76b573f",
-      "size": 411575
+      "sha256": "65ec44300d90912859559e2235fe05ba46a8a813fbffd235574603b6250736df",
+      "size": 412342
     },
     {
       "path": "routes/agentPortal.js",
@@ -421,6 +421,11 @@
       "path": "scripts/test-arsip-chat-tiket.js",
       "sha256": "5da739d2424c9ba8f1a9959c80480b62ce15e1a50da6e804da1bc56761ee48c4",
       "size": 7125
+    },
+    {
+      "path": "scripts/test-audit-115308.js",
+      "sha256": "70f72b2e9f3a8cd9b2ff83e7d32d964dd4539a06b3d8d588cef0afa1f57d91f9",
+      "size": 5905
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -529,8 +534,8 @@
     },
     {
       "path": "scripts/test-hotspot-voucher-router.js",
-      "sha256": "5df1bc0a70640d39b4a3b5aa8d3cbee67d5ba349650fe90e9a99ed0dd0fb4737",
-      "size": 12576
+      "sha256": "e232e2088ba637c6e6430a913aa7d76174b5532a48b9c6156d4ada2aafada8a0",
+      "size": 12673
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
@@ -679,8 +684,8 @@
     },
     {
       "path": "scripts/test-topology-map.js",
-      "sha256": "b6561490288b8d9c0474d7bd47a12ee0646adfba8704058c18bc190db6cb2d15",
-      "size": 10506
+      "sha256": "771007b79445b42f815354be69909903bdc1b28d6a69df2435063e2757907308",
+      "size": 10507
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
@@ -709,8 +714,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "04cd058f2a7ac0ef522b88c8c6c273b3f4e8bd1070410ed036b6ec6fb2e45ba5",
-      "size": 34331
+      "sha256": "46aa0fb4498beaf7675bb8836559278b4fdc8dfef42dba823574712323e596ca",
+      "size": 34528
     },
     {
       "path": "services/adminService.js",
@@ -724,13 +729,13 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "a9c6757acfe0af449d5533e85df9b86f33fc0c67ab38d2615c4dbde09edfb88f",
-      "size": 15908
+      "sha256": "36dee9ef5de7707edfc53a6360a9aa21b1322020d1ab8fb0cebb44ae67b4a07b",
+      "size": 17107
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "1a425b70744a040358763674ae393f8ce5918b602996e78d05a130e21c116306",
-      "size": 28910
+      "sha256": "0ff788c5fc3a6f42981cc84a2224a69b69caaced5caad9a4493e932ca1594099",
+      "size": 29607
     },
     {
       "path": "services/areaService.js",
@@ -749,8 +754,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "ec94b95db41406f68b59d198659d502e0b71f83441f252be48bbeb0c65eb248d",
-      "size": 19867
+      "sha256": "83238ba3a08dd42713318a7fdb1a64a247bd4d9d59d531c23cdcbdf6def82daa",
+      "size": 21632
     },
     {
       "path": "services/billingService.js",
@@ -794,8 +799,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "704383d4c95f30ef2221e73633f1e71390a8e1f2f5c8cbb7b4fdcee275b49e51",
-      "size": 60309
+      "sha256": "1e96da76ce70a0f90f69ea633a701e52710eb758221b72c05494440516965e21",
+      "size": 60343
     },
     {
       "path": "services/inventoryService.js",
@@ -809,8 +814,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "858be8a7acae1305a8a8f47636e84c63f38a7fa689e6568ee1dcfdef787933df",
-      "size": 79578
+      "sha256": "2bb5951c6cf1135cfcc362f836ffe09ce45d2bef50db97201fd52ed8a9b6023b",
+      "size": 81351
     },
     {
       "path": "services/monitoringService.js",
@@ -1164,8 +1169,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "e8f55118e2392b79b26c74dc9a86d431cc1c114a2ca988c92c38a7cfdf10a226",
-      "size": 74730
+      "sha256": "e26161fe83253286360f480e1636c98e42b8d004de05078c5ec662a9c66eab48",
+      "size": 79292
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1259,8 +1264,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "5433bc662a4a906ab632ff5cf879195886af2a1d06c12e35ad0dc52396759cb9",
-      "size": 115045
+      "sha256": "39111af642f767c397564ea55cd87ef650aee4c039057e884aa38c94ed028db4",
+      "size": 119003
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1269,8 +1274,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "fd6578e8ab3fe3b11a8702645414a0c6398a20bc71f0553e313725ad74fd07ef",
-      "size": 81445
+      "sha256": "c34bd6d38ba35be2b8e5acde5a667c473cd77340552b9edcacdfc0e4187fb9f1",
+      "size": 81764
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
@@ -1299,8 +1304,8 @@
     },
     {
       "path": "views/admin/packages.ejs",
-      "sha256": "cc0c19a4e1e6add615fab04417e35d0d151300729ab054924d4e08fcdd51887c",
-      "size": 39037
+      "sha256": "536c36d9693e34d66dc726611110e6ba27baf7b1dca037fdb3dd061ad0e2f7f3",
+      "size": 39178
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
