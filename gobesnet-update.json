@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.113105",
-  "notes": "peta topologi server olt odp ap kabel jarak",
+  "version": "2026.12.21.114718",
+  "notes": "perbaiki audit topologi kartu paket",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -284,8 +284,8 @@
     },
     {
       "path": "public/noc-app-version.json",
-      "sha256": "8afe30d57f8ab9706a706c56ac75ea357313de031028e15970f85b5ecf10989a",
-      "size": 488
+      "sha256": "59e52f69fa5b284326f284b133a9e02f4575dfef8bec85646672bb9e39d9841a",
+      "size": 512
     },
     {
       "path": "public/privacy-policy.html",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e994adf6892960c2569fd79d6b0581a624dcd50a94d2fb8e94c38298aa9e2afc",
-      "size": 410405
+      "sha256": "415988330a640b63124d47aeed3cac656101b608cebbd5340aa79bd4f76b573f",
+      "size": 411575
     },
     {
       "path": "routes/agentPortal.js",
@@ -484,8 +484,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "85a64eb15782e628d8da79e0362cb38f81681378811ecccd97813280b4e8ee48",
-      "size": 24320
+      "sha256": "115b328a0af29cddbab96cd0438b2e72540028cda13337e775bedd1b420ab150",
+      "size": 24933
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -679,8 +679,8 @@
     },
     {
       "path": "scripts/test-topology-map.js",
-      "sha256": "8ebb424d07588c6f4b94834e8ee842b3b5611c07e65d8a2e726b298e61728bfe",
-      "size": 6841
+      "sha256": "b6561490288b8d9c0474d7bd47a12ee0646adfba8704058c18bc190db6cb2d15",
+      "size": 10506
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
@@ -984,8 +984,8 @@
     },
     {
       "path": "services/topologyService.js",
-      "sha256": "86d702ad10ab73e6b94ee0c04f5cdbc21467d596903faa7e4452a9a82c9fce0f",
-      "size": 22431
+      "sha256": "e3c9a5488a09731b72976785b8d1a670db07c3a64fd913c22219a4e62780d5b4",
+      "size": 23369
     },
     {
       "path": "services/uniqueCodeService.js",
@@ -1164,8 +1164,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "2f26d8a21b43fb25b8a4136a40bcdfaeb88a5e8d48818433a99f3bf725d6fbdd",
-      "size": 67636
+      "sha256": "e8f55118e2392b79b26c74dc9a86d431cc1c114a2ca988c92c38a7cfdf10a226",
+      "size": 74730
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1259,8 +1259,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "80fb05263ad985927408bca0c0aa9697fc3efcdc35b62d81807b8dee2dddc123",
-      "size": 82681
+      "sha256": "5433bc662a4a906ab632ff5cf879195886af2a1d06c12e35ad0dc52396759cb9",
+      "size": 115045
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1504,8 +1504,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "f593b8ecb63e45a0ec84f87d3e2990a7ae055a75d7dd6d046afc87050fc56816",
-      "size": 57012
+      "sha256": "727c70bb081608a866e1618c5eeb4dd302ef086a4e8f2894b8fc613e4f6e7267",
+      "size": 60968
     },
     {
       "path": "views/login_otp.ejs",
