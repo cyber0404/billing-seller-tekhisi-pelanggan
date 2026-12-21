@@ -11,7 +11,7 @@
   <title><%= title %> | <%= company %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   
   <style>
@@ -1625,6 +1625,16 @@
     .speedo-needle {
       transform-origin: 100px 100px;
       transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Angka digital kalkulator menyala: font mono digital + glow,
+       kontras tetap tinggi agar terbaca dari jauh/TV. */
+    .speedo-value, .kpi-value, .combined-value {
+      font-family: 'Share Tech Mono', 'JetBrains Mono', monospace;
+      letter-spacing: 1px;
+      text-shadow: 0 0 6px rgba(0,229,255,0.75), 0 0 16px rgba(0,229,255,0.35);
+    }
+    .kpi-card.emerald .kpi-value {
+      text-shadow: 0 0 6px rgba(16,185,129,0.8), 0 0 16px rgba(16,185,129,0.4);
     }
     .speedo-value {
       font-family: 'JetBrains Mono', monospace; font-size: 34px;

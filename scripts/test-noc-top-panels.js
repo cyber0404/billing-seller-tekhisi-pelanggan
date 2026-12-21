@@ -100,4 +100,6 @@ ok(ejs.includes('speedo-grad-rx') && ejs.includes('#00e5ff') &&
   ejs.includes('#ffd600') && ejs.includes('speedo-tx-tick-4') &&
   !/alamy/i.test(ejs), 'speedometer SVG glow gradasi buatan sendiri tanpa watermark');
 
+ok(ejs.includes('Share Tech Mono') && ejs.includes('text-shadow: 0 0 6px'),
+  'font angka digital menyala glow');
 console.log(`test-noc-top-panels: ${passed} lulus`);
