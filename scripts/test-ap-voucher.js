@@ -175,4 +175,62 @@ ok(read('services/techWaNotifyService.js').includes('enqueueAdminsAndTechnicians
 ok(read('services/gobesnetUpdateService.js').includes("'services/apVoucherService.js'") &&
    read('services/gobesnetUpdateService.js').includes("'views/admin/ap_voucher.ejs'"), 'file AP permanen sesudah update');
 
+
+// ODP master yang sama Peta PPPoE + AP Voucher.
+{
+  const odpSvc = require('../services/odpService');
+  const db = require('../config/database');
+  const stamp = Date.now();
+  const created = odpSvc.createOdp({ name: 'ODP-UJI-' + stamp, pon_port: 'PON 1',
+    port_capacity: 8, lat: -7.700000, lng: 108.500000, description: 'uji' });
+  const odpId = Number(created.lastInsertRowid);
+  ok(odpId > 0 && odpSvc.getAllOdps().some(o => o.id === odpId), 'ODP master tampil satu sumber');
+  const linked = ap.saveProfile({ routerKey: 'test-odp', secretName: 'AP-ODP-' + stamp,
+    locationName: 'AP dekat ODP', latitude: -7.701000, longitude: 108.500000,
+    apMode: 'mixed', odpId });
+  ok(Number(linked.odp_id) === odpId, 'AP dikaitkan ke ODP master');
+  const withOdp = ap.classify({ secrets: [{ name: 'AP-ODP-' + stamp, service: 'pppoe' }],
+    active: [], customers: [], profiles: ap.profiles('test-odp'), odps: odpSvc.getAllOdps(),
+    interfaces: [], salesBySeller: new Map(), now, available: true });
+  const linkedItem = withOdp.items[0];
+  ok(linkedItem.odpName === 'ODP-UJI-' + stamp && linkedItem.odpDistanceMeters > 80 &&
+     linkedItem.odpDistanceMeters < 140, 'popup AP nama ODP + jarak koordinat');
+  const usage = odpSvc.getOdpById(odpId);
+  ok(usage.ap_count === 1 && usage.used_count >= 1 && usage.remaining_ports === 8 - usage.used_count,
+    'kapasitas ODP hitung pelanggan+AP dan sisa');
+  let rejected = false;
+  try { odpSvc.deleteOdp(odpId); } catch (e) { rejected = /masih dipakai/.test(e.message); }
+  ok(rejected && odpSvc.getOdpById(odpId), 'hapus ODP masih dipakai AP ditolak');
+  rejected = false;
+  try { ap.saveProfile({ routerKey: 'test-odp', secretName: 'AP-ODP-' + stamp, odpId: 999999999 }); }
+  catch (_) { rejected = true; }
+  ok(rejected, 'ODP tidak ada ditolak saat simpan AP');
+  ap.saveProfile({ routerKey: 'test-odp', secretName: 'AP-ODP-' + stamp, odpId: '' });
+  odpSvc.deleteOdp(odpId);
+  ok(!odpSvc.getOdpById(odpId), 'ODP kosong bisa dihapus');
+  const view = read('views/admin/ap_voucher.ejs');
+  ok(view.includes('id="btn-add-odp"') && view.includes('id="btn-mark-ap"') &&
+     view.includes('id="toggle-odp"') && view.includes('id="toggle-ap"') &&
+     view.includes('data-edit-odp') && view.includes('data-delete-odp') &&
+     view.includes('Pilih ODP Terdekat') && view.includes('Belum dikaitkan ODP') &&
+     view.includes('value="no_point"') && view.includes('value="no_odp"') &&
+     view.includes('action="/admin/odps"') && view.includes('name="return_to" value="/admin/ap-voucher"'),
+    'peta AP layer ODP/AP tambah tandai edit hapus filter');
+  const mapView = read('views/admin/map.ejs');
+  ok(mapView.includes('name="olt_id"') && mapView.includes('name="pon_port"') &&
+     mapView.includes('name="port_capacity"') && mapView.includes('e_odp_olt_id'),
+    'form ODP Peta PPPoE tidak menghapus OLT/PON/kapasitas saat edit');
+  ok(view.includes('toggle-customer') && view.includes('Layer Pelanggan PPPoE/ONU') &&
+     view.includes('/admin/ap-voucher/export.csv') && view.includes('name="photo"') &&
+     view.includes('ODP PENUH') && view.includes('Hampir penuh') && view.includes('Terkait:'),
+    'layer pelanggan ONU kapasitas foto ekspor daftar terkait');
+  ok(adminPortal.includes("router.get('/ap-voucher/export.csv'") && adminPortal.includes('odpUpload.single') &&
+     adminPortal.includes('mapCustomers:'), 'ekspor foto ODP admin dan data pelanggan tanpa nominal');
+  ok(adminPortal.includes('odpReturnTo') && adminPortal.includes('odps: odpSvc.getAllOdps()') &&
+     adminPortal.includes('req.body.odp_id'), 'route ODP/AP satu master dan kembali ke peta asal');
+  const svcText = read('services/apVoucherService.js');
+  ok(svcText.includes('ADD COLUMN odp_id') && svcText.includes('REFERENCES odps(id)'),
+    'migrasi AP odp_id aman');
+}
+
 console.log(`AP VOUCHER OK (${checks} pemeriksaan)`);

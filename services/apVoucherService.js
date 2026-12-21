@@ -29,6 +29,7 @@ function ensureTables() {
       ap_mode TEXT NOT NULL DEFAULT 'voucher',
       ssid_pppoe TEXT DEFAULT '', ssid_voucher TEXT DEFAULT '',
       vlan_pppoe INTEGER, vlan_voucher INTEGER,
+      odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL,
       created_at DATETIME DEFAULT (NOW_LOCAL()),
       updated_at DATETIME DEFAULT (NOW_LOCAL()),
       UNIQUE(router_key, secret_name)
@@ -53,7 +54,8 @@ function ensureTables() {
     ssid_pppoe: "ALTER TABLE ap_voucher_profiles ADD COLUMN ssid_pppoe TEXT DEFAULT ''",
     ssid_voucher: "ALTER TABLE ap_voucher_profiles ADD COLUMN ssid_voucher TEXT DEFAULT ''",
     vlan_pppoe: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_pppoe INTEGER',
-    vlan_voucher: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_voucher INTEGER'
+    vlan_voucher: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_voucher INTEGER',
+    odp_id: 'ALTER TABLE ap_voucher_profiles ADD COLUMN odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL'
   };
   for (const [col, sql] of Object.entries(add)) if (!cols.has(col)) db.exec(sql);
   tablesReady = true;
@@ -116,9 +118,9 @@ function billingCustomers() {
 function profiles(routerKey) {
   ensureTables();
   try {
-    return db.prepare(`SELECT p.*, a.name AS agent_name, a.phone AS agent_phone,
+    return db.prepare(`SELECT p.*, a.name AS agent_name, a.phone AS agent_phone, o.name AS odp_name, o.lat AS odp_lat, o.lng AS odp_lng,
         a.is_active AS agent_active
-      FROM ap_voucher_profiles p LEFT JOIN agents a ON a.id = p.seller_agent_id
+      FROM ap_voucher_profiles p LEFT JOIN agents a ON a.id = p.seller_agent_id LEFT JOIN odps o ON o.id=p.odp_id
       WHERE p.router_key = ?`).all(String(routerKey ?? ''));
   } catch (_) { return []; }
 }
@@ -157,6 +159,13 @@ function interfaceForSecret(interfaces, secretName) {
   }) || null;
 }
 
+function distanceMeters(lat1,lng1,lat2,lng2){
+  const a=finiteOrNull(lat1),b=finiteOrNull(lng1),c=finiteOrNull(lat2),d=finiteOrNull(lng2);
+  if(a===null||b===null||c===null||d===null)return null;
+  const rad=x=>x*Math.PI/180, dLat=rad(c-a), dLng=rad(d-b);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)**2;
+  return Math.round(6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)));
+}
 /** Klasifikasi murni, mudah diuji tanpa jaringan. */
 function classify(input = {}) {
   const now = Number(input.now) || Date.now();
@@ -176,6 +185,7 @@ function classify(input = {}) {
     if (u && !activeByUser.has(key(u))) activeByUser.set(key(u), r);
   }
   const profileBySecret = new Map((input.profiles || []).map(p => [key(p.secret_name), p]));
+  const odpById = new Map((input.odps || []).map(o => [Number(o.id), o]));
   const stateBySecret = new Map((input.states || []).map(s => [key(s.secret_name), s]));
   const sales = input.salesBySeller || new Map();
   // Pemetaan user voucher per AP hanya bila identitasnya unik dan nyata:
@@ -277,10 +287,15 @@ function classify(input = {}) {
       ssidVoucher: norm(profile.ssid_voucher) || null,
       vlanPppoe: finiteOrNull(profile.vlan_pppoe),
       vlanVoucher: finiteOrNull(profile.vlan_voucher),
+      odpId: profile.odp_id ? Number(profile.odp_id) : null,
+      odpName: norm(profile.odp_name || (odpById.get(Number(profile.odp_id)) || {}).name) || null,
+      odpDistanceMeters: distanceMeters(profile.latitude, profile.longitude,
+        profile.odp_lat ?? (odpById.get(Number(profile.odp_id)) || {}).lat,
+        profile.odp_lng ?? (odpById.get(Number(profile.odp_id)) || {}).lng),
       configured: Boolean(norm(profile.location_name) || sellerAgentId ||
         finiteOrNull(profile.latitude) !== null || norm(profile.ssid_pppoe) ||
         norm(profile.ssid_voucher) || finiteOrNull(profile.vlan_pppoe) !== null ||
-        finiteOrNull(profile.vlan_voucher) !== null),
+        finiteOrNull(profile.vlan_voucher) !== null || Boolean(profile.odp_id)),
       lastSeenTs: status === 'online' ? now : (Number(state.last_seen_ts) || null),
       offlineSinceTs: offlineSince,
       offlineDuration: offlineSince ? fmtDuration(now - offlineSince) : null,
@@ -459,7 +474,8 @@ function summarizeFromNoc(input = {}) {
     customers: input.customers || billingCustomers(),
     profiles: input.profiles || profiles(routerKey),
     states: input.states || stateRows(routerKey),
-    salesBySeller: input.salesBySeller || salesBySeller()
+    salesBySeller: input.salesBySeller || salesBySeller(),
+    odps: input.odps || (() => { try { return require('./odpService').getAllOdps(); } catch (_) { return []; } })()
   });
   if (input.available !== false && input.processPresence !== false) {
     try {
@@ -471,7 +487,8 @@ function summarizeFromNoc(input = {}) {
         ...input, customers: input.customers || billingCustomers(),
         profiles: input.profiles || profiles(routerKey),
         states: stateRows(routerKey),
-        salesBySeller: input.salesBySeller || salesBySeller()
+        salesBySeller: input.salesBySeller || salesBySeller(),
+        odps: input.odps || (() => { try { return require('./odpService').getAllOdps(); } catch (_) { return []; } })()
       });
       fresh.events = events;
       return fresh;
@@ -517,6 +534,11 @@ function saveProfile(input = {}) {
     throw new Error('Koordinat peta tidak valid.');
   }
   const notes = norm(input.notes !== undefined ? input.notes : existing?.notes).slice(0, 500);
+  const odpRaw = pick('odpId', 'odp_id', existing?.odp_id);
+  const odpId = odpRaw ? Number(odpRaw) : null;
+  if (odpId && (!Number.isInteger(odpId) || !db.prepare('SELECT id FROM odps WHERE id=?').get(odpId))) {
+    throw new Error('ODP AP tidak ditemukan.');
+  }
   const mode = apMode(pick('apMode', 'ap_mode', existing?.ap_mode));
   const ssidPppoe = ssidOrEmpty(pick('ssidPppoe', 'ssid_pppoe', existing?.ssid_pppoe), 'SSID PPPoE');
   let ssidVoucher = ssidOrEmpty(pick('ssidVoucher', 'ssid_voucher', existing?.ssid_voucher), 'SSID Voucher');
@@ -534,17 +556,17 @@ function saveProfile(input = {}) {
   }
   db.prepare(`INSERT INTO ap_voucher_profiles
     (router_key,secret_name,location_name,seller_agent_id,seller_name,latitude,longitude,notes,
-     ap_mode,ssid_pppoe,ssid_voucher,vlan_pppoe,vlan_voucher,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW_LOCAL())
+     ap_mode,ssid_pppoe,ssid_voucher,vlan_pppoe,vlan_voucher,odp_id,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW_LOCAL())
     ON CONFLICT(router_key,secret_name) DO UPDATE SET
       location_name=excluded.location_name,seller_agent_id=excluded.seller_agent_id,
       seller_name=excluded.seller_name,latitude=excluded.latitude,
       longitude=excluded.longitude,notes=excluded.notes,ap_mode=excluded.ap_mode,
       ssid_pppoe=excluded.ssid_pppoe,ssid_voucher=excluded.ssid_voucher,
-      vlan_pppoe=excluded.vlan_pppoe,vlan_voucher=excluded.vlan_voucher,
+      vlan_pppoe=excluded.vlan_pppoe,vlan_voucher=excluded.vlan_voucher,odp_id=excluded.odp_id,
       updated_at=NOW_LOCAL()`)
     .run(routerKey, secretName, locationName, sellerAgentId, sellerName, latitude, longitude, notes,
-      mode, ssidPppoe, ssidVoucher, vlanPppoe, vlanVoucher);
+      mode, ssidPppoe, ssidVoucher, vlanPppoe, vlanVoucher, odpId);
   return db.prepare(`SELECT p.*,a.name AS agent_name FROM ap_voucher_profiles p
     LEFT JOIN agents a ON a.id=p.seller_agent_id
     WHERE p.router_key=? AND p.secret_name=?`).get(routerKey, secretName);
@@ -570,5 +592,5 @@ module.exports = {
   ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
   OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
-  _internals: { interfaceForSecret, fmtDuration, billingCustomers }
+  _internals: { interfaceForSecret, fmtDuration, billingCustomers, distanceMeters }
 };

@@ -1,27 +1,60 @@
 const db = require('../config/database');
+const fs=require('fs'); const path=require('path');
 
 /**
  * ODP SERVICE
  * Mengelola data Optical Distribution Point (ODP)
  */
 
-function getAllOdps() {
-  return db.prepare(`
-    SELECT o.*, olt.name as olt_name 
-    FROM odps o 
-    LEFT JOIN olts olt ON o.olt_id = olt.id 
+function ensurePhotoColumn(){ try{ const cols=db.prepare('PRAGMA table_info(odps)').all().map(r=>r.name); if(cols.length&&!cols.includes('photo_path')) db.exec("ALTER TABLE odps ADD COLUMN photo_path TEXT DEFAULT ''"); }catch(_){} }
+function tableExists(name) {
+  try { return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)); }
+  catch (_) { return false; }
+}
+function enrichUsage(rows) {
+  const hasAp = tableExists('ap_voucher_profiles');
+  return (rows || []).map(o => {
+    let customerCount = 0, apCount = 0;
+    try { customerCount = Number(db.prepare('SELECT COUNT(*) AS c FROM customers WHERE odp_id=?').get(o.id).c || 0); } catch (_) {}
+    if (hasAp) {
+      try { apCount = Number(db.prepare('SELECT COUNT(*) AS c FROM ap_voucher_profiles WHERE odp_id=?').get(o.id).c || 0); } catch (_) {}
+    }
+    const capacity = Math.max(1, Number(o.port_capacity || 16) || 16);
+    const usedCount = customerCount + apCount;
+    return { ...o, port_capacity: capacity, customer_count: customerCount, ap_count: apCount,
+      used_count: usedCount, remaining_ports: Math.max(0, capacity - usedCount) };
+  });
+}
+function getAllOdps() { ensurePhotoColumn();
+  return enrichUsage(db.prepare(`
+    SELECT o.*, olt.name as olt_name
+    FROM odps o
+    LEFT JOIN olts olt ON o.olt_id = olt.id
     ORDER BY o.name ASC
-  `).all();
+  `).all());
 }
 
 function getOdpById(id) {
-  return db.prepare('SELECT * FROM odps WHERE id = ?').get(id);
+  const row = db.prepare('SELECT o.*, olt.name AS olt_name FROM odps o LEFT JOIN olts olt ON olt.id=o.olt_id WHERE o.id=?').get(id);
+  return row ? enrichUsage([row])[0] : null;
+}
+function validateOdp(data) {
+  const name = String(data.name || '').trim();
+  if (!name) throw new Error('Nama ODP wajib diisi.');
+  const lat = Number(data.lat), lng = Number(data.lng);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) throw new Error('Koordinat ODP tidak valid.');
+  const capacity = data.port_capacity === undefined || data.port_capacity === null || String(data.port_capacity).trim() === '' ? 16 : Number(data.port_capacity);
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1024) throw new Error('Kapasitas port ODP harus 1-1024.');
+  const oltId = data.olt_id ? Number(data.olt_id) : null;
+  if (oltId && (!Number.isInteger(oltId) || !db.prepare('SELECT id FROM olts WHERE id=?').get(oltId))) throw new Error('OLT ODP tidak ditemukan.');
+  return { name: name.slice(0,120), olt_id: oltId, pon_port: String(data.pon_port || '').trim().slice(0,40), port_capacity: capacity, lat: String(lat), lng: String(lng), description: String(data.description || '').trim().slice(0,500), photo_path: /^\/uploads\/odp\/[A-Za-z0-9._-]+$/.test(String(data.photo_path||'')) ? String(data.photo_path) : '' };
 }
 
-function createOdp(data) {
+function createOdp(raw) {
+  const data = validateOdp(raw || {});
   const stmt = db.prepare(`
-    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description, photo_path)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   return stmt.run(
     data.name,
@@ -30,14 +63,16 @@ function createOdp(data) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || ''
+    data.description || '', data.photo_path || ''
   );
 }
 
-function updateOdp(id, data) {
+function updateOdp(id, raw) {
+  if (!getOdpById(id)) throw new Error('ODP tidak ditemukan.');
+  const data = validateOdp(raw || {});
   const stmt = db.prepare(`
     UPDATE odps 
-    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?
+    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END
     WHERE id = ?
   `);
   return stmt.run(
@@ -47,13 +82,20 @@ function updateOdp(id, data) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || '',
+    data.description || '', data.photo_path || '', data.photo_path || '',
     id
   );
 }
 
 function deleteOdp(id) {
-  return db.prepare('DELETE FROM odps WHERE id = ?').run(id);
+  const odp = getOdpById(id);
+  if (!odp) throw new Error('ODP tidak ditemukan.');
+  if (odp.customer_count || odp.ap_count) {
+    throw new Error(`ODP ${odp.name} masih dipakai ${odp.customer_count} pelanggan dan ${odp.ap_count} AP. Pindahkan dulu sebelum menghapus.`);
+  }
+  const result = db.prepare('DELETE FROM odps WHERE id = ?').run(id);
+  if (odp.photo_path) { try { fs.unlinkSync(path.join(__dirname,'..','public',odp.photo_path)); } catch(_){} }
+  return result;
 }
 
 function getOdpPortUsage(odpId) {
@@ -62,9 +104,9 @@ function getOdpPortUsage(odpId) {
   const usedRaw = db.prepare("SELECT pon_port FROM customers WHERE odp_id = ? AND pon_port IS NOT NULL AND TRIM(pon_port) != ''").all(odpId);
   const usedPorts = Array.from(new Set(usedRaw.map(r => String(r.pon_port).trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id-ID', { numeric: true }));
   const capacity = Number(odp.port_capacity || 16) || 16;
-  const usedCount = usedPorts.length;
+  const usedCount = Number(odp.used_count || 0);
   const remaining = Math.max(0, capacity - usedCount);
-  return { odpId: Number(odpId), capacity, usedCount, remaining, usedPorts };
+  return { odpId: Number(odpId), capacity, usedCount, customerCount: odp.customer_count, apCount: odp.ap_count, remaining, usedPorts };
 }
 
 module.exports = {

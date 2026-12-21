@@ -29,9 +29,21 @@
     .ap-form{display:grid;gap:10px;margin-top:12px}.ap-form label{font-weight:700}
     .ap-form input,.ap-form select,.ap-form textarea{width:100%;min-height:48px;font-size:16px;padding:10px;border-radius:10px}
     .ap-form button{min-height:52px;font-size:16px;font-weight:800}
-    #ap-map{height:420px;border-radius:14px;overflow:hidden;margin-bottom:14px;z-index:1}
+    #ap-map{height:520px;border-radius:14px;overflow:hidden;z-index:1}
+    .ap-map-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;margin-bottom:14px}
+    .ap-side{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;max-height:520px;overflow:auto}
+    .ap-side h3{margin:4px 0 10px}.ap-side-item{display:block;width:100%;text-align:left;min-height:52px;padding:10px;margin:0 0 8px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);cursor:pointer}
+    .ap-side-item small{display:block;color:var(--muted);margin-top:3px}
+    .ap-map-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+    .ap-map-actions button,.ap-map-actions label{min-height:52px;font-size:16px;font-weight:800}
+    .ap-map-actions label{display:flex;gap:8px;align-items:center;padding:0 12px;border:1px solid var(--border);border-radius:10px}
+    .ap-map-actions input[type=checkbox]{width:24px;height:24px}
+    .ap-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
+    .ap-modal.open{display:flex}.ap-modal-box{background:var(--card);color:var(--text);width:min(680px,100%);border-radius:16px;padding:18px;margin:auto}
+    .ap-marker{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+    .ap-marker-odp{background:#d97706;border-radius:9px}.ap-marker-online{background:#16a34a}.ap-marker-offline{background:#dc2626}.ap-marker-disabled{background:#6b7280}
     .ap-note{color:var(--muted);font-size:13px}
-    @media(max-width:640px){.ap-list{grid-template-columns:1fr}.ap-meta{grid-template-columns:1fr 1fr}#ap-map{height:320px}}
+    @media(max-width:900px){.ap-map-layout{grid-template-columns:1fr}.ap-side{max-height:360px}}@media(max-width:640px){.ap-list{grid-template-columns:1fr}.ap-meta{grid-template-columns:1fr 1fr}#ap-map{height:360px}.ap-map-actions button{flex:1}}
   </style>
 </head>
 <body>
@@ -47,7 +59,7 @@
     <div class="card" style="padding:16px;margin-bottom:14px">
       <b>Cara pakai:</b> daftar AP muncul otomatis dari secret PPPoE yang tidak diinput di Billing.
       Pencet <b>Atur Lokasi &amp; Seller</b> pada AP, isi nama lokasi, pilih seller, pencet titik di peta, lalu Simpan. Sekali isi saja.
-      AP voucher tidak masuk tagihan bulanan.
+      AP voucher tidak masuk tagihan bulanan. <b>ODP di peta ini data yang sama persis dengan Peta PPPoE</b>; tambah/edit ODP di sini langsung tampil di kedua peta.
       <div style="margin-top:8px"><b>AP campuran:</b> satu router/AP dengan 2 SSID dan 2 VLAN tetap dihitung <b>satu AP</b>.
       Pelanggan PPPoE di belakangnya dihitung sendiri hanya bila diinput di Billing; user voucher adalah total hotspot.
       Preset GobesNet: <b>VLAN PPPoE 100</b>, <b>VLAN Voucher 200</b>, SSID Voucher semua
@@ -65,13 +77,26 @@
     <% if (!ap.available) { %>
       <div class="alert alert-d">Data MikroTik PPPoE belum terbaca. Daftar AP belum bisa dipastikan, angka tidak dikarang.</div>
     <% } %>
-    <div id="ap-map" aria-label="Peta AP Voucher"></div>
+    <div class="ap-map-actions">
+      <button type="button" class="btn btn-p" id="btn-add-odp">＋ Tambah ODP</button>
+      <button type="button" class="btn btn-g" id="btn-mark-ap">📍 Tandai AP</button>
+      <label><input type="checkbox" id="toggle-odp" checked> Layer ODP (<%= (odps||[]).length %>)</label>
+      <label><input type="checkbox" id="toggle-ap" checked> Layer AP</label><label><input type="checkbox" id="toggle-customer"> Layer Pelanggan PPPoE/ONU</label><a class="btn btn-g" href="/admin/ap-voucher/export.csv" style="min-height:52px;display:inline-flex;align-items:center">⬇ Ekspor ODP/AP</a>
+      <span class="ap-note" id="map-pick-note">Klik Tambah ODP/Tandai AP, lalu klik titik di peta.</span>
+    </div>
+    <div class="ap-map-layout">
+      <div id="ap-map" aria-label="Peta AP Voucher dan ODP"></div>
+      <aside class="ap-side" aria-label="Daftar ODP dan AP">
+        <h3>ODP &amp; AP</h3>
+        <div id="ap-side-list"></div>
+      </aside>
+    </div>
     <div class="ap-tools">
-      <input id="ap-search" type="search" placeholder="Cari lokasi, secret, seller, SSID, VLAN…" aria-label="Cari AP" style="flex:1;min-width:220px">
+      <input id="ap-search" type="search" placeholder="Cari AP, ODP, lokasi, secret, seller, SSID, VLAN…" aria-label="Cari AP dan ODP" style="flex:1;min-width:220px">
       <select id="ap-filter" aria-label="Saring status AP">
         <option value="">Semua status</option><option value="online">Online</option>
         <option value="offline">Offline</option><option value="disabled">Nonaktif</option>
-        <option value="unconfigured">Belum diatur</option>
+        <option value="unconfigured">Belum diatur</option><option value="no_point">Belum ada titik</option><option value="no_odp">Belum dikaitkan ODP</option><option value="odp_full">ODP penuh</option><option value="odp_near_full">ODP hampir penuh</option>
         <option value="mixed">Campuran PPPoE+Voucher</option>
         <option value="voucher">Voucher saja</option><option value="pppoe">PPPoE saja</option>
       </select>
@@ -79,7 +104,7 @@
     <div class="ap-list" id="ap-list">
       <% (ap.items || []).forEach(function(item){ %>
       <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
-        data-mode="<%= item.apMode %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher].filter(Boolean).join(' ').toLowerCase() %>">
+        data-mode="<%= item.apMode %>" data-has-point="<%= item.latitude !== null && item.longitude !== null ? '1' : '0' %>" data-odp-id="<%= item.odpId || '' %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher,item.odpName].filter(Boolean).join(' ').toLowerCase() %>">
         <div class="ap-head">
           <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
           <div class="ap-secret">Secret: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div></div>
@@ -89,6 +114,7 @@
           <div><small>Mode AP</small><b><%= item.apModeLabel %></b></div>
           <div><small>SSID / VLAN</small><b><% if (item.apMode !== 'voucher') { %>PPPoE: <%= item.ssidPppoe || '-' %><%= item.vlanPppoe ? ' • VLAN ' + item.vlanPppoe : '' %><br><% } %><% if (item.apMode !== 'pppoe') { %>Voucher: <%= item.ssidVoucher || '-' %><%= item.vlanVoucher ? ' • VLAN ' + item.vlanVoucher : '' %><% } %></b></div>
           <div><small>Seller</small><b><%= item.sellerName || 'Belum dipilih' %></b></div>
+          <div><small>ODP</small><b><%= item.odpName || 'Belum dikaitkan' %><%= item.odpDistanceMeters !== null && item.odpDistanceMeters !== undefined ? ' • ±' + item.odpDistanceMeters + ' m' : '' %></b></div>
           <div><small>Offline</small><b><%= item.status === 'offline' ? (item.offlineDuration || 'baru terdeteksi') : '-' %></b></div>
           <div><small>Traffic total jalur AP</small><b><%= item.traffic && item.traffic.rateKnown ? ('↓ ' + item.traffic.downloadMbps + ' / ↑ ' + item.traffic.uploadMbps + ' Mbps') : 'Belum terbaca' %></b></div>
           <div><small>User voucher di AP ini</small><b><%= item.voucherUsersOnline === null || item.voucherUsersOnline === undefined ? 'Belum bisa dipetakan' : item.voucherUsersOnline %></b></div>
@@ -128,6 +154,15 @@
               <label class="ap-voucher-field">VLAN Voucher<input name="vlan_voucher" type="number" min="1" max="4094" value="<%= item.vlanVoucher ?? (item.apMode === 'mixed' ? 200 : '') %>" placeholder="Preset: 200"></label>
             </div>
             <div class="ap-note">Pilih Campuran PPPoE+Voucher: VLAN PPPoE 100, VLAN Voucher 200, dan SSID Voucher gobes.net.wifi.id terisi otomatis hanya bila kolomnya kosong. Nilai lama tidak ditimpa. SSID PPPoE kosongkan atau isi bebas sesuai konsumen. Karena VLAN 200 dan SSID voucher sama semua AP, user voucher per AP belum bisa dipetakan.</div>
+            <label>ODP (data sama dengan Peta PPPoE)
+              <select name="odp_id" class="ap-odp-select">
+                <option value="">Belum dikaitkan ODP</option>
+                <% (odps || []).forEach(function(o){ %>
+                  <option value="<%= o.id %>" data-lat="<%= o.lat %>" data-lng="<%= o.lng %>" <%= Number(item.odpId) === Number(o.id) ? 'selected' : '' %>><%= o.name %><%= o.olt_name ? ' • ' + o.olt_name : '' %><%= o.pon_port ? ' • ' + o.pon_port : '' %> • port <%= o.used_count %>/<%= o.port_capacity %></option>
+                <% }) %>
+              </select>
+            </label>
+            <button type="button" class="btn btn-g ap-nearest-odp">Pilih ODP Terdekat dari Titik AP</button>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <label>Latitude<input class="ap-lat" name="latitude" inputmode="decimal" value="<%= item.latitude ?? '' %>" placeholder="Pencet peta"></label>
               <label>Longitude<input class="ap-lng" name="longitude" inputmode="decimal" value="<%= item.longitude ?? '' %>" placeholder="Pencet peta"></label>
@@ -146,62 +181,287 @@
     <p class="ap-note" style="margin-top:14px">Created by Cyber 004</p>
   </div>
 </div>
+<div class="ap-modal" id="odp-modal" role="dialog" aria-modal="true" aria-labelledby="odp-modal-title">
+  <div class="ap-modal-box">
+    <h2 id="odp-modal-title">Tambah ODP</h2>
+    <p class="ap-note">ODP ini master yang sama dengan Peta PPPoE. Simpan di sini langsung tampil di kedua peta.</p>
+    <form class="ap-form" id="odp-form" method="POST" action="/admin/odps" enctype="multipart/form-data">
+      <input type="hidden" name="return_to" value="/admin/ap-voucher">
+      <label>Nama ODP<input name="name" id="odp-name" required placeholder="Contoh: ODP-A-01"></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>OLT<select name="olt_id" id="odp-olt"><option value="">Belum dipilih</option><% (olts||[]).forEach(function(o){ %><option value="<%= o.id %>"><%= o.name %></option><% }) %></select></label>
+        <label>PON<input name="pon_port" id="odp-pon" placeholder="Contoh: PON 1"></label>
+        <label>Kapasitas Port<input name="port_capacity" id="odp-capacity" type="number" min="1" max="1024" value="16" required></label>
+        <label>Deskripsi<input name="description" id="odp-description"></label><label>Foto ODP<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <label>Latitude<input name="lat" id="odp-lat" inputmode="decimal" required placeholder="Klik peta"></label>
+        <label>Longitude<input name="lng" id="odp-lng" inputmode="decimal" required placeholder="Klik peta"></label>
+      </div>
+      <button type="button" class="btn btn-g" id="odp-pick">Pilih Titik di Peta</button>
+      <button type="submit" class="btn btn-p">Simpan ODP</button>
+      <button type="button" class="btn btn-g ap-modal-close">Batal</button>
+    </form>
+  </div>
+</div>
+<div class="ap-modal" id="mark-ap-modal" role="dialog" aria-modal="true" aria-labelledby="mark-ap-title">
+  <div class="ap-modal-box">
+    <h2 id="mark-ap-title">Tandai AP di Peta</h2>
+    <form class="ap-form" id="mark-ap-form" method="POST" action="/admin/ap-voucher/profile">
+      <input type="hidden" name="router_key" value="<%= ap.routerKey ?? '' %>">
+      <input type="hidden" name="secret_name" id="mark-secret">
+      <label>Pilih AP
+        <select id="mark-ap-select" required>
+          <option value="">Pilih AP…</option>
+          <% (ap.items || []).forEach(function(item){ %>
+            <option value="<%= item.secretName %>" data-location="<%= item.locationName || '' %>" data-seller="<%= item.sellerAgentId || '' %>" data-mode="<%= item.apMode %>" data-ssid-pppoe="<%= item.ssidPppoe || '' %>" data-ssid-voucher="<%= item.ssidVoucher || '' %>" data-vlan-pppoe="<%= item.vlanPppoe ?? '' %>" data-vlan-voucher="<%= item.vlanVoucher ?? '' %>" data-odp="<%= item.odpId || '' %>" data-lat="<%= item.latitude ?? '' %>" data-lng="<%= item.longitude ?? '' %>"><%= item.locationName || item.secretName %> — <%= item.secretName %><%= item.latitude === null ? ' • belum ada titik' : '' %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>Nama lokasi<input name="location_name" id="mark-location"></label>
+      <label>Seller<select name="seller_agent_id" id="mark-seller"><option value="">Belum dipilih</option><% (sellers||[]).forEach(function(seller){ %><option value="<%= seller.id %>"><%= seller.name %></option><% }) %></select></label>
+      <label>Mode AP<select name="ap_mode" id="mark-mode" class="ap-mode"><option value="voucher">Voucher saja</option><option value="mixed">Campuran PPPoE+Voucher</option><option value="pppoe">PPPoE saja</option></select></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label class="ap-pppoe-field">SSID PPPoE<input name="ssid_pppoe" id="mark-ssid-pppoe" maxlength="32" placeholder="Bebas sesuai keinginan konsumen"></label>
+        <label class="ap-pppoe-field">VLAN PPPoE<input name="vlan_pppoe" id="mark-vlan-pppoe" type="number" min="1" max="4094"></label>
+        <label class="ap-voucher-field">SSID Voucher<input name="ssid_voucher" id="mark-ssid-voucher" maxlength="32"></label>
+        <label class="ap-voucher-field">VLAN Voucher<input name="vlan_voucher" id="mark-vlan-voucher" type="number" min="1" max="4094"></label>
+      </div>
+      <label>ODP<select name="odp_id" id="mark-odp" class="ap-odp-select"><option value="">Belum dikaitkan ODP</option><% (odps||[]).forEach(function(o){ %><option value="<%= o.id %>" data-lat="<%= o.lat %>" data-lng="<%= o.lng %>"><%= o.name %> • port <%= o.used_count %>/<%= o.port_capacity %></option><% }) %></select></label>
+      <button type="button" class="btn btn-g ap-nearest-odp">Pilih ODP Terdekat dari Titik AP</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>Latitude<input class="ap-lat" name="latitude" id="mark-lat" inputmode="decimal" required placeholder="Klik peta"></label>
+        <label>Longitude<input class="ap-lng" name="longitude" id="mark-lng" inputmode="decimal" required placeholder="Klik peta"></label>
+      </div>
+      <button type="button" class="btn btn-g" id="mark-pick">Pilih Titik di Peta</button>
+      <label>Catatan<textarea name="notes" rows="2"></textarea></label>
+      <button type="submit" class="btn btn-p">Simpan Titik AP</button>
+      <button type="button" class="btn btn-g ap-modal-close">Batal</button>
+    </form>
+  </div>
+</div>
+<form id="odp-delete-form" method="POST" style="display:none"><input type="hidden" name="return_to" value="/admin/ap-voucher"></form>
+
 <script>
 (function(){
-  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher};})).replace(/</g,'\\u003c') %>;
-  var map = null, pickForm = null;
-  try {
-    map = L.map('ap-map').setView([-7.7, 108.5], 11);
-    var googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-      maxZoom: 20, subdomains: ['mt0','mt1','mt2','mt3'], attribution: '© Google Satellite'
-    });
-    var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '© OpenStreetMap'
-    });
-    googleHybrid.addTo(map);
-    L.control.layers({ 'Satelit (Google)': googleHybrid, 'Standar (OSM)': osm }).addTo(map);
-    var bounds = [];
-    items.forEach(function(i){
-      if (i.lat === null || i.lng === null) return;
-      var marker = L.marker([i.lat,i.lng]).addTo(map)
-        .bindPopup('<b></b><br><span></span>');
-      marker.getPopup().setContent('<b>'+String(i.name).replace(/[<>&"]/g,'')+'</b><br>'+
-        String(i.secret).replace(/[<>&"]/g,'')+' • '+i.status+
-        (i.mode ? '<br>Mode: '+String(i.mode).replace(/[<>&"]/g,'') : '')+
-        (i.ssidPppoe ? '<br>SSID PPPoE: '+String(i.ssidPppoe).replace(/[<>&"]/g,'')+(i.vlanPppoe?' • VLAN '+i.vlanPppoe:'') : '')+
-        (i.ssidVoucher ? '<br>SSID Voucher: '+String(i.ssidVoucher).replace(/[<>&"]/g,'')+(i.vlanVoucher?' • VLAN '+i.vlanVoucher:'') : '')+
-        (i.seller ? '<br>Seller: '+String(i.seller).replace(/[<>&"]/g,'') : ''));
-      bounds.push([i.lat,i.lng]);
-    });
-    if (bounds.length) map.fitBounds(bounds,{padding:[30,30],maxZoom:16});
-    map.on('click', function(e){
-      if (!pickForm) return;
-      pickForm.querySelector('.ap-lat').value = e.latlng.lat.toFixed(6);
-      pickForm.querySelector('.ap-lng').value = e.latlng.lng.toFixed(6);
-      L.marker(e.latlng).addTo(map).bindPopup('Titik AP dipilih. Pencet Simpan AP.').openPopup();
-      pickForm.scrollIntoView({behavior:'smooth',block:'center'});
-      pickForm = null;
-    });
-  } catch(e) {
-    document.getElementById('ap-map').textContent = 'Peta belum bisa dimuat. Latitude/longitude tetap bisa diisi manual.';
+  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters};})).replace(/</g,'\\u003c') %>;
+  var odps = <%- JSON.stringify((odps || []).map(function(o){return {id:o.id,name:o.name,oltId:o.olt_id,oltName:o.olt_name,ponPort:o.pon_port,capacity:o.port_capacity,used:o.used_count,customerCount:o.customer_count,apCount:o.ap_count,remaining:o.remaining_ports,lat:Number(o.lat),lng:Number(o.lng),description:o.description,photoPath:o.photo_path};})).replace(/</g,'\\u003c') %>;
+  var mapCustomers = <%- JSON.stringify(mapCustomers || []).replace(/</g,'\\u003c') %>;
+  var map = null, pickTarget = null, tempMarker = null;
+  var odpLayer = null, apLayer = null, customerLayer = null, odpMarkers = {}, apMarkers = {};
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function validCoord(lat,lng){ return Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180; }
+  function distanceMeters(a,b,c,d){
+    var rad=function(x){return x*Math.PI/180;}, dLat=rad(c-a), dLng=rad(d-b);
+    var h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return Math.round(6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)));
   }
+  function icon(kind,status){
+    return L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],
+      html:'<div class="ap-marker '+(kind==='odp'?'ap-marker-odp':'ap-marker-'+esc(status||'offline'))+'"><i class="bi '+(kind==='odp'?'bi-box-seam-fill':'bi-broadcast')+'"></i></div>'});
+  }
+  function openModal(id){ document.getElementById(id).classList.add('open'); }
+  function closeModals(){ document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); }
+  document.querySelectorAll('.ap-modal-close').forEach(function(b){ b.addEventListener('click',closeModals); });
+  document.querySelectorAll('.ap-modal').forEach(function(m){ m.addEventListener('click',function(e){ if(e.target===m) closeModals(); }); });
+
+  function startPick(target,label){
+    pickTarget = target; closeModals();
+    document.getElementById('map-pick-note').textContent = label;
+    document.getElementById('ap-map').scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  function openOdpForm(odp,latlng){
+    var form=document.getElementById('odp-form');
+    form.action = odp ? '/admin/odps/'+odp.id+'/update' : '/admin/odps';
+    document.getElementById('odp-modal-title').textContent = odp ? 'Edit ODP' : 'Tambah ODP';
+    document.getElementById('odp-name').value = odp ? odp.name : '';
+    document.getElementById('odp-olt').value = odp && odp.oltId ? odp.oltId : '';
+    document.getElementById('odp-pon').value = odp ? (odp.ponPort||'') : '';
+    document.getElementById('odp-capacity').value = odp ? (odp.capacity||16) : 16;
+    document.getElementById('odp-description').value = odp ? (odp.description||'') : '';
+    document.getElementById('odp-lat').value = latlng ? latlng.lat.toFixed(6) : (odp ? odp.lat : '');
+    document.getElementById('odp-lng').value = latlng ? latlng.lng.toFixed(6) : (odp ? odp.lng : '');
+    openModal('odp-modal');
+  }
+  function fillMarkAp(){
+    var sel=document.getElementById('mark-ap-select'), o=sel.options[sel.selectedIndex];
+    document.getElementById('mark-secret').value = sel.value;
+    if(!o || !sel.value) return;
+    document.getElementById('mark-location').value=o.dataset.location||'';
+    document.getElementById('mark-seller').value=o.dataset.seller||'';
+    document.getElementById('mark-mode').value=o.dataset.mode||'voucher';
+    document.getElementById('mark-ssid-pppoe').value=o.dataset.ssidPppoe||'';
+    document.getElementById('mark-ssid-voucher').value=o.dataset.ssidVoucher||'';
+    document.getElementById('mark-vlan-pppoe').value=o.dataset.vlanPppoe||'';
+    document.getElementById('mark-vlan-voucher').value=o.dataset.vlanVoucher||'';
+    document.getElementById('mark-odp').value=o.dataset.odp||'';
+    document.getElementById('mark-lat').value=o.dataset.lat||'';
+    document.getElementById('mark-lng').value=o.dataset.lng||'';
+    document.getElementById('mark-mode').dispatchEvent(new Event('change'));
+  }
+  document.getElementById('mark-ap-select').addEventListener('change',fillMarkAp);
+  document.getElementById('btn-add-odp').addEventListener('click',function(){
+    startPick({type:'odp-new'},'Klik titik lokasi ODP baru di peta.');
+  });
+  document.getElementById('btn-mark-ap').addEventListener('click',function(){ openModal('mark-ap-modal'); });
+  document.getElementById('odp-pick').addEventListener('click',function(){
+    startPick({type:'form',form:document.getElementById('odp-form'),lat:'odp-lat',lng:'odp-lng',modal:'odp-modal'},'Klik titik ODP di peta.');
+  });
+  document.getElementById('mark-pick').addEventListener('click',function(){
+    startPick({type:'form',form:document.getElementById('mark-ap-form'),lat:'mark-lat',lng:'mark-lng',modal:'mark-ap-modal'},'Klik titik AP di peta.');
+  });
   document.querySelectorAll('.ap-pick').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      pickForm = btn.closest('form');
-      document.getElementById('ap-map').scrollIntoView({behavior:'smooth'});
-      btn.textContent = 'Sekarang pencet titik lokasi di peta';
+    btn.addEventListener('click',function(){
+      startPick({type:'card',form:btn.closest('form')},'Klik titik lokasi AP di peta, lalu Simpan AP.');
+      btn.textContent='Sekarang pencet titik lokasi di peta';
     });
   });
+  document.querySelectorAll('.ap-nearest-odp').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var form=btn.closest('form');
+      var lat=Number((form.querySelector('.ap-lat')||{}).value), lng=Number((form.querySelector('.ap-lng')||{}).value);
+      if(!validCoord(lat,lng)){ alert('Isi/klik titik AP dulu, baru pilih ODP terdekat.'); return; }
+      var best=null;
+      odps.forEach(function(o){ if(validCoord(o.lat,o.lng)){ var d=distanceMeters(lat,lng,o.lat,o.lng); if(!best||d<best.d) best={o:o,d:d}; } });
+      if(!best){ alert('Belum ada ODP berkoordinat. Tambah ODP dulu.'); return; }
+      form.querySelector('.ap-odp-select').value=best.o.id;
+      btn.textContent='ODP terdekat: '+best.o.name+' (±'+best.d+' m)';
+    });
+  });
+
+  function sideItem(kind,data){
+    var b=document.createElement('button'); b.type='button'; b.className='ap-side-item';
+    b.dataset.kind=kind; b.dataset.search=(kind==='odp'
+      ? [data.name,data.oltName,data.ponPort,data.description].join(' ')
+      : [data.name,data.secret,data.seller,data.mode,data.ssidPppoe,data.ssidVoucher,data.vlanPppoe,data.vlanVoucher,data.odpName].join(' ')).toLowerCase();
+    b.dataset.status=kind==='odp'?(data.remaining<=0?'odp_full':(data.capacity&&data.used/data.capacity>=0.8?'odp_near_full':'')):(data.status||''); b.dataset.mode=data.mode||'';
+    b.dataset.hasPoint=validCoord(data.lat,data.lng)?'1':'0'; b.dataset.odpId=data.odpId||'';
+    b.innerHTML=(kind==='odp'?'🟧 <b>'+esc(data.name)+'</b><small>ODP'+(data.oltName?' • '+esc(data.oltName):'')+(data.ponPort?' • '+esc(data.ponPort):'')+' • port '+esc(data.used)+'/'+esc(data.capacity)+' • sisa '+esc(data.remaining)+(data.remaining<=0?' • ⚠ PENUH':(data.capacity&&data.used/data.capacity>=0.8?' • ⚠ hampir penuh':''))+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+'</small>'
+      :'📡 <b>'+esc(data.name)+'</b><small>AP • '+esc(data.status)+' • '+esc(data.secret)+(data.odpName?' • ODP '+esc(data.odpName):' • belum ODP')+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+'</small>');
+    b.addEventListener('click',function(){
+      if(!map || !validCoord(data.lat,data.lng)){ alert('Titik belum ada. Pakai tombol Tandai AP atau Tambah ODP lalu klik peta.'); return; }
+      map.setView([data.lat,data.lng],17);
+      var marker=kind==='odp'?odpMarkers[data.id]:apMarkers[data.secret];
+      if(marker) marker.openPopup();
+      document.getElementById('ap-map').scrollIntoView({behavior:'smooth',block:'center'});
+    });
+    return b;
+  }
+  var side=document.getElementById('ap-side-list');
+  odps.forEach(function(o){ side.appendChild(sideItem('odp',o)); });
+  items.forEach(function(i){ side.appendChild(sideItem('ap',i)); });
+  if(!odps.length && !items.length) side.innerHTML='<p class="ap-note">Belum ada ODP/AP.</p>';
+
+  try {
+    map = L.map('ap-map').setView([-7.7,108.5],11);
+    var googleHybrid=L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{maxZoom:20,subdomains:['mt0','mt1','mt2','mt3'],attribution:'© Google Satellite'});
+    var osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+    googleHybrid.addTo(map);
+    L.control.layers({'Satelit (Google)':googleHybrid,'Standar (OSM)':osm}).addTo(map);
+    odpLayer=L.layerGroup().addTo(map); apLayer=L.layerGroup().addTo(map); customerLayer=L.layerGroup();
+    var bounds=[];
+    odps.forEach(function(o){
+      if(!validCoord(o.lat,o.lng)) return;
+      var marker=L.marker([o.lat,o.lng],{icon:icon('odp')}).addTo(odpLayer);
+      marker.bindPopup('<b>ODP '+esc(o.name)+'</b><br>'+esc(o.oltName||'OLT belum dipilih')+(o.ponPort?' • '+esc(o.ponPort):'')+
+        '<br>Port: '+esc(o.used)+'/'+esc(o.capacity)+' terpakai • sisa '+esc(o.remaining)+
+        '<br>Pelanggan '+esc(o.customerCount)+' • AP '+esc(o.apCount)+(o.remaining<=0?'<br><b style="color:#dc2626">⚠ ODP PENUH</b>':(o.capacity&&o.used/o.capacity>=0.8?'<br><b style="color:#d97706">⚠ Hampir penuh</b>':''))+
+        (o.photoPath?'<br><img src="'+esc(o.photoPath)+'" alt="Foto ODP" style="max-width:240px;width:100%;border-radius:10px;margin-top:8px">':'')+
+        '<br><b>Terkait:</b><br>'+([].concat(mapCustomers.filter(function(c){return Number(c.odpId)===Number(o.id);}).slice(0,10).map(function(c){return '👤 '+esc(c.name)+' ('+esc(c.status)+')';}),items.filter(function(a){return Number(a.odpId)===Number(o.id);}).slice(0,10).map(function(a){return '📡 '+esc(a.name)+' ('+esc(a.status)+')';})).join('<br>')||'Belum ada pelanggan/AP terkait')+
+        '<br>Koordinat: '+Number(o.lat).toFixed(6)+', '+Number(o.lng).toFixed(6)+
+        (o.description?'<br>'+esc(o.description):'')+
+        '<br><button type="button" class="btn btn-p" data-edit-odp="'+o.id+'" style="min-height:48px;margin:8px 6px 0 0">Edit ODP</button>'+
+        '<button type="button" class="btn btn-d" data-delete-odp="'+o.id+'" style="min-height:48px;margin-top:8px">Hapus</button>');
+      odpMarkers[o.id]=marker; bounds.push([o.lat,o.lng]);
+    });
+    items.forEach(function(i){
+      if(!validCoord(i.lat,i.lng)) return;
+      var marker=L.marker([i.lat,i.lng],{icon:icon('ap',i.status)}).addTo(apLayer);
+      marker.bindPopup('<b>'+esc(i.name)+'</b><br>'+esc(i.secret)+' • '+esc(i.status)+
+        (i.mode?'<br>Mode: '+esc(i.mode):'')+
+        (i.ssidPppoe?'<br>SSID PPPoE: '+esc(i.ssidPppoe)+(i.vlanPppoe?' • VLAN '+esc(i.vlanPppoe):''):'')+
+        (i.ssidVoucher?'<br>SSID Voucher: '+esc(i.ssidVoucher)+(i.vlanVoucher?' • VLAN '+esc(i.vlanVoucher):''):'')+
+        (i.seller?'<br>Seller: '+esc(i.seller):'')+
+        '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • ±'+esc(i.odpDistanceMeters)+' m':''));
+      apMarkers[i.secret]=marker; bounds.push([i.lat,i.lng]);
+    });
+    mapCustomers.forEach(function(c){
+      if(!validCoord(c.lat,c.lng)) return;
+      var rx=parseFloat(c.rxPower), weak=Number.isFinite(rx)&&rx<=-25;
+      var color=weak?'#f59e0b':(c.status==='active'?'#2563eb':'#dc2626');
+      var marker=L.circleMarker([c.lat,c.lng],{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(customerLayer);
+      marker.bindPopup('<b>'+esc(c.name)+'</b><br>Pelanggan PPPoE/ONU • '+esc(c.status)+(c.pppoeUsername?'<br>'+esc(c.pppoeUsername):'')+'<br>ODP: '+esc(c.odpName||'Belum dikaitkan')+(Number.isFinite(rx)?'<br>Rx: '+esc(rx)+' dBm'+(weak?' • ⚠ lemah':''):'<br>Rx: belum terbaca'));
+    });
+    if(bounds.length) map.fitBounds(bounds,{padding:[30,30],maxZoom:16});
+    document.getElementById('toggle-odp').addEventListener('change',function(e){
+      if(e.target.checked) odpLayer.addTo(map); else map.removeLayer(odpLayer);
+    });
+    document.getElementById('toggle-customer').addEventListener('change',function(e){
+      if(e.target.checked) customerLayer.addTo(map); else map.removeLayer(customerLayer);
+    });
+    document.getElementById('toggle-ap').addEventListener('change',function(e){
+      if(e.target.checked) apLayer.addTo(map); else map.removeLayer(apLayer);
+    });
+    map.on('popupopen',function(e){
+      var el=e.popup.getElement(); if(!el) return;
+      var edit=el.querySelector('[data-edit-odp]'), del=el.querySelector('[data-delete-odp]');
+      if(edit) edit.addEventListener('click',function(){
+        openOdpForm(odps.find(function(o){return Number(o.id)===Number(edit.dataset.editOdp);}));
+      });
+      if(del) del.addEventListener('click',function(){
+        var o=odps.find(function(x){return Number(x.id)===Number(del.dataset.deleteOdp);});
+        var msg=o&&(o.customerCount||o.apCount)
+          ? 'ODP '+o.name+' masih dipakai '+o.customerCount+' pelanggan dan '+o.apCount+' AP. Server akan menolak hapus sampai dipindahkan. Tetap coba?'
+          : 'Hapus ODP '+(o?o.name:'ini')+'?';
+        if(!confirm(msg)) return;
+        var f=document.getElementById('odp-delete-form');
+        f.action='/admin/odps/'+del.dataset.deleteOdp+'/delete'; f.submit();
+      });
+    });
+    map.on('click',function(e){
+      if(!pickTarget) return;
+      if(tempMarker) map.removeLayer(tempMarker);
+      tempMarker=L.marker(e.latlng).addTo(map).bindPopup('Titik dipilih.').openPopup();
+      var target=pickTarget; pickTarget=null;
+      document.getElementById('map-pick-note').textContent='Titik dipilih. Lengkapi form lalu Simpan.';
+      if(target.type==='odp-new'){ openOdpForm(null,e.latlng); return; }
+      if(target.type==='form'){
+        document.getElementById(target.lat).value=e.latlng.lat.toFixed(6);
+        document.getElementById(target.lng).value=e.latlng.lng.toFixed(6);
+        openModal(target.modal); return;
+      }
+      target.form.querySelector('.ap-lat').value=e.latlng.lat.toFixed(6);
+      target.form.querySelector('.ap-lng').value=e.latlng.lng.toFixed(6);
+      target.form.scrollIntoView({behavior:'smooth',block:'center'});
+    });
+  } catch(e) {
+    document.getElementById('ap-map').textContent='Peta belum bisa dimuat. Latitude/longitude tetap bisa diisi manual.';
+  }
   var search = document.getElementById('ap-search'), filter = document.getElementById('ap-filter');
   function apply(){
     var q = search.value.trim().toLowerCase(), f = filter.value;
     document.querySelectorAll('.ap-card').forEach(function(card){
       var okQ = !q || card.dataset.search.indexOf(q) >= 0;
-      var okF = !f || card.dataset.status === f || card.dataset.mode === f || (f === 'unconfigured' && card.dataset.configured === '0');
+      var okF = !f || card.dataset.status === f || card.dataset.mode === f ||
+        (f === 'unconfigured' && card.dataset.configured === '0') ||
+        (f === 'no_point' && card.dataset.hasPoint === '0') ||
+        (f === 'no_odp' && !card.dataset.odpId);
       card.style.display = okQ && okF ? '' : 'none';
     });
   }
-  search.addEventListener('input', apply); filter.addEventListener('change', apply);
+  function applySide(){
+    var q=search.value.trim().toLowerCase(), f=filter.value;
+    document.querySelectorAll('.ap-side-item').forEach(function(el){
+      var okQ=!q || el.dataset.search.indexOf(q)>=0;
+      var okF=!f || el.dataset.status===f ||
+        (f==='mixed'&&/Campuran/.test(el.dataset.mode)) ||
+        (f==='voucher'&&el.dataset.mode==='Voucher saja') ||
+        (f==='pppoe'&&el.dataset.mode==='PPPoE saja') ||
+        (f==='no_point'&&el.dataset.hasPoint==='0') ||
+        (f==='no_odp'&&el.dataset.kind==='ap'&&!el.dataset.odpId);
+      el.style.display=okQ&&okF?'':'none';
+    });
+  }
+  search.addEventListener('input',function(){apply();applySide();});
+  filter.addEventListener('change',function(){apply();applySide();});
   document.querySelectorAll('.ap-mode').forEach(function(sel){
     function presetMixed(form){
       if (sel.value !== 'mixed') return;

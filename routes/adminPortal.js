@@ -59,6 +59,21 @@ const promoUpload = multer({
     }
   }
 });
+const odpPhotoStorage = multer.diskStorage({
+  destination: function(req, file, cb) {
+    const dir = path.resolve(__dirname, '..', 'public', 'uploads', 'odp');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: function(req, file, cb) {
+    const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+    cb(null, 'odp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 11) + (extMap[file.mimetype] || '.jpg'));
+  }
+});
+const odpUpload = multer({ storage: odpPhotoStorage, limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: function(req, file, cb) {
+    cb(['image/jpeg','image/png','image/webp'].includes(file.mimetype) ? null : new Error('Foto ODP harus JPEG, PNG, atau WebP.'), ['image/jpeg','image/png','image/webp'].includes(file.mimetype));
+  } });
 const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
@@ -832,8 +847,9 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, r
     title: 'Peta PPPoE', 
     company: company(), 
     activePage: 'map', 
-    customers, 
+    customers,
     odps,
+    olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })),
     msg: flashMsg(req),
     settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
   });
@@ -1018,34 +1034,37 @@ router.post('/api/customers/:id/cable-path', requireAdminSession, (req, res) => 
   }
 });
 
-router.post('/odps', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+function odpReturnTo(req) {
+  return req.body && req.body.return_to === '/admin/ap-voucher' ? '/admin/ap-voucher' : '/admin/map';
+}
+router.post('/odps', requireAdminSession, restrictToAdmin, odpUpload.single('photo'), (req, res) => {
   try {
-    odpSvc.createOdp(req.body);
+    odpSvc.createOdp({ ...req.body, photo_path: req.file ? '/uploads/odp/' + req.file.filename : '' });
     req.session._msg = { type: 'success', text: 'ODP berhasil ditambahkan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
-  res.redirect('/admin/map');
+  res.redirect(odpReturnTo(req));
 });
 
-router.post('/odps/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/odps/:id/update', requireAdminSession, restrictToAdmin, odpUpload.single('photo'), (req, res) => {
   try {
-    odpSvc.updateOdp(req.params.id, req.body);
+    odpSvc.updateOdp(req.params.id, { ...req.body, photo_path: req.file ? '/uploads/odp/' + req.file.filename : '' });
     req.session._msg = { type: 'success', text: 'ODP berhasil diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
-  res.redirect('/admin/map');
+  res.redirect(odpReturnTo(req));
 });
 
-router.post('/odps/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/odps/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     odpSvc.deleteOdp(req.params.id);
     req.session._msg = { type: 'success', text: 'ODP berhasil dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
-  res.redirect('/admin/map');
+  res.redirect(odpReturnTo(req));
 });
 
 // --- TECHNICIAN MANAGEMENT ---
@@ -1239,7 +1258,7 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   }
   res.render('admin/ap_voucher', {
     title: 'AP Voucher', company: company(), activePage: 'ap_voucher',
-    summary, categories, sellers: apVoucherService.sellers(), msg: flashMsg(req)
+    summary, categories, sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: customerSvc.getAllCustomers().map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
   });
 });
 router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
@@ -1251,7 +1270,7 @@ router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express
       latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes,
       apMode: req.body.ap_mode, ssidPppoe: req.body.ssid_pppoe,
       ssidVoucher: req.body.ssid_voucher, vlanPppoe: req.body.vlan_pppoe,
-      vlanVoucher: req.body.vlan_voucher
+      vlanVoucher: req.body.vlan_voucher, odpId: req.body.odp_id
     });
     req.session._msg = { type: 'success', text: 'AP voucher berhasil disimpan.' };
   } catch (e) {
@@ -1273,6 +1292,20 @@ router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, asyn
   }
 });
 
+router.get('/ap-voucher/export.csv', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.getNocData(null);
+    const ap = (data.clients && data.clients.apVoucher) || { items: [] };
+    const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const rows = [['jenis','nama','secret/status','seller','mode','ssid_pppoe','vlan_pppoe','ssid_voucher','vlan_voucher','odp','olt','pon','kapasitas','terpakai','sisa','latitude','longitude']];
+    for (const o of odpSvc.getAllOdps()) rows.push(['ODP',o.name,'','','','','','','','',o.olt_name||'',o.pon_port||'',o.port_capacity,o.used_count,o.remaining_ports,o.lat,o.lng]);
+    for (const a of ap.items || []) rows.push(['AP',a.locationName||a.secretName,a.secretName+' / '+a.status,a.sellerName||'',a.apModeLabel,a.ssidPppoe||'',a.vlanPppoe||'',a.ssidVoucher||'',a.vlanVoucher||'',a.odpName||'','','','','','',a.latitude??'',a.longitude??'']);
+    res.setHeader('Content-Type','text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="odp-ap-voucher.csv"');
+    res.send('\ufeff' + rows.map(r=>r.map(esc).join(',')).join('\n'));
+  } catch (e) { res.status(500).send('Ekspor belum bisa dibuat.'); }
+});
 router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess('collector_payments'), (req, res) => {
   const status = String(req.query.status || 'pending').trim() || 'pending';
   const rows = db.prepare(`

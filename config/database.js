@@ -1337,6 +1337,7 @@ try {
   // ODP: kolom lama yang dirujuk kode pasang-baru (used_ports) sebenarnya belum ada.
   // API menghitung port terpakai dari customers.odp_id/pon_port; kolom ini hanya kompatibilitas.
   addColumnIfMissing('odps', 'used_ports', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('odps', 'photo_path', "TEXT DEFAULT ''");
 
   // Inventory log: kaitan ke tiket/teknisi + referensi idempotent dari aplikasi.
   addColumnIfMissing('inventory_logs', 'ticket_id', 'INTEGER');

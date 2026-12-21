@@ -850,7 +850,7 @@
 <!-- Modal Tambah ODP -->
 <div class="mo" id="addOdpModal">
   <div class="mb">
-    <form action="/admin/odps" method="POST">
+    <form action="/admin/odps" method="POST" enctype="multipart/form-data">
       <div class="mh"><span class="mt"><%= t('admin.map.add_modal.title', 'Tambah ODP Baru') %></span><button type="button" class="mc" onclick="closeModal('addOdpModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.map.form.name', 'Nama ODP') %></label><input type="text" name="name" class="fc" placeholder="<%= t('admin.map.form.name_placeholder', 'Contoh: ODP-A-01') %>" required></div>
@@ -863,7 +863,12 @@
             <div class="fg"><label class="fl"><%= t('admin.map.form.lng', 'Longitude') %></label><input type="text" name="lng" id="new_lng" class="fc" placeholder="106.xxx" required></div>
         </div>
         <p class="text-muted" style="font-size: 11px;"><%= t('admin.map.form.tips', '*Tips: Geser marker atau klik pada peta untuk menentukan posisi presisi') %></p>
-        <div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" class="fc" rows="2"></textarea></div>
+        <div class="form-row">
+          <div class="fg"><label class="fl">OLT</label><select name="olt_id" class="fc"><option value="">Belum dipilih</option><% (olts||[]).forEach(function(o){ %><option value="<%= o.id %>"><%= o.name %></option><% }) %></select></div>
+          <div class="fg"><label class="fl">PON</label><input type="text" name="pon_port" class="fc" placeholder="Contoh: PON 1"></div>
+          <div class="fg"><label class="fl">Kapasitas Port</label><input type="number" name="port_capacity" class="fc" min="1" max="1024" value="16" required></div>
+        </div>
+        <div class="fg"><label class="fl">Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" class="fc" rows="2"></textarea></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('addOdpModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -876,7 +881,7 @@
 <!-- Modal Edit ODP -->
 <div class="mo" id="editOdpModal">
   <div class="mb">
-    <form id="editOdpForm" method="POST">
+    <form id="editOdpForm" method="POST" enctype="multipart/form-data">
       <div class="mh"><span class="mt"><%= t('admin.map.edit_modal.title', 'Edit Data ODP') %></span><button type="button" class="mc" onclick="closeModal('editOdpModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.map.form.name', 'Nama ODP') %></label><input type="text" name="name" id="e_odp_name" class="fc" required></div>
@@ -888,7 +893,12 @@
             <div class="fg"><label class="fl"><%= t('admin.map.form.lat', 'Latitude') %></label><input type="text" name="lat" id="e_odp_lat" class="fc" required></div>
             <div class="fg"><label class="fl"><%= t('admin.map.form.lng', 'Longitude') %></label><input type="text" name="lng" id="e_odp_lng" class="fc" required></div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" id="e_odp_description" class="fc" rows="2"></textarea></div>
+        <div class="form-row">
+          <div class="fg"><label class="fl">OLT</label><select name="olt_id" id="e_odp_olt_id" class="fc"><option value="">Belum dipilih</option><% (olts||[]).forEach(function(o){ %><option value="<%= o.id %>"><%= o.name %></option><% }) %></select></div>
+          <div class="fg"><label class="fl">PON</label><input type="text" name="pon_port" id="e_odp_pon_port" class="fc"></div>
+          <div class="fg"><label class="fl">Kapasitas Port</label><input type="number" name="port_capacity" id="e_odp_port_capacity" class="fc" min="1" max="1024" required></div>
+        </div>
+        <div class="fg"><label class="fl">Ganti Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" id="e_odp_description" class="fc" rows="2"></textarea></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editOdpModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -1023,7 +1033,7 @@
       marker.bindPopup(`
         <div class="popup-content">
           <h6 style="font-weight: 800; color: var(--text); margin-bottom: 6px;"><i class="bi bi-box-seam-fill text-warning me-1"></i> ${escapeHtml(odp.name)}</h6>
-          <div><strong>${I18N.popupDescription}:</strong> ${escapeHtml(odp.description || '-')}</div>
+          <div><strong>${I18N.popupDescription}:</strong> ${escapeHtml(odp.description || '-')}</div><div>Port: ${odp.used_count||0}/${odp.port_capacity||16} terpakai • sisa ${odp.remaining_ports ?? Math.max(0,(odp.port_capacity||16)-(odp.used_count||0))}</div><div>${escapeHtml(odp.olt_name||'OLT belum dipilih')}${odp.pon_port?' • '+escapeHtml(odp.pon_port):''}</div>
           <div><strong>${I18N.popupLocation}:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
           <div class="popup-actions" style="margin-top: 10px;">
             <button class="btn btn-sm btn-p" onclick='editOdp(${JSON.stringify(odp)})'><i class="bi bi-pencil me-1"></i>${I18N.popupEdit}</button>
@@ -1395,7 +1405,7 @@
   function deleteOdpFromBtn(btn) {
     if (!btn || !btn.dataset) return;
     const odpId = btn.dataset.odpId;
-    if (confirm('Apakah Anda yakin ingin menghapus ODP ini?')) {
+    const usedOdp = odps.find(o => Number(o.id) === Number(odpId)); if (confirm(usedOdp && (usedOdp.customer_count || usedOdp.ap_count) ? `ODP ini masih dipakai ${usedOdp.customer_count||0} pelanggan dan ${usedOdp.ap_count||0} AP. Server akan menolak hapus sampai dipindahkan. Tetap coba?` : 'Apakah Anda yakin ingin menghapus ODP ini?')) {
       const form = document.createElement('form');
       form.method = 'POST';
       form.action = `/admin/odps/${odpId}/delete`;
@@ -1754,6 +1764,9 @@
     document.getElementById('e_odp_lat').value = odp.lat;
     document.getElementById('e_odp_lng').value = odp.lng;
     document.getElementById('e_odp_description').value = odp.description || '';
+    document.getElementById('e_odp_olt_id').value = odp.olt_id || '';
+    document.getElementById('e_odp_pon_port').value = odp.pon_port || '';
+    document.getElementById('e_odp_port_capacity').value = odp.port_capacity || 16;
     openModal('editOdpModal');
     initEditPickerMap(odp.lat, odp.lng);
   }
@@ -1761,7 +1774,7 @@
   function deleteOdpFromBtn(btn) {
     if (!btn || !btn.dataset) return;
     const odpId = btn.dataset.odpId;
-    if (confirm('Apakah Anda yakin ingin menghapus ODP ini?')) {
+    const usedOdp = odps.find(o => Number(o.id) === Number(odpId)); if (confirm(usedOdp && (usedOdp.customer_count || usedOdp.ap_count) ? `ODP ini masih dipakai ${usedOdp.customer_count||0} pelanggan dan ${usedOdp.ap_count||0} AP. Server akan menolak hapus sampai dipindahkan. Tetap coba?` : 'Apakah Anda yakin ingin menghapus ODP ini?')) {
       const form = document.createElement('form');
       form.method = 'POST';
       form.action = `/admin/odps/${odpId}/delete`;
