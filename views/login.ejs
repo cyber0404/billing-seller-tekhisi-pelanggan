@@ -244,20 +244,51 @@
 
     /* Keunggulan & layanan */
     .feat-grid,.svc-grid,.info-grid{display:grid;gap:14px}
-    .feat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
-    .feat .ic,.svc .ic{width:52px;height:52px;border-radius:16px;background:var(--chip);
-      display:flex;align-items:center;justify-content:center;font-size:1.45rem;color:var(--brand);margin-bottom:14px}
+    .feat{background:linear-gradient(180deg,var(--card-2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:24px;height:100%;box-shadow:0 12px 30px rgba(0,0,0,.12)}
+    .feat .ic{width:54px;height:54px;border-radius:17px;display:flex;align-items:center;justify-content:center;
+      color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--card));
+      border:1px solid color-mix(in srgb,var(--brand) 34%,var(--line));margin-bottom:16px}
+    .feat .ic svg{width:27px;height:27px;display:block}
+    .premium-icon{width:20px;height:20px;display:inline-block;vertical-align:-4px;flex:0 0 auto}
+    .quick-tile .premium-icon,.btn .premium-icon{width:21px;height:21px}
+    .customer-public-bottom-nav .premium-icon{width:24px;height:24px}
+    .pkg-feats .premium-icon{width:19px;height:19px;color:var(--ok);margin-top:2px}
+    .svc .ic{width:54px;height:54px;border-radius:17px;display:flex;align-items:center;justify-content:center;
+      color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--card));
+      border:1px solid color-mix(in srgb,var(--brand) 34%,var(--line));margin-bottom:16px;
+      transition:transform .2s,background .2s,border-color .2s}
+    .svc .ic svg{width:27px;height:27px;display:block}
     .feat h3,.svc h3{margin:0 0 6px;font-size:1.08rem}
     .feat p,.svc p{margin:0;color:var(--muted);font-size:.94rem}
-    .svc{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
-      padding:22px;text-decoration:none;color:var(--ink);min-height:44px}
-    .svc:hover{border-color:var(--brand)}
-    .svc .go{color:var(--brand);font-weight:800;font-size:.9rem;display:inline-block;margin-top:12px}
+    .svc{display:flex;flex-direction:column;height:100%;background:linear-gradient(180deg,var(--card-2),var(--card));
+      border:1px solid var(--line);border-radius:var(--radius);padding:24px;text-decoration:none;color:var(--ink);
+      min-height:176px;box-shadow:0 12px 30px rgba(0,0,0,.12);
+      transition:transform .2s,border-color .2s,box-shadow .2s}
+    .svc:hover,.svc:focus-visible{border-color:color-mix(in srgb,var(--brand) 55%,var(--line));
+      transform:translateY(-3px);box-shadow:0 18px 38px rgba(0,0,0,.18)}
+    .svc:hover .ic,.svc:focus-visible .ic{transform:translateY(-1px) scale(1.03);
+      background:color-mix(in srgb,var(--brand) 18%,var(--card))}
+    .svc .go{color:var(--brand);font-weight:800;font-size:.92rem;display:inline-flex;align-items:center;gap:7px;
+      margin-top:auto;padding-top:16px}
+    .svc .go svg{width:18px;height:18px;transition:transform .2s}
+    .svc:hover .go svg,.svc:focus-visible .go svg{transform:translateX(3px)}
     .alt{background:var(--bg-2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-    .info-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;height:100%}
-    .info-card i.big{font-size:1.6rem;color:var(--brand);display:block;margin-bottom:10px}
-    .info-card h3{margin:0 0 5px;font-size:1rem}
-    .info-card p{margin:0;color:var(--muted);font-size:.93rem}
+    .info-grid{align-items:stretch}
+    .info-card{background:linear-gradient(180deg,var(--card-2),var(--card));border:1px solid var(--line);
+      border-radius:var(--radius);padding:24px;height:100%;min-height:176px;display:flex;flex-direction:column;
+      box-shadow:0 12px 30px rgba(0,0,0,.12)}
+    .info-icon{width:54px;height:54px;flex:0 0 auto;border-radius:17px;display:flex;align-items:center;justify-content:center;
+      color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--card));
+      border:1px solid color-mix(in srgb,var(--brand) 34%,var(--line));margin-bottom:16px}
+    .info-icon svg{width:27px;height:27px;display:block}
+    .info-card h3{margin:0 0 7px;font-size:1.04rem;line-height:1.3}
+    .info-card p{margin:0;color:var(--muted);font-size:.95rem;line-height:1.55;overflow-wrap:anywhere}
+    .info-card .info-action{margin-top:auto;padding-top:16px}
+    .info-card .info-action a{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;
+      padding:10px 17px;border-radius:999px;background:var(--brand);color:var(--brand-ink);
+      font-weight:800;text-decoration:none}
+    .info-card .info-action a:hover{background:var(--brand-2)}
+    .info-card .info-action svg{width:18px;height:18px}
     .social-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
     .social-pill{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;
       border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);
@@ -350,10 +381,60 @@
       .login-card-container{flex:1;max-width:500px}
       .feat-grid{grid-template-columns:repeat(4,1fr)}
       .svc-grid{grid-template-columns:repeat(4,1fr)}
+      .info-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
       .floating-wa{display:inline-flex}
+    }
+    /* ===== Upgrade modern premium: fiber halus, kaca konsisten, kontras orang tua ===== */
+    body{font-size:16px;letter-spacing:.01em;text-rendering:optimizeLegibility}
+    body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.55;
+      background:
+        radial-gradient(720px 420px at 88% -8%,color-mix(in srgb,var(--brand) 18%,transparent),transparent 62%),
+        radial-gradient(620px 420px at -12% 34%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 60%),
+        repeating-linear-gradient(115deg,transparent 0 46px,color-mix(in srgb,var(--brand) 5%,transparent) 46px 47px,transparent 47px 92px)}
+    .wrap{max-width:1220px}
+    .topbar{box-shadow:0 10px 34px rgba(0,0,0,.16)}
+    .brand img{filter:drop-shadow(0 6px 14px rgba(0,0,0,.28))}
+    .brand b{letter-spacing:.35px}
+    .hero{isolation:isolate}
+    .hero::after{content:"";position:absolute;inset:auto 0 0;height:1px;
+      background:linear-gradient(90deg,transparent,var(--brand),var(--accent),transparent);opacity:.55}
+    .hero-arcs{opacity:.34}
+    .hero h1{font-size:clamp(2rem,5.2vw,3.45rem);letter-spacing:-.035em;text-wrap:balance}
+    .hero-sub{font-size:1.08rem;line-height:1.7}
+    .hero-badge,.net-pill,.pkg-speed{backdrop-filter:blur(10px)}
+    .login-card,.pkg-card,.feat,.svc,.info-card,.stat,.pkg-empty{
+      background:linear-gradient(160deg,color-mix(in srgb,var(--card-2) 92%,transparent),color-mix(in srgb,var(--card) 96%,transparent));
+      border-color:color-mix(in srgb,var(--line) 82%,var(--brand));
+      border-radius:24px;box-shadow:0 18px 44px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.06)}
+    .login-card{border-radius:28px}
+    .btn{min-height:52px;box-shadow:0 10px 24px rgba(0,0,0,.16);transition:transform .18s,box-shadow .18s,background .18s,border-color .18s}
+    .btn:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(0,0,0,.2)}
+    .btn:active{transform:translateY(0)}
+    section.block{padding:64px 0;scroll-margin-top:76px}
+    .block h2.title{font-size:clamp(1.7rem,4vw,2.45rem);letter-spacing:-.03em;text-wrap:balance}
+    .block .sub{font-size:1.02rem;line-height:1.7}
+    .eyebrow{padding:6px 11px;border:1px solid color-mix(in srgb,var(--brand) 38%,var(--line));
+      border-radius:999px;background:color-mix(in srgb,var(--brand) 9%,var(--card))}
+    .pkg-card{transition:transform .2s,border-color .2s,box-shadow .2s}
+    .pkg-card:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--brand) 55%,var(--line))}
+    .pkg-card.popular{transform:translateY(-6px)}
+    .pkg-card.popular:hover{transform:translateY(-9px)}
+    .pkg-price{letter-spacing:-.03em}
+    .feat,.info-card{transition:transform .2s,border-color .2s,box-shadow .2s}
+    .feat:hover,.info-card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--brand) 45%,var(--line))}
+    footer.site{background:linear-gradient(180deg,var(--bg-2),color-mix(in srgb,var(--bg-2) 72%,#000))}
+    .credit{color:var(--accent);font-weight:700}
+    .reveal{opacity:0;transform:translateY(16px);transition:opacity .55s ease,transform .55s ease}
+    .reveal.is-visible{opacity:1;transform:none}
+    @media (max-width:991.98px){
+      section.block{padding:48px 0}
+      .pkg-card.popular,.pkg-card.popular:hover{transform:none}
+      footer.site{padding-bottom:calc(34px + env(safe-area-inset-bottom))}
     }
     @media (prefers-reduced-motion:reduce){
       html{scroll-behavior:auto}.net-pill .dot{animation:none}
+      *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+      .reveal{opacity:1;transform:none}
     }
   </style>
 </head>
@@ -395,8 +476,8 @@
         <button type="button" class="theme-btn" id="themeToggle" aria-label="Ganti tema tampilan">
           <i class="bi bi-circle-half" aria-hidden="true"></i><span id="themeLabel">Gelap</span>
         </button>
-        <a href="/customer/check-billing" class="btn btn-ghost top-cta"><i class="bi bi-receipt"></i> Cek Tagihan</a>
-        <a href="#login-section" class="btn btn-brand top-cta"><i class="bi bi-box-arrow-in-right"></i> Masuk Portal</a>
+        <a href="/customer/check-billing" class="btn btn-ghost top-cta"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg> Cek Tagihan</a>
+        <a href="#login-section" class="btn btn-brand top-cta"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M4 12h11M11 7l5 5-5 5"/></svg> Masuk Portal</a>
       </div>
     </div>
   </header>
@@ -486,8 +567,8 @@
             <% } %>
 
             <div class="quick-grid">
-              <a href="/customer/check-billing" class="quick-tile"><i class="bi bi-receipt"></i> Cek Tagihan</a>
-              <a href="/customer/voucher" class="quick-tile"><i class="bi bi-ticket-perforated"></i> Beli Voucher</a>
+              <a href="/customer/check-billing" class="quick-tile"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg> Cek Tagihan</a>
+              <a href="/customer/voucher" class="quick-tile"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5Z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Beli Voucher</a>
             </div>
 
             <p class="register-line">
@@ -499,15 +580,15 @@
       </div>
 
       <div class="hero-copy">
-        <span class="hero-badge"><i class="bi bi-lightning-charge-fill"></i> <%= cleanPortalText(settings.portal_hero_badge) || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
+        <span class="hero-badge"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/></svg> <%= cleanPortalText(settings.portal_hero_badge) || 'Internet Fiber Optic Super Cepat & Unlimited' %></span>
         <h1><%= cleanPortalText(settings.portal_hero_title) || 'Nikmati Koneksi Internet Terbaik Tanpa Batas Kuota' %></h1>
         <p class="hero-sub">
           <% if (cleanPortalText(settings.portal_hero_subtitle)) { %><%= cleanPortalText(settings.portal_hero_subtitle) %>
           <% } else { %>Selamat datang di portal resmi <strong><%= company %></strong>. Jaringan internet cepat, stabil, dan terjangkau untuk rumah, bisnis, gaming, hingga hiburan keluarga Anda.<% } %>
         </p>
         <div class="hero-ctas">
-          <a href="/customer/register" class="btn btn-brand"><i class="bi bi-person-plus-fill"></i> Daftar Pasang Baru</a>
-          <a href="/customer/check-billing" class="btn btn-ghost"><i class="bi bi-receipt"></i> Cek Tagihan Saya</a>
+          <a href="/customer/register" class="btn btn-brand"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/><path d="M12 2.8v2M12 15.2v2M4.8 10h2M17.2 10h2"/></svg> Daftar Pasang Baru</a>
+          <a href="/customer/check-billing" class="btn btn-ghost"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg> Cek Tagihan Saya</a>
         </div>
         <% const portalStats = [1,2,3,4].map((n) => ({ val: String(settings['portal_stat_' + n + '_val'] || '').trim(), label: String(settings['portal_stat_' + n + '_label'] || '').trim() })).filter((x) => x.val); %>
         <% if (portalStats.length) { %>
@@ -557,11 +638,11 @@
               <div class="pkg-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></div>
               <div class="pkg-period">per bulan<%= (p.use_ppn || settings.portal_price_includes_tax) ? ' (sudah termasuk PPN)' : '' %></div>
               <ul class="pkg-feats">
-                <li><i class="bi bi-check-circle-fill"></i> Unlimited Bandwidth tanpa FUP</li>
-                <% if (settings.portal_dedicated_fiber) { %><li><i class="bi bi-check-circle-fill"></i> Koneksi Fiber Optic Dedicated</li><% } %>
-                <li><i class="bi bi-check-circle-fill"></i> Latency Rendah &amp; Stabil</li>
-                <% if (settings.portal_free_modem) { %><li><i class="bi bi-check-circle-fill"></i> Gratis Sewa Modem Router Wi-Fi</li><% } %>
-                <li><i class="bi bi-check-circle-fill"></i> Dukungan Teknisi Responsif</li>
+                <li><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg> Unlimited Bandwidth tanpa FUP</li>
+                <% if (settings.portal_dedicated_fiber) { %><li><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg> Koneksi Fiber Optic Dedicated</li><% } %>
+                <li><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg> Latency Rendah &amp; Stabil</li>
+                <% if (settings.portal_free_modem) { %><li><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg> Gratis Sewa Modem Router Wi-Fi</li><% } %>
+                <li><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg> Dukungan Teknisi Responsif</li>
                 <% if (p.description) { %>
                   <li><i class="bi bi-info-circle-fill"></i> <%= p.description %></li>
                 <% } %>
@@ -594,22 +675,22 @@
       </div>
       <div class="feat-grid">
         <div class="feat">
-          <div class="ic"><i class="bi bi-lightning-charge-fill"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/></svg></div>
           <h3>Ultra Fast Fiber</h3>
           <p>Jaringan 100% Fiber Optic murni menjamin kecepatan transmisi data tinggi dan respon cepat (ping rendah).</p>
         </div>
         <div class="feat">
-          <div class="ic"><i class="bi bi-infinity"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8.2 15.8a3.7 3.7 0 1 1 0-7.4c2.8 0 4.8 7.4 7.6 7.4a3.7 3.7 0 1 0 0-7.4c-2.8 0-4.8 7.4-7.6 7.4Z"/></svg></div>
           <h3>True Unlimited</h3>
           <p>Bebas akses internet sepuasnya tanpa batasan kuota (FUP) atau penurunan kecepatan di pertengahan bulan.</p>
         </div>
         <div class="feat">
-          <div class="ic"><i class="bi bi-credit-card-2-front-fill"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg></div>
           <h3>Pembayaran Instan</h3>
           <p>Kemudahan cek dan bayar tagihan otomatis via QRIS, Virtual Account Bank, dan E-Wallet tanpa repot.</p>
         </div>
         <div class="feat">
-          <div class="ic"><i class="bi bi-headset"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 13a7.5 7.5 0 0 1 15 0"/><path d="M4.5 13v3a2.5 2.5 0 0 0 2.5 2.5h1V11h-1A2.5 2.5 0 0 0 4.5 13ZM19.5 13v3a2.5 2.5 0 0 1-2.5 2.5h-1V11h1a2.5 2.5 0 0 1 2.5 2Z"/><path d="M17 18.5c0 1.7-1.8 2.7-4.5 2.7"/></svg></div>
           <h3>Customer Care Responsif</h3>
           <p>Tim support teknis dan layanan pelanggan kami siap membantu kendala koneksi Anda pada jam operasional <%= operationalHours %>.</p>
         </div>
@@ -626,29 +707,29 @@
       </div>
       <div class="svc-grid">
         <a href="/customer/check-billing" class="svc">
-          <div class="ic"><i class="bi bi-receipt"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></div>
           <h3>Cek Tagihan</h3>
           <p>Periksa status pembayaran &amp; rincian tagihan bulanan Anda.</p>
-          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+          <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <a href="/customer/voucher" class="svc">
-          <div class="ic"><i class="bi bi-ticket-perforated"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5Z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg></div>
           <h3>Beli Voucher</h3>
           <p>Beli voucher hotspot Wi-Fi harian / mingguan secara otomatis.</p>
-          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+          <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <a href="/customer/register" class="svc">
-          <div class="ic"><i class="bi bi-person-plus"></i></div>
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/><path d="M12 2.8v2M12 15.2v2M4.8 10h2M17.2 10h2"/></svg></div>
           <h3>Pasang Baru</h3>
           <p>Daftar jaringan internet baru untuk lokasi rumah atau usaha.</p>
-          <span class="go">Buka <i class="bi bi-arrow-right"></i></span>
+          <span class="go">Buka <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
         </a>
         <% if (settings.company_phone) { %>
           <a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" class="svc">
-            <div class="ic"><i class="bi bi-whatsapp"></i></div>
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M8.5 10.5c.5 2.2 2.3 4 4.5 4.5l1.2-1.2 2.3 1v2c-4.9.5-9.5-4.1-9-9h2l1 2.3Z"/></svg></div>
             <h3>Bantuan WA</h3>
             <p>Konsultasi dan bantuan teknis via WhatsApp resmi.</p>
-            <span class="go">Chat <i class="bi bi-arrow-right"></i></span>
+            <span class="go">Chat <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
           </a>
         <% } %>
       </div>
@@ -663,7 +744,7 @@
 
       <% if (settings.company_address) { %>
         <p style="margin:0 0 18px">
-          <i class="bi bi-geo-alt" style="color:var(--brand)"></i>
+          <span style="color:var(--brand)"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></span>
           <strong>Alamat Kantor:</strong> <%= settings.company_address %>
           <% if (settings.social_maps_url) { %>
             &nbsp;<a href="<%= settings.social_maps_url %>" target="_blank" rel="noopener" style="font-weight:700">Buka Petunjuk Maps</a>
@@ -673,36 +754,42 @@
 
       <div class="info-grid">
         <div class="info-card">
-          <i class="bi bi-clock-history big"></i>
+          <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg></div>
           <h3>Jam Operasional</h3>
           <p><%= operationalHours %></p>
         </div>
         <div class="info-card">
-          <i class="bi bi-activity big"></i>
+          <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h4l2-5 4 10 2-5h6"/><circle cx="12" cy="12" r="9"/></svg></div>
           <h3>Status Jaringan</h3>
           <p><span class="net-pill <%= netPillClass %>"><span class="dot"></span><%= netText %></span></p>
         </div>
         <% if (settings.company_phone) { %>
           <div class="info-card">
-            <i class="bi bi-whatsapp big"></i>
+            <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M8.5 10.5c.5 2.2 2.3 4 4.5 4.5l1.2-1.2 2.3 1v2c-4.9.5-9.5-4.1-9-9h2l1 2.3Z"/></svg></div>
             <h3>WhatsApp Customer Service</h3>
             <p><a href="https://wa.me/<%= csWaDigits %>" target="_blank" rel="noopener" style="font-weight:800"><%= settings.company_phone %></a></p>
           </div>
         <% } %>
         <% if (settings.company_email) { %>
           <div class="info-card">
-            <i class="bi bi-envelope-at big"></i>
+            <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg></div>
             <h3>Email Resmi</h3>
             <p><a href="mailto:<%= settings.company_email %>" style="font-weight:800"><%= settings.company_email %></a></p>
           </div>
         <% } %>
         <% if (settings.portal_stat_3_val) { %>
         <div class="info-card">
-          <i class="bi bi-shield-check big"></i>
+          <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 5 5.8v5.4c0 4.5 2.9 7.7 7 9.8 4.1-2.1 7-5.3 7-9.8V5.8Z"/><path d="m9 11.8 2 2 4-4.3"/></svg></div>
           <h3>Jaminan Layanan</h3>
           <p>SLA <%= settings.portal_stat_3_val %> <%= settings.portal_stat_3_label || '' %></p>
         </div>
         <% } %>
+        <div class="info-card">
+          <div class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.1 7-11a7 7 0 1 0-14 0c0 5.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/><path d="M7.5 18.5c2.8 1.2 6.2 1.2 9 0"/></svg></div>
+          <h3>Area Layanan &amp; Cek Ketersediaan</h3>
+          <p>Cek apakah lokasi rumah atau usaha Anda sudah terjangkau jaringan <%= company %>.</p>
+          <div class="info-action"><a href="/customer/register">Cek Area Saya <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></a></div>
+        </div>
       </div>
 
       <% if (settings.social_instagram || settings.social_facebook || settings.social_tiktok) { %>
@@ -723,7 +810,7 @@
 
   <% if (settings.company_phone) { %>
     <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener" class="floating-wa" title="Chat Customer Service via WhatsApp">
-      <i class="bi bi-whatsapp"></i><span>Bantuan CS</span>
+      <svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M8.5 10.5c.5 2.2 2.3 4 4.5 4.5l1.2-1.2 2.3 1v2c-4.9.5-9.5-4.1-9-9h2l1 2.3Z"/></svg><span>Bantuan CS</span>
     </a>
   <% } %>
 
@@ -815,13 +902,13 @@
   </dialog>
 
   <nav class="customer-public-bottom-nav" aria-label="Navigasi utama pelanggan">
-    <a href="#login-section" class="active"><i class="bi bi-box-arrow-in-right"></i><span>Masuk</span></a>
-    <a href="/customer/check-billing"><i class="bi bi-receipt"></i><span>Tagihan</span></a>
-    <a href="/customer/voucher"><i class="bi bi-ticket-perforated"></i><span>Voucher</span></a>
+    <a href="#login-section" class="active"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M4 12h11M11 7l5 5-5 5"/></svg><span>Masuk</span></a>
+    <a href="/customer/check-billing"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Tagihan</span></a>
+    <a href="/customer/voucher"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5Z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg><span>Voucher</span></a>
     <% if (csWaDigits) { %>
-      <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+      <a href="https://wa.me/<%= csWaDigits %>?text=<%= encodeURIComponent('Halo CS ' + company + ', saya butuh bantuan mengenai internet/portal.') %>" target="_blank" rel="noopener"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 13a7.5 7.5 0 0 1 15 0"/><path d="M4.5 13v3a2.5 2.5 0 0 0 2.5 2.5h1V11h-1A2.5 2.5 0 0 0 4.5 13ZM19.5 13v3a2.5 2.5 0 0 1-2.5 2.5h-1V11h1a2.5 2.5 0 0 1 2.5 2Z"/><path d="M17 18.5c0 1.7-1.8 2.7-4.5 2.7"/></svg><span>Bantuan</span></a>
     <% } else { %>
-      <a href="#contact-info"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+      <a href="#contact-info"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 13a7.5 7.5 0 0 1 15 0"/><path d="M4.5 13v3a2.5 2.5 0 0 0 2.5 2.5h1V11h-1A2.5 2.5 0 0 0 4.5 13ZM19.5 13v3a2.5 2.5 0 0 1-2.5 2.5h-1V11h1a2.5 2.5 0 0 1 2.5 2Z"/><path d="M17 18.5c0 1.7-1.8 2.7-4.5 2.7"/></svg><span>Bantuan</span></a>
     <% } %>
   </nav>
 
@@ -1037,6 +1124,21 @@
         localStorage.setItem('gobesnet_portal_visits', String(visits));
       } catch (e) {}
       if (!('ontouchstart' in window) && window.scrollY < 400) input.focus();
+    })();
+
+    // Animasi masuk halus; tanpa JS/reduced-motion konten tetap tampil.
+    (function initReveal() {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+      var items = document.querySelectorAll('.hero-copy,.login-card,section.block .wrap > div,section.block .wrap > span,.pkg-card,.feat,.svc,.info-card');
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: '0px 0px -24px' });
+      items.forEach(function (item) { item.classList.add('reveal'); observer.observe(item); });
     })();
   </script>
 </body>

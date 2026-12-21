@@ -202,6 +202,7 @@ const PERMANENT_FILES = [
   'scripts/test-traffic-voucher-interface.js',
   'scripts/test-topology-map.js',
   'scripts/test-audit-115308.js',
+  'scripts/test-audit-120257.js',
   'services/acsServerService.js',
   'services/adminAiTools.js',
   'services/adminNotifyService.js',
@@ -724,6 +725,17 @@ function readLocalManifest(root) {
   } catch (_) {
     return null;
   }
+}
+
+function getInstalledManifest(rootDir) {
+  const root = path.resolve(rootDir || path.join(__dirname, '..'));
+  const local = readLocalManifest(root);
+  if (!local) return null;
+  return {
+    version: local.version,
+    notes: local.notes || '',
+    totalFiles: Array.isArray(local.files) ? local.files.length : 0
+  };
 }
 
 function readAppVersion(root) {
@@ -1449,6 +1461,7 @@ module.exports = {
   releaseLock,
   lockDirPath,
   readAppVersion,
+  getInstalledManifest,
   sha256,
   isTextPath,
   normalizeLineEndings,

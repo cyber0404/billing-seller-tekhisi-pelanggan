@@ -596,6 +596,15 @@
     .map-cluster{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer}.map-cluster-odp{background:#d97706}.map-cluster-ap{background:#16a34a}.map-cluster-customer{background:#2563eb}
     @media(max-width:640px){#map{height:62vh;min-height:380px}.map-stats{grid-template-columns:1fr 1fr}.map-filter-group{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:4px}.map-pill-btn{white-space:nowrap;min-height:44px}.topo-summary{grid-template-columns:repeat(5,minmax(56px,1fr));overflow-x:auto}.topo-actions button,.topo-actions label{flex:1 1 42%;justify-content:center}.data-tabs-nav{overflow-x:auto}.tab-btn{white-space:nowrap;min-height:48px}}
     @media(max-width:430px){.topo-actions button,.topo-actions label{flex:1 1 100%}.map-stats{grid-template-columns:1fr 1fr}.msc{padding:10px}.leaflet-popup-content{max-width:min(300px,76vw)}}
+    /* Peta dominan: toolbar ringkas, daftar bisa dilipat */
+    .page{padding:12px}.map-stats{margin-bottom:8px}.msc{padding:8px 10px}.map-toolbar{padding:8px}.topo-panel{padding:8px;margin-top:8px}.topo-summary{margin:6px 0}.topo-summary div{padding:6px}.topo-summary b{font-size:18px}
+    #map{height:calc(100dvh - 190px);min-height:640px;margin-top:8px}
+    .map-list-toggle{min-height:52px;width:100%;margin-top:10px;font-size:16px;font-weight:800}
+    .data-tabs-panel.list-collapsed .tab-content,.data-tabs-panel.list-collapsed .data-tabs-nav{display:none}
+    .cable-hit{cursor:pointer}.bend-point{width:40px;height:40px;border-radius:50%;background:#facc15;border:4px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-weight:900;color:#713f12}
+    body.cable-edit-mode .leaflet-overlay-pane path{cursor:pointer}
+    @media(max-width:900px){#map{height:74dvh;min-height:520px}}
+    @media(max-width:640px){.page{padding:8px}#map{height:72dvh;min-height:480px}.map-stats{grid-template-columns:repeat(4,minmax(74px,1fr));overflow-x:auto}.msc{min-width:74px}.topo-actions button,.topo-actions label{flex:1 1 42%}}
   </style>
 </head>
 <body>
@@ -697,7 +706,7 @@
     <div class="topo-panel" aria-label="Panel topologi Server OLT ODP AP">
       <div class="topo-actions">
         <button type="button" class="btn btn-p" id="btn-add-server">🖥 Tambah Server/OLT</button>
-        <button type="button" class="btn btn-g" id="btn-connect-mode">🔌 Sambungkan Kabel</button>
+        <button type="button" class="btn btn-p" id="btn-edit-cable" style="min-height:56px;font-size:16px">✏️ Mode Edit Kabel</button><button type="button" class="btn btn-g" id="btn-connect-mode">🔌 Sambungkan Kabel</button>
         <button type="button" class="btn btn-g" id="btn-bulk-odp">Sambungkan Banyak ODP</button>
         <button type="button" class="btn btn-g" id="btn-undo-topology">↩ Undo Terakhir</button>
         <button type="button" class="btn btn-g" id="btn-focus-mode">◎ Fokus Jalur</button>
@@ -706,25 +715,27 @@
         <label><input type="checkbox" id="toggle-server" checked> Layer Server/OLT</label>
         <label><input type="checkbox" id="toggle-cable" checked> Layer Kabel</label>
         <label><input type="checkbox" id="toggle-odp" checked> Layer ODP (<%= odps.length %>)</label>
-        <label><input type="checkbox" id="toggle-ap" checked> Layer AP</label>
+        <label><input type="checkbox" id="toggle-ap" checked> Layer AP (<%= (typeof apItems!=='undefined'?apItems:[]).length %> AP, <%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.lat!==null&&a.lat!==undefined&&a.lng!==null&&a.lng!==undefined).length %> bertitik)</label>
         <label><input type="checkbox" id="toggle-customer" checked> Layer Pelanggan PPPoE/ONU</label>
         <label>Slack kabel <input id="slack-percent" type="number" min="0" max="100" step="1" style="width:64px;min-height:44px"> % + <input id="slack-meters" type="number" min="0" max="1000" step="1" style="width:76px;min-height:44px"> m</label>
-        <button type="button" class="btn btn-g" id="btn-save-slack">Simpan Slack</button>
+        <button type="button" class="btn btn-g" id="btn-save-slack">Simpan Slack</button><button type="button" class="btn btn-g" id="btn-quick-search">⌕ Cari Cepat</button><a class="btn btn-g" href="/admin/ap-voucher/export.csv" style="min-height:48px;display:inline-flex;align-items:center">⬇ Ekspor Topologi</a><button type="button" class="btn btn-g" id="btn-print-topology">🖨 Cetak Topologi</button>
       </div>
       <div class="topo-summary" aria-label="Ringkasan topologi">
         <div><small>Server</small><b id="sum-server">0</b></div><div><small>OLT</small><b id="sum-olt">0</b></div>
         <div><small>ODP</small><b><%= odps.length %></b></div><div><small>AP</small><b><%= (typeof apItems!=='undefined'?apItems:[]).length %></b></div>
         <div><small>ONU/Pelanggan</small><b><%= customers.length %></b></div>
       </div>
-      <div class="topo-legend"><span><i style="background:#2563eb"></i>VLAN 100 PPPoE</span><span><i style="background:#22c55e"></i>VLAN 200 Voucher</span><span>🟨 tanda kuning = belum tersambung</span><span id="topology-count"></span></div>
+      <div id="mapping-checklist" style="margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:12px;font-weight:700">Memuat progres mapping…</div><div class="topo-legend"><span><i style="background:#2563eb"></i>VLAN 100 PPPoE</span><span><i style="background:#22c55e"></i>VLAN 200 Voucher</span><span>🟨 tanda kuning = belum tersambung</span><span id="topology-count"></span></div>
       <div id="map-pick-note" style="margin-top:8px;color:var(--muted);font-weight:700">Edit jalur mudah: pencet Sambungkan Kabel → pencet ODP/AP/pelanggan → pencet Server/OLT/ODP tujuan. Selesai.</div>
+      <button type="button" class="btn btn-d" id="btn-cancel-pick" style="display:none;min-height:52px;margin-top:8px">✕ Batal Pilih Titik</button>
     </div>
 
     <!-- The Map Container -->
     <div id="map"></div>
 
+    <button type="button" class="btn btn-g map-list-toggle" id="btn-toggle-map-list">⌃ Lipat Daftar ONU/ODP</button>
     <!-- Bottom Tabbed Panel: ONU Pelanggan & ODP -->
-    <div class="data-tabs-panel">
+    <div class="data-tabs-panel" id="map-data-panel">
       <div class="data-tabs-nav">
         <button type="button" class="tab-btn active" onclick="switchDataTab('onu-tab', this)">
           <i class="bi bi-router-fill"></i>
@@ -1004,7 +1015,7 @@
     <div id="bulk-odp-list" style="max-height:45vh;overflow:auto;display:grid;gap:8px"></div>
   </div><div class="mf">
     <button type="button" class="btn btn-g" onclick="closeModal('bulkModal')">Batal</button>
-    <button type="submit" class="btn btn-p">Sambungkan ODP Terpilih</button>
+    <button type="submit" class="btn btn-p" id="bulk-submit" disabled title="Centang ODP dulu">Sambungkan ODP Terpilih</button>
   </div></form>
 </div></div>
 <script id="ap-items-data" type="application/json"><%- JSON.stringify(typeof apItems!=='undefined'?apItems:[]).replace(/</g,'\\u003c') %></script>
@@ -1060,8 +1071,16 @@
   // Zoom awal konsisten dengan AP Voucher: klaster ODP, bukan Jakarta/dunia.
   const map = L.map('map', { editable: true }).setView([officeCoords.lat, officeCoords.lng], 14);
   if (odpCoords.length) map.fitBounds(odpCoords, {padding:[36,36], maxZoom:15});
-  const popupOpts = {maxWidth:340,maxHeight:440,autoPan:true,autoPanPaddingTopLeft:[32,180],autoPanPaddingBottomRight:[32,32],keepInView:true};
+  const popupOpts = {maxWidth:340,maxHeight:380,autoPan:true,autoPanPaddingTopLeft:[24,220],autoPanPaddingBottomRight:[24,24],keepInView:true};
   function fmtM(v){ return v===null||v===undefined?'belum terbaca':'±'+Number(v).toLocaleString('id-ID')+' m'; }
+  function focusMarkerPopup(marker,coord,zoom=17){
+    if(!marker||!coord)return;
+    // Marker di bawah tengah layar: popup Fokus dari daftar tidak
+    // terpotong header/toolbar di tepi atas peta.
+    const center=map.unproject(map.project(coord,zoom).subtract([0,170]),zoom);
+    map.flyTo(center,zoom,{duration:.8});
+    setTimeout(()=>{refreshClusters();marker.openPopup();},820);
+  }
   function linkFor(type,id){ return (topology.links||[]).find(l=>l.childType===type&&Number(l.childId)===Number(id)); }
   function isUnconnected(type,id){ return (topology.unconnected||[]).some(x=>x.type===type&&String(x.id)===String(id)); }
   function estimateHtml(link){
@@ -1179,7 +1198,7 @@
           <div>Pelanggan terkait: ${customers.filter(c=>Number(c.odp_id)===Number(odp.id)).length} • AP terkait: ${apItems.filter(a=>Number(a.odpId)===Number(odp.id)).length}</div>
           ${customers.filter(c=>Number(c.odp_id)===Number(odp.id)).slice(0,8).map(c=>`<div>👤 ${escapeHtml(c.name)} (${escapeHtml(c.status)})</div>`).join('')}
           ${apItems.filter(a=>Number(a.odpId)===Number(odp.id)).slice(0,8).map(a=>`<div>📡 ${escapeHtml(a.name)} (${escapeHtml(a.status)})</div>`).join('')}
-          ${linkFor('odp',odp.id)?`<div>Trunk OLT→ODP: ${fmtM(linkFor('odp',odp.id).trunkOltOdpM)} • dari ${escapeHtml(linkFor('odp',odp.id).parentName)}</div>`:'<div>🟨 Belum tersambung kabel</div>'}
+          ${linkFor('odp',odp.id)?`<div>Trunk OLT→ODP: ${fmtM(linkFor('odp',odp.id).trunkOltOdpM)} • dari ${escapeHtml(linkFor('odp',odp.id).parentName)}</div>`:'<div>🟨 Belum tersambung kabel. Bila Server/OLT belum ada titik, tambah dulu.</div><button type="button" class="btn btn-p" data-add-server="1" style="min-height:52px;margin-top:8px">＋ Tambah Server/OLT</button>'}
           <div class="popup-actions" style="margin-top: 10px;">
             <button class="btn btn-sm btn-p" onclick='editOdp(${JSON.stringify(odp)})'><i class="bi bi-pencil me-1"></i>${I18N.popupEdit}</button>
           </div>
@@ -1268,7 +1287,7 @@
             <div class="cp-meta-item"><i class="bi bi-box-seam"></i><span>ODP: <strong>${escapeHtml(cust.odp_name || 'Tanpa ODP')}</strong></span></div>
             <div class="cp-meta-item"><i class="bi bi-telephone"></i><span>${escapeHtml(cust.phone || '-')}</span></div>
             <div class="cp-meta-item"><i class="bi bi-geo-alt"></i><span>${escapeHtml(cust.address || '-')}</span></div>
-            <div class="cp-meta-item"><i class="bi bi-rulers"></i><span>${linkFor('customer',cust.id)?'Garis ODP→ONU '+fmtM(linkFor('customer',cust.id).distanceMeters):'🟨 Belum tersambung ODP'}${estimateHtml(linkFor('customer',cust.id))}</span></div>
+            <div class="cp-meta-item"><i class="bi bi-rulers"></i><span>${linkFor('customer',cust.id)?'Garis ODP→ONU '+fmtM(linkFor('customer',cust.id).distanceMeters):'🟨 Belum tersambung ODP'}${estimateHtml(linkFor('customer',cust.id))}</span></div>${!cust.odp_id?`<button type="button" class="btn btn-p" data-nearest-child="customer:${cust.id}" data-lat="${lat}" data-lng="${lng}" data-name="${escapeHtml(cust.name)}" style="min-height:52px;width:100%;margin-top:8px">Saran ODP Terdekat</button>`:''}
           </div>
 
           <div class="cp-traffic">
@@ -1513,10 +1532,9 @@
     const lng = parseFloat(data.lng);
 
     if(!map.hasLayer(customerLayer)){customerLayer.addTo(map);const t=document.getElementById('toggle-customer');if(t)t.checked=true;}
-    map.flyTo([lat, lng], 18, { duration: 1 });
+    focusMarkerPopup(marker,[lat,lng],17);
 
     setTimeout(() => {
-      refreshClusters(); marker.openPopup();
       const node = document.getElementById(`onu-node-${id}`);
       if (node) {
         node.classList.add('marker-pulse-highlight');
@@ -1531,10 +1549,9 @@
 
     const { marker, coord } = entry;
     if(!map.hasLayer(odpLayer)){odpLayer.addTo(map);const t=document.getElementById('toggle-odp');if(t)t.checked=true;}
-    map.flyTo(coord, 18, { duration: 1 });
+    focusMarkerPopup(marker,coord,17);
 
     setTimeout(() => {
-      refreshClusters(); marker.openPopup();
       const node = document.getElementById(`odp-node-${id}`);
       if (node) {
         node.classList.add('marker-pulse-highlight');
@@ -1608,16 +1625,17 @@
   }
 
   function fitAllMarkers() {
-    const allLayers = clusterEntries
-      .filter(e=>(e.type==='customer'||e.type==='odp')&&e.focusVisible&&e.statusVisible)
-      .map(e=>e.marker);
-
-    if (allLayers.length > 0) {
-      const group = L.featureGroup(allLayers);
-      map.fitBounds(group.getBounds().pad(0.1));
-    } else {
-      map.setView([officeCoords.lat, officeCoords.lng], 13);
+    // Fit ke klaster ODP yang sama dengan zoom awal. Semua pelanggan
+    // ikut dihitung membuat peta zoom terlalu jauh karena titik jauh.
+    if (odpCoords.length) {
+      map.fitBounds(odpCoords, {padding:[36,36], maxZoom:15});
+      return;
     }
+    const coords = clusterEntries
+      .filter(e=>e.focusVisible&&e.statusVisible)
+      .map(e=>[e.lat,e.lng]);
+    if (coords.length) map.fitBounds(coords, {padding:[36,36], maxZoom:15});
+    else map.setView([officeCoords.lat, officeCoords.lng], 14);
   }
 
   // ─── TABBED DATA PANEL LOGIC ──────────────────────────────────────────────
@@ -1957,7 +1975,7 @@
       map.closePopup();
       document.querySelectorAll('.mo').forEach(m=>{m.style.display='none';m.classList.remove('show');});
       if (connectMode) { connectMode=false; connectChild=null; const b=document.getElementById('btn-connect-mode'); if(b)b.textContent='🔌 Sambungkan Kabel'; }
-      pickNodePoint = false;
+      if (pickNodePoint || pickBendLink) cancelPickPoint();
     }
   });
 
@@ -2131,8 +2149,15 @@
     return `https://wa.me/${to}?text=${encodeURIComponent(msg)}`;
   }
   // ─── PANEL TOPOLOGI (sama dengan AP Voucher) ─────────────────────────────
-  let connectMode=false, connectChild=null, focusMode=false, pickNodePoint=false;
+  let connectMode=false, connectChild=null, focusMode=false, pickNodePoint=false, cableEditMode=false;
+  function distanceMeters(a,b,c,d){const R=6371000,x=(c-a)*Math.PI/180,y=(d-b)*Math.PI/180;const h=Math.sin(x/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
   function note(msg){ const el=document.getElementById('map-pick-note'); if(el)el.textContent=msg; }
+  function showCancelPick(show){ const b=document.getElementById('btn-cancel-pick'); if(b)b.style.display=show?'':'none'; }
+  function cancelPickPoint(){
+    pickNodePoint=false; pickBendLink=null; showCancelPick(false);
+    note('Pilih titik dibatalkan. Tidak ada data yang disimpan.');
+  }
+  document.getElementById('btn-cancel-pick').addEventListener('click',cancelPickPoint);
   function reloadSoon(msg){
     note(msg+' Memuat ulang peta…');
     try{
@@ -2175,7 +2200,7 @@
     Object.values(customerMap).forEach(e=>{if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=true;});
     Object.values(apMap).forEach(m=>setVisible(apLayer,m,true));
     Object.values(nodeMap).forEach(m=>setVisible(serverLayer,m,true));
-    cableLines.forEach(l=>{setVisible(cableLayer,l,true);l.setStyle({opacity:.92});});
+    cableLines.forEach(l=>{setVisible(cableLayer,l,true);l.setStyle({opacity:l._isHit?.001:.92,weight:l._isHit?30:(cableEditMode?9:5)});});
     bendMarkers.forEach(b=>setVisible(cableLayer,b,true));
     refreshClusters(); filterCustomerTable();
     const odpSearch=document.getElementById('odpSearch'); if(odpSearch)odpSearch.dispatchEvent(new Event('input'));
@@ -2196,7 +2221,7 @@
     Object.entries(customerMap).forEach(([id,e])=>{ if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=keep.has('customer:'+id); });
     apItems.forEach(a=>{ const k=a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret; setVisible(apLayer,apMap[a.secret],keep.has(k)); });
     Object.entries(nodeMap).forEach(([id,m])=>setVisible(serverLayer,m,keep.has('node:'+id)));
-    cableLines.forEach(line=>{ const l=line._topoLink; const show=!!l&&keep.has(l.childType+':'+l.childId)&&keep.has(l.parentType+':'+l.parentId); setVisible(cableLayer,line,show); if(show)line.setStyle({opacity:.98}); });
+    cableLines.forEach(line=>{ const l=line._topoLink; const show=!!l&&keep.has(l.childType+':'+l.childId)&&keep.has(l.parentType+':'+l.parentId); setVisible(cableLayer,line,show); if(show)line.setStyle({opacity:line._isHit?.001:.98,weight:line._isHit?30:(cableEditMode?9:5)}); });
     bendMarkers.forEach(b=>{ const l=b._topoLink; setVisible(cableLayer,b,!!l&&keep.has(l.childType+':'+l.childId)); });
     focusKeep=keep;
     [[odpLayer,'toggle-odp'],[apLayer,'toggle-ap'],[customerLayer,'toggle-customer'],[serverLayer,'toggle-server'],[cableLayer,'toggle-cable']].forEach(([layer,id])=>{
@@ -2211,6 +2236,8 @@
     const tc=topology.counts||{};
     document.getElementById('sum-server').textContent=(topology.nodes||[]).filter(n=>n.node_type==='server').length;
     document.getElementById('sum-olt').textContent=(topology.nodes||[]).filter(n=>n.node_type==='olt').length;
+    const fullOdp=odps.filter(o=>o.capacity&&o.used>=o.capacity).length,nearFull=odps.filter(o=>o.capacity&&o.used<o.capacity&&o.used/o.capacity>=.8).length,distWarn=(topology.links||[]).filter(l=>l.cableEstimate&&l.cableEstimate.warning).length;
+    document.getElementById('mapping-checklist').innerHTML='☑ Progres mapping: Server/OLT belum tersambung <b>'+(tc.nodeUnconnected||0)+'</b> • ODP <b>'+(tc.odpUnconnected||0)+'</b> • AP <b>'+(tc.apUnconnected||0)+'</b> • Pelanggan belum ODP <b>'+(tc.customerUnconnected||0)+'</b>'+(fullOdp?' • ⚠ ODP penuh '+fullOdp:'')+(nearFull?' • ⚠ hampir penuh '+nearFull:'')+(distWarn?' • ⚠ selisih jarak '+distWarn:'')+'<br><small>'+((topology.nodes||[]).length?'Langkah berikutnya: Mode Edit Kabel, pencet garis atau titik kuning.':'Langkah pertama: Tambah Server/OLT, lalu Sambungkan Banyak ODP.')+' Undo tersedia sesudah perubahan.</small>';
     document.getElementById('topology-count').textContent='Kabel '+(topology.links||[]).length+' • Belum tersambung '+(tc.infraUnconnected!=null?tc.infraUnconnected:(topology.unconnected||[]).length)+' (ODP '+(tc.odpUnconnected||0)+' • AP '+(tc.apUnconnected||0)+' • Server/OLT '+(tc.nodeUnconnected||0)+')'+(tc.customerUnconnected?' • Pelanggan belum ODP '+tc.customerUnconnected:'');
     (topology.nodes||[]).forEach(n=>{
       if(!validCoord(n.lat,n.lng))return;
@@ -2222,13 +2249,16 @@
     });
     (topology.links||[]).forEach(link=>{
       (link.vlans||[100]).forEach((vlan,idx)=>{
-        const line=L.polyline(link.points.map(pt=>[pt[0]+(idx?0.000035:0),pt[1]+(idx?0.000035:0)]),
-          {color:vlan===200?'#22c55e':'#2563eb',weight:link.childType==='odp'||link.childType==='node'?5:4,opacity:.92,className:'cable-flow'}).addTo(cableLayer);
+        const pts=link.points.map(pt=>[pt[0]+(idx?0.000035:0),pt[1]+(idx?0.000035:0)]);
+        const line=L.polyline(pts,
+          {color:vlan===200?'#22c55e':'#2563eb',weight:5,opacity:.92,interactive:false,className:'cable-flow'}).addTo(cableLayer);
         line._topoLink=link; cableLines.push(line);
-        line.bindPopup(`<b>Kabel VLAN ${vlan} ${vlan===200?'Voucher':'PPPoE'}</b><br>${escapeHtml(link.parentName)} → ${escapeHtml(link.childName)}<br>Garis peta ${fmtM(link.distanceMeters)}${link.manualLengthM!=null?'<br>Jarak kabel isi manual: '+fmtM(link.manualLengthM):''}${link.trunkOltOdpM!=null?'<br>Total trunk OLT→ODP: '+fmtM(link.trunkOltOdpM):''}${estimateHtml(link)}${link.oltName?'<br>OLT: '+escapeHtml(link.oltName):''}${link.ponPort?'<br>PON: '+escapeHtml(link.ponPort):''}<br>Status: ${escapeHtml(link.status||'belum diketahui')}<br><button type="button" class="btn btn-g" data-bend-link="${escapeHtml(link.id)}" style="min-height:48px;margin:8px 6px 0 0">Tambah Titik Belok</button><button type="button" class="btn btn-g" data-straight-link="${escapeHtml(link.id)}" style="min-height:48px;margin-top:8px">Luruskan</button><br><button type="button" class="btn btn-d" data-disconnect-link="${escapeHtml(link.id)}" style="min-height:48px;margin-top:8px">Hapus Sambungan</button>`,popupOpts);
+        const hit=L.polyline(pts,{color:vlan===200?'#22c55e':'#2563eb',weight:30,opacity:.001,className:'cable-hit'}).addTo(cableLayer);
+        hit._topoLink=link; hit._isHit=true; cableLines.push(hit);
+        hit.bindPopup(`<b>Edit Jalur Kabel — VLAN ${vlan} ${vlan===200?'Voucher':'PPPoE'}</b><br>${escapeHtml(link.parentName)} → ${escapeHtml(link.childName)}<br>Garis peta ${fmtM(link.distanceMeters)}${link.manualLengthM!=null?'<br>Jarak kabel isi manual: '+fmtM(link.manualLengthM):''}${link.trunkOltOdpM!=null?'<br>Total trunk OLT→ODP: '+fmtM(link.trunkOltOdpM):''}${estimateHtml(link)}${link.oltName?'<br>OLT: '+escapeHtml(link.oltName):''}${link.ponPort?'<br>PON: '+escapeHtml(link.ponPort):''}${link.childType==='odp'?'<br>⚠ Dampak putus ODP ini: '+(topology.links||[]).filter(l=>l.parentType==='odp'&&Number(l.parentId)===Number(link.childId)&&l.childType==='ap').length+' AP, '+(topology.links||[]).filter(l=>l.parentType==='odp'&&Number(l.parentId)===Number(link.childId)&&l.childType==='customer').length+' pelanggan di bawahnya.':''}<br>Status: ${escapeHtml(link.status||'belum diketahui')}<br><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button type="button" class="btn btn-p" data-bend-link="${escapeHtml(link.id)}" style="min-height:52px">＋ Titik Belok</button><button type="button" class="btn btn-g" data-reconnect-link="${escapeHtml(link.id)}" style="min-height:52px">Ganti Sambungan</button><button type="button" class="btn btn-g" data-straight-link="${escapeHtml(link.id)}" style="min-height:52px">Luruskan</button><button type="button" class="btn btn-g" data-undo-link="1" style="min-height:52px">↩ Undo</button></div><button type="button" class="btn btn-d" data-disconnect-link="${escapeHtml(link.id)}" style="min-height:52px;width:100%;margin-top:8px">Hapus Sambungan</button><div style="margin-top:6px">Titik kuning bisa digeser langsung.</div>`,popupOpts);
       });
       (link.bends||[]).forEach((pt,idx)=>{
-        const bm=L.marker(pt,{draggable:true,icon:L.divIcon({className:'',iconSize:[24,24],iconAnchor:[12,12],html:'<div style="width:24px;height:24px;border-radius:50%;background:#facc15;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)"></div>'})}).addTo(cableLayer);
+        const bm=L.marker(pt,{draggable:true,icon:L.divIcon({className:'',iconSize:[40,40],iconAnchor:[20,20],html:'<div class="bend-point">↔</div>'})}).addTo(cableLayer);
         bm._topoLink=link; bendMarkers.push(bm); bm.bindTooltip('Geser titik belok');
         bm.on('dragend',async()=>{
           const bends=link.bends.slice(); const ll=bm.getLatLng(); bends[idx]=[ll.lat,ll.lng];
@@ -2243,8 +2273,8 @@
       const color=a.status==='online'?'#16a34a':a.status==='offline'?'#dc2626':'#6b7280';
       const marker=L.marker([a.lat,a.lng],{zIndexOffset:500,icon:L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],
         html:`<div class="topo-marker ${unc?'topo-unconnected':''}" style="width:34px;height:34px;border-radius:50%;background:${color};font-size:17px"><i class="bi bi-broadcast"></i></div>`})}).addTo(apLayer);
-      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status)}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
-      marker.on('click',()=>{ if(!a.profileId){ if(connectMode)alert('Tandai AP ini dulu di menu AP Voucher supaya profilnya ada, baru sambungkan kabel.'); return; } handleConnectClick('ap',a.profileId,a.name); });
+      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status)}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${a.profileId&&!a.odpId?`<br><button type="button" class="btn btn-p" data-nearest-child="ap:${a.profileId}" data-lat="${a.lat}" data-lng="${a.lng}" data-name="${escapeHtml(a.name)}" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>`:''}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
+      marker.on('click',()=>{ if(!a.profileId){ if(connectMode)alert('Tandai AP ini dulu di menu Peta Voucher supaya profilnya ada, baru sambungkan kabel.'); return; } handleConnectClick('ap',a.profileId,a.name); });
       registerCluster('ap',a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret,marker,a.lat,a.lng,apLayer);
       apMap[a.secret]=marker;
     });
@@ -2255,21 +2285,26 @@
     const findLink=id=>(topology.links||[]).find(l=>l.id===id);
     const editNode=el.querySelector('[data-edit-node]');
     if(editNode)editNode.addEventListener('click',()=>openNodeForm((topology.nodes||[]).find(n=>Number(n.id)===Number(editNode.dataset.editNode))));
-    const bend=el.querySelector('[data-bend-link]'),straight=el.querySelector('[data-straight-link]'),disc=el.querySelector('[data-disconnect-link]');
-    if(bend)bend.addEventListener('click',()=>{ const link=findLink(bend.dataset.bendLink); if(!link)return; pickBendLink=link; map.closePopup(); note('Klik titik belok kabel di peta.'); });
+    const bend=el.querySelector('[data-bend-link]'),straight=el.querySelector('[data-straight-link]'),disc=el.querySelector('[data-disconnect-link]'),reconnect=el.querySelector('[data-reconnect-link]'),undoLink=el.querySelector('[data-undo-link]');
+    if(reconnect)reconnect.addEventListener('click',()=>{const link=findLink(reconnect.dataset.reconnectLink);if(!link)return;connectMode=true;connectChild={type:link.childType,id:link.childId,name:link.childName};map.closePopup();note('Ganti sambungan '+link.childName+': sekarang pencet Server/OLT/ODP tujuan baru.');});
+    if(undoLink)undoLink.addEventListener('click',()=>{map.closePopup();document.getElementById('btn-undo-topology').click();});
+    const nearest=el.querySelector('[data-nearest-child]');
+    if(nearest)nearest.addEventListener('click',async()=>{const lat=Number(nearest.dataset.lat),lng=Number(nearest.dataset.lng);let best=null;odps.forEach(o=>{if(validCoord(o.lat,o.lng)){const d=distanceMeters(lat,lng,o.lat,o.lng);if(!best||d<best.d)best={o,d};}});if(!best){alert('Belum ada ODP berkoordinat.');return;}const full=best.o.capacity&&best.o.used>=best.o.capacity;if(!confirm('Saran ODP terdekat untuk '+nearest.dataset.name+': '+best.o.name+' (±'+Math.round(best.d)+' m)'+(full?'\n⚠ ODP ini PENUH.':'')+'\nSambungkan ke ODP ini?'))return;const parts=nearest.dataset.nearestChild.split(':');try{await topoPost('/admin/api/topology/connect',{child:{type:parts[0],id:Number(parts[1])},parent:{type:'odp',id:best.o.id},path:[]});reloadSoon('Tersambung ke ODP terdekat '+best.o.name+'.');}catch(e){alert(e.message);}});
+    const addServer=el.querySelector('[data-add-server]'); if(addServer)addServer.addEventListener('click',()=>{map.closePopup();document.getElementById('btn-add-server').click();});
+    if(bend)bend.addEventListener('click',()=>{ const link=findLink(bend.dataset.bendLink); if(!link)return; pickBendLink=link; map.closePopup(); showCancelPick(true); note('Klik titik belok kabel di peta. Pencet Batal Pilih Titik atau Escape untuk membatalkan.'); });
     if(straight)straight.addEventListener('click',async()=>{ const link=findLink(straight.dataset.straightLink); if(!link)return; try{await topoPost('/admin/api/topology/path',{child:{type:link.childType,id:link.childId},path:[]});reloadSoon('Kabel diluruskan.');}catch(err){alert(err.message);} });
     if(disc)disc.addEventListener('click',async()=>{ const link=findLink(disc.dataset.disconnectLink); if(!link||!confirm('Hapus sambungan kabel ke '+link.childName+'?'))return; try{await topoPost('/admin/api/topology/connect',{child:{type:link.childType,id:link.childId},parent:null,path:[]});reloadSoon('Sambungan dihapus.');}catch(err){alert(err.message);} });
   });
   let pickBendLink=null;
   map.on('click',async e=>{
     if(pickNodePoint){
-      pickNodePoint=false;
+      pickNodePoint=false; showCancelPick(false);
       document.getElementById('node-lat').value=e.latlng.lat.toFixed(6);
       document.getElementById('node-lng').value=e.latlng.lng.toFixed(6);
       openModal('nodeModal'); return;
     }
     if(pickBendLink){
-      const link=pickBendLink; pickBendLink=null;
+      const link=pickBendLink; pickBendLink=null; showCancelPick(false);
       const bends=(link.bends||[]).concat([[e.latlng.lat,e.latlng.lng]]);
       try{await topoPost('/admin/api/topology/path',{child:{type:link.childType,id:link.childId},path:bends});reloadSoon('Titik belok ditambah. Geser titik kuning untuk mengatur jalur.');}
       catch(err){alert(err.message);}
@@ -2289,8 +2324,8 @@
   }
   function syncNodeType(){ document.getElementById('node-olt-wrap').style.display=document.getElementById('node-type').value==='olt'?'':'none'; }
   document.getElementById('node-type').addEventListener('change',syncNodeType);
-  document.getElementById('btn-add-server').addEventListener('click',()=>{ pickNodePoint=true; openNodeForm(null); closeModal('nodeModal'); note('Klik titik Server/OLT di peta.'); document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'}); });
-  document.getElementById('node-pick').addEventListener('click',()=>{ closeModal('nodeModal'); pickNodePoint=true; note('Klik titik Server/OLT di peta.'); });
+  document.getElementById('btn-add-server').addEventListener('click',()=>{ pickNodePoint=true; openNodeForm(null); closeModal('nodeModal'); showCancelPick(true); note('Klik titik Server/OLT di peta. Pencet Batal Pilih Titik atau Escape untuk membatalkan.'); document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'}); });
+  document.getElementById('node-pick').addEventListener('click',()=>{ closeModal('nodeModal'); pickNodePoint=true; showCancelPick(true); note('Klik titik Server/OLT di peta. Pencet Batal Pilih Titik atau Escape untuk membatalkan.'); });
   document.getElementById('node-form').addEventListener('submit',async e=>{
     e.preventDefault();
     try{
@@ -2305,6 +2340,20 @@
     const id=document.getElementById('node-id').value;
     if(!id||!confirm('Hapus titik Server/OLT ini?'))return;
     try{await topoPost('/admin/api/topology/node/'+id+'/delete',{});reloadSoon('Titik dihapus.');}catch(e){alert(e.message);}
+  });
+  document.getElementById('btn-quick-search').addEventListener('click',()=>{document.getElementById('mapGlobalSearch').focus();document.getElementById('mapGlobalSearch').scrollIntoView({behavior:'smooth',block:'center'});});
+  document.getElementById('btn-print-topology').addEventListener('click',()=>window.print());
+  document.getElementById('btn-edit-cable').addEventListener('click',function(){
+    cableEditMode=!cableEditMode;document.body.classList.toggle('cable-edit-mode',cableEditMode);
+    this.textContent=cableEditMode?'✓ Selesai Edit Kabel':'✏️ Mode Edit Kabel';
+    if(cableEditMode&&!map.hasLayer(cableLayer)){cableLayer.addTo(map);document.getElementById('toggle-cable').checked=true;}
+    cableLines.forEach(l=>l.setStyle({weight:l._isHit?30:(cableEditMode?9:5),opacity:l._isHit?.001:.95}));
+    note(cableEditMode?'Mode Edit Kabel aktif: garis menebal, pencet garis mana pun untuk Edit Jalur, geser titik kuning untuk membelokkan.':'Mode Edit Kabel selesai.');
+  });
+  document.getElementById('btn-toggle-map-list').addEventListener('click',function(){
+    const panel=document.getElementById('map-data-panel');panel.classList.toggle('list-collapsed');
+    this.textContent=panel.classList.contains('list-collapsed')?'⌄ Tampil Daftar ONU/ODP':'⌃ Lipat Daftar ONU/ODP';
+    setTimeout(()=>map.invalidateSize({pan:false}),80);
   });
   document.getElementById('btn-connect-mode').addEventListener('click',function(){
     connectMode=!connectMode;connectChild=null;
@@ -2342,6 +2391,8 @@
       if(show)visible++; if(cb.checked)checked++;
     });
     document.getElementById('bulk-count').textContent=visible+' ODP tampil dari '+odps.length+' • '+checked+' terpilih'+(pv[0]==='odp'?' • ODP tujuan dikecualikan':'');
+    const submit=document.getElementById('bulk-submit');
+    if(submit){submit.disabled=checked===0;submit.setAttribute('aria-disabled',String(checked===0));submit.title=checked===0?'Centang ODP dulu':'Sambungkan '+checked+' ODP terpilih';}
   }
   document.getElementById('btn-bulk-odp').addEventListener('click',()=>{
     const parent=document.getElementById('bulk-parent');parent.innerHTML='';

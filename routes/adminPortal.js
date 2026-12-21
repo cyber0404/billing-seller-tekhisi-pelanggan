@@ -332,17 +332,39 @@ function routerContextMiddleware(req, res, next) {
     res.locals.multiRouterMode = multiRouterMode;
     res.locals.allActiveRouters = activeRouters;
     res.locals.selectedRouterId = selectedRouterId;
+    // Sidebar memakai pilihan global sesi. Variabel selectedRouterId
+    // halaman khusus (default PPPoE/Voucher) tidak boleh menimpa
+    // tampilan Semua Router di sidebar.
+    res.locals.sidebarSelectedRouterId = selectedRouterId;
     req.selectedRouterId = selectedRouterId;
   } catch (e) {
     res.locals.multiRouterMode = false;
     res.locals.allActiveRouters = [];
     res.locals.selectedRouterId = null;
+    res.locals.sidebarSelectedRouterId = null;
     req.selectedRouterId = null;
   }
   next();
 }
 
 router.use(routerContextMiddleware);
+
+// Kembali ke halaman asal tanpa router_id lama. Tanpa ini, memilih
+// Semua Router lalu redirect ke ?router_id=<PPPoE> membuat middleware
+// memasang lagi router lama (filter tampak auto-switch).
+function safeRouterRedirectPath(req) {
+  try {
+    const referer = String(req.headers.referer || '');
+    const url = new URL(referer, 'http://' + (req.headers.host || 'localhost'));
+    if (req.headers.host && url.host !== req.headers.host) return '/admin';
+    if (!url.pathname.startsWith('/admin')) return '/admin';
+    url.searchParams.delete('router_id');
+    const qs = url.searchParams.toString();
+    return url.pathname + (qs ? '?' + qs : '');
+  } catch (_) {
+    return '/admin';
+  }
+}
 
 router.get('/set-active-router', requireAdminSession, (req, res) => {
   const routerId = req.query.router_id;
@@ -352,8 +374,7 @@ router.get('/set-active-router', requireAdminSession, (req, res) => {
     const parsed = parseInt(routerId, 10);
     req.session.selected_router_id = isNaN(parsed) ? null : parsed;
   }
-  const referer = req.headers.referer || '/admin';
-  return res.redirect(referer);
+  return res.redirect(safeRouterRedirectPath(req));
 });
 
 async function trySendWhatsappPayment(customerPhone, message) {
@@ -1284,7 +1305,7 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   const onuRows = await onuDistanceRows();
   const allCustomers = topologySvc.matchOnuDistances(customerSvc.getAllCustomers(), onuRows);
   res.render('admin/ap_voucher', {
-    title: 'AP Voucher', company: company(), activePage: 'ap_voucher',
+    title: 'Peta Voucher', company: company(), activePage: 'ap_voucher',
     summary, categories, topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
   });
 });
@@ -4879,7 +4900,8 @@ router.get('/update', requireAdminSession, requireSidebarMenuAccess('update'), r
     activePage: 'update',
     msg: flashMsg(req),
     gobesnetToken: req.session._gobesnetUpdateToken,
-    gobesnetLast: gobesnetUpdate.getLastResult(repoRoot)
+    gobesnetLast: gobesnetUpdate.getLastResult(repoRoot),
+    gobesnetInstalled: gobesnetUpdate.getInstalledManifest(repoRoot)
   });
 });
 
@@ -5609,10 +5631,14 @@ router.get('/audit-logs', requireAdminSession, requireSidebarMenuAccess('audit_l
 
 // ─── MONITORING ──────────────────────────────────────────────────────────────
 router.get('/monitoring', requireAdminSession, requireSidebarMenuAccess('monitoring'), restrictToAdmin, async (req, res) => {
-  const healthStatus = monitoringSvc.getHealthStatus();
+  const hostHealthStatus = monitoringSvc.getHealthStatus();
   const performanceSummary = monitoringSvc.getPerformanceSummary();
   const anomalyHealth = anomalyHealthSvc.getAnomalies();
-  const healthChecks = anomalyHealthSvc.getHealthChecks(healthStatus);
+  const healthChecks = anomalyHealthSvc.getHealthChecks(hostHealthStatus);
+  // Badge besar wajib ikut anomali/cek kritis (backup basi, tiket kritis),
+  // bukan hanya CPU/RAM/disk host.
+  const healthStatus = anomalyHealthSvc.combineHealthStatus(
+    hostHealthStatus, anomalyHealth.anomalies, healthChecks);
   const dependencies = await diagnosticsSvc.checkDependencies();
   const recentErrors = diagnosticsSvc.getRecentErrors(10);
   const settings = settingsForRender(getSettings()); // secret tidak dikirim ke view

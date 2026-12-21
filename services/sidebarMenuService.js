@@ -42,7 +42,7 @@ const MENU_DEFINITIONS = [
   { key: 'noc_wallboard', section: 'main', href: '/noc', icon: 'bi bi-display', labelKey: 'admin.nav.noc_wallboard', labelDefault: 'NOC Wallboard', roles: ['admin', 'cashier'], target: '_blank', activePages: ['noc_wallboard'] },
   { key: 'radius_server', section: 'main', href: '/admin/radius-settings', icon: 'bi bi-broadcast', labelKey: 'admin.nav.radius_server', labelDefault: 'RADIUS Server', roles: ['admin'], activePages: ['radius_settings'] },
   { key: 'map', section: 'main', href: '/admin/map', icon: 'bi bi-map', labelKey: 'admin.nav.network_map', labelDefault: 'Peta PPPoE', roles: ['admin', 'cashier'], activePages: ['map'] },
-  { key: 'ap_voucher', section: 'main', href: '/admin/ap-voucher', icon: 'bi bi-broadcast', labelDefault: 'AP Voucher', roles: ['admin'], activePages: ['ap_voucher'] },
+  { key: 'ap_voucher', section: 'main', href: '/admin/ap-voucher', icon: 'bi bi-broadcast', labelKey: 'admin.nav.voucher_map', labelDefault: 'Peta Voucher', roles: ['admin'], activePages: ['ap_voucher'] },
   { key: 'acs_pro', section: 'main', href: '/admin/acs', icon: 'bi bi-hdd-network', labelKey: 'admin.nav.acs_pro', labelDefault: 'ACS Modem', roles: ['admin'], activePages: ['acs_pro'] },
   { key: 'onu_provision', section: 'main', href: '/admin/onu-provision', icon: 'bi bi-hdd-network-fill', labelKey: 'admin.nav.onu_provision', labelDefault: 'ONU Provision', roles: ['admin'], activePages: ['onu_provision'] },
   { key: 'olts', section: 'main', href: '/admin/olts', icon: 'bi bi-hdd-fill', labelKey: 'admin.nav.olt_management', labelDefault: 'Manajemen OLT', roles: ['admin'], activePages: ['olts'] },

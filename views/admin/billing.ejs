@@ -408,8 +408,8 @@ function updateBulkUi() {
   const payBtn = document.getElementById('bulkPayBtn');
   const delBtn = document.getElementById('bulkDeleteBtn');
   if (countEl) countEl.textContent = `${list.length} dipilih`;
-  if (payBtn) payBtn.disabled = list.length === 0;
-  if (delBtn) delBtn.disabled = list.length === 0;
+  if (payBtn) { payBtn.disabled = list.length === 0; payBtn.setAttribute('aria-disabled', String(list.length === 0)); payBtn.title = list.length === 0 ? 'Pilih tagihan dulu' : 'Bayar tagihan terpilih'; }
+  if (delBtn) { delBtn.disabled = list.length === 0; delBtn.setAttribute('aria-disabled', String(list.length === 0)); delBtn.title = list.length === 0 ? 'Pilih tagihan dulu' : 'Hapus tagihan terpilih'; }
 }
 
 document.addEventListener('change', function(e) {

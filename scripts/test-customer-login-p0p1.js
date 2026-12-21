@@ -90,6 +90,12 @@ ok('status jaringan real dari settings', login.includes('portal_network_status')
 ok('tanpa bootstrap css/js, dialog PWA sendiri', !login.includes('bootstrap.min.css') && !login.includes('bootstrap.bundle') && login.includes('<dialog'));
 ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portalStats', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
 ok('login DOM sebelum hero copy (HP login atas)', login.indexOf('class="login-card-container"') < login.indexOf('class="hero-copy"'));
+ok('kartu info enam slot area layanan cek register', login.includes('Area Layanan &amp; Cek Ketersediaan') && login.includes('Cek Area Saya') && login.includes('href="/customer/register">Cek Area Saya'));
+ok('ikon info premium line seragam tanpa ikon lama', (login.match(/class="info-icon"/g) || []).length === 6 && !login.includes('bi-clock-history big') && !login.includes('bi-envelope-at big') && login.includes('.info-icon svg{width:27px;height:27px'));
+ok('kartu info sama tinggi desktop 3 kolom HP bertumpuk', login.includes('.info-grid{grid-template-columns:repeat(3,minmax(0,1fr))}') && login.includes('min-height:176px') && login.includes('.info-card .info-action{margin-top:auto'));
+ok('ikon fitur portal premium line seragam hover halus', (login.match(/class="ic"><svg/g) || []).length >= 8 && !login.includes('bi bi-receipt') && !login.includes('bi bi-ticket-perforated') && !login.includes('bi bi-person-plus') && login.includes('.svc:hover .ic') && login.includes('transform:translateY(-3px)'));
+ok('ikon keunggulan premium seragam sweep publik', !login.includes('bi-lightning-charge-fill') && !login.includes('bi bi-infinity') && !login.includes('bi-credit-card-2-front-fill') && !login.includes('bi bi-headset') && !login.includes('bi-check-circle-fill') && !login.includes('bi-geo-alt') && login.includes('.feat .ic svg{width:27px;height:27px'));
+ok('link fitur portal tetap sama', ['href="/customer/check-billing" class="svc"', 'href="/customer/voucher" class="svc"', 'href="/customer/register" class="svc"', 'class="svc">\n            <div class="ic"><svg'].every((x) => login.includes(x)));
 if (ejs) {
   const t2 = (key, fallback) => fallback || key;
   const base = { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false, portal_network_status: 'issue', portal_banner_enabled: 1, portal_banner_text: 'Uji banner', portal_banner_type: 'warning' };
@@ -239,5 +245,13 @@ if (ejs) {
   const header = html4.slice(html4.indexOf('<header class="topbar">'), html4.indexOf('</header>'));
   ok('render header Gelap Cek Tagihan Masuk Portal', header.includes('id="themeLabel">Gelap<') && header.includes('btn btn-ghost top-cta') && header.includes('Cek Tagihan') && header.includes('btn btn-brand top-cta') && header.includes('Masuk Portal'));
 }
+
+// Upgrade modern premium halaman publik
+ok('latar navy pola fiber halus ringan', login.includes('Upgrade modern premium') && login.includes('repeating-linear-gradient(115deg') && login.includes('body::before'));
+ok('kartu kaca radius bayangan konsisten', login.includes('.login-card,.pkg-card,.feat,.svc,.info-card,.stat,.pkg-empty') && login.includes('border-radius:24px'));
+ok('hero tipografi status paket populer', login.includes('text-wrap:balance') && login.includes('net-pill') && login.includes('.pkg-card.popular{transform:translateY(-6px)}'));
+ok('animasi masuk hormati reduced-motion', login.includes('initReveal') && login.includes("prefers-reduced-motion: reduce") && login.includes('.reveal{opacity:1;transform:none}'));
+ok('HP footer aman tombol bawah', login.includes('footer.site{padding-bottom:calc(34px + env(safe-area-inset-bottom))}') && login.includes('body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}'));
+ok('footer Created by Cyber 004', login.includes('Created by Cyber 004'));
 
 console.log('SEMUA LULUS:', passed, 'pemeriksaan login pelanggan P0/P1');

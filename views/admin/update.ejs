@@ -34,6 +34,14 @@
       <div class="card-hd"><h6><i class="bi bi-cloud-arrow-down-fill"></i> Update GobesNet</h6></div>
       <div class="card-bd">
         <p style="margin:0 0 12px;line-height:1.5">Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
+        <div style="margin-bottom:12px;line-height:1.6">
+          <strong>Versi terpasang:</strong>
+          <% if (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) { %>
+            <%= gobesnetInstalled.version %> <span class="text-muted">(manifest lokal terbaca, <%= gobesnetInstalled.totalFiles %> file permanen)</span>
+          <% } else { %>
+            belum terbaca dari manifest lokal <span class="text-muted">(pencet Cek Update; jangan simpulkan belum pernah update)</span>
+          <% } %>
+        </div>
         <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
           <% if (gobesnetLast) { %>
             <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
@@ -43,7 +51,7 @@
               <button type="button" id="gobesnetDismissStatus" class="btn btn-g btn-sm" style="margin-left:8px;min-height:36px" aria-label="Tutup pemberitahuan hasil update"><i class="bi bi-x-lg"></i> Tutup</button>
             <% } %>
           <% } else { %>
-            Belum pernah update dari tombol ini.
+            Riwayat hasil tombol Update belum tercatat. Versi terpasang di atas tetap acuan; pencet Cek Update untuk membandingkan dengan GitHub.
           <% } %>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -151,8 +159,8 @@
       try {
         var d = await fetchJson('/admin/update/gobesnet/check?t=' + Date.now());
         statusEl.textContent = d.needsUpdate
-          ? 'Ada update ' + d.localVersion + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
-          : 'Sudah versi terbaru ' + d.remoteVersion + '.';
+          ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
+          : 'Sudah versi terbaru ' + d.remoteVersion + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ').';
         showLog(d.changedFiles);
       } catch (e) {
         statusEl.textContent = 'Gagal cek: ' + e.message;

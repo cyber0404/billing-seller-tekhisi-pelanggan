@@ -186,9 +186,13 @@ function getHealthChecks(monitoringHealth) {
   try { scheduleStatus = require('./backupService').getAutoBackupStatus(); } catch (_) {}
   checks.push({
     name: 'Backup otomatis',
-    status: !autoEnabled ? 'warning' : (scheduleStatus && scheduleStatus.scheduled ? 'ok' : 'critical'),
+    // Nonaktif saja peringatan; nonaktif saat backup sudah basi/hilang
+    // adalah kritis, jangan sampai badge besar tetap HEALTHY.
+    status: !autoEnabled
+      ? (backup.status === 'critical' || backup.status === 'missing' ? 'critical' : 'warning')
+      : (scheduleStatus && scheduleStatus.scheduled ? 'ok' : 'critical'),
     detail: !autoEnabled
-      ? 'Nonaktif di pengaturan'
+      ? `Nonaktif di pengaturan${backup.ageHours != null ? `, backup terakhir umur ${backup.ageHours} jam` : ''}`
       : scheduleStatus && scheduleStatus.scheduled
         ? `Aktif dan terjadwal ${scheduleStatus.schedule} (${scheduleStatus.timezone})${scheduleStatus.error ? '; ' + scheduleStatus.error : ''}; kirim Telegram tetap perlu bukti log`
         : 'Aktif di pengaturan tetapi jadwal belum terpasang di proses server; simpan ulang Pengaturan atau restart server'
@@ -204,7 +208,7 @@ function getHealthChecks(monitoringHealth) {
   }
   refreshCert();
   checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail });
-  checks.push({ name: 'Router / ACS / OLT / WhatsApp', status: 'warning', detail: 'Tidak dicek dari ringkasan ini agar halaman cepat; lihat Dashboard, MikroTik, ACS, OLT, WhatsApp untuk status real.' });
+  checks.push({ name: 'Router / ACS / OLT / WhatsApp', status: 'info', detail: 'Tidak dicek dari ringkasan ini agar halaman cepat; lihat Dashboard, MikroTik, ACS, OLT, WhatsApp untuk status real.' });
   return checks;
 }
 
@@ -246,4 +250,28 @@ function getWeeklyReport(todayWib = getCurrentDateInTimezone()) {
   };
 }
 
-module.exports = { getAnomalies, getHealthChecks, latestBackup, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween } };
+function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
+  const base = healthStatus || { status: 'healthy', issues: [], warnings: [] };
+  const issues = [...(base.issues || [])];
+  const warnings = [...(base.warnings || [])];
+  for (const a of anomalies || []) {
+    const text = `${a.title}: ${a.detail}`;
+    if (a.level === 'critical' && !issues.includes(text)) issues.push(text);
+    else if (a.level === 'warning' && !warnings.includes(text)) warnings.push(text);
+  }
+  for (const c of healthChecks || []) {
+    const text = `${c.name}: ${c.detail}`;
+    if (c.status === 'critical' && !issues.some(x => x.startsWith(c.name + ':'))) issues.push(text);
+    else if (c.status === 'warning' && !warnings.some(x => x.startsWith(c.name + ':'))) warnings.push(text);
+  }
+  return {
+    ...base,
+    status: issues.length ? 'critical' : warnings.length ? 'warning' : 'healthy',
+    issues,
+    warnings,
+    criticalCount: issues.length,
+    warningCount: warnings.length
+  };
+}
+
+module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween } };

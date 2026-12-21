@@ -176,11 +176,11 @@ const cashierFiles = [
 ].map(read).join('\n');
 ok(!cashierFiles.includes('Gabungan Uplink'), 'kasir tidak diberi ringkasan traffic uplink');
 
-// Menu: Peta PPPoE tepat di atas AP Voucher, URL lama tetap.
+// Menu: Peta PPPoE tepat di atas Peta Voucher, URL lama tetap.
 const sidebarSvc = read('services/sidebarMenuService.js');
 ok(sidebarSvc.indexOf("href: '/admin/map'") < sidebarSvc.indexOf("href: '/admin/ap-voucher'") &&
    sidebarSvc.indexOf("href: '/admin/ap-voucher'") < sidebarSvc.indexOf("href: '/admin/acs'"),
-  'AP Voucher tepat di bawah Peta PPPoE');
+  'Peta Voucher tepat di bawah Peta PPPoE');
 ok(sidebarSvc.includes("labelDefault: 'Peta PPPoE'") && !sidebarSvc.includes('Peta Jaringan'),
   'nama menu Peta PPPoE konsisten');
 

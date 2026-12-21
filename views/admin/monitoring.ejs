@@ -317,7 +317,7 @@
           <i class="bi bi-<%= healthStatus.status === 'healthy' ? 'check-circle' : healthStatus.status === 'warning' ? 'exclamation-triangle' : 'x-circle' %>"></i>
           <%= healthStatus.status.toUpperCase() %>
         </div>
-        <p class="text-muted mt-2 fs12">Update terakhir: <%= new Date(healthStatus.timestamp).toLocaleString('id-ID') %></p>
+        <p class="text-muted mt-2 fs12">Update terakhir: <%= new Date(healthStatus.timestamp).toLocaleString('id-ID') %><% if (healthStatus.status !== 'healthy') { %> • <%= healthStatus.criticalCount || healthStatus.issues.length %> kritis, <%= healthStatus.warningCount || healthStatus.warnings.length %> peringatan (termasuk backup/tiket di bawah)<% } %></p>
       </div>
     </div>
 
@@ -339,7 +339,7 @@
         <% if (typeof healthChecks !== 'undefined' && healthChecks) { %>
           <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
             <% healthChecks.forEach(function(c) { %>
-              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %></div></div>
+              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : c.status === 'info' ? 'rgba(56,189,248,.16);color:#7dd3fc' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'info' ? 'Info' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %></div></div>
             <% }) %>
           </div>
         <% } %>

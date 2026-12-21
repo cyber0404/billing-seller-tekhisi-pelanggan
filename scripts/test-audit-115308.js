@@ -17,7 +17,7 @@ const adminRoute = read('routes/adminPortal.js');
 const backupSvc = read('services/backupService.js');
 
 for (const [name, view] of [['AP', apMap], ['PPPoE', ppMap]]) {
-  ok(view.includes('autoPanPaddingTopLeft:[32,180]'), `popup ${name} tidak masuk bawah header`);
+  ok(view.includes('autoPanPaddingTopLeft:[24,220]'), `popup ${name} tidak masuk bawah header`);
   ok(view.includes("e.key==='Escape'") || view.includes("e.key === 'Escape'"), `Escape ${name} ada`);
   ok(view.includes('map.closePopup()'), `Escape ${name} menutup popup`);
   ok(view.includes('registerCluster') && view.includes('refreshClusters'), `klaster ${name} ada`);

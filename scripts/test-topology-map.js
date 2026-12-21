@@ -79,7 +79,7 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
   const view=read('views/admin/ap_voucher.ejs'),routes=read('routes/adminPortal.js'),tech=read('views/tech/map.ejs');
   ok(/Tambah Server\/OLT/.test(view)&&/Sambungkan Kabel/.test(view)&&/Sambungkan Banyak ODP/.test(view)&&/Undo Terakhir/.test(view),'tombol edit jalur mudah tampil');
   ok(/VLAN 100 PPPoE/.test(view)&&/VLAN 200 Voucher/.test(view)&&/Fokus Jalur/.test(view)&&/Animasi Aliran/.test(view)&&/topology-summary/.test(view)&&/belum tersambung/.test(view),'legenda VLAN dan tanda belum tersambung');
-  ok(/Tambah Titik Belok/.test(view)&&/Luruskan/.test(view)&&/Hapus Sambungan/.test(view)&&/draggable:true/.test(view),'titik belok geser/luruskan/hapus sambungan');
+  ok(/Titik Belok/.test(view)&&/Luruskan/.test(view)&&/Hapus Sambungan/.test(view)&&/draggable:true/.test(view),'titik belok geser/luruskan/hapus sambungan');
   ok(/Slack kabel/.test(view)&&/bukan OTDR fisik/.test(view)&&/Estimasi ODP→ONU/.test(view),'slack dan estimasi jarak tampil berlabel');
   ok(/router\.post\('\/api\/topology\/connect', requireAdminSession, restrictToAdmin/.test(routes),'edit topologi khusus Admin');
   ok(/Teknisi hanya melihat/.test(tech)&&!/api\/topology/.test(tech),'teknisi lihat topologi baca saja');
@@ -113,7 +113,7 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
     ok(/Escape/.test(view)&&/Undo \(kosong\)/.test(view)&&/hasUndo/.test(view),'Escape tutup dialog + Undo disabled kosong '+name);
     ok(/infraUnconnected/.test(view)&&/odpUnconnected/.test(view)&&/apUnconnected/.test(view),'hitungan belum tersambung rincian '+name);
     ok(/fitBounds\(.*maxZoom:15/.test(view.replace(/\s+/g,' '))||/maxZoom:15/.test(view),'zoom awal klaster ODP '+name);
-    ok(/autoPanPaddingTopLeft:\[32,180\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
+    ok(/autoPanPaddingTopLeft:\[24,220\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
   }
   ok(/setMarkerVisible\(odpLayer/.test(ap)&&/keep\.has\('odp:'/.test(ap),'Fokus Jalur AP menyaring marker induk-anak');
   ok(/clearFocus\(\)/.test(map)&&/keep\.has\(l\.childType/.test(map),'Fokus Jalur PPPoE menyaring marker/garis induk-anak');
@@ -124,6 +124,31 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
   ok(/calc\(100vw - 16px\)/.test(ap)&&/max-width:430px/.test(ap)&&/max-width:430px/.test(map),'HP 360-430 toolbar/dialog/popup tidak meluber');
   ok(/secret:'\+i\.secretName/.test(routes)&&!/filter\(i=>i\.profileId\)/.test(routes),'AP tanpa profil tetap dihitung belum tersambung');
   ok(/gobes-map-state/.test(map)&&/gobes-ap-scroll/.test(ap),'reload simpan tidak reset tab/scroll');
+}
+
+
+// Peta besar + nama Peta Voucher + edit kabel mudah (Imam 2026-12-21).
+{
+  const ap=read('views/admin/ap_voucher.ejs'),map=read('views/admin/map.ejs');
+  const menu=read('services/sidebarMenuService.js'),id=read('locales/id.json'),en=read('locales/en.json');
+  ok(menu.includes("labelDefault: 'Peta Voucher'")&&menu.includes("href: '/admin/ap-voucher'"),'menu Peta Voucher URL lama tetap');
+  ok(id.includes('"voucher_map": "Peta Voucher"')&&en.includes('"voucher_map": "Voucher Map"'),'locale Peta Voucher');
+  ok(ap.includes('<title>Peta Voucher')&&ap.includes('<span>Peta Voucher</span>'),'judul halaman Peta Voucher');
+  for(const [name,view,sel] of [['Voucher',ap,'#ap-map'],['PPPoE',map,'#map']]){
+    ok(view.includes(sel+'{height:calc(100dvh')&&view.includes('min-height:640px'),'peta desktop dominan '+name);
+    ok(/72dvh/.test(view)&&/min-height:480px/.test(view),'peta HP dominan '+name);
+    ok(view.includes('btn-edit-cable')&&view.includes('Mode Edit Kabel')&&view.includes('cableEditMode'),'tombol Mode Edit Kabel '+name);
+    ok(/weight:30,opacity:\.001/.test(view)&&view.includes('_isHit'),'area sentuh garis 30px '+name);
+    ok(view.includes('Edit Jalur Kabel')&&view.includes('data-bend-link')&&view.includes('data-reconnect-link')&&view.includes('Ganti Sambungan')&&view.includes('data-straight-link')&&view.includes('data-disconnect-link')&&view.includes('data-undo-link'),'popup Edit Jalur lengkap '+name);
+    ok(view.includes('bend-point')&&view.includes('iconSize:[40,40]'),'titik belok 40px bisa digeser '+name);
+    ok(view.includes('data-add-server')&&view.includes('Tambah Server/OLT'),'petunjuk Server/OLT belum titik '+name);
+    ok(view.includes('btn-toggle-map-list')&&view.includes('list-collapsed'),'daftar bisa dilipat '+name);
+  }
+  for(const [name,view] of [['Voucher',ap],['PPPoE',map]]){
+    ok(view.includes('mapping-checklist')&&view.includes('Progres mapping')&&view.includes('Dampak putus ODP')&&view.includes('Saran ODP Terdekat')&&view.includes('btn-quick-search')&&view.includes('btn-print-topology'),'checklist/dampak/saran/cari/cetak '+name);
+  }
+  ok(ap.includes('Rx lemah')&&ap.includes('ODP penuh'),'peringatan Rx/ODP penuh Voucher');
+  ok(ap.includes('data-mark-ap')&&ap.includes('Tandai AP'),'petunjuk AP belum ditandai tombol langsung');
 }
 
 console.log(`SEMUA LULUS: ${checks} pemeriksaan peta topologi`);

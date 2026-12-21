@@ -105,6 +105,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);heigh
 /* ── BUTTONS ── */
 .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all .2s;text-decoration:none;font-family:inherit}
 .btn:hover{opacity:.85;transform:translateY(-1px)}
+.btn:disabled,.btn[disabled]{opacity:.38!important;filter:grayscale(.55);cursor:not-allowed!important;transform:none!important;box-shadow:none!important}
+.btn:disabled:hover{opacity:.38!important;transform:none!important}
 .btn-p{background:var(--primary);color:#fff}
 .btn-s{background:var(--success);color:#fff}
 .btn-d{background:var(--danger);color:#fff}

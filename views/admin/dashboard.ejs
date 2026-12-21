@@ -43,8 +43,8 @@
     /* ── CHART WRAPPER ── */
     #donut-wrap{position:relative;width:160px;height:160px;margin:0 auto}
     .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-    .donut-num{font-size:28px;font-weight:700;line-height:1}
-    .donut-lbl{font-size:11px;color:var(--muted);margin-top:2px}
+    .donut-num{font-size:26px;font-weight:700;line-height:1;white-space:nowrap;max-width:112px}
+    .donut-lbl{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;max-width:116px;overflow:hidden;text-overflow:ellipsis}
   </style>
   <script src="/js/chart.umd.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>"></script>
 </head>
@@ -168,7 +168,7 @@
       <% if (!(typeof session !== 'undefined' && session && session.isCashier)) { %>
       <div class="card" style="margin-bottom:14px"><div class="card-hd">
         <h6><i class="bi bi-broadcast"></i> Kategori Jaringan</h6>
-        <a class="btn btn-g btn-sm" href="/admin/ap-voucher">Buka AP Voucher</a></div>
+        <a class="btn btn-g btn-sm" href="/admin/ap-voucher">Buka Peta Voucher</a></div>
         <div class="card-bd"><div class="stat-grid">
           <div class="sc p"><div class="sc-label">Pelanggan Tagihan</div><div class="sc-val" id="cat-billing">--</div><div class="sc-sub" id="cat-billing-sub">Memuat…</div></div>
           <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/ap-voucher'"><div class="sc-label">AP Voucher Online</div><div class="sc-val" id="cat-ap">--</div><div class="sc-sub" id="cat-ap-sub">Memuat…</div></div>
@@ -205,7 +205,7 @@
               <canvas id="donutChart"></canvas>
               <div class="donut-center">
                 <div class="donut-num" id="donut-pct">-</div>
-                <div class="donut-lbl"><%= t('admin.dashboard.online', 'Online') %></div>
+                <div class="donut-lbl" id="donut-lbl"><%= t('admin.dashboard.online', 'Online') %></div>
               </div>
             </div>
             <div style="width:100%;display:flex;flex-direction:column;gap:8px">
@@ -594,7 +594,11 @@ async function loadStats() {
     const total   = Number(d.total) || 0;
     const online  = Number(d.online) || 0;
     const offline = Number(d.offline) || 0;
-    const pct     = total > 0 ? Math.round(online / total * 100) : 0;
+    const pctRaw  = total > 0 ? online / total * 100 : 0;
+    // 226/227 = 99,6%, bukan 100%. Satu desimal kecuali tepat 0/100.
+    const pct     = (pctRaw === 0 || pctRaw === 100)
+      ? String(pctRaw)
+      : (Math.round(pctRaw * 10) / 10).toString().replace('.', ',');
 
     document.getElementById('stat-total').textContent   = total;
     document.getElementById('stat-online').textContent  = online;
@@ -605,6 +609,8 @@ async function loadStats() {
     document.getElementById('m-offline').textContent= offline;
     document.getElementById('m-pct').textContent    = pct + '%';
     document.getElementById('donut-pct').textContent  = pct + '%';
+    const donutLbl = document.getElementById('donut-lbl');
+    if (donutLbl) donutLbl.textContent = 'Online ' + online + '/' + total;
     document.getElementById('leg-online').textContent  = online;
     document.getElementById('leg-offline').textContent = offline;
     const _totalSub = document.getElementById('onu-total-sub');
