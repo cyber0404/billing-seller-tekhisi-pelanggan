@@ -1620,13 +1620,13 @@
     .speedometer svg { width: min(240px, 100%); height: auto; display: block; margin: 0 auto; }
     .speedo-arc {
       filter: drop-shadow(0 0 6px rgba(0,229,255,0.85)) drop-shadow(0 0 14px rgba(255,214,0,0.35));
-      transition: stroke-dashoffset 0.7s cubic-bezier(0.22,1,0.36,1);
+      transition: stroke-dashoffset 0.35s linear;
     }
     .speedo-needle-line { filter: drop-shadow(0 0 5px rgba(255,255,255,0.9)); }
     .speedo-tick { fill: #cbd5e1; font-size: 9px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
     .speedo-needle {
       transform-origin: 100px 100px;
-      transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.35s linear;
     }
     /* Angka digital kalkulator menyala: font mono digital + glow,
        kontras tetap tinggi agar terbaca dari jauh/TV. */
@@ -1639,10 +1639,16 @@
       text-shadow: 0 0 6px rgba(16,185,129,0.8), 0 0 16px rgba(16,185,129,0.4);
     }
     .speedo-value {
-      font-family: 'JetBrains Mono', monospace; font-size: 34px;
+      font-size: 34px;
       font-weight: 900; line-height: 1.05; color: var(--text-light);
     }
     .speedo-unit { font-size: 11px; font-weight: 800; color: var(--text-dim); }
+    .speedo-upload {
+      display: block; margin-top: 2px; color: var(--emerald);
+      font-family: 'Share Tech Mono', 'JetBrains Mono', monospace;
+      font-size: 19px; font-weight: 900; letter-spacing: 1px;
+      text-shadow: 0 0 6px rgba(16,185,129,0.85), 0 0 16px rgba(16,185,129,0.4);
+    }
     @media (prefers-reduced-motion: reduce) {
       .speedo-needle, .speedo-arc { transition: none; }
     }
@@ -1889,6 +1895,13 @@
     @media (max-height: 700px) and (min-width: 981px) {
       .noc-container { padding-bottom: 54px; }
       .noc-main > .col-card:last-child { padding-bottom: 12px; }
+      .center-section { overflow-y: auto; overflow-x: hidden; min-height: 0; }
+      .speedometer svg { width: min(185px, 100%); }
+      .speedo-value { font-size: 27px; }
+      .speedo-upload { font-size: 16px; }
+      .combined-traffic-box { padding: 6px 8px; }
+      .chart-box { min-height: 205px; }
+      .interfaces-box { min-height: 195px; }
     }
     /* Layar lebar tapi pendek: beri ruang vertikal, jangan potong kartu */
     @media (max-height: 560px) and (min-width: 981px) {
@@ -2036,7 +2049,7 @@
         </div>
         <div class="kpi-sub">
           <span id="kpi-rx-interface"><i class="bi bi-hdd-network"></i> WAN: memuat…</span>
-          <span class="badge-pill" id="kpi-rx-peak">Puncak gabungan: --</span>
+          <span class="badge-pill" id="kpi-rx-peak">Puncak gabungan sesi: --</span>
         </div>
       </div>
 
@@ -2055,7 +2068,7 @@
         </div>
         <div class="kpi-sub">
           <span id="kpi-total-bandwidth"><i class="bi bi-activity"></i> Total: --</span>
-          <span class="badge-pill" id="kpi-tx-peak">Puncak gabungan: --</span>
+          <span class="badge-pill" id="kpi-tx-peak">Puncak gabungan sesi: --</span>
         </div>
       </div>
 
@@ -2256,65 +2269,67 @@
         </div>
 
         <!-- RX/TX gabungan + puncak + total bulan + kapasitas -->
-        <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Traffic gabungan dua MikroTik">
+        <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Speedometer PPPoE kiri Voucher kanan dan total gabungan dua MikroTik">
           <div class="card-title-bar" style="padding-bottom:0;border-bottom:0">
-            <div><i class="bi bi-speedometer2"></i> Traffic Gabungan 2 MikroTik</div>
+            <div><i class="bi bi-speedometer2"></i> Speedometer MikroTik — PPPoE Kiri • Voucher Kanan</div>
             <span class="badge-pill" id="live-speed-age">Live: memuat…</span>
             <span class="badge-pill" id="combined-source-badge">Memuat status gabungan…</span>
           </div>
           <div class="combined-grid">
             <div class="combined-stat speedometer">
-              <span class="combined-label"><i class="bi bi-download"></i> Download Gabungan 2 MikroTik</span>
-              <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Download gabungan Mbps">
+              <span class="combined-label"><i class="bi bi-router"></i> PPPoE (Kiri) — Download</span>
+              <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Download PPPoE Mbps">
                 <defs>
-                  <linearGradient id="speedo-grad-rx" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <linearGradient id="speedo-grad-pppoe" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stop-color="#00e5ff"></stop>
                     <stop offset="55%" stop-color="#ffffff"></stop>
                     <stop offset="100%" stop-color="#ffd600"></stop>
                   </linearGradient>
                 </defs>
                 <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
-                <path id="speedo-rx-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-rx)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
-                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
-                <g id="speedo-rx-needle" class="speedo-needle" style="transform: rotate(-90deg)">
+                <path id="speedo-pppoe-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-pppoe)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
+                <g id="speedo-pppoe-needle" class="speedo-needle" style="transform: rotate(-90deg)">
                   <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
                   <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
                 <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
                 <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
-                <text id="speedo-rx-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
+                <text id="speedo-pppoe-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
-              <div><span class="speedo-value" id="combined-rx">--</span></div>
-              <span class="combined-sub" id="speedo-rx-peak">Puncak sesi: --</span>
-              <span class="combined-sub" id="combined-rx-detail">Memuat PPPoE + Voucher…</span>
+              <div><span class="speedo-value" id="pppoe-download">--</span></div>
+              <span class="speedo-upload" id="pppoe-upload">Upload --</span>
+              <span class="combined-sub" id="speedo-pppoe-peak">Puncak sesi: --</span>
+              <span class="combined-sub" id="pppoe-detail">Memuat MikroTik PPPoE…</span>
             </div>
             <div class="combined-stat speedometer">
-              <span class="combined-label"><i class="bi bi-upload"></i> Upload Gabungan 2 MikroTik</span>
-              <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Upload gabungan Mbps">
+              <span class="combined-label"><i class="bi bi-ticket-perforated"></i> Voucher (Kanan) — Download</span>
+              <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Download Voucher Mbps">
                 <defs>
-                  <linearGradient id="speedo-grad-tx" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <linearGradient id="speedo-grad-voucher" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stop-color="#00e5ff"></stop>
                     <stop offset="55%" stop-color="#ffffff"></stop>
                     <stop offset="100%" stop-color="#ffd600"></stop>
                   </linearGradient>
                 </defs>
                 <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
-                <path id="speedo-tx-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-tx)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
-                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
-                <g id="speedo-tx-needle" class="speedo-needle" style="transform: rotate(-90deg)">
+                <path id="speedo-voucher-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-voucher)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
+                <g id="speedo-voucher-needle" class="speedo-needle" style="transform: rotate(-90deg)">
                   <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
                   <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
                 <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
                 <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
-                <text id="speedo-tx-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
+                <text id="speedo-voucher-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
-              <div><span class="speedo-value" id="combined-tx">--</span></div>
-              <span class="combined-sub" id="speedo-tx-peak">Puncak sesi: --</span>
-              <span class="combined-sub" id="combined-tx-detail">Memuat PPPoE + Voucher…</span>
+              <div><span class="speedo-value" id="voucher-download">--</span></div>
+              <span class="speedo-upload" id="voucher-upload">Upload --</span>
+              <span class="combined-sub" id="speedo-voucher-peak">Puncak sesi: --</span>
+              <span class="combined-sub" id="voucher-detail">Memuat MikroTik Voucher…</span>
             </div>
             <div class="combined-stat">
-              <span class="combined-label"><i class="bi bi-clock-history"></i> Puncak Hari Ini</span>
+              <span class="combined-label"><i class="bi bi-clock-history"></i> Puncak Hari Ini (Gabungan)</span>
               <strong class="combined-value" id="combined-peak">--</strong>
               <span class="combined-sub" id="combined-peak-detail">Jam puncak belum tercatat</span>
             </div>
@@ -2570,8 +2585,11 @@
     let cycleTimer = null;
     let isAudioAlertEnabled = false;
     let peakRxRate = null;
-    let speedoPeakRxMbps = 0;
-    let speedoPeakTxMbps = 0;
+    const speedoPeakMbps = {
+      pppoe: { download: 0, upload: 0 },
+      voucher: { download: 0, upload: 0 },
+      combined: { download: 0, upload: 0 }
+    };
     let peakTxRate = null;
     let latestInterfacesData = [];
     let latestTopPanels = null;
@@ -3781,12 +3799,17 @@
       return { val: Math.round(bps).toString(), unit: 'bps' };
     }
 
-    // Total speed KPI + speedometer: SATU sumber gabungan 2 MikroTik,
-    // diperbarui SSE 1 detik (poll penuh hanya cadangan). Jarum,
-    // angka, dan total selalu sinkron; umur data tampil jujur.
+    // KPI atas = total gabungan 2 MikroTik. Speedometer bawah:
+    // KIRI PPPoE saja, KANAN Voucher saja (koreksi Imam); jarum dan
+    // angka besar = Download router itu, Upload tampil digital di
+    // bawahnya. Semua diperbarui SSE 1 detik dari sampel yang sama.
     let lastLiveSpeedAt = 0;
     let lastGoodSpeed = null;
-    function renderLiveSpeed(combined, timestamp) {
+    let lastGoodRouterSpeed = { pppoe: null, voucher: null };
+    function renderLiveSpeed(combined, timestamp, wanPppoe, wanVoucher) {
+      // Poll penuh 2,5 detik tidak boleh menimpa sampel SSE 1 detik
+      // yang lebih baru (penyebab angka terasa mundur/tidak real-time).
+      if (timestamp && lastLiveSpeedAt && Number(timestamp) < lastLiveSpeedAt - 250) return;
       const usable = combined && (combined.rateKnown ||
         Number(combined.knownSourceCount || 0) > 0);
       if (!usable && lastGoodSpeed && Date.now() - lastGoodSpeed.at < 10000) {
@@ -3805,6 +3828,11 @@
         const el = document.getElementById(id);
         if (el) el.textContent = text;
       };
+      const speedText = (bps) => {
+        if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '--';
+        const f = formatSpeed(Number(bps));
+        return `${f.val}${f.unit ? ` ${f.unit}` : ''}`;
+      };
       setText('kpi-rx-val', rxF.val); setText('kpi-rx-unit', rxF.unit);
       setText('kpi-tx-val', txF.val); setText('kpi-tx-unit', txF.unit);
       const totalEl = document.getElementById('kpi-total-bandwidth');
@@ -3813,42 +3841,77 @@
           ? { val: '--', unit: '' } : formatSpeed(Number(rxBps) + Number(txBps));
         totalEl.innerHTML = `<i class="bi bi-activity"></i> Total gabungan: ${totalF.val} ${totalF.unit}${partial ? ' (sebagian)' : ''}`;
       }
-      setText('combined-rx', `${rxF.val}${rxF.unit ? ` ${rxF.unit}` : ''}`);
-      setText('combined-tx', `${txF.val}${txF.unit ? ` ${txF.unit}` : ''}`);
       const speedoScale = (mbps, peak) => {
         const need = Math.max(10, mbps * 1.25, peak * 1.1);
         const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000];
         return steps.find(x => x >= need) || Math.ceil(need / 1000) * 1000;
       };
-      const renderSpeedo = (id, bps, isRx) => {
+      // Puncak KPI tetap puncak GABUNGAN (kartu total), terpisah dari
+      // puncak tiap speedometer router.
+      const renderCombinedPeak = (bps, direction) => {
         const mbps = bps === null || bps === undefined ? null : Number(bps) / 1e6;
-        if (mbps !== null) {
-          if (isRx && mbps > speedoPeakRxMbps) speedoPeakRxMbps = mbps;
-          if (!isRx && mbps > speedoPeakTxMbps) speedoPeakTxMbps = mbps;
+        if (mbps !== null && mbps > speedoPeakMbps.combined[direction]) {
+          speedoPeakMbps.combined[direction] = mbps;
         }
-        const peak = isRx ? speedoPeakRxMbps : speedoPeakTxMbps;
-        const scale = speedoScale(mbps || 0, peak);
-        const frac = mbps === null ? 0 : Math.min(1, mbps / scale);
-        const needle = document.getElementById(`speedo-${id}-needle`);
+        const peak = speedoPeakMbps.combined[direction];
+        setText(direction === 'download' ? 'kpi-rx-peak' : 'kpi-tx-peak', peak > 0
+          ? `Puncak gabungan sesi: ${peak.toFixed(1).replace('.', ',')} Mbps` : 'Puncak gabungan sesi: --');
+      };
+      renderCombinedPeak(rxBps, 'download');
+      renderCombinedPeak(txBps, 'upload');
+
+      const sourceFor = (role, wan) => {
+        if (wan && wan.rateKnown) {
+          return { rxBps: wan.rxBps, txBps: wan.txBps, interface: wan.interface || null,
+            routerName: wan.routerName || null, rateKnown: true };
+        }
+        const src = combined && Array.isArray(combined.sources)
+          ? combined.sources.find(x => x.role === role && x.rateKnown) : null;
+        return src ? { rxBps: src.rxBps, txBps: src.txBps,
+          interface: src.interface || null, routerName: src.routerName || null,
+          rateKnown: true } : null;
+      };
+      const renderRouterSpeedo = (role, wan, label) => {
+        let source = sourceFor(role, wan);
+        if (source) {
+          lastGoodRouterSpeed[role] = { source, at: Date.now() };
+        } else if (lastGoodRouterSpeed[role] &&
+            Date.now() - lastGoodRouterSpeed[role].at < 10000) {
+          source = lastGoodRouterSpeed[role].source;
+        }
+        const downloadBps = source ? source.rxBps : null;
+        const uploadBps = source ? source.txBps : null;
+        const downloadMbps = downloadBps === null ? null : Number(downloadBps) / 1e6;
+        const uploadMbps = uploadBps === null ? null : Number(uploadBps) / 1e6;
+        if (downloadMbps !== null && downloadMbps > speedoPeakMbps[role].download) {
+          speedoPeakMbps[role].download = downloadMbps;
+        }
+        if (uploadMbps !== null && uploadMbps > speedoPeakMbps[role].upload) {
+          speedoPeakMbps[role].upload = uploadMbps;
+        }
+        const peak = speedoPeakMbps[role];
+        const scale = speedoScale(downloadMbps || 0, peak.download);
+        const frac = downloadMbps === null ? 0 : Math.min(1, downloadMbps / scale);
+        const needle = document.getElementById(`speedo-${role}-needle`);
         if (needle) needle.style.transform = `rotate(${-90 + frac * 180}deg)`;
-        const arc = document.getElementById(`speedo-${id}-arc`);
+        const arc = document.getElementById(`speedo-${role}-arc`);
         if (arc) arc.style.strokeDashoffset = String(251.3 * (1 - frac));
-        setText(`speedo-${id}-scale`, `${scale.toLocaleString('id-ID')} Mbps`);
+        setText(`speedo-${role}-scale`, `${scale.toLocaleString('id-ID')} Mbps`);
         for (let i = 0; i < 5; i++) {
-          setText(`speedo-${id}-tick-${i}`,
+          setText(`speedo-${role}-tick-${i}`,
             Math.round(scale * i / 4).toLocaleString('id-ID'));
         }
-        setText(`speedo-${id}-peak`, peak > 0
-          ? `Puncak gabungan sesi: ${peak.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
-          : 'Puncak gabungan sesi: -- • skala dinamis');
-        // Kartu KPI atas menampilkan speed GABUNGAN 2 MikroTik, jadi
-        // Peak-nya wajib puncak gabungan yang sama, bukan Peak WAN
-        // PPPoE/interface terpilih grafik.
-        setText(isRx ? 'kpi-rx-peak' : 'kpi-tx-peak', peak > 0
-          ? `Puncak gabungan: ${peak.toFixed(1).replace('.', ',')} Mbps` : 'Puncak gabungan: --');
+        setText(`${role}-download`, speedText(downloadBps));
+        setText(`${role}-upload`, `Upload ${speedText(uploadBps)}`);
+        setText(`speedo-${role}-peak`, peak.download > 0 || peak.upload > 0
+          ? `Puncak sesi Download ${peak.download.toFixed(1).replace('.', ',')} • Upload ${peak.upload.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
+          : 'Puncak sesi: -- • skala dinamis');
+        setText(`${role}-detail`, source
+          ? `${label} saja${source.interface ? ` • ${source.interface}` : ''} • jarum = Download`
+          : `${label} belum terbaca`);
       };
-      renderSpeedo('rx', rxBps, true);
-      renderSpeedo('tx', txBps, false);
+      renderRouterSpeedo('pppoe', wanPppoe, 'PPPoE');
+      renderRouterSpeedo('voucher', wanVoucher, 'Voucher');
       if (timestamp) lastLiveSpeedAt = Number(timestamp) || Date.now();
       const ageEl = document.getElementById('live-speed-age');
       if (ageEl && lastLiveSpeedAt) {
@@ -3858,6 +3921,13 @@
       }
     }
     let liveSpeedSource = null;
+    setInterval(() => {
+      const ageEl = document.getElementById('live-speed-age');
+      if (!ageEl || !lastLiveSpeedAt) return;
+      const ageSec = Math.max(0, Math.round((Date.now() - lastLiveSpeedAt) / 1000));
+      ageEl.textContent = `Live ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
+      ageEl.style.color = ageSec <= 3 ? 'var(--emerald)' : 'var(--amber)';
+    }, 250);
     function startLiveSpeedStream() {
       if (typeof EventSource === 'undefined' || liveSpeedSource) return;
       const url = NOC_API_URL.includes('monitoring-display-data')
@@ -3867,7 +3937,7 @@
         liveSpeedSource.onmessage = (ev) => {
           try {
             const sample = JSON.parse(ev.data);
-            renderLiveSpeed(sample.combined || null, sample.timestamp);
+            renderLiveSpeed(sample.combined || null, sample.timestamp, sample.wanPppoe || null, sample.wanVoucher || null);
           } catch (_) {}
         };
         liveSpeedSource.onerror = () => {
@@ -4292,49 +4362,10 @@
         const combinedBox = document.getElementById('combined-traffic-box');
         combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
         combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
-        renderLiveSpeed(combined, data.timestamp);
+        renderLiveSpeed(combined, data.timestamp, tr.wanPppoe || tr.wan || null, tr.wanVoucher || null);
         const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
           (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
-        const combinedRx = combinedKnown ? formatSpeed(combined.rxBps)
-          : combinedPartial ? formatSpeed(combined.partialRxBps || 0) : { val: '--', unit: '' };
-        const combinedTx = combinedKnown ? formatSpeed(combined.txBps)
-          : combinedPartial ? formatSpeed(combined.partialTxBps || 0) : { val: '--', unit: '' };
-        document.getElementById('combined-rx').textContent =
-          `${combinedRx.val}${combinedRx.unit ? ` ${combinedRx.unit}` : ''}`;
-        document.getElementById('combined-tx').textContent =
-          `${combinedTx.val}${combinedTx.unit ? ` ${combinedTx.unit}` : ''}`;
-        // Speedometer Download (kiri) / Upload (kanan) gabungan.
-        // Skala dinamis jujur: kelipatan rapi di atas nilai/puncak
-        // teramati, BUKAN kapasitas karangan. Kapasitas asli hanya
-        // dari isian Imam di bar kapasitas bawah.
-        const speedoScale = (mbps, peak) => {
-          const need = Math.max(10, mbps * 1.25, peak * 1.1);
-          const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000];
-          return steps.find(s => s >= need) || Math.ceil(need / 1000) * 1000;
-        };
-        const renderSpeedo = (id, bps, known, peakRef) => {
-          const mbps = known && Number.isFinite(Number(bps)) ? Number(bps) / 1e6 : null;
-          if (mbps !== null && mbps > peakRef.value) peakRef.value = mbps;
-          const scale = speedoScale(mbps || 0, peakRef.value);
-          const frac = mbps === null ? 0 : Math.min(1, mbps / scale);
-          const needle = document.getElementById(`speedo-${id}-needle`);
-          if (needle) needle.style.transform = `rotate(${-90 + frac * 180}deg)`;
-          const arc = document.getElementById(`speedo-${id}-arc`);
-          if (arc) arc.style.strokeDashoffset = String(251.3 * (1 - frac));
-          const scaleEl = document.getElementById(`speedo-${id}-scale`);
-          if (scaleEl) scaleEl.textContent = `${scale.toLocaleString('id-ID')} Mbps`;
-          const peakEl = document.getElementById(`speedo-${id}-peak`);
-          if (peakEl) peakEl.textContent = peakRef.value > 0
-            ? `Puncak sesi: ${peakRef.value.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
-            : 'Puncak sesi: -- • skala dinamis';
-        };
-        const rxPeakRef = { get value() { return speedoPeakRxMbps; }, set value(v) { speedoPeakRxMbps = v; } };
-        const txPeakRef = { get value() { return speedoPeakTxMbps; }, set value(v) { speedoPeakTxMbps = v; } };
-        renderSpeedo('rx', combinedKnown ? combined.rxBps : combinedPartial ? combined.partialRxBps : null,
-          combinedKnown || combinedPartial, rxPeakRef);
-        renderSpeedo('tx', combinedKnown ? combined.txBps : combinedPartial ? combined.partialTxBps : null,
-          combinedKnown || combinedPartial, txPeakRef);
         // Alasan satu sumber belum masuk gabungan, dari data staf bila
         // tersedia (interfaceSetup tidak dikirim ke tampilan publik).
         const setupFor = (role) => (data.interfaceSetup && data.interfaceSetup[role]) || null;
@@ -4360,10 +4391,14 @@
           const rate = formatSpeed(direction === 'rx' ? source.rxBps : source.txBps);
           return `${source.routerName || routerLabel}: ${rate.val}${rate.unit ? ` ${rate.unit}` : ''}`;
         };
-        document.getElementById('combined-rx-detail').textContent =
-          `${combinedPartial ? 'Angka di atas baru sebagian. ' : ''}${sourceDetail('pppoe', 'rx')} • ${sourceDetail('voucher', 'rx')}`;
-        document.getElementById('combined-tx-detail').textContent =
-          `${combinedPartial ? 'Angka di atas baru sebagian. ' : ''}${sourceDetail('pppoe', 'tx')} • ${sourceDetail('voucher', 'tx')}`;
+        // Detail tiap speedometer hanya routernya sendiri; alasan
+        // belum terbaca disimpan sebagai title agar tidak menimpa
+        // angka Download/Upload live dari SSE.
+        for (const role of ['pppoe', 'voucher']) {
+          const detailEl = document.getElementById(`${role}-detail`);
+          if (detailEl) detailEl.title =
+            `${sourceDetail(role, 'rx')} • Upload: ${sourceDetail(role, 'tx')}`;
+        }
         const missingRoles = ['pppoe', 'voucher'].filter(role =>
           !(combined && Array.isArray(combined.sources) &&
             combined.sources.some(x => x.role === role && x.rateKnown)));
@@ -4372,7 +4407,7 @@
         document.getElementById('combined-source-badge').textContent = combinedKnown
           ? `Lengkap: ${pppoeRouterName} + ${voucherRouterName}`
           : combinedPartial
-            ? `Baru sebagian — ${missingLabel} belum terhitung`
+            ? `Baru sebagian — Angka di atas baru sebagian, ${missingLabel} belum terhitung`
             : `Belum terbaca — ${missingLabel || 'dua MikroTik'} belum terhitung`;
         document.getElementById('combined-source-badge').style.color =
           combinedKnown ? 'var(--cyan)' : 'var(--amber)';
@@ -4565,9 +4600,9 @@
           `<i class="bi bi-activity"></i> Total: ${totalFormatted.val} ${totalFormatted.unit}`;
         document.getElementById('kpi-rx-interface').innerHTML =
           `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
-        // KPI total speed wajib sinkron speedometer: sumber gabungan
-        // 2 MikroTik yang sama, bukan interface terpilih grafik.
-        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp);
+        // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher
+        // kanan dari sampel yang sama, bukan interface terpilih grafik.
+        if (tr.combined) renderLiveSpeed(tr.combined, data.timestamp, tr.wanPppoe || tr.wan || null, tr.wanVoucher || null);
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
@@ -4677,6 +4712,7 @@
         const hotspot = cl.hotspot || {};
         const acs = data.acs || {};
         const billing = cl.billing || {};
+        const acsPending = Boolean(acs.pending) && !(Number(acs.total) > 0);
         const fmtNum = (v) => (v === null || v === undefined ? '--' : v);
         const fmtPct = (v) => (v === null || v === undefined ? '--%' : `${v}%`);
 
@@ -4717,7 +4753,7 @@
         // belum terbaca TIDAK ditampilkan sebagai "Fiber OK".
         const ontSummary = document.getElementById('kpi-ont-summary');
         const opticalAlert = document.getElementById('kpi-optical-alert');
-        if (acs.pending) {
+        if (acsPending) {
           ontSummary.innerHTML = '<i class="bi bi-modem"></i> ONT TR-069: memuat…';
           opticalAlert.textContent = 'Redaman: --';
           opticalAlert.style.color = 'var(--text-dim)';
@@ -4764,7 +4800,7 @@
             ? `${acs.onlinePercent}%` : '--%';
         document.getElementById('ont-bar-fill').style.width =
           `${acs.available ? (acs.onlinePercent || 0) : 0}%`;
-        document.getElementById('ont-bar-online').textContent = acs.pending
+        document.getElementById('ont-bar-online').textContent = acsPending
           ? 'Online: memuat…'
           : acs.configured === false ? 'ACS belum dikonfigurasi'
           : acs.available === false ? `ACS belum terhubung${acs.total ? ` • data terakhir ${acs.online || 0}/${acs.total}` : ''}`
@@ -4792,7 +4828,7 @@
         const alertCount = document.getElementById('ont-alert-count');
         const hasOntAlert = worstRx.length > 0 || longestOffline.length > 0;
         alertBox.classList.toggle('is-clear', acs.available && !hasOntAlert);
-        alertCount.textContent = acs.pending ? 'Memuat'
+        alertCount.textContent = acsPending ? 'Memuat'
           : acs.configured === false ? 'ACS belum diatur'
           : acs.available === false ? 'ACS offline'
           : hasOntAlert ? `${acs.worstRxTotal ?? worstRx.length} RX • ${acs.longestOfflineTotal ?? longestOffline.length} offline` : 'Aman';
@@ -4872,7 +4908,7 @@
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
           categories.pppoeSecrets.enabled !== undefined
             ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline • ${categories.pppoeSecrets.disabled} nonaktif (total ${categories.pppoeSecrets.total})` : '--';
-        document.getElementById('right-ont-badge').textContent = acs.pending
+        document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'
           : acs.available === false
             ? 'ACS offline'
@@ -4942,7 +4978,9 @@
           }
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'ONLINE' : 'OFFLINE'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'ONLINE' : 'OFFLINE'}</span>`);
           if (combinedKnown) {
-            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓${combinedRx.val} ${combinedRx.unit} / ↑${combinedTx.val} ${combinedTx.unit}</span>`);
+            const tickRx = formatSpeed(combined.rxBps);
+            const tickTx = formatSpeed(combined.txBps);
+            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓${tickRx.val} ${tickRx.unit} / ↑${tickTx.val} ${tickTx.unit}</span>`);
           }
           if (peakToday) {
             tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(peakToday.totalMbps)} Mbps</span>`);
@@ -5037,6 +5075,26 @@
       } catch (err) {
         if (seq !== loadSeq) return;
         console.error('NOC Load Error:', err);
+        // Panel kanan tidak boleh stuck MEMUAT/-- karena satu render
+        // gagal: placeholder diganti status jujur, poll berikut mengisi.
+        const setIfPlaceholder = (id, text) => {
+          const el = document.getElementById(id);
+          if (el && /^(--|Memuat|MEMUAT)/.test(el.textContent.trim())) el.textContent = text;
+        };
+        setIfPlaceholder('right-ont-badge', 'Belum terbaca');
+        setIfPlaceholder('ont-alert-count', 'Belum terbaca');
+        for (const id of ['cust-active-val','cust-suspended-val','ap-voucher-val',
+          'voucher-users-val','voucher-stock-val','rx-weakest-val',
+          'ont-offline-longest-val','open-tickets-val','last-backup-val',
+          'pppoe-secret-val','sec-blocked-val']) {
+          setIfPlaceholder(id, 'Belum terbaca');
+        }
+        for (const id of ['ont-worst-rx-list','ont-longest-offline-list']) {
+          const el = document.getElementById(id);
+          if (el && /Memuat data/.test(el.textContent)) {
+            el.innerHTML = '<div class="ont-alert-empty">Data belum terbaca, mencoba lagi…</div>';
+          }
+        }
         // Data yang sudah tampil tidak dinyatakan DISCONNECTED hanya
         // karena satu poll gagal/render tersendat: tandai basi jujur,
         // poll berikut mengisi lagi. DISCONNECTED hanya bila belum

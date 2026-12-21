@@ -1146,7 +1146,12 @@ async function getAggregatedAcsStats() {
   const now = Date.now();
   if (now - lastAcsFetchTime > ACS_CACHE_TTL_MS && !isAcsFetching) {
     isAcsFetching = true;
-    fetchMultiServerAcsStats().catch(() => {}).finally(() => { isAcsFetching = false; });
+    fetchMultiServerAcsStats().catch(() => {
+      // Fetch melempar di luar kandidat: pending tidak boleh selamanya
+      // (panel kanan stuck MEMUAT). Tandai selesai + jadwal coba lagi.
+      cachedAcsStats = { ...cachedAcsStats, pending: false };
+      lastAcsFetchTime = Date.now();
+    }).finally(() => { isAcsFetching = false; });
   }
   if (lastAcsFetchTime === 0) {
     // Tunggu sebentar saja: ACS lambat tidak boleh menahan grafik traffic.
@@ -1162,6 +1167,12 @@ async function getAggregatedAcsStats() {
 // In-memory traffic rate tracking per router and interface
 // previousTrafficSamples: routerId -> Map(ifaceName -> { bytesIn, bytesOut, running, time })
 const previousTrafficSamples = new Map();
+// Identitas WAN hasil bukti rute/pengaturan, diisi bundleInterfaces.
+// Sampler live 1 detik cukup membaca counter interface ini saja
+// (satu baris), tidak membaca 246 interface + routes tiap detik.
+const liveWanIdentity = new Map(); // routerId -> { name, at }
+const liveWanPrevCounter = new Map(); // routerId|iface -> {rxBytes,txBytes,at,rxBps,txBps}
+const liveWanConnections = new Map(); // routerId -> { conn, lastUsedAt }
 
 // In-memory rolling history of REAL WAN samples only (no dummy/random points)
 // trafficWaveHistory: routerId -> Array of { time, label, rxMbps, txMbps }
@@ -1744,6 +1755,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
       vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
   const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
   const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
+  if (wanName) liveWanIdentity.set(String(bundle.routerId), { name: wanName, at: Date.now() });
   for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
   formatted.sort((a, b) => {
     if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
@@ -2478,8 +2490,78 @@ async function fetchNocData(effectiveRouterId) {
 
 // Background sampler so traffic history is always warm and accurate while NOC is active
 let backgroundSamplerStarted = false;
+async function liveWanConnection(routerId) {
+  const key = String(routerId);
+  const hit = liveWanConnections.get(key);
+  if (hit && hit.conn && hit.conn.api) {
+    hit.lastUsedAt = Date.now();
+    return hit.conn;
+  }
+  const conn = await mikrotikService.getConnection(routerId);
+  liveWanConnections.set(key, { conn, lastUsedAt: Date.now() });
+  return conn;
+}
+function dropLiveWanConnection(routerId) {
+  const key = String(routerId);
+  const hit = liveWanConnections.get(key);
+  liveWanConnections.delete(key);
+  if (hit && hit.conn && hit.conn.api) {
+    try { hit.conn.api.close(); } catch (_) {}
+  }
+}
+// Counter WAN satu baris via IP lokal MikroTik, delta byte persis
+// seperti WinBox/Mikhmon: rate = delta byte x 8 / jeda detik nyata.
+async function sampleLiveWanCounter(role, entry, dualRole) {
+  const identity = liveWanIdentity.get(String(entry.id));
+  if (!identity || Date.now() - identity.at > 120000) return null;
+  let conn;
+  try {
+    conn = await liveWanConnection(entry.id);
+    const rows = await Promise.race([
+      conn.api.send(['/interface/print',
+        '=.proplist=name,rx-byte,tx-byte,running,disabled',
+        `?name=${identity.name}`]),
+      new Promise((_, reject) => {
+        const t = setTimeout(() => reject(new Error('Timeout counter WAN')), 3000);
+        if (t.unref) t.unref();
+      })
+    ]);
+    const row = (Array.isArray(rows) ? rows : [])
+      .find(r => String(r.name || '') === identity.name);
+    if (!row) { liveWanIdentity.delete(String(entry.id)); return null; }
+    const at = Date.now();
+    const rxBytes = toCount(firstDefined(row, ['rx-byte', 'rxByte']));
+    const txBytes = toCount(firstDefined(row, ['tx-byte', 'txByte']));
+    const key = `${entry.id}|${identity.name}`;
+    const prev = liveWanPrevCounter.get(key);
+    let rxBps = 0, txBps = 0, rateKnown = false, intervalMs = null;
+    if (prev && at > prev.at && rxBytes >= prev.rxBytes && txBytes >= prev.txBytes) {
+      intervalMs = at - prev.at;
+      if (intervalMs >= 400 && intervalMs <= 20000) {
+        rxBps = Math.round(((rxBytes - prev.rxBytes) * 8 * 1000) / intervalMs);
+        txBps = Math.round(((txBytes - prev.txBytes) * 8 * 1000) / intervalMs);
+        rateKnown = true;
+      } else if (intervalMs < 400 && prev.rateKnown) {
+        rxBps = prev.rxBps; txBps = prev.txBps; rateKnown = true;
+      }
+    }
+    if (!prev || at - prev.at >= 400 || rxBytes < prev.rxBytes || txBytes < prev.txBytes) {
+      liveWanPrevCounter.set(key, { rxBytes, txBytes, at, rxBps, txBps, rateKnown });
+    }
+    return {
+      role, routerId: entry.id, routerName: entry.name || null, dualRole,
+      sampledAt: at, intervalMs,
+      iface: {
+        name: identity.name, rxSpeedBps: rxBps, txSpeedBps: txBps,
+        rateKnown, bytesIn: rxBytes, bytesOut: txBytes
+      }
+    };
+  } catch (_) {
+    dropLiveWanConnection(entry.id);
+    return null;
+  }
+}
 async function sampleCombinedTrafficOnly() {
-  const now = Date.now();
   let settings = {};
   try { settings = getSettings() || {}; } catch (_) {}
   const roles = resolveRouterRoles(
@@ -2493,27 +2575,48 @@ async function sampleCombinedTrafficOnly() {
     if (seen.has(String(entry.id))) return false;
     seen.add(String(entry.id)); return true;
   });
-  // Dua MikroTik ditanya BERSAMAAN (dulu berurutan: sampel 1 detik
-  // selalu terlambat dan berebut koneksi dengan poll penuh).
-  const fetched = await Promise.all(unique.map(async ({ role, entry }) => {
-    const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
-    const ifaces = bundleInterfaces(bundle, Date.now(), settings);
-    const wan = ifaces.wanName
-      ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
-    return wan ? {
-      role, routerId: entry.id, routerName: entry.name || null, iface: wan,
-      dualRole: Boolean(roles.pppoe && roles.voucher &&
-        String(roles.pppoe.id) === String(roles.voucher.id))
-    } : null;
-  }));
+  const dualRole = Boolean(roles.pppoe && roles.voucher &&
+    String(roles.pppoe.id) === String(roles.voucher.id));
+  // Jalur cepat 1 detik: counter WAN saja, dua MikroTik bersamaan,
+  // koneksi API persisten per router (tanpa login ulang tiap detik).
+  let fetched = await Promise.all(unique.map(({ role, entry }) =>
+    sampleLiveWanCounter(role, entry, dualRole)));
+  // Identitas WAN belum ada/basi/gagal: identifikasi sekali lewat
+  // bundle interfaces+routes, lalu detik berikutnya jalur cepat lagi.
+  if (fetched.some(x => !x)) {
+    fetched = await Promise.all(unique.map(async ({ role, entry }, idx) => {
+      if (fetched[idx]) return fetched[idx];
+      const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
+      const ifaces = bundleInterfaces(bundle, Date.now(), settings);
+      const wan = ifaces.wanName
+        ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
+      if (!wan) return null;
+      // Seed counter jalur cepat agar sampel detik berikut langsung
+      // punya delta 1 detik yang jujur.
+      liveWanPrevCounter.set(`${entry.id}|${wan.name}`, {
+        rxBytes: wan.bytesIn, txBytes: wan.bytesOut, at: Date.now(),
+        rxBps: wan.rxSpeedBps, txBps: wan.txSpeedBps, rateKnown: wan.rateKnown
+      });
+      return {
+        role, routerId: entry.id, routerName: entry.name || null, dualRole,
+        sampledAt: Date.now(), intervalMs: null, iface: wan
+      };
+    }));
+  }
+  // Koneksi persisten yang tidak dipakai >30 detik ditutup.
+  for (const [key, hit] of liveWanConnections) {
+    if (Date.now() - hit.lastUsedAt > 30000) dropLiveWanConnection(key);
+  }
   const sources = fetched.filter(Boolean);
-  const sampledAt = Date.now();
+  const sampledAt = sources.length
+    ? Math.max(...sources.map(x => x.sampledAt || Date.now())) : Date.now();
   const combined = combinedTraffic(sources);
   if (combined) recordCombinedTraffic(combined, settings, sampledAt, true);
   const wanOf = (role) => {
     const src = sources.find(x => x.role === role);
     return src ? trafficShape(src.iface.name, src.iface.rxSpeedBps, src.iface.txSpeedBps, {
-      rateKnown: src.iface.rateKnown, routerId: src.routerId, routerName: src.routerName
+      rateKnown: src.iface.rateKnown, routerId: src.routerId, routerName: src.routerName,
+      sampledAt: src.sampledAt || sampledAt, intervalMs: src.intervalMs ?? null
     }) : null;
   };
   return {
@@ -2525,12 +2628,12 @@ async function sampleCombinedTrafficOnly() {
 }
 
 // Sampel traffic live bersama untuk SSE 1 detik: semua layar berbagi
-// satu bacaan MikroTik (dedupe 900ms), bukan tiap layar query sendiri.
+// satu bacaan MikroTik (dedupe 250ms), bukan tiap layar query sendiri.
 let liveTrafficCache = { at: 0, data: null };
 let liveTrafficPending = null;
 async function getLiveTrafficSample() {
   const now = Date.now();
-  if (liveTrafficCache.data && now - liveTrafficCache.at < 900) {
+  if (liveTrafficCache.data && now - liveTrafficCache.at < 250) {
     return liveTrafficCache.data;
   }
   if (liveTrafficPending) return liveTrafficPending;

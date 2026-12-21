@@ -94,7 +94,11 @@ async function getVoucherSourceSummary(opts = {}) {
   const entry = caches.get(lookupKey);
   if (!opts.force && entry) {
     const age = Date.now() - entry.ts;
-    if (age < FRESH_MS) return entry.data;
+    // Hasil belum terbaca tidak ditahan fresh semenit: coba lagi
+    // lebih cepat (stale-while-revalidate di bawah), angka bagus
+    // tetap fresh penuh agar MikroTik tidak ditanya terus-menerus.
+    const freshMs = isDegraded(entry.data, lookupKey === fullKey) ? 15000 : FRESH_MS;
+    if (age < freshMs) return entry.data;
     if (age < STALE_MS) {
       // Stale-while-revalidate: jawab seketika dengan bacaan terakhir
       // (NOC tidak menunggu MikroTik), refresh jalan di latar.

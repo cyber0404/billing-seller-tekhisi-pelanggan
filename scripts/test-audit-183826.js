@@ -2,8 +2,15 @@
 const ejs=fs.readFileSync('views/admin/mikrotik_display.ejs','utf8');
 ok(!ejs.includes('${longestOff ?'),'panel kanan tidak ReferenceError longestOff');
 ok(ejs.includes('longestOffOnt'),'ONT offline terlama render');
-ok(ejs.includes("setText(isRx ? 'kpi-rx-peak'"),'Peak KPI dari gabungan');
-ok(ejs.includes('Puncak gabungan:'),'label Peak gabungan jelas');
+ok(ejs.includes('renderCombinedPeak') && ejs.includes('speedoPeakMbps.combined'),'Peak KPI dari gabungan');
+ok(ejs.includes('Puncak gabungan sesi:'),'label Peak gabungan sesi jelas');
+ok(ejs.includes('Puncak Hari Ini (Gabungan)'),'Peak harian gabungan beda dari sesi');
+ok(ejs.includes('PPPoE (Kiri) — Download') && ejs.includes('Voucher (Kanan) — Download'),'speedometer PPPoE kiri Voucher kanan');
+ok(!ejs.includes('combinedRx.val'),'ticker tidak memakai variabel gabungan terhapus');
+ok(ejs.includes('acsPending') && ejs.includes('setIfPlaceholder'),'panel kanan tidak stuck MEMUAT');
+const mt2=fs.readFileSync('services/mikrotikService.js','utf8');
+ok(mt2.includes('mikhmonOwnerVariantMemory') && mt2.includes('45000'),'Mikhmon variant ingatan + timeout cukup');
+ok(fs.readFileSync('services/voucherOmzetService.js','utf8').includes('15000'),'omzet belum terbaca dicoba lagi cepat');
 ok(!ejs.includes("peakRxRate.toFixed(1)} Mbps`"),'Peak WAN tidak menimpa KPI gabungan');
 ok(ejs.includes('padding-bottom: 58px'),'chat tidak menimpa panel kanan');
 ok(ejs.includes('@media (max-height: 700px)'),'layout pendek ruang bawah');

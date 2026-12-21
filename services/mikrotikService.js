@@ -65,6 +65,7 @@ const hotspotSummaryCache = new Map();
 const hotspotSummaryPending = new Map();
 const mikhmonReportCache = new Map();
 const mikhmonReportPending = new Map();
+const mikhmonOwnerVariantMemory = new Map(); // routerId|owner -> varian kapital terbukti
 const HOTSPOT_USERS_CACHE_MS = 10000;
 function invalidateHotspotUsersCache(routerId) {
   hotspotUsersCache.delete(cacheKey(routerId, 'hotspotUsers'));
@@ -1398,8 +1399,11 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
       let lastQueryError = null;
       let anyQueryOk = false;
       for (const owner of targets) {
+        const rememberedVariant = owner
+          ? mikhmonOwnerVariantMemory.get(`${routerId}|${owner}`) : null;
         const variants = owner
-          ? [...new Set([owner, owner.charAt(0).toUpperCase() + owner.slice(1)])]
+          ? [...new Set([rememberedVariant, owner,
+              owner.charAt(0).toUpperCase() + owner.slice(1)].filter(Boolean))]
           : [null];
         for (const variant of variants) {
           // Varian pertama sudah memberi baris: jangan pindai ulang
@@ -1410,14 +1414,20 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
             '=.proplist=.id,name,owner,comment'];
           query.push(variant ? `?owner=${variant}` : '?comment=mikhmon');
           try {
-            const found = await withTimeout(conn.api.send(query), 20000,
+            const found = await withTimeout(conn.api.send(query), 45000,
               'getMikhmonReportScripts');
             anyQueryOk = true;
+            if (owner && variant) {
+              mikhmonOwnerVariantMemory.set(`${routerId}|${owner}`, variant);
+            }
             pushRows((Array.isArray(found) ? found : []).filter(row =>
               String(row.comment || '').trim().toLowerCase() === 'mikhmon'), owner);
           } catch (queryErr) {
             lastQueryError = queryErr;
             logger.warn(`[Mikhmon] Query owner ${variant || 'comment'} gagal (${queryErr.message}).`);
+            // Timeout = router sedang berat; mengulang varian kapital
+            // lain hanya menambah beban dan memperpanjang belum terbaca.
+            if (/timeout/i.test(queryErr.message || '')) break;
           }
         }
       }

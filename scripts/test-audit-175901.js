@@ -89,11 +89,21 @@ ok(noc.includes('@media (max-width: 900px)'), 'grafik responsif bertumpuk layar 
 ok(nocSvc.includes('wanVoucher') && nocSvc.includes('historyVoucher'),
   'payload WAN Voucher + history');
 
-// Speedometer Download kiri / Upload kanan gabungan.
-ok(noc.includes('speedo-rx-needle') && noc.includes('speedo-tx-needle'),
-  'jarum speedometer Download/Upload');
-ok(noc.includes('Download Gabungan 2 MikroTik') &&
-  noc.includes('Upload Gabungan 2 MikroTik'), 'label speedometer gabungan');
+// Speedometer koreksi Imam: PPPoE kiri saja, Voucher kanan saja;
+// tiap speedometer tampil Download (jarum/angka besar) + Upload.
+ok(noc.includes('speedo-pppoe-needle') && noc.includes('speedo-voucher-needle'),
+  'jarum speedometer PPPoE/Voucher');
+ok(noc.includes('PPPoE (Kiri) — Download') &&
+  noc.includes('Voucher (Kanan) — Download'), 'label speedometer per router');
+ok(noc.indexOf('PPPoE (Kiri)') < noc.indexOf('Voucher (Kanan)'),
+  'urutan speedometer PPPoE kiri Voucher kanan');
+ok(!noc.includes('Download Gabungan 2 MikroTik') &&
+  !noc.includes('Upload Gabungan 2 MikroTik'), 'speedometer bukan Download/Upload gabungan');
+ok(noc.includes('id="pppoe-upload"') && noc.includes('id="voucher-upload"') &&
+  noc.includes("renderRouterSpeedo('pppoe'") &&
+  noc.includes("renderRouterSpeedo('voucher'"), 'Download/Upload tiap router tampil');
+ok(noc.includes('Total gabungan:') && noc.includes('Puncak Hari Ini') &&
+  noc.includes('Total Bulan Ini'), 'kartu total gabungan tetap ada');
 ok(noc.includes('skala maks') && noc.includes('(dinamis)'),
   'skala dinamis jujur bukan kapasitas karangan');
 ok(noc.includes('Puncak sesi:'), 'puncak speedometer tampil');

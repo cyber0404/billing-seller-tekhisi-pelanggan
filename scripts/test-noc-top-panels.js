@@ -95,9 +95,15 @@ ok(read2('app-customer.js').includes('/api/noc/traffic-stream') &&
   'endpoint SSE publik + admin');
 ok(noc.includes('getLiveTrafficSample') && noc.includes("['interfaces', 'routes']"),
   'sampler live bersama ringan');
+ok(noc.includes('sampleLiveWanCounter') &&
+  noc.includes("=.proplist=name,rx-byte,tx-byte,running,disabled") &&
+  noc.includes('liveWanConnections') && noc.includes('intervalMs'),
+  'sampler 1 detik counter WAN satu baris delta byte persisten');
+ok(ejs.includes('lastLiveSpeedAt - 250'),
+  'poll lama tidak menimpa sampel SSE real-time');
 
-ok(ejs.includes('speedo-grad-rx') && ejs.includes('#00e5ff') &&
-  ejs.includes('#ffd600') && ejs.includes('speedo-tx-tick-4') &&
+ok(ejs.includes('speedo-grad-pppoe') && ejs.includes('#00e5ff') &&
+  ejs.includes('#ffd600') && ejs.includes('speedo-voucher-tick-4') &&
   !/alamy/i.test(ejs), 'speedometer SVG glow gradasi buatan sendiri tanpa watermark');
 
 ok(ejs.includes('Share Tech Mono') && ejs.includes('text-shadow: 0 0 6px'),
