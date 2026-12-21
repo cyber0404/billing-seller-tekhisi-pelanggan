@@ -1,0 +1,669 @@
+'use strict';
+/**
+ * GPS real-time teknisi + rute tugas terdekat.
+ *
+ * Privasi/keamanan:
+ * - Titik hanya diterima dari akun teknisi yang sudah absen masuk
+ *   (gerbang absensi di routes/customerAPI.js) dan hanya dibaca admin utama.
+ * - Kasir/pelanggan/teknisi lain tidak mendapat daftar lokasi teknisi.
+ * - Riwayat dipangkas 7 hari; titik lama (offline queue) tidak menimpa
+ *   titik yang lebih baru.
+ */
+let defaultDb = null;
+const techGeofence = require('./techGeofenceService');
+const techGpsIntegrity = require('./techGpsIntegrityService');
+
+const ONLINE_MS = 90 * 1000;
+const STALE_MS = 5 * 60 * 1000;
+const HISTORY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_FUTURE_MS = 5 * 60 * 1000;
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// ETA jujur tanpa API rute berbayar: jarak lurus GPS dikali faktor jalan
+// pedesaan, kecepatan asumsi motor wajar. Selalu diberi rentang + label
+// perkiraan, dan hanya dari GPS segar (<=5 menit) yang sedang tracking.
+const ETA_ROAD_FACTOR = 1.35;
+const ETA_DEFAULT_SPEED_KMH = 30;
+const ETA_MIN_SPEED_KMH = 20;
+const ETA_MAX_SPEED_KMH = 40;
+const ETA_FRESH_MS = STALE_MS;
+
+function fail(statusCode, message) {
+  const e = new Error(message);
+  e.statusCode = statusCode;
+  return e;
+}
+function num(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function clamp(v, min, max) {
+  return v === null ? null : Math.min(max, Math.max(min, v));
+}
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(a))));
+}
+function mapsUrl(lat, lng) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}&travelmode=driving`;
+}
+function tableExists(db, name) {
+  return Boolean(db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+  ).get(name));
+}
+function columns(db, table) {
+  if (!tableExists(db, table)) return new Set();
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(r => r.name));
+}
+
+function createService(db) {
+  function ensureSchema() {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tech_live_locations (
+        technician_id INTEGER PRIMARY KEY REFERENCES technicians(id) ON DELETE CASCADE,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        accuracy_m REAL,
+        speed_mps REAL,
+        heading_deg REAL,
+        provider TEXT DEFAULT '',
+        battery_percent INTEGER,
+        battery_charging INTEGER,
+        is_mock INTEGER,
+        gps_integrity_status TEXT DEFAULT 'trusted',
+        gps_integrity_reasons TEXT DEFAULT '[]',
+        elapsed_realtime_ms INTEGER,
+        is_tracking INTEGER NOT NULL DEFAULT 1,
+        recorded_at_ms INTEGER NOT NULL,
+        received_at_ms INTEGER NOT NULL,
+        updated_at DATETIME DEFAULT (NOW_LOCAL())
+      );
+      CREATE TABLE IF NOT EXISTS tech_location_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        accuracy_m REAL,
+        speed_mps REAL,
+        heading_deg REAL,
+        provider TEXT DEFAULT '',
+        is_mock INTEGER,
+        recorded_at_ms INTEGER NOT NULL,
+        received_at_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tech_location_history_tech_time
+        ON tech_location_history(technician_id, recorded_at_ms DESC);
+    `);
+    // Instalasi lama: kolom status mengisi daya untuk peringatan baterai.
+    if (!columns(db, 'tech_live_locations').has('battery_charging')) {
+      db.exec('ALTER TABLE tech_live_locations ADD COLUMN battery_charging INTEGER');
+    }
+    // Instalasi lama: bukti integritas GPS (mock location dsb.).
+    for (const [col, ddl] of [
+      ['is_mock', 'INTEGER'],
+      ['gps_integrity_status', "TEXT DEFAULT 'trusted'"],
+      ['gps_integrity_reasons', "TEXT DEFAULT '[]'"],
+      ['elapsed_realtime_ms', 'INTEGER']
+    ]) {
+      if (!columns(db, 'tech_live_locations').has(col)) {
+        db.exec(`ALTER TABLE tech_live_locations ADD COLUMN ${col} ${ddl}`);
+      }
+    }
+    if (!columns(db, 'tech_location_history').has('is_mock')) {
+      db.exec('ALTER TABLE tech_location_history ADD COLUMN is_mock INTEGER');
+    }
+    techGpsIntegrity._withDb(db).ensureSchema();
+  }
+
+  function normalize(input = {}, nowMs = Date.now()) {
+    const lat = num(input.lat ?? input.latitude);
+    const lng = num(input.lng ?? input.longitude);
+    if (lat === null || lng === null || lat < -90 || lat > 90 ||
+        lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
+      throw fail(400, 'Koordinat GPS teknisi tidak valid.');
+    }
+    let recordedAtMs = num(input.recordedAtMs ?? input.recorded_at_ms ?? input.timestamp);
+    if (recordedAtMs !== null && recordedAtMs < 100000000000) recordedAtMs *= 1000;
+    if (recordedAtMs === null) recordedAtMs = nowMs;
+    recordedAtMs = Math.trunc(recordedAtMs);
+    if (recordedAtMs > nowMs + MAX_FUTURE_MS) {
+      throw fail(400, 'Waktu GPS perangkat terlalu jauh di masa depan. Periksa jam HP teknisi.');
+    }
+    if (recordedAtMs < nowMs - MAX_AGE_MS) {
+      throw fail(400, 'Titik GPS terlalu lama (lebih dari 24 jam) dan tidak dipakai sebagai posisi live.');
+    }
+    const accuracy = num(input.accuracyM ?? input.accuracy_m ?? input.accuracy);
+    if (accuracy !== null && (accuracy < 0 || accuracy > 5000)) {
+      throw fail(400, 'Akurasi GPS tidak valid.');
+    }
+    const battery = num(input.batteryPercent ?? input.battery_percent);
+    const chargingRaw = input.batteryCharging ?? input.battery_charging;
+    const batteryCharging = chargingRaw === null || chargingRaw === undefined ? null
+      : (chargingRaw === true || chargingRaw === 1 || chargingRaw === '1' || chargingRaw === 'true') ? 1 : 0;
+    const isMock = techGpsIntegrity._boolOrNull(
+      input.isMock ?? input.is_mock ?? input.mock ?? input.isFromMockProvider);
+    const satellites = num(input.satellites ?? input.satelliteCount);
+    let elapsedRealtimeMs = num(
+      input.elapsedRealtimeMs ?? input.elapsed_realtime_ms ??
+      (input.elapsedRealtimeNanos ? Number(input.elapsedRealtimeNanos) / 1000000 : null));
+    if (elapsedRealtimeMs !== null) elapsedRealtimeMs = Math.trunc(elapsedRealtimeMs);
+    return {
+      lat, lng,
+      accuracy_m: accuracy,
+      speed_mps: clamp(num(input.speedMps ?? input.speed_mps ?? input.speed), 0, 100),
+      heading_deg: clamp(num(input.headingDeg ?? input.heading_deg ?? input.heading), 0, 360),
+      provider: String(input.provider || '').trim().slice(0, 40),
+      battery_percent: battery === null ? null : Math.round(clamp(battery, 0, 100)),
+      battery_charging: batteryCharging,
+      is_mock: isMock,
+      satellites: satellites === null ? null : Math.max(0, Math.trunc(satellites)),
+      elapsed_realtime_ms: elapsedRealtimeMs,
+      recorded_at_ms: recordedAtMs,
+      received_at_ms: nowMs
+    };
+  }
+
+  function record(technicianId, input = {}, nowMs = Date.now()) {
+    ensureSchema();
+    const techId = Math.trunc(num(technicianId) || 0);
+    const tech = techId ? db.prepare(
+      'SELECT id, name, is_active FROM technicians WHERE id = ?'
+    ).get(techId) : null;
+    if (!tech || tech.is_active === 0) throw fail(401, 'Akun teknisi tidak ditemukan atau tidak aktif.');
+    const p = normalize(input, nowMs);
+    const previous = db.prepare(
+      'SELECT * FROM tech_live_locations WHERE technician_id = ?'
+    ).get(techId);
+    if (previous && Number(previous.recorded_at_ms) > p.recorded_at_ms) {
+      return { accepted: false, stale: true, location: decorate(previous, nowMs) };
+    }
+    // Deteksi GPS palsu: titik mock/lompatan mustahil dikarantina,
+    // tidak menimpa posisi tepercaya terakhir.
+    const integrity = techGpsIntegrity._withDb(db)
+      .evaluatePoint(tech, previous, p, nowMs);
+    if (integrity.quarantined) {
+      return {
+        accepted: false, stale: false, quarantined: true,
+        integrity, location: previous ? decorate(previous, nowMs) : null
+      };
+    }
+
+    const tx = db.transaction(() => {
+      db.prepare(`
+        INSERT INTO tech_live_locations (
+          technician_id, lat, lng, accuracy_m, speed_mps, heading_deg,
+          provider, battery_percent, battery_charging, is_mock,
+          gps_integrity_status, gps_integrity_reasons, elapsed_realtime_ms,
+          is_tracking, recorded_at_ms, received_at_ms, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, (NOW_LOCAL()))
+        ON CONFLICT(technician_id) DO UPDATE SET
+          lat=excluded.lat, lng=excluded.lng, accuracy_m=excluded.accuracy_m,
+          speed_mps=excluded.speed_mps, heading_deg=excluded.heading_deg,
+          provider=excluded.provider, battery_percent=excluded.battery_percent,
+          battery_charging=excluded.battery_charging,
+          is_mock=excluded.is_mock,
+          gps_integrity_status=excluded.gps_integrity_status,
+          gps_integrity_reasons=excluded.gps_integrity_reasons,
+          elapsed_realtime_ms=excluded.elapsed_realtime_ms,
+          is_tracking=1, recorded_at_ms=excluded.recorded_at_ms,
+          received_at_ms=excluded.received_at_ms, updated_at=(NOW_LOCAL())
+      `).run(
+        techId, p.lat, p.lng, p.accuracy_m, p.speed_mps, p.heading_deg,
+        p.provider, p.battery_percent, p.battery_charging,
+        p.is_mock === null ? null : p.is_mock ? 1 : 0,
+        integrity.status, JSON.stringify(integrity.reasons || []),
+        p.elapsed_realtime_ms, p.recorded_at_ms, p.received_at_ms
+      );
+
+      const lastHistory = db.prepare(`
+        SELECT lat, lng, recorded_at_ms FROM tech_location_history
+        WHERE technician_id = ? ORDER BY recorded_at_ms DESC, id DESC LIMIT 1
+      `).get(techId);
+      const moved = !lastHistory ||
+        haversineMeters(lastHistory.lat, lastHistory.lng, p.lat, p.lng) >= 10;
+      const waited = !lastHistory ||
+        p.recorded_at_ms - Number(lastHistory.recorded_at_ms) >= 60000;
+      if (moved || waited) {
+        db.prepare(`
+          INSERT INTO tech_location_history (
+            technician_id, lat, lng, accuracy_m, speed_mps, heading_deg,
+            provider, is_mock, recorded_at_ms, received_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          techId, p.lat, p.lng, p.accuracy_m, p.speed_mps, p.heading_deg,
+          p.provider, p.is_mock === null ? null : p.is_mock ? 1 : 0,
+          p.recorded_at_ms, p.received_at_ms
+        );
+      }
+      db.prepare('DELETE FROM tech_location_history WHERE recorded_at_ms < ?')
+        .run(nowMs - HISTORY_KEEP_MS);
+    });
+    tx();
+    const saved = db.prepare(
+      'SELECT * FROM tech_live_locations WHERE technician_id = ?'
+    ).get(techId);
+    return { accepted: true, stale: false, quarantined: false, integrity, location: decorate(saved, nowMs) };
+  }
+
+  function stop(technicianId, nowMs = Date.now()) {
+    ensureSchema();
+    const techId = Math.trunc(num(technicianId) || 0);
+    if (!techId) return { stopped: false };
+    const result = db.prepare(`
+      UPDATE tech_live_locations
+      SET is_tracking = 0, received_at_ms = ?, updated_at = (NOW_LOCAL())
+      WHERE technician_id = ?
+    `).run(nowMs, techId);
+    return { stopped: result.changes > 0 };
+  }
+
+  function decorate(row, nowMs = Date.now()) {
+    if (!row || row.lat === null || row.lat === undefined) return null;
+    const receivedAtMs = Number(row.received_at_ms || 0);
+    const ageMs = Math.max(0, nowMs - receivedAtMs);
+    const tracking = Number(row.is_tracking ?? 1) === 1;
+    const status = !tracking ? 'stopped'
+      : ageMs <= ONLINE_MS ? 'online'
+      : ageMs <= STALE_MS ? 'stale'
+      : 'offline';
+    return {
+      technician_id: Number(row.technician_id),
+      lat: Number(row.lat),
+      lng: Number(row.lng),
+      accuracy_m: row.accuracy_m === null || row.accuracy_m === undefined ? null : Number(row.accuracy_m),
+      speed_mps: row.speed_mps === null || row.speed_mps === undefined ? null : Number(row.speed_mps),
+      speed_kmh: row.speed_mps === null || row.speed_mps === undefined
+        ? null : Math.round(Number(row.speed_mps) * 3.6 * 10) / 10,
+      heading_deg: row.heading_deg === null || row.heading_deg === undefined ? null : Number(row.heading_deg),
+      provider: row.provider || '',
+      is_mock: row.is_mock === null || row.is_mock === undefined
+        ? null : Number(row.is_mock) === 1,
+      gps_integrity_status: row.gps_integrity_status || 'trusted',
+      gps_integrity_reasons: (() => {
+        try { return JSON.parse(row.gps_integrity_reasons || '[]'); } catch (_) { return []; }
+      })(),
+      battery_percent: row.battery_percent === null || row.battery_percent === undefined
+        ? null : Number(row.battery_percent),
+      battery_charging: row.battery_charging === null || row.battery_charging === undefined
+        ? null : Number(row.battery_charging) === 1,
+      battery_level: row.battery_percent === null || row.battery_percent === undefined
+        ? null
+        : Number(row.battery_charging || 0) === 1 ? 'charging'
+        : Number(row.battery_percent) <= 10 ? 'critical'
+        : Number(row.battery_percent) <= 20 ? 'low' : 'normal',
+      is_tracking: tracking,
+      status,
+      age_seconds: Math.round(ageMs / 1000),
+      recorded_at_ms: Number(row.recorded_at_ms || 0),
+      received_at_ms: receivedAtMs,
+      recorded_at: new Date(Number(row.recorded_at_ms || receivedAtMs)).toISOString(),
+      received_at: new Date(receivedAtMs).toISOString(),
+      maps_url: mapsUrl(row.lat, row.lng)
+    };
+  }
+
+  function openTasks(technicianId = null) {
+    ensureSchema();
+    const ticketCols = columns(db, 'tickets');
+    const customerCols = columns(db, 'customers');
+    if (!ticketCols.size || !customerCols.size) return [];
+    const priority = ticketCols.has('priority') ? 't.priority' : "'normal'";
+    const emergency = ticketCols.has('is_emergency') ? 't.is_emergency' : '0';
+    const scheduled = ticketCols.has('scheduled_at') ? 't.scheduled_at' : 'NULL';
+    const tripStarted = ticketCols.has('started_trip_at') ? 't.started_trip_at' : 'NULL';
+    const arrived = ticketCols.has('arrived_at') ? 't.arrived_at' : 'NULL';
+    const workStarted = ticketCols.has('work_started_at') ? 't.work_started_at' : 'NULL';
+    const customerLat = customerCols.has('lat') ? 'c.lat' : 'NULL';
+    const customerLng = customerCols.has('lng') ? 'c.lng' : 'NULL';
+    const params = [];
+    let whereTech = '';
+    if (technicianId !== null && technicianId !== undefined) {
+      whereTech = 'AND t.technician_id = ?';
+      params.push(Number(technicianId));
+    }
+    return db.prepare(`
+      SELECT t.id, t.customer_id, t.technician_id, t.subject, t.status,
+             ${priority} AS priority, ${emergency} AS is_emergency,
+             ${scheduled} AS scheduled_at, ${tripStarted} AS started_trip_at,
+             ${arrived} AS arrived_at, ${workStarted} AS work_started_at, t.created_at,
+             c.name AS customer_name, c.phone AS customer_phone,
+             c.address AS customer_address, c.area AS customer_area,
+             ${customerLat} AS customer_lat, ${customerLng} AS customer_lng,
+             tech.name AS technician_name
+      FROM tickets t
+      LEFT JOIN customers c ON c.id = t.customer_id
+      LEFT JOIN technicians tech ON tech.id = t.technician_id
+      WHERE t.status NOT IN ('resolved','closed') ${whereTech}
+      ORDER BY ${emergency} DESC, t.created_at ASC, t.id ASC
+      LIMIT 200
+    `).all(...params);
+  }
+
+  function taskPoint(task) {
+    const lat = num(task.customer_lat);
+    const lng = num(task.customer_lng);
+    if (lat === null || lng === null || lat < -90 || lat > 90 ||
+        lng < -180 || lng > 180 || (lat === 0 && lng === 0)) return null;
+    return { lat, lng };
+  }
+
+  // Perkiraan waktu tiba dari satu titik GPS ke titik pelanggan.
+  // Mengembalikan null bila GPS tidak segar/tidak tracking: lebih baik
+  // bilang belum bisa diperkirakan daripada mengarang angka.
+  function estimateEta(location, point, nowMs = Date.now()) {
+    if (!location || !point) return null;
+    if (!location.is_tracking) return null;
+    const ageMs = Math.max(0, nowMs - Number(location.received_at_ms || 0));
+    if (!location.received_at_ms || ageMs > ETA_FRESH_MS) return null;
+    const straightM = haversineMeters(location.lat, location.lng, point.lat, point.lng);
+    const roadM = Math.round(straightM * ETA_ROAD_FACTOR);
+    const liveKmh = location.speed_kmh === null || location.speed_kmh === undefined
+      ? null : Number(location.speed_kmh);
+    // Kecepatan sesaat hanya dipakai bila masuk akal untuk motor di jalan
+    // desa; berhenti/sangat pelan/terlalu kencang memakai asumsi wajar.
+    const speedKmh = liveKmh !== null && liveKmh >= 10 && liveKmh <= 60
+      ? Math.min(ETA_MAX_SPEED_KMH, Math.max(ETA_MIN_SPEED_KMH, liveKmh))
+      : ETA_DEFAULT_SPEED_KMH;
+    const minutesAt = kmh => Math.max(1, Math.ceil((roadM / 1000) / kmh * 60));
+    const etaMinutes = roadM <= 200 ? 1 : minutesAt(speedKmh);
+    const etaMin = roadM <= 200 ? 1 : Math.min(etaMinutes, minutesAt(ETA_MAX_SPEED_KMH));
+    const etaMax = roadM <= 200 ? 3 : Math.max(etaMinutes, minutesAt(ETA_MIN_SPEED_KMH));
+    return {
+      eta_minutes: etaMinutes,
+      eta_min_minutes: etaMin,
+      eta_max_minutes: etaMax,
+      eta_text: etaMin === etaMax
+        ? `±${etaMinutes} menit lagi`
+        : `±${etaMin}–${etaMax} menit lagi`,
+      arrival_at: new Date(nowMs + etaMinutes * 60000).toISOString(),
+      distance_m: straightM,
+      road_distance_m: roadM,
+      assumed_speed_kmh: Math.round(speedKmh),
+      gps_age_seconds: Math.round(ageMs / 1000),
+      basis: 'Perkiraan dari GPS teknisi terakhir dan jarak jalan perkiraan; ' +
+        'bisa berubah karena jalan/kondisi di lapangan.'
+    };
+  }
+
+  // ETA satu tiket untuk pelanggan/admin. Koordinat teknisi TIDAK ikut
+  // dikembalikan: pelanggan cukup tahu perkiraan tiba, bukan posisi persis.
+  function etaForTicket(ticketId, nowMs = Date.now()) {
+    ensureSchema();
+    const task = openTasks().find(t => Number(t.id) === Number(ticketId));
+    if (!task) return null;
+    const base = {
+      ticket_id: Number(task.id),
+      technician_id: task.technician_id ? Number(task.technician_id) : null,
+      technician_name: task.technician_name || '',
+      status: task.status || '',
+      started_trip_at: task.started_trip_at || null,
+      arrived_at: task.arrived_at || null
+    };
+    if (task.arrived_at || task.work_started_at) {
+      return { ...base, state: 'arrived', eta_minutes: 0,
+        eta_text: 'Teknisi sudah tiba di lokasi.', arrival_at: null };
+    }
+    if (!task.technician_id) {
+      return { ...base, state: 'unassigned', eta_minutes: null,
+        eta_text: 'Teknisi belum ditugaskan, perkiraan tiba belum ada.' };
+    }
+    if (!task.started_trip_at) {
+      return { ...base, state: 'not_departed', eta_minutes: null,
+        eta_text: 'Teknisi belum berangkat, perkiraan tiba belum ada.' };
+    }
+    const point = taskPoint(task);
+    if (!point) {
+      return { ...base, state: 'no_customer_gps', eta_minutes: null,
+        eta_text: 'Teknisi sedang menuju lokasi; titik GPS pelanggan belum tercatat, ' +
+          'jadi perkiraan tiba belum bisa dihitung.' };
+    }
+    const liveRow = db.prepare(
+      'SELECT * FROM tech_live_locations WHERE technician_id = ?'
+    ).get(Number(task.technician_id));
+    const location = decorate(liveRow, nowMs);
+    const eta = estimateEta(location, point, nowMs);
+    if (!eta) {
+      return { ...base, state: 'gps_stale', eta_minutes: null,
+        eta_text: 'Teknisi sedang menuju lokasi; GPS teknisi belum segar, ' +
+          'jadi perkiraan tiba belum bisa dihitung.' };
+    }
+    return { ...base, state: 'en_route', ...eta };
+  }
+
+  // ETA semua tiket terbuka satu pelanggan (portal/API pelanggan).
+  function etaForCustomerTickets(customerId, nowMs = Date.now()) {
+    ensureSchema();
+    const cid = Math.trunc(num(customerId) || 0);
+    if (!cid) return {};
+    const out = {};
+    for (const task of openTasks()) {
+      if (Number(task.customer_id) !== cid) continue;
+      const eta = etaForTicket(task.id, nowMs);
+      if (eta) out[Number(task.id)] = eta;
+    }
+    return out;
+  }
+
+  function routeFor(technicianId, nowMs = Date.now()) {
+    ensureSchema();
+    const techId = Math.trunc(num(technicianId) || 0);
+    const tech = db.prepare(
+      'SELECT id, name, phone, area, is_active FROM technicians WHERE id = ?'
+    ).get(techId);
+    if (!tech) throw fail(404, 'Teknisi tidak ditemukan.');
+    const liveRow = db.prepare(
+      'SELECT * FROM tech_live_locations WHERE technician_id = ?'
+    ).get(techId);
+    const location = decorate(liveRow, nowMs);
+    const tasks = openTasks(techId);
+    const withPoint = [];
+    const withoutPoint = [];
+    for (const task of tasks) {
+      const point = taskPoint(task);
+      const base = {
+        ticket_id: Number(task.id),
+        customer_id: Number(task.customer_id),
+        customer_name: task.customer_name || '',
+        customer_phone: task.customer_phone || '',
+        customer_address: task.customer_address || '',
+        customer_area: task.customer_area || '',
+        subject: task.subject || '',
+        status: task.status || '',
+        priority: task.priority || 'normal',
+        is_emergency: Number(task.is_emergency || 0) === 1,
+        scheduled_at: task.scheduled_at || null,
+        lat: point ? point.lat : null,
+        lng: point ? point.lng : null,
+        maps_url: point ? mapsUrl(point.lat, point.lng) : null
+      };
+      if (point) withPoint.push(base); else withoutPoint.push(base);
+    }
+
+    // Urutan kunjungan nearest-neighbor dari posisi teknisi. Darurat tetap
+    // didahulukan sebagai kelompok pertama, lalu rute terdekat di dalamnya.
+    const ordered = [];
+    if (location) {
+      let cursor = { lat: location.lat, lng: location.lng };
+      const remaining = [...withPoint];
+      while (remaining.length) {
+        remaining.sort((a, b) => {
+          if (a.is_emergency !== b.is_emergency) return a.is_emergency ? -1 : 1;
+          return haversineMeters(cursor.lat, cursor.lng, a.lat, a.lng) -
+            haversineMeters(cursor.lat, cursor.lng, b.lat, b.lng);
+        });
+        const next = remaining.shift();
+        const leg = haversineMeters(cursor.lat, cursor.lng, next.lat, next.lng);
+        const directEta = estimateEta(location, next, nowMs);
+        const legEta = estimateEta(
+          { ...location, lat: cursor.lat, lng: cursor.lng }, next, nowMs);
+        const previousCumulative = ordered.length
+          ? Number(ordered[ordered.length - 1].cumulative_travel_minutes || 0) : 0;
+        ordered.push({
+          ...next,
+          route_order: ordered.length + 1,
+          distance_m: leg,
+          distance_from_technician_m: haversineMeters(location.lat, location.lng, next.lat, next.lng),
+          // ETA langsung dari posisi sekarang + ETA perjalanan kumulatif
+          // mengikuti urutan rute (belum termasuk waktu pengerjaan di
+          // pelanggan sebelumnya, jadi diberi label perjalanan saja).
+          eta_minutes: directEta ? directEta.eta_minutes : null,
+          eta_text: directEta ? directEta.eta_text : null,
+          eta_arrival_at: directEta ? directEta.arrival_at : null,
+          leg_travel_minutes: legEta ? legEta.eta_minutes : null,
+          cumulative_travel_minutes: legEta
+            ? previousCumulative + legEta.eta_minutes : null
+        });
+        cursor = next;
+      }
+    } else {
+      ordered.push(...withPoint.map((task, i) => ({
+        ...task, route_order: i + 1, distance_m: null, distance_from_technician_m: null
+      })));
+    }
+    const totalDistanceM = location
+      ? ordered.reduce((sum, task) => sum + Number(task.distance_m || 0), 0)
+      : null;
+    const routeMapsUrl = location && ordered.length
+      ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving' +
+        `&origin=${encodeURIComponent(`${location.lat},${location.lng}`)}` +
+        `&destination=${encodeURIComponent(`${ordered[ordered.length - 1].lat},${ordered[ordered.length - 1].lng}`)}` +
+        (ordered.length > 1
+          ? `&waypoints=${encodeURIComponent(ordered.slice(0, -1).map(t => `${t.lat},${t.lng}`).join('|'))}`
+          : '')
+      : null;
+    return {
+      technician: tech,
+      location,
+      route: ordered,
+      tasks_without_gps: withoutPoint,
+      nearest_task: ordered[0] || null,
+      total_distance_m: totalDistanceM,
+      route_maps_url: routeMapsUrl,
+      generated_at: new Date(nowMs).toISOString()
+    };
+  }
+
+  function listLive(nowMs = Date.now()) {
+    ensureSchema();
+    const attendanceExists = tableExists(db, 'attendance');
+    const rows = db.prepare(`
+      SELECT tech.id AS technician_id, tech.name, tech.username, tech.phone,
+             tech.area, tech.is_active,
+             loc.lat, loc.lng, loc.accuracy_m, loc.speed_mps, loc.heading_deg,
+             loc.provider, loc.battery_percent, loc.battery_charging, loc.is_mock,
+             loc.gps_integrity_status, loc.gps_integrity_reasons, loc.is_tracking,
+             loc.recorded_at_ms, loc.received_at_ms,
+             ${attendanceExists ? `(
+               SELECT a.status FROM attendance a
+               WHERE a.employee_type = 'technician' AND a.employee_id = tech.id
+                 AND date(a.check_in_time) = date(NOW_LOCAL())
+               ORDER BY a.id DESC LIMIT 1
+             )` : 'NULL'} AS attendance_status
+      FROM technicians tech
+      LEFT JOIN tech_live_locations loc ON loc.technician_id = tech.id
+      ORDER BY tech.is_active DESC, tech.name ASC
+    `).all();
+    let geofenceByTech = new Map();
+    try {
+      geofenceByTech = techGeofence._withDb(db).statusByTechnician(nowMs);
+    } catch (_) { /* panel GPS tetap tampil walau geofence belum siap */ }
+    let integrityByTech = new Map();
+    try {
+      integrityByTech = techGpsIntegrity._withDb(db).statusByTechnician(nowMs);
+    } catch (_) { /* panel GPS tetap tampil walau integritas belum siap */ }
+    return rows.map(row => {
+      const location = decorate(row, nowMs);
+      const route = location ? routeFor(row.technician_id, nowMs) : null;
+      return {
+        technician_id: Number(row.technician_id),
+        name: row.name,
+        username: row.username,
+        phone: row.phone || '',
+        area: row.area || '',
+        is_active: Number(row.is_active) === 1,
+        attendance_status: row.attendance_status || 'none',
+        checked_in: Boolean(row.attendance_status && row.attendance_status !== 'checked_out'),
+        location,
+        gps_status: location ? location.status : 'never',
+        nearest_task: route ? route.nearest_task : null,
+        route_task_count: route ? route.route.length : 0,
+        tasks_without_gps_count: route ? route.tasks_without_gps.length : 0,
+        route_maps_url: route ? route.route_maps_url : null,
+        geofence: geofenceByTech.get(Number(row.technician_id)) || null,
+        gps_integrity: integrityByTech.get(Number(row.technician_id)) || null
+      };
+    });
+  }
+
+  function nearestTechniciansForTicket(ticketId, nowMs = Date.now()) {
+    ensureSchema();
+    const task = openTasks().find(t => Number(t.id) === Number(ticketId));
+    if (!task) throw fail(404, 'Tiket terbuka tidak ditemukan.');
+    const point = taskPoint(task);
+    if (!point) {
+      return { ticket_id: Number(task.id), customer_name: task.customer_name || '', has_gps: false, technicians: [] };
+    }
+    const technicians = listLive(nowMs)
+      .filter(t => t.is_active && t.checked_in && t.location && t.location.status !== 'stopped')
+      .map(t => {
+        const eta = estimateEta(t.location, point, nowMs);
+        return {
+          ...t,
+          distance_m: haversineMeters(t.location.lat, t.location.lng, point.lat, point.lng),
+          // Perkiraan bila berangkat sekarang; bukan janji ke pelanggan
+          // sebelum teknisi benar-benar menekan berangkat.
+          eta_if_depart_now_minutes: eta ? eta.eta_minutes : null,
+          eta_if_depart_now_text: eta ? eta.eta_text : null
+        };
+      })
+      .sort((a, b) => a.distance_m - b.distance_m);
+    return {
+      ticket_id: Number(task.id),
+      customer_name: task.customer_name || '',
+      customer_address: task.customer_address || '',
+      has_gps: true,
+      lat: point.lat,
+      lng: point.lng,
+      maps_url: mapsUrl(point.lat, point.lng),
+      technicians
+    };
+  }
+
+  function history(technicianId, limit = 200) {
+    ensureSchema();
+    const techId = Math.trunc(num(technicianId) || 0);
+    const safeLimit = Math.min(1000, Math.max(1, Math.trunc(num(limit) || 200)));
+    return db.prepare(`
+      SELECT * FROM tech_location_history
+      WHERE technician_id = ?
+      ORDER BY recorded_at_ms DESC, id DESC
+      LIMIT ?
+    `).all(techId, safeLimit).reverse().map(row => decorate({
+      ...row, is_tracking: 1, battery_percent: null, battery_charging: null
+    }, Number(row.received_at_ms || row.recorded_at_ms)));
+  }
+
+  return {
+    ensureSchema, record, stop, listLive, routeFor,
+    nearestTechniciansForTicket, history, etaForTicket, etaForCustomerTickets,
+    _haversineMeters: haversineMeters, _estimateEta: estimateEta
+  };
+}
+
+// Database utama dimuat malas: tes unit memakai _withDb(db sementara)
+// tanpa membuat database/billing.db di paket GitHub.
+const lazy = {};
+for (const method of ['ensureSchema', 'record', 'stop', 'listLive', 'routeFor', 'nearestTechniciansForTicket', 'history', 'etaForTicket', 'etaForCustomerTickets']) {
+  lazy[method] = (...args) => {
+    if (!defaultDb) defaultDb = require('../config/database');
+    return createService(defaultDb)[method](...args);
+  };
+}
+lazy._withDb = createService;
+module.exports = lazy;
