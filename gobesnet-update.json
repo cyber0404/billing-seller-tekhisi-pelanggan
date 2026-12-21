@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.170933",
-  "notes": "Ikon publik 3D hidup bergerak saat scroll hover fokus dan NOC TV v108 WebView saja",
+  "version": "2026.12.21.171434",
+  "notes": "Omzet tiga kolom PPPoE Voucher total APK v149 ikon publik 3D hidup dan NOC TV v108 WebView saja",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "845798e2dc4193bee835108832614cf4b26f8c6fdfa04b662c2baf7532d9ec3f",
-      "size": 966
+      "sha256": "520535f61da0305e9eb5d0d7765eee655715b72d0bfb0e73a313fa1de684e740",
+      "size": 734
     },
     {
       "path": "public/css/admin.css",
@@ -394,8 +394,8 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "e912207cc66aba64e747b34d11b38d0d843a8fb8a9bb83d750f3fe91be9c9278",
-      "size": 21202
+      "sha256": "19e2c85e53214ceac7200e90fdf0eaf6d9bf4a3c1cf40786a57a7afbdebf895d",
+      "size": 21397
     },
     {
       "path": "scripts/test-admin-shell-audit.js",
@@ -1329,8 +1329,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "f4713244ed795aa2c0af5f0470127b6284ed142651c104d603ba617385248954",
-      "size": 86341
+      "sha256": "9c161bb787ac5a338e18abc4ee88dc159aee632cf8bf7abc49e35069f5e4c1ca",
+      "size": 86696
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
