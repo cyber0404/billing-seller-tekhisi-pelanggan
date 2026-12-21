@@ -50,7 +50,7 @@ function ensureTables() {
     CREATE TABLE IF NOT EXISTS tech_monitor_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       dedupe_key TEXT NOT NULL UNIQUE,
-      type TEXT NOT NULL, -- user_offline|user_online|mass_offline|mass_online|router_down|router_up|pon_full
+      type TEXT NOT NULL, -- user_offline|user_online|mass_offline|mass_online|router_down|router_up|pon_full|emergency_mass
       customer_id INTEGER,
       router_key TEXT DEFAULT '',
       title TEXT NOT NULL DEFAULT '',
@@ -826,6 +826,38 @@ async function getSnapshot(opts = {}) {
   return snapshotInFlight;
 }
 
+/**
+ * Laporan darurat gangguan massal dari tombol teknisi: SATU event kritis
+ * untuk semua APK teknisi/admin (is_mass=1 menembus jam tenang), bukan
+ * satu notifikasi per tiket pelanggan. Dedupe per grup darurat.
+ */
+function notifyEmergencyMass({ groupId, title, message, area, cause, created, targetCustomers, techName, latitude, longitude }) {
+  if (!groupId) return false;
+  const body = [
+    cause ? `Penyebab: ${cause}` : null,
+    area ? `Area: ${area}` : null,
+    message || null,
+    `Tiket darurat dibuat: ${created || 0} dari ${targetCustomers || 0} pelanggan sasaran`,
+    techName ? `Dilaporkan: ${techName}` : null,
+    (latitude !== null && latitude !== undefined && longitude !== null && longitude !== undefined)
+      ? `GPS pelapor: ${latitude}, ${longitude}` : null
+  ].filter(Boolean).join('\n');
+  return insertEvent({
+    dedupeKey: `emergency_mass:${groupId}`,
+    type: 'emergency_mass',
+    title: `🚨 ${title || 'Darurat gangguan massal'}`,
+    body,
+    severity: 'critical',
+    isMass: true,
+    payload: {
+      groupId, area: area || '', cause: cause || '',
+      count: Number(created) || 0, targetCustomers: Number(targetCustomers) || 0,
+      name: area || cause || 'gangguan massal'
+    },
+    ts: Date.now()
+  });
+}
+
 function listEvents(afterId = 0, limit = 100) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
@@ -877,7 +909,7 @@ function start() {
 }
 
 module.exports = {
-  getSnapshot, listEvents, listEventHistory, latestEventId, start,
+  getSnapshot, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
