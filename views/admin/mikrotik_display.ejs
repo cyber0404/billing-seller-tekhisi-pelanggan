@@ -1169,7 +1169,7 @@
     .noc-chat-fab {
       position: fixed;
       right: 14px;
-      bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(40px + env(safe-area-inset-bottom, 0px));
       z-index: 1101;
       display: inline-flex;
       align-items: center;
@@ -1883,6 +1883,13 @@
       .ticker-badge { border-right: none; padding-right: 0; }
     }
 
+    /* Tombol Chat AI melayang tidak boleh menimpa isi panel kanan/
+       ticker: beri ruang bawah pada kolom kanan & container. */
+    .noc-main > .col-card:last-child { padding-bottom: 58px; }
+    @media (max-height: 700px) and (min-width: 981px) {
+      .noc-container { padding-bottom: 54px; }
+      .noc-main > .col-card:last-child { padding-bottom: 12px; }
+    }
     /* Layar lebar tapi pendek: beri ruang vertikal, jangan potong kartu */
     @media (max-height: 560px) and (min-width: 981px) {
       html, body {
@@ -2029,7 +2036,7 @@
         </div>
         <div class="kpi-sub">
           <span id="kpi-rx-interface"><i class="bi bi-hdd-network"></i> WAN: memuat…</span>
-          <span class="badge-pill" id="kpi-rx-peak">Peak: --</span>
+          <span class="badge-pill" id="kpi-rx-peak">Puncak gabungan: --</span>
         </div>
       </div>
 
@@ -2048,7 +2055,7 @@
         </div>
         <div class="kpi-sub">
           <span id="kpi-total-bandwidth"><i class="bi bi-activity"></i> Total: --</span>
-          <span class="badge-pill" id="kpi-tx-peak">Peak: --</span>
+          <span class="badge-pill" id="kpi-tx-peak">Puncak gabungan: --</span>
         </div>
       </div>
 
@@ -3832,8 +3839,13 @@
             Math.round(scale * i / 4).toLocaleString('id-ID'));
         }
         setText(`speedo-${id}-peak`, peak > 0
-          ? `Puncak sesi: ${peak.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
-          : 'Puncak sesi: -- • skala dinamis');
+          ? `Puncak gabungan sesi: ${peak.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
+          : 'Puncak gabungan sesi: -- • skala dinamis');
+        // Kartu KPI atas menampilkan speed GABUNGAN 2 MikroTik, jadi
+        // Peak-nya wajib puncak gabungan yang sama, bukan Peak WAN
+        // PPPoE/interface terpilih grafik.
+        setText(isRx ? 'kpi-rx-peak' : 'kpi-tx-peak', peak > 0
+          ? `Puncak gabungan: ${peak.toFixed(1).replace('.', ',')} Mbps` : 'Puncak gabungan: --');
       };
       renderSpeedo('rx', rxBps, true);
       renderSpeedo('tx', txBps, false);
@@ -4561,10 +4573,8 @@
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
         if (currentRxMbps !== null && (peakRxRate === null || currentRxMbps > peakRxRate)) peakRxRate = currentRxMbps;
         if (currentTxMbps !== null && (peakTxRate === null || currentTxMbps > peakTxRate)) peakTxRate = currentTxMbps;
-        document.getElementById('kpi-rx-peak').textContent =
-          peakRxRate === null ? 'Peak: --' : `Peak: ${peakRxRate.toFixed(1)} Mbps`;
-        document.getElementById('kpi-tx-peak').textContent =
-          peakTxRate === null ? 'Peak: --' : `Peak: ${peakTxRate.toFixed(1)} Mbps`;
+        // Label Peak KPI diisi renderLiveSpeed (puncak gabungan);
+        // peak interface terpilih hanya untuk sparkline grafik.
         const rxSpark = document.getElementById('rx-spark-fill');
         if (rxSpark) rxSpark.style.width =
           `${currentRxMbps !== null && peakRxRate > 0 ? Math.min(100, Math.round((currentRxMbps / peakRxRate) * 100)) : 0}%`;
@@ -4846,7 +4856,7 @@
           ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm`
           : (acs.available === false ? 'ACS offline' : 'Tidak ada RX kritis');
         const longestOffOnt = Array.isArray(acs.longestOffline) && acs.longestOffline.length ? acs.longestOffline[0] : null;
-        document.getElementById('ont-offline-longest-val').textContent = longestOff
+        document.getElementById('ont-offline-longest-val').textContent = longestOffOnt
           ? `${longestOffOnt.displayLabel || longestOffOnt.label || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}`
           : (acs.available === false ? 'ACS offline' : 'Semua ONT online');
         const ops = data.operations || {};

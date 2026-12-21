@@ -1364,7 +1364,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
   if (mikhmonReportPending.has(ck)) return mikhmonReportPending.get(ck);
   const failed = cachedFailure(ck);
   if (failed) {
-    if (hit && Array.isArray(hit.data) && Date.now() - hit.ts < 5 * 60 * 1000) return hit.data;
+    if (hit && Array.isArray(hit.data) && Date.now() - hit.ts < 30 * 60 * 1000) return hit.data;
     throw new Error(failed.message);
   }
   const pending = (async () => {
@@ -1402,6 +1402,10 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
           ? [...new Set([owner, owner.charAt(0).toUpperCase() + owner.slice(1)])]
           : [null];
         for (const variant of variants) {
+          // Varian pertama sudah memberi baris: jangan pindai ulang
+          // varian kapital (ribuan script) membebani RB450Gx4 dan
+          // membuat query berikutnya timeout -> belum terbaca.
+          if (rows.length > 0) break;
           const query = ['/system/script/print',
             '=.proplist=.id,name,owner,comment'];
           query.push(variant ? `?owner=${variant}` : '?comment=mikhmon');
@@ -1425,7 +1429,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
       // Bacaan bagus terakhir (<=5 menit) lebih jujur daripada label
       // belum terbaca sesaat; omzet tetap dari laporan nyata.
       const prev = mikhmonReportCache.get(ck);
-      if (prev && Array.isArray(prev.data) && Date.now() - prev.ts < 5 * 60 * 1000) {
+      if (prev && Array.isArray(prev.data) && Date.now() - prev.ts < 30 * 60 * 1000) {
         return prev.data;
       }
       rememberFailure(ck, e);

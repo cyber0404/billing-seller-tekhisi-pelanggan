@@ -21,8 +21,8 @@ const {
 // berhasil membaca angka yang sama.
 const caches = new Map(); // key -> { ts, data }
 const pendings = new Map(); // key -> Promise
-const FRESH_MS = 30000;
-const STALE_MS = 5 * 60 * 1000;
+const FRESH_MS = 60000;
+const STALE_MS = 30 * 60 * 1000;
 
 function voucherRouters(routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;

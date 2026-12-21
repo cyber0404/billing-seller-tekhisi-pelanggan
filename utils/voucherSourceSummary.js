@@ -220,7 +220,13 @@ function recordedVoucherCodes(db, routerId) {
  *  Nama seller dicocokkan ke agents (name underscore / username). */
 function parseVoucherCommentSource(comment) {
   const c = String(comment || '').trim();
-  const m = c.match(/^vc-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
+  // Fisik print: vc-batch-<dd.mm.yy>-<namaSeller> (juga varian
+  // vc-batch-<namaSeller>-<dd.mm.yy> dan vc-<batchId>-<dd.mm.yy>-<seller>).
+  let m = c.match(/^vc-(?:batch|\d+)-(\d{2})\.(\d{2})\.(\d{2})-(.+)$/i);
+  if (m) return { name: m[4].trim(), generatedAt: `${m[1]}.${m[2]}.${m[3]}`, fisik: true };
+  m = c.match(/^vc-(?:batch|\d+)-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
+  if (m) return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}`, fisik: true };
+  m = c.match(/^vc-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
   if (!m) return null;
   return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}` };
 }
@@ -275,7 +281,7 @@ function classifyActivation(item, attr) {
     profile: item.profile || (batch ? batch.profile_name : null)
       || (prefixHit ? prefixHit.profile_name : null)
   };
-  if (agent) return { source: 'seller-generate', agent, ...evidence };
+  if (agent) return { source: commentSrc && commentSrc.fisik ? 'seller-fisik' : 'seller-generate', agent, ...evidence };
   if (batchCreator) return { source: 'seller-fisik', agent: batchCreator, ...evidence };
   if (nameKey === 'online') return { source: 'publik', agent: null, ...evidence };
   if (batch || nameKey === 'admin') return { source: 'admin-batch', agent: null, ...evidence };
