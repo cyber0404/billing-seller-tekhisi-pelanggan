@@ -537,6 +537,7 @@ let autoBackupTask = null;
 let installedSchedule = null; // {schedule, timezone} yang benar-benar terpasang di proses ini
 let lastScheduledRun = null;  // {at, ok, detail, telegramState}
 let catchUpTimer = null;
+let catchUpScheduledAt = null; // backup lokal sekali kejar ketertinggalan (bukan mengubah setting)
 function autoBackupEnabledValue(value) {
   return parseBooleanSetting(value, true);
 }
@@ -605,6 +606,12 @@ function getAutoBackupStatus() {
   const nextRun = scheduled ? nextCronRun(config.schedule, config.timezone) : null;
   return {
     enabled: config.enabled,
+    // Setting Imam tidak diubah aplikasi: nonaktif tetap nonaktif.
+    // catchUp = backup lokal SEKALI karena basi >36 jam, terjadwal
+    // di proses ini, tanpa mengaktifkan jadwal otomatis/Telegram.
+    settingUnchanged: true,
+    catchUpScheduled: Boolean(catchUpTimer),
+    catchUpScheduledAt,
     scheduled,
     schedule: config.schedule,
     scheduleLabel: describeCronSchedule(config.schedule),
@@ -707,7 +714,7 @@ function scheduleAutoBackup(options = {}) {
     autoBackupTask = null;
   }
   installedSchedule = null;
-  if (catchUpTimer) { clearTimeout(catchUpTimer); catchUpTimer = null; }
+  if (catchUpTimer) { clearTimeout(catchUpTimer); catchUpTimer = null; catchUpScheduledAt = null; }
   if (!config.enabled) {
     logger.info('[Backup] Auto backup disabled');
     // Jadwal otomatis nonaktif adalah pilihan Imam dan tidak diubah.
@@ -720,8 +727,9 @@ function scheduleAutoBackup(options = {}) {
       if (latest.ageHours === null || latest.ageHours > 36) {
         const delayMs = Number.isFinite(Number(options.catchUpDelayMs))
           ? Math.max(0, Number(options.catchUpDelayMs)) : 90000;
+        catchUpScheduledAt = new Date(Date.now() + delayMs).toISOString();
         catchUpTimer = setTimeout(() => {
-          catchUpTimer = null;
+          catchUpTimer = null; catchUpScheduledAt = null;
           runScheduledBackupOnce({ skipTelegram: true }).catch((e) =>
             logger.warn('[Backup] Backup lokal kejar ketertinggalan gagal: ' + e.message));
         }, delayMs);
@@ -762,8 +770,9 @@ function scheduleAutoBackup(options = {}) {
     if (latest.ageHours === null || latest.ageHours > 36) {
       const delayMs = Number.isFinite(Number(options.catchUpDelayMs))
         ? Math.max(0, Number(options.catchUpDelayMs)) : 90000;
+      catchUpScheduledAt = new Date(Date.now() + delayMs).toISOString();
       catchUpTimer = setTimeout(() => {
-        catchUpTimer = null;
+        catchUpTimer = null; catchUpScheduledAt = null;
         runScheduledBackupOnce({ skipTelegram: true }).catch((e) =>
           logger.warn('[Backup] Backup kejar ketertinggalan gagal: ' + e.message));
       }, delayMs);

@@ -1332,6 +1332,14 @@ async function getHotspotSummary(routerId = null) {
       };
       hotspotSummaryCache.set(ck, { ts: Date.now(), data });
       return data;
+    } catch (e) {
+      // Satu bacaan gagal tidak mengosongkan kartu jadi --: tampilkan
+      // bacaan bagus terakhir berlabel stale (umur eksplisit).
+      const prev = hotspotSummaryCache.get(ck);
+      if (prev && prev.data && Date.now() - prev.ts < 5 * 60 * 1000) {
+        return { ...prev.data, stale: true, cacheAgeMs: Date.now() - prev.ts };
+      }
+      throw e;
     } finally {
       hotspotSummaryPending.delete(ck);
       if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
@@ -1355,33 +1363,64 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
   if (hit && Date.now() - hit.ts < 30000) return hit.data;
   if (mikhmonReportPending.has(ck)) return mikhmonReportPending.get(ck);
   const failed = cachedFailure(ck);
-  if (failed) throw new Error(failed.message);
+  if (failed) {
+    if (hit && Array.isArray(hit.data) && Date.now() - hit.ts < 5 * 60 * 1000) return hit.data;
+    throw new Error(failed.message);
+  }
   const pending = (async () => {
     let conn = null;
     try {
       conn = await getConnection(routerId);
       const rows = [];
+      const seenIds = new Set();
+      const pushRows = (found, ownerFilter) => {
+        for (const row of (Array.isArray(found) ? found : [])) {
+          // Owner Mikhmon bisa beda kapital (dec2026/Dec2026): saring
+          // tidak peka kapital di sisi aplikasi.
+          if (ownerFilter && String(row.owner || '').trim().toLowerCase() !== ownerFilter) continue;
+          const id = row['.id'] || row.id || null;
+          const dedupe = id || (row.name + '|' + row.owner);
+          if (seenIds.has(dedupe)) continue;
+          seenIds.add(dedupe);
+          rows.push({
+            id, name: row.name || '', owner: row.owner || '',
+            comment: row.comment || '', source: ''
+          });
+        }
+      };
       const targets = ownerList.length ? ownerList : [null];
       for (const owner of targets) {
         const query = ['/system/script/print',
           '=.proplist=.id,name,owner,comment', '?comment=mikhmon'];
         if (owner) query.push(`?owner=${owner}`, '?#&');
-        const found = await withTimeout(conn.api.send(query), 20000,
-          'getMikhmonReportScripts');
-        for (const row of (Array.isArray(found) ? found : [])) {
-          rows.push({
-            id: row['.id'] || row.id || null,
-            name: row.name || '',
-            owner: row.owner || '',
-            comment: row.comment || '',
-            source: ''
-          });
+        try {
+          const found = await withTimeout(conn.api.send(query), 20000,
+            'getMikhmonReportScripts');
+          pushRows(found, owner);
+        } catch (queryErr) {
+          if (!owner) throw queryErr;
+          // Query owner+comment gagal/timeout di RouterOS 6: coba
+          // sekali query comment saja (proplist ringan, tanpa source)
+          // lalu saring owner di aplikasi. Baru bila ini juga gagal
+          // laporan dinyatakan belum terbaca.
+          logger.warn(`[Mikhmon] Query owner ${owner} gagal (${queryErr.message}), coba comment saja.`);
+          const found = await withTimeout(conn.api.send(
+            ['/system/script/print',
+             '=.proplist=.id,name,owner,comment', '?comment=mikhmon']),
+            30000, 'getMikhmonReportScripts.fallback');
+          pushRows(found, owner);
         }
       }
       failureCache.delete(ck);
       mikhmonReportCache.set(ck, { ts: Date.now(), data: rows });
       return rows;
     } catch (e) {
+      // Bacaan bagus terakhir (<=5 menit) lebih jujur daripada label
+      // belum terbaca sesaat; omzet tetap dari laporan nyata.
+      const prev = mikhmonReportCache.get(ck);
+      if (prev && Array.isArray(prev.data) && Date.now() - prev.ts < 5 * 60 * 1000) {
+        return prev.data;
+      }
       rememberFailure(ck, e);
       logThrottled(ck, 'warn', `Error getting Mikhmon report scripts: ${e.message}`);
       throw e;

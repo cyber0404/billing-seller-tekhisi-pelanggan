@@ -12,6 +12,7 @@ const { getSetting, getCurrentDateInTimezone } = require('../config/settingsMana
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
 const { formatUnpaidInvoicesSummary } = require('./whatsappService');
+const isolirSchedule = require('../utils/isolirSchedule');
 
 // Helper: Random delay generator untuk smart rate limiting
 function getRandomDelay(baseDelayMs, varianceMs = 3000) {
@@ -167,9 +168,7 @@ function startCronJobs() {
         const isPrepaid = c.package_billing_type === 'prepaid';
 
         if (isPrepaid) {
-          if (c.expired_at) {
-            const expDate = new Date(c.expired_at);
-            if (!isNaN(expDate.getTime()) && now >= expDate) {
+          if (isolirSchedule.prepaidIsolationDue({ now, expiredAt: c.expired_at })) {
               try {
                 logger.info(`[CRON] Isolir otomatis PRABAYAR: ${c.name} (${c.pppoe_username || c.hotspot_username || '-'}) - Berakhir: ${c.expired_at}`);
                 await customerSvc.suspendCustomer(c.id);
@@ -177,12 +176,16 @@ function startCronJobs() {
               } catch (err) {
                 logger.error(`[CRON] Gagal isolir prabayar ${c.name}: ${err.message}`);
               }
-            }
           }
         } else {
-          const _lastDay=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(); const customerIsolirDay=Math.min(Number(c.isolate_day||getSetting('isolir_day',2)||2),_lastDay);
+          // Tanggal isolir per pelanggan (input Imam): tgl 2 ya tgl 2,
+          // tgl 5 ya tgl 5. Sebelum tanggalnya tidak diisolir.
+          const customerIsolirDay = isolirSchedule.effectiveIsolateDay(
+            c.isolate_day, getSetting('isolir_day', 2), now.getFullYear(), now.getMonth() + 1);
           const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))").get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1)?.cnt || 0;
-          if (today >= customerIsolirDay && unpaidCount > 0) {
+          if (isolirSchedule.postpaidIsolationDue({
+            now, isolateDay: c.isolate_day,
+            fallbackDay: getSetting('isolir_day', 2), unpaidCount })) {
             try {
               logger.info(`[CRON] Isolir otomatis PASCABAYAR: ${c.name} (${c.pppoe_username || c.hotspot_username || '-'}) - Tgl Isolir: ${customerIsolirDay}`);
               await customerSvc.suspendCustomer(c.id);
@@ -205,7 +208,22 @@ function startCronJobs() {
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
 
   scheduleJob('0 9 * * *', async () => {
-    const _nowBc=getCurrentDateInTimezone(); if (_nowBc.getDate() < 28) return; const _bcKey='gobesnet_broadcast_'+_nowBc.getFullYear()+'-'+String(_nowBc.getMonth()+1).padStart(2,'0'); if (db.getAppSetting(_bcKey)) return;
+    // Broadcast KESELURUHAN tanggal 28 pukul 09.00 untuk semua
+    // pelanggan (bukan mengikuti tanggal isolir per pelanggan).
+    // Server mati tgl 28 dikejar 29-akhir bulan / tgl 1 berikutnya.
+    const _nowBc = getCurrentDateInTimezone();
+    const _bcKeys = [isolirSchedule.broadcastKey(_nowBc.getFullYear(), _nowBc.getMonth() + 1)];
+    const _prevBc = _nowBc.getMonth() === 0
+      ? { y: _nowBc.getFullYear() - 1, m: 12 }
+      : { y: _nowBc.getFullYear(), m: _nowBc.getMonth() };
+    _bcKeys.push(isolirSchedule.broadcastKey(_prevBc.y, _prevBc.m));
+    const _bcDone = new Set(_bcKeys.filter(k =>
+      isolirSchedule.parseBroadcastProgress(db.getAppSetting(k)).done));
+    const _bc = isolirSchedule.broadcastDue(_nowBc, _bcDone);
+    if (!_bc.due) return;
+    const _bcKey = _bc.key;
+    const _bcProgress = isolirSchedule.parseBroadcastProgress(db.getAppSetting(_bcKey));
+    if (_bc.catchUp) logger.info(`[CRON] Broadcast tagihan ${_bcKey} dikejar (jadwal utama tgl 28 09.00 terlewat/server mati).`);
     const enabled = getSetting('whatsapp_auto_billing_enabled', false);
     const waEnabled = getSetting('whatsapp_enabled', false);
     const billingEnabled = getSetting('whatsapp_billing_to_customer_enabled', true);
@@ -261,7 +279,7 @@ function startCronJobs() {
     const batchSize = 15; // 15 pesan per batch (dari 20)
     const batchPauseMs = 120000; // Pause 2 menit setelah batch (dari 1 menit)
 
-    const today = new Date();
+    const today = _nowBc;
     const day = today.getDate();
 
     const customers = customerSvc.getAllCustomers();
@@ -293,6 +311,7 @@ function startCronJobs() {
       if (!digits) continue;
       if (digits.startsWith('0')) digits = '62' + digits.slice(1);
       if (seenPhones.has(digits)) continue;
+      if (_bcProgress.sentIds.has(Number(c.id))) continue; // sudah menerima bulan ini
 
       const isPrepaid = c.package_billing_type === 'prepaid';
       let shouldSend = false;
@@ -325,6 +344,8 @@ function startCronJobs() {
 
     if (targetCustomers.length === 0) {
       logger.info('[CRON] Tidak ada pelanggan yang perlu diingatkan hari ini.');
+      db.saveAppSetting(_bcKey,
+        isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, true));
       return;
     }
 
@@ -426,6 +447,11 @@ function startCronJobs() {
             sent++;
             targetCount++;
             batchCount++;
+            _bcProgress.sentIds.add(Number(c.id));
+            // Simpan progres tiap terkirim: crash/gagal sebagian
+            // dikejar besok tanpa dobel ke yang sudah menerima.
+            db.saveAppSetting(_bcKey, isolirSchedule
+              .serializeBroadcastProgress(_bcProgress.sentIds, false));
           } else {
             throw new Error('Gagal kirim pesan');
           }
@@ -465,7 +491,9 @@ function startCronJobs() {
       }
     }
 
-    if(sent>0) db.saveAppSetting(_bcKey, new Date().toISOString()); logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
+    db.saveAppSetting(_bcKey, isolirSchedule
+      .serializeBroadcastProgress(_bcProgress.sentIds, failed === 0));
+    logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
   });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00

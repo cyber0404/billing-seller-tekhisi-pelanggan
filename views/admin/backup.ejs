@@ -73,6 +73,8 @@
           <span style="color:<%= _critical ? 'var(--danger)' : _warning ? 'var(--warning)' : 'var(--success)' %>;font-weight:700"><%= _ab ? _ab.healthLabel : 'Status belum terbaca' %></span><br>
           <span class="text-muted"><%= _ab && _ab.enabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.scheduled ? 'Terjadwal' : 'Belum terjadwal' %> • <%= _ab && _ab.scheduleLabel ? _ab.scheduleLabel : 'jadwal belum terbaca' %> (<%= _ab && _ab.schedule ? _ab.schedule : '-' %>, <%= _ab && _ab.timezone ? _ab.timezone : 'zona waktu belum terbaca' %>)</span>
           <% if (_ab && _ab.nextRunAt) { %><br><span class="text-muted">Jadwal berikutnya: <%= _fmtBackupDate(_ab.nextRunAt) %></span><% } %>
+          <% if (_ab && !_ab.enabled) { %><br><span class="text-muted">Pengaturan Imam tidak diubah aplikasi: backup otomatis tetap <b>Nonaktif</b> sampai Imam sendiri mengaktifkannya.</span><% } %>
+          <% if (_ab && _ab.catchUpScheduled) { %><br><span style="color:var(--warning);font-weight:700">Backup lokal sekali kejar ketertinggalan terjadwal<%= _ab.catchUpScheduledAt ? ' ' + _fmtBackupDate(_ab.catchUpScheduledAt) : '' %> (basi &gt;36 jam; bukan mengaktifkan jadwal otomatis, tanpa Telegram).</span><% } %>
           <% if (_ab && _ab.error) { %><br><span style="color:var(--danger)"><%= _ab.error %></span><% } %>
           <% if (_ab && !_ab.enabled) { %><form method="POST" action="/admin/backup/auto-enable" style="margin-top:8px"><button type="submit" class="btn btn-p btn-sm">Aktifkan + Backup Lokal Sekarang</button></form><% } %>
         </div>

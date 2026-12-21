@@ -215,7 +215,8 @@ let cachedAcsStats = {
 };
 let lastAcsFetchTime = 0;
 let isAcsFetching = false;
-const ACS_CACHE_TTL_MS = 15000; // 15 seconds cache so HTTP requests never block real-time graphs
+const acsEndpointMemory = new Map(); // url ACS -> endpoint terbukti menjawab
+const ACS_CACHE_TTL_MS = 30000; // 30 detik: ACS eksternal tidak ditanya terus-menerus sampai tidak stabil
 const ACS_STALE_GRACE_MS = 120000; // satu fetch gagal tidak langsung mengosongkan panel (anti putus-nyambung)
 const ONT_FRESH_MS = 15 * 60 * 1000; // last_inform segar <= 15 menit
 
@@ -808,7 +809,14 @@ function tallyOntDevices(devices, now = Date.now()) {
  * Daftar persisnya dari utils/acsSources, sama dengan Dashboard/Monitoring.
  * Kegagalan satu sumber ditandai available:false, bukan 0 ONT.
  */
-async function fetchMultiServerAcsStats() {
+let acsFetchPromise = null;
+function fetchMultiServerAcsStats() {
+  if (acsFetchPromise) return acsFetchPromise;
+  acsFetchPromise = fetchMultiServerAcsStatsOnce()
+    .finally(() => { acsFetchPromise = null; });
+  return acsFetchPromise;
+}
+async function fetchMultiServerAcsStatsOnce() {
   const now = Date.now();
   const deviceMap = new Map();
   const serversStats = [];
@@ -876,16 +884,29 @@ async function fetchMultiServerAcsStats() {
       // perangkat yang dipakai. Berurutan membuat ACS lambat menunggu
       // 8+8 detik dan panel keburu ditandai offline padahal endpoint
       // Dashboard (/api/devices) sebenarnya menjawab.
-      const rows = await Promise.any(['/devices', '/api/devices'].map(async (endpoint) => {
-        const res = await axios.get(`${src.url}${endpoint}`, {
-          params: { projection: ACS_DEVICE_PROJECTION }, auth, timeout: 8000
-        });
-        if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
-        return res.data;
-      })).catch((e) => {
-        const errs = e && Array.isArray(e.errors) ? e.errors : [e];
-        throw errs[errs.length - 1] || new Error('ACS tidak terjangkau');
-      });
+      // Endpoint yang terbukti menjawab diingat per sumber: mencoba
+      // /devices + /api/devices bersamaan tiap poll menggandakan
+      // beban ACS eksternal (227 perangkat) dan membuatnya flapping.
+      // Coba endpoint ingatan dulu, cadangan hanya bila gagal.
+      const endpointKey = src.url;
+      const remembered = acsEndpointMemory.get(endpointKey);
+      const endpoints = remembered
+        ? [remembered, ...['/devices', '/api/devices'].filter(e => e !== remembered)]
+        : ['/devices', '/api/devices'];
+      let rows = null;
+      let lastErr = null;
+      for (const endpoint of endpoints) {
+        try {
+          const res = await axios.get(`${src.url}${endpoint}`, {
+            params: { projection: ACS_DEVICE_PROJECTION }, auth, timeout: 8000
+          });
+          if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
+          rows = res.data;
+          acsEndpointMemory.set(endpointKey, endpoint);
+          break;
+        } catch (e) { lastErr = e; }
+      }
+      if (!rows) throw lastErr || new Error('ACS tidak terjangkau');
       const devices = rows.map((d) => {
         const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
         return entryFrom(sn, extractOntIdentity(d), extractRxFromDevice(d),

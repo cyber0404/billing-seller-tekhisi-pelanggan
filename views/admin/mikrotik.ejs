@@ -1573,7 +1573,10 @@
   }
 
   // Load initial card summary stats on page load
+  let hotspotStatsInFlight = false;
   async function loadInitialStats(retry = true) {
+    if (hotspotStatsInFlight) return; // poll/retry tidak menumpuk request
+    hotspotStatsInFlight = true;
     const onlineEl = document.getElementById('hotspot-online-count');
     const totalEl = document.getElementById('total-hotspot-count');
     try {
@@ -1586,13 +1589,16 @@
       hotspotOnlineData = Array.isArray(data.active) ? data.active : [];
       onlineEl.innerText = data.onlineSessions ?? hotspotOnlineData.length;
       totalEl.innerText = data.total ?? '--';
-      onlineEl.title = totalEl.title = 'Sumber: MikroTik ' + (data.routerName || 'Voucher');
+      onlineEl.title = totalEl.title = 'Sumber: MikroTik ' + (data.routerName || 'Voucher') +
+        (data.stale ? ' (data terakhir, bacaan baru sempat gagal)' : '');
     } catch (err) {
       console.error('Error loading initial hotspot stats:', err);
       if (!hotspotOnlineData.length) onlineEl.innerText = '--';
       if (!/^\d+$/.test(String(totalEl.innerText || ''))) totalEl.innerText = '--';
       onlineEl.title = totalEl.title = 'Hotspot belum terbaca: ' + (err.message || I18N.loadFailed);
-      if (retry) setTimeout(() => loadInitialStats(false), 1800);
+      if (retry) setTimeout(() => loadInitialStats(false), 4000);
+    } finally {
+      hotspotStatsInFlight = false;
     }
   }
 

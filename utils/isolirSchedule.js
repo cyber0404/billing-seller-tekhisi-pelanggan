@@ -1,0 +1,122 @@
+'use strict';
+/**
+ * Jadwal isolir + broadcast tagihan (logika murni, teruji fixture).
+ * Keputusan Imam 21 Des 2026:
+ * - Auto isolir mengikuti tanggal yang diinput per pelanggan
+ *   (isolate_day): tanggal 2 ya tanggal 2, tanggal 5 ya tanggal 5,
+ *   dan seterusnya. Tidak boleh sebelum tanggalnya; server yang
+ *   sempat mati mengejar sesudah tanggalnya (hari berikutnya).
+ * - Broadcast berlaku KESELURUHAN: satu tanggal untuk semua
+ *   pelanggan, tanggal 28 pukul 09.00 WIB, bukan per pelanggan.
+ */
+
+function lastDayOfMonth(year, month1to12) {
+  return new Date(year, month1to12, 0).getDate();
+}
+
+/** Tanggal isolir efektif pelanggan pada bulan tertentu. */
+function effectiveIsolateDay(isolateDay, fallbackDay, year, month1to12) {
+  const raw = Number(isolateDay) > 0 ? Number(isolateDay)
+    : (Number(fallbackDay) > 0 ? Number(fallbackDay) : 2);
+  const day = Math.min(31, Math.max(1, Math.floor(raw)));
+  // Tanggal 29/30/31 di bulan pendek jatuh di hari terakhir bulan itu,
+  // bukan loncat ke bulan berikutnya / tidak pernah isolir.
+  return Math.min(day, lastDayOfMonth(year, month1to12));
+}
+
+/**
+ * Pascabayar: isolir hanya bila hari ini sudah mencapai tanggal
+ * isolir pelanggan itu sendiri DAN ada tagihan belum lunas s.d.
+ * periode berjalan. Sebelum tanggalnya: tidak, walau menunggak.
+ */
+function postpaidIsolationDue({ now, isolateDay, fallbackDay, unpaidCount }) {
+  if (!(Number(unpaidCount) > 0)) return false;
+  const day = effectiveIsolateDay(
+    isolateDay, fallbackDay, now.getFullYear(), now.getMonth() + 1);
+  return now.getDate() >= day;
+}
+
+/** Prabayar: isolir tepat saat masa aktif berakhir, tidak sebelum. */
+function prepaidIsolationDue({ now, expiredAt }) {
+  if (!expiredAt) return false;
+  const exp = new Date(expiredAt);
+  return !isNaN(exp.getTime()) && now.getTime() >= exp.getTime();
+}
+
+function broadcastKey(year, month1to12) {
+  return 'gobesnet_broadcast_' + year + '-' +
+    String(month1to12).padStart(2, '0');
+}
+
+/**
+ * Broadcast keseluruhan tanggal 28 pukul 09.00 (cron harian 09.00
+ * yang memanggil). Server mati tanggal 28: dikejar 29-akhir bulan,
+ * dan bila masih belum terkirim juga dikejar tanggal 1 bulan
+ * berikutnya pukul 09.00 (sebelum isolir tanggal 2 mayoritas).
+ * Kunci per bulan mencegah kirim dobel; bulan yang kuncinya sudah
+ * ada tidak dikirim lagi.
+ * Mengembalikan { due, key, catchUp } — key = bulan broadcastnya.
+ */
+function broadcastDue(now, doneKeys) {
+  const done = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  if (now.getDate() >= 28) {
+    const key = broadcastKey(y, m);
+    return { due: !done.has(key), key, catchUp: now.getDate() > 28 };
+  }
+  if (now.getDate() === 1) {
+    const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
+    const key = broadcastKey(prev.y, prev.m);
+    // Hanya kejar bila broadcast bulan lalu memang belum tercatat.
+    return { due: !done.has(key), key, catchUp: true };
+  }
+  return { due: false, key: broadcastKey(y, m), catchUp: false };
+}
+
+/**
+ * Catatan progres broadcast tersimpan di app_settings kunci bulan:
+ * - string ISO lama = bulan itu sudah selesai (kompatibel mundur);
+ * - JSON {sentIds:[...], done:bool} = progres per pelanggan, supaya
+ *   kegagalan sebagian dikejar tanpa mengirim dobel ke yang sudah
+ *   menerima.
+ */
+function parseBroadcastProgress(raw) {
+  if (!raw) return { sentIds: new Set(), done: false };
+  if (typeof raw === 'object') {
+    return {
+      sentIds: new Set((raw.sentIds || []).map(Number)),
+      done: raw.done === true
+    };
+  }
+  const text = String(raw).trim();
+  if (text.startsWith('{')) {
+    try {
+      const obj = JSON.parse(text);
+      return {
+        sentIds: new Set((obj.sentIds || []).map(Number)),
+        done: obj.done === true
+      };
+    } catch (_) { return { sentIds: new Set(), done: false }; }
+  }
+  return { sentIds: new Set(), done: true }; // kunci lama = selesai
+}
+
+function serializeBroadcastProgress(sentIds, done) {
+  return JSON.stringify({
+    sentIds: [...sentIds].map(Number),
+    done: done === true,
+    at: new Date().toISOString()
+  });
+}
+
+module.exports = {
+  lastDayOfMonth,
+  effectiveIsolateDay,
+  postpaidIsolationDue,
+  prepaidIsolationDue,
+  broadcastKey,
+  broadcastDue,
+  parseBroadcastProgress,
+  serializeBroadcastProgress
+};

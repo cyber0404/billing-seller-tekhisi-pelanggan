@@ -1174,6 +1174,10 @@
     /* Panel chat dan HUD suara sama-sama kanan bawah: HUD disembunyikan
        selama chat terbuka agar tidak tumpang tindih. */
     body.noc-chat-open .ai-voice-hud { display: none !important; }
+    /* Overlay muat tidak boleh tumpang tindih tombol chat/HUD suara */
+    body.noc-loading .noc-chat-fab,
+    body.noc-loading .noc-chat-panel,
+    body.noc-loading .ai-voice-hud { display: none !important; }
     .noc-chat-head {
       display: flex;
       align-items: center;
@@ -1827,7 +1831,7 @@
 <body>
 
   <!-- LOADING OVERLAY -->
-  <div id="loading-overlay" class="noc-overlay">
+  <div id="loading-overlay" class="noc-overlay" role="status" aria-label="Memuat NOC">
     <div class="noc-spinner"></div>
     <div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">
       Menghubungkan ke NOC Telemetry...
@@ -2463,7 +2467,28 @@
         el.innerHTML = `<i class="bi bi-arrow-repeat spin-slow"></i> AUTO-SYNC: ${(pollIntervalMs / 1000).toFixed(1)}s`;
       }
     }
+    let loadingOverlayWatchdog = null;
+    function armLoadingOverlayWatchdog() {
+      document.body.classList.add('noc-loading');
+      if (loadingOverlayWatchdog) clearTimeout(loadingOverlayWatchdog);
+      // Overlay tidak boleh menimpa wallboard selamanya bila poll
+      // pertama menggantung: sesudah 10 detik tampilkan papan apa
+      // adanya dengan status DISCONNECTED, poll berikutnya mengisi.
+      loadingOverlayWatchdog = setTimeout(() => {
+        if (hasLoadedData) return;
+        hideLoadingOverlay();
+        const pulseText = document.getElementById('header-pulse-text');
+        const pulse = document.getElementById('header-pulse');
+        if (pulseText) pulseText.textContent = 'DISCONNECTED';
+        if (pulse) pulse.style.color = 'var(--rose)';
+      }, 10000);
+    }
     function hideLoadingOverlay() {
+      document.body.classList.remove('noc-loading');
+      if (loadingOverlayWatchdog) {
+        clearTimeout(loadingOverlayWatchdog);
+        loadingOverlayWatchdog = null;
+      }
       const overlay = document.getElementById('loading-overlay');
       if (overlay) {
         // Sembunyikan sungguhan + kosongkan teks: opacity 0 saja membuat
@@ -3650,6 +3675,7 @@
             overlay.innerHTML = '<div class="noc-spinner"></div>' +
               '<div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">Menghubungkan ke NOC Telemetry...</div>';
           }
+          armLoadingOverlayWatchdog();
         }
       } else {
         // Data sudah masuk: tetap tampil, cukup penanda MEMUAT di header.
@@ -3819,6 +3845,7 @@
       const routerId = document.getElementById('router-select').value;
       const now = Date.now();
       loadInFlight = true;
+      if (!hasLoadedData) armLoadingOverlayWatchdog();
 
       try {
         const url = `${NOC_API_URL}?routerId=${encodeURIComponent(routerId)}&_t=${now}`;

@@ -1617,8 +1617,27 @@ if (document.getElementById('ai_provider_select')) {
       '“Tandai Port Mati sebagai Kosong” hanya menandai port yang tidak aktif/link mati. Port aktif, Jalur Internet, rekomendasi rute, dan kandidat tidak disentuh agar traffic gabungan tidak hilang.</div>';
     var rows = shown.length ? shown.map(function (i) { return ifaceCard(router, i); }).join('')
       : '<div class="hint" style="padding:14px 0">Tidak ada port yang cocok dengan cari/filter ini.</div>';
+    // Port fisik ditandai kosong tetapi aktif: tampilkan prompt
+    // luruskan di luar "Lihat Semua Port" yang terlipat, supaya
+    // Imam langsung lihat + satu klik, tidak perlu membuka lipatan.
+    var activeUnused = (router.interfaces || []).filter(function (i) { return i.needsMonitorPrompt; });
+    var activeUnusedBlock = activeUnused.length
+      ? '<div style="background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.55);border-radius:12px;padding:12px;margin:10px 0">' +
+        '<b>⚠ ' + activeUnused.length + ' port ditandai kosong tetapi ternyata aktif:</b> ' +
+        activeUnused.map(function (i) { return esc(i.name); }).join(', ') +
+        '<div class="hint">Port fisik ini link-nya menyala' +
+        (activeUnused.some(function (i) { return i.trafficMeasured; }) ? ' dan ada traffic' : '') +
+        ', jadi sebenarnya bukan kosong. Luruskan tandanya satu klik:</div>' +
+        activeUnused.map(function (i) {
+          var role = i.recommendedUplink ? 'uplink' : 'used';
+          return '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
+            '" data-interface="' + esc(i.name) + '" data-role="' + role +
+            '" style="min-height:52px;margin:8px 8px 0 0;font-size:15px;font-weight:900">' +
+            esc(i.name) + ': ' + (i.recommendedUplink ? 'Ya, Jadikan Jalur Internet' : 'Ya, Monitor') + '</button>';
+        }).join('') + '</div>'
+      : '';
     return '<div style="border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;background:var(--card)">' +
-      head + '<div style="margin-top:6px">' + statusText + '</div>' + summaryChips(router) + recBlock +
+      head + '<div style="margin-top:6px">' + statusText + '</div>' + summaryChips(router) + recBlock + activeUnusedBlock +
       '<details class="mikrotik-all-ports" data-router-id="' + esc(router.routerId) + '"' + (st.open ? ' open' : '') + '>' +
       '<summary style="cursor:pointer;font-size:16px;font-weight:900;padding:10px 0">Lihat Semua Port (' +
       (router.interfaces || []).length + ')</summary>' + controls + rows + '</details></div>';

@@ -270,7 +270,7 @@ ok(mt.includes("'?#&'"), 'query laporan Mikhmon comment+owner eksplisit AND');
 const nocSrc = read('services/nocService.js');
 ok(nocSrc.includes('Timeout membaca') && nocSrc.includes('onlineSource'),
   'NOC timeout per-menu + rekonsiliasi voucher online dari stok');
-ok(nocSrc.includes('Promise.any'), 'ACS dua endpoint bersamaan, bukan 8+8 detik berurutan');
+ok(nocSrc.includes('acsEndpointMemory') && !nocSrc.includes('Promise.any'), 'ACS endpoint terbukti diingat, tidak menggandakan beban eksternal');
 const nocView = read('views/admin/mikrotik_display.ejs');
 ok(nocView.includes("overlay.style.display = 'none'") && nocView.includes("overlay.textContent = ''"),
   'overlay Menghubungkan hilang sungguhan sesudah data live');
