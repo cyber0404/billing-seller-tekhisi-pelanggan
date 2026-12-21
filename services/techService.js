@@ -1,5 +1,31 @@
 const db = require('../config/database');
 
+// Pengaman terakhir: penyelesaian tiket teknisi wajib didahului laporan
+// stok sah (bahan terpakai atau deklarasi tidak pakai bahan berfoto).
+function assertStockReportBeforeComplete(ticketId, nextStatus) {
+  const finalStatus = String(nextStatus || '').trim().toLowerCase();
+  if (!['resolved', 'closed'].includes(finalStatus)) return;
+  const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
+  if (!ticket) throw new Error('Tiket tidak ditemukan.');
+  if (['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) return;
+  const evidenceRows = db.prepare(
+    "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
+  ).all(ticket.id);
+  const evidencePhases = new Set(evidenceRows.map(r => r.phase));
+  const missingEvidence = [];
+  if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
+  if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
+  if (missingEvidence.length) {
+    throw new Error(`Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.`);
+  }
+  const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
+  if (!valid) {
+    throw new Error('Tiket tidak bisa diselesaikan tanpa laporan stok: kirim bahan terpakai atau deklarasi tidak pakai bahan beserta foto bukti.');
+  }
+  // Checklist SOP baku wajib lengkap (semua item dicentang teknisi).
+  require('../utils/techSopChecklist').assertSavedSopChecklistComplete(ticket.checklist_json);
+}
+
 function authenticate(username, password) {
   const tech = db.prepare('SELECT * FROM technicians WHERE username = ? AND password = ? AND is_active = 1').get(username, password);
   return tech;
@@ -163,6 +189,11 @@ function takeTicket(ticketId, techId) {
 }
 
 function updateTicketStatus(ticketId, techId, status, extraData = {}) {
+  status = String(status || '').trim().toLowerCase();
+  if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(status)) {
+    throw new Error('Status tiket tidak valid.');
+  }
+  assertStockReportBeforeComplete(ticketId, status);
   const { notes, photos, photoMetadata } = extraData;
   
   const updates = ['status = ?', 'updated_at = (NOW_LOCAL())'];
