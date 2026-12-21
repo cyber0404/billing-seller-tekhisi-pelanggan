@@ -170,22 +170,22 @@ function recordedVoucherSales(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const agent = safeGet(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','-1 day','localtime') THEN amount_sell ELSE 0 END),0) AS yesterday_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','-1 day','localtime') THEN 1 ELSE 0 END),0) AS yesterday_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN amount_sell ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN amount_sell ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN amount_sell ELSE 0 END),0) AS yesterday_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN 1 ELSE 0 END),0) AS yesterday_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN amount_sell ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN 1 ELSE 0 END),0) AS month_count
     FROM agent_transactions
     WHERE type='voucher_sale' AND (? IS NULL OR router_id = ?)`, [rid, rid]);
   const pub = safeGet(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN price ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','-1 day','localtime') THEN price ELSE 0 END),0) AS yesterday_amount,
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','-1 day','localtime') THEN 1 ELSE 0 END),0) AS yesterday_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN price ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours') THEN price ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours') THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours','-1 day') THEN price ELSE 0 END),0) AS yesterday_amount,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours','-1 day') THEN 1 ELSE 0 END),0) AS yesterday_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN price ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN 1 ELSE 0 END),0) AS month_count
     FROM public_voucher_orders
     WHERE status IN ('paid','fulfilled') AND (? IS NULL OR router_id = ?)`, [rid, rid]);
   const bucket = (key) => ({
@@ -201,12 +201,12 @@ function recordedVoucherCodes(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const codes = new Set();
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
-      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> ''
+      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-62 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> ''
+      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-62 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
@@ -278,10 +278,10 @@ function sellerAttribution(db, routerId) {
       AND (? IS NULL OR router_id = ?) ORDER BY LENGTH(prefix) DESC`, [rid, rid]);
   const recordedBySeller = (key) => {
     const cond = key === 'today'
-      ? "date(created_at)=date('now','localtime')"
+      ? "date(created_at)=date('now','+7 hours')"
       : key === 'yesterday'
-        ? "date(created_at)=date('now','-1 day','localtime')"
-        : "strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime')";
+        ? "date(created_at)=date('now','+7 hours','-1 day')"
+        : "strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours')";
     return safeAll(db, `SELECT agent_id, COALESCE(SUM(amount_sell),0) AS amount,
         COUNT(*) AS count FROM agent_transactions
       WHERE type='voucher_sale' AND ${cond}

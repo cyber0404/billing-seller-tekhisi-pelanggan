@@ -30,7 +30,7 @@ function getCpuUsagePercent() {
 
   if (!previousCpuTimes) {
     previousCpuTimes = { user, nice, sys, idle, irq, total };
-    return '5.00'; // Default safe initial value
+    return '0.00'; // sampel pertama belum terbaca, bukan angka karangan
   }
 
   const totalDelta = total - previousCpuTimes.total;
@@ -48,8 +48,13 @@ function getCpuUsagePercent() {
 function getSystemMetrics() {
   const cpus = os.cpus();
   const totalMemory = os.totalmem();
-  const freeMemory = os.freemem();
-  const usedMemory = totalMemory - freeMemory;
+  let freeMemory = os.freemem();
+  try {
+    const meminfo = fs.readFileSync('/proc/meminfo', 'utf8');
+    const m = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m);
+    if (m) freeMemory = Number(m[1]) * 1024;
+  } catch (_) {}
+  const usedMemory = Math.max(0, totalMemory - freeMemory);
   
   // Calculate real CPU usage percentage
   const cpuPercent = getCpuUsagePercent();
@@ -69,12 +74,7 @@ function getSystemMetrics() {
   let load5 = loadAverage[1];
   let load15 = loadAverage[2];
 
-  if (os.platform() === 'win32' || load1 === 0) {
-    const estLoad = ((parseFloat(cpuPercent) / 100) * cpus.length).toFixed(2);
-    load1 = parseFloat(estLoad);
-    load5 = parseFloat(estLoad);
-    load15 = parseFloat(estLoad);
-  }
+  // Load 0 adalah data sah; jangan dikarang dari CPU.
   
   return {
     timestamp: new Date().toISOString(),

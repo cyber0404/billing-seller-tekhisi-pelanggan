@@ -76,13 +76,13 @@ function cleanTextForSpeech(text) {
   str = str.replace(/^[•·▪▫➢➔★☆✓✕✖\-\*]\s+/gm, '');
   str = str.replace(/[•·▪▫➢➔★☆✓✕✖]/g, ' ');
   str = str.replace(/^[─—\-_=]{2,}\s*$/gm, '');
-  str = str.replace(/[*_~#|\\^$<>\[\]{}()]/g, ' ');
+  str = str.replace(/[*~#|\\^$<>\[\]{}()]/g, ' ');
 
   // 8. Hapus semua karakter selain huruf, angka, spasi, dan tanda jeda suara (. , ? !)
   str = str.replace(/[^\p{L}\p{N}\s,.\?!]/gu, ' ');
 
   // 9. Normalisasi jeda tanda baca dan spasi
-  str = str.replace(/\s*([,.\?!])\s*/g, '$1 ');
+  str = str.replace(/(?<!\d)\s*([,.?!])\s*(?!\d)/g, '$1 ');
   str = str.replace(/,\s*,+/g, ',');
   str = str.replace(/\.\s*\.+/g, '.');
   str = str.replace(/\s+/g, ' ').trim();

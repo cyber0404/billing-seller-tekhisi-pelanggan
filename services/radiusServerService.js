@@ -13,7 +13,8 @@ const {
   MIKROTIK_VSAS,
   decodePacket,
   encodeResponsePacket,
-  verifyChapPassword
+  verifyChapPassword,
+  verifyAccountingAuthenticator
 } = require('../utils/radiusPacket');
 
 let authSocket = null;
@@ -255,8 +256,9 @@ function handleAuthMessage(msg, rinfo) {
       SELECT COUNT(1) as c FROM radius_accounting
       WHERE username = ? AND status_type IN (1, 3)
         AND session_id NOT LIKE 'auth-%'
-        AND updated_at >= datetime('now', 'localtime', '-15 minutes')
-    `).get(username)?.c || 0;
+        AND updated_at >= datetime(NOW_LOCAL(), '-15 minutes')
+        AND NOT (nas_ip = ? AND COALESCE(calling_station_id, '') != '' AND calling_station_id = ?)
+    `).get(username, nasIp, reqPacket.parsedAttrs.callingStationId || '')?.c || 0;
 
     if (activeSession >= 1) {
       logger.warn(`[RADIUS Auth] Reject '${username}' - Sesi aktif ganda terdeteksi (User sudah online)`);
@@ -361,6 +363,10 @@ function sendAuthResponse(code, reqPacket, attributes, secret, rinfo) {
 function handleAcctMessage(msg, rinfo) {
   const nasIp = rinfo.address;
   const secret = getNasSecret(nasIp);
+  if (!secret || !verifyAccountingAuthenticator(msg, secret)) {
+    logger.warn(`[RADIUS Acct] Ditolak: secret/authenticator NAS ${nasIp} tidak sah`);
+    return;
+  }
 
   let reqPacket;
   try {
@@ -419,7 +425,7 @@ function handleAcctMessage(msg, rinfo) {
       `);
 
       // Cek apakah session_id sudah ada
-      const existing = db.prepare(`SELECT id FROM radius_accounting WHERE session_id = ? LIMIT 1`).get(acctSessionId);
+      const existing = db.prepare(`SELECT id, input_octets, output_octets, input_gigawords, output_gigawords FROM radius_accounting WHERE session_id = ? AND username = ? AND nas_ip = ? LIMIT 1`).get(acctSessionId, username, nasIp);
       if (existing) {
         db.prepare(`
           UPDATE radius_accounting SET
@@ -432,7 +438,7 @@ function handleAcctMessage(msg, rinfo) {
             session_time = ?,
             terminate_cause = ?,
             updated_at = NOW_LOCAL()
-          WHERE session_id = ?
+          WHERE id = ?
         `).run(
           acctStatusType,
           effectiveFramedIp,
@@ -442,18 +448,19 @@ function handleAcctMessage(msg, rinfo) {
           acctOutputGigawords,
           acctSessionTime,
           acctTerminateCause,
-          acctSessionId
+          existing.id
         );
       } else {
-        // Hapus entri auth-* dummy lama dan tutup sesi aktif lama untuk user ini
-        try {
-          db.prepare(`DELETE FROM radius_accounting WHERE username = ? AND session_id LIKE 'auth-%'`).run(username);
-          db.prepare(`
-            UPDATE radius_accounting 
-            SET status_type = 2, terminate_cause = 1, updated_at = NOW_LOCAL() 
-            WHERE username = ? AND session_id != ? AND status_type IN (1, 3)
-          `).run(username, acctSessionId);
-        } catch (e) {}
+        if (Number(acctStatusType) === 1) {
+          try {
+            db.prepare(`DELETE FROM radius_accounting WHERE username = ? AND session_id LIKE 'auth-%'`).run(username);
+            db.prepare(`
+              UPDATE radius_accounting
+              SET status_type = 2, terminate_cause = 1, updated_at = NOW_LOCAL()
+              WHERE username = ? AND nas_ip = ? AND session_id != ? AND status_type IN (1, 3)
+            `).run(username, nasIp, acctSessionId);
+          } catch (e) {}
+        }
 
         stmt.run(
           username, nasIp, effectiveFramedIp, acctSessionId, acctStatusType,
@@ -465,6 +472,10 @@ function handleAcctMessage(msg, rinfo) {
       // Hitung total bytes termasuk Gigawords (untuk sesi > 4GB)
       const totalBytesIn = (acctInputGigawords * 4294967296) + acctInputOctets;
       const totalBytesOut = (acctOutputGigawords * 4294967296) + acctOutputOctets;
+      const prevIn = existing ? (Number(existing.input_gigawords || 0) * 4294967296) + Number(existing.input_octets || 0) : 0;
+      const prevOut = existing ? (Number(existing.output_gigawords || 0) * 4294967296) + Number(existing.output_octets || 0) : 0;
+      const deltaIn = Math.max(0, totalBytesIn - prevIn);
+      const deltaOut = Math.max(0, totalBytesOut - prevOut);
 
       // Catat sampel pemakaian ke customer_usage jika terdaftar di customers
       try {
@@ -477,10 +488,10 @@ function handleAcctMessage(msg, rinfo) {
             INSERT INTO customer_usage (customer_id, period_month, period_year, bytes_in, bytes_out, updated_at)
             VALUES (?, ?, ?, ?, ?, NOW_LOCAL())
             ON CONFLICT(customer_id, period_month, period_year) DO UPDATE SET
-              bytes_in = MAX(customer_usage.bytes_in, excluded.bytes_in),
-              bytes_out = MAX(customer_usage.bytes_out, excluded.bytes_out),
+              bytes_in = customer_usage.bytes_in + excluded.bytes_in,
+              bytes_out = customer_usage.bytes_out + excluded.bytes_out,
               updated_at = NOW_LOCAL()
-          `).run(cust.id, month, year, totalBytesIn, totalBytesOut);
+          `).run(cust.id, month, year, deltaIn, deltaOut);
         }
       } catch (e) {}
     } catch (err) {
@@ -515,19 +526,22 @@ function start() {
   try {
     authSocket = dgram.createSocket('udp4');
     authSocket.on('message', handleAuthMessage);
-    authSocket.on('error', (err) => logger.error(`[RADIUS Auth Error] ${err.message}`));
+    let listening = 0;
+    const onListening = () => { listening++; if (listening === 2) isRunning = true; };
+    const onError = (label) => (err) => { isRunning = false; logger.error(`[RADIUS ${label} Error] ${err.message}`); };
+    authSocket.on('error', onError('Auth'));
     authSocket.bind(authPort, () => {
       logger.info(`[RADIUS] Auth Server mendengarkan pada port UDP ${authPort}`);
+      onListening();
     });
 
     acctSocket = dgram.createSocket('udp4');
     acctSocket.on('message', handleAcctMessage);
-    acctSocket.on('error', (err) => logger.error(`[RADIUS Acct Error] ${err.message}`));
+    acctSocket.on('error', onError('Acct'));
     acctSocket.bind(acctPort, () => {
       logger.info(`[RADIUS] Accounting Server mendengarkan pada port UDP ${acctPort}`);
+      onListening();
     });
-
-    isRunning = true;
   } catch (err) {
     logger.error(`[RADIUS] Gagal menjalankan server RADIUS: ${err.message}`);
   }
@@ -638,7 +652,7 @@ function allocateDynamicIp(username, startIpStr, endIpStr, nasIp) {
     // Direct check if user has active session with framed_ip within requested pool range
     const userSession = db.prepare(`
       SELECT framed_ip FROM radius_accounting
-      WHERE username = ? AND status_type IN (1, 3) AND framed_ip IS NOT NULL AND framed_ip != ''
+      WHERE username = ? AND status_type IN (1, 3) AND framed_ip IS NOT NULL AND framed_ip != '' AND updated_at >= datetime(NOW_LOCAL(), '-15 minutes')
       ORDER BY id DESC LIMIT 1
     `).get(username);
     if (userSession && userSession.framed_ip) {
@@ -650,7 +664,7 @@ function allocateDynamicIp(username, startIpStr, endIpStr, nasIp) {
 
     const assignedRows = db.prepare(`
       SELECT framed_ip FROM radius_accounting
-      WHERE status_type IN (1, 3) AND framed_ip IS NOT NULL AND framed_ip != ''
+      WHERE status_type IN (1, 3) AND framed_ip IS NOT NULL AND framed_ip != '' AND updated_at >= datetime(NOW_LOCAL(), '-15 minutes')
     `).all();
     const usedIps = new Set(assignedRows.map(r => r.framed_ip));
 

@@ -985,7 +985,7 @@ async function loadOltDashboard(id, forceRefresh) {
           <td><code class="sn-mac">${escHtml(formatSn(onu.sn) || '-')}</code></td>
           <td>
             <span class="status-pill-v2 ${statusClass}"><i class="bi bi-circle-fill" style="font-size:6px;"></i> ${escHtml(formatStatus(statusVal) || '-')}</span>
-            ${!isOnline && onu.offline_reason ? `<div class="text-danger small mt-1" style="font-size: 11px; font-weight: 500;"><i class="bi bi-exclamation-octagon"></i> ${escHtml(onu.offline_reason)}</div>` : ''}
+            ${!isOnline ? `<div class="text-danger small mt-1" style="font-size: 11px; font-weight: 500;"><i class="bi bi-exclamation-octagon"></i> ${escHtml(onu.offline_reason || 'Alasan offline belum diketahui')}</div>` : ''}
             ${isOnline && onu.uptime && onu.uptime !== '-' && onu.uptime !== '0H0M0S' ? `<div class="text-muted small mt-1" style="font-size: 10px;"><i class="bi bi-clock"></i> ${escHtml(onu.uptime)}</div>` : ''}
           </td>
           <td><span class="power-badge">${escHtml(onu.tx || 'tidak terbaca')}</span></td>

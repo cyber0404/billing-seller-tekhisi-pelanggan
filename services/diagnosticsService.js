@@ -235,8 +235,14 @@ function getRecentErrors(limit = 10) {
     const logPath = path.join(__dirname, '../logs/error.log');
     if (!fs.existsSync(logPath)) return [];
 
-    const content = fs.readFileSync(logPath, 'utf8');
-    const lines = content.split('\n').filter(line => line.trim() !== '');
+    const fd = fs.openSync(logPath, 'r');
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - 65536);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start); fs.closeSync(fd);
+    const content = buf.toString('utf8');
+    const lines = content.split('\n').filter(line => line.trim() !== '' && !/^\s*at\s/.test(line))
+      .map(line => line.replace(/(?:\/[\w.@-]+)+\.(?:js|json|log)(?::\d+)?/g, '[path]'));
     const seen=new Map(); for(const line of lines.slice(-200).reverse()){const key=line.replace(/^\S+\s+\S+\s*/,'').replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?/g,''); if(seen.has(key))seen.get(key).n++; else seen.set(key,{line,n:1}); if(seen.size>=limit)break;} return [...seen.values()].map(x=>x.n>1?x.line+' (berulang '+x.n+'x)':x.line);
   } catch (err) {
     return [`Error reading log: ${err.message}`];

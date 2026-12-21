@@ -698,7 +698,6 @@ function latestBackup() {
   let best = null;
   const isRealBackup = (lower) =>
     /^(billing_db_|billing_backup_|uploaded_db_).+\.(db|sqlite)$/.test(lower) ||
-    /^(settings_|uploaded_settings_).+\.json$/.test(lower) ||
     /^gobesnet-backup-.+\.tar\.gz$/.test(lower);
   for (const file of fs.readdirSync(dir)) {
     if (file.startsWith('.')) continue;

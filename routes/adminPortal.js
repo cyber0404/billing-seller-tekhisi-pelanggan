@@ -916,7 +916,7 @@ router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, requireSid
 function topologySlack(){return {slackPercent:Number(getSetting('topology_slack_percent',10)),slackMeters:Number(getSetting('topology_slack_meters',20))};}
 async function onuDistanceRows(){
   try{
-    const stats=await oltSvc.getAllOltsStats(true);
+    const stats=await Promise.race([oltSvc.getAllOltsStats(true),new Promise(r=>setTimeout(()=>r([]),3000))]);
     const list=Array.isArray(stats)?stats:(stats&&stats.onus)||[];
     return list;
   }catch(_){return [];}
@@ -3378,6 +3378,7 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
       return {
         ...r,
         validity_label: formatVoucherValidity(r.validity),
+        duration_mismatch: voucherNameDurationMismatch(r.profile_name, r.validity),
         router_name: (r.router_name && String(r.router_name).trim()) ? r.router_name : 'Router tidak tercatat',
         created_at: r.created_at ? formatDateLocal(r.created_at, 'YYYY-MM-DD HH:mm:ss') : null,
         paid_at: r.paid_at ? formatDateLocal(r.paid_at, 'YYYY-MM-DD HH:mm:ss') : null,
@@ -5843,7 +5844,7 @@ router.get('/api/health', requireAdmin, (req, res) => {
 router.post('/api/self-heal/run', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
     const selfHealingSvc = require('../services/selfHealingService');
-    const result = await selfHealingSvc.autoRepair(req.session?.adminUser?.name || 'Web Admin');
+    const result = await selfHealingSvc.autoRepair((typeof req.session?.adminUser === 'string' ? req.session.adminUser : req.session?.adminUser?.name) || 'Web Admin');
     res.json({ success: true, result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -7876,7 +7877,7 @@ router.get('/voice-assistant', requireAdminSession, requireSidebarMenuAccess('vo
     title: 'Voice AI Assistant',
     company: company(),
     activePage: 'voice_assistant',
-    adminName: req.session.adminUser?.name || 'Administrator',
+    adminName: (typeof req.session.adminUser === 'string' ? req.session.adminUser : req.session.adminUser?.name) || 'Administrator',
     msg: flashMsg(req)
   });
 });
@@ -7899,7 +7900,7 @@ router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireSidebar
       return res.status(400).json({ ok: false, error: 'Pesan suara atau teks tidak boleh kosong.' });
     }
 
-    const senderName = req.session?.adminUser?.name || req.voiceAiName || 'Admin';
+    const senderName = (typeof req.session?.adminUser === 'string' ? req.session.adminUser : req.session?.adminUser?.name) || req.voiceAiName || 'Admin';
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,

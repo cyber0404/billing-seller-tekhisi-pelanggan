@@ -692,7 +692,10 @@ async function runScheduledBackupInner(options = {}) {
   const tarPath = path.join(backupDir, tarName);
   try {
     const { execFileSync } = require('child_process');
-    const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), 'auth_info_baileys', path.join('public','uploads')].filter(x => fs.existsSync(path.join(projectRoot, x)));
+    const waFolderRaw = String(getSetting('whatsapp_auth_folder', 'auth_info_baileys') || 'auth_info_baileys');
+    const waFolder = path.isAbsolute(waFolderRaw) ? path.relative(projectRoot, waFolderRaw) : waFolderRaw;
+    const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), waFolder, path.join('public','uploads')]
+      .filter(x => x && !x.startsWith('..') && fs.existsSync(path.join(projectRoot, x)));
     execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
     const { sendAdminDocument } = require('./telegramBot');
     const size = fs.statSync(tarPath).size;

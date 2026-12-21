@@ -45,8 +45,8 @@
     <div class="alert alert-w"><i class="bi bi-exclamation-triangle-fill"></i> Ada <strong><%= Number(suspectCount) %> kas masuk mencurigakan</strong> (nominal di bawah Rp1.000 atau deskripsi kosong) — periksa baris berlabel <span class="badge bw">periksa</span>. Data lama tidak diubah otomatis.</div>
     <% } %>
     <%
-      const totalThisMonth = Number(typeof totalThisMonth !== 'undefined' ? totalThisMonth : 0);
-      const totalAll = Number(typeof totalAll !== 'undefined' ? totalAll : 0);
+      const _totalThisMonth = Number(typeof totalThisMonth !== 'undefined' ? totalThisMonth : 0);
+      const _totalAll = Number(typeof totalAll !== 'undefined' ? totalAll : 0);
       const _totalCount = Number(typeof totalCount !== 'undefined' ? totalCount : cashIn.length);
     %>
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px,1fr));gap:16px;margin-bottom:20px">
@@ -54,14 +54,14 @@
         <div class="val-icon" style="background:rgba(16, 185, 129, 0.1);color:#10b981"><i class="bi bi-graph-up-arrow"></i></div>
         <div>
           <div class="val-text">Kas Masuk Lain-lain Bulan Ini</div>
-          <div class="val-num">Rp <%= totalThisMonth.toLocaleString('id-ID') %></div>
+          <div class="val-num">Rp <%= _totalThisMonth.toLocaleString('id-ID') %></div>
         </div>
       </div>
       <div class="val-box">
         <div class="val-icon" style="background:rgba(59, 130, 246, 0.1);color:#3b82f6"><i class="bi bi-piggy-bank-fill"></i></div>
         <div>
           <div class="val-text">Total Kas Masuk Lain-lain (Non-Billing)</div>
-          <div class="val-num">Rp <%= totalAll.toLocaleString('id-ID') %></div>
+          <div class="val-num">Rp <%= _totalAll.toLocaleString('id-ID') %></div>
         </div>
       </div>
     </div>
@@ -95,7 +95,7 @@
                 <% if(item.receipt_number){ %><div style="font-size:11px;color:var(--muted);margin-top:2px"><i class="bi bi-receipt"></i> <%= item.receipt_number %></div><% } %>
               </td>
               <td>
-                <span class="badge bm"><%= String(item.payment_method).toUpperCase() %></span>
+                <span class="badge bm"><%= String(item.payment_method || 'Tidak tercatat').toUpperCase() %></span>
               </td>
               <td class="num fw6" style="color:#10b981">+ Rp <%= Number(item.amount).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
               <td style="font-size:12px"><%= item.recorded_by_name || 'Admin' %></td>

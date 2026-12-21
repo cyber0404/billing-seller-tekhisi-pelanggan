@@ -164,6 +164,7 @@ function saveNode(input={}){
         VALUES(?,?,?,?,?,?,?,?,?)`).run(d.node_type,d.name,d.olt_id,d.parent_node_id,d.lat,d.lng,d.contents,d.notes,d.cable_path);
       savedId=Number(r.lastInsertRowid);
     }
+    refreshAllOdpOlt();
   })();
   return getNodes().find(n=>n.id===savedId);
 }
@@ -210,6 +211,9 @@ function refreshOdpSubtreeOlt(rootId){
     for(const c of db.prepare("SELECT id FROM odps WHERE parent_type='odp' AND parent_id=?").all(id))queue.push(Number(c.id));
   }
 }
+function refreshAllOdpOlt(){
+  for(const o of db.prepare('SELECT id FROM odps').all())refreshOdpSubtreeOlt(o.id);
+}
 /**
  * Sambungkan mudah. child: {type:'odp'|'ap'|'customer'|'node', id}
  * parent: {type:'node'|'odp', id} atau null untuk putus.
@@ -250,6 +254,7 @@ function connect(child,parent,path){
     }else if(ct==='node'){
       if(cable===undefined)db.prepare('UPDATE topology_nodes SET parent_node_id=?,updated_at=NOW_LOCAL() WHERE id=?').run(pid,cid);
       else db.prepare('UPDATE topology_nodes SET parent_node_id=?,cable_path=?,updated_at=NOW_LOCAL() WHERE id=?').run(pid,cable,cid);
+      refreshAllOdpOlt();
     }else if(ct==='ap'){
       if(cable===undefined)db.prepare('UPDATE ap_voucher_profiles SET odp_id=?,updated_at=NOW_LOCAL() WHERE id=?').run(pid,cid);
       else db.prepare('UPDATE ap_voucher_profiles SET odp_id=?,cable_path=?,updated_at=NOW_LOCAL() WHERE id=?').run(pid,cable,cid);
@@ -324,15 +329,19 @@ function estimateCableDistance({totalOltOnuM,trunkOltOdpM,mapOdpOnuM,slackPercen
 }
 function matchOnuDistances(rows,onus){
   const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
-  const byKey=new Map();
+  const byKey=new Map();const ambiguous=new Set();
   for(const o of onus||[]){
     const d=numOrNull(o.distance_m??o.distanceM);
     if(d===null||d<=0)continue;
-    for(const k of [o.mac,o.sn,o.serial,o.name,o.id])if(norm(k))byKey.set(norm(k),d);
+    for(const k of [o.mac,o.sn,o.serial,o.pppoe_username,o.secret_name,o.username])if(norm(k)){
+      const key=norm(k);
+      if(byKey.has(key)&&byKey.get(key)!==d)ambiguous.add(key);else byKey.set(key,d);
+    }
   }
+  for(const k of ambiguous)byKey.delete(k);
   return (rows||[]).map(r=>{
     if(numOrNull(r.onu_distance_m??r.onuDistanceM)!==null)return r;
-    const keys=[r.mac_address,r.mac,r.serial_number,r.pppoe_username,r.secret_name,r.secretName,r.name,r.location_name];
+    const keys=[r.mac_address,r.mac,r.serial_number,r.pppoe_username,r.secret_name,r.secretName];
     const found=keys.map(norm).find(k=>k&&byKey.has(k));
     return found?{...r,onu_distance_m:byKey.get(found),onu_distance_source:'OLT'}:r;
   });
@@ -441,7 +450,8 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
       const up=trunkForOdp(link.parentId,seen);
       return up===null?null:up+link.segmentMeters;
     }
-    return link.segmentMeters;
+    const parentNode=nodeById.get(Number(link.parentId));
+    return parentNode&&parentNode.node_type==='olt'?link.segmentMeters:null;
   }
   for(const link of links){
     if(link.childType==='odp')link.trunkOltOdpM=trunkForOdp(link.childId);

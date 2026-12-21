@@ -53,7 +53,7 @@
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='success'?'s':'d' %> mb16"><%= msg.text %></div>
     <% } %>
-    <p style="color:var(--muted);margin:0 0 14px">Admin melihat <b>semua</b> percakapan teknisi dan pelanggan per tiket. Pesan admin tampil untuk keduanya dengan label Admin. Kasir tidak dapat membuka halaman ini. Kata kasar otomatis terdeteksi, ditandai merah, dan admin diberi notifikasi; pelanggan/teknisi hanya melihat versi tersamar.</p>
+    <p style="color:var(--muted);margin:0 0 14px">Admin melihat <strong>semua</strong> percakapan teknisi dan pelanggan per tiket. Pesan admin tampil untuk keduanya dengan label Admin. Kasir tidak dapat membuka halaman ini. Kata kasar otomatis terdeteksi, ditandai merah, dan admin diberi notifikasi; pelanggan/teknisi hanya melihat versi tersamar.</p>
     <div class="tc-layout">
       <section class="tc-panel" aria-label="Daftar percakapan">
         <div class="tc-head"><span>Semua Percakapan (<%= conversations.length %>)</span></div>

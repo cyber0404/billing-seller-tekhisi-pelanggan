@@ -233,6 +233,7 @@
             <td>
               <strong>${r.profile_name || '-'}</strong>
               <span style="font-size:11px;color:#94a3b8;">(${r.validity_label || r.validity || '-'})</span>
+              ${r.duration_mismatch ? `<div style="font-size:10px;color:#f59e0b;">⚠ nama ${r.duration_mismatch.expectedLabel} ≠ nyata ${r.duration_mismatch.actualLabel} (data lama)</div>` : ''}
             </td>
             <td>
               <strong>Rp ${Number(r.price || 0).toLocaleString('id-ID')}</strong>

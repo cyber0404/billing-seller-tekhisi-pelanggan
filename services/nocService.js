@@ -704,6 +704,15 @@ function parseOpticalRx(v) {
 /** Kesehatan bersama NOC/publik: satu definisi DEGRADED. */
 function nocHealth(payload, now = Date.now()) {
   const reasons = liveDegradation(payload, now, 6 * 60 * 1000);
+  const acs = (payload && payload.acs) || {};
+  if (acs.configured && !acs.pending && acs.available === false) reasons.push('acs-offline');
+  if (acs.partial) reasons.push('acs-partial');
+  if (acs.stale) reasons.push('acs-stale');
+  if (Number(acs.critical) > 0) reasons.push('rx-critical');
+  if (Number(acs.rxUnknown) > 0) reasons.push('rx-unknown');
+  const cap = payload && payload.traffic && payload.traffic.stats && payload.traffic.stats.capacity;
+  if (cap && (cap.status === 'critical' || cap.status === 'warning')) reasons.push('capacity-' + cap.status);
+  if (payload && payload.warning) reasons.push('noc-warning-internal');
   const offline = Boolean(payload && payload.offline);
   return {
     status: offline ? 'offline' : (reasons.length ? 'degraded' : 'operational'),
@@ -758,10 +767,9 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
   const byId = (id) => pool.find(r => String(r.id) === String(id)) || null;
   const s = settings || {};
 
-  const explicitPppoe = byId(s.noc_pppoe_router_id ?? s.pppoe_router_id);
-  const explicitVoucher = byId(
-    s.noc_voucher_router_id ?? s.voucher_router_id ?? s.mikrotik_voucher_router_id
-  );
+  const firstSet = (...vals) => vals.find(v => String(v ?? '').trim() !== '');
+  const explicitPppoe = byId(firstSet(s.noc_pppoe_router_id, s.pppoe_router_id));
+  const explicitVoucher = byId(firstSet(s.noc_voucher_router_id, s.voucher_router_id, s.mikrotik_voucher_router_id));
 
   const keywordPppoe = pool.find(r => routerRoleKeyword(r) === 'pppoe') || null;
   const keywordVoucher = pool.find(r => routerRoleKeyword(r) === 'voucher') || null;
@@ -781,9 +789,9 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
 
   if (pppoe && voucher && String(pppoe.id) === String(voucher.id) &&
       !(explicitPppoe && explicitVoucher)) {
-    // Bukti bertabrakan pada router yang sama: jangan mengarang peran ganda.
-    voucher = null;
-    voucherSource = null;
+    // Bukti bertabrakan: buang sisi tebakan, hormati sisi eksplisit.
+    if (explicitVoucher && !explicitPppoe) { pppoe = null; pppoeSource = null; }
+    else { voucher = null; voucherSource = null; }
   }
 
   // Satu-satunya router dan namanya jelas dua peran ("PPPoE + Voucher"):

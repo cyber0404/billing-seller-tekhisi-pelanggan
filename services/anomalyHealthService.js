@@ -30,7 +30,6 @@ function latestBackup(nowMs = Date.now()) {
   let updateSnapshot = null;
   const isRealBackup = (lower) =>
     /^(billing_db_|billing_backup_|uploaded_db_).+\.(db|sqlite)$/.test(lower) ||
-    /^(settings_|uploaded_settings_).+\.json$/.test(lower) ||
     /^gobesnet-backup-.+\.tar\.gz$/.test(lower);
   try {
     if (!fs.existsSync(dir)) return { status: 'missing', label: 'Belum ada folder backup', fileName: null, sizeBytes: null, ageHours: null, updateSnapshot: null };

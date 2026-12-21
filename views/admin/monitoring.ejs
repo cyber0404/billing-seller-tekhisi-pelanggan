@@ -516,7 +516,7 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              Used: <%= healthStatus.metrics.disk.used %> / <%= healthStatus.metrics.disk.total %>
+              Terpakai: <%= healthStatus.metrics.disk.used %> / <%= healthStatus.metrics.disk.total %>
             </small>
           </div>
         </div>
@@ -622,7 +622,7 @@
             </table>
           </div>
           <div>
-            <p class="sc-label">Maximum</p>
+            <p class="sc-label">Maksimum</p>
             <table class="dtbl">
               <tr>
                 <td class="text-muted">CPU</td>
@@ -642,11 +642,11 @@
             <p class="sc-label">Periode</p>
             <table class="dtbl">
               <tr>
-                <td class="text-muted">Start</td>
+                <td class="text-muted">Mulai</td>
                 <td class="fw6" style="font-size: 11px;"><%= new Date(performanceSummary.period.start).toLocaleString('id-ID') %></td>
               </tr>
               <tr>
-                <td class="text-muted">End</td>
+                <td class="text-muted">Selesai</td>
                 <td class="fw6" style="font-size: 11px;"><%= new Date(performanceSummary.period.end).toLocaleString('id-ID') %></td>
               </tr>
               <tr>
@@ -827,7 +827,7 @@
   async function loadMetricsHistory() {
     try {
       const response = await fetch('/admin/api/metrics/history?limit=10');
-      const history = await response.json();
+      const history = (await response.json()).slice().reverse();
 
       const labels = history.map(m => new Date(m.timestamp).toLocaleTimeString('id-ID'));
       const cpuData = history.map(m => parseFloat(m.system.cpu.usage));

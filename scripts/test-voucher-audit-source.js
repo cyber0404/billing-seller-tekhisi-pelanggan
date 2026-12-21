@@ -66,10 +66,10 @@ raw.exec(`
     id INTEGER PRIMARY KEY, router_id INTEGER, voucher_code TEXT,
     price INTEGER, status TEXT, paid_at TEXT, fulfilled_at TEXT, created_at TEXT);
   INSERT INTO agent_transactions VALUES
-    (1,'voucher_sale',2,'SELLER1',5000,datetime('now','localtime')),
-    (2,'topup',2,NULL,100000,datetime('now','localtime'));
+    (1,'voucher_sale',2,'SELLER1',5000,datetime('now','+7 hours')),
+    (2,'topup',2,NULL,100000,datetime('now','+7 hours'));
   INSERT INTO public_voucher_orders VALUES
-    (1,2,'PUBLIC1',20000,'fulfilled',datetime('now','localtime'),NULL,datetime('now','localtime'));
+    (1,2,'PUBLIC1',20000,'fulfilled',datetime('now','+7 hours'),NULL,datetime('now','+7 hours'));
 `);
 const db = { prepare: (sql) => raw.prepare(sql) };
 const todayParts = new Intl.DateTimeFormat('en-CA', {

@@ -2717,7 +2717,7 @@ router.get('/app/map', async (req, res) => {
     };
     let onuRows = [];
     try {
-      const stats = await oltSvc.getAllOltsStats(true);
+      const stats = await Promise.race([oltSvc.getAllOltsStats(true), new Promise(r => setTimeout(() => r([]), 3000))]);
       const list = Array.isArray(stats) ? stats : (stats && stats.onus) || [];
       onuRows = list;
     } catch (_) {}

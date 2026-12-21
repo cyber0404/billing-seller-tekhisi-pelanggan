@@ -148,7 +148,9 @@ function normalizeRxDbm(raw) {
   let dbm;
   if (num === 0 || num >= 65535) return null; // LOS
   else if (num < 0 && num > -50) dbm = num;
-  else if (num <= -50) dbm = num / 100;
+  else if (num <= -1000 && num >= -5000) dbm = num / 100;
+  else if (num <= -100 && num >= -999) dbm = num / 10;
+  else if (num < 0) return null; // -50..-99 ambigu, jangan jadi RX sehat palsu
   else dbm = 30 + (Math.log10(num * 1e-7) * 10);
   if (!Number.isFinite(dbm) || dbm <= -50 || dbm >= 0) return null;
   return Math.round(dbm * 100) / 100;

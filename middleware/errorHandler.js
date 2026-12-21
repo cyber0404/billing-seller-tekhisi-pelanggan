@@ -101,16 +101,15 @@ function errorHandler(err, req, res, next) {
     res.status(statusCode).json({
       success: false,
       error: {
-        message: err.message || 'Terjadi kesalahan',
-        type: err.name || 'Error',
-        statusCode: statusCode,
-        ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+        message: statusCode >= 500 ? 'Terjadi kesalahan server. Silakan coba lagi.' : (err.message || 'Terjadi kesalahan'),
+        type: statusCode >= 500 ? 'InternalServerError' : (err.name || 'Error'),
+        statusCode: statusCode
       }
     });
   } else {
     // HTML response for web requests
-    const errorMessage = err.message || 'Terjadi kesalahan. Silakan coba lagi atau hubungi admin.';
-    const errorTitle = err.name || 'Error';
+    const errorMessage = statusCode >= 500 ? 'Terjadi kesalahan server. Silakan coba lagi.' : (err.message || 'Terjadi kesalahan. Silakan coba lagi atau hubungi admin.');
+    const errorTitle = statusCode >= 500 ? 'Kesalahan Server' : (err.name || 'Error');
 
     // Halaman error dirender langsung di sini; jangan tulis flash _msg,
     // kalau tidak banner error yang sama terbawa ke halaman berikutnya.

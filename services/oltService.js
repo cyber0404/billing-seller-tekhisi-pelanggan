@@ -2198,10 +2198,14 @@ async function getOltStats(id, full = false, opts = {}) {
     const bg = (async () => {
       try {
         const r = await getOltStatsInternal(id, full);
+        const fetchedAt = Date.now();
         if (r && !r.error && statsGeneration(id) === generation) {
-          statsCache.set(cacheKey, { data: r, timestamp: Date.now() });
+          statsCache.set(cacheKey, { data: r, timestamp: fetchedAt });
         }
-      } catch (_) {} finally { pendingPromises.delete(cacheKey); }
+        return annotateStats(r, fetchedAt, false, false);
+      } catch (e) {
+        return annotateStats(cached.data, cached.timestamp, true, true);
+      } finally { pendingPromises.delete(cacheKey); }
     })();
     pendingPromises.set(cacheKey, bg);
     return annotateStats(cached.data, cached.timestamp, true, true);

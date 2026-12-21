@@ -472,13 +472,8 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
       }
 
       // Jawaban teks biasa
-      const textPart = parts.find(p => p.text && p.text.trim());
-      if (textPart && textPart.text) {
-        return {
-          type: 'text',
-          text: textPart.text.trim()
-        };
-      }
+      const joinedText = parts.map(p => p.text || '').join('').trim();
+      if (joinedText) return { type: 'text', text: joinedText };
     } catch (err) {
       lastError = err;
       const status = err.response?.status;
@@ -491,7 +486,7 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
         continue;
       }
       if (status === 400) {
-        throw new Error('API Key Gemini tidak valid atau belum diaktifkan.');
+        throw new Error('Permintaan Gemini ditolak (400). Periksa model/riwayat/payload, bukan selalu API key.');
       }
       logger.warn(`[TelegramAI] Error calling ${model}: ${err.message}`);
     }
@@ -818,12 +813,12 @@ function cleanAiResponse(text) {
   // 6. Hapus format markdown asterisks, hashes, bullets, pipes, brackets
   cleaned = cleaned.replace(/^[•·▪▫➢➔★☆✓✕✖\-\*]\s+/gm, '');
   cleaned = cleaned.replace(/[•·▪▫➢➔★☆✓✕✖]/g, ' ');
-  cleaned = cleaned.replace(/[*_~#|\\^$<>\[\]{}()]/g, ' ');
+  cleaned = cleaned.replace(/[*~#|\\^$<>\[\]{}()]/g, ' ');
 
   // 7. Bersihkan spasi ganda dan baris kosong berlebih
   cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
   cleaned = cleaned.replace(/[ \t]+/g, ' ');
-  cleaned = cleaned.replace(/\s*([,.\?!])\s*/g, '$1 ');
+  cleaned = cleaned.replace(/(?<!\d)\s*([,.?!])\s*(?!\d)/g, '$1 ');
   cleaned = cleaned.replace(/,\s*,+/g, ',');
   cleaned = cleaned.replace(/\.\s*\.+/g, '.');
 

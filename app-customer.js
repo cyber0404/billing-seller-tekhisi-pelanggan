@@ -2882,7 +2882,7 @@ app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], require
       return res.status(400).json({ ok: false, error: 'Pesan suara atau teks tidak boleh kosong.' });
     }
 
-    const senderName = req.session.adminUser?.name || 'Admin';
+    const senderName = (typeof req.session.adminUser === 'string' ? req.session.adminUser : req.session.adminUser?.name) || 'Admin';
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,

@@ -47,7 +47,8 @@ const ATTR_TYPES = {
   ACCT_INPUT_GIGAWORDS: 52,
   ACCT_OUTPUT_GIGAWORDS: 53,
   CHAP_CHALLENGE: 60,
-  FRAMED_POOL: 88
+  FRAMED_POOL: 88,
+  MESSAGE_AUTHENTICATOR: 80
 };
 
 const MIKROTIK_VENDOR_ID = 14988;
@@ -274,6 +275,34 @@ function verifyChapPassword(chapPasswordBuf, userSecret, challengeBuf) {
   }
 }
 
+function verifyAccountingAuthenticator(buffer, secret) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 20 || !secret) return false;
+  const length = buffer.readUInt16BE(2);
+  if (length < 20 || length > buffer.length) return false;
+  const packet = Buffer.from(buffer.slice(0, length));
+  const received = Buffer.from(packet.slice(4, 20));
+  packet.fill(0, 4, 20);
+  const expected = crypto.createHash('md5').update(packet).update(Buffer.from(String(secret), 'utf8')).digest();
+  try { if (!crypto.timingSafeEqual(received, expected)) return false; } catch (_) { return false; }
+  // Message-Authenticator bila ada: HMAC-MD5, nilai atribut dinolkan,
+  // Request Authenticator memakai nilai asli paket.
+  let offset = 20;
+  while (offset + 2 <= length) {
+    const type = buffer.readUInt8(offset); const attrLen = buffer.readUInt8(offset + 1);
+    if (attrLen < 2 || offset + attrLen > length) return false;
+    if (type === ATTR_TYPES.MESSAGE_AUTHENTICATOR) {
+      if (attrLen !== 18) return false;
+      const maPacket = Buffer.from(buffer.slice(0, length));
+      const maReceived = Buffer.from(maPacket.slice(offset + 2, offset + 18));
+      maPacket.fill(0, offset + 2, offset + 18);
+      const maExpected = crypto.createHmac('md5', Buffer.from(String(secret), 'utf8')).update(maPacket).digest();
+      try { if (!crypto.timingSafeEqual(maReceived, maExpected)) return false; } catch (_) { return false; }
+    }
+    offset += attrLen;
+  }
+  return true;
+}
+
 module.exports = {
   CODES,
   ATTR_TYPES,
@@ -281,6 +310,7 @@ module.exports = {
   MIKROTIK_VSAS,
   decodePacket,
   encodeResponsePacket,
-  verifyChapPassword
+  verifyChapPassword,
+  verifyAccountingAuthenticator
 };
 
