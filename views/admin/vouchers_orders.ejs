@@ -46,7 +46,7 @@
 
     <div class="mtabs">
       <a href="/admin/vouchers" class="mtab"><i class="bi bi-ticket-perforated"></i> Pembuatan Voucher (Batch)</a>
-      <a href="/admin/vouchers/packages" class="mtab"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Real-Time)</a>
+      <a href="/admin/vouchers/packages" class="mtab"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Waktu Nyata)</a>
       <a href="/admin/vouchers/orders" class="mtab active"><i class="bi bi-clock-history"></i> Transaksi Voucher Online</a>
     </div>
 
@@ -89,8 +89,8 @@
           <!-- Status Filter -->
           <select id="filter-status" class="fs" style="width:140px;" onchange="loadOrders(1)">
             <option value="">Semua Status</option>
-            <option value="fulfilled">Sukses (Fulfilled)</option>
-            <option value="paid">Lunas (Paid)</option>
+            <option value="fulfilled">Sukses</option>
+            <option value="paid">Lunas</option>
             <option value="pending">Menunggu</option>
             <option value="expired">Kedaluwarsa</option>
           </select>
@@ -121,11 +121,11 @@
               <th>Paket & Masa Aktif</th>
               <th>Harga (Rp)</th>
               <th>Kode Voucher</th>
-              <th>Password</th>
+              <th>Kata Sandi</th>
               <th>Router</th>
               <th>Metode</th>
               <th>Status</th>
-              <th>Notif WA</th>
+              <th>Notifikasi WA</th>
               <th>Aksi</th>
             </tr>
           </thead>
@@ -200,8 +200,14 @@
           statusBadge = '<span class="badge-status badge-paid"><i class="bi bi-wallet2"></i> Lunas</span>';
         } else if (r.status === 'pending') {
           statusBadge = '<span class="badge-status badge-pending"><i class="bi bi-hourglass-split"></i> Menunggu</span>';
+        } else if (r.status === 'expired') {
+          statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Kedaluwarsa</span>';
+        } else if (r.status === 'cancelled' || r.status === 'canceled') {
+          statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Dibatalkan</span>';
+        } else if (r.status === 'failed') {
+          statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Gagal</span>';
         } else {
-          statusBadge = `<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> ${r.status || 'Expired'}</span>`;
+          statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-question-circle"></i> Status tidak dikenal</span>';
         }
 
         const buyerPhoneClean = String(r.buyer_phone || '').replace(/[^0-9]/g, '');
@@ -264,7 +270,7 @@
       // Update Pagination
       const pagination = json.pagination || {};
       const totalPages = pagination.totalPages || 1;
-      document.getElementById('pagination-info').innerText = `Menampilkan ${rows.length} dari total ${pagination.total || 0} transaksi (Hal ${page} dari ${totalPages})`;
+      document.getElementById('pagination-info').innerText = `Menampilkan ${rows.length} dari total ${pagination.total || 0} transaksi (Halaman ${page} dari ${totalPages})`;
 
       let pageControls = '';
       if (page > 1) {
@@ -277,7 +283,7 @@
       document.getElementById('pagination-controls').innerHTML = pageControls;
 
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Error: ${err.message}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Galat: ${err.message}</td></tr>`;
     }
   }
 

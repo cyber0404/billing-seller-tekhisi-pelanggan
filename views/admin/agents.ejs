@@ -45,25 +45,25 @@
           <thead>
             <tr>
               <th><%= t('admin.agents.table.name', 'Nama') %></th>
-              <th><%= t('admin.agents.table.username', 'Username') %></th>
+              <th><%= t('admin.agents.table.username', 'Nama Pengguna') %></th>
               <th><%= t('admin.agents.table.phone', 'No. HP') %></th>
               <th>Router</th>
               <th class="num"><%= t('admin.agents.table.balance', 'Saldo') %></th>
-              <th class="num"><%= t('admin.agents.table.billing_fee', 'Fee Tagihan') %></th>
+              <th class="num"><%= t('admin.agents.table.billing_fee', 'Komisi Tagihan') %></th>
               <th><%= t('admin.agents.table.status', 'Status') %></th>
               <th><%= t('admin.agents.table.actions', 'Aksi') %></th>
             </tr>
           </thead>
           <tbody>
             <% if (!agents || agents.length === 0) { %>
-              <tr><td colspan="8" class="text-center text-muted" style="padding:20px"><%= t('admin.agents.empty', 'Belum ada agent.') %></td></tr>
+              <tr><td colspan="8" class="text-center text-muted" style="padding:20px"><%= t('admin.agents.empty', 'Belum ada Seller Voucher.') %></td></tr>
             <% } else { %>
               <% agents.forEach(a => { %>
                 <tr>
                   <td class="fw6"><%= a.name %></td>
                   <td><code><%= a.username %></code></td>
                   <td><%= a.phone || '-' %></td>
-                  <td><span class="badge" style="background:var(--card-border,#334155);color:var(--text,#e2e8f0)"><i class="bi bi-hdd-network"></i> <%= a.router_name || '(Semua/Default)' %></span></td>
+                  <td><span class="badge" style="background:var(--card-border,#334155);color:var(--text,#e2e8f0)"><i class="bi bi-hdd-network"></i> <%= a.router_name || '(Semua/Bawaan)' %></span></td>
                   <td class="num fw6">Rp <%= Number(a.balance || 0).toLocaleString('id-ID') %></td>
                   <td class="num">Rp <%= Number(a.billing_fee || 0).toLocaleString('id-ID') %></td>
                   <td>
@@ -71,10 +71,10 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2" style="flex-wrap:wrap">
-                      <button class="btn btn-p btn-sm" onclick="openTopup(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Topup Saldo"><i class="bi bi-cash-stack"></i></button>
+                      <button class="btn btn-p btn-sm" onclick="openTopup(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Isi Saldo"><i class="bi bi-cash-stack"></i></button>
                       <% if (typeof session !== 'undefined' && session.isAdmin) { %>
                         <button class="btn btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7" onclick="openPriceModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
-                        <button class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Edit Seller Voucher"><i class="bi bi-pencil"></i></button>
+                        <button class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Ubah Seller Voucher"><i class="bi bi-pencil"></i></button>
                         <form action="/admin/agents/<%= a.id %>/delete" method="POST" onsubmit="return confirm(I18N.confirmDeleteAgent)" style="display:inline">
                           <button type="submit" class="btn btn-d btn-sm" title="Hapus Seller Voucher"><i class="bi bi-trash"></i></button>
                         </form>
@@ -110,19 +110,19 @@
       <div class="mh"><span class="mt"><%= t('admin.agents.modal.add_title', 'Tambah Seller Voucher Baru') %></span><button type="button" class="mc" onclick="closeModal('addAgentModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.form.name', 'Nama') %></label><input type="text" name="name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Username') %></label><input type="text" name="username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Password') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input type="text" name="username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" class="fc" placeholder="08123456789"></div>
         <div class="fg">
           <label class="fl">Router Wilayah / Area</label>
           <select name="router_id" class="fs">
-            <option value="">(Semua Router / Default)</option>
+            <option value="">(Semua Router / Bawaan)</option>
             <% (routers || []).forEach(r => { %>
               <option value="<%= r.id %>"><%= r.name %></option>
             <% }) %>
           </select>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.billing_fee', 'Fee Tagihan (Rp)') %></label><input type="number" name="billing_fee" class="fc" value="0" min="0"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.billing_fee', 'Komisi Tagihan (Rp)') %></label><input type="number" name="billing_fee" class="fc" value="0" min="0"></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.initial_balance', 'Saldo Awal (Rp)') %></label><input type="number" name="balance" class="fc" value="0" min="0"></div>
       </div>
       <div class="mf">
@@ -136,22 +136,22 @@
 <div class="mo" id="editAgentModal">
   <div class="mb">
     <form id="editAgentForm" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.agents.modal.edit_title', 'Edit Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('editAgentModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.agents.modal.edit_title', 'Ubah Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('editAgentModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.form.name', 'Nama') %></label><input type="text" name="name" id="ea-name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Username') %></label><input type="text" name="username" id="ea-username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Password') %></label><input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input type="text" name="username" id="ea-username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label><input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" id="ea-phone" class="fc"></div>
         <div class="fg">
           <label class="fl">Router Wilayah / Area</label>
           <select name="router_id" id="ea-router-id" class="fs">
-            <option value="">(Semua Router / Default)</option>
+            <option value="">(Semua Router / Bawaan)</option>
             <% (routers || []).forEach(r => { %>
               <option value="<%= r.id %>"><%= r.name %></option>
             <% }) %>
           </select>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.billing_fee', 'Fee Tagihan (Rp)') %></label><input type="number" name="billing_fee" id="ea-fee" class="fc" min="0"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.billing_fee', 'Komisi Tagihan (Rp)') %></label><input type="number" name="billing_fee" id="ea-fee" class="fc" min="0"></div>
         <div class="fg">
           <label class="fl"><%= t('admin.agents.form.status', 'Status') %></label>
           <select name="is_active" id="ea-active" class="fs">
@@ -171,11 +171,11 @@
 <div class="mo" id="topupModal">
   <div class="mb">
     <form id="topupForm" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.agents.topup.title', 'Topup Saldo Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('topupModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.agents.topup.title', 'Isi Saldo Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('topupModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.topup.agent', 'Seller Voucher') %></label><input type="text" id="tu-agent" class="fc" readonly></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.topup.amount', 'Nominal (Rp)') %></label><input type="number" name="amount" class="fc" min="1" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.topup.note', 'Catatan') %></label><input type="text" name="note" class="fc" placeholder="<%= t('admin.agents.topup.note_placeholder', 'Contoh: topup awal shift') %>"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.topup.note', 'Catatan') %></label><input type="text" name="note" class="fc" placeholder="<%= t('admin.agents.topup.note_placeholder', 'Contoh: isi saldo awal giliran kerja') %>"></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('topupModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -195,7 +195,7 @@
           <span>Atur Harga Jual & Potong Saldo Seller Voucher</span>
         </span>
         <div id="ap-agent-info" style="font-size:12px;color:var(--muted);margin-top:4px">
-          Memuat data agent...
+          Memuat data Seller Voucher...
         </div>
       </div>
       <button type="button" class="mc" onclick="closeModal('agentPriceModal')">&times;</button>
@@ -208,19 +208,19 @@
         </div>
         <div style="font-size:12px;line-height:1.5;color:var(--text,#e2e8f0)">
           • <strong>Voucher Hotspot:</strong> Saat seller voucher menjual voucher, <strong>Saldo Seller Voucher</strong> otomatis terpotong sebesar <strong>Potong Saldo (Harga Beli)</strong>. Pelanggan membayar sebesar <strong>Harga Jual</strong>. Selisihnya adalah <strong>Keuntungan Seller Voucher</strong>.<br>
-          • <strong>Tagihan Bulanan (PPPoE):</strong> Saldo seller voucher terpotong <em>(Total Tagihan - Fee Tagihan)</em>. Seller voucher otomatis mendapatkan keuntungan sebesar <strong>Fee Tagihan</strong>.
+          • <strong>Tagihan Bulanan (PPPoE):</strong> Saldo seller voucher terpotong <em>(Total Tagihan - Komisi Tagihan)</em>. Seller voucher otomatis mendapatkan keuntungan sebesar <strong>Komisi Tagihan</strong>.
         </div>
       </div>
 
-      <!-- Setting Fee Tagihan Bulanan (PPPoE) -->
+      <!-- Pengaturan Komisi Tagihan Bulanan (PPPoE) -->
       <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
           <div>
             <div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px">
-              <i class="bi bi-receipt-cutoff" style="color:#38bdf8"></i> Komisi / Fee Pembayaran Tagihan Internet (PPPoE)
+              <i class="bi bi-receipt-cutoff" style="color:#38bdf8"></i> Komisi Pembayaran Tagihan Internet (PPPoE)
             </div>
             <div style="font-size:11px;color:var(--muted);margin-top:2px">
-              Nominal komisi agen per invoice tagihan yang dilunasi lewat web/aplikasi agen.
+              Nominal komisi seller per tagihan yang dilunasi lewat web/aplikasi seller.
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
@@ -230,7 +230,7 @@
         </div>
       </div>
 
-      <!-- Hotspot Voucher Pricing Table Section -->
+      <!-- Tabel Harga Voucher Hotspot -->
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
         <div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px">
           <i class="bi bi-wifi" style="color:#0284c7"></i> Pengaturan Harga Voucher Hotspot
@@ -239,15 +239,15 @@
           <div style="display:flex;align-items:center;gap:4px">
             <span style="font-size:11px;color:var(--muted)">Diskon Massal:</span>
             <select id="ap-quick-discount" class="fs" style="padding:4px 8px;font-size:11px;width:auto">
-              <option value="10">Potong Saldo 90% (Profit 10%)</option>
-              <option value="15">Potong Saldo 85% (Profit 15%)</option>
-              <option value="20">Potong Saldo 80% (Profit 20%)</option>
+              <option value="10">Potong Saldo 90% (Keuntungan 10%)</option>
+              <option value="15">Potong Saldo 85% (Keuntungan 15%)</option>
+              <option value="20">Potong Saldo 80% (Keuntungan 20%)</option>
               <option value="fixed-500">Untung Tetap Rp 500</option>
               <option value="fixed-1000">Untung Tetap Rp 1.000</option>
             </select>
             <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="applyQuickDiscount()" title="Terapkan kalkulasi cepat ke semua baris"><i class="bi bi-magic"></i> Terapkan</button>
           </div>
-          <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="resetToMasterPrices()" title="Kembalikan semua ke harga master"><i class="bi bi-arrow-counterclockwise"></i> Atur Ulang Bawaan</button>
+          <button type="button" class="btn btn-g btn-sm" style="padding:4px 8px;font-size:11px" onclick="resetToMasterPrices()" title="Kembalikan semua ke harga utama"><i class="bi bi-arrow-counterclockwise"></i> Atur Ulang Bawaan</button>
         </div>
       </div>
 
@@ -256,10 +256,10 @@
           <thead>
             <tr>
               <th style="min-width:130px">Paket Hotspot</th>
-              <th style="min-width:90px">Harga Master</th>
+              <th style="min-width:90px">Harga Utama</th>
               <th style="min-width:140px">Harga Jual (Rp)<br><span style="font-weight:400;text-transform:none;font-size:10px;color:var(--muted)">(Dibayar Pelanggan)</span></th>
               <th style="min-width:140px">Potong Saldo (Rp)<br><span style="font-weight:400;text-transform:none;font-size:10px;color:var(--muted)">(Modal / Beli Seller Voucher)</span></th>
-              <th class="num" style="min-width:110px">Profit Seller Voucher</th>
+              <th class="num" style="min-width:110px">Keuntungan Seller Voucher</th>
               <th class="text-center" style="width:70px">Status</th>
               <th class="text-center" style="width:70px">Aksi</th>
             </tr>
@@ -272,8 +272,8 @@
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:var(--muted);flex-wrap:wrap;gap:6px">
         <div>
-          <span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 6px">Custom</span> = Khusus agen ini.
-          <span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 6px;margin-left:4px">Master</span> = Otomatis mengikuti paket master.
+          <span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 6px">Khusus</span> = Khusus seller ini.
+          <span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 6px;margin-left:4px">Utama</span> = Otomatis mengikuti paket utama.
         </div>
         <div id="ap-status-msg" style="font-weight:600"></div>
       </div>
@@ -309,11 +309,11 @@ function editAgent(a) {
 
 function openTopup(a) {
   document.getElementById('topupForm').action = '/admin/agents/' + a.id + '/topup';
-  document.getElementById('tu-agent').value = a.name + ' (@' + a.username + ')';
+  document.getElementById('tu-agent').value = sellerLabel(a.name, a.username);
   openModal('topupModal');
 }
 
-// ── LOGIKA ATUR HARGA & SALDO AGEN ──
+// ── LOGIKA ATUR HARGA & SALDO SELLER ──
 let currentAgent = null;
 let currentPrices = [];
 
@@ -327,10 +327,21 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function sellerLabel(name, username) {
+  const cleanUsername = String(username || '').replace(/^@+/, '');
+  const sellerName = String(name || '').trim();
+  if (!cleanUsername) return sellerName;
+  if (sellerName.toLowerCase().includes('@' + cleanUsername.toLowerCase())) return sellerName;
+  return sellerName + ' (@' + cleanUsername + ')';
+}
+function is30HariName(name) {
+  return /(^|[^0-9])30\s*-?\s*hari\b/i.test(String(name || ''));
+}
+
 function openPriceModal(agent) {
   currentAgent = agent;
   const infoEl = document.getElementById('ap-agent-info');
-  infoEl.innerHTML = `Seller Voucher: <strong>${escapeHtml(agent.name)}</strong> (@${escapeHtml(agent.username)}) | Saldo: <strong>Rp ${Number(agent.balance || 0).toLocaleString('id-ID')}</strong> | Router: <strong>${escapeHtml(agent.router_name || 'Semua/Default')}</strong>`;
+  infoEl.innerHTML = `Seller Voucher: <strong>${escapeHtml(sellerLabel(agent.name, agent.username))}</strong> | Saldo: <strong>Rp ${Number(agent.balance || 0).toLocaleString('id-ID')}</strong> | Router: <strong>${escapeHtml(agent.router_name || 'Semua/Bawaan')}</strong>`;
   document.getElementById('ap-billing-fee').value = Number(agent.billing_fee || 0);
   document.getElementById('ap-status-msg').innerText = '';
   document.getElementById('ap-table-body').innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:24px"><i class="bi bi-arrow-repeat spin"></i> Memuat daftar harga...</td></tr>`;
@@ -361,18 +372,24 @@ function loadAgentPrices(agentId) {
 function renderAgentPricesTable() {
   const tbody = document.getElementById('ap-table-body');
   if (!currentPrices || currentPrices.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:24px">Tidak ada paket hotspot yang terdaftar. Tambahkan paket di menu Master Paket Hotspot terlebih dahulu.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:24px">Tidak ada paket hotspot yang terdaftar. Tambahkan paket di menu Paket Hotspot Utama terlebih dahulu.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = currentPrices.map((p, idx) => {
     const sellPrice = Number(p.sell_price || 0);
     const buyPrice = Number(p.buy_price || 0);
-    const masterPrice = Number(p.price || p.master_price || sellPrice);
+    const masterPrice = Number(
+      (p.price !== null && p.price !== undefined) ? p.price
+        : ((p.master_price !== null && p.master_price !== undefined) ? p.master_price : sellPrice)
+    );
+    const locked30 = is30HariName(p.profile_name);
     const profit = sellPrice - buyPrice;
     const profitClass = profit > 0 ? 'color:#22c55e' : (profit === 0 ? 'color:var(--muted)' : 'color:#ef4444');
     const profitText = profit > 0 ? `+Rp ${profit.toLocaleString('id-ID')}` : (profit === 0 ? 'Rp 0' : `-Rp ${Math.abs(profit).toLocaleString('id-ID')}`);
-    const badgeType = p.has_custom ? `<span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 5px;font-size:10px">Custom</span>` : `<span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 5px;font-size:10px">Master</span>`;
+    const badgeType = locked30
+      ? `<span class="badge" style="background:rgba(239,68,68,0.15);color:#ef4444;padding:2px 5px;font-size:10px">Nonaktif — sengaja dimatikan Imam</span>`
+      : (p.has_custom ? `<span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 5px;font-size:10px">Khusus</span>` : `<span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 5px;font-size:10px">Utama</span>`);
 
     return `
       <tr id="ap-row-${idx}">
@@ -382,16 +399,17 @@ function renderAgentPricesTable() {
             ${badgeType}
           </div>
           <div style="font-size:11px;color:var(--muted)">Masa aktif: ${escapeHtml(p.validity_label || p.validity || '-')}</div>
+          ${locked30 ? '<div style="font-size:11px;color:#f59e0b;font-weight:700">Harga dan status aktif tidak diubah dari halaman ini.</div>' : ''}
           ${p.duration_mismatch ? `<div style="font-size:11px;color:#f59e0b;font-weight:700">⚠ Nama ${escapeHtml(p.duration_mismatch.expectedLabel)} ≠ nyata ${escapeHtml(p.duration_mismatch.actualLabel)}</div>` : ''}
         </td>
         <td>
-          <span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>
+          <span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>${locked30 ? '<div style="font-size:11px;color:var(--muted)">tidak dipakai untuk penjualan seller</div>' : ''}
         </td>
         <td>
-          <input type="number" id="ap-sell-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${sellPrice}" min="0" step="500" oninput="onPriceInputChanged(${idx})">
+          <input type="number" id="ap-sell-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${sellPrice}" min="0" step="500" ${locked30 ? 'disabled' : ''} oninput="onPriceInputChanged(${idx})">
         </td>
         <td>
-          <input type="number" id="ap-buy-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${buyPrice}" min="0" step="500" oninput="onPriceInputChanged(${idx})">
+          <input type="number" id="ap-buy-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${buyPrice}" min="0" step="500" ${locked30 ? 'disabled' : ''} oninput="onPriceInputChanged(${idx})">
         </td>
         <td class="num">
           <div id="ap-profit-${idx}" style="font-weight:700;font-size:12px;${profitClass}">
@@ -399,10 +417,10 @@ function renderAgentPricesTable() {
           </div>
         </td>
         <td class="text-center">
-          <input type="checkbox" id="ap-active-${idx}" ${p.is_active ? 'checked' : ''} style="transform:scale(1.2);cursor:pointer">
+          <input type="checkbox" id="ap-active-${idx}" ${!locked30 && p.is_active ? 'checked' : ''} ${locked30 ? 'disabled' : ''} style="transform:scale(1.2);cursor:pointer">
         </td>
         <td class="text-center">
-          <button type="button" class="btn btn-sm btn-g" id="ap-btn-save-${idx}" onclick="saveSingleAgentPrice(${idx})" title="Simpan baris ini" style="padding:5px 8px">
+          <button type="button" class="btn btn-sm btn-g" id="ap-btn-save-${idx}" onclick="saveSingleAgentPrice(${idx})" title="${locked30 ? 'Paket 30-Hari nonaktif' : 'Simpan baris ini'}" ${locked30 ? 'disabled' : ''} style="padding:5px 8px">
             <i class="bi bi-check-lg"></i>
           </button>
         </td>
@@ -430,7 +448,8 @@ function applyQuickDiscount() {
   const mode = document.getElementById('ap-quick-discount').value;
   if (!currentPrices || currentPrices.length === 0) return;
 
-  currentPrices.forEach((_, idx) => {
+  currentPrices.forEach((p, idx) => {
+    if (is30HariName(p.profile_name)) return;
     const sellEl = document.getElementById(`ap-sell-${idx}`);
     const buyEl = document.getElementById(`ap-buy-${idx}`);
     if (!sellEl || !buyEl) return;
@@ -462,6 +481,9 @@ function applyQuickDiscount() {
 function saveSingleAgentPrice(idx) {
   if (!currentAgent || !currentPrices[idx]) return;
   const p = currentPrices[idx];
+  if (is30HariName(p.profile_name)) {
+    return alert('Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Harga seller tidak diubah dari halaman ini.');
+  }
   const sellVal = Number(document.getElementById(`ap-sell-${idx}`).value || 0);
   const buyVal = Number(document.getElementById(`ap-buy-${idx}`).value || 0);
   const isActive = document.getElementById(`ap-active-${idx}`).checked ? 1 : 0;
@@ -516,13 +538,14 @@ function saveAllAgentPrices() {
     const buyEl = document.getElementById(`ap-buy-${idx}`);
     const activeEl = document.getElementById(`ap-active-${idx}`);
     if (sellEl && buyEl) {
+      const locked30 = is30HariName(p.profile_name);
       items.push({
         router_id: p.router_id || null,
         profile_name: p.profile_name,
         validity: p.validity || '',
-        sell_price: Number(sellEl.value || 0),
-        buy_price: Number(buyEl.value || 0),
-        is_active: activeEl && activeEl.checked ? 1 : 0
+        sell_price: locked30 ? Number(p.sell_price || 0) : Number(sellEl.value || 0),
+        buy_price: locked30 ? Number(p.buy_price || 0) : Number(buyEl.value || 0),
+        is_active: !locked30 && activeEl && activeEl.checked ? 1 : 0
       });
     }
   });
@@ -543,7 +566,7 @@ function saveAllAgentPrices() {
       btnAll.innerHTML = `<i class="bi bi-check2-circle"></i> Simpan Semua Pengaturan`;
       if (res.success) {
         msgEl.style.color = '#22c55e';
-        msgEl.innerText = '✓ Pengaturan harga dan fee tagihan berhasil disimpan.';
+        msgEl.innerText = '✓ Pengaturan harga dan komisi tagihan berhasil disimpan.';
         setTimeout(() => {
           location.reload();
         }, 800);
@@ -556,19 +579,19 @@ function saveAllAgentPrices() {
       btnAll.disabled = false;
       btnAll.innerHTML = `<i class="bi bi-check2-circle"></i> Simpan Semua Pengaturan`;
       msgEl.style.color = '#ef4444';
-      msgEl.innerText = 'Error: ' + err.message;
+      msgEl.innerText = 'Galat: ' + err.message;
     });
 }
 
 function resetToMasterPrices() {
   if (!currentAgent) return;
-  if (!confirm(`Kembalikan semua harga voucher hotspot untuk Seller Voucher "${currentAgent.name}" ke harga master bawaan?`)) {
+  if (!confirm(`Kembalikan semua harga voucher hotspot untuk Seller Voucher "${currentAgent.name}" ke harga utama bawaan?`)) {
     return;
   }
 
   const msgEl = document.getElementById('ap-status-msg');
   msgEl.style.color = 'var(--muted)';
-  msgEl.innerText = 'Mereset ke harga master...';
+  msgEl.innerText = 'Mengatur ulang ke harga utama...';
 
   fetch(`/admin/api/agents/${currentAgent.id}/prices/reset`, {
     method: 'POST',
@@ -578,16 +601,16 @@ function resetToMasterPrices() {
     .then(res => {
       if (res.success) {
         msgEl.style.color = '#22c55e';
-        msgEl.innerText = '✓ Berhasil di-reset ke master paket.';
+        msgEl.innerText = '✓ Berhasil diatur ulang ke paket utama.';
         loadAgentPrices(currentAgent.id);
       } else {
         msgEl.style.color = '#ef4444';
-        msgEl.innerText = 'Gagal reset: ' + (res.error || 'Terjadi kesalahan');
+        msgEl.innerText = 'Gagal mengatur ulang: ' + (res.error || 'Terjadi kesalahan');
       }
     })
     .catch(err => {
       msgEl.style.color = '#ef4444';
-      msgEl.innerText = 'Error reset: ' + err.message;
+      msgEl.innerText = 'Galat saat mengatur ulang: ' + err.message;
     });
 }
 </script>

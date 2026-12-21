@@ -45,7 +45,7 @@
   <div class="topbar">
     <div class="tb-title">
       <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
-      <i class="bi bi-ticket-detailed"></i> Paket Voucher Hotspot (Real-Time)
+      <i class="bi bi-ticket-detailed"></i> Paket Voucher Hotspot (Waktu Nyata)
     </div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
@@ -60,13 +60,13 @@
 
     <div class="mtabs">
       <a href="/admin/vouchers" class="mtab"><i class="bi bi-ticket-perforated"></i> Pembuatan Voucher (Batch)</a>
-      <a href="/admin/vouchers/packages" class="mtab active"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Real-Time)</a>
+      <a href="/admin/vouchers/packages" class="mtab active"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Waktu Nyata)</a>
       <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Voucher Online</a>
     </div>
 
     <div class="card">
       <div class="card-hd">
-        <h6><i class="bi bi-list-stars"></i> Daftar Paket Hotspot Real-Time</h6>
+        <h6><i class="bi bi-list-stars"></i> Daftar Paket Hotspot Waktu Nyata</h6>
         <div class="package-tools">
           <% if (typeof routers !== 'undefined' && routers && routers.length > 0) { %>
           <span style="font-size:12px;font-weight:700;color:var(--muted)">Router Voucher:</span>
@@ -81,10 +81,10 @@
           <button class="btn btn-p btn-sm" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> Tambah Konfigurasi Paket</button><% } %>
         </div>
       </div>
-      <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite">Memuat profile, stok, dan omzet MikroTik Voucher…</div>
+      <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite">Memuat profil, stok, dan omzet MikroTik Voucher…</div>
       <div class="source-summary">
-        <div class="source-box"><div class="label">Stok tersedia MikroTik</div><div class="value" id="pkgStock">Memuat…</div><div class="sub" id="pkgStockSub">Hotspot user belum terpakai</div></div>
-        <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="pkgUsed">Memuat…</div><div class="sub" id="pkgUsedSub">User hotspot MikroTik</div></div>
+        <div class="source-box"><div class="label">Stok tersedia MikroTik</div><div class="value" id="pkgStock">Memuat…</div><div class="sub" id="pkgStockSub">Pengguna hotspot belum terpakai</div></div>
+        <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="pkgUsed">Memuat…</div><div class="sub" id="pkgUsedSub">Pengguna hotspot MikroTik</div></div>
         <div class="source-box"><div class="label">Omzet hari ini</div><div class="value" id="pkgOmzetToday">Memuat…</div><div class="sub" id="pkgOmzetTodaySub">Seller/publik + aktivasi Mikhmon</div></div>
         <div class="source-box"><div class="label">Omzet bulan ini</div><div class="value" id="pkgOmzetMonth">Memuat…</div><div class="sub" id="pkgOmzetMonthSub">Seller/publik + aktivasi Mikhmon</div></div>
       </div>
@@ -93,10 +93,10 @@
           <thead>
             <tr>
               <th>Router</th>
-              <th>Nama Profile</th>
+              <th>Nama Profil</th>
               <th>Harga</th>
               <th>Masa Aktif</th>
-              <th>Prefix</th>
+              <th>Awalan Kode</th>
               <th>Panjang Kode</th>
               <th>Karakter</th>
               <th>Stok MikroTik</th>
@@ -113,7 +113,7 @@
   </div>
 </div>
 
-<!-- Modal Tambah / Edit -->
+<!-- Modal Tambah / Ubah -->
 <div class="mo" id="packageModal">
   <div class="mb" style="max-width: 600px;">
     <div class="mh">
@@ -136,20 +136,22 @@
         </div>
 
         <div class="fg">
-          <label class="fl">Hotspot User Profile *</label>
+          <label class="fl">Profil Pengguna Hotspot *</label>
           <div style="display:flex;gap:8px">
             <select class="fs" id="form_profile_select" style="max-width:220px" onchange="document.getElementById('form_profile_name').value=this.value; onProfileSelected();">
               <option value="">-- Pilih dari MikroTik --</option>
             </select>
-            <input class="fc" id="form_profile_name" required placeholder="Ketik nama profile manual...">
+            <input class="fc" id="form_profile_name" required placeholder="Ketik nama profil manual...">
           </div>
-          <div class="hint" id="profileHint">Pilih router & profil untuk membaca durasi bawaan atau ketik manual jika MikroTik offline.</div>
+          <div class="hint" id="profileHint">Pilih router & profil untuk membaca durasi bawaan atau ketik manual jika MikroTik tidak terhubung.</div>
         </div>
 
         <div class="form-row">
           <div class="fg">
-            <label class="fl">Harga Jual (Rp) *</label>
-            <input class="fc" id="form_price" type="number" min="500" required placeholder="Contoh: 5000">
+            <label class="fl">Harga Jual (Rp)</label>
+            <input class="fc" id="form_price" type="number" min="0" placeholder="Contoh: 5000">
+            <div class="hint" id="priceHint">Paket aktif wajib diisi harga. Paket nonaktif boleh Rp0.</div>
+            <div class="hint" id="locked30Note" role="alert" style="display:none;color:var(--warning,#f59e0b);font-weight:700;margin-top:6px">Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Harga dan status aktif tidak diubah dari halaman ini.</div>
           </div>
           <div class="fg">
             <label class="fl">Durasi / Masa Aktif *</label>
@@ -161,8 +163,8 @@
 
         <div class="form-row">
           <div class="fg">
-            <label class="fl">Prefix Kode Voucher</label>
-            <input class="fc" id="form_prefix" placeholder="Opsional (misal: ALI-)">
+            <label class="fl">Awalan Kode Voucher</label>
+            <input class="fc" id="form_prefix" placeholder="Opsional (misal: GB-)">
           </div>
           <div class="fg">
             <label class="fl">Panjang Kode (Jumlah Digit) *</label>
@@ -181,7 +183,7 @@
           </div>
           <div class="fg">
             <label class="fl">Status Paket *</label>
-            <select class="fc" id="form_is_active" required>
+            <select class="fc" id="form_is_active" required onchange="refreshPackageFormState()">
               <option value="1">Aktif (Tampil di portal pelanggan)</option>
               <option value="0">Nonaktif (Sembunyikan)</option>
             </select>
@@ -211,7 +213,46 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // Muat paket; server menyinkronkan harga/durasi dari profile MikroTik
+  // Paket 30-Hari sengaja dimatikan Imam: tampil apa adanya sebagai
+  // Nonaktif, dan halaman ini tidak memberi harga / mengaktifkannya.
+  // Paket nonaktif lain boleh berharga Rp0 dan tidak dipaksa isi harga;
+  // harga hanya wajib untuk paket aktif.
+  let editingLocked30 = false;
+  function is30HariName(name) {
+    return /(^|[^0-9])30\s*-?\s*hari\b/i.test(String(name || ''));
+  }
+  function isLocked30Package(pkg) {
+    return !!pkg && is30HariName(pkg.profile_name) && !pkg.is_active;
+  }
+  function refreshPackageFormState() {
+    const nameEl = document.getElementById('form_profile_name');
+    const priceEl = document.getElementById('form_price');
+    const activeEl = document.getElementById('form_is_active');
+    if (!nameEl || !priceEl || !activeEl) return false;
+    const locked = editingLocked30 || is30HariName(nameEl.value);
+    priceEl.disabled = locked;
+    activeEl.disabled = locked;
+    if (locked) {
+      activeEl.value = '0';
+      if (!editingLocked30) priceEl.value = '0';
+    }
+    const note = document.getElementById('locked30Note');
+    if (note) note.style.display = locked ? 'block' : 'none';
+    const active = !locked && activeEl.value === '1';
+    priceEl.required = active;
+    priceEl.min = active ? '500' : '0';
+    const hint = document.getElementById('priceHint');
+    if (hint) {
+      hint.textContent = locked
+        ? 'Harga tidak diubah dari halaman ini.'
+        : (active
+          ? 'Paket aktif wajib diisi harga minimal Rp500.'
+          : 'Paket nonaktif boleh Rp0; harga tidak wajib diisi.');
+    }
+    return locked;
+  }
+
+  // Muat paket; server menyinkronkan harga/durasi dari profil MikroTik
   // (force=true dari tombol Sinkron). Status sinkron ditampilkan jujur.
   async function loadPackages(forceSync) {
     const list = document.getElementById('packages-list');
@@ -221,7 +262,7 @@
       btn.disabled = true;
       btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Menyinkronkan…';
     }
-    if (statusEl) statusEl.textContent = 'Membaca profile, stok hotspot user, dan laporan aktivasi Mikhmon…';
+    if (statusEl) statusEl.textContent = 'Membaca profil, stok pengguna hotspot, dan laporan aktivasi Mikhmon…';
     try {
       const params = new URLSearchParams();
       if (selectedRouterParam) params.set('router_id', selectedRouterParam);
@@ -246,12 +287,12 @@
         } else if (sync.length === 0) {
           parts.push('<span style="color:var(--warning,#f59e0b)">Belum ada router voucher yang bisa disinkronkan — daftar di bawah dari data tersimpan.</span>');
         } else if (emptySync) {
-          parts.push('<span style="color:var(--warning,#f59e0b)">MikroTik terbaca tetapi tidak ada profile hotspot — data paket tersimpan tidak diubah.</span>');
+          parts.push('<span style="color:var(--warning,#f59e0b)">MikroTik terbaca tetapi tidak ada profil hotspot — data paket tersimpan tidak diubah.</span>');
         } else if (changed > 0) {
-          parts.push('<span style="color:var(--success)">Profile MikroTik terbaca: ' +
+          parts.push('<span style="color:var(--success)">Profil MikroTik terbaca: ' +
             changed + ' paket baru ditambah Nonaktif. Harga/durasi lama dan voucher aktif tidak diubah.</span>');
         } else {
-          parts.push('Profile MikroTik terbaca. Harga/durasi lama tidak diubah otomatis.');
+          parts.push('Profil MikroTik terbaca. Harga/durasi lama tidak diubah otomatis.');
         }
         if (conflicts > 0) {
           parts.push('<span style="color:var(--warning,#f59e0b)">' + conflicts +
@@ -263,16 +304,16 @@
         }
         const recon = data.stockReconciliation || {};
         if (Array.isArray(recon.otherProfiles) && recon.otherProfiles.length) {
-          parts.push('<span style="color:var(--warning,#f59e0b)">Profile MikroTik belum ada di tabel paket: ' +
-            esc(recon.otherProfiles.map(x => x.profile_name + ' (' + Number(x.total || 0).toLocaleString('id-ID') + ' user)').join(', ')) +
+          parts.push('<span style="color:var(--warning,#f59e0b)">Profil MikroTik belum ada di tabel paket: ' +
+            esc(recon.otherProfiles.map(x => x.profile_name + ' (' + Number(x.total || 0).toLocaleString('id-ID') + ' pengguna)').join(', ')) +
             ' — ditampilkan sebagai baris penanda di tabel agar total stok rekonsiliasi.</span>');
         }
         if (recon.available && Number(recon.difference || 0) !== 0) {
           parts.push('<span style="color:var(--warning,#f59e0b)">Selisih stok tabel vs MikroTik: ' +
-            Number(recon.difference).toLocaleString('id-ID') + ' user belum terjelaskan.</span>');
+            Number(recon.difference).toLocaleString('id-ID') + ' pengguna belum terjelaskan.</span>');
         }
         if (staleNames.length) {
-          parts.push('<span style="color:var(--warning,#f59e0b)">Profile tidak ditemukan lagi di MikroTik: ' +
+          parts.push('<span style="color:var(--warning,#f59e0b)">Profil tidak ditemukan lagi di MikroTik: ' +
             esc(staleNames.join(', ')) +
             ' — paketnya tidak dihapus dan statusnya tidak diubah otomatis; periksa lalu nonaktifkan/hapus manual bila memang sudah tidak dipakai.</span>');
         }
@@ -288,20 +329,63 @@
       list.innerHTML = currentPackages.map((p, idx) => {
         const routerName = p.router_name || 'Router tidak tercatat';
         const charsetText = p.charset === 'numbers' ? 'Angka' : (p.charset === 'letters' ? 'Huruf Kecil' : (p.charset === 'mixed' ? 'Campuran' : '—'));
-        const statusBadge = p.is_active ? '<span class="badge bs">Aktif</span>' : '<span class="badge bd">Nonaktif</span>';
+        const locked30 = isLocked30Package(p);
+        const statusBadge = p.is_active
+          ? '<span class="badge bs">Aktif</span>'
+          : (locked30
+            ? '<span class="badge bd">Nonaktif — sengaja dimatikan Imam</span>'
+            : '<span class="badge bd">Nonaktif</span>');
+        // Harga paket utama dibedakan tegas dari metadata lama
+        // MikroTik (mis. 30-Hari Rp50.000/4w): metadata lama bukan
+        // harga paket utama, tidak dipakai, dan tidak mengaktifkan
+        // paket yang sengaja dimatikan Imam.
+        const metadataPrice = p.not_in_package_table
+          ? p.price
+          : (p.conflict?.price_conflict ? p.mikrotik_price : null);
+        const metadataValidity = p.not_in_package_table
+          ? p.validity
+          : (p.conflict?.validity_conflict ? p.mikrotik_validity : null);
+        const metadataValidityLabel = p.not_in_package_table
+          ? p.validity_label
+          : p.mikrotik_validity_label;
+        const lockedPriceCell = (() => {
+          const master = p.not_in_package_table
+            ? 'Paket utama: belum ada di tabel paket<div class="hint">Rp0 — sengaja belum diberi harga</div>'
+            : ((p.price === null || p.price === undefined || Number(p.price) === 0)
+              ? 'Paket utama: Rp 0<div class="hint">sengaja belum diberi harga</div>'
+              : 'Paket utama: Rp ' + Number(p.price).toLocaleString('id-ID')
+                + '<div class="hint">nonaktif; harga tidak diubah dari halaman ini</div>');
+          const metadata = (metadataPrice !== null && metadataPrice !== undefined
+              && Number(metadataPrice) > 0)
+            ? '<div class="hint">Metadata lama MikroTik: Rp '
+              + Number(metadataPrice).toLocaleString('id-ID')
+              + (metadataValidity
+                ? ' • ' + esc(metadataValidity)
+                  + (metadataValidityLabel ? ' (' + esc(metadataValidityLabel) + ')' : '')
+                : '')
+              + ' — bukan harga paket utama dan tidak dipakai</div>'
+            : '';
+          return master + metadata;
+        })();
+        const priceCell = locked30
+          ? lockedPriceCell
+          : (p.price === null || p.price === undefined
+            ? '<span class="text-muted">Belum ada harga</span>'
+            : 'Rp ' + Number(p.price).toLocaleString('id-ID') + (Number(p.price) === 0 ? '<div class="hint">belum diberi harga di MikroTik</div>' : ''))
+            + (p.conflict?.price_conflict ? `<div class="conflict-note">MikroTik Rp ${Number(p.mikrotik_price || 0).toLocaleString('id-ID')}</div>` : '');
         return `
           <tr>
-            <td>${esc(routerName)}${p.legacy ? '<div class="hint">Legacy, router belum tercatat</div>' : ''}</td>
-            <td class="fw6">${esc(p.profile_name || '-')}${p.not_in_package_table ? ' <span class="badge bw" title="Profile ini ada di MikroTik tetapi belum ada di tabel paket">belum ada di tabel paket</span>' : ''}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
-            <td class="fw6" style="color:var(--success)">${p.price === null || p.price === undefined ? '<span class="text-muted">Belum ada harga</span>' : 'Rp ' + Number(p.price).toLocaleString('id-ID') + (Number(p.price) === 0 ? '<div class="hint">belum diberi harga di MikroTik</div>' : '')}${p.conflict?.price_conflict ? `<div class="conflict-note">MikroTik Rp ${Number(p.mikrotik_price || 0).toLocaleString('id-ID')}</div>` : ''}</td>
-            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${p.conflict?.validity_conflict ? `<div class="conflict-note">MikroTik ${esc(p.mikrotik_validity_label || p.mikrotik_validity)}</div>` : ''}${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profile di MikroTik mengikuti durasi nyata, atau ubah durasi profile mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
+            <td>${esc(routerName)}${p.legacy ? '<div class="hint">Data lama, router belum tercatat</div>' : ''}</td>
+            <td class="fw6">${esc(p.profile_name || '-')}${p.not_in_package_table ? ' <span class="badge bw" title="Profil ini ada di MikroTik tetapi belum ada di tabel paket">belum ada di tabel paket</span>' : ''}${p.profile_missing ? ' <span class="badge bd" title="Profil ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profil tidak ada di MikroTik</span>' : ''}</td>
+            <td class="fw6" style="color:var(--success)">${priceCell}</td>
+            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${locked30 && p.validity ? `<div class="hint">metadata lama ${esc(p.validity)}</div>` : ''}${p.conflict?.validity_conflict ? `<div class="conflict-note">MikroTik ${esc(p.mikrotik_validity_label || p.mikrotik_validity)}</div>` : ''}${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profil di MikroTik mengikuti durasi nyata, atau ubah durasi profil mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
             <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>
             <td>${p.stock_available === null || p.stock_available === undefined ? '<span class="text-muted">Belum terbaca</span>' : `<b>${Number(p.stock_available).toLocaleString('id-ID')}</b> tersedia<div class="hint">terpakai ${Number(p.stock_used || 0).toLocaleString('id-ID')} • online ${Number(p.stock_online || 0).toLocaleString('id-ID')} • total ${Number(p.stock_total || 0).toLocaleString('id-ID')}</div>`}</td>
             <td>${statusBadge}</td>
-            <td>${p.not_in_package_table ? '<span class="text-muted">Sinkronkan / tambah paket</span>' : (canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
-              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>')}
+            <td>${locked30 && p.not_in_package_table ? '<span class="text-muted">Nonaktif — sengaja dimatikan Imam</span>' : (p.not_in_package_table ? '<span class="text-muted">Sinkronkan / tambah paket</span>' : (canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Ubah</button>
+              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>'))}
             </td>
           </tr>
         `;
@@ -310,8 +394,8 @@
         if (!recon.available) return '';
         const other = Number(recon.otherTotal || 0);
         return `<tr style="font-weight:800;border-top:2px solid var(--border,#334155)">
-          <td colspan="7">Total tabel paket${other ? ' (termasuk profil lain ' + other.toLocaleString('id-ID') + ' user)' : ''}</td>
-          <td>${Number(recon.tableAvailableStock || 0).toLocaleString('id-ID')} tersedia<div class="hint">terpakai ${Number(recon.tableUsed || 0).toLocaleString('id-ID')} • total ${Number(recon.tableTotal || 0).toLocaleString('id-ID')} dari ${Number(recon.stockTotal || 0).toLocaleString('id-ID')} user hotspot</div></td>
+          <td colspan="7">Total tabel paket${other ? ' (termasuk profil lain ' + other.toLocaleString('id-ID') + ' pengguna)' : ''}</td>
+          <td>${Number(recon.tableAvailableStock || 0).toLocaleString('id-ID')} tersedia<div class="hint">terpakai ${Number(recon.tableUsed || 0).toLocaleString('id-ID')} • total ${Number(recon.tableTotal || 0).toLocaleString('id-ID')} dari ${Number(recon.stockTotal || 0).toLocaleString('id-ID')} pengguna hotspot</div></td>
           <td colspan="2">${Number(recon.difference || 0) === 0 ? 'Rekonsiliasi cocok' : 'Selisih ' + Number(recon.difference).toLocaleString('id-ID')}</td>
         </tr>`;
       })();
@@ -338,11 +422,11 @@
     document.getElementById('pkgStock').innerText =
       stock && stock.available ? fmtNum(stock.availableStock) : 'Belum terbaca';
     document.getElementById('pkgStockSub').innerText = stock && stock.available
-      ? `dari ${fmtNum(stock.total)} user hotspot` : 'MikroTik Voucher belum terbaca';
+      ? `dari ${fmtNum(stock.total)} pengguna hotspot` : 'MikroTik Voucher belum terbaca';
     document.getElementById('pkgUsed').innerText = stock && stock.available
       ? `${fmtNum(stock.used)} / ${fmtNum(stock.onlineUsers)}` : 'Belum terbaca';
     document.getElementById('pkgUsedSub').innerText = stock && stock.available
-      ? `User hotspot MikroTik • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
+      ? `Pengguna hotspot MikroTik • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
       : 'Sesi hotspot belum terbaca';
     const fill = (id, subId, bucket) => {
       document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
@@ -356,11 +440,11 @@
     if (Array.isArray(sellers) && sellers.length) {
       const subId = 'pkgOmzetMonthSub';
       document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
-        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} trx, generate ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} transaksi, dibuat sendiri ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
     }
   }
 
-  // Load Mikrotik profiles real-time
+  // Muat profil MikroTik waktu nyata
   async function loadMikrotikProfiles() {
     const routerId = document.getElementById('form_router_id').value;
     const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}` : `/admin/api/mikrotik/hotspot-user-profiles`;
@@ -380,7 +464,8 @@
       cachedMikrotikProfiles.forEach(p => {
         const opt = document.createElement('option');
         opt.value = p.name || '';
-        opt.textContent = p.name || '';
+        opt.textContent = (p.name || '') + (is30HariName(p.name) && !(p.package_config && p.package_config.is_active)
+          ? ' (Nonaktif — sengaja dimatikan Imam)' : '');
         profileSelect.appendChild(opt);
       });
     } catch (e) {
@@ -392,7 +477,7 @@
     }
   }
 
-  // Parse Mikhmon onLogin metadata for auto pricing/duration
+  // Baca metadata Mikhmon on-login untuk harga/durasi otomatis
   function parseMikhmonOnLogin(script) {
     if (!script) return null;
     const s = String(script).trim();
@@ -406,7 +491,7 @@
     return null;
   }
 
-  // Auto fill pricing and duration based on selected profile
+  // Isi harga dan durasi otomatis dari profil terpilih
   function onProfileSelected() {
     const profileName = document.getElementById('form_profile_select').value;
     if (!profileName) return;
@@ -415,14 +500,20 @@
     
     if (!profile) {
       hintEl.innerText = '';
+      refreshPackageFormState();
       return;
     }
     
     const meta = parseMikhmonOnLogin(profile.onLogin || profile['on-login']);
+    const locked30Name = is30HariName(profileName);
     if (meta) {
-      document.getElementById('form_price').value = meta.price;
+      if (!locked30Name && !editingLocked30) {
+        document.getElementById('form_price').value = meta.price;
+      }
       document.getElementById('form_validity').value = meta.validity;
-      hintEl.innerHTML = `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${profile.validity_label || meta.validity}</span>`;
+      hintEl.innerHTML = locked30Name
+        ? `<span style="color:var(--warning,#f59e0b)"><b>Paket 30-Hari nonaktif karena sengaja dimatikan Imam.</b> Metadata lama MikroTik Rp ${Number(meta.price || 0).toLocaleString('id-ID')} • ${esc(meta.validity)}${profile.validity_label ? ' (' + esc(profile.validity_label) + ')' : ''} bukan harga paket utama dan tidak dipakai di halaman ini.</span>`
+        : `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${profile.validity_label || meta.validity}</span>`;
       checkDurationMismatch();
       const pkg = profile.package_config;
       if (pkg) {
@@ -431,19 +522,24 @@
         document.getElementById('form_charset').value = pkg.charset || 'mixed';
       }
     } else {
-      document.getElementById('form_price').value = '';
+      if (!editingLocked30) document.getElementById('form_price').value = '';
       document.getElementById('form_validity').value = '';
-      hintEl.innerHTML = '<span class="text-muted">Profil tidak memiliki metadata Mikhmon. Isi harga dan masa aktif manual.</span>';
+      hintEl.innerHTML = locked30Name
+        ? '<span style="color:var(--warning,#f59e0b)"><b>Paket 30-Hari nonaktif karena sengaja dimatikan Imam.</b> Isi masa aktif manual; harga dan status aktif tidak diubah dari halaman ini.</span>'
+        : '<span class="text-muted">Profil tidak memiliki metadata Mikhmon. Isi masa aktif manual; harga wajib hanya untuk paket aktif.</span>';
       checkDurationMismatch();
     }
+    refreshPackageFormState();
   }
 
   function openAddModal() {
+    editingLocked30 = false;
     document.getElementById('modalTitle').innerText = 'Tambah Paket Voucher Hotspot';
-    document.getElementById('packageId').value = '';
     document.getElementById('packageForm').reset();
+    document.getElementById('packageId').value = '';
     document.getElementById('profileHint').innerText = '';
     checkDurationMismatch();
+    refreshPackageFormState();
     if (selectedRouterParam && selectedRouterParam !== 'all') {
       document.getElementById('form_router_id').value = selectedRouterParam;
     }
@@ -455,24 +551,29 @@
     const p = currentPackages[idx];
     if (!p) return;
     
-    document.getElementById('modalTitle').innerText = 'Edit Konfigurasi Paket';
+    editingLocked30 = isLocked30Package(p);
+    document.getElementById('modalTitle').innerText = 'Ubah Konfigurasi Paket';
     document.getElementById('packageId').value = p.id;
     document.getElementById('form_router_id').value = p.router_id || '';
-    
-    // Trigger loading profiles, then set the selected profile name
+    document.getElementById('form_profile_name').value = p.profile_name || '';
+
+    // Muat daftar profil, lalu tandai profil paket ini.
     loadMikrotikProfiles().then(() => {
       document.getElementById('form_profile_select').value = p.profile_name;
       document.getElementById('form_profile_name').value = p.profile_name;
+      refreshPackageFormState();
     });
 
-    document.getElementById('form_price').value = p.price;
-    document.getElementById('form_validity').value = p.validity;
+    document.getElementById('form_price').value =
+      (p.price === null || p.price === undefined) ? '' : p.price;
+    document.getElementById('form_validity').value = p.validity || '';
     document.getElementById('form_prefix').value = p.prefix || '';
-    document.getElementById('form_code_length').value = p.code_length;
+    document.getElementById('form_code_length').value = p.code_length || 6;
     document.getElementById('form_charset').value = p.charset || 'mixed';
     document.getElementById('form_is_active').value = p.is_active ? '1' : '0';
     document.getElementById('profileHint').innerText = '';
     checkDurationMismatch();
+    refreshPackageFormState();
     openModal('packageModal');
   }
 
@@ -513,24 +614,38 @@
     if (el) { el.textContent = warning; el.style.display = warning ? 'block' : 'none'; }
     return warning;
   }
-  document.getElementById('form_profile_name').addEventListener('input', checkDurationMismatch);
+  document.getElementById('form_profile_name').addEventListener('input', () => {
+    checkDurationMismatch();
+    refreshPackageFormState();
+  });
   document.getElementById('form_validity').addEventListener('input', checkDurationMismatch);
 
-  // Save via API
+  // Simpan lewat API
   async function savePackage(e) {
     e.preventDefault();
     const mismatchWarning = checkDurationMismatch();
     if (mismatchWarning && !confirm(mismatchWarning + '\n\nTetap simpan paket apa adanya?')) return;
     
+    const locked30 = refreshPackageFormState();
+    const isActive = !locked30 && document.getElementById('form_is_active').value === '1';
+    const price = locked30
+      ? (editingLocked30 ? Number(document.getElementById('form_price').value || 0) : 0)
+      : Number(document.getElementById('form_price').value || 0);
+    if (isActive && !(price >= 500)) {
+      return alert('Paket aktif wajib diisi harga minimal Rp500. Paket nonaktif boleh Rp0.');
+    }
+    if (!locked30 && price < 0) {
+      return alert('Harga tidak boleh negatif.');
+    }
     const payload = { id: document.getElementById('packageId').value || null,
       router_id: document.getElementById('form_router_id').value || null,
       profile_name: document.getElementById('form_profile_name').value,
-      price: Number(document.getElementById('form_price').value),
+      price,
       validity: document.getElementById('form_validity').value,
       prefix: document.getElementById('form_prefix').value,
       code_length: Number(document.getElementById('form_code_length').value),
       charset: document.getElementById('form_charset').value,
-      is_active: document.getElementById('form_is_active').value === '1'
+      is_active: isActive
     };
 
     const btn = document.getElementById('btnSave');
@@ -557,9 +672,9 @@
     }
   }
 
-  // Delete package config
+  // Hapus konfigurasi paket
   async function deletePackage(id) {
-    if (!confirm('Apakah Anda yakin ingin menghapus konfigurasi paket ini? Pelanggan tidak akan bisa lagi membeli paket ini secara real-time.')) return;
+    if (!confirm('Apakah Anda yakin ingin menghapus konfigurasi paket ini? Pelanggan tidak akan bisa lagi membeli paket ini secara langsung.')) return;
     
     try {
       const res = await fetch(`/admin/api/vouchers/packages/${id}/delete`, {
@@ -573,7 +688,7 @@
     }
   }
 
-  // Initial load
+  // Muat awal
   loadPackages();
 </script>
 </body>

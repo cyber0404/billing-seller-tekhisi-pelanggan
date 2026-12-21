@@ -11,6 +11,7 @@ const qrisUtil = require('../utils/qrisUtil');
 const db = require('../config/database');
 const securityWatchdog = require('../services/securityWatchdogService');
 const { formatVoucherValidity } = require('../utils/mikhmonParser');
+const { pickPrintPhone } = require('../utils/voucherSourceSummary');
 
 function isEnabledFlag(val) {
   if (val === true || val === 1) return true;
@@ -557,11 +558,13 @@ router.get('/print/tx/:id', requireAgentSession, (req, res) => {
       const settings = {
         company_address: getSetting('company_address', ''),
         company_phone: getSetting('company_phone', ''),
+        company_whatsapp: getSetting('company_whatsapp', ''),
         whatsapp_admin_numbers: getSetting('whatsapp_admin_numbers', [])
       };
       return res.render('agent/print_thermal_voucher', {
         company: company(),
         settings,
+        printPhone: pickPrintPhone(settings),
         tx
       });
     }
@@ -583,9 +586,9 @@ router.get('/print/tx/:id', requireAgentSession, (req, res) => {
       });
     }
 
-    return res.status(400).send('Jenis transaksi belum didukung untuk print');
+    return res.status(400).send('Jenis transaksi belum didukung untuk dicetak');
   } catch (e) {
-    return res.status(500).send('Gagal print: ' + e.message);
+    return res.status(500).send('Gagal mencetak: ' + e.message);
   }
 });
 

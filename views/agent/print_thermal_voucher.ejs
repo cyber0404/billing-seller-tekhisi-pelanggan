@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= t('agent.print_thermal', 'Print Thermal') %> Voucher #<%= tx.id %></title>
+  <title><%= t('agent.print_thermal', 'Cetak Struk') %> Voucher #<%= tx.id %></title>
   <style>
     @page { margin: 0; }
     * { box-sizing: border-box; }
@@ -56,7 +56,7 @@
 </head>
 <body>
   <div class="top-actions">
-    <button type="button" onclick="window.print()"><%= t('agent.print_thermal', 'Print Thermal') %></button>
+    <button type="button" onclick="window.print()"><%= t('agent.print_thermal', 'Cetak Struk') %></button>
     <button type="button" onclick="try{window.close()}catch(e){}">Tutup</button>
   </div>
   <div class="text-center">
@@ -64,9 +64,9 @@
     <% if (settings && settings.company_address) { %>
       <div class="small"><%= settings.company_address %></div>
     <% } %>
-    <% const wa = (settings && settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length) ? settings.whatsapp_admin_numbers[0] : (settings && settings.company_phone ? settings.company_phone : ''); %>
+    <% const wa = (typeof printPhone !== 'undefined' && printPhone) ? printPhone : ''; %>
     <% if (wa) { %>
-      <div class="small">Telp/WA: <%= String(wa).startsWith('0') ? wa : ('+' + wa) %></div>
+      <div class="small">Telp/WA: <%= wa %></div>
     <% } %>
   </div>
 
@@ -77,7 +77,7 @@
   <div class="small">
     <div class="row"><div><%= t('agent.receipt.transaction_no', 'No. Transaksi') %></div><div class="bold">#<%= tx.id %></div></div>
     <div class="row"><div><%= t('agent.receipt.date', 'Tanggal') %></div><div class="bold"><%= tx.created_at ? formatDateLocal(tx.created_at) : getNowLocal() %></div></div>
-    <div class="row"><div><%= t('admin.nav.agents', 'Agent') %></div><div class="bold"><%= tx.agent_name || '' %><%= tx.agent_username ? (' (@' + tx.agent_username + ')') : '' %></div></div>
+    <div class="row"><div><%= t('admin.nav.agents', 'Seller Voucher') %></div><% const cleanSellerUsername = String(tx.agent_username || '').replace(/^@+/, ''); %><% const sellerName = String(tx.agent_name || '').trim(); %><div class="bold"><%= sellerName %><%= cleanSellerUsername && !sellerName.toLowerCase().includes('@' + cleanSellerUsername.toLowerCase()) ? (' (@' + cleanSellerUsername + ')') : '' %></div></div>
   </div>
 
   <div class="divider"></div>
@@ -94,7 +94,7 @@
   <div class="text-center mt">
     <div class="small"><%= t('agent.receipt.code', 'KODE VOUCHER') %></div>
     <div class="code"><%= tx.voucher_code || '-' %></div>
-    <div class="small mt"><%= t('agent.receipt.password', 'PASSWORD') %></div>
+    <div class="small mt"><%= t('agent.receipt.password', 'KATA SANDI') %></div>
     <div class="code"><%= tx.voucher_password || '-' %></div>
   </div>
 

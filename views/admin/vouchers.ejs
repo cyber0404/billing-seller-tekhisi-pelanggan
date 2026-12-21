@@ -77,7 +77,7 @@
     <% } %>
 
     <div class="mtabs">
-      <a href="/admin/mikrotik" class="mtab <%= mTab==='monitoring' ? 'active' : '' %>"><i class="bi bi-router"></i> Monitoring</a>
+      <a href="/admin/mikrotik" class="mtab <%= mTab==='monitoring' ? 'active' : '' %>"><i class="bi bi-router"></i> Pemantauan</a>
       <a href="/admin/vouchers" class="mtab <%= mTab==='vouchers' ? 'active' : '' %>"><i class="bi bi-ticket-perforated"></i> Voucher (Batch)</a>
       <a href="/admin/vouchers/packages" class="mtab"><i class="bi bi-ticket-detailed"></i> Paket Voucher</a>
       <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Online</a>
@@ -85,10 +85,10 @@
     </div>
 
     <div class="stat-grid voucher-stats">
-      <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label">Batch sesuai filter</div><div class="sc-val" id="stat-batches">—</div></div>
+      <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label">Batch tercatat sesuai filter</div><div class="sc-val" id="stat-batches">—</div></div>
       <div class="sc s"><i class="bi bi-ticket sc-icon"></i><div class="sc-label">Voucher batch tercatat</div><div class="sc-val" id="stat-vouchers">—</div></div>
-      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label">Batch terpakai</div><div class="sc-val" id="stat-used">—</div></div>
-      <div class="sc d"><i class="bi bi-shield-check sc-icon"></i><div class="sc-label">Stok batch siap terverifikasi</div><div class="sc-val" id="stat-unused">—</div></div>
+      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label">Voucher batch terpakai</div><div class="sc-val" id="stat-used">—</div></div>
+      <div class="sc d"><i class="bi bi-shield-check sc-icon"></i><div class="sc-label">Voucher batch siap terverifikasi</div><div class="sc-val" id="stat-unused">—</div></div>
     </div>
 
     <div class="card source-card">
@@ -98,12 +98,12 @@
       </div>
       <div class="card-bd">
         <div class="source-grid">
-          <div class="source-box"><div class="label">Stok tersedia di MikroTik</div><div class="value" id="source-stock">Memuat…</div><div class="sub" id="source-stock-sub">Hotspot user belum terpakai</div></div>
-          <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="source-used">Memuat…</div><div class="sub" id="source-used-sub">User hotspot MikroTik</div></div>
+          <div class="source-box"><div class="label">Stok tersedia di MikroTik</div><div class="value" id="source-stock">Memuat…</div><div class="sub" id="source-stock-sub">Pengguna hotspot belum terpakai</div></div>
+          <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="source-used">Memuat…</div><div class="sub" id="source-used-sub">Pengguna hotspot MikroTik</div></div>
           <div class="source-box"><div class="label">Omzet voucher hari ini</div><div class="value" id="source-omzet-today">Memuat…</div><div class="sub" id="source-omzet-today-sub">Seller/publik + aktivasi Mikhmon</div></div>
           <div class="source-box"><div class="label">Omzet voucher bulan ini</div><div class="value" id="source-omzet-month">Memuat…</div><div class="sub" id="source-omzet-month-sub">Seller/publik + aktivasi Mikhmon</div></div>
         </div>
-        <div class="hint" id="sourceHint" style="margin-top:10px" aria-live="polite">Membaca hotspot user, sesi aktif, dan laporan aktivasi Mikhmon…</div>
+        <div class="hint" id="sourceHint" style="margin-top:10px" aria-live="polite">Membaca pengguna hotspot, sesi aktif, dan laporan aktivasi Mikhmon…</div>
       </div>
     </div>
 
@@ -115,7 +115,7 @@
       <div class="card-bd">
         <div class="kv">
           <div class="fg">
-            <label class="fl"><%= t('admin.vouchers.create.profile', 'Hotspot User Profile') %></label>
+            <label class="fl"><%= t('admin.vouchers.create.profile', 'Profil Pengguna Hotspot') %></label>
             <select class="fc" id="profileName" onchange="onProfileChanged()">
               <option value=""><%= t('common.loading_short', 'Memuat...') %></option>
             </select>
@@ -132,8 +132,8 @@
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.mode', 'Mode') %></label>
             <select class="fc" id="mode" onchange="onModeChanged()">
-              <option value="voucher"><%= t('admin.vouchers.create.mode_voucher', 'Voucher (User=Pass)') %></option>
-              <option value="member"><%= t('admin.vouchers.create.mode_member', 'Member (User & Pass Beda)') %></option>
+              <option value="voucher"><%= t('admin.vouchers.create.mode_voucher', 'Voucher (Nama Pengguna = Kata Sandi)') %></option>
+              <option value="member"><%= t('admin.vouchers.create.mode_member', 'Anggota (Nama Pengguna & Kata Sandi Beda)') %></option>
             </select>
           </div>
           <div class="fg w160">
@@ -149,7 +149,7 @@
             <input class="fc" id="codeLength" type="number" min="4" max="16" value="6">
           </div>
           <div class="fg w120">
-            <label class="fl"><%= t('admin.vouchers.create.prefix', 'Prefix') %></label>
+            <label class="fl"><%= t('admin.vouchers.create.prefix', 'Awalan Kode') %></label>
             <input class="fc" id="prefix" placeholder="Opsional">
           </div>
           <div class="fg w160">
@@ -166,7 +166,7 @@
           </div>
         </div>
         <div class="hint" style="margin-top:10px" id="modeHint">
-          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profile. Harga mengikuti profile MikroTik setiap ganti profile. Prefix, karakter, dan panjang kode mengikuti Paket Voucher.') %>
+          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profil. Harga mengikuti profil MikroTik setiap ganti profil. Awalan kode, karakter, dan panjang kode mengikuti Paket Voucher.') %>
           Batch fisik untuk seller: pilih seller-nya agar comment voucher menjadi ciri omzet seller tersebut saat voucher dipakai.
         </div>
       </div>
@@ -177,16 +177,16 @@
         <h6><i class="bi bi-list-check"></i> <%= t('admin.vouchers.batches.title', 'Batch Voucher') %></h6>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <div style="display:flex;gap:6px;align-items:center">
-            <span class="muted" style="font-size:12px"><%= t('admin.vouchers.print_style', 'Style Print') %></span>
+            <span class="muted" style="font-size:12px"><%= t('admin.vouchers.print_style', 'Gaya Cetak') %></span>
             <select class="fc" id="print_style" style="min-width:220px" onchange="onPrintStyleChanged()">
-              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Default)') %></option>
-              <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Template Jadi: MKS') %></option>
-              <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Template Jadi: Simple') %></option>
-              <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Template Jadi: Minimal') %></option>
-              <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Template Custom (Editor)') %></option>
+              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
+              <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Templat Jadi: MKS') %></option>
+              <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
+              <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
+              <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
             </select>
           </div>
-          <button class="btn btn-g btn-sm" onclick="openModal('voucherTemplateModal')"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Template Print') %></button>
+          <button class="btn btn-g btn-sm" onclick="fillEmptyTemplateDefaults(); openModal('voucherTemplateModal')"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
           <div class="batch-tools">
             <input class="fc" id="batchSearch" type="search" placeholder="Cari ID, profil, pembuat, router…" oninput="onBatchSearch()">
             <select class="fc" id="batchPageSize" onchange="onBatchPageSize()" aria-label="Jumlah batch per halaman">
@@ -206,7 +206,7 @@
               <th>ID</th>
               <th><%= t('admin.vouchers.table.router', 'Router') %></th>
               <th>Profil</th>
-              <th>Qty</th>
+              <th>Jumlah</th>
               <th><%= t('admin.vouchers.table.used', 'Terpakai') %></th>
               <th>Status</th>
               <th><%= t('admin.vouchers.table.created', 'Dibuat') %></th>
@@ -238,7 +238,7 @@
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
-            <tr><th><%= t('admin.vouchers.detail.code', 'Kode') %></th><th><%= t('admin.vouchers.detail.password', 'Password') %></th><th>Status</th><th><%= t('admin.vouchers.detail.used_at', 'Terpakai') %></th><th><%= t('admin.vouchers.detail.last_seen', 'Terakhir Terlihat') %></th></tr>
+            <tr><th><%= t('admin.vouchers.detail.code', 'Kode') %></th><th><%= t('admin.vouchers.detail.password', 'Kata Sandi') %></th><th>Status</th><th><%= t('admin.vouchers.detail.used_at', 'Terpakai') %></th><th><%= t('admin.vouchers.detail.last_seen', 'Terakhir Terlihat') %></th></tr>
           </thead>
           <tbody id="batchDetailList">
             <tr><td colspan="5" class="text-center text-muted"><%= t('common.loading_short', 'Memuat...') %></td></tr>
@@ -255,54 +255,53 @@
 <div class="mo" id="voucherTemplateModal">
   <div class="mb" style="max-width:980px">
     <div class="mh">
-      <span class="mt"><%= t('admin.vouchers.template.title', 'Template Print Voucher') %></span>
+      <span class="mt"><%= t('admin.vouchers.template.title', 'Templat Cetak Voucher') %></span>
       <button class="mc" onclick="closeModal('voucherTemplateModal')">&times;</button>
     </div>
     <div class="mbody">
       <div class="fg" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
         <div style="flex:1;min-width:240px">
-          <label class="fl"><%= t('admin.vouchers.template.preset', 'Preset') %></label>
+          <label class="fl"><%= t('admin.vouchers.template.preset', 'Pilihan Templat') %></label>
           <select class="fc" id="tpl_preset" onchange="applyTemplatePreset(this.value)">
             <option value=""><%= t('common.choose', '-- Pilih --') %></option>
             <option value="mks"><%= t('admin.vouchers.template.preset_mks', 'Mikhmon (MKS)') %></option>
-            <option value="simple"><%= t('admin.vouchers.template.preset_simple', 'Simple') %></option>
-            <option value="empty"><%= t('admin.vouchers.template.preset_empty', 'Kosong') %></option>
+            <option value="simple"><%= t('admin.vouchers.template.preset_simple', 'Sederhana') %></option>
           </select>
         </div>
         <div class="hint" style="flex:2;min-width:260px">
-          <%= t('admin.vouchers.template.preset_hint', 'Catatan: template Mikhmon yang masih berisi kode PHP tidak bisa dipakai langsung. Gunakan preset ini lalu edit sesuai kebutuhan.') %>
+          <%= t('admin.vouchers.template.preset_hint', 'Bagian yang kosong otomatis diisi templat bawaan Sederhana. Catatan: templat Mikhmon yang masih berisi kode PHP tidak bisa dipakai langsung. Gunakan pilihan templat ini lalu ubah sesuai kebutuhan.') %>
         </div>
       </div>
       <div class="fg" style="margin-bottom:12px">
-        <label class="fl"><%= t('admin.vouchers.template.use', 'Gunakan template custom sebagai default print') %></label>
+        <label class="fl"><%= t('admin.vouchers.template.use', 'Gunakan templat khusus sebagai gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_use">
-          <option value="0" <%= settings.voucher_print_use_template ? '' : 'selected' %>><%= t('common.off', 'Off') %></option>
-          <option value="1" <%= settings.voucher_print_use_template ? 'selected' : '' %>><%= t('common.on', 'On') %></option>
+          <option value="0" <%= settings.voucher_print_use_template ? '' : 'selected' %>><%= t('common.off', 'Mati') %></option>
+          <option value="1" <%= settings.voucher_print_use_template ? 'selected' : '' %>><%= t('common.on', 'Nyala') %></option>
         </select>
       </div>
       <div class="fg" style="margin-bottom:12px">
-        <label class="fl"><%= t('admin.vouchers.template.default_style', 'Default style print') %></label>
+        <label class="fl"><%= t('admin.vouchers.template.default_style', 'Gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_default_style">
-          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Default)') %></option>
-          <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Template Jadi: MKS') %></option>
-          <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Template Jadi: Simple') %></option>
-          <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Template Jadi: Minimal') %></option>
-          <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Template Custom (Editor)') %></option>
+          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
+          <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Templat Jadi: MKS') %></option>
+          <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
+          <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
+          <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
         </select>
       </div>
       <div class="fg">
-        <label class="fl"><%= t('admin.vouchers.template.header', 'Header (opsional)') %></label>
+        <label class="fl"><%= t('admin.vouchers.template.header', 'Bagian atas templat (opsional)') %></label>
         <textarea class="fc" id="tpl_header" rows="5" spellcheck="false"><%= settings.voucher_print_template_header || '' %></textarea>
       </div>
       <div class="fg">
-        <label class="fl"><%= t('admin.vouchers.template.row', 'Row (wajib, diulang untuk setiap voucher)') %></label>
+        <label class="fl"><%= t('admin.vouchers.template.row', 'Baris voucher (wajib, diulang untuk setiap voucher)') %></label>
         <textarea class="fc" id="tpl_row" rows="10" spellcheck="false"><%= settings.voucher_print_template_row || '' %></textarea>
         <div class="hint">
-          Variables: %credential% %username% %password% %profile% %validity% %validityText% %price% %priceText% %currency% %company% %phone% %timeStamp% %#%
+          Penanda yang bisa dipakai: %credential% %username% %password% %profile% %validity% %validityText% %price% %priceText% %currency% %company% %phone% %timeStamp% %#%
         </div>
       </div>
       <div class="fg">
-        <label class="fl"><%= t('admin.vouchers.template.footer', 'Footer (opsional)') %></label>
+        <label class="fl"><%= t('admin.vouchers.template.footer', 'Bagian bawah templat (opsional)') %></label>
         <textarea class="fc" id="tpl_footer" rows="5" spellcheck="false"><%= settings.voucher_print_template_footer || '' %></textarea>
       </div>
     </div>
@@ -317,9 +316,9 @@
   const I18N = {
     profilePricePrefix: "<%= t('admin.vouchers.js.price_prefix', 'Harga:') %>",
     profileDurationPrefix: "<%= t('admin.vouchers.js.duration_prefix', 'Durasi:') %>",
-    modeVoucherHint: "<%= t('admin.vouchers.js.mode_voucher_hint', 'Mode Voucher: Username dan Password sama. Durasi diambil dari metadata profile. Harga bisa diisi manual.') %>",
-    modeMemberHint: "<%= t('admin.vouchers.js.mode_member_hint', 'Mode Member: Username dan Password di-generate secara terpisah. Durasi diambil dari metadata profile. Harga bisa diisi manual.') %>",
-    chooseProfileFirst: "<%= t('admin.vouchers.js.choose_profile_first', 'Pilih profile hotspot terlebih dulu.') %>",
+    modeVoucherHint: "<%= t('admin.vouchers.js.mode_voucher_hint', 'Mode Voucher: nama pengguna dan kata sandi sama. Durasi diambil dari metadata profil. Harga bisa diisi manual.') %>",
+    modeMemberHint: "<%= t('admin.vouchers.js.mode_member_hint', 'Mode Anggota: nama pengguna dan kata sandi dibuat secara terpisah. Durasi diambil dari metadata profil. Harga bisa diisi manual.') %>",
+    chooseProfileFirst: "<%= t('admin.vouchers.js.choose_profile_first', 'Pilih profil hotspot terlebih dulu.') %>",
     invalidQty: "<%= t('admin.vouchers.js.invalid_qty', 'Jumlah voucher tidak valid.') %>",
     processing: "<%= t('admin.vouchers.js.processing', 'Proses...') %>",
     createFailed: "<%= t('admin.vouchers.js.create_failed', 'Gagal membuat batch') %>",
@@ -327,61 +326,74 @@
     batchCreatedSuffix: "<%= t('admin.vouchers.js.batch_created_suffix', 'dibuat. Sistem sedang membuat voucher di MikroTik.') %>",
     createBtn: "<%= t('admin.vouchers.create.create_btn', 'Buat') %>",
     noBatches: "<%= t('admin.vouchers.js.no_batches', 'Belum ada batch voucher.') %>",
-    defaultRouterName: "<%= t('admin.vouchers.js.default_router', 'Default') %>",
+    defaultRouterName: "<%= t('admin.vouchers.js.default_router', 'Bawaan') %>",
     actionDetail: "<%= t('common.details', 'Detail') %>",
-    actionSync: "<%= t('admin.vouchers.actions.sync', 'Sync') %>",
-    actionPrint: "<%= t('admin.vouchers.actions.print', 'Print') %>",
+    actionSync: "<%= t('admin.vouchers.actions.sync', 'Sinkronkan') %>",
+    actionPrint: "<%= t('admin.vouchers.actions.print', 'Cetak') %>",
     actionCsv: "<%= t('admin.vouchers.actions.csv', 'CSV') %>",
     actionDelete: "<%= t('common.delete', 'Hapus') %>",
     detailLoadFailed: "<%= t('admin.vouchers.js.detail_failed', 'Gagal mengambil detail') %>",
     detailTitlePrefix: "<%= t('admin.vouchers.js.detail_title_prefix', 'Detail Batch') %>",
     noVouchers: "<%= t('admin.vouchers.js.no_vouchers', 'Tidak ada voucher.') %>",
-    syncFailed: "<%= t('admin.vouchers.js.sync_failed', 'Gagal sync') %>",
-    syncDonePrefix: "<%= t('admin.vouchers.js.sync_done_prefix', 'Sync selesai. Used baru:') %>",
-    syncDoneMiddle: "<%= t('admin.vouchers.js.sync_done_middle', 'Missing:') %>",
+    syncFailed: "<%= t('admin.vouchers.js.sync_failed', 'Gagal sinkron') %>",
+    syncDonePrefix: "<%= t('admin.vouchers.js.sync_done_prefix', 'Sinkron selesai. Terpakai baru:') %>",
+    syncDoneMiddle: "<%= t('admin.vouchers.js.sync_done_middle', 'Tidak ditemukan:') %>",
     deleteCreatingWarn: "<%= t('admin.vouchers.js.delete_creating_warn', 'Batch sedang diproses. Tunggu sampai statusnya selesai, lalu coba hapus lagi.') %>",
     deleteConfirmPrefix: "<%= t('admin.vouchers.js.delete_confirm_prefix', 'Hapus Batch') %>",
     deleteConfirmLine1: "<%= t('admin.vouchers.js.delete_confirm_line1', '- Data voucher batch ini akan dihapus dari sistem.') %>",
-    deleteConfirmLine2: "<%= t('admin.vouchers.js.delete_confirm_line2', '- Ini TIDAK menghapus user Hotspot yang sudah terbuat di MikroTik.') %>",
+    deleteConfirmLine2: "<%= t('admin.vouchers.js.delete_confirm_line2', '- Ini TIDAK menghapus pengguna Hotspot yang sudah terbuat di MikroTik.') %>",
     deleteConfirmContinue: "<%= t('admin.vouchers.js.delete_confirm_continue', 'Lanjutkan?') %>",
     deleteFailed: "<%= t('admin.vouchers.js.delete_failed', 'Gagal menghapus batch') %>",
     deleteSuccessPrefix: "<%= t('admin.vouchers.js.delete_success_prefix', 'Batch') %>",
     deleteSuccessSuffix: "<%= t('admin.vouchers.js.delete_success_suffix', 'berhasil dihapus.') %>",
-    deletedVouchersPrefix: "<%= t('admin.vouchers.js.deleted_vouchers_prefix', 'Vouchers terhapus:') %>",
+    deletedVouchersPrefix: "<%= t('admin.vouchers.js.deleted_vouchers_prefix', 'Voucher terhapus:') %>",
     usedPrefix: "<%= t('admin.vouchers.js.used_prefix', 'Terpakai:') %>",
-    templateSaved: "<%= t('admin.vouchers.template.saved', 'Template tersimpan.') %>",
-    templateSaveFailed: "<%= t('admin.vouchers.template.save_failed', 'Gagal menyimpan template') %>"
+    templateSaved: "<%= t('admin.vouchers.template.saved', 'Templat tersimpan.') %>",
+    templateSaveFailed: "<%= t('admin.vouchers.template.save_failed', 'Gagal menyimpan templat') %>"
   };
 
   function openModal(id){ document.getElementById(id)?.classList.add('show'); }
   function closeModal(id){ document.getElementById(id)?.classList.remove('show'); }
+
+  const TEMPLATE_PRESETS = {
+    simple: {
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}\n.hd{font-weight:800;font-size:11px}\n.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}\n.meta{font-size:10px;color:#334155;margin-top:4px}\n.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="grid">`,
+        row: `<div class="card">\n  <div class="hd">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">%password%</div>\n  <div class="wa">WA: %phone%</div>\n</div>`,
+        footer: `</div>`
+    },
+    mks: {
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.v-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.vc{border:1px solid #0f172a;border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}\n.vc:before{content:\"\";position:absolute;inset:0;background:linear-gradient(120deg,rgba(59,130,246,.03),rgba(16,185,129,.025))}\n.vc>*{position:relative}\n.vh{font-weight:900;font-size:11px;letter-spacing:.2px}\n.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}\n.vm{font-size:10px;color:#334155;margin-top:6px}\n.vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace}\n.vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="v-grid">`,
+        row: `<div class="vc">\n  <div class="vh">%company%</div>\n  <div class="vp">%currency% %priceText%</div>\n  <div class="vm">%profile% • %validityText%</div>\n  <div class="vu">%credential%</div>\n  <div class="vf">WA: %phone%</div>\n</div>`,
+        footer: `</div>`
+      }
+  };
 
   function applyTemplatePreset(preset) {
     const headerEl = document.getElementById('tpl_header');
     const rowEl = document.getElementById('tpl_row');
     const footerEl = document.getElementById('tpl_footer');
     if (!headerEl || !rowEl || !footerEl) return;
-
-    const presets = {
-      empty: { header: '', row: '', footer: '' },
-      simple: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}\n.hd{font-weight:800;font-size:11px}\n.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}\n.meta{font-size:10px;color:#334155;margin-top:4px}\n.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="grid">`,
-        row: `<div class="card">\n  <div class="hd">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">%password%</div>\n  <div class="wa">WA: %phone%</div>\n</div>`,
-        footer: `</div>`
-      },
-      mks: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.v-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.vc{border:1px solid #0f172a;border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}\n.vc:before{content:\"\";position:absolute;inset:0;background:linear-gradient(120deg,rgba(59,130,246,.03),rgba(16,185,129,.025))}\n.vc>*{position:relative}\n.vh{font-weight:900;font-size:11px;letter-spacing:.2px}\n.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}\n.vm{font-size:10px;color:#334155;margin-top:6px}\n.vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace}\n.vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="v-grid">`,
-        row: `<div class="vc">\n  <div class="vh">%company%</div>\n  <div class="vp">%currency% %priceText%</div>\n  <div class="vm">%profile% • %validityText%</div>\n  <div class="vu">%credential%</div>\n  <div class="vf">WA: %phone%</div>\n</div>`,
-        footer: `</div>`
-      }
-    };
-
-    const p = presets[preset];
+    const p = TEMPLATE_PRESETS[preset];
     if (!p) return;
     headerEl.value = p.header;
     rowEl.value = p.row;
     footerEl.value = p.footer;
   }
+
+  // Templat khusus tidak boleh tampil kosong: bagian atas, baris
+  // voucher, dan bagian bawah yang kosong diisi templat bawaan
+  // Sederhana, supaya langsung bisa dilihat/diedit/dicetak.
+  function fillEmptyTemplateDefaults() {
+    const headerEl = document.getElementById('tpl_header');
+    const rowEl = document.getElementById('tpl_row');
+    const footerEl = document.getElementById('tpl_footer');
+    if (!headerEl || !rowEl || !footerEl) return;
+    const fallback = TEMPLATE_PRESETS.simple;
+    if (!headerEl.value.trim()) headerEl.value = fallback.header;
+    if (!rowEl.value.trim()) rowEl.value = fallback.row;
+    if (!footerEl.value.trim()) footerEl.value = fallback.footer;
+  }
+  fillEmptyTemplateDefaults();
 
   function getRouterId() {
     const v = document.getElementById('global-router-id')?.value;
@@ -447,9 +459,14 @@
   const STATUS_LABELS = {
     ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
     partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
-    used: 'Terpakai', missing: 'Tidak ditemukan di MikroTik',
-    disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif'
+    used: 'Terpakai', seen: 'Terlihat di MikroTik',
+    missing: 'Tidak ditemukan di MikroTik',
+    disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif',
+    suspended: 'Ditangguhkan'
   };
+  function is30HariName(name) {
+    return /(^|[^0-9])30\s*-?\s*hari\b/i.test(String(name || ''));
+  }
   function statusLabel(status, fallback) {
     return fallback || STATUS_LABELS[String(status || '').toLowerCase()] || 'Status tidak dikenal';
   }
@@ -483,17 +500,25 @@
     const sel = document.getElementById('profileName');
     sel.innerHTML = '';
     if (filtered.length === 0) {
-      sel.innerHTML = '<option value="">Tidak ada profile dengan harga/durasi (Mikhmon)</option>';
+      sel.innerHTML = '<option value="">Tidak ada profil dengan harga/durasi (Mikhmon)</option>';
       document.getElementById('profileHint').innerText = '';
       return;
     }
-    sel.insertAdjacentHTML('beforeend', '<option value="">-- Pilih Profile --</option>');
+    sel.insertAdjacentHTML('beforeend', '<option value="">-- Pilih Profil --</option>');
     for (const x of filtered) {
-      const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
-      sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
+      if (is30HariName(x.raw.name)) {
+        // Metadata lama MikroTik (mis. Rp50.000 • 4w/28 hari) bukan
+        // harga paket utama. Paket 30-Hari nonaktif karena sengaja
+        // dimatikan Imam, jadi tidak bisa dipilih untuk batch baru.
+        const label = `${x.raw.name} — Nonaktif, sengaja dimatikan Imam (metadata lama MikroTik Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.meta.validity}${x.raw.validity_label ? ' / ' + x.raw.validity_label : ''}; bukan harga paket utama)`;
+        sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}" disabled>${esc(label)}</option>`);
+      } else {
+        const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
+        sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
+      }
     }
     document.getElementById('profileHint').innerText = (routerId === 'all')
-      ? 'Filter Semua Router: profile yang tampil dari router Voucher bawaan, dan batch baru dibuat di router Voucher tersebut. Pilih router tertentu di atas untuk membuat batch di router lain.'
+      ? 'Filter Semua Router: profil yang tampil dari router Voucher bawaan, dan batch baru dibuat di router Voucher tersebut. Pilih router tertentu di atas untuk membuat batch di router lain.'
       : '';
   }
 
@@ -510,13 +535,18 @@
     const meta = raw ? parseMikhmonOnLogin(raw.onLogin || raw['on-login']) : null;
     const hint = document.getElementById('profileHint');
     if (!meta) {
-      hint.innerText = name ? 'Profile belum memiliki harga/durasi Mikhmon.' : '';
+      hint.innerText = name ? 'Profil belum memiliki harga/durasi Mikhmon.' : '';
       document.getElementById('price').value = '';
       return;
     }
+    if (is30HariName(name)) {
+      document.getElementById('price').value = '';
+      hint.innerText = `Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Metadata lama MikroTik Rp ${Number(meta.price || 0).toLocaleString('id-ID')} • ${meta.validity}${raw.validity_label ? ' (' + raw.validity_label + ')' : ''} bukan harga paket utama dan tidak dipakai untuk batch baru.`;
+      return;
+    }
     const pkg = raw.package_config || null;
-    // Harga SELALU mengikuti profile yang dipilih. Dulu hanya diisi
-    // bila kosong, sehingga harga profile pertama stuck.
+    // Harga SELALU mengikuti profil yang dipilih. Dulu hanya diisi
+    // bila kosong, sehingga harga profil pertama tertinggal.
     document.getElementById('price').value = String(Number(meta.price || 0));
     if (pkg) {
       document.getElementById('prefix').value = pkg.prefix || '';
@@ -525,12 +555,13 @@
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     if (pkg) {
-      text += ` • Kode: ${pkg.prefix ? 'prefix ' + pkg.prefix + ', ' : ''}${pkg.charset}, panjang ${pkg.code_length}`;
+      const charsetLabel = pkg.charset === 'numbers' ? 'hanya angka' : (pkg.charset === 'letters' ? 'hanya huruf kecil' : 'huruf & angka');
+      text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${pkg.code_length}`;
       if (pkg.price_conflict || pkg.validity_conflict) {
         text += ` • Konflik paket: Rp ${Number(pkg.price||0).toLocaleString('id-ID')} / ${pkg.validity}; harga/durasi tidak diubah otomatis`;
       }
     } else {
-      text += ' • Konfigurasi paket belum ada; prefix/karakter/panjang memakai isian form';
+      text += ' • Konfigurasi paket belum ada; awalan kode/karakter/panjang memakai isian formulir';
     }
     hint.innerText = text;
   }
@@ -556,6 +587,9 @@
     const sellerId = Number(document.getElementById('sellerId')?.value || 0) || undefined;
 
     if (!profile) return alert(I18N.chooseProfileFirst);
+    if (is30HariName(profile)) {
+      return alert('Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Batch baru tidak dibuat dari halaman ini.');
+    }
     if (!qty || qty < 1) return alert(I18N.invalidQty);
 
     const routerId = getRouterId();
@@ -587,12 +621,12 @@
     document.getElementById('source-stock').innerText =
       stock && stock.available ? fmtNum(stock.availableStock) : 'Belum terbaca';
     document.getElementById('source-stock-sub').innerText = stock && stock.available
-      ? `dari ${fmtNum(stock.total)} user hotspot • nonaktif ${fmtNum(stock.disabled)}`
+      ? `dari ${fmtNum(stock.total)} pengguna hotspot • nonaktif ${fmtNum(stock.disabled)}`
       : 'MikroTik Voucher belum terbaca';
     document.getElementById('source-used').innerText = stock && stock.available
       ? `${fmtNum(stock.used)} / ${fmtNum(stock.onlineUsers)}` : 'Belum terbaca';
     document.getElementById('source-used-sub').innerText = stock && stock.available
-      ? `terpakai / user online • ${fmtNum(stock.onlineSessions)} sesi • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
+      ? `terpakai / pengguna online • ${fmtNum(stock.onlineSessions)} sesi • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
       : 'Sesi hotspot belum terbaca';
     const fillOmzet = (id, subId, bucket) => {
       document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
@@ -606,7 +640,7 @@
     if (Array.isArray(sellers) && sellers.length) {
       const subId = 'source-omzet-month-sub';
       document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
-        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} trx, generate ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} transaksi, dibuat sendiri ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
     }
     document.getElementById('sourceHint').innerText = omzet
       ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Belum lengkap: ' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + '.' : ' Laporan aktivasi terbaca lengkap.'}`
@@ -642,12 +676,24 @@
       updateVoucherSource(data.voucherSource);
       if (hint) {
         const scope = routerId === 'all' ? 'semua router' : 'router terpilih saja';
-        let txt = `Menampilkan ${batches.length} dari ${batchesFiltered} batch • ${vouchersFiltered} voucher (${scope}).`;
-        txt += ` Stok batch siap terverifikasi ${readyFiltered}; belum terverifikasi ${Number(data.unverifiedFiltered || 0)}.`;
-        if (Number(data.batchesLegacy || 0) > 0) {
-          txt += ` Batch lama tanpa router: ${data.batchesLegacy} batch / ${data.vouchersLegacy} voucher, tidak dihitung ke router mana pun.`;
+        const batchesAll = Number(data.batchesAll || 0);
+        const vouchersAll = Number(data.vouchersAll || 0);
+        const outsideBatches = Math.max(0, batchesAll - batchesFiltered);
+        const outsideVouchers = Math.max(0, vouchersAll - vouchersFiltered);
+        const stock = data.voucherSource && data.voucherSource.stock;
+        let txt = `Batch tercatat Billing: menampilkan ${batches.length} dari ${batchesFiltered} batch • ${vouchersFiltered} voucher (${scope}).`;
+        txt += ` Voucher batch siap terverifikasi ${readyFiltered}; belum terverifikasi ${Number(data.unverifiedFiltered || 0)}.`;
+        txt += ' Angka batch ini hanya batch yang tercatat di Billing, bukan stok MikroTik.';
+        if (outsideBatches > 0) {
+          txt += ` Di luar hasil filter/pencarian ini ada ${outsideBatches} batch lama tercatat / ${outsideVouchers} voucher (di router lain dan/atau tanpa router tercatat).`;
         }
-        hint.innerHTML = esc(txt) + (routerId !== 'all' && Number(data.batchesLegacy || 0) > 0
+        if (Number(data.batchesLegacy || 0) > 0) {
+          txt += ` Batch lama tanpa router tercatat: ${data.batchesLegacy} batch / ${data.vouchersLegacy} voucher, tidak dihitung ke router mana pun.`;
+        }
+        if (stock && stock.available) {
+          txt += ` Stok tersedia MikroTik Voucher ${fmtNum(stock.availableStock)} pengguna hotspot, terpisah dari batch tercatat Billing di bawah.`;
+        }
+        hint.innerHTML = esc(txt) + (routerId !== 'all' && outsideBatches > 0
           ? ' <a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>' : '');
       }
       document.getElementById('batchPageInfo').innerText =
@@ -655,8 +701,13 @@
       document.getElementById('batchPrev').disabled = batchPage <= 1;
       document.getElementById('batchNext').disabled = batchPage >= batchTotalPages;
       if (!batches.length) {
+        const emptyText = q
+          ? 'Tidak ada batch tercatat Billing yang cocok dengan pencarian.'
+          : (Number(data.batchesAll || 0) > 0
+            ? 'Tidak ada batch tercatat Billing pada filter router ini. Batch lama tercatat ada di router lain dan/atau tanpa router tercatat — buka Semua Router untuk melihatnya. Stok MikroTik di atas berasal dari pengguna hotspot, bukan dari batch Billing.'
+            : 'Belum ada batch tercatat Billing. Stok MikroTik di atas berasal dari pengguna hotspot, bukan dari batch Billing.');
         list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' +
-          (q ? 'Tidak ada batch yang cocok dengan pencarian.' : I18N.noBatches) + '</td></tr>';
+          esc(emptyText) + '</td></tr>';
       } else {
         list.innerHTML = batches.map(b => {
           const status = String(b.status || '');
@@ -709,6 +760,7 @@
   }
 
   async function saveVoucherTemplate() {
+    fillEmptyTemplateDefaults();
     const use_template = document.getElementById('tpl_use')?.value === '1';
     const default_style = document.getElementById('tpl_default_style')?.value || '';
     const header = document.getElementById('tpl_header')?.value || '';
@@ -808,8 +860,8 @@
       if (!res.ok) throw new Error(data.error || I18N.syncFailed);
       await reloadBatches();
       let msg = `Sinkron selesai. Terpakai baru: ${data.usedNew || 0}, tidak ditemukan di MikroTik: ${data.missing || 0}`;
-      if (data.profileMismatch) msg += `, profile beda/suspended dibiarkan ${data.profileMismatch}`;
-      if (data.disabled) msg += `, disabled dibiarkan ${data.disabled}`;
+      if (data.profileMismatch) msg += `, profil beda/ditangguhkan dibiarkan ${data.profileMismatch}`;
+      if (data.disabled) msg += `, nonaktif dibiarkan ${data.disabled}`;
       if (data.duplicates) msg += `, kode ganda dilewati ${data.duplicates}`;
       alert(msg);
     } catch (e) {

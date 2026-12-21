@@ -114,7 +114,7 @@
   <% /* Durasi dari formatter tunggal server: batch.validity_label (4w = 28 hari) */ %>
   <% if (templateError) { %>
     <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
-      <b>Template Print:</b> <%= templateError %>
+      <b>Templat Cetak:</b> <%= templateError %>
     </div>
   <% } %>
   <% if (style === 'template' && renderedHtml) { %>
@@ -132,11 +132,11 @@
             </div>
             <% if (v.code !== v.password) { %>
               <div class="foot">
-                <div class="muted"><%= t('admin.print_vouchers.hint_user_pass', 'User & Pass') %></div>
+                <div class="muted"><%= t('admin.print_vouchers.hint_user_pass', 'Nama pengguna (U) dan kata sandi (P).') %></div>
               </div>
             <% } else { %>
               <div class="foot">
-                <div class="muted">Login Hotspot</div>
+                <div class="muted">Kode masuk Hotspot</div>
               </div>
             <% } %>
           </div>
@@ -151,7 +151,7 @@
               <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } %>
           </div>
-          <div class="wa-btm">CS/WA: <%= (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) ? '+' + settings.whatsapp_admin_numbers[0] : (settings.company_phone || '-') %></div>
+          <div class="wa-btm">CS/WA: <%= (typeof printPhone !== 'undefined' && printPhone) ? printPhone : 'belum diatur' %></div>
         </div>
       <% }) %>
     </div>

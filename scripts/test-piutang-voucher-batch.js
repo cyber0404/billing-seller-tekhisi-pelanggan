@@ -186,11 +186,11 @@ ok('batch legacy sync router voucher', portal.includes("roleRouterIdOrDefault(re
 ok('batch total terfilter', portal.includes('batchesFiltered') && portal.includes('usedFiltered'));
 ok('batch detail legacy berlabel', portal.includes("router_name: batch.router_name || 'Router tidak tercatat'"));
 const pkgView = read('views/admin/vouchers_packages.ejs');
-ok('paket status sinkron jujur', pkgView.includes('staleNames') && pkgView.includes('profile tidak ada di MikroTik') && pkgView.includes('voucher aktif tidak diubah'));
+ok('paket status sinkron jujur', pkgView.includes('staleNames') && pkgView.includes('profil tidak ada di MikroTik') && pkgView.includes('voucher aktif tidak diubah'));
 const vchView = read('views/admin/vouchers.ejs');
 ok('manajemen statistik total terfilter + pagination', vchView.includes('batchesFiltered') && vchView.includes('batchPageInfo'));
 ok('manajemen profile semua-router dijelaskan', vchView.includes('batch baru dibuat di router Voucher tersebut'));
-ok('manajemen hasil sync suspended', vchView.includes('profile beda/suspended dibiarkan'));
+ok('manajemen hasil sync suspended', vchView.includes('profil beda/ditangguhkan dibiarkan'));
 
 // Contoh persen sama di semua menu: 2/4 tagihan, nominal 54,4%.
 eq(Math.round(544000 / 1000000 * 1000) / 10, 54.4, 'contoh persen nominal 54,4');

@@ -2103,9 +2103,12 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     ]);
   } catch (_) {}
   // Bentuk ACS sama dengan payload normal: tanpa daftar devices mentah
-  // (label serial belum diperkaya identitas) dan umur data eksplisit,
-  // supaya panel tidak berubah label hanya karena MikroTik offline.
-  const { devices: _offlineOntDevices, ...acsPublicStats } = acsStats || {};
+  // dan umur data eksplisit. Identitas ONT tetap diperkaya (nama
+  // pelanggan/AP+secret/kategori) seperti payload normal, supaya
+  // panel kanan tidak jatuh ke label serial mentah hanya karena
+  // MikroTik offline padahal ACS terbaca.
+  const enrichedOfflineAcs = enrichAcsOntIdentities(acsStats || {}, ontIdentityInput());
+  const { devices: _offlineOntDevices, ...acsPublicStats } = enrichedOfflineAcs || {};
   acsStats = {
     ...acsPublicStats,
     ontOfflineEvents: ontOfflineTracker.recentEvents(now),

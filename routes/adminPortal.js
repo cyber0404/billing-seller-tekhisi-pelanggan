@@ -11,6 +11,7 @@ const customerSvc = require('../services/customerService');
 const ticketChatSvc = require('../services/ticketChatService');
 const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
+const voucherReportFinance = require('../utils/voucherReportFinance');
 const ewalletLog = require('../utils/ewalletLog');
 const anomalyHealthSvc = require('../services/anomalyHealthService');
 const pdfSvc = require('../services/pdfInvoiceService');
@@ -204,7 +205,7 @@ const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds,
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
-const { voucherStatusLabel, reconcilePackageStock } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, reconcilePackageStock, pickPrintPhone } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -3246,7 +3247,11 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     
     const profileName = String(profile_name || '').trim();
     if (!profileName) return res.status(400).json({ ok: false, error: 'Nama profil wajib diisi' });
-    if (!price || !(Number(price) > 0) || !Number.isFinite(Number(price))) return res.status(400).json({ ok: false, error: 'Harga harus lebih besar dari 0' });
+    const intentionallyDisabled30 = voucherReportFinance.isIntentionallyDisabledVoucherProfile(profileName);
+    // 30-Hari sengaja dimatikan Imam: jangan aktifkan dan jangan
+    // mengarang harga. Rp0 jujur boleh disimpan hanya sebagai Nonaktif.
+    if (!intentionallyDisabled30 && (!price || !(Number(price) > 0) || !Number.isFinite(Number(price)))) return res.status(400).json({ ok: false, error: 'Harga harus lebih besar dari 0' });
+    if (intentionallyDisabled30 && price !== undefined && price !== null && price !== '' && (!Number.isFinite(Number(price)) || Number(price) < 0)) return res.status(400).json({ ok: false, error: 'Harga 30-Hari tidak valid; biarkan Rp0 karena paket sengaja Nonaktif' });
     const validityText = String(validity || '').trim();
     if (!validityText) return res.status(400).json({ ok: false, error: 'Durasi/masa aktif wajib diisi' });
     if (!(parseVoucherValiditySeconds(validityText) > 0)) return res.status(400).json({ ok: false, error: 'Durasi tidak terbaca. Contoh yang benar: 12h, 1d, 7d, 4w, 4w2d' });
@@ -3259,9 +3264,9 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
       ? `${voucherMismatchLabel(profileName, validityText)}. Paket tersimpan apa adanya; perbaiki nama profile atau durasi di MikroTik bila tidak sesuai maksud.`
       : null;
     const rId = router_id ? Number(router_id) : null;
-    const prc = Math.floor(Number(price));
+    const prc = intentionallyDisabled30 ? Math.max(0, Math.floor(Number(price) || 0)) : Math.floor(Number(price));
     const len = Math.max(4, Math.min(16, Number(code_length) || 6));
-    const act = is_active === false || is_active === 0 || is_active === '0' ? 0 : 1;
+    const act = intentionallyDisabled30 ? 0 : (is_active === false || is_active === 0 || is_active === '0' ? 0 : 1);
 
     const editId = Number(id) || null;
     if (editId) {
@@ -4343,8 +4348,26 @@ router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
   res.redirect('back');
 });
 
+async function currentVoucherOmzetForReport() {
+  try {
+    const summary = await require('../services/voucherOmzetService')
+      .getVoucherSourceSummary({ includeStock: false });
+    return summary && summary.omzet ? summary.omzet : null;
+  } catch (_) { return null; }
+}
+function voucherOmzetForReportMonth(year, month, currentOmzet) {
+  const now = new Date();
+  const curY = now.getFullYear(); const curM = now.getMonth() + 1;
+  return voucherReportFinance.reconcileVoucherReportMonth({
+    recorded: voucherReportFinance.recordedVoucherMonth(db, year, month),
+    currentOmzet,
+    isCurrentMonth: year === curY && month === curM,
+    isPastMonth: year < curY || (year === curY && month < curM)
+  });
+}
+
 // ─── REPORTS ───────────────────────────────────────────────────────────────
-router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'), (req, res) => {
+router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'), async (req, res) => {
   const now = new Date();
   const _ry = parseInt(req.query.year, 10);
   const filterYear = (_ry >= 2000 && _ry <= now.getFullYear() + 2) ? _ry : now.getFullYear();
@@ -4364,7 +4387,10 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   let revenueYearDirect = 0;
   let agentDepositYear = 0;
   let customCashInYear = 0;
-  let voucherYear = 0;
+  let voucherYear = 0; // kas voucher publik saja
+  let voucherOmzetYear = 0;
+  let voucherOmzetPartialLabels = [];
+  const currentVoucherOmzet = await currentVoucherOmzetForReport();
   let donationYear = 0;
 
   for (let m = 1; m <= 12; m++) {
@@ -4415,6 +4441,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     `).get(yStr, loopMStr)?.t || 0;
 
     // 4. Donasi publik online
+    const voucherOmzet = voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet);
     const donPaid = db.prepare(`
       SELECT SUM(COALESCE(qris_amount_unique, amount)) as t 
       FROM public_donation_orders 
@@ -4460,6 +4487,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     agentDepositYear += agTopup;
     customCashInYear += cIn;
     voucherYear += vPaid;
+    voucherOmzetYear += voucherOmzet.amount;
+    if (voucherOmzet.partialLabel) voucherOmzetPartialLabels.push(voucherOmzet.partialLabel);
     donationYear += donPaid;
 
     monthlyData.push({
@@ -4474,6 +4503,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
+      voucher_omzet: voucherOmzet,
       expense: mExpense,
       net_profit: mNetProfit
     });
@@ -4481,9 +4511,9 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
 
   // Total invoice billing revenue for whole year
   const revenueYearAllRow = db.prepare(
-    "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND period_year = ?"
+    "SELECT SUM(amount) as t FROM invoices WHERE status IN ('paid','lunas') AND period_year = ?"
   ).get(filterYear);
-  const totalRevenue = Number(revenueYearAllRow?.t || 0) + voucherYear + donationYear + customCashInYear;
+  const totalRevenue = Number(revenueYearAllRow?.t || 0) + voucherOmzetYear + donationYear + customCashInYear;
 
   // Selected Month Figures
   const selectedMonthObj = monthlyData[filterMonth - 1] || { income: 0, expense: 0, net_profit: 0, revenue: 0 };
@@ -4519,7 +4549,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     title: 'Laporan Laba / Rugi', company: company(), activePage: 'reports',
     filterYear, filterMonth, monthlyData, chartData: monthlyData, recentPayments, topUnpaid,
     totalRevenue,
-    revenueComponents: { invoicePeriod: Number(revenueYearAllRow?.t || 0), voucherOnline: voucherYear, donation: donationYear, manual: customCashInYear },
+    revenueComponents: { invoicePeriod: Number(revenueYearAllRow?.t || 0), voucherOnline: voucherYear, voucherOmzet: voucherOmzetYear, voucherPartialLabel: [...new Set(voucherOmzetPartialLabels)].join('; ') || null, donation: donationYear, manual: customCashInYear },
     thisMonth,
     pendingAmount,
     pendingCount,
@@ -4535,6 +4565,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     customCashInYear,
     revenueYearDirect,
     voucherYear,
+    voucherOmzetYear,
+    voucherOmzetPartialLabel: [...new Set(voucherOmzetPartialLabels)].join('; ') || null,
     donationYear,
     cashComponentsYear: { direct: revenueYearDirect, agent_topup: agentDepositYear, voucher: voucherYear, donation: donationYear, manual: customCashInYear },
     cashComponentsMonth: selectedMonthObj.cash_components || { direct: 0, agent_topup: 0, voucher: 0, donation: 0, manual: 0 },
@@ -4549,7 +4581,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   });
 });
 
-router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('reports'), (req, res) => {
+router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('reports'), async (req, res) => {
   const filterYear = parseInt(req.query.year) || new Date().getFullYear();
   const yStr = String(filterYear);
   const settings = getSettingsWithCache();
@@ -4559,6 +4591,9 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   const monthlyData = [];
   let cashInYear = 0;
   let expensesYear = 0;
+  let voucherOmzetYear = 0;
+  let voucherOmzetPartialLabels = [];
+  const currentVoucherOmzet = await currentVoucherOmzetForReport();
 
   for (let m = 1; m <= 12; m++) {
     const loopMStr = String(m).padStart(2, '0');
@@ -4602,6 +4637,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
         AND strftime('%m', COALESCE(paid_at, created_at)) = ?
     `).get(yStr, loopMStr)?.t || 0;
 
+    const voucherOmzet = voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet);
     const donPaid = db.prepare(`
       SELECT SUM(COALESCE(qris_amount_unique, amount)) as t 
       FROM public_donation_orders 
@@ -4640,6 +4676,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
 
     cashInYear += mIncome;
     expensesYear += mExpense;
+    voucherOmzetYear += voucherOmzet.amount;
+    if (voucherOmzet.partialLabel) voucherOmzetPartialLabels.push(voucherOmzet.partialLabel);
 
     monthlyData.push({
       month: m,
@@ -4653,6 +4691,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
       cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
+      voucher_omzet: voucherOmzet,
       expense: mExpense,
       net_profit: mNetProfit
     });
@@ -4698,6 +4737,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     pendingAllCount,
     activeCustomers,
     monthlyData,
+    voucherOmzetYear,
+    voucherOmzetPartialLabel: [...new Set(voucherOmzetPartialLabels)].join('; ') || null,
     cashComponentsYear,
     weeklyReport: anomalyHealthSvc.getWeeklyReport(getCurrentDateInTimezone()),
     expensesByCategory,
@@ -4706,7 +4747,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   });
 });
 
-router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess('reports'), (req, res) => {
+router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess('reports'), async (req, res) => {
   const filterYear = parseInt(req.query.year) || new Date().getFullYear();
   const _rm = parseInt(req.query.month, 10);
   const filterMonth = (_rm >= 1 && _rm <= 12) ? _rm : null;
@@ -4717,6 +4758,12 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
   const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
   const voucherOrders = db.prepare("SELECT COALESCE(paid_at, fulfilled_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  const sellerVoucherSales = db.prepare("SELECT created_at as date, profile_name AS plan_name, amount_sell AS price, agent_id FROM agent_transactions WHERE type='voucher_sale' AND substr(created_at, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  const currentVoucherOmzet = await currentVoucherOmzetForReport();
+  const voucherMonths = filterMonth ? [filterMonth] : [1,2,3,4,5,6,7,8,9,10,11,12];
+  const voucherOmzetRows = voucherMonths.map(m => ({ month: m, ...voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet) }));
+  const voucherOmzetTotal = voucherOmzetRows.reduce((a, r) => a + Number(r.amount || 0), 0);
+  const voucherOmzetPartial = [...new Set(voucherOmzetRows.map(r => r.partialLabel).filter(Boolean))].join('; ');
 
   // Sel CSV aman: kutip di-escape, awalan = + - @ dinetralkan (formula injection).
   const csvCell = (v) => {
@@ -4725,7 +4772,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
     return '"' + t.replace(/"/g, '""') + '"';
   };
   let csvContent = `Laporan Keuangan ${company()} - Periode ${yStr}\n`;
-  csvContent += 'Catatan: berkas ini berisi rincian pengeluaran, kas masuk manual, dan voucher. Ringkasan kas masuk/laba ada di halaman Laporan.\n\n';
+  csvContent += 'Catatan: Omzet voucher = Seller tercatat + publik tercatat + aktivasi Mikhmon belum tercatat (bulan berjalan). Kas riil tidak menambah penjualan Seller/aktivasi fisik lagi agar tidak dobel dengan topup/setoran.\n\n';
   // Ringkasan 5 komponen Kas Masuk Riil (definisi sama dengan Laporan):
   const _sumYear = (sql) => Number(db.prepare(sql).get(periodLen, yStr)?.t || 0);
   const _comp = {
@@ -4736,8 +4783,13 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
     manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE substr(date, 1, ?) = ?"),
   };
   csvContent += '=== RINGKASAN KAS MASUK RIIL ===\nKomponen,Nominal\n';
-  csvContent += `Tagihan langsung,${_comp.direct}\nTopup saldo Agent,${_comp.agent_topup}\nVoucher online,${_comp.voucher}\nDonasi online,${_comp.donation}\nKas manual lain-lain,${_comp.manual}\n`;
+  csvContent += `Tagihan langsung,${_comp.direct}\nTopup saldo Seller Voucher,${_comp.agent_topup}\nVoucher publik (kas),${_comp.voucher}\nDonasi online,${_comp.donation}\nKas manual lain-lain,${_comp.manual}\n`;
   csvContent += `TOTAL KAS MASUK RIIL,${_comp.direct + _comp.agent_topup + _comp.voucher + _comp.donation + _comp.manual}\n\n`;
+  csvContent += '=== REKONSILIASI OMZET VOUCHER (bukan tambahan kas) ===\nBulan,Omzet voucher,Seller tercatat,Publik tercatat,Aktivasi Mikhmon belum tercatat,Catatan\n';
+  voucherOmzetRows.forEach(r => {
+    csvContent += `${filterYear}-${String(r.month).padStart(2, '0')},${r.amount},${r.sellerRecorded?.amount || 0},${r.publicRecorded?.amount || 0},${r.activationUnrecorded?.amount === null || r.activationUnrecorded?.amount === undefined ? 'belum terbaca' : r.activationUnrecorded.amount},${csvCell(r.partialLabel || r.source || '')}\n`;
+  });
+  csvContent += `TOTAL OMZET VOUCHER,${voucherOmzetTotal},,,,${csvCell(voucherOmzetPartial)}\n\n`;
   
   csvContent += "=== DATA PENGELUARAN ===\nTanggal,Kategori,Nominal,Deskripsi\n";
   let csvExpTotal = 0;
@@ -4755,14 +4807,18 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   });
   csvContent += `,TOTAL KAS MASUK MANUAL,${csvCashTotal},\n`;
 
-  if (voucherOrders.length > 0) {
-    csvContent += "\n=== DATA PENJUALAN VOUCHER HOTSPOT ===\nTanggal,Paket,Nominal,No HP\n";
+  if (voucherOrders.length > 0 || sellerVoucherSales.length > 0) {
+    csvContent += "\n=== DATA PENJUALAN VOUCHER TERCATAT ===\nTanggal,Sumber,Paket,Nominal,Keterangan\n";
     let csvVchTotal = 0;
     voucherOrders.forEach(v => {
       csvVchTotal += Number(v.price) || 0;
-      csvContent += `${csvCell(v.date)},${csvCell(v.plan_name || '-')},${Number(v.price) || 0},${csvCell(v.buyer_phone || '')}\n`;
+      csvContent += `${csvCell(v.date)},Publik,${csvCell(v.plan_name || '-')},${Number(v.price) || 0},${csvCell(v.buyer_phone || '')}\n`;
     });
-    csvContent += `,TOTAL VOUCHER,${csvVchTotal},\n`;
+    sellerVoucherSales.forEach(v => {
+      csvVchTotal += Number(v.price) || 0;
+      csvContent += `${csvCell(v.date)},Seller Voucher,${csvCell(v.plan_name || '-')},${Number(v.price) || 0},${csvCell('Seller #' + (v.agent_id || '-'))}\n`;
+    });
+    csvContent += `,TOTAL VOUCHER TERCATAT,,${csvVchTotal},Aktivasi Mikhmon belum tercatat ada di rekonsiliasi omzet di atas\n`;
   }
 
   res.setHeader('Content-Type', 'text/csv');
@@ -6628,14 +6684,53 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   });
 });
 
+// Templat khusus tidak boleh kosong: bagian atas, baris voucher,
+// dan bagian bawah yang kosong diisi templat bawaan Sederhana
+// (sama dengan pilihan templat di halaman Voucher), supaya editor
+// dan hasil cetak selalu terisi.
+const DEFAULT_VOUCHER_TEMPLATE = {
+  header: `<style>
+@page{size:A4;margin:6mm}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}
+.hd{font-weight:800;font-size:11px}
+.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}
+.meta{font-size:10px;color:#334155;margin-top:4px}
+.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+</style>
+<div class="grid">`,
+  row: `<div class="card">
+  <div class="hd">%company%</div>
+  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>
+  <div class="code">%username%</div>
+  <div class="meta">%password%</div>
+  <div class="wa">WA: %phone%</div>
+</div>`,
+  footer: `</div>`
+};
+function voucherTemplateWithDefaults(header, row, footer) {
+  return {
+    header: String(header || '').trim() ? String(header) : DEFAULT_VOUCHER_TEMPLATE.header,
+    row: String(row || '').trim() ? String(row) : DEFAULT_VOUCHER_TEMPLATE.row,
+    footer: String(footer || '').trim() ? String(footer) : DEFAULT_VOUCHER_TEMPLATE.footer
+  };
+}
+
 router.get('/api/vouchers/template', requireAdminSession, (req, res) => {
   const settings = getSettings();
+  const tpl = voucherTemplateWithDefaults(
+    settings.voucher_print_template_header,
+    settings.voucher_print_template_row,
+    settings.voucher_print_template_footer
+  );
   res.json({
     use_template: !!settings.voucher_print_use_template,
     default_style: String(settings.voucher_print_default_style || ''),
-    header: String(settings.voucher_print_template_header || ''),
-    row: String(settings.voucher_print_template_row || ''),
-    footer: String(settings.voucher_print_template_footer || '')
+    header: tpl.header,
+    row: tpl.row,
+    footer: tpl.footer
   });
 });
 
@@ -6643,9 +6738,10 @@ router.post('/api/vouchers/template', requireAdminSession, restrictToAdmin, expr
   try {
     const useTemplate = !!req.body.use_template;
     const defaultStyle = String(req.body.default_style || '').trim().toLowerCase();
-    const header = String(req.body.header || '');
-    const row = String(req.body.row || '');
-    const footer = String(req.body.footer || '');
+    const tpl = voucherTemplateWithDefaults(req.body.header, req.body.row, req.body.footer);
+    const header = tpl.header;
+    const row = tpl.row;
+    const footer = tpl.footer;
     saveSettings({
       voucher_print_use_template: useTemplate,
       voucher_print_default_style: defaultStyle,
@@ -6766,9 +6862,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
   let renderedHtml = '';
   let templateError = '';
   const builtinTemplate = (name) => {
-    const phone = (Array.isArray(settings.whatsapp_admin_numbers) && settings.whatsapp_admin_numbers.length > 0)
-      ? ('+' + String(settings.whatsapp_admin_numbers[0]))
-      : String(settings.company_phone || '');
+    const phone = pickPrintPhone(settings);
     const companyName = settings.company_header || company();
     const timeStamp = new Date().toISOString();
     const priceNumber = Number(batch.price || 0);
@@ -6870,9 +6964,14 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   if (style === 'mks' || style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
-    const headerTpl = String(settings.voucher_print_template_header || '');
-    const rowTpl = String(settings.voucher_print_template_row || '');
-    const footerTpl = String(settings.voucher_print_template_footer || '');
+    const tpl = voucherTemplateWithDefaults(
+      settings.voucher_print_template_header,
+      settings.voucher_print_template_row,
+      settings.voucher_print_template_footer
+    );
+    const headerTpl = tpl.header;
+    const rowTpl = tpl.row;
+    const footerTpl = tpl.footer;
 
     if (rowTpl.trim()) {
       const looksLikePhpOnly = (tpl) => {
@@ -6884,12 +6983,10 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
       };
       const combined = `${headerTpl}\n${rowTpl}\n${footerTpl}`;
       if (/<\?(?:php)?/i.test(combined) || looksLikePhpOnly(combined)) {
-        templateError = 'Template yang dipaste masih format PHP (Mikhmon). Di sini hanya mendukung template HTML + placeholder (%username% dll).';
+        templateError = 'Templat yang ditempel masih format PHP (Mikhmon). Di sini hanya mendukung templat HTML + penanda (%username% dan seterusnya).';
       }
 
-      const phone = (Array.isArray(settings.whatsapp_admin_numbers) && settings.whatsapp_admin_numbers.length > 0)
-        ? ('+' + String(settings.whatsapp_admin_numbers[0]))
-        : String(settings.company_phone || '');
+      const phone = pickPrintPhone(settings);
       const timeStamp = new Date().toISOString();
       const priceNumber = Number(batch.price || 0);
       const priceText = priceNumber.toLocaleString('id-ID');
@@ -6957,7 +7054,8 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     vouchers,
     style: finalStyle,
     renderedHtml,
-    templateError
+    templateError,
+    printPhone: pickPrintPhone(settings)
   });
 });
 

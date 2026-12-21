@@ -834,7 +834,7 @@
       color: #fecdd3; font-size: 9.5px; font-weight: 800;
       text-transform: uppercase; letter-spacing: .3px; margin-bottom: 3px;
     }
-    .ont-alert-box > div:not(.ont-alert-title) {
+    .ont-alert-box > .ont-alert-section {
       display: flex; flex-direction: column; min-height: 0; flex: 1 1 0;
     }
     .ont-alert-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
@@ -1912,7 +1912,7 @@
         padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
         scrollbar-width: thin;
         display: grid;
-        grid-template-rows: auto auto minmax(150px, 1fr) minmax(190px, 1.15fr) auto;
+        grid-template-rows: auto auto minmax(220px, 1.15fr) minmax(150px, 1fr) auto;
         align-content: stretch;
       }
       /* Kotak peringatan tidak ikut menggulir: hanya dua daftar di
@@ -1922,7 +1922,7 @@
         max-height: none; overflow: hidden;
       }
       .noc-main > .col-card:last-child .vitals-list {
-        min-height: 190px; overflow-y: auto; overflow-x: hidden;
+        min-height: 0; overflow-y: auto; overflow-x: hidden;
       }
       .noc-main > .col-card:last-child .vital-item { flex: none; }
     }
@@ -2037,6 +2037,53 @@
       overflow-wrap: anywhere; line-height: 1.3;
     }
     .stat-bar-header > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+
+    /* ============================================================
+       PANEL ONT KANAN STABIL (bug live 062143)
+       Akar judul RX/offline terpotong/tumpang tindih: JS lama
+       membagi tinggi dua seksi dengan flexGrow 0,4 vs 4, sehingga
+       seksi kosong/kecil diperas di bawah tinggi judulnya dan
+       kotak overflow:hidden memotongnya; daftar ikut jadi celah
+       sempit yang tidak terbaca. Sekarang: judul + status data
+       selalu utuh (flex:none), seksi berisi berbagi ruang sama
+       rata, seksi kosong setinggi isinya, dan yang menggulir
+       hanya daftar di dalamnya. Baris tidak pernah menyusut.
+       ============================================================ */
+    .ont-data-status {
+      flex: none; font-size: 9.5px; line-height: 1.4;
+      color: var(--text-muted); overflow-wrap: break-word;
+    }
+    .ont-alert-box > .ont-alert-section {
+      display: flex; flex-direction: column;
+      flex: 1 1 0; min-height: 0; min-width: 0;
+    }
+    .ont-alert-box > .ont-alert-section.is-empty { flex: 0 0 auto; }
+    .ont-alert-section-title { flex: none; }
+    .ont-alert-list { flex: 1 1 auto; min-height: 0; }
+    .ont-alert-row { flex: none; }
+    .ont-alert-main { min-width: 0; }
+    .ont-alert-label { overflow-wrap: break-word; }
+    .ont-alert-meta { overflow-wrap: break-word; }
+    .ont-alert-secret { overflow-wrap: anywhere; }
+    .ont-alert-value {
+      align-self: start; max-width: 44%;
+      white-space: normal; text-align: center; line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    /* Judul kartu + badge status panjang: badge boleh menyusut dan
+       membungkus, tidak mendorong judul keluar kartu. */
+    .noc-main > .col-card:last-child .card-title-bar .badge-pill {
+      flex: 0 1 auto; min-width: 0;
+    }
+    #ont-box-title { min-width: 0; overflow-wrap: break-word; }
+    #ont-ratio-num { flex: none; }
+    @media (max-width: 980px) {
+      /* HP/tablet: halaman menggulir, seksi setinggi isi dan daftar
+         dibatasi agar panel berikutnya tidak terdorong jauh. */
+      .ont-alert-box > .ont-alert-section,
+      .ont-alert-box > .ont-alert-section.is-empty { flex: none; }
+      .ont-alert-list { flex: none; max-height: 240px; }
+    }
   </style>
 </head>
 <body>
@@ -2529,13 +2576,14 @@
             <span><i class="bi bi-exclamation-triangle-fill"></i> Peringatan ONT</span>
             <span class="badge-pill" id="ont-alert-count" style="color:var(--rose)">Memuat</span>
           </div>
-          <div id="ont-worst-section">
+          <div class="ont-data-status" id="ont-data-status">Memuat data ACS…</div>
+          <div class="ont-alert-section" id="ont-worst-section">
             <div class="ont-alert-section-title">RX Terburuk (≤ -27 dBm)</div>
             <div class="ont-alert-list" id="ont-worst-rx-list">
               <div class="ont-alert-empty">Memuat data RX…</div>
             </div>
           </div>
-          <div id="ont-offline-section">
+          <div class="ont-alert-section" id="ont-offline-section">
             <div class="ont-alert-section-title">Offline Terlama (inform terakhir &gt;15 menit)</div>
             <div class="ont-alert-list" id="ont-longest-offline-list">
               <div class="ont-alert-empty">Memuat data offline…</div>
@@ -2732,6 +2780,87 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    /* ONT-RINCIAN-HELPER-START */
+    // Rincian baris peringatan ONT panel kanan: nama pelanggan/AP,
+    // secret, kategori, online/offline, inform/RX, dan penanda data
+    // terakhir. Fungsi murni (tanpa DOM) agar bisa diuji fixture.
+    function formatOntAge(ms) {
+      if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'waktu belum terbaca';
+      const minutes = Math.floor(Number(ms) / 60000);
+      if (minutes < 1) return 'kurang dari 1 menit';
+      if (minutes < 60) return `${minutes} menit`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `${hours} jam ${minutes % 60} menit`;
+      return `${Math.floor(hours / 24)} hari ${hours % 24} jam`;
+    }
+    function ontCategoryLabel(item) {
+      if (!item) return 'Belum cocok secret';
+      if (item.category === 'customer') return 'Pelanggan PPPoE';
+      if (item.category === 'ap_voucher') return 'AP Voucher';
+      if (item.category === 'secret') return 'Secret PPPoE belum terdaftar';
+      if (item.category === 'ambiguous') return 'Data ganda, belum cocok secret';
+      return item.secretName ? 'Secret PPPoE' : 'Belum cocok secret';
+    }
+    function ontAlertRowHtml(item, kind, opts) {
+      const it = item || {};
+      const retained = Boolean(opts && opts.retained);
+      const unmatched = it.category === 'unknown' || it.category === 'ambiguous' || !it.category;
+      const name = it.customerName ||
+        (it.category === 'ap_voucher'
+          ? (it.locationName ? `AP ${it.locationName}` : 'AP Voucher') : '') ||
+        (unmatched && !it.secretName ? 'Belum cocok secret' : '') ||
+        it.displayLabel || it.label || 'Belum cocok secret';
+      const meta = [escapeHtml(ontCategoryLabel(it))];
+      if (it.secretName) {
+        meta.push(`Secret: <span class="ont-alert-secret">${escapeHtml(it.secretName)}</span>`);
+      } else if (unmatched && it.deviceLabel &&
+          !/^(ont|onu|modem|-)$/i.test(String(it.deviceLabel).trim())) {
+        meta.push(`Perangkat: <span class="ont-alert-secret">${escapeHtml(it.deviceLabel)}</span>`);
+      }
+      meta.push(kind === 'offline' || !it.online ? 'Offline' : 'Online');
+      const ageMs = kind === 'offline'
+        ? (it.offlineMs !== null && it.offlineMs !== undefined ? it.offlineMs : it.ageMs)
+        : it.ageMs;
+      meta.push(ageMs === null || ageMs === undefined || !Number.isFinite(Number(ageMs))
+        ? 'inform belum terbaca'
+        : `inform ${formatOntAge(ageMs)} lalu`);
+      if (kind === 'offline') {
+        meta.push(`RX terakhir ${it.rx === null || it.rx === undefined
+          ? 'belum terbaca' : `${escapeHtml(it.rx)} dBm`}`);
+      }
+      if (retained || it.fresh === false) meta.push('data terakhir');
+      const value = kind === 'offline'
+        ? (it.offlineMs === null || it.offlineMs === undefined ||
+            !Number.isFinite(Number(it.offlineMs))
+            ? 'Belum terbaca' : formatOntAge(it.offlineMs))
+        : `${escapeHtml(it.rx)} dBm`;
+      const valueClass = kind !== 'offline' && Number(it.rx) > -30 ? ' warning' : '';
+      const title = it.secretName && !String(name).includes(it.secretName)
+        ? `${name} • ${it.secretName}` : name;
+      return `<div class="ont-alert-row">` +
+        `<div class="ont-alert-main">` +
+          `<div class="ont-alert-label" title="${escapeHtml(title)}">${escapeHtml(name)}</div>` +
+          `<div class="ont-alert-meta">${meta.join(' • ')}</div>` +
+        `</div>` +
+        `<span class="ont-alert-value${valueClass}">${escapeHtml(value)}</span>` +
+      `</div>`;
+    }
+    function ontDataStatusText(acs, pending) {
+      const a = acs || {};
+      if (pending) return 'Memuat data ACS…';
+      if (a.configured === false) return 'ACS TR-069 belum dikonfigurasi';
+      const age = a.ageMs === null || a.ageMs === undefined || !Number.isFinite(Number(a.ageMs))
+        ? '' : ` ${formatOntAge(a.ageMs)} lalu`;
+      if (a.available === false) {
+        return Number(a.total) > 0
+          ? `ACS belum terhubung • menampilkan data terakhir${age}`
+          : 'ACS belum terhubung • belum ada data terakhir';
+      }
+      return `Data ACS ${a.stale ? 'terakhir' : 'segar'}${age}` +
+        `${a.partial ? ' • sebagian ACS offline' : ''}` +
+        ` • ${a.online || 0}/${a.total || 0} online`;
+    }
+    /* ONT-RINCIAN-HELPER-END */
     // Jam WIB benar walau TV/browser di zona waktu lain. hourCycle h23
     // wajib: hour12:false saja bisa menghasilkan "24:xx" tengah malam.
     function wibParts(date) {
@@ -5008,16 +5137,8 @@
 
         // Peringatan merah: RX terburuk mulai -27 dBm sampai -30 dBm
         // dan lebih rendah, lalu ONT offline paling lama.
-        const formatAge = (ms) => {
-          if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'waktu belum terbaca';
-          const minutes = Math.floor(Number(ms) / 60000);
-          if (minutes < 1) return 'kurang dari 1 menit';
-          if (minutes < 60) return `${minutes} menit`;
-          const hours = Math.floor(minutes / 60);
-          if (hours < 24) return `${hours} jam ${minutes % 60} menit`;
-          return `${Math.floor(hours / 24)} hari ${hours % 24} jam`;
-        };
-        const weakestRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
+        const formatAge = formatOntAge;
+        const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
         const longestOffline = Array.isArray(acs.longestOffline) ? acs.longestOffline : [];
         const alertBox = document.getElementById('ont-alert-box');
         const alertCount = document.getElementById('ont-alert-count');
@@ -5037,40 +5158,32 @@
           : acs.partial ? 'Sebagian ACS offline' : 'Aman';
         alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)'
           : ontClear ? 'var(--emerald)' : 'var(--amber)';
-        // Ruang dua daftar mengikuti isi: daftar kosong tidak memakan
-        // separuh kotak dan menyisakan spasi kosong besar.
+        // Seksi kosong setinggi judul+pesannya (tidak diperas flexGrow
+        // sampai judul terpotong), seksi berisi berbagi ruang dan
+        // daftarnya yang menggulir di dalam.
         const rxSection = document.getElementById('ont-worst-section');
         const offlineSection = document.getElementById('ont-offline-section');
-        if (rxSection) rxSection.style.flexGrow = worstRx.length ? String(Math.min(4, worstRx.length)) : '0.4';
-        if (offlineSection) offlineSection.style.flexGrow = longestOffline.length ? String(Math.min(4, longestOffline.length)) : '0.4';
+        if (rxSection) rxSection.classList.toggle('is-empty', !worstRx.length);
+        if (offlineSection) offlineSection.classList.toggle('is-empty', !longestOffline.length);
+        const ontDataStatus = document.getElementById('ont-data-status');
+        if (ontDataStatus) ontDataStatus.textContent = ontDataStatusText(acs, acsPending);
+        const ontRetained = Boolean(acs.stale || (acs.available === false && Number(acs.total) > 0));
         const ontEmptyText = (kind) => acsPending
           ? `Memuat data ${kind}…`
           : acs.configured === false ? 'ACS TR-069 belum dikonfigurasi.'
           : `Data ${kind} belum terbaca dari ACS.`;
         document.getElementById('ont-worst-rx-list').innerHTML = !acs.available && !worstRx.length
           ? `<div class="ont-alert-empty">${ontEmptyText('RX')}</div>`
-          : worstRx.length ? worstRx.map(item => `
-              <div class="ont-alert-row">
-                <div style="min-width:0">
-                  <div class="ont-alert-label" title="${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}">${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}</div>
-                  <div class="ont-alert-meta">${item.category === 'ap_voucher' ? 'AP Voucher' : item.category === 'customer' ? 'Pelanggan PPPoE' : item.secretName ? 'Secret PPPoE' : 'Belum cocok secret'} • ${item.online ? 'Online' : 'Offline'} • inform ${formatAge(item.ageMs)} lalu</div>
-                </div>
-                <span class="ont-alert-value ${item.rx <= -30 ? '' : 'warning'}">${escapeHtml(item.rx)} dBm</span>
-              </div>`).join('')
-          : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.'
-              : !(acs.rxKnown > 0) ? 'RX belum terbaca dari ACS.'
-              : 'Tidak ada RX ≤ -27 dBm.'}</div>`;
+          : worstRx.length
+            ? worstRx.map(item => ontAlertRowHtml(item, 'rx', { retained: ontRetained })).join('')
+            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.'
+                : !(acs.rxKnown > 0) ? 'RX belum terbaca dari ACS.'
+                : 'Tidak ada RX ≤ -27 dBm.'}</div>`;
         document.getElementById('ont-longest-offline-list').innerHTML = !acs.available && !longestOffline.length
           ? `<div class="ont-alert-empty">${ontEmptyText('offline')}</div>`
-          : longestOffline.length ? longestOffline.map(item => `
-              <div class="ont-alert-row">
-                <div style="min-width:0">
-                  <div class="ont-alert-label" title="${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}">${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}</div>
-                  <div class="ont-alert-meta">${item.category === 'ap_voucher' ? 'AP Voucher' : item.category === 'customer' ? 'Pelanggan PPPoE' : item.secretName ? 'Secret PPPoE' : 'Belum cocok secret'} • RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
-                </div>
-                <span class="ont-alert-value">${formatAge(item.offlineMs)}</span>
-              </div>`).join('')
-          : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT offline.'}</div>`;
+          : longestOffline.length
+            ? longestOffline.map(item => ontAlertRowHtml(item, 'offline', { retained: ontRetained })).join('')
+            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT offline.'}</div>`;
 
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
@@ -5109,7 +5222,7 @@
           : acs.configured === false ? 'ACS belum diatur'
           : acs.available === false ? 'ACS offline' : null;
         const acsRetainedSuffix = acs.available === false && acs.total ? ' (data terakhir)' : '';
-        const weakestRxItem = weakestRx.length ? weakestRx[0] : null;
+        const weakestRxItem = worstRx.length ? worstRx[0] : null;
         const rxWeakestEl = document.getElementById('rx-weakest-val');
         rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
           ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`

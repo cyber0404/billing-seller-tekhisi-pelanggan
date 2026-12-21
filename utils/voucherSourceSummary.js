@@ -558,14 +558,62 @@ function reconcilePackageStock(packageRows, stock) {
 const STATUS_LABELS = {
   ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
   partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
-  used: 'Terpakai', missing: 'Tidak ditemukan di MikroTik',
+  used: 'Terpakai', seen: 'Terlihat di MikroTik',
+  missing: 'Tidak ditemukan di MikroTik',
   disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif',
+  suspended: 'Ditangguhkan',
   paid: 'Dibayar', fulfilled: 'Voucher terbuat', cancelled: 'Dibatalkan',
   canceled: 'Dibatalkan', expired: 'Kedaluwarsa'
 };
 function voucherStatusLabel(status) {
   const key = String(status || '').trim().toLowerCase();
   return STATUS_LABELS[key] || 'Status tidak dikenal';
+}
+
+/**
+ * Nomor WA/Telp yang dicetak di voucher.
+ * Setting lama bisa berupa array, satu string berisi beberapa nomor
+ * dipisah koma, format 08..., 62..., atau +62.... Semua dinormalkan
+ * ke +62... supaya tidak pernah tercetak +0... atau +08....
+ * Nomor tidak valid dilewati, lalu dicoba calon berikutnya.
+ */
+function phoneCandidates(value, out = []) {
+  if (Array.isArray(value)) {
+    for (const item of value) phoneCandidates(item, out);
+    return out;
+  }
+  if (value === null || value === undefined) return out;
+  for (const part of String(value).split(/[,;\n|]+/)) {
+    const candidate = part.trim();
+    if (candidate) out.push(candidate);
+  }
+  return out;
+}
+function normalizePrintPhone(value) {
+  for (const candidate of phoneCandidates(value)) {
+    const hasPlus = candidate.startsWith('+');
+    let digits = candidate.replace(/\D/g, '');
+    if (!digits) continue;
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    let normalized = '';
+    if (digits.startsWith('620')) normalized = '62' + digits.slice(3);
+    else if (digits.startsWith('62')) normalized = digits;
+    else if (digits.startsWith('0')) normalized = '62' + digits.slice(1);
+    else if (digits.startsWith('8')) normalized = '62' + digits;
+    else if (hasPlus) normalized = digits;
+    else continue;
+    if (normalized.length < 10 || normalized.length > 15) continue;
+    if (normalized.startsWith('62') && normalized[2] === '0') continue;
+    return '+' + normalized;
+  }
+  return '';
+}
+function pickPrintPhone(settings) {
+  const s = settings || {};
+  return normalizePrintPhone(s.whatsapp_admin_numbers)
+    || normalizePrintPhone(s.company_whatsapp)
+    || normalizePrintPhone(s.company_phone)
+    || '';
 }
 
 module.exports = {
@@ -582,6 +630,8 @@ module.exports = {
   sellerAttribution,
   reconcilePackageStock,
   voucherStatusLabel,
+  normalizePrintPhone,
+  pickPrintPhone,
   ownerForMonth,
   jakartaParts,
   shiftDay

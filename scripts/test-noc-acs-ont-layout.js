@@ -155,7 +155,11 @@ async function main() {
   ok(ejs.includes('.ont-alert-label, .ont-alert-meta {'), 'label/meta peringatan ONT membungkus');
   ok(ejs.includes('id="ont-worst-section"') && ejs.includes('id="ont-offline-section"'),
     'seksi peringatan ONT punya id untuk ruang mengikuti isi');
-  ok(ejs.includes("rxSection.style.flexGrow"), 'ruang daftar RX mengikuti jumlah isi');
+  ok(ejs.includes("classList.toggle('is-empty', !worstRx.length)"),
+    'seksi RX kosong setinggi isi (bukan flexGrow yang memperas judul)');
+  ok(!ejs.includes('style.flexGrow'), 'tidak ada flexGrow memperas seksi ONT');
+  ok(ejs.includes('const worstRx = Array.isArray(acs.worstRx)'),
+    'worstRx terdefinisi (akar daftar belum terbaca padahal ACS terbaca)');
   ok(ejs.includes('const ontEmptyText'), 'pesan kosong ONT membedakan memuat/belum diatur/belum terbaca');
   ok(ejs.includes("'ACS belum diatur'"), 'badge kanan membedakan belum diatur vs offline');
   ok(ejs.includes('const freshWorstRx'), 'ticker RX terburuk hanya yang segar');

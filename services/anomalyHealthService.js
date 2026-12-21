@@ -274,6 +274,7 @@ function weeklyRange(todayWib) {
 function cashComponentsBetween(start, end) {
   const direct = safeSum(`SELECT SUM(amount) AS t FROM invoices WHERE status='paid' AND date(paid_at) BETWEEN ? AND ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')`, [start, end]) || 0;
   const agentTopup = safeSum(`SELECT SUM(amount_buy) AS t FROM agent_transactions WHERE type='topup' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
+  const voucherSellerRecorded = safeSum(`SELECT SUM(amount_sell) AS t FROM agent_transactions WHERE type='voucher_sale' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
   const voucher = safeSum(`SELECT SUM(price) AS t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND date(COALESCE(paid_at, fulfilled_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
   const donation = safeSum(`SELECT SUM(COALESCE(qris_amount_unique, amount)) AS t FROM public_donation_orders WHERE status='paid' AND date(COALESCE(paid_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
   const manual = safeSum(`SELECT SUM(amount) AS t FROM cash_in WHERE date(date) BETWEEN ? AND ?`, [start, end]) || 0;
@@ -284,7 +285,7 @@ function cashComponentsBetween(start, end) {
   const tickets = safeCount(`SELECT COUNT(*) AS c FROM tickets WHERE date(created_at) BETWEEN ? AND ?`, [start, end]);
   const loginFailed = safeCount(`SELECT COUNT(*) AS c FROM audit_trail WHERE action='LOGIN_FAILED' AND date(created_at) BETWEEN ? AND ?`, [start, end]);
   const total = direct + agentTopup + voucher + donation + manual;
-  return { direct, agentTopup, voucher, donation, manual, total, expense, net: total - expense, paidInvoices, newCustomers, tickets, loginFailed };
+  return { direct, agentTopup, voucher, voucherSellerRecorded, voucherOmzetRecorded: voucher + voucherSellerRecorded, donation, manual, total, expense, net: total - expense, paidInvoices, newCustomers, tickets, loginFailed };
 }
 function getWeeklyReport(todayWib = getCurrentDateInTimezone()) {
   const range = weeklyRange(todayWib);

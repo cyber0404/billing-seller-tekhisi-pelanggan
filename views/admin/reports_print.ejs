@@ -340,11 +340,17 @@
   <table><tbody>
     <tr><td>Tagihan langsung</td><td class="text-right mono">Rp <%= Number(_pcc.direct||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Topup saldo Seller Voucher</td><td class="text-right mono">Rp <%= Number(_pcc.agent_topup||0).toLocaleString('id-ID') %></td></tr>
-    <tr><td>Voucher online</td><td class="text-right mono">Rp <%= Number(_pcc.voucher||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Voucher publik (kas)</td><td class="text-right mono">Rp <%= Number(_pcc.voucher||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Donasi online</td><td class="text-right mono">Rp <%= Number(_pcc.donation||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Kas manual lain-lain (non-billing)</td><td class="text-right mono">Rp <%= Number(_pcc.manual||0).toLocaleString('id-ID') %></td></tr>
   </tbody></table>
   <% } %>
+  <div class="section-title">Rekonsiliasi Omzet Voucher <%= filterYear %> (bukan tambahan kas)</div>
+  <table><tbody>
+    <tr><td>Omzet voucher (Seller tercatat + publik tercatat + aktivasi Mikhmon belum tercatat bulan berjalan)</td><td class="text-right mono">Rp <%= Number(typeof voucherOmzetYear !== 'undefined' ? voucherOmzetYear : 0).toLocaleString('id-ID') %></td></tr>
+    <% if (typeof voucherOmzetPartialLabel !== 'undefined' && voucherOmzetPartialLabel) { %><tr><td>Catatan kelengkapan</td><td class="text-right"><%= voucherOmzetPartialLabel %></td></tr><% } %>
+    <tr><td>Penjelasan kas</td><td class="text-right">Penjualan Seller/aktivasi fisik tidak ditambah ke kas agar tidak dobel dengan topup/setoran.</td></tr>
+  </tbody></table>
   <% const _pw = (typeof weeklyReport !== 'undefined' && weeklyReport) ? weeklyReport : null; %>
   <% if (_pw) { %>
   <div class="section-title">Laporan Mingguan <%= _pw.range.start %> s/d <%= _pw.range.end %> WIB</div>

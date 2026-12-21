@@ -42,7 +42,10 @@
         <select class="fs" style="min-width:220px" onchange="location='/admin/agents/reports?agentId='+encodeURIComponent(this.value)">
           <option value=""><%= t('admin.agent_reports.filter.all_agents', 'Semua Seller Voucher') %></option>
           <% (agents || []).forEach(a => { %>
-            <option value="<%= a.id %>" <%= agentId && Number(agentId)===Number(a.id) ? 'selected' : '' %>><%= a.name %> (@<%= a.username %>)</option>
+            <% const cleanUsername = String(a.username || '').replace(/^@+/, ''); %>
+            <% const sellerName = String(a.name || '').trim(); %>
+            <% const nameHasUsername = cleanUsername && sellerName.toLowerCase().includes('@' + cleanUsername.toLowerCase()); %>
+            <option value="<%= a.id %>" <%= agentId && Number(agentId)===Number(a.id) ? 'selected' : '' %>><%= sellerName %><%= cleanUsername && !nameHasUsername ? ' (@' + cleanUsername + ')' : '' %></option>
           <% }) %>
         </select>
         <span class="badge bm"><%= (txs || []).length %> <%= t('admin.agent_reports.transactions_suffix', 'transaksi') %></span>
@@ -63,11 +66,11 @@
               <th><%= t('admin.agent_reports.table.detail', 'Detail') %></th>
               <th class="num"><%= t('admin.agent_reports.table.deduct', 'Potong Saldo') %></th>
               <th class="num"><%= t('admin.agent_reports.table.sell', 'Harga Jual') %></th>
-              <th class="num"><%= t('admin.agent_reports.table.fee', 'Fee/Profit') %></th>
+              <th class="num"><%= t('admin.agent_reports.table.fee', 'Komisi/Keuntungan') %></th>
               <th class="num"><%= t('admin.agent_reports.table.balance_after', 'Saldo Akhir') %></th>
             </tr>
           </thead>
-          <tbody data-gobes-pager="transaksi agent">
+          <tbody data-gobes-pager="transaksi Seller Voucher">
             <% if (!txs || txs.length === 0) { %>
               <tr><td colspan="8" class="text-center text-muted" style="padding:24px"><%= t('admin.agent_reports.empty', 'Belum ada transaksi.') %></td></tr>
             <% } else { %>
@@ -77,13 +80,13 @@
                   <td class="fw6"><%= tx.agent_name %></td>
                   <td>
                     <span class="badge <%= tx.type==='topup' ? 'bs' : (tx.type==='invoice_payment' ? 'bm' : (tx.type==='voucher_sale' ? 'bp' : 'bd')) %>">
-                      <%= tx.type === 'topup' ? t('admin.agent_reports.type.topup', 'TOPUP') : (tx.type === 'invoice_payment' ? t('admin.agent_reports.type.invoice', 'TAGIHAN') : (tx.type === 'voucher_sale' ? t('admin.agent_reports.type.voucher', 'VOUCHER') : t('admin.agent_reports.type.adjust', 'ADJUST'))) %>
+                      <%= tx.type === 'topup' ? t('admin.agent_reports.type.topup', 'ISI SALDO') : (tx.type === 'invoice_payment' ? t('admin.agent_reports.type.invoice', 'TAGIHAN') : (tx.type === 'voucher_sale' ? t('admin.agent_reports.type.voucher', 'VOUCHER') : t('admin.agent_reports.type.adjust', 'PENYESUAIAN'))) %>
                     </span>
                   </td>
                   <td style="font-size:12px">
                     <% if (tx.type === 'invoice_payment') { %>
                       <div class="fw6"><%= tx.customer_name || '-' %></div>
-                      <div class="text-muted" style="font-size:11px"><%= t('admin.agent_reports.invoice_prefix', 'INV #') %><%= tx.invoice_id %> &bull; Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %></div>
+                      <div class="text-muted" style="font-size:11px"><%= t('admin.agent_reports.invoice_prefix', 'Tagihan #') %><%= tx.invoice_id %> &bull; Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %></div>
                     <% } else if (tx.type === 'voucher_sale') { %>
                       <div class="fw6"><%= tx.profile_name || '-' %> <span class="text-muted" style="font-size:11px"><%= tx.router_name ? '(' + tx.router_name + ')' : '' %></span></div>
                       <div class="text-muted" style="font-size:11px">Kode voucher <code><%= tx.voucher_code_masked || '••••••' %></code> (disamarkan demi keamanan)</div>
