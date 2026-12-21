@@ -6,7 +6,7 @@ const fs=require('fs'); const path=require('path');
  * Mengelola data Optical Distribution Point (ODP)
  */
 
-function ensurePhotoColumn(){ try{ const cols=db.prepare('PRAGMA table_info(odps)').all().map(r=>r.name); if(cols.length&&!cols.includes('photo_path')) db.exec("ALTER TABLE odps ADD COLUMN photo_path TEXT DEFAULT ''"); }catch(_){} }
+function ensurePhotoColumn(){ try{ const cols=db.prepare('PRAGMA table_info(odps)').all().map(r=>r.name); if(cols.length&&!cols.includes('photo_path')) db.exec("ALTER TABLE odps ADD COLUMN photo_path TEXT DEFAULT ''"); if(cols.length&&!cols.includes('cable_length_m')) db.exec('ALTER TABLE odps ADD COLUMN cable_length_m REAL'); }catch(_){} }
 function tableExists(name) {
   try { return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)); }
   catch (_) { return false; }
@@ -47,14 +47,16 @@ function validateOdp(data) {
   if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1024) throw new Error('Kapasitas port ODP harus 1-1024.');
   const oltId = data.olt_id ? Number(data.olt_id) : null;
   if (oltId && (!Number.isInteger(oltId) || !db.prepare('SELECT id FROM olts WHERE id=?').get(oltId))) throw new Error('OLT ODP tidak ditemukan.');
-  return { name: name.slice(0,120), olt_id: oltId, pon_port: String(data.pon_port || '').trim().slice(0,40), port_capacity: capacity, lat: String(lat), lng: String(lng), description: String(data.description || '').trim().slice(0,500), photo_path: /^\/uploads\/odp\/[A-Za-z0-9._-]+$/.test(String(data.photo_path||'')) ? String(data.photo_path) : '' };
+  const cableLengthM=data.cable_length_m===undefined||data.cable_length_m===null||String(data.cable_length_m).trim()===''?null:Number(data.cable_length_m);
+  if(cableLengthM!==null&&(!Number.isFinite(cableLengthM)||cableLengthM<0||cableLengthM>200000))throw new Error('Jarak kabel OLT-ODP harus 0-200000 meter.');
+  return { cable_length_m:cableLengthM, name: name.slice(0,120), olt_id: oltId, pon_port: String(data.pon_port || '').trim().slice(0,40), port_capacity: capacity, lat: String(lat), lng: String(lng), description: String(data.description || '').trim().slice(0,500), photo_path: /^\/uploads\/odp\/[A-Za-z0-9._-]+$/.test(String(data.photo_path||'')) ? String(data.photo_path) : '' };
 }
 
 function createOdp(raw) {
   const data = validateOdp(raw || {});
   const stmt = db.prepare(`
-    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description, photo_path)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description, photo_path, cable_length_m)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   return stmt.run(
     data.name,
@@ -63,7 +65,7 @@ function createOdp(raw) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || '', data.photo_path || ''
+    data.description || '', data.photo_path || '', data.cable_length_m
   );
 }
 
@@ -72,7 +74,7 @@ function updateOdp(id, raw) {
   const data = validateOdp(raw || {});
   const stmt = db.prepare(`
     UPDATE odps 
-    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END
+    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, cable_length_m = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END
     WHERE id = ?
   `);
   return stmt.run(
@@ -82,7 +84,7 @@ function updateOdp(id, raw) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || '', data.photo_path || '', data.photo_path || '',
+    data.description || '', data.cable_length_m, data.photo_path || '', data.photo_path || '',
     id
   );
 }

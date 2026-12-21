@@ -67,7 +67,7 @@
   </div>
 </div>
 
-<div class="map-info">
+<div class="map-info"><b>Topologi kabel:</b> <span style="color:#60a5fa">━ VLAN 100 PPPoE</span> • <span style="color:#4ade80">━ VLAN 200 Voucher</span> • 🖥 Server • 📶 OLT<br><span style="color:#94a3b8">Teknisi hanya melihat, edit jalur khusus Admin.</span></div><div class="map-info">
   <div class="d-flex align-items-center justify-content-between">
     <span><i class="bi bi-info-circle me-1"></i> Mode: <b>Satelit (Navigasi)</b></span>
     <span class="badge bg-primary">GPS Ready</span>
@@ -77,6 +77,7 @@
 <div id="map"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script id="topology-data" type="application/json"><%- JSON.stringify(typeof topology!=="undefined"?topology:{nodes:[],links:[]}).replace(/</g,"\\u003c") %></script>
 <script id="settings-data" type="application/json"><%- JSON.stringify(settings) %></script>
 <script>
   const appSettings = JSON.parse(document.getElementById('settings-data').textContent);
@@ -218,6 +219,25 @@
       `);
     }
   });
+
+
+  // Topologi Server/OLT/kabel (baca saja untuk teknisi)
+  try{
+    const topology=JSON.parse(document.getElementById('topology-data').textContent||'{}');
+    (topology.links||[]).forEach(link=>{
+      (link.vlans||[100]).forEach((vlan,idx)=>{
+        L.polyline(link.points.map(p=>[p[0]+(idx?0.000035:0),p[1]+(idx?0.000035:0)]),
+          {color:vlan===200?'#22c55e':'#2563eb',weight:4,opacity:.9})
+          .addTo(map).bindPopup(`<div class="popup-dark"><h6>Kabel VLAN ${vlan}</h6>${link.parentName} → ${link.childName}<br>Jarak ±${link.distanceMeters} m</div>`);
+      });
+    });
+    (topology.nodes||[]).forEach(n=>{
+      if(!Number.isFinite(Number(n.lat))||!Number.isFinite(Number(n.lng)))return;
+      L.marker([n.lat,n.lng],{icon:L.divIcon({className:'custom-div-icon',iconSize:[34,34],iconAnchor:[17,17],
+        html:`<div style="width:34px;height:34px;border-radius:9px;background:${n.node_type==='server'?'#7c3aed':'#0891b2'};color:#fff;display:flex;align-items:center;justify-content:center;border:3px solid #fff;font-size:18px"><i class="bi ${n.node_type==='server'?'bi-hdd-network-fill':'bi-router-fill'}"></i></div>`})})
+        .addTo(map).bindPopup(`<div class="popup-dark"><h6>${n.name}</h6>${n.contents||''}</div>`);
+    });
+  }catch(e){console.error('Topologi teknisi gagal:',e);}
 
   // Geolocation for Tech
   if (navigator.geolocation) {

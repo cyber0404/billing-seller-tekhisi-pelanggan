@@ -19,6 +19,7 @@ const adminSvc = require('../services/adminService');
 const agentSvc = require('../services/agentService');
 const oltSvc = require('../services/oltService');
 const odpSvc = require('../services/odpService');
+const topologySvc = require('../services/topologyService');
 const uniqueCodeService = require('../services/uniqueCodeService');
 const fs = require('fs');
 const path = require('path');
@@ -838,6 +839,14 @@ router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, requireSid
   res.redirect('/admin/olts');
 });
 
+function topologySlack(){return {slackPercent:Number(getSetting('topology_slack_percent',10)),slackMeters:Number(getSetting('topology_slack_meters',20))};}
+async function onuDistanceRows(){
+  try{
+    const stats=await oltSvc.getAllOltsStats(true);
+    const list=Array.isArray(stats)?stats:(stats&&stats.olts)||[];
+    return list.flatMap(o=>Array.isArray(o.onus)?o.onus:[]);
+  }catch(_){return [];}
+}
 // ─── ODP & MAP MANAGEMENT ───────────────────────────────────────────────────
 router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, res) => {
   const customers = withoutPassword(customerSvc.getAllCustomers());
@@ -849,6 +858,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), (req, r
     activePage: 'map', 
     customers,
     odps,
+    topology: topologySvc.buildLinks({odps, customers: topologySvc.matchOnuDistances(customers, []), ...topologySlack()}),
     olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })),
     msg: flashMsg(req),
     settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
@@ -1256,9 +1266,11 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   } catch (e) {
     logger.error('[APVoucher] ' + e.message);
   }
+  const onuRows = await onuDistanceRows();
+  const allCustomers = topologySvc.matchOnuDistances(customerSvc.getAllCustomers(), onuRows);
   res.render('admin/ap_voucher', {
     title: 'AP Voucher', company: company(), activePage: 'ap_voucher',
-    summary, categories, sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: customerSvc.getAllCustomers().map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
+    summary, categories, topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).filter(i=>i.profileId).map(i=>({id:i.profileId,location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
   });
 });
 router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
@@ -1305,6 +1317,45 @@ router.get('/ap-voucher/export.csv', requireAdminSession, restrictToAdmin, async
     res.setHeader('Content-Disposition','attachment; filename="odp-ap-voucher.csv"');
     res.send('\ufeff' + rows.map(r=>r.map(esc).join(',')).join('\n'));
   } catch (e) { res.status(500).send('Ekspor belum bisa dibuat.'); }
+});
+
+// --- TOPOLOGI PETA: Server/MikroTik/OLT -> ODP -> AP/Pelanggan ---
+// Edit hanya Admin utama. Teknisi melihat lewat peta teknisi (baca saja).
+router.get('/api/topology', requireAdminSession, restrictToAdmin, (req,res)=>{
+  try{ res.setHeader('Cache-Control','no-store'); res.json({success:true,data:topologySvc.buildLinks()}); }
+  catch(e){ res.status(500).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/node', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ res.json({success:true,data:topologySvc.saveNode(req.body||{})}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/node/:id/delete', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ topologySvc.deleteNode(Number(req.params.id)); res.json({success:true}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/connect', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ topologySvc.connect(req.body.child, req.body.parent||null, req.body.path); res.json({success:true,data:topologySvc.buildLinks()}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/path', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ res.json({success:true,data:{path:topologySvc.setPath(req.body.child,req.body.path||[])}}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/bulk-odp', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ const n=topologySvc.bulkConnectOdp(req.body.odpIds||[],req.body.parent||null); res.json({success:true,data:{count:n,topology:topologySvc.buildLinks()}}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
+});
+router.post('/api/topology/slack', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{
+    const pct=Number(req.body.slackPercent), meters=Number(req.body.slackMeters);
+    if(!Number.isFinite(pct)||pct<0||pct>100||!Number.isFinite(meters)||meters<0||meters>1000)throw new Error('Slack harus 0-100% dan 0-1000 meter.');
+    saveSettings({topology_slack_percent:pct,topology_slack_meters:meters});
+    res.json({success:true,data:{slackPercent:pct,slackMeters:meters}});
+  }catch(e){res.status(400).json({success:false,message:e.message});}
+});
+router.post('/api/topology/undo', requireAdminSession, restrictToAdmin, express.json(), (req,res)=>{
+  try{ const r=topologySvc.undoLast(); res.json({success:true,data:{label:r.label,topology:topologySvc.buildLinks()}}); }
+  catch(e){ res.status(400).json({success:false,message:e.message}); }
 });
 router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess('collector_payments'), (req, res) => {
   const status = String(req.query.status || 'pending').trim() || 'pending';

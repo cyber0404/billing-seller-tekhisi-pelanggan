@@ -55,7 +55,8 @@ function ensureTables() {
     ssid_voucher: "ALTER TABLE ap_voucher_profiles ADD COLUMN ssid_voucher TEXT DEFAULT ''",
     vlan_pppoe: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_pppoe INTEGER',
     vlan_voucher: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_voucher INTEGER',
-    odp_id: 'ALTER TABLE ap_voucher_profiles ADD COLUMN odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL'
+    odp_id: 'ALTER TABLE ap_voucher_profiles ADD COLUMN odp_id INTEGER REFERENCES odps(id) ON DELETE SET NULL',
+    cable_path: "ALTER TABLE ap_voucher_profiles ADD COLUMN cable_path TEXT DEFAULT ''"
   };
   for (const [col, sql] of Object.entries(add)) if (!cols.has(col)) db.exec(sql);
   tablesReady = true;
@@ -264,6 +265,8 @@ function classify(input = {}) {
     const offlineSince = status === 'offline'
       ? (Number(state.offline_since_ts) || null) : null;
     aps.push({
+      profileId: profile.id ? Number(profile.id) : null,
+      cablePath: profile.cable_path || '',
       secretName: name,
       profileName: norm(secret.profile) || null,
       comment: norm(secret.comment) || null,
