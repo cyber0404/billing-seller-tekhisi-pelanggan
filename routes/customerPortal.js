@@ -10,6 +10,17 @@ const mikrotikService = require('../services/mikrotikService');
 const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
+const customerTicketRatings = require('../services/customerTicketRatingService');
+const ticketChatSvc = require('../services/ticketChatService');
+const techLocations = require('../services/techLocationService');
+// Tempel perkiraan tiba teknisi ke tiket pelanggan (tanpa koordinat teknisi).
+function withTicketEta(tickets, customerId) {
+  if (!Array.isArray(tickets) || !customerId) return tickets || [];
+  let etaByTicket = {};
+  try { etaByTicket = techLocations.etaForCustomerTickets(customerId) || {}; } catch (_) {}
+  for (const t of tickets) t.eta = etaByTicket[Number(t.id)] || null;
+  return tickets;
+}
 const crypto = require('crypto');
 const db = require('../config/database');
 const sidebarMenuSvc = require('../services/sidebarMenuService');
@@ -1624,7 +1635,7 @@ router.post('/register', registerRateLimiter, async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email tidak valid.');
     const bd = new Date(birth_date + 'T00:00:00');
     const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
-    if (isNaN(bd) || age < 5 || age > 120) throw new Error('Tanggal lahir tidak valid.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birth_date) || isNaN(bd) || bd.getFullYear()!==Number(birth_date.slice(0,4)) || bd.getMonth()+1!==Number(birth_date.slice(5,7)) || bd.getDate()!==Number(birth_date.slice(8,10)) || age < 5 || age > 120) throw new Error('Tanggal lahir tidak valid.');
     const latNum = Number(lat);
     const lngNum = Number(lng);
     if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 ||
@@ -1940,7 +1951,7 @@ router.post('/birth-date', (req, res) => {
   const age = (Date.now() - bd.getTime()) / (365.25*24*3600*1000);
   if (!profile) {
     req.session._msg = { type: 'danger', text: 'Data pelanggan tidak ditemukan. Silakan login ulang atau hubungi CS resmi.' };
-  } else if (!birth_date || isNaN(bd) || age < 5 || age > 120) {
+  } else if (!/^\d{4}-\d{2}-\d{2}$/.test(birth_date) || isNaN(bd) || bd.getFullYear()!==Number(birth_date.slice(0,4)) || bd.getMonth()+1!==Number(birth_date.slice(5,7)) || bd.getDate()!==Number(birth_date.slice(8,10)) || age < 5 || age > 120) {
     req.session._msg = { type: 'danger', text: 'Tanggal lahir tidak valid. Periksa kembali tanggal yang Anda isi.' };
   } else {
     try {
@@ -1999,7 +2010,7 @@ router.get('/dashboard', async (req, res) => {
   // Ambil tiket keluhan pelanggan
   let tickets = [];
   if (profile) {
-    tickets = ticketSvc.getTicketsByCustomerId(profile.id);
+    tickets = withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id);
   }
   const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
 
@@ -2495,7 +2506,7 @@ router.post('/change-tag', async (req, res) => {
     return (cleanLogin.length >= 9 && cleanDb === cleanLogin) || c.phone === resolvedPhone || c.genieacs_tag === resolvedPhone || c.pppoe_username === (deviceData ? deviceData.pppoeUsername : null);
   });
   const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
-  const tickets = profile ? ticketSvc.getTicketsByCustomerId(profile.id) : [];
+  const tickets = profile ? withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id) : [];
   const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
 
   const states = sidebarMenuSvc.getStoredMenuStates();
@@ -2789,6 +2800,91 @@ router.post('/public/payment/create/:invoiceId', publicRateLimiter, async (req, 
 });
 
 // ─── TICKETS / KELUHAN ─────────────────────────────────────────────────────
+
+router.post('/tickets/:id/rating', requireCustomerSession, (req, res) => {
+  const profile = req._customerProfile || sessionProfile(req);
+  try {
+    const result = customerTicketRatings.submitCustomerRating({
+      customerId: profile.id,
+      ticketId: req.params.id,
+      stars: req.body.stars,
+      comment: req.body.comment || '',
+      source: 'customer_portal'
+    });
+    if (!result.duplicate) {
+      try {
+        require('../services/adminNotifyService').notify({
+          dedupeKey: `ticket_rating:${result.ticket.id}`,
+          type: result.needsFollowUp ? 'ticket_rating_low' : 'ticket_rating',
+          severity: result.needsFollowUp ? 'warning' : 'info',
+          title: result.needsFollowUp
+            ? `⭐ Penilaian rendah ${result.rating.stars}/5 tiket #${result.ticket.id}`
+            : `⭐ Penilaian pelanggan ${result.rating.stars}/5 tiket #${result.ticket.id}`,
+          body: `${result.ticket.customer_name || 'Pelanggan'} menilai teknisi ${result.ticket.technician_name || '-'} ` +
+            `${result.rating.stars}/5 untuk "${result.ticket.subject || 'tiket'}".` +
+            (result.rating.comment ? ` Komentar: ${result.rating.comment}` : '') +
+            (result.needsFollowUp ? ' Mohon admin tindak lanjuti.' : ''),
+          speech: result.needsFollowUp
+            ? `Penilaian rendah ${result.rating.stars} dari 5 untuk tiket ${result.ticket.id}. Mohon admin tindak lanjuti.`
+            : `Penilaian pelanggan ${result.rating.stars} dari 5 untuk tiket ${result.ticket.id}.`,
+          payload: { ticketId: result.ticket.id, technicianId: result.ticket.technician_id || null, stars: result.rating.stars }
+        });
+      } catch (e) { logger.warn('[TicketRating] notifikasi portal: ' + e.message); }
+    }
+    req.session._msg = {
+      type: 'success',
+      text: result.duplicate
+        ? 'Penilaian tiket ini sudah tercatat sebelumnya. Terima kasih.'
+        : 'Terima kasih, penilaian Anda sudah tercatat.'
+    };
+  } catch (e) {
+    req.session._msg = { type: 'danger', text: e.message || 'Penilaian gagal disimpan.' };
+  }
+  return res.redirect('/customer/dashboard#ticket-section');
+});
+
+// Chat pelanggan <-> teknisi per tiket (admin melihat semua dari panel admin)
+router.get('/tickets/:id/chat', requireCustomerSession, (req, res) => {
+  const profile = req._customerProfile || sessionProfile(req);
+  try {
+    const actor = { role: 'customer', id: profile.id, name: profile.name };
+    const data = ticketChatSvc.listMessages(actor, req.params.id, { limit: 200 });
+    ticketChatSvc.markRead(actor, req.params.id);
+    const msg = req.session._msg || null;
+    delete req.session._msg;
+    res.render('customer/ticket_chat', { ticket: data.ticket, messages: data.messages, msg });
+  } catch (e) {
+    req.session._msg = { type: 'danger', text: e.message || 'Chat tidak dapat dibuka.' };
+    res.redirect('/customer/dashboard#ticket-section');
+  }
+});
+router.post('/tickets/:id/chat', requireCustomerSession, (req, res) => {
+  const profile = req._customerProfile || sessionProfile(req);
+  try {
+    const result = ticketChatSvc.postMessage(
+      { role: 'customer', id: profile.id, name: profile.name },
+      req.params.id, { message: req.body.message });
+    if (!result.duplicate) {
+      try {
+        require('../services/adminNotifyService').notify({
+          dedupeKey: `ticket_chat:${result.message.id}`,
+          type: 'ticket_chat', severity: 'info',
+          title: `💬 Chat tiket #${result.ticket.id} dari pelanggan`,
+          body: `${result.message.senderName}: ${String(result.message.message || '').slice(0, 300)}`,
+          speech: `Pesan chat baru pada tiket ${result.ticket.id} dari pelanggan ${result.message.senderName}.`,
+          payload: { ticketId: result.ticket.id, messageId: result.message.id, senderRole: 'customer' }
+        });
+      } catch (e) { logger.warn('[TicketChat] notifikasi portal: ' + e.message); }
+    }
+    req.session._msg = result.profanityWarning
+      ? { type: 'danger', text: result.profanityWarning }
+      : { type: 'success', text: 'Pesan terkirim ke teknisi.' };
+  } catch (e) {
+    req.session._msg = { type: 'danger', text: e.message || 'Pesan gagal terkirim.' };
+  }
+  res.redirect('/customer/tickets/' + (parseInt(req.params.id, 10) || 0) + '/chat');
+});
+
 router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('photos', 5), async (req, res) => {
   const loginId = req.session && req.session.phone;
   if (!loginId) return res.redirect('/customer/login');
