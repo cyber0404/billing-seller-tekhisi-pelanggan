@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.173516",
-  "notes": "Omzet PPPoE bulan periode lunas publik ACS interface logis APK v150",
+  "version": "2026.12.21.174145",
+  "notes": "Audit NOC voucher online Mikhmon ACS overlay backup",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -744,8 +744,8 @@
     },
     {
       "path": "scripts/test-voucher-audit-source.js",
-      "sha256": "e309b7a8c1a71fd6a123239af3b2f9b5b842d85357a0af955e655cef11785d18",
-      "size": 15136
+      "sha256": "068e5ec8124906fb8a311548e9058ca47d7d240aaf228cd157b5ad5fc0910e80",
+      "size": 16163
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -804,8 +804,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "3415099af97eaf79c3cac6cd9ce8cf5366a9220edd0b72bbe165749ddae72c87",
-      "size": 28866
+      "sha256": "4523a457a45179dddb0616fd0aba38a1dce822d323c1f6be106bf5974e457f70",
+      "size": 29967
     },
     {
       "path": "services/billingService.js",
@@ -864,8 +864,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "84f756a4e3bee56cfb29d3ea7a227e8db283d0ee4ad9b14afb79619d818b46e1",
-      "size": 83655
+      "sha256": "854f2ea2ada87b7b985e45f927ff80d9f93d0a27b7e68a1de8e2521cb2ddc9fa",
+      "size": 83641
     },
     {
       "path": "services/monitoringService.js",
@@ -879,8 +879,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "67199b250812c972976a69e8a8e0cc967975ee5e27e80c4a5918f4f44271f649",
-      "size": 118072
+      "sha256": "bd705ffb85c51321eef816fb3c1b721856b690ccd7bd27cf8569bc61c4b78b24",
+      "size": 120250
     },
     {
       "path": "services/odpService.js",
@@ -1374,8 +1374,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "8b7c5f9011d3bfb5b03e38bd23379a6ebe8f9043e395e8b74a73fb322ac10e61",
-      "size": 199295
+      "sha256": "89fd9d7ad5f989d7a912af60b39eab6d9b07c90638aa1ad205bd13ea44033181",
+      "size": 199974
     },
     {
       "path": "views/admin/monitoring.ejs",
