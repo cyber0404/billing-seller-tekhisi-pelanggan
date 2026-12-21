@@ -32,6 +32,7 @@ const mikrotikService = require('./mikrotikService');
 const { getSetting, getSettings } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
+const { createPresenceTracker } = require('../utils/nocUserPresence');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
@@ -45,6 +46,67 @@ const trafficStatsStore = createTrafficStatsStore({
     (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-traffic-stats.json'))
 });
 let lastTrafficStatsRecordAt = 0;
+
+// Pelacak kehadiran user PPPoE untuk suara AI NOC (offline terkonfirmasi
+// 5 menit, online kembali, offline >1 hari berkala 12 jam, anti-spam
+// massal). State di data/ agar hitungan >1 hari selamat dari restart;
+// berkas ini tidak ikut manifest update.
+const presenceTracker = createPresenceTracker({
+  filePath: process.env.NOC_PRESENCE_FILE ||
+    (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-user-presence.json'))
+});
+let customerLabelCache = { at: 0, map: new Map() };
+function pppoeCustomerLabels(now) {
+  if (now - customerLabelCache.at < 60000) return customerLabelCache.map;
+  const map = new Map();
+  try {
+    const rows = db.prepare(
+      "SELECT name, pppoe_username FROM customers WHERE pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''"
+    ).all();
+    for (const r of rows) {
+      const username = String(r.pppoe_username || '').trim();
+      const name = String(r.name || '').trim();
+      if (username && name) map.set(username, name);
+    }
+  } catch (_) { /* label jatuh ke komentar secret / username */ }
+  customerLabelCache = { at: now, map };
+  return map;
+}
+
+/**
+ * Beri makan pelacak HANYA bila secret + sesi PPPoE benar terbaca.
+ * Fetch gagal / router putus tidak boleh membunyikan semua user offline.
+ */
+function feedPresenceTracker(pppoeBundle, now) {
+  const activeRes = pppoeBundle && pppoeBundle.results.pppActive;
+  const secretsRes = pppoeBundle && pppoeBundle.results.pppSecrets;
+  if (!pppoeBundle || !pppoeBundle.connected ||
+      !activeRes || !activeRes.ok || !secretsRes || !secretsRes.ok) {
+    return presenceTracker.recentEvents(now);
+  }
+  const labels = pppoeCustomerLabels(now);
+  const roster = [];
+  for (const secret of secretsRes.data || []) {
+    const svc = String(secret.service || '').trim().toLowerCase();
+    if (!(svc === 'pppoe' || svc === 'any' || svc === '')) continue;
+    if (toBool(secret.disabled)) continue;
+    const username = String(secret.name || '').trim();
+    if (!username) continue;
+    roster.push({
+      username,
+      label: labels.get(username) || String(secret.comment || '').trim() || username
+    });
+  }
+  const activeUsers = (activeRes.data || [])
+    .filter(row => {
+      const svc = String(row.service || '').trim().toLowerCase();
+      return svc === 'pppoe' || svc === '';
+    })
+    .map(row => String(row.name || row.user || '').trim())
+    .filter(Boolean);
+  presenceTracker.observe(roster, activeUsers, now);
+  return presenceTracker.recentEvents(now);
+}
 let pendingTrafficPeak = null;
 
 let cachedBlockedCount = 0;
@@ -1711,6 +1773,8 @@ async function fetchNocData(effectiveRouterId) {
       routerName: roles.pppoe ? roles.pppoe.name : null
     }
   );
+  pppoeClients.presenceEvents = feedPresenceTracker(pppoeBundle, now);
+  pppoeClients.presence = presenceTracker.snapshot();
   const hotspotClients = summarizeHotspot(
     voucherBundle ? voucherBundle.results.hotspotActive : null,
     voucherBundle ? voucherBundle.results.hotspotUsers : null,
@@ -2087,7 +2151,14 @@ function toPublicNocData(payload) {
     pppoeInterfaces: publicInterfaces(d.pppoeInterfaces),
     voucherInterfaces: publicInterfaces(d.voucherInterfaces),
     clients: {
-      pppoe: clients.pppoe || null,
+      pppoe: clients.pppoe ? {
+        ...clients.pppoe,
+        presenceEvents: (Array.isArray(clients.pppoe.presenceEvents)
+          ? clients.pppoe.presenceEvents : []).map(e => ({
+          id: e.id, type: e.type, label: e.label, at: e.at,
+          ...(e.count !== undefined ? { count: e.count } : {})
+        }))
+      } : null,
       hotspot: clients.hotspot || null,
       voucher: clients.voucher || clients.hotspot || null,
       billing: { total: null, active: billing.active ?? null, suspended: null, available: billing.available !== false }
@@ -2146,6 +2217,8 @@ module.exports = {
     publicTrafficStats,
     publicHardware,
     toPublicNocData,
-    publicInterfaces
+    publicInterfaces,
+    presenceTracker,
+    feedPresenceTracker
   }
 };
