@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.204859",
-  "notes": "WA sesi stabil nomor pengirim test terkunci NOC PPPoE anti 0 Peak se-waktu panel kanan",
+  "version": "2026.12.21.211417",
+  "notes": "WA jangan paksa QR nomor opsional NOC Voucher anti 0 PPPoE bukan gabungan Peak artefak panel kanan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "dd6bde4dad6dd12bd51fe23806ac03d16665a10030328a458b54b7ed36354381",
-      "size": 436531
+      "sha256": "083b96e38305bb789460e5131f6574c7bc39bb697c34e29861f97cef8ef6d219",
+      "size": 436419
     },
     {
       "path": "routes/agentPortal.js",
@@ -469,13 +469,18 @@
     },
     {
       "path": "scripts/test-audit-185903-noc-dom.js",
-      "sha256": "59627cd3c139d31696211fe8ca11a56d07c25118ef106bcfb11a06bc61930efe",
-      "size": 7342
+      "sha256": "14547cce38337113db77013e8199d4337a016d33d4e4177ed1cf04f28f4306a4",
+      "size": 7333
     },
     {
       "path": "scripts/test-audit-204048.js",
       "sha256": "c223796077ce58f76b45dcbba7e78fee86f7c82e5374c9fea674190f38780704",
       "size": 2417
+    },
+    {
+      "path": "scripts/test-audit-204859.js",
+      "sha256": "6c672f83304cb879bafac416ced82cc5402e278f3e9bef77d9913f2907ddb063",
+      "size": 1841
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -1124,8 +1129,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "040aad51b912eb702e54fb004e4c8092b6fbee81c024f006df7d9687dd73bd57",
-      "size": 189779
+      "sha256": "d96d749a70e21803600e088f1dc2428dae7ed4137b50dc76316c285b35a2ff5f",
+      "size": 190220
     },
     {
       "path": "services/whatsappService.js",
@@ -1224,8 +1229,8 @@
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "3ad8a371be4907bf452fad48080ad97d7b2c6f964592466eaba85d2c53c8bdc8",
-      "size": 12780
+      "sha256": "a451d28107cd06a46379233e5e9ff59e944838984fcd3865e7acbc6cad7e5749",
+      "size": 13115
     },
     {
       "path": "utils/nocUserPresence.js",
@@ -1434,8 +1439,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "141b3fc0244daa4abc7bd0d749c9e8f5b8d1d0d654f136a46c2d052a1eb29f64",
-      "size": 232634
+      "sha256": "c42c9db81b1d167c85e124b8b5fd899baddd4bdf47dcea93aa6e19ad91e73cef",
+      "size": 233411
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1574,8 +1579,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "a194c897f717ff730c0e2b30f6c7fbb62e87dd2d6be4a7a1c7b828467b5bad6b",
-      "size": 30274
+      "sha256": "900932d5b79256b225d063fd8dca992ea8109abff7da5bc55c6e52f18d4c0ce2",
+      "size": 30233
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
