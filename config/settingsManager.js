@@ -324,6 +324,8 @@ function ensureDefaultSettings() {
       telegram_notify_outage_enabled: true,
       telegram_notify_bruteforce_enabled: true,
       morning_briefing_enabled: true,
+      tech_daily_admin_report_enabled: true,
+      tech_daily_admin_report_time: '17:10',
       security_auto_block_enabled: true,
       security_admin_threshold: 5,
       security_hotspot_threshold: 5,
@@ -341,7 +343,7 @@ function ensureDefaultSettings() {
       custom_ai_base_url: '',
       custom_ai_model: '',
       telegram_welcome_msg: '',
-      whatsapp_ai_enabled: true
+      whatsapp_ai_enabled: 'admin_only'
     };
     
     // Cek dan tambahkan setting yang belum ada
