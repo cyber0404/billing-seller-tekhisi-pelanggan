@@ -33,6 +33,7 @@ const { getSetting, getSettings } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
 const { createPresenceTracker } = require('../utils/nocUserPresence');
+const apVoucherService = require('./apVoucherService');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
@@ -92,10 +93,13 @@ function feedPresenceTracker(pppoeBundle, now) {
     if (toBool(secret.disabled)) continue;
     const username = String(secret.name || '').trim();
     if (!username) continue;
-    roster.push({
-      username,
-      label: labels.get(username) || String(secret.comment || '').trim() || username
-    });
+    // Aturan Imam: secret tidak diinput Billing = AP voucher, bukan
+    // pelanggan tagihan. Suara offline pelanggan hanya untuk yang
+    // benar-benar ada di Billing; AP punya peringatan khusus sendiri.
+    const label = labels.get(username) ||
+      [...labels.entries()].find(([u]) => u.toLowerCase() === username.toLowerCase())?.[1];
+    if (!label) continue;
+    roster.push({ username, label });
   }
   const activeUsers = (activeRes.data || [])
     .filter(row => {
@@ -1339,8 +1343,8 @@ const MENU_PROPLISTS = {
   health: null,
   interfaces: null,
   routes: 'dst-address,gateway,immediate-gw,gateway-status,active,disabled,distance,dynamic',
-  pppActive: 'name,service,interface,address,uptime',
-  pppSecrets: 'name,service,disabled,profile',
+  pppActive: 'name,service,interface,address,uptime,caller-id',
+  pppSecrets: 'name,service,disabled,profile,comment',
   hotspotActive: 'user,address,mac-address,server,uptime',
   hotspotUsers: 'name,disabled,profile',
   hotspotServers: 'name,interface,disabled'
@@ -1583,7 +1587,14 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       pppoe,
       hotspot,
       voucher: hotspot,
-      billing: customerStats
+      billing: customerStats,
+      apVoucher: { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] },
+      categories: {
+        billingCustomers: customerStats,
+        apVoucher: { available: false, total: null, online: null, offline: null },
+        voucherUsersOnline: hotspot.activeUsers,
+        pppoeSecrets: { total: pppoe.total, online: pppoe.active, offline: pppoe.offline }
+      }
     },
     acs: acsStats,
     security: { blockedCount: cachedBlockedCount || 0, available: false },
@@ -1879,6 +1890,17 @@ async function fetchNocData(effectiveRouterId) {
     { id: effectiveRouterId, name: mainRouterName || null },
     mainRole
   );
+  const apVerified = Boolean(pppoeBundle && pppoeBundle.connected &&
+    pppoeBundle.results.pppActive && pppoeBundle.results.pppActive.ok &&
+    pppoeBundle.results.pppSecrets && pppoeBundle.results.pppSecrets.ok);
+  const apVoucher = apVerified
+    ? apVoucherService.summarizeFromNoc({
+        routerKey: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
+        secrets: pppoeBundle.results.pppSecrets.data || [],
+        active: pppoeBundle.results.pppActive.data || [],
+        interfaces: pppoeIfaces.formatted, now, available: true
+      })
+    : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
@@ -1919,7 +1941,20 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: pppoeClients,
       hotspot: hotspotClients,
       voucher: hotspotClients,
-      billing: customerStats
+      billing: customerStats,
+      apVoucher,
+      categories: {
+        billingCustomers: customerStats,
+        apVoucher: apVoucherService.publicSummary(apVoucher),
+        voucherUsersOnline: hotspotClients.activeUsers,
+        voucherSessionsOnline: hotspotClients.activeSessions,
+        pppoeSecrets: {
+          total: pppoeClients.total, online: pppoeClients.active,
+          offline: pppoeClients.offline, disabled: pppoeClients.disabled,
+          billingSecretTotal: apVoucher.billingSecretTotal ?? null,
+          billingSecretOnline: apVoucher.billingSecretOnline ?? null
+        }
+      }
     },
     acs: acsStats,
     security: securityStats,
@@ -2161,7 +2196,16 @@ function toPublicNocData(payload) {
       } : null,
       hotspot: clients.hotspot || null,
       voucher: clients.voucher || clients.hotspot || null,
-      billing: { total: null, active: billing.active ?? null, suspended: null, available: billing.available !== false }
+      billing: { total: null, active: billing.active ?? null, suspended: null, available: billing.available !== false },
+      apVoucher: apVoucherService.publicSummary(clients.apVoucher),
+      categories: {
+        billingCustomers: { active: billing.active ?? null, available: billing.available !== false },
+        apVoucher: apVoucherService.publicSummary(clients.apVoucher),
+        voucherUsersOnline: clients.hotspot ? clients.hotspot.activeUsers : null,
+        pppoeSecrets: clients.pppoe ? {
+          total: clients.pppoe.total, online: clients.pppoe.active, offline: clients.pppoe.offline
+        } : null
+      }
     },
     acs: {
       total: acs.total ?? null, online: acs.online ?? null,

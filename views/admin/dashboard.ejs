@@ -164,6 +164,36 @@
       </div></div>
       <% } %>
 
+
+      <% if (!(typeof session !== 'undefined' && session && session.isCashier)) { %>
+      <div class="card" style="margin-bottom:14px"><div class="card-hd">
+        <h6><i class="bi bi-broadcast"></i> Kategori Jaringan</h6>
+        <a class="btn btn-g btn-sm" href="/admin/ap-voucher">Buka AP Voucher</a></div>
+        <div class="card-bd"><div class="stat-grid">
+          <div class="sc p"><div class="sc-label">Pelanggan Tagihan</div><div class="sc-val" id="cat-billing">--</div><div class="sc-sub" id="cat-billing-sub">Memuat…</div></div>
+          <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/ap-voucher'"><div class="sc-label">AP Voucher Online</div><div class="sc-val" id="cat-ap">--</div><div class="sc-sub" id="cat-ap-sub">Memuat…</div></div>
+          <div class="sc w"><div class="sc-label">User Voucher Online</div><div class="sc-val" id="cat-voucher">--</div><div class="sc-sub">Pengguna hotspot aktif</div></div>
+          <div class="sc"><div class="sc-label">Secret PPPoE</div><div class="sc-val" id="cat-secret">--</div><div class="sc-sub">Pelanggan + AP voucher</div></div>
+        </div></div>
+      </div>
+      <script>
+      (function(){
+        fetch('/admin/api/ap-voucher/summary').then(function(r){return r.json();}).then(function(j){
+          var c=(j.data&&j.data.categories)||{}, b=c.billingCustomers||{}, ap=c.apVoucher||{}, sec=c.pppoeSecrets||{};
+          var set=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
+          set('cat-billing',(b.active==null?'--':b.active)+' aktif');
+          set('cat-billing-sub','Terisolir '+(b.suspended==null?'--':b.suspended));
+          set('cat-ap',ap.available?(ap.online+' / '+ap.enabled):'Belum terbaca');
+          set('cat-ap-sub',ap.available?('Offline '+ap.offline+' • total AP '+ap.total):'MikroTik PPPoE belum terbaca');
+          set('cat-voucher',c.voucherUsersOnline==null?'--':c.voucherUsersOnline);
+          set('cat-secret',(sec.online==null?'--':sec.online)+' / '+(sec.total==null?'--':sec.total));
+        }).catch(function(){
+          ['cat-billing','cat-ap','cat-voucher','cat-secret'].forEach(function(id){var e=document.getElementById(id);if(e)e.textContent='--';});
+        });
+      })();
+      </script>
+      <% } %>
+
       <!-- Row: Donut + Recent Devices -->
       <div class="dash-main-grid">
 

@@ -620,6 +620,7 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
           unpaidCustomers: Number(unpaid.customers || 0)
         },
         counts: monitoring.counts,
+        apVoucher: monitoring.apVoucher || null,
         routers: monitoring.routers,
         trafficTotal: monitoring.trafficTotal,
         trafficHistory: monitoring.trafficHistory,

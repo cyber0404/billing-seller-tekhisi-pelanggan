@@ -1,0 +1,444 @@
+'use strict';
+/**
+ * AP Voucher GobesNet.
+ * Aturan Imam: secret PPPoE yang TIDAK diinput di Billing = AP voucheran;
+ * yang diinput = pelanggan PPPoE tagihan. Klasifikasi tidak menebak nama.
+ * AP tidak pernah dibuatkan tagihan/invoice/isolir/broadcast tagihan.
+ */
+const db = require('../config/database');
+const { logger } = require('../config/logger');
+
+const OFFLINE_ALERT_MS = 15 * 60 * 1000;
+const ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+let tablesReady = false;
+
+function ensureTables() {
+  if (tablesReady) return true;
+  try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ap_voucher_profiles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      router_key TEXT NOT NULL DEFAULT '',
+      secret_name TEXT NOT NULL,
+      location_name TEXT DEFAULT '',
+      seller_agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,
+      seller_name TEXT DEFAULT '',
+      latitude REAL,
+      longitude REAL,
+      notes TEXT DEFAULT '',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      updated_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(router_key, secret_name)
+    );
+    CREATE TABLE IF NOT EXISTS ap_voucher_state (
+      router_key TEXT NOT NULL DEFAULT '',
+      secret_name TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'unknown',
+      since_ts INTEGER NOT NULL DEFAULT 0,
+      last_seen_ts INTEGER NOT NULL DEFAULT 0,
+      offline_since_ts INTEGER NOT NULL DEFAULT 0,
+      notified_offline_ts INTEGER NOT NULL DEFAULT 0,
+      last_alert_ts INTEGER NOT NULL DEFAULT 0,
+      updated_ts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(router_key, secret_name)
+    );
+  `);
+  tablesReady = true;
+  return true;
+  } catch (e) {
+    try { logger.warn('[APVoucher] tabel belum siap: ' + e.message); } catch (_) {}
+    return false;
+  }
+}
+function norm(v) { return String(v || '').trim(); }
+function key(v) { return norm(v).toLowerCase(); }
+function boolVal(v) {
+  if (v === true || v === 1) return true;
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  return s === 'true' || s === 'yes' || s === '1';
+}
+function finiteOrNull(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return `${m} menit`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} jam ${m % 60} menit`;
+  return `${Math.floor(h / 24)} hari ${h % 24} jam`;
+}
+function billingCustomers() {
+  try {
+    return db.prepare(`SELECT id, name, status, pppoe_username FROM customers
+      WHERE pppoe_username IS NOT NULL AND TRIM(pppoe_username) <> ''`).all();
+  } catch (_) { return []; }
+}
+function profiles(routerKey) {
+  ensureTables();
+  try {
+    return db.prepare(`SELECT p.*, a.name AS agent_name, a.phone AS agent_phone,
+        a.is_active AS agent_active
+      FROM ap_voucher_profiles p LEFT JOIN agents a ON a.id = p.seller_agent_id
+      WHERE p.router_key = ?`).all(String(routerKey ?? ''));
+  } catch (_) { return []; }
+}
+function sellers() {
+  try {
+    return db.prepare(`SELECT id, name, username, phone, is_active FROM agents
+      ORDER BY is_active DESC, name ASC`).all();
+  } catch (_) { return []; }
+}
+function salesBySeller() {
+  // Relasi penjualan yang benar-benar ada: transaksi voucher seller/agent.
+  // Tidak ada relasi transaksi->AP fisik, jadi laporan AP memakai seller
+  // yang dipetakan Imam dan wajib diberi label "berdasarkan seller AP".
+  const map = new Map();
+  try {
+    const rows = db.prepare(`SELECT agent_id,
+        SUM(CASE WHEN date(created_at)=date('now','localtime') THEN 1 ELSE 0 END) AS today_count,
+        SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END) AS today_amount,
+        SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END) AS month_count,
+        SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN amount_sell ELSE 0 END) AS month_amount
+      FROM agent_transactions WHERE type='voucher_sale' GROUP BY agent_id`).all();
+    for (const r of rows) map.set(Number(r.agent_id), {
+      todayCount: Number(r.today_count || 0), todayAmount: Number(r.today_amount || 0),
+      monthCount: Number(r.month_count || 0), monthAmount: Number(r.month_amount || 0),
+      basis: 'seller_ap'
+    });
+  } catch (_) {}
+  return map;
+}
+function interfaceForSecret(interfaces, secretName) {
+  const wanted = key(secretName);
+  return (interfaces || []).find(i => {
+    const name = norm(i && i.name);
+    const m = name.match(/^<pppoe-(.+)>$/i) || name.match(/^pppoe-(.+)$/i);
+    return m && key(m[1]) === wanted;
+  }) || null;
+}
+
+/** Klasifikasi murni, mudah diuji tanpa jaringan. */
+function classify(input = {}) {
+  const now = Number(input.now) || Date.now();
+  const customers = input.customers || [];
+  const billingByUser = new Map();
+  for (const c of customers) {
+    const u = key(c.pppoe_username || c.pppoeUsername || c.username);
+    if (u && !billingByUser.has(u)) billingByUser.set(u, c);
+  }
+  const activeRows = (input.active || []).filter(r => {
+    const svc = key(r.service);
+    return svc === 'pppoe' || svc === '';
+  });
+  const activeByUser = new Map();
+  for (const r of activeRows) {
+    const u = norm(r.name || r.user);
+    if (u && !activeByUser.has(key(u))) activeByUser.set(key(u), r);
+  }
+  const profileBySecret = new Map((input.profiles || []).map(p => [key(p.secret_name), p]));
+  const stateBySecret = new Map((input.states || []).map(s => [key(s.secret_name), s]));
+  const sales = input.salesBySeller || new Map();
+  const seen = new Set();
+  const aps = [];
+  let billingSecretOnline = 0, billingSecretTotal = 0, disabledTotal = 0;
+
+  for (const secret of input.secrets || []) {
+    const svc = key(secret.service);
+    if (!(svc === 'pppoe' || svc === 'any' || svc === '')) continue;
+    const name = norm(secret.name);
+    if (!name || seen.has(key(name))) continue;
+    seen.add(key(name));
+    const disabled = boolVal(secret.disabled);
+    if (disabled) disabledTotal++;
+    if (billingByUser.has(key(name))) {
+      billingSecretTotal++;
+      if (!disabled && activeByUser.has(key(name))) billingSecretOnline++;
+      continue;
+    }
+    const active = activeByUser.get(key(name)) || null;
+    const profile = profileBySecret.get(key(name)) || {};
+    const state = stateBySecret.get(key(name)) || {};
+    const iface = interfaceForSecret(input.interfaces, name);
+    const sellerAgentId = profile.seller_agent_id ? Number(profile.seller_agent_id) : null;
+    const sale = sellerAgentId ? sales.get(sellerAgentId) : null;
+    const status = disabled ? 'disabled' : active ? 'online' : 'offline';
+    const offlineSince = status === 'offline'
+      ? (Number(state.offline_since_ts) || null) : null;
+    aps.push({
+      secretName: name,
+      profileName: norm(secret.profile) || null,
+      comment: norm(secret.comment) || null,
+      disabled,
+      status,
+      online: status === 'online',
+      address: active ? (active.address || null) : null,
+      uptime: active ? (active.uptime || null) : null,
+      callerId: active ? (active['caller-id'] || active.callerId || null) : null,
+      locationName: norm(profile.location_name) || null,
+      sellerAgentId,
+      sellerName: norm(profile.agent_name || profile.seller_name) || null,
+      sellerActive: profile.agent_active === undefined || profile.agent_active === null
+        ? null : boolVal(profile.agent_active),
+      latitude: finiteOrNull(profile.latitude),
+      longitude: finiteOrNull(profile.longitude),
+      notes: norm(profile.notes) || null,
+      configured: Boolean(norm(profile.location_name) || sellerAgentId ||
+        finiteOrNull(profile.latitude) !== null),
+      lastSeenTs: status === 'online' ? now : (Number(state.last_seen_ts) || null),
+      offlineSinceTs: offlineSince,
+      offlineDuration: offlineSince ? fmtDuration(now - offlineSince) : null,
+      offlineMs: offlineSince ? Math.max(0, now - offlineSince) : null,
+      // User voucher per AP: hotspot active tidak membawa identitas AP
+      // PPPoE, jadi tidak dipetakan/dikarang. Total user voucher ada di
+      // ringkasan hotspot MikroTik Voucher.
+      voucherUsersOnline: null,
+      voucherUsersNote: 'Belum bisa dipetakan per AP dari data hotspot.',
+      traffic: iface ? {
+        interface: iface.name,
+        // Interface sesi: tx = download ke AP, rx = upload dari AP.
+        downloadBps: iface.rateKnown ? Number(iface.txSpeedBps || 0) : null,
+        uploadBps: iface.rateKnown ? Number(iface.rxSpeedBps || 0) : null,
+        downloadMbps: iface.rateKnown ? Number((Number(iface.txSpeedBps || 0) / 1e6).toFixed(2)) : null,
+        uploadMbps: iface.rateKnown ? Number((Number(iface.rxSpeedBps || 0) / 1e6).toFixed(2)) : null,
+        rateKnown: Boolean(iface.rateKnown),
+        bytesIn: finiteOrNull(iface.bytesIn), bytesOut: finiteOrNull(iface.bytesOut)
+      } : null,
+      sales: sale ? { ...sale } : null,
+      salesNote: sellerAgentId
+        ? 'Penjualan berdasarkan seller yang dipetakan ke AP ini.'
+        : 'Pilih seller AP untuk melihat penjualan seller tersebut.'
+    });
+  }
+  aps.sort((a, b) =>
+    (a.status === 'offline' ? 0 : a.status === 'online' ? 1 : 2) -
+    (b.status === 'offline' ? 0 : b.status === 'online' ? 1 : 2) ||
+    String(a.locationName || a.secretName).localeCompare(String(b.locationName || b.secretName)));
+  const enabled = aps.filter(a => !a.disabled);
+  return {
+    available: input.available !== false,
+    routerKey: input.routerKey ?? null,
+    routerName: input.routerName || null,
+    total: aps.length,
+    enabled: enabled.length,
+    online: enabled.filter(a => a.online).length,
+    offline: enabled.filter(a => a.status === 'offline').length,
+    disabled: aps.filter(a => a.disabled).length,
+    configured: aps.filter(a => a.configured).length,
+    unconfigured: aps.filter(a => !a.configured).length,
+    secretTotal: seen.size,
+    secretOnline: [...activeByUser.keys()].filter(u => seen.has(u)).length,
+    billingSecretTotal,
+    billingSecretOnline,
+    disabledSecretTotal: disabledTotal,
+    items: aps
+  };
+}
+
+function stateRows(routerKey) {
+  ensureTables();
+  try {
+    return db.prepare('SELECT * FROM ap_voucher_state WHERE router_key=?')
+      .all(String(routerKey ?? ''));
+  } catch (_) { return []; }
+}
+
+/**
+ * Catat presence AP dan buat event offline lama/pulih.
+ * Baseline pertama diam. Fetch tidak terverifikasi tidak memanggil ini.
+ */
+function processPresence(summary, opts = {}) {
+  ensureTables();
+  const now = Number(opts.now) || Date.now();
+  const routerKey = String(summary.routerKey ?? '');
+  const prevRows = stateRows(routerKey);
+  const prevBy = new Map(prevRows.map(r => [key(r.secret_name), r]));
+  const events = [];
+  const upsert = db.prepare(`INSERT INTO ap_voucher_state
+    (router_key,secret_name,state,since_ts,last_seen_ts,offline_since_ts,
+     notified_offline_ts,last_alert_ts,updated_ts)
+    VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(router_key,secret_name) DO UPDATE SET
+      state=excluded.state,since_ts=excluded.since_ts,
+      last_seen_ts=excluded.last_seen_ts,offline_since_ts=excluded.offline_since_ts,
+      notified_offline_ts=excluded.notified_offline_ts,
+      last_alert_ts=excluded.last_alert_ts,updated_ts=excluded.updated_ts`);
+  const tx = db.transaction(() => {
+    for (const ap of summary.items || []) {
+      const prev = prevBy.get(key(ap.secretName));
+      const status = ap.status;
+      if (!prev) {
+        upsert.run(routerKey, ap.secretName, status, now,
+          status === 'online' ? now : 0,
+          status === 'offline' ? now : 0, 0, 0, now);
+        continue;
+      }
+      let offlineSince = Number(prev.offline_since_ts) || 0;
+      let notified = Number(prev.notified_offline_ts) || 0;
+      let lastAlert = Number(prev.last_alert_ts) || 0;
+      let lastSeen = Number(prev.last_seen_ts) || 0;
+      if (status === 'online') {
+        if (prev.state === 'offline' && notified) {
+          events.push({
+            type: 'ap_voucher_online', secretName: ap.secretName,
+            locationName: ap.locationName, sellerName: ap.sellerName,
+            offlineSince, duration: offlineSince ? fmtDuration(now - offlineSince) : null,
+            dedupeKey: `ap_voucher_online:${routerKey}:${key(ap.secretName)}:${offlineSince}`
+          });
+        }
+        offlineSince = 0; notified = 0; lastSeen = now;
+      } else if (status === 'offline') {
+        if (prev.state !== 'offline' || !offlineSince) offlineSince = now;
+        const due = now - offlineSince >= OFFLINE_ALERT_MS;
+        const cooldownOk = !lastAlert || now - lastAlert >= ALERT_COOLDOWN_MS;
+        if (due && cooldownOk) {
+          events.push({
+            type: 'ap_voucher_offline', secretName: ap.secretName,
+            locationName: ap.locationName, sellerName: ap.sellerName,
+            offlineSince, duration: fmtDuration(now - offlineSince),
+            dedupeKey: `ap_voucher_offline:${routerKey}:${key(ap.secretName)}:${offlineSince}:${Math.floor(now / ALERT_COOLDOWN_MS)}`
+          });
+          notified = now; lastAlert = now;
+        }
+      } else {
+        offlineSince = 0; notified = 0;
+      }
+      upsert.run(routerKey, ap.secretName, status,
+        prev.state === status ? (Number(prev.since_ts) || now) : now,
+        lastSeen, offlineSince, notified, lastAlert, now);
+    }
+  });
+  tx();
+  return events;
+}
+
+function dispatchEvents(events) {
+  if (!events || !events.length) return { app: 0, whatsappQueued: 0 };
+  let app = 0, whatsappQueued = 0;
+  for (const ev of events) {
+    const label = ev.locationName || ev.secretName;
+    const offline = ev.type === 'ap_voucher_offline';
+    const title = offline ? `📡 AP Voucher offline: ${label}` : `🟢 AP Voucher pulih: ${label}`;
+    const body = offline
+      ? `AP voucher ${label} (${ev.secretName}) offline ${ev.duration || 'lebih dari 15 menit'}${ev.sellerName ? `. Seller: ${ev.sellerName}` : ''}. Ini AP voucher, bukan pelanggan tagihan.`
+      : `AP voucher ${label} (${ev.secretName}) online kembali${ev.duration ? ` sesudah offline ${ev.duration}` : ''}.`;
+    try {
+      const adminNotify = require('./adminNotifyService');
+      if (adminNotify.notify({
+        dedupeKey: ev.dedupeKey, type: ev.type,
+        severity: offline ? 'warning' : 'info', title, body,
+        speech: offline ? `Peringatan. AP voucher ${label} offline.` : `AP voucher ${label} online kembali.`,
+        payload: { secretName: ev.secretName, locationName: ev.locationName || null }
+      })) app++;
+    } catch (e) { logger.warn('[APVoucher] notif aplikasi: ' + e.message); }
+    try {
+      const techWa = require('./techWaNotifyService');
+      const message = `${offline ? '📡 *AP VOUCHER OFFLINE*' : '🟢 *AP VOUCHER PULIH*'}\n` +
+        `📍 Lokasi/AP: *${label}*\n🔐 Secret: ${ev.secretName}\n` +
+        (ev.sellerName ? `👤 Seller: ${ev.sellerName}\n` : '') +
+        (offline ? `⏱️ Offline: ${ev.duration || 'lebih dari 15 menit'}\n` : '') +
+        `\nIni AP voucher, bukan pelanggan tagihan.`;
+      if (typeof techWa.enqueueAdminsAndTechnicians === 'function') {
+        whatsappQueued += techWa.enqueueAdminsAndTechnicians({
+          dedupeBase: ev.dedupeKey, type: ev.type, message
+        }).queued || 0;
+      }
+    } catch (e) { logger.warn('[APVoucher] WA: ' + e.message); }
+  }
+  return { app, whatsappQueued };
+}
+
+/** Ringkasan dari bundle NOC yang sudah terverifikasi. */
+function summarizeFromNoc(input = {}) {
+  const routerKey = input.routerKey ?? '';
+  const summary = classify({
+    ...input,
+    customers: input.customers || billingCustomers(),
+    profiles: input.profiles || profiles(routerKey),
+    states: input.states || stateRows(routerKey),
+    salesBySeller: input.salesBySeller || salesBySeller()
+  });
+  if (input.available !== false && input.processPresence !== false) {
+    try {
+      const events = processPresence(summary, { now: input.now });
+      summary.events = events;
+      if (input.dispatch !== false) dispatchEvents(events);
+      // Durasi offline sesudah state pertama dicatat.
+      const fresh = classify({
+        ...input, customers: input.customers || billingCustomers(),
+        profiles: input.profiles || profiles(routerKey),
+        states: stateRows(routerKey),
+        salesBySeller: input.salesBySeller || salesBySeller()
+      });
+      fresh.events = events;
+      return fresh;
+    } catch (e) {
+      logger.warn('[APVoucher] presence: ' + e.message);
+    }
+  }
+  return summary;
+}
+
+function saveProfile(input = {}) {
+  ensureTables();
+  const routerKey = String(input.routerKey ?? '');
+  const secretName = norm(input.secretName || input.secret_name);
+  if (!secretName) throw new Error('Secret AP wajib dipilih.');
+  const locationName = norm(input.locationName || input.location_name).slice(0, 120);
+  const sellerAgentId = input.sellerAgentId || input.seller_agent_id
+    ? Number(input.sellerAgentId || input.seller_agent_id) : null;
+  if (sellerAgentId && (!Number.isInteger(sellerAgentId) || sellerAgentId <= 0)) {
+    throw new Error('Seller tidak valid.');
+  }
+  let sellerName = norm(input.sellerName || input.seller_name).slice(0, 120);
+  if (sellerAgentId) {
+    const agent = db.prepare('SELECT id,name FROM agents WHERE id=?').get(sellerAgentId);
+    if (!agent) throw new Error('Seller tidak ditemukan.');
+    sellerName = agent.name;
+  }
+  const latitude = finiteOrNull(input.latitude);
+  const longitude = finiteOrNull(input.longitude);
+  if ((latitude === null) !== (longitude === null)) {
+    throw new Error('Latitude dan longitude harus diisi berpasangan.');
+  }
+  if (latitude !== null && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)) {
+    throw new Error('Koordinat peta tidak valid.');
+  }
+  const notes = norm(input.notes).slice(0, 500);
+  db.prepare(`INSERT INTO ap_voucher_profiles
+    (router_key,secret_name,location_name,seller_agent_id,seller_name,latitude,longitude,notes,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,NOW_LOCAL())
+    ON CONFLICT(router_key,secret_name) DO UPDATE SET
+      location_name=excluded.location_name,seller_agent_id=excluded.seller_agent_id,
+      seller_name=excluded.seller_name,latitude=excluded.latitude,
+      longitude=excluded.longitude,notes=excluded.notes,updated_at=NOW_LOCAL()`)
+    .run(routerKey, secretName, locationName, sellerAgentId, sellerName, latitude, longitude, notes);
+  return db.prepare(`SELECT p.*,a.name AS agent_name FROM ap_voucher_profiles p
+    LEFT JOIN agents a ON a.id=p.seller_agent_id
+    WHERE p.router_key=? AND p.secret_name=?`).get(routerKey, secretName);
+}
+
+function publicSummary(summary) {
+  if (!summary) return null;
+  return {
+    available: Boolean(summary.available), total: summary.total ?? null,
+    enabled: summary.enabled ?? null, online: summary.online ?? null,
+    offline: summary.offline ?? null, disabled: summary.disabled ?? null
+  };
+}
+function stripSales(summary) {
+  if (!summary) return summary;
+  return {
+    ...summary,
+    items: (summary.items || []).map(({ sales, ...rest }) => ({ ...rest, sales: null }))
+  };
+}
+
+module.exports = {
+  ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
+  saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
+  OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS,
+  _internals: { interfaceForSecret, fmtDuration, billingCustomers }
+};

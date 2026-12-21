@@ -1266,6 +1266,55 @@ router.post('/areas/:id/delete', requireAdminSession, (req, res) => {
   res.redirect('/admin/areas');
 });
 
+
+// --- AP VOUCHER ---
+// Aturan Imam: secret PPPoE tidak diinput Billing = AP voucheran.
+// Menu khusus admin; nominal penjualan seller tidak tampil ke kasir/teknisi.
+router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_voucher'), restrictToAdmin, async (req, res) => {
+  const apVoucherService = require('../services/apVoucherService');
+  let summary = { available: false, items: [] };
+  let categories = {};
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.getNocData(null);
+    summary = (data.clients && data.clients.apVoucher) || summary;
+    categories = (data.clients && data.clients.categories) || {};
+  } catch (e) {
+    logger.error('[APVoucher] ' + e.message);
+  }
+  res.render('admin/ap_voucher', {
+    title: 'AP Voucher', company: company(), activePage: 'ap_voucher',
+    summary, categories, sellers: apVoucherService.sellers(), msg: flashMsg(req)
+  });
+});
+router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const apVoucherService = require('../services/apVoucherService');
+    apVoucherService.saveProfile({
+      routerKey: req.body.router_key, secretName: req.body.secret_name,
+      locationName: req.body.location_name, sellerAgentId: req.body.seller_agent_id,
+      latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes
+    });
+    req.session._msg = { type: 'success', text: 'AP voucher berhasil disimpan.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal menyimpan AP: ' + e.message };
+  }
+  res.redirect('/admin/ap-voucher');
+});
+router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const nocService = require('../services/nocService');
+    const data = await nocService.getNocData(null);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: {
+      apVoucher: data.clients ? data.clients.apVoucher : null,
+      categories: data.clients ? data.clients.categories : null
+    }});
+  } catch (e) {
+    res.status(500).json({ success: false, message: 'Data AP voucher belum terbaca.' });
+  }
+});
+
 router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess('collector_payments'), (req, res) => {
   const status = String(req.query.status || 'pending').trim() || 'pending';
   const rows = db.prepare(`

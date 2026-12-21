@@ -260,7 +260,13 @@ class AdminHomeFragment : Fragment() {
                 container.addView(money)
 
                 val net = aCard()
-                net.addView(aText("📡 Jaringan: 🟢 ${counts.optInt("online")} online • 🔴 ${counts.optInt("offline")} offline • ⛔ ${counts.optInt("isolated")} terisolir • 🎟️ ${counts.optInt("voucherActive")} voucher", 14f, "#FFFFFF", true))
+                net.addView(aText("👥 Pelanggan Tagihan: 🟢 ${counts.optInt("online")} online • 🔴 ${counts.optInt("offline")} offline • ⛔ ${counts.optInt("isolated")} terisolir", 14f, "#FFFFFF", true))
+                val ap = counts.optJSONObject("apVoucher")
+                net.addView(aText(
+                    if (ap?.optBoolean("available", false) == true)
+                        "📡 AP Voucher: ${ap.optInt("online")}/${ap.optInt("enabled")} online • ${ap.optInt("offline")} offline • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online"
+                    else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online",
+                    13f, "#7DD3FC", true))
                 val total = d.optJSONObject("trafficTotal")
                 val wan = total?.optJSONObject("wan")
                 net.addView(aText("🌐 Traffic total ↓ ${fmtBps(bpsOf(wan, "rxBps"))} ↑ ${fmtBps(bpsOf(wan, "txBps"))}", 13f, "#E2E8F0"))

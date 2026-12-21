@@ -106,6 +106,18 @@ function enqueueAdmins({ dedupeBase, type, message, imagePath = '' }) {
   }
   return { recipients: phones.length, queued };
 }
+function enqueueAdminsAndTechnicians({ dedupeBase, type, message, imagePath = '' }) {
+  const admins = adminPhones();
+  const techs = technicianPhones().filter(p => !admins.includes(p));
+  let queued = 0;
+  for (const phone of admins) {
+    if (enqueue({ dedupeKey: `${dedupeBase}:admin:${phone}`, phone, role: 'admin', type, message, imagePath }).queued) queued++;
+  }
+  for (const phone of techs) {
+    if (enqueue({ dedupeKey: `${dedupeBase}:tech:${phone}`, phone, role: 'technician', type, message, imagePath }).queued) queued++;
+  }
+  return { recipients: admins.length + techs.length, queued };
+}
 
 // ── Pengiriman antrean (satu per satu, jeda, retry) ─────────────────────────
 let processing = false;
@@ -473,7 +485,7 @@ function start() {
 }
 
 module.exports = {
-  enqueue, enqueueAdmins, adminPhones, technicianPhones, processQueue, scanOverdue,
+  enqueue, enqueueAdmins, enqueueAdminsAndTechnicians, adminPhones, technicianPhones, processQueue, scanOverdue,
   scanTicketAgeReminders, start,
   notifyAttendance, notifyTicketCompleted, notifyEmergency, notifyDailyReport,
   __setSenderForTest

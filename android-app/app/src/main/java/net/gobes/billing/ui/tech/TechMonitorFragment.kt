@@ -209,7 +209,7 @@ class TechMonitorFragment : Fragment() {
         statusText.text = "Terakhir diperbarui $time • ${d.optInt("routersConfigured", 0)} MikroTik • otomatis tiap 30 detik"
 
         // ── Ringkasan user ──
-        root.addView(sectionTitle("User Pelanggan"))
+        root.addView(sectionTitle("Pelanggan Tagihan"))
         val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
         fun stat(label: String, value: Int, color: String, state: String) {
             val c = LinearLayout(requireContext()).apply {
@@ -233,6 +233,16 @@ class TechMonitorFragment : Fragment() {
                 if (counts.optInt("unknown") > 0) " • Belum diketahui ${counts.optInt("unknown")}" else "",
             12f, "#CBD5E1"
         ).apply { setPadding(0, dp(6), 0, 0) })
+        val ap = counts.optJSONObject("apVoucher")
+        val secret = counts.optJSONObject("pppoeSecrets")
+        root.addView(text(
+            if (ap?.optBoolean("available", false) == true)
+                "📡 AP Voucher: ${ap.optInt("online")}/${ap.optInt("enabled")} online • ${ap.optInt("offline")} offline" +
+                    " • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online" +
+                    " • 🔐 Secret PPPoE ${secret?.optInt("online") ?: 0}/${secret?.optInt("total") ?: 0}"
+            else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online",
+            13f, "#7DD3FC", true
+        ).apply { setPadding(0, dp(8), 0, 0) })
 
         // ── Traffic total + grafik 1 jam ──
         root.addView(sectionTitle("Traffic Semua Jaringan"))

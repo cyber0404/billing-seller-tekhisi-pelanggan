@@ -2270,12 +2270,24 @@
         <!-- Billing Customers Status -->
         <div class="vitals-list">
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-people"></i> Pelanggan Aktif</span>
+            <span class="vital-key"><i class="bi bi-people"></i> Pelanggan Tagihan Aktif</span>
             <span class="vital-val" id="cust-active-val" style="color:var(--emerald)">--</span>
           </div>
           <div class="vital-item">
             <span class="vital-key"><i class="bi bi-slash-circle"></i> Terisolir (Suspended)</span>
             <span class="vital-val" id="cust-suspended-val" style="color:var(--rose)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-broadcast"></i> AP Voucher</span>
+            <span class="vital-val" id="ap-voucher-val" style="color:var(--cyan)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-wifi"></i> User Voucher Online</span>
+            <span class="vital-val" id="voucher-users-val" style="color:var(--purple)">--</span>
+          </div>
+          <div class="vital-item">
+            <span class="vital-key"><i class="bi bi-key"></i> Secret PPPoE</span>
+            <span class="vital-val" id="pppoe-secret-val" style="color:var(--blue)">--</span>
           </div>
           <div class="vital-item">
             <span class="vital-key"><i class="bi bi-shield-x"></i> Brute Force Block</span>
@@ -4227,6 +4239,16 @@
           billing.available === false ? '--' : `${billing.active || 0} Pelanggan`;
         document.getElementById('cust-suspended-val').textContent =
           billing.available === false ? '--' : `${billing.suspended || 0} Pelanggan`;
+        const apVoucher = cl.apVoucher || {};
+        const categories = cl.categories || {};
+        document.getElementById('ap-voucher-val').textContent = apVoucher.available
+          ? `${apVoucher.online} / ${apVoucher.enabled} Online • ${apVoucher.offline} Offline` : 'Belum terbaca';
+        document.getElementById('voucher-users-val').textContent =
+          categories.voucherUsersOnline === null || categories.voucherUsersOnline === undefined
+            ? '--' : `${categories.voucherUsersOnline} User`;
+        document.getElementById('pppoe-secret-val').textContent =
+          categories.pppoeSecrets && categories.pppoeSecrets.total !== null
+            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.total}` : '--';
         document.getElementById('right-ont-badge').textContent = acs.pending
           ? 'Memuat ONT'
           : acs.available === false

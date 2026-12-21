@@ -26,7 +26,7 @@ class MorningBriefingService {
       timestamp: new Date(),
       invoices: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
-      network: { activePppoe: 0, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
+      network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
       tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
@@ -105,6 +105,20 @@ class MorningBriefingService {
       logger.warn(`[MorningBriefing] Gagal analisis perangkat ACS: ${err.message}`);
     }
 
+    try {
+      const nocSvc = require('./nocService');
+      const noc = await Promise.race([
+        nocSvc.getNocData(null, false),
+        new Promise(r => setTimeout(() => r(null), 8000))
+      ]);
+      if (noc && noc.clients && noc.clients.categories) {
+        metrics.network.categories = noc.clients.categories;
+        if (noc.clients.pppoe && noc.clients.pppoe.active !== null) {
+          metrics.network.activePppoe = noc.clients.pppoe.active;
+        }
+      }
+    } catch (_) {}
+
     // 4. KEAMANAN & WATCHDOG
     try {
       const securityWatchdog = require('./securityWatchdogService');
@@ -140,7 +154,7 @@ class MorningBriefingService {
     } catch (_) {}
 
     try {
-      const c = db.prepare(`SELECT COUNT(*) total, SUM(status='active') active, SUM(status='suspended') suspended FROM customers`).get();
+      const c = db.prepare(`SELECT COUNT(*) total, SUM(status='active') active, SUM(status IN ('suspended','isolated','isolir','ditangguhkan')) suspended FROM customers`).get();
       if (c) metrics.customers = { total: c.total||0, active: c.active||0, suspended: c.suspended||0 };
       const t = db.prepare(`SELECT COUNT(*) count FROM tickets WHERE status IN ('closed','resolved','done') AND date(updated_at)=date('now','-1 day','localtime')`).get();
       metrics.tickets.closedYesterday = t ? t.count : 0;
@@ -176,7 +190,16 @@ class MorningBriefingService {
     const problem = (m.network.acsConfigured && !m.network.acsAvailable) || (m.network.offlineAcs > 0) || ((m.network.criticalCount || m.network.criticalOptical.length) > 0) || (m.olt && m.olt.offline > 0);
     const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
     let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
-    msg += `📡 *JARINGAN*\n• PPPoE Online: *${m.network.activePppoe} pelanggan*\n`;
+    const cat = m.network.categories || {};
+    msg += `📡 *JARINGAN*\n`;
+    msg += `• Pelanggan Tagihan: *${m.customers.active} aktif* | Terisolir *${m.customers.suspended}*\n`;
+    msg += cat.apVoucher && cat.apVoucher.available
+      ? `• AP Voucher: *${cat.apVoucher.online} / ${cat.apVoucher.enabled} online* | Offline *${cat.apVoucher.offline}*\n`
+      : `• AP Voucher: *belum terbaca*\n`;
+    msg += `• User Voucher Online: *${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? 'belum terbaca' : cat.voucherUsersOnline}*\n`;
+    msg += cat.pppoeSecrets && cat.pppoeSecrets.total !== null && cat.pppoeSecrets.total !== undefined
+      ? `• Secret PPPoE: *${cat.pppoeSecrets.online} / ${cat.pppoeSecrets.total} online* (pelanggan + AP voucher)\n`
+      : `• Secret PPPoE: *${m.network.activePppoe} sesi online*\n`;
     if (!m.network.acsConfigured) msg += `• ONT (ACS): *belum dikonfigurasi*\n`;
     else if (!m.network.acsAvailable) msg += `• ONT (ACS): *tidak terbaca (ACS belum terhubung)*\n`;
     else msg += `• ONT Online (ACS, inform TR-069): *${m.network.onlineAcs} / ${m.network.totalAcs}*${m.network.acsPartial ? ' (sebagian ACS offline)' : ''}\n`;
@@ -184,7 +207,7 @@ class MorningBriefingService {
     if (m.network.acsAvailable && m.olt && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
     msg += `• RX Kritis/LOS: *${m.network.criticalCount || m.network.criticalOptical.length}*${m.network.staleCritical ? ` (data basi: ${m.network.staleCritical})` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
     m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer} (${d.sn}): ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'} [ODP: ${d.odp}]\n`; });
-    msg += `\n👥 *PELANGGAN*\n• Total: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
+    msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
     m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject}\n`; });
     msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){}})();</script>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AP Voucher | <%= company %></title>
+  <link rel="icon" href="/favicon.ico?v=gn20261220">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+  <style>
+    .ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+    .ap-stat{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+    .ap-stat small{color:var(--muted);display:block}.ap-stat b{font-size:28px}
+    .ap-tools{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.ap-tools input,.ap-tools select{min-height:48px;font-size:16px}
+    .ap-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+    .ap-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+    .ap-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+    .ap-name{font-size:18px;font-weight:800;overflow-wrap:anywhere}.ap-secret{color:var(--muted);overflow-wrap:anywhere}
+    .ap-badge{border-radius:999px;padding:5px 10px;font-weight:700;white-space:nowrap}
+    .ap-online{background:#dcfce7;color:#166534}.ap-offline{background:#fee2e2;color:#991b1b}.ap-disabled{background:#e5e7eb;color:#374151}
+    .ap-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;font-size:14px}
+    .ap-meta small{color:var(--muted);display:block}
+    .ap-form{display:grid;gap:10px;margin-top:12px}.ap-form label{font-weight:700}
+    .ap-form input,.ap-form select,.ap-form textarea{width:100%;min-height:48px;font-size:16px;padding:10px;border-radius:10px}
+    .ap-form button{min-height:52px;font-size:16px;font-weight:800}
+    #ap-map{height:420px;border-radius:14px;overflow:hidden;margin-bottom:14px;z-index:1}
+    .ap-note{color:var(--muted);font-size:13px}
+    @media(max-width:640px){.ap-list{grid-template-columns:1fr}.ap-meta{grid-template-columns:1fr 1fr}#ap-map{height:320px}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'ap_voucher', company }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-broadcast"></i><span>AP Voucher</span></div>
+    <div class="tb-right"><span class="adm-badge">Admin</span></div>
+  </div>
+  <div class="page">
+    <% if (msg) { %><div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div><% } %>
+    <div class="card" style="padding:16px;margin-bottom:14px">
+      <b>Cara pakai:</b> daftar AP muncul otomatis dari secret PPPoE yang tidak diinput di Billing.
+      Pencet <b>Atur Lokasi &amp; Seller</b> pada AP, isi nama lokasi, pilih seller, pencet titik di peta, lalu Simpan. Sekali isi saja.
+      AP voucher tidak masuk tagihan bulanan.
+    </div>
+    <% const ap = summary || {}; const cat = categories || {}; %>
+    <div class="ap-grid">
+      <div class="ap-stat"><small>Pelanggan Tagihan Aktif</small><b><%= cat.billingCustomers ? (cat.billingCustomers.active ?? '--') : '--' %></b><small>Terisolir <%= cat.billingCustomers ? (cat.billingCustomers.suspended ?? '--') : '--' %></small></div>
+      <div class="ap-stat"><small>AP Voucher Online</small><b><%= ap.online ?? '--' %> / <%= ap.enabled ?? '--' %></b><small>Offline <%= ap.offline ?? '--' %> • Nonaktif <%= ap.disabled ?? '--' %></small></div>
+      <div class="ap-stat"><small>User Voucher Online</small><b><%= cat.voucherUsersOnline ?? '--' %></b><small>Sesi <%= cat.voucherSessionsOnline ?? '--' %></small></div>
+      <div class="ap-stat"><small>Secret PPPoE</small><b><%= cat.pppoeSecrets ? (cat.pppoeSecrets.online ?? '--') : '--' %> / <%= cat.pppoeSecrets ? (cat.pppoeSecrets.total ?? '--') : '--' %></b><small>Pelanggan + AP voucher</small></div>
+    </div>
+    <% if (!ap.available) { %>
+      <div class="alert alert-d">Data MikroTik PPPoE belum terbaca. Daftar AP belum bisa dipastikan, angka tidak dikarang.</div>
+    <% } %>
+    <div id="ap-map" aria-label="Peta AP Voucher"></div>
+    <div class="ap-tools">
+      <input id="ap-search" type="search" placeholder="Cari lokasi, secret, seller…" aria-label="Cari AP" style="flex:1;min-width:220px">
+      <select id="ap-filter" aria-label="Saring status AP">
+        <option value="">Semua status</option><option value="online">Online</option>
+        <option value="offline">Offline</option><option value="disabled">Nonaktif</option>
+        <option value="unconfigured">Belum diatur</option>
+      </select>
+    </div>
+    <div class="ap-list" id="ap-list">
+      <% (ap.items || []).forEach(function(item){ %>
+      <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
+        data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName].filter(Boolean).join(' ').toLowerCase() %>">
+        <div class="ap-head">
+          <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
+          <div class="ap-secret">Secret: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div></div>
+          <span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : 'Nonaktif' %></span>
+        </div>
+        <div class="ap-meta">
+          <div><small>Seller</small><b><%= item.sellerName || 'Belum dipilih' %></b></div>
+          <div><small>Offline</small><b><%= item.status === 'offline' ? (item.offlineDuration || 'baru terdeteksi') : '-' %></b></div>
+          <div><small>Traffic AP</small><b><%= item.traffic && item.traffic.rateKnown ? ('↓ ' + item.traffic.downloadMbps + ' / ↑ ' + item.traffic.uploadMbps + ' Mbps') : 'Belum terbaca' %></b></div>
+          <div><small>User voucher di AP ini</small><b>Belum bisa dipetakan</b></div>
+          <% if (item.sales) { %>
+          <div><small>Penjualan seller hari ini</small><b><%= item.sales.todayCount %> voucher • Rp<%= Number(item.sales.todayAmount||0).toLocaleString('id-ID') %></b></div>
+          <div><small>Penjualan seller bulan ini</small><b><%= item.sales.monthCount %> voucher • Rp<%= Number(item.sales.monthAmount||0).toLocaleString('id-ID') %></b></div>
+          <% } %>
+        </div>
+        <div class="ap-note"><%= item.salesNote %> User voucher online total tampil di kartu atas.</div>
+        <details>
+          <summary style="min-height:48px;display:flex;align-items:center;font-weight:800;cursor:pointer">Atur Lokasi &amp; Seller</summary>
+          <form class="ap-form" method="POST" action="/admin/ap-voucher/profile">
+            <input type="hidden" name="router_key" value="<%= ap.routerKey ?? '' %>">
+            <input type="hidden" name="secret_name" value="<%= item.secretName %>">
+            <label>Nama lokasi
+              <input name="location_name" value="<%= item.locationName || '' %>" placeholder="Contoh: AP Warung Bu Sari">
+            </label>
+            <label>Seller penanggung jawab
+              <select name="seller_agent_id">
+                <option value="">Belum dipilih</option>
+                <% (sellers || []).forEach(function(s){ %>
+                  <option value="<%= s.id %>" <%= Number(item.sellerAgentId) === Number(s.id) ? 'selected' : '' %>><%= s.name %><%= s.is_active ? '' : ' (nonaktif)' %></option>
+                <% }) %>
+              </select>
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <label>Latitude<input class="ap-lat" name="latitude" inputmode="decimal" value="<%= item.latitude ?? '' %>" placeholder="Pencet peta"></label>
+              <label>Longitude<input class="ap-lng" name="longitude" inputmode="decimal" value="<%= item.longitude ?? '' %>" placeholder="Pencet peta"></label>
+            </div>
+            <button type="button" class="btn btn-g ap-pick">Pilih Titik di Peta</button>
+            <label>Catatan<textarea name="notes" rows="2" placeholder="Opsional"><%= item.notes || '' %></textarea></label>
+            <button type="submit" class="btn btn-p">Simpan AP</button>
+          </form>
+        </details>
+      </article>
+      <% }) %>
+    </div>
+    <% if (ap.available && !(ap.items || []).length) { %>
+      <div class="card" style="padding:20px;text-align:center">Tidak ada AP voucher. Semua secret PPPoE sudah diinput sebagai pelanggan Billing.</div>
+    <% } %>
+    <p class="ap-note" style="margin-top:14px">Created by Cyber 004</p>
+  </div>
+</div>
+<script>
+(function(){
+  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName};})).replace(/</g,'\\u003c') %>;
+  var map = null, pickForm = null;
+  try {
+    map = L.map('ap-map').setView([-7.7, 108.5], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+    var bounds = [];
+    items.forEach(function(i){
+      if (i.lat === null || i.lng === null) return;
+      var marker = L.marker([i.lat,i.lng]).addTo(map)
+        .bindPopup('<b></b><br><span></span>');
+      marker.getPopup().setContent('<b>'+String(i.name).replace(/[<>&"]/g,'')+'</b><br>'+
+        String(i.secret).replace(/[<>&"]/g,'')+' • '+i.status+
+        (i.seller ? '<br>Seller: '+String(i.seller).replace(/[<>&"]/g,'') : ''));
+      bounds.push([i.lat,i.lng]);
+    });
+    if (bounds.length) map.fitBounds(bounds,{padding:[30,30],maxZoom:16});
+    map.on('click', function(e){
+      if (!pickForm) return;
+      pickForm.querySelector('.ap-lat').value = e.latlng.lat.toFixed(6);
+      pickForm.querySelector('.ap-lng').value = e.latlng.lng.toFixed(6);
+      L.marker(e.latlng).addTo(map).bindPopup('Titik AP dipilih. Pencet Simpan AP.').openPopup();
+      pickForm.scrollIntoView({behavior:'smooth',block:'center'});
+      pickForm = null;
+    });
+  } catch(e) {
+    document.getElementById('ap-map').textContent = 'Peta belum bisa dimuat. Latitude/longitude tetap bisa diisi manual.';
+  }
+  document.querySelectorAll('.ap-pick').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      pickForm = btn.closest('form');
+      document.getElementById('ap-map').scrollIntoView({behavior:'smooth'});
+      btn.textContent = 'Sekarang pencet titik lokasi di peta';
+    });
+  });
+  var search = document.getElementById('ap-search'), filter = document.getElementById('ap-filter');
+  function apply(){
+    var q = search.value.trim().toLowerCase(), f = filter.value;
+    document.querySelectorAll('.ap-card').forEach(function(card){
+      var okQ = !q || card.dataset.search.indexOf(q) >= 0;
+      var okF = !f || card.dataset.status === f || (f === 'unconfigured' && card.dataset.configured === '0');
+      card.style.display = okQ && okF ? '' : 'none';
+    });
+  }
+  search.addEventListener('input', apply); filter.addEventListener('change', apply);
+})();
+</script>
+</body>
+</html>

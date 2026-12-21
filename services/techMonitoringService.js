@@ -15,6 +15,7 @@ const db = require('../config/database');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const mikrotikService = require('./mikrotikService');
+const apVoucherService = require('./apVoucherService');
 
 const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikasi
 const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
@@ -211,7 +212,7 @@ async function fetchRouter(router, now) {
     health: { temperatureC: null, voltageV: null, available: false },
     ups: { available: false, reason: 'UPS belum terbaca.' },
     pppoeActive: 0, hotspotActive: 0,
-    pppoeSessions: [], hotspotSessions: [],
+    pppoeSessions: [], hotspotSessions: [], pppSecrets: [], pppSecretsQueryOk: false,
     traffic: {
       wanInterface: null,
       wan: { rxBps: null, txBps: null, rateKnown: false },
@@ -234,9 +235,12 @@ async function fetchRouter(router, now) {
     const pppActive = await menu('/ppp/active');
     const hsActive = await menu('/ip/hotspot/active');
     const hsServers = await menu('/ip/hotspot');
+    const pppSecrets = await menu('/ppp/secret');
     base.connected = Boolean((Array.isArray(identity) && identity[0]) || (Array.isArray(resource) && resource[0]));
     base.pppoeQueryOk = Array.isArray(pppActive);
     base.hotspotQueryOk = Array.isArray(hsActive);
+    base.pppSecretsQueryOk = Array.isArray(pppSecrets);
+    base.pppSecrets = Array.isArray(pppSecrets) ? pppSecrets : [];
     if (Array.isArray(identity) && identity[0]) base.identity = identity[0].name || null;
     const res = Array.isArray(resource) && resource[0] ? resource[0] : null;
     if (res) {
@@ -729,6 +733,32 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     pppoeActive: routers.reduce((a, r) => a + r.pppoeActive, 0),
     voucherActive: routers.reduce((a, r) => a + r.hotspotActive, 0)
   };
+  // AP Voucher: secret PPPoE tidak diinput Billing. Ambil router dengan
+  // secret terbaca terbanyak (MikroTik PPPoE), nominal penjualan dibuang
+  // untuk APK teknisi; admin web melihat nominal di menu AP Voucher.
+  let apVoucher = { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
+  const apRouter = routers.filter(r => r.pppSecretsQueryOk && r.pppoeQueryOk)
+    .sort((a, b) => b.pppSecrets.length - a.pppSecrets.length)[0];
+  if (apRouter) {
+    apVoucher = apVoucherService.stripSales(apVoucherService.summarizeFromNoc({
+      routerKey: apRouter.id, routerName: apRouter.name,
+      secrets: apRouter.pppSecrets,
+      active: apRouter.pppoeSessions.map(x => ({ name: x.username, address: x.address, uptime: x.uptime, 'caller-id': x.callerId, service: 'pppoe' })),
+      interfaces: [], customers, now, available: true,
+      processPresence: true, dispatch: true
+    }));
+  }
+  counts.billingCustomers = {
+    total: counts.total, active: customers.filter(c => c.status === 'active').length,
+    isolated: counts.isolated, online: counts.online, offline: counts.offline
+  };
+  counts.apVoucher = apVoucherService.publicSummary(apVoucher);
+  counts.voucherUsersOnline = new Set(routers.flatMap(r => r.hotspotSessions.map(x => x.username.toLowerCase()))).size;
+  counts.pppoeSecrets = apVoucher.available ? {
+    total: apVoucher.secretTotal, online: apVoucher.secretOnline,
+    billingSecretTotal: apVoucher.billingSecretTotal,
+    billingSecretOnline: apVoucher.billingSecretOnline
+  } : { total: null, online: null };
   const offlineLongest = users.filter(u => u.state === 'offline')
     .sort((a, b) => (a.offlineSinceTs || now) - (b.offlineSinceTs || now)).slice(0, 20);
 
@@ -804,7 +834,8 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     routersConfigured: routersCfg.length,
     anyRouterUp: anyUp,
     counts,
-    routers: routers.map(({ pppoeSessions, hotspotSessions, ...r }) => r),
+    routers: routers.map(({ pppoeSessions, hotspotSessions, pppSecrets, ...r }) => r),
+    apVoucher,
     trafficTotal: { wan: totalWan, pppoe: totalPppoe, voucher: totalVoucher },
     trafficHistory,
     users,
