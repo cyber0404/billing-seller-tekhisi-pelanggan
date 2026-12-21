@@ -90,7 +90,7 @@ async function getAdminGlobalContext(userQuestion) {
     const unpaidCustomers = customers.filter(c => c.unpaid_count > 0);
     const totalUnpaidAmount = unpaidCustomers.reduce((acc, c) => acc + (c.unpaid_amount || 0), 0);
 
-    let contextText = `=== RINGKASAN GLOBAL SISTEM RTRW-NET (REALTIME ADMIN CONTEXT) ===\n`;
+    let contextText = `=== RINGKASAN GLOBAL SISTEM GOBESNET (REALTIME ADMIN CONTEXT) ===\n`;
     contextText += `Total Pelanggan Terdaftar: ${total} pelanggan\n`;
     contextText += `- Aktif: ${active} pelanggan\n`;
     contextText += `- Terisolir / Suspended: ${isolated} pelanggan\n`;

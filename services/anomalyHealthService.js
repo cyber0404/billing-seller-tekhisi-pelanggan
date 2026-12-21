@@ -275,7 +275,7 @@ function weeklyRange(todayWib) {
 function cashComponentsBetween(start, end) {
   const direct = safeSum(`SELECT SUM(amount) AS t FROM invoices WHERE status='paid' AND date(paid_at) BETWEEN ? AND ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')`, [start, end]) || 0;
   const agentTopup = safeSum(`SELECT SUM(amount_buy) AS t FROM agent_transactions WHERE type='topup' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
-  const voucher = safeSum(`SELECT SUM(price) AS t FROM public_voucher_orders WHERE status='paid' AND date(COALESCE(paid_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
+  const voucher = safeSum(`SELECT SUM(price) AS t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND date(COALESCE(paid_at, fulfilled_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
   const donation = safeSum(`SELECT SUM(COALESCE(qris_amount_unique, amount)) AS t FROM public_donation_orders WHERE status='paid' AND date(COALESCE(paid_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
   const manual = safeSum(`SELECT SUM(amount) AS t FROM cash_in WHERE date(date) BETWEEN ? AND ?`, [start, end]) || 0;
   const expense = (safeSum(`SELECT SUM(amount) AS t FROM expenses WHERE date(date) BETWEEN ? AND ?`, [start, end]) || 0)

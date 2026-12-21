@@ -501,7 +501,7 @@ function restrictToAdmin(req, res, next) {
   return res.redirect('/admin');
 }
 
-function company() { return getSetting('company_header', 'ISP Admin'); }
+function company() { return getSetting('company_header', 'GobesNet'); }
 
 // Secret tidak pernah ditanam di HTML (termasuk type=password: nilainya tetap
 // terbaca di view-source). Form secret dikirim kosong = nilai tersimpan tetap;
@@ -4373,12 +4373,12 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     const invPeriod = db.prepare(`
       SELECT 
         COUNT(*) as total_invoices,
-        SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
+        SUM(CASE WHEN status IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
         SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -4408,9 +4408,9 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     const vPaid = db.prepare(`
       SELECT SUM(price) as t 
       FROM public_voucher_orders 
-      WHERE status='paid' 
-        AND strftime('%Y', COALESCE(paid_at, created_at)) = ? 
-        AND strftime('%m', COALESCE(paid_at, created_at)) = ?
+      WHERE status IN ('paid','fulfilled') 
+        AND strftime('%Y', COALESCE(paid_at, fulfilled_at, created_at)) = ? 
+        AND strftime('%m', COALESCE(paid_at, fulfilled_at, created_at)) = ?
     `).get(yStr, loopMStr)?.t || 0;
 
     // 4. Donasi publik online
@@ -4565,12 +4565,12 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     const invPeriod = db.prepare(`
       SELECT 
         COUNT(*) as total_invoices,
-        SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
+        SUM(CASE WHEN status IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
         SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -4596,8 +4596,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     const vPaid = db.prepare(`
       SELECT SUM(price) as t 
       FROM public_voucher_orders 
-      WHERE status='paid' 
-        AND strftime('%Y', COALESCE(paid_at, created_at)) = ? 
+      WHERE status IN ('paid','fulfilled') 
+        AND strftime('%Y', COALESCE(paid_at, fulfilled_at, created_at)) = ? 
         AND strftime('%m', COALESCE(paid_at, created_at)) = ?
     `).get(yStr, loopMStr)?.t || 0;
 
@@ -4715,7 +4715,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   // Ambil data detail pengeluaran & pemasukan
   const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
   const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
-  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, fulfilled_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
 
   // Sel CSV aman: kutip di-escape, awalan = + - @ dinetralkan (formula injection).
   const csvCell = (v) => {
@@ -4730,7 +4730,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   const _comp = {
     direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND substr(paid_at, 1, ?) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
     agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND substr(created_at, 1, ?) = ?"),
-    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
+    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ?"),
     donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
     manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE substr(date, 1, ?) = ?"),
   };
@@ -7723,6 +7723,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     waConnectedPhone,
     fonnteSettings,
     whatsappAiMode,
+    waConnection: await whatsappConnectionSnapshot(),
     waGuardPaused: (() => { try { const v = db.getAppSetting('wa_guard_paused', 0); return v === 1 || v === '1' || v === true; } catch (_) { return false; } })(),
     isAdmin: !!req.session?.isAdmin,
     host: req.get('host') || 'localhost:3001'
@@ -7890,7 +7891,7 @@ function requireAdminOrVoiceToken(req, res, next) {
   return res.redirect('/admin/login');
 }
 
-router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, express.json(), async (req, res) => {
+router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireSidebarMenuAccess('voice_assistant'), express.json(), async (req, res) => {
   try {
     const rawQuestion = String(req.body.message || '').trim();
     if (!rawQuestion) {
@@ -7901,7 +7902,7 @@ router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, express.json()
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,
-      isAdmin: true,
+      isAdmin: !!(req.session?.isAdmin || req.voiceAiAuthorized),
       extraContext: {
         phone: req.session.adminUser?.phone || '',
         adminName: senderName,
@@ -7924,7 +7925,7 @@ router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, express.json()
   }
 });
 
-router.get('/api/voice-assistant/tts', requireAdminOrVoiceToken, async (req, res) => {
+router.get('/api/voice-assistant/tts', requireAdminOrVoiceToken, requireSidebarMenuAccess('voice_assistant'), async (req, res) => {
   try {
     const text = String(req.query.text || '').trim();
     if (!text) {
@@ -8017,7 +8018,7 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
     db.saveAppSetting('whatsapp_auto_billing_message', whatsapp_auto_billing_message || '');
     db.saveAppSetting('whatsapp_billing_qris_message', whatsapp_billing_qris_message || '');
     db.saveAppSetting('whatsapp_payment_success_message', whatsapp_payment_success_message || '');
-    db.saveAppSetting('whatsapp_isolir_message', whatsapp_isolir_message || '');
+    db.saveAppSetting('whatsapp_isolir_message', String(whatsapp_isolir_message || '').replace(/scan QRIS terlampir/gi, 'buka QRIS di portal pelanggan').replace(/QRIS terlampir/gi, 'QRIS di portal pelanggan'));
 
     req.session._msg = { type: 'success', text: 'Template WhatsApp berhasil disimpan ke database.' };
   } catch (e) {
@@ -8026,7 +8027,27 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
   res.redirect('/admin/whatsapp/templates');
 });
 
-router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
+async function whatsappConnectionSnapshot() {
+  if (!getSetting('whatsapp_enabled', true)) return { connection: 'close', connected: false, reason: 'WhatsApp dimatikan di pengaturan.' };
+  const gatewayType = getSetting('wa_gateway_type', 'baileys');
+  if (gatewayType === 'fonnte') {
+    const ok = !!getSetting('fonnte_token', '');
+    return { connection: ok ? 'open' : 'close', connected: ok, gateway: gatewayType, reason: ok ? '' : 'Token Fonnte belum diatur.' };
+  }
+  if (gatewayType === 'meta') {
+    const ok = !!(getSetting('meta_phone_number_id', '') && getSetting('meta_access_token', ''));
+    return { connection: ok ? 'open' : 'close', connected: ok, gateway: gatewayType, reason: ok ? '' : 'Meta WhatsApp belum lengkap diatur.' };
+  }
+  try {
+    const { getWhatsappStatusSnapshot } = await import('../services/whatsappBot.mjs');
+    const snap = getWhatsappStatusSnapshot() || {};
+    return { ...snap, connected: snap.connection === 'open', gateway: gatewayType, reason: snap.connection === 'open' ? '' : 'WhatsApp belum terhubung. Pindai QR di menu WhatsApp dulu.' };
+  } catch (_) {
+    return { connection: 'close', connected: false, gateway: gatewayType, reason: 'Status WhatsApp belum terbaca.' };
+  }
+}
+
+router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess('broadcast'), async (req, res) => {
   const comp = company();
   const defaultAutoBillingMsg =
     `Yth. Pelanggan {{nama}},\n\n` +
@@ -8041,7 +8062,7 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
 
   res.render('admin/broadcast', {
     title: 'Broadcast WhatsApp', company: comp, activePage: 'broadcast', msg: flashMsg(req),
-    broadcastStatus: global.broadcastStatus, getSetting, autoBillingMsg
+    broadcastStatus: global.broadcastStatus, getSetting, autoBillingMsg, waConnection: await whatsappConnectionSnapshot()
   });
 });
 
@@ -8084,6 +8105,8 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
   try {
     const { target, message, delay: customDelay, batchSize: customBatchSize, hourlyLimit: customHourlyLimit } = req.body;
     if (!message) throw new Error('Pesan tidak boleh kosong');
+    const waConnection = await whatsappConnectionSnapshot();
+    if (!waConnection.connected) throw new Error(waConnection.reason || 'WhatsApp belum terhubung. Broadcast tidak dijalankan.');
     
     // Smart Rate Limit Settings
     const baseDelayMs = (parseInt(customDelay) || getSetting('whatsapp_broadcast_delay', 5)) * 1000; // Default 5 detik

@@ -990,7 +990,7 @@ const requireAdminSession = (req, res, next) => {
     res.redirect('/admin/login');
 };
 
-function company() { return getSetting('company_header', 'ISP Admin'); }
+function company() { return getSetting('company_header', 'GobesNet'); }
 
 function requireSidebarMenuAccess(menuKey) {
     return (req, res, next) => {

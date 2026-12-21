@@ -31,6 +31,7 @@ function formatLocalTimestamp(date = new Date()) {
 function cleanupExpiredPendingOrders() {
   let expiredVouchers = 0;
   let expiredTopups = 0;
+  let expiredDonations = 0;
 
   const nowIso = new Date().toISOString();
   const twoHoursAgo = new Date(Date.now() - VOUCHER_ORDER_EXPIRY_MS);
@@ -66,11 +67,22 @@ function cleanupExpiredPendingOrders() {
     logger.error(`[uniqueCodeService] Cleanup expired topups error: ${e?.message || e}`);
   }
 
-  if (expiredVouchers > 0 || expiredTopups > 0) {
+  try {
+    const dRes = db.prepare(`
+      UPDATE public_donation_orders
+      SET status = 'expired', updated_at = (NOW_LOCAL())
+      WHERE status = 'pending' AND created_at < datetime('now', '-2 hours')
+    `).run();
+    expiredDonations = Number(dRes?.changes || 0);
+  } catch (e) {
+    logger.error(`[uniqueCodeService] Cleanup expired donations error: ${e?.message || e}`);
+  }
+
+  if (expiredVouchers > 0 || expiredTopups > 0 || expiredDonations > 0) {
     logger.info(`[uniqueCodeService] Expired stale orders: ${expiredVouchers} vouchers, ${expiredTopups} topups released.`);
   }
 
-  return { expiredVouchers, expiredTopups };
+  return { expiredVouchers, expiredTopups, expiredDonations };
 }
 
 /**

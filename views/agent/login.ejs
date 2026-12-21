@@ -66,6 +66,8 @@
       margin-bottom: 10px;
     }
   </style>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/img/pwa-192.png">
 </head>
 <body>
   <div class="login-card text-center">
@@ -91,5 +93,6 @@
       <button type="submit" class="btn btn-login"><i class="bi bi-box-arrow-in-right me-2"></i> <%= t('agent.sign_in', 'Masuk') %></button>
     </form>
   </div>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>
 </html>

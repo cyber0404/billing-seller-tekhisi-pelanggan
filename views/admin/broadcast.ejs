@@ -48,6 +48,10 @@
       <a href="/admin/whatsapp/templates" class="wa-tab <%= waTab==='templates' ? 'active' : '' %>"><i class="bi bi-chat-left-quote"></i> Template Pesan</a>
     </div>
 
+    <% const _waConnected = typeof waConnection !== 'undefined' && waConnection && waConnection.connected; %>
+    <% if (!_waConnected) { %>
+    <div class="alert alert-d alert-permanent"><i class="bi bi-whatsapp"></i> <strong>WhatsApp belum terhubung.</strong> <%= (typeof waConnection !== 'undefined' && waConnection && waConnection.reason) || 'Pindai QR di menu WhatsApp dulu.' %> Broadcast dan pengingat terjadwal tidak akan terkirim sampai terhubung.</div>
+    <% } %>
     <div class="card">
       <div class="card-hd" style="display: flex; justify-content: space-between; align-items: center;">
         <h6><i class="bi bi-send-fill"></i> <%= t('admin.broadcast.send_mass', 'Kirim Pesan Massal') %></h6>
@@ -105,7 +109,7 @@
           </div>
         </div>
         <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; justify-content: flex-end;">
-          <button type="submit" class="btn btn-p"><i class="bi bi-send"></i> <%= t('admin.broadcast.start', 'Mulai Broadcast') %></button>
+          <button type="submit" class="btn btn-p" <%= _waConnected ? '' : 'disabled title="WhatsApp belum terhubung"' %>><i class="bi bi-send"></i> <%= _waConnected ? t('admin.broadcast.start', 'Mulai Broadcast') : 'WhatsApp Belum Terhubung' %></button>
         </div>
       </form>
     </div>

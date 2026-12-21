@@ -20,7 +20,7 @@ function requireCollectorSession(req, res, next) {
 }
 
 function company() {
-  return getSetting('company_header', 'ISP App');
+  return getSetting('company_header', 'GobesNet');
 }
 
 function flashMsg(req) {

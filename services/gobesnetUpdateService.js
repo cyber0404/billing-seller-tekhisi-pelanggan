@@ -148,6 +148,8 @@ const PERMANENT_FILES = [
   'scripts/test-audit-185903-noc-dom.js',
   'scripts/test-audit-204048.js',
   'scripts/test-audit-204859.js',
+  'scripts/test-audit-051709.js',
+  'utils/birthDate.js',
   'scripts/test-noc-speedometer-satu-counter.js',
   'scripts/test-noc-acs-ont-layout.js',
   'scripts/test-noc-user-presence.js',

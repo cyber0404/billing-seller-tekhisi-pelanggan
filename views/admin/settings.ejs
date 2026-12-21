@@ -863,12 +863,12 @@
           
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
-              <label class="fl">Default Gateway</label>
+              <label class="fl">Default Gateway</label><div style="font-size:10px;color:var(--muted);margin:4px 0">Gateway nonaktif tidak ditawarkan ke pelanggan walau dipilih sebagai default.</div>
               <select class="fs" name="default_gateway">
-                <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay</option>
-                <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans</option>
-                <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit</option>
-                <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku</option>
+                <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay <%= settings.tripay_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
+                <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans <%= settings.midtrans_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
+                <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit <%= settings.xendit_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
+                <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku <%= settings.duitku_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
               </select>
             </div>
           </div>

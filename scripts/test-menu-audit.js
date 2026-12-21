@@ -78,7 +78,7 @@ ok('tanpa update AliJaya di menu', !menus.some(m => m.includes('alijaya')));
 
 // Avatar Voice: gambar hilang -> robot, bukan hitam kosong
 ok('avatar fallback robot', voice.includes('avatarImgGagal') && voice.includes('onerror="avatarImgGagal(this)"'));
-ok('avatar gender menyesatkan disembunyikan', !voice.includes('Asisten Wanita') && !voice.includes('Asisten Pria') && voice.includes('Logo GobesNet') && voice.includes('Foto asisten manusia belum tersedia'));
+ok('avatar gender menyesatkan disembunyikan', !voice.includes('Asisten Wanita') && !voice.includes('Asisten Pria') && voice.includes('Logo GobesNet') && voice.includes('Foto Cindy manusia belum tersedia'));
 ok('voice panel ikut tema', voice.includes('background: linear-gradient(145deg, var(--bg2), var(--bg3))') && !voice.includes('rgba(15, 23, 42, 0.95)'));
 
 // Pelanggan ikut tema

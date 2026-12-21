@@ -12,7 +12,7 @@ function flashMsg(req) {
   return m || null;
 }
 
-function company() { return getSetting('company_header', 'ISP Admin'); }
+function company() { return getSetting('company_header', 'GobesNet'); }
 
 // Pastikan hanya admin & kasir yang bisa akses
 function requireAdminSession(req, res, next) {
@@ -140,7 +140,7 @@ router.post('/expenses', requireSidebarMenuAccess('expenses'), express.urlencode
   res.redirect('/admin/finance/expenses');
 });
 
-router.post('/expenses/:id/delete', requireSidebarMenuAccess('expenses'), (req, res) => {
+router.post('/expenses/:id/delete', restrictToAdmin, requireSidebarMenuAccess('expenses'), (req, res) => {
   try {
     db.prepare('DELETE FROM expenses WHERE id = ?').run(req.params.id);
     req.session._msg = { type: 'success', text: 'Data berhasil dihapus' };
@@ -192,7 +192,7 @@ router.post('/cash-in', requireSidebarMenuAccess('cash_in'), express.urlencoded(
   res.redirect('/admin/finance/cash-in');
 });
 
-router.post('/cash-in/:id/delete', requireSidebarMenuAccess('cash_in'), (req, res) => {
+router.post('/cash-in/:id/delete', restrictToAdmin, requireSidebarMenuAccess('cash_in'), (req, res) => {
   try {
     db.prepare('DELETE FROM cash_in WHERE id = ?').run(req.params.id);
     req.session._msg = { type: 'success', text: 'Data berhasil dihapus' };

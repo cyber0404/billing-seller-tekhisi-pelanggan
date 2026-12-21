@@ -106,7 +106,7 @@ function popReceipt(req) {
 }
 
 function company() {
-  return getSetting('company_header', 'ISP App');
+  return getSetting('company_header', 'GobesNet');
 }
 
 router.use((req, res, next) => {

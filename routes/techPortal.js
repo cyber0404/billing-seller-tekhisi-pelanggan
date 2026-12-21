@@ -121,7 +121,7 @@ function flashMsg(req) {
   return m || null;
 }
 
-function company() { return getSetting('company_header', 'ISP App'); }
+function company() { return getSetting('company_header', 'GobesNet'); }
 
 function parseTechWebStockItems(body = {}) {
   const ids = Array.isArray(body.stock_item_id) ? body.stock_item_id : [body.stock_item_id];

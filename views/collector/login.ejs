@@ -16,6 +16,8 @@
     .form-control{background:rgba(15,23,42,.55);border:1px solid rgba(148,163,184,.18);color:#e2e8f0}
     .form-control:focus{box-shadow:none;border-color:rgba(99,102,241,.75)}
   </style>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/img/pwa-192.png">
 </head>
 <body>
   <div class="container" style="max-width:420px;padding-top:60px">
@@ -40,6 +42,7 @@
       </form>
     </div>
   </div>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>
 </html>
 

@@ -2366,6 +2366,11 @@ app.get('/donasi/qris.jpg', async (req, res) => {
 // Helper: Ensure unique nominal for donation order
 function ensureDonationOrderQrisUnique(baseAmount, donorPhone, donorName, notes) {
   const base = Math.max(DONATION_QRIS.minimumIdr, Math.floor(Number(baseAmount) || DONATION_QRIS.minimumIdr));
+  try { uniqueCodeService.cleanupExpiredPendingOrders(); } catch (_) {}
+  const existing = db.prepare(`SELECT id, qris_unique_code, qris_amount_unique FROM public_donation_orders
+    WHERE status='pending' AND donor_phone=? AND amount=? AND COALESCE(notes,'')=? ORDER BY id DESC LIMIT 1`)
+    .get(donorPhone, base, notes || '');
+  if (existing) return { orderId: existing.id, uniqueCode: existing.qris_unique_code, amountUnique: existing.qris_amount_unique, baseAmount: base, reused: true };
   const { uniqueCode: chosenCode, amountUnique: chosenAmount } = uniqueCodeService.allocateUniqueCode(base, {
     randomize: true
   });
@@ -2410,7 +2415,7 @@ app.post(['/donasi/create', '/api/donasi/create'], (req, res) => {
       return res.status(400).json({ success: false, message: 'Donasi aktivasi premium lifetime minimal Rp250.000 untuk 1 device.' });
     }
     const baseAmount = Math.max(DONATION_QRIS.minimumIdr, requestedAmount || DONATION_QRIS.minimumIdr);
-    if (installId && !isValidInstallId(installId)) {
+    if (!installId || !isValidInstallId(installId)) {
       return res.status(400).json({ success: false, message: 'ID instalasi tidak valid. Ambil ID persis dari menu Pengaturan Sidebar.' });
     }
     const donorNotes = [String(notes || '').trim(),
@@ -2452,7 +2457,7 @@ app.get(['/donasi/status/:orderId', '/api/donasi/status/:orderId'], (req, res) =
       // Imam mengirimnya lewat WhatsApp sesudah verifikasi manual.
       activationCode: null,
       activation: 'manual_whatsapp_lifetime_1_device',
-      donorName: order.donor_name,
+      donorName: String(order.donor_name || '').replace(/^(.).*(.)$/, '$1***$2'),
       amountUnique: order.qris_amount_unique,
       waSent: Boolean(order.wa_sent)
     });

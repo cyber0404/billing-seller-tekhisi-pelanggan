@@ -294,7 +294,7 @@ function initTelegram() {
 
   bot.onText(/\/start|\/menu/i, (msg) => {
     if (isAdmin(msg)) {
-      return bot.sendMessage(msg.chat.id, '🏠 *PANEL ADMIN RTRW-NET*\nSilakan pilih menu di bawah ini:', { parse_mode: 'Markdown', ...mainMenu });
+      return bot.sendMessage(msg.chat.id, '🏠 *PANEL ADMIN GOBESNET*\nSilakan pilih menu di bawah ini:', { parse_mode: 'Markdown', ...mainMenu });
     }
     
     const isGroup = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
@@ -494,7 +494,7 @@ function initTelegram() {
     if (!isAdmin(query)) return bot.answerCallbackQuery(query.id, { text: 'Akses Ditolak' });
 
     if (data === 'menu_main') {
-      bot.editMessageText('🏠 *PANEL ADMIN RTRW-NET*\nSilakan pilih menu di bawah ini:', {
+      bot.editMessageText('🏠 *PANEL ADMIN GOBESNET*\nSilakan pilih menu di bawah ini:', {
         chat_id: chatId,
         message_id: query.message.message_id,
         parse_mode: 'Markdown',
@@ -1255,7 +1255,7 @@ function initTelegram() {
   });
 
   bot.onText(/\/(?:bantuan|help)(?:@\w+)?/i, async (msg) => {
-    const helpText = `🤖 *PANDUAN ASISTEN GRUP RTRW-NET*\n\n` +
+    const helpText = `🤖 *PANDUAN ASISTEN GRUP GOBESNET*\n\n` +
       `*Konsultasi Fitur Aplikasi:*\n` +
       `• Ketik \`/tanya <pertanyaan>\`\n` +
       `• Mention @${botMe?.username || 'bot'} diikuti pertanyaan Anda\n` +

@@ -257,7 +257,7 @@
         </h6>
         <% if (currentAiMode === true || currentAiMode === 'true') { %>
           <span class="badge" style="background:#e0f2fe; color:#0369a1; padding:6px 12px; border-radius:20px; font-weight:600; font-size:12px;">
-            <i class="bi bi-broadcast"></i> Aktif untuk Semua (Admin & Pelanggan)
+            <i class="bi bi-broadcast"></i> Aktif untuk Semua (Admin & Pelanggan)<%= (typeof waConnection !== 'undefined' && waConnection && !waConnection.connected) ? ' — menunggu WhatsApp terhubung' : '' %>
           </span>
         <% } else if (currentAiMode === false || currentAiMode === 'false') { %>
           <span class="badge" style="background:#f1f5f9; color:#475569; padding:6px 12px; border-radius:20px; font-weight:600; font-size:12px;">

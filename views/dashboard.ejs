@@ -1495,6 +1495,7 @@
     }
     function clearPrivateCache() {
       try {
+        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(function(){}); }
         if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
           navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PRIVATE_CACHE' });
         }

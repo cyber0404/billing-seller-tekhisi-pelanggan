@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.join(__dirname,'..');let n=0;const ok=(c,m)=>{assert(c,m);n++;};
+const read=r=>fs.readFileSync(path.join(root,r),'utf8');
+const route=read('routes/adminPortal.js'),bc=read('views/admin/broadcast.ejs'),app=read('app-customer.js');
+ok(route.includes('whatsappConnectionSnapshot')&&route.includes('Broadcast tidak dijalankan'),'broadcast server terkunci WA putus');
+ok(bc.includes('WhatsApp Belum Terhubung')&&bc.includes('disabled'),'tombol broadcast nonaktif WA putus');
+ok(route.includes("requireSidebarMenuAccess('voice_assistant')"),'Voice premium tidak bypass');
+ok(route.includes("status IN ('paid','fulfilled')"),'laporan voucher fulfilled');
+ok(app.includes('reused: true')&&app.includes('!installId || !isValidInstallId'),'donasi dedupe + ID wajib');
+ok(read('services/uniqueCodeService.js').includes('expiredDonations'),'donasi pending kedaluwarsa');
+const {validateBirthDate}=require('../utils/birthDate');
+ok(validateBirthDate('1990-01-01')==='1990-01-01','tanggal lahir sah');
+let threw=false;try{validateBirthDate('1990-02-30')}catch(_){threw=true} ok(threw,'tanggal lahir mustahil ditolak');
+ok(read('services/customerService.js').includes('Pindahkan pelanggan dulu'),'paket dipakai tidak bisa nonaktif');
+ok(read('routes/financePortal.js').includes("'/expenses/:id/delete', restrictToAdmin"),'hapus keuangan admin saja');
+ok(!read('views/login.ejs').includes('Virtual Account Bank, dan E-Wallet'),'portal tidak klaim VA/e-wallet');
+console.log(`test-audit-051709: ${n} lulus`);

@@ -2,6 +2,7 @@
  * Service: CRUD Pelanggan & Paket
  */
 const db = require('../config/database');
+const { validateBirthDate } = require('../utils/birthDate');
 const { logger } = require('../config/logger');
 const { getCurrentDateInTimezone, getSetting } = require('../config/settingsManager');
 
@@ -179,7 +180,7 @@ function createCustomer(data) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     data.nik ? String(data.nik).trim() : '',
-    data.name, data.phone || '', data.email || '', data.birth_date || '', data.address || '',
+    data.name, data.phone || '', data.email || '', validateBirthDate(data.birth_date), data.address || '',
     data.area ? String(data.area).trim() : '',
     data.package_id ? parseInt(data.package_id) : null,
     data.router_id ? parseInt(data.router_id) : null,
@@ -228,7 +229,7 @@ function updateCustomer(id, data) {
     WHERE id=?
   `).run(
     data.nik !== undefined ? (data.nik ? String(data.nik).trim() : '') : (prev.nik || ''),
-    data.name, data.phone || '', data.email || '', (data.birth_date !== undefined ? (data.birth_date || '') : ((prev && prev.birth_date) || '')), data.address || '',
+    data.name, data.phone || '', data.email || '', (data.birth_date !== undefined ? validateBirthDate(data.birth_date) : ((prev && prev.birth_date) || '')), data.address || '',
     data.area ? String(data.area).trim() : '',
     data.package_id ? parseInt(data.package_id) : null,
     data.router_id ? parseInt(data.router_id) : null,
@@ -493,6 +494,10 @@ function parsePromoPrice(raw) {
 }
 
 function updatePackage(id, data) {
+  if (!packageIsActive(data.is_active, 0)) {
+    const used = db.prepare('SELECT COUNT(*) AS c FROM customers WHERE package_id=?').get(id)?.c || 0;
+    if (used > 0) throw new Error(`Paket masih dipakai ${used} pelanggan. Pindahkan pelanggan dulu sebelum menonaktifkan paket.`);
+  }
   const down = Math.round(parseFloat(data.speed_down || 0) * 1000);
   const up = Math.round(parseFloat(data.speed_up || 0) * 1000);
   const down_upto = Math.round(parseFloat(data.speed_down_upto || 0) * 1000);
