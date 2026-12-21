@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.181457",
-  "notes": "Audit 175901 NOC tanpa omzet grafik WAN PPPoE Voucher",
+  "version": "2026.12.21.181659",
+  "notes": "Audit 175901 NOC tanpa omzet grafik WAN speedometer gabungan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -454,8 +454,8 @@
     },
     {
       "path": "scripts/test-audit-175901.js",
-      "sha256": "78e7e681b5f2053421ff2af6e93d61629dc79d4c9ab4c6f48cf6c424239ba846",
-      "size": 4714
+      "sha256": "9c3041f1554ccbfd92b46dc239a9d44ad38382b30f82a382eda8db2e71652b4c",
+      "size": 5184
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -1389,8 +1389,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "1a4b8dc5b9af6bbda916fb8eab47e822d351e5212457d2ac93f9350f240d3cdb",
-      "size": 209233
+      "sha256": "fa24b459da7dddce75efd34f81edd3d8c4badcda28ed97370dbc16c5f9933c97",
+      "size": 214607
     },
     {
       "path": "views/admin/monitoring.ejs",
