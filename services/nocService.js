@@ -38,6 +38,8 @@ const apVoucherService = require('./apVoucherService');
 const { extractOntIdentity, buildOntIdentityIndex, enrichOntAlert } = require('../utils/nocOntIdentity');
 const { createOntOfflineTracker, fmtDuration: fmtOntDuration } = require('../utils/nocOntOfflineAlerts');
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
+const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice } = require('../utils/acsSources');
+const { liveDegradation } = require('../utils/networkHealthStatus');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
@@ -548,12 +550,25 @@ function summarizeHotspot(activeRes, usersRes, meta = {}) {
   return base;
 }
 
-/** RX optik ONT (dBm): hanya rentang masuk akal -50..0 (0/positif ditolak). */
+/** RX optik ONT (dBm), skala sama dengan Dashboard: -2450 -> -24,5,
+ *  nilai daya mentah positif dikonversi, 0/65535 (LOS) -> null. Dulu
+ *  NOC menolak nilai berskala sehingga RX tampil tidak terbaca padahal
+ *  Dashboard membacanya. */
 function parseOpticalRx(v) {
-  const num = parseNumeric(v);
-  if (num === null) return null;
-  if (num <= -50 || num >= 0) return null;
-  return num;
+  return normalizeRxDbm(v);
+}
+
+/** Kesehatan bersama NOC/publik: satu definisi DEGRADED. */
+function nocHealth(payload, now = Date.now()) {
+  const reasons = liveDegradation(payload, now, 6 * 60 * 1000);
+  const offline = Boolean(payload && payload.offline);
+  return {
+    status: offline ? 'offline' : (reasons.length ? 'degraded' : 'operational'),
+    degraded: offline || reasons.length > 0,
+    reasons,
+    timestamp: (payload && payload.timestamp) || now,
+    ageMs: payload && payload.timestamp ? Math.max(0, now - payload.timestamp) : null
+  };
 }
 
 /**
@@ -681,17 +696,9 @@ function resolveRouterRoles(routers, settings, selectedId, usage = {}) {
 // ACS / ONT
 // ---------------------------------------------------------------------------
 
-const RX_KEYS = ['RXPower', 'redaman', 'rx_power', 'RxPower', 'rxpower', 'optical_rx_power', 'rxPower', 'opticalRxPower', 'rx'];
-
 function extractRxFromParams(params) {
   if (!params || typeof params !== 'object') return null;
-  for (const k of RX_KEYS) {
-    if (params[k] !== undefined && params[k] !== null) {
-      const rx = parseOpticalRx(params[k]);
-      if (rx !== null) return rx;
-    }
-  }
-  return null;
+  return extractRxFromDevice({ params });
 }
 
 /**
@@ -782,11 +789,12 @@ function tallyOntDevices(devices, now = Date.now()) {
 
 /**
  * Statistik ONT TR-069 dari sumber yang benar-benar dikonfigurasi:
- * 1. ACS bawaan billing, HANYA bila use_builtin_acs aktif (baris lama di
- *    acs_devices saat ACS eksternal dipakai tidak ikut dihitung).
- * 2. ACS eksternal via genieacs_url (NBI kompatibel GenieACS; servernya
- *    bisa GenieACS atau GobesNet-ACS-Rust, jadi labelnya netral).
+ * 1. ACS bawaan billing bila use_builtin_acs aktif atau ada baris aktif
+ *    ber-URL "local" di genieacs_servers (konfigurasi eksplisit admin).
+ * 2. ACS eksternal via genieacs_url/settings atau env GENIEACS_URL
+ *    (NBI kompatibel GenieACS/GobesNet-ACS-Rust, label netral).
  * 3. Server ACS tambahan aktif di genieacs_servers (nama sesuai konfigurasi).
+ * Daftar persisnya dari utils/acsSources, sama dengan Dashboard/Monitoring.
  * Kegagalan satu sumber ditandai available:false, bukan 0 ONT.
  */
 async function fetchMultiServerAcsStats() {
@@ -794,10 +802,18 @@ async function fetchMultiServerAcsStats() {
   const deviceMap = new Map();
   const serversStats = [];
   const settings = getSettings() || {};
-  const builtinEnabled = settings.use_builtin_acs === true ||
-    settings.use_builtin_acs === 'true';
-  const genieUrl = String(settings.genieacs_url || '').trim();
-  let configured = false;
+  let extraServers = [];
+  try {
+    extraServers = db.prepare('SELECT * FROM genieacs_servers WHERE status = ?').all('active');
+  } catch (e) {
+    logger.debug(`[NOC Service] Multi-server query error: ${e.message}`);
+  }
+  // Daftar sumber yang sama persis dengan Dashboard/Monitoring
+  // (utils/acsSources): env GENIEACS_URL, kredensial env, baris "local",
+  // dedupe URL ternormalisasi. Dulu NOC meniru sendiri dan bisa bilang
+  // ACS offline padahal Dashboard membaca 227 ONU dari sumber yang sama.
+  const sources = resolveAcsSources({ settings, env: process.env, extraServers });
+  const configured = sources.length > 0;
 
   const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], devices: [], worstRxTotal: 0, longestOfflineTotal: 0 };
   const pushServer = (name, source, total, tally, error) => {
@@ -809,108 +825,66 @@ async function fetchMultiServerAcsStats() {
       ...(error ? { error: 'tidak terjangkau' } : {})
     });
   };
-
-  // 1. ACS bawaan billing
-  if (builtinEnabled) {
-    configured = true;
-    try {
-      const rows = db.prepare('SELECT id, serial_number, last_inform, params FROM acs_devices').all();
-      const devices = [];
-      for (const r of rows) {
-        let rx = null;
-        let params = {};
-        try { params = JSON.parse(r.params || '{}'); rx = extractRxFromParams(params); } catch (_) {}
-        const informMs = r.last_inform ? new Date(r.last_inform).getTime() : NaN;
-        const entry = {
-          label: String(r.serial_number || r.id || 'ONT'),
-          identity: extractOntIdentity({ id: r.id, serial: r.serial_number, params }),
-          rx,
-          lastInformMs: Number.isFinite(informMs) ? informMs : null,
-          online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
-            (now - informMs) >= -5 * 60 * 1000
-        };
-        devices.push(entry);
-        mergeOntDevice(deviceMap, String(r.serial_number || r.id || '').trim().toLowerCase(), entry);
-      }
-      pushServer('ACS Bawaan Billing', 'builtin', rows.length, tallyOntDevices(devices, now));
-    } catch (e) {
-      logger.debug(`[NOC Service] Built-in ACS stats error: ${e.message}`);
-      pushServer('ACS Bawaan Billing', 'builtin', 0, emptyTally, e);
-    }
-  }
-
-  const fetchNbi = async (baseUrlRaw, auth, projection) => {
-    const baseUrl = String(baseUrlRaw).replace(/\/+$/, '');
-    const res = await axios.get(`${baseUrl}/devices`, { params: { projection }, auth, timeout: 4500 });
-    if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
-    return res.data;
-  };
-
-  const ingestNbi = (rows) => {
-    const devices = [];
-    for (const d of rows) {
-      const rx = extractRxFromParams(d.VirtualParameters || {});
-      const informMs = d._lastInform ? new Date(d._lastInform).getTime() : NaN;
-      const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
-      const entry = {
-        label: String(sn || 'ONT'),
-        identity: extractOntIdentity(d),
-        rx,
-        lastInformMs: Number.isFinite(informMs) ? informMs : null,
-        online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
-          (now - informMs) >= -5 * 60 * 1000
-      };
-      devices.push(entry);
-      mergeOntDevice(deviceMap, String(sn || d._id || '').trim().toLowerCase(), entry);
+  const ingest = (devices) => {
+    for (const entry of devices) {
+      mergeOntDevice(deviceMap,
+        String((entry.identity && entry.identity.serial) || entry.label || '').trim().toLowerCase(),
+        entry);
     }
     return tallyOntDevices(devices, now);
   };
+  const entryFrom = (label, identity, rx, informMs) => ({
+    label: String(label || 'ONT'), identity, rx,
+    lastInformMs: Number.isFinite(informMs) ? informMs : null,
+    online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
+      (now - informMs) >= -5 * 60 * 1000
+  });
 
-  // 2+3. ACS eksternal + server tambahan, paralel agar satu server lambat
-  // tidak menunda yang lain.
-  const jobs = [];
-  if (genieUrl) {
-    configured = true;
-    jobs.push((async () => {
-      try {
-        const auth = (settings.genieacs_username && settings.genieacs_password) ? {
-          username: settings.genieacs_username,
-          password: settings.genieacs_password
-        } : undefined;
-        const rows = await fetchNbi(genieUrl, auth,
-          '_id,_lastInform,_tags,_deviceId._SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.Username,Device.PPP.Interface.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress,Device.Ethernet.Interface.1.MACAddress');
-        pushServer('ACS Eksternal (NBI)', 'external', rows.length, ingestNbi(rows));
-      } catch (e) {
-        logger.debug(`[NOC Service] ACS eksternal error: ${e.message}`);
-        pushServer('ACS Eksternal (NBI)', 'external', 0, emptyTally, e);
+  const jobs = sources.map((src) => (async () => {
+    try {
+      if (src.source === 'builtin') {
+        const rows = db.prepare('SELECT id, serial_number, last_inform, params FROM acs_devices').all();
+        const devices = rows.map((r) => {
+          let params = {};
+          try { params = JSON.parse(r.params || '{}'); } catch (_) {}
+          return entryFrom(r.serial_number || r.id,
+            extractOntIdentity({ id: r.id, serial: r.serial_number, params }),
+            extractRxFromDevice({ params }),
+            r.last_inform ? new Date(r.last_inform).getTime() : NaN);
+        });
+        pushServer(src.name, src.source, rows.length, ingest(devices));
+        return;
       }
-    })());
-  }
-
-  try {
-    const extraServers = db.prepare('SELECT * FROM genieacs_servers WHERE status = ?').all('active');
-    for (const srv of extraServers) {
-      if (!srv.url || srv.url === 'local' ||
-          srv.url.replace(/\/+$/, '') === genieUrl.replace(/\/+$/, '')) {
-        continue;
-      }
-      configured = true;
-      jobs.push((async () => {
+      const auth = (src.username && src.password)
+        ? { username: src.username, password: src.password } : undefined;
+      // Endpoint + timeout + proyeksi sama dengan Dashboard
+      // (customerDevice.listAllDevices): /devices jatuh ke /api/devices,
+      // 8 detik, proyeksi memuat semua jalur RX (bukan VirtualParameters
+      // saja) agar RX yang terbaca Dashboard juga terbaca NOC.
+      let rows = null;
+      let lastErr = null;
+      for (const endpoint of ['/devices', '/api/devices']) {
         try {
-          const auth = (srv.username && srv.password)
-            ? { username: srv.username, password: srv.password } : undefined;
-          const rows = await fetchNbi(srv.url, auth,
-            '_id,_lastInform,_tags,_deviceId._SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.Username,Device.PPP.Interface.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress,Device.Ethernet.Interface.1.MACAddress');
-          pushServer(srv.name || 'ACS Tambahan', 'multi', rows.length, ingestNbi(rows));
-        } catch (err) {
-          logger.debug(`[NOC Service] ACS tambahan ${srv.name} error: ${err.message}`);
-          pushServer(srv.name || 'ACS Tambahan', 'multi', 0, emptyTally, err);
-        }
-      })());
+          const res = await axios.get(`${src.url}${endpoint}`, {
+            params: { projection: ACS_DEVICE_PROJECTION }, auth, timeout: 8000
+          });
+          if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
+          rows = res.data;
+          break;
+        } catch (e) { lastErr = e; }
+      }
+      if (!rows) throw lastErr || new Error('ACS tidak terjangkau');
+      const devices = rows.map((d) => {
+        const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
+        return entryFrom(sn, extractOntIdentity(d), extractRxFromDevice(d),
+          d._lastInform ? new Date(d._lastInform).getTime() : NaN);
+      });
+      pushServer(src.name, src.source, rows.length, ingest(devices));
+    } catch (e) {
+      logger.debug(`[NOC Service] ACS ${src.name} error: ${e.message}`);
+      pushServer(src.name, src.source, 0, emptyTally, e);
     }
-  } catch (e) {
-    logger.debug(`[NOC Service] Multi-server query error: ${e.message}`);
-  }
+  })());
   await Promise.all(jobs);
 
   const totals = tallyOntDevices([...deviceMap.values()], now);
@@ -937,7 +911,8 @@ async function fetchMultiServerAcsStats() {
     stale: false,
     servers: serversStats,
     lastUpdated: Date.now(),
-    lastSuccessAt: anyAvailable ? Date.now() : (cachedAcsStats.lastSuccessAt || null)
+    lastSuccessAt: anyAvailable ? Date.now() : (cachedAcsStats.lastSuccessAt || null),
+    ageMs: anyAvailable ? 0 : null
   };
   // Anti putus-nyambung: satu fetch ACS gagal (timeout/sesaat) tidak
   // boleh mengosongkan panel yang barusan sehat. Data terakhir tetap
@@ -975,7 +950,40 @@ async function fetchMultiServerAcsStats() {
     cachedAcsStats = candidate;
   }
   lastAcsFetchTime = Date.now();
-  return cachedAcsStats;
+  return withAcsAge(cachedAcsStats);
+}
+
+/** Salinan statistik ACS dengan umur data eksplisit; basi bila sukses
+ *  terakhir melewati masa tenggang, walau flag stale belum disetel. */
+function withAcsAge(stats, now = Date.now()) {
+  if (!stats || typeof stats !== 'object') return stats;
+  const stamp = stats.lastSuccessAt || null;
+  const ageMs = stamp ? Math.max(0, now - stamp) : null;
+  return {
+    ...stats,
+    ageMs,
+    stale: Boolean(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_GRACE_MS)
+  };
+}
+
+/** Input identitas ONT dari DB (pelanggan + profil AP), sama dengan NOC. */
+function ontIdentityInput() {
+  let customers = [];
+  try {
+    const cols = new Set(db.prepare('PRAGMA table_info(customers)').all().map(r => r.name));
+    const wanted = ['id', 'name', 'status', 'pppoe_username', 'genieacs_tag', 'mac_address', 'onu_sn']
+      .filter(c => cols.has(c));
+    if (wanted.length) customers = db.prepare(`SELECT ${wanted.join(',')} FROM customers`).all();
+  } catch (_) {}
+  let apProfiles = [];
+  try { apProfiles = apVoucherService.profiles(getRoleRouterId('pppoe')); } catch (_) {}
+  return { customers, apProfiles, secretNames: [] };
+}
+
+/** Perkaya daftar alert ONT (nama pelanggan/AP/secret/belum cocok). */
+function enrichOntAlerts(list) {
+  const index = buildOntIdentityIndex(ontIdentityInput());
+  return (Array.isArray(list) ? list : []).map(x => enrichOntAlert(x, index));
 }
 
 async function getAggregatedAcsStats() {
@@ -992,7 +1000,7 @@ async function getAggregatedAcsStats() {
       new Promise(resolve => setTimeout(resolve, 1500))
     ]);
   }
-  return cachedAcsStats;
+  return withAcsAge(cachedAcsStats);
 }
 
 // In-memory traffic rate tracking per router and interface
@@ -1435,7 +1443,7 @@ const MENU_PROPLISTS = {
   resource: null,
   health: null,
   interfaces: null,
-  routes: 'dst-address,gateway,immediate-gw,gateway-status,active,disabled,distance,dynamic',
+  routes: 'dst-address,gateway,immediate-gw,gateway-status,active,disabled,distance,dynamic,routing-mark',
   pppActive: 'name,service,interface,address,uptime,caller-id',
   pppSecrets: 'name,service,disabled,profile,comment',
   hotspotActive: 'user,address,mac-address,server,uptime,interface,called-station-id',
@@ -1443,13 +1451,14 @@ const MENU_PROPLISTS = {
   hotspotServers: 'name,interface,disabled',
   dhcpClients: 'interface,status,add-default-route,gateway,disabled',
   pppoeClients: 'name,interface,running,disabled,add-default-route',
-  natRules: 'chain,action,out-interface,disabled',
+  natRules: 'chain,action,out-interface,out-interface-list,disabled',
+  interfaceListMembers: 'list,interface,disabled,dynamic',
   ipAddresses: 'address,interface,actual-interface,disabled',
   bridgePorts: 'interface,bridge,disabled',
   vlans: 'name,interface,vlan-id,disabled,running'
 };
 const INTERFACE_EVIDENCE_NEEDS = ['interfaces', 'routes', 'dhcpClients',
-  'pppoeClients', 'natRules', 'ipAddresses', 'bridgePorts', 'vlans'];
+  'pppoeClients', 'natRules', 'interfaceListMembers', 'ipAddresses', 'bridgePorts', 'vlans'];
 const MENU_PATHS = {
   resource: '/system/resource',
   health: '/system/health',
@@ -1463,6 +1472,7 @@ const MENU_PATHS = {
   dhcpClients: '/ip/dhcp-client',
   pppoeClients: '/interface/pppoe-client',
   natRules: '/ip/firewall/nat',
+  interfaceListMembers: '/interface/list/member',
   ipAddresses: '/ip/address',
   bridgePorts: '/interface/bridge/port',
   vlans: '/interface/vlan'
@@ -1523,7 +1533,8 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   const evidence = interfaceRoles.detectUplinkEvidence({
     routes: okData('routes'), interfaces: raw,
     dhcpClients: okData('dhcpClients'), pppoeClients: okData('pppoeClients'),
-    natRules: okData('natRules'), ipAddresses: okData('ipAddresses')
+    natRules: okData('natRules'), interfaceListMembers: okData('interfaceListMembers'),
+    ipAddresses: okData('ipAddresses')
   });
   const detectedWanName = evidence.definite ? evidence.name : null;
   // Bridge/VLAN hanya konteks kandidat: anggota bridge biasanya
@@ -1828,11 +1839,15 @@ async function fetchNocData(effectiveRouterId) {
         ok: false,
         offline: true,
         cached: true,
-        warning: 'Koneksi MikroTik terputus (menampilkan data terakhir)'
+        warning: 'Koneksi MikroTik terputus (menampilkan data terakhir)',
+        health: { status: 'offline', degraded: true, reasons: ['noc-offline'],
+          timestamp: stale.payload.timestamp || null,
+          ageMs: stale.payload.timestamp ? Math.max(0, Date.now() - stale.payload.timestamp) : null }
       };
     }
     const offlinePayload = await buildOfflinePayload(
       effectiveRouterId, new Error(errMsg), roles);
+    offlinePayload.health = nocHealth(offlinePayload);
     cachedByRouter.set(cacheKey, { payload: offlinePayload, time: Date.now() });
     return offlinePayload;
   }
@@ -1884,7 +1899,7 @@ async function fetchNocData(effectiveRouterId) {
       })
     : null;
   if (roles.pppoe && pppoeBundle && pppoeBundle.connected && !wanTraffic) {
-    warnings.push('Interface WAN MikroTik PPPoE belum teridentifikasi');
+    warnings.push('Jalur Internet MikroTik PPPoE belum teridentifikasi dari rute — traffic gabungan belum lengkap. Buka Pengaturan → MikroTik, pilih jalur kabel internet masuk sebagai Jalur Internet');
   }
 
   // History hanya sampel WAN nyata, terpisah per router PPPoE + interface
@@ -1954,7 +1969,7 @@ async function fetchNocData(effectiveRouterId) {
   if (voucherTr) {
     voucherTr = { ...voucherTr, routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null };
   } else if (roles.voucher && voucherBundle && voucherBundle.connected) {
-    warnings.push('Interface traffic MikroTik Voucher belum teridentifikasi');
+    warnings.push('Interface layanan hotspot MikroTik Voucher belum teridentifikasi (ini beda dari Jalur Internet/uplink)');
   }
 
   const voucherWanIface = voucherIfaces.wanName
@@ -1976,13 +1991,15 @@ async function fetchNocData(effectiveRouterId) {
   if (roles.voucher && voucherBundle && voucherBundle.connected && !voucherWanIface) {
     const candidate = voucherIfaces.formatted.find(i => i.candidateUplink);
     warnings.push(candidate
-      ? `Uplink MikroTik Voucher belum pasti. Kandidat ${candidate.name} hanya dari pola traffic/nama: buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk, jangan asal pencet kandidat`
-      : 'Interface uplink MikroTik Voucher belum teridentifikasi dari rute. Buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk sebagai Uplink Utama');
+      ? `Jalur Internet (uplink) MikroTik Voucher belum pasti, jadi traffic gabungan baru sebagian. Kandidat ${candidate.name} hanya dari pola traffic/nama: buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk, jangan asal pencet kandidat`
+      : 'Jalur Internet (uplink) MikroTik Voucher belum teridentifikasi dari rute, jadi traffic gabungan baru sebagian. Buka Pengaturan → MikroTik dan pilih jalur kabel internet masuk sebagai Jalur Internet');
   }
   for (const [label, ifaces] of [['PPPoE', pppoeIfaces], ['Voucher', voucherIfaces]]) {
     for (const iface of ifaces.formatted || []) {
       if (iface.needsMonitorPrompt) {
-        warnings.push(`Port ${iface.name} MikroTik ${label} sekarang aktif dan ada traffic, mau dimonitor? Buka Pengaturan → MikroTik lalu pencet Ya, Monitor`);
+        warnings.push(iface.recommendedUplink
+          ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi terbukti jalur internet dari rute dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
+          : `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`);
       }
     }
   }
@@ -2174,6 +2191,7 @@ async function fetchNocData(effectiveRouterId) {
     }
   };
 
+  payload.health = nocHealth(payload, now);
   cachedByRouter.set(cacheKey, { payload, time: Date.now() });
   return payload;
 }
@@ -2375,6 +2393,11 @@ function toPublicNocData(payload) {
     success: d.success !== false && Boolean(d.ok),
     offline: Boolean(d.offline),
     cached: Boolean(d.cached),
+    health: d.health && d.health.status
+      ? { status: d.health.status, degraded: Boolean(d.health.degraded),
+          timestamp: d.health.timestamp || d.timestamp || null,
+          ageMs: d.health.ageMs ?? null }
+      : nocHealth(d),
     publicView: true,
     warning: d.warning ? 'Sebagian data jaringan belum terbaca.' : null,
     timestamp: d.timestamp || Date.now(),
@@ -2443,7 +2466,8 @@ function toPublicNocData(payload) {
       onlinePercent: acs.onlinePercent ?? null,
       configured: acs.configured !== false, available: acs.available !== false,
       partial: Boolean(acs.partial), pending: Boolean(acs.pending),
-      servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null
+      servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null,
+      ageMs: acs.ageMs ?? (acs.lastSuccessAt ? Math.max(0, Date.now() - acs.lastSuccessAt) : null)
     },
     // Nama + jam absen memang pengumuman wallboard; GPS/foto/catatan tidak ikut.
     attendanceEvents: (Array.isArray(d.attendanceEvents) ? d.attendanceEvents : []).map(e => ({
@@ -2561,6 +2585,30 @@ module.exports = {
   // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
   getAcsStatsFresh: fetchMultiServerAcsStats,
   getAcsStatsCached: getAggregatedAcsStats,
+  // Statistik ACS cache yang sudah diperkaya identitas ONT (Dashboard):
+  // label offline = nama pelanggan/AP/secret atau "Belum cocok secret",
+  // sama dengan NOC, bukan serial/N/A/kosong.
+  getAcsStatsCachedEnriched: async () => {
+    const stats = await getAggregatedAcsStats();
+    const input = ontIdentityInput();
+    return enrichAcsOntIdentities(stats, input);
+  },
+  enrichOntAlerts,
+  // Snapshot NOC terakhir dari cache saja (tanpa probe baru): dipakai
+  // status publik agar pengunjung tidak memicu beban MikroTik/ACS dan
+  // umur datanya eksplisit. null bila belum pernah ada snapshot.
+  getCachedNocSnapshot: () => {
+    let best = null;
+    for (const entry of cachedByRouter.values()) {
+      if (entry && entry.payload && (!best || entry.time > best.time)) best = entry;
+    }
+    if (!best) return null;
+    return {
+      payload: best.payload,
+      cachedAt: best.time,
+      ageMs: Math.max(0, Date.now() - (best.payload.timestamp || best.time))
+    };
+  },
   getMikrotikInterfaceSetup,
   setMikrotikInterfaceRole,
   setMikrotikInterfaceRoles,
@@ -2597,6 +2645,9 @@ module.exports = {
     feedPresenceTracker,
     ontOfflineTracker,
     enrichAcsOntIdentities,
+    enrichOntAlerts,
+    withAcsAge,
+    nocHealth,
     dispatchOntOfflineEvents,
     recentAttendanceEvents
   }

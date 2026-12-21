@@ -171,4 +171,13 @@ function voucherNameDurationMismatch(profileName, validity) {
   };
 }
 
-module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherNameDurationMismatch };
+/** Label peringatan siap tampil, mis. paket '7-Hari' berdurasi '4w':
+ *  'Nama paket menjanjikan 7 hari, masa aktif nyata 28 hari (4w)'.
+ *  Null bila nama dan durasi cocok / tidak bisa dinilai. */
+function voucherMismatchLabel(profileName, validity) {
+  const mismatch = voucherNameDurationMismatch(profileName, validity);
+  if (!mismatch) return null;
+  return `Nama paket menjanjikan ${mismatch.expectedLabel}, masa aktif nyata ${mismatch.actualLabel}`;
+}
+
+module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherNameDurationMismatch, voucherMismatchLabel };

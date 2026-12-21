@@ -131,6 +131,7 @@
             <label class="fl">Durasi / Masa Aktif *</label>
             <input class="fc" id="form_validity" required placeholder="Contoh: 1d, 12h, 3h">
             <div class="hint">Format Mikhmon (misal: 1d = 1 hari, 7d = 7 hari, 4w = 28 hari, 12h = 12 jam)</div>
+            <div id="durationMismatchWarning" class="hint" role="alert" style="display:none;color:var(--warning,#f59e0b);font-weight:700;margin-top:6px"></div>
           </div>
         </div>
 
@@ -245,7 +246,7 @@
             <td>${esc(routerName)}</td>
             <td class="fw6">${esc(p.profile_name || '-')}${p.profile_missing ? ' <span class="badge bd" title="Profile ini tidak ditemukan lagi di MikroTik saat sinkron terakhir">profile tidak ada di MikroTik</span>' : ''}</td>
             <td class="fw6" style="color:var(--success)">Rp ${Number(p.price || 0).toLocaleString('id-ID')}</td>
-            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, durasi nyata ${esc(p.duration_mismatch.actualLabel)}. Perbaiki nama profile atau durasi di MikroTik.">nama ≠ durasi</span>` : ''}</td>
+            <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profile di MikroTik mengikuti durasi nyata, atau ubah durasi profile mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
             <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>
@@ -327,6 +328,7 @@
       document.getElementById('form_price').value = meta.price;
       document.getElementById('form_validity').value = meta.validity;
       hintEl.innerHTML = `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${profile.validity_label || meta.validity}</span>`;
+      checkDurationMismatch();
     } else {
       hintEl.innerHTML = '<span class="text-muted">Profil tidak memiliki metadata Mikhmon. Isi harga dan masa aktif manual.</span>';
     }
@@ -337,7 +339,7 @@
     document.getElementById('packageId').value = '';
     document.getElementById('packageForm').reset();
     document.getElementById('profileHint').innerText = '';
-    
+    checkDurationMismatch();
     if (selectedRouterParam && selectedRouterParam !== 'all') {
       document.getElementById('form_router_id').value = selectedRouterParam;
     }
@@ -366,13 +368,55 @@
     document.getElementById('form_charset').value = p.charset || 'mixed';
     document.getElementById('form_is_active').value = p.is_active ? '1' : '0';
     document.getElementById('profileHint').innerText = '';
-
+    checkDurationMismatch();
     openModal('packageModal');
   }
+
+  // Deteksi nama ≠ durasi di form (cermin aturan server): hanya peringatan
+  // + konfirmasi, tidak mengubah harga/durasi/voucher yang sudah aktif.
+  function validitySecondsClient(v) {
+    const s = String(v || '').trim().toLowerCase()
+      .replace(/(\d+)\s*minggu/g, '$1w').replace(/(\d+)\s*hari/g, '$1d')
+      .replace(/(\d+)\s*jam/g, '$1h').replace(/(\d+)\s*menit/g, '$1m')
+      .replace(/\s+/g, '');
+    const unit = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+    let rest = s, total = 0, matched = false, m;
+    while ((m = rest.match(/^(\d+)([wdhms])/))) { total += Number(m[1]) * unit[m[2]]; rest = rest.slice(m[0].length); matched = true; }
+    return matched && !rest ? total : null;
+  }
+  function durationLabelClient(seconds) {
+    if (seconds % 86400 === 0) return (seconds / 86400) + ' hari';
+    if (seconds % 3600 === 0) return (seconds / 3600) + ' jam';
+    if (seconds % 60 === 0) return (seconds / 60) + ' menit';
+    return seconds + ' detik';
+  }
+  function checkDurationMismatch() {
+    const name = document.getElementById('form_profile_name').value || '';
+    const validity = document.getElementById('form_validity').value || '';
+    const el = document.getElementById('durationMismatchWarning');
+    const m = name.match(/(\d+)\s*-?\s*(minggu|hari|jam|menit)\b/i);
+    const actual = validitySecondsClient(validity);
+    let warning = '';
+    if (m && actual > 0) {
+      const unit = { minggu: 604800, hari: 86400, jam: 3600, menit: 60 };
+      const expected = Number(m[1]) * unit[m[2].toLowerCase()];
+      if (expected !== actual) {
+        warning = '⚠ Nama paket menjanjikan ' + durationLabelClient(expected) +
+          ', masa aktif nyata ' + durationLabelClient(actual) + ' (' + validity.trim() + '). ' +
+          'Harga dan voucher aktif tidak diubah otomatis.';
+      }
+    }
+    if (el) { el.textContent = warning; el.style.display = warning ? 'block' : 'none'; }
+    return warning;
+  }
+  document.getElementById('form_profile_name').addEventListener('input', checkDurationMismatch);
+  document.getElementById('form_validity').addEventListener('input', checkDurationMismatch);
 
   // Save via API
   async function savePackage(e) {
     e.preventDefault();
+    const mismatchWarning = checkDurationMismatch();
+    if (mismatchWarning && !confirm(mismatchWarning + '\n\nTetap simpan paket apa adanya?')) return;
     
     const payload = { id: document.getElementById('packageId').value || null,
       router_id: document.getElementById('form_router_id').value || null,
@@ -398,7 +442,7 @@
       const data = await res.json();
       
       if (!res.ok) throw new Error(data.error || 'Gagal menyimpan konfigurasi');
-      
+      if (data.warning) alert(data.warning);
       closeModal('packageModal');
       loadPackages();
     } catch (e) {

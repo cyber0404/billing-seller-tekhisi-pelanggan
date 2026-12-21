@@ -158,9 +158,9 @@ class AdminReportsFragment : Fragment() {
 
         val income = data.optDouble("income", 0.0)
         val prevIncome = data.optDouble("prevIncome", 0.0)
-        // Pecahan satu definisi omzet (PPPoE + Voucher) bila server
-        // mengirimnya. Server lama hanya mengirim income PPPoE periode
-        // invoice: labelnya jujur PPPoE saja, bukan total omzet.
+        // income = DITERIMA bulan terpilih menurut tanggal bayar
+        // (paid_at) PPPoE + penjualan voucher. Tagihan periode bulan
+        // terpilih yang lunas terpisah di periodBill (sama dashboard).
         fun optMoney(vararg keys: String): Double? {
             for (k in keys) if (data.has(k) && !data.isNull(k)) return data.optDouble(k)
             val fin = data.optJSONObject("finance")
@@ -248,7 +248,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvIncomeLabel = TextView(ctx).apply {
-            text = if (hasBreakdown) "💵 Omzet Total (PPPoE + Voucher)"
+            text = if (hasBreakdown) "💵 Diterima Bulan Terpilih (Tgl Bayar) PPPoE + Voucher"
                 else "💵 Pendapatan PPPoE Saja (Voucher Belum Termasuk)"
             setTextColor(colorTextMuted)
             textSize = 13f
@@ -266,7 +266,7 @@ class AdminReportsFragment : Fragment() {
             text = (if (hasBreakdown)
                     "PPPoE ${fmt.format(pppoeIncome!!)} • Voucher ${fmt.format(voucherIncome!!)}\n"
                 else "Server belum mengirim pecahan voucher; angka ini PPPoE saja.\n") +
-                "Bulan sebelumnya: ${fmt.format(prevIncome)}"
+                "Diterima bulan sebelumnya (tgl bayar): ${fmt.format(prevIncome)}"
             setTextColor(colorTextMuted)
             textSize = 11.5f
         }
@@ -318,7 +318,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvProfitLabel = TextView(ctx).apply {
-            text = if (hasBreakdown) "📈 Laba Bersih (Omzet Total - Pengeluaran)" else "📈 Laba PPPoE Saja (Voucher Belum Termasuk)"
+            text = if (hasBreakdown) "📈 Laba Bersih (Diterima - Pengeluaran)" else "📈 Laba PPPoE Saja (Voucher Belum Termasuk)"
             setTextColor(colorTextMuted)
             textSize = 13f
         }
@@ -333,7 +333,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvProfitFormula = TextView(ctx).apply {
-            text = "Formula: ${if (hasBreakdown) "Omzet Total" else "Pendapatan PPPoE"} (${fmt.format(totalIncome)}) - Pengeluaran (${fmt.format(expense)})"
+            text = "Formula: ${if (hasBreakdown) "Diterima tgl bayar" else "Pendapatan PPPoE"} (${fmt.format(totalIncome)}) - Pengeluaran (${fmt.format(expense)})"
             setTextColor(colorTextMuted)
             textSize = 11.5f
         }
@@ -352,7 +352,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvCollTitle = TextView(ctx).apply {
-            text = "📊 Status Penagihan Invoice"
+            text = "📊 Tagihan Periode Bulan Terpilih"
             setTextColor(colorTextWhite)
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
@@ -381,7 +381,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvPaidTitle = TextView(ctx).apply {
-            text = "✅ Lunas"
+            text = "✅ Lunas (Periode Ini)"
             setTextColor(colorGreen)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
@@ -413,7 +413,7 @@ class AdminReportsFragment : Fragment() {
         }
 
         val tvUnpaidTitle = TextView(ctx).apply {
-            text = "⏳ Belum Bayar"
+            text = "⏳ Belum Bayar (Periode Ini)"
             setTextColor(colorYellow)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
@@ -443,6 +443,22 @@ class AdminReportsFragment : Fragment() {
             setPadding(0, 12, 0, 0)
         }
         collectionLayout.addView(tvCollRate)
+
+        val periodBill = data.optJSONObject("periodBill")
+        if (periodBill != null) {
+            val pbPppoe = periodBill.optJSONObject("pppoe")
+            val pbTotal = periodBill.optJSONObject("total")
+            fun amt(o: org.json.JSONObject?): String =
+                if (o != null && o.has("amount") && !o.isNull("amount")) fmt.format(o.optDouble("amount")) else "belum terbaca"
+            val tvPeriodBill = TextView(ctx).apply {
+                text = "Tagihan periode ini lunas PPPoE ${amt(pbPppoe)} + voucher penjualan bulan ini = ${amt(pbTotal)} " +
+                    "(beda definisi dari diterima tgl bayar di atas)"
+                setTextColor(colorTextMuted)
+                textSize = 11.5f
+                setPadding(0, 6, 0, 0)
+            }
+            collectionLayout.addView(tvPeriodBill)
+        }
 
         collectionCard.addView(collectionLayout)
         container.addView(collectionCard)

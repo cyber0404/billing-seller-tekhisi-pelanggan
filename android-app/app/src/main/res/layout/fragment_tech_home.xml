@@ -19,7 +19,7 @@
         android:paddingStart="16dp"
         android:paddingTop="16dp"
         android:paddingEnd="16dp"
-        android:paddingBottom="144dp">
+        android:paddingBottom="192dp">
 
         <!-- Top Technician Info Bar -->
         <LinearLayout
@@ -197,34 +197,34 @@
         <Button
             android:id="@+id/btn_tech_attendance"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
+            android:layout_height="54dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#0891B2"
             android:text="1️⃣  ABSENSI DULU"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btn_tech_my_tasks"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="54dp"
+            android:layout_marginTop="6dp"
             android:backgroundTint="#2563EB"
             android:text="2️⃣  LIHAT TUGAS SAYA"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btn_tech_ops"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="54dp"
+            android:layout_marginTop="6dp"
             android:backgroundTint="#16A34A"
             android:text="3️⃣  KERJAKAN TUGAS"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView

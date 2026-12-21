@@ -172,10 +172,16 @@ class AdminHomeFragment : Fragment() {
                         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
 
                         if (billing != null) {
-                            val thisMonth = billing.optDouble("thisMonth", 0.0)
-                            val todayRev = billing.optDouble("todayRevenue", 0.0)
-                            val pendingAmt = billing.optDouble("pendingAmount", 0.0)
-                            val unpaidCount = billing.optInt("unpaidCount", 0)
+                            fun intOrNull(o: JSONObject?, key: String): Int? =
+                                if (o != null && o.has(key) && !o.isNull(key)) o.optInt(key) else null
+                            val pendingAmt = if (billing.has("pendingAmount") && !billing.isNull("pendingAmount"))
+                                billing.optDouble("pendingAmount") else null
+                            val unpaidCount = intOrNull(billing, "unpaidCount")
+                            val unpaidCustomers = intOrNull(billing, "unpaidCustomers")
+                            val periodUnpaidCount = intOrNull(billing, "periodUnpaidCount")
+                            val periodUnpaidCustomers = intOrNull(billing, "periodUnpaidCustomers")
+                            val futureUnpaidCount = intOrNull(billing, "futureUnpaidCount")
+                            val futureUnpaidCustomers = intOrNull(billing, "futureUnpaidCustomers")
 
                             val finance = data.optJSONObject("finance")
                             if (finance == null) {
@@ -183,23 +189,47 @@ class AdminHomeFragment : Fragment() {
                                 binding.tvOmsetToday.text = "Nominal khusus Admin"
                                 binding.tvUnpaidAmount.text = "—"
                             } else {
-                                // Satu definisi omzet: Total = PPPoE + Voucher
-                                // (server utils/adminDashboardFinance.js).
-                                fun amt(group: String, period: String): Double? {
-                                    val o = finance.optJSONObject(group)?.optJSONObject(period) ?: return null
-                                    return if (o.has("amount") && !o.isNull("amount")) o.optDouble("amount") else null
+                                // Dua definisi terpisah berlabel (sama web):
+                                // periodBill = tagihan bulan ini lunas
+                                // (periode) PPPoE + voucher penjualan
+                                // bulan ini; received = diterima bulan/
+                                // hari ini menurut tanggal bayar.
+                                fun amtOf(o: JSONObject?): Double? =
+                                    if (o != null && o.has("amount") && !o.isNull("amount")) o.optDouble("amount") else null
+                                fun money(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"
+                                val periodBill = finance.optJSONObject("periodBill")
+                                val received = finance.optJSONObject("received")
+                                if (periodBill != null && received != null) {
+                                    val pbPppoe = periodBill.optJSONObject("pppoe")
+                                    val pbVoucher = periodBill.optJSONObject("voucher")
+                                    val rcMonth = received.optJSONObject("total")?.optJSONObject("month")
+                                    val rcToday = received.optJSONObject("total")?.optJSONObject("today")
+                                    val periodLabel = periodBill.optString("periodLabel", "bulan ini")
+                                    binding.tvOmsetMonth.text = money(amtOf(periodBill.optJSONObject("total")))
+                                    binding.tvOmsetToday.text =
+                                        "PPPoE periode $periodLabel lunas ${money(amtOf(pbPppoe))} " +
+                                        "(${intOrNull(pbPppoe, "count") ?: "?"}/${intOrNull(pbPppoe, "totalCount") ?: "?"} tagihan) • " +
+                                        "Voucher penjualan bulan ini ${money(amtOf(pbVoucher))} (${intOrNull(pbVoucher, "count") ?: "?"} transaksi)\n" +
+                                        "Diterima bulan ini (tgl bayar) ${money(amtOf(rcMonth))}\n" +
+                                        "Diterima hari ini ${money(amtOf(rcToday))}"
+                                } else {
+                                    // Server lama: thisMonth = diterima
+                                    // bulan ini (tgl bayar), bukan periode.
+                                    binding.tvOmsetMonth.text = money(
+                                        if (billing.has("thisMonth") && !billing.isNull("thisMonth"))
+                                            billing.optDouble("thisMonth") else null)
+                                    binding.tvOmsetToday.text =
+                                        "Server lama: angka di atas diterima bulan ini (tgl bayar). " +
+                                        "Tagihan periode ini lunas belum terbaca — perbarui server."
                                 }
-                                val pppoeMonth = amt("pppoe", "month")
-                                val voucherMonth = amt("voucher", "month")
-                                val pppoeToday = amt("pppoe", "today")
-                                val voucherToday = amt("voucher", "today")
-                                binding.tvOmsetMonth.text = fmt.format(thisMonth)
-                                binding.tvOmsetToday.text =
-                                    "Bulan ini PPPoE ${pppoeMonth?.let { fmt.format(it) } ?: "belum terbaca"} • Voucher ${voucherMonth?.let { fmt.format(it) } ?: "belum terbaca"}\n" +
-                                    "Hari ini total ${fmt.format(todayRev)} (PPPoE ${pppoeToday?.let { fmt.format(it) } ?: "belum terbaca"} • Voucher ${voucherToday?.let { fmt.format(it) } ?: "belum terbaca"})"
-                                binding.tvUnpaidAmount.text = fmt.format(pendingAmt)
+                                binding.tvUnpaidAmount.text = money(pendingAmt)
                             }
-                            binding.tvUnpaidCount.text = "$unpaidCount Tagihan Tertunggak"
+                            // Belum bayar tertagih s.d. bulan ini;
+                            // pelanggan unik sesuai kelompok itu.
+                            binding.tvUnpaidCount.text =
+                                "${unpaidCount ?: "belum terbaca"} tagihan • ${unpaidCustomers ?: "?"} pelanggan unik\n" +
+                                "Periode ini ${periodUnpaidCount ?: "?"} tagihan (${periodUnpaidCustomers ?: "?"} pelanggan) • " +
+                                "Periode depan belum tertagih ${futureUnpaidCount ?: "?"} tagihan (${futureUnpaidCustomers ?: "?"} pelanggan)"
                         }
 
                         if (custStats != null) {
@@ -210,9 +240,11 @@ class AdminHomeFragment : Fragment() {
                         }
 
                         if (onuStats != null) {
-                            val totalOnu = onuStats.optInt("total", 0)
-                            val onlineOnu = onuStats.optInt("online", 0)
-                            binding.tvOnuDetail.text = "Total: $totalOnu Perangkat ($onlineOnu Terhubung)"
+                            val totalOnu = if (onuStats.has("total") && !onuStats.isNull("total")) onuStats.optInt("total") else null
+                            val onlineOnu = if (onuStats.has("online") && !onuStats.isNull("online")) onuStats.optInt("online") else null
+                            binding.tvOnuDetail.text = if (totalOnu != null && onlineOnu != null)
+                                "Total: $totalOnu Perangkat ($onlineOnu Terhubung)"
+                            else "ONU belum terbaca"
                         }
                     }
                 } catch (_: Exception) {}
@@ -279,13 +311,15 @@ class AdminHomeFragment : Fragment() {
                 val counts = d.optJSONObject("counts") ?: JSONObject()
                 val tickets = d.optJSONObject("tickets") ?: JSONObject()
 
-                if (!fin.has("total")) {
+                fun intOrNull(o: JSONObject?, key: String): Int? =
+                    if (o != null && o.has(key) && !o.isNull(key)) o.optInt(key) else null
+                fun numText(v: Int?): String = v?.toString() ?: "belum terbaca"
+                if (!fin.has("total") && !fin.has("periodBill")) {
                     container.addView(aCard().apply {
                         addView(aText("💰 Nominal omzet khusus Admin utama", 13f, "#94A3B8", true))
                     })
                 } else {
-                    fun bucket(group: String, period: String): Pair<Double?, Int?> {
-                        val o = fin.optJSONObject(group)?.optJSONObject(period)
+                    fun bucketOf(o: JSONObject?): Pair<Double?, Int?> {
                         val amount = if (o != null && o.has("amount") && !o.isNull("amount")) o.optDouble("amount") else null
                         val count = if (o != null && o.has("count") && !o.isNull("count")) o.optInt("count") else null
                         return Pair(amount, count)
@@ -293,40 +327,71 @@ class AdminHomeFragment : Fragment() {
                     fun moneyText(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"
                     fun countText(v: Int?): String = v?.toString() ?: "belum terbaca"
                     val money = aCard()
-                    val totalToday = bucket("total", "today")
-                    val pppoeToday = bucket("pppoe", "today")
-                    val voucherToday = bucket("voucher", "today")
-                    val totalMonth = bucket("total", "month")
-                    val pppoeMonth = bucket("pppoe", "month")
-                    val voucherMonth = bucket("voucher", "month")
-                    money.addView(aText("💰 Omzet Total hari ini: ${moneyText(totalToday.first)} (${countText(totalToday.second)} transaksi)", 15f, "#4ADE80", true))
-                    money.addView(aText("PPPoE ${moneyText(pppoeToday.first)} (${countText(pppoeToday.second)}) • Voucher ${moneyText(voucherToday.first)} (${countText(voucherToday.second)})", 13f, "#E2E8F0"))
-                    money.addView(aText("Omzet Total bulan ini: ${moneyText(totalMonth.first)} (${countText(totalMonth.second)} transaksi)", 13f, "#E2E8F0", true))
-                    money.addView(aText("PPPoE ${moneyText(pppoeMonth.first)} (${countText(pppoeMonth.second)}) • Voucher ${moneyText(voucherMonth.first)} (${countText(voucherMonth.second)})", 13f, "#E2E8F0"))
-                    money.addView(aText("Total = PPPoE + Voucher. Topup saldo seller tidak dihitung lagi agar tidak dobel.", 11f, "#94A3B8"))
-                    money.addView(aText("🔴 Belum bayar PPPoE: ${fmt.format(fin.optDouble("unpaidAmount"))} • ${fin.optInt("unpaidCount")} tagihan • ${fin.optInt("unpaidCustomers")} pelanggan", 13f, "#FCA5A5", true))
+                    val periodBill = fin.optJSONObject("periodBill")
+                    val received = fin.optJSONObject("received")
+                    if (periodBill != null && received != null) {
+                        val pbTotal = bucketOf(periodBill.optJSONObject("total"))
+                        val pbPppoe = periodBill.optJSONObject("pppoe")
+                        val pbVoucher = bucketOf(periodBill.optJSONObject("voucher"))
+                        val rcMonth = bucketOf(received.optJSONObject("total")?.optJSONObject("month"))
+                        val rcMonthPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("month"))
+                        val rcMonthVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("month"))
+                        val rcToday = bucketOf(received.optJSONObject("total")?.optJSONObject("today"))
+                        val rcTodayPppoe = bucketOf(received.optJSONObject("pppoe")?.optJSONObject("today"))
+                        val rcTodayVoucher = bucketOf(received.optJSONObject("voucher")?.optJSONObject("today"))
+                        val periodLabel = periodBill.optString("periodLabel", "bulan ini")
+                        money.addView(aText("💰 Tagihan bulan ini lunas (periode $periodLabel) + voucher penjualan bulan ini: ${moneyText(pbTotal.first)}", 15f, "#4ADE80", true))
+                        money.addView(aText("PPPoE periode $periodLabel lunas ${moneyText(bucketOf(pbPppoe).first)} (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan) • Voucher penjualan bulan ini ${moneyText(pbVoucher.first)} (${countText(pbVoucher.second)} transaksi)", 13f, "#E2E8F0"))
+                        money.addView(aText("Diterima bulan ini (tgl bayar): ${moneyText(rcMonth.first)} (${countText(rcMonth.second)} transaksi)", 13f, "#E2E8F0", true))
+                        money.addView(aText("PPPoE ${moneyText(rcMonthPppoe.first)} (${countText(rcMonthPppoe.second)}) • Voucher ${moneyText(rcMonthVoucher.first)} (${countText(rcMonthVoucher.second)})", 13f, "#E2E8F0"))
+                        money.addView(aText("Diterima hari ini: ${moneyText(rcToday.first)} (${countText(rcToday.second)} transaksi)", 13f, "#E2E8F0", true))
+                        money.addView(aText("PPPoE ${moneyText(rcTodayPppoe.first)} (${countText(rcTodayPppoe.second)}) • Voucher ${moneyText(rcTodayVoucher.first)} (${countText(rcTodayVoucher.second)})", 13f, "#E2E8F0"))
+                    } else {
+                        money.addView(aText("💰 Server lama: diterima bulan ini (tgl bayar) ${moneyText(if (fin.has("thisMonth") && !fin.isNull("thisMonth")) fin.optDouble("thisMonth") else null)} — tagihan periode ini lunas belum terbaca, perbarui server.", 13f, "#FBBF24", true))
+                    }
+                    money.addView(aText("Topup saldo seller tidak dihitung lagi agar tidak dobel.", 11f, "#94A3B8"))
+                    fun finMoney(key: String): String =
+                        moneyText(if (fin.has(key) && !fin.isNull(key)) fin.optDouble(key) else null)
+                    money.addView(aText("🔴 Belum bayar tertagih s.d. bulan ini: ${finMoney("unpaidAmount")} • ${numText(intOrNull(fin, "unpaidCount"))} tagihan • ${numText(intOrNull(fin, "unpaidCustomers"))} pelanggan unik", 13f, "#FCA5A5", true))
+                    money.addView(aText("Periode ini: ${finMoney("periodUnpaidAmount")} • ${numText(intOrNull(fin, "periodUnpaidCount"))} tagihan • ${numText(intOrNull(fin, "periodUnpaidCustomers"))} pelanggan unik", 12f, "#FCA5A5"))
+                    money.addView(aText("Periode depan (belum tertagih): ${finMoney("futureUnpaidAmount")} • ${numText(intOrNull(fin, "futureUnpaidCount"))} tagihan • ${numText(intOrNull(fin, "futureUnpaidCustomers"))} pelanggan unik", 12f, "#FBBF24"))
                     container.addView(money)
                 }
 
                 val net = aCard()
-                net.addView(aText("👥 Pelanggan Tagihan: 🟢 ${counts.optInt("online")} online • 🔴 ${counts.optInt("offline")} offline • ⛔ ${counts.optInt("isolated")} terisolir", 14f, "#FFFFFF", true))
-                val ap = counts.optJSONObject("apVoucher")
+                net.addView(aText("👥 Pelanggan Tagihan: 🟢 ${numText(intOrNull(counts, "online"))} online • 🔴 ${numText(intOrNull(counts, "offline"))} offline • ⛔ ${numText(intOrNull(counts, "isolated"))} terisolir", 14f, "#FFFFFF", true))
+                val ap = counts.optJSONObject("apVoucher") ?: d.optJSONObject("apVoucher")
                 net.addView(aText(
-                    if (ap?.optBoolean("available", false) == true)
-                        "📡 AP Voucher: ${ap.optInt("online")}/${ap.optInt("enabled")} online • ${ap.optInt("offline")} offline • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online"
-                    else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online",
+                    if (ap?.optBoolean("available", false) == true && intOrNull(ap, "online") != null)
+                        "📡 AP Voucher: ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} online • ${numText(intOrNull(ap, "offline"))} offline • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online"
+                    else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online",
                     13f, "#7DD3FC", true))
+                val meta = d.optJSONObject("monitoringMeta")
+                if (meta != null && meta.optBoolean("fallback", false)) {
+                    val ageMs = if (meta.has("nocAgeMs") && !meta.isNull("nocAgeMs")) meta.optLong("nocAgeMs") else null
+                    val ageText = when {
+                        ageMs == null -> "umur belum terbaca"
+                        ageMs < 60000 -> "umur ${ageMs / 1000} detik"
+                        else -> "umur ${ageMs / 60000} menit"
+                    }
+                    net.addView(aText("Sumber: snapshot NOC cache ($ageText) — monitoring langsung belum terbaca/0, bukan data live.", 11f, "#FBBF24", true))
+                } else if (meta != null && meta.optString("label", "").isNotBlank()
+                    && intOrNull(counts, "online") == null) {
+                    net.addView(aText(meta.optString("label"), 11f, "#FBBF24", true))
+                }
                 val total = d.optJSONObject("trafficTotal")
-                val wan = total?.optJSONObject("wan")
-                val trafficPartial = total?.optBoolean("partial", false) == true || wan?.optBoolean("partial", false) == true
-                val totalKnown = wan?.optBoolean("rateKnown", false) == true &&
-                    bpsOf(wan, "rxBps") != null && bpsOf(wan, "txBps") != null
-                net.addView(aText(
-                    if (totalKnown)
-                        "🌐 Traffic gabungan uplink ↓ ${fmtBps(bpsOf(wan, "rxBps"))} ↑ ${fmtBps(bpsOf(wan, "txBps"))}" +
-                            if (trafficPartial) " (sebagian, uplink belum lengkap)" else ""
-                    else "🌐 Traffic gabungan uplink belum terbaca",
-                    13f, "#E2E8F0"))
+                fun trafficText(label: String, o: JSONObject?): String {
+                    val known = o?.optBoolean("rateKnown", false) == true &&
+                        bpsOf(o, "rxBps") != null && bpsOf(o, "txBps") != null
+                    val partial = o?.optBoolean("partial", false) == true
+                    return if (known || (bpsOf(o, "rxBps") != null && bpsOf(o, "txBps") != null && partial))
+                        "$label ↓ ${fmtBps(bpsOf(o, "rxBps"))} ↑ ${fmtBps(bpsOf(o, "txBps"))}" +
+                            if (partial) " (sebagian)" else ""
+                    else "$label belum terbaca"
+                }
+                net.addView(aText(trafficText("🌐 Traffic gabungan uplink", total?.optJSONObject("combined") ?: total?.optJSONObject("wan")), 13f, "#E2E8F0"))
+                net.addView(aText(trafficText("🏠 Traffic PPPoE", total?.optJSONObject("pppoe")), 13f, "#E2E8F0"))
+                net.addView(aText(trafficText("🎟️ Traffic Voucher", total?.optJSONObject("voucher")), 13f, "#E2E8F0"))
                 val routers = d.optJSONArray("routers") ?: JSONArray()
                 for (i in 0 until routers.length()) {
                     val r = routers.optJSONObject(i) ?: continue
@@ -335,19 +400,21 @@ class AdminHomeFragment : Fragment() {
                     val routerKnown = rw?.optBoolean("rateKnown", false) == true &&
                         bpsOf(rw, "rxBps") != null && bpsOf(rw, "txBps") != null
                     val uplinkName = r.optJSONObject("traffic")?.optString("wanInterface", "")?.takeIf { it.isNotBlank() }
+                    val fallbackNote = if (r.optString("dataSource", "") == "NOC cache") " (sesi dari NOC cache)" else ""
                     net.addView(aText(
                         "${if (up) "🟢" else "🚨"} ${r.optString("name")} (${r.optString("role")})" +
                             when {
-                                !up -> " MATI/tidak terjangkau"
-                                routerKnown -> " ${uplinkName?.let { "uplink $it " } ?: ""}↓ ${fmtBps(bpsOf(rw, "rxBps"))} ↑ ${fmtBps(bpsOf(rw, "txBps"))} • PPPoE ${r.optInt("pppoeActive")} • Voucher ${r.optInt("hotspotActive")}"
-                                else -> " traffic uplink belum terbaca • PPPoE ${r.optInt("pppoeActive")} • Voucher ${r.optInt("hotspotActive")}"
+                                !up && intOrNull(r, "pppoeActive") == null && intOrNull(r, "hotspotActive") == null ->
+                                    " belum terbaca/tidak terjangkau"
+                                routerKnown -> " ${uplinkName?.let { "uplink $it " } ?: ""}↓ ${fmtBps(bpsOf(rw, "rxBps"))} ↑ ${fmtBps(bpsOf(rw, "txBps"))} • PPPoE ${numText(intOrNull(r, "pppoeActive"))} • Voucher ${numText(intOrNull(r, "hotspotActive"))}$fallbackNote"
+                                else -> " traffic uplink belum terbaca • PPPoE ${numText(intOrNull(r, "pppoeActive"))} • Voucher ${numText(intOrNull(r, "hotspotActive"))}$fallbackNote"
                             },
                         12f, if (up) "#CBD5E1" else "#F87171"
                     ))
                 }
                 val olt = d.optJSONObject("olt")
                 if (olt?.optBoolean("available", false) == true) {
-                    net.addView(aText("📶 OLT ONU ${olt.optInt("online")}/${olt.optInt("total")} online • sinyal lemah ${olt.optInt("weak")}", 12f, "#CBD5E1"))
+                    net.addView(aText("📶 OLT ONU ${numText(intOrNull(olt, "online"))}/${numText(intOrNull(olt, "total"))} online • sinyal lemah ${numText(intOrNull(olt, "weak"))}", 12f, "#CBD5E1"))
                 } else {
                     net.addView(aText("📶 ${olt?.optString("reason", "OLT belum terbaca.")}", 12f, "#94A3B8"))
                 }

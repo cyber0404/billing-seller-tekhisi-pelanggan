@@ -10,7 +10,7 @@ const { getSetting, getSettingsWithCache, getNowLocal } = require('../config/set
 const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
-const { formatVoucherValidity } = require('../utils/mikhmonParser');
+const { formatVoucherValidity, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerDevice = require('../services/customerDeviceService');
@@ -482,7 +482,7 @@ router.get('/app/agent-summary', requireAgentApiAuth, (req, res) => {
     success: true,
     data: {
       balance: Number(agent?.balance || 0),
-      vouchers: (db.prepare(`SELECT id, profile_name AS profile, profile_name AS name, price, validity FROM voucher_packages WHERE is_active = 1 ORDER BY price ASC`).all() || []).map((v) => ({ ...v, validity_label: formatVoucherValidity(v.validity) }))
+      vouchers: (db.prepare(`SELECT id, profile_name AS profile, profile_name AS name, price, validity FROM voucher_packages WHERE is_active = 1 ORDER BY price ASC`).all() || []).map((v) => ({ ...v, validity_label: formatVoucherValidity(v.validity), duration_mismatch: voucherNameDurationMismatch(v.profile_name, v.validity) }))
     }
   });
 });
@@ -523,7 +523,7 @@ router.get('/app/version', (req, res) => {
 
 // ─── 0.2 FULL FUNCTIONAL ENDPOINTS FOR ALL ROLES ────────────────────────────
 // Admin: Dashboard Statistik Lengkap
-router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
   try {
     const billing = billingSvc.getDashboardStats();
     const custStats = customerSvc.getCustomerStats();
@@ -531,8 +531,18 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
     // Hitung pelanggan ditangguhkan
     const deferredCount = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status = 'ditangguhkan' OR status = 'deferred'").get()?.c || 0;
     
-    // Perangkat ONU
-    const acsTotal = db.prepare("SELECT COUNT(*) as c FROM acs_devices").get()?.c || 0;
+    // Perangkat ONU dari sumber ACS yang sama dengan Dashboard/NOC/
+    // Monitoring. Dulu total dari tabel lokal acs_devices dan online
+    // dikarang sama dengan total (offline selalu 0).
+    let acsStats = null;
+    try {
+      acsStats = await Promise.race([
+        require('../services/nocService').getAcsStatsCached(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+      ]);
+    } catch (_) { acsStats = null; }
+    const onuTotal = acsStats && Number.isFinite(Number(acsStats.total)) ? Number(acsStats.total) : null;
+    const onuOnline = acsStats && Number.isFinite(Number(acsStats.online)) ? Number(acsStats.online) : null;
     
     const finance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
       ? getAdminDashboardFinance(db) : null;
@@ -542,15 +552,35 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
       data: {
         finance,
         billing: {
+          // Legacy: thisMonth/todayRevenue = DITERIMA menurut paid_at.
+          // Angka berlabel eksplisit ada di finance.periodBill
+          // (tagihan periode ini lunas + voucher bulan ini) dan
+          // finance.received (diterima bulan/hari ini). Jangan campur.
           thisMonth: finance ? finance.thisMonth : null,
+          receivedMonth: finance ? finance.received.total.month.amount : null,
+          receivedToday: finance ? finance.received.total.today.amount : null,
+          periodBillTotal: finance ? finance.periodBill.total.amount : null,
+          periodMonth: billing.periodMonth, periodYear: billing.periodYear,
+          periodLabel: finance ? finance.periodBill.periodLabel : null,
+          periodPaidAmount: finance ? Number(billing.periodPaid || 0) : null,
+          periodPaidCount: Number(billing.periodPaidCount || 0),
+          periodTotalCount: Number(billing.periodCount || 0),
           totalRevenue: finance ? Number(billing.totalRevenue || 0) : null,
           todayRevenue: finance ? finance.todayRevenue : null,
+          // Belum bayar tertagih s.d. periode ini (due). Pelanggan
+          // unik SESUAI kelompok ini, bukan semua periode.
           pendingAmount: finance ? Number(billing.duePendingAmount ?? billing.pendingAmount ?? 0) : null,
           unpaidCount: Number(billing.dueUnpaidCount ?? billing.unpaidCount ?? 0),
+          unpaidCustomers: Number(billing.dueUnpaidCustomers || 0),
+          periodUnpaidAmount: finance ? Number(billing.periodUnpaid || 0) : null,
+          periodUnpaidCount: Number(billing.periodUnpaidCount || 0),
+          periodUnpaidCustomers: Number(billing.periodUnpaidCustomers || 0),
           futurePendingAmount: finance ? Number(billing.futurePendingAmount || 0) : null,
           futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
+          futureUnpaidCustomers: Number(billing.futureUnpaidCustomers || 0),
           allPendingAmount: finance ? Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0) : null,
-          allUnpaidCount: Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0)
+          allUnpaidCount: Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0),
+          allUnpaidCustomers: Number(billing.allUnpaidCustomers || 0)
         },
         custStats: {
           total: Number(custStats.total || 0),
@@ -560,9 +590,19 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
           inactive: Number(custStats.inactive || 0)
         },
         onuStats: {
-          total: Number(acsTotal || 0),
-          online: Number(acsTotal > 0 ? acsTotal : 0),
-          offline: 0
+          total: onuTotal,
+          online: onuOnline,
+          offline: (onuTotal !== null && onuOnline !== null)
+            ? Math.max(0, onuTotal - onuOnline) : null,
+          configured: acsStats ? Boolean(acsStats.configured) : null,
+          available: acsStats ? Boolean(acsStats.available) : false,
+          partial: acsStats ? Boolean(acsStats.partial) : null,
+          pending: acsStats ? Boolean(acsStats.pending) : true,
+          stale: acsStats ? Boolean(acsStats.stale) : null,
+          ageMs: acsStats ? (acsStats.ageMs ?? null) : null,
+          rxKnown: acsStats ? (acsStats.rxKnown ?? null) : null,
+          rxUnknown: acsStats ? (acsStats.rxUnknown ?? null) : null,
+          source: 'ACS'
         }
       }
     });
@@ -579,11 +619,36 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
     const billing = billingSvc.getDashboardStats();
     const dashboardFinance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
       ? getAdminDashboardFinance(db) : null;
-    const unpaid = db.prepare(`
-      SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c,
-             COUNT(DISTINCT customer_id) AS customers
-      FROM invoices WHERE status = 'unpaid'`).get() || {};
-    const monitoring = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    // techMonitoring gagal/unknown/0 mencurigakan -> fallback snapshot
+    // NOC cache segar dengan label sumber+umur; belum terbaca = null,
+    // bukan 0 palsu. Kegagalan monitoring tidak menggagalkan dashboard.
+    let monitoringRaw = null;
+    try {
+      monitoringRaw = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    } catch (e) {
+      logger.warn('[AdminDashboardFull] techMonitoring gagal: ' + e.message);
+      monitoringRaw = {
+        serverTime: Date.now(), routersConfigured: 0, anyRouterUp: false,
+        counts: {
+          total: null, online: null, offline: null, isolated: null, unknown: null,
+          pppoeActive: null, voucherActive: null, voucherUsersOnline: null,
+          available: false, partial: true, source: 'techMonitoring', ageMs: null
+        },
+        routers: [], apVoucher: null,
+        trafficTotal: {
+          wan: { rxBps: null, txBps: null, rateKnown: false, partial: true },
+          combined: { rxBps: null, txBps: null, rateKnown: false, partial: true },
+          pppoe: { rxBps: null, txBps: null, rateKnown: false, partial: true },
+          voucher: { rxBps: null, txBps: null, rateKnown: false, partial: true },
+          complete: false, partial: true
+        },
+        trafficHistory: [], olt: { available: false, reason: 'Monitoring belum terbaca.' },
+        offlineLongest: []
+      };
+    }
+    let nocSnapshot = null;
+    try { nocSnapshot = require('../services/nocService').getCachedNocSnapshot(); } catch (_) {}
+    const monitoring = techMonitoring.mergeNocCacheFallback(monitoringRaw, nocSnapshot);
     const tickets = db.prepare(`
       SELECT
         SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
@@ -619,14 +684,24 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
         finance: dashboardFinance ? {
           ...dashboardFinance,
           totalRevenue: Number(billing.totalRevenue || 0),
-          unpaidAmount: Number(billing.duePendingAmount ?? unpaid.total ?? 0),
-          unpaidCount: Number(billing.dueUnpaidCount ?? unpaid.c ?? 0),
-          futureUnpaidAmount: Number(billing.futurePendingAmount || 0),
-          futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
-          allUnpaidAmount: Number(billing.allPendingAmount ?? unpaid.total ?? 0),
-          allUnpaidCount: Number(billing.allUnpaidCount ?? unpaid.c ?? 0),
-          unpaidCustomers: Number(unpaid.customers || 0)
+          // Belum bayar: unpaid* = tertagih s.d. periode ini (due),
+          // pelanggan unik sesuai kelompok itu. Periode ini, periode
+          // depan (belum tertagih) dan semua periode terpisah berlabel
+          // di finance.unpaid.{period,due,future,all}.
+          unpaidAmount: Number(dashboardFinance.unpaid.due.amount),
+          unpaidCount: Number(dashboardFinance.unpaid.due.count),
+          unpaidCustomers: Number(dashboardFinance.unpaid.due.customers),
+          periodUnpaidAmount: Number(dashboardFinance.unpaid.period.amount),
+          periodUnpaidCount: Number(dashboardFinance.unpaid.period.count),
+          periodUnpaidCustomers: Number(dashboardFinance.unpaid.period.customers),
+          futureUnpaidAmount: Number(dashboardFinance.unpaid.future.amount),
+          futureUnpaidCount: Number(dashboardFinance.unpaid.future.count),
+          futureUnpaidCustomers: Number(dashboardFinance.unpaid.future.customers),
+          allUnpaidAmount: Number(dashboardFinance.unpaid.all.amount),
+          allUnpaidCount: Number(dashboardFinance.unpaid.all.count),
+          allUnpaidCustomers: Number(dashboardFinance.unpaid.all.customers)
         } : null,
+        monitoringMeta: monitoring.monitoringMeta || null,
         counts: monitoring.counts,
         apVoucher: monitoring.apVoucher || null,
         routers: monitoring.routers,
@@ -661,14 +736,34 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
           notYet: techAttendance.filter(t => !t.attendance_status).length
         },
         lowStock,
-        backup: lastBackup ? {
-          available: true, sizeBytes: lastBackup.sizeBytes,
-          modifiedTs: lastBackup.mtimeMs,
-          ageHours: Math.round((Date.now() - lastBackup.mtimeMs) / 360000) / 10,
-          status: (Date.now() - lastBackup.mtimeMs) > 36 * 3600000 ? 'perlu_backup' : 'aman',
-          statusLabel: (Date.now() - lastBackup.mtimeMs) > 36 * 3600000
-            ? 'Sudah lama, perlu backup baru' : 'Masih aman'
-        } : { available: false, status: 'belum_ada', statusLabel: 'Belum ada backup', reason: 'Belum ada backup ditemukan.' },
+        backup: (() => {
+          let auto = null;
+          try { auto = require('../services/backupService').getAutoBackupStatus(); } catch (_) {}
+          const ageHours = lastBackup ? Math.round((Date.now() - lastBackup.mtimeMs) / 360000) / 10 : null;
+          const stale = !lastBackup || ageHours > 36;
+          return {
+            available: Boolean(lastBackup),
+            fileName: lastBackup ? lastBackup.fileName : null,
+            sizeBytes: lastBackup ? lastBackup.sizeBytes : null,
+            modifiedTs: lastBackup ? lastBackup.mtimeMs : null,
+            ageHours,
+            autoEnabled: auto ? auto.enabled : null,
+            scheduled: auto ? auto.scheduled : null,
+            schedule: auto ? auto.schedule : null,
+            scheduleLabel: auto ? auto.scheduleLabel : null,
+            timezone: auto ? auto.timezone : null,
+            nextRunAt: auto ? auto.nextRunAt : null,
+            telegramState: auto ? auto.telegramState : null,
+            healthStatus: auto ? auto.healthStatus : (stale ? 'critical' : 'ok'),
+            status: auto && !auto.enabled && stale ? 'nonaktif_basi'
+              : stale ? 'perlu_backup'
+              : auto && !auto.enabled ? 'nonaktif'
+              : auto && !auto.scheduled ? 'belum_terjadwal' : 'aman',
+            statusLabel: auto ? auto.healthLabel
+              : stale ? 'Sudah lama, perlu backup baru' : 'Masih aman',
+            reason: lastBackup ? null : 'Belum ada backup ditemukan.'
+          };
+        })(),
         whatsapp,
         latestNotificationId: adminNotify.latestNotificationId()
       }
@@ -1765,8 +1860,10 @@ router.get('/app/admin/reports', requireAdminApiAuth, (req, res) => {
     const month = Number(req.query.month) || (new Date().getMonth() + 1);
     const year = Number(req.query.year) || new Date().getFullYear();
 
-    // Satu definisi omzet dengan dashboard: PPPoE invoice lunas menurut
-    // paid_at + Voucher seller/publik; topup seller tidak dihitung dobel.
+    // Dua definisi terpisah berlabel, sama dengan dashboard:
+    // income/received = diterima bulan terpilih menurut paid_at +
+    // voucher; periodBill = tagihan periode bulan terpilih lunas +
+    // voucher penjualan bulan itu. Topup seller tidak dihitung dobel.
     const finance = getMonthlyFinance(db, month, year);
     const income = finance.income;
 
@@ -1801,8 +1898,15 @@ router.get('/app/admin/reports', requireAdminApiAuth, (req, res) => {
       data: { month, year, income: Number(income),
               pppoeIncome: finance.pppoeIncome, voucherIncome: finance.voucherIncome,
               pppoeCount: finance.pppoeCount, voucherCount: finance.voucherCount,
+              received: finance.received, periodBill: finance.periodBill,
+              unpaid: finance.unpaid,
               prevIncome: Number(prevIncome), expense: Number(totalExpense),
-              netProfit: Number(income) - Number(totalExpense), paidCount, unpaidCount, recentPayments }
+              netProfit: Number(income) - Number(totalExpense),
+              // paidCount/unpaidCount = tagihan PERIODE bulan terpilih.
+              paidCount, unpaidCount,
+              periodPaidCount: paidCount, periodUnpaidCount: unpaidCount,
+              periodUnpaidCustomers: finance.unpaid.period.customers,
+              recentPayments }
     });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -2618,7 +2722,10 @@ router.get('/app/map', async (req, res) => {
       appMap: true, appMapType: type,
       appRole: payload.role, canEditTopology: true,
       canManageTopology: payload.role === 'admin' || payload.role === 'root',
-      msg: null
+      msg: null, sidebarSections: [], sidebarBottomNavItems: [],
+      lang: res.locals.lang || 'id',
+      t: res.locals.t || ((key, fallback) => fallback || key),
+      session: req.session || {}, settings
     };
     if (type === 'voucher') {
       return res.render('admin/ap_voucher', {
@@ -2641,7 +2748,7 @@ router.get('/app/map', async (req, res) => {
       settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
     });
   } catch (e) {
-    return res.status(500).send('<h3>Error memuat peta: ' + e.message + '</h3>');
+    console.error('[AppMap] gagal memuat peta:', e); return res.status(500).type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:24px"><h2>Peta belum bisa dimuat</h2><p>Server sedang bermasalah. Tutup halaman ini lalu coba lagi beberapa saat.</p></body>');
   }
 });
 function appTopologyPost(adminOnly, fn) {

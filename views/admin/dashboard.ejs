@@ -127,9 +127,9 @@
       <div class="stat-grid">
         <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Omzet Tagihan PPPoE Periode Ini') %></div>
+          <div class="sc-label">Tagihan Bulan Ini Lunas (Periode) — PPPoE</div>
           <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
-          <div class="sc-sub">dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> periode ini • belum termasuk voucher/kas lain</div>
+          <div class="sc-sub"><%= Number(billing.periodPaidCount || 0) %>/<%= Number(billing.periodCount || 0) %> tagihan periode ini lunas • dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> • belum termasuk voucher (lihat rincian di bawah)</div>
         </div>
         <div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
           <i class="bi bi-people sc-icon"></i>
@@ -141,15 +141,25 @@
           <i class="bi bi-hourglass sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.unpaid_invoices', 'Belum Bayar Periode Ini') %></div>
           <div class="sc-val"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
-          <div class="sc-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini</div>
+          <div class="sc-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini • <%= Number(billing.periodUnpaidCustomers || 0) %> pelanggan unik</div>
         </div>
         <div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
           <i class="bi bi-bar-chart-line sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Sisa Periode Ini') %></div>
           <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
-          <div class="sc-sub">Piutang periode berjalan &amp; sebelumnya Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan)<% } %></div>
+          <div class="sc-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
         </div>
       </div>
+      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; %>
+      <div class="card" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet Berlabel — Sama dengan APK</h6></div>
+      <div class="card-bd">
+        <div style="display:flex;flex-wrap:wrap;gap:16px">
+          <div style="min-width:240px;flex:1"><small style="color:var(--muted)">Tagihan bulan ini lunas (periode <%= _pb.periodLabel %>) + voucher penjualan bulan ini</small><br><b style="font-size:18px">Rp&nbsp;<%= Number(_pb.total.amount || 0).toLocaleString('id-ID') %></b><br><small>PPPoE periode ini lunas Rp&nbsp;<%= Number(_pb.pppoe.amount || 0).toLocaleString('id-ID') %> (<%= Number(_pb.pppoe.count || 0) %>/<%= Number(_pb.pppoe.totalCount || 0) %> tagihan) • Voucher penjualan bulan ini Rp&nbsp;<%= Number(_pb.voucher.amount || 0).toLocaleString('id-ID') %> (<%= Number(_pb.voucher.count || 0) %> transaksi)</small></div>
+          <div style="min-width:240px;flex:1"><small style="color:var(--muted)">Diterima bulan ini (tanggal bayar/penjualan, periode tagihan bisa bulan lain)</small><br><b style="font-size:18px">Rp&nbsp;<%= Number(_rc.total.month.amount || 0).toLocaleString('id-ID') %></b><br><small>PPPoE Rp&nbsp;<%= Number(_rc.pppoe.month.amount || 0).toLocaleString('id-ID') %> (<%= Number(_rc.pppoe.month.count || 0) %>) • Voucher Rp&nbsp;<%= Number(_rc.voucher.month.amount || 0).toLocaleString('id-ID') %> (<%= Number(_rc.voucher.month.count || 0) %>)</small></div>
+          <div style="min-width:240px;flex:1"><small style="color:var(--muted)">Diterima hari ini (tanggal bayar/penjualan)</small><br><b style="font-size:18px">Rp&nbsp;<%= Number(_rc.total.today.amount || 0).toLocaleString('id-ID') %></b><br><small>PPPoE Rp&nbsp;<%= Number(_rc.pppoe.today.amount || 0).toLocaleString('id-ID') %> (<%= Number(_rc.pppoe.today.count || 0) %>) • Voucher Rp&nbsp;<%= Number(_rc.voucher.today.amount || 0).toLocaleString('id-ID') %> (<%= Number(_rc.voucher.today.count || 0) %>)</small></div>
+        </div>
+      </div></div>
+      <% } %>
       <% } %>
       <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); const _pctTxt = (Math.round(_pct * 10) / 10).toString().replace('.', ','); const _pctCount = Number(billing.collectionCountPercent ?? (Number(billing.periodCount || 0) > 0 ? Math.round(Number(billing.periodPaidCount || 0) / Number(billing.periodCount) * 1000) / 10 : 0)); const _pctCountTxt = (Math.round(_pctCount * 10) / 10).toString().replace('.', ','); const _pm2 = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py2 = Number(billing.periodYear || new Date().getFullYear()); %>
       <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid&month=<%= _pm2 %>&year=<%= _py2 %>">Lihat belum bayar periode ini</a></div>
@@ -648,6 +658,9 @@ async function loadStats() {
       (d.oltCachedAt ? ' • pembanding OLT data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.oltCachedAt).getTime()) / 1000))) + (d.oltStale ? ' (cache basi)' : '') : '') +
       (d.acsPartial ? ' • sebagian sumber ACS tidak terjangkau (' + (d.acsFailedServers || []).join(', ') + '), angka dari ACS yang menjawab' : '') +
       ((d.warning === null || d.warning === undefined) && (d.critical === null || d.critical === undefined) ? ' • Sinyal lemah belum terbaca (RX tidak tersedia)' : '') +
+      (d.acsHealth && d.acsHealth.configured && !d.acsHealth.available && !d.acsHealth.pending ? ' • ACS belum terhubung' : '') +
+      (d.acsHealth && d.acsHealth.partial ? ' • sebagian server ACS belum terhubung' : '') +
+      (d.acsHealth && d.acsHealth.ageMs !== null && d.acsHealth.ageMs !== undefined ? ' • data ACS ' + ageTextStats(Math.round(d.acsHealth.ageMs / 1000)) + (d.acsHealth.stale ? ' (basi)' : '') : '') +
       (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
     // Cache basi: muat ulang terbatas sampai refresh latar selesai,
@@ -879,13 +892,18 @@ function renderOfflineList(offlineDevices) {
     el.innerHTML = '<div class="text-center" style="padding:24px;font-size:13px;color:var(--success)"><i class="bi bi-check-circle-fill"></i> ' + I18N.allOnuOnline + '</div>';
     return;
   }
+  const cleanName = (v) => { const t = String(v ?? '').trim(); return /^(?:-|n\/a|null|undefined)$/i.test(t) ? '' : t; };
   el.innerHTML = offlineDevices.map(d => {
     const ago = d.detail || (d.lastInform ? timeSince(new Date(d.lastInform)) : I18N.never);
-    const label = d.name || (Array.isArray(d.tags) ? d.tags.join(', ') : '') || '-';
+    // Nama secret/pelanggan/AP bila ada; selain itu jujur belum cocok.
+    // N/A dan nama kosong tidak pernah tampil sebagai nama.
+    const label = cleanName(d.name) || cleanName(d.customerName) || cleanName(d.secretName) ||
+      (Array.isArray(d.tags) ? d.tags.map(cleanName).filter(Boolean).join(', ') : '') ||
+      'Belum cocok secret';
     return `<div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
       <div>
         <div style="font-size:13px;font-weight:600">${escHtml(label)}</div>
-        <div style="font-size:11px;color:var(--muted)">${escHtml(d.serialNumber || '-')}</div>
+        <div style="font-size:11px;color:var(--muted)">${escHtml(cleanName(d.serialNumber) || 'Serial belum terbaca')}</div>
       </div>
       <div style="text-align:right">
         <span class="badge bd">${I18N.offlineBadge}</span>

@@ -229,12 +229,17 @@
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Bawaan 17.10 WIB. Bila server sempat mati, rekap hari itu tetap dikejar sesudah jam ini dan hanya terkirim sekali.</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Backup Otomatis ke Telegram</label>
+                  <label class="fl">Backup Otomatis Lokal</label>
                   <select class="fs" name="auto_backup_enabled">
                     <option value="true" <%= settings.auto_backup_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.auto_backup_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Backup database & pengaturan terjadwal. Perubahan jadwal berlaku sesudah aplikasi restart.</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Backup database &amp; pengaturan di server ini. Arsip hanya dikirim ke Telegram bila bot Telegram di atas Aktif dan token + Admin ID lengkap; bila Telegram nonaktif, backup lokal tetap jalan tanpa kiriman. Perubahan berlaku langsung sesudah disimpan, tanpa restart.</div>
+                </div>
+                <div class="fg">
+                  <label class="fl">Jadwal Backup Otomatis (Cron)</label>
+                  <input class="fc" name="auto_backup_schedule" value="<%= settings.auto_backup_schedule || '0 2 * * *' %>" placeholder="0 2 * * *">
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Format: menit jam tanggal bulan hari. Bawaan <code>0 2 * * *</code> = setiap hari pukul 02.00 zona waktu server. Jadwal tidak valid ditolak dan jadwal lama tetap dipakai.</div>
                 </div>
               </div>
             </div>
@@ -411,10 +416,13 @@
                 <div class="fg">
                   <label class="fl"><i class="bi bi-activity"></i> Status Jaringan</label>
                   <select class="fs" name="portal_network_status">
-                    <option value="normal" <%= (settings.portal_network_status === 'normal' || !settings.portal_network_status) ? 'selected' : '' %>>🟢 Normal (Semua Server Stabil)</option>
-                    <option value="maintenance" <%= settings.portal_network_status === 'maintenance' ? 'selected' : '' %>>🟠 Pemeliharaan Terjadwal</option>
-                    <option value="issue" <%= settings.portal_network_status === 'issue' ? 'selected' : '' %>>🔴 Sedang Ada Kendala Teknis</option>
+                    <option value="normal" <%= (settings.portal_network_status === 'normal' || !settings.portal_network_status) ? 'selected' : '' %>>🟢 Ikut Status Live (normal hanya bila NOC/ACS/AP sehat)</option>
+                    <option value="maintenance" <%= settings.portal_network_status === 'maintenance' ? 'selected' : '' %>>🟠 Pemeliharaan Terjadwal (pengumuman manual)</option>
+                    <option value="issue" <%= settings.portal_network_status === 'issue' ? 'selected' : '' %>>🔴 Sedang Ada Kendala Teknis (pengumuman manual)</option>
                   </select>
+                  <div style="font-size:10px; color:var(--muted); margin-top:4px">
+                    Mode live: bila NOC degraded, ACS offline, atau ada AP offline, portal publik otomatis menampilkan kendala sebagian (tanpa detail sensitif). Data live basi/tidak ada tidak diklaim normal.
+                  </div>
                 </div>
               </div>
 
@@ -735,13 +743,13 @@
           <div class="form-row" style="margin-top:20px">
             <div class="fg">
               <label class="fl">Kapasitas Download Gabungan NOC (Mbps)</label>
-              <input class="fc" type="number" name="noc_capacity_rx_mbps" value="<%= settings.noc_capacity_rx_mbps || '' %>" placeholder="Contoh: 500" min="0" max="100000" step="1">
-              <div class="hint">Untuk peringatan kapasitas RX gabungan MikroTik PPPoE + Voucher. Kuning mulai 80%, merah mulai 95%. Kosongkan bila belum tahu.</div>
+              <input class="fc" type="number" name="noc_capacity_rx_mbps" value="<%= settings.noc_capacity_rx_mbps || '' %>" placeholder="Kosong = belum diatur" min="0" max="100000" step="1">
+              <div class="hint">Kapasitas download (RX) asli paket/uplink Imam untuk peringatan gabungan MikroTik PPPoE + Voucher: kuning mulai 80%, merah mulai 95%. Kosong = peringatan download belum aktif; jangan dikarang.</div>
             </div>
             <div class="fg">
               <label class="fl">Kapasitas Upload Gabungan NOC (Mbps)</label>
-              <input class="fc" type="number" name="noc_capacity_tx_mbps" value="<%= settings.noc_capacity_tx_mbps || '' %>" placeholder="Contoh: 500" min="0" max="100000" step="1">
-              <div class="hint">Untuk peringatan kapasitas TX gabungan. Isi sesuai kapasitas uplink asli, jangan dikarang.</div>
+              <input class="fc" type="number" name="noc_capacity_tx_mbps" value="<%= settings.noc_capacity_tx_mbps || '' %>" placeholder="Kosong = belum diatur" min="0" max="100000" step="1">
+              <div class="hint">Kapasitas upload (TX) asli paket/uplink Imam. Kosong = peringatan upload belum aktif; bila baru satu arah diisi, NOC akan melabeli kapasitas baru sebagian.</div>
             </div>
           </div>
 
@@ -754,7 +762,7 @@
                 <div class="hint" style="margin-top:4px">
                   Tentukan <b>Jalur Internet</b> (kabel internet masuk), <b>Jalur Layanan</b> (dipakai pelanggan/AP), dan <b>Port Kosong</b>.
                   Pilihan tersimpan permanen dan berlaku langsung tanpa restart. Penandaan hanya di aplikasi Billing, tidak mengubah port MikroTik.
-                  Port Kosong tidak bunyi peringatan LINK DOWN.
+                  Port Kosong hanya untuk port yang benar-benar tidak dipakai: tidak dimonitor dan tidak bunyi peringatan LINK DOWN. Bila port bertanda kosong ternyata aktif/ada traffic, aplikasi akan bilang “Ditandai kosong — ternyata aktif, perlu dicek”.
                 </div>
               </div>
               <button type="button" class="btn btn-g" id="mikrotik-interface-refresh" style="min-height:52px;font-size:16px;font-weight:800">
@@ -1522,11 +1530,15 @@ if (document.getElementById('ai_provider_select')) {
     return true;
   }
   function ifaceCard(router, iface) {
+    var promptRole = iface.recommendedUplink ? 'uplink' : 'used';
     var prompt = iface.needsMonitorPrompt
       ? '<div style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55);padding:12px;border-radius:10px;margin:10px 0">' +
-          '<b>Port ini sekarang aktif dan ada traffic, mau dimonitor sebagai Jalur Layanan?</b><br>' +
+          (iface.recommendedUplink
+            ? '<b>Port ini ditandai kosong, tetapi terbukti jalur internet dari rute dan ada traffic. Luruskan tandanya jadi Jalur Internet?</b><br>'
+            : '<b>Port ini ditandai kosong, tetapi sekarang aktif dan ada traffic, jadi sebenarnya bukan kosong. Mau dimonitor sebagai Jalur Layanan?</b><br>') +
           '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
-          '" data-interface="' + esc(iface.name) + '" data-role="used" style="min-height:52px;margin-top:8px;font-size:15px;font-weight:900">Ya, Monitor</button></div>'
+          '" data-interface="' + esc(iface.name) + '" data-role="' + promptRole + '" style="min-height:52px;margin-top:8px;font-size:15px;font-weight:900">' +
+          (iface.recommendedUplink ? 'Ya, Jadikan Jalur Internet' : 'Ya, Monitor') + '</button></div>'
       : '';
     var rec = iface.recommendedUplink
       ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Jalur Internet — terbukti rute</span>' +
@@ -1537,9 +1549,13 @@ if (document.getElementById('ai_provider_select')) {
         : '');
     var konteks = (iface.vlanParent ? 'VLAN ' + (iface.vlanId || '') + ' di atas ' + iface.vlanParent : '') +
       (iface.bridgePort ? (iface.vlanParent ? ' • ' : '') + 'anggota bridge ' + iface.bridgePort : '');
-    var statusAplikasi = iface.manualRole ? iface.roleLabel
-      : (iface.recommendedUplink ? 'Jalur Internet terdeteksi dari rute (belum dikunci manual)'
-        : (iface.candidateUplink ? 'Kandidat Jalur Internet — belum pasti' : 'Saran: ' + (iface.roleLabel || 'Jalur Layanan')));
+    var statusAplikasi = iface.needsMonitorPrompt
+      ? 'Ditandai kosong — ternyata aktif, perlu dicek'
+      : iface.manualRole && iface.recommendedUplink && iface.manualRole !== 'uplink'
+        ? 'Terbukti Jalur Internet dari rute, tanda manual belum selaras'
+        : iface.manualRole ? iface.roleLabel
+        : (iface.recommendedUplink ? 'Jalur Internet terdeteksi dari rute (belum dikunci manual)'
+          : (iface.candidateUplink ? 'Kandidat Jalur Internet — belum pasti' : 'Saran: ' + (iface.roleLabel || 'Jalur Layanan')));
     return '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--card)">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
         '<div><div style="font-size:18px;font-weight:900">' + esc(iface.name) + '</div>' +
@@ -1567,8 +1583,10 @@ if (document.getElementById('ai_provider_select')) {
     var recName = router.recommendedUplink || null;
     var recIface = recName ? (router.interfaces || []).find(function (i) { return i.name === recName; }) : null;
     var statusText;
-    if (router.uplink && router.uplinkManual) statusText = 'Jalur Internet pilihan Imam: <b>' + esc(router.uplink) + '</b>';
-    else if (router.uplink) statusText = 'Jalur Internet terdeteksi dari rute: <b>' + esc(router.uplink) + '</b> (belum dikunci manual)';
+    var uplinkIface = router.uplink ? (router.interfaces || []).find(function (i) { return i.name === router.uplink; }) : null;
+    if (router.uplink && router.uplinkManual) statusText = 'Jalur Internet pilihan Imam: <b>' + esc(router.uplink) + '</b> — traffic gabungan memakai jalur ini.';
+    else if (router.uplink && uplinkIface && uplinkIface.manualRole && uplinkIface.manualRole !== 'uplink') statusText = 'Jalur Internet terbukti dari rute: <b>' + esc(router.uplink) + '</b>, tetapi tanda manualnya masih <b>' + esc(uplinkIface.roleLabel || uplinkIface.manualRole) + '</b>. Traffic gabungan sudah memakai jalur terbukti ini; pencet <b>Pakai Jalur Ini</b> agar tandanya selaras.';
+    else if (router.uplink) statusText = 'Jalur Internet terdeteksi dari rute: <b>' + esc(router.uplink) + '</b> (belum dikunci manual) — traffic gabungan memakai jalur ini.';
     else if (router.candidateUplink) statusText = 'Jalur Internet belum pasti, kandidat <b>' + esc(router.candidateUplink) + '</b> — pilih jalur kabel internet masuk di Lihat Semua Port.';
     else statusText = 'Jalur Internet belum teridentifikasi dari rute — pilih jalur kabel internet masuk di Lihat Semua Port.';
     var recBlock = '';
@@ -1590,9 +1608,9 @@ if (document.getElementById('ai_provider_select')) {
         return '<option value="' + f[0] + '"' + (st.filter === f[0] ? ' selected' : '') + '>' + f[1] + '</option>';
       }).join('') + '</select>' +
       '<button type="button" class="btn btn-g mikrotik-all-unused" data-router-id="' + esc(router.routerId) +
-      '" style="min-height:48px;font-weight:900">Semua Port Kosong</button></div>' +
+      '" style="min-height:48px;font-weight:900">Tandai Port Mati sebagai Kosong</button></div>' +
       '<div class="hint">Menampilkan ' + shown.length + ' dari ' + (router.interfaces || []).length + ' port. ' +
-      '“Semua Port Kosong” menandai semua port selain Jalur Internet sebagai Port Kosong.</div>';
+      '“Tandai Port Mati sebagai Kosong” hanya menandai port yang tidak aktif/link mati. Port aktif, Jalur Internet, rekomendasi rute, dan kandidat tidak disentuh agar traffic gabungan tidak hilang.</div>';
     var rows = shown.length ? shown.map(function (i) { return ifaceCard(router, i); }).join('')
       : '<div class="hint" style="padding:14px 0">Tidak ada port yang cocok dengan cari/filter ini.</div>';
     return '<div style="border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;background:var(--card)">' +
@@ -1685,14 +1703,23 @@ if (document.getElementById('ai_provider_select')) {
     });
     if (!router) return;
     var keep = router.uplink || router.recommendedUplink || null;
+    // Hanya port mati yang boleh ditandai kosong massal. Port aktif bisa
+    // jadi layanan/uplink yang belum teridentifikasi; menandainya kosong
+    // membuat label membingungkan dan traffic gabungan hilang.
     var assignments = (router.interfaces || [])
-      .filter(function (i) { return i.name !== keep; })
+      .filter(function (i) {
+        return i.name !== keep && !i.running && !i.recommendedUplink &&
+          !i.candidateUplink && i.manualRole !== 'uplink' && i.manualRole !== 'used';
+      })
       .map(function (i) { return { interfaceName: i.name, role: 'unused' }; });
-    if (!assignments.length) return;
-    if (!confirm('Tandai ' + assignments.length + ' port sebagai Port Kosong?' +
-      (keep ? ' Jalur Internet ' + keep + ' tetap dipertahankan.' : ' Belum ada Jalur Internet yang dipertahankan.') +
-      ' Port Kosong tidak dimonitor dan tidak bunyi LINK DOWN.')) return;
-    postRole({ routerId: router.routerId, assignments: assignments }, 'Menyimpan semua Port Kosong…');
+    if (!assignments.length) {
+      alert('Tidak ada port mati yang bisa ditandai kosong. Port aktif tidak disentuh.');
+      return;
+    }
+    if (!confirm('Tandai ' + assignments.length + ' port mati sebagai Port Kosong?' +
+      (keep ? ' Jalur Internet ' + keep + ' tetap dipertahankan.' : ' Belum ada Jalur Internet yang teridentifikasi.') +
+      ' Port aktif/layanan/kandidat tidak disentuh. Port Kosong tidak dimonitor dan tidak bunyi LINK DOWN.')) return;
+    postRole({ routerId: router.routerId, assignments: assignments }, 'Menyimpan tanda Port Kosong untuk port mati…');
   }
   if (refreshBtn) refreshBtn.addEventListener('click', load);
   load();

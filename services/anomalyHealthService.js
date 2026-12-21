@@ -7,7 +7,8 @@ const path = require('path');
 const db = require('../config/database');
 const receivablePeriod = require('../utils/receivablePeriod');
 const ewalletLog = require('../utils/ewalletLog');
-const { voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
+const { parseBooleanSetting } = require('../utils/backupSchedule');
 const { getCurrentDateInTimezone, getSetting } = require('../config/settingsManager');
 
 function safeCount(sql, params = []) {
@@ -82,7 +83,9 @@ function getAnomalies(now = new Date()) {
   try {
     const packages = db.prepare('SELECT profile_name, validity FROM voucher_packages').all();
     const mismatched = packages.filter((p) => voucherNameDurationMismatch(p.profile_name, p.validity));
-    if (mismatched.length) add('warning', 'Paket voucher nama ≠ durasi', `${mismatched.length} paket: ${mismatched.slice(0, 3).map((p) => p.profile_name).join(', ')}. Perbaiki nama profile atau durasi di MikroTik.`, '/admin/vouchers/packages');
+    if (mismatched.length) add('warning', 'Paket voucher nama ≠ durasi',
+      `${mismatched.length} paket: ${mismatched.slice(0, 3).map((p) => `${p.profile_name} (${voucherMismatchLabel(p.profile_name, p.validity)})`).join('; ')}. Harga, voucher aktif, dan pembayaran tidak diubah otomatis. Keputusan pemilik: ganti nama profile di MikroTik mengikuti durasi nyata, atau ubah durasi profile mengikuti nama — lalu sinkronkan paket.`,
+      '/admin/vouchers/packages');
   } catch (_) {}
 
   const lowStock = safeCount(`SELECT COUNT(*) AS c FROM (
@@ -138,7 +141,12 @@ function getAnomalies(now = new Date()) {
   if (ewalletUnmatched >= 5) add('warning', 'E-wallet belum cocok menumpuk', `${ewalletUnmatched} notifikasi pembayaran belum cocok (bisa transfer pribadi/ambigu).`, '/admin/ewallet-logs');
 
   const backup = latestBackup(now.getTime());
-  if (backup.status === 'critical' || backup.status === 'missing') add('critical', 'Backup perlu diperiksa', backup.label + (backup.fileName ? ` (${backup.fileName})` : '') + '. File ada saja belum membuktikan restore berhasil.', '/admin/backup');
+  const autoBackupOn = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
+  if (backup.status === 'critical' || backup.status === 'missing') add('critical', 'Backup perlu diperiksa',
+    backup.label + (backup.fileName ? ` (${backup.fileName})` : '')
+    + (backup.ageHours != null ? `, umur ${backup.ageHours} jam` : '')
+    + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis NONAKTIF — aktifkan di menu Backup & Pemulihan.')
+    + ' File ada saja belum membuktikan restore berhasil.', '/admin/backup');
   else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${backup.ageHours} jam).`, '/admin/backup');
 
   return { anomalies, backup, checkedAt: now.toISOString() };
@@ -205,8 +213,7 @@ function getHealthChecks(monitoringHealth) {
       ? `${backup.fileName} • ${backup.sizeBytes} byte • umur ${backup.ageHours} jam • restore belum dibuktikan dari cek ini`
       : backup.label
   });
-  const autoBackup = getSetting('auto_backup_enabled', true);
-  const autoEnabled = autoBackup === true || autoBackup === 1 || String(autoBackup) === 'true' || String(autoBackup) === '1';
+  const autoEnabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
   let scheduleStatus = null;
   try { scheduleStatus = require('./backupService').getAutoBackupStatus(); } catch (_) {}
   checks.push({

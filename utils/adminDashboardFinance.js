@@ -1,15 +1,29 @@
 'use strict';
 
 /**
- * Omzet dashboard Admin.
- * PPPoE = invoice pelanggan lunas.
- * Voucher = penjualan seller/agent (amount_sell) + pesanan voucher publik
- * yang sudah dibayar/terpenuhi. Topup saldo seller TIDAK dihitung lagi,
- * karena topup hanya deposit untuk membayar penjualan voucher/invoice;
- * menghitung topup + penjualan akan menggandakan uang yang sama.
+ * Keuangan dashboard Admin — DUA definisi yang TIDAK boleh dicampur
+ * tanpa label (akar beda angka web vs APK v147):
+ *
+ * 1) periodBill ("Tagihan bulan ini lunas"): invoice PPPoE yang
+ *    period_month/period_year-nya = bulan berjalan dan statusnya
+ *    lunas, kapan pun tanggal bayarnya (paid_at bisa bulan lalu /
+ *    bulan ini). Ini angka web Dashboard (mis. Des 28,15jt 149/156).
+ *    Ditambah voucher penjualan bulan berjalan sebagai komponen
+ *    terpisah berlabel, totalnya = periodBill.total.
+ * 2) received ("Diterima bulan ini / hari ini"): uang yang benar-
+ *    benar masuk menurut paid_at invoice PPPoE + tanggal penjualan
+ *    voucher seller/publik pada bulan/hari berjalan, periode
+ *    tagihannya bisa bulan lain. Ini angka lama APK (20,359jt).
+ *
+ * Voucher = penjualan seller/agent (amount_sell) + pesanan voucher
+ * publik yang sudah dibayar/terpenuhi. Topup saldo seller TIDAK
+ * dihitung lagi, karena topup hanya deposit untuk membayar
+ * penjualan voucher/invoice; menghitung topup + penjualan akan
+ * menggandakan uang yang sama.
+ * Semua query di sini hanya membaca/menghitung; pembayaran tidak diubah.
  */
-function one(db, sql) {
-  try { return db.prepare(sql).get() || {}; } catch (_) { return {}; }
+function one(db, sql, params) {
+  try { return db.prepare(sql).get(...(params || [])) || {}; } catch (_) { return {}; }
 }
 function bucket(row, prefix) {
   return {
@@ -17,7 +31,72 @@ function bucket(row, prefix) {
     count: Number(row[`${prefix}_count`] || 0)
   };
 }
+const MONTH_NAMES = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/* Ringkasan tagihan satu periode (period_month/period_year) +
+   piutang belum bayar terpisah periode ini / tertagih s.d. periode
+   ini (due, termasuk tunggakan lama) / periode depan (future,
+   belum tertagih). Pelanggan = COUNT(DISTINCT customer_id) sesuai
+   kelompok tagihan yang ditampilkan, bukan total semua kelompok. */
+function periodAndUnpaid(db, month, year) {
+  const idx = year * 12 + month;
+  const period = one(db, `
+    SELECT
+      COALESCE(SUM(amount),0) AS total_amount, COUNT(*) AS total_count,
+      COALESCE(SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN amount ELSE 0 END),0) AS paid_amount,
+      SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN 1 ELSE 0 END) AS paid_count,
+      COUNT(DISTINCT CASE WHEN LOWER(status) IN ('paid','lunas') THEN customer_id END) AS paid_customers,
+      COALESCE(SUM(CASE WHEN LOWER(status)='unpaid' THEN amount ELSE 0 END),0) AS unpaid_amount,
+      SUM(CASE WHEN LOWER(status)='unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
+      COUNT(DISTINCT CASE WHEN LOWER(status)='unpaid' THEN customer_id END) AS unpaid_customers,
+      COALESCE(SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END),0) AS other_amount,
+      SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) AS other_count
+    FROM invoices WHERE period_month = ? AND period_year = ?`, [month, year]);
+  const unpaid = one(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN (period_year*12+period_month) = ? THEN amount ELSE 0 END),0) AS period_amount,
+      SUM(CASE WHEN (period_year*12+period_month) = ? THEN 1 ELSE 0 END) AS period_count,
+      COUNT(DISTINCT CASE WHEN (period_year*12+period_month) = ? THEN customer_id END) AS period_customers,
+      COALESCE(SUM(CASE WHEN (period_year*12+period_month) <= ? THEN amount ELSE 0 END),0) AS due_amount,
+      SUM(CASE WHEN (period_year*12+period_month) <= ? THEN 1 ELSE 0 END) AS due_count,
+      COUNT(DISTINCT CASE WHEN (period_year*12+period_month) <= ? THEN customer_id END) AS due_customers,
+      COALESCE(SUM(CASE WHEN (period_year*12+period_month) > ? THEN amount ELSE 0 END),0) AS future_amount,
+      SUM(CASE WHEN (period_year*12+period_month) > ? THEN 1 ELSE 0 END) AS future_count,
+      COUNT(DISTINCT CASE WHEN (period_year*12+period_month) > ? THEN customer_id END) AS future_customers,
+      COALESCE(SUM(amount),0) AS all_amount, COUNT(*) AS all_count,
+      COUNT(DISTINCT customer_id) AS all_customers
+    FROM invoices WHERE LOWER(status) = 'unpaid'`,
+  [idx, idx, idx, idx, idx, idx, idx, idx, idx]);
+  const grp = (row, prefix) => ({
+    amount: Number(row[`${prefix}_amount`] || 0),
+    count: Number(row[`${prefix}_count`] || 0),
+    customers: Number(row[`${prefix}_customers`] || 0)
+  });
+  return {
+    period: {
+      month, year,
+      label: `${MONTH_NAMES[month] || month} ${year}`,
+      total: { amount: Number(period.total_amount || 0), count: Number(period.total_count || 0) },
+      paid: grp(period, 'paid'),
+      unpaid: grp(period, 'unpaid'),
+      other: { amount: Number(period.other_amount || 0), count: Number(period.other_count || 0) }
+    },
+    unpaid: {
+      period: grp(unpaid, 'period'),
+      due: grp(unpaid, 'due'),
+      future: grp(unpaid, 'future'),
+      all: grp(unpaid, 'all')
+    }
+  };
+}
+
 function getAdminDashboardFinance(db) {
+  const nowRow = one(db, `SELECT CAST(strftime('%m','now','localtime') AS INTEGER) AS m,
+    CAST(strftime('%Y','now','localtime') AS INTEGER) AS y`);
+  const month = Number(nowRow.m) || (new Date().getMonth() + 1);
+  const year = Number(nowRow.y) || new Date().getFullYear();
+  // Diterima (paid_at / tanggal penjualan voucher).
   const pppoe = one(db, `
     SELECT
       COALESCE(SUM(CASE WHEN date(paid_at)=date('now','localtime') THEN amount ELSE 0 END),0) AS today_amount,
@@ -25,7 +104,7 @@ function getAdminDashboardFinance(db) {
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m','now','localtime') THEN amount ELSE 0 END),0) AS month_amount,
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
     FROM invoices
-    WHERE status IN ('paid','lunas') AND paid_at IS NOT NULL`);
+    WHERE LOWER(status) IN ('paid','lunas') AND paid_at IS NOT NULL`);
   const agentVoucher = one(db, `
     SELECT
       COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END),0) AS today_amount,
@@ -45,27 +124,56 @@ function getAdminDashboardFinance(db) {
   const pppoeMonth = bucket(pppoe, 'month');
   const voucherToday = combine(bucket(agentVoucher, 'today'), bucket(publicVoucher, 'today'));
   const voucherMonth = combine(bucket(agentVoucher, 'month'), bucket(publicVoucher, 'month'));
-  return {
+  const received = {
+    definition: 'paid_at',
+    label: 'Diterima (tanggal bayar/penjualan)',
     pppoe: { today: pppoeToday, month: pppoeMonth },
     voucher: { today: voucherToday, month: voucherMonth },
     total: {
       today: combine(pppoeToday, voucherToday),
       month: combine(pppoeMonth, voucherMonth)
+    }
+  };
+  const { period, unpaid } = periodAndUnpaid(db, month, year);
+  const periodBill = {
+    definition: 'period_month',
+    label: `Tagihan ${period.label} lunas + voucher penjualan bulan ini`,
+    month, year, periodLabel: period.label,
+    pppoe: {
+      amount: period.paid.amount, count: period.paid.count,
+      customers: period.paid.customers,
+      totalAmount: period.total.amount, totalCount: period.total.count,
+      unpaidAmount: period.unpaid.amount, unpaidCount: period.unpaid.count,
+      unpaidCustomers: period.unpaid.customers
     },
-    // Kompatibilitas APK lama: omzet lama sekarang total PPPoE+Voucher.
-    todayRevenue: pppoeToday.amount + voucherToday.amount,
-    todayPaidCount: pppoeToday.count + voucherToday.count,
-    thisMonth: pppoeMonth.amount + voucherMonth.amount
+    voucher: { amount: voucherMonth.amount, count: voucherMonth.count },
+    total: {
+      amount: period.paid.amount + voucherMonth.amount,
+      count: period.paid.count + voucherMonth.count
+    }
+  };
+  return {
+    periodBill,
+    received,
+    unpaid,
+    // Kompatibilitas APK lama: pppoe/voucher/total/thisMonth/
+    // todayRevenue = DITERIMA menurut paid_at (bukan periode
+    // tagihan). APK baru wajib memakai periodBill/received berlabel.
+    pppoe: received.pppoe,
+    voucher: received.voucher,
+    total: received.total,
+    todayRevenue: received.total.today.amount,
+    todayPaidCount: received.total.today.count,
+    thisMonth: received.total.month.amount
   };
 }
 
 /**
- * Laporan bulanan dengan definisi yang SAMA dengan dashboard:
- * PPPoE = invoice lunas menurut paid_at pada bulan terpilih,
- * Voucher = penjualan seller + pesanan voucher publik terbayar pada
- * bulan terpilih, Total = PPPoE + Voucher (topup seller tidak dihitung).
- * Endpoint laporan lama memakai period_month invoice PPPoE saja,
- * sehingga angkanya beda dari dashboard; pakai fungsi ini di sana.
+ * Laporan bulanan: dua definisi terpisah berlabel, sama dengan
+ * dashboard. received = diterima pada bulan terpilih menurut
+ * paid_at/tanggal penjualan voucher (income lama). periodBill =
+ * tagihan periode bulan terpilih yang lunas + voucher penjualan
+ * bulan terpilih. paidCount/unpaidCount periode ada di periodBill.
  */
 function getMonthlyFinance(db, month, year) {
   const m = Math.min(12, Math.max(1, Number(month) || (new Date().getMonth() + 1)));
@@ -77,7 +185,7 @@ function getMonthlyFinance(db, month, year) {
   const pppoe = q(`
     SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*) AS count
     FROM invoices
-    WHERE status IN ('paid','lunas') AND paid_at IS NOT NULL
+    WHERE LOWER(status) IN ('paid','lunas') AND paid_at IS NOT NULL
       AND strftime('%Y-%m', paid_at) = ?`);
   const agentVoucher = q(`
     SELECT COALESCE(SUM(amount_sell),0) AS amount, COUNT(*) AS count
@@ -90,14 +198,38 @@ function getMonthlyFinance(db, month, year) {
       AND strftime('%Y-%m', COALESCE(paid_at, fulfilled_at, created_at)) = ?`);
   const pppoeIncome = Number(pppoe.amount || 0);
   const voucherIncome = Number(agentVoucher.amount || 0) + Number(publicVoucher.amount || 0);
+  const voucherCount = Number(agentVoucher.count || 0) + Number(publicVoucher.count || 0);
+  const { period, unpaid } = periodAndUnpaid(db, m, y);
   return {
     month: m,
     year: y,
+    // Diterima bulan terpilih (paid_at) — definisi income lama.
     pppoeIncome,
     pppoeCount: Number(pppoe.count || 0),
     voucherIncome,
-    voucherCount: Number(agentVoucher.count || 0) + Number(publicVoucher.count || 0),
-    income: pppoeIncome + voucherIncome
+    voucherCount,
+    income: pppoeIncome + voucherIncome,
+    received: {
+      definition: 'paid_at',
+      pppoe: { amount: pppoeIncome, count: Number(pppoe.count || 0) },
+      voucher: { amount: voucherIncome, count: voucherCount },
+      total: { amount: pppoeIncome + voucherIncome, count: Number(pppoe.count || 0) + voucherCount }
+    },
+    // Tagihan periode bulan terpilih lunas + voucher penjualan bulan itu.
+    periodBill: {
+      definition: 'period_month',
+      month: m, year: y, periodLabel: period.label,
+      pppoe: {
+        amount: period.paid.amount, count: period.paid.count,
+        customers: period.paid.customers,
+        totalAmount: period.total.amount, totalCount: period.total.count,
+        unpaidAmount: period.unpaid.amount, unpaidCount: period.unpaid.count,
+        unpaidCustomers: period.unpaid.customers
+      },
+      voucher: { amount: voucherIncome, count: voucherCount },
+      total: { amount: period.paid.amount + voucherIncome, count: period.paid.count + voucherCount }
+    },
+    unpaid
   };
 }
 

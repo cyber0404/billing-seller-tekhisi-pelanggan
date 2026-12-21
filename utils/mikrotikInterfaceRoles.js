@@ -116,14 +116,27 @@ function detectUplinkEvidence(input = {}) {
   const ifaceFromText = (value) => {
     const text = String(value || '').trim();
     if (names.has(text)) return text;
-    const pct = text.match(/%([^%\s]+)/);
-    if (pct && names.has(pct[1])) return pct[1];
-    const via = text.match(/via\s+(\S+)/i);
-    if (via && names.has(via[1])) return via[1];
+    // Nama interface boleh mengandung spasi (mis. "ether8-Ke Payment"):
+    // cocokkan nama utuh sesudah %/via, bukan potongan kata pertama.
+    // Nama terpanjang didahulukan agar "ether1" tidak menang atas
+    // "ether1-ISP" pada teks yang sama.
+    const byLength = [...names].sort((a, b) => b.length - a.length);
+    for (const name of byLength) {
+      if (text.includes(`%${name}`)) return name;
+    }
+    const viaAt = text.toLowerCase().indexOf('via ');
+    if (viaAt >= 0) {
+      const rest = text.slice(viaAt + 4).trim();
+      for (const name of byLength) {
+        if (rest === name || rest.startsWith(`${name} `) ||
+            rest.startsWith(`${name},`)) return name;
+      }
+    }
     return null;
   };
   const ifaceForGatewayIp = (gateway) => {
-    const ip = String(gateway || '').trim().split('%')[0];
+    // Gateway ECMP ditulis koma; ambil gateway pertama saja.
+    const ip = String(gateway || '').trim().split(',')[0].split('%')[0].trim();
     if (ipv4ToInt(ip) === null) return null;
     // Alamat lokal router: gateway satu subnet dengan interface ini.
     let best = null;
@@ -137,7 +150,10 @@ function detectUplinkEvidence(input = {}) {
       }
     }
     if (best) return best.name;
-    // Rute connected: dst jaringan gateway dengan immediate-gw interface.
+    // Rute connected/recursive: dst jaringan gateway dengan immediate-gw
+    // interface. Pilih prefix terpanjang (paling spesifik), bukan baris
+    // pertama, agar rute /32 ke gateway mengalahkan rute lebar lain.
+    let bestRoute = null;
     for (const r of routes) {
       if (truthy(r.disabled) || !truthy(r.active)) continue;
       const dst = field(r, ['dst-address', 'dstAddress']);
@@ -145,9 +161,11 @@ function detectUplinkEvidence(input = {}) {
       const found = ifaceFromText(field(r, ['immediate-gw', 'immediateGw'])) ||
         ifaceFromText(field(r, ['gateway-status', 'gatewayStatus'])) ||
         ifaceFromText(r.gateway);
-      if (found) return found;
+      if (!found) continue;
+      const bits = Number(String(dst).split('/')[1] || 32);
+      if (!bestRoute || bits > bestRoute.bits) bestRoute = { name: found, bits };
     }
-    return null;
+    return bestRoute ? bestRoute.name : null;
   };
 
   if (routesReadable) {
@@ -158,7 +176,12 @@ function detectUplinkEvidence(input = {}) {
         ((Number(a.distance) || 0) - (Number(b.distance) || 0)));
     const activeDefaults = defaults.filter(r => truthy(r.active));
     // Route aktif ada tetapi interface tak terbaca: jangan lompat ke route mati.
-    for (const r of (activeDefaults.length ? activeDefaults : defaults)) {
+    // Rute tabel utama (tanpa routing-mark) didahulukan atas rute policy
+    // bertanda; rute bertanda hanya dipakai bila tidak ada rute utama.
+    const pool = activeDefaults.length ? activeDefaults : defaults;
+    const mainPool = pool.filter(r =>
+      !String(field(r, ['routing-mark', 'routingMark']) || '').trim());
+    for (const r of (mainPool.length ? mainPool : pool)) {
       const gateway = String(r.gateway || '').trim() || null;
       const found = ifaceFromText(field(r, ['immediate-gw', 'immediateGw'])) ||
         ifaceFromText(field(r, ['gateway-status', 'gatewayStatus'])) ||
@@ -193,12 +216,25 @@ function detectUplinkEvidence(input = {}) {
     }
   }
   const natRules = Array.isArray(input.natRules) ? input.natRules : [];
+  // NAT boleh memakai out-interface-list (mis. daftar WAN) alih-alih
+  // out-interface langsung; anggota daftarnya yang jadi bukti.
+  const listMembers = Array.isArray(input.interfaceListMembers)
+    ? input.interfaceListMembers : [];
+  const membersOf = (listName) => listMembers
+    .filter(m => !truthy(m.disabled) &&
+      String(field(m, ['list']) || '') === listName)
+    .map(m => String(field(m, ['interface']) || ''))
+    .filter(n => names.has(n));
   const natIfaces = [...new Set(natRules
     .filter(r => !truthy(r.disabled) &&
       String(r.chain || '').toLowerCase() === 'srcnat' &&
       /^(masquerade|src-nat)$/i.test(String(r.action || '')))
-    .map(r => String(field(r, ['out-interface', 'outInterface']) || ''))
-    .filter(n => names.has(n)))];
+    .flatMap(r => {
+      const direct = String(field(r, ['out-interface', 'outInterface']) || '');
+      if (names.has(direct)) return [direct];
+      const listName = String(field(r, ['out-interface-list', 'outInterfaceList']) || '');
+      return listName ? membersOf(listName) : [];
+    }))];
   if (natIfaces.length === 1) {
     return { name: natIfaces[0], source: 'nat', gateway: null,
       reason: `NAT keluar internet memakai ${natIfaces[0]}`,
@@ -292,7 +328,10 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     let alarm = Boolean(iface.alarm);
     if (manualRole === 'unused' && !iface.disabled) {
       status = 'unused';
-      statusLabel = activeUnused ? 'Port Kosong (sekarang aktif)' : 'Port Kosong';
+      // "Port Kosong aktif" membingungkan: sebut tandanya dan kenyataannya.
+      statusLabel = activeUnused
+        ? 'Ditandai kosong — ternyata aktif, perlu dicek'
+        : 'Port Kosong (tidak dimonitor)';
       alarm = false;
     } else if ((manualRole === 'used' || manualRole === 'uplink') &&
         !iface.running && !iface.disabled && !isDynamic(iface)) {
@@ -333,13 +372,15 @@ function chooseUplink(interfaces, settings, routerId, detectedWanName) {
   // Penandaan lama pada interface yang kini Nonaktif tidak boleh
   // mengalahkan bukti rute ether1 dan membuat traffic 0 palsu.
   if (manual && !truthy(manual.disabled)) return manual.name;
-  // Bila admin sudah menandai interface lain tetapi belum memilih uplink,
-  // jangan diam-diam menganggap deteksi lama pasti benar untuk Voucher.
-  // Deteksi rute tetap dipakai hanya bila belum ada penandaan sama sekali
-  // atau interface terdeteksi tidak ditandai Tidak Dipakai/Dipakai.
-  if (detectedWanName) {
-    const detectedRole = roleFor(settings, routerId, detectedWanName);
-    if (!detectedRole) return detectedWanName;
+  // Bukti rute/DHCP/PPPoE/NAT yang pasti tidak boleh dimatikan tanda
+  // manual lama "Jalur Layanan"/"Port Kosong" (mis. hasil tandai massal):
+  // traffic gabungan Voucher hilang padahal uplink terbukti. Tanda manual
+  // yang bertentangan tetap tampil di Pengaturan untuk diluruskan Imam
+  // dengan tombol Pakai Jalur Ini; hanya pilihan manual Jalur Internet
+  // lain (di atas) yang mengalahkan deteksi.
+  if (detectedWanName && list.some(iface => iface.name === detectedWanName &&
+      !isDynamic(iface) && !truthy(iface.disabled))) {
+    return detectedWanName;
   }
   return null;
 }

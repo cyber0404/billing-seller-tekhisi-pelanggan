@@ -2158,18 +2158,18 @@
         <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Traffic gabungan dua MikroTik">
           <div class="card-title-bar" style="padding-bottom:0;border-bottom:0">
             <div><i class="bi bi-speedometer2"></i> Traffic Gabungan 2 MikroTik</div>
-            <span class="badge-pill" id="combined-source-badge">PPPoE + Voucher</span>
+            <span class="badge-pill" id="combined-source-badge">Memuat status gabungan…</span>
           </div>
           <div class="combined-grid">
             <div class="combined-stat">
               <span class="combined-label"><i class="bi bi-download"></i> RX Gabungan</span>
               <strong class="combined-value" id="combined-rx">--</strong>
-              <span class="combined-sub" id="combined-rx-detail">WAN PPPoE + uplink Voucher</span>
+              <span class="combined-sub" id="combined-rx-detail">Memuat PPPoE + Voucher…</span>
             </div>
             <div class="combined-stat">
               <span class="combined-label"><i class="bi bi-upload"></i> TX Gabungan</span>
               <strong class="combined-value" id="combined-tx">--</strong>
-              <span class="combined-sub" id="combined-tx-detail">WAN PPPoE + uplink Voucher</span>
+              <span class="combined-sub" id="combined-tx-detail">Memuat PPPoE + Voucher…</span>
             </div>
             <div class="combined-stat">
               <span class="combined-label"><i class="bi bi-clock-history"></i> Puncak Hari Ini</span>
@@ -2184,8 +2184,8 @@
           </div>
           <div class="capacity-track" aria-hidden="true"><div class="capacity-fill" id="combined-capacity-fill"></div></div>
           <div class="capacity-line">
-            <span id="combined-capacity-text">Kapasitas belum diatur di Pengaturan.</span>
-            <strong id="combined-capacity-percent">--%</strong>
+            <span id="combined-capacity-text">Memuat status kapasitas…</span>
+            <strong id="combined-capacity-percent">memuat…</strong>
           </div>
         </section>
 
@@ -3824,10 +3824,15 @@
 
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
-        if (data.offline) {
+        // Satu definisi kesehatan dengan status publik: health dari
+        // server (warning NOC, ACS offline/sebagian/basi, RX tidak
+        // terbaca, AP voucher offline). Fallback payload lama: warning.
+        const healthStatus = (data.health && data.health.status) ||
+          (data.offline ? 'offline' : (data.warning ? 'degraded' : 'operational'));
+        if (healthStatus === 'offline') {
           pulseText.textContent = 'OFFLINE';
           pulse.style.color = 'var(--rose)';
-        } else if (data.warning) {
+        } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'DEGRADED';
           pulse.style.color = 'var(--amber)';
         } else {
@@ -4001,44 +4006,75 @@
           `${combinedRx.val}${combinedRx.unit ? ` ${combinedRx.unit}` : ''}`;
         document.getElementById('combined-tx').textContent =
           `${combinedTx.val}${combinedTx.unit ? ` ${combinedTx.unit}` : ''}`;
+        // Alasan satu sumber belum masuk gabungan, dari data staf bila
+        // tersedia (interfaceSetup tidak dikirim ke tampilan publik).
+        const setupFor = (role) => (data.interfaceSetup && data.interfaceSetup[role]) || null;
+        const missingReason = (role) => {
+          const setup = setupFor(role);
+          const label = role === 'pppoe' ? 'PPPoE' : 'Voucher';
+          if (setup && setup.candidateUplink) {
+            return `Jalur Internet ${label} belum pasti (kandidat ${setup.candidateUplink} belum tentu benar) — pilih jalur kabel internet masuk di Pengaturan → MikroTik`;
+          }
+          if (setup && !setup.uplink) {
+            return `Jalur Internet ${label} belum teridentifikasi dari rute — pilih jalur kabel internet masuk di Pengaturan → MikroTik`;
+          }
+          return `traffic ${label} belum terbaca`;
+        };
         const sourceDetail = (role, direction) => {
           const source = combined && Array.isArray(combined.sources)
             ? combined.sources.find(x => x.role === role) : null;
-          if (!source) return `${role === 'pppoe' ? pppoeRouterName : voucherRouterName}: belum terbaca`;
-          const rate = source.rateKnown
-            ? formatSpeed(direction === 'rx' ? source.rxBps : source.txBps)
-            : { val: '--', unit: '' };
-          return `${source.routerName || (role === 'pppoe' ? pppoeRouterName : voucherRouterName)}: ${rate.val}${rate.unit ? ` ${rate.unit}` : ''}`;
+          const routerLabel = role === 'pppoe' ? pppoeRouterName : voucherRouterName;
+          if (!source) return `${routerLabel}: belum masuk gabungan (${missingReason(role)})`;
+          if (!source.rateKnown) {
+            return `${source.routerName || routerLabel}: Jalur Internet teridentifikasi, menunggu sampel traffic berikutnya`;
+          }
+          const rate = formatSpeed(direction === 'rx' ? source.rxBps : source.txBps);
+          return `${source.routerName || routerLabel}: ${rate.val}${rate.unit ? ` ${rate.unit}` : ''}`;
         };
         document.getElementById('combined-rx-detail').textContent =
-          `${sourceDetail('pppoe', 'rx')} • ${sourceDetail('voucher', 'rx')}`;
+          `${combinedPartial ? 'Angka di atas baru sebagian. ' : ''}${sourceDetail('pppoe', 'rx')} • ${sourceDetail('voucher', 'rx')}`;
         document.getElementById('combined-tx-detail').textContent =
-          `${sourceDetail('pppoe', 'tx')} • ${sourceDetail('voucher', 'tx')}`;
-        document.getElementById('combined-source-badge').textContent = combined
-          ? (combined.complete && combinedKnown
-              ? `${pppoeRouterName} + ${voucherRouterName}`
-              : combinedPartial ? 'Sebagian terbaca (satu router belum terhitung)'
-              : 'Sebagian belum terbaca')
-          : 'Belum terbaca';
+          `${combinedPartial ? 'Angka di atas baru sebagian. ' : ''}${sourceDetail('pppoe', 'tx')} • ${sourceDetail('voucher', 'tx')}`;
+        const missingRoles = ['pppoe', 'voucher'].filter(role =>
+          !(combined && Array.isArray(combined.sources) &&
+            combined.sources.some(x => x.role === role && x.rateKnown)));
+        const missingLabel = missingRoles.map(role =>
+          role === 'pppoe' ? pppoeRouterName : voucherRouterName).join(' + ');
+        document.getElementById('combined-source-badge').textContent = combinedKnown
+          ? `Lengkap: ${pppoeRouterName} + ${voucherRouterName}`
+          : combinedPartial
+            ? `Baru sebagian — ${missingLabel} belum terhitung`
+            : `Belum terbaca — ${missingLabel || 'dua MikroTik'} belum terhitung`;
         document.getElementById('combined-source-badge').style.color =
-          combined && combined.complete ? 'var(--cyan)' : 'var(--amber)';
+          combinedKnown ? 'var(--cyan)' : 'var(--amber)';
         const peakToday = trafficStats.peakToday || null;
         document.getElementById('combined-peak').textContent = peakToday
           ? `${Number(peakToday.totalMbps || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Mbps`
           : '--';
         document.getElementById('combined-peak-detail').textContent = peakToday
           ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${peakToday.rxMbps} / TX ${peakToday.txMbps} Mbps`
-          : 'Jam puncak belum tercatat hari ini';
+          : combinedKnown
+            ? 'Jam puncak belum tercatat hari ini'
+            : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
         const monthStats = trafficStats.month || {};
         document.getElementById('combined-month').textContent = trafficStats.available
           ? formatDataBytes(monthStats.totalBytes || 0) : '--';
+        const formatGap = (gapSeconds) => {
+          const totalMinutes = Math.round(Number(gapSeconds || 0) / 60);
+          if (totalMinutes < 60) return `${totalMinutes} menit`;
+          const hours = Math.floor(totalMinutes / 60);
+          const minutes = totalMinutes % 60;
+          if (hours < 24) return minutes ? `${hours} jam ${minutes} menit` : `${hours} jam`;
+          const days = Math.floor(hours / 24);
+          return hours % 24 ? `${days} hari ${hours % 24} jam` : `${days} hari`;
+        };
         const monthNotes = [];
-        if (!trafficStats.monthComplete) monthNotes.push('sejak pencatatan aktif');
+        if (!trafficStats.monthComplete) monthNotes.push('total tercatat sejak pencatatan aktif, belum tentu sebulan penuh');
         if (Number(monthStats.gapSeconds || 0) > 0) {
-          monthNotes.push(`celah pencatatan ${Math.round(monthStats.gapSeconds / 60)} menit tidak dihitung`);
+          monthNotes.push(`belum termasuk celah pencatatan ${formatGap(monthStats.gapSeconds)} yang tidak dihitung, jadi pemakaian sebenarnya bisa lebih besar`);
         }
         if (Number(monthStats.resets || 0) > 0) monthNotes.push('counter router sempat reset');
-        if (monthStats.partial) monthNotes.push('sebagian periode uplink belum lengkap');
+        if (monthStats.partial) monthNotes.push('sebagian periode baru satu MikroTik yang terhitung');
         document.getElementById('combined-month-detail').textContent = !trafficStats.available
           ? 'Pencatatan dimulai sesudah update'
           : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
@@ -4048,18 +4084,24 @@
         capacityFill.style.width = `${capacityPercent === null ? 0 : Math.min(100, Math.max(0, capacityPercent))}%`;
         capacityFill.className = `capacity-fill${capacity.status === 'warning' ? ' warning' : capacity.status === 'critical' ? ' critical' : ''}`;
         const capacityPercentEl = document.getElementById('combined-capacity-percent');
-        capacityPercentEl.textContent = capacityPercent === null ? '--%' : `${capacityPercent.toLocaleString('id-ID')}%`;
+        capacityPercentEl.textContent = capacity.status === 'unconfigured'
+          ? 'belum diisi'
+          : capacityPercent === null ? 'belum terbaca' : `${capacityPercent.toLocaleString('id-ID')}%`;
         capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
           : capacity.status === 'critical' ? 'is-critical' : '';
+        const capacityPartialNote = capacity.partial
+          ? ` Baru ${capacity.rxMbps ? 'download/RX' : 'upload/TX'} yang diisi; arah satunya belum diatur.`
+          : '';
         document.getElementById('combined-capacity-text').textContent =
           capacity.status === 'unconfigured'
-            ? 'Kapasitas belum diatur. Isi Mbps download/upload di Pengaturan agar peringatan 80%/95% aktif.'
-            : capacity.status === 'critical'
-              ? `PERINGATAN MERAH: kapasitas gabungan ${capacityPercent}% (batas kritis 95%).`
-              : capacity.status === 'warning'
-                ? `Peringatan kapasitas gabungan ${capacityPercent}% (mulai 80%).`
-                : `Kapasitas aman. RX maks ${capacity.rxMbps || '--'} Mbps • TX maks ${capacity.txMbps || '--'} Mbps.`;
-
+            ? 'Kapasitas belum diisi Imam, jadi peringatan 80%/95% belum aktif. Isi Mbps asli paket/uplink di Pengaturan → MikroTik, jangan dikarang.'
+            : capacity.status === 'unknown'
+              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps), tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap/terbaca.${capacityPartialNote}`
+              : capacity.status === 'critical'
+                ? `PERINGATAN MERAH: kapasitas gabungan ${capacityPercent}% (batas kritis 95%).${capacityPartialNote}`
+                : capacity.status === 'warning'
+                  ? `Peringatan kapasitas gabungan ${capacityPercent}% (mulai 80%).${capacityPartialNote}`
+                  : `Kapasitas aman. RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps.${capacityPartialNote}`;
 
         // Selector dibangun ulang tiap router/interface berubah: opsi
         // interface router lama tidak boleh tertinggal sesudah rotasi.
@@ -4140,13 +4182,17 @@
             currentTxBps = tr.voucher.txBps;
           }
         } else if (selectedInterface === '__COMBINED__') {
-          ifaceLabel = `Gabungan ${pppoeRouterName} + ${voucherRouterName}`;
-          chartLabel = `Traffic Gabungan ${pppoeRouterName} + ${voucherRouterName}`;
+          const combinedComplete = Boolean(tr.combined && tr.combined.complete && tr.combined.rateKnown);
+          ifaceLabel = combinedComplete
+            ? `Gabungan lengkap ${pppoeRouterName} + ${voucherRouterName}`
+            : `Gabungan baru sebagian (${pppoeRouterName} + ${voucherRouterName} belum lengkap)`;
+          chartLabel = `Traffic ${ifaceLabel}`;
           rxLabel = 'RX Gabungan 2 MikroTik';
           txLabel = 'TX Gabungan 2 MikroTik';
           if (tr.combined) {
             sourceExists = true;
-            rateKnown = tr.combined.rateKnown === true;
+            // Satu sumber saja tidak boleh digambar sebagai gabungan penuh.
+            rateKnown = combinedComplete;
             currentRxBps = tr.combined.rxBps;
             currentTxBps = tr.combined.txBps;
           }
@@ -4189,7 +4235,7 @@
         document.getElementById('kpi-total-bandwidth').innerHTML =
           `<i class="bi bi-activity"></i> Total: ${totalFormatted.val} ${totalFormatted.unit}`;
         document.getElementById('kpi-rx-interface').innerHTML =
-          `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : ' • menghitung…'}`;
+          `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
@@ -4299,7 +4345,7 @@
           opticalAlert.style.color = 'var(--rose)';
         } else {
           ontSummary.innerHTML =
-            `<i class="bi bi-modem"></i> ONT: ${acs.online || 0}/${acs.total || 0} Online${acs.partial ? ' (sebagian ACS offline)' : ''}`;
+            `<i class="bi bi-modem"></i> ONT: ${acs.online || 0}/${acs.total || 0} Online${acs.partial ? ' (sebagian ACS offline)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • data ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
           if ((acs.critical || 0) > 0) {
             opticalAlert.textContent = `${acs.critical} Kritis!`;
             opticalAlert.style.color = 'var(--rose)';

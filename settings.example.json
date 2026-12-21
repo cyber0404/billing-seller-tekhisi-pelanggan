@@ -66,6 +66,7 @@
   "office_lng": "",
   "collector_auto_approve": "0",
   "auto_backup_enabled": true,
+  "auto_backup_schedule": "0 2 * * *",
   "radius_enabled": "0",
   "radius_secret": "",
   "radius_auth_port": "1812",

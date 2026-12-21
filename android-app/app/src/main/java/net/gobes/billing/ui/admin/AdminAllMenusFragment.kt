@@ -35,14 +35,14 @@ class AdminAllMenusFragment : Fragment() {
         MenuItem("🎫 Tiket Gangguan", "OPERASIONAL", "#0369A1") { AdminTicketsFragment() },
         MenuItem("📍 Area Wilayah", "OPERASIONAL", "#1E40AF") { AdminAreasFragment() },
 
-        // Jaringan
+        // Jaringan — dua peta selalu satu baris berdampingan
+        MenuItem("Peta PPPoE", "JARINGAN", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
+        MenuItem("Peta Voucher", "JARINGAN", "#059669", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
         MenuItem("⚡ MikroTik Live", "JARINGAN", "#0D9488") { TechMikrotikFragment() },
         MenuItem("Daftar Router", "JARINGAN", "#0891B2", iconRes = R.drawable.ic_menu_router) { AdminRoutersFragment() },
         MenuItem("📡 OLT PON", "JARINGAN", "#0F766E") { TechOltFragment() },
         MenuItem("🗃️ ODP Lapangan", "JARINGAN", "#155E75") { TechOdpFragment() },
         MenuItem("📡 Remote TR-069", "JARINGAN", "#0284C7") { TechTr069Fragment() },
-        MenuItem("Peta PPPoE", "JARINGAN", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
-        MenuItem("Peta Voucher", "JARINGAN", "#059669", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
         MenuItem("🎟️ Voucher Hotspot", "JARINGAN", "#059669", cashierAllowed = true) { AdminVouchersFragment() },
 
         // Keuangan
@@ -82,7 +82,7 @@ class AdminAllMenusFragment : Fragment() {
         contentContainer = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             val dp = resources.displayMetrics.density
-            setPadding((16*dp).toInt(), (16*dp).toInt(), (16*dp).toInt(), (144*dp).toInt())
+            setPadding((16*dp).toInt(), (16*dp).toInt(), (16*dp).toInt(), (176*dp).toInt())
         }
         scroll.addView(contentContainer)
         return scroll

@@ -200,7 +200,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
@@ -1966,7 +1966,7 @@ router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
         router_id: agent.router_id,
         router_name: agent.router_name
       },
-      prices: (rows || []).map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity) }))
+      prices: (rows || []).map(r => ({ ...r, validity_label: formatVoucherValidity(r.validity), duration_mismatch: r.duration_mismatch || voucherNameDurationMismatch(r.profile_name, r.validity) }))
     });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -2060,9 +2060,14 @@ router.get('/', requireAdminSession, requireSidebarMenuAccess('dashboard'), asyn
     const billing = billingSvc.getDashboardStats();
     const custStats = customerSvc.getCustomerStats();
     const settings = getSettings(); // Get current settings
+    // Definisi sama persis dengan API APK: periodBill (tagihan
+    // periode ini lunas + voucher bulan ini) vs received (diterima
+    // menurut paid_at). Hanya baca hitung.
+    let dashboardFinance = null;
+    try { dashboardFinance = require('../utils/adminDashboardFinance').getAdminDashboardFinance(db); } catch (_) {}
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
-      activePage: 'dashboard', billing, custStats, settings
+      activePage: 'dashboard', billing, custStats, settings, dashboardFinance
     });
   } catch (e) {
     logger.error('Admin dashboard error:', e);
@@ -3198,6 +3203,13 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     if (!validityText) return res.status(400).json({ ok: false, error: 'Durasi/masa aktif wajib diisi' });
     if (!(parseVoucherValiditySeconds(validityText) > 0)) return res.status(400).json({ ok: false, error: 'Durasi tidak terbaca. Contoh yang benar: 12h, 1d, 7d, 4w, 4w2d' });
 
+    // Nama ≠ durasi (mis. 7-Hari berdurasi 4w=28 hari) hanya ditandai:
+    // simpan tetap jalan sesuai isian admin, harga/durasi/voucher aktif
+    // tidak diubah otomatis. Perbaikan nama/durasi keputusan pemilik.
+    const durationMismatch = voucherNameDurationMismatch(profileName, validityText);
+    const warning = durationMismatch
+      ? `${voucherMismatchLabel(profileName, validityText)}. Paket tersimpan apa adanya; perbaiki nama profile atau durasi di MikroTik bila tidak sesuai maksud.`
+      : null;
     const rId = router_id ? Number(router_id) : null;
     const prc = Math.floor(Number(price));
     const len = Math.max(4, Math.min(16, Number(code_length) || 6));
@@ -3212,7 +3224,7 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
       db.prepare(`UPDATE voucher_packages SET router_id=?, profile_name=?, price=?, validity=?,
         prefix=?, code_length=?, charset=?, is_active=?, updated_at=(NOW_LOCAL()) WHERE id=?`)
         .run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act, editId);
-      return res.json({ ok: true, id: editId });
+      return res.json({ ok: true, id: editId, duration_mismatch: durationMismatch, warning });
     }
     const stmt = db.prepare(`
       INSERT INTO voucher_packages (router_id, profile_name, price, validity, prefix, code_length, charset, is_active, updated_at)
@@ -3228,7 +3240,7 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     `);
     const info = stmt.run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act);
     const row = db.prepare('SELECT id FROM voucher_packages WHERE router_id = ? AND profile_name = ?').get(rId, profileName);
-    res.json({ ok: true, id: row ? row.id : Number(info.lastInsertRowid) });
+    res.json({ ok: true, id: row ? row.id : Number(info.lastInsertRowid), duration_mismatch: durationMismatch, warning });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -4776,6 +4788,11 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
 router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
   const rawSettings = getSettings();
   const settings = settingsForRender(rawSettings);
+  // Nilai lama bisa tersimpan sebagai string "false"/"0": normalkan agar
+  // pilihan Aktif/Nonaktif di form sama dengan yang dijalankan server.
+  settings.auto_backup_enabled = backupSvc.parseBooleanSetting(rawSettings.auto_backup_enabled, true);
+  settings.telegram_enabled = backupSvc.parseBooleanSetting(rawSettings.telegram_enabled, false);
+  settings.auto_backup_schedule = String(rawSettings.auto_backup_schedule || backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE);
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -5109,7 +5126,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     if (newSettings.whatsapp_broadcast_delay) newSettings.whatsapp_broadcast_delay = parseInt(newSettings.whatsapp_broadcast_delay);
     
     newSettings.login_otp_enabled = (newSettings.login_otp_enabled === 'true');
-    newSettings.telegram_enabled = (newSettings.telegram_enabled === 'true');
+    newSettings.telegram_enabled = backupSvc.parseBooleanSetting(newSettings.telegram_enabled, false);
     newSettings.telegram_group_ai_enabled = (newSettings.telegram_group_ai_enabled === 'true');
     newSettings.telegram_welcome_enabled = (newSettings.telegram_welcome_enabled === 'true');
     newSettings.telegram_notify_outage_enabled = (newSettings.telegram_notify_outage_enabled === 'true');
@@ -5137,7 +5154,19 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     } else {
       newSettings.whatsapp_ai_enabled = false;
     }
-    if (newSettings.auto_backup_enabled !== undefined) newSettings.auto_backup_enabled = (newSettings.auto_backup_enabled === 'true' || newSettings.auto_backup_enabled === true);
+    if (newSettings.auto_backup_enabled !== undefined) newSettings.auto_backup_enabled = backupSvc.parseBooleanSetting(newSettings.auto_backup_enabled, true);
+    let backupScheduleWarning = '';
+    if (newSettings.auto_backup_schedule !== undefined) {
+      const wantedSchedule = String(newSettings.auto_backup_schedule || '').trim();
+      if (backupSvc.isValidCronSchedule(wantedSchedule)) {
+        newSettings.auto_backup_schedule = wantedSchedule;
+      } else {
+        const previousSchedule = String(getSetting('auto_backup_schedule', backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE) || '').trim();
+        newSettings.auto_backup_schedule = backupSvc.isValidCronSchedule(previousSchedule)
+          ? previousSchedule : backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE;
+        backupScheduleWarning = ` Jadwal backup "${wantedSchedule || '(kosong)'}" tidak valid, tetap memakai ${newSettings.auto_backup_schedule} (${backupSvc.describeCronSchedule(newSettings.auto_backup_schedule)}).`;
+      }
+    }
     newSettings.use_builtin_acs = (newSettings.use_builtin_acs === 'true' || newSettings.use_builtin_acs === true);
     newSettings.portal_banner_enabled = (newSettings.portal_banner_enabled === 'true' || newSettings.portal_banner_enabled === true);
 
@@ -5191,7 +5220,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
         require('../services/telegramBot').initTelegram(); // This will stop it if it was running
       }
       try { backupSvc.scheduleAutoBackup(); } catch (e) { logger.warn('[Backup] pasang ulang jadwal: ' + e.message); }
-      req.session._msg = { type: 'success', text: 'Pengaturan berhasil disimpan.' };
+      req.session._msg = { type: backupScheduleWarning ? 'warning' : 'success', text: 'Pengaturan berhasil disimpan.' + backupScheduleWarning };
     } else {
       req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan' };
     }
@@ -5221,6 +5250,27 @@ router.get('/backup', requireAdminSession, restrictToAdmin, requireSidebarMenuAc
     autoBackup: backupSvc.getAutoBackupStatus(),
     getSetting
   });
+});
+
+router.post('/backup/auto-enable', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), async (req, res) => {
+  try {
+    const currentSchedule = String(getSetting('auto_backup_schedule', backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE) || '').trim();
+    const schedule = backupSvc.isValidCronSchedule(currentSchedule)
+      ? currentSchedule : backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE;
+    if (!saveSettings({ auto_backup_enabled: true, auto_backup_schedule: schedule })) {
+      throw new Error('Gagal menyimpan pengaturan backup otomatis.');
+    }
+    const status = backupSvc.scheduleAutoBackup({ catchUp: false });
+    // Langsung buat backup lokal agar status basi pulih sekarang juga;
+    // Telegram tidak dipaksa — kiriman mengikuti jadwal normal bila aktif.
+    const result = await backupSvc.backupAll();
+    req.session._msg = result.success
+      ? { type: 'success', text: `Backup otomatis aktif (${status.scheduleLabel}, ${status.timezone}). Backup lokal baru dibuat: ${result.fileName}. Telegram tidak dikirim pada langkah ini.` }
+      : { type: 'warning', text: `Backup otomatis aktif (${status.scheduleLabel}, ${status.timezone}), tetapi backup lokal sekarang gagal: ${result.error || 'penyebab tidak diketahui'}` };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal mengaktifkan backup otomatis: ' + e.message };
+  }
+  res.redirect('/admin/backup');
 });
 
 router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), (req, res) => {
@@ -5920,6 +5970,25 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   // total:null + error jujur — JANGAN 0, karena 0 terbaca seolah memang
   // tidak ada ONU padahal sumbernya yang gagal.
   let acsError = null;
+  let acsHealth = null;
+  const cleanLabel = (v) => {
+    const t = String(v ?? '').trim();
+    return /^(?:-|n\/a|null|undefined)$/i.test(t) ? '' : t;
+  };
+  const shapeOffline = (x) => ({
+    // Nama wajib manusiawi: pelanggan/AP/secret, atau jujur
+    // "Belum cocok secret" — bukan N/A, kosong, atau serial mentah.
+    name: cleanLabel(x.displayLabel || x.label) || cleanLabel(x.customerName) ||
+      cleanLabel(x.secretName) || 'Belum cocok secret',
+    serialNumber: cleanLabel(x.serial || x.serialNumber) || '-',
+    detail: x.detail || (x.offlineMinutes !== null && x.offlineMinutes !== undefined
+      ? `Offline ${x.offlineMinutes} menit` : null),
+    lastInform: x.lastInform || null,
+    matched: x.matched === true,
+    category: x.category || null,
+    customerName: cleanLabel(x.customerName) || null,
+    secretName: cleanLabel(x.secretName) || null
+  });
   // Sumber pertama harus sama persis dengan NOC/Monitoring. Dulu Dashboard
   // memakai jalur customerDevice sendiri; bila jalur itu 404/timeout dan
   // fallback OLT dingin melewati batas tunggu, kartu tampil belum terbaca
@@ -5927,9 +5996,19 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   try {
     const nocService = require('../services/nocService');
     const nocAcs = await Promise.race([
-      nocService.getAcsStatsCached(),
+      nocService.getAcsStatsCachedEnriched(),
       new Promise((resolve) => setTimeout(() => resolve(null), 2500))
     ]);
+    if (nocAcs) {
+      acsHealth = {
+        configured: Boolean(nocAcs.configured), available: Boolean(nocAcs.available),
+        partial: Boolean(nocAcs.partial), pending: Boolean(nocAcs.pending),
+        stale: Boolean(nocAcs.stale), ageMs: nocAcs.ageMs ?? null,
+        total: nocAcs.total ?? null, online: nocAcs.online ?? null,
+        rxKnown: nocAcs.rxKnown ?? null, rxUnknown: nocAcs.rxUnknown ?? null,
+        lastSuccessAt: nocAcs.lastSuccessAt || null
+      };
+    }
     if (nocAcs && Number(nocAcs.total) > 0 && nocAcs.available !== false) {
       let oltTotal = null, oltCachedAt = null, oltStale = false;
       let oltCompareStatus = 'unread', oltCompareErrors = 0;
@@ -5966,14 +6045,11 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
         oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
         stale: Boolean(nocAcs.stale),
+        ageMs: nocAcs.ageMs ?? null,
+        acsHealth,
         cached_at: nocAcs.lastSuccessAt || nocAcs.lastUpdated || null,
         offlineDevices: (Array.isArray(nocAcs.longestOffline) ? nocAcs.longestOffline : [])
-          .slice(0, 5).map(x => ({
-            name: x.label || 'ONT', serialNumber: '-',
-            detail: x.offlineMinutes !== null && x.offlineMinutes !== undefined
-              ? `Offline ${x.offlineMinutes} menit` : null,
-            lastInform: null
-          })),
+          .slice(0, 5).map(shapeOffline),
         lastUpdate: getNowLocalISO()
       });
     }
@@ -6011,8 +6087,10 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         else {
           offline++;
           offlineDevices.push({
-            name: (Array.isArray(d._tags) && d._tags[0]) || pppoeUser || String(d._id || '-'),
-            serialNumber: String(mapped.serialNumber || '-'),
+            label: cleanLabel(Array.isArray(d._tags) && d._tags[0]),
+            tags: Array.isArray(d._tags) ? d._tags.map(cleanLabel).filter(Boolean) : [],
+            pppoeUsername: cleanLabel(pppoeUser),
+            serial: cleanLabel(mapped.serialNumber),
             lastInform: d._lastInform || null
           });
         }
@@ -6049,7 +6127,13 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         acsPartial: !!result.partial, acsFailedServers: result.failedServers || [],
         oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
         oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
-        offlineDevices: offlineDevices.slice(0, 5),
+        acsHealth,
+        offlineDevices: (() => {
+          try {
+            const nocService = require('../services/nocService');
+            return nocService.enrichOntAlerts(offlineDevices.slice(0, 5)).map(shapeOffline);
+          } catch (_) { return offlineDevices.slice(0, 5).map(shapeOffline); }
+        })(),
         lastUpdate: getNowLocalISO()
       });
     } else {
@@ -6065,15 +6149,27 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       new Promise((resolve) => setTimeout(() => resolve(null), 8000))
     ]);
     if (olt && Number(olt.onus_total) > 0) {
-      const offlineDevices = (Array.isArray(olt.onus) ? olt.onus : [])
+      const offlineRaw = (Array.isArray(olt.onus) ? olt.onus : [])
         .filter((o) => o && o.online === false)
         .slice(0, 5)
         .map((o) => ({
-          name: o.name || o.mac || o.sn || ('PON ' + (o.pon_port ?? '-') + ' ONU ' + (o.onu_id ?? '-')),
-          serialNumber: o.sn || o.mac || '-',
-          detail: 'PON ' + (o.pon_port ?? '-') + (o.offline_reason ? ' · ' + o.offline_reason : ''),
+          label: cleanLabel(o.customer_name) || cleanLabel(o.name),
+          customerName: cleanLabel(o.customer_name),
+          pppoeUsername: cleanLabel(o.pppoe_username || o.secret_name),
+          tags: [cleanLabel(o.name)].filter(Boolean),
+          serial: cleanLabel(o.sn || o.mac),
+          macAddress: cleanLabel(o.mac),
+          detail: 'PON ' + (o.pon_port ?? '-') + ' ONU ' + (o.onu_id ?? '-') +
+            (o.offline_reason ? ' · ' + o.offline_reason : ''),
           lastInform: null
         }));
+      let offlineDevices;
+      try {
+        const nocService = require('../services/nocService');
+        offlineDevices = nocService.enrichOntAlerts(offlineRaw).map((x, i) => ({
+          ...shapeOffline(x), detail: offlineRaw[i].detail
+        }));
+      } catch (_) { offlineDevices = offlineRaw.map(shapeOffline); }
       const _onus = Array.isArray(olt.onus) ? olt.onus : [];
       const _rxKnown = _onus.filter(o => {
         const n = Number(o && (o.rx_dbm !== undefined && o.rx_dbm !== null ? o.rx_dbm : parseFloat(o.rx)));
@@ -6094,7 +6190,9 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         offlineDevices,
         cached_at: olt.cached_at || null,
         cache_age_ms: olt.cache_age_ms ?? null,
+        ageMs: olt.cache_age_ms ?? null,
         stale: Boolean(olt.stale),
+        acsHealth,
         oltErrors: Array.isArray(olt.errors) ? olt.errors : [],
         acsError,
         lastUpdate: getNowLocalISO()
@@ -6109,6 +6207,7 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
     ok: false, source: null,
     total: null, online: null, offline: null, warning: null,
     error: 'Data ONU belum terbaca dari ACS maupun OLT' + (acsError ? ' (' + acsError + ')' : ''),
+    acsHealth,
     lastUpdate: getNowLocalISO()
   });
 });
@@ -7240,6 +7339,7 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
         ...r,
         id: r.id || r['.id'],
         validity_label: meta && meta.validity ? formatVoucherValidity(meta.validity) : '',
+        duration_mismatch: meta && meta.validity ? voucherNameDurationMismatch(r.name, meta.validity) : null,
         session_timeout_label: r.sessionTimeout ? formatVoucherValidity(r.sessionTimeout) : ''
       };
     }));

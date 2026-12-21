@@ -124,11 +124,11 @@
       <div class="ap-legend" style="flex-basis:100%"><span><i style="background:#2563eb"></i>VLAN 100 PPPoE</span><span><i style="background:#22c55e"></i>VLAN 200 Voucher</span><span>🟨 tanda kuning = belum tersambung</span><span id="topology-count"></span></div>
     </div>
     <div class="topology-summary" id="topology-summary" aria-label="Ringkasan topologi">
-      <div><small>Server</small><b id="sum-server">0</b></div><div><small>OLT</small><b id="sum-olt">0</b></div>
-      <div><small>ODP</small><b><%= (odps||[]).length %></b></div><div><small>AP</small><b><%= (ap.items||[]).length %></b></div>
+      <div><small>Server (titik)</small><b id="sum-server">memuat…</b></div><div><small>OLT (titik)</small><b id="sum-olt">memuat…</b></div>
+      <div><small>ODP</small><b><%= (odps||[]).length %></b></div><div><small>AP (total)</small><b><%= (ap.items||[]).length %></b></div>
       <div><small>ONU/Pelanggan</small><b><%= (mapCustomers||[]).length %></b></div>
     </div>
-    <div id="mapping-checklist" style="margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:12px;font-weight:700">Memuat progres mapping…</div><div class="ap-map-layout" id="ap-map-layout">
+    <div id="mapping-checklist" style="margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:12px;font-weight:700">Memuat progres mapping — angka titik Server/OLT/AP belum dibaca, jangan disimpulkan 0…</div><div class="ap-map-layout" id="ap-map-layout">
       <div id="ap-map" aria-label="Peta Voucher, AP dan ODP"></div>
       <aside class="ap-side" aria-label="Daftar ODP dan AP">
         <h3>ODP &amp; AP</h3>
@@ -801,12 +801,13 @@
     document.getElementById('sum-server').textContent=(topology.nodes||[]).filter(function(n){return n.node_type==='server';}).length;document.getElementById('sum-olt').textContent=(topology.nodes||[]).filter(function(n){return n.node_type==='olt';}).length;var tc=topology.counts||{}; var fullOdp=odps.filter(function(o){return o.capacity&&o.used>=o.capacity;}).length,nearFull=odps.filter(function(o){return o.capacity&&o.used<o.capacity&&o.used/o.capacity>=.8;}).length,distWarn=(topology.links||[]).filter(function(l){return l.cableEstimate&&l.cableEstimate.warning;}).length,rxWeak=mapCustomers.filter(function(c){var r=parseFloat(c.rxPower);return Number.isFinite(r)&&r<=-25;}).length;
     var serverCount=(topology.nodes||[]).filter(function(n){return n.node_type==='server';}).length;
     var oltCount=(topology.nodes||[]).filter(function(n){return n.node_type==='olt';}).length;
+    var apPointed=items.filter(function(i){return validCoord(i.lat,i.lng);}).length;
     var rootText=(serverCount+oltCount)===0
-      ? 'Server/OLT <b>belum ditambah (0 titik)</b> — ini langkah pertama'
-      : 'Server <b>'+serverCount+'</b> • OLT <b>'+oltCount+'</b> • OLT belum ke Server <b>'+(tc.nodeUnconnected||0)+'</b>';
-    document.getElementById('mapping-checklist').innerHTML='☑ Progres mapping: '+rootText+
+      ? 'Server/OLT <b>belum ada titiknya (0 titik ditambah Imam)</b> — bukan berarti perangkatnya tidak ada, titiknya saja belum dibuat; ini langkah pertama'
+      : 'Server <b>'+serverCount+' titik</b> • OLT <b>'+oltCount+' titik</b>'+(oltCount===0?' (titik OLT belum ditambah Imam)':'')+(serverCount===0?' (titik Server belum ditambah Imam)':'')+' • OLT belum tersambung ke Server <b>'+(tc.nodeUnconnected||0)+'</b>';
+    document.getElementById('mapping-checklist').innerHTML='Progres mapping (dari data titik Imam, tidak dikarang): '+rootText+
       ' • ODP tersambung ke akar <b>'+(tc.odpRootConnected||0)+'/'+odps.length+'</b> (belum induk '+(tc.odpNoParent||0)+', menempel tapi belum sampai akar '+(tc.odpRootless||0)+')'+
-      ' • AP belum jalur akar <b>'+(tc.apUnconnected||0)+'</b> • Pelanggan belum jalur akar <b>'+(tc.customerUnconnected||0)+'</b>'+
+      ' • AP bertitik <b>'+apPointed+'/'+items.length+'</b> (belum bertitik '+(items.length-apPointed)+', belum jalur akar '+(tc.apUnconnected||0)+') • Pelanggan belum jalur akar <b>'+(tc.customerUnconnected||0)+'</b>'+
       (fullOdp?' • ⚠ ODP penuh '+fullOdp:'')+(nearFull?' • ⚠ hampir penuh '+nearFull:'')+(rxWeak?' • ⚠ Rx lemah '+rxWeak:'')+(distWarn?' • ⚠ selisih jarak '+distWarn:'')+
       '<br><small>'+((topology.nodes||[]).length?'Langkah berikutnya: Mode Edit Kabel, pencet garis atau titik kuning.':'Langkah pertama: Tambah Server/OLT, lalu Sambungkan Banyak ODP.')+' Undo tersedia sesudah perubahan.</small>';
     document.getElementById('topology-count').textContent='Kabel '+(topology.links||[]).length+' • Belum tersambung ke akar '+(tc.infraUnconnected!=null?tc.infraUnconnected:(topology.unconnected||[]).length)+' (ODP '+(tc.odpUnconnected||0)+' • AP '+(tc.apUnconnected||0)+' • OLT '+(tc.nodeUnconnected||0)+')'+(tc.customerUnconnected?' • Pelanggan belum jalur akar '+tc.customerUnconnected:'');

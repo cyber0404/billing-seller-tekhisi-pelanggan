@@ -939,7 +939,7 @@
         <tr>
           <td class="fw6">${escapeHtmlAttr(p.name || '-')}</td>
           <td>${price}</td>
-          <td>${validity}</td>
+          <td>${validity}${p.duration_mismatch ? ` <span class="badge bw" title="Nama profile menjanjikan ${escapeHtmlAttr(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${escapeHtmlAttr(p.duration_mismatch.actualLabel)}">⚠ nama ${escapeHtmlAttr(p.duration_mismatch.expectedLabel)} ≠ nyata ${escapeHtmlAttr(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
           <td>${escapeHtmlAttr(p.rateLimit || '-')}</td>
           <td>${escapeHtmlAttr(p.sharedUsers || '-')}</td>
           <td>${escapeHtmlAttr(p.session_timeout_label || p.sessionTimeout || '-')}</td>

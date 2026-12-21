@@ -5,7 +5,7 @@ const mikrotikSvc = require('./mikrotikService');
 const axios = require('axios');
 const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
-const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
 const digiflazzApi = axios.create({
@@ -336,6 +336,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             profile_name: mp.profile_name,
             validity: mp.validity,
             validity_label: formatVoucherValidity(mp.validity),
+            duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity),
             buy_price: Math.max(0, Number(custom.buy_price || 0)),
             sell_price: Math.max(0, Number(custom.sell_price || mp.price)),
             is_active: custom.is_active ? 1 : 0,
@@ -359,6 +360,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           profile_name: mp.profile_name,
           validity: mp.validity || '24 Jam',
           validity_label: formatVoucherValidity(mp.validity || '24 Jam'),
+          duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity || '24 Jam'),
           buy_price: buyPrice,
           sell_price: sellPrice,
           is_active: 1,
@@ -374,7 +376,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
   }
 
   // Fallback jika voucher_packages masih kosong: kembalikan customPrices yang aktif
-  return (customPrices || []).filter(cp => cp && (includeInactive || cp.is_active)).map(cp => ({ ...cp, validity_label: formatVoucherValidity(cp.validity), has_custom: true }));
+  return (customPrices || []).filter(cp => cp && (includeInactive || cp.is_active)).map(cp => ({ ...cp, validity_label: formatVoucherValidity(cp.validity), duration_mismatch: voucherNameDurationMismatch(cp.profile_name, cp.validity), has_custom: true }));
 }
 
 function resetAgentHotspotPrices(agentId) {

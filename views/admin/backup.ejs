@@ -50,13 +50,37 @@
     <% } %>
 
     <% const _ab = (typeof autoBackup !== 'undefined' && autoBackup) ? autoBackup : null;
-       const _fmtBackupDate = (v) => { if (!v) return 'Belum ada'; const d = new Date(v); return isNaN(d) ? 'Belum terbaca' : d.toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); }; %>
+       const _fmtBackupDate = (v) => { if (!v) return 'Belum ada'; const d = new Date(v); return isNaN(d) ? 'Belum terbaca' : d.toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); };
+       const _age = _ab && _ab.lastBackupAgeHours != null ? Number(_ab.lastBackupAgeHours) : null;
+       const _critical = _ab && _ab.healthStatus === 'critical';
+       const _warning = _ab && _ab.healthStatus === 'warning'; %>
+    <% if (_critical || _warning) { %>
+    <div class="alert alert-<%= _critical ? 'd' : 'w' %> mb16" role="alert">
+      <i class="bi bi-exclamation-triangle"></i>
+      <b><%= _ab.healthLabel %>.</b>
+      <% if (!_ab.enabled) { %>Aktifkan backup otomatis agar database &amp; pengaturan tersimpan berkala di server ini.<% } else if (!_ab.scheduled) { %>Simpan ulang Pengaturan atau restart server agar jadwal terpasang.<% } else { %>Buat backup lokal sekarang atau tunggu jadwal berikutnya.<% } %>
+      <% if (!_ab.enabled) { %>
+      <form method="POST" action="/admin/backup/auto-enable" style="display:inline-block;margin-left:8px">
+        <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-shield-check"></i> Aktifkan + Backup Lokal Sekarang</button>
+      </form>
+      <% } %>
+      <a class="btn btn-g btn-sm" href="/admin/settings" style="margin-left:8px">Pengaturan Jadwal</a>
+    </div>
+    <% } %>
     <div class="card" style="margin-bottom:16px"><div class="card-hd"><h6><i class="bi bi-shield-check"></i> Status Backup Otomatis</h6></div>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;font-size:13px">
-        <div><b>Backup otomatis</b><br><%= _ab && _ab.enabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.scheduled ? 'Terjadwal' : 'Belum terjadwal' %><br><span class="text-muted">Jadwal: <%= _ab && _ab.schedule ? _ab.schedule : 'belum terbaca' %> (<%= _ab && _ab.timezone ? _ab.timezone : 'zona waktu belum terbaca' %>)</span><% if (_ab && _ab.error) { %><br><span style="color:var(--danger)"><%= _ab.error %></span><% } %></div>
-        <div><b>Backup terakhir</b><br><%= _fmtBackupDate(typeof lastBackup !== 'undefined' && lastBackup ? lastBackup.createdDate : null) %><br><span class="text-muted">Database terakhir: <%= _fmtBackupDate(typeof lastDatabaseBackup !== 'undefined' && lastDatabaseBackup ? lastDatabaseBackup.createdDate : null) %></span></div>
-        <div><b>Telegram admin</b><br><%= _ab && _ab.telegramEnabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.telegramConfigured ? 'Sudah terkonfigurasi' : 'Belum terkonfigurasi' %><br><span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Terakhir <%= _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %>: <%= _fmtBackupDate(_ab.lastTelegram.at) %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
-        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1) %> MB<br><span class="text-muted">Untuk rollback updater; tidak disentuh retensi/pembersihan backup.</span></div>
+        <div><b>Backup otomatis lokal</b><br>
+          <span style="color:<%= _critical ? 'var(--danger)' : _warning ? 'var(--warning)' : 'var(--success)' %>;font-weight:700"><%= _ab ? _ab.healthLabel : 'Status belum terbaca' %></span><br>
+          <span class="text-muted"><%= _ab && _ab.enabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.scheduled ? 'Terjadwal' : 'Belum terjadwal' %> • <%= _ab && _ab.scheduleLabel ? _ab.scheduleLabel : 'jadwal belum terbaca' %> (<%= _ab && _ab.schedule ? _ab.schedule : '-' %>, <%= _ab && _ab.timezone ? _ab.timezone : 'zona waktu belum terbaca' %>)</span>
+          <% if (_ab && _ab.nextRunAt) { %><br><span class="text-muted">Jadwal berikutnya: <%= _fmtBackupDate(_ab.nextRunAt) %></span><% } %>
+          <% if (_ab && _ab.error) { %><br><span style="color:var(--danger)"><%= _ab.error %></span><% } %>
+          <% if (_ab && !_ab.enabled) { %><form method="POST" action="/admin/backup/auto-enable" style="margin-top:8px"><button type="submit" class="btn btn-p btn-sm">Aktifkan + Backup Lokal Sekarang</button></form><% } %>
+        </div>
+        <div><b>Backup terakhir</b><br><%= _fmtBackupDate(typeof lastBackup !== 'undefined' && lastBackup ? (lastBackup.modified || lastBackup.createdDate) : null) %><% if (_age != null) { %> <span style="color:<%= _age > 36 ? 'var(--danger)' : _age > 26 ? 'var(--warning)' : 'var(--success)' %>;font-weight:700">(umur <%= String(_age).replace('.', ',') %> jam<%= _age > 36 ? ' — basi' : '' %>)</span><% } %><br><span class="text-muted">Database terakhir: <%= _fmtBackupDate(typeof lastDatabaseBackup !== 'undefined' && lastDatabaseBackup ? (lastDatabaseBackup.modified || lastDatabaseBackup.createdDate) : null) %><% if (_ab && _ab.lastBackupFileName) { %> • <%= _ab.lastBackupFileName %><% } %></span></div>
+        <div><b>Telegram admin</b><br><%= _ab && _ab.telegramState === 'ready' ? 'Siap kirim' : _ab && _ab.telegramState === 'not_configured' ? 'Aktif, belum terkonfigurasi' : 'Nonaktif' %><br>
+          <span class="text-muted"><%= _ab && _ab.telegramReason ? _ab.telegramReason : '' %></span><br>
+          <span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
+        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1) %> MB<br><span class="text-muted">Untuk rollback updater; bukan backup terjadwal dan tidak disentuh retensi/pembersihan backup.</span></div>
       </div>
     </div>
 
@@ -103,7 +127,7 @@
               </select>
             </div>
             <button type="submit" class="btn btn-p w-100">
-              <i class="bi bi-cloud-upload"></i> Mulai Backup
+              <i class="bi bi-hdd"></i> Buat Backup Lokal Sekarang
             </button>
           </form>
         </div>

@@ -253,11 +253,14 @@ function safeName(v, fallback) {
   return name || fallback;
 }
 function trafficText(tr) {
-  if (tr && tr.rateKnown === false && Number(tr.knownSourceCount || 0) > 0) {
+  // Gabungan satu sumber bisa rateKnown tetapi belum complete: tetap
+  // sebagian, jangan dibaca sebagai total dua MikroTik.
+  if (tr && (tr.rateKnown === false || tr.complete === false) &&
+      Number(tr.knownSourceCount || 0) > 0) {
     const rx = numOrNull((Number(tr.partialRxBps) || 0) / 1e6);
     const tx = numOrNull((Number(tr.partialTxBps) || 0) / 1e6);
     if (rx !== null && tx !== null) {
-      return `sebagian terbaca download ${rx} Mbps, upload ${tx} Mbps (satu router belum terhitung)`;
+      return `baru sebagian terbaca download ${rx} Mbps, upload ${tx} Mbps (belum semua MikroTik terhitung)`;
     }
   }
   if (!tr || tr.rateKnown === false) return 'belum terbaca';
@@ -321,6 +324,10 @@ function summarizeNoc(live) {
     pppoeTraffic: trafficText(traffic.pppoe),
     voucherTraffic: trafficText(traffic.voucher || traffic.hotspot),
     combinedTraffic: trafficText(traffic.combined),
+    combinedMissing: ['pppoe', 'voucher'].filter(role =>
+      !(traffic.combined && Array.isArray(traffic.combined.sources) &&
+        traffic.combined.sources.some(x => x.role === role && x.rateKnown)))
+      .map(role => role === 'pppoe' ? 'MikroTik PPPoE' : 'MikroTik Voucher'),
     peakToday: traffic.stats && traffic.stats.peakToday ? {
       hourLabel: truncateAtWord(traffic.stats.peakToday.hourLabel || '', 40),
       totalMbps: numOrNull(traffic.stats.peakToday.totalMbps),
@@ -330,11 +337,16 @@ function summarizeNoc(live) {
     monthTotalBytes: traffic.stats && traffic.stats.month
       ? numOrNull(traffic.stats.month.totalBytes) : null,
     monthComplete: Boolean(traffic.stats && traffic.stats.monthComplete),
+    monthGapSeconds: traffic.stats && traffic.stats.month
+      ? numOrNull(traffic.stats.month.gapSeconds) : null,
+    monthPartial: Boolean(traffic.stats && traffic.stats.month &&
+      traffic.stats.month.partial),
     capacity: traffic.stats && traffic.stats.capacity ? {
       status: truncateAtWord(traffic.stats.capacity.status || '', 30),
       percent: numOrNull(traffic.stats.capacity.percent),
       rxMbps: numOrNull(traffic.stats.capacity.rxMbps),
-      txMbps: numOrNull(traffic.stats.capacity.txMbps)
+      txMbps: numOrNull(traffic.stats.capacity.txMbps),
+      partial: Boolean(traffic.stats.capacity.partial)
     } : null,
     acsPending: acs.pending === true,
     acsConfigured: acs.configured !== false,
@@ -369,11 +381,21 @@ function combinedText(s) {
   const peak = s.peakToday
     ? `puncak hari ini ${s.peakToday.hourLabel} total ${fmtNum(s.peakToday.totalMbps, ' Mbps')} (RX ${fmtNum(s.peakToday.rxMbps, ' Mbps')}, TX ${fmtNum(s.peakToday.txMbps, ' Mbps')})`
     : 'puncak hari ini belum tercatat';
-  const month = `total bulan ini ${formatBytesText(s.monthTotalBytes)}${s.monthComplete ? '' : ' sejak pencatatan aktif'}`;
+  const gapMinutes = Math.round((Number(s.monthGapSeconds) || 0) / 60);
+  const gapText = gapMinutes > 0
+    ? `, belum termasuk celah pencatatan ${gapMinutes >= 60 ? `${Math.floor(gapMinutes / 60)} jam${gapMinutes % 60 ? ` ${gapMinutes % 60} menit` : ''}` : `${gapMinutes} menit`} yang tidak dihitung`
+    : '';
+  const month = `total bulan ini tercatat ${formatBytesText(s.monthTotalBytes)}${s.monthComplete ? '' : ' sejak pencatatan aktif, belum tentu sebulan penuh'}${gapText}${s.monthPartial ? ', sebagian periode baru satu MikroTik terhitung' : ''}`;
+  const capacityPartial = s.capacity && s.capacity.partial
+    ? ' (baru satu arah kapasitas yang diisi)' : '';
   const capacity = !s.capacity || s.capacity.status === 'unconfigured'
-    ? 'kapasitas gabungan belum diatur'
-    : `kapasitas gabungan terpakai ${fmtNum(s.capacity.percent, '%')} status ${s.capacity.status}`;
-  return `RX/TX gabungan dua MikroTik ${s.combinedTraffic}, ${peak}, ${month}, ${capacity}`;
+    ? 'kapasitas gabungan belum diisi Imam, peringatan 80/95 persen belum aktif'
+    : s.capacity.status === 'unknown'
+      ? `kapasitas gabungan sudah diisi tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap${capacityPartial}`
+      : `kapasitas gabungan terpakai ${fmtNum(s.capacity.percent, '%')} (${{ normal: 'aman', warning: 'peringatan', critical: 'kritis' }[s.capacity.status] || 'belum diketahui'})${capacityPartial}`;
+  const missing = Array.isArray(s.combinedMissing) && s.combinedMissing.length
+    ? `, yang belum terhitung: ${s.combinedMissing.join(' dan ')} (Jalur Internetnya belum teridentifikasi/terbaca)` : '';
+  return `RX/TX gabungan dua MikroTik ${s.combinedTraffic}${missing}, ${peak}, ${month}, ${capacity}`;
 }
 function ontText(s) {
   if (s.acsPending) return 'data modem ONT masih dimuat';

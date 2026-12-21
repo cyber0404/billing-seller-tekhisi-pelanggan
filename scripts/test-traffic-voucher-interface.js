@@ -135,9 +135,9 @@ ok(read('views/admin/ap_voucher.ejs').includes("attribution:'© Google Satellite
 // Settings UI + endpoint admin.
 const settingsEjs = read('views/admin/settings.ejs');
 for (const text of ['Jalur Internet MikroTik', 'Jalur Internet', 'Jalur Layanan', 'Port Kosong',
-  'Pakai Jalur Ini', 'Lihat Semua Port', 'Semua Port Kosong', 'Cari port',
+  'Pakai Jalur Ini', 'Lihat Semua Port', 'Tandai Port Mati sebagai Kosong', 'Cari port',
   'Traffic belum terbaca', 'ether1', 'VLAN 100', 'VLAN 200', 'assignments',
-  'Ya, Monitor', 'Port ini sekarang aktif',
+  'Ya, Monitor', 'ditandai kosong, tetapi sekarang aktif', 'Ditandai kosong — ternyata aktif',
   'tidak mengubah port MikroTik', '/admin/api/settings/mikrotik-interfaces',
   'Rekomendasi Jalur Internet — terbukti rute', 'Kandidat — belum pasti',
   'kabel internet masuk', 'RX masuk router', 'TX keluar router',

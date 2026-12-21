@@ -1111,9 +1111,9 @@ function getACSServers(id = null) {
 
 function getLegacyACS() {
     return {
-        acs_url: getSetting('genieacs_url', ''),
-        acs_user: getSetting('genieacs_username', ''),
-        acs_pass: getSetting('genieacs_password', '')
+        acs_url: getSetting('genieacs_url', '') || process.env.GENIEACS_URL || '',
+        acs_user: getSetting('genieacs_username', '') || process.env.GENIEACS_USERNAME || '',
+        acs_pass: getSetting('genieacs_password', '') || process.env.GENIEACS_PASSWORD || ''
     };
 }
 

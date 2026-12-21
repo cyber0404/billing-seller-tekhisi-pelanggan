@@ -17,6 +17,7 @@ const { logger } = require('../config/logger');
 const mikrotikService = require('./mikrotikService');
 const apVoucherService = require('./apVoucherService');
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
+const { mergeNocCacheFallback } = require('../utils/nocCacheFallback');
 
 const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikasi
 const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
@@ -229,7 +230,9 @@ async function fetchRouter(router, now) {
     cpuLoadPercent: null, memoryUsedPercent: null, memoryTotalBytes: null, memoryFreeBytes: null,
     health: { temperatureC: null, voltageV: null, available: false },
     ups: { available: false, reason: 'UPS belum terbaca.' },
-    pppoeActive: 0, hotspotActive: 0,
+    // Belum terbaca = null, bukan 0 palsu (0 hanya bila query berhasil
+    // dan memang tidak ada sesi).
+    pppoeActive: null, hotspotActive: null,
     pppoeSessions: [], hotspotSessions: [], pppSecrets: [], pppSecretsQueryOk: false,
     traffic: {
       wanInterface: null,
@@ -254,6 +257,7 @@ async function fetchRouter(router, now) {
     const dhcpClients = await menu('/ip/dhcp-client');
     const pppoeClients = await menu('/interface/pppoe-client');
     const natRules = await menu('/ip/firewall/nat');
+    const interfaceListMembers = await menu('/interface/list/member');
     const pppActive = await menu('/ppp/active');
     const hsActive = await menu('/ip/hotspot/active');
     const hsServers = await menu('/ip/hotspot');
@@ -289,9 +293,9 @@ async function fetchRouter(router, now) {
       address: s.address || null, uptime: cleanText(s.uptime) || null,
       macAddress: s['mac-address'] || s.macAddress || null
     })).filter(s => s.username);
-    base.pppoeActive = base.pppoeSessions.length;
-    base.hotspotActive = base.hotspotSessions.length;
-    base.role = routerRole(router, base.pppoeActive, base.hotspotActive);
+    base.pppoeActive = base.pppoeQueryOk ? base.pppoeSessions.length : null;
+    base.hotspotActive = base.hotspotQueryOk ? base.hotspotSessions.length : null;
+    base.role = routerRole(router, base.pppoeActive || 0, base.hotspotActive || 0);
 
     // Traffic: WAN dari default route; PPPoE dari interface dinamis pppoe;
     // voucher dari interface server hotspot. Terpisah, tidak dicampur.
@@ -317,18 +321,15 @@ async function fetchRouter(router, now) {
     const applyTraffic = (byName, at) => {
       const evidence = interfaceRoles.detectUplinkEvidence({
         routes, ipAddresses, dhcpClients, pppoeClients, natRules,
+        interfaceListMembers,
         interfaces: [...byName.values()]
       });
-      let wanName = interfaceRoles.chooseUplink(
+      // Tanpa bukti rute/DHCP/PPPoE/NAT dan tanpa pilihan manual Imam,
+      // uplink dinyatakan belum teridentifikasi. Nama WAN/ISP saja tidak
+      // ditebak jadi uplink: salah tebak membuat traffic gabungan salah.
+      const wanName = interfaceRoles.chooseUplink(
         [...byName.values()], settings, router.id,
         evidence.definite ? evidence.name : null);
-      if (!wanName) {
-        // Tanpa bukti rute, nama WAN/uplink/ISP hanya petunjuk terakhir.
-        const guess = [...byName.values()].find(f => f.running && !f.disabled &&
-          /(^|[^a-z0-9])(wan|uplink|isp)([^a-z0-9]|$)/i.test(`${f.name} ${f.comment || ''}`) &&
-          !interfaceRoles.roleFor(settings, router.id, f.name));
-        if (guess) wanName = guess.name;
-      }
       base.traffic.wanInterface = wanName;
       base.traffic.wanEvidence = evidence.definite ? evidence.reason : null;
       if (wanName && byName.has(wanName.toLowerCase())) {
@@ -364,6 +365,11 @@ async function fetchRouter(router, now) {
         applyTraffic(buildByName(ifaces), Date.now());
       }
     }
+    // Sesi ada tetapi rate belum terbaca = sebagian/belum terbaca,
+    // bukan traffic 0 yang lengkap.
+    if (base.pppoeActive > 0 && !base.traffic.pppoe.rateKnown) base.traffic.pppoe.partial = true;
+    if (base.hotspotActive > 0 && !base.traffic.voucher.rateKnown) base.traffic.voucher.partial = true;
+    if (base.connected && !base.traffic.wan.rateKnown) base.traffic.wan.partial = true;
     return base;
   } catch (e) {
     base.error = String(e && e.message || e || 'tidak terjangkau');
@@ -791,14 +797,25 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       session: sess ? { address: sess.address, uptime: sess.uptime, routerName: sess.routerName } : null
     };
   });
+  // Query PPPoE/hotspot tidak ada yang berhasil = belum terbaca
+  // (null), bukan 0 online / semua offline dari presence basi.
+  const pppoeVerified = routers.some(r => r.pppoeQueryOk);
+  const hotspotVerified = routers.some(r => r.hotspotQueryOk);
   const counts = {
     total: users.length,
-    online: users.filter(u => u.state === 'online').length,
-    offline: users.filter(u => u.state === 'offline').length,
+    online: pppoeVerified ? users.filter(u => u.state === 'online').length : null,
+    offline: pppoeVerified ? users.filter(u => u.state === 'offline').length : null,
     isolated: users.filter(u => u.state === 'isolated').length,
     unknown: users.filter(u => u.state === 'unknown').length,
-    pppoeActive: routers.reduce((a, r) => a + r.pppoeActive, 0),
-    voucherActive: routers.reduce((a, r) => a + r.hotspotActive, 0)
+    pppoeActive: pppoeVerified
+      ? routers.filter(r => r.pppoeQueryOk).reduce((a, r) => a + (r.pppoeActive || 0), 0) : null,
+    voucherActive: hotspotVerified
+      ? routers.filter(r => r.hotspotQueryOk).reduce((a, r) => a + (r.hotspotActive || 0), 0) : null,
+    available: pppoeVerified || hotspotVerified,
+    partial: !(routers.length > 0 && routers.every(r => r.pppoeQueryOk && r.hotspotQueryOk)),
+    source: 'techMonitoring',
+    snapshotTs: now,
+    ageMs: 0
   };
   // AP Voucher: secret PPPoE tidak diinput Billing. Ambil router dengan
   // secret terbaca terbanyak (MikroTik PPPoE), nominal penjualan dibuang
@@ -820,7 +837,10 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     isolated: counts.isolated, online: counts.online, offline: counts.offline
   };
   counts.apVoucher = apVoucherService.publicSummary(apVoucher);
-  counts.voucherUsersOnline = new Set(routers.flatMap(r => r.hotspotSessions.map(x => x.username.toLowerCase()))).size;
+  counts.voucherUsersOnline = hotspotVerified
+    ? new Set(routers.filter(r => r.hotspotQueryOk)
+      .flatMap(r => r.hotspotSessions.map(x => x.username.toLowerCase()))).size
+    : null;
   counts.pppoeSecrets = apVoucher.available ? {
     total: apVoucher.secretTotal, online: apVoucher.secretOnline,
     billingSecretTotal: apVoucher.billingSecretTotal,
@@ -872,9 +892,18 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     totalWan.rateKnown = false;
   }
   totalWan.uplinkInterfaces = connectedRouters
-    .map(r => r.traffic.wanInterface ? `${r.name}: ${r.traffic.wanInterface}` : `${r.name}: belum dipilih`);
-  const totalPppoe = sumRates(routers.map(r => r.traffic.pppoe));
-  const totalVoucher = sumRates(routers.map(r => r.traffic.voucher));
+    .map(r => r.traffic.wanInterface ? `${r.name}: ${r.traffic.wanInterface}` : `${r.name}: Jalur Internet belum teridentifikasi — pilih di Pengaturan → MikroTik`);
+  const totalPppoe = sumRates(connectedRouters.map(r => r.traffic.pppoe));
+  const totalVoucher = sumRates(connectedRouters.map(r => r.traffic.voucher));
+  if (!connectedRouters.length) {
+    // Tidak ada router terhubung: traffic belum terbaca (null).
+    for (const t of [totalWan, totalPppoe, totalVoucher]) {
+      t.rxBps = null; t.txBps = null; t.rateKnown = false; t.complete = false; t.partial = true;
+    }
+  }
+  apVoucher.source = apVoucher.available ? 'techMonitoring' : null;
+  apVoucher.snapshotTs = apVoucher.available ? now : null;
+  apVoucher.ageMs = apVoucher.available ? 0 : null;
   try {
     const ins = db.prepare(`INSERT INTO tech_traffic_samples
       (ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps)
@@ -1015,11 +1044,11 @@ function start() {
 }
 
 module.exports = {
-  getSnapshot, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
+  getSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
-    routerTransitionCandidates,
+    routerTransitionCandidates, mergeNocCacheFallback,
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD
   }
 };

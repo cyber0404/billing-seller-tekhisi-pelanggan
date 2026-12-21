@@ -7,6 +7,11 @@ const path = require('path');
 const Database = require('better-sqlite3');
 const { logger } = require('../config/logger');
 const { getSetting, getCurrentDateInTimezone, getNowLocalISO } = require('../config/settingsManager');
+const {
+  DEFAULT_AUTO_BACKUP_SCHEDULE, parseBooleanSetting, validTimezone,
+  isValidCronSchedule, describeCronSchedule, nextCronRun,
+  telegramBackupState: telegramBackupStateFromSettings, backupHealthStatus
+} = require('../utils/backupSchedule');
 
 const projectRoot = path.join(__dirname, '..');
 const backupDir = path.join(projectRoot, 'backups');
@@ -521,112 +526,232 @@ function checkBackupCapacity(maxSizeMB = 500) {
 }
 
 /**
- * Jadwal backup otomatis
+ * Jadwal backup otomatis.
+ * Prinsip: backup LOKAL (database+pengaturan) dan kirim Telegram adalah
+ * dua hal terpisah. Backup lokal jalan sesuai auto_backup_enabled;
+ * Telegram HANYA dikirim bila telegram_enabled aktif DAN bot token +
+ * admin id terkonfigurasi. Telegram nonaktif/belum terkonfigurasi bukan
+ * kegagalan backup dan tidak boleh memicu alarm kritis / kirim paksa.
  */
 let autoBackupTask = null;
-let autoBackupStatus = { enabled: false, scheduled: false, schedule: null, timezone: null, error: null };
+let installedSchedule = null; // {schedule, timezone} yang benar-benar terpasang di proses ini
+let lastScheduledRun = null;  // {at, ok, detail, telegramState}
+let catchUpTimer = null;
 function autoBackupEnabledValue(value) {
-  return value === true || value === 1 || value === '1' || value === 'true';
+  return parseBooleanSetting(value, true);
 }
-function validTimezone(tz) {
-  try { Intl.DateTimeFormat('id-ID', { timeZone: tz }); return true; } catch (_) { return false; }
+function telegramBackupState() {
+  return telegramBackupStateFromSettings({
+    telegram_enabled: getSetting('telegram_enabled', false),
+    telegram_bot_token: getSetting('telegram_bot_token', ''),
+    telegram_admin_id: getSetting('telegram_admin_id', ''),
+    telegram_admin_chat_id: getSetting('telegram_admin_chat_id', ''),
+    telegram_chat_id: getSetting('telegram_chat_id', '')
+  });
+}
+
+
+function resolveAutoBackupConfig() {
+  const enabled = autoBackupEnabledValue(getSetting('auto_backup_enabled', true));
+  let schedule = String(getSetting('auto_backup_schedule', DEFAULT_AUTO_BACKUP_SCHEDULE) || '').trim()
+    || DEFAULT_AUTO_BACKUP_SCHEDULE;
+  let timezone = String(getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta');
+  let error = null;
+  if (!isValidCronSchedule(schedule)) {
+    error = `Jadwal backup "${schedule}" tidak valid, memakai ${DEFAULT_AUTO_BACKUP_SCHEDULE}.`;
+    schedule = DEFAULT_AUTO_BACKUP_SCHEDULE;
+  }
+  if (!validTimezone(timezone)) {
+    error = `${error ? error + ' ' : ''}Zona waktu "${timezone}" tidak valid, memakai Asia/Jakarta.`;
+    timezone = 'Asia/Jakarta';
+  }
+  return { enabled, schedule, timezone, error };
+}
+
+function latestLocalBackupAge(nowMs = Date.now()) {
+  try {
+    const result = listBackups();
+    const last = result && result.lastDatabaseBackup;
+    if (!last) return { fileName: null, ageHours: null, modifiedAt: null };
+    const modifiedMs = last.modified ? new Date(last.modified).getTime() : NaN;
+    return {
+      fileName: last.fileName || null,
+      modifiedAt: Number.isFinite(modifiedMs) ? new Date(modifiedMs).toISOString() : null,
+      ageHours: Number.isFinite(modifiedMs)
+        ? Math.round(Math.max(0, (nowMs - modifiedMs) / 3600000) * 10) / 10 : null
+    };
+  } catch (_) {
+    return { fileName: null, ageHours: null, modifiedAt: null };
+  }
 }
 function getAutoBackupStatus() {
+  const config = resolveAutoBackupConfig();
+  const scheduled = Boolean(config.enabled && autoBackupTask && installedSchedule &&
+    installedSchedule.schedule === config.schedule && installedSchedule.timezone === config.timezone);
+  let error = config.error;
+  if (config.enabled && !scheduled && !error) {
+    error = installedSchedule
+      ? 'Pengaturan jadwal berubah sesudah server jalan; simpan ulang Pengaturan atau restart server agar jadwal baru terpasang.'
+      : 'Jadwal belum terpasang di proses server ini; simpan ulang Pengaturan atau restart server.';
+  }
   let lastTelegram = null;
   try {
     const { getAppSetting } = require('../config/database');
     lastTelegram = getAppSetting('backup_telegram_last_v1', null);
   } catch (_) {}
-  const telegramEnabled = autoBackupEnabledValue(getSetting('telegram_enabled', false));
-  const telegramConfigured = Boolean(String(getSetting('telegram_bot_token', '') || '').trim() &&
-    String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '').trim());
-  return { ...autoBackupStatus, telegramEnabled, telegramConfigured, lastTelegram };
+  const telegram = telegramBackupState();
+  const latest = latestLocalBackupAge();
+  const health = backupHealthStatus({ enabled: config.enabled, scheduled, ageHours: latest.ageHours });
+  const nextRun = scheduled ? nextCronRun(config.schedule, config.timezone) : null;
+  return {
+    enabled: config.enabled,
+    scheduled,
+    schedule: config.schedule,
+    scheduleLabel: describeCronSchedule(config.schedule),
+    timezone: config.timezone,
+    nextRunAt: nextRun ? nextRun.toISOString() : null,
+    error,
+    healthStatus: health.status,
+    healthLabel: health.label,
+    lastBackupFileName: latest.fileName,
+    lastBackupAt: latest.modifiedAt,
+    lastBackupAgeHours: latest.ageHours,
+    lastRun: lastScheduledRun,
+    telegramEnabled: telegram.enabled,
+    telegramConfigured: telegram.configured,
+    telegramState: telegram.state,
+    telegramReason: telegram.reason,
+    lastTelegram
+  };
 }
-function recordTelegramBackup(ok, detail) {
+function recordTelegramBackup(ok, detail, state) {
   try {
     const { saveAppSetting } = require('../config/database');
-    saveAppSetting('backup_telegram_last_v1', { ok: !!ok, at: new Date().toISOString(), detail: String(detail || '').slice(0, 200) });
+    saveAppSetting('backup_telegram_last_v1', {
+      ok: ok === null ? null : !!ok,
+      state: state || (ok ? 'sent' : 'failed'),
+      at: new Date().toISOString(),
+      detail: String(detail || '').slice(0, 200)
+    });
   } catch (_) {}
 }
-function scheduleAutoBackup() {
-  const nodeCron = require('node-cron');
-  const enabled = getSetting('auto_backup_enabled', true);
-  const enabledBool = autoBackupEnabledValue(enabled);
-  let schedule = String(getSetting('auto_backup_schedule', '0 2 * * *') || '').trim();
-  let timezone = String(getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta');
-  let scheduleError = null;
-  if (typeof nodeCron.validate === 'function' && !nodeCron.validate(schedule)) {
-    scheduleError = `Jadwal backup "${schedule}" tidak valid, memakai 0 2 * * *.`;
-    schedule = '0 2 * * *';
+
+async function runScheduledBackupOnce(options = {}) {
+  logger.info('[Backup] Starting scheduled backup...');
+  const result = await backupAll();
+  if (!result.success) {
+    lastScheduledRun = { at: new Date().toISOString(), ok: false,
+      detail: String(result.error || 'Backup terjadwal gagal.'), telegramState: 'not_attempted' };
+    logger.error('[Backup] Scheduled backup failed: ' + result.error);
+    try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:scheduled:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: String(result.error || 'Backup terjadwal gagal.'), speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
+    return { ...result, telegramState: 'not_attempted' };
   }
-  if (!validTimezone(timezone)) {
-    scheduleError = `${scheduleError ? scheduleError + ' ' : ''}Zona waktu "${timezone}" tidak valid, memakai Asia/Jakarta.`;
-    timezone = 'Asia/Jakarta';
+  logger.info('[Backup] Scheduled backup completed successfully: ' + result.fileName);
+  checkBackupCapacity(500);
+
+  const telegram = telegramBackupState();
+  if (options.skipTelegram || telegram.state !== 'ready') {
+    const reason = options.skipTelegram
+      ? 'Kirim Telegram dilewati pada jalan ini; backup lokal berhasil.'
+      : telegram.reason;
+    recordTelegramBackup(null, reason, 'skipped');
+    lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'skipped' };
+    logger.info('[Backup] ' + reason);
+    return { ...result, telegramState: 'skipped', telegramReason: reason };
   }
+
+  const tarName = `gobesnet-backup-${getBackupTimestamp()}.tar.gz`;
+  const tarPath = path.join(backupDir, tarName);
+  try {
+    const { execFileSync } = require('child_process');
+    const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), 'auth_info_baileys', path.join('public','uploads')].filter(x => fs.existsSync(path.join(projectRoot, x)));
+    execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
+    const { sendAdminDocument } = require('./telegramBot');
+    const size = fs.statSync(tarPath).size;
+    if (size <= 45 * 1024 * 1024) {
+      const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
+      if (!sent) throw new Error('Telegram tidak terkirim');
+    } else {
+      execFileSync('split', ['-b', '45M', '-d', '-a', '3', tarPath, tarPath + '.part-']);
+      const parts = fs.readdirSync(backupDir).filter(f => f.startsWith(tarName + '.part-')).sort();
+      for (let i = 0; i < parts.length; i++) {
+        const sent = await sendAdminDocument(path.join(backupDir, parts[i]), `💾 Backup Gobes Net bagian ${i + 1}/${parts.length}: ${parts[i]}`);
+        if (!sent) throw new Error('Telegram tidak terkirim bagian ' + (i + 1));
+      }
+    }
+    recordTelegramBackup(true, tarName, 'sent');
+    lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'sent' };
+    return { ...result, telegramState: 'sent' };
+  } catch (e) {
+    recordTelegramBackup(false, e.message, 'failed');
+    lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'failed' };
+    logger.warn('[Backup] Backup lokal berhasil, gagal kirim Telegram: ' + e.message);
+    try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup lokal berhasil, kirim Telegram gagal', body: e.message, speech: 'Peringatan. Backup lokal berhasil, tetapi kirim ke Telegram gagal.' }); } catch (_) {}
+    return { ...result, telegramState: 'failed', telegramError: e.message };
+  } finally {
+    // Arsip tar hanya kendaraan kirim; salinan lokal database+pengaturan
+    // tetap ada. Jangan biarkan tar/part menumpuk atau menutupi umur backup.
+    try { fs.unlinkSync(tarPath); } catch (_) {}
+    try {
+      for (const f of fs.readdirSync(backupDir)) {
+        if (f.startsWith(tarName + '.part-')) { try { fs.unlinkSync(path.join(backupDir, f)); } catch (_) {} }
+      }
+    } catch (_) {}
+  }
+}
+
+function scheduleAutoBackup(options = {}) {
+  const config = resolveAutoBackupConfig();
   if (autoBackupTask) {
     try { autoBackupTask.stop(); } catch (_) {}
     autoBackupTask = null;
   }
-  autoBackupStatus = { enabled: enabledBool, scheduled: false, schedule, timezone, error: scheduleError };
-  if (!enabledBool) {
+  installedSchedule = null;
+  if (catchUpTimer) { clearTimeout(catchUpTimer); catchUpTimer = null; }
+  if (!config.enabled) {
     logger.info('[Backup] Auto backup disabled');
     return getAutoBackupStatus();
   }
-  const runScheduledBackup = async () => {
-    logger.info('[Backup] Starting scheduled backup...');
-    try {
-      const result = await backupAll();
-      if (result.success) {
-        logger.info('[Backup] Scheduled backup completed successfully: ' + result.fileName);
-        checkBackupCapacity(500);
-        try {
-          const { execFileSync } = require('child_process');
-          const tarName = `gobesnet-backup-${getBackupTimestamp()}.tar.gz`;
-          const tarPath = path.join(backupDir, tarName);
-          const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), 'auth_info_baileys', path.join('public','uploads')].filter(x => fs.existsSync(path.join(projectRoot, x)));
-          execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
-          const { sendAdminDocument } = require('./telegramBot');
-          const size = fs.statSync(tarPath).size;
-          if (size <= 45 * 1024 * 1024) {
-            const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
-            if (!sent) throw new Error('Telegram tidak terkirim');
-          } else {
-            execFileSync('split', ['-b', '45M', '-d', '-a', '3', tarPath, tarPath + '.part-']);
-            const parts = fs.readdirSync(backupDir).filter(f => f.startsWith(tarName + '.part-')).sort();
-            for (let i = 0; i < parts.length; i++) {
-              const sent = await sendAdminDocument(path.join(backupDir, parts[i]), `💾 Backup Gobes Net bagian ${i + 1}/${parts.length}: ${parts[i]}`);
-              if (!sent) throw new Error('Telegram tidak terkirim bagian ' + (i + 1));
-              fs.unlinkSync(path.join(backupDir, parts[i]));
-            }
-          }
-          try { fs.unlinkSync(tarPath); } catch (_) {}
-          recordTelegramBackup(true, tarName);
-        } catch (e) {
-          recordTelegramBackup(false, e.message);
-          logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
-          try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup gagal dikirim ke Telegram', body: e.message, speech: 'Peringatan. Backup gagal dikirim ke Telegram.' }); } catch (_) {}
-          try { const { sendAdminMessage } = require('./telegramBot'); await sendAdminMessage(`🚨 Backup Gobes Net gagal dikirim ke Telegram: ${e.message}`); } catch (_) {}
-        }
-      } else {
-        logger.error('[Backup] Scheduled backup failed: ' + result.error);
-        try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:scheduled:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: String(result.error || 'Backup terjadwal gagal.'), speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
-      }
-    } catch (cronErr) {
+  const nodeCron = require('node-cron');
+  let schedule = config.schedule;
+  let timezone = config.timezone;
+  const run = async () => {
+    try { await runScheduledBackupOnce(); }
+    catch (cronErr) {
+      lastScheduledRun = { at: new Date().toISOString(), ok: false, detail: cronErr.message, telegramState: 'not_attempted' };
       logger.error('[Backup] Scheduled backup exception: ' + cronErr.message);
       try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:exception:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: cronErr.message, speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
     }
   };
   try {
-    autoBackupTask = nodeCron.schedule(schedule, runScheduledBackup, { timezone });
+    autoBackupTask = nodeCron.schedule(schedule, run, { timezone });
   } catch (e) {
     // Jadwal tersimpan rusak tidak boleh membuat backup mati diam-diam.
-    scheduleError = `Jadwal backup gagal dipasang (${e.message}), memakai 0 2 * * * Asia/Jakarta.`;
-    schedule = '0 2 * * *'; timezone = 'Asia/Jakarta';
-    autoBackupTask = nodeCron.schedule(schedule, runScheduledBackup, { timezone });
+    schedule = DEFAULT_AUTO_BACKUP_SCHEDULE; timezone = 'Asia/Jakarta';
+    autoBackupTask = nodeCron.schedule(schedule, run, { timezone });
+    logger.warn(`[Backup] Jadwal gagal dipasang (${e.message}), memakai ${schedule} ${timezone}.`);
   }
-  autoBackupStatus = { enabled: true, scheduled: true, schedule, timezone, error: scheduleError };
-  if (scheduleError) logger.warn('[Backup] ' + scheduleError);
+  installedSchedule = { schedule, timezone };
+  if (config.error) logger.warn('[Backup] ' + config.error);
   logger.info(`[Backup] Auto backup scheduled: ${schedule} (${timezone})`);
+
+  // Kejar ketertinggalan: server sempat mati/nonaktif sampai backup basi
+  // >36 jam, jangan tunggu jadwal berikutnya. Sekali per proses, lokal
+  // saja (Telegram mengikuti jadwal normal berikutnya, tidak dipaksa).
+  if (options.catchUp !== false) {
+    const latest = latestLocalBackupAge();
+    if (latest.ageHours === null || latest.ageHours > 36) {
+      const delayMs = Number.isFinite(Number(options.catchUpDelayMs))
+        ? Math.max(0, Number(options.catchUpDelayMs)) : 90000;
+      catchUpTimer = setTimeout(() => {
+        catchUpTimer = null;
+        runScheduledBackupOnce({ skipTelegram: true }).catch((e) =>
+          logger.warn('[Backup] Backup kejar ketertinggalan gagal: ' + e.message));
+      }, delayMs);
+      if (catchUpTimer.unref) catchUpTimer.unref();
+      logger.info(`[Backup] Backup terakhir ${latest.ageHours === null ? 'belum ada' : 'basi ' + latest.ageHours + ' jam'}; backup lokal kejar ketertinggalan dijadwalkan.`);
+    }
+  }
   return getAutoBackupStatus();
 }
 
@@ -641,6 +766,15 @@ module.exports = {
   cleanupOldBackups,
   checkBackupCapacity,
   scheduleAutoBackup,
+  runScheduledBackupOnce,
   getAutoBackupStatus,
-  autoBackupEnabledValue
+  autoBackupEnabledValue,
+  parseBooleanSetting,
+  isValidCronSchedule,
+  describeCronSchedule,
+  nextCronRun,
+  telegramBackupState,
+  latestLocalBackupAge,
+  backupHealthStatus,
+  DEFAULT_AUTO_BACKUP_SCHEDULE
 };

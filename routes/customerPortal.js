@@ -7,7 +7,7 @@ const pdfSvc = require('../services/pdfInvoiceService');
 const paymentSvc = require('../services/paymentService');
 const customerSvc = require('../services/customerService');
 const mikrotikService = require('../services/mikrotikService');
-const { parseMikhmonOnLogin, formatVoucherValidity } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
 const customerTicketRatings = require('../services/customerTicketRatingService');
@@ -20,6 +20,26 @@ function withTicketEta(tickets, customerId) {
   try { etaByTicket = techLocations.etaForCustomerTickets(customerId) || {}; } catch (_) {}
   for (const t of tickets) t.eta = etaByTicket[Number(t.id)] || null;
   return tickets;
+}
+/**
+ * Status jaringan publik jujur: pengumuman manual maintenance/issue
+ * admin menang, tetapi pilihan manual "normal" tidak menimpa bukti
+ * live NOC/ACS/AP yang segar dan degraded, dan data basi/tidak ada
+ * tidak diklaim normal. Hanya membaca snapshot cache NOC (tanpa probe
+ * baru dari pengunjung) dan hasilnya generik tanpa detail sensitif.
+ */
+function publicNetworkStatus(settings) {
+  const { derivePublicNetworkStatus } = require('../utils/networkHealthStatus');
+  let noc = null;
+  try {
+    const snap = require('../services/nocService').getCachedNocSnapshot();
+    noc = snap ? snap.payload : null;
+  } catch (_) { noc = null; }
+  return derivePublicNetworkStatus({
+    manualStatus: settings && settings.portal_network_status,
+    manualText: settings && settings.portal_network_status_text,
+    noc
+  });
 }
 const crypto = require('crypto');
 const db = require('../config/database');
@@ -801,7 +821,7 @@ router.get('/login', (req, res) => {
   }
   const settings = getSettingsWithCache();
   const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  res.render('login', { error: null, settings, packages });
+  res.render('login', { error: null, settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
 });
 
 router.get('/check-billing', publicRateLimiter, async (req, res) => {
@@ -1177,7 +1197,7 @@ router.get('/voucher', publicRateLimiter, async (req, res) => {
   res.render('public_voucher', {
     settings,
     gateway,
-    profiles: (profiles || []).map(p => ({ ...p, validity_label: formatVoucherValidity(p.validity) })),
+    profiles: (profiles || []).map(p => ({ ...p, validity_label: formatVoucherValidity(p.validity), duration_mismatch: voucherNameDurationMismatch(p.name, p.validity) })),
     paymentChannels,
     order: order ? { ...order, validity_label: formatVoucherValidity(order.validity) } : order,
     orderToken,
@@ -1809,7 +1829,8 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     return res.render('login', {
       error: 'ID/No. WhatsApp belum dapat diverifikasi. Periksa kembali, atau hubungi CS resmi bila nomor berubah.',
       settings,
-      packages
+      packages,
+      publicNetworkStatus: publicNetworkStatus(settings)
     });
   }
 
@@ -1840,7 +1861,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       delete req.session.pending_login;
       logger.error(`[Login] Gagal kirim OTP via WhatsApp: ${e.message}`);
       const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-      return res.render('login', { error: e.message, settings, packages });
+      return res.render('login', { error: e.message, settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
     }
     return res.redirect('/customer/login-otp');
   }
@@ -1867,7 +1888,7 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   if (now > pending.expiry) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages });
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   if (now < (pending.lastSentAt || 0) + 60000) {
     return res.render('login_otp', otpViewLocals(req, settings, { error: 'Tunggu sebentar sebelum meminta kode baru.' }));
@@ -1899,7 +1920,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
     auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'otp_kedaluwarsa', throttleMs: 60000 });
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages });
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   const expected = Buffer.from(String(pending.otp || ''));
   const given = Buffer.from(otp);
@@ -1919,7 +1940,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   if (pending.attempts >= 5) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-    return res.render('login', { error: 'Terlalu banyak percobaan OTP. Silakan login kembali.', settings, packages });
+    return res.render('login', { error: 'Terlalu banyak percobaan OTP. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   return res.render('login_otp', otpViewLocals(req, settings, { error: 'Kode OTP salah. Silakan coba lagi.' }));
 });

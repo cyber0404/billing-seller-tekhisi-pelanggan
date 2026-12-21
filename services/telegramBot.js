@@ -11,12 +11,14 @@ const whatsappService = require('./whatsappService');
 const db = require('../config/database');
 const telegramAi = require('./telegramAiService');
 const { formatVoucherValidity } = require('../utils/mikhmonParser');
+const { parseBooleanSetting } = require('../utils/backupSchedule');
+function telegramEnabled() { return parseBooleanSetting(getSetting('telegram_enabled', false), false); }
 
 let bot = null;
 let botMe = null;
 
 function initTelegram() {
-  const enabled = getSetting('telegram_enabled', false);
+  const enabled = telegramEnabled();
   const token = getSetting('telegram_bot_token', '');
 
   if (!enabled || !token) {
@@ -1310,8 +1312,7 @@ function generateTtsAudio(text) {
  */
 async function sendAdminVoiceNotification(text, caption = '') {
   try {
-    const isEnabled = getSetting('telegram_enabled', false);
-    if (isEnabled === false || isEnabled === 'false' || !isEnabled) return false;
+    if (!telegramEnabled()) return false;
     const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || '');
     const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
     if (targets.length === 0) return false;
@@ -1365,8 +1366,7 @@ async function sendAdminVoiceNotification(text, caption = '') {
  */
 async function sendAdminMessage(text, options = {}) {
   try {
-    const isEnabled = getSetting('telegram_enabled', false);
-    if (isEnabled === false || isEnabled === 'false' || !isEnabled) return false;
+    if (!telegramEnabled()) return false;
     const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '');
     const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
     if (targets.length === 0) return false;
@@ -1415,6 +1415,9 @@ async function sendAdminMessage(text, options = {}) {
 
 async function sendAdminDocument(filePath, caption = '') {
   try {
+    // Telegram nonaktif = jangan kirim apa pun, walau token/admin ID lama
+    // masih tersimpan. Backup lokal tidak bergantung pada kiriman ini.
+    if (!telegramEnabled()) return false;
     const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '');
     const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
     if (!targets.length) return false;

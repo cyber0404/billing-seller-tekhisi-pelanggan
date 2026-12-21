@@ -21,6 +21,7 @@ const techGeofence = require('./techGeofenceService');
 const techBattery = require('./techBatteryService');
 const techGpsAlert = require('./techGpsAlertService');
 const techGpsIntegrity = require('./techGpsIntegrityService');
+const { parseBooleanSetting } = require('../utils/backupSchedule');
 
 let tablesReady = false;
 function ensureTables() {
@@ -469,22 +470,26 @@ async function scanOnce(now = Date.now()) {
     }
   } catch (e) { logger.warn('[AdminNotify] WA: ' + e.message); }
 
-  // ── Backup gagal/terlambat: backup otomatis aktif tapi file terbaru >36 jam ──
+  // ── Backup basi >36 jam: beri tahu juga saat backup otomatis NONAKTIF.
+  // Nonaktif bukan alasan diam — justru itu penyebab basi yang harus
+  // terlihat. Dedupe harian agar tidak spam.
   try {
-    const enabled = getSetting('auto_backup_enabled', true);
-    if (enabled === true || enabled === 1 || String(enabled) === 'true' || String(enabled) === '1') {
-      const last = latestBackup();
-      const day = new Date(now).toISOString().slice(0, 10);
-      if (!last || now - last.mtimeMs > 36 * 60 * 60 * 1000) {
-        push({
-          dedupeKey: `backup_stale:${day}`, type: 'backup_failed', severity: 'critical',
-          title: '🚨 Backup terakhir sudah lama / gagal',
-          body: last
-            ? `Backup terbaru ${last.fileName} berumur lebih dari 36 jam. Periksa menu Backup & Recovery.`
-            : 'Belum ada file backup ditemukan. Periksa menu Backup & Recovery.',
-          speech: 'Peringatan. Backup terakhir sudah lama atau gagal. Segera periksa.'
-        });
-      }
+    const enabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
+    const last = latestBackup();
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (!last || now - last.mtimeMs > 36 * 60 * 60 * 1000) {
+      const ageHours = last ? Math.round(((now - last.mtimeMs) / 3600000) * 10) / 10 : null;
+      push({
+        dedupeKey: `backup_stale:${day}`, type: 'backup_failed', severity: 'critical',
+        title: enabled ? '🚨 Backup terakhir sudah lama / gagal'
+          : '🚨 Backup otomatis nonaktif, backup terakhir basi',
+        body: last
+          ? `Backup terbaru ${last.fileName} berumur ${ageHours} jam${enabled ? '' : ' dan backup otomatis nonaktif'}. Buka menu Backup & Pemulihan untuk mengaktifkan + backup lokal sekarang.`
+          : `Belum ada file backup ditemukan${enabled ? '' : ' dan backup otomatis nonaktif'}. Buka menu Backup & Pemulihan.`,
+        speech: enabled
+          ? 'Peringatan. Backup terakhir sudah lama atau gagal. Segera periksa.'
+          : 'Peringatan. Backup otomatis nonaktif dan backup terakhir sudah basi. Segera aktifkan.'
+      });
     }
   } catch (e) { logger.warn('[AdminNotify] backup: ' + e.message); }
 

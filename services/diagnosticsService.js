@@ -8,6 +8,7 @@ const mikrotikService = require('./mikrotikService');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const { resolveAcsSources, normalizeAcsUrl } = require('../utils/acsSources');
 
 /**
  * Status ACS TR-069 dari SEMUA sumber yang benar-benar dikonfigurasi
@@ -20,73 +21,105 @@ const path = require('path');
  * menurunkan status menjadi warning.
  */
 async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
-  const list = (Array.isArray(sources) ? sources : [])
-    .filter(s => s && String(s.url || '').trim() && String(s.url).trim() !== 'local');
+  const all = Array.isArray(sources) ? sources : [];
+  // Baris "local"/sumber builtin = ACS bawaan eksplisit, sama seperti
+  // Dashboard/NOC (utils/acsSources). Dulu Monitoring melewatkannya.
+  const hasBuiltin = Boolean(builtinEnabled) ||
+    all.some(s => s && (s.source === 'builtin' || normalizeAcsUrl(s.url) === 'local'));
+  const list = all.filter(s => s && String(s.url || '').trim() &&
+    normalizeAcsUrl(s.url) !== 'local');
+  const checkedAt = Date.now();
   if (list.length === 0) {
-    if (builtinEnabled) {
+    if (hasBuiltin) {
       return {
         status: 'online',
-        message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`
+        message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`,
+        total: builtinCount || 0, checkedAt, ageMs: 0,
+        sources: [{ name: 'ACS Bawaan Billing', available: true, count: builtinCount || 0 }]
       };
     }
-    return { status: 'warning', message: 'ACS TR-069 belum dikonfigurasi' };
+    return { status: 'warning', message: 'ACS TR-069 belum dikonfigurasi',
+      total: null, checkedAt, ageMs: 0, sources: [] };
   }
-  // ACS bawaan + eksternal sama-sama ada: yang dilaporkan adalah ACS
-  // eksternal nyata (mis. 227 modem), bukan hitungan baris lokal lama
-  // (mis. 4) yang membuat Monitoring tidak selaras dengan dashboard/NOC.
   const seen = new Set();
   const unique = list.filter(s => {
-    const key = String(s.url).trim().replace(/\/+$/, '');
+    const key = normalizeAcsUrl(s.url);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
   const probes = await Promise.all(unique.map(async (s) => {
     const baseUrl = String(s.url).trim().replace(/\/+$/, '');
-    try {
-      const config = {
-        params: { projection: '_id' },
-        timeout: 5000,
-        validateStatus: () => true
-      };
-      if (s.username && s.password) {
-        config.auth = { username: s.username, password: s.password };
-      }
-      const response = await axios.get(`${baseUrl}/devices`, config);
-      const ok = response.status === 200 && Array.isArray(response.data);
-      return {
-        name: s.name || 'ACS TR-069', ok,
-        count: ok ? response.data.length : 0,
-        httpStatus: response.status
-      };
-    } catch (err) {
-      return { name: s.name || 'ACS TR-069', ok: false, count: 0, error: err };
+    const config = {
+      params: { projection: '_id,_deviceId._SerialNumber' },
+      // Timeout sama dengan Dashboard/NOC (8 detik), bukan 5 detik yang
+      // membuat Monitoring bilang offline saat ACS lambat tapi sehat.
+      timeout: 8000,
+      validateStatus: () => true
+    };
+    if (s.username && s.password) {
+      config.auth = { username: s.username, password: s.password };
     }
+    let httpStatus = null;
+    let lastErr = null;
+    // Fallback /api/devices sama dengan Dashboard/NOC.
+    for (const endpoint of ['/devices', '/api/devices']) {
+      try {
+        const response = await axios.get(`${baseUrl}${endpoint}`, config);
+        httpStatus = response.status;
+        if (response.status === 200 && Array.isArray(response.data)) {
+          return { name: s.name || 'ACS TR-069', ok: true, rows: response.data, httpStatus };
+        }
+      } catch (err) { lastErr = err; }
+    }
+    return { name: s.name || 'ACS TR-069', ok: false, rows: [], httpStatus, error: lastErr };
   }));
   const online = probes.filter(p => p.ok);
+  const sourceRows = probes.map(p => ({
+    name: p.name, available: p.ok, count: p.ok ? p.rows.length : null
+  }));
+  if (hasBuiltin) {
+    sourceRows.unshift({ name: 'ACS Bawaan Billing', available: true, count: builtinCount || 0 });
+  }
   if (online.length > 0) {
-    const total = online.reduce((sum, p) => sum + p.count, 0);
+    // Hitung perangkat unik antar-sumber (serial/_id), bukan jumlah
+    // mentah: modem yang sama di dua sumber tidak terhitung dobel,
+    // selaras total Dashboard/NOC.
+    const keys = new Set();
+    let anonymous = 0;
+    for (const p of online) {
+      for (const row of p.rows) {
+        const key = String((row && row._deviceId && row._deviceId._SerialNumber) ||
+          (row && row._id) || '').trim().toLowerCase();
+        if (key) keys.add(key); else anonymous++;
+      }
+    }
+    const total = keys.size + anonymous;
     const failed = probes.length - online.length;
     return {
       status: 'online',
       message: `ACS TR-069 terhubung (${total} perangkat)` +
         (failed > 0 ? `; ${failed} sumber lama tidak terjangkau` : '') +
-        (builtinEnabled ? '; ACS bawaan juga aktif' : '')
+        (hasBuiltin ? '; ACS bawaan juga aktif' : ''),
+      total, checkedAt, ageMs: 0, sources: sourceRows
     };
   }
-  if (builtinEnabled) {
+  if (hasBuiltin) {
     return {
       status: 'online',
-      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat); ACS eksternal tidak terjangkau`
+      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat); ACS eksternal tidak terjangkau`,
+      total: builtinCount || 0, checkedAt, ageMs: 0, sources: sourceRows
     };
   }
   if (probes.some(p => p.httpStatus === 401 || p.httpStatus === 403)) {
     return {
       status: 'warning',
-      message: 'ACS TR-069 merespons tetapi autentikasi ditolak'
+      message: 'ACS TR-069 merespons tetapi autentikasi ditolak',
+      total: null, checkedAt, ageMs: 0, sources: sourceRows
     };
   }
-  return { status: 'offline', message: 'ACS TR-069 tidak terjangkau' };
+  return { status: 'offline', message: 'ACS TR-069 tidak terjangkau',
+    total: null, checkedAt, ageMs: 0, sources: sourceRows };
 }
 
 /**
@@ -130,36 +163,24 @@ async function checkDependencies() {
   // 2. Check ACS TR-069 (semua sumber terkonfigurasi, tanpa mengarang
   // localhost:7557 bila genieacs_url kosong)
   try {
-    const { getSetting } = require('../config/settingsManager');
-    const { isBuiltinAcsEnabled } = require('../config/genieacs');
-    const builtinEnabled = isBuiltinAcsEnabled();
+    const { getSetting, getSettings } = require('../config/settingsManager');
+    let extraServers = [];
+    try {
+      extraServers = db.prepare(
+        'SELECT * FROM genieacs_servers WHERE status = ?').all('active');
+    } catch (_) { /* tabel server tambahan belum ada */ }
+    // Daftar sumber yang sama persis dengan Dashboard/NOC, termasuk
+    // env GENIEACS_URL dan baris "local" (utils/acsSources).
+    let settings = {};
+    try { settings = getSettings() || {}; } catch (_) {}
+    if (!settings.genieacs_url) settings = { ...settings, genieacs_url: getSetting('genieacs_url', '') };
+    const sources = resolveAcsSources({ settings, env: process.env, extraServers });
+    const builtinEnabled = sources.some(x => x.source === 'builtin');
     let builtinCount = 0;
     if (builtinEnabled) {
       const count = db.prepare('SELECT COUNT(*) as c FROM acs_devices').get();
       builtinCount = count ? count.c : 0;
     }
-    const sources = [];
-    const acsUrl = String(getSetting('genieacs_url', '') || '').trim();
-    if (acsUrl) {
-      sources.push({
-        name: 'ACS Eksternal (NBI)',
-        url: acsUrl,
-        username: getSetting('genieacs_username', ''),
-        password: getSetting('genieacs_password', '')
-      });
-    }
-    try {
-      const extraServers = db.prepare(
-        'SELECT * FROM genieacs_servers WHERE status = ?').all('active');
-      for (const srv of extraServers) {
-        if (srv.url && srv.url !== 'local') {
-          sources.push({
-            name: srv.name || 'ACS Tambahan',
-            url: srv.url, username: srv.username, password: srv.password
-          });
-        }
-      }
-    } catch (_) { /* tabel server tambahan belum ada */ }
     results.genieacs = await checkAcsStatus({ builtinEnabled, builtinCount, sources });
   } catch (err) {
     results.genieacs = {

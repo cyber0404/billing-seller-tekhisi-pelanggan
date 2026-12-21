@@ -226,7 +226,10 @@ class TechMonitorFragment : Fragment() {
         // ── Ringkasan user ──
         root.addView(sectionTitle("Pelanggan Tagihan"))
         val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        fun stat(label: String, value: Int, color: String, state: String) {
+        fun intOrNull(o: JSONObject?, key: String): Int? =
+            if (o != null && o.has(key) && !o.isNull(key)) o.optInt(key) else null
+        fun numText(v: Int?): String = v?.toString() ?: "belum terbaca"
+        fun stat(label: String, value: Int?, color: String, state: String) {
             val c = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(6), dp(10), dp(6), dp(10))
@@ -234,28 +237,28 @@ class TechMonitorFragment : Fragment() {
                     .apply { marginEnd = dp(4) }
                 setOnClickListener { filterState = state; render() }
             }
-            c.addView(text(value.toString(), 22f, color, true).apply { gravity = Gravity.CENTER })
+            c.addView(text(numText(value), if (value == null) 13f else 22f, color, true).apply { gravity = Gravity.CENTER })
             c.addView(text(label, 11f, "#E2E8F0", true).apply { gravity = Gravity.CENTER })
             row.addView(c)
         }
-        stat("🟢 Online", counts.optInt("online"), "#4ADE80", "online")
-        stat("🔴 Offline", counts.optInt("offline"), "#F87171", "offline")
-        stat("⛔ Terisolir", counts.optInt("isolated"), "#FBBF24", "isolated")
-        stat("👥 Total", counts.optInt("total"), "#38BDF8", "semua")
+        stat("🟢 Online", intOrNull(counts, "online"), "#4ADE80", "online")
+        stat("🔴 Offline", intOrNull(counts, "offline"), "#F87171", "offline")
+        stat("⛔ Terisolir", intOrNull(counts, "isolated"), "#FBBF24", "isolated")
+        stat("👥 Total", intOrNull(counts, "total"), "#38BDF8", "semua")
         root.addView(row)
         root.addView(text(
-            "Sesi aktif: PPPoE ${counts.optInt("pppoeActive")} • Voucher/Hotspot ${counts.optInt("voucherActive")}" +
-                if (counts.optInt("unknown") > 0) " • Belum diketahui ${counts.optInt("unknown")}" else "",
+            "Sesi aktif: PPPoE ${numText(intOrNull(counts, "pppoeActive"))} • Voucher/Hotspot ${numText(intOrNull(counts, "voucherActive"))}" +
+                if ((intOrNull(counts, "unknown") ?: 0) > 0) " • Belum diketahui ${counts.optInt("unknown")}" else "",
             12f, "#CBD5E1"
         ).apply { setPadding(0, dp(6), 0, 0) })
         val ap = counts.optJSONObject("apVoucher")
         val secret = counts.optJSONObject("pppoeSecrets")
         root.addView(text(
-            if (ap?.optBoolean("available", false) == true)
-                "📡 AP Voucher: ${ap.optInt("online")}/${ap.optInt("enabled")} online • ${ap.optInt("offline")} offline" +
-                    " • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online" +
-                    " • 🔐 Secret PPPoE ${secret?.optInt("online") ?: 0}/${secret?.optInt("total") ?: 0}"
-            else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${counts.optInt("voucherUsersOnline")} online",
+            if (ap?.optBoolean("available", false) == true && intOrNull(ap, "online") != null)
+                "📡 AP Voucher: ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} online • ${numText(intOrNull(ap, "offline"))} offline" +
+                    " • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online" +
+                    " • 🔐 Secret PPPoE ${numText(intOrNull(secret, "online"))}/${numText(intOrNull(secret, "total"))}"
+            else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online",
             13f, "#7DD3FC", true
         ).apply { setPadding(0, dp(8), 0, 0) })
 
@@ -312,9 +315,9 @@ class TechMonitorFragment : Fragment() {
                 val traffic = r.optJSONObject("traffic")
                 c.addView(text(trafficLine("🌐 Uplink ${traffic?.optString("wanInterface", "")?.ifBlank { "belum dipilih" } ?: "belum dipilih"}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🏠 PPPoE", traffic?.optJSONObject("pppoe")) +
-                    " • ${r.optInt("pppoeActive")} sesi", 13f, "#E2E8F0"))
+                    " • ${numText(intOrNull(r, "pppoeActive"))} sesi", 13f, "#E2E8F0"))
                 c.addView(text(trafficLine("🎟️ Voucher", traffic?.optJSONObject("voucher")) +
-                    " • ${r.optInt("hotspotActive")} sesi", 13f, "#E2E8F0"))
+                    " • ${numText(intOrNull(r, "hotspotActive"))} sesi", 13f, "#E2E8F0"))
                 val cpu = if (r.isNull("cpuLoadPercent")) "—" else "${r.optDouble("cpuLoadPercent").toInt()}%"
                 val ram = if (r.isNull("memoryUsedPercent")) "—" else "${r.optDouble("memoryUsedPercent")}%"
                 c.addView(text("CPU $cpu • RAM $ram • Uptime ${r.optString("uptime", "—")} • ${r.optString("boardName", "")} ${r.optString("version", "")}", 12f, "#CBD5E1"))

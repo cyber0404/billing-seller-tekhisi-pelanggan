@@ -103,7 +103,7 @@ for (const [name, file, mode] of [['Voucher','views/admin/ap_voucher.ejs','vouch
   ok(v.includes('Batal Ganti Sambungan') && v.includes('reconnect-banner'), `${name} Ganti Sambungan ada Batal terlihat`);
   ok(v.includes('HAPUS SAMBUNGAN KABEL?') && v.includes('descendantCounts'), `${name} Hapus konfirmasi dampak`);
   ok(v.includes('Sudah Lurus') && v.includes('Undo Kosong'), `${name} Luruskan/Undo label jujur`);
-  ok(v.includes('belum ditambah (0 titik)') && v.includes('odpRootless'), `${name} progres Server/OLT dan rootless jujur`);
+  ok(v.includes('belum ada titiknya (0 titik ditambah Imam)') && v.includes('odpRootless'), `${name} progres Server/OLT dan rootless jujur`);
   ok(v.includes('targetZoom=Math.min(17,Math.max(zoom+2,15))'), `${name} klik cluster pasti zoom`);
   ok(v.includes('initialMapView') && v.includes("window.innerWidth<640?14:15"), `${name} zoom awal dekat median ODP`);
   ok(v.includes('syncCableVisibility') && v.includes('cableVisible'), `${name} garis mengikuti layer/Fokus`);

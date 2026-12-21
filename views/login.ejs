@@ -440,12 +440,22 @@
 </head>
 <body>
 <%
-  const netStatus = settings.portal_network_status || 'normal';
-  let netPillClass = 'ok';
-  let netDefaultText = 'Semua Layanan Jaringan Normal';
-  if (netStatus === 'maintenance') { netPillClass = 'warn'; netDefaultText = 'Pemeliharaan Jaringan Terjadwal'; }
-  else if (netStatus === 'issue') { netPillClass = 'bad'; netDefaultText = 'Sedang Ada Kendala Teknis'; }
-  const netText = (settings.portal_network_status_text || '').trim() || netDefaultText;
+  // Status publik dihitung server dari snapshot NOC/ACS/AP segar +
+  // pengumuman manual admin (utils/networkHealthStatus). Pilihan
+  // manual "normal" tidak menimpa kendala live, dan tanpa data segar
+  // status tidak diklaim normal. Fallback render lama: hanya
+  // pengumuman manual maintenance/issue yang dipercaya.
+  const _pns = (typeof publicNetworkStatus !== 'undefined' && publicNetworkStatus) ? publicNetworkStatus : null;
+  const netStatus = _pns ? _pns.status : (settings.portal_network_status || 'normal');
+  let netPillClass = _pns ? (_pns.pillClass || 'warn') : 'warn';
+  let netDefaultText = 'Status jaringan belum dapat dipastikan saat ini';
+  if (netStatus === 'maintenance') { netPillClass = _pns ? netPillClass : 'warn'; netDefaultText = 'Pemeliharaan Jaringan Terjadwal'; }
+  else if (netStatus === 'issue') { netPillClass = _pns ? netPillClass : 'bad'; netDefaultText = 'Sedang Ada Kendala Teknis'; }
+  else if (netStatus === 'normal' && _pns) { netDefaultText = 'Semua Layanan Jaringan Normal'; }
+  const netText = (_pns && _pns.text) ? _pns.text
+    : ((netStatus === 'maintenance' || netStatus === 'issue')
+      ? ((settings.portal_network_status_text || '').trim() || netDefaultText)
+      : netDefaultText);
   const csWaDigitsRaw = String(settings.company_phone || '').replace(/\D/g, '');
   const csWaDigits = csWaDigitsRaw.startsWith('0') ? '62' + csWaDigitsRaw.slice(1) : csWaDigitsRaw;
   const operationalHours = settings.operational_hours || 'Setiap Hari, 08.00 - 22.00 WIB';

@@ -878,6 +878,7 @@
                     <span class="chip b"><i class="bi bi-tag"></i>Jual</span>
                     <span class="chip r"><i class="bi bi-dash-circle"></i>Potong</span>
                     <span class="chip g"><i class="bi bi-graph-up-arrow"></i>Profit Rp <%= profit.toLocaleString('id-ID') %></span>
+                    <% if (p.duration_mismatch) { %><span class="chip" style="background:rgba(245,158,11,.18);color:#f59e0b" title="Nama paket menjanjikan <%= p.duration_mismatch.expectedLabel %>, masa aktif nyata <%= p.duration_mismatch.actualLabel %>"><i class="bi bi-exclamation-triangle"></i>Nama <%= p.duration_mismatch.expectedLabel %> ≠ nyata <%= p.duration_mismatch.actualLabel %></span><% } %>
                   </div>
                 </div>
               <% }) %>

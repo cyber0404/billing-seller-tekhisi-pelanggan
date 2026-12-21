@@ -652,7 +652,7 @@
           <p class="sc-label mb8">Dependensi Eksternal</p>
           <table class="dtbl">
             <tr>
-              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %></td>
+              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID') %> • sumber sama dengan Dashboard/NOC</div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
                   <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>

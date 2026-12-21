@@ -558,13 +558,17 @@ function getDashboardStats() {
   const now = getCurrentDateInTimezone();
   const m = now.getMonth() + 1;
   const y = now.getFullYear();
-  const totalRevenue  = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid'").get();
-  const thisMonth     = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND period_month=? AND period_year=?").get(m, y);
+  // Lunas = status paid ATAU lunas, sama dengan utils/adminDashboardFinance
+  // (APK). Hanya hitung baca; pembayaran tidak diubah.
+  // thisMonth di sini = tagihan PERIODE bulan ini yang lunas
+  // (period_month), BUKAN diterima bulan ini menurut paid_at.
+  const totalRevenue  = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE LOWER(status) IN ('paid','lunas')").get();
+  const thisMonth     = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE LOWER(status) IN ('paid','lunas') AND period_month=? AND period_year=?").get(m, y);
   const split = receivablePeriod.getReceivableSplit(db, now);
   const pendingAmount = { t: split.allAmount };
   const unpaidCount   = { c: split.allCount };
   // Target penagihan REAL periode berjalan: total tagihan periode ini.
-  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as paid, SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
+  const period = db.prepare("SELECT SUM(amount) as total, SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN amount ELSE 0 END) as paid, SUM(CASE WHEN LOWER(status)='unpaid' THEN amount ELSE 0 END) as unpaid, SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other, COUNT(*) as count, SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN LOWER(status)='unpaid' THEN 1 ELSE 0 END) as unpaid_count, SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count, COUNT(DISTINCT CASE WHEN LOWER(status) IN ('paid','lunas') THEN customer_id END) as paid_customers, COUNT(DISTINCT CASE WHEN LOWER(status)='unpaid' THEN customer_id END) as unpaid_customers FROM invoices WHERE period_month=? AND period_year=?").get(m, y);
   const periodTotal = Number(period?.total || 0), periodPaid = Number(period?.paid || 0);
   const periodUnpaid = Number(period?.unpaid || 0), periodOther = Number(period?.other || 0);
   return {
@@ -576,18 +580,24 @@ function getDashboardStats() {
     unpaidCount:   unpaidCount.c   || 0,
     allPendingAmount: pendingAmount.t || 0,
     allUnpaidCount:   unpaidCount.c   || 0,
+    allUnpaidCustomers: split.allCustomers || 0,
     // Piutang tertagih sekarang vs periode depan (belum tertagih).
+    // Pelanggan unik per kelompok, sesuai tagihan yang ditampilkan.
     duePendingAmount: split.dueAmount,
     dueUnpaidCount: split.dueCount,
+    dueUnpaidCustomers: split.dueCustomers || 0,
     futurePendingAmount: split.futureAmount,
     futureUnpaidCount: split.futureCount,
+    futureUnpaidCustomers: split.futureCustomers || 0,
     periodMonth: m, periodYear: y,
     periodTotal, periodPaid,
     periodUnpaid,
     periodOther,
     periodCount: Number(period?.count || 0),
     periodPaidCount: Number(period?.paid_count || 0),
+    periodPaidCustomers: Number(period?.paid_customers || 0),
     periodUnpaidCount: Number(period?.unpaid_count || 0),
+    periodUnpaidCustomers: Number(period?.unpaid_customers || 0),
     periodOtherCount: Number(period?.other_count || 0),
     // Rekonsiliasi: lunas + belum bayar + status lain = total periode.
     periodReconciled: periodPaid + periodUnpaid + periodOther === periodTotal,

@@ -21,6 +21,9 @@ function wibParts(at) {
 }
 
 function finiteNonNegative(value) {
+  // null/undefined/'' berarti belum terbaca, bukan 0: Number(null)===0
+  // pernah membuat kapasitas tampil aman 0% padahal traffic belum ada.
+  if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
@@ -37,6 +40,9 @@ function capacityStatus(rxBps, txBps, capacity) {
   const hasPercent = rxPercent !== null || txPercent !== null;
   return {
     configured,
+    // Sebagian = baru satu arah diisi; UI wajib bilang begitu, bukan
+    // mengklaim kapasitas dua arah sudah diatur/aman.
+    partial: configured && !(rxMbps > 0 && txMbps > 0),
     rxMbps: rxMbps > 0 ? rxMbps : null,
     txMbps: txMbps > 0 ? txMbps : null,
     rxPercent: rxPercent === null ? null : Number(rxPercent.toFixed(1)),
@@ -136,6 +142,10 @@ function createTrafficStatsStore(options = {}) {
     if (!state.startedAt) state.startedAt = at;
     const bucket = bucketFor(at);
 
+    // Celah adalah jeda waktu dinding, bukan per sumber: dua MikroTik
+    // yang sama-sama tidak tercatat 155 menit adalah celah 155 menit,
+    // bukan 310 menit. Ambil jeda terpanjang sekali per sampel.
+    let longestGapMs = 0;
     for (const source of Array.isArray(sample.sources) ? sample.sources : []) {
       const key = String(source && source.key || '').trim();
       const rxBytes = finiteNonNegative(source && source.rxBytes);
@@ -153,8 +163,9 @@ function createTrafficStatsStore(options = {}) {
             txBytes - Number(prev.txBytes || 0));
         } else {
           // Jeda panjang/reset counter tidak dihitung sebagai pemakaian
-          // kalender; baseline diganti dan celahnya dicatat.
-          if (gapMs > MAX_GAP_MS) bucket.gapSeconds += Math.round(gapMs / 1000);
+          // kalender; baseline diganti dan celahnya dicatat sekali
+          // (jeda terpanjang antar sumber, lihat longestGapMs).
+          if (gapMs > MAX_GAP_MS) longestGapMs = Math.max(longestGapMs, gapMs);
           if (!monotonic) bucket.resets += 1;
         }
       } else if (prev && Number(prev.at) > at) {
@@ -162,6 +173,7 @@ function createTrafficStatsStore(options = {}) {
       }
       state.sources[key] = { rxBytes, txBytes, at };
     }
+    if (longestGapMs > 0) bucket.gapSeconds += Math.round(longestGapMs / 1000);
 
     bucket.samples += 1;
     if (sample.complete === false) bucket.partialSamples = (bucket.partialSamples || 0) + 1;
@@ -272,10 +284,24 @@ function formatBytesId(bytes) {
   return `${value.toFixed(digits).replace('.', ',')} ${units[unit]}`;
 }
 
+/** Durasi celah manusiawi: 310 menit tampil "5 jam 10 menit". */
+function formatGapId(gapSeconds) {
+  const totalMinutes = Math.round((finiteNonNegative(gapSeconds) || 0) / 60);
+  if (totalMinutes <= 0) return 'kurang dari 1 menit';
+  if (totalMinutes < 60) return `${totalMinutes} menit`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours < 24) return minutes ? `${hours} jam ${minutes} menit` : `${hours} jam`;
+  const days = Math.floor(hours / 24);
+  const restHours = hours % 24;
+  return restHours ? `${days} hari ${restHours} jam` : `${days} hari`;
+}
+
 module.exports = {
   createTrafficStatsStore,
   capacityStatus,
   formatBytesId,
+  formatGapId,
   wibParts,
   MAX_GAP_MS
 };

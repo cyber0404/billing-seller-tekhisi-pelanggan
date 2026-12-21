@@ -214,7 +214,7 @@
     </div>
   </div>
   <nav class="sb-nav">
-    <% (sidebarSections || []).forEach((section) => { %>
+    <% ((typeof sidebarSections !== 'undefined' && Array.isArray(sidebarSections)) ? sidebarSections : []).forEach((section) => { %>
       <div class="sb-section"><%= section.labelKey ? t(section.labelKey, section.labelDefault) : section.labelDefault %></div>
       <% section.items.forEach((item) => { %>
         <% const _itemLabel = item.labelKey ? t(item.labelKey, item.labelDefault) : item.labelDefault; %>
