@@ -27,7 +27,11 @@ const active = [
 ];
 const profiles = [{
   secret_name: 'AP-WARUNG', location_name: 'Warung Bu Sari',
-  seller_agent_id: 7, agent_name: 'Seller Sari', latitude: -7.7, longitude: 108.5
+  seller_agent_id: 7, agent_name: 'Seller Sari', latitude: -7.7, longitude: 108.5,
+  ap_mode: 'mixed', ssid_pppoe: 'Gobes-PPPoE', ssid_voucher: 'gobes.net.wifi.id',
+  vlan_pppoe: 100, vlan_voucher: 200
+}, {
+  secret_name: 'AP-SEKOLAH', ap_mode: 'voucher', ssid_voucher: 'gobes.net.wifi.id', vlan_voucher: 200
 }];
 const sales = new Map([[7, { todayCount: 3, todayAmount: 15000, monthCount: 20, monthAmount: 100000, basis: 'seller_ap' }]]);
 const interfaces = [{
@@ -46,7 +50,33 @@ ok(summary.billingSecretTotal === 2 && summary.billingSecretOnline === 1, 'secre
 const warung = summary.items.find(i => i.secretName === 'AP-WARUNG');
 ok(warung.locationName === 'Warung Bu Sari' && warung.sellerName === 'Seller Sari', 'lokasi dan seller tampil');
 ok(warung.traffic.downloadMbps === 10 && warung.traffic.uploadMbps === 2, 'traffic AP arah download/upload benar');
-ok(warung.voucherUsersOnline === null, 'user voucher per AP tidak dikarang');
+ok(warung.apMode === 'mixed' && warung.ssidPppoe === 'Gobes-PPPoE' && warung.vlanVoucher === 200, 'AP campuran SSID/VLAN tampil');
+ok(summary.modes.mixed === 1 && summary.total === 3, 'AP campuran tetap satu AP tidak dobel');
+ok(warung.voucherUsersOnline === null, 'user voucher per AP tidak dikarang tanpa identitas unik');
+ok(warung.traffic.scope === 'total_jalur_ap' && /tidak dipisah/.test(warung.traffic.scopeNote), 'traffic label total jalur AP');
+// VLAN voucher unik + server hotspot menunjuk interface VLAN = boleh dipetakan.
+{
+  const unique = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles: [{ secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung', vlan_voucher: 210 }],
+    voucherActive: [
+      { user: 'v1', server: 'hotspot-warung' }, { user: 'v2', server: 'hotspot-warung' },
+      { user: 'v3', server: 'hotspot-lain' }],
+    voucherInterfaces: [{ name: 'vlan210', vlanId: 210 }, { name: 'vlan200', vlanId: 200 }],
+    hotspotServers: [{ name: 'hotspot-warung', interface: 'vlan210' }, { name: 'hotspot-lain', interface: 'vlan200' }]
+  });
+  const item = unique.items.find(i => i.secretName === 'AP-WARUNG');
+  ok(item.voucherUsersOnline === 2 && /VLAN voucher unik 210/.test(item.voucherUsersNote), 'user voucher dipetakan VLAN unik');
+  const shared = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles, voucherActive: [{ user: 'v1', interface: 'vlan200' }],
+    voucherInterfaces: [{ name: 'vlan200', vlanId: 200 }] });
+  ok(shared.items.find(i => i.secretName === 'AP-WARUNG').voucherUsersOnline === null,
+    'VLAN sama banyak AP tidak dikarang per AP');
+  const called = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles: [{ secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung' }],
+    voucherActive: [{ user: 'v1', 'called-station-id': 'AA:BB:wifi-warung' }, { user: 'v2', 'called-station-id': 'AA:BB:lain' }] });
+  ok(called.items.find(i => i.secretName === 'AP-WARUNG').voucherUsersOnline === 1,
+    'user voucher dipetakan Called-Station-Id SSID unik');
+}
 ok(warung.sales.monthAmount === 100000 && /seller/.test(warung.salesNote), 'penjualan berlabel berdasarkan seller AP');
 const stripped = ap.stripSales(summary);
 ok(stripped.items.every(i => i.sales === null), 'nominal penjualan dibuang untuk teknisi');
@@ -71,17 +101,66 @@ ok(ap.publicSummary(summary).items === undefined, 'ringkasan publik tanpa daftar
   ok(ap.processPresence(mk(true, now + 31 * 60000), { now: now + 31 * 60000 }).length === 0, 'AP pulih tidak dobel');
 }
 
+// Simpan profil campuran + validasi (database uji sementara dari runner).
+{
+  const saved = ap.saveProfile({ routerKey: 'test-mixed', secretName: 'AP-CAMPURAN',
+    locationName: 'AP Campuran', apMode: 'mixed', ssidPppoe: 'PPPoE-SSID',
+    ssidVoucher: 'Voucher-SSID', vlanPppoe: 100, vlanVoucher: 200 });
+  ok(saved.ap_mode === 'mixed' && saved.vlan_pppoe === 100 && saved.vlan_voucher === 200,
+    'profil AP campuran tersimpan');
+  ok(ap.AP_MIXED_PRESET.vlanPppoe === 100 && ap.AP_MIXED_PRESET.vlanVoucher === 200 &&
+     ap.AP_MIXED_PRESET.ssidVoucher === 'gobes.net.wifi.id' && ap.AP_MIXED_PRESET.ssidPppoe === '',
+    'preset AP campuran GobesNet persis');
+  const preset = ap.saveProfile({ routerKey: 'test-mixed', secretName: 'AP-PRESET-' + Date.now(),
+    apMode: 'mixed', ssidPppoe: '', ssidVoucher: '', vlanPppoe: '', vlanVoucher: '' });
+  ok(preset.ssid_pppoe === '' && preset.vlan_pppoe === 100 &&
+     preset.ssid_voucher === 'gobes.net.wifi.id' && preset.vlan_voucher === 200,
+    'form AP campuran kosong memakai preset, SSID PPPoE tetap kosong');
+  const oldSecret = 'AP-LAMA-' + Date.now();
+  ap.saveProfile({ routerKey: 'test-mixed', secretName: oldSecret, locationName: 'Lama',
+    apMode: 'mixed', ssidPppoe: 'SSID-Konsumen', ssidVoucher: 'wifi-custom',
+    vlanPppoe: 110, vlanVoucher: 210 });
+  const preserved = ap.saveProfile({ routerKey: 'test-mixed', secretName: oldSecret,
+    locationName: 'Lama Diperbarui' });
+  ok(preserved.location_name === 'Lama Diperbarui' && preserved.ap_mode === 'mixed' &&
+     preserved.ssid_pppoe === 'SSID-Konsumen' && preserved.ssid_voucher === 'wifi-custom' &&
+     preserved.vlan_pppoe === 110 && preserved.vlan_voucher === 210,
+    'profil lama custom tidak ditimpa preset');
+  let rejected = false;
+  try { ap.saveProfile({ routerKey: 'test-mixed', secretName: 'AP-CAMPURAN', apMode: 'mixed', vlanPppoe: 200, vlanVoucher: 200 }); }
+  catch (_) { rejected = true; }
+  ok(rejected, 'VLAN PPPoE sama Voucher ditolak');
+  rejected = false;
+  try { ap.saveProfile({ routerKey: 'test-mixed', secretName: 'AP-CAMPURAN', vlanVoucher: 5000 }); }
+  catch (_) { rejected = true; }
+  ok(rejected, 'VLAN di luar 1-4094 ditolak');
+  const svc = read('services/apVoucherService.js');
+  ok(svc.includes('PRAGMA table_info(ap_voucher_profiles)') && svc.includes('ADD COLUMN ap_mode'),
+    'migrasi tabel lama aman tambah kolom');
+}
+
 // Permukaan dan role.
 const noc = read('services/nocService.js');
 ok(noc.includes('apVoucherService.summarizeFromNoc'), 'NOC memakai service AP satu sumber');
 ok(noc.includes('secret tidak diinput Billing = AP voucher'), 'suara pelanggan menyaring AP');
 ok(read('views/admin/ap_voucher.ejs').includes('Pilih Titik di Peta'), 'menu AP ada peta pilih titik');
+ok(read('views/admin/ap_voucher.ejs').includes('Campuran PPPoE+Voucher') &&
+   read('views/admin/ap_voucher.ejs').includes('name="ssid_pppoe"') &&
+   read('views/admin/ap_voucher.ejs').includes('name="vlan_voucher"'), 'form AP campuran SSID/VLAN');
+const apView = read('views/admin/ap_voucher.ejs');
+ok(apView.includes("vlanPppoe.value = '100'") && apView.includes("vlanVoucher.value = '200'") &&
+   apView.includes("ssidVoucher.value = 'gobes.net.wifi.id'") &&
+   apView.includes('Bebas sesuai keinginan konsumen') &&
+   apView.includes('Nilai lama tidak ditimpa') &&
+   apView.includes('user voucher per AP belum bisa dipetakan'),
+  'form preset campuran hanya kolom kosong dan jujur soal pemetaan');
 ok(read('views/admin/dashboard.ejs').includes('Kategori Jaringan'), 'Dashboard kategori terpisah');
 ok(read('views/admin/mikrotik_display.ejs').includes('AP Voucher'), 'NOC kategori AP tampil');
 const sidebar = read('services/sidebarMenuService.js');
 ok(/ap_voucher.*roles: \['admin'\]/.test(sidebar), 'menu AP khusus admin, kasir tidak');
 const adminPortal = read('routes/adminPortal.js');
 ok(adminPortal.includes("router.get('/ap-voucher'") && adminPortal.includes('restrictToAdmin'), 'route AP admin saja');
+ok(adminPortal.includes('req.body.ap_mode') && adminPortal.includes('req.body.vlan_voucher'), 'route simpan mode/VLAN AP');
 const briefing = read('services/morningBriefingService.js');
 ok(briefing.includes('AP Voucher:') && briefing.includes('User Voucher Online:') &&
    briefing.includes('Pelanggan Tagihan:'), 'briefing kategori terpisah');

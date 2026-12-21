@@ -26,6 +26,9 @@ function ensureTables() {
       latitude REAL,
       longitude REAL,
       notes TEXT DEFAULT '',
+      ap_mode TEXT NOT NULL DEFAULT 'voucher',
+      ssid_pppoe TEXT DEFAULT '', ssid_voucher TEXT DEFAULT '',
+      vlan_pppoe INTEGER, vlan_voucher INTEGER,
       created_at DATETIME DEFAULT (NOW_LOCAL()),
       updated_at DATETIME DEFAULT (NOW_LOCAL()),
       UNIQUE(router_key, secret_name)
@@ -43,6 +46,16 @@ function ensureTables() {
       PRIMARY KEY(router_key, secret_name)
     );
   `);
+  // Migrasi aman database lama: tambah kolom AP campuran bila belum ada.
+  const cols = new Set(db.prepare('PRAGMA table_info(ap_voucher_profiles)').all().map(r => r.name));
+  const add = {
+    ap_mode: "ALTER TABLE ap_voucher_profiles ADD COLUMN ap_mode TEXT NOT NULL DEFAULT 'voucher'",
+    ssid_pppoe: "ALTER TABLE ap_voucher_profiles ADD COLUMN ssid_pppoe TEXT DEFAULT ''",
+    ssid_voucher: "ALTER TABLE ap_voucher_profiles ADD COLUMN ssid_voucher TEXT DEFAULT ''",
+    vlan_pppoe: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_pppoe INTEGER',
+    vlan_voucher: 'ALTER TABLE ap_voucher_profiles ADD COLUMN vlan_voucher INTEGER'
+  };
+  for (const [col, sql] of Object.entries(add)) if (!cols.has(col)) db.exec(sql);
   tablesReady = true;
   return true;
   } catch (e) {
@@ -61,6 +74,30 @@ function finiteOrNull(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+const AP_MODES = {
+  voucher: 'Voucher saja', mixed: 'Campuran PPPoE+Voucher', pppoe: 'PPPoE saja'
+};
+// Preset GobesNet dari Imam. Hanya mengisi kolom kosong AP campuran;
+// SSID PPPoE sengaja kosong karena bebas sesuai keinginan konsumen.
+const AP_MIXED_PRESET = Object.freeze({
+  ssidPppoe: '', vlanPppoe: 100,
+  ssidVoucher: 'gobes.net.wifi.id', vlanVoucher: 200
+});
+function apMode(v) {
+  const m = key(v);
+  return AP_MODES[m] ? m : 'voucher';
+}
+function vlanOrNull(v, label) {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 4094) throw new Error(`${label} harus angka 1-4094.`);
+  return n;
+}
+function ssidOrEmpty(v, label) {
+  const out = norm(v);
+  if (out.length > 32) throw new Error(`${label} maksimal 32 karakter.`);
+  return out;
 }
 function fmtDuration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return null;
@@ -141,6 +178,55 @@ function classify(input = {}) {
   const profileBySecret = new Map((input.profiles || []).map(p => [key(p.secret_name), p]));
   const stateBySecret = new Map((input.states || []).map(s => [key(s.secret_name), s]));
   const sales = input.salesBySeller || new Map();
+  // Pemetaan user voucher per AP hanya bila identitasnya unik dan nyata:
+  // VLAN voucher unik + interface/server hotspot menunjuk VLAN itu, atau
+  // SSID voucher unik + Called-Station-Id membawa SSID tersebut. VLAN/SSID
+  // yang sama di banyak AP sengaja tidak dipetakan agar tidak mengarang.
+  const voucherRows = Array.isArray(input.voucherActive) ? input.voucherActive : null;
+  const profileList = [...profileBySecret.values()];
+  const countBy = (fn) => {
+    const m = new Map();
+    for (const pr of profileList) { const k = fn(pr); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  };
+  const vlanUse = countBy(pr => finiteOrNull(pr.vlan_voucher) ? String(Number(pr.vlan_voucher)) : '');
+  const ssidUse = countBy(pr => key(pr.ssid_voucher));
+  const ifaceVlan = new Map();
+  for (const i of input.voucherInterfaces || []) {
+    const vid = finiteOrNull(i.vlanId ?? i['vlan-id']) ||
+      ((String(i.name || '').match(/vlan(\d+)/i) || [])[1] ? Number(String(i.name).match(/vlan(\d+)/i)[1]) : null);
+    if (i.name && vid) ifaceVlan.set(key(i.name), String(vid));
+  }
+  const serverIface = new Map((input.hotspotServers || [])
+    .filter(r => r.name && r.interface).map(r => [key(r.name), key(r.interface)]));
+  function voucherUsersFor(profile) {
+    if (!voucherRows) return { count: null, note: 'Belum bisa dipetakan per AP dari data hotspot.' };
+    const vid = finiteOrNull(profile.vlan_voucher) ? String(Number(profile.vlan_voucher)) : '';
+    const ssid = key(profile.ssid_voucher);
+    const uniqueVlan = vid && vlanUse.get(vid) === 1;
+    const uniqueSsid = ssid && ssidUse.get(ssid) === 1;
+    if (!uniqueVlan && !uniqueSsid) {
+      return { count: null, note: 'Belum bisa dipetakan per AP: perlu VLAN voucher unik per AP atau Called-Station-Id berisi SSID unik. VLAN/SSID sama di banyak AP tidak dihitung per AP.' };
+    }
+    const users = new Set();
+    let identitySeen = false;
+    for (const r of voucherRows) {
+      const rowVlan = finiteOrNull(r.vlanId ?? r['vlan-id'] ?? r.vlan)
+        ? String(Number(r.vlanId ?? r['vlan-id'] ?? r.vlan))
+        : ifaceVlan.get(key(r.interface)) ||
+          ifaceVlan.get(serverIface.get(key(r.server)) || '') || '';
+      const called = norm(r['called-station-id'] || r.calledStationId);
+      const calledSsid = ssid && key(called).endsWith(':' + ssid) ? ssid : '';
+      if (rowVlan || called) identitySeen = true;
+      if ((uniqueVlan && rowVlan === vid) || (uniqueSsid && calledSsid === ssid)) {
+        users.add(norm(r.user || r.name) || norm(r['mac-address'] || r.macAddress));
+      }
+    }
+    if (!identitySeen) return { count: null, note: 'Belum bisa dipetakan per AP: hotspot tidak mengirim identitas AP/VLAN/Called-Station-Id.' };
+    return { count: users.size, note: uniqueVlan
+      ? `User voucher dipetakan dari VLAN voucher unik ${vid}.`
+      : 'User voucher dipetakan dari Called-Station-Id SSID unik.' };
+  }
   const seen = new Set();
   const aps = [];
   let billingSecretOnline = 0, billingSecretTotal = 0, disabledTotal = 0;
@@ -185,8 +271,16 @@ function classify(input = {}) {
       latitude: finiteOrNull(profile.latitude),
       longitude: finiteOrNull(profile.longitude),
       notes: norm(profile.notes) || null,
+      apMode: apMode(profile.ap_mode),
+      apModeLabel: AP_MODES[apMode(profile.ap_mode)],
+      ssidPppoe: norm(profile.ssid_pppoe) || null,
+      ssidVoucher: norm(profile.ssid_voucher) || null,
+      vlanPppoe: finiteOrNull(profile.vlan_pppoe),
+      vlanVoucher: finiteOrNull(profile.vlan_voucher),
       configured: Boolean(norm(profile.location_name) || sellerAgentId ||
-        finiteOrNull(profile.latitude) !== null),
+        finiteOrNull(profile.latitude) !== null || norm(profile.ssid_pppoe) ||
+        norm(profile.ssid_voucher) || finiteOrNull(profile.vlan_pppoe) !== null ||
+        finiteOrNull(profile.vlan_voucher) !== null),
       lastSeenTs: status === 'online' ? now : (Number(state.last_seen_ts) || null),
       offlineSinceTs: offlineSince,
       offlineDuration: offlineSince ? fmtDuration(now - offlineSince) : null,
@@ -194,8 +288,8 @@ function classify(input = {}) {
       // User voucher per AP: hotspot active tidak membawa identitas AP
       // PPPoE, jadi tidak dipetakan/dikarang. Total user voucher ada di
       // ringkasan hotspot MikroTik Voucher.
-      voucherUsersOnline: null,
-      voucherUsersNote: 'Belum bisa dipetakan per AP dari data hotspot.',
+      ...(() => { const v = voucherUsersFor(profile); return {
+        voucherUsersOnline: v.count, voucherUsersNote: v.note }; })(),
       traffic: iface ? {
         interface: iface.name,
         // Interface sesi: tx = download ke AP, rx = upload dari AP.
@@ -204,6 +298,8 @@ function classify(input = {}) {
         downloadMbps: iface.rateKnown ? Number((Number(iface.txSpeedBps || 0) / 1e6).toFixed(2)) : null,
         uploadMbps: iface.rateKnown ? Number((Number(iface.rxSpeedBps || 0) / 1e6).toFixed(2)) : null,
         rateKnown: Boolean(iface.rateKnown),
+        scope: 'total_jalur_ap',
+        scopeNote: 'Traffic total jalur AP dari satu interface secret; tidak dipisah PPPoE dan Voucher.',
         bytesIn: finiteOrNull(iface.bytesIn), bytesOut: finiteOrNull(iface.bytesOut)
       } : null,
       sales: sale ? { ...sale } : null,
@@ -226,6 +322,11 @@ function classify(input = {}) {
     online: enabled.filter(a => a.online).length,
     offline: enabled.filter(a => a.status === 'offline').length,
     disabled: aps.filter(a => a.disabled).length,
+    modes: {
+      voucher: aps.filter(a => a.apMode === 'voucher').length,
+      mixed: aps.filter(a => a.apMode === 'mixed').length,
+      pppoe: aps.filter(a => a.apMode === 'pppoe').length
+    },
     configured: aps.filter(a => a.configured).length,
     unconfigured: aps.filter(a => !a.configured).length,
     secretTotal: seen.size,
@@ -386,35 +487,64 @@ function saveProfile(input = {}) {
   const routerKey = String(input.routerKey ?? '');
   const secretName = norm(input.secretName || input.secret_name);
   if (!secretName) throw new Error('Secret AP wajib dipilih.');
-  const locationName = norm(input.locationName || input.location_name).slice(0, 120);
-  const sellerAgentId = input.sellerAgentId || input.seller_agent_id
-    ? Number(input.sellerAgentId || input.seller_agent_id) : null;
+  // Profil lama tidak ditimpa oleh field yang tidak dikirim (undefined).
+  // Form web selalu mengirim field-nya, jadi pengosongan sengaja tetap berlaku,
+  // kecuali preset AP campuran di bawah yang hanya mengisi kolom kosong.
+  const existing = db.prepare(`SELECT * FROM ap_voucher_profiles
+    WHERE router_key=? AND secret_name=?`).get(routerKey, secretName) || null;
+  const pick = (camel, snake, old) =>
+    input[camel] !== undefined ? input[camel] :
+    input[snake] !== undefined ? input[snake] : old;
+  const locationName = norm(pick('locationName', 'location_name', existing?.location_name)).slice(0, 120);
+  const sellerRaw = pick('sellerAgentId', 'seller_agent_id', existing?.seller_agent_id);
+  const sellerAgentId = sellerRaw ? Number(sellerRaw) : null;
   if (sellerAgentId && (!Number.isInteger(sellerAgentId) || sellerAgentId <= 0)) {
     throw new Error('Seller tidak valid.');
   }
-  let sellerName = norm(input.sellerName || input.seller_name).slice(0, 120);
+  let sellerName = norm(pick('sellerName', 'seller_name',
+    sellerRaw === '' || sellerRaw === null ? '' : existing?.seller_name)).slice(0, 120);
   if (sellerAgentId) {
     const agent = db.prepare('SELECT id,name FROM agents WHERE id=?').get(sellerAgentId);
     if (!agent) throw new Error('Seller tidak ditemukan.');
     sellerName = agent.name;
   }
-  const latitude = finiteOrNull(input.latitude);
-  const longitude = finiteOrNull(input.longitude);
+  const latitude = finiteOrNull(input.latitude !== undefined ? input.latitude : existing?.latitude);
+  const longitude = finiteOrNull(input.longitude !== undefined ? input.longitude : existing?.longitude);
   if ((latitude === null) !== (longitude === null)) {
     throw new Error('Latitude dan longitude harus diisi berpasangan.');
   }
   if (latitude !== null && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)) {
     throw new Error('Koordinat peta tidak valid.');
   }
-  const notes = norm(input.notes).slice(0, 500);
+  const notes = norm(input.notes !== undefined ? input.notes : existing?.notes).slice(0, 500);
+  const mode = apMode(pick('apMode', 'ap_mode', existing?.ap_mode));
+  const ssidPppoe = ssidOrEmpty(pick('ssidPppoe', 'ssid_pppoe', existing?.ssid_pppoe), 'SSID PPPoE');
+  let ssidVoucher = ssidOrEmpty(pick('ssidVoucher', 'ssid_voucher', existing?.ssid_voucher), 'SSID Voucher');
+  let vlanPppoe = vlanOrNull(pick('vlanPppoe', 'vlan_pppoe', existing?.vlan_pppoe), 'VLAN PPPoE');
+  let vlanVoucher = vlanOrNull(pick('vlanVoucher', 'vlan_voucher', existing?.vlan_voucher), 'VLAN Voucher');
+  if (mode === 'mixed') {
+    // Preset hanya untuk kolom kosong. Nilai lama/custom tidak ditimpa,
+    // dan SSID PPPoE tetap kosong/bebas konsumen.
+    if (!ssidVoucher) ssidVoucher = AP_MIXED_PRESET.ssidVoucher;
+    if (vlanPppoe === null) vlanPppoe = AP_MIXED_PRESET.vlanPppoe;
+    if (vlanVoucher === null) vlanVoucher = AP_MIXED_PRESET.vlanVoucher;
+  }
+  if (mode === 'mixed' && vlanPppoe !== null && vlanPppoe === vlanVoucher) {
+    throw new Error('VLAN PPPoE dan VLAN Voucher AP campuran harus berbeda.');
+  }
   db.prepare(`INSERT INTO ap_voucher_profiles
-    (router_key,secret_name,location_name,seller_agent_id,seller_name,latitude,longitude,notes,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,NOW_LOCAL())
+    (router_key,secret_name,location_name,seller_agent_id,seller_name,latitude,longitude,notes,
+     ap_mode,ssid_pppoe,ssid_voucher,vlan_pppoe,vlan_voucher,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW_LOCAL())
     ON CONFLICT(router_key,secret_name) DO UPDATE SET
       location_name=excluded.location_name,seller_agent_id=excluded.seller_agent_id,
       seller_name=excluded.seller_name,latitude=excluded.latitude,
-      longitude=excluded.longitude,notes=excluded.notes,updated_at=NOW_LOCAL()`)
-    .run(routerKey, secretName, locationName, sellerAgentId, sellerName, latitude, longitude, notes);
+      longitude=excluded.longitude,notes=excluded.notes,ap_mode=excluded.ap_mode,
+      ssid_pppoe=excluded.ssid_pppoe,ssid_voucher=excluded.ssid_voucher,
+      vlan_pppoe=excluded.vlan_pppoe,vlan_voucher=excluded.vlan_voucher,
+      updated_at=NOW_LOCAL()`)
+    .run(routerKey, secretName, locationName, sellerAgentId, sellerName, latitude, longitude, notes,
+      mode, ssidPppoe, ssidVoucher, vlanPppoe, vlanVoucher);
   return db.prepare(`SELECT p.*,a.name AS agent_name FROM ap_voucher_profiles p
     LEFT JOIN agents a ON a.id=p.seller_agent_id
     WHERE p.router_key=? AND p.secret_name=?`).get(routerKey, secretName);
@@ -439,6 +569,6 @@ function stripSales(summary) {
 module.exports = {
   ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
-  OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS,
+  OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
   _internals: { interfaceForSecret, fmtDuration, billingCustomers }
 };

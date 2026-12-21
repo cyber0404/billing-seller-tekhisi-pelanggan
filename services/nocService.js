@@ -1340,7 +1340,7 @@ const MENU_PROPLISTS = {
   routes: 'dst-address,gateway,immediate-gw,gateway-status,active,disabled,distance,dynamic',
   pppActive: 'name,service,interface,address,uptime,caller-id',
   pppSecrets: 'name,service,disabled,profile,comment',
-  hotspotActive: 'user,address,mac-address,server,uptime',
+  hotspotActive: 'user,address,mac-address,server,uptime,interface,called-station-id',
   hotspotUsers: 'name,disabled,profile',
   hotspotServers: 'name,interface,disabled',
   dhcpClients: 'interface,status,add-default-route,gateway,disabled',
@@ -1948,7 +1948,14 @@ async function fetchNocData(effectiveRouterId) {
         routerKey: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
         secrets: pppoeBundle.results.pppSecrets.data || [],
         active: pppoeBundle.results.pppActive.data || [],
-        interfaces: pppoeIfaces.formatted, now, available: true
+        interfaces: pppoeIfaces.formatted, now, available: true,
+        voucherActive: voucherBundle && voucherBundle.results.hotspotActive &&
+          voucherBundle.results.hotspotActive.ok
+          ? (voucherBundle.results.hotspotActive.data || []) : null,
+        voucherInterfaces: voucherIfaces.formatted,
+        hotspotServers: voucherBundle && voucherBundle.results.hotspotServers &&
+          voucherBundle.results.hotspotServers.ok
+          ? (voucherBundle.results.hotspotServers.data || []) : []
       })
     : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
   const payload = {

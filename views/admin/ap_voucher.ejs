@@ -48,6 +48,12 @@
       <b>Cara pakai:</b> daftar AP muncul otomatis dari secret PPPoE yang tidak diinput di Billing.
       Pencet <b>Atur Lokasi &amp; Seller</b> pada AP, isi nama lokasi, pilih seller, pencet titik di peta, lalu Simpan. Sekali isi saja.
       AP voucher tidak masuk tagihan bulanan.
+      <div style="margin-top:8px"><b>AP campuran:</b> satu router/AP dengan 2 SSID dan 2 VLAN tetap dihitung <b>satu AP</b>.
+      Pelanggan PPPoE di belakangnya dihitung sendiri hanya bila diinput di Billing; user voucher adalah total hotspot.
+      Preset GobesNet: <b>VLAN PPPoE 100</b>, <b>VLAN Voucher 200</b>, SSID Voucher semua
+      <b>gobes.net.wifi.id</b>; SSID PPPoE bebas sesuai keinginan konsumen.
+      Traffic secret adalah total jalur AP, tidak dipisah PPPoE/Voucher. Karena VLAN 200 dan SSID voucher sama di semua AP,
+      user voucher per AP tetap <b>belum bisa dipetakan</b> secara jujur; yang tampil adalah total user voucher hotspot.</div>
     </div>
     <% const ap = summary || {}; const cat = categories || {}; %>
     <div class="ap-grid">
@@ -61,33 +67,37 @@
     <% } %>
     <div id="ap-map" aria-label="Peta AP Voucher"></div>
     <div class="ap-tools">
-      <input id="ap-search" type="search" placeholder="Cari lokasi, secret, seller…" aria-label="Cari AP" style="flex:1;min-width:220px">
+      <input id="ap-search" type="search" placeholder="Cari lokasi, secret, seller, SSID, VLAN…" aria-label="Cari AP" style="flex:1;min-width:220px">
       <select id="ap-filter" aria-label="Saring status AP">
         <option value="">Semua status</option><option value="online">Online</option>
         <option value="offline">Offline</option><option value="disabled">Nonaktif</option>
         <option value="unconfigured">Belum diatur</option>
+        <option value="mixed">Campuran PPPoE+Voucher</option>
+        <option value="voucher">Voucher saja</option><option value="pppoe">PPPoE saja</option>
       </select>
     </div>
     <div class="ap-list" id="ap-list">
       <% (ap.items || []).forEach(function(item){ %>
       <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
-        data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName].filter(Boolean).join(' ').toLowerCase() %>">
+        data-mode="<%= item.apMode %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher].filter(Boolean).join(' ').toLowerCase() %>">
         <div class="ap-head">
           <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
           <div class="ap-secret">Secret: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div></div>
           <span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : 'Nonaktif' %></span>
         </div>
         <div class="ap-meta">
+          <div><small>Mode AP</small><b><%= item.apModeLabel %></b></div>
+          <div><small>SSID / VLAN</small><b><% if (item.apMode !== 'voucher') { %>PPPoE: <%= item.ssidPppoe || '-' %><%= item.vlanPppoe ? ' • VLAN ' + item.vlanPppoe : '' %><br><% } %><% if (item.apMode !== 'pppoe') { %>Voucher: <%= item.ssidVoucher || '-' %><%= item.vlanVoucher ? ' • VLAN ' + item.vlanVoucher : '' %><% } %></b></div>
           <div><small>Seller</small><b><%= item.sellerName || 'Belum dipilih' %></b></div>
           <div><small>Offline</small><b><%= item.status === 'offline' ? (item.offlineDuration || 'baru terdeteksi') : '-' %></b></div>
-          <div><small>Traffic AP</small><b><%= item.traffic && item.traffic.rateKnown ? ('↓ ' + item.traffic.downloadMbps + ' / ↑ ' + item.traffic.uploadMbps + ' Mbps') : 'Belum terbaca' %></b></div>
-          <div><small>User voucher di AP ini</small><b>Belum bisa dipetakan</b></div>
+          <div><small>Traffic total jalur AP</small><b><%= item.traffic && item.traffic.rateKnown ? ('↓ ' + item.traffic.downloadMbps + ' / ↑ ' + item.traffic.uploadMbps + ' Mbps') : 'Belum terbaca' %></b></div>
+          <div><small>User voucher di AP ini</small><b><%= item.voucherUsersOnline === null || item.voucherUsersOnline === undefined ? 'Belum bisa dipetakan' : item.voucherUsersOnline %></b></div>
           <% if (item.sales) { %>
           <div><small>Penjualan seller hari ini</small><b><%= item.sales.todayCount %> voucher • Rp<%= Number(item.sales.todayAmount||0).toLocaleString('id-ID') %></b></div>
           <div><small>Penjualan seller bulan ini</small><b><%= item.sales.monthCount %> voucher • Rp<%= Number(item.sales.monthAmount||0).toLocaleString('id-ID') %></b></div>
           <% } %>
         </div>
-        <div class="ap-note"><%= item.salesNote %> User voucher online total tampil di kartu atas.</div>
+        <div class="ap-note"><%= item.salesNote %> <%= item.voucherUsersNote %> User voucher online total tampil di kartu atas. Traffic adalah total satu jalur AP, bukan pisahan PPPoE/Voucher.</div>
         <details>
           <summary style="min-height:48px;display:flex;align-items:center;font-weight:800;cursor:pointer">Atur Lokasi &amp; Seller</summary>
           <form class="ap-form" method="POST" action="/admin/ap-voucher/profile">
@@ -104,6 +114,20 @@
                 <% }) %>
               </select>
             </label>
+            <label>Mode AP
+              <select name="ap_mode" class="ap-mode">
+                <option value="voucher" <%= item.apMode==='voucher'?'selected':'' %>>Voucher saja</option>
+                <option value="mixed" <%= item.apMode==='mixed'?'selected':'' %>>Campuran PPPoE+Voucher (2 SSID / 2 VLAN)</option>
+                <option value="pppoe" <%= item.apMode==='pppoe'?'selected':'' %>>PPPoE saja</option>
+              </select>
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <label class="ap-pppoe-field">SSID PPPoE<input name="ssid_pppoe" maxlength="32" value="<%= item.ssidPppoe || '' %>" placeholder="Bebas sesuai keinginan konsumen"></label>
+              <label class="ap-pppoe-field">VLAN PPPoE<input name="vlan_pppoe" type="number" min="1" max="4094" value="<%= item.vlanPppoe ?? (item.apMode === 'mixed' ? 100 : '') %>" placeholder="Preset: 100"></label>
+              <label class="ap-voucher-field">SSID Voucher<input name="ssid_voucher" maxlength="32" value="<%= item.ssidVoucher || (item.apMode === 'mixed' ? 'gobes.net.wifi.id' : '') %>" placeholder="Preset: gobes.net.wifi.id"></label>
+              <label class="ap-voucher-field">VLAN Voucher<input name="vlan_voucher" type="number" min="1" max="4094" value="<%= item.vlanVoucher ?? (item.apMode === 'mixed' ? 200 : '') %>" placeholder="Preset: 200"></label>
+            </div>
+            <div class="ap-note">Pilih Campuran PPPoE+Voucher: VLAN PPPoE 100, VLAN Voucher 200, dan SSID Voucher gobes.net.wifi.id terisi otomatis hanya bila kolomnya kosong. Nilai lama tidak ditimpa. SSID PPPoE kosongkan atau isi bebas sesuai konsumen. Karena VLAN 200 dan SSID voucher sama semua AP, user voucher per AP belum bisa dipetakan.</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <label>Latitude<input class="ap-lat" name="latitude" inputmode="decimal" value="<%= item.latitude ?? '' %>" placeholder="Pencet peta"></label>
               <label>Longitude<input class="ap-lng" name="longitude" inputmode="decimal" value="<%= item.longitude ?? '' %>" placeholder="Pencet peta"></label>
@@ -124,7 +148,7 @@
 </div>
 <script>
 (function(){
-  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName};})).replace(/</g,'\\u003c') %>;
+  var items = <%- JSON.stringify((ap.items || []).map(function(i){return {name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher};})).replace(/</g,'\\u003c') %>;
   var map = null, pickForm = null;
   try {
     map = L.map('ap-map').setView([-7.7, 108.5], 11);
@@ -143,6 +167,9 @@
         .bindPopup('<b></b><br><span></span>');
       marker.getPopup().setContent('<b>'+String(i.name).replace(/[<>&"]/g,'')+'</b><br>'+
         String(i.secret).replace(/[<>&"]/g,'')+' • '+i.status+
+        (i.mode ? '<br>Mode: '+String(i.mode).replace(/[<>&"]/g,'') : '')+
+        (i.ssidPppoe ? '<br>SSID PPPoE: '+String(i.ssidPppoe).replace(/[<>&"]/g,'')+(i.vlanPppoe?' • VLAN '+i.vlanPppoe:'') : '')+
+        (i.ssidVoucher ? '<br>SSID Voucher: '+String(i.ssidVoucher).replace(/[<>&"]/g,'')+(i.vlanVoucher?' • VLAN '+i.vlanVoucher:'') : '')+
         (i.seller ? '<br>Seller: '+String(i.seller).replace(/[<>&"]/g,'') : ''));
       bounds.push([i.lat,i.lng]);
     });
@@ -170,11 +197,31 @@
     var q = search.value.trim().toLowerCase(), f = filter.value;
     document.querySelectorAll('.ap-card').forEach(function(card){
       var okQ = !q || card.dataset.search.indexOf(q) >= 0;
-      var okF = !f || card.dataset.status === f || (f === 'unconfigured' && card.dataset.configured === '0');
+      var okF = !f || card.dataset.status === f || card.dataset.mode === f || (f === 'unconfigured' && card.dataset.configured === '0');
       card.style.display = okQ && okF ? '' : 'none';
     });
   }
   search.addEventListener('input', apply); filter.addEventListener('change', apply);
+  document.querySelectorAll('.ap-mode').forEach(function(sel){
+    function presetMixed(form){
+      if (sel.value !== 'mixed') return;
+      // Preset GobesNet hanya mengisi kolom kosong; profil lama/custom
+      // tidak ditimpa dan SSID PPPoE tetap kosong/bebas konsumen.
+      var vlanPppoe = form.querySelector('[name="vlan_pppoe"]');
+      var ssidVoucher = form.querySelector('[name="ssid_voucher"]');
+      var vlanVoucher = form.querySelector('[name="vlan_voucher"]');
+      if (vlanPppoe && !vlanPppoe.value) vlanPppoe.value = '100';
+      if (ssidVoucher && !ssidVoucher.value) ssidVoucher.value = 'gobes.net.wifi.id';
+      if (vlanVoucher && !vlanVoucher.value) vlanVoucher.value = '200';
+    }
+    function toggle(){
+      var form = sel.closest('form');
+      presetMixed(form);
+      form.querySelectorAll('.ap-pppoe-field').forEach(function(el){ el.style.display = sel.value === 'voucher' ? 'none' : ''; });
+      form.querySelectorAll('.ap-voucher-field').forEach(function(el){ el.style.display = sel.value === 'pppoe' ? 'none' : ''; });
+    }
+    sel.addEventListener('change', toggle); toggle();
+  });
 })();
 </script>
 </body>

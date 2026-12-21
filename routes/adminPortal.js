@@ -1248,7 +1248,10 @@ router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express
     apVoucherService.saveProfile({
       routerKey: req.body.router_key, secretName: req.body.secret_name,
       locationName: req.body.location_name, sellerAgentId: req.body.seller_agent_id,
-      latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes
+      latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes,
+      apMode: req.body.ap_mode, ssidPppoe: req.body.ssid_pppoe,
+      ssidVoucher: req.body.ssid_voucher, vlanPppoe: req.body.vlan_pppoe,
+      vlanVoucher: req.body.vlan_voucher
     });
     req.session._msg = { type: 'success', text: 'AP voucher berhasil disimpan.' };
   } catch (e) {
