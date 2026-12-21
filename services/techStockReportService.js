@@ -1,0 +1,904 @@
+'use strict';
+/**
+ * Laporan pengeluaran/penggunaan stok oleh teknisi.
+ *
+ * Prinsip sinkronisasi:
+ * - laporan, rincian barang, alokasi batch/serial, potongan stok,
+ *   tech_ticket_materials, dan inventory_logs ditulis dalam SATU transaksi;
+ * - clientReportId membuat kiriman ulang (offline/retry) idempotent;
+ * - stok langsung berkurang saat laporan diterima, status verifikasi
+ *   admin tetap "pending";
+ * - admin menolak laporan yang masih pending = stok dikembalikan tepat
+ *   sekali dari alokasi asal dan mutasi pembalik dicatat. Laporan yang
+ *   sudah diverifikasi/ditolak tidak bisa diproses ulang;
+ * - pemakaian memotong stok bawaan teknisi (with_technician) dulu, lalu
+ *   gudang; alokasi mencatat sumbernya agar penolakan mengembalikan ke
+ *   bawaan/gudang yang benar, bukan selalu ke gudang.
+ */
+
+class TechStockReportError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+function fail(statusCode, message) {
+  throw new TechStockReportError(statusCode, message);
+}
+function asInt(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) ? n : null;
+}
+function cleanText(value, max) {
+  return String(value || '').trim().slice(0, max);
+}
+function tableExists(db, name) {
+  return Boolean(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+  ).get(name));
+}
+function addColumnIfMissing(db, table, column, definition) {
+  if (!tableExists(db, table)) return;
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function ensureTechStockReportSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tech_stock_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      usage_status TEXT NOT NULL DEFAULT 'used', -- used|none
+      source TEXT NOT NULL DEFAULT 'standalone',
+      note TEXT DEFAULT '',
+      no_material_reason TEXT DEFAULT '',
+      photo_path TEXT DEFAULT '',
+      photo_source TEXT DEFAULT '',
+      photo_is_live_camera INTEGER DEFAULT 0,
+      photo_captured_at DATETIME,
+      photo_lat REAL,
+      photo_lng REAL,
+      photo_accuracy_m REAL,
+      photo_watermark_text TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending', -- pending|verified|rejected
+      client_report_id TEXT,
+      verified_by TEXT DEFAULT '',
+      verified_at DATETIME,
+      verification_note TEXT DEFAULT '',
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      updated_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_report_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_stock_reports_status
+      ON tech_stock_reports(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_tech_stock_reports_ticket
+      ON tech_stock_reports(ticket_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_tech_stock_reports_tech
+      ON tech_stock_reports(technician_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS tech_stock_report_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      report_id INTEGER NOT NULL REFERENCES tech_stock_reports(id) ON DELETE CASCADE,
+      technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+      stock_id INTEGER REFERENCES inventory_stock(id) ON DELETE SET NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      unit TEXT DEFAULT 'pcs',
+      note TEXT DEFAULT '',
+      client_item_id TEXT,
+      already_deducted INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT (NOW_LOCAL()),
+      UNIQUE(technician_id, client_item_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_stock_report_items_report
+      ON tech_stock_report_items(report_id);
+
+    CREATE TABLE IF NOT EXISTS tech_stock_report_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      report_item_id INTEGER NOT NULL REFERENCES tech_stock_report_items(id) ON DELETE CASCADE,
+      stock_id INTEGER REFERENCES inventory_stock(id) ON DELETE SET NULL,
+      quantity INTEGER NOT NULL DEFAULT 0,
+      was_serial INTEGER DEFAULT 0,
+      source_status TEXT DEFAULT 'available',
+      source_technician_id INTEGER,
+      restored_at DATETIME,
+      created_at DATETIME DEFAULT (NOW_LOCAL())
+    );
+    CREATE INDEX IF NOT EXISTS idx_tech_stock_alloc_item
+      ON tech_stock_report_allocations(report_item_id);
+  `);
+  addColumnIfMissing(db, 'tickets', 'stock_usage_status', "TEXT DEFAULT ''");
+  addColumnIfMissing(db, 'tickets', 'stock_report_id', 'INTEGER');
+  addColumnIfMissing(db, 'tech_ticket_materials', 'report_id', 'INTEGER');
+  addColumnIfMissing(db, 'tech_ticket_materials', 'verification_status', "TEXT DEFAULT 'pending'");
+  addColumnIfMissing(db, 'inventory_logs', 'ticket_id', 'INTEGER');
+  addColumnIfMissing(db, 'inventory_logs', 'technician_id', 'INTEGER');
+  addColumnIfMissing(db, 'inventory_logs', 'client_ref', "TEXT DEFAULT ''");
+  addColumnIfMissing(db, 'inventory_logs', 'stock_report_id', 'INTEGER');
+  addColumnIfMissing(db, 'inventory_stock', 'holder_technician_id', 'INTEGER');
+  addColumnIfMissing(db, 'tech_stock_report_allocations', 'source_status', "TEXT DEFAULT 'available'");
+  addColumnIfMissing(db, 'tech_stock_report_allocations', 'source_technician_id', 'INTEGER');
+  addColumnIfMissing(db, 'tech_stock_reports', 'no_material_reason', "TEXT DEFAULT ''");
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_source', "TEXT DEFAULT ''");
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_is_live_camera', 'INTEGER DEFAULT 0');
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_captured_at', 'DATETIME');
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_lat', 'REAL');
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_lng', 'REAL');
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_accuracy_m', 'REAL');
+  addColumnIfMissing(db, 'tech_stock_reports', 'photo_watermark_text', "TEXT DEFAULT ''");
+}
+
+function parsePhotoDateTime(value) {
+  const raw = cleanText(value, 80);
+  if (!raw) return '';
+  const normalized = raw.replace('T', ' ').replace(/\.\d+/, '').replace(/Z$/, '').trim();
+  const m = normalized.match(/^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return '';
+  const parts = m.slice(1).map((v, i) => Number(v || (i === 5 ? 0 : v)));
+  const d = new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]);
+  if (d.getFullYear() !== parts[0] || d.getMonth() !== parts[1] - 1 || d.getDate() !== parts[2] ||
+      d.getHours() !== parts[3] || d.getMinutes() !== parts[4] || d.getSeconds() !== parts[5]) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${parts[0]}-${pad(parts[1])}-${pad(parts[2])} ${pad(parts[3])}:${pad(parts[4])}:${pad(parts[5])}`;
+}
+function photoNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+function truthy(value) {
+  return value === true || value === 1 || ['true', '1', 'yes', 'ya'].includes(String(value || '').trim().toLowerCase());
+}
+/**
+ * Bukti foto barang/pekerjaan wajib kamera langsung + cap waktu + GPS.
+ * Metadata boleh nested (stockPhotoMeta/photoMeta) atau flat; server
+ * menormalkan dan menyimpannya agar admin bisa memeriksa tanpa membuka
+ * EXIF. Watermark pada piksel dibuat aplikasi kamera; teks cap yang
+ * sama disimpan di sini untuk audit.
+ */
+function normalizePhotoMeta(input = {}) {
+  let meta = input.stockPhotoMeta ?? input.stock_photo_meta ?? input.photoMeta ??
+    input.photo_meta ?? input.afterPhotoMeta ?? input.after_photo_meta ?? null;
+  if (typeof meta === 'string' && meta.trim()) {
+    try { meta = JSON.parse(meta); } catch (_) { fail(400, 'Metadata foto stok harus JSON valid.'); }
+  }
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) meta = {};
+  const get = (...keys) => {
+    for (const key of keys) {
+      if (meta[key] !== undefined && meta[key] !== null && meta[key] !== '') return meta[key];
+      if (input[key] !== undefined && input[key] !== null && input[key] !== '') return input[key];
+    }
+    return undefined;
+  };
+  const source = cleanText(get('photoSource', 'photo_source', 'source'), 40).toLowerCase();
+  const live = truthy(get('isLiveCamera', 'liveCamera', 'is_live_camera', 'photoIsLiveCamera'));
+  if (source === 'gallery' || source === 'galeri') {
+    fail(400, 'Foto barang wajib dari kamera langsung, bukan galeri.');
+  }
+  if (!['camera', 'kamera'].includes(source) && !live) {
+    fail(400, 'Foto barang wajib kamera langsung (source=camera, isLiveCamera=true).');
+  }
+  const capturedAt = parsePhotoDateTime(get(
+    'photoCapturedAt', 'photo_captured_at', 'capturedAt', 'captured_at', 'takenAt', 'taken_at'
+  ));
+  if (!capturedAt) fail(400, 'Foto barang wajib cap waktu pengambilan (capturedAt).');
+  const capturedMs = new Date(capturedAt.replace(' ', 'T')).getTime();
+  const now = new Date();
+  // Jam perangkat offline boleh sedikit beda; foto lama tetap ditolak.
+  if (capturedMs > now.getTime() + 10 * 60 * 1000) {
+    fail(400, 'Cap waktu foto barang berada di masa depan, periksa jam perangkat.');
+  }
+  if (capturedMs < now.getTime() - 30 * 24 * 60 * 60 * 1000) {
+    fail(400, 'Cap waktu foto barang lebih dari 30 hari lalu, ambil foto baru.');
+  }
+  const lat = photoNumber(get('photoLat', 'photo_lat', 'lat', 'latitude', 'gps_lat'));
+  const lng = photoNumber(get('photoLng', 'photo_lng', 'lng', 'longitude', 'gps_lng'));
+  if (lat === null || lng === null || lat < -90 || lat > 90 || lng < -180 || lng > 180 ||
+      (lat === 0 && lng === 0)) {
+    fail(400, 'Foto barang wajib GPS valid (lat/lng) saat foto diambil.');
+  }
+  const accuracy = photoNumber(get('photoAccuracyM', 'photo_accuracy_m', 'accuracy', 'accuracyM', 'accuracy_m'));
+  if (accuracy !== null && (accuracy < 0 || accuracy > 100000)) {
+    fail(400, 'Akurasi GPS foto barang tidak valid.');
+  }
+  return {
+    source: 'camera', isLiveCamera: 1, capturedAt, lat, lng, accuracy,
+    watermarkText: cleanText(get('photoWatermarkText', 'photo_watermark_text', 'watermarkText', 'watermark_text'), 1000)
+  };
+}
+function noMaterialReason(input = {}) {
+  return cleanText(
+    input.noMaterialReason ?? input.no_material_reason ?? input.stockReason ??
+    input.stock_reason ?? input.reason ?? input.stockNote ?? input.stock_note ?? input.note,
+    1000
+  );
+}
+
+function normalizeUsageStatus(input = {}, items = []) {
+  const raw = String(
+    input.stockUsage ?? input.stock_usage ?? input.usageStatus ?? input.usage_status ?? ''
+  ).trim().toLowerCase();
+  const noMaterials = input.noMaterials === true || input.no_materials === true ||
+    String(input.noMaterials ?? input.no_materials ?? '').toLowerCase() === 'true' ||
+    String(input.noMaterials ?? input.no_materials ?? '') === '1';
+  let status = null;
+  if (['used', 'use', 'pakai', 'dipakai', 'ada', 'yes', 'true'].includes(raw)) status = 'used';
+  else if (['none', 'no', 'tidak', 'tidak_pakai', 'tidak-dipakai', 'kosong'].includes(raw)) status = 'none';
+  else if (raw) fail(400, 'stockUsage harus "used" (ada bahan terpakai) atau "none" (tidak pakai bahan).');
+  if (noMaterials) {
+    if (status === 'used') fail(400, 'Deklarasi stok bertentangan: stockUsage=used tetapi noMaterials=true.');
+    status = 'none';
+  }
+  if (!status && Array.isArray(items) && items.length) status = 'used';
+  return status;
+}
+
+function parseItems(input = {}) {
+  let items = input.items || input.materials || null;
+  if (!items && (input.itemId || input.item_id || input.stockId || input.stock_id ||
+      input.serialNumber || input.serial_number)) items = [input];
+  if (typeof items === 'string') {
+    try { items = JSON.parse(items); }
+    catch (_) { fail(400, 'items/materials bahan harus array JSON.'); }
+  }
+  if (items === null || items === undefined) return [];
+  if (!Array.isArray(items)) fail(400, 'items/materials bahan harus berupa array.');
+  if (items.length > 50) fail(400, 'Maksimal 50 bahan per laporan stok.');
+  return items;
+}
+
+function reportItems(db, reportId) {
+  return db.prepare(`
+    SELECT ri.*, i.name AS item_name, i.brand AS item_brand, i.model AS item_model,
+           s.serial_number
+    FROM tech_stock_report_items ri
+    LEFT JOIN inventory_items i ON i.id = ri.item_id
+    LEFT JOIN inventory_stock s ON s.id = ri.stock_id
+    WHERE ri.report_id = ?
+    ORDER BY ri.id ASC
+  `).all(reportId);
+}
+function hydrateReport(db, row, duplicate = false) {
+  if (!row) return null;
+  return { ...row, items: reportItems(db, row.id), duplicate: Boolean(duplicate) };
+}
+function getReportById(db, id) {
+  ensureTechStockReportSchema(db);
+  const row = db.prepare(`
+    SELECT r.*, t.name AS technician_name, c.name AS customer_name,
+           tk.subject AS ticket_subject, tk.status AS ticket_status
+    FROM tech_stock_reports r
+    LEFT JOIN technicians t ON t.id = r.technician_id
+    LEFT JOIN customers c ON c.id = r.customer_id
+    LEFT JOIN tickets tk ON tk.id = r.ticket_id
+    WHERE r.id = ?
+  `).get(asInt(id));
+  return hydrateReport(db, row);
+}
+
+function availableStock(db, itemId) {
+  return Number(db.prepare(
+    "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'"
+  ).get(itemId).s || 0);
+}
+function holdingStock(db, technicianId, itemId) {
+  return Number(db.prepare(`
+    SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock
+    WHERE item_id = ? AND status = 'with_technician' AND holder_technician_id = ?
+  `).get(itemId, technicianId).s || 0);
+}
+
+function createTechStockReport(db, input = {}) {
+  ensureTechStockReportSchema(db);
+  const technicianId = asInt(input.technicianId ?? input.technician_id);
+  if (!technicianId) fail(400, 'technicianId wajib ada untuk laporan stok teknisi.');
+  const ticketId = asInt(input.ticketId ?? input.ticket_id);
+  const customerId = asInt(input.customerId ?? input.customer_id);
+  let items = parseItems(input);
+  const usageStatus = normalizeUsageStatus(input, items);
+  if (!usageStatus) {
+    fail(400, 'Laporan stok wajib: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+  }
+  if (usageStatus === 'none' && items.length) {
+    fail(400, 'Deklarasi tidak pakai bahan bertentangan dengan daftar bahan yang dikirim.');
+  }
+  if (usageStatus === 'used' && !items.length && !input.allowExistingMaterials) {
+    fail(400, 'Ada bahan terpakai wajib diisi minimal satu barang dan jumlahnya.');
+  }
+  const photoPath = cleanText(input.photoPath ?? input.photo_path, 1000);
+  if (!photoPath) {
+    fail(400, 'Foto barang/pekerjaan wajib dikirim untuk laporan stok.');
+  }
+  const photoMeta = normalizePhotoMeta(input);
+  const reason = usageStatus === 'none' ? noMaterialReason(input) : '';
+  if (usageStatus === 'none' && reason.length < 10) {
+    fail(400, 'Tidak pakai bahan wajib alasan jelas minimal 10 karakter (contoh: hanya setting ulang modem, tidak ada barang diganti).');
+  }
+  const note = usageStatus === 'none'
+    ? reason
+    : cleanText(input.note ?? input.purpose ?? input.reason, 1000);
+  if (input.requireNote && note.length < 3) {
+    fail(400, 'Keperluan/penggunaan stok wajib diisi.');
+  }
+  let clientReportId = cleanText(input.clientReportId ?? input.client_report_id, 200) || null;
+  const source = cleanText(input.source || 'standalone', 60) || 'standalone';
+  const technicianName = cleanText(input.technicianName, 200) || 'Teknisi';
+  const customerName = cleanText(input.customerName, 200);
+
+  // Laporan yang sudah ditolak admin adalah terminal. Kiriman ulang dengan
+  // ID klien yang sama dianggap laporan koreksi baru (bukan duplikat),
+  // dengan ID turunan deterministik agar retry koreksi tetap idempotent.
+  if (clientReportId) {
+    let prior = db.prepare(
+      'SELECT * FROM tech_stock_reports WHERE technician_id = ? AND client_report_id = ?'
+    ).get(technicianId, clientReportId);
+    while (prior && prior.status === 'rejected') {
+      const suffix = `-retry-${prior.id}`;
+      clientReportId = (clientReportId + suffix).slice(0, 200);
+      items = items.map(raw => {
+        const cid = cleanText(raw.clientItemId ?? raw.client_item_id, 200);
+        return cid ? { ...raw, clientItemId: (cid + suffix).slice(0, 200) } : raw;
+      });
+      prior = db.prepare(
+        'SELECT * FROM tech_stock_reports WHERE technician_id = ? AND client_report_id = ?'
+      ).get(technicianId, clientReportId);
+    }
+  }
+
+  const run = db.transaction(() => {
+    if (clientReportId) {
+      const existing = db.prepare(
+        'SELECT * FROM tech_stock_reports WHERE technician_id = ? AND client_report_id = ?'
+      ).get(technicianId, clientReportId);
+      if (existing) {
+        if (Number(existing.ticket_id || 0) !== Number(ticketId || 0) ||
+            Number(existing.customer_id || 0) !== Number(customerId || 0) ||
+            existing.usage_status !== usageStatus) {
+          fail(409, 'clientReportId laporan stok sudah dipakai untuk laporan lain.');
+        }
+        return hydrateReport(db, existing, true);
+      }
+    }
+
+    // Kiriman lama yang hanya punya clientItemId: jangan potong stok dua kali.
+    const clientItemIds = items
+      .map(raw => cleanText(raw.clientItemId ?? raw.client_item_id, 200))
+      .filter(Boolean);
+    if (clientItemIds.length && clientItemIds.length === items.length) {
+      const placeholders = clientItemIds.map(() => '?').join(',');
+      const prior = db.prepare(`
+        SELECT ri.report_id, COUNT(*) AS c
+        FROM tech_stock_report_items ri
+        WHERE ri.technician_id = ? AND ri.client_item_id IN (${placeholders})
+        GROUP BY ri.report_id ORDER BY ri.report_id ASC
+      `).all(technicianId, ...clientItemIds);
+      if (prior.length === 1 && Number(prior[0].c) === items.length) {
+        const existing = db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(prior[0].report_id);
+        if (existing && Number(existing.ticket_id || 0) === Number(ticketId || 0)) {
+          return hydrateReport(db, existing, true);
+        }
+      }
+      if (prior.length) {
+        const priorReports = prior.map(row => db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(row.report_id));
+        if (priorReports.every(r => r && r.status === 'rejected')) {
+          const suffix = `-retry-${Math.max(...priorReports.map(r => r.id))}`;
+          items = items.map(raw => {
+            const cid = cleanText(raw.clientItemId ?? raw.client_item_id, 200);
+            return cid ? { ...raw, clientItemId: (cid + suffix).slice(0, 200) } : raw;
+          });
+        } else {
+          fail(409, 'clientItemId bahan sudah pernah dilaporkan; muat ulang data stok sebelum mengirim lagi.');
+        }
+      }
+    }
+
+    const info = db.prepare(`
+      INSERT INTO tech_stock_reports
+        (technician_id, ticket_id, customer_id, usage_status, source, note,
+         no_material_reason, photo_path, photo_source, photo_is_live_camera,
+         photo_captured_at, photo_lat, photo_lng, photo_accuracy_m,
+         photo_watermark_text, status, client_report_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+    `).run(technicianId, ticketId, customerId, usageStatus, source, note, reason,
+      photoPath, photoMeta.source, photoMeta.isLiveCamera, photoMeta.capturedAt,
+      photoMeta.lat, photoMeta.lng, photoMeta.accuracy,
+      photoMeta.watermarkText ||
+        `${technicianName} • ${customerName || 'Pekerjaan lapangan'} • ${photoMeta.capturedAt} • ${photoMeta.lat},${photoMeta.lng}`,
+      clientReportId);
+    const reportId = Number(info.lastInsertRowid);
+    const results = [];
+
+    for (const raw of items) {
+      const itemIdInput = asInt(raw.itemId ?? raw.item_id);
+      const stockIdInput = asInt(raw.stockId ?? raw.stock_id);
+      const serial = cleanText(raw.serialNumber ?? raw.serial_number, 200);
+      const qty = asInt(raw.quantity ?? raw.qty ?? 1);
+      const clientItemId = cleanText(raw.clientItemId ?? raw.client_item_id, 200) || null;
+      if (!itemIdInput && !stockIdInput && !serial) {
+        fail(400, 'Setiap bahan wajib itemId/stockId/serialNumber.');
+      }
+      if (!qty || qty < 1 || qty > 100000) fail(400, 'Jumlah bahan tidak valid.');
+
+      let stock = null;
+      if (stockIdInput) stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockIdInput);
+      else if (serial) stock = db.prepare('SELECT * FROM inventory_stock WHERE serial_number = ?').get(serial);
+      if ((stockIdInput || serial) && !stock) fail(404, 'Unit stok bahan tidak ditemukan.');
+      const itemId = itemIdInput || stock.item_id;
+      const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(itemId);
+      if (!item) fail(404, 'Barang inventory tidak ditemukan.');
+      if (stock && Number(stock.item_id) !== Number(itemId)) {
+        fail(400, 'Unit stok tidak cocok dengan barang.');
+      }
+      const gudangBefore = availableStock(db, itemId);
+      const holdingBefore = holdingStock(db, technicianId, itemId);
+      const allocations = [];
+      let usedStockId = stock ? stock.id : null;
+      let fromHolding = 0;
+      let fromGudang = 0;
+      const debitBatch = (row, amount) => {
+        if (Number(row.quantity) > amount) {
+          db.prepare('UPDATE inventory_stock SET quantity = quantity - ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
+            .run(amount, row.id);
+        } else {
+          db.prepare(`
+            UPDATE inventory_stock
+            SET quantity = 0, status = 'out', holder_technician_id = NULL,
+                assigned_to_customer_id = ?, updated_at = (NOW_LOCAL())
+            WHERE id = ?
+          `).run(customerId, row.id);
+        }
+        allocations.push({
+          stockId: row.id, quantity: amount, wasSerial: 0,
+          sourceStatus: row.status,
+          sourceTechnicianId: row.status === 'with_technician' ? technicianId : null
+        });
+        if (row.status === 'with_technician') fromHolding += amount;
+        else fromGudang += amount;
+      };
+      if (stock) {
+        const ownHolding = stock.status === 'with_technician' &&
+          Number(stock.holder_technician_id || 0) === technicianId;
+        if (stock.status !== 'available' && !ownHolding) {
+          fail(409, stock.status === 'with_technician'
+            ? `Unit stok ${item.name} sedang dibawa teknisi lain, tidak bisa dilaporkan teknisi ini.`
+            : `Unit stok ${item.name} statusnya ${stock.status}, tidak tersedia.`);
+        }
+        if (stock.serial_number) {
+          if (qty !== 1) fail(400, 'Barang berserial hanya bisa dipakai 1 unit per serial.');
+          db.prepare(`
+            UPDATE inventory_stock
+            SET status = 'assigned', holder_technician_id = NULL,
+                assigned_to_customer_id = ?, updated_at = (NOW_LOCAL())
+            WHERE id = ?
+          `).run(customerId, stock.id);
+          allocations.push({
+            stockId: stock.id, quantity: 1, wasSerial: 1,
+            sourceStatus: stock.status,
+            sourceTechnicianId: ownHolding ? technicianId : null
+          });
+          if (ownHolding) fromHolding += 1; else fromGudang += 1;
+        } else if (Number(stock.quantity) >= qty) {
+          debitBatch(stock, qty);
+        } else {
+          fail(409, `Batch stok ini hanya ${stock.quantity}, tidak cukup untuk ${qty}.`);
+        }
+      } else {
+        // Bawaan teknisi dulu, baru gudang: barang yang sudah diserahkan
+        // ke teknisi tidak boleh terpotong dua kali dari gudang.
+        const batches = db.prepare(`
+          SELECT * FROM inventory_stock
+          WHERE item_id = ?
+            AND (status = 'available'
+              OR (status = 'with_technician' AND holder_technician_id = ?))
+            AND (serial_number IS NULL OR TRIM(serial_number) = '')
+          ORDER BY CASE WHEN status = 'with_technician' THEN 0 ELSE 1 END,
+                   created_at ASC, id ASC
+        `).all(itemId, technicianId);
+        const fifoAvailable = batches.reduce((sum, b) => sum + Number(b.quantity || 0), 0);
+        if (fifoAvailable < qty) {
+          fail(409,
+            `Stok ${item.name} tidak cukup: bawaan Anda ${holdingBefore}, ` +
+            `gudang ${gudangBefore} ${item.unit || 'pcs'} (tanpa serial ${fifoAvailable}), diminta ${qty}. ` +
+            'Pilih serialNumber untuk unit berserial.');
+        }
+        let need = qty;
+        for (const batch of batches) {
+          if (need <= 0) break;
+          const take = Math.min(Number(batch.quantity || 0), need);
+          if (take <= 0) continue;
+          if (!usedStockId) usedStockId = batch.id;
+          debitBatch(batch, take);
+          need -= take;
+        }
+      }
+
+      const itemNote = cleanText(raw.note, 500);
+      const reportItem = db.prepare(`
+        INSERT INTO tech_stock_report_items
+          (report_id, technician_id, item_id, stock_id, quantity, unit, note, client_item_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(reportId, technicianId, itemId, usedStockId, qty, item.unit || 'pcs', itemNote, clientItemId);
+      const reportItemId = Number(reportItem.lastInsertRowid);
+      const insertAllocation = db.prepare(`
+        INSERT INTO tech_stock_report_allocations
+          (report_item_id, stock_id, quantity, was_serial, source_status, source_technician_id)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      allocations.forEach(a => insertAllocation.run(
+        reportItemId, a.stockId, a.quantity, a.wasSerial,
+        a.sourceStatus || 'available', a.sourceTechnicianId || null));
+
+      let materialId = null;
+      if (ticketId && tableExists(db, 'tech_ticket_materials')) {
+        const material = db.prepare(`
+          INSERT INTO tech_ticket_materials
+            (ticket_id, technician_id, item_id, stock_id, quantity, unit, note,
+             client_item_id, report_id, verification_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(ticketId, technicianId, itemId, usedStockId, qty, item.unit || 'pcs',
+          itemNote, clientItemId, reportId);
+        materialId = Number(material.lastInsertRowid);
+      }
+
+      const remaining = availableStock(db, itemId);
+      const remainingHolding = holdingStock(db, technicianId, itemId);
+      const reference = ticketId ? `TIKET-${ticketId}` : `STOK-TEKNISI-${reportId}`;
+      db.prepare(`
+        INSERT INTO inventory_logs
+          (item_id, stock_id, type, quantity, remaining_stock, actor, recipient,
+           reference_no, note, ticket_id, technician_id, client_ref, stock_report_id)
+        VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        itemId, usedStockId, -qty, remaining, technicianName,
+        customerName ? `Pelanggan: ${customerName}` : (ticketId ? 'Tiket lapangan' : 'Penggunaan lapangan'),
+        reference,
+        itemNote || note || `Laporan stok teknisi #${reportId}: ${item.name}`,
+        ticketId, technicianId,
+        clientItemId ? `tech-material:${technicianId}:${clientItemId}` : `tech-stock-report:${reportId}`,
+        reportId
+      );
+      results.push({
+        id: reportItemId,
+        material_id: materialId,
+        report_id: reportId,
+        ticket_id: ticketId,
+        item_id: itemId,
+        item_name: item.name,
+        stock_id: usedStockId,
+        quantity: qty,
+        unit: item.unit || 'pcs',
+        remaining_stock: remaining,
+        remaining_holding: remainingHolding,
+        remaining_total: remaining + remainingHolding,
+        from_holding: fromHolding,
+        from_gudang: fromGudang,
+        duplicate: false
+      });
+    }
+
+    if (ticketId && tableExists(db, 'tickets')) {
+      db.prepare(`
+        UPDATE tickets
+        SET stock_usage_status = ?, stock_report_id = ?, updated_at = (NOW_LOCAL())
+        WHERE id = ?
+      `).run(usageStatus, reportId, ticketId);
+    }
+    const row = db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(reportId);
+    return { ...hydrateReport(db, row), materials: results };
+  });
+  return run();
+}
+
+/**
+ * Kaitkan bahan lama (sebelum fitur laporan) ke laporan penyelesaian.
+ * Stoknya sudah terpotong saat bahan lama dicatat, jadi fungsi ini tidak
+ * memotong stok lagi; already_deducted menandai alokasi asal tidak diketahui.
+ */
+function attachExistingTicketMaterials(db, reportId, ticketId, technicianId) {
+  ensureTechStockReportSchema(db);
+  if (!tableExists(db, 'tech_ticket_materials')) return [];
+  const rows = db.prepare(`
+    SELECT m.*, i.name AS item_name
+    FROM tech_ticket_materials m
+    LEFT JOIN inventory_items i ON i.id = m.item_id
+    WHERE m.ticket_id = ? AND (m.report_id IS NULL OR m.report_id = 0)
+    ORDER BY m.id ASC
+  `).all(ticketId);
+  const out = [];
+  for (const row of rows) {
+    const info = db.prepare(`
+      INSERT INTO tech_stock_report_items
+        (report_id, technician_id, item_id, stock_id, quantity, unit, note,
+         client_item_id, already_deducted)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `).run(reportId, technicianId, row.item_id, row.stock_id, row.quantity,
+      row.unit || 'pcs', row.note || '', row.client_item_id || null);
+    db.prepare(`
+      UPDATE tech_ticket_materials
+      SET report_id = ?, verification_status = 'pending'
+      WHERE id = ?
+    `).run(reportId, row.id);
+    out.push({ ...row, report_item_id: Number(info.lastInsertRowid), already_deducted: 1 });
+  }
+  return out;
+}
+
+function updateTechStockReportEvidence(db, reportId, input = {}, photoPath = '') {
+  ensureTechStockReportSchema(db);
+  const report = db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(asInt(reportId));
+  if (!report) fail(404, 'Laporan stok teknisi tidak ditemukan.');
+  const meta = normalizePhotoMeta(input);
+  const reason = report.usage_status === 'none'
+    ? noMaterialReason(input) : (report.no_material_reason || '');
+  if (report.usage_status === 'none' && reason.length < 10) {
+    fail(400, 'Tidak pakai bahan wajib alasan jelas minimal 10 karakter.');
+  }
+  db.prepare(`
+    UPDATE tech_stock_reports
+    SET photo_path = ?, photo_source = ?, photo_is_live_camera = ?,
+        photo_captured_at = ?, photo_lat = ?, photo_lng = ?,
+        photo_accuracy_m = ?, photo_watermark_text = ?,
+        no_material_reason = ?,
+        note = CASE WHEN usage_status = 'none' THEN ? ELSE note END,
+        updated_at = (NOW_LOCAL())
+    WHERE id = ?
+  `).run(photoPath || report.photo_path, meta.source, meta.isLiveCamera,
+    meta.capturedAt, meta.lat, meta.lng, meta.accuracy, meta.watermarkText || '',
+    reason, reason, report.id);
+  return getReportById(db, report.id);
+}
+
+function listTechStockReports(db, options = {}) {
+  ensureTechStockReportSchema(db);
+  const status = cleanText(options.status, 30);
+  const technicianId = asInt(options.technicianId ?? options.technician_id);
+  const ticketId = asInt(options.ticketId ?? options.ticket_id);
+  const limit = Math.min(500, Math.max(1, asInt(options.limit) || 100));
+  const where = ['1=1'];
+  const params = [];
+  if (['pending', 'verified', 'rejected'].includes(status)) {
+    where.push('r.status = ?'); params.push(status);
+  }
+  if (technicianId) { where.push('r.technician_id = ?'); params.push(technicianId); }
+  if (ticketId) { where.push('r.ticket_id = ?'); params.push(ticketId); }
+  const rows = db.prepare(`
+    SELECT r.*, t.name AS technician_name, c.name AS customer_name,
+           tk.subject AS ticket_subject, tk.status AS ticket_status
+    FROM tech_stock_reports r
+    LEFT JOIN technicians t ON t.id = r.technician_id
+    LEFT JOIN customers c ON c.id = r.customer_id
+    LEFT JOIN tickets tk ON tk.id = r.ticket_id
+    WHERE ${where.join(' AND ')}
+    ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC, r.id DESC
+    LIMIT ?
+  `).all(...params, limit);
+  return rows.map(row => hydrateReport(db, row));
+}
+
+function verifyTechStockReport(db, reportId, input = {}) {
+  ensureTechStockReportSchema(db);
+  const id = asInt(reportId);
+  const decision = cleanText(input.decision || input.status, 30).toLowerCase();
+  if (!['verified', 'rejected', 'verify', 'reject'].includes(decision)) {
+    fail(400, 'Keputusan verifikasi harus verified atau rejected.');
+  }
+  const finalStatus = decision.startsWith('verif') ? 'verified' : 'rejected';
+  const actor = cleanText(input.actor || input.verifiedBy, 200) || 'Admin';
+  const verificationNote = cleanText(input.note ?? input.verificationNote, 1000);
+  if (finalStatus === 'rejected' && verificationNote.length < 3) {
+    fail(400, 'Alasan penolakan laporan stok wajib diisi agar teknisi tahu koreksinya.');
+  }
+
+  const run = db.transaction(() => {
+    const report = db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(id);
+    if (!report) fail(404, 'Laporan stok teknisi tidak ditemukan.');
+    if (report.status !== 'pending') {
+      fail(409, `Laporan stok sudah ${report.status === 'verified' ? 'diverifikasi' : 'ditolak'} dan tidak bisa diproses ulang.`);
+    }
+    const items = reportItems(db, id);
+    const restored = [];
+    const unrestored = [];
+
+    if (finalStatus === 'rejected') {
+      for (const item of items) {
+        const allocations = db.prepare(`
+          SELECT * FROM tech_stock_report_allocations
+          WHERE report_item_id = ? AND restored_at IS NULL
+          ORDER BY id ASC
+        `).all(item.id);
+        if (!allocations.length) {
+          unrestored.push({
+            item_id: item.item_id, item_name: item.item_name,
+            quantity: item.quantity, unit: item.unit,
+            reason: item.already_deducted
+              ? 'bahan lama tanpa alokasi batch; sesuaikan stok manual bila memang tidak terpakai'
+              : 'alokasi stok tidak ditemukan'
+          });
+          continue;
+        }
+        for (const allocation of allocations) {
+          const stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(allocation.stock_id);
+          if (!stock) {
+            unrestored.push({
+              item_id: item.item_id, item_name: item.item_name,
+              quantity: allocation.quantity, unit: item.unit,
+              reason: 'batch/serial asal sudah tidak ada'
+            });
+            continue;
+          }
+          // Kembalikan ke asal alokasi: bawaan teknisi atau gudang.
+          const backToHolding = allocation.source_status === 'with_technician';
+          const backStatus = backToHolding ? 'with_technician' : 'available';
+          const backHolder = backToHolding
+            ? (allocation.source_technician_id || report.technician_id) : null;
+          if (allocation.was_serial) {
+            if (stock.status !== 'assigned') {
+              unrestored.push({
+                item_id: item.item_id, item_name: item.item_name,
+                quantity: 1, unit: item.unit,
+                reason: `serial statusnya ${stock.status}, tidak dikembalikan otomatis`
+              });
+              continue;
+            }
+            db.prepare(`
+              UPDATE inventory_stock
+              SET status = ?, holder_technician_id = ?,
+                  assigned_to_customer_id = NULL, updated_at = (NOW_LOCAL())
+              WHERE id = ?
+            `).run(backStatus, backHolder, stock.id);
+          } else {
+            db.prepare(`
+              UPDATE inventory_stock
+              SET quantity = quantity + ?, status = ?, holder_technician_id = ?,
+                  assigned_to_customer_id = NULL, updated_at = (NOW_LOCAL())
+              WHERE id = ?
+            `).run(allocation.quantity, backStatus, backHolder, stock.id);
+          }
+          db.prepare('UPDATE tech_stock_report_allocations SET restored_at = (NOW_LOCAL()) WHERE id = ?')
+            .run(allocation.id);
+          restored.push({
+            report_item_id: item.id,
+            item_id: item.item_id, item_name: item.item_name,
+            stock_id: stock.id, quantity: allocation.quantity, unit: item.unit,
+            restored_to: backToHolding ? 'technician_holding' : 'gudang'
+          });
+        }
+        const remaining = availableStock(db, item.item_id);
+        const restoredQty = restored
+          .filter(r => Number(r.report_item_id) === Number(item.id))
+          .reduce((sum, r) => sum + Number(r.quantity || 0), 0);
+        if (restoredQty > 0) {
+          db.prepare(`
+            INSERT INTO inventory_logs
+              (item_id, stock_id, type, quantity, remaining_stock, actor, recipient,
+               reference_no, note, ticket_id, technician_id, client_ref, stock_report_id)
+            VALUES (?, ?, 'return', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            item.item_id, item.stock_id, restoredQty, remaining, actor,
+            restored.some(r => Number(r.report_item_id) === Number(item.id) &&
+              r.restored_to === 'technician_holding')
+              ? 'Bawaan teknisi' : 'Gudang Utama',
+            report.ticket_id ? `TIKET-${report.ticket_id}` : `STOK-TEKNISI-${report.id}`,
+            `Pembalikan laporan stok ditolak #${report.id}: ${verificationNote}`,
+            report.ticket_id, report.technician_id,
+            `tech-stock-report-reject:${report.id}:${item.id}`, report.id
+          );
+        }
+      }
+    }
+
+    db.prepare(`
+      UPDATE tech_stock_reports
+      SET status = ?, verified_by = ?, verified_at = (NOW_LOCAL()),
+          verification_note = ?, updated_at = (NOW_LOCAL())
+      WHERE id = ? AND status = 'pending'
+    `).run(finalStatus, actor, verificationNote, id);
+    if (tableExists(db, 'tech_ticket_materials')) {
+      db.prepare('UPDATE tech_ticket_materials SET verification_status = ? WHERE report_id = ?')
+        .run(finalStatus, id);
+    }
+    if (finalStatus === 'rejected' && report.ticket_id && tableExists(db, 'tickets')) {
+      // Tiket tidak boleh tetap terlihat sudah lapor stok padahal
+      // laporannya ditolak. Arahkan penanda ke laporan sah lain bila ada,
+      // kalau tidak kosongkan agar penyelesaian/koreksi dipaksa ulang.
+      const replacement = validTicketStockReport(db, report.ticket_id);
+      db.prepare(`
+        UPDATE tickets
+        SET stock_usage_status = ?, stock_report_id = ?, updated_at = (NOW_LOCAL())
+        WHERE id = ? AND stock_report_id = ?
+      `).run(
+        replacement && replacement.id ? replacement.usage_status : '',
+        replacement && replacement.id ? replacement.id : null,
+        report.ticket_id, id
+      );
+    }
+    return { ...getReportById(db, id), restored, unrestored };
+  });
+  return run();
+}
+
+function validTicketStockReport(db, ticketId) {
+  ensureTechStockReportSchema(db);
+  const id = asInt(ticketId);
+  if (!id) return null;
+  // Laporan sah untuk membuka penyelesaian tiket hanyalah laporan yang
+  // masih pending/diverifikasi, berfoto bukti, dan konsisten:
+  // used wajib punya rincian bahan; none wajib tanpa rincian bahan.
+  // Penanda tickets.stock_usage_status TIDAK dipercaya sendirian karena
+  // laporan yang kemudian ditolak admin tidak boleh tetap membuka tiket.
+  const report = db.prepare(`
+    SELECT r.*
+    FROM tech_stock_reports r
+    WHERE r.ticket_id = ?
+      AND r.status IN ('pending', 'verified')
+      AND TRIM(COALESCE(r.photo_path, '')) != ''
+      AND r.photo_source = 'camera'
+      AND COALESCE(r.photo_is_live_camera, 0) = 1
+      AND r.photo_captured_at IS NOT NULL
+      AND r.photo_lat IS NOT NULL AND r.photo_lng IS NOT NULL
+      AND NOT (r.photo_lat = 0 AND r.photo_lng = 0)
+      AND (
+        (r.usage_status = 'none'
+          AND LENGTH(TRIM(COALESCE(r.no_material_reason, ''))) >= 10
+          AND NOT EXISTS (
+          SELECT 1 FROM tech_stock_report_items ri WHERE ri.report_id = r.id
+        ))
+        OR
+        (r.usage_status = 'used' AND EXISTS (
+          SELECT 1 FROM tech_stock_report_items ri WHERE ri.report_id = r.id
+        ))
+      )
+    ORDER BY r.id DESC
+    LIMIT 1
+  `).get(id);
+  return report || null;
+}
+
+function pendingTechStockReportCount(db) {
+  ensureTechStockReportSchema(db);
+  return Number(db.prepare(
+    "SELECT COUNT(*) AS c FROM tech_stock_reports WHERE status = 'pending'"
+  ).get().c || 0);
+}
+
+let defaultDb = null;
+function getDefaultDb() {
+  if (!defaultDb) defaultDb = require('../config/database');
+  return defaultDb;
+}
+
+module.exports = {
+  TechStockReportError,
+  ensureTechStockReportSchema,
+  normalizeUsageStatus,
+  normalizePhotoMeta,
+  noMaterialReason,
+  parseItems,
+  createTechStockReport: input => createTechStockReport(getDefaultDb(), input),
+  attachExistingTicketMaterials: (reportId, ticketId, technicianId) =>
+    attachExistingTicketMaterials(getDefaultDb(), reportId, ticketId, technicianId),
+  listTechStockReports: options => listTechStockReports(getDefaultDb(), options),
+  getTechStockReport: id => getReportById(getDefaultDb(), id),
+  verifyTechStockReport: (id, input) => verifyTechStockReport(getDefaultDb(), id, input),
+  updateTechStockReportEvidence: (id, input, photoPath) =>
+    updateTechStockReportEvidence(getDefaultDb(), id, input, photoPath),
+  pendingTechStockReportCount: () => pendingTechStockReportCount(getDefaultDb()),
+  validTicketStockReport: ticketId => validTicketStockReport(getDefaultDb(), ticketId),
+  _withDb: db => ({
+    ensureSchema: () => ensureTechStockReportSchema(db),
+    create: input => createTechStockReport(db, input),
+    attachExistingTicketMaterials: (reportId, ticketId, technicianId) =>
+      attachExistingTicketMaterials(db, reportId, ticketId, technicianId),
+    list: options => listTechStockReports(db, options),
+    get: id => getReportById(db, id),
+    verify: (id, input) => verifyTechStockReport(db, id, input),
+    updateEvidence: (id, input, photoPath) => updateTechStockReportEvidence(db, id, input, photoPath),
+    pendingCount: () => pendingTechStockReportCount(db),
+    validForTicket: ticketId => validTicketStockReport(db, ticketId)
+  })
+};
