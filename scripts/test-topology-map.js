@@ -113,7 +113,7 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
     ok(/Escape/.test(view)&&/Undo \(kosong\)/.test(view)&&/hasUndo/.test(view),'Escape tutup dialog + Undo disabled kosong '+name);
     ok(/infraUnconnected/.test(view)&&/odpUnconnected/.test(view)&&/apUnconnected/.test(view),'hitungan belum tersambung rincian '+name);
     ok(/fitBounds\(.*maxZoom:15/.test(view.replace(/\s+/g,' '))||/maxZoom:15/.test(view),'zoom awal klaster ODP '+name);
-    ok(/autoPanPaddingTopLeft:\[24,90\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
+    ok(/autoPanPaddingTopLeft:\[32,180\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
   }
   ok(/setMarkerVisible\(odpLayer/.test(ap)&&/keep\.has\('odp:'/.test(ap),'Fokus Jalur AP menyaring marker induk-anak');
   ok(/clearFocus\(\)/.test(map)&&/keep\.has\(l\.childType/.test(map),'Fokus Jalur PPPoE menyaring marker/garis induk-anak');

@@ -26,30 +26,43 @@ function safeSum(sql, params = []) {
 function latestBackup(nowMs = Date.now()) {
   const dir = path.join(__dirname, '..', 'backups');
   let best = null;
+  let updateSnapshot = null;
+  const isRealBackup = (lower) =>
+    /^(billing_db_|billing_backup_|uploaded_db_).+\.(db|sqlite)$/.test(lower) ||
+    /^(settings_|uploaded_settings_).+\.json$/.test(lower) ||
+    /^gobesnet-backup-.+\.tar\.gz$/.test(lower);
   try {
-    if (!fs.existsSync(dir)) return { status: 'missing', label: 'Belum ada folder backup', fileName: null, sizeBytes: null, ageHours: null };
+    if (!fs.existsSync(dir)) return { status: 'missing', label: 'Belum ada folder backup', fileName: null, sizeBytes: null, ageHours: null, updateSnapshot: null };
     for (const file of fs.readdirSync(dir)) {
       if (file.startsWith('.')) continue;
       const lower = file.toLowerCase();
-      if (!(lower.endsWith('.db') || lower.endsWith('.sqlite') || lower.endsWith('.json') || lower.endsWith('.tar.gz') || lower.endsWith('.zip'))) continue;
-      if (lower.includes('gobesnet-update')) continue;
       try {
         const st = fs.statSync(path.join(dir, file));
-        if (!st.isFile()) continue;
+        if (st.isDirectory()) {
+          if (/^gobesnet-update-/.test(lower) &&
+              (!updateSnapshot || st.mtimeMs > updateSnapshot.mtimeMs)) {
+            updateSnapshot = { fileName: file, mtimeMs: st.mtimeMs,
+              ageHours: Math.round(Math.max(0, (nowMs - st.mtimeMs) / 3600000) * 10) / 10 };
+          }
+          continue;
+        }
+        if (!st.isFile() || st.size <= 0 || !isRealBackup(lower)) continue;
         if (!best || st.mtimeMs > best.mtimeMs) best = { fileName: file, sizeBytes: st.size, mtimeMs: st.mtimeMs };
       } catch (_) {}
     }
   } catch (_) {
-    return { status: 'unknown', label: 'Backup belum bisa diperiksa', fileName: null, sizeBytes: null, ageHours: null };
+    return { status: 'unknown', label: 'Backup belum bisa diperiksa', fileName: null, sizeBytes: null, ageHours: null, updateSnapshot };
   }
-  if (!best) return { status: 'missing', label: 'Belum ada file backup', fileName: null, sizeBytes: null, ageHours: null };
+  if (!best) return { status: 'missing', label: 'Belum ada file backup terjadwal/database', fileName: null, sizeBytes: null, ageHours: null, updateSnapshot };
   const ageHours = Math.max(0, (nowMs - best.mtimeMs) / 3600000);
   let status = 'ok';
-  let label = 'Backup terbaru sehat (file ada & tidak kosong)';
-  if (best.sizeBytes <= 0) { status = 'critical'; label = 'Backup terbaru kosong (0 byte)'; }
-  else if (ageHours > 36) { status = 'critical'; label = 'Backup terbaru basi (>36 jam)'; }
-  else if (ageHours > 26) { status = 'warning'; label = 'Backup terbaru mulai lama (>26 jam)'; }
-  return { ...best, ageHours: Math.round(ageHours * 10) / 10, status, label, restoreProven: false };
+  let label = 'Backup terjadwal/database terbaru sehat (file ada & tidak kosong)';
+  if (ageHours > 36) { status = 'critical'; label = 'Backup terjadwal/database terbaru basi (>36 jam)'; }
+  else if (ageHours > 26) { status = 'warning'; label = 'Backup terjadwal/database terbaru mulai lama (>26 jam)'; }
+  if (status !== 'ok' && updateSnapshot) {
+    label += `; snapshot update terakhir ${updateSnapshot.fileName} umur ${updateSnapshot.ageHours} jam (bukan pengganti backup terjadwal)`;
+  }
+  return { ...best, ageHours: Math.round(ageHours * 10) / 10, status, label, restoreProven: false, updateSnapshot };
 }
 
 function getAnomalies(now = new Date()) {
@@ -168,10 +181,17 @@ function getHealthChecks(monitoringHealth) {
       : backup.label
   });
   const autoBackup = getSetting('auto_backup_enabled', true);
+  const autoEnabled = autoBackup === true || autoBackup === 1 || String(autoBackup) === 'true' || String(autoBackup) === '1';
+  let scheduleStatus = null;
+  try { scheduleStatus = require('./backupService').getAutoBackupStatus(); } catch (_) {}
   checks.push({
     name: 'Backup otomatis',
-    status: (autoBackup === true || String(autoBackup) === 'true') ? 'ok' : 'warning',
-    detail: (autoBackup === true || String(autoBackup) === 'true') ? 'Aktif di pengaturan (kirim Telegram tetap perlu bukti log)' : 'Nonaktif di pengaturan'
+    status: !autoEnabled ? 'warning' : (scheduleStatus && scheduleStatus.scheduled ? 'ok' : 'critical'),
+    detail: !autoEnabled
+      ? 'Nonaktif di pengaturan'
+      : scheduleStatus && scheduleStatus.scheduled
+        ? `Aktif dan terjadwal ${scheduleStatus.schedule} (${scheduleStatus.timezone})${scheduleStatus.error ? '; ' + scheduleStatus.error : ''}; kirim Telegram tetap perlu bukti log`
+        : 'Aktif di pengaturan tetapi jadwal belum terpasang di proses server; simpan ulang Pengaturan atau restart server'
   });
   if (monitoringHealth && monitoringHealth.metrics) {
     const cpu = parseFloat(monitoringHealth.metrics.system?.cpu?.usage);

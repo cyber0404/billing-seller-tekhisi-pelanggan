@@ -38,8 +38,8 @@
     .ap-map-actions button,.ap-map-actions label{min-height:52px;font-size:16px;font-weight:800}
     .ap-map-actions label{display:flex;gap:8px;align-items:center;padding:0 12px;border:1px solid var(--border);border-radius:10px}
     .ap-map-actions input[type=checkbox]{width:24px;height:24px}
-    .ap-modal{position:fixed;inset:0;background:rgba(2,6,23,.72);backdrop-filter:blur(3px);z-index:2000;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
-    .ap-modal.open{display:flex}.ap-modal-box{background:var(--card);color:var(--text);width:min(680px,100%);border-radius:16px;padding:18px;margin:auto}
+    .ap-modal{position:fixed;inset:0;background:rgba(2,6,23,.88);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:3000;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
+    .ap-modal.open{display:flex}.ap-modal-box{background:var(--bg2);color:var(--text);width:min(680px,100%);border:1px solid var(--border);border-radius:16px;padding:18px;margin:auto;box-shadow:0 28px 80px rgba(0,0,0,.55)} .map-cluster{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer}.map-cluster-odp{background:#d97706}.map-cluster-ap{background:#16a34a}.map-cluster-customer{background:#2563eb}
     .ap-marker{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
     .ap-marker-odp{background:#d97706;border-radius:9px}.ap-marker-server{background:#7c3aed;border-radius:9px;width:42px;height:42px;font-size:22px}.ap-marker-olt{background:#0891b2;border-radius:9px;width:38px;height:38px}.ap-unconnected{outline:4px solid #facc15}.ap-legend{display:flex;gap:14px;flex-wrap:wrap;font-weight:700;margin:8px 0}.ap-legend i{display:inline-block;width:34px;height:6px;border-radius:99px;vertical-align:middle;margin-right:6px}.ap-marker-online{background:#16a34a}.ap-marker-offline{background:#dc2626}.ap-marker-disabled{background:#6b7280}
     .ap-note{color:var(--muted);font-size:13px}
@@ -126,7 +126,7 @@
     <div class="ap-list" id="ap-list">
       <% (ap.items || []).forEach(function(item){ %>
       <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
-        data-mode="<%= item.apMode %>" data-unconnected="<%= (!item.odpId || item.latitude === null || item.longitude === null) ? '1' : '0' %>" data-has-point="<%= item.latitude !== null && item.longitude !== null ? '1' : '0' %>" data-odp-id="<%= item.odpId || '' %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher,item.odpName].filter(Boolean).join(' ').toLowerCase() %>">
+        data-mode="<%= item.apMode %>" data-profile-id="<%= item.profileId || '' %>" data-secret="<%= item.secretName %>" data-unconnected="<%= (!item.odpId || item.latitude === null || item.longitude === null) ? '1' : '0' %>" data-has-point="<%= item.latitude !== null && item.longitude !== null ? '1' : '0' %>" data-odp-id="<%= item.odpId || '' %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher,item.odpName].filter(Boolean).join(' ').toLowerCase() %>">
         <div class="ap-head">
           <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
           <div class="ap-secret">Secret: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div></div>
@@ -311,8 +311,47 @@
   var topology = readJson('ap-topology-data'); if(!topology||Array.isArray(topology)||!topology.nodes) topology={nodes:[],links:[],unconnected:[],counts:{}};
   var connectMode=false, connectChild=null, nodeMarkers={}, cableLines=[];
   var map = null, pickTarget = null, tempMarker = null;
-  var popupOptions={maxWidth:320,maxHeight:420,autoPan:true,autoPanPaddingTopLeft:[24,90],autoPanPaddingBottomRight:[24,24],keepInView:true};
+  var popupOptions={maxWidth:320,maxHeight:420,autoPan:true,autoPanPaddingTopLeft:[32,180],autoPanPaddingBottomRight:[32,32],keepInView:true};
   var odpLayer = null, apLayer = null, customerLayer = null, serverLayer=null, cableLayer=null, odpMarkers = {}, apMarkers = {}, customerMarkers = {}, bendMarkers = [];
+  var clusterEntries=[], clusterMarkers=[], focusKeep=null;
+  function registerCluster(type,key,marker,lat,lng,layer){
+    var entry={type:type,key:key,marker:marker,lat:Number(lat),lng:Number(lng),layer:layer,focusVisible:true};
+    marker._clusterEntry=entry; clusterEntries.push(entry); return entry;
+  }
+  function refreshClusters(){
+    if(!map)return;
+    clusterMarkers.forEach(function(c){ if(c.layer&&c.layer.hasLayer(c.marker))c.layer.removeLayer(c.marker); });
+    clusterMarkers=[];
+    var zoom=map.getZoom();
+    ['odp','ap','customer'].forEach(function(type){
+      var entries=clusterEntries.filter(function(e){return e.type===type;});
+      entries.forEach(function(e){ if(!e.focusVisible&&e.layer.hasLayer(e.marker))e.layer.removeLayer(e.marker); });
+      var visible=entries.filter(function(e){return e.focusVisible;});
+      if(zoom>14){ visible.forEach(function(e){ if(!e.layer.hasLayer(e.marker))e.layer.addLayer(e.marker); }); return; }
+      var groups={};
+      visible.forEach(function(e){
+        var pt=map.project([e.lat,e.lng],zoom);
+        var cell=Math.floor(pt.x/76)+':'+Math.floor(pt.y/76);
+        (groups[cell]=groups[cell]||[]).push(e);
+      });
+      Object.keys(groups).forEach(function(cell){
+        var group=groups[cell];
+        if(group.length===1){ var one=group[0]; if(!one.layer.hasLayer(one.marker))one.layer.addLayer(one.marker); return; }
+        group.forEach(function(e){ if(e.layer.hasLayer(e.marker))e.layer.removeLayer(e.marker); });
+        var lat=group.reduce(function(a,e){return a+e.lat;},0)/group.length;
+        var lng=group.reduce(function(a,e){return a+e.lng;},0)/group.length;
+        var label=type==='odp'?'ODP':type==='ap'?'AP':'pelanggan';
+        var cm=L.marker([lat,lng],{zIndexOffset:1500,icon:L.divIcon({className:'',iconSize:[48,48],iconAnchor:[24,24],
+          html:'<div class="map-cluster map-cluster-'+type+'" title="'+group.length+' '+label+' — pencet untuk zoom">'+group.length+'</div>'})}).addTo(group[0].layer);
+        cm.on('click',function(){
+          var bounds=L.latLngBounds(group.map(function(e){return [e.lat,e.lng];}));
+          if(bounds.isValid())map.fitBounds(bounds.pad(0.25),{maxZoom:16,padding:[48,48]});
+          else map.setView([lat,lng],Math.min(16,zoom+2));
+        });
+        clusterMarkers.push({marker:cm,layer:group[0].layer});
+      });
+    });
+  }
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function validCoord(lat,lng){ if(lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='') return false; lat=Number(lat); lng=Number(lng); return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&!(lat===0&&lng===0); }
   function distanceMeters(a,b,c,d){
@@ -334,7 +373,7 @@
   function closeModals(){ document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); resetPick(); }
   document.querySelectorAll('.ap-modal-close').forEach(function(b){ b.addEventListener('click',closeModals); });
   document.querySelectorAll('.ap-modal').forEach(function(m){ m.addEventListener('click',function(e){ if(e.target===m) closeModals(); }); });
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ closeModals(); if(connectMode){connectMode=false;connectChild=null;var b=document.getElementById('btn-connect-mode'); if(b)b.textContent='🔌 Sambungkan Kabel';} } });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ if(map)map.closePopup(); closeModals(); if(connectMode){connectMode=false;connectChild=null;var b=document.getElementById('btn-connect-mode'); if(b)b.textContent='🔌 Sambungkan Kabel';} } });
 
   function startPick(target,label){
     document.querySelectorAll('.ap-modal').forEach(function(m){m.classList.remove('open');}); pickTarget = target;
@@ -406,21 +445,23 @@
     b.dataset.kind=kind; b.dataset.search=(kind==='odp'
       ? [data.name,data.oltName,data.ponPort,data.description].join(' ')
       : [data.name,data.secret,data.seller,data.mode,data.ssidPppoe,data.ssidVoucher,data.vlanPppoe,data.vlanVoucher,data.odpName].join(' ')).toLowerCase();
-    b.dataset.id=kind==='odp'?data.id:(data.profileId||''); var unc=isUnconnected(kind,kind==='odp'?data.id:(data.profileId||('secret:'+data.secret)))||(kind==='ap'&&(!data.odpId||!validCoord(data.lat,data.lng))); b.dataset.unconnected=unc?'1':'0'; if(unc)b.classList.add('is-unconnected'); b.dataset.status=kind==='odp'?(data.remaining<=0?'odp_full':(data.capacity&&data.used/data.capacity>=0.8?'odp_near_full':'')):(data.status||''); b.dataset.mode=data.mode||'';
+    b.dataset.id=kind==='odp'?data.id:(data.profileId||''); b.dataset.secret=data.secret||''; b.dataset.profileId=data.profileId||''; var unc=isUnconnected(kind,kind==='odp'?data.id:(data.profileId||('secret:'+data.secret)))||(kind==='ap'&&(!data.odpId||!validCoord(data.lat,data.lng))); b.dataset.unconnected=unc?'1':'0'; if(unc)b.classList.add('is-unconnected'); b.dataset.status=kind==='odp'?(data.remaining<=0?'odp_full':(data.capacity&&data.used/data.capacity>=0.8?'odp_near_full':'')):(data.status||''); b.dataset.mode=data.mode||'';
     b.dataset.hasPoint=validCoord(data.lat,data.lng)?'1':'0'; b.dataset.odpId=data.odpId||'';
     b.innerHTML=(kind==='odp'?'🟧 <b>'+esc(data.name)+'</b><small>ODP'+(data.oltName?' • '+esc(data.oltName):'')+(data.ponPort?' • '+esc(data.ponPort):'')+' • port '+esc(data.used)+'/'+esc(data.capacity)+' • sisa '+esc(data.remaining)+(data.remaining<=0?' • ⚠ PENUH':(data.capacity&&data.used/data.capacity>=0.8?' • ⚠ hampir penuh':''))+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+(isUnconnected('odp',data.id)?' • 🟨 belum tersambung':'')+'</small>'
       :'📡 <b>'+esc(data.name)+'</b><small>AP • '+esc(data.status)+' • '+esc(data.secret)+(data.odpName?' • ODP '+esc(data.odpName):' • belum ODP')+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+((!data.odpId||!validCoord(data.lat,data.lng))?' • 🟨 belum tersambung':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.warning?' • ⚠ selisih jarak kabel':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM!==null?' • estimasi kabel '+fmtM(linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM):'')+'</small>');
     b.addEventListener('click',function(){
       if(!map || !validCoord(data.lat,data.lng)){ alert('Titik belum ada. Pakai tombol Tandai AP atau Tambah ODP lalu klik peta.'); return; }
+      var layer=kind==='odp'?odpLayer:apLayer, toggle=document.getElementById(kind==='odp'?'toggle-odp':'toggle-ap');
+      if(layer&&!map.hasLayer(layer)){layer.addTo(map);if(toggle)toggle.checked=true;}
       map.setView([data.lat,data.lng],17);
       var marker=kind==='odp'?odpMarkers[data.id]:apMarkers[data.secret];
-      if(marker) marker.openPopup();
+      if(marker) setTimeout(function(){refreshClusters();marker.openPopup();},360);
       document.getElementById('ap-map').scrollIntoView({behavior:'smooth',block:'center'});
     });
     return b;
   }
   var side=document.getElementById('ap-side-list');
-  (topology.nodes||[]).forEach(function(n){var b=document.createElement('button');b.type='button';b.className='ap-side-item';b.dataset.kind='node';b.dataset.search=(n.name+' '+(n.contents||'')).toLowerCase();b.dataset.status=isUnconnected('node',n.id)?'unconnected':'';b.dataset.hasPoint=validCoord(n.lat,n.lng)?'1':'0';b.innerHTML=(n.node_type==='server'?'🖥':'📶')+' <b>'+esc(n.name)+'</b><small>'+(n.node_type==='server'?'Server Gobes Net':'OLT')+(n.contents?' • '+esc(n.contents):'')+'</small>';b.addEventListener('click',function(){if(map&&validCoord(n.lat,n.lng)){map.setView([n.lat,n.lng],17);if(nodeMarkers[n.id])nodeMarkers[n.id].openPopup();}});side.appendChild(b);});
+  (topology.nodes||[]).forEach(function(n){var b=document.createElement('button');b.type='button';b.className='ap-side-item';b.dataset.kind='node';b.dataset.id=n.id;b.dataset.search=(n.name+' '+(n.contents||'')).toLowerCase();b.dataset.status=isUnconnected('node',n.id)?'unconnected':'';b.dataset.hasPoint=validCoord(n.lat,n.lng)?'1':'0';b.innerHTML=(n.node_type==='server'?'🖥':'📶')+' <b>'+esc(n.name)+'</b><small>'+(n.node_type==='server'?'Server Gobes Net':'OLT')+(n.contents?' • '+esc(n.contents):'')+'</small>';b.addEventListener('click',function(){if(map&&validCoord(n.lat,n.lng)){map.setView([n.lat,n.lng],17);if(nodeMarkers[n.id])setTimeout(function(){nodeMarkers[n.id].openPopup();},360);}});side.appendChild(b);});
   odps.forEach(function(o){ side.appendChild(sideItem('odp',o)); });
   items.forEach(function(i){ side.appendChild(sideItem('ap',i)); });
   if(!odps.length && !items.length) side.innerHTML='<p class="ap-note">Belum ada ODP/AP.</p>';
@@ -583,17 +624,20 @@
   });
   function setMarkerVisible(layer,marker,show){
     if(!layer||!marker)return;
+    if(marker._clusterEntry){ marker._clusterEntry.focusVisible=!!show; return; }
     var has=layer.hasLayer(marker);
     if(show&&!has)layer.addLayer(marker);
     if(!show&&has)layer.removeLayer(marker);
   }
   function clearFocus(){
+    focusKeep=null;
     Object.keys(odpMarkers).forEach(function(id){setMarkerVisible(odpLayer,odpMarkers[id],true);});
     Object.keys(apMarkers).forEach(function(k){setMarkerVisible(apLayer,apMarkers[k],true);});
     Object.keys(customerMarkers).forEach(function(id){setMarkerVisible(customerLayer,customerMarkers[id],true);});
     Object.keys(nodeMarkers).forEach(function(id){setMarkerVisible(serverLayer,nodeMarkers[id],true);});
     cableLines.forEach(function(line){setMarkerVisible(cableLayer,line,true);line.setStyle({opacity:.92});});
     bendMarkers.forEach(function(bm){setMarkerVisible(cableLayer,bm,true);});
+    refreshClusters(); apply(); applySide();
   }
   function applyFocus(odpId){
     if(!focusMode)return;
@@ -623,7 +667,12 @@
       var l=bm._topoLink;
       setMarkerVisible(cableLayer,bm,!!l&&keep.has(l.childType+':'+l.childId));
     });
-    document.getElementById('map-pick-note').textContent='Fokus Jalur aktif: hanya induk dan anak ODP ini tampil. Pencet Tampil Semua untuk kembali.';
+    focusKeep=keep;
+    [[odpLayer,'toggle-odp'],[apLayer,'toggle-ap'],[customerLayer,'toggle-customer'],[serverLayer,'toggle-server'],[cableLayer,'toggle-cable']].forEach(function(pair){
+      if(pair[0]&&map&&!map.hasLayer(pair[0])){pair[0].addTo(map);var t=document.getElementById(pair[1]);if(t)t.checked=true;}
+    });
+    refreshClusters(); apply(); applySide();
+    document.getElementById('map-pick-note').textContent='Fokus Jalur aktif: hanya induk dan anak ODP ini tampil di peta dan daftar. Pencet Tampil Semua untuk kembali.';
   }
   function drawTopology(){
     if(!map)return;
@@ -687,9 +736,9 @@
          (linkFor('odp',o.id)?'<br>Trunk OLT→ODP: '+fmtM(linkFor('odp',o.id).trunkOltOdpM)+(o.cableLengthM!=null?' (segmen manual '+fmtM(o.cableLengthM)+')':' (hitung garis peta)'):'<br>🟨 Belum tersambung kabel')+'<br>Koordinat: '+Number(o.lat).toFixed(6)+', '+Number(o.lng).toFixed(6)+
         (o.description?'<br>'+esc(o.description):'')+
         '<br><button type="button" class="btn btn-p" data-edit-odp="'+o.id+'" style="min-height:48px;margin:8px 6px 0 0">Edit ODP</button>'+
-        '<button type="button" class="btn btn-d" data-delete-odp="'+o.id+'" style="min-height:48px;margin-top:8px">Hapus</button>');
+        '<button type="button" class="btn btn-d" data-delete-odp="'+o.id+'" style="min-height:48px;margin-top:8px">Hapus</button>',popupOptions);
       marker.on('click',function(){applyFocus(o.id);handleConnectClick('odp',o.id,o.name);});
-      odpMarkers[o.id]=marker; bounds.push([o.lat,o.lng]);
+      odpMarkers[o.id]=marker; registerCluster('odp','odp:'+o.id,marker,o.lat,o.lng,odpLayer); bounds.push([o.lat,o.lng]);
     });
     items.forEach(function(i){
       if(!validCoord(i.lat,i.lng)) return;
@@ -701,16 +750,16 @@
         (i.seller?'<br>Seller: '+esc(i.seller):'')+
          '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • garis ±'+esc(i.odpDistanceMeters)+' m':'')+estimateHtml(linkFor('ap',i.profileId)),popupOptions);
       marker.on('click',function(){ if(!i.profileId){if(connectMode)alert('Tandai AP ini dulu supaya profilnya ada, baru sambungkan kabel.');return;} handleConnectClick('ap',i.profileId,i.name); });
-      apMarkers[i.secret]=marker; bounds.push([i.lat,i.lng]);
+      apMarkers[i.secret]=marker; registerCluster('ap',i.profileId?'ap:'+i.profileId:'ap:secret:'+i.secret,marker,i.lat,i.lng,apLayer); bounds.push([i.lat,i.lng]);
     });
     mapCustomers.forEach(function(c){
       if(!validCoord(c.lat,c.lng)) return;
       var rx=parseFloat(c.rxPower), weak=Number.isFinite(rx)&&rx<=-25;
       var color=weak?'#f59e0b':(c.status==='active'?'#2563eb':'#dc2626');
       var marker=L.circleMarker([c.lat,c.lng],{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(customerLayer);
-      customerMarkers[c.id]=marker; marker.bindPopup('<b>'+esc(c.name)+'</b><br>Pelanggan PPPoE/ONU • '+esc(c.status)+(c.pppoeUsername?'<br>'+esc(c.pppoeUsername):'')+'<br>ODP: '+esc(c.odpName||'Belum dikaitkan')+(Number.isFinite(rx)?'<br>Rx: '+esc(rx)+' dBm'+(weak?' • ⚠ lemah':''):'<br>Rx: belum terbaca')+estimateHtml(linkFor('customer',c.id)),popupOptions);
+      customerMarkers[c.id]=marker; registerCluster('customer','customer:'+c.id,marker,c.lat,c.lng,customerLayer); marker.bindPopup('<b>'+esc(c.name)+'</b><br>Pelanggan PPPoE/ONU • '+esc(c.status)+(c.pppoeUsername?'<br>'+esc(c.pppoeUsername):'')+'<br>ODP: '+esc(c.odpName||'Belum dikaitkan')+(Number.isFinite(rx)?'<br>Rx: '+esc(rx)+' dBm'+(weak?' • ⚠ lemah':''):'<br>Rx: belum terbaca')+estimateHtml(linkFor('customer',c.id)),popupOptions);
     });
-    drawTopology();
+    drawTopology(); refreshClusters(); map.on('zoomend moveend',refreshClusters);
     // Zoom awal konsisten: fit klaster ODP saja (titik acuan yang sama di
     // kedua peta), bukan semua pelanggan/AP yang bisa menarik jauh.
     var odpBounds=odps.filter(function(o){return validCoord(o.lat,o.lng);}).map(function(o){return [o.lat,o.lng];});
@@ -808,7 +857,9 @@
         (f === 'no_point' && card.dataset.hasPoint === '0') ||
         (f === 'no_odp' && !card.dataset.odpId) ||
         (f === 'unconnected' && card.dataset.unconnected === '1');
-      card.style.display = okQ && okF ? '' : 'none';
+      var focusKeyAp=card.dataset.profileId?'ap:'+card.dataset.profileId:'ap:secret:'+card.dataset.secret;
+      var okFocus=!focusKeep||focusKeep.has(focusKeyAp);
+      card.style.display = okQ && okF && okFocus ? '' : 'none';
     });
   }
   function applySide(){
@@ -821,7 +872,11 @@
         (f==='pppoe'&&el.dataset.mode==='PPPoE saja') ||
         (f==='no_point'&&el.dataset.hasPoint==='0') ||
         (f==='no_odp'&&el.dataset.kind==='ap'&&!el.dataset.odpId)||(f==='unconnected'&&(el.dataset.status==='unconnected'||el.dataset.unconnected==='1'));
-      el.style.display=okQ&&okF?'':'none';
+      var sideKey=el.dataset.kind==='ap'
+        ? (el.dataset.profileId?'ap:'+el.dataset.profileId:'ap:secret:'+el.dataset.secret)
+        : el.dataset.kind+':'+el.dataset.id;
+      var okFocus=!focusKeep||focusKeep.has(sideKey);
+      el.style.display=okQ&&okF&&okFocus?'':'none';
     });
   }
   search.addEventListener('input',function(){apply();applySide();});

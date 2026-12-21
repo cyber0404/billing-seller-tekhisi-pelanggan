@@ -150,7 +150,7 @@ const mik = read('views/admin/mikrotik.ejs');
 ok(!mik.includes('data-gobes-pager="hotspot user"'), 'hotspot tanpa pager DOM 5100 baris');
 ok(mik.includes('id="hotspot-pager-info"') && mik.includes('changeHotspotPage'),
   'pager hotspot server-side tampil');
-ok(mik.includes('pageSize=1'), 'statistik kartu hanya ambil total');
+ok(mik.includes('/admin/api/mikrotik/hotspot-summary?routerId=') && mik.includes('id="total-hotspot-count">--'), 'statistik kartu ringkasan Voucher, bukan 0 palsu');
 ok(mik.includes('Router PPPoE:') && mik.includes('pppoeSourceLabel') && mik.includes('voucherSourceLabel'),
   'label sumber PPPoE/Voucher di Monitoring');
 ok(!mik.includes('-- Default / Semua Router --'), 'tanpa pilihan Default/Semua yang menyesatkan');

@@ -432,7 +432,7 @@ async function scanOnce(now = Date.now()) {
   // ── Backup gagal/terlambat: backup otomatis aktif tapi file terbaru >36 jam ──
   try {
     const enabled = getSetting('auto_backup_enabled', true);
-    if (enabled === true || String(enabled) === 'true') {
+    if (enabled === true || enabled === 1 || String(enabled) === 'true' || String(enabled) === '1') {
       const last = latestBackup();
       const day = new Date(now).toISOString().slice(0, 10);
       if (!last || now - last.mtimeMs > 36 * 60 * 60 * 1000) {
@@ -651,13 +651,17 @@ function latestBackup() {
   const dir = path.join(__dirname, '..', 'backups');
   if (!fs.existsSync(dir)) return null;
   let best = null;
+  const isRealBackup = (lower) =>
+    /^(billing_db_|billing_backup_|uploaded_db_).+\.(db|sqlite)$/.test(lower) ||
+    /^(settings_|uploaded_settings_).+\.json$/.test(lower) ||
+    /^gobesnet-backup-.+\.tar\.gz$/.test(lower);
   for (const file of fs.readdirSync(dir)) {
     if (file.startsWith('.')) continue;
     const lower = file.toLowerCase();
-    if (!(lower.endsWith('.db') || lower.endsWith('.sqlite') || lower.endsWith('.json') || lower.endsWith('.tar.gz'))) continue;
+    if (!isRealBackup(lower)) continue;
     try {
       const st = fs.statSync(path.join(dir, file));
-      if (!st.isFile()) continue;
+      if (!st.isFile() || st.size <= 0) continue;
       if (!best || st.mtimeMs > best.mtimeMs) {
         best = { fileName: file, sizeBytes: st.size, mtimeMs: st.mtimeMs };
       }

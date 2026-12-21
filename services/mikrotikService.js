@@ -61,6 +61,8 @@ const listCache = new Map();
 // menghapus cache ini (invalidateHotspotUsersCache).
 const hotspotUsersCache = new Map(); // key -> { ts, data }
 const hotspotUsersPending = new Map(); // key -> Promise
+const hotspotSummaryCache = new Map();
+const hotspotSummaryPending = new Map();
 const HOTSPOT_USERS_CACHE_MS = 10000;
 function invalidateHotspotUsersCache(routerId) {
   hotspotUsersCache.delete(cacheKey(routerId, 'hotspotUsers'));
@@ -1299,6 +1301,44 @@ async function getHotspotUsers(routerId = null) {
   return pending;
 }
 
+async function getHotspotSummary(routerId = null) {
+  const ck = cacheKey(routerId, 'hotspotSummary');
+  const hit = hotspotSummaryCache.get(ck);
+  if (hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
+  if (hotspotSummaryPending.has(ck)) return hotspotSummaryPending.get(ck);
+  const pending = (async () => {
+    let conn = null;
+    try {
+      conn = await getConnection(routerId);
+      // Satu koneksi, berurutan: dua request bersamaan (users 5 ribu +
+      // active) bisa saling menggagalkan di MikroTik Voucher dan kartu
+      // lama tertinggal 0/0. Total cukup proplist name.
+      const activeRows = await withTimeout(
+        conn.api.send(['/ip/hotspot/active/print', '=.proplist=.id,user,name,address,mac-address,uptime']),
+        10000, 'getHotspotSummary.active');
+      const userRows = await withTimeout(
+        conn.api.send(['/ip/hotspot/user/print', '=.proplist=.id,name']),
+        20000, 'getHotspotSummary.users');
+      const active = (Array.isArray(activeRows) ? activeRows : []).map(normalizeHotspotActive);
+      const onlineUsers = new Set(active.map(r => String(r.user || r.name || '').trim().toLowerCase()).filter(Boolean));
+      const data = {
+        available: true,
+        onlineSessions: active.length,
+        onlineUsers: onlineUsers.size,
+        total: Array.isArray(userRows) ? userRows.length : 0,
+        active
+      };
+      hotspotSummaryCache.set(ck, { ts: Date.now(), data });
+      return data;
+    } finally {
+      hotspotSummaryPending.delete(ck);
+      if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+    }
+  })();
+  hotspotSummaryPending.set(ck, pending);
+  return pending;
+}
+
 async function addHotspotUser(data, routerId = null) {
   let conn = null;
   try {
@@ -2154,6 +2194,7 @@ module.exports = {
   updatePppoeSecret,
   deletePppoeSecret,
   getHotspotUsers,
+  getHotspotSummary,
   addHotspotUser,
   updateHotspotUser,
   deleteHotspotUser,

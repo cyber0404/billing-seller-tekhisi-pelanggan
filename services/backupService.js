@@ -508,17 +508,40 @@ function checkBackupCapacity(maxSizeMB = 500) {
 /**
  * Jadwal backup otomatis
  */
+let autoBackupTask = null;
+let autoBackupStatus = { enabled: false, scheduled: false, schedule: null, timezone: null, error: null };
+function autoBackupEnabledValue(value) {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+function validTimezone(tz) {
+  try { Intl.DateTimeFormat('id-ID', { timeZone: tz }); return true; } catch (_) { return false; }
+}
+function getAutoBackupStatus() { return { ...autoBackupStatus }; }
 function scheduleAutoBackup() {
   const nodeCron = require('node-cron');
-  const enabled = getSetting('auto_backup_enabled', true); const enabledBool = enabled===true||enabled===1||enabled==='1'||enabled==='true';
-  const schedule = getSetting('auto_backup_schedule', '0 2 * * *'); // Default jam 2 pagi setiap hari
-
+  const enabled = getSetting('auto_backup_enabled', true);
+  const enabledBool = autoBackupEnabledValue(enabled);
+  let schedule = String(getSetting('auto_backup_schedule', '0 2 * * *') || '').trim();
+  let timezone = String(getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta');
+  let scheduleError = null;
+  if (typeof nodeCron.validate === 'function' && !nodeCron.validate(schedule)) {
+    scheduleError = `Jadwal backup "${schedule}" tidak valid, memakai 0 2 * * *.`;
+    schedule = '0 2 * * *';
+  }
+  if (!validTimezone(timezone)) {
+    scheduleError = `${scheduleError ? scheduleError + ' ' : ''}Zona waktu "${timezone}" tidak valid, memakai Asia/Jakarta.`;
+    timezone = 'Asia/Jakarta';
+  }
+  if (autoBackupTask) {
+    try { autoBackupTask.stop(); } catch (_) {}
+    autoBackupTask = null;
+  }
+  autoBackupStatus = { enabled: enabledBool, scheduled: false, schedule, timezone, error: scheduleError };
   if (!enabledBool) {
     logger.info('[Backup] Auto backup disabled');
-    return;
+    return getAutoBackupStatus();
   }
-
-  nodeCron.schedule(schedule, async () => {
+  const runScheduledBackup = async () => {
     logger.info('[Backup] Starting scheduled backup...');
     try {
       const result = await backupAll();
@@ -559,9 +582,19 @@ function scheduleAutoBackup() {
       logger.error('[Backup] Scheduled backup exception: ' + cronErr.message);
       try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:exception:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup otomatis gagal', body: cronErr.message, speech: 'Peringatan. Backup otomatis gagal. Segera periksa.' }); } catch (_) {}
     }
-  }, { timezone: getSetting('timezone','Asia/Jakarta') });
-
-  logger.info(`[Backup] Auto backup scheduled: ${schedule}`);
+  };
+  try {
+    autoBackupTask = nodeCron.schedule(schedule, runScheduledBackup, { timezone });
+  } catch (e) {
+    // Jadwal tersimpan rusak tidak boleh membuat backup mati diam-diam.
+    scheduleError = `Jadwal backup gagal dipasang (${e.message}), memakai 0 2 * * * Asia/Jakarta.`;
+    schedule = '0 2 * * *'; timezone = 'Asia/Jakarta';
+    autoBackupTask = nodeCron.schedule(schedule, runScheduledBackup, { timezone });
+  }
+  autoBackupStatus = { enabled: true, scheduled: true, schedule, timezone, error: scheduleError };
+  if (scheduleError) logger.warn('[Backup] ' + scheduleError);
+  logger.info(`[Backup] Auto backup scheduled: ${schedule} (${timezone})`);
+  return getAutoBackupStatus();
 }
 
 module.exports = {
@@ -574,5 +607,7 @@ module.exports = {
   classifyBackupFile,
   cleanupOldBackups,
   checkBackupCapacity,
-  scheduleAutoBackup
+  scheduleAutoBackup,
+  getAutoBackupStatus,
+  autoBackupEnabledValue
 };

@@ -5097,6 +5097,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       } else {
         require('../services/telegramBot').initTelegram(); // This will stop it if it was running
       }
+      try { backupSvc.scheduleAutoBackup(); } catch (e) { logger.warn('[Backup] pasang ulang jadwal: ' + e.message); }
       req.session._msg = { type: 'success', text: 'Pengaturan berhasil disimpan.' };
     } else {
       req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan' };
@@ -6283,14 +6284,14 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
   // yang diam-diam berarti router pertama/settings lama.
   // Default = PPPoE nyata (mis. Rumahan); pilihan eksplisit dihormati;
   // sesi lama halaman lain tidak menggeser default peran halaman ini.
-  const { selectedRouterId } = pageRouterSelection(req, routers, 'pppoe');
-  const activeRouterId = selectedRouterId
+  const { selectedRouterId: pageSelectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'pppoe');
+  const activeRouterId = pageSelectedRouterId
     ?? (routers[0] ? routers[0].id : '');
   const pppoeRouter = routers.find(r => String(r.id) === String(activeRouterId)) || labels.pppoeRouter;
 
   res.render('admin/mikrotik', {
     title: 'Monitoring MikroTik', company: company(), activePage: 'mikrotik',
-    routers, activeRouterId, selectedRouterId: activeRouterId || null,
+    routers, activeRouterId, selectedRouterId: explicitAll ? null : (activeRouterId || null), explicitAll,
     // pppoeRouter = router terpilih sumber data PPPoE halaman ini
     // (label mengikuti pilihan); pppoeRoleRouter = PPPoE nyata untuk
     // suffix peran di dropdown.
@@ -7082,6 +7083,17 @@ router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, re
       acs: { total: 0, online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: false, servers: [] },
       security: { blockedCount: 0, available: false }
     });
+  }
+});
+
+router.get('/api/mikrotik/hotspot-summary', requireAdmin, async (req, res) => {
+  const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+  try {
+    const summary = await mikrotikService.getHotspotSummary(routerId);
+    const labels = roleRouterLabels();
+    return res.json({ ...summary, routerId, routerName: labels.voucherRouter ? labels.voucherRouter.name : null, sourceLabel: 'Voucher' });
+  } catch (e) {
+    return res.status(503).json({ available: false, onlineSessions: null, onlineUsers: null, total: null, routerId, error: e.message });
   }
 });
 

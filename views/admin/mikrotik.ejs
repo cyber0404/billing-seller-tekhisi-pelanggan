@@ -99,13 +99,13 @@
       <div class="sc s" onclick="showHotspotOnlineModal()" style="cursor:pointer" title="Klik untuk melihat detail hotspot online">
         <i class="bi bi-wifi sc-icon"></i>
         <div class="sc-label">Hotspot Online — <%= voucherSourceLabel %></div>
-        <div class="sc-val" id="hotspot-online-count">0</div>
+        <div class="sc-val" id="hotspot-online-count">--</div>
       </div>
       <!-- 5. Total Hotspot -->
       <div class="sc d" onclick="showAllHotspotModal()" style="cursor:pointer" title="Klik untuk melihat semua pengguna hotspot">
         <i class="bi bi-person-badge sc-icon"></i>
         <div class="sc-label">Total Hotspot — <%= voucherSourceLabel %></div>
-        <div class="sc-val" id="total-hotspot-count">0</div>
+        <div class="sc-val" id="total-hotspot-count">--</div>
       </div>
     </div>
     <style>
@@ -1573,26 +1573,26 @@
   }
 
   // Load initial card summary stats on page load
-  async function loadInitialStats() {
+  async function loadInitialStats(retry = true) {
+    const onlineEl = document.getElementById('hotspot-online-count');
+    const totalEl = document.getElementById('total-hotspot-count');
     try {
-      // Total saja (pageSize=1): kartu ringkasan tidak boleh menarik
-      // ribuan hotspot user tiap load/auto-refresh.
-      const [hsUsersRes, hsActiveRes] = await Promise.all([
-        fetch('/admin/api/mikrotik/hotspot-users?routerId=&page=1&pageSize=1').catch(() => null),
-        fetch('/admin/api/mikrotik/active-hotspot?routerId=').catch(() => null)
-      ]);
-      if (hsUsersRes && hsUsersRes.ok) {
-        const data = await hsUsersRes.json();
-        document.getElementById('total-hotspot-count').innerText =
-          data.totalAll ?? data.total ?? 0;
-      }
-      if (hsActiveRes && hsActiveRes.ok) {
-        const active = await hsActiveRes.json();
-        hotspotOnlineData = Array.isArray(active) ? active : [];
-        document.getElementById('hotspot-online-count').innerText = hotspotOnlineData.length;
-      }
+      // Satu endpoint ringkasan router Voucher nyata. Filter sidebar
+      // Semua Router tidak mengubah sumber hotspot; angka gagal tampil
+      // --, bukan 0 palsu.
+      const res = await fetch('/admin/api/mikrotik/hotspot-summary?routerId=');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.available === false) throw new Error(data.error || I18N.loadFailed);
+      hotspotOnlineData = Array.isArray(data.active) ? data.active : [];
+      onlineEl.innerText = data.onlineSessions ?? hotspotOnlineData.length;
+      totalEl.innerText = data.total ?? '--';
+      onlineEl.title = totalEl.title = 'Sumber: MikroTik ' + (data.routerName || 'Voucher');
     } catch (err) {
       console.error('Error loading initial hotspot stats:', err);
+      if (!hotspotOnlineData.length) onlineEl.innerText = '--';
+      if (!/^\d+$/.test(String(totalEl.innerText || ''))) totalEl.innerText = '--';
+      onlineEl.title = totalEl.title = 'Hotspot belum terbaca: ' + (err.message || I18N.loadFailed);
+      if (retry) setTimeout(() => loadInitialStats(false), 1800);
     }
   }
 

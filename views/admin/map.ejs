@@ -592,7 +592,8 @@
     .cable-flow{stroke-dasharray:10 14;animation:cableFlow 1.4s linear infinite}@keyframes cableFlow{to{stroke-dashoffset:-24}}
     .leaflet-popup-close-button{z-index:30!important;width:34px!important;height:34px!important;font-size:22px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;line-height:32px!important}
     .leaflet-popup-content{margin:16px 20px 14px 14px}
-    .mo .mb{max-width:min(680px,calc(100vw - 20px));max-height:94vh;overflow:auto}
+    .mo{background:rgba(2,6,23,.88)!important;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:3000}.mo .mb{background:var(--bg2);color:var(--text);max-width:min(680px,calc(100vw - 20px));max-height:94vh;overflow:auto;box-shadow:0 28px 80px rgba(0,0,0,.55)}
+    .map-cluster{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer}.map-cluster-odp{background:#d97706}.map-cluster-ap{background:#16a34a}.map-cluster-customer{background:#2563eb}
     @media(max-width:640px){#map{height:62vh;min-height:380px}.map-stats{grid-template-columns:1fr 1fr}.map-filter-group{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:4px}.map-pill-btn{white-space:nowrap;min-height:44px}.topo-summary{grid-template-columns:repeat(5,minmax(56px,1fr));overflow-x:auto}.topo-actions button,.topo-actions label{flex:1 1 42%;justify-content:center}.data-tabs-nav{overflow-x:auto}.tab-btn{white-space:nowrap;min-height:48px}}
     @media(max-width:430px){.topo-actions button,.topo-actions label{flex:1 1 100%}.map-stats{grid-template-columns:1fr 1fr}.msc{padding:10px}.leaflet-popup-content{max-width:min(300px,76vw)}}
   </style>
@@ -860,7 +861,7 @@
             <tbody id="odpsTbody">
               <% if (odps && odps.length > 0) { %>
                 <% odps.forEach(o => { %>
-                  <tr data-name="<%= String(o.name || '').toLowerCase() %>" data-desc="<%= String(o.description || '').toLowerCase() %>">
+                  <tr data-id="<%= o.id %>" data-name="<%= String(o.name || '').toLowerCase() %>" data-desc="<%= String(o.description || '').toLowerCase() %>">
                     <td>
                       <div style="font-weight: 800; color: var(--text);"><i class="bi bi-box-seam-fill text-warning me-1"></i> <%= o.name %></div>
                     </td>
@@ -1059,7 +1060,7 @@
   // Zoom awal konsisten dengan AP Voucher: klaster ODP, bukan Jakarta/dunia.
   const map = L.map('map', { editable: true }).setView([officeCoords.lat, officeCoords.lng], 14);
   if (odpCoords.length) map.fitBounds(odpCoords, {padding:[36,36], maxZoom:15});
-  const popupOpts = {maxWidth:340,maxHeight:440,autoPan:true,autoPanPaddingTopLeft:[24,90],autoPanPaddingBottomRight:[24,24],keepInView:true};
+  const popupOpts = {maxWidth:340,maxHeight:440,autoPan:true,autoPanPaddingTopLeft:[32,180],autoPanPaddingBottomRight:[32,32],keepInView:true};
   function fmtM(v){ return v===null||v===undefined?'belum terbaca':'±'+Number(v).toLocaleString('id-ID')+' m'; }
   function linkFor(type,id){ return (topology.links||[]).find(l=>l.childType===type&&Number(l.childId)===Number(id)); }
   function isUnconnected(type,id){ return (topology.unconnected||[]).some(x=>x.type===type&&String(x.id)===String(id)); }
@@ -1073,6 +1074,7 @@
   let currentEditingCustomer = null;
   let showLabels = true;
   let currentFilter = 'all';
+  let focusKeep = null;
 
   // Tile Layers
   const osm = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
@@ -1101,6 +1103,49 @@
   const customerMap = {}; // custId -> { marker, data, polyline }
   const apMap = {}; const nodeMap = {}; const cableLines = []; const bendMarkers = [];
   const serverLayer = L.layerGroup().addTo(map); const cableLayer = L.layerGroup().addTo(map); const apLayer = L.layerGroup().addTo(map);
+  const odpLayer = L.layerGroup().addTo(map); const customerLayer = L.layerGroup().addTo(map);
+  const clusterEntries=[]; let clusterMarkers=[];
+  function registerCluster(type,key,marker,lat,lng,layer){
+    const entry={type,key,marker,lat:Number(lat),lng:Number(lng),layer,focusVisible:true,statusVisible:true,polyline:null};
+    marker._clusterEntry=entry; clusterEntries.push(entry); return entry;
+  }
+  function refreshClusters(){
+    clusterMarkers.forEach(c=>{ if(c.layer.hasLayer(c.marker))c.layer.removeLayer(c.marker); });
+    clusterMarkers=[];
+    const zoom=map.getZoom();
+    ['odp','ap','customer'].forEach(type=>{
+      const entries=clusterEntries.filter(e=>e.type===type);
+      entries.forEach(e=>{
+        const show=e.focusVisible&&e.statusVisible;
+        if(!show&&e.layer.hasLayer(e.marker))e.layer.removeLayer(e.marker);
+        if(e.polyline){ if(show&&!cableLayer.hasLayer(e.polyline))cableLayer.addLayer(e.polyline); if(!show&&cableLayer.hasLayer(e.polyline))cableLayer.removeLayer(e.polyline); }
+      });
+      const visible=entries.filter(e=>e.focusVisible&&e.statusVisible);
+      if(zoom>14){ visible.forEach(e=>{ if(!e.layer.hasLayer(e.marker))e.layer.addLayer(e.marker); }); return; }
+      const groups={};
+      visible.forEach(e=>{
+        const pt=map.project([e.lat,e.lng],zoom);
+        const cell=Math.floor(pt.x/76)+':'+Math.floor(pt.y/76);
+        (groups[cell]=groups[cell]||[]).push(e);
+      });
+      Object.values(groups).forEach(group=>{
+        if(group.length===1){ const one=group[0]; if(!one.layer.hasLayer(one.marker))one.layer.addLayer(one.marker); return; }
+        group.forEach(e=>{ if(e.layer.hasLayer(e.marker))e.layer.removeLayer(e.marker); });
+        const lat=group.reduce((a,e)=>a+e.lat,0)/group.length;
+        const lng=group.reduce((a,e)=>a+e.lng,0)/group.length;
+        const label=type==='odp'?'ODP':type==='ap'?'AP':'pelanggan';
+        const cm=L.marker([lat,lng],{zIndexOffset:1500,icon:L.divIcon({className:'',iconSize:[48,48],iconAnchor:[24,24],
+          html:`<div class="map-cluster map-cluster-${type}" title="${group.length} ${label} — pencet untuk zoom">${group.length}</div>`})}).addTo(group[0].layer);
+        cm.on('click',()=>{
+          const bounds=L.latLngBounds(group.map(e=>[e.lat,e.lng]));
+          if(bounds.isValid())map.fitBounds(bounds.pad(0.25),{maxZoom:16,padding:[48,48]});
+          else map.setView([lat,lng],Math.min(16,zoom+2));
+        });
+        clusterMarkers.push({marker:cm,layer:group[0].layer});
+      });
+    });
+  }
+  map.on('zoomend moveend',refreshClusters);
 
   // 1. Render ODP Markers (Clean icon & floating text outline)
   odps.forEach(odp => {
@@ -1124,7 +1169,7 @@
         iconAnchor: [13, 13]
       });
 
-      const marker = L.marker([lat, lng], { icon: odpIcon, zIndexOffset: 1000 }).addTo(map);
+      const marker = L.marker([lat, lng], { icon: odpIcon, zIndexOffset: 1000 }).addTo(odpLayer); registerCluster('odp','odp:'+odp.id,marker,lat,lng,odpLayer);
       
       marker.bindPopup(`
         <div class="popup-content">
@@ -1176,7 +1221,7 @@
           opacity: 0.8,
           dashArray: '10, 10',
           className: 'flowing-line'
-        }).addTo(map);
+        }).addTo(cableLayer);
 
         polyline.on('click', (e) => {
           if (currentEditingPolyline === polyline) {
@@ -1202,7 +1247,7 @@
         iconAnchor: [13, 13]
       });
 
-      const marker = L.marker([lat, lng], { icon: onuIcon }).addTo(map);
+      const marker = L.marker([lat, lng], { icon: onuIcon }).addTo(customerLayer); const clusterEntry=registerCluster('customer','customer:'+cust.id,marker,lat,lng,customerLayer); clusterEntry.polyline=polyline;
 
       marker.bindPopup(`
         <div class="cust-popup">
@@ -1467,10 +1512,11 @@
     const lat = parseFloat(data.lat);
     const lng = parseFloat(data.lng);
 
+    if(!map.hasLayer(customerLayer)){customerLayer.addTo(map);const t=document.getElementById('toggle-customer');if(t)t.checked=true;}
     map.flyTo([lat, lng], 18, { duration: 1 });
 
     setTimeout(() => {
-      marker.openPopup();
+      refreshClusters(); marker.openPopup();
       const node = document.getElementById(`onu-node-${id}`);
       if (node) {
         node.classList.add('marker-pulse-highlight');
@@ -1484,10 +1530,11 @@
     if (!entry) return;
 
     const { marker, coord } = entry;
+    if(!map.hasLayer(odpLayer)){odpLayer.addTo(map);const t=document.getElementById('toggle-odp');if(t)t.checked=true;}
     map.flyTo(coord, 18, { duration: 1 });
 
     setTimeout(() => {
-      marker.openPopup();
+      refreshClusters(); marker.openPopup();
       const node = document.getElementById(`odp-node-${id}`);
       if (node) {
         node.classList.add('marker-pulse-highlight');
@@ -1531,21 +1578,14 @@
     });
 
     Object.keys(customerMap).forEach(id => {
-      const { marker, data, polyline } = customerMap[id];
+      const { marker, data } = customerMap[id];
       const isActive = data.status === 'active';
       let shouldShow = true;
-
       if (status === 'active' && !isActive) shouldShow = false;
       if (status === 'suspended' && isActive) shouldShow = false;
-
-      if (shouldShow) {
-        if (!map.hasLayer(marker)) map.addLayer(marker);
-        if (polyline && !map.hasLayer(polyline)) map.addLayer(polyline);
-      } else {
-        if (map.hasLayer(marker)) map.removeLayer(marker);
-        if (polyline && map.hasLayer(polyline)) map.removeLayer(polyline);
-      }
+      if(marker._clusterEntry)marker._clusterEntry.statusVisible=shouldShow;
     });
+    refreshClusters();
   }
 
   function syncLabelVisibility() {
@@ -1568,13 +1608,9 @@
   }
 
   function fitAllMarkers() {
-    const allLayers = [];
-    Object.values(customerMap).forEach(e => {
-      if (map.hasLayer(e.marker)) allLayers.push(e.marker);
-    });
-    Object.values(odpMap).forEach(e => {
-      if (map.hasLayer(e.marker)) allLayers.push(e.marker);
-    });
+    const allLayers = clusterEntries
+      .filter(e=>(e.type==='customer'||e.type==='odp')&&e.focusVisible&&e.statusVisible)
+      .map(e=>e.marker);
 
     if (allLayers.length > 0) {
       const group = L.featureGroup(allLayers);
@@ -1622,7 +1658,8 @@
       else if (gpsFilter === 'active') matchGps = (status === 'active');
       else if (gpsFilter === 'suspended') matchGps = (status !== 'active');
 
-      r.style.display = (matchText && matchGps) ? '' : 'none';
+      const okFocus = !focusKeep || focusKeep.has('customer:' + r.getAttribute('data-id'));
+      r.style.display = (matchText && matchGps && okFocus) ? '' : 'none';
     });
   }
 
@@ -1642,7 +1679,8 @@
       rows.forEach(r => {
         const name = String(r.getAttribute('data-name') || '');
         const desc = String(r.getAttribute('data-desc') || '');
-        r.style.display = !q || name.includes(q) || desc.includes(q) ? '' : 'none';
+        const okFocus = !focusKeep || focusKeep.has('odp:' + r.getAttribute('data-id'));
+        r.style.display = (!q || name.includes(q) || desc.includes(q)) && okFocus ? '' : 'none';
       });
     }
 
@@ -1916,7 +1954,8 @@
   }, 350);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      document.querySelectorAll('.mo').forEach(m=>m.style.display='none');
+      map.closePopup();
+      document.querySelectorAll('.mo').forEach(m=>{m.style.display='none';m.classList.remove('show');});
       if (connectMode) { connectMode=false; connectChild=null; const b=document.getElementById('btn-connect-mode'); if(b)b.textContent='🔌 Sambungkan Kabel'; }
       pickNodePoint = false;
     }
@@ -2125,17 +2164,21 @@
   }
   function setVisible(layer,marker,show){
     if(!layer||!marker)return;
+    if(marker._clusterEntry){marker._clusterEntry.focusVisible=!!show;return;}
     const has=layer.hasLayer(marker);
     if(show&&!has)layer.addLayer(marker);
     if(!show&&has)layer.removeLayer(marker);
   }
   function clearFocus(){
-    Object.values(odpMap).forEach(e=>{if(!map.hasLayer(e.marker))map.addLayer(e.marker);});
-    Object.values(customerMap).forEach(e=>{if(!map.hasLayer(e.marker))map.addLayer(e.marker); if(e.polyline&&!map.hasLayer(e.polyline))map.addLayer(e.polyline);});
+    focusKeep=null;
+    Object.values(odpMap).forEach(e=>{if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=true;});
+    Object.values(customerMap).forEach(e=>{if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=true;});
     Object.values(apMap).forEach(m=>setVisible(apLayer,m,true));
     Object.values(nodeMap).forEach(m=>setVisible(serverLayer,m,true));
     cableLines.forEach(l=>{setVisible(cableLayer,l,true);l.setStyle({opacity:.92});});
     bendMarkers.forEach(b=>setVisible(cableLayer,b,true));
+    refreshClusters(); filterCustomerTable();
+    const odpSearch=document.getElementById('odpSearch'); if(odpSearch)odpSearch.dispatchEvent(new Event('input'));
   }
   function applyFocus(odpId){
     if(!focusMode)return;
@@ -2149,13 +2192,19 @@
         if(keep.has(parent)&&l.parentType==='odp'&&!keep.has(child)){keep.add(child);changed=true;}
       });
     }
-    Object.entries(odpMap).forEach(([id,e])=>{ const show=keep.has('odp:'+id); if(show&&!map.hasLayer(e.marker))map.addLayer(e.marker); if(!show&&map.hasLayer(e.marker))map.removeLayer(e.marker); });
-    Object.entries(customerMap).forEach(([id,e])=>{ const show=keep.has('customer:'+id); if(show&&!map.hasLayer(e.marker))map.addLayer(e.marker); if(!show&&map.hasLayer(e.marker))map.removeLayer(e.marker); if(e.polyline){ if(show&&!map.hasLayer(e.polyline))map.addLayer(e.polyline); if(!show&&map.hasLayer(e.polyline))map.removeLayer(e.polyline);} });
+    Object.entries(odpMap).forEach(([id,e])=>{ if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=keep.has('odp:'+id); });
+    Object.entries(customerMap).forEach(([id,e])=>{ if(e.marker._clusterEntry)e.marker._clusterEntry.focusVisible=keep.has('customer:'+id); });
     apItems.forEach(a=>{ const k=a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret; setVisible(apLayer,apMap[a.secret],keep.has(k)); });
     Object.entries(nodeMap).forEach(([id,m])=>setVisible(serverLayer,m,keep.has('node:'+id)));
     cableLines.forEach(line=>{ const l=line._topoLink; const show=!!l&&keep.has(l.childType+':'+l.childId)&&keep.has(l.parentType+':'+l.parentId); setVisible(cableLayer,line,show); if(show)line.setStyle({opacity:.98}); });
     bendMarkers.forEach(b=>{ const l=b._topoLink; setVisible(cableLayer,b,!!l&&keep.has(l.childType+':'+l.childId)); });
-    note('Fokus Jalur aktif: hanya induk dan anak ODP ini tampil. Pencet Tampil Semua untuk kembali.');
+    focusKeep=keep;
+    [[odpLayer,'toggle-odp'],[apLayer,'toggle-ap'],[customerLayer,'toggle-customer'],[serverLayer,'toggle-server'],[cableLayer,'toggle-cable']].forEach(([layer,id])=>{
+      if(layer&&!map.hasLayer(layer)){layer.addTo(map);const t=document.getElementById(id);if(t)t.checked=true;}
+    });
+    refreshClusters(); filterCustomerTable();
+    const odpSearch=document.getElementById('odpSearch'); if(odpSearch)odpSearch.dispatchEvent(new Event('input'));
+    note('Fokus Jalur aktif: hanya induk dan anak ODP ini tampil di peta dan daftar. Pencet Tampil Semua untuk kembali.');
   }
   // Gambar node, kabel, AP.
   (function drawTopology(){
@@ -2196,9 +2245,11 @@
         html:`<div class="topo-marker ${unc?'topo-unconnected':''}" style="width:34px;height:34px;border-radius:50%;background:${color};font-size:17px"><i class="bi bi-broadcast"></i></div>`})}).addTo(apLayer);
       marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status)}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
       marker.on('click',()=>{ if(!a.profileId){ if(connectMode)alert('Tandai AP ini dulu di menu AP Voucher supaya profilnya ada, baru sambungkan kabel.'); return; } handleConnectClick('ap',a.profileId,a.name); });
+      registerCluster('ap',a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret,marker,a.lat,a.lng,apLayer);
       apMap[a.secret]=marker;
     });
   })();
+  refreshClusters();
   map.on('popupopen',e=>{
     const el=e.popup.getElement(); if(!el)return;
     const findLink=id=>(topology.links||[]).find(l=>l.id===id);
@@ -2333,8 +2384,8 @@
   document.getElementById('toggle-server').addEventListener('change',e=>{ if(e.target.checked)serverLayer.addTo(map);else map.removeLayer(serverLayer); });
   document.getElementById('toggle-cable').addEventListener('change',e=>{ if(e.target.checked)cableLayer.addTo(map);else map.removeLayer(cableLayer); });
   document.getElementById('toggle-ap').addEventListener('change',e=>{ if(e.target.checked)apLayer.addTo(map);else map.removeLayer(apLayer); });
-  document.getElementById('toggle-odp').addEventListener('change',e=>{ Object.values(odpMap).forEach(en=>{ if(e.target.checked&&!map.hasLayer(en.marker))map.addLayer(en.marker); if(!e.target.checked&&map.hasLayer(en.marker))map.removeLayer(en.marker); }); });
-  document.getElementById('toggle-customer').addEventListener('change',e=>{ Object.values(customerMap).forEach(en=>{ if(e.target.checked&&!map.hasLayer(en.marker))map.addLayer(en.marker); if(!e.target.checked&&map.hasLayer(en.marker))map.removeLayer(en.marker); }); });
+  document.getElementById('toggle-odp').addEventListener('change',e=>{ if(e.target.checked)odpLayer.addTo(map);else map.removeLayer(odpLayer); });
+  document.getElementById('toggle-customer').addEventListener('change',e=>{ if(e.target.checked)customerLayer.addTo(map);else map.removeLayer(customerLayer); });
 
 </script>
 </body>

@@ -201,6 +201,7 @@ const PERMANENT_FILES = [
   'scripts/test-ap-voucher.js',
   'scripts/test-traffic-voucher-interface.js',
   'scripts/test-topology-map.js',
+  'scripts/test-audit-115308.js',
   'services/acsServerService.js',
   'services/adminAiTools.js',
   'services/adminNotifyService.js',

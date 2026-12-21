@@ -370,6 +370,8 @@ function stateRows(routerKey) {
  */
 function processPresence(summary, opts = {}) {
   ensureTables();
+  // Scan tidak terverifikasi / secret kosong tidak boleh menghapus state.
+  if (!summary || summary.available === false || !(Number(summary.secretTotal) > 0)) return [];
   const now = Number(opts.now) || Date.now();
   const routerKey = String(summary.routerKey ?? '');
   const prevRows = stateRows(routerKey);
@@ -385,6 +387,14 @@ function processPresence(summary, opts = {}) {
       notified_offline_ts=excluded.notified_offline_ts,
       last_alert_ts=excluded.last_alert_ts,updated_ts=excluded.updated_ts`);
   const tx = db.transaction(() => {
+    // Secret yang sudah diinput Billing/dihapus bukan AP lagi: state
+    // turunannya dibersihkan agar hitungan tabel tidak 77 vs AP 76.
+    // Profil lokasi/seller dan data asli tidak disentuh.
+    const currentKeys = new Set((summary.items || []).map(ap => key(ap.secretName)));
+    const deleteState = db.prepare('DELETE FROM ap_voucher_state WHERE router_key=? AND secret_name=?');
+    for (const prev of prevRows) {
+      if (!currentKeys.has(key(prev.secret_name))) deleteState.run(routerKey, prev.secret_name);
+    }
     for (const ap of summary.items || []) {
       const prev = prevBy.get(key(ap.secretName));
       const status = ap.status;

@@ -23,6 +23,7 @@ html[data-theme="light"]{background:#f4f1e8;color-scheme:light}
   --idim:     rgba(88,166,255,0.15);
   --sw: 240px;
   /* Alias lama halaman admin (ACS/Voice/Pengaturan): ikut tema lewat --bg2/--bg3 */
+  --card: var(--bg2);
   --card-bg: var(--bg2);
   --sub-bg: var(--bg3);
   --hover-bg: var(--bg3);
@@ -135,9 +136,9 @@ textarea.fc{resize:vertical;min-height:75px}
 .sinput i{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
 
 /* ── MODAL ── */
-.mo{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;align-items:center;justify-content:center}
+.mo{display:none;position:fixed;inset:0;background:rgba(2,6,23,.86);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:3000;align-items:center;justify-content:center}
 .mo.show{display:flex}
-.mb{background:var(--bg2);border:1px solid var(--border);border-radius:14px;width:90%;max-width:520px;max-height:90vh;overflow-y:auto}
+.mb{background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;width:90%;max-width:520px;max-height:90vh;overflow-y:auto;box-shadow:0 28px 80px rgba(0,0,0,.55)}
 .mh{padding:18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
 .mt{font-size:14px;font-weight:600}
 .mc{background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
@@ -414,7 +415,7 @@ html[data-theme="light"] .sb-item.active {
 
 html[data-theme="light"] .mo,
 html[data-theme="light"] .modal-backdrop {
-  background: rgba(15, 23, 42, 0.5) !important;
+  background: rgba(15, 23, 42, 0.72) !important;
 }
 
 html[data-theme="light"] pre,
