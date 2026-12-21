@@ -55,7 +55,7 @@ async function adminFinanceWithVoucherSource() {
   try {
     voucherSource = await Promise.race([
       require('../services/voucherOmzetService').getVoucherSourceSummary({ includeStock: false }),
-      new Promise(resolve => setTimeout(() => resolve(null), 4000))
+      new Promise(resolve => setTimeout(() => resolve(null), 8000))
     ]);
   } catch (_) {}
   return getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null);

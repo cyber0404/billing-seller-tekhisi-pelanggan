@@ -591,6 +591,12 @@
     };
     fillOmzet('source-omzet-today', 'source-omzet-today-sub', omzet && omzet.today);
     fillOmzet('source-omzet-month', 'source-omzet-month-sub', omzet && omzet.month);
+    const sellers = omzet && omzet.bySeller && omzet.bySeller.month;
+    if (Array.isArray(sellers) && sellers.length) {
+      const subId = 'source-omzet-month-sub';
+      document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
+        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} trx, generate ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+    }
     document.getElementById('sourceHint').innerText = omzet
       ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Belum lengkap: ' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + '.' : ' Laporan aktivasi terbaca lengkap.'}`
       : 'Sumber stok/omzet MikroTik belum terbaca; angka batch di bawah hanya data tercatat Billing.';

@@ -81,7 +81,11 @@ function getAnomalies(now = new Date()) {
   } catch (_) {}
 
   try {
-    const packages = db.prepare('SELECT profile_name, validity FROM voucher_packages').all();
+    // Hanya paket AKTIF: 7-Hari aktif benar 7d dan 30-Hari sengaja
+    // nonaktif keputusan Imam — paket nonaktif/legacy tidak boleh
+    // memicu peringatan palsu.
+    const packages = db.prepare(
+      'SELECT profile_name, validity FROM voucher_packages WHERE is_active = 1').all();
     const mismatched = packages.filter((p) => voucherNameDurationMismatch(p.profile_name, p.validity));
     if (mismatched.length) add('warning', 'Paket voucher nama ≠ durasi',
       `${mismatched.length} paket: ${mismatched.slice(0, 3).map((p) => `${p.profile_name} (${voucherMismatchLabel(p.profile_name, p.validity)})`).join('; ')}. Harga, voucher aktif, dan pembayaran tidak diubah otomatis. Keputusan pemilik: ganti nama profile di MikroTik mengikuti durasi nyata, atau ubah durasi profile mengikuti nama — lalu sinkronkan paket.`,

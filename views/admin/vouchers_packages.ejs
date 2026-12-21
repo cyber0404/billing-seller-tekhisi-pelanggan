@@ -352,6 +352,12 @@
     };
     fill('pkgOmzetToday', 'pkgOmzetTodaySub', omzet && omzet.today);
     fill('pkgOmzetMonth', 'pkgOmzetMonthSub', omzet && omzet.month);
+    const sellers = omzet && omzet.bySeller && omzet.bySeller.month;
+    if (Array.isArray(sellers) && sellers.length) {
+      const subId = 'pkgOmzetMonthSub';
+      document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
+        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} trx, generate ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+    }
   }
 
   // Load Mikrotik profiles real-time

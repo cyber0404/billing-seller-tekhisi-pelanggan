@@ -213,6 +213,77 @@ function recordedVoucherCodes(db, routerId) {
   return codes;
 }
 
+
+/** Ciri sumber voucher dari comment generate:
+ *  vc-<namaSeller>-dd.mm.yy = seller generate sendiri di aplikasi,
+ *  vc-online-... = publik, vc-admin-... = admin/batch print.
+ *  Nama seller dicocokkan ke agents (name underscore / username). */
+function parseVoucherCommentSource(comment) {
+  const c = String(comment || '').trim();
+  const m = c.match(/^vc-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
+  if (!m) return null;
+  return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}` };
+}
+function normSellerKey(v) {
+  return String(v || '').trim().toLowerCase().replace(/[\s_]+/g, '_');
+}
+function sellerAttribution(db, routerId) {
+  const rid = Number(routerId) > 0 ? Number(routerId) : null;
+  const agents = safeAll(db, 'SELECT id, username, name FROM agents');
+  const byKey = new Map();
+  for (const a of agents) {
+    byKey.set(normSellerKey(a.name), a);
+    byKey.set(normSellerKey(a.username), a);
+  }
+  const batchByCode = new Map();
+  for (const r of safeAll(db, `SELECT v.code, v.comment, v.profile_name,
+      b.id AS batch_id, b.created_by, b.prefix, b.profile_name AS batch_profile
+    FROM vouchers v JOIN voucher_batches b ON b.id = v.batch_id
+    WHERE (? IS NULL OR v.router_id = ? OR v.router_id IS NULL)`, [rid, rid])) {
+    batchByCode.set(String(r.code).trim().toLowerCase(), r);
+  }
+  const prefixes = safeAll(db, `SELECT prefix, profile_name FROM voucher_packages
+    WHERE prefix IS NOT NULL AND TRIM(prefix) <> '' AND is_active = 1
+      AND (? IS NULL OR router_id = ?) ORDER BY LENGTH(prefix) DESC`, [rid, rid]);
+  const recordedBySeller = (key) => {
+    const cond = key === 'today'
+      ? "date(created_at)=date('now','localtime')"
+      : key === 'yesterday'
+        ? "date(created_at)=date('now','-1 day','localtime')"
+        : "strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime')";
+    return safeAll(db, `SELECT agent_id, COALESCE(SUM(amount_sell),0) AS amount,
+        COUNT(*) AS count FROM agent_transactions
+      WHERE type='voucher_sale' AND ${cond}
+        AND (? IS NULL OR router_id = ?) GROUP BY agent_id`, [rid, rid]);
+  };
+  return { agents, byKey, batchByCode, prefixes, recordedBySeller };
+}
+function classifyActivation(item, attr) {
+  const batch = attr.batchByCode.get(String(item.user).trim().toLowerCase());
+  const commentSrc = parseVoucherCommentSource(item.comment)
+    || (batch ? parseVoucherCommentSource(batch.comment) : null);
+  const nameKey = commentSrc ? normSellerKey(commentSrc.name) : null;
+  const agent = nameKey ? attr.byKey.get(nameKey) : null;
+  const batchCreator = batch ? attr.byKey.get(normSellerKey(batch.created_by)) : null;
+  const prefixHit = attr.prefixes.find(x =>
+    String(item.user).toLowerCase().startsWith(String(x.prefix).toLowerCase()));
+  const evidence = {
+    comment: item.comment || (batch ? batch.comment || '' : ''),
+    batchId: batch ? batch.batch_id : null,
+    batchCreatedBy: batch ? batch.created_by || null : null,
+    prefix: prefixHit ? prefixHit.prefix : (batch ? batch.prefix || null : null),
+    profile: item.profile || (batch ? batch.profile_name : null)
+      || (prefixHit ? prefixHit.profile_name : null)
+  };
+  if (agent) return { source: 'seller-generate', agent, ...evidence };
+  if (batchCreator) return { source: 'seller-fisik', agent: batchCreator, ...evidence };
+  if (nameKey === 'online') return { source: 'publik', agent: null, ...evidence };
+  if (batch || nameKey === 'admin') return { source: 'admin-batch', agent: null, ...evidence };
+  if (commentSrc) return { source: 'comment-belum-cocok', agent: null,
+    commentName: commentSrc.name, ...evidence };
+  return { source: 'belum-diketahui', agent: null, ...evidence };
+}
+
 /**
  * Gabung omzet tercatat + aktivasi Mikhmon belum tercatat.
  * reports: [{routerId, ok, rows, error}] baris /system/script mentah.
@@ -230,6 +301,31 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
     today: { amount: 0, count: 0, unknownAmount: 0 },
     yesterday: { amount: 0, count: 0, unknownAmount: 0 },
     month: { amount: 0, count: 0, unknownAmount: 0 }
+  };
+  const attr = sellerAttribution(db, routerId);
+  const bySource = {
+    today: {}, yesterday: {}, month: {}
+  };
+  const sellerAgg = { today: new Map(), yesterday: new Map(), month: new Map() };
+  const addSource = (key, cls, item) => {
+    const b = bySource[key][cls.source] ||
+      (bySource[key][cls.source] = { amount: 0, count: 0, unknownAmount: 0 });
+    b.count++;
+    if (item.amountKnown) b.amount += item.amount; else b.unknownAmount++;
+    if (cls.agent) {
+      const cur = sellerAgg[key].get(cls.agent.id) || {
+        agentId: cls.agent.id, name: cls.agent.name,
+        username: cls.agent.username,
+        recordedAmount: 0, recordedCount: 0,
+        activationAmount: 0, activationCount: 0,
+        generateCount: 0, fisikCount: 0
+      };
+      cur.activationCount++;
+      if (item.amountKnown) cur.activationAmount += item.amount;
+      if (cls.source === 'seller-generate') cur.generateCount++;
+      if (cls.source === 'seller-fisik') cur.fisikCount++;
+      sellerAgg[key].set(cls.agent.id, cur);
+    }
   };
   const list = Array.isArray(reports) ? reports : [];
   const okReports = list.filter(r => r && r.ok);
@@ -249,9 +345,10 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
         if (item.amountKnown) bucket.amount += item.amount;
         else bucket.unknownAmount++;
       };
-      if (item.date === today) add(activation.today);
-      if (item.date === yesterday) add(activation.yesterday);
-      if (item.date.startsWith(monthPrefix)) add(activation.month);
+      const cls = classifyActivation(item, attr);
+      if (item.date === today) { add(activation.today); addSource('today', cls, item); }
+      if (item.date === yesterday) { add(activation.yesterday); addSource('yesterday', cls, item); }
+      if (item.date.startsWith(monthPrefix)) { add(activation.month); addSource('month', cls, item); }
     }
   }
   const reportAvailable = list.length > 0 && okReports.length === list.length;
@@ -288,6 +385,29 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
       error: r.ok ? null : String(r.error || 'Laporan Mikhmon belum terbaca')
     })),
     parsedActivations: parsed,
+    bySource: reportAvailable ? bySource : null,
+    bySeller: reportAvailable ? Object.fromEntries(
+      ['today', 'yesterday', 'month'].map((key) => {
+        for (const r of attr.recordedBySeller(key)) {
+          const agent = attr.agents.find(a => Number(a.id) === Number(r.agent_id));
+          if (!agent) continue;
+          const cur = sellerAgg[key].get(agent.id) || {
+            agentId: agent.id, name: agent.name, username: agent.username,
+            recordedAmount: 0, recordedCount: 0,
+            activationAmount: 0, activationCount: 0,
+            generateCount: 0, fisikCount: 0
+          };
+          cur.recordedAmount += Number(r.amount || 0);
+          cur.recordedCount += Number(r.count || 0);
+          sellerAgg[key].set(agent.id, cur);
+        }
+        const rows = [...sellerAgg[key].values()].map(r => ({
+          ...r,
+          amount: r.recordedAmount + r.activationAmount,
+          count: r.recordedCount + r.activationCount
+        })).sort((a, b) => b.amount - a.amount || b.count - a.count);
+        return [key, rows];
+      })) : null,
     duplicatesRecorded,
     duplicatesReport,
     today: totalBucket('today'),
@@ -420,6 +540,9 @@ module.exports = {
   recordedVoucherSales,
   recordedVoucherCodes,
   mergeVoucherOmzet,
+  parseVoucherCommentSource,
+  classifyActivation,
+  sellerAttribution,
   reconcilePackageStock,
   voucherStatusLabel,
   ownerForMonth,

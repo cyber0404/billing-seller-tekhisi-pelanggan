@@ -83,8 +83,11 @@ async function getVoucherSourceSummary(opts = {}) {
   const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
   const includeStock = opts.includeStock !== false;
   const routers = voucherRouters(routerId);
-  const fullKey = cacheKeyFor(routerId, true, routers);
-  const ownKey = cacheKeyFor(routerId, includeStock, routers);
+  // Satu lingkup untuk Dashboard/APK/NOC/Paket: tanpa router eksplisit
+  // = router Voucher teresolusi, cache dan angka tercatatnya sama.
+  const effectiveRouterId = routerId || (routers.length === 1 ? routers[0].id : null);
+  const fullKey = cacheKeyFor(effectiveRouterId, true, routers);
+  const ownKey = cacheKeyFor(effectiveRouterId, includeStock, routers);
   // Permintaan omzet saja boleh memakai cache lengkap (stok+omzet)
   // lingkup yang sama; sebaliknya tidak.
   const lookupKey = !includeStock && caches.has(fullKey) ? fullKey : ownKey;
@@ -95,12 +98,12 @@ async function getVoucherSourceSummary(opts = {}) {
     if (age < STALE_MS) {
       // Stale-while-revalidate: jawab seketika dengan bacaan terakhir
       // (NOC tidak menunggu MikroTik), refresh jalan di latar.
-      startFetch(lookupKey, routerId, lookupKey === fullKey, routers)
+      startFetch(lookupKey, effectiveRouterId, lookupKey === fullKey, routers)
         .catch(() => {});
       return { ...entry.data, stale: true, cacheAgeMs: age };
     }
   }
-  return startFetch(ownKey, routerId, includeStock, routers);
+  return startFetch(ownKey, effectiveRouterId, includeStock, routers);
 }
 
 async function fetchVoucherSourceSummary(routerId, includeStock, routers) {

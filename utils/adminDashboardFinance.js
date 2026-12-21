@@ -195,7 +195,9 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       reportAvailable: !!voucherOmzet.reportAvailable,
       source: voucherOmzet.source || null,
       today: voucherOmzet.today || null,
-      month: voucherOmzet.month || null
+      month: voucherOmzet.month || null,
+      bySeller: voucherOmzet.bySeller || null,
+      bySource: voucherOmzet.bySource || null
     } : {
       partial: true, reportAvailable: false,
       source: 'Penjualan seller/publik tercatat; aktivasi Mikhmon belum terbaca',

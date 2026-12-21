@@ -859,11 +859,12 @@
       gap: 8px;
       min-height: 0;
       flex: 1;
-      overflow: hidden;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
 
     .chart-box {
-      flex: 1.25;
+      flex: none;
       min-height: 160px;
       display: flex;
       flex-direction: column;
@@ -881,8 +882,9 @@
     }
 
     .chart-canvas-wrap {
-      flex: 1;
-      min-height: 110px;
+      flex: none;
+      height: 170px;
+      min-height: 150px;
       position: relative;
       width: 100%;
       margin-top: 6px;
@@ -916,7 +918,7 @@
     }
 
     .interfaces-box {
-      flex: 1;
+      flex: none;
       min-height: 120px;
       display: flex;
       flex-direction: column;
@@ -928,7 +930,7 @@
     }
 
     .top-panels-grid {
-      flex: 1; min-height: 0; overflow-y: auto; margin-top: 6px;
+      flex: none; min-height: 0; overflow: visible; margin-top: 6px;
       display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
       align-content: start;
     }
@@ -2241,7 +2243,7 @@
               </div>
             </div>
           </div>
-          <div style="font-size:10px;color:var(--text-dim);margin-top:4px">
+          <div style="font-size:10px;color:var(--text-dim);margin-top:6px;flex:none;line-height:1.4">
             Skala Mbps sama untuk dua grafik • Download/Upload • waktu WIB
           </div>
         </div>
@@ -2577,6 +2579,7 @@
     // data yang sudah tampil tidak boleh ditimpa overlay tiap ganti/
     // rotasi router atau poll berikutnya.
     let hasLoadedData = false;
+    let lastPollOkAt = 0;
     const NOC_API_URL = <%- JSON.stringify(typeof nocApiUrl !== 'undefined' && nocApiUrl ? nocApiUrl : '/api/noc/data') %>;
 
     function escapeHtml(v) {
@@ -3775,7 +3778,15 @@
     // diperbarui SSE 1 detik (poll penuh hanya cadangan). Jarum,
     // angka, dan total selalu sinkron; umur data tampil jujur.
     let lastLiveSpeedAt = 0;
+    let lastGoodSpeed = null;
     function renderLiveSpeed(combined, timestamp) {
+      const usable = combined && (combined.rateKnown ||
+        Number(combined.knownSourceCount || 0) > 0);
+      if (!usable && lastGoodSpeed && Date.now() - lastGoodSpeed.at < 10000) {
+        combined = lastGoodSpeed.combined;
+      } else if (usable) {
+        lastGoodSpeed = { combined, at: Date.now() };
+      }
       const known = Boolean(combined && combined.rateKnown && combined.complete);
       const partial = Boolean(combined && !known &&
         (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
@@ -4093,6 +4104,7 @@
         if (String(document.getElementById('router-select').value) !== String(routerId)) return;
 
         hasLoadedData = true;
+        lastPollOkAt = Date.now();
         hideLoadingOverlay();
 
         const pulseText = document.getElementById('header-pulse-text');
@@ -5019,9 +5031,14 @@
         // karena satu poll gagal/render tersendat: tandai basi jujur,
         // poll berikut mengisi lagi. DISCONNECTED hanya bila belum
         // pernah ada data sama sekali.
-        document.getElementById('header-pulse-text').textContent =
-          hasLoadedData ? 'DATA BASI' : 'DISCONNECTED';
-        document.getElementById('header-pulse').style.color = 'var(--rose)';
+        const pollAge = lastPollOkAt ? Date.now() - lastPollOkAt : Infinity;
+        if (!hasLoadedData || pollAge > 15000) {
+          document.getElementById('header-pulse-text').textContent =
+            hasLoadedData ? 'DATA BASI' : 'DISCONNECTED';
+          document.getElementById('header-pulse').style.color = 'var(--rose)';
+        }
+        // Satu poll gagal sesaat bukan DATA BASI: coba lagi cepat.
+        setTimeout(() => { if (!loadInFlight) loadData(); }, 1000);
         hideLoadingOverlay();
       } finally {
         if (seq === loadSeq) loadInFlight = false;

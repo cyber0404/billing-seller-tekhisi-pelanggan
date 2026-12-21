@@ -1598,7 +1598,7 @@ function getRouterUsageHints() {
 const MENU_PROPLISTS = {
   resource: null,
   health: null,
-  interfaces: null,
+  interfaces: 'name,type,running,disabled,comment,mac-address,rx-byte,tx-byte,rx-packet,tx-packet,rx-error,tx-error,rx-drop,tx-drop,link-downs,last-link-up-time,last-link-down-time',
   routes: 'dst-address,gateway,immediate-gw,gateway-status,active,disabled,distance,dynamic,routing-mark',
   pppActive: 'name,service,interface,address,uptime,caller-id',
   pppSecrets: 'name,service,disabled,profile,comment',
@@ -1663,6 +1663,8 @@ async function fetchMenu(conn, key) {
  * tiap query di-settle sendiri: satu menu gagal tidak menjatuhkan lainnya
  * dan tidak ditelan menjadi [].
  */
+const MENU_CACHE_TTL_MS = { hotspotUsers: 60000, pppSecrets: 30000 };
+const menuCache = new Map();
 async function fetchRouterBundle(routerId, needs) {
   let conn;
   try {
@@ -1676,7 +1678,17 @@ async function fetchRouterBundle(routerId, needs) {
   const results = {};
   try {
     for (const key of needs) {
+      const ttl = MENU_CACHE_TTL_MS[key];
+      const cacheKey = `${routerId}|${key}`;
+      const hit = ttl ? menuCache.get(cacheKey) : null;
+      if (hit && Date.now() - hit.at < ttl) {
+        results[key] = { ok: true, data: structuredClone(hit.data), error: null, cached: true };
+        continue;
+      }
       results[key] = await settle(fetchMenu(conn, key));
+      if (ttl && results[key].ok) {
+        menuCache.set(cacheKey, { at: Date.now(), data: structuredClone(results[key].data) });
+      }
       if (!results[key].ok) {
         logger.debug(`[NOC Service] ${key} router ${routerId} error: ${results[key].error}`);
       }
@@ -2052,7 +2064,7 @@ async function fetchNocData(effectiveRouterId) {
       return { formatted: [], wanName: null };
     }
     const k = String(id);
-    if (!ifacesByRouter.has(k)) ifacesByRouter.set(k, bundleInterfaces(bundle, now, settings));
+    if (!ifacesByRouter.has(k)) ifacesByRouter.set(k, bundleInterfaces(bundle, Date.now(), settings));
     return ifacesByRouter.get(k);
   };
   const mainIfaces = ifacesFor(effectiveRouterId, mainBundle);
@@ -2420,6 +2432,7 @@ async function fetchNocData(effectiveRouterId) {
       // Tanpa omzet: hanya stok + waktu bacaan untuk NOC.
       voucherSource: voucherSource ? {
         available: voucherSource.available,
+        omzetReportAvailable: Boolean(voucherSource.omzet && voucherSource.omzet.reportAvailable),
         fetchedAt: voucherSource.fetchedAt || null,
         stale: Boolean(voucherSource.stale),
         stock: voucherSource.stock || null
@@ -2476,26 +2489,27 @@ async function sampleCombinedTrafficOnly() {
     roles.voucher ? { role: 'voucher', entry: roles.voucher } : null
   ].filter(Boolean);
   const seen = new Set();
-  const sources = [];
-  for (const { role, entry } of entries) {
-    if (seen.has(String(entry.id))) continue;
-    seen.add(String(entry.id));
-    // Sampler live cukup interface+routes: bukti uplink dari rute
-    // default, tidak membebani MikroTik dengan menu lain tiap detik.
+  const unique = entries.filter(({ entry }) => {
+    if (seen.has(String(entry.id))) return false;
+    seen.add(String(entry.id)); return true;
+  });
+  // Dua MikroTik ditanya BERSAMAAN (dulu berurutan: sampel 1 detik
+  // selalu terlambat dan berebut koneksi dengan poll penuh).
+  const fetched = await Promise.all(unique.map(async ({ role, entry }) => {
     const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
-    const ifaces = bundleInterfaces(bundle, now, settings);
+    const ifaces = bundleInterfaces(bundle, Date.now(), settings);
     const wan = ifaces.wanName
       ? ifaces.formatted.find(i => i.name === ifaces.wanName) : null;
-    if (wan) {
-      sources.push({
-        role, routerId: entry.id, routerName: entry.name || null, iface: wan,
-        dualRole: Boolean(roles.pppoe && roles.voucher &&
-          String(roles.pppoe.id) === String(roles.voucher.id))
-      });
-    }
-  }
+    return wan ? {
+      role, routerId: entry.id, routerName: entry.name || null, iface: wan,
+      dualRole: Boolean(roles.pppoe && roles.voucher &&
+        String(roles.pppoe.id) === String(roles.voucher.id))
+    } : null;
+  }));
+  const sources = fetched.filter(Boolean);
+  const sampledAt = Date.now();
   const combined = combinedTraffic(sources);
-  if (combined) recordCombinedTraffic(combined, settings, now, true);
+  if (combined) recordCombinedTraffic(combined, settings, sampledAt, true);
   const wanOf = (role) => {
     const src = sources.find(x => x.role === role);
     return src ? trafficShape(src.iface.name, src.iface.rxSpeedBps, src.iface.txSpeedBps, {
@@ -2503,7 +2517,7 @@ async function sampleCombinedTrafficOnly() {
     }) : null;
   };
   return {
-    timestamp: now,
+    timestamp: sampledAt,
     combined,
     wanPppoe: wanOf('pppoe'),
     wanVoucher: wanOf('voucher')
