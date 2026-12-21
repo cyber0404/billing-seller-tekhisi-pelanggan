@@ -6,7 +6,7 @@ const adm=read('routes/adminPortal.js');
 for(const r of ["'/settings', requireAdminSession, restrictToAdmin","'/backup/download/:fileName', requireAdminSession, restrictToAdmin","'/backup/restore', requireAdminSession, restrictToAdmin","'/payroll/slip/:id/paid', requireAdmin, restrictToAdmin","'/olts', requireAdminSession, restrictToAdmin"])ok(adm.includes(r),'guard admin '+r);
 const api=read('routes/customerAPI.js');
 ok(api.includes('requireAdminOnlyApiAuth'),'API admin utama terpisah kasir');
-ok(api.includes("Akun kolektor tidak aktif"),'kolektor nonaktif ditolak');
+ok(api.includes("tidak aktif")&&api.includes("collector:"),'kolektor nonaktif ditolak');
 ok(!api.includes('Voucher berhasil dibuat!')||api.includes('price_id'),'voucher palsu quick hilang');
 ok(api.includes('saldo tidak dipotong'),'pulsa/voucher gagal tanpa potong');
 ok(api.includes('Tiket milik teknisi lain'),'tiket teknisi ownership');

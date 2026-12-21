@@ -384,10 +384,23 @@ function listBackups() {
       return tb - ta;
     });
 
+    const restorable = backups.filter(b => b.type === 'database' || b.type === 'settings');
+    const updateFolders = backups.filter(b => b.type === 'update');
     return {
       success: true,
-      backups: backups,
-      total: backups.length
+      backups,
+      // Rekonsiliasi: total = database + pengaturan. Folder update
+      // ditampilkan terpisah, tidak dihitung backup dan tidak disentuh
+      // retensi/kapasitas.
+      total: restorable.length,
+      databaseCount: restorable.filter(b => b.type === 'database').length,
+      settingsCount: restorable.filter(b => b.type === 'settings').length,
+      totalSize: restorable.reduce((sum, b) => sum + b.size, 0),
+      updateFolders,
+      updateCount: updateFolders.length,
+      updateSize: updateFolders.reduce((sum, b) => sum + b.size, 0),
+      lastBackup: restorable[0] || null,
+      lastDatabaseBackup: restorable.find(b => b.type === 'database') || null
     };
   } catch (e) {
     logger.error(`[Backup] Failed to list backups: ${e.message}`);
@@ -416,6 +429,7 @@ function cleanupOldBackups(retentionDays = 30) {
     const deletedFiles = [];
 
     for (const backup of result.backups) {
+      if (backup.type === 'update' || backup.restorable === false) continue;
       const fileDate = backup.createdDate || backup.created;
       if (fileDate < cutoffDate) {
         const filePath = path.join(backupDir, backup.fileName);
@@ -453,14 +467,15 @@ function checkBackupCapacity(maxSizeMB = 500) {
       return result;
     }
 
-    const totalSize = result.backups.reduce((sum, backup) => sum + backup.size, 0);
+    const restorable = result.backups.filter(b => b.type !== 'update' && b.restorable !== false);
+    const totalSize = restorable.reduce((sum, backup) => sum + backup.size, 0);
     let totalSizeMB = totalSize / (1024 * 1024);
 
     if (totalSizeMB > maxSizeMB) {
       logger.warn(`[Backup] Backup size (${totalSizeMB.toFixed(2)} MB) exceeds limit (${maxSizeMB} MB)`);
       
       // Hapus backup paling lama sampai kapasitas aman
-      const sortedBackups = [...result.backups].sort((a, b) => {
+      const sortedBackups = [...restorable].sort((a, b) => {
         const ta = (a.createdDate ? a.createdDate.getTime() : 0);
         const tb = (b.createdDate ? b.createdDate.getTime() : 0);
         return ta - tb;
@@ -516,7 +531,23 @@ function autoBackupEnabledValue(value) {
 function validTimezone(tz) {
   try { Intl.DateTimeFormat('id-ID', { timeZone: tz }); return true; } catch (_) { return false; }
 }
-function getAutoBackupStatus() { return { ...autoBackupStatus }; }
+function getAutoBackupStatus() {
+  let lastTelegram = null;
+  try {
+    const { getAppSetting } = require('../config/database');
+    lastTelegram = getAppSetting('backup_telegram_last_v1', null);
+  } catch (_) {}
+  const telegramEnabled = autoBackupEnabledValue(getSetting('telegram_enabled', false));
+  const telegramConfigured = Boolean(String(getSetting('telegram_bot_token', '') || '').trim() &&
+    String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '').trim());
+  return { ...autoBackupStatus, telegramEnabled, telegramConfigured, lastTelegram };
+}
+function recordTelegramBackup(ok, detail) {
+  try {
+    const { saveAppSetting } = require('../config/database');
+    saveAppSetting('backup_telegram_last_v1', { ok: !!ok, at: new Date().toISOString(), detail: String(detail || '').slice(0, 200) });
+  } catch (_) {}
+}
 function scheduleAutoBackup() {
   const nodeCron = require('node-cron');
   const enabled = getSetting('auto_backup_enabled', true);
@@ -569,7 +600,9 @@ function scheduleAutoBackup() {
             }
           }
           try { fs.unlinkSync(tarPath); } catch (_) {}
+          recordTelegramBackup(true, tarName);
         } catch (e) {
+          recordTelegramBackup(false, e.message);
           logger.warn('[Backup] Gagal kirim Telegram: ' + e.message);
           try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup gagal dikirim ke Telegram', body: e.message, speech: 'Peringatan. Backup gagal dikirim ke Telegram.' }); } catch (_) {}
           try { const { sendAdminMessage } = require('./telegramBot'); await sendAdminMessage(`🚨 Backup Gobes Net gagal dikirim ke Telegram: ${e.message}`); } catch (_) {}

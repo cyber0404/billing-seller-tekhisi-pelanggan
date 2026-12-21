@@ -642,13 +642,16 @@
         <div>
           <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-router"></i> <%= t('admin.settings.external_api', 'API Eksternal') %></h6>
           
+          <details style="margin-bottom:16px;border:1px dashed var(--border);border-radius:10px;padding:12px">
+            <summary style="cursor:pointer;font-weight:900">Pengaturan Cadangan Lama (ACS &amp; MikroTik)</summary>
+            <div class="hint" style="margin:8px 0">Sumber utama sekarang: <b>Manajemen Router</b> untuk MikroTik dan <b>ACS Modem / server ACS terkonfigurasi (GobesNet-ACS-Rust)</b> untuk modem. Kolom di bawah hanya cadangan kompatibilitas lama; jangan diubah kecuali memang memakai cadangan itu.</div>
           <div class="fg" style="margin-bottom:16px; background:rgba(59,130,246,0.08); padding:12px; border-radius:8px; border:1px dashed rgba(59,130,246,0.3);">
             <label class="fl" style="display:flex; align-items:center; gap:8px; font-weight:bold; cursor:pointer; margin:0;">
               <input type="checkbox" name="use_builtin_acs" value="true" id="use_builtin_acs" <%= settings.use_builtin_acs ? 'checked' : '' %> onchange="toggleAcsFields()">
-              Gunakan Built-in ACS Server (TR-069)
+              Gunakan ACS Bawaan Aplikasi (TR-069) — cadangan lama
             </label>
             <div style="font-size:10px; color:var(--muted); margin-top:4px; padding-left:20px;">
-              Jika diaktifkan, aplikasi akan bertindak sebagai server ACS TR-069 sendiri (endpoint: <span class="mono" style="font-weight:700;">/acs</span>) tanpa perlu server GenieACS terpisah.
+              Jika diaktifkan, aplikasi akan bertindak sebagai server ACS TR-069 sendiri (endpoint: <span class="mono" style="font-weight:700;">/acs</span>) tanpa perlu server ACS terpisah.
             </div>
           </div>
 
@@ -664,16 +667,16 @@
 
           <div id="genieacs_external_fields" <% if (settings.use_builtin_acs) { %>style="display:none;"<% } %>>
             <div class="fg">
-              <label class="fl">GenieACS API URL</label>
+              <label class="fl">URL API ACS Eksternal (cadangan lama)</label>
               <input class="fc" name="genieacs_url" value="<%= settings.genieacs_url || '' %>" placeholder="http://192.168.8.89:7557">
             </div>
             <div class="form-row">
               <div class="fg">
-                <label class="fl">GenieACS Username</label>
+                <label class="fl">Nama Pengguna ACS Eksternal</label>
                 <input class="fc" name="genieacs_username" value="<%= settings.genieacs_username || '' %>">
               </div>
               <div class="fg">
-                <label class="fl">GenieACS Password</label>
+                <label class="fl">Kata Sandi ACS Eksternal</label>
                 <input autocomplete="new-password" class="fc" type="password" name="genieacs_password" value="">
               </div>
             </div>
@@ -684,15 +687,15 @@
             <div class="fg" style="flex:1">
               <label class="fl"><i class="bi bi-shuffle"></i> Mode Multi-Router</label>
               <select class="fs" name="multi_router_mode" id="multi_router_mode_select" onchange="toggleMultiRouterUI()">
-                <option value="active" <%= (settings.multi_router_mode === 'active' || !settings.multi_router_mode) ? 'selected' : '' %>>Aktif (Multiple Router)</option>
-                <option value="disabled" <%= settings.multi_router_mode === 'disabled' ? 'selected' : '' %>>Nonaktif (Single Router Mode)</option>
+                <option value="active" <%= (settings.multi_router_mode === 'active' || !settings.multi_router_mode) ? 'selected' : '' %>>Aktif (banyak router)</option>
+                <option value="disabled" <%= settings.multi_router_mode === 'disabled' ? 'selected' : '' %>>Nonaktif (satu router)</option>
               </select>
-              <div class="hint">Pilih mode operasional MikroTik: Aktif untuk multi-router, Nonaktif untuk single router dengan fallback otomatis</div>
+              <div class="hint">Pilih mode operasional MikroTik: Aktif untuk banyak router, Nonaktif untuk satu router dengan cadangan otomatis</div>
             </div>
             <div class="fg" id="default_router_div" style="flex:1; <%= (settings.multi_router_mode === 'disabled') ? '' : 'display:none' %>">
-              <label class="fl">Default Router ID <span style="color:var(--muted); font-weight:normal;">(Opsional)</span></label>
-              <input class="fc" type="number" name="default_router_id" id="default_router_id" value="<%= settings.default_router_id || '' %>" placeholder="Kosongkan untuk auto-detect" min="1">
-              <div class="hint">Opsional. Jika kosong, sistem auto-detect router pertama (ID terkecil). Jika diisi, gunakan nilai ini.</div>
+              <label class="fl">Router Bawaan (ID) <span style="color:var(--muted); font-weight:normal;">(Opsional)</span></label>
+              <input class="fc" type="number" name="default_router_id" id="default_router_id" value="<%= settings.default_router_id || '' %>" placeholder="Kosongkan untuk deteksi otomatis" min="1">
+              <div class="hint">Opsional. Jika kosong, sistem mendeteksi router pertama (ID terkecil). Jika diisi, gunakan nilai ini.</div>
             </div>
           </div>
 
@@ -708,11 +711,11 @@
 
           <div class="form-row" style="margin-top:20px">
             <div class="fg">
-              <label class="fl">MikroTik IP / Host</label>
+              <label class="fl">IP/Host MikroTik (cadangan lama)</label>
               <input class="fc" name="mikrotik_host" value="<%= settings.mikrotik_host || '' %>" placeholder="192.168.1.1">
             </div>
             <div class="fg">
-              <label class="fl">MikroTik API Port</label>
+              <label class="fl">Port API MikroTik (cadangan lama)</label>
               <input class="fc" type="number" name="mikrotik_port" value="<%= settings.mikrotik_port || 8728 %>" placeholder="8728">
             </div>
           </div>
@@ -722,10 +725,12 @@
               <input class="fc" name="mikrotik_user" value="<%= settings.mikrotik_user || '' %>">
             </div>
             <div class="fg">
-              <label class="fl">MikroTik API Password</label>
+              <label class="fl">Kata Sandi API MikroTik</label>
               <input autocomplete="new-password" class="fc" type="password" name="mikrotik_password" value="">
             </div>
           </div>
+
+          </details>
 
           <div class="form-row" style="margin-top:20px">
             <div class="fg">
@@ -741,31 +746,30 @@
           </div>
 
 
-          <!-- Penandaan interface MikroTik: hanya aplikasi, bukan port router -->
+          <!-- Jalur Internet MikroTik: penandaan hanya aplikasi, bukan port router -->
           <div id="mikrotik-interface-panel" style="margin-top:20px;background:rgba(56,189,248,.07);padding:16px;border-radius:12px;border:1px solid rgba(56,189,248,.35)">
             <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
               <div>
-                <div style="font-size:18px;font-weight:900"><i class="bi bi-diagram-3"></i> Interface MikroTik PPPoE &amp; Voucher</div>
+                <div style="font-size:18px;font-weight:900"><i class="bi bi-diagram-3"></i> Jalur Internet MikroTik</div>
                 <div class="hint" style="margin-top:4px">
-                  Pilih <b>Uplink Utama</b>, <b>Dipakai</b>, atau <b>Tidak Dipakai</b> untuk tiap interface.
+                  Tentukan <b>Jalur Internet</b> (kabel internet masuk), <b>Jalur Layanan</b> (dipakai pelanggan/AP), dan <b>Port Kosong</b>.
                   Pilihan tersimpan permanen dan berlaku langsung tanpa restart. Penandaan hanya di aplikasi Billing, tidak mengubah port MikroTik.
-                  Interface Tidak Dipakai tidak bunyi LINK DOWN.
+                  Port Kosong tidak bunyi peringatan LINK DOWN.
                 </div>
               </div>
               <button type="button" class="btn btn-g" id="mikrotik-interface-refresh" style="min-height:52px;font-size:16px;font-weight:800">
-                <i class="bi bi-arrow-clockwise"></i> Muat Ulang Interface
+                <i class="bi bi-arrow-clockwise"></i> Muat Ulang
               </button>
             </div>
-            <div id="mikrotik-interface-status" class="hint" style="margin:12px 0;font-size:15px">Memuat interface MikroTik…</div>
+            <div id="mikrotik-interface-status" class="hint" style="margin:12px 0;font-size:15px">Memuat jalur MikroTik…</div>
             <div id="mikrotik-interface-list"></div>
             <div class="hint" style="margin-top:10px">
-              Rekomendasi Uplink hanya muncul bila rute internet MikroTik terbukti keluar lewat interface itu.
-              Bila hanya bertanda <b>Kandidat — belum pasti</b>, jangan asal pencet: pilih interface tempat <b>kabel internet masuk</b> ke MikroTik itu.
-              ↓ RX = traffic masuk ke MikroTik, ↑ TX = traffic keluar dari MikroTik. Di uplink internet biasanya RX besar; di jalur distribusi ke klien biasanya TX besar.
+              Rekomendasi hanya muncul bila rute internet MikroTik terbukti keluar lewat jalur itu.
+              Bila bertanda <b>Kandidat — belum pasti</b>, jangan asal pencet: pilih jalur tempat <b>kabel internet masuk</b> ke MikroTik itu.
+              ↓ RX = traffic masuk ke MikroTik, ↑ TX = traffic keluar dari MikroTik.
               Kapasitas Mbps diisi pada kolom di atas sesuai kapasitas asli.
             </div>
           </div>
-
         </div>
 
         <!-- Admin Auth -->
@@ -1452,12 +1456,14 @@ if (document.getElementById('ai_provider_select')) {
 }
 
 
-// Interface MikroTik PPPoE & Voucher (Pengaturan -> MikroTik)
+// Jalur Internet MikroTik (Pengaturan -> MikroTik)
 (function () {
   var listEl = document.getElementById('mikrotik-interface-list');
   var statusEl = document.getElementById('mikrotik-interface-status');
   var refreshBtn = document.getElementById('mikrotik-interface-refresh');
   if (!listEl || !statusEl) return;
+  var viewState = {}; // routerId -> {q, filter, open}
+  var lastData = null;
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c];
@@ -1471,17 +1477,132 @@ if (document.getElementById('ai_provider_select')) {
     if (n >= 1e3) return Math.round(n / 1e3) + ' Kbps';
     return Math.round(n) + ' bps';
   }
+  function trafficText(iface) {
+    if (!iface.rateKnown) return 'Traffic belum terbaca';
+    return '↓ RX masuk router ' + fmtBps(iface.rxSpeedBps, true) +
+      ' • ↑ TX keluar router ' + fmtBps(iface.txSpeedBps, true);
+  }
   function roleButton(router, iface, role, label) {
     var active = iface.manualRole === role;
-    var recommended = role === 'uplink' && iface.recommendedUplink && !iface.manualRole;
-    var text = recommended ? 'Pakai Ini — Uplink Utama' : label;
     return '<button type="button" class="btn ' + (active ? 'btn-p' : 'btn-g') + ' mikrotik-role-btn" ' +
       'data-router-id="' + esc(router.routerId) + '" data-interface="' + esc(iface.name) + '" data-role="' + role + '" ' +
       'aria-pressed="' + (active ? 'true' : 'false') + '" ' +
-      'style="min-height:56px;flex:1 1 150px;font-size:16px;font-weight:900">' +
-      (active ? '✓ ' : '') + esc(text) + '</button>';
+      'style="min-height:52px;flex:1 1 140px;font-size:15px;font-weight:900">' +
+      (active ? '✓ ' : '') + esc(label) + '</button>';
+  }
+  function chip(router, label, iface) {
+    var body = iface
+      ? esc(iface.name) + ' • ' + esc(iface.statusLabel || '-') + ' • ' + esc(trafficText(iface))
+      : 'tidak ditemukan / belum terbaca';
+    return '<span style="display:inline-block;border:1px solid var(--border);border-radius:999px;padding:5px 11px;margin:2px 4px 2px 0;font-size:13px">' +
+      '<b>' + esc(label) + ':</b> ' + body + '</span>';
+  }
+  function summaryChips(router) {
+    var ifaces = router.interfaces || [];
+    var ether1 = ifaces.find(function (i) { return String(i.name).toLowerCase() === 'ether1'; });
+    var v100 = ifaces.find(function (i) { return Number(i.vlanId) === 100; });
+    var v200 = ifaces.find(function (i) { return Number(i.vlanId) === 200; });
+    return '<div style="margin:8px 0">' + chip(router, 'ether1', ether1) +
+      chip(router, 'VLAN 100', v100) + chip(router, 'VLAN 200', v200) + '</div>';
+  }
+  function matches(router, iface) {
+    var st = viewState[router.routerId] || {};
+    var q = String(st.q || '').trim().toLowerCase();
+    if (q) {
+      var hay = [iface.name, iface.type, iface.comment, iface.vlanParent,
+        iface.vlanId ? 'vlan ' + iface.vlanId : '', iface.roleLabel].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    var f = st.filter || 'all';
+    if (f === 'uplink') return iface.effectiveRole === 'uplink' || iface.manualRole === 'uplink';
+    if (f === 'used') return iface.effectiveRole === 'used' || iface.manualRole === 'used';
+    if (f === 'unused') return iface.effectiveRole === 'unused' || iface.manualRole === 'unused';
+    if (f === 'active') return Boolean(iface.running) && !iface.disabled;
+    if (f === 'unknown-traffic') return !iface.rateKnown;
+    return true;
+  }
+  function ifaceCard(router, iface) {
+    var prompt = iface.needsMonitorPrompt
+      ? '<div style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55);padding:12px;border-radius:10px;margin:10px 0">' +
+          '<b>Port ini sekarang aktif dan ada traffic, mau dimonitor sebagai Jalur Layanan?</b><br>' +
+          '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
+          '" data-interface="' + esc(iface.name) + '" data-role="used" style="min-height:52px;margin-top:8px;font-size:15px;font-weight:900">Ya, Monitor</button></div>'
+      : '';
+    var rec = iface.recommendedUplink
+      ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Jalur Internet — terbukti rute</span>' +
+        (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '</span>' : '')
+      : (iface.candidateUplink
+        ? '<span style="background:#713f12;color:#fef3c7;padding:4px 9px;border-radius:999px;font-weight:900">Kandidat — belum pasti</span>' +
+          (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '. Pilih hanya bila ini jalur kabel internet masuk.</span>' : '')
+        : '');
+    var konteks = (iface.vlanParent ? 'VLAN ' + (iface.vlanId || '') + ' di atas ' + iface.vlanParent : '') +
+      (iface.bridgePort ? (iface.vlanParent ? ' • ' : '') + 'anggota bridge ' + iface.bridgePort : '');
+    var statusAplikasi = iface.manualRole ? iface.roleLabel
+      : (iface.recommendedUplink ? 'Jalur Internet terdeteksi dari rute (belum dikunci manual)'
+        : (iface.candidateUplink ? 'Kandidat Jalur Internet — belum pasti' : 'Saran: ' + (iface.roleLabel || 'Jalur Layanan')));
+    return '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--card)">' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
+        '<div><div style="font-size:18px;font-weight:900">' + esc(iface.name) + '</div>' +
+        '<div class="hint">' + esc(iface.type || '') + (iface.comment ? ' • ' + esc(iface.comment) : '') +
+          (konteks ? ' • ' + esc(konteks) : '') + '</div>' + rec + '</div>' +
+        '<div style="text-align:right"><b>' + esc(iface.statusLabel || '-') + '</b><br>' +
+        '<span class="hint">' + esc(trafficText(iface)) + '</span><br>' +
+        '<span class="hint">Pilihan manual: ' + esc(iface.manualRole ? iface.roleLabel : 'belum dipilih') +
+          ' • Status aplikasi: ' + esc(statusAplikasi) + '</span></div>' +
+      '</div>' + prompt +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+        roleButton(router, iface, 'uplink', 'Jalur Internet') +
+        roleButton(router, iface, 'used', 'Jalur Layanan') +
+        roleButton(router, iface, 'unused', 'Port Kosong') +
+      '</div></div>';
+  }
+  function routerCard(router) {
+    var title = router.role === 'voucher' ? 'Voucher' : 'PPPoE';
+    var head = '<h6 style="font-size:18px;margin:0">' + esc(title) + ' — ' + esc(router.routerName || router.label) + '</h6>';
+    if (!router.connected) {
+      return '<div style="border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;background:var(--card)">' +
+        head + '<div class="alert alert-d" style="margin-top:10px">Belum terhubung. Jalur belum bisa dipilih dan traffic belum terbaca.</div></div>';
+    }
+    var st = viewState[router.routerId] || (viewState[router.routerId] = { q: '', filter: 'all', open: false });
+    var recName = router.recommendedUplink || null;
+    var recIface = recName ? (router.interfaces || []).find(function (i) { return i.name === recName; }) : null;
+    var statusText;
+    if (router.uplink && router.uplinkManual) statusText = 'Jalur Internet pilihan Imam: <b>' + esc(router.uplink) + '</b>';
+    else if (router.uplink) statusText = 'Jalur Internet terdeteksi dari rute: <b>' + esc(router.uplink) + '</b> (belum dikunci manual)';
+    else if (router.candidateUplink) statusText = 'Jalur Internet belum pasti, kandidat <b>' + esc(router.candidateUplink) + '</b> — pilih jalur kabel internet masuk di Lihat Semua Port.';
+    else statusText = 'Jalur Internet belum teridentifikasi dari rute — pilih jalur kabel internet masuk di Lihat Semua Port.';
+    var recBlock = '';
+    if (recIface && recIface.manualRole !== 'uplink') {
+      recBlock = '<div style="background:rgba(22,163,74,.14);border:1px solid rgba(22,163,74,.5);border-radius:12px;padding:14px;margin:10px 0">' +
+        '<b>Rekomendasi rute terbukti: ' + esc(recName) + '</b>' +
+        (recIface.recommendationReason ? '<div class="hint">' + esc(recIface.recommendationReason) + '</div>' : '') +
+        '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
+        '" data-interface="' + esc(recName) + '" data-role="uplink" style="display:block;width:100%;min-height:64px;margin-top:10px;font-size:19px;font-weight:900">Pakai Jalur Ini</button></div>';
+    }
+    var shown = (router.interfaces || []).filter(function (i) { return matches(router, i); });
+    var filters = [['all','Semua'],['uplink','Jalur Internet'],['used','Jalur Layanan'],
+      ['unused','Port Kosong'],['active','Aktif'],['unknown-traffic','Traffic belum terbaca']];
+    var controls = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">' +
+      '<input type="search" class="fc mikrotik-port-search" data-router-id="' + esc(router.routerId) +
+      '" placeholder="Cari port, VLAN, komentar…" value="' + esc(st.q || '') + '" style="flex:1 1 200px;min-height:48px">' +
+      '<select class="fs mikrotik-port-filter" data-router-id="' + esc(router.routerId) + '" style="flex:1 1 180px;min-height:48px">' +
+      filters.map(function (f) {
+        return '<option value="' + f[0] + '"' + (st.filter === f[0] ? ' selected' : '') + '>' + f[1] + '</option>';
+      }).join('') + '</select>' +
+      '<button type="button" class="btn btn-g mikrotik-all-unused" data-router-id="' + esc(router.routerId) +
+      '" style="min-height:48px;font-weight:900">Semua Port Kosong</button></div>' +
+      '<div class="hint">Menampilkan ' + shown.length + ' dari ' + (router.interfaces || []).length + ' port. ' +
+      '“Semua Port Kosong” menandai semua port selain Jalur Internet sebagai Port Kosong.</div>';
+    var rows = shown.length ? shown.map(function (i) { return ifaceCard(router, i); }).join('')
+      : '<div class="hint" style="padding:14px 0">Tidak ada port yang cocok dengan cari/filter ini.</div>';
+    return '<div style="border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;background:var(--card)">' +
+      head + '<div style="margin-top:6px">' + statusText + '</div>' + summaryChips(router) + recBlock +
+      '<details class="mikrotik-all-ports" data-router-id="' + esc(router.routerId) + '"' + (st.open ? ' open' : '') + '>' +
+      '<summary style="cursor:pointer;font-size:16px;font-weight:900;padding:10px 0">Lihat Semua Port (' +
+      (router.interfaces || []).length + ')</summary>' + controls + rows + '</details></div>';
   }
   function render(data) {
+    lastData = data;
     var routers = data.routers || [];
     if (!routers.length) {
       statusEl.textContent = 'MikroTik PPPoE/Voucher belum terkonfigurasi.';
@@ -1489,97 +1610,93 @@ if (document.getElementById('ai_provider_select')) {
       return;
     }
     statusEl.innerHTML = routers.map(function (r) {
-      if (!r.connected) return '<b>' + esc(r.label) + ':</b> belum terhubung';
-      var ev = r.uplinkEvidence || {};
-      var text;
-      if (r.uplink && r.uplinkManual) text = 'Uplink Utama pilihan Imam <b>' + esc(r.uplink) + '</b>';
-      else if (r.uplink) text = 'Uplink terdeteksi dari rute <b>' + esc(r.uplink) + '</b> (belum dikunci manual)';
-      else if (r.candidateUplink) text = 'uplink belum pasti, kandidat <b>' + esc(r.candidateUplink) + '</b> — pilih jalur kabel internet masuk';
-      else text = 'uplink belum teridentifikasi dari rute — pilih jalur kabel internet masuk';
-      if (ev.reason && r.uplink && !r.uplinkManual) text += ' <span class="hint">(' + esc(ev.reason) + ')</span>';
-      return '<b>' + esc(r.label) + ':</b> ' + text;
+      var title = r.role === 'voucher' ? 'Voucher' : 'PPPoE';
+      return '<b>' + esc(title) + ':</b> ' + (r.connected ? 'terhubung' : 'belum terhubung');
     }).join(' &nbsp;•&nbsp; ');
-    listEl.innerHTML = routers.map(function (router) {
-      var rows = (router.interfaces || []).map(function (iface) {
-        var prompt = iface.needsMonitorPrompt
-          ? '<div style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55);padding:12px;border-radius:10px;margin:10px 0">' +
-              '<b>Port ini sekarang aktif dan ada traffic, mau dimonitor?</b><br>' +
-              '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
-              '" data-interface="' + esc(iface.name) + '" data-role="used" style="min-height:56px;margin-top:8px;font-size:16px;font-weight:900">Ya, Monitor</button></div>'
-          : '';
-        var rec = iface.recommendedUplink
-          ? '<span style="background:#14532d;color:#dcfce7;padding:4px 9px;border-radius:999px;font-weight:900">Rekomendasi Uplink — terbukti rute</span>' +
-            (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '</span>' : '')
-          : (iface.candidateUplink
-            ? '<span style="background:#713f12;color:#fef3c7;padding:4px 9px;border-radius:999px;font-weight:900">Kandidat — belum pasti</span>' +
-              (iface.recommendationReason ? ' <span class="hint">' + esc(iface.recommendationReason) + '. Pilih hanya bila ini jalur kabel internet masuk.</span>' : '')
-            : '');
-        var konteks = (iface.vlanParent ? 'VLAN di atas ' + iface.vlanParent : '') +
-          (iface.bridgePort ? (iface.vlanParent ? ' • ' : '') + 'anggota bridge ' + iface.bridgePort : '');
-        var statusAplikasi = iface.manualRole ? iface.roleLabel
-          : (iface.recommendedUplink ? 'Uplink terdeteksi dari rute (belum dikunci manual)'
-            : (iface.candidateUplink ? 'Kandidat uplink — belum pasti' : 'Saran: ' + (iface.roleLabel || 'Dipakai')));
-        return '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--card)">' +
-          '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
-            '<div><div style="font-size:18px;font-weight:900">' + esc(iface.name) + '</div>' +
-            '<div class="hint">' + esc(iface.type || '') + (iface.comment ? ' • ' + esc(iface.comment) : '') +
-              (konteks ? ' • ' + esc(konteks) : '') + '</div>' + rec + '</div>' +
-            '<div style="text-align:right"><b>' + esc(iface.statusLabel || '-') + '</b><br>' +
-            '<span class="hint">↓ RX masuk router ' + fmtBps(iface.rxSpeedBps, iface.rateKnown) +
-              ' • ↑ TX keluar router ' + fmtBps(iface.txSpeedBps, iface.rateKnown) + '</span><br>' +
-            '<span class="hint">Pilihan manual: ' + esc(iface.manualRole ? iface.roleLabel : 'belum dipilih') +
-              ' • Status aplikasi: ' + esc(statusAplikasi) + '</span></div>' +
-          '</div>' + prompt +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
-            roleButton(router, iface, 'uplink', 'Uplink Utama') +
-            roleButton(router, iface, 'used', 'Dipakai') +
-            roleButton(router, iface, 'unused', 'Tidak Dipakai') +
-          '</div></div>';
-      }).join('');
-      return '<div style="margin-top:16px"><h6 style="font-size:17px;margin:0 0 6px">' + esc(router.label) +
-        ' — ' + esc(router.routerName) + '</h6>' +
-        (router.connected ? rows : '<div class="alert alert-d">MikroTik belum terhubung. Interface belum bisa dipilih.</div>') +
-        '</div>';
-    }).join('');
+    listEl.innerHTML = routers.map(routerCard).join('');
     listEl.querySelectorAll('.mikrotik-role-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { saveRole(btn); });
     });
+    listEl.querySelectorAll('.mikrotik-all-unused').forEach(function (btn) {
+      btn.addEventListener('click', function () { saveAllUnused(btn); });
+    });
+    listEl.querySelectorAll('.mikrotik-port-search').forEach(function (input) {
+      input.addEventListener('input', function () {
+        var st = viewState[input.dataset.routerId] || (viewState[input.dataset.routerId] = {});
+        st.q = input.value; st.open = true;
+        var pos = input.selectionStart;
+        render(lastData);
+        var again = listEl.querySelector('.mikrotik-port-search[data-router-id="' + input.dataset.routerId + '"]');
+        if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+    });
+    listEl.querySelectorAll('.mikrotik-port-filter').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var st = viewState[sel.dataset.routerId] || (viewState[sel.dataset.routerId] = {});
+        st.filter = sel.value; st.open = true;
+        render(lastData);
+      });
+    });
+    listEl.querySelectorAll('.mikrotik-all-ports').forEach(function (det) {
+      det.addEventListener('toggle', function () {
+        var st = viewState[det.dataset.routerId] || (viewState[det.dataset.routerId] = {});
+        st.open = det.open;
+      });
+    });
   }
   async function load() {
-    statusEl.textContent = 'Memuat interface MikroTik…';
+    statusEl.textContent = 'Memuat jalur MikroTik…';
     try {
       var res = await fetch('/admin/api/settings/mikrotik-interfaces', { credentials: 'same-origin', cache: 'no-store' });
       var data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Data interface belum terbaca');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Data jalur belum terbaca');
       render(data);
     } catch (e) {
       statusEl.textContent = e.message;
       listEl.innerHTML = '';
     }
   }
-  async function saveRole(btn) {
-    var buttons = listEl.querySelectorAll('.mikrotik-role-btn');
+  async function postRole(body, busyText) {
+    var buttons = listEl.querySelectorAll('button');
     buttons.forEach(function (b) { b.disabled = true; });
-    statusEl.textContent = 'Menyimpan pilihan ' + btn.dataset.interface + '…';
+    statusEl.textContent = busyText;
     try {
       var res = await fetch('/admin/api/settings/mikrotik-interface-role', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ routerId: btn.dataset.routerId, interfaceName: btn.dataset.interface, role: btn.dataset.role })
+        body: JSON.stringify(body)
       });
       var data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menyimpan pilihan interface');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menyimpan pilihan jalur');
       render(data);
-      statusEl.innerHTML = '<b>' + esc(data.message || 'Pilihan interface tersimpan.') + '</b> ' + statusEl.innerHTML;
+      statusEl.innerHTML = '<b>' + esc(data.message || 'Pilihan jalur tersimpan.') + '</b> ' + statusEl.innerHTML;
     } catch (e) {
       statusEl.textContent = e.message;
       buttons.forEach(function (b) { b.disabled = false; });
     }
   }
+  function saveRole(btn) {
+    postRole({ routerId: btn.dataset.routerId, interfaceName: btn.dataset.interface, role: btn.dataset.role },
+      'Menyimpan pilihan ' + btn.dataset.interface + '…');
+  }
+  function saveAllUnused(btn) {
+    var router = (lastData && lastData.routers || []).find(function (r) {
+      return String(r.routerId) === String(btn.dataset.routerId);
+    });
+    if (!router) return;
+    var keep = router.uplink || router.recommendedUplink || null;
+    var assignments = (router.interfaces || [])
+      .filter(function (i) { return i.name !== keep; })
+      .map(function (i) { return { interfaceName: i.name, role: 'unused' }; });
+    if (!assignments.length) return;
+    if (!confirm('Tandai ' + assignments.length + ' port sebagai Port Kosong?' +
+      (keep ? ' Jalur Internet ' + keep + ' tetap dipertahankan.' : ' Belum ada Jalur Internet yang dipertahankan.') +
+      ' Port Kosong tidak dimonitor dan tidak bunyi LINK DOWN.')) return;
+    postRole({ routerId: router.routerId, assignments: assignments }, 'Menyimpan semua Port Kosong…');
+  }
   if (refreshBtn) refreshBtn.addEventListener('click', load);
   load();
 })();
-
 setTimeout(loadEwalletLogs, 200);
 setTimeout(updateNotifHint, 250);
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);

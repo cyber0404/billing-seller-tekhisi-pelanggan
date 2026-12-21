@@ -2535,16 +2535,29 @@
     function processPresenceSpeechQueue() {
       if (!isNocVoiceEnabled || isListeningVoice) return;
       if (isAiVoiceSpeaking && Date.now() < presenceSpeakingUntil) return;
-      const text = presenceSpeechQueue.shift();
-      if (!text) return;
-      // Perkiraan durasi bicara + jeda; watchdog ini juga melepas
-      // antrean bila ucapan disela chat AI / voice dimatikan, karena
-      // callback selesai ucapan lama memang sengaja diabaikan.
+      let item = presenceSpeechQueue.shift();
+      while (item && item.expiresAt && item.expiresAt <= Date.now()) {
+        // Lewat 10 menit sebelum bunyi: buang + tandai handled agar
+        // tidak antre ulang tanpa batas.
+        if (typeof item.onExpired === 'function') item.onExpired();
+        item = presenceSpeechQueue.shift();
+      }
+      if (!item) return;
+      const text = typeof item === 'string' ? item : item.text;
       presenceSpeakingUntil = Date.now() + Math.min(30000, 4000 + text.length * 90);
       speakNocVoice(text, () => {
         presenceSpeakingUntil = 0;
         processPresenceSpeechQueue();
+      }, {
+        onStarted: () => {
+          if (item && typeof item.onSpoken === 'function') item.onSpoken();
+        }
       });
+    }
+    function queueSpeechItem(item) {
+      if (presenceSpeechQueue.length >= 10) return false;
+      presenceSpeechQueue.push(item);
+      return true;
     }
     function consumePresenceEvents(pppoeClients) {
       const list = pppoeClients && Array.isArray(pppoeClients.presenceEvents)
@@ -2561,11 +2574,154 @@
         lastPresenceEventId = Number(ev.id);
         if (!isNocVoiceEnabled) continue; // tiba saat voice OFF: lewati
         const text = presenceEventText(ev);
-        if (text && presenceSpeechQueue.length < 10) {
-          presenceSpeechQueue.push(text);
-        }
+        if (text) queueSpeechItem({ text });
       }
       processPresenceSpeechQueue();
+    }
+    let lastOntOfflineEventId = null;
+    let pendingOntSpeech = [];
+    function ontSpokenId() {
+      try { return Number(localStorage.getItem('gobes_noc_ont_spoken_id')) || 0; }
+      catch (_) { return 0; }
+    }
+    function markOntSpoken(id) {
+      try { localStorage.setItem('gobes_noc_ont_spoken_id', String(id)); } catch (_) {}
+    }
+    function flushPendingOntSpeech() {
+      const now = Date.now();
+      pendingOntSpeech = pendingOntSpeech.filter(x => {
+        if (x.expiresAt > now) return true;
+        markOntSpoken(x.id);
+        return false;
+      });
+      if (!isNocVoiceEnabled) return;
+      const rest = [];
+      for (const item of pendingOntSpeech) {
+        const queued = queueSpeechItem({
+          text: item.text, expiresAt: item.expiresAt, kind: 'ont', id: item.id,
+          onSpoken: () => markOntSpoken(item.id),
+          onExpired: () => markOntSpoken(item.id)
+        });
+        if (!queued) rest.push(item);
+      }
+      pendingOntSpeech = rest;
+      processPresenceSpeechQueue();
+    }
+    function ontOfflineEventText(ev) {
+      const label = String(ev.speechLabel || ev.label || 'satu ONT');
+      const mins = Math.floor((Number(ev.offlineMs) || 0) / 60000);
+      const duration = mins < 60 ? `${mins} menit`
+        : mins < 1440 ? `${Math.floor(mins / 60)} jam ${mins % 60} menit`
+        : `${Math.floor(mins / 1440)} hari ${Math.floor((mins % 1440) / 60)} jam`;
+      if (ev.type === 'ont-offline') return `Peringatan. ${label} offline ${duration}. Mohon ditindaklanjuti.`;
+      if (ev.type === 'ont-offline-reminder') return `Pengingat. ${label} masih offline ${duration}. Mohon ditindaklanjuti.`;
+      if (ev.type === 'ont-online') return `${label} online kembali.`;
+      if (ev.type === 'ont-offline-mass') return `Peringatan. ${ev.count} ONT offline lebih dari lima belas menit, antara lain ${label}. Mohon periksa jaringan.`;
+      if (ev.type === 'ont-offline-reminder-mass') return `Pengingat. ${ev.count} ONT masih offline, antara lain ${label}. Offline terlama ${duration}. Mohon ditindaklanjuti.`;
+      if (ev.type === 'ont-online-mass') return `Pemberitahuan. ${ev.count} ONT online kembali, antara lain ${label}.`;
+      return '';
+    }
+    function consumeOntOfflineEvents(acs) {
+      const list = acs && Array.isArray(acs.ontOfflineEvents) ? acs.ontOfflineEvents : [];
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      const now = Date.now();
+      if (lastOntOfflineEventId === null) {
+        lastOntOfflineEventId = Math.max(ontSpokenId(), 0);
+        for (const ev of list) {
+          const id = Number(ev.id) || 0;
+          const at = Number(ev.at) || 0;
+          const text = ontOfflineEventText(ev);
+          if (id > lastOntOfflineEventId && text && at > 0 && now - at >= 0 && now - at <= 10 * 60 * 1000) {
+            pendingOntSpeech.push({ id, text, expiresAt: at + 10 * 60 * 1000 });
+          }
+        }
+        lastOntOfflineEventId = Math.max(lastOntOfflineEventId, maxId);
+        flushPendingOntSpeech();
+        return;
+      }
+      for (const ev of list) {
+        const id = Number(ev.id) || 0;
+        if (!(id > lastOntOfflineEventId)) continue;
+        lastOntOfflineEventId = id;
+        const text = ontOfflineEventText(ev);
+        if (!text) continue;
+        const at = Number(ev.at) || now;
+        if (at + 10 * 60 * 1000 <= now) { markOntSpoken(id); continue; }
+        pendingOntSpeech.push({ id, text, expiresAt: at + 10 * 60 * 1000 });
+      }
+      flushPendingOntSpeech();
+    }
+
+    // Absen teknisi: event server dibuat langsung saat check-in/out.
+    // Dulu wallboard tidak pernah mengambil admin_notifications, jadi
+    // notifikasi aplikasi ada tetapi Cindy diam. Event baru dibacakan
+    // sekali; bila AI Voice masih OFF (autoplay browser wajib klik
+    // pengguna), pengumuman segar ditahan maks 10 menit lalu dibacakan
+    // begitu Voice dinyalakan. ID terakhir disimpan agar reload TV
+    // tidak mengulang pengumuman yang sama.
+    let lastAttendanceEventId = null;
+    let pendingAttendanceSpeech = [];
+    function attendanceSpokenId() {
+      try { return Number(localStorage.getItem('gobes_noc_attendance_spoken_id')) || 0; }
+      catch (_) { return 0; }
+    }
+    function markAttendanceSpoken(id) {
+      try { localStorage.setItem('gobes_noc_attendance_spoken_id', String(id)); } catch (_) {}
+    }
+    function flushPendingAttendanceSpeech() {
+      const now = Date.now();
+      pendingAttendanceSpeech = pendingAttendanceSpeech.filter(x => {
+        if (x.expiresAt > now) return true;
+        markAttendanceSpoken(x.id);
+        return false;
+      });
+      if (!isNocVoiceEnabled) return;
+      const rest = [];
+      for (const item of pendingAttendanceSpeech) {
+        const queued = queueSpeechItem({
+          text: item.text, expiresAt: item.expiresAt, kind: 'attendance', id: item.id,
+          onSpoken: () => markAttendanceSpoken(item.id),
+          onExpired: () => markAttendanceSpoken(item.id)
+        });
+        if (!queued) rest.push(item);
+      }
+      pendingAttendanceSpeech = rest;
+      processPresenceSpeechQueue();
+    }
+    function consumeAttendanceEvents(events) {
+      const list = Array.isArray(events) ? events : [];
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      const now = Date.now();
+      if (lastAttendanceEventId === null) {
+        lastAttendanceEventId = Math.max(attendanceSpokenId(), 0);
+        // Halaman baru dibuka: riwayat lama jangan dibunyikan, tetapi
+        // absen yang baru saja terjadi (<=10 menit) tetap diumumkan.
+        for (const ev of list) {
+          const id = Number(ev.id) || 0;
+          const age = now - (Number(ev.createdTs) || 0);
+          if (id > lastAttendanceEventId && age >= 0 && age <= 10 * 60 * 1000 && ev.speech) {
+            pendingAttendanceSpeech.push({ id, text: String(ev.speech), expiresAt: (Number(ev.createdTs) || now) + 10 * 60 * 1000 });
+          }
+        }
+        lastAttendanceEventId = Math.max(lastAttendanceEventId, maxId);
+        flushPendingAttendanceSpeech();
+        return;
+      }
+      for (const ev of list) {
+        const id = Number(ev.id) || 0;
+        if (!(id > lastAttendanceEventId)) continue;
+        lastAttendanceEventId = id;
+        if (!ev.speech) continue;
+        const hud = document.getElementById('ai-voice-hud');
+        const hudMsg = document.getElementById('ai-hud-msg');
+        if (hud) hud.classList.add('active');
+        if (hudMsg) hudMsg.textContent = ev.body || ev.speech;
+        pendingAttendanceSpeech.push({
+          id, text: String(ev.speech),
+          expiresAt: (Number(ev.createdTs) || now) + 10 * 60 * 1000
+        });
+      }
+      flushPendingAttendanceSpeech();
     }
 
     let chartHistory = {
@@ -2597,12 +2753,18 @@
         hud.classList.add('active');
         document.getElementById('ai-hud-msg').textContent = 'AI Voice aktif • Siap memantau';
         speakNocVoice('Asisten Suara NOC GobesNet aktif. Sistem siap memantau jaringan.');
+        setTimeout(() => { flushPendingAttendanceSpeech(); flushPendingOntSpeech(); }, 4500);
       } else {
         btn.classList.remove('active');
         icon.className = 'bi bi-mic';
         icon.style.color = '';
         text.textContent = 'AI Voice';
         hud.classList.remove('active');
+        for (const item of presenceSpeechQueue) {
+          if (!item || typeof item !== 'object' || !item.expiresAt || item.expiresAt <= Date.now()) continue;
+          if (item.kind === 'attendance') pendingAttendanceSpeech.push({ id: item.id, text: item.text, expiresAt: item.expiresAt });
+          if (item.kind === 'ont') pendingOntSpeech.push({ id: item.id, text: item.text, expiresAt: item.expiresAt });
+        }
         presenceSpeechQueue = [];
         presenceSpeakingUntil = 0;
         stopNocVoiceRecognition();
@@ -2614,7 +2776,7 @@
     // SATU JALUR SAJA: audio TTS server. Suara browser hanya cadangan
     // bila audio server BELUM sempat bunyi sama sekali; bila sudah
     // bunyi lalu error/terputus, tidak diulang jalur lain (dobel).
-    function speakNocVoice(text, onComplete) {
+    function speakNocVoice(text, onComplete, opts) {
       const cleanText = String(text || '').trim();
       if (!isNocVoiceEnabled || !cleanText) return;
       const now = Date.now();
@@ -2636,10 +2798,15 @@
       const fallbackOnce = () => {
         if (!isCurrent() || started || fallbackUsed) return;
         fallbackUsed = true;
-        speakWithBrowserSpeech(cleanText, seq, onComplete);
+        speakWithBrowserSpeech(cleanText, seq, onComplete, opts);
       };
 
-      aiVoiceAudio.onplaying = () => { if (isCurrent()) started = true; };
+      aiVoiceAudio.onplaying = () => {
+        if (isCurrent() && !started) {
+          started = true;
+          if (opts && typeof opts.onStarted === 'function') opts.onStarted();
+        }
+      };
       aiVoiceAudio.onended = () => { if (isCurrent()) finishNocVoiceSpeech(seq, onComplete); };
       aiVoiceAudio.onerror = () => {
         if (!isCurrent()) return;
@@ -2657,7 +2824,7 @@
       }
     }
 
-    function speakWithBrowserSpeech(text, seq, onComplete) {
+    function speakWithBrowserSpeech(text, seq, onComplete, opts) {
       if (seq !== aiVoiceSpeechSeq || !isNocVoiceEnabled) return;
       // Matikan jalur audio server dulu: tidak boleh dua-duanya bunyi.
       try { aiVoiceAudio.pause(); } catch (_) {}
@@ -2683,6 +2850,7 @@
         // baru bila speak() dipanggil di tick yang sama.
         setTimeout(() => {
           if (seq === aiVoiceSpeechSeq && isNocVoiceEnabled) {
+            if (opts && typeof opts.onStarted === 'function') opts.onStarted();
             window.speechSynthesis.speak(u);
           }
         }, 60);
@@ -4202,8 +4370,8 @@
           : worstRx.length ? worstRx.map(item => `
               <div class="ont-alert-row">
                 <div style="min-width:0">
-                  <div class="ont-alert-label" title="${escapeHtml(item.label || 'ONT')}">${escapeHtml(item.label || 'ONT')}</div>
-                  <div class="ont-alert-meta">${item.online ? 'Online' : 'Offline'} • inform ${formatAge(item.ageMs)} lalu</div>
+                  <div class="ont-alert-label" title="${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}">${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}</div>
+                  <div class="ont-alert-meta">${item.category === 'ap_voucher' ? 'AP Voucher' : item.category === 'customer' ? 'Pelanggan PPPoE' : item.secretName ? 'Secret PPPoE' : 'Belum cocok secret'} • ${item.online ? 'Online' : 'Offline'} • inform ${formatAge(item.ageMs)} lalu</div>
                 </div>
                 <span class="ont-alert-value ${item.rx <= -30 ? '' : 'warning'}">${escapeHtml(item.rx)} dBm</span>
               </div>`).join('')
@@ -4213,8 +4381,8 @@
           : longestOffline.length ? longestOffline.map(item => `
               <div class="ont-alert-row">
                 <div style="min-width:0">
-                  <div class="ont-alert-label" title="${escapeHtml(item.label || 'ONT')}">${escapeHtml(item.label || 'ONT')}</div>
-                  <div class="ont-alert-meta">sejak inform terakhir • RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
+                  <div class="ont-alert-label" title="${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}">${escapeHtml(item.displayLabel || item.label || 'Belum cocok secret')}</div>
+                  <div class="ont-alert-meta">${item.category === 'ap_voucher' ? 'AP Voucher' : item.category === 'customer' ? 'Pelanggan PPPoE' : item.secretName ? 'Secret PPPoE' : 'Belum cocok secret'} • RX terakhir ${item.rx === null || item.rx === undefined ? 'belum terbaca' : `${escapeHtml(item.rx)} dBm`}</div>
                 </div>
                 <span class="ont-alert-value">${formatAge(item.offlineMs)}</span>
               </div>`).join('')
@@ -4313,10 +4481,10 @@
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤-27 dBm)</span>`);
           }
           if (acs.available && worstRx.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(worstRx[0].label || 'ONT')} ${escapeHtml(worstRx[0].rx)} dBm</span>`);
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(worstRx[0].displayLabel || worstRx[0].label || 'Belum cocok secret')} ${escapeHtml(worstRx[0].rx)} dBm</span>`);
           }
           if (acs.available && longestOffline.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> OFFLINE TERLAMA: ${escapeHtml(longestOffline[0].label || 'ONT')} ${formatAge(longestOffline[0].offlineMs)}</span>`);
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> OFFLINE TERLAMA: ${escapeHtml(longestOffline[0].displayLabel || longestOffline[0].label || 'Belum cocok secret')} ${formatAge(longestOffline[0].offlineMs)}</span>`);
           }
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'ONLINE' : 'OFFLINE'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'ONLINE' : 'OFFLINE'}</span>`);
           if (combinedKnown) {
@@ -4353,6 +4521,8 @@
         updateAutoSyncLabel();
 
         consumePresenceEvents(pppoe);
+        consumeOntOfflineEvents(data.acs || {});
+        consumeAttendanceEvents(data.attendanceEvents || []);
 
         // Announcer suara: kunci alarm per router + interface.
         if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {

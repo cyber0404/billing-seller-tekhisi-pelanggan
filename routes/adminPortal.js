@@ -273,9 +273,60 @@ async function invokeRouterOsMenuCommand(menu, command, args) {
 function requireAdmin(req, res, next) {
   if (req.session?.isAdmin || req.session?.isCashier) return next();
   const adminKey = getSetting('admin_api_key', '');
-  const providedKey = req.headers['x-admin-key'] || req.query.key;
+  const providedKey = req.headers['x-admin-key'];
   if (adminKey && providedKey === adminKey) return next();
   return res.status(401).json({ error: 'Unauthorized - Admin/Staff access required' });
+}
+
+// Kasir hanya pembayaran aman + pelanggan/paket lihat + menu CS yang
+// memang untuk kasir. Sisanya Admin saja, ditegakkan terpusat agar
+// route baru tidak bocor. Path di sini relatif terhadap /admin.
+const CASHIER_ADMIN_ONLY = [
+  /^(GET|POST) \/map$/,
+  /^GET \/api\/customers\/live-sessions$/,
+  /^GET \/api\/customers\/\d+\/pppoe-traffic$/,
+  /^POST \/api\/customers\/\d+\/cable-path$/,
+  /^(GET|POST) \/odps(\/|$)/,
+  /^(GET|POST) \/routers(\/|$)/,
+  /^(GET|POST) \/api\/routers(\/|$)/,
+  /^(GET|POST) \/mikrotik(\/|$)/,
+  /^(GET|POST) \/api\/mikrotik\/(secrets|hotspot-users|hotspot-profiles|pppoe-profiles|backup|monitoring-display-data|hotspot-summary|active-pppoe|active-hotspot|ip-pools|users|profiles)(\/|$)/,
+  /^POST \/api\/mikrotik\/hotspot-user-profiles(\/|$)/,
+  /^(GET|POST) \/(devices|bulk|onu-stickers)(\/|$)/,
+  /^GET \/customers\/\d+\/sticker-onu$/,
+  /^(GET|POST) \/api\/(devices|device|bulk|genieacs|security|health|metrics)(\/|$)/,
+  /^POST \/api\/telegram\/sync$/,
+  /^(GET|POST) \/backup(\/|$)/,
+  /^(GET|POST) \/attendance(\/|$)/,
+  /^(GET|POST) \/api\/attendance(\/|$)/,
+  /^POST \/customers$/,
+  /^POST \/customers\/(delete-bulk|import)$/,
+  /^POST \/customers\/\d+\/(update|delete|disconnect|isolate|unisolate)$/,
+  /^GET \/customers\/export$/,
+  /^POST \/customers\/\d+\/billing\/(generate|reset-promo-cycles|install-prorata)$/,
+  /^POST \/packages(\/|$)/,
+  /^POST \/api\/vouchers\/packages(\/|$)/,
+  /^POST \/billing\/(generate|delete-bulk)$/,
+  /^POST \/billing\/\d+\/(unpay|qris-assign|qris-clear|whatsapp|delete|send-pdf-wa)$/,
+  /^POST \/areas(\/|$)/,
+  /^POST \/tickets\/\d+\/delete$/,
+  /^(GET|POST) \/promo-slides(\/|$)/,
+  /^GET \/api\/promo-slides(\/|$)/,
+  /^POST \/api\/vouchers\/batches\/\d+\/(sync|delete)$/,
+  /^GET \/api\/webhook\/payment-notif\/logs$/
+];
+function cashierAdminOnlyGuard(req, res, next) {
+  if (!req.session?.isCashier || req.session?.isAdmin) return next();
+  const key = `${req.method} ${req.path}`;
+  if (!CASHIER_ADMIN_ONLY.some(rx => rx.test(key))) return next();
+  if (String(req.path || '').includes('/api/')) {
+    return res.status(403).json({ ok: false, success: false, error: 'Hanya Admin yang dapat mengakses fitur ini.' });
+  }
+  if (String(req.path || '').includes('/api/')) {
+    return res.status(403).json({ ok: false, success: false, error: 'Hanya Admin yang dapat mengakses fitur ini.' });
+  }
+  req.session._msg = { type: 'error', text: 'Hanya Admin yang dapat mengakses halaman ini.' };
+  return res.redirect('/admin');
 }
 
 function requireAdminSession(req, res, next) {
@@ -348,6 +399,7 @@ function routerContextMiddleware(req, res, next) {
 }
 
 router.use(routerContextMiddleware);
+router.use(cashierAdminOnlyGuard);
 
 // Kembali ke halaman asal tanpa router_id lama. Tanpa ini, memilih
 // Semua Router lalu redirect ke ?router_id=<PPPoE> membuat middleware
@@ -926,7 +978,7 @@ router.get('/api/customers/:id/pppoe-traffic', requireAdminSession, async (req, 
   const username = String(customer.pppoe_username || '').trim();
 
   if (!routerId || !username) {
-    return res.json({ ok: true, available: false, online: false, username: username || null, rxMbps: 0, txMbps: 0 });
+    return res.json({ ok: true, available: false, online: false, username: username || null, rxMbps: null, txMbps: null, downloadMbps: null, uploadMbps: null });
   }
 
   const now = Date.now();
@@ -937,7 +989,7 @@ router.get('/api/customers/:id/pppoe-traffic', requireAdminSession, async (req, 
     conn = await mikrotikService.getConnection(routerId);
     const sessions = await conn.client.menu('/ppp/active').where('name', username).get();
     if (!sessions || sessions.length === 0) {
-      return res.json({ ok: true, available: true, online: false, username, rxMbps: 0, txMbps: 0 });
+      return res.json({ ok: true, available: true, online: false, username, rxMbps: null, txMbps: null, downloadMbps: null, uploadMbps: null });
     }
 
     const s = sessions[0];
@@ -988,7 +1040,9 @@ router.get('/api/customers/:id/pppoe-traffic', requireAdminSession, async (req, 
               source: 'monitor-traffic',
               uptime,
               rxMbps: (Number(rxBps) || 0) / 1e6,
-              txMbps: (Number(txBps) || 0) / 1e6
+              txMbps: (Number(txBps) || 0) / 1e6,
+              downloadMbps: (Number(txBps) || 0) / 1e6,
+              uploadMbps: (Number(rxBps) || 0) / 1e6
             });
           }
         } catch {}
@@ -1057,8 +1111,10 @@ router.get('/api/customers/:id/pppoe-traffic', requireAdminSession, async (req, 
       iface,
       source,
       uptime,
-      rxMbps: Number.isFinite(rxMbps) ? rxMbps : 0,
-      txMbps: Number.isFinite(txMbps) ? txMbps : 0
+      rxMbps: Number.isFinite(rxMbps) ? rxMbps : null,
+      txMbps: Number.isFinite(txMbps) ? txMbps : null,
+      downloadMbps: Number.isFinite(txMbps) ? txMbps : null,
+      uploadMbps: Number.isFinite(rxMbps) ? rxMbps : null
     });
   } catch (e) {
     return res.json({ ok: false, error: e.message || 'failed' });
@@ -1885,9 +1941,9 @@ router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('age
 function requireAdminForAgentApi(req, res, next) {
   if (req.session?.isAdmin) return next();
   const adminKey = getSetting('admin_api_key', '');
-  const providedKey = req.headers['x-admin-key'] || req.query.key;
+  const providedKey = req.headers['x-admin-key'];
   if (adminKey && providedKey === adminKey) return next();
-  return res.status(403).json({ success: false, error: 'Akses ditolak: Hanya Admin yang dapat mengelola harga agent.' });
+  return res.status(403).json({ success: false, error: 'Akses ditolak: Hanya Admin yang dapat mengelola harga Seller Voucher.' });
 }
 
 router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
@@ -1895,7 +1951,7 @@ router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
     const agentId = Number(req.params.id);
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
-      return res.status(404).json({ success: false, error: 'Agent tidak ditemukan' });
+      return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
     }
     const rows = agentSvc.getAgentPrices(agentId, { includeInactive: true });
     res.json({
@@ -1932,7 +1988,7 @@ router.post('/api/agents/:id/prices/batch', requireAdminForAgentApi, express.jso
     const agentId = Number(req.params.id);
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
-      return res.status(404).json({ success: false, error: 'Agent tidak ditemukan' });
+      return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
     }
 
     const { billing_fee, items } = req.body || {};
@@ -1971,7 +2027,7 @@ router.post('/api/agents/:id/prices/reset', requireAdminForAgentApi, express.jso
     const agentId = Number(req.params.id);
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
-      return res.status(404).json({ success: false, error: 'Agent tidak ditemukan' });
+      return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
     }
 
     agentSvc.resetAgentHotspotPrices(agentId);
@@ -3065,9 +3121,10 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
     // (7-Hari tersimpan 4w) dan tampilkan profile yang belum ada barisnya
     // (30-Hari) sebagai Nonaktif. MikroTik tak terbaca = data DB tetap
     // tampil + status sinkron jujur, bukan daftar kosong.
-    const syncTargets = explicitAll
+    const isCashierOnly = req.session?.isCashier && !req.session?.isAdmin;
+    const syncTargets = isCashierOnly ? [] : (explicitAll
       ? routers.map(r => r.id)
-      : (selectedRouterId ? [selectedRouterId] : []);
+      : (selectedRouterId ? [selectedRouterId] : []));
     const sync = [];
     for (const rid of syncTargets) {
       try {
@@ -3125,7 +3182,7 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
 
 router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req, res) => {
   try {
-    const { router_id, profile_name, price, validity, prefix, code_length, charset, is_active } = req.body;
+    const { id, router_id, profile_name, price, validity, prefix, code_length, charset, is_active } = req.body;
     
     // VALIDATION: router_id is REQUIRED for voucher packages
     if (!router_id || Number(router_id) <= 0) return res.status(400).json({ ok: false, error: 'Router harus dipilih' });
@@ -3146,6 +3203,17 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     const len = Math.max(4, Math.min(16, Number(code_length) || 6));
     const act = is_active === false || is_active === 0 || is_active === '0' ? 0 : 1;
 
+    const editId = Number(id) || null;
+    if (editId) {
+      const existing = db.prepare('SELECT id FROM voucher_packages WHERE id = ?').get(editId);
+      if (!existing) return res.status(404).json({ ok: false, error: 'Paket voucher tidak ditemukan' });
+      const clash = db.prepare('SELECT id FROM voucher_packages WHERE router_id = ? AND profile_name = ? AND id <> ?').get(rId, profileName, editId);
+      if (clash) return res.status(409).json({ ok: false, error: 'Profile itu sudah ada di router ini. Edit paket yang sudah ada.' });
+      db.prepare(`UPDATE voucher_packages SET router_id=?, profile_name=?, price=?, validity=?,
+        prefix=?, code_length=?, charset=?, is_active=?, updated_at=(NOW_LOCAL()) WHERE id=?`)
+        .run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act, editId);
+      return res.json({ ok: true, id: editId });
+    }
     const stmt = db.prepare(`
       INSERT INTO voucher_packages (router_id, profile_name, price, validity, prefix, code_length, charset, is_active, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (NOW_LOCAL()))
@@ -3158,9 +3226,9 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
         is_active=excluded.is_active,
         updated_at=(NOW_LOCAL())
     `);
-    
-    stmt.run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act);
-    res.json({ ok: true });
+    const info = stmt.run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act);
+    const row = db.prepare('SELECT id FROM voucher_packages WHERE router_id = ? AND profile_name = ?').get(rId, profileName);
+    res.json({ ok: true, id: row ? row.id : Number(info.lastInsertRowid) });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -4390,6 +4458,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     title: 'Laporan Laba / Rugi', company: company(), activePage: 'reports',
     filterYear, filterMonth, monthlyData, chartData: monthlyData, recentPayments, topUnpaid,
     totalRevenue,
+    revenueComponents: { invoicePeriod: Number(revenueYearAllRow?.t || 0), voucherOnline: voucherYear, donation: donationYear, manual: customCashInYear },
     thisMonth,
     pendingAmount,
     pendingCount,
@@ -4737,11 +4806,13 @@ router.post('/api/settings/mikrotik-interface-role', requireAdminSession, restri
   res.set('Cache-Control', 'no-store');
   try {
     const nocService = require('../services/nocService');
-    const data = await nocService.setMikrotikInterfaceRole(
-      req.body && req.body.routerId,
-      req.body && req.body.interfaceName,
-      req.body && req.body.role
-    );
+    const data = Array.isArray(req.body && req.body.assignments)
+      ? await nocService.setMikrotikInterfaceRoles(req.body.routerId, req.body.assignments)
+      : await nocService.setMikrotikInterfaceRole(
+        req.body && req.body.routerId,
+        req.body && req.body.interfaceName,
+        req.body && req.body.role
+      );
     return res.json({ ok: true, message: 'Pilihan interface tersimpan. Berlaku langsung tanpa restart.', ...data });
   } catch (e) {
     return res.status(400).json({ ok: false, error: e.message });
@@ -5131,15 +5202,23 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
 });
 
 // ─── BACKUP & RECOVERY ──────────────────────────────────────────────────────
-router.get('/backup', requireAdminSession, requireSidebarMenuAccess('backup'), (req, res) => {
+router.get('/backup', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), (req, res) => {
   const result = backupSvc.listBackups();
   res.render('admin/backup', {
-    title: 'Backup & Recovery',
+    title: 'Backup & Pemulihan',
     company: company(),
     activePage: 'backup',
     msg: flashMsg(req),
     backups: result.backups || [],
     total: result.total || 0,
+    databaseCount: result.databaseCount || 0,
+    settingsCount: result.settingsCount || 0,
+    totalSize: result.totalSize || 0,
+    updateCount: result.updateCount || 0,
+    updateSize: result.updateSize || 0,
+    lastBackup: result.lastBackup || null,
+    lastDatabaseBackup: result.lastDatabaseBackup || null,
+    autoBackup: backupSvc.getAutoBackupStatus(),
     getSetting
   });
 });
@@ -5293,8 +5372,8 @@ router.post('/backup/delete', requireAdminSession, restrictToAdmin, requireSideb
     const backupDir = path.join(__dirname, '../backups');
     const backupFilePath = path.join(backupDir, fileName);
 
-    if (!fs.existsSync(backupFilePath)) {
-      req.session._msg = { type: 'error', text: 'File backup tidak ditemukan' };
+    if (!backupSvc.classifyBackupFile(fileName) || !fs.existsSync(backupFilePath) || !fs.statSync(backupFilePath).isFile()) {
+      req.session._msg = { type: 'error', text: 'File backup tidak ditemukan atau bukan file backup.' };
       return res.redirect('/admin/backup');
     }
 
@@ -6257,7 +6336,8 @@ router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
-    const users = await mikrotikService.getPppoeUsers(routerId);
+    const users = (await mikrotikService.getPppoeUsers(routerId) || [])
+      .map(u => { const safe = { ...u }; delete safe.password; return safe; });
     if (!onlyUnused) return res.json(users);
 
     // Pelanggan legacy router_id NULL/0 milik router PPPoE settings.
@@ -8372,7 +8452,8 @@ router.get('/api/mikrotik/users/:routerId', requireAdmin, async (req, res) => {
     const routerId = req.params.routerId ? Number(req.params.routerId) : null;
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
-    const users = await mikrotikService.getPppoeUsers(routerId);
+    const users = (await mikrotikService.getPppoeUsers(routerId) || [])
+      .map(u => { const safe = { ...u }; delete safe.password; return safe; });
     if (!onlyUnused) return res.json(users);
 
     const rows = excludeCustomerId

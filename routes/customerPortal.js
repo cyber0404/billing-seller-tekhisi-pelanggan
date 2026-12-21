@@ -2047,13 +2047,23 @@ router.get('/dashboard', async (req, res) => {
     else if (gateway === 'duitku') paymentChannels = [{ code: 'DUITKU', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
   }
 
+  // Skala gauge jujur: speed_down/up tersimpan Kbps. Bila paket belum
+  // tercatat, skala 10 Mbps hanya sementara dan diberi label begitu.
   let trafficMaxDownMbps = 10;
   let trafficMaxUpMbps = 10;
+  let trafficScaleDownKnown = false;
+  let trafficScaleUpKnown = false;
   if (profile) {
     const downKbps = Number(profile.speed_down || 0);
     const upKbps = Number(profile.speed_up || 0);
-    if (Number.isFinite(downKbps) && downKbps > 0) trafficMaxDownMbps = Math.max(1, Math.round(downKbps / 1000));
-    if (Number.isFinite(upKbps) && upKbps > 0) trafficMaxUpMbps = Math.max(1, Math.round(upKbps / 1000));
+    if (Number.isFinite(downKbps) && downKbps > 0) {
+      trafficMaxDownMbps = Math.max(0.1, Math.round(downKbps / 10) / 100);
+      trafficScaleDownKnown = true;
+    }
+    if (Number.isFinite(upKbps) && upKbps > 0) {
+      trafficMaxUpMbps = Math.max(0.1, Math.round(upKbps / 10) / 100);
+      trafficScaleUpKnown = true;
+    }
   }
 
   const states = sidebarMenuSvc.getStoredMenuStates();
@@ -2068,6 +2078,8 @@ router.get('/dashboard', async (req, res) => {
     paymentChannels,
     trafficMaxDownMbps,
     trafficMaxUpMbps,
+    trafficScaleDownKnown,
+    trafficScaleUpKnown,
     connectedUsers: deviceData ? deviceData.connectedUsers : [],
     customerBalance,
     isLoggedIn: true,
@@ -2124,7 +2136,7 @@ router.get('/api/pppoe-traffic', async (req, res) => {
     }
   }
 
-  if (!username) return res.json({ ok: true, available: false, online: false });
+  if (!username) return res.json({ ok: true, available: false, online: false, downloadMbps: null, uploadMbps: null, rxMbps: null, txMbps: null });
 
   const now = Date.now();
   prunePppoeTrafficSamples(now);
@@ -2134,7 +2146,7 @@ router.get('/api/pppoe-traffic', async (req, res) => {
     conn = await mikrotikService.getConnection(routerId);
     const sessions = await conn.client.menu('/ppp/active').where('name', username).get();
     if (!sessions || sessions.length === 0) {
-      return res.json({ ok: true, online: false, username, rxMbps: 0, txMbps: 0 });
+      return res.json({ ok: true, available: true, online: false, username, downloadMbps: null, uploadMbps: null, rxMbps: null, txMbps: null });
     }
 
     const s = sessions[0];
@@ -2183,8 +2195,11 @@ router.get('/api/pppoe-traffic', async (req, res) => {
               iface,
               source: 'monitor-traffic',
               uptime,
+              // Dari sisi MikroTik: RX = upload pelanggan, TX = download pelanggan.
               rxMbps: (Number(rxBps) || 0) / 1e6,
-              txMbps: (Number(txBps) || 0) / 1e6
+              txMbps: (Number(txBps) || 0) / 1e6,
+              downloadMbps: (Number(txBps) || 0) / 1e6,
+              uploadMbps: (Number(rxBps) || 0) / 1e6
             });
           }
         } catch {}
@@ -2218,8 +2233,10 @@ router.get('/api/pppoe-traffic', async (req, res) => {
         iface,
         source,
         uptime,
-        rxMbps: 0,
-        txMbps: 0
+        downloadMbps: null,
+        uploadMbps: null,
+        rxMbps: null,
+        txMbps: null
       });
     }
 
@@ -2235,8 +2252,10 @@ router.get('/api/pppoe-traffic', async (req, res) => {
         iface,
         source,
         uptime,
-        rxMbps: 0,
-        txMbps: 0
+        downloadMbps: null,
+        uploadMbps: null,
+        rxMbps: null,
+        txMbps: null
       });
     }
 
@@ -2250,8 +2269,10 @@ router.get('/api/pppoe-traffic', async (req, res) => {
       iface,
       source,
       uptime,
-      rxMbps: Number.isFinite(rxMbps) ? rxMbps : 0,
-      txMbps: Number.isFinite(txMbps) ? txMbps : 0
+      rxMbps: Number.isFinite(rxMbps) ? rxMbps : null,
+      txMbps: Number.isFinite(txMbps) ? txMbps : null,
+      downloadMbps: Number.isFinite(txMbps) ? txMbps : null,
+      uploadMbps: Number.isFinite(rxMbps) ? rxMbps : null
     });
   } catch (e) {
     return res.json({ ok: false, error: e.message || 'failed' });

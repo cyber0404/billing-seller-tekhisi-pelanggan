@@ -57,7 +57,7 @@
       "warning": "Warning",
       "needs_attention": "Needs attention",
       "billing_summary_month": "Current Period Billing Summary",
-      "revenue_month": "Revenue This Period",
+      "revenue_month": "PPPoE Invoice Revenue This Period",
       "collected": "Collected",
       "active_customers": "Active Customers",
       "from": "From",
@@ -162,8 +162,8 @@
         "customer_tickets": "Customer Tickets",
         "technicians": "Technicians",
         "cashiers": "Cashiers",
-        "agents": "Agents",
-        "agent_reports": "Agent Reports",
+        "agents": "Voucher Sellers",
+        "agent_reports": "Voucher Seller Reports",
         "update": "Update GobesNet",
         "settings": "Settings",
         "cashiers_reports": "Cashier Reports",
@@ -361,7 +361,9 @@
         "open": "Open",
         "in_progress": "In Progress",
         "working_short": "Working",
-        "resolved": "Resolved"
+        "resolved": "Resolved",
+        "pending": "Pending",
+        "closed": "Closed"
       },
       "table": {
         "time": "Time",
@@ -493,15 +495,15 @@
       }
     },
     "reports": {
-      "total_revenue_year": "Total Revenue",
+      "total_revenue_year": "Revenue Year",
       "this_month": "This Month",
       "pending_receivable": "Outstanding Receivable (All Periods)",
       "active_customers_total": "Active Customers",
-      "revenue_via_agent_year": "Revenue via Agent",
-      "agent_deposit_year": "Agent Deposits",
+      "revenue_via_agent_year": "Revenue via Voucher Seller",
+      "agent_deposit_year": "Voucher Seller Deposits",
       "cash_in_year": "Cash In (No Double Count)",
       "this_month_prefix": "This month:",
-      "monthly_revenue": "Monthly Revenue",
+      "monthly_revenue": "Invoice Revenue per Month",
       "top_unpaid": "Top Outstanding",
       "all_paid": "All customers are paid",
       "invoices_suffix": "invoices",
@@ -584,12 +586,12 @@
       "months_suffix": "months"
     },
     "agents": {
-      "title": "Agents",
-      "manage_title": "Agent Management",
-      "list": "Agent List",
-      "add": "Add Agent",
+      "title": "Voucher Sellers",
+      "manage_title": "Voucher Seller Management",
+      "list": "Voucher Seller List",
+      "add": "Add Voucher Seller",
       "empty": "No agents yet.",
-      "confirm_delete": "Delete this agent?",
+      "confirm_delete": "Delete this Voucher Seller?",
       "table": {
         "name": "Name",
         "username": "Username",
@@ -601,11 +603,11 @@
       },
       "reports": {
         "title": "Reports",
-        "open": "Open Agent Reports"
+        "open": "Open Voucher Seller Reports"
       },
       "modal": {
-        "add_title": "Add New Agent",
-        "edit_title": "Edit Agent"
+        "add_title": "Add New Voucher Seller",
+        "edit_title": "Edit Voucher Seller"
       },
       "form": {
         "name": "Name",
@@ -617,16 +619,16 @@
         "status": "Status"
       },
       "topup": {
-        "title": "Top Up Agent Balance",
-        "agent": "Agent",
+        "title": "Top Up Voucher Seller Balance",
+        "agent": "Voucher Seller",
         "amount": "Amount (Rp)",
         "note": "Note",
         "note_placeholder": "Example: shift starting top-up",
         "process": "Process"
       },
       "prices": {
-        "title": "Agent Voucher Prices",
-        "agent": "Agent",
+        "title": "Voucher Seller Voucher Prices",
+        "agent": "Voucher Seller",
         "add_update": "Add / Update Price",
         "router": "Router",
         "default_router": "(Default)",
@@ -648,22 +650,22 @@
           "status": "Status",
           "actions": "Actions"
         },
-        "empty_select_agent": "Select agent",
+        "empty_select_agent": "Select Voucher Seller",
         "empty_no_prices": "No prices yet",
-        "required_agent_profile": "Agent and profile are required",
+        "required_agent_profile": "Voucher Seller and profile are required",
         "save_failed": "Failed to save",
         "confirm_delete_price": "Delete this price?",
         "delete_failed": "Failed to delete"
       }
     },
     "agent_reports": {
-      "title": "Agent Reports",
+      "title": "Voucher Seller Reports",
       "history": "Transaction History",
       "empty": "No transactions yet.",
       "transactions_suffix": "transactions",
       "invoice_prefix": "INV #",
       "filter": {
-        "all_agents": "All Agents"
+        "all_agents": "All Voucher Sellers"
       },
       "type": {
         "topup": "TOPUP",
@@ -673,7 +675,7 @@
       },
       "table": {
         "time": "Time",
-        "agent": "Agent",
+        "agent": "Voucher Seller",
         "type": "Type",
         "detail": "Detail",
         "deduct": "Deduct Balance",
@@ -913,7 +915,7 @@
       "customers_suffix": "customers",
       "table": {
         "name": "Package Name",
-        "price_month": "Price / Month",
+        "price_month": "Package Price",
         "speed": "Speed",
         "description": "Description",
         "customers": "Customers",
@@ -923,7 +925,7 @@
         "name_profile": "Package Name (MikroTik Profile)",
         "pick_from_mikrotik": "-- Select from MikroTik --",
         "type_manual": "Or type manually...",
-        "price_month": "Price / Month (Rp)",
+        "price_month": "Package Price (Rp)",
         "speed_down": "Download Speed (Mbps)",
         "speed_up": "Upload Speed (Mbps)",
         "status": "Status",
@@ -979,7 +981,7 @@
       "router_management": "Router Management",
       "olt_management": "OLT Management",
       "network_map": "PPPoE Map",
-        "voucher_map": "Voucher Map",
+      "voucher_map": "Voucher Map",
       "whatsapp_status": "WhatsApp Status",
       "voice_assistant": "Voice AI Call",
       "customers": "Customers",
@@ -989,8 +991,8 @@
       "customer_tickets": "Customer Tickets",
       "technicians": "Technicians",
       "cashiers": "Cashiers",
-      "agents": "Agents",
-      "agent_reports": "Agent Reports",
+      "agents": "Voucher Sellers",
+      "agent_reports": "Voucher Seller Reports",
       "update": "Update GobesNet",
       "settings": "Settings"
     },
@@ -1227,9 +1229,9 @@
     }
   },
   "agent": {
-    "portal_title": "Agent Portal",
-    "login_title": "Agent Login",
-    "dashboard_title": "Agent Dashboard",
+    "portal_title": "Voucher Seller Portal",
+    "login_title": "Voucher Seller Login",
+    "dashboard_title": "Voucher Seller Dashboard",
     "username": "Username",
     "password": "Password",
     "username_placeholder": "Enter username",
@@ -1278,7 +1280,7 @@
     "process_pay_prefix": "Process Payment",
     "sell_voucher": "Sell Hotspot Voucher",
     "instant": "Instant",
-    "no_voucher_profiles": "No voucher profiles configured for this agent. Ask admin to set prices & profiles.",
+    "no_voucher_profiles": "No voucher profiles configured for this Voucher Seller. Ask admin to set prices & profiles.",
     "buyer_phone_optional": "Buyer WhatsApp (optional)",
     "choose_voucher": "Select a voucher package",
     "create_voucher_prefix": "Create Voucher - ",

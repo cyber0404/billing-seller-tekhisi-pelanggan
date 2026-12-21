@@ -32,19 +32,22 @@
     <% } %>
 
     <!-- Summary Cards -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       <div class="sc p"><i class="bi bi-ticket-detailed sc-icon"></i><div class="sc-label"><%= t('admin.tickets.stats.total', 'Total Tiket') %></div><div class="sc-val"><%= stats.total %></div></div>
       <div class="sc d"><i class="bi bi-exclamation-circle sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></div><div class="sc-val"><%= stats.open %></div></div>
       <div class="sc w"><i class="bi bi-tools sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></div><div class="sc-val"><%= stats.inProgress %></div></div>
+      <div class="sc w"><i class="bi bi-hourglass-split sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.pending', 'Menunggu') %></div><div class="sc-val"><%= stats.pending || 0 %></div></div>
       <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.resolved', 'Selesai') %></div><div class="sc-val"><%= stats.resolved %></div></div>
+      <div class="sc"><i class="bi bi-archive sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.closed', 'Ditutup') %></div><div class="sc-val"><%= stats.closed || 0 %></div></div>
     </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">Aktif (belum ditangani + dikerjakan + menunggu): <b><%= stats.active != null ? stats.active : (stats.open + stats.inProgress + (stats.pending || 0)) %></b> • Selesai/ditutup: <b><%= stats.completed != null ? stats.completed : (stats.resolved + (stats.closed || 0)) %></b><% if (stats.unknown) { %> • Status tidak dikenal: <b><%= stats.unknown %></b><% } %></div>
 
     <!-- Print Header (Only visible on paper print) -->
     <div class="print-only" style="margin-bottom:14px;border-bottom:2px solid #0f172a;padding-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <h2 style="font-size:16pt;font-weight:800;text-transform:uppercase;margin:0"><%= company %></h2>
-          <div style="font-size:10pt;color:#334155"><%= t('admin.nav.customer_tickets', 'Daftar Tiket Gangguan & Tugas Teknisi') %> &bull; Status: <%= filterStatus ? filterStatus.toUpperCase() : 'SEMUA' %></div>
+          <div style="font-size:10pt;color:#334155"><%= t('admin.nav.customer_tickets', 'Daftar Tiket Gangguan & Tugas Teknisi') %> &bull; Status: <%= ({open:'Belum Ditangani',in_progress:'Sedang Dikerjakan',pending:'Menunggu',resolved:'Selesai',closed:'Ditutup',all:'Semua'})[String(filterStatus || 'all').toLowerCase()] || 'Status tidak dikenal' %></div>
         </div>
         <div style="text-align:right;font-size:8.5pt;color:#475569">
           <div>Dicetak: <%= typeof getNowLocal === 'function' ? getNowLocal() : (typeof formatDateLocal === 'function' ? formatDateLocal(new Date()) : new Date().toLocaleString('id-ID')) %></div>
@@ -70,7 +73,9 @@
             <option value="all" <%= filterStatus==='all'?'selected':'' %>><%= t('common.all_status', 'Semua Status') %></option>
             <option value="open" <%= filterStatus==='open'?'selected':'' %>><%= t('admin.tickets.status.open', 'Belum Ditangani') %></option>
             <option value="in_progress" <%= filterStatus==='in_progress'?'selected':'' %>><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>
+            <option value="pending" <%= filterStatus==='pending'?'selected':'' %>><%= t('admin.tickets.status.pending', 'Menunggu') %></option>
             <option value="resolved" <%= filterStatus==='resolved'?'selected':'' %>><%= t('admin.tickets.status.resolved', 'Selesai') %></option>
+            <option value="closed" <%= filterStatus==='closed'?'selected':'' %>><%= t('admin.tickets.status.closed', 'Ditutup') %></option>
           </select>
         </form>
       </div>
@@ -119,9 +124,13 @@
                 <% } %>
               </td>
               <td>
-                <% if(ticket.status==='open'){%><span class="badge bd"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></span>
-                <%}else if(ticket.status==='in_progress'){%><span class="badge bw"><%= t('admin.tickets.status.working_short', 'Dikerjakan') %></span>
-                <%}else{%><span class="badge bs"><%= t('admin.tickets.status.resolved', 'Selesai') %></span><%}%>
+                <% const _ts = String(ticket.status || '').toLowerCase(); %>
+                <% if(_ts==='open'){%><span class="badge bd"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></span>
+                <%}else if(_ts==='in_progress'){%><span class="badge bw"><%= t('admin.tickets.status.working_short', 'Dikerjakan') %></span>
+                <%}else if(_ts==='pending'){%><span class="badge bw"><%= t('admin.tickets.status.pending', 'Menunggu') %></span>
+                <%}else if(_ts==='resolved'){%><span class="badge bs"><%= t('admin.tickets.status.resolved', 'Selesai') %></span>
+                <%}else if(_ts==='closed'){%><span class="badge"><%= t('admin.tickets.status.closed', 'Ditutup') %></span>
+                <%}else{%><span class="badge bd">Status tidak dikenal</span><%}%>
               </td>
               <td>
                 <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Ubah Status') %>"
@@ -210,7 +219,8 @@
           <label class="fl">Status Awal</label>
           <select class="fs" name="status">
             <option value="open">Belum Ditangani</option>
-            <option value="in_progress">Sedang Dikerjakan (In Progress)</option>
+            <option value="in_progress">Sedang Dikerjakan</option>
+            <option value="pending">Menunggu</option>
           </select>
         </div>
       </div>
@@ -225,7 +235,7 @@
 <!-- Modal Update -->
 <div class="mo" id="updateModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.tickets.modal.title', 'Update Status Keluhan') %></span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.tickets.modal.title', 'Ubah Status Keluhan') %></span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
     <form method="POST" id="updateForm">
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.tickets.table.customer', 'Pelanggan') %></label><input class="fc" id="upCustomer" readonly></div>
@@ -251,7 +261,9 @@
           <select class="fs" name="status" id="upStatus">
             <option value="open"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></option>
             <option value="in_progress"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>
+            <option value="pending"><%= t('admin.tickets.status.pending', 'Menunggu') %></option>
             <option value="resolved"><%= t('admin.tickets.status.resolved', 'Selesai') %></option>
+            <option value="closed"><%= t('admin.tickets.status.closed', 'Ditutup') %></option>
           </select>
           <div class="form-text small">Tiket yang ditugaskan ke teknisi hanya bisa diselesaikan sesudah laporan stok masuk (ada bahan terpakai atau tidak pakai bahan).</div>
         </div>

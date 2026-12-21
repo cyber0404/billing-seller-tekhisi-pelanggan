@@ -267,7 +267,35 @@ function updateCustomer(id, data) {
 }
 
 function updateCustomerCablePath(id, path) {
-  return db.prepare('UPDATE customers SET cable_path = ? WHERE id = ?').run(path, id);
+  // Makna cable_path seragam dengan topologi: HANYA titik belok interior.
+  // Editor lama mengirim polyline penuh [pelanggan,...,ODP]; endpoint yang
+  // sama dengan koordinat pelanggan/ODP dibuang di sini juga (pengaman).
+  const cust = db.prepare('SELECT lat,lng,odp_id FROM customers WHERE id=?').get(id);
+  if (!cust) throw new Error('Pelanggan tidak ditemukan.');
+  let pts = [];
+  try { pts = typeof path === 'string' ? JSON.parse(path || '[]') : (path || []); } catch (_) { throw new Error('Titik belok kabel tidak valid.'); }
+  if (!Array.isArray(pts)) throw new Error('Titik belok kabel tidak valid.');
+  const coord = (lat,lng) => {
+    if (lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='') return null;
+    const a=Number(lat),b=Number(lng);
+    return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180&&!(a===0&&b===0)?[a,b]:null;
+  };
+  const custPt = coord(cust.lat,cust.lng);
+  let odpPt = null;
+  if (cust.odp_id) {
+    try { const o=db.prepare('SELECT lat,lng FROM odps WHERE id=?').get(cust.odp_id); if(o) odpPt=coord(o.lat,o.lng); } catch (_) {}
+  }
+  const same=(a,b)=>a&&b&&Math.abs(a[0]-b[0])<1e-7&&Math.abs(a[1]-b[1])<1e-7;
+  const bends=[];
+  for (const p of pts) {
+    const c=Array.isArray(p)?coord(p[0],p[1]):coord(p&&p.lat,p&&p.lng);
+    if (!c) throw new Error('Titik belok kabel tidak valid.');
+    if (same(c,custPt)||same(c,odpPt)) continue;
+    if (bends.length&&same(c,bends[bends.length-1])) continue;
+    bends.push(c);
+  }
+  return db.prepare('UPDATE customers SET cable_path = ? WHERE id = ?')
+    .run(bends.length?JSON.stringify(bends.slice(0,200)):null, id);
 }
 
 async function deleteCustomer(id) {
@@ -395,6 +423,18 @@ function getPackageById(id) {
   return db.prepare('SELECT * FROM packages WHERE id=?').get(id);
 }
 
+function validPackageRouterId(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '' || String(raw) === 'all') return null;
+  const id = parseInt(raw, 10);
+  if (!id || id <= 0) throw new Error('Router paket tidak valid.');
+  const row = db.prepare('SELECT id FROM routers WHERE id=?').get(id);
+  if (!row) throw new Error('Router paket tidak ditemukan.');
+  return id;
+}
+function packageIsActive(raw, fallback = 1) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+}
 function createPackage(data) {
   const down = Math.round(parseFloat(data.speed_down || 0) * 1000);
   const up = Math.round(parseFloat(data.speed_up || 0) * 1000);
@@ -412,7 +452,7 @@ function createPackage(data) {
   const ppnPercentage = parseFloat(data.ppn_percentage || 11.0);
   const useUso = data.use_uso ? 1 : 0;
   const usoPercentage = parseFloat(data.uso_percentage || 1.75);
-  const routerId = data.router_id ? parseInt(data.router_id, 10) : null;
+  const routerId = validPackageRouterId(data.router_id);
   const billingType = (data.billing_type === 'prepaid') ? 'prepaid' : 'postpaid';
   const durationDays = Math.max(1, parseInt(data.duration_days, 10) || 30);
 
@@ -422,17 +462,17 @@ function createPackage(data) {
       speed_down, speed_up, speed_down_upto, speed_up_upto,
       use_night_speed, night_profile_name, night_speed_down, night_speed_up, 
       use_fup, fup_profile_name, fup_limit_gb, fup_speed_down, 
-      description,
+      description, is_active,
       billing_type, duration_days,
       use_ppn, ppn_percentage, use_uso, uso_percentage, router_id
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     data.name, parseInt(data.price) || 0, promoPrice, promoCycles, prorateFirst,
     down, up, down_upto, up_upto,
     data.use_night_speed ? 1 : 0, data.night_profile_name || null, n_down, n_up,
     data.use_fup ? 1 : 0, data.fup_profile_name || null, f_limit, f_down,
-    data.description || '',
+    data.description || '', packageIsActive(data.is_active, 1),
     billingType, durationDays,
     usePpn, ppnPercentage, useUso, usoPercentage, routerId
   );
@@ -460,7 +500,7 @@ function updatePackage(id, data) {
   const ppnPercentage = parseFloat(data.ppn_percentage || 11.0);
   const useUso = data.use_uso ? 1 : 0;
   const usoPercentage = parseFloat(data.uso_percentage || 1.75);
-  const routerId = data.router_id ? parseInt(data.router_id, 10) : null;
+  const routerId = validPackageRouterId(data.router_id);
   const billingType = (data.billing_type === 'prepaid') ? 'prepaid' : 'postpaid';
   const durationDays = Math.max(1, parseInt(data.duration_days, 10) || 30);
 
@@ -479,7 +519,7 @@ function updatePackage(id, data) {
     down, up, down_upto, up_upto,
     data.use_night_speed ? 1 : 0, data.night_profile_name || null, n_down, n_up,
     data.use_fup ? 1 : 0, data.fup_profile_name || null, f_limit, f_down,
-    data.description || '', data.is_active == '1' ? 1 : 0,
+    data.description || '', packageIsActive(data.is_active, 0),
     billingType, durationDays,
     usePpn, ppnPercentage, useUso, usoPercentage, routerId,
     id

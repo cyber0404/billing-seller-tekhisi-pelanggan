@@ -57,7 +57,7 @@
       "warning": "Peringatan",
       "needs_attention": "Perlu perhatian",
       "billing_summary_month": "Ringkasan Billing Periode Ini",
-      "revenue_month": "Pendapatan Periode Ini",
+      "revenue_month": "Omzet Tagihan PPPoE Periode Ini",
       "collected": "Sudah terkumpul",
       "active_customers": "Pelanggan Aktif",
       "from": "Dari",
@@ -162,8 +162,8 @@
         "customer_tickets": "Keluhan Pelanggan",
         "technicians": "Teknisi",
         "cashiers": "Kasir",
-        "agents": "Agent",
-        "agent_reports": "Laporan Agent",
+        "agents": "Seller Voucher",
+        "agent_reports": "Laporan Seller Voucher",
         "update": "Update GobesNet",
         "settings": "Pengaturan",
         "cashiers_reports": "Laporan Kasir",
@@ -361,7 +361,9 @@
         "open": "Belum Ditangani",
         "in_progress": "Sedang Dikerjakan",
         "working_short": "Dikerjakan",
-        "resolved": "Selesai"
+        "resolved": "Selesai",
+        "pending": "Menunggu",
+        "closed": "Ditutup"
       },
       "table": {
         "time": "Waktu",
@@ -378,7 +380,7 @@
         "delete": "Hapus keluhan ini?"
       },
       "modal": {
-        "title": "Update Status Keluhan",
+        "title": "Ubah Status Keluhan",
         "message": "Detail Pesan"
       }
     },
@@ -493,15 +495,15 @@
       }
     },
     "reports": {
-      "total_revenue_year": "Total Pendapatan",
+      "total_revenue_year": "Omzet Tahun",
       "this_month": "Bulan Ini",
       "pending_receivable": "Piutang Belum Bayar (Semua Periode)",
       "active_customers_total": "Total Pelanggan Aktif",
-      "revenue_via_agent_year": "Pendapatan Via Agent",
-      "agent_deposit_year": "Deposit Agent Masuk",
+      "revenue_via_agent_year": "Pendapatan Via Seller Voucher",
+      "agent_deposit_year": "Deposit Seller Voucher Masuk",
       "cash_in_year": "Kas Masuk (Tanpa Double)",
       "this_month_prefix": "Bulan ini:",
-      "monthly_revenue": "Pendapatan Bulanan",
+      "monthly_revenue": "Omzet Tagihan per Bulan",
       "top_unpaid": "Piutang Tertinggi",
       "all_paid": "Semua pelanggan sudah lunas",
       "invoices_suffix": "tagihan",
@@ -584,12 +586,12 @@
       "months_suffix": "bulan"
     },
     "agents": {
-      "title": "Agent",
-      "manage_title": "Manajemen Agent",
-      "list": "Daftar Agent",
-      "add": "Tambah Agent",
-      "empty": "Belum ada agent.",
-      "confirm_delete": "Hapus agent ini?",
+      "title": "Seller Voucher",
+      "manage_title": "Manajemen Seller Voucher",
+      "list": "Daftar Seller Voucher",
+      "add": "Tambah Seller Voucher",
+      "empty": "Belum ada Seller Voucher.",
+      "confirm_delete": "Hapus Seller Voucher ini?",
       "table": {
         "name": "Nama",
         "username": "Username",
@@ -601,11 +603,11 @@
       },
       "reports": {
         "title": "Laporan",
-        "open": "Buka Laporan Agent"
+        "open": "Buka Laporan Seller Voucher"
       },
       "modal": {
-        "add_title": "Tambah Agent Baru",
-        "edit_title": "Ubah Agen"
+        "add_title": "Tambah Seller Voucher Baru",
+        "edit_title": "Ubah Seller Voucher"
       },
       "form": {
         "name": "Nama",
@@ -617,16 +619,16 @@
         "status": "Status"
       },
       "topup": {
-        "title": "Topup Saldo Agent",
-        "agent": "Agent",
+        "title": "Topup Saldo Seller Voucher",
+        "agent": "Seller Voucher",
         "amount": "Nominal (Rp)",
         "note": "Catatan",
         "note_placeholder": "Contoh: topup awal shift",
         "process": "Proses"
       },
       "prices": {
-        "title": "Harga Voucher Agent",
-        "agent": "Agent",
+        "title": "Harga Voucher Seller Voucher",
+        "agent": "Seller Voucher",
         "add_update": "Tambah / Update Harga",
         "router": "Router",
         "default_router": "(Bawaan)",
@@ -648,22 +650,22 @@
           "status": "Status",
           "actions": "Aksi"
         },
-        "empty_select_agent": "Pilih agent",
+        "empty_select_agent": "Pilih Seller Voucher",
         "empty_no_prices": "Belum ada harga",
-        "required_agent_profile": "Agent dan profile wajib diisi",
+        "required_agent_profile": "Seller Voucher dan profile wajib diisi",
         "save_failed": "Gagal menyimpan",
         "confirm_delete_price": "Hapus harga ini?",
         "delete_failed": "Gagal hapus"
       }
     },
     "agent_reports": {
-      "title": "Laporan Agent",
+      "title": "Laporan Seller Voucher",
       "history": "Riwayat Transaksi",
       "empty": "Belum ada transaksi.",
       "transactions_suffix": "transaksi",
       "invoice_prefix": "INV #",
       "filter": {
-        "all_agents": "Semua Agent"
+        "all_agents": "Semua Seller Voucher"
       },
       "type": {
         "topup": "TOPUP",
@@ -673,7 +675,7 @@
       },
       "table": {
         "time": "Waktu",
-        "agent": "Agent",
+        "agent": "Seller Voucher",
         "type": "Jenis",
         "detail": "Detail",
         "deduct": "Potong Saldo",
@@ -913,7 +915,7 @@
       "customers_suffix": "pelanggan",
       "table": {
         "name": "Nama Paket",
-        "price_month": "Harga / Bulan",
+        "price_month": "Harga Paket",
         "speed": "Kecepatan",
         "description": "Deskripsi",
         "customers": "Pelanggan",
@@ -923,7 +925,7 @@
         "name_profile": "Nama Paket (Profile MikroTik)",
         "pick_from_mikrotik": "-- Pilih dari MikroTik --",
         "type_manual": "Atau ketik manual...",
-        "price_month": "Harga / Bulan (Rp)",
+        "price_month": "Harga Paket (Rp)",
         "speed_down": "Kecepatan Download (Mbps)",
         "speed_up": "Kecepatan Upload (Mbps)",
         "status": "Status",
@@ -979,7 +981,7 @@
       "router_management": "Manajemen Router",
       "olt_management": "Manajemen OLT",
       "network_map": "Peta PPPoE",
-        "voucher_map": "Peta Voucher",
+      "voucher_map": "Peta Voucher",
       "whatsapp_status": "Status WhatsApp",
       "voice_assistant": "Voice AI (Panggilan)",
       "customers": "Pelanggan",
@@ -989,8 +991,8 @@
       "customer_tickets": "Keluhan Pelanggan",
       "technicians": "Teknisi",
       "cashiers": "Kasir",
-      "agents": "Agent",
-      "agent_reports": "Laporan Agent",
+      "agents": "Seller Voucher",
+      "agent_reports": "Laporan Seller Voucher",
       "update": "Update GobesNet",
       "settings": "Pengaturan"
     },
@@ -1227,9 +1229,9 @@
     }
   },
   "agent": {
-    "portal_title": "Portal Agent",
-    "login_title": "Login Agent",
-    "dashboard_title": "Dashboard Agent",
+    "portal_title": "Portal Seller Voucher",
+    "login_title": "Login Seller Voucher",
+    "dashboard_title": "Dashboard Seller Voucher",
     "username": "Username",
     "password": "Password",
     "username_placeholder": "Masukkan username",
@@ -1278,7 +1280,7 @@
     "process_pay_prefix": "Proses Bayar",
     "sell_voucher": "Jual Voucher Hotspot",
     "instant": "Instan",
-    "no_voucher_profiles": "Belum ada profile voucher untuk agent ini. Minta admin mengatur harga & profile.",
+    "no_voucher_profiles": "Belum ada profile voucher untuk Seller Voucher ini. Minta admin mengatur harga & profile.",
     "buyer_phone_optional": "No WhatsApp pembeli (opsional)",
     "choose_voucher": "Pilih paket voucher",
     "create_voucher_prefix": "Buat Voucher - ",

@@ -10,6 +10,7 @@ const mikrotikService = require('../services/mikrotikService');
 const db = require('../config/database');
 const oltSvc = require('../services/oltService');
 const attendanceSvc = require('../services/attendanceService');
+const adminNotify = require('../services/adminNotifyService');
 const techStockReports = require('../services/techStockReportService');
 const techStockHoldings = require('../services/techStockHoldingService');
 const sopChecklist = require('../utils/techSopChecklist');
@@ -709,7 +710,8 @@ router.get('/api/mikrotik/pppoe-users', requireTechSession, async (req, res) => 
     const usedRows = db.prepare('SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ""').all(routerId);
     const used = new Set(usedRows.map(r => String(r.pppoe_username).trim()).filter(Boolean));
     const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name && !used.has(String(u.name).trim()));
-    res.json(filtered);
+    // Password secret MikroTik tidak dikirim ke Teknisi/klien.
+    res.json(filtered.map(u => { const safe = { ...u }; delete safe.password; return safe; }));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -989,6 +991,11 @@ router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('
       photo: photoPath
     });
     
+    try {
+      const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?')
+        .get(Number(result.lastInsertRowid));
+      adminNotify.notifyAttendance(attendanceRow, 'in');
+    } catch (_) {}
     res.json({ success: true, message: 'Check-in berhasil!', id: result.lastInsertRowid });
   } catch (e) {
     removeAttendanceFile(req.file);
@@ -1030,6 +1037,10 @@ router.post('/attendance/checkout', requireTechSession, uploadAttendance.single(
       photo: photoPath
     });
     
+    try {
+      const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id);
+      adminNotify.notifyAttendance(attendanceRow, 'out');
+    } catch (_) {}
     res.json({ success: true, message: 'Check-out berhasil!' });
   } catch (e) {
     removeAttendanceFile(req.file);

@@ -297,7 +297,7 @@ async function main() {
   ok('endpoint Update GobesNet tetap ada', adminPortal.includes("'/update/gobesnet/run'") &&
     adminPortal.includes("'/update/gobesnet/check'"));
   const updateView = readPkg('views/admin/update.ejs');
-  ok('halaman Update hanya GobesNet', updateView.includes('Update GobesNet Sekarang') &&
+  ok('halaman Update hanya GobesNet', updateView.includes('Update GobesNet Sekarang') && updateView.includes('Sudah Versi Terbaru') &&
     !/upstream/i.test(updateView) && !updateView.includes('/admin/update/run'));
   const updateSh = readPkg('update.sh');
   ok('update.sh tidak menarik kode remote', !/git (pull|fetch|reset)/.test(updateSh) &&
@@ -330,7 +330,7 @@ async function main() {
   }
   const els = {};
   ['gobesnetStatus', 'gobesnetLog', 'gobesnetCheckBtn', 'gobesnetRunBtn',
-   'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn']
+   'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn', 'gobesnetRunText']
     .forEach((id) => { els[id] = fakeEl(id); });
   els.gobesnetConfirm.style.display = 'none';
   let fetchCalls = [];
@@ -352,11 +352,16 @@ async function main() {
         }
         return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [], gobesnetToken: 'token-baru-2' });
       }
+      if (url.startsWith('/admin/update/gobesnet/check')) return jsonRes(200, { ok: true, needsUpdate: true, localVersion: 'fixture-lama', remoteVersion: 'fixture-baru', changedFiles: [], notes: '' });
       return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [] });
     },
     URLSearchParams, setInterval, clearInterval, setTimeout, location: { reload() {} }, console
   };
   vm.runInNewContext(pageScript, sandbox);
+  ok('tombol Update nonaktif sebelum cek menemukan update', els.gobesnetRunBtn.disabled === true || els.gobesnetConfirm.style.display === 'none');
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  ok('cek otomatis menemukan update dan mengaktifkan tombol', els.gobesnetRunBtn.disabled === false && fetchCalls.length === 1);
+  fetchCalls = [];
   await els.gobesnetRunBtn.click();
   ok('klik Update membuka konfirmasi dalam halaman, belum mengirim',
     els.gobesnetConfirm.style.display === 'block' && fetchCalls.length === 0);
@@ -373,7 +378,7 @@ async function main() {
   ok('pencet Ya lagi memakai token baru dari server',
     fetchCalls.length === 2 && /token=token-baru/.test(fetchCalls[1].body) &&
     /terbaru/.test(els.gobesnetStatus.textContent));
-  ok('tombol aktif lagi sesudah selesai', els.gobesnetRunBtn.disabled === false);
+  ok('versi sama sesudah selesai tombol nonaktif', els.gobesnetRunBtn.disabled === true);
   const adminSrc = readPkg('routes/adminPortal.js');
   ok('server mengembalikan token baru sukses+gagal',
     (adminSrc.match(/gobesnetToken/g) || []).length >= 4 &&
@@ -1065,7 +1070,7 @@ async function main() {
   function makeUpdatePage(fetchImpl) {
     const pageEls = {};
     ['gobesnetStatus', 'gobesnetLog', 'gobesnetCheckBtn', 'gobesnetRunBtn',
-     'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn']
+     'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn', 'gobesnetRunText']
       .forEach((id) => { pageEls[id] = fakeEl(id); });
     pageEls.gobesnetConfirm.style.display = 'none';
     const calls = [];

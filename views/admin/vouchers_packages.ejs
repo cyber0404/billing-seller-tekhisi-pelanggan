@@ -60,8 +60,8 @@
             <% }) %>
           </select>
           <% } %>
-          <button class="btn btn-g btn-sm" id="btnSyncPackages" onclick="loadPackages(true)"><i class="bi bi-arrow-repeat"></i> Sinkron dari MikroTik</button>
-          <button class="btn btn-p btn-sm" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> Tambah Konfigurasi Paket</button>
+          <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><button class="btn btn-g btn-sm" id="btnSyncPackages" onclick="loadPackages(true)"><i class="bi bi-arrow-repeat"></i> Sinkron dari MikroTik</button>
+          <button class="btn btn-p btn-sm" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> Tambah Konfigurasi Paket</button><% } %>
         </div>
       </div>
       <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite"></div>
@@ -175,6 +175,7 @@
 <script>
   let cachedMikrotikProfiles = [];
   let currentPackages = [];
+  const canManagePackages = <%= (typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin) ? 'false' : 'true' %>;
 
   function openModal(id){ document.getElementById(id)?.classList.add('show'); }
   function closeModal(id){ document.getElementById(id)?.classList.remove('show'); }
@@ -249,9 +250,8 @@
             <td class="text-center">${esc(p.code_length || '-')} digit</td>
             <td>${charsetText}</td>
             <td>${statusBadge}</td>
-            <td>
-              <button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
-              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>
+            <td>${canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Edit</button>
+              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>'}
             </td>
           </tr>
         `;
@@ -282,10 +282,17 @@
       
       profileSelect.innerHTML = '<option value="">-- Pilih dari MikroTik --</option>';
       cachedMikrotikProfiles.forEach(p => {
-        profileSelect.insertAdjacentHTML('beforeend', `<option value="${p.name}">${p.name}</option>`);
+        const opt = document.createElement('option');
+        opt.value = p.name || '';
+        opt.textContent = p.name || '';
+        profileSelect.appendChild(opt);
       });
     } catch (e) {
-      profileSelect.innerHTML = `<option value="">Gagal memuat: ${e.message}</option>`;
+      profileSelect.innerHTML = '';
+      const errOpt = document.createElement('option');
+      errOpt.value = '';
+      errOpt.textContent = 'Gagal memuat: ' + (e.message || 'tidak terhubung');
+      profileSelect.appendChild(errOpt);
     }
   }
 
@@ -367,7 +374,7 @@
   async function savePackage(e) {
     e.preventDefault();
     
-    const payload = {
+    const payload = { id: document.getElementById('packageId').value || null,
       router_id: document.getElementById('form_router_id').value || null,
       profile_name: document.getElementById('form_profile_name').value,
       price: Number(document.getElementById('form_price').value),

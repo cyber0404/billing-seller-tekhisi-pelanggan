@@ -832,7 +832,7 @@ async function getActivePppoeSessionsMap() {
       for (const s of actives) {
         if (s.name) {
           sessionsMap.set(s.name.toLowerCase(), {
-            ip: s.address,
+            ip: s.address || s['remote-address'] || s.remoteAddress || '',
             uptime: s.uptime,
             callerId: s['caller-id'] || '',
             routerId: r.id,
@@ -879,7 +879,7 @@ async function getVerifiedPppoeSessionsSnapshot() {
         count++;
         sessions.set(username.toLowerCase(), {
           username,
-          ip: row.address || null,
+          ip: row.address || row['remote-address'] || row.remoteAddress || null,
           uptime: row.uptime || null,
           callerId: row['caller-id'] || row.callerId || '',
           routerId: router.id,

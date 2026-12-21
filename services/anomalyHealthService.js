@@ -145,26 +145,51 @@ function getAnomalies(now = new Date()) {
 }
 
 
-// Sertifikat domain publik (edge, mis. Cloudflare): cache 6 jam, timeout 3 dtk.
-let certCache = { at: 0, host: '', status: 'warning', detail: 'Belum diperiksa' };
+// Sertifikat domain publik (edge, mis. Cloudflare): cache 6 jam.
+// Watchdog wajib: socket yang tidak pernah selesai tidak boleh membuat
+// status macet "Memeriksa" selama masa cache.
+let certCache = { at: 0, host: '', status: 'warning', detail: 'Belum diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 };
 function refreshCert() {
   let host = '';
   try { const u = new URL(String(getSetting('public_base_url', '') || '')); if (u.protocol !== 'https:') throw 0; host = u.hostname; } catch (_) {
-    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'public_base_url bukan https, sertifikat tidak diperiksa' }; return;
+    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'public_base_url bukan https, sertifikat tidak diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
   }
-  if (certCache.host === host && Date.now() - certCache.at < 6 * 3600000) return;
-  certCache = { at: Date.now(), host, status: 'warning', detail: `Memeriksa sertifikat ${host}…` };
-  const sock = tls.connect({ host, port: 443, servername: host, timeout: 3000 }, () => {
-    try {
-      const c = sock.getPeerCertificate(); const validTo = c && c.valid_to ? new Date(c.valid_to) : null;
-      const days = validTo ? Math.floor((validTo - Date.now()) / 86400000) : null;
-      certCache = { at: Date.now(), host, status: days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
-        detail: days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toISOString().slice(0,10)})` };
-    } catch (_) { certCache = { at: Date.now(), host, status: 'warning', detail: `Sertifikat ${host} belum terbaca` }; }
-    sock.end();
-  });
-  sock.on('timeout', () => { certCache = { at: Date.now(), host, status: 'warning', detail: `Cek sertifikat ${host} timeout` }; sock.destroy(); });
-  sock.on('error', () => { certCache = { at: Date.now(), host, status: 'warning', detail: `Cek sertifikat ${host} gagal (jaringan/DNS)` }; });
+  const now = Date.now();
+  if (certCache.host === host && certCache.checking && now - certCache.startedAt < 5000) return;
+  if (certCache.host === host && certCache.checking && now - certCache.startedAt >= 5000) {
+    certCache = { at: now, host, status: 'warning', detail: `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
+    return;
+  }
+  if (certCache.host === host && now < (certCache.nextRetryAt || 0)) return;
+  if (certCache.host === host && !certCache.checking && now - certCache.at < 6 * 3600000 && certCache.status !== 'warning') return;
+  if (certCache.host === host && !certCache.checking && certCache.status === 'warning' && now - certCache.at < 60000) return;
+  certCache = { at: now, host, status: 'info', detail: `Memeriksa sertifikat ${host}…`, checking: true, startedAt: now, nextRetryAt: 0 };
+  let done = false;
+  const finish = (status, detail) => {
+    if (done) return; done = true;
+    certCache = { at: Date.now(), host, status, detail, checking: false, startedAt: 0,
+      nextRetryAt: status === 'warning' ? Date.now() + 30000 : 0 };
+  };
+  let sock;
+  try {
+    sock = tls.connect({ host, port: 443, servername: host, timeout: 3000 }, () => {
+      try {
+        const c = sock.getPeerCertificate(); const validTo = c && c.valid_to ? new Date(c.valid_to) : null;
+        const days = validTo ? Math.floor((validTo - Date.now()) / 86400000) : null;
+        finish(days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
+          days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toISOString().slice(0,10)})`);
+      } catch (_) { finish('warning', `Sertifikat ${host} belum terbaca`); }
+      try { sock.end(); } catch (_) {}
+    });
+  } catch (_) { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); return; }
+  const watchdog = setTimeout(() => {
+    finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`);
+    try { sock.destroy(); } catch (_) {}
+  }, 4000);
+  if (watchdog.unref) watchdog.unref();
+  sock.on('timeout', () => { clearTimeout(watchdog); finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
+  sock.on('error', () => { clearTimeout(watchdog); finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); });
+  sock.on('close', () => clearTimeout(watchdog));
 }
 
 function getHealthChecks(monitoringHealth) {
@@ -252,17 +277,44 @@ function getWeeklyReport(todayWib = getCurrentDateInTimezone()) {
 
 function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
   const base = healthStatus || { status: 'healthy', issues: [], warnings: [] };
-  const issues = [...(base.issues || [])];
-  const warnings = [...(base.warnings || [])];
+  const issues = [];
+  const warnings = [];
+  const seen = new Map();
+  const rootKey = (label) => /backup/i.test(String(label || '')) ? 'backup' : String(label || '').trim().toLowerCase();
+  function add(level, label, detail) {
+    const key = rootKey(label);
+    const text = `${label}: ${detail}`;
+    const prev = seen.get(key);
+    if (prev) {
+      // Satu akar masalah dihitung sekali. Backup basi + backup otomatis
+      // nonaktif + anomali backup adalah satu masalah, bukan tiga kritis.
+      if (prev.level === 'warning' && level === 'critical') {
+        const i = warnings.indexOf(prev.text); if (i >= 0) warnings.splice(i, 1);
+        issues.push(text); seen.set(key, { level, text });
+      } else if (!prev.text.includes(String(detail))) {
+        const merged = prev.text + ' • ' + detail;
+        const arr = prev.level === 'critical' ? issues : warnings;
+        const i = arr.indexOf(prev.text); if (i >= 0) arr[i] = merged;
+        seen.set(key, { level: prev.level, text: merged });
+      }
+      return;
+    }
+    (level === 'critical' ? issues : warnings).push(text);
+    seen.set(key, { level, text });
+  }
+  for (const text of base.issues || []) {
+    const label = String(text).split(':')[0];
+    add('critical', label, String(text).slice(label.length + 1).trim() || text);
+  }
+  for (const text of base.warnings || []) {
+    const label = String(text).split(':')[0];
+    add('warning', label, String(text).slice(label.length + 1).trim() || text);
+  }
   for (const a of anomalies || []) {
-    const text = `${a.title}: ${a.detail}`;
-    if (a.level === 'critical' && !issues.includes(text)) issues.push(text);
-    else if (a.level === 'warning' && !warnings.includes(text)) warnings.push(text);
+    if (a.level === 'critical' || a.level === 'warning') add(a.level, a.title, a.detail);
   }
   for (const c of healthChecks || []) {
-    const text = `${c.name}: ${c.detail}`;
-    if (c.status === 'critical' && !issues.some(x => x.startsWith(c.name + ':'))) issues.push(text);
-    else if (c.status === 'warning' && !warnings.some(x => x.startsWith(c.name + ':'))) warnings.push(text);
+    if (c.status === 'critical' || c.status === 'warning') add(c.status, c.name, c.detail);
   }
   return {
     ...base,
@@ -274,4 +326,4 @@ function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
   };
 }
 
-module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween } };
+module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween, refreshCert, getCertCache: () => ({ ...certCache }) } };

@@ -27,6 +27,12 @@
       .mf button, .mf a { flex: 1 1 100% !important; text-align: center !important; justify-content: center !important; }
     }
   </style>
+  <script>
+  window.__pkgPending=null;
+  window.openPackageModal=function(){var m=document.getElementById('packageModal');if(m){m.classList.add('show');}else{window.__pkgPending={mode:'add'};document.addEventListener('DOMContentLoaded',function(){var mm=document.getElementById('packageModal');if(mm)mm.classList.add('show');},{once:true});}};
+  window.editPkg=function(idx){window.__pkgPending={mode:'edit',idx:idx};var m=document.getElementById('packageModal');if(m)m.classList.add('show');};
+  window.closeModal=function(id){var m=document.getElementById(id);if(m)m.classList.remove('show');};
+  </script>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'packages', company }) %>
@@ -71,7 +77,7 @@
             <% }) %>
           </select>
           <% } %>
-          <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg"></i> <%= t('admin.packages.add', 'Tambah Paket') %></button>
+          <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><button class="btn btn-p btn-sm" type="button" onclick="openPackageModal()"><i class="bi bi-plus-lg"></i> <%= t('admin.packages.add', 'Tambah Paket') %></button><% } %>
         </div>
       </div>
       <div class="tbl-wrap">
@@ -80,10 +86,11 @@
             <tr>
               <th>#</th>
               <th><%= t('admin.packages.table.name', 'Nama Paket') %></th>
-              <th><%= t('admin.packages.table.price_month', 'Harga / Bulan') %></th>
+              <th><%= t('admin.packages.table.price_month', 'Harga Paket') %></th>
               <th>Promo / Prorata</th>
               <th><%= t('admin.packages.table.speed', 'Kecepatan') %></th>
               <th><%= t('admin.packages.table.description', 'Deskripsi') %></th>
+              <th>Router</th>
               <th><%= t('admin.packages.table.customers', 'Pelanggan') %></th>
               <th><%= t('admin.packages.table.status', 'Status') %></th>
               <th><%= t('common.actions', 'Aksi') %></th>
@@ -91,7 +98,7 @@
           </thead>
           <tbody>
           <% if (packages.length===0) { %>
-            <tr><td colspan="9" class="text-center text-muted" style="padding:32px"><%= t('admin.packages.empty', 'Belum ada paket. Tambah paket pertama!') %></td></tr>
+            <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.packages.empty', 'Belum ada paket. Tambah paket pertama!') %></td></tr>
           <% } %>
           <% const fmtSpeed = (kbps) => { const v = Number(kbps) || 0; if (v <= 0) return '-'; if (v < 1000) return v + ' Kbps'; const m = v / 1000; return (Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')) + ' Mbps'; }; %>
           <% packages.forEach((p,i)=>{ %>
@@ -108,7 +115,7 @@
                 </div>
               </td>
               <td class="fw6" style="color:var(--success)">
-                Rp <%= Number(p.price||0).toLocaleString('id-ID') %>
+                Rp <%= Number(p.price||0).toLocaleString('id-ID') %><div style="font-size:11px;color:var(--muted)"><%= p.billing_type === 'prepaid' ? ('/ ' + (p.duration_days || 30) + ' hari') : '/ bulan' %></div>
                 <% if (p.use_ppn) { %><br><span class="badge bp" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ PPN <%= p.ppn_percentage %>%</span><% } %>
                 <% if (p.use_uso) { %><br><span class="badge bm" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ USO <%= p.uso_percentage %>%</span><% } %>
               </td>
@@ -135,13 +142,14 @@
                 <% } else { %><span class="text-muted">-</span><% } %>
               </td>
               <td style="color:var(--muted);font-size:12px"><%= p.description||'-' %></td>
+              <td><% const _pr = (typeof routers !== 'undefined' && routers) ? routers.find(r => Number(r.id) === Number(p.router_id)) : null; %><%= p.router_id ? (_pr ? _pr.name : ('Router #' + p.router_id)) : 'Semua router' %></td>
               <td class="text-center"><span class="badge bm"><%= Number(p.customer_count||0) %> <%= t('admin.packages.customers_suffix', 'pelanggan') %></span></td>
               <td><% if(p.is_active){%><span class="badge bs"><%= t('common.active', 'Aktif') %></span><%}else{%><span class="badge bd"><%= t('common.inactive', 'Nonaktif') %></span><% if (Number(p.customer_count || 0) > 0) { %><div style="margin-top:5px;font-size:11px;font-weight:700;color:var(--danger,#ef4444)"><i class="bi bi-exclamation-triangle-fill"></i> Masih dipakai <%= Number(p.customer_count || 0) %> pelanggan</div><% } %><%}%></td>
               <td>
-                <button class="btn btn-g btn-icon btn-sm" data-idx="<%= i %>" onclick="editPkg(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
+                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><button class="btn btn-g btn-icon btn-sm" data-idx="<%= i %>" type="button" onclick="editPkg(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
                 <form method="POST" action="/admin/packages/<%= p.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.packages.confirm.delete', 'Hapus paket ini? Pelanggan yang menggunakan paket ini akan kehilangan referensi paket.') %>')">
                   <button class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
-                </form>
+                </form><% } else { %><span class="text-muted">Lihat saja</span><% } %>
               </td>
             </tr>
           <% }) %>
@@ -152,41 +160,46 @@
   </div>
 </div>
 
-<!-- Modal Tambah -->
-<div class="mo" id="addModal">
+<!-- Satu dialog paket untuk Tambah dan Edit: field tidak ganda -->
+<div class="mo" id="packageModal">
   <div class="mb" style="max-width:680px;">
-    <div class="mh"><span class="mt"><i class="bi bi-plus-square"></i> <%= t('admin.packages.add', 'Tambah Paket') %></span><button class="mc" onclick="closeModal('addModal')">&times;</button></div>
-    <form method="POST" action="/admin/packages">
+    <div class="mh"><span class="mt" id="packageModalTitle"><i class="bi bi-plus-square"></i> <%= t('admin.packages.add', 'Tambah Paket') %></span><button type="button" class="mc" aria-label="Tutup" onclick="closeModal('packageModal')">&times;</button></div>
+    <form method="POST" action="/admin/packages" id="packageForm">
       <div class="mbody" style="max-height:70vh; overflow-y:auto; padding-right:6px;">
         <div class="fg">
           <label class="fl"><%= t('admin.packages.form.name_profile', 'Nama Paket (Profile MikroTik)') %> *</label>
-          <div style="display:flex;gap:8px">
-            <select class="fs" id="add_profile_select" style="max-width:200px" onchange="document.getElementById('add_name').value=this.value">
-              <option value=""><%= t('admin.packages.form.pick_from_mikrotik', '-- Pilih dari MikroTik --') %></option>
-            </select>
-            <input class="fc" name="name" id="add_name" required placeholder="<%= t('admin.packages.form.type_manual', 'Atau ketik manual...') %>">
-          </div>
+          <input class="fc" name="name" id="pkg_name" list="mikrotikProfiles" required autocomplete="off" placeholder="Ketik nama paket atau pilih profil MikroTik">
+          <datalist id="mikrotikProfiles"></datalist>
+          <small class="text-muted" style="font-size:11px">Satu kolom saja: ketik manual atau pilih saran profil MikroTik.</small>
         </div>
         
         <div class="form-row">
-          <div class="fg"><label class="fl"><%= t('admin.packages.form.price_month', 'Harga / Bulan (Rp)') %> *</label><input class="fc" name="price" type="number" min="0" required placeholder="150000"></div>
+          <div class="fg"><label class="fl"><%= t('admin.packages.form.price_month', 'Harga Paket (Rp)') %> *</label><input class="fc" name="price" id="pkg_price" type="number" min="0" required placeholder="150000"><small class="text-muted" style="font-size:11px">Pascabayar: per bulan. Prabayar: per masa aktif (durasi di bawah).</small></div>
           <div class="fg"><label class="fl"><%= t('admin.packages.form.status', 'Status') %></label>
-            <select class="fs" name="is_active"><option value="1"><%= t('common.active', 'Aktif') %></option><option value="0"><%= t('common.inactive', 'Nonaktif') %></option></select>
+            <select class="fs" name="is_active" id="pkg_active"><option value="1"><%= t('common.active', 'Aktif') %></option><option value="0"><%= t('common.inactive', 'Nonaktif') %></option></select>
           </div>
+        </div>
+
+        <div class="fg"><label class="fl">Router</label>
+          <select class="fs" name="router_id" id="pkg_router">
+            <option value="">Semua router</option>
+            <% if (typeof routers !== 'undefined' && routers) { routers.forEach(r => { %><option value="<%= r.id %>"><%= r.name %></option><% }) } %>
+          </select>
+          <small class="text-muted" style="font-size:11px">Pilih router tertentu hanya bila paket ini khusus router itu.</small>
         </div>
 
         <!-- Tipe Billing: Pascabayar vs Prabayar -->
         <div class="form-row" style="background:rgba(99,102,241,0.05);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px solid rgba(99,102,241,0.15);">
           <div class="fg">
             <label class="fl"><i class="bi bi-credit-card-2-front text-primary me-1"></i> Tipe Penagihan / Billing *</label>
-            <select class="fs" name="billing_type" id="add_billing_type" onchange="toggleAddBillingType(this.value)">
+            <select class="fs" name="billing_type" id="pkg_billing_type" onchange="togglePackageBillingType(this.value)">
               <option value="postpaid" selected>Pascabayar (Kalender / Jatuh Tempo Tetap)</option>
               <option value="prepaid">Prabayar (Masa Aktif Bergulir)</option>
             </select>
           </div>
-          <div class="fg" id="add_duration_days_fg" style="display:none">
+          <div class="fg" id="pkg_duration_days_fg" style="display:none">
             <label class="fl"><i class="bi bi-clock-history text-warning me-1"></i> Durasi Masa Aktif (Hari) *</label>
-            <input class="fc" name="duration_days" id="add_duration_days" type="number" min="1" value="30" placeholder="30">
+            <input class="fc" name="duration_days" id="pkg_duration_days" type="number" min="1" value="30" placeholder="30">
             <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
               Pelanggan aktif selama X hari sejak aktivasi / pembayaran.
             </small>
@@ -197,11 +210,11 @@
         <div class="form-row" style="background:rgba(59,130,246,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px solid rgba(59,130,246,0.12);">
           <div class="fg">
             <label class="fl" style="color:var(--primary);font-weight:700;"><i class="bi bi-download"></i> Kecepatan Download (Mbps) *</label>
-            <input class="fc" name="speed_down" id="add_down" type="number" step="any" min="0" placeholder="Contoh: 10" required>
+            <input class="fc" name="speed_down" id="pkg_down" type="number" step="any" min="0" placeholder="Contoh: 10" required>
           </div>
           <div class="fg">
             <label class="fl" style="color:var(--info);font-weight:700;"><i class="bi bi-upload"></i> Kecepatan Upload (Mbps) *</label>
-            <input class="fc" name="speed_up" id="add_up" type="number" step="any" min="0" placeholder="Contoh: 5" required>
+            <input class="fc" name="speed_up" id="pkg_up" type="number" step="any" min="0" placeholder="Contoh: 5" required>
           </div>
         </div>
 
@@ -211,11 +224,11 @@
           <div class="form-row">
             <div class="fg">
               <label class="fl">Download Hingga (Mbps)</label>
-              <input class="fc" name="speed_down_upto" id="add_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
+              <input class="fc" name="speed_down_upto" id="pkg_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
             </div>
             <div class="fg">
               <label class="fl">Upload Hingga (Mbps)</label>
-              <input class="fc" name="speed_up_upto" id="add_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
+              <input class="fc" name="speed_up_upto" id="pkg_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
             </div>
           </div>
           <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
@@ -225,12 +238,12 @@
         <div style="background: rgba(34,197,94,0.06); padding: 12px 14px; border-radius: 10px; margin-top: 10px;">
           <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-percent"></i> Promo & prorata tagihan</div>
           <div class="form-row">
-            <div class="fg"><label class="fl">Harga promo (Rp / siklus)</label><input class="fc" name="promo_price" type="number" min="0" placeholder="Opsional, mis. 99000"></div>
-            <div class="fg"><label class="fl">Jumlah bulan promo</label><input class="fc" name="promo_cycles" type="number" min="0" value="0" placeholder="0 = tanpa promo"></div>
+            <div class="fg"><label class="fl">Harga promo (Rp / siklus)</label><input class="fc" name="promo_price" id="pkg_promo_price" type="number" min="0" placeholder="Opsional, mis. 99000"></div>
+            <div class="fg"><label class="fl">Jumlah bulan promo</label><input class="fc" name="promo_cycles" id="pkg_promo_cycles" type="number" min="0" value="0" placeholder="0 = tanpa promo"></div>
           </div>
           <div class="flex ai-c" style="gap:8px;margin-top:4px">
-            <input type="checkbox" name="prorate_first_invoice" id="add_prorate" value="1">
-            <label for="add_prorate" style="margin:0;font-size:12px">Prorata tagihan <strong>pertama</strong> jika pasang di tengah bulan (proporsi sisa hari, perlu tanggal pasang di data pelanggan)</label>
+            <input type="checkbox" name="prorate_first_invoice" id="pkg_prorate" value="1">
+            <label for="pkg_prorate" style="margin:0;font-size:12px">Prorata tagihan <strong>pertama</strong> jika pasang di tengah bulan (proporsi sisa hari, perlu tanggal pasang di data pelanggan)</label>
           </div>
         </div>
         
@@ -239,50 +252,45 @@
           <div class="form-row" style="margin-bottom: 8px;">
             <div class="fg">
               <label style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; margin-top: 26px;">
-                <input type="checkbox" name="use_ppn" id="add_use_ppn" value="1">
+                <input type="checkbox" name="use_ppn" id="pkg_use_ppn" value="1">
                 Aktifkan PPN
               </label>
             </div>
             <div class="fg">
               <label class="fl">Persentase PPN (%)</label>
-              <input class="fc" name="ppn_percentage" type="number" step="any" min="0" value="11.0">
+              <input class="fc" name="ppn_percentage" id="pkg_ppn_percentage" type="number" step="any" min="0" value="11.0">
             </div>
           </div>
           <div class="form-row">
             <div class="fg">
               <label style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; margin-top: 26px;">
-                <input type="checkbox" name="use_uso" id="add_use_uso" value="1">
+                <input type="checkbox" name="use_uso" id="pkg_use_uso" value="1">
                 Aktifkan ULO/USO
               </label>
             </div>
             <div class="fg">
               <label class="fl">Persentase ULO/USO (%)</label>
-              <input class="fc" name="uso_percentage" type="number" step="any" min="0" value="1.75">
+              <input class="fc" name="uso_percentage" id="pkg_uso_percentage" type="number" step="any" min="0" value="1.75">
             </div>
           </div>
         </div>
 
-        <div class="fg"><label class="fl"><%= t('admin.packages.form.description', 'Deskripsi') %></label><textarea class="fc" name="description" placeholder="<%= t('admin.packages.form.optional', 'Opsional...') %>"></textarea></div>
+        <div class="fg"><label class="fl"><%= t('admin.packages.form.description', 'Deskripsi') %></label><textarea class="fc" name="description" id="pkg_desc" placeholder="<%= t('admin.packages.form.optional', 'Opsional...') %>"></textarea></div>
         
         <!-- Dynamic Speed & FUP Section -->
         <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-top: 15px;">
           <div class="flex ai-c mb8" style="gap:10px">
-            <input type="checkbox" name="use_night_speed" id="add_use_night" value="1" onchange="toggleAddNight()">
+            <input type="checkbox" name="use_night_speed" id="pkg_use_night" value="1" onchange="togglePackageNight()">
             <h6 style="font-size:12px; margin: 0; color: var(--primary); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-clock"></i> Aktifkan Jam Kalong</h6>
           </div>
-          <div id="add_night_fields" style="display:none">
+          <div id="pkg_night_fields" style="display:none">
             <div class="fg">
               <label class="fl">Nama Profile Malam (MikroTik)</label>
-              <div style="display:flex;gap:8px">
-                <select class="fs" id="add_night_profile_select" style="max-width:200px" onchange="document.getElementById('add_night_profile_input').value=this.value">
-                  <option value="">-- Pilih Profile --</option>
-                </select>
-                <input class="fc" name="night_profile_name" id="add_night_profile_input" placeholder="Atau ketik manual...">
-              </div>
+              <input class="fc" name="night_profile_name" id="pkg_night_profile" list="mikrotikProfiles" autocomplete="off" placeholder="Ketik manual atau pilih profil MikroTik">
             </div>
             <div class="form-row">
-              <div class="fg"><label class="fl">Download Malam (Mbps)</label><input class="fc" name="night_speed_down" type="number" step="any" min="0" placeholder="20"></div>
-              <div class="fg"><label class="fl">Upload Malam (Mbps)</label><input class="fc" name="night_speed_up" type="number" step="any" min="0" placeholder="10"></div>
+              <div class="fg"><label class="fl">Download Malam (Mbps)</label><input class="fc" name="night_speed_down" id="pkg_night_down" type="number" step="any" min="0" placeholder="20"></div>
+              <div class="fg"><label class="fl">Upload Malam (Mbps)</label><input class="fc" name="night_speed_up" id="pkg_night_up" type="number" step="any" min="0" placeholder="10"></div>
             </div>
             <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Sistem akan ganti profile ppp pelanggan ke profile ini pada jam 00:00 - 06:00.</div>
           </div>
@@ -290,194 +298,24 @@
           <hr style="opacity:0.1; margin: 15px 0;">
 
           <div class="flex ai-c mb8" style="gap:10px">
-            <input type="checkbox" name="use_fup" id="add_use_fup" value="1" onchange="toggleAddFup()">
+            <input type="checkbox" name="use_fup" id="pkg_use_fup" value="1" onchange="togglePackageFup()">
             <h6 style="font-size:12px; margin: 0; color: var(--danger); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-speedometer2"></i> Aktifkan FUP</h6>
           </div>
-          <div id="add_fup_fields" style="display:none">
+          <div id="pkg_fup_fields" style="display:none">
             <div class="fg">
               <label class="fl">Nama Profile FUP (MikroTik)</label>
-              <div style="display:flex;gap:8px">
-                <select class="fs" id="add_fup_profile_select" style="max-width:200px" onchange="document.getElementById('add_fup_profile_input').value=this.value">
-                  <option value="">-- Pilih Profile --</option>
-                </select>
-                <input class="fc" name="fup_profile_name" id="add_fup_profile_input" placeholder="Atau ketik manual...">
-              </div>
+              <input class="fc" name="fup_profile_name" id="pkg_fup_profile" list="mikrotikProfiles" autocomplete="off" placeholder="Ketik manual atau pilih profil MikroTik">
             </div>
             <div class="form-row">
-              <div class="fg"><label class="fl">Batas Kuota (GB)</label><input class="fc" name="fup_limit_gb" type="number" step="any" min="0" placeholder="300"></div>
-              <div class="fg"><label class="fl">Speed Setelah FUP (Mbps)</label><input class="fc" name="fup_speed_down" type="number" step="any" min="0" placeholder="2"></div>
+              <div class="fg"><label class="fl">Batas Kuota (GB)</label><input class="fc" name="fup_limit_gb" id="pkg_fup_limit" type="number" step="any" min="0" placeholder="300"></div>
+              <div class="fg"><label class="fl">Speed Setelah FUP (Mbps)</label><input class="fc" name="fup_speed_down" id="pkg_fup_speed" type="number" step="any" min="0" placeholder="2"></div>
             </div>
           </div>
         </div>
       </div>
       <div class="mf">
-        <button type="button" class="btn btn-g" onclick="closeModal('addModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> <%= t('common.save', 'Simpan') %></button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- Modal Edit -->
-<div class="mo" id="editModal">
-  <div class="mb" style="max-width:680px;">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.packages.edit', 'Edit Paket') %></span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
-    <form method="POST" id="editForm">
-      <div class="mbody" style="max-height:70vh; overflow-y:auto; padding-right:6px;">
-        <div class="fg">
-          <label class="fl"><%= t('admin.packages.form.name_profile', 'Nama Paket (Profile MikroTik)') %> *</label>
-          <div style="display:flex;gap:8px">
-            <select class="fs" id="e_profile_select" style="max-width:200px" onchange="document.getElementById('e_name').value=this.value">
-              <option value=""><%= t('admin.packages.form.pick_from_mikrotik', '-- Pilih dari MikroTik --') %></option>
-            </select>
-            <input class="fc" name="name" id="e_name" required>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg"><label class="fl"><%= t('admin.packages.form.price_month', 'Harga / Bulan (Rp)') %> *</label><input class="fc" name="price" id="e_price" type="number" min="0" required></div>
-          <div class="fg"><label class="fl"><%= t('admin.packages.form.status', 'Status') %></label>
-            <select class="fs" name="is_active" id="e_active"><option value="1"><%= t('common.active', 'Aktif') %></option><option value="0"><%= t('common.inactive', 'Nonaktif') %></option></select>
-          </div>
-        </div>
-
-        <!-- Tipe Billing: Pascabayar vs Prabayar (Edit) -->
-        <div class="form-row" style="background:rgba(99,102,241,0.05);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px solid rgba(99,102,241,0.15);">
-          <div class="fg">
-            <label class="fl"><i class="bi bi-credit-card-2-front text-primary me-1"></i> Tipe Penagihan / Billing *</label>
-            <select class="fs" name="billing_type" id="e_billing_type" onchange="toggleEditBillingType(this.value)">
-              <option value="postpaid">Pascabayar (Kalender / Jatuh Tempo Tetap)</option>
-              <option value="prepaid">Prabayar (Masa Aktif Bergulir)</option>
-            </select>
-          </div>
-          <div class="fg" id="e_duration_days_fg" style="display:none">
-            <label class="fl"><i class="bi bi-clock-history text-warning me-1"></i> Durasi Masa Aktif (Hari) *</label>
-            <input class="fc" name="duration_days" id="e_duration_days" type="number" min="1" value="30" placeholder="30">
-            <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
-              Pelanggan aktif selama X hari sejak aktivasi / pembayaran.
-            </small>
-          </div>
-        </div>
-
-        <!-- Kecepatan Berdampingan (Download & Upload - Edit) -->
-        <div class="form-row" style="background:rgba(59,130,246,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px solid rgba(59,130,246,0.12);">
-          <div class="fg">
-            <label class="fl" style="color:var(--primary);font-weight:700;"><i class="bi bi-download"></i> Kecepatan Download (Mbps) *</label>
-            <input class="fc" name="speed_down" id="e_down" type="number" step="any" min="0" required>
-          </div>
-          <div class="fg">
-            <label class="fl" style="color:var(--info);font-weight:700;"><i class="bi bi-upload"></i> Kecepatan Upload (Mbps) *</label>
-            <input class="fc" name="speed_up" id="e_up" type="number" step="any" min="0" required>
-          </div>
-        </div>
-
-        <!-- Kecepatan Hingga (Batas Maksimum - Edit) -->
-        <div style="background:rgba(16,185,129,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px dashed rgba(16,185,129,0.25);">
-          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan Hingga / Max Rate (Opsional)</div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Download Hingga (Mbps)</label>
-              <input class="fc" name="speed_down_upto" id="e_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
-            </div>
-            <div class="fg">
-              <label class="fl">Upload Hingga (Mbps)</label>
-              <input class="fc" name="speed_up_upto" id="e_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
-            </div>
-          </div>
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
-            Bila diisi, paket akan tampil sebagai: <strong>10 Mbps (Up to 20 Mbps)</strong> di invoice & portal pelanggan.
-          </small>
-        </div>
-
-        <div style="background: rgba(34,197,94,0.06); padding: 12px 14px; border-radius: 10px; margin-top: 10px;">
-          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-percent"></i> Promo & prorata tagihan</div>
-          <div class="form-row">
-            <div class="fg"><label class="fl">Harga promo (Rp / siklus)</label><input class="fc" name="promo_price" id="e_promo_price" type="number" min="0" placeholder="Kosong = tanpa harga promo"></div>
-            <div class="fg"><label class="fl">Jumlah bulan promo</label><input class="fc" name="promo_cycles" id="e_promo_cycles" type="number" min="0" value="0"></div>
-          </div>
-          <div class="flex ai-c" style="gap:8px;margin-top:4px">
-            <input type="checkbox" name="prorate_first_invoice" id="e_prorate" value="1">
-            <label for="e_prorate" style="margin:0;font-size:12px">Prorata tagihan pertama (tanggal pasang = bulan tagihan)</label>
-          </div>
-        </div>
-        
-        <div style="background: rgba(99,102,241,0.06); padding: 12px 14px; border-radius: 10px; margin-top: 10px;">
-          <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--primary)"><i class="bi bi-calculator"></i> Pengaturan Pajak & Regulasi (PPN & USO)</div>
-          <div class="form-row" style="margin-bottom: 8px;">
-            <div class="fg">
-              <label style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; margin-top: 26px;">
-                <input type="checkbox" name="use_ppn" id="e_use_ppn" value="1">
-                Aktifkan PPN
-              </label>
-            </div>
-            <div class="fg">
-              <label class="fl">Persentase PPN (%)</label>
-              <input class="fc" name="ppn_percentage" id="e_ppn_percentage" type="number" step="any" min="0">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="fg">
-              <label style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; margin-top: 26px;">
-                <input type="checkbox" name="use_uso" id="e_use_uso" value="1">
-                Aktifkan ULO/USO
-              </label>
-            </div>
-            <div class="fg">
-              <label class="fl">Persentase ULO/USO (%)</label>
-              <input class="fc" name="uso_percentage" id="e_uso_percentage" type="number" step="any" min="0">
-            </div>
-          </div>
-        </div>
-
-        <div class="fg" style="margin-top:10px;"><label class="fl"><%= t('admin.packages.form.description', 'Deskripsi') %></label><textarea class="fc" name="description" id="e_desc"></textarea></div>
-
-        <!-- Dynamic Speed & FUP Section (Edit) -->
-        <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-top: 15px;">
-          <div class="flex ai-c mb8" style="gap:10px">
-            <input type="checkbox" name="use_night_speed" id="e_use_night" value="1" onchange="toggleEditNight()">
-            <h6 style="font-size:12px; margin: 0; color: var(--primary); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-clock"></i> Aktifkan Jam Kalong</h6>
-          </div>
-          <div id="e_night_fields" style="display:none">
-            <div class="fg">
-              <label class="fl">Nama Profile Malam (MikroTik)</label>
-              <div style="display:flex;gap:8px">
-                <select class="fs" id="e_night_profile_select" style="max-width:200px" onchange="document.getElementById('e_night_profile').value=this.value">
-                  <option value="">-- Pilih Profile --</option>
-                </select>
-                <input class="fc" name="night_profile_name" id="e_night_profile">
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="fg"><label class="fl">Download Malam (Mbps)</label><input class="fc" name="night_speed_down" id="e_night_down" type="number" step="any" min="0"></div>
-              <div class="fg"><label class="fl">Upload Malam (Mbps)</label><input class="fc" name="night_speed_up" id="e_night_up" type="number" step="any" min="0"></div>
-            </div>
-          </div>
-          
-          <hr style="opacity:0.1; margin: 15px 0;">
-
-          <div class="flex ai-c mb8" style="gap:10px">
-            <input type="checkbox" name="use_fup" id="e_use_fup" value="1" onchange="toggleEditFup()">
-            <h6 style="font-size:12px; margin: 0; color: var(--danger); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-speedometer2"></i> Aktifkan FUP</h6>
-          </div>
-          <div id="e_fup_fields" style="display:none">
-            <div class="fg">
-              <label class="fl">Nama Profile FUP (MikroTik)</label>
-              <div style="display:flex;gap:8px">
-                <select class="fs" id="e_fup_profile_select" style="max-width:200px" onchange="document.getElementById('e_fup_profile').value=this.value">
-                  <option value="">-- Pilih Profile --</option>
-                </select>
-                <input class="fc" name="fup_profile_name" id="e_fup_profile">
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="fg"><label class="fl">Batas Kuota (GB)</label><input class="fc" name="fup_limit_gb" id="e_fup_limit" type="number" step="any" min="0"></div>
-              <div class="fg"><label class="fl">Speed Setelah FUP (Mbps)</label><input class="fc" name="fup_speed_down" id="e_fup_speed" type="number" step="any" min="0"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="mf">
-        <button type="button" class="btn btn-g" onclick="closeModal('editModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> <%= t('admin.packages.update', 'Update') %></button>
+        <button type="button" class="btn btn-g" onclick="closeModal('packageModal')"><%= t('common.cancel', 'Batal') %></button>
+        <button type="submit" class="btn btn-p" id="packageSubmit"><i class="bi bi-check-lg"></i> <span id="packageSubmitText"><%= t('common.save', 'Simpan') %></span></button>
       </div>
     </form>
   </div>
@@ -486,89 +324,79 @@
 <script type="application/json" id="packages-data"><%- JSON.stringify(packages || []).replace(/</g, '\\u003c') %></script>
 <script>
 const packagesData = JSON.parse(document.getElementById('packages-data').textContent);
-function openModal(id){document.getElementById(id).classList.add('show')}
-function closeModal(id){document.getElementById(id).classList.remove('show')}
+const pkgForm = document.getElementById('packageForm');
+const pkgModal = document.getElementById('packageModal');
+function setPkg(id, value) { const el=document.getElementById(id); if(el) el.value = value ?? ''; }
+function setPkgChecked(id, value) { const el=document.getElementById(id); if(el) el.checked = !!value; }
+function showPkg(id, show) { const el=document.getElementById(id); if(el) el.style.display = show ? 'block' : 'none'; }
+function togglePackageBillingType(val) { showPkg('pkg_duration_days_fg', val === 'prepaid'); }
+function togglePackageNight() { showPkg('pkg_night_fields', document.getElementById('pkg_use_night').checked); }
+function togglePackageFup() { showPkg('pkg_fup_fields', document.getElementById('pkg_use_fup').checked); }
+function openModal(id){const m=document.getElementById(id);if(m)m.classList.add('show');}
+function closeModal(id){const m=document.getElementById(id);if(m)m.classList.remove('show');}
+function resetPackageForm() {
+  pkgForm.reset(); pkgForm.action='/admin/packages';
+  document.getElementById('packageModalTitle').innerHTML='<i class="bi bi-plus-square"></i> Tambah Paket';
+  document.getElementById('packageSubmitText').textContent='Simpan';
+  setPkg('pkg_duration_days',30); setPkg('pkg_promo_cycles',0);
+  setPkg('pkg_ppn_percentage',11.0); setPkg('pkg_uso_percentage',1.75);
+  setPkg('pkg_active','1'); setPkg('pkg_billing_type','postpaid'); setPkg('pkg_router','');
+  showPkg('pkg_duration_days_fg',false); showPkg('pkg_night_fields',false); showPkg('pkg_fup_fields',false);
+}
+window.openPackageModal = function() {
+  resetPackageForm(); pkgModal.classList.add('show');
+  setTimeout(()=>document.getElementById('pkg_name')?.focus(),30);
+};
+window.editPkg = function(idx) {
+  const p = packagesData[idx]; if (!p) return;
+  resetPackageForm();
+  pkgForm.action='/admin/packages/'+p.id+'/update';
+  document.getElementById('packageModalTitle').innerHTML='<i class="bi bi-pencil"></i> Edit Paket';
+  document.getElementById('packageSubmitText').textContent='Simpan Perubahan';
+  setPkg('pkg_name',p.name||''); setPkg('pkg_price',p.price||0);
+  setPkg('pkg_promo_price',(p.promo_price != null && p.promo_price !== '') ? p.promo_price : '');
+  setPkg('pkg_promo_cycles',p.promo_cycles != null ? p.promo_cycles : 0);
+  setPkgChecked('pkg_prorate',p.prorate_first_invoice);
+  setPkgChecked('pkg_use_ppn',p.use_ppn); setPkg('pkg_ppn_percentage',p.ppn_percentage != null ? p.ppn_percentage : 11.0);
+  setPkgChecked('pkg_use_uso',p.use_uso); setPkg('pkg_uso_percentage',p.uso_percentage != null ? p.uso_percentage : 1.75);
+  setPkg('pkg_down',p.speed_down ? p.speed_down/1000 : 0);
+  setPkg('pkg_up',p.speed_up ? p.speed_up/1000 : 0);
+  setPkg('pkg_down_upto',p.speed_down_upto ? p.speed_down_upto/1000 : '');
+  setPkg('pkg_up_upto',p.speed_up_upto ? p.speed_up_upto/1000 : '');
+  setPkg('pkg_night_down',p.night_speed_down ? p.night_speed_down/1000 : 0);
+  setPkg('pkg_night_up',p.night_speed_up ? p.night_speed_up/1000 : 0);
+  setPkg('pkg_night_profile',p.night_profile_name || '');
+  setPkgChecked('pkg_use_night',p.use_night_speed); showPkg('pkg_night_fields',!!p.use_night_speed);
+  setPkg('pkg_fup_limit',p.fup_limit_gb || 0);
+  setPkg('pkg_fup_speed',p.fup_speed_down ? p.fup_speed_down/1000 : 0);
+  setPkg('pkg_fup_profile',p.fup_profile_name || '');
+  setPkgChecked('pkg_use_fup',p.use_fup); showPkg('pkg_fup_fields',!!p.use_fup);
+  setPkg('pkg_active',p.is_active?'1':'0'); setPkg('pkg_desc',p.description||''); setPkg('pkg_router',p.router_id ? String(p.router_id) : '');
+  const isPrepaid = p.billing_type === 'prepaid';
+  setPkg('pkg_billing_type',isPrepaid ? 'prepaid' : 'postpaid');
+  setPkg('pkg_duration_days',p.duration_days || 30);
+  showPkg('pkg_duration_days_fg',isPrepaid);
+  pkgModal.classList.add('show');
+  setTimeout(()=>document.getElementById('pkg_name')?.focus(),30);
+};
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.mo.show').forEach(m=>m.classList.remove('show'));});
-function editPkg(idx) {
-  const p = packagesData[idx];
-  if (!p) return;
-  document.getElementById('editForm').action='/admin/packages/'+p.id+'/update';
-  document.getElementById('e_name').value=p.name||'';
-  document.getElementById('e_price').value=p.price||0;
-  document.getElementById('e_promo_price').value = (p.promo_price != null && p.promo_price !== '') ? p.promo_price : '';
-  document.getElementById('e_promo_cycles').value = p.promo_cycles != null ? p.promo_cycles : 0;
-  document.getElementById('e_prorate').checked = !!p.prorate_first_invoice;
-  document.getElementById('e_use_ppn').checked = !!p.use_ppn;
-  document.getElementById('e_ppn_percentage').value = p.ppn_percentage != null ? p.ppn_percentage : 11.0;
-  document.getElementById('e_use_uso').checked = !!p.use_uso;
-  document.getElementById('e_uso_percentage').value = p.uso_percentage != null ? p.uso_percentage : 1.75;
-  document.getElementById('e_down').value=p.speed_down ? (p.speed_down/1000) : 0;
-  document.getElementById('e_up').value=p.speed_up ? (p.speed_up/1000) : 0;
-  document.getElementById('e_down_upto').value=p.speed_down_upto ? (p.speed_down_upto/1000) : '';
-  document.getElementById('e_up_upto').value=p.speed_up_upto ? (p.speed_up_upto/1000) : '';
-  document.getElementById('e_night_down').value=p.night_speed_down ? (p.night_speed_down/1000) : 0;
-  document.getElementById('e_night_up').value=p.night_speed_up ? (p.night_speed_up/1000) : 0;
-  document.getElementById('e_night_profile').value=p.night_profile_name || '';
-  document.getElementById('e_use_night').checked = !!p.use_night_speed;
-  document.getElementById('e_night_fields').style.display = p.use_night_speed ? 'block' : 'none';
-
-  document.getElementById('e_fup_limit').value=p.fup_limit_gb || 0;
-  document.getElementById('e_fup_speed').value=p.fup_speed_down ? (p.fup_speed_down/1000) : 0;
-  document.getElementById('e_fup_profile').value=p.fup_profile_name || '';
-  document.getElementById('e_use_fup').checked = !!p.use_fup;
-  document.getElementById('e_fup_fields').style.display = p.use_fup ? 'block' : 'none';
-
-  document.getElementById('e_active').value=p.is_active?'1':'0';
-  document.getElementById('e_desc').value=p.description||'';
-  
-  const isPrepaid = p.billing_type === 'prepaid';
-  document.getElementById('e_billing_type').value = isPrepaid ? 'prepaid' : 'postpaid';
-  document.getElementById('e_duration_days').value = p.duration_days || 30;
-  document.getElementById('e_duration_days_fg').style.display = isPrepaid ? 'block' : 'none';
-
-  openModal('editModal');
-}
-
-function toggleAddBillingType(val) {
-  document.getElementById('add_duration_days_fg').style.display = (val === 'prepaid') ? 'block' : 'none';
-}
-function toggleEditBillingType(val) {
-  document.getElementById('e_duration_days_fg').style.display = (val === 'prepaid') ? 'block' : 'none';
-}
-function toggleAddNight() { document.getElementById('add_night_fields').style.display = document.getElementById('add_use_night').checked ? 'block' : 'none'; }
-function toggleAddFup() { document.getElementById('add_fup_fields').style.display = document.getElementById('add_use_fup').checked ? 'block' : 'none'; }
-function toggleEditNight() { document.getElementById('e_night_fields').style.display = document.getElementById('e_use_night').checked ? 'block' : 'none'; }
-function toggleEditFup() { document.getElementById('e_fup_fields').style.display = document.getElementById('e_use_fup').checked ? 'block' : 'none'; }
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),4000);
-
-// Load MikroTik profiles into select dropdowns
+if (window.__pkgPending) {
+  const pending=window.__pkgPending; window.__pkgPending=null;
+  if (pending.mode==='edit') window.editPkg(pending.idx); else window.openPackageModal();
+}
 async function loadProfiles() {
   try {
     const routerParam = '<%= (typeof selectedRouterId !== "undefined" && selectedRouterId) ? selectedRouterId : "" %>';
     const res = await fetch('/admin/api/mikrotik/profiles' + (routerParam ? '?routerId=' + routerParam : ''));
     if (!res.ok) return;
     const profiles = await res.json();
-    const selAdd = document.getElementById('add_profile_select');
-    const selEdit = document.getElementById('e_profile_select');
-    const selAddNight = document.getElementById('add_night_profile_select');
-    const selAddFup = document.getElementById('add_fup_profile_select');
-    const selEditNight = document.getElementById('e_night_profile_select');
-    const selEditFup = document.getElementById('e_fup_profile_select');
-
-    const escOpt = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    profiles.forEach(p => {
-      const opt = `<option value="${escOpt(p.name)}">${escOpt(p.name)}</option>`;
-      selAdd.innerHTML += opt;
-      selEdit.innerHTML += opt;
-      if (selAddNight) selAddNight.innerHTML += opt;
-      if (selAddFup) selAddFup.innerHTML += opt;
-      if (selEditNight) selEditNight.innerHTML += opt;
-      if (selEditFup) selEditFup.innerHTML += opt;
-    });
-  } catch (e) {
-    console.error('Failed to load MikroTik profiles', e);
-  }
+    const list=document.getElementById('mikrotikProfiles');
+    list.replaceChildren(...(Array.isArray(profiles)?profiles:[]).map(p=>{
+      const o=document.createElement('option'); o.value=String(p.name||''); return o;
+    }).filter(o=>o.value));
+  } catch (e) { console.error('Failed to load MikroTik profiles', e); }
 }
 loadProfiles();
 </script>

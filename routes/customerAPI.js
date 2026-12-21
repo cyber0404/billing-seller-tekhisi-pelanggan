@@ -49,6 +49,7 @@ try { techWaNotify.start(); } catch (_) {}
 const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
+const { getAdminDashboardFinance, getMonthlyFinance } = require('../utils/adminDashboardFinance');
 const securityWatchdog = require('../services/securityWatchdogService');
 let apiLoginRateLimiter = (req, res, next) => next();
 try {
@@ -198,7 +199,49 @@ function verifyApiToken(token) {
 const verifyCustomerToken = verifyApiToken;
 
 function extractToken(req) {
+  // Token query hanya untuk pelanggan/invoice publik. Staf wajib header.
   return req.headers.authorization || req.headers['x-access-token'] || req.query.token || '';
+}
+function extractHeaderToken(req) {
+  return req.headers.authorization || req.headers['x-access-token'] || '';
+}
+function isActiveValue(v) { return v === 1 || v === '1' || v === true; }
+function validateStaffPayload(payload) {
+  try {
+    if (!payload) return 'Token tidak valid.';
+    if (payload.role === 'admin' || payload.role === 'root') {
+      const adminUser = String(getSetting('admin_username', 'admin') || '').trim();
+      if (!payload.username || String(payload.username).toLowerCase() !== adminUser.toLowerCase()) {
+        return 'Akses ditolak: Akun admin tidak valid.';
+      }
+      return null;
+    }
+    const checks = {
+      cashier: ['cashiers', payload.cashierId || payload.id, 'kasir'],
+      tech: ['technicians', payload.techId || payload.id, 'teknisi'],
+      collector: ['collectors', payload.collectorId || payload.id, 'kolektor'],
+      agent: ['agents', payload.agentId || payload.id, 'seller voucher']
+    };
+    const check = checks[payload.role];
+    if (!check) return 'Akses ditolak: peran tidak dikenal.';
+    const [table, id, label] = check;
+    if (!id) return `Akses ditolak: Akun ${label} tidak valid.`;
+    const row = db.prepare(`SELECT id, is_active FROM ${table} WHERE id = ?`).get(id);
+    if (!row || !isActiveValue(row.is_active)) return `Akses ditolak: Akun ${label} tidak aktif.`;
+    return null;
+  } catch (_) {
+    return 'Akses ditolak: Akun tidak dapat diverifikasi.';
+  }
+}
+function cookieToken(req, name) {
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch (_) { return ''; }
+    }
+  }
+  return '';
 }
 
 // 1. Middleware Autentikasi API Pelanggan (Ketat & Aman - Tanpa Fallback)
@@ -236,31 +279,12 @@ function requireCustomerApiAuth(req, res, next) {
 
 // 2. Middleware Autentikasi API Admin & Kasir (Ketat)
 function requireAdminApiAuth(req, res, next) {
-  const token = extractToken(req);
-  const payload = verifyApiToken(token);
+  const payload = verifyApiToken(extractHeaderToken(req));
   if (!payload || (payload.role !== 'admin' && payload.role !== 'cashier' && payload.role !== 'root')) {
-    return res.status(401).json({
-      success: false,
-      message: 'Akses ditolak: Autentikasi Admin / Kasir diperlukan.'
-    });
+    return res.status(401).json({ success: false, message: 'Akses ditolak: Autentikasi Admin / Kasir diperlukan.' });
   }
-
-  // Database & credential integrity validation
-  if (payload.role === 'admin' || payload.role === 'root') {
-    const adminUser = String(getSetting('admin_username', 'admin')).trim();
-    if (payload.username && payload.username.toLowerCase() !== adminUser.toLowerCase()) {
-      return res.status(401).json({ success: false, message: 'Akses ditolak: Akun admin tidak valid.' });
-    }
-  } else if (payload.role === 'cashier') {
-    try {
-      const cashierId = payload.cashierId || payload.id;
-      const cashier = db.prepare('SELECT id, is_active FROM cashiers WHERE id = ?').get(cashierId);
-      if (!cashier || cashier.is_active === 0) {
-        return res.status(401).json({ success: false, message: 'Akses ditolak: Akun kasir tidak aktif.' });
-      }
-    } catch (_) {}
-  }
-
+  const err = validateStaffPayload(payload);
+  if (err) return res.status(401).json({ success: false, message: err });
   req.admin = payload;
   req.user = payload;
   next();
@@ -272,17 +296,10 @@ function requireAdminOnlyApiAuth(req,res,next){ if(req.admin&&(req.admin.role===
 // (penyaringan type di adminNotifyService.listNotifications).
 // Teknisi tidak terkunci absensi untuk notifikasi keamanan/gangguan.
 function requireStaffNotifyAuth(req, res, next) {
-  const payload = verifyApiToken(extractToken(req));
+  const payload = verifyApiToken(extractHeaderToken(req));
   if (payload && payload.role === 'tech') {
-    try {
-      const techId = payload.techId || payload.id;
-      const tech = db.prepare('SELECT id, is_active FROM technicians WHERE id = ?').get(techId);
-      if (!tech || tech.is_active === 0) {
-        return res.status(401).json({ success: false, message: 'Akses ditolak: Akun teknisi tidak aktif.' });
-      }
-    } catch (_) {
-      return res.status(401).json({ success: false, message: 'Akses ditolak: Akun teknisi tidak valid.' });
-    }
+    const err = validateStaffPayload(payload);
+    if (err) return res.status(401).json({ success: false, message: err });
     req.admin = payload;
     req.tech = payload;
     req.user = payload;
@@ -293,15 +310,12 @@ function requireStaffNotifyAuth(req, res, next) {
 
 // 3. Middleware Autentikasi API Kolektor (Ketat)
 function requireCollectorApiAuth(req, res, next) {
-  const token = extractToken(req);
-  const payload = verifyApiToken(token);
+  const payload = verifyApiToken(extractHeaderToken(req));
   if (!payload || (payload.role !== 'collector' && payload.role !== 'admin' && payload.role !== 'root')) {
-    return res.status(401).json({
-      success: false,
-      message: 'Akses ditolak: Autentikasi Kolektor diperlukan.'
-    });
+    return res.status(401).json({ success: false, message: 'Akses ditolak: Autentikasi Kolektor diperlukan.' });
   }
-  if (payload.role === 'collector') { try { const c=db.prepare('SELECT id,is_active FROM collectors WHERE id=?').get(payload.collectorId||payload.id); if(!c||c.is_active===0) return res.status(401).json({success:false,message:'Akun kolektor tidak aktif.'}); } catch(_){ return res.status(401).json({success:false,message:'Akun kolektor tidak valid.'}); } }
+  const err = validateStaffPayload(payload);
+  if (err) return res.status(401).json({ success: false, message: err });
   req.collector = payload;
   next();
 }
@@ -520,24 +534,22 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
     // Perangkat ONU
     const acsTotal = db.prepare("SELECT COUNT(*) as c FROM acs_devices").get()?.c || 0;
     
-    // Omset hari ini
-    const todayRevenue = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM invoices 
-      WHERE (status = 'paid' OR status = 'lunas') AND date(paid_at) = date('now', 'localtime')
-    `).get()?.total || 0;
+    const finance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
+      ? getAdminDashboardFinance(db) : null;
 
     res.json({
       success: true,
       data: {
+        finance,
         billing: {
-          thisMonth: Number(billing.thisMonth || 0),
-          totalRevenue: Number(billing.totalRevenue || 0),
-          todayRevenue: Number(todayRevenue || 0),
-          pendingAmount: Number(billing.duePendingAmount ?? billing.pendingAmount ?? 0),
+          thisMonth: finance ? finance.thisMonth : null,
+          totalRevenue: finance ? Number(billing.totalRevenue || 0) : null,
+          todayRevenue: finance ? finance.todayRevenue : null,
+          pendingAmount: finance ? Number(billing.duePendingAmount ?? billing.pendingAmount ?? 0) : null,
           unpaidCount: Number(billing.dueUnpaidCount ?? billing.unpaidCount ?? 0),
-          futurePendingAmount: Number(billing.futurePendingAmount || 0),
+          futurePendingAmount: finance ? Number(billing.futurePendingAmount || 0) : null,
           futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
-          allPendingAmount: Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0),
+          allPendingAmount: finance ? Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0) : null,
           allUnpaidCount: Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0)
         },
         custStats: {
@@ -565,10 +577,8 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, (req, res) => {
 router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) => {
   try {
     const billing = billingSvc.getDashboardStats();
-    const todayRevenue = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total, COUNT(*) as c FROM invoices
-      WHERE (status = 'paid' OR status = 'lunas') AND date(paid_at) = date('now', 'localtime')
-    `).get() || {};
+    const dashboardFinance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
+      ? getAdminDashboardFinance(db) : null;
     const unpaid = db.prepare(`
       SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c,
              COUNT(DISTINCT customer_id) AS customers
@@ -606,10 +616,8 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
       success: true,
       data: {
         serverTime: Date.now(),
-        finance: {
-          todayRevenue: Number(todayRevenue.total || 0),
-          todayPaidCount: Number(todayRevenue.c || 0),
-          thisMonth: Number(billing.thisMonth || 0),
+        finance: dashboardFinance ? {
+          ...dashboardFinance,
           totalRevenue: Number(billing.totalRevenue || 0),
           unpaidAmount: Number(billing.duePendingAmount ?? unpaid.total ?? 0),
           unpaidCount: Number(billing.dueUnpaidCount ?? unpaid.c ?? 0),
@@ -618,7 +626,7 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
           allUnpaidAmount: Number(billing.allPendingAmount ?? unpaid.total ?? 0),
           allUnpaidCount: Number(billing.allUnpaidCount ?? unpaid.c ?? 0),
           unpaidCustomers: Number(unpaid.customers || 0)
-        },
+        } : null,
         counts: monitoring.counts,
         apVoucher: monitoring.apVoucher || null,
         routers: monitoring.routers,
@@ -632,12 +640,20 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
           doneToday: Number(tickets.done_today || 0),
           emergency: Number(tickets.emergency_count || 0)
         },
-        techAttendance: techAttendance.map(t => ({
-          id: t.id, name: t.name, area: t.area,
-          status: t.attendance_status || 'belum_absen',
-          checkInTime: t.check_in_time || null,
-          checkOutTime: t.check_out_time || null
-        })),
+        techAttendance: techAttendance.map(t => {
+          const status = t.attendance_status || 'belum_absen';
+          return {
+            id: t.id,
+            name: String(t.name || 'Teknisi').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim() || 'Teknisi',
+            position: 'Teknisi',
+            area: String(t.area || '').trim() || null,
+            status,
+            statusLabel: status === 'checked_in' ? 'Sudah masuk'
+              : status === 'checked_out' ? 'Sudah pulang' : 'Belum absen',
+            checkInTime: t.check_in_time || null,
+            checkOutTime: t.check_out_time || null
+          };
+        }),
         techAttendanceSummary: {
           total: techAttendance.length,
           checkedIn: techAttendance.filter(t => t.attendance_status === 'checked_in').length,
@@ -646,9 +662,13 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
         },
         lowStock,
         backup: lastBackup ? {
-          available: true, fileName: lastBackup.fileName, sizeBytes: lastBackup.sizeBytes,
-          modifiedTs: lastBackup.mtimeMs, ageHours: Math.round((Date.now() - lastBackup.mtimeMs) / 360000) / 10
-        } : { available: false, reason: 'Belum ada file backup ditemukan.' },
+          available: true, sizeBytes: lastBackup.sizeBytes,
+          modifiedTs: lastBackup.mtimeMs,
+          ageHours: Math.round((Date.now() - lastBackup.mtimeMs) / 360000) / 10,
+          status: (Date.now() - lastBackup.mtimeMs) > 36 * 3600000 ? 'perlu_backup' : 'aman',
+          statusLabel: (Date.now() - lastBackup.mtimeMs) > 36 * 3600000
+            ? 'Sudah lama, perlu backup baru' : 'Masih aman'
+        } : { available: false, status: 'belum_ada', statusLabel: 'Belum ada backup', reason: 'Belum ada backup ditemukan.' },
         whatsapp,
         latestNotificationId: adminNotify.latestNotificationId()
       }
@@ -692,6 +712,11 @@ router.get('/app/admin/packages', requireAdminApiAuth, (req, res) => {
 router.get('/app/admin/customers', requireAdminApiAuth, (req, res) => {
   try {
     const search = String(req.query.search || '').trim();
+    // Pagination aman: default 150 sama seperti sebelumnya, batas
+    // 1..500; offset tidak negatif. APK lama tanpa parameter tetap
+    // menerima data array yang sama.
+    const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 150));
+    const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
     let q = `
       SELECT c.id, c.name, c.phone, c.address, c.status, c.pppoe_username, c.isolate_day, c.package_id, c.area,
              COALESCE(c.balance, 0) as balance,
@@ -709,9 +734,17 @@ router.get('/app/admin/customers', requireAdminApiAuth, (req, res) => {
       const s = `%${search}%`;
       params.push(s, s, s, s);
     }
-    q += ` ORDER BY c.id DESC LIMIT 150`;
-    const list = db.prepare(q).all(...params) || [];
-    res.json({ success: true, data: list });
+    const total = db.prepare(
+      `SELECT COUNT(*) AS c FROM customers c${search ? ' WHERE c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR c.address LIKE ?' : ''}`
+    ).get(...params)?.c || 0;
+    q += ` ORDER BY c.id DESC LIMIT ? OFFSET ?`;
+    const list = db.prepare(q).all(...params, limit, offset) || [];
+    res.json({
+      success: true, data: list,
+      pagination: { limit, offset, total: Number(total), returned: list.length,
+        hasMore: offset + list.length < Number(total),
+        nextOffset: offset + list.length < Number(total) ? offset + list.length : null }
+    });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -1732,17 +1765,14 @@ router.get('/app/admin/reports', requireAdminApiAuth, (req, res) => {
     const month = Number(req.query.month) || (new Date().getMonth() + 1);
     const year = Number(req.query.year) || new Date().getFullYear();
 
-    const income = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM invoices 
-      WHERE (LOWER(status) = 'paid' OR LOWER(status) = 'lunas') AND period_month = ? AND period_year = ?
-    `).get(month, year)?.total || 0;
+    // Satu definisi omzet dengan dashboard: PPPoE invoice lunas menurut
+    // paid_at + Voucher seller/publik; topup seller tidak dihitung dobel.
+    const finance = getMonthlyFinance(db, month, year);
+    const income = finance.income;
 
     const prevMonth = month === 1 ? 12 : month - 1;
     const prevYear = month === 1 ? year - 1 : year;
-    const prevIncome = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM invoices 
-      WHERE (LOWER(status) = 'paid' OR LOWER(status) = 'lunas') AND period_month = ? AND period_year = ?
-    `).get(prevMonth, prevYear)?.total || 0;
+    const prevIncome = getMonthlyFinance(db, prevMonth, prevYear).income;
 
     const totalExpense = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM expenses 
@@ -1768,7 +1798,10 @@ router.get('/app/admin/reports', requireAdminApiAuth, (req, res) => {
 
     res.json({
       success: true,
-      data: { month, year, income: Number(income), prevIncome: Number(prevIncome), expense: Number(totalExpense),
+      data: { month, year, income: Number(income),
+              pppoeIncome: finance.pppoeIncome, voucherIncome: finance.voucherIncome,
+              pppoeCount: finance.pppoeCount, voucherCount: finance.voucherCount,
+              prevIncome: Number(prevIncome), expense: Number(totalExpense),
               netProfit: Number(income) - Number(totalExpense), paidCount, unpaidCount, recentPayments }
     });
   } catch (e) {
@@ -2212,9 +2245,17 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, async (req, res)
 
 router.get('/app/admin/vouchers/batch/:id/print', (req, res) => {
   try {
-    const token = extractToken(req);
+    const queryToken = String(req.query.token || '');
+    const token = extractHeaderToken(req) || cookieToken(req, 'gobes_app_print') || queryToken;
     const payload = verifyApiToken(token);
-    if (!payload || (payload.role !== 'admin' && payload.role !== 'root' && payload.role !== 'cashier')) {
+    if (payload && queryToken && !extractHeaderToken(req) && !cookieToken(req, 'gobes_app_print')) {
+      const err = validateStaffPayload(payload);
+      if (!err && ['admin', 'root', 'cashier'].includes(payload.role)) {
+        res.setHeader('Set-Cookie', `gobes_app_print=${encodeURIComponent(queryToken)}; HttpOnly; Path=/api/customer/app/admin/vouchers/batch; Max-Age=3600; SameSite=Lax`);
+        return res.redirect(`/api/customer/app/admin/vouchers/batch/${Number(req.params.id)}/print`);
+      }
+    }
+    if (!payload || (payload.role !== 'admin' && payload.role !== 'root' && payload.role !== 'cashier') || validateStaffPayload(payload)) {
       return res.status(401).send(`
         <!DOCTYPE html><html><head><meta charset="utf-8"><title>Akses Ditolak</title>
         <style>body{background:#0f172a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}</style>
@@ -2491,42 +2532,189 @@ router.get('/app/admin/whatsapp/status', requireAdminApiAuth, async (req, res) =
   }
 });
 
-// ─── ADMIN & TECH NATIVE: PETA / MAPPING ONU & ODP PELANGGAN ────────────────
-router.get('/app/map', (req, res) => {
-  try {
-    const token = extractToken(req);
-    const payload = verifyApiToken(token);
-    if (!payload || (payload.role !== 'admin' && payload.role !== 'tech' && payload.role !== 'cashier' && payload.role !== 'root')) {
-      return res.status(401).send(`
-        <!DOCTYPE html><html><head><meta charset="utf-8"><title>Akses Ditolak</title>
-        <style>body{background:#0f172a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;padding:20px;text-align:center;}</style>
-        </head><body><div><h2>🔒 Autentikasi Diperlukan</h2><p>Sesi login tidak valid atau telah kedaluwarsa. Silakan buka kembali dari aplikasi.</p></div></body></html>
-      `);
+// ─── ADMIN & TEKNISI APK: PETA PPPoE / PETA VOUCHER ─────────────────────
+// Halaman topologi yang sama dengan web. Kasir tidak boleh membuka peta.
+// Admin semua edit; Teknisi boleh Edit Kabel (sambung + titik belok),
+// perubahan node/ODP/AP/slack/bulk/undo khusus Admin.
+function appMapToken(req) {
+  return extractHeaderToken(req) || cookieToken(req, 'gobes_app_map') || '';
+}
+function appMapAuth(req, res, adminOnly = false) {
+  const payload = verifyApiToken(appMapToken(req));
+  const allowed = adminOnly ? ['admin', 'root'] : ['admin', 'root', 'tech'];
+  if (!payload || !allowed.includes(payload.role) || validateStaffPayload(payload)) {
+    res.status(403).json({ success: false, message: adminOnly ? 'Hanya Admin utama.' : 'Peta hanya untuk Admin dan Teknisi.' });
+    return null;
+  }
+  return payload;
+}
+function appMapSafeCustomers(rows) {
+  return (rows || []).map(c => {
+    const safe = { ...c };
+    delete safe.password; delete safe.pppoe_password; delete safe.hotspot_password;
+    return safe;
+  });
+}
+router.get('/app/map', async (req, res) => {
+  // APK lama membuka WebView dengan ?token=. Tukar sekali menjadi cookie
+  // HttpOnly lalu redirect tanpa token; API staf lain menolak token query.
+  const queryToken = String(req.query.token || '');
+  if (queryToken && !appMapToken(req)) {
+    const payload = verifyApiToken(queryToken);
+    if (!payload || !['admin', 'root', 'tech'].includes(payload.role) || validateStaffPayload(payload)) {
+      return res.status(403).json({ success: false, message: 'Peta hanya untuk Admin dan Teknisi.' });
     }
-
+    const type = req.query.type === 'voucher' ? 'voucher' : 'pppoe';
+    res.setHeader('Set-Cookie', `gobes_app_map=${encodeURIComponent(queryToken)}; HttpOnly; Path=/api/customer/app/map; Max-Age=3600; SameSite=Lax`);
+    return res.redirect(`/api/customer/app/map?type=${type}`);
+  }
+  const payload = appMapAuth(req, res);
+  if (!payload) return;
+  try {
+    const type = req.query.type === 'voucher' ? 'voucher' : 'pppoe';
+    // APK memuat halaman dengan header Authorization. Tukar menjadi
+    // cookie HttpOnly supaya POST form/fetch peta dan redirect sesudah
+    // POST tidak pernah membawa token di query, dan token tidak perlu
+    // disisipkan ke HTML.
+    const headerToken = extractHeaderToken(req);
+    if (headerToken && cookieToken(req, 'gobes_app_map') !== headerToken.replace(/^Bearer\s+/i, '').trim()) {
+      res.setHeader('Set-Cookie', `gobes_app_map=${encodeURIComponent(headerToken.replace(/^Bearer\s+/i, '').trim())}; HttpOnly; Path=/api/customer/app/map; Max-Age=3600; SameSite=Lax`);
+    }
     const odpSvc = require('../services/odpService');
-    // Jangan tanam password pelanggan / secret settings di halaman peta:
-    // teknisi & kasir juga dapat membuka halaman ini.
-    const customers = (customerSvc.getAllCustomers() || []).map((c) => {
-      const safe = { ...c };
-      delete safe.password; delete safe.pppoe_password; delete safe.hotspot_password;
-      return safe;
-    });
-    const odps = odpSvc.getAllOdps();
+    const oltSvc = require('../services/oltService');
+    const topologySvc = require('../services/topologyService');
+    const apVoucherService = require('../services/apVoucherService');
     const settings = getSettingsWithCache();
-    const company = settings.company_header || settings.company_name || 'ISP NETWORK';
-
-    res.render('admin/map_mobile', {
-      title: 'Peta / Mapping ONU Pelanggan',
-      company,
-      customers: customers || [],
-      odps: odps || [],
-      settings: { office_lat: settings.office_lat || '', office_lng: settings.office_lng || '', company_header: company },
-      token
+    const company = settings.company_header || settings.company_name || 'GOBES NET';
+    const slack = {
+      slackPercent: Number(getSetting('topology_slack_percent', 10)),
+      slackMeters: Number(getSetting('topology_slack_meters', 20))
+    };
+    let onuRows = [];
+    try {
+      const stats = await oltSvc.getAllOltsStats(true);
+      const list = Array.isArray(stats) ? stats : (stats && stats.olts) || [];
+      onuRows = list.flatMap(o => Array.isArray(o.onus) ? o.onus : []);
+    } catch (_) {}
+    let summary = { available: false, items: [] };
+    let categories = {};
+    try {
+      const nocService = require('../services/nocService');
+      const data = await nocService.getNocData(null);
+      summary = (data.clients && data.clients.apVoucher) || summary;
+      categories = (data.clients && data.clients.categories) || {};
+    } catch (_) {}
+    if (payload.role === 'tech') summary = apVoucherService.stripSales(summary);
+    const customers = topologySvc.matchOnuDistances(appMapSafeCustomers(customerSvc.getAllCustomers()), onuRows);
+    const odps = odpSvc.getAllOdps();
+    const aps = topologySvc.matchOnuDistances((summary.items || []).map(i => ({
+      id: i.profileId || ('secret:' + i.secretName), location_name: i.locationName,
+      secret_name: i.secretName, latitude: i.latitude, longitude: i.longitude,
+      odp_id: i.odpId, ap_mode: i.apMode, cable_path: i.cablePath, status: i.status
+    })), onuRows);
+    const topology = topologySvc.buildLinks({ odps, aps, customers, ...slack });
+    const common = {
+      company, activePage: type === 'voucher' ? 'ap_voucher' : 'map',
+      appMap: true, appMapType: type,
+      appRole: payload.role, canEditTopology: true,
+      canManageTopology: payload.role === 'admin' || payload.role === 'root',
+      msg: null
+    };
+    if (type === 'voucher') {
+      return res.render('admin/ap_voucher', {
+        ...common, title: 'Peta Voucher', summary, categories, topology,
+        sellers: apVoucherService.sellers(), odps,
+        mapCustomers: customers.map(c => ({ id: c.id, name: c.name, status: c.status, lat: c.lat, lng: c.lng, odpId: c.odp_id, odpName: c.odp_name, pppoeUsername: c.pppoe_username, rxPower: c.rx_power ?? c.rxPower ?? null, onuDistanceM: c.onu_distance_m ?? null })),
+        olts: oltSvc.getAllOlts().map(o => ({ id: o.id, name: o.name }))
+      });
+    }
+    return res.render('admin/map', {
+      ...common, title: 'Peta PPPoE', customers, odps,
+      apItems: (summary.items || []).map(i => ({
+        profileId: i.profileId, name: i.locationName || i.secretName, secret: i.secretName,
+        status: i.status, mode: i.apModeLabel, ssidPppoe: i.ssidPppoe,
+        ssidVoucher: i.ssidVoucher, vlanPppoe: i.vlanPppoe, vlanVoucher: i.vlanVoucher,
+        odpId: i.odpId, odpName: i.odpName
+      })),
+      topology,
+      olts: oltSvc.getAllOlts().map(o => ({ id: o.id, name: o.name })),
+      settings: { office_lat: getSetting('office_lat', ''), office_lng: getSetting('office_lng', '') }
     });
   } catch (e) {
-    res.status(500).send('<h3>Error memuat peta: ' + e.message + '</h3>');
+    return res.status(500).send('<h3>Error memuat peta: ' + e.message + '</h3>');
   }
+});
+function appTopologyPost(adminOnly, fn) {
+  return (req, res) => {
+    if (!appMapAuth(req, res, adminOnly)) return;
+    try { res.json({ success: true, data: fn(req) }); }
+    catch (e) { res.status(400).json({ success: false, message: e.message }); }
+  };
+}
+router.post('/app/map/topology/connect', express.json(), appTopologyPost(false, req => {
+  const topologySvc = require('../services/topologyService');
+  topologySvc.connect(req.body.child, req.body.parent || null, req.body.path);
+  return topologySvc.buildLinks();
+}));
+router.post('/app/map/topology/path', express.json(), appTopologyPost(false, req => {
+  const topologySvc = require('../services/topologyService');
+  return { path: topologySvc.setPath(req.body.child, req.body.path || []) };
+}));
+router.post('/app/map/topology/node', express.json(), appTopologyPost(true, req =>
+  require('../services/topologyService').saveNode(req.body || {})));
+router.post('/app/map/topology/node/:id/delete', express.json(), appTopologyPost(true, req => {
+  require('../services/topologyService').deleteNode(Number(req.params.id)); return {};
+}));
+router.post('/app/map/topology/bulk-odp', express.json(), appTopologyPost(true, req => {
+  const topologySvc = require('../services/topologyService');
+  const count = topologySvc.bulkConnectOdp(req.body.odpIds || [], req.body.parent || null);
+  return { count, topology: topologySvc.buildLinks() };
+}));
+router.post('/app/map/topology/slack', express.json(), appTopologyPost(true, req => {
+  const pct = Number(req.body.slackPercent), meters = Number(req.body.slackMeters);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100 || !Number.isFinite(meters) || meters < 0 || meters > 1000) {
+    throw new Error('Slack harus 0-100% dan 0-1000 meter.');
+  }
+  const { saveSettings } = require('../config/settingsManager');
+  saveSettings({ topology_slack_percent: pct, topology_slack_meters: meters });
+  return { slackPercent: pct, slackMeters: meters };
+}));
+router.post('/app/map/topology/undo', express.json(), appTopologyPost(true, () => {
+  const topologySvc = require('../services/topologyService');
+  const r = topologySvc.undoLast();
+  return { label: r.label, topology: topologySvc.buildLinks() };
+}));
+function appMapRedirect(req, res, type) {
+  return res.redirect(`/api/customer/app/map?type=${type}`);
+}
+router.post('/app/map/odps', express.urlencoded({ extended: true }), (req, res) => {
+  if (!appMapAuth(req, res, true)) return;
+  try { require('../services/odpService').createOdp({ ...req.body, photo_path: '' }); } catch (_) {}
+  return appMapRedirect(req, res, req.body.return_to === 'voucher' ? 'voucher' : 'pppoe');
+});
+router.post('/app/map/odps/:id/update', express.urlencoded({ extended: true }), (req, res) => {
+  if (!appMapAuth(req, res, true)) return;
+  try { require('../services/odpService').updateOdp(req.params.id, { ...req.body, photo_path: '' }); } catch (_) {}
+  return appMapRedirect(req, res, req.body.return_to === 'voucher' ? 'voucher' : 'pppoe');
+});
+router.post('/app/map/odps/:id/delete', express.urlencoded({ extended: true }), (req, res) => {
+  if (!appMapAuth(req, res, true)) return;
+  try { require('../services/odpService').deleteOdp(req.params.id); } catch (_) {}
+  return appMapRedirect(req, res, req.body.return_to === 'voucher' ? 'voucher' : 'pppoe');
+});
+router.post('/app/map/ap-voucher/profile', express.urlencoded({ extended: true }), (req, res) => {
+  if (!appMapAuth(req, res, true)) return;
+  try {
+    require('../services/apVoucherService').saveProfile({
+      routerKey: req.body.router_key, secretName: req.body.secret_name,
+      locationName: req.body.location_name, sellerAgentId: req.body.seller_agent_id,
+      latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes,
+      apMode: req.body.ap_mode, ssidPppoe: req.body.ssid_pppoe,
+      ssidVoucher: req.body.ssid_voucher, vlanPppoe: req.body.vlan_pppoe,
+      vlanVoucher: req.body.vlan_voucher, odpId: req.body.odp_id
+    });
+  } catch (_) {}
+  return appMapRedirect(req, res, 'voucher');
 });
 
 router.get('/app/map/data', requireTechApiAuth, requireTechCheckedIn, (req, res) => {
@@ -2988,9 +3176,8 @@ router.post('/app/agent/buy-voucher-quick', requireAgentApiAuth, (req,res)=>res.
 function resolveTechId(req) {
   if (req.tech && req.tech.techId) return Number(req.tech.techId);
   if (req.tech && req.tech.id) return Number(req.tech.id);
-  const token = extractToken(req);
-  const payload = verifyApiToken(token);
-  if (payload && (payload.techId || payload.id)) {
+  const payload = verifyApiToken(extractHeaderToken(req));
+  if (payload && payload.role === 'tech' && (payload.techId || payload.id)) {
     return Number(payload.techId || payload.id);
   }
   return 0;
@@ -3093,14 +3280,17 @@ router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, async (req, res) =>
       return {
         id: u['.id'] || u.id || '',
         name: uname,
-        password: u.password || '',
+        // Password secret tidak dikirim ke Teknisi/klien; APK cukup
+        // tahu ada/tidak untuk tampil •••. Edit kosong = tetap.
+        hasPassword: !!String(u.password || ''),
         profile: u.profile || 'default',
         service: u.service || 'pppoe',
         disabled: u.disabled === 'true' || u.disabled === true,
         comment: u.comment || '',
         callerId: u['caller-id'] || '',
         active: isActive,
-        activeIp: activeInfo?.address || activeInfo?.['address'] || '-',
+        activeIp: activeInfo?.ip || activeInfo?.address || activeInfo?.['remote-address'] || activeInfo?.remoteAddress || u['remote-address'] || u.remoteAddress || '',
+        activeCallerId: activeInfo?.callerId || activeInfo?.['caller-id'] || u['caller-id'] || '',
         activeUptime: activeInfo?.uptime || '-'
       };
     });
@@ -3545,6 +3735,11 @@ router.post('/app/tech/attendance/checkin', requireTechApiAuth, techUpload.singl
       photo: photoPath
     });
     try {
+      const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?')
+        .get(Number(result.lastInsertRowid));
+      adminNotify.notifyAttendance(attendanceRow, 'in');
+    } catch (e) { logger.warn('[AdminNotify] absen masuk langsung: ' + e.message); }
+    try {
       techWaNotify.notifyAttendance({
         attendanceId: Number(result.lastInsertRowid), type: 'checkin',
         techName: tech?.name || req.tech?.name || 'Teknisi Lapangan',
@@ -3615,6 +3810,8 @@ router.post('/app/tech/attendance/checkout', requireTechApiAuth, techUpload.sing
     });
     try {
       const doneRow = db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id);
+      try { adminNotify.notifyAttendance(doneRow, 'out'); }
+      catch (e) { logger.warn('[AdminNotify] absen pulang langsung: ' + e.message); }
       techWaNotify.notifyAttendance({
         attendanceId: today.id, type: 'checkout',
         techName: doneRow?.employee_name || req.tech?.name || 'Teknisi Lapangan',
@@ -4485,14 +4682,15 @@ router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
 // Auth middleware untuk teknisi via token (juga mengizinkan admin/cashier/root untuk modul jaringan & TR-069)
 function requireTechApiAuth(req, res, next) {
   try {
-    const auth = extractToken(req);
-    const token = String(auth || '').replace(/^Bearer\s+/i, '').trim();
+    const token = String(extractHeaderToken(req) || '').replace(/^Bearer\s+/i, '').trim();
     if (!token) return res.status(401).json({ success: false, message: 'Token tidak ada' });
     const payload = verifyApiToken(token);
     if (!payload) return res.status(401).json({ success: false, message: 'Token tidak valid' });
     if (payload.role !== 'tech' && payload.role !== 'admin' && payload.role !== 'cashier' && payload.role !== 'root') {
       return res.status(403).json({ success: false, message: 'Akses ditolak: Hanya Teknisi atau Admin' });
     }
+    const err = validateStaffPayload(payload);
+    if (err) return res.status(401).json({ success: false, message: err });
     req.tech = payload;
     req.admin = payload;
     req.user = payload;
@@ -4603,10 +4801,9 @@ router.get('/tech/history', requireTechApiAuth, (req, res) => {
 // Auth middleware untuk agen via token (Ketat - Tanpa Fallback)
 function requireAgentApiAuth(req, res, next) {
   try {
-    const token = extractToken(req);
-    const payload = verifyApiToken(token);
-    if (!payload) {
-      return res.status(401).json({ success: false, message: 'Autentikasi agen diperlukan. Silakan login terlebih dahulu.' });
+    const payload = verifyApiToken(extractHeaderToken(req));
+    if (!payload || payload.role !== 'agent') {
+      return res.status(401).json({ success: false, message: 'Autentikasi Seller Voucher diperlukan. Silakan login terlebih dahulu.' });
     }
 
     const agentId = payload.agentId || (payload.role === 'agent' ? payload.id : null);
@@ -4616,8 +4813,8 @@ function requireAgentApiAuth(req, res, next) {
 
     const agentSvc = require('../services/agentService');
     const agent = agentSvc.getAgentById(Number(agentId));
-    if (!agent || agent.is_active === 0) {
-      return res.status(401).json({ success: false, message: 'Akun agen tidak ditemukan atau tidak aktif.' });
+    if (!agent || !isActiveValue(agent.is_active) || validateStaffPayload(payload)) {
+      return res.status(401).json({ success: false, message: 'Akun Seller Voucher tidak ditemukan atau tidak aktif.' });
     }
 
     req.agent = {
@@ -5532,7 +5729,7 @@ function resolveTechActor(req, opts = {}) {
     const techId = resolveTechId(req);
     const tech = techId ? techSvc.getTechById(techId) : null;
     const row = techId ? db.prepare('SELECT is_active FROM technicians WHERE id = ?').get(techId) : null;
-    if (!tech || !row || row.is_active === 0) throw techErr(401, 'Akun teknisi tidak ditemukan atau tidak aktif.');
+    if (!tech || !row || !isActiveValue(row.is_active)) throw techErr(401, 'Akun teknisi tidak ditemukan atau tidak aktif.');
     return { techId, tech, isAdmin: false, role };
   }
   if (isTechAdminRole(req)) {

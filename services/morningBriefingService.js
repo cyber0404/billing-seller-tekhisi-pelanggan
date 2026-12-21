@@ -16,6 +16,22 @@ const { logger } = require('../config/logger');
 const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
 
+function normalizeWaNumber(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('62')) return d;
+  if (d.startsWith('0')) return '62' + d.slice(1);
+  if (d.startsWith('8')) return '62' + d;
+  return d;
+}
+function briefingSlot(now = new Date(), tz = 'Asia/Jakarta') {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  }).formatToParts(now).reduce((o, x) => (o[x.type] = x.value, o), {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
 class MorningBriefingService {
 
   /**
@@ -26,7 +42,7 @@ class MorningBriefingService {
       timestamp: new Date(),
       invoices: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
-      network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
+      network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], offlineOnt: [], offlineOntTotal: 0, criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
       tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
@@ -111,6 +127,30 @@ class MorningBriefingService {
         nocSvc.getNocData(null, false),
         new Promise(r => setTimeout(() => r(null), 8000))
       ]);
+      if (noc && noc.acs) {
+        metrics.network.offlineOnt = (Array.isArray(noc.acs.longestOffline)
+          ? noc.acs.longestOffline : []).map(d => ({
+            ...d,
+            displayLabel: d.displayLabel || d.customerName ||
+              (d.locationName ? `AP ${d.locationName}` : '') ||
+              d.secretName || 'Belum cocok secret'
+          }));
+        metrics.network.offlineOntTotal = noc.acs.longestOfflineTotal ??
+          metrics.network.offlineOnt.length;
+        metrics.network.criticalOptical = (Array.isArray(noc.acs.worstRx)
+          ? noc.acs.worstRx : [])
+          .filter(d => d && (d.rx === 'LOS' || (Number.isFinite(Number(d.rx)) && Number(d.rx) <= -27)))
+          .map(d => ({
+            ...d,
+            displayLabel: d.displayLabel || d.customerName ||
+              (d.locationName ? `AP ${d.locationName}` : '') ||
+              d.secretName || 'Belum cocok secret',
+            rx: d.rx === 'LOS' || Number(d.rx) <= -40 ? 'LOS' : Number(d.rx)
+          }));
+        if (!metrics.network.criticalCount && metrics.network.criticalOptical.length) {
+          metrics.network.criticalCount = noc.acs.worstRxTotal ?? metrics.network.criticalOptical.length;
+        }
+      }
       if (noc && noc.clients && noc.clients.categories) {
         metrics.network.categories = noc.clients.categories;
         if (noc.clients.pppoe && noc.clients.pppoe.active !== null) {
@@ -203,13 +243,32 @@ class MorningBriefingService {
     if (!m.network.acsConfigured) msg += `• ONT (ACS): *belum dikonfigurasi*\n`;
     else if (!m.network.acsAvailable) msg += `• ONT (ACS): *tidak terbaca (ACS belum terhubung)*\n`;
     else msg += `• ONT Online (ACS, inform TR-069): *${m.network.onlineAcs} / ${m.network.totalAcs}*${m.network.acsPartial ? ' (sebagian ACS offline)' : ''}\n`;
+    if (m.network.acsAvailable && (m.network.offlineOntTotal || m.network.offlineAcs)) {
+      const offlineList = Array.isArray(m.network.offlineOnt) ? m.network.offlineOnt : [];
+      const fmtOffline = (ms) => {
+        if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'durasi belum terbaca';
+        const mins = Math.floor(Number(ms) / 60000);
+        if (mins < 60) return `${mins} menit`;
+        const hrs = Math.floor(mins / 60);
+        return hrs < 24 ? `${hrs} jam ${mins % 60} menit` : `${Math.floor(hrs / 24)} hari ${hrs % 24} jam`;
+      };
+      msg += `• ONT Offline Terlama: *${m.network.offlineOntTotal || m.network.offlineAcs} ONT*\n`;
+      offlineList.slice(0, 10).forEach((d, i) => {
+        const label = d.displayLabel || d.label || 'Belum cocok secret';
+        msg += `  ${i + 1}. ${label} — offline ${fmtOffline(d.offlineMs)}\n`;
+      });
+      const shown = Math.min(10, offlineList.length);
+      const totalOffline = Number(m.network.offlineOntTotal || m.network.offlineAcs || 0);
+      if (totalOffline > shown) msg += `  …dan ${totalOffline - shown} ONT offline lainnya\n`;
+    }
     if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*\n`;
     if (m.network.acsAvailable && m.olt && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
     msg += `• RX Kritis/LOS: *${m.network.criticalCount || m.network.criticalOptical.length}*${m.network.staleCritical ? ` (data basi: ${m.network.staleCritical})` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
-    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer} (${d.sn}): ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'} [ODP: ${d.odp}]\n`; });
+    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok secret'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
     msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
-    m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject}\n`; });
+    const ticketStatusLabel = { open: 'Belum ditangani', in_progress: 'Sedang dikerjakan', pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup' };
+    m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject} (${ticketStatusLabel[String(t.status || '').toLowerCase()] || 'Status tidak dikenal'})\n`; });
     msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
     if (m.birthdays && m.birthdays.length) { msg += `\n🎂 *ULANG TAHUN HARI INI*\n`; m.birthdays.forEach(c=>{ msg += `• ${c.name}\n`; }); }
     msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif' : '• Pantau jaringan, tidak ada tiket aktif'}\n${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
@@ -237,8 +296,37 @@ class MorningBriefingService {
       const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
       const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
       const { sendWhatsAppMessage } = require('./whatsappService');
-      let sent = 0;
-      for (const phone of [...new Set(targets)]) { try { const r=await sendWhatsAppMessage(phone, msg); if(r===false||r?.success===false) throw new Error(r?.message||'WA gagal'); sent++; } catch (e) { logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`); } }
+      const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
+      const slot = briefingSlot(new Date(), tz);
+      let sent = 0, skipped = 0;
+      for (const phone of [...new Set(targets.map(normalizeWaNumber).filter(Boolean))]) {
+        const dedupeKey = `${slot}|${phone}`;
+        let claimed = false;
+        try {
+          const store = db.getAppSetting('briefing_sent_v1', {}) || {};
+          const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+          for (const [k, v] of Object.entries(store)) if (!Number.isFinite(v) || v < cutoff) delete store[k];
+          if (store[dedupeKey]) { skipped++; continue; }
+          store[dedupeKey] = Date.now();
+          db.saveAppSetting('briefing_sent_v1', store);
+          claimed = true;
+        } catch (_) {}
+        try {
+          const r = await sendWhatsAppMessage(phone, msg);
+          if (r === false || r?.success === false) throw new Error(r?.message || 'WA gagal');
+          sent++;
+        } catch (e) {
+          if (claimed) {
+            try {
+              const store = db.getAppSetting('briefing_sent_v1', {}) || {};
+              delete store[dedupeKey];
+              db.saveAppSetting('briefing_sent_v1', store);
+            } catch (_) {}
+          }
+          logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`);
+        }
+      }
+      if (skipped) logger.info(`[MorningBriefing] ${skipped} penerima dilewati: briefing slot ${slot} sudah terkirim.`);
       if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
       else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
 
@@ -263,3 +351,4 @@ class MorningBriefingService {
 }
 
 module.exports = new MorningBriefingService();
+module.exports._internals = { normalizeWaNumber, briefingSlot };

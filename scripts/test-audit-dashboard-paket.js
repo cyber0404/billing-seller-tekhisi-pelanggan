@@ -72,7 +72,7 @@ ok('status promo kedaluwarsa/belum mulai', promo.includes('Kedaluwarsa') && prom
 
 // Paket
 ok('kecepatan paket jujur Kbps/Mbps', packages.includes('fmtSpeed') && packages.includes("' Kbps'"));
-ok('opsi profile paket di-escape', packages.includes('escOpt(p.name)'));
+ok('opsi profile paket aman lewat DOM datalist', packages.includes("document.createElement('option')") && packages.includes('o.value=String(p.name'));
 
 // Logika SQL nyata (sqlite bawaan Node)
 const { DatabaseSync } = require('node:sqlite');

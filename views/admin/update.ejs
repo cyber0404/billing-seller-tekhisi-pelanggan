@@ -43,20 +43,25 @@
           <% } %>
         </div>
         <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
-          <% if (gobesnetLast) { %>
+          <% const _installedVersion = (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) ? String(gobesnetInstalled.version || '') : ''; %>
+          <% const _lastVersion = gobesnetLast ? String(gobesnetLast.version || '') : ''; %>
+          <% const _bannerStale = !!(gobesnetLast && _installedVersion && _lastVersion && _installedVersion >= _lastVersion && ['success','latest','failed','rolled-back'].includes(gobesnetLast.status)); %>
+          <% if (gobesnetLast && !_bannerStale) { %>
             <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
             <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
             <%= gobesnetLast.version ? 'Versi ' + gobesnetLast.version : 'Versi lama tetap dipakai' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
             <% if (!['restarting','installed-needs-restart'].includes(gobesnetLast.status)) { %>
               <button type="button" id="gobesnetDismissStatus" class="btn btn-g btn-sm" style="margin-left:8px;min-height:36px" aria-label="Tutup pemberitahuan hasil update"><i class="bi bi-x-lg"></i> Tutup</button>
             <% } %>
+          <% } else if (_bannerStale) { %>
+            Hasil update lama sudah tidak ditampilkan karena versi terpasang sudah sama atau lebih baru. Pencet Cek Update untuk memeriksa GitHub.
           <% } else { %>
             Riwayat hasil tombol Update belum tercatat. Versi terpasang di atas tetap acuan; pencet Cek Update untuk membandingkan dengan GitHub.
           <% } %>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" id="gobesnetCheckBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-arrow-repeat"></i> Cek Update</button>
-          <button type="button" id="gobesnetRunBtn" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> Update GobesNet Sekarang</button>
+          <button type="button" id="gobesnetRunBtn" class="btn btn-s" disabled title="Cek Update dulu" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> <span id="gobesnetRunText">Cek Update Dulu</span></button>
         </div>
         <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:14px;padding:16px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
           <strong id="gobesnetConfirmTitle" style="display:block;font-size:17px;margin-bottom:6px">Update GobesNet sekarang?</strong>
@@ -104,6 +109,8 @@
     });
     function showRelogin() { if (reloginBox) reloginBox.style.display = 'block'; }
     var busy = false;
+    var hasUpdate = false;
+    var runText = document.getElementById('gobesnetRunText');
     var gobesnetToken = '<%= gobesnetToken %>';
     function showLog(lines) {
       if (!lines || !lines.length) return;
@@ -149,8 +156,14 @@
     }
     function setBusy(value) {
       busy = value;
-      checkBtn.disabled = value; runBtn.disabled = value;
-      confirmBtn.disabled = value; cancelBtn.disabled = value;
+      checkBtn.disabled = value; runBtn.disabled = value || !hasUpdate;
+      confirmBtn.disabled = value || !hasUpdate; cancelBtn.disabled = value;
+    }
+    function setHasUpdate(value, remoteVersion) {
+      hasUpdate = !!value;
+      runBtn.disabled = busy || !hasUpdate;
+      runBtn.title = hasUpdate ? 'Ada update ' + (remoteVersion || '') : 'Sudah versi terbaru atau belum dicek';
+      if (runText) runText.textContent = hasUpdate ? 'Update GobesNet Sekarang' : 'Sudah Versi Terbaru';
     }
 
     checkBtn.addEventListener('click', async function () {
@@ -161,14 +174,17 @@
         statusEl.textContent = d.needsUpdate
           ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
           : 'Sudah versi terbaru ' + d.remoteVersion + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ').';
+        setHasUpdate(!!d.needsUpdate, d.remoteVersion);
         showLog(d.changedFiles);
       } catch (e) {
+        setHasUpdate(false);
+        if (runText) runText.textContent = 'Cek Update Dulu';
         statusEl.textContent = 'Gagal cek: ' + e.message;
       } finally { setBusy(false); }
     });
 
     runBtn.addEventListener('click', function () {
-      if (busy) return;
+      if (busy || !hasUpdate) return;
       confirmBox.style.display = 'block';
       confirmBtn.focus();
     });
@@ -191,6 +207,7 @@
         if (d.gobesnetToken) gobesnetToken = d.gobesnetToken;
         showLog(d.log);
         if (d.status === 'latest') {
+          setHasUpdate(false, d.version);
           statusEl.textContent = 'Sudah versi terbaru ' + d.version + ', tidak ada yang diubah.';
           setBusy(false);
           return;
@@ -242,6 +259,7 @@
         setBusy(false);
       }
     });
+    setTimeout(function(){ if(!busy) checkBtn.click(); }, 250);
   })();
 </script>
 </body>

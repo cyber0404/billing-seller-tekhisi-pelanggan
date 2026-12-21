@@ -248,8 +248,12 @@ async function fetchRouter(router, now) {
     const resource = await menu('/system/resource');
     const health = await menu('/system/health');
     const ups = await menu('/system/ups');
-    const ifaces = await menu('/interface');
+    let ifaces = await menu('/interface');
     const routes = await menu('/ip/route');
+    const ipAddresses = await menu('/ip/address');
+    const dhcpClients = await menu('/ip/dhcp-client');
+    const pppoeClients = await menu('/interface/pppoe-client');
+    const natRules = await menu('/ip/firewall/nat');
     const pppActive = await menu('/ppp/active');
     const hsActive = await menu('/ip/hotspot/active');
     const hsServers = await menu('/ip/hotspot');
@@ -277,12 +281,12 @@ async function fetchRouter(router, now) {
     base.ups = parseUps(ups);
     base.pppoeSessions = (Array.isArray(pppActive) ? pppActive : []).map(s => ({
       username: String(s.name || s.user || '').trim(),
-      address: s.address || null, uptime: s.uptime || null,
+      address: s.address || null, uptime: cleanText(s.uptime) || null,
       callerId: s['caller-id'] || s.callerId || null
     })).filter(s => s.username);
     base.hotspotSessions = (Array.isArray(hsActive) ? hsActive : []).map(s => ({
       username: String(s.user || s.name || '').trim(),
-      address: s.address || null, uptime: s.uptime || null,
+      address: s.address || null, uptime: cleanText(s.uptime) || null,
       macAddress: s['mac-address'] || s.macAddress || null
     })).filter(s => s.username);
     base.pppoeActive = base.pppoeSessions.length;
@@ -291,62 +295,75 @@ async function fetchRouter(router, now) {
 
     // Traffic: WAN dari default route; PPPoE dari interface dinamis pppoe;
     // voucher dari interface server hotspot. Terpisah, tidak dicampur.
-    const ifaceRows = Array.isArray(ifaces) ? ifaces : [];
-    const byName = new Map();
-    for (const f of ifaceRows) {
-      const name = String(f.name || '').trim();
-      if (!name) continue;
-      byName.set(name.toLowerCase(), {
-        name,
-        rx: num(f['rx-byte'] !== undefined ? f['rx-byte'] : (f['rx-bytes'] !== undefined ? f['rx-bytes'] : f.rxByte)),
-        tx: num(f['tx-byte'] !== undefined ? f['tx-byte'] : (f['tx-bytes'] !== undefined ? f['tx-bytes'] : f.txByte)),
-        type: String(f.type || '').toLowerCase(),
-        running: boolVal(f.running),
-        comment: String(f.comment || ''),
-        disabled: boolVal(f.disabled)
-      });
-    }
-    let wanName = null;
     let settings = {};
     try { settings = getSettingsWithCache() || {}; } catch (_) {}
-    const manualUplink = [...byName.values()].find(f =>
-      interfaceRoles.roleFor(settings, router.id, f.name) === 'uplink');
-    if (manualUplink) wanName = manualUplink.name;
-    if (!wanName && Array.isArray(routes)) {
-      const def = routes.find(r => String(r['dst-address'] || r.dstAddress || '') === '0.0.0.0/0' && boolVal(r.active !== undefined ? r.active : true));
-      const gw = def ? String(def['immediate-gw'] || def.immediateGw || def.gateway || '') : '';
-      const m = gw.match(/%(.+)$/) || gw.match(/^([A-Za-z][\w\-]*\d*)$/);
-      if (m && byName.has(m[1].toLowerCase())) wanName = byName.get(m[1].toLowerCase()).name;
+    const buildByName = (rows) => {
+      const map = new Map();
+      for (const f of (Array.isArray(rows) ? rows : [])) {
+        const name = String(f.name || '').trim();
+        if (!name) continue;
+        map.set(name.toLowerCase(), {
+          name,
+          rx: num(f['rx-byte'] !== undefined ? f['rx-byte'] : (f['rx-bytes'] !== undefined ? f['rx-bytes'] : f.rxByte)),
+          tx: num(f['tx-byte'] !== undefined ? f['tx-byte'] : (f['tx-bytes'] !== undefined ? f['tx-bytes'] : f.txByte)),
+          type: String(f.type || '').toLowerCase(),
+          running: boolVal(f.running),
+          comment: String(f.comment || ''),
+          disabled: boolVal(f.disabled)
+        });
+      }
+      return map;
+    };
+    const applyTraffic = (byName, at) => {
+      const evidence = interfaceRoles.detectUplinkEvidence({
+        routes, ipAddresses, dhcpClients, pppoeClients, natRules,
+        interfaces: [...byName.values()]
+      });
+      let wanName = interfaceRoles.chooseUplink(
+        [...byName.values()], settings, router.id,
+        evidence.definite ? evidence.name : null);
+      if (!wanName) {
+        // Tanpa bukti rute, nama WAN/uplink/ISP hanya petunjuk terakhir.
+        const guess = [...byName.values()].find(f => f.running && !f.disabled &&
+          /(^|[^a-z0-9])(wan|uplink|isp)([^a-z0-9]|$)/i.test(`${f.name} ${f.comment || ''}`) &&
+          !interfaceRoles.roleFor(settings, router.id, f.name));
+        if (guess) wanName = guess.name;
+      }
+      base.traffic.wanInterface = wanName;
+      base.traffic.wanEvidence = evidence.definite ? evidence.reason : null;
+      if (wanName && byName.has(wanName.toLowerCase())) {
+        const f = byName.get(wanName.toLowerCase());
+        base.traffic.wan = rateBps(router.key, f.name, f.rx, f.tx, at);
+      } else {
+        base.traffic.wan = { rxBps: null, txBps: null, rateKnown: false };
+      }
+      const pppoeIfaces = [...byName.values()].filter(f => /^<?pppoe-/i.test(f.name) || f.type === 'pppoe-in');
+      base.traffic.pppoe = clientDirection(sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, at))));
+      const hsIfaceNames = new Set((Array.isArray(hsServers) ? hsServers : [])
+        .map(s => String(s.interface || '').trim().toLowerCase()).filter(Boolean));
+      let voucherIfaces = [...byName.values()].filter(f =>
+        hsIfaceNames.has(f.name.toLowerCase()) && f.name.toLowerCase() !== String(wanName || '').toLowerCase());
+      const voucherBridges = voucherIfaces.filter(f => /bridge/i.test(f.type || f.name));
+      if (voucherBridges.length && voucherBridges.length < voucherIfaces.length) {
+        voucherIfaces = voucherBridges;
+      }
+      base.traffic.voucher = clientDirection(sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, at))));
+    };
+    applyTraffic(buildByName(ifaces), now);
+    const trafficUnknown = !base.traffic.wan.rateKnown ||
+      (base.pppoeActive > 0 && !base.traffic.pppoe.rateKnown) ||
+      (base.hotspotActive > 0 && !base.traffic.voucher.rateKnown);
+    if (base.connected && trafficUnknown) {
+      // Sampel pertama sesudah restart belum punya delta. Ambil sampel
+      // kedua 1,1 detik kemudian agar dashboard menampilkan traffic real,
+      // bukan 0 palsu atau menunggu sampler menit berikutnya.
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      const second = await menu('/interface');
+      if (Array.isArray(second) && second.length) {
+        ifaces = second;
+        applyTraffic(buildByName(ifaces), Date.now());
+      }
     }
-    if (!wanName) {
-      // Jangan menebak ether1 sebagai uplink Voucher. Hanya nama yang
-      // secara eksplisit WAN/uplink/ISP yang boleh jadi petunjuk; selain
-      // itu Imam memilih Pakai Ini di Pengaturan -> MikroTik.
-      const guess = [...byName.values()].find(f => f.running &&
-        /(^|[^a-z0-9])(wan|uplink|isp)([^a-z0-9]|$)/i.test(`${f.name} ${f.comment || ''}`) &&
-        !interfaceRoles.roleFor(settings, router.id, f.name));
-      if (guess) wanName = guess.name;
-    }
-    if (wanName && interfaceRoles.roleFor(settings, router.id, wanName) &&
-        interfaceRoles.roleFor(settings, router.id, wanName) !== 'uplink') {
-      wanName = null;
-    }
-    base.traffic.wanInterface = wanName;
-    if (wanName) {
-      const f = byName.get(wanName.toLowerCase());
-      base.traffic.wan = rateBps(router.key, f.name, f.rx, f.tx, now);
-    }
-    const pppoeIfaces = [...byName.values()].filter(f => /^<?pppoe-/i.test(f.name) || f.type === 'pppoe-in');
-    base.traffic.pppoe = clientDirection(sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now))));
-    const hsIfaceNames = new Set((Array.isArray(hsServers) ? hsServers : [])
-      .map(s => String(s.interface || '').trim().toLowerCase()).filter(Boolean));
-    let voucherIfaces = [...byName.values()].filter(f =>
-      hsIfaceNames.has(f.name.toLowerCase()) && f.name.toLowerCase() !== String(wanName || '').toLowerCase());
-    const voucherBridges = voucherIfaces.filter(f => /bridge/i.test(f.type || f.name));
-    if (voucherBridges.length && voucherBridges.length < voucherIfaces.length) {
-      voucherIfaces = voucherBridges;
-    }
-    base.traffic.voucher = clientDirection(sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, now))));
     return base;
   } catch (e) {
     base.error = String(e && e.message || e || 'tidak terjangkau');
@@ -608,12 +625,25 @@ async function fetchOlt(now) {
       : parseFloat(o.rxPower || o.rx || '');
     return Number.isFinite(v) && v < 0 && v > -60 ? v : null;
   };
-  const weakest = onus.map(o => ({
-    name: o.name || o.customer_name || o.sn || o.mac || 'ONU',
-    customerId: o.customer_id || null, customerName: o.customer_name || null,
-    oltName: o.olt_name || null, ponPort: o.pon_port !== undefined ? o.pon_port : null,
-    rxDbm: rxOf(o), online: Boolean(o.online)
-  })).filter(o => o.rxDbm !== null).sort((a, b) => a.rxDbm - b.rxDbm).slice(0, 10);
+  const cleanText = v => {
+    const t = String(v ?? '').trim();
+    return t && !['null','undefined','-','N/A'].includes(t) ? t : '';
+  };
+  const weakest = onus.map(o => {
+    const secret = cleanText(o.secret || o.pppoe_username || o.name);
+    const customerName = cleanText(o.customer_name);
+    const apLocation = cleanText(o.ap_location);
+    const displayLabel = customerName && secret ? `${customerName} • ${secret}`
+      : apLocation && secret ? `AP ${apLocation} • ${secret}`
+      : secret ? `AP Voucher • ${secret}` : 'Belum cocok secret';
+    return {
+      name: displayLabel, displayLabel,
+      customerId: o.customer_id || null, customerName: customerName || null,
+      secret: secret || null, apLocation: apLocation || null,
+      oltName: cleanText(o.olt_name) || null, ponPort: o.pon_port !== undefined ? o.pon_port : null,
+      rxDbm: rxOf(o), online: Boolean(o.online)
+    };
+  }).filter(o => o.rxDbm !== null).sort((a, b) => a.rxDbm - b.rxDbm).slice(0, 10);
 
   // Kapasitas PON: hitung ONU per (OLT, PON). Kapasitas asumsi EPON 64 /
   // GPON 128 diberi label; tipe tidak diketahui => kapasitas null jujur.
@@ -659,10 +689,10 @@ async function fetchOlt(now) {
         estimatedFullDate: new Date(now + days * 86400000).toISOString().slice(0, 10) };
     } else if (free !== null) {
       prediction = { addedLast30Days: added30, estimatedDaysToFull: null,
-        note: 'Belum ada penambahan 30 hari terakhir, prediksi belum bisa dihitung.' };
+        note: 'Prediksi belum ada data penambahan.' };
     }
     return { ...p, freePorts: free, usedPercent, full: free === 0, nearFull: usedPercent !== null && usedPercent >= 85, prediction };
-  }).sort((a, b) => (b.usedPercent || 0) - (a.usedPercent || 0));
+  }).sort((a, b) => String(a.oltName || '').localeCompare(String(b.oltName || '')) || (Number(a.ponPort) || 999) - (Number(b.ponPort) || 999));
 
   // Event PON penuh/hampir penuh (sekali per hari per PON).
   const day = new Date(now).toISOString().slice(0, 10);
@@ -682,12 +712,12 @@ async function fetchOlt(now) {
     available: true,
     total: stats.onus_total || 0, online: stats.onus_online || 0,
     offline: stats.onus_offline || 0, weak: stats.onus_weak ?? null,
-    temp: stats.temp || null, cpu: stats.cpu || null, ram: stats.ram || null,
-    uptime: stats.uptime || null,
+    temp: cleanText(stats.temp) || null, cpu: cleanText(stats.cpu) || null, ram: cleanText(stats.ram) || null,
+    uptime: cleanText(stats.uptime) || null,
     olts: (stats.olts_summary || []).map(s => ({
       id: s.id, name: s.name, brand: s.brand, status: s.status,
       total: s.onus_total, online: s.onus_online, offline: s.onus_offline, weak: s.onus_weak,
-      temp: s.temp || null, cpu: s.cpu || null, ram: s.ram || null, uptime: s.uptime || null,
+      temp: cleanText(s.temp) || null, cpu: cleanText(s.cpu) || null, ram: cleanText(s.ram) || null, uptime: cleanText(s.uptime) || null,
       error: s.error || null
     })),
     weakestRx: weakest,

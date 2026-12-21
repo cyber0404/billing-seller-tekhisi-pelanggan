@@ -112,7 +112,7 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
     ok(/bulk-search/.test(view)&&/ODP tujuan dikecualikan/.test(view)&&/isParent/.test(view),'bulk cari ODP + tujuan tidak ikut centang '+name);
     ok(/Escape/.test(view)&&/Undo \(kosong\)/.test(view)&&/hasUndo/.test(view),'Escape tutup dialog + Undo disabled kosong '+name);
     ok(/infraUnconnected/.test(view)&&/odpUnconnected/.test(view)&&/apUnconnected/.test(view),'hitungan belum tersambung rincian '+name);
-    ok(/fitBounds\(.*maxZoom:15/.test(view.replace(/\s+/g,' '))||/maxZoom:15/.test(view),'zoom awal klaster ODP '+name);
+    ok(/initialMapView/.test(view)&&/Fit Peta/.test(view),'zoom awal klaster ODP + Fit Peta semua titik tampil '+name);
     ok(/autoPanPaddingTopLeft:\[24,220\]/.test(view)&&/leaflet-popup-close-button/.test(view),'popup tidak terpotong atas/tombol tutup '+name);
   }
   ok(/setMarkerVisible\(odpLayer/.test(ap)&&/keep\.has\('odp:'/.test(ap),'Fokus Jalur AP menyaring marker induk-anak');
@@ -149,6 +149,44 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
   }
   ok(ap.includes('Rx lemah')&&ap.includes('ODP penuh'),'peringatan Rx/ODP penuh Voucher');
   ok(ap.includes('data-mark-ap')&&ap.includes('Tandai AP'),'petunjuk AP belum ditandai tombol langsung');
+}
+
+// Regresi audit: root eksplisit, dedupe, olt_id basi, bend endpoint,
+// connect tanpa path pertahankan belok, layer VLAN, JSON/onclick aman.
+{
+  const nodes=[
+    {id:1,node_type:'server',name:'Server',lat:-7.7,lng:108.5,contents:'MikroTik PPPoE • MikroTik Voucher • Billing • ACS'},
+    {id:2,node_type:'olt',name:'OLT Lepas',olt_id:9,lat:-7.701,lng:108.501}
+  ];
+  const odps=[
+    {id:1,name:'ODP-OLT-Saja',lat:-7.71,lng:108.51,olt_id:9,parent_type:'',parent_id:null},
+    {id:2,name:'ODP-Ke-OLT',lat:-7.711,lng:108.511,olt_id:9,parent_type:'node',parent_id:2,
+     cable_path:'[[-7.701,108.501],[-7.705,108.505],[-7.705,108.505],[-7.711,108.511]]'}
+  ];
+  const aps=[{id:null,secret_name:'AP-SECRET',location_name:'AP Secret',latitude:-7.712,longitude:108.512,odp_id:null,status:'offline'}];
+  const t=topo.buildLinks({nodes,odps,aps,customers:[]});
+  ok(!t.links.some(l=>l.childType==='node'&&l.childId===2),'OLT tanpa parent tidak implisit ke Server');
+  ok(t.unconnected.filter(x=>x.type==='node'&&x.id===2).length===1,'OLT lepas unconnected sekali');
+  ok(!t.links.some(l=>l.childType==='odp'&&l.childId===1),'ODP olt_id saja bukan kabel tersambung');
+  ok(t.unconnected.some(x=>x.type==='odp'&&x.id===1&&/kabel belum/.test(x.reason||'')),'alasan ODP olt_id jujur');
+  const link2=t.links.find(l=>l.childType==='odp'&&l.childId===2);
+  ok(link2&&link2.rootConnected&&!link2.serverConnected,'sampai OLT belum tentu sampai Server');
+  ok(link2&&link2.bends.length===1,'bend endpoint + duplikat dibuang');
+  ok(t.unconnected.filter(x=>x.type==='ap').length===1,'AP secret unconnected anti dobel');
+  const ap=read('views/admin/ap_voucher.ejs'),map=read('views/admin/map.ejs');
+  for(const [name,view] of [['Voucher',ap],['PPPoE',map]]){
+    ok(view.includes("vlan===100")&&view.includes("vlan===200"),'layer VLAN 100/200 selaras '+name);
+    ok(view.includes('descendantSet')&&view.includes('impactSet'),'bulk dampak union anti dobel '+name);
+    ok(!view.includes('parent:{type,id},path:[]')&&!view.includes('parent:{type:type,id:id},path:[]'),'ganti sambungan tanpa path kosong '+name);
+    ok(view.includes('bestI'),'bend insert segmen terdekat '+name);
+  }
+  ok(ap.includes("String(x.id)===String(id)"),'AP secret isUnconnected string');
+  ok(ap.includes('!(topology.nodes||[]).length'),'side node Server/OLT tidak hilang');
+  ok(map.includes('data-edit-odp')&&!map.includes("onclick='editOdp("),'onclick ODP aman');
+  ok((map.match(/u003c/g)||[]).length>=4,'settings/customers/odps JSON escape');
+  ok(map.includes('cableBendsInterior')&&map.includes('allPts.slice(1, -1)'),'editor kabel pelanggan interior saja');
+  const svc=read('services/topologyService.js');
+  ok(svc.indexOf('validateNode')>=0&&svc.includes('db.transaction'),'connect/node transaksi + validasi sebelum undo');
 }
 
 console.log(`SEMUA LULUS: ${checks} pemeriksaan peta topologi`);

@@ -452,7 +452,7 @@
         <div class="stat-grid mb0">
           <!-- CPU -->
           <div class="metric-card">
-            <p>CPU Usage</p>
+            <p>Pemakaian CPU</p>
             <h3><%= healthStatus.metrics.system.cpu.usage %>%</h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.cpu.usage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.cpu.usage) > 60 ? 'bg-warning' : 'bg-success' %>"
@@ -465,7 +465,7 @@
           </div>
           <!-- Memory -->
           <div class="metric-card">
-            <p>Memory Usage</p>
+            <p>Pemakaian Memori</p>
             <h3><%= healthStatus.metrics.system.memory.percentage %>%</h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.memory.percentage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.memory.percentage) > 60 ? 'bg-warning' : 'bg-success' %>"
@@ -478,7 +478,7 @@
           </div>
           <!-- Load Average -->
           <div class="metric-card">
-            <p>Load Average (1 min)</p>
+            <p>Beban Rata-rata (1 menit)</p>
             <h3><%= healthStatus.metrics.system.loadAverage['1min'] %></h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores * 2 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores ? 'bg-warning' : 'bg-success' %>"
@@ -491,7 +491,7 @@
           </div>
           <!-- Disk Usage -->
           <div class="metric-card">
-            <p>Disk Usage</p>
+            <p>Pemakaian Disk</p>
             <h3><%= healthStatus.metrics.disk.percentage %></h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 80 ? 'bg-danger' : healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 60 ? 'bg-warning' : 'bg-success' %>"
@@ -510,7 +510,7 @@
     <div class="mon-grid">
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-graph-up"></i> CPU Usage History</h6>
+          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian CPU</h6>
         </div>
         <div class="card-bd">
           <div class="chart-container">
@@ -520,7 +520,7 @@
       </div>
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-graph-up"></i> Memory Usage History</h6>
+          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian Memori</h6>
         </div>
         <div class="card-bd">
           <div class="chart-container">
@@ -530,10 +530,10 @@
       </div>
     </div>
 
-    <!-- Database Info -->
+    <!-- Info Database -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-database"></i> Database Info</h6><div class="text-muted" style="font-size:11px">Angka tabel mentah database, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
+        <h6><i class="bi bi-database"></i> Info Database</h6><div class="text-muted" style="font-size:11px">Angka tabel mentah database, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
       </div>
       <div class="card-bd">
         <div class="mon-grid mb0">
@@ -583,7 +583,7 @@
     <!-- Performance Summary -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-journal-text"></i> Ringkasan Performa (<%= performanceSummary.period.samples %> Sample Terakhir)</h6>
+        <h6><i class="bi bi-journal-text"></i> Ringkasan Performa (<%= performanceSummary.period.samples %> Sampel Terakhir)</h6>
       </div>
       <div class="card-bd">
         <div class="stat-grid stat-grid-3 mb0">
@@ -633,7 +633,7 @@
                 <td class="fw6" style="font-size: 11px;"><%= new Date(performanceSummary.period.end).toLocaleString('id-ID') %></td>
               </tr>
               <tr>
-                <td class="text-muted">Samples</td>
+                <td class="text-muted">Sampel</td>
                 <td class="fw6"><%= performanceSummary.period.samples %></td>
               </tr>
             </table>
@@ -655,7 +655,7 @@
               <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
-                  <%= dependencies.genieacs.status.toUpperCase() %>
+                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>
@@ -663,7 +663,7 @@
               <td>WhatsApp Bot</td>
               <td class="text-right">
                 <span class="badge <%= dependencies.whatsapp.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= dependencies.whatsapp.status.toUpperCase() %>
+                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(dependencies.whatsapp.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>
@@ -676,7 +676,7 @@
               <td><%= r.name %> (<%= r.host %>)</td>
               <td class="text-right">
                 <span class="badge <%= r.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= r.status.toUpperCase() %>
+                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(r.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>
@@ -759,7 +759,7 @@
     data: {
       labels: [],
       datasets: [{
-        label: 'CPU Usage (%)',
+        label: 'Pemakaian CPU (%)',
         data: [],
         borderColor: 'rgb(102, 126, 234)',
         backgroundColor: 'rgba(102, 126, 234, 0.1)',
@@ -786,7 +786,7 @@
     data: {
       labels: [],
       datasets: [{
-        label: 'Memory Usage (%)',
+        label: 'Pemakaian Memori (%)',
         data: [],
         borderColor: 'rgb(118, 75, 162)',
         backgroundColor: 'rgba(118, 75, 162, 0.1)',
@@ -835,76 +835,6 @@
   setInterval(() => {
     loadMetricsHistory();
   }, 30000);
-
-  // GenieACS Settings Form Handler
-  document.getElementById('genieacsSettingsForm').addEventListener('submit', async function(e) {
-    e.preventDefault();
-    
-    const formData = {
-      genieacs_timeout: parseInt(document.getElementById('genieacs_timeout').value),
-      genieacs_rxpower_threshold: parseFloat(document.getElementById('genieacs_rxpower_threshold').value),
-      genieacs_monitoring_interval: parseInt(document.getElementById('genieacs_monitoring_interval').value),
-      genieacs_monitoring_enabled: document.getElementById('genieacs_monitoring_enabled').checked
-    };
-
-    try {
-      const response = await fetch('/admin/api/genieacs/settings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(formData)
-      });
-
-      const result = await response.json();
-      const messageDiv = document.getElementById('genieacsMessage');
-      
-      if (result.success) {
-        messageDiv.className = 'alert alert-success';
-        messageDiv.innerHTML = '<i class="bi bi-check-circle"></i> ' + result.message;
-        messageDiv.style.display = 'block';
-        
-        // Hide message after 3 seconds
-        setTimeout(() => {
-          messageDiv.style.display = 'none';
-        }, 3000);
-      } else {
-        messageDiv.className = 'alert alert-danger';
-        messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> ' + result.message;
-        messageDiv.style.display = 'block';
-      }
-    } catch (error) {
-      const messageDiv = document.getElementById('genieacsMessage');
-      messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Error: ' + error.message;
-      messageDiv.style.display = 'block';
-    }
-  });
-
-  // Test GenieACS Connection
-  async function testGenieACSConnection() {
-    const messageDiv = document.getElementById('genieacsMessage');
-    messageDiv.className = 'alert alert-info';
-    messageDiv.innerHTML = '<i class="bi bi-hourglass-split"></i> Menguji koneksi ke ACS...';
-    messageDiv.style.display = 'block';
-
-    try {
-      const response = await fetch('/admin/api/genieacs/test');
-      const result = await response.json();
-      
-      if (result.success) {
-        messageDiv.className = 'alert alert-success';
-        messageDiv.innerHTML = '<i class="bi bi-check-circle"></i> ' + result.message + 
-                               (result.deviceCount !== undefined ? ' (' + result.deviceCount + ' devices)' : '');
-      } else {
-        messageDiv.className = 'alert alert-danger';
-        messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> ' + result.message;
-      }
-    } catch (error) {
-      messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Error: ' + error.message;
-    }
-  }
 
   // Modal Functions
   function openGenieACSSettings() {
@@ -955,7 +885,7 @@
     } catch (error) {
       const messageDiv = document.getElementById('genieacsMessageModal');
       messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Error: ' + error.message;
+      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Galat: ' + error.message;
       messageDiv.style.display = 'block';
     }
   }
@@ -973,14 +903,14 @@
       if (result.success) {
         messageDiv.className = 'alert alert-success';
         messageDiv.innerHTML = '<i class="bi bi-check-circle"></i> ' + result.message + 
-                               (result.deviceCount !== undefined ? ' (' + result.deviceCount + ' devices)' : '');
+                               (result.deviceCount !== undefined ? ' (' + result.deviceCount + ' perangkat)' : '');
       } else {
         messageDiv.className = 'alert alert-danger';
         messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> ' + result.message;
       }
     } catch (error) {
       messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Error: ' + error.message;
+      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Galat: ' + error.message;
     }
   }
 
@@ -1030,7 +960,7 @@
         resultContent.innerHTML = `<span style="color:#f87171;">Gagal: ${data.error || 'Terjadi kesalahan sistem'}</span>`;
       }
     } catch (err) {
-      resultContent.innerHTML = `<span style="color:#f87171;">Error: ${err.message}</span>`;
+      resultContent.innerHTML = `<span style="color:#f87171;">Galat: ${err.message}</span>`;
     } finally {
       btn.disabled = false;
       btn.innerHTML = origText;
@@ -1120,7 +1050,7 @@
         content.innerHTML = '<span style="color:#f87171;">Gagal mengambil status keamanan</span>';
       }
     } catch (err) {
-      content.innerHTML = `<span style="color:#f87171;">Error: ${err.message}</span>`;
+      content.innerHTML = `<span style="color:#f87171;">Galat: ${err.message}</span>`;
     }
   }
 

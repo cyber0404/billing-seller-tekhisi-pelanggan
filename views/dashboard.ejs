@@ -1001,7 +1001,7 @@
                     <div class="d-flex align-items-center gap-2">
                       <i class="bi bi-laptop text-primary"></i>
                       <div>
-                        <div class="fw-bold text-white"><%= u.hostname || 'Device' %></div>
+                        <div class="fw-bold text-white"><%= u.hostname || 'Perangkat' %></div>
                         <div style="font-size:10px; color:#94a3b8;"><%= u.ip || '-' %> | <%= u.mac || '-' %></div>
                       </div>
                     </div>
@@ -1035,7 +1035,7 @@
                   </div>
                   <div class="traffic-gauge-scale" style="color:#cbd5e1;">
                     <span>0</span>
-                    <span id="pppoe_rx_max"><%= typeof trafficMaxDownMbps !== 'undefined' ? trafficMaxDownMbps : 10 %> Mbps</span>
+                    <span id="pppoe_rx_max"><%= (typeof trafficScaleDownKnown !== 'undefined' && trafficScaleDownKnown) ? ('maks paket ' + trafficMaxDownMbps + ' Mbps') : 'skala sementara 10 Mbps' %></span>
                   </div>
                 </div>
               </div>
@@ -1049,13 +1049,13 @@
                   </div>
                   <div class="traffic-gauge-scale" style="color:#cbd5e1;">
                     <span>0</span>
-                    <span id="pppoe_tx_max"><%= typeof trafficMaxUpMbps !== 'undefined' ? trafficMaxUpMbps : 10 %> Mbps</span>
+                    <span id="pppoe_tx_max"><%= (typeof trafficScaleUpKnown !== 'undefined' && trafficScaleUpKnown) ? ('maks paket ' + trafficMaxUpMbps + ' Mbps') : 'skala sementara 10 Mbps' %></span>
                   </div>
                 </div>
               </div>
             </div>
             <div class="alert alert-info border-0 mt-4 mb-0 py-2 small text-center" style="background:rgba(6,182,212,0.15); color:#a5f3fc; font-weight:500;">
-              <i class="bi bi-info-circle me-1"></i> Kecepatan disesuaikan dengan paket berlangganan Anda.
+              <i class="bi bi-info-circle me-1"></i> <%= (typeof trafficScaleDownKnown !== 'undefined' && trafficScaleDownKnown) ? 'Skala gauge mengikuti kecepatan paket Anda.' : 'Kecepatan paket belum tercatat; skala gauge sementara, angka trafik tetap hasil ukur nyata.' %>
             </div>
           </div>
         </div>
@@ -1584,21 +1584,27 @@
         const maxDown = parseFloat(rxGauge?.dataset?.max) || 10;
         const maxUp = parseFloat(txGauge?.dataset?.max) || 10;
 
-        const rx = parseFloat(data.rxMbps || data.rx_rate || 0) || 0;
-        const tx = parseFloat(data.txMbps || data.tx_rate || 0) || 0;
-
-        const rxValEl = document.getElementById('pppoe_rx_value');
-        const rxUnitEl = document.getElementById('pppoe_rx_unit');
-        if (rxValEl) rxValEl.innerText = rx < 0.1 ? (rx * 1000).toFixed(0) : rx.toFixed(2);
-        if (rxUnitEl) rxUnitEl.innerText = rx < 0.1 ? 'Kbps' : 'Mbps';
-
-        const txValEl = document.getElementById('pppoe_tx_value');
-        const txUnitEl = document.getElementById('pppoe_tx_unit');
-        if (txValEl) txValEl.innerText = tx < 0.1 ? (tx * 1000).toFixed(0) : tx.toFixed(2);
-        if (txUnitEl) txUnitEl.innerText = tx < 0.1 ? 'Kbps' : 'Mbps';
-
-        drawGauge('pppoe_rx_gauge', rx, maxDown, '#06b6d4');
-        drawGauge('pppoe_tx_gauge', tx, maxUp, '#10b981');
+        const down = data.downloadMbps === null || data.downloadMbps === undefined ? null : Number(data.downloadMbps);
+        const up = data.uploadMbps === null || data.uploadMbps === undefined ? null : Number(data.uploadMbps);
+        const stateText = data.available === false ? 'Belum terbaca'
+          : data.online === false ? 'Offline'
+          : data.warmup ? 'Menghitung…' : null;
+        const show = (valEl, unitEl, value) => {
+          if (!valEl || !unitEl) return;
+          if (stateText || value === null || !Number.isFinite(value)) {
+            valEl.innerText = stateText || 'Belum terbaca';
+            valEl.style.fontSize = '15px';
+            unitEl.innerText = '';
+            return;
+          }
+          valEl.style.fontSize = '';
+          valEl.innerText = value < 0.1 ? (value * 1000).toFixed(0) : value.toFixed(2);
+          unitEl.innerText = value < 0.1 ? 'Kbps' : 'Mbps';
+        };
+        show(document.getElementById('pppoe_rx_value'), document.getElementById('pppoe_rx_unit'), down);
+        show(document.getElementById('pppoe_tx_value'), document.getElementById('pppoe_tx_unit'), up);
+        drawGauge('pppoe_rx_gauge', down || 0, maxDown, '#06b6d4');
+        drawGauge('pppoe_tx_gauge', up || 0, maxUp, '#10b981');
       } catch (e) {
         console.error('[Traffic] Fetch error:', e);
       }

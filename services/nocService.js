@@ -35,6 +35,8 @@ const { logger } = require('../config/logger');
 const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
 const { createPresenceTracker } = require('../utils/nocUserPresence');
 const apVoucherService = require('./apVoucherService');
+const { extractOntIdentity, buildOntIdentityIndex, enrichOntAlert } = require('../utils/nocOntIdentity');
+const { createOntOfflineTracker, fmtDuration: fmtOntDuration } = require('../utils/nocOntOfflineAlerts');
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
@@ -59,6 +61,82 @@ const presenceTracker = createPresenceTracker({
     (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-user-presence.json'))
 });
 let customerLabelCache = { at: 0, map: new Map() };
+// Insiden ONT offline >15 menit: suara Cindy + notifikasi aplikasi Admin/Teknisi saja (tanpa WA),
+// pengingat tiap 1 jam. State persisten anti dobel sesudah restart.
+const ontOfflineTracker = createOntOfflineTracker({
+  filePath: process.env.NOC_ONT_OFFLINE_FILE ||
+    (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-ont-offline.json'))
+});
+let lastOntOfflineCheckAt = 0;
+function dispatchOntOfflineEvents(events) {
+  if (!events || !events.length) return { app: 0, whatsappQueued: 0 };
+  let app = 0, whatsappQueued = 0;
+  for (const ev of events) {
+    const mass = String(ev.type || '').endsWith('-mass');
+    const reminder = String(ev.type || '').includes('reminder');
+    const online = String(ev.type || '').startsWith('ont-online');
+    const label = ev.label || 'Belum cocok secret';
+    const duration = fmtOntDuration(ev.offlineMs);
+    const title = online
+      ? (mass ? `🟢 ${ev.count} ONT pulih` : `🟢 ONT pulih: ${label}`)
+      : reminder
+        ? (mass ? `⏰ Pengingat: ${ev.count} ONT masih offline` : `⏰ Pengingat ONT offline: ${label}`)
+        : (mass ? `🚨 ${ev.count} ONT offline` : `🚨 ONT offline: ${label}`);
+    const body = online
+      ? (mass ? `${ev.count} ONT online kembali, antara lain ${label}.`
+        : `${label} online kembali${ev.offlineMs ? ` sesudah offline ${duration}` : ''}.`)
+      : (mass ? `${ev.count} ONT offline lebih dari 15 menit, antara lain ${label}. Offline terlama ${duration}. Mohon ditindaklanjuti.`
+        : `${label} offline ${duration}${ev.matched ? '' : ' dan belum cocok secret PPPoE'}. Mohon ditindaklanjuti.`);
+    const speech = online
+      ? (mass ? `Pemberitahuan. ${ev.count} ONT online kembali, antara lain ${ev.speechLabel || label}.`
+        : `${ev.speechLabel || label} online kembali.`)
+      : reminder
+        ? (mass ? `Pengingat. ${ev.count} ONT masih offline, antara lain ${ev.speechLabel || label}. Offline terlama ${duration}. Mohon ditindaklanjuti.`
+          : `Pengingat. ${ev.speechLabel || label} masih offline ${duration}. Mohon ditindaklanjuti.`)
+        : (mass ? `Peringatan. ${ev.count} ONT offline lebih dari lima belas menit, antara lain ${ev.speechLabel || label}. Mohon periksa jaringan.`
+          : `Peringatan. ${ev.speechLabel || label} offline ${duration}. Mohon ditindaklanjuti.`);
+    try {
+      const adminNotify = require('./adminNotifyService');
+      if (adminNotify.notify({
+        dedupeKey: ev.dedupeKey, type: ev.type.replace(/-/g, '_'),
+        severity: online ? 'info' : 'warning', title, body, speech,
+        payload: { secretName: ev.secretName || null, customerName: ev.customerName || null,
+          category: ev.category || null, matched: ev.matched === true,
+          count: ev.count || 1, offlineMs: ev.offlineMs || null }
+      })) app++;
+    } catch (e) { logger.warn('[NOC ONT] notif aplikasi: ' + e.message); }
+  }
+  return { app, whatsappQueued: 0 };
+}
+function recentAttendanceEvents() {
+  try {
+    return require('./adminNotifyService').recentAttendanceEvents(20).map(ev => ({
+      id: ev.id,
+      type: ev.type,
+      title: ev.title,
+      body: ev.body,
+      speech: ev.speech,
+      createdTs: ev.createdTs,
+      employeeName: ev.payload && ev.payload.employeeName || null,
+      action: ev.payload && ev.payload.action || null,
+      clock: ev.payload && ev.payload.clock || null
+    }));
+  } catch (_) { return []; }
+}
+function enrichAcsOntIdentities(acsStats, input = {}) {
+  if (!acsStats || typeof acsStats !== 'object') return acsStats;
+  const index = buildOntIdentityIndex(input);
+  const enrichList = (list) => (Array.isArray(list) ? list.map(x => enrichOntAlert(x, index)) : []);
+  return {
+    ...acsStats,
+    worstRx: enrichList(acsStats.worstRx),
+    longestOffline: enrichList(acsStats.longestOffline),
+    devices: enrichList(acsStats.devices),
+    servers: (acsStats.servers || []).map(srv => ({
+      ...srv, worstRx: enrichList(srv.worstRx), longestOffline: enrichList(srv.longestOffline)
+    }))
+  };
+}
 function pppoeCustomerLabels(now) {
   if (now - customerLabelCache.at < 60000) return customerLabelCache.map;
   const map = new Map();
@@ -638,6 +716,7 @@ function tallyOntDevices(devices, now = Date.now()) {
   let online = 0, critical = 0, staleCritical = 0, rxKnown = 0, rxUnknown = 0;
   const worstRx = [];
   const longestOffline = [];
+  const allDevices = [];
   for (const d of devices) {
     const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null, now);
     const isOnline = Boolean(d.online || ev.online);
@@ -648,10 +727,23 @@ function tallyOntDevices(devices, now = Date.now()) {
     if (ev.rx === null) rxUnknown++; else rxKnown++;
     const label = String(d.label || d.serial || d.id || 'ONT').trim() || 'ONT';
     const ageMs = d.lastInformMs ? Math.max(0, now - d.lastInformMs) : null;
+    const identity = d.identity || extractOntIdentity(d);
+    const base = {
+      label, deviceLabel: label, identity,
+      serial: identity.serial || null, deviceId: identity.deviceId || null,
+      pppoeUsername: identity.pppoeUsername || null,
+      macAddress: identity.macAddress || null, tags: identity.tags || []
+    };
+    allDevices.push({
+      ...base, rx: ev.rx, online: isOnline, fresh: ev.fresh,
+      lastInformMs: d.lastInformMs || null, ageMs,
+      offlineMs: isOnline ? null : ageMs,
+      offlineMinutes: !isOnline && ageMs !== null ? Math.floor(ageMs / 60000) : null
+    });
     // RX terburuk: mulai -27 dBm, -28, -29, -30, dan lebih rendah lagi.
     if (ev.rx !== null && ev.rx <= -27) {
       worstRx.push({
-        label,
+        ...base,
         rx: ev.rx,
         online: isOnline,
         fresh: ev.fresh,
@@ -662,7 +754,7 @@ function tallyOntDevices(devices, now = Date.now()) {
     }
     if (!isOnline) {
       longestOffline.push({
-        label,
+        ...base,
         rx: ev.rx,
         online: false,
         lastInformMs: d.lastInformMs || null,
@@ -682,6 +774,7 @@ function tallyOntDevices(devices, now = Date.now()) {
     online, critical, staleCritical, rxKnown, rxUnknown,
     worstRx: worstRx.slice(0, 8),
     longestOffline: longestOffline.slice(0, 8),
+    devices: allDevices,
     worstRxTotal: worstRx.length,
     longestOfflineTotal: longestOffline.length
   };
@@ -706,7 +799,7 @@ async function fetchMultiServerAcsStats() {
   const genieUrl = String(settings.genieacs_url || '').trim();
   let configured = false;
 
-  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], worstRxTotal: 0, longestOfflineTotal: 0 };
+  const emptyTally = { online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], devices: [], worstRxTotal: 0, longestOfflineTotal: 0 };
   const pushServer = (name, source, total, tally, error) => {
     serversStats.push({
       name, source, configured: true, available: !error,
@@ -725,10 +818,12 @@ async function fetchMultiServerAcsStats() {
       const devices = [];
       for (const r of rows) {
         let rx = null;
-        try { rx = extractRxFromParams(JSON.parse(r.params || '{}')); } catch (_) {}
+        let params = {};
+        try { params = JSON.parse(r.params || '{}'); rx = extractRxFromParams(params); } catch (_) {}
         const informMs = r.last_inform ? new Date(r.last_inform).getTime() : NaN;
         const entry = {
           label: String(r.serial_number || r.id || 'ONT'),
+          identity: extractOntIdentity({ id: r.id, serial: r.serial_number, params }),
           rx,
           lastInformMs: Number.isFinite(informMs) ? informMs : null,
           online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
@@ -759,6 +854,7 @@ async function fetchMultiServerAcsStats() {
       const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
       const entry = {
         label: String(sn || 'ONT'),
+        identity: extractOntIdentity(d),
         rx,
         lastInformMs: Number.isFinite(informMs) ? informMs : null,
         online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
@@ -782,7 +878,7 @@ async function fetchMultiServerAcsStats() {
           password: settings.genieacs_password
         } : undefined;
         const rows = await fetchNbi(genieUrl, auth,
-          '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters.RXPower,VirtualParameters.redaman,VirtualParameters.rx_power,VirtualParameters.RxPower,VirtualParameters.optical_rx_power');
+          '_id,_lastInform,_tags,_deviceId._SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.Username,Device.PPP.Interface.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress,Device.Ethernet.Interface.1.MACAddress');
         pushServer('ACS Eksternal (NBI)', 'external', rows.length, ingestNbi(rows));
       } catch (e) {
         logger.debug(`[NOC Service] ACS eksternal error: ${e.message}`);
@@ -804,7 +900,7 @@ async function fetchMultiServerAcsStats() {
           const auth = (srv.username && srv.password)
             ? { username: srv.username, password: srv.password } : undefined;
           const rows = await fetchNbi(srv.url, auth,
-            '_id,_lastInform,_deviceId._SerialNumber,VirtualParameters');
+            '_id,_lastInform,_tags,_deviceId._SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.Username,Device.PPP.Interface.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress,Device.Ethernet.Interface.1.MACAddress');
           pushServer(srv.name || 'ACS Tambahan', 'multi', rows.length, ingestNbi(rows));
         } catch (err) {
           logger.debug(`[NOC Service] ACS tambahan ${srv.name} error: ${err.message}`);
@@ -829,6 +925,7 @@ async function fetchMultiServerAcsStats() {
     rxUnknown: totals.rxUnknown,
     worstRx: totals.worstRx,
     longestOffline: totals.longestOffline,
+    devices: totals.devices,
     worstRxTotal: totals.worstRxTotal,
     longestOfflineTotal: totals.longestOfflineTotal,
     onlinePercent: deviceMap.size > 0
@@ -868,6 +965,7 @@ async function fetchMultiServerAcsStats() {
       rxUnknown: cachedAcsStats.rxUnknown,
       worstRx: cachedAcsStats.worstRx,
       longestOffline: cachedAcsStats.longestOffline,
+      devices: cachedAcsStats.devices || [],
       worstRxTotal: cachedAcsStats.worstRxTotal,
       longestOfflineTotal: cachedAcsStats.longestOfflineTotal,
       onlinePercent: cachedAcsStats.onlinePercent,
@@ -1435,6 +1533,8 @@ function bundleInterfaces(bundle, now, settingsOverride) {
     .map(r => [String(r.interface || ''), String(r.bridge || '')]));
   const vlanParents = new Map((okData('vlans') || [])
     .map(r => [String(r.name || ''), String(r.interface || '')]));
+  const vlanIds = new Map((okData('vlans') || [])
+    .map(r => [String(r.name || ''), Number(r['vlan-id'] ?? r.vlanId) || null]));
   const key = String(bundle.routerId);
   let prev = previousTrafficSamples.get(key);
   if (!prev) {
@@ -1448,7 +1548,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   const formattedRaw = formatInterfaces(raw, prev, now, detectedWanName)
     .map(i => ({ ...i,
       bridgePort: bridgePorts.has(i.name) ? bridgePorts.get(i.name) : null,
-      vlanParent: vlanParents.get(i.name) || null }));
+      vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
   const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
   const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
   for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
@@ -1637,6 +1737,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       }
     },
     acs: acsStats,
+    attendanceEvents: recentAttendanceEvents(),
     security: { blockedCount: cachedBlockedCount || 0, available: false },
     server: {
       nodeVersion: process.version,
@@ -1892,7 +1993,36 @@ async function fetchNocData(effectiveRouterId) {
     warnings.push(`Kapasitas traffic gabungan ${trafficStats.capacity.percent}%`);
   }
 
-  const acsStats = await getAggregatedAcsStats();
+  const rawAcsStats = await getAggregatedAcsStats();
+  let identityCustomers = [];
+  try {
+    const cols = new Set(db.prepare('PRAGMA table_info(customers)').all().map(r => r.name));
+    const wanted = ['id','name','status','pppoe_username','genieacs_tag','mac_address','onu_sn']
+      .filter(c => cols.has(c));
+    if (wanted.length) identityCustomers = db.prepare(`SELECT ${wanted.join(',')} FROM customers`).all();
+  } catch (_) {}
+  const secretNames = pppoeBundle && pppoeBundle.results.pppSecrets &&
+      pppoeBundle.results.pppSecrets.ok
+    ? (pppoeBundle.results.pppSecrets.data || []).map(r => r.name).filter(Boolean) : [];
+  // AP summary dibuat sesudah ACS di bawah; profil AP dibaca langsung
+  // agar identitas ONT tetap cocok walau ringkasan AP belum terbentuk.
+  let identityApProfiles = [];
+  try { identityApProfiles = apVoucherService.profiles(pppoeId); } catch (_) {}
+  const enrichedAcsStats = enrichAcsOntIdentities(rawAcsStats, {
+    customers: identityCustomers,
+    apProfiles: identityApProfiles,
+    secretNames
+  });
+  let ontOfflineEvents = ontOfflineTracker.recentEvents(now);
+  if (enrichedAcsStats.available && !enrichedAcsStats.stale && Array.isArray(enrichedAcsStats.devices)) {
+    const freshOntEvents = ontOfflineTracker.observe(enrichedAcsStats.devices, now);
+    if (freshOntEvents.length) dispatchOntOfflineEvents(freshOntEvents);
+    ontOfflineEvents = ontOfflineTracker.recentEvents(now);
+    lastOntOfflineCheckAt = now;
+  }
+  const { devices: _ontDevices, ...acsStats } = enrichedAcsStats;
+  acsStats.ontOfflineEvents = ontOfflineEvents;
+  acsStats.ontOffline = ontOfflineTracker.snapshot();
   if (acsStats.configured && !acsStats.pending && !acsStats.available) {
     warnings.push('ACS TR-069 belum terhubung');
   } else if (acsStats.partial) {
@@ -2032,6 +2162,7 @@ async function fetchNocData(effectiveRouterId) {
       }
     },
     acs: acsStats,
+    attendanceEvents: recentAttendanceEvents(),
     security: securityStats,
     server: {
       nodeVersion: process.version,
@@ -2088,10 +2219,17 @@ function ensureBackgroundSampler() {
     const now = Date.now();
     try {
       if (now - lastClientActivityTime > 2 * 60 * 1000) {
-        // Layar tertutup: sampler ringan 60 detik khusus counter
-        // WAN/uplink agar puncak harian + total bulan tetap tercatat
-        // tanpa menarik ACS/OLT/client tiap 2,5 detik.
-        if (now - lastTrafficStatsRecordAt >= 60000) {
+        // Layar tertutup: sampler ringan 60 detik khusus counter WAN.
+        // Tiap 5 menit cek NOC penuh agar ONT offline >15 menit tetap
+        // jadi notifikasi aplikasi + pengingat 1 jam walau wallboard mati.
+        if (now - lastOntOfflineCheckAt >= 5 * 60 * 1000) {
+          let samplerId = 'settings_json';
+          try {
+            const pppoeId = getRoleRouterId('pppoe');
+            if (pppoeId !== null && pppoeId !== undefined) samplerId = pppoeId;
+          } catch (_) {}
+          await getNocData(samplerId, false);
+        } else if (now - lastTrafficStatsRecordAt >= 60000) {
           await sampleCombinedTrafficOnly();
         }
         return;
@@ -2176,10 +2314,11 @@ function publicHardware(h) {
 }
 function publicOntAlerts(list) {
   return (Array.isArray(list) ? list : []).slice(0, 8).map((x) => {
-    const raw = String((x && x.label) || 'ONT');
-    const tail = raw.length > 4 ? raw.slice(-4) : raw;
     return {
-      label: `ONT ••••${tail}`,
+      label: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok secret',
+      displayLabel: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok secret',
+      speechLabel: 'satu ONT',
+      matched: Boolean(x && x.matched), category: x && x.category ? x.category : 'unknown',
       rx: x && x.rx !== undefined ? x.rx : null,
       online: Boolean(x && x.online),
       fresh: Boolean(x && x.fresh),
@@ -2296,12 +2435,22 @@ function toPublicNocData(payload) {
       longestOffline: publicOntAlerts(acs.longestOffline),
       worstRxTotal: acs.worstRxTotal ?? null,
       longestOfflineTotal: acs.longestOfflineTotal ?? null,
+      ontOfflineEvents: (Array.isArray(acs.ontOfflineEvents) ? acs.ontOfflineEvents : []).map(e => ({
+        id: e.id, type: e.type, label: 'ONT', speechLabel: 'satu ONT',
+        count: e.count || 1, offlineMs: e.offlineMs ?? null, at: e.at
+      })),
       stale: Boolean(acs.stale),
       onlinePercent: acs.onlinePercent ?? null,
       configured: acs.configured !== false, available: acs.available !== false,
       partial: Boolean(acs.partial), pending: Boolean(acs.pending),
       servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null
     },
+    // Nama + jam absen memang pengumuman wallboard; GPS/foto/catatan tidak ikut.
+    attendanceEvents: (Array.isArray(d.attendanceEvents) ? d.attendanceEvents : []).map(e => ({
+      id: e.id, type: e.type, title: e.title, body: e.body, speech: e.speech,
+      createdTs: e.createdTs, employeeName: e.employeeName || null,
+      action: e.action || null, clock: e.clock || null
+    })),
     security: { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
   };
@@ -2346,7 +2495,7 @@ async function getMikrotikInterfaceSetup() {
         recommendedRole: i.recommendedRole, recommendedUplink: i.recommendedUplink,
         candidateUplink: i.candidateUplink,
         recommendationReason: i.recommendationReason,
-        bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null,
+        bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null, vlanId: i.vlanId || null,
         needsMonitorPrompt: i.needsMonitorPrompt
       }))
     });
@@ -2377,6 +2526,33 @@ async function setMikrotikInterfaceRole(routerId, interfaceName, role) {
   return getMikrotikInterfaceSetup();
 }
 
+async function setMikrotikInterfaceRoles(routerId, assignments) {
+  const list = Array.isArray(assignments) ? assignments : [];
+  if (!list.length || list.length > 200) throw new Error('Pilihan port tidak valid.');
+  const setup = await getMikrotikInterfaceSetup();
+  const router = setup.routers.find(r => String(r.routerId) === String(routerId));
+  if (!router) throw new Error('Router MikroTik PPPoE/Voucher tidak dikenal.');
+  if (!router.connected) throw new Error('MikroTik belum terhubung, pilihan belum disimpan.');
+  let settings = {};
+  try { settings = getSettings() || {}; } catch (_) {}
+  // Validasi semua dulu, simpan sekali: bulk tidak setengah jadi.
+  const prepared = list.map(a => {
+    const name = String(a && (a.interfaceName || a.name) || '').trim();
+    const iface = router.interfaces.find(i => i.name === name);
+    if (!iface) throw new Error('Interface tidak ditemukan di MikroTik tersebut: ' + name);
+    return { name: iface.name, role: a.role };
+  });
+  let roles = interfaceRoles.rolesFromSettings(settings);
+  for (const a of prepared) {
+    roles = interfaceRoles.setRole({ mikrotik_interface_roles: roles }, router.routerId, a.name, a.role);
+  }
+  if (typeof settingsManager.saveSettings !== 'function') throw new Error('Penyimpanan pengaturan belum tersedia.');
+  const ok = settingsManager.saveSettings({ mikrotik_interface_roles: roles });
+  if (!ok) throw new Error('Gagal menyimpan pilihan interface.');
+  cachedByRouter.clear();
+  return getMikrotikInterfaceSetup();
+}
+
 module.exports = {
   getNocRouters,
   getNocData,
@@ -2387,6 +2563,7 @@ module.exports = {
   getAcsStatsCached: getAggregatedAcsStats,
   getMikrotikInterfaceSetup,
   setMikrotikInterfaceRole,
+  setMikrotikInterfaceRoles,
   getRoleRouterId,
   // Diekspor untuk uji fixture lokal (fungsi murni, tanpa jaringan).
   _internals: {
@@ -2417,6 +2594,10 @@ module.exports = {
     toPublicNocData,
     publicInterfaces,
     presenceTracker,
-    feedPresenceTracker
+    feedPresenceTracker,
+    ontOfflineTracker,
+    enrichAcsOntIdentities,
+    dispatchOntOfflineEvents,
+    recentAttendanceEvents
   }
 };

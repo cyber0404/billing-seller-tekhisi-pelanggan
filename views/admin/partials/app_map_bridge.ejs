@@ -1,0 +1,60 @@
+<% if (typeof appMap !== 'undefined' && appMap) { %>
+<style>
+  .sidebar,.topbar{display:none!important}
+  .mw{margin-left:0!important;width:100%!important}
+  .page{padding:8px!important}
+</style>
+<script>
+(function(){
+  var type = <%- JSON.stringify(appMapType || 'pppoe') %>;
+  var canManage = <%= canManageTopology ? 'true' : 'false' %>;
+  var nativeFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (url.indexOf('/admin/api/topology/') === 0) {
+      url = '/api/customer/app/map/topology/' + url.slice('/admin/api/topology/'.length);
+      // Cookie HttpOnly gobes_app_map ikut otomatis same-origin;
+      // token tidak di query dan tidak disisipkan ke halaman.
+      return nativeFetch(url, Object.assign({ credentials: 'same-origin' }, init || {}));
+    }
+    return nativeFetch(input, init);
+  };
+  function rewriteForms(){
+    document.querySelectorAll('form[action]').forEach(function(form){
+      var action = form.getAttribute('action') || '';
+      var next = null;
+      if (action === '/admin/odps') next = '/api/customer/app/map/odps';
+      else if (/^\/admin\/odps\/\d+\/update$/.test(action)) next = '/api/customer/app/map/odps/' + action.split('/')[3] + '/update';
+      else if (/^\/admin\/odps\/\d+\/delete$/.test(action)) next = '/api/customer/app/map/odps/' + action.split('/')[3] + '/delete';
+      else if (action === '/admin/ap-voucher/profile') next = '/api/customer/app/map/ap-voucher/profile';
+      if (next) {
+        // Form POST memakai cookie HttpOnly hasil tukar token APK;
+        // token tidak lagi ditaruh di URL.
+        form.setAttribute('action', next);
+        form.removeAttribute('enctype');
+        var back = form.querySelector('[name="return_to"]');
+        if (!back) {
+          back = document.createElement('input');
+          back.type = 'hidden'; back.name = 'return_to';
+          form.appendChild(back);
+        }
+        back.value = type;
+      }
+    });
+    document.querySelectorAll('a[href^="/admin/ap-voucher/export"]').forEach(function(a){ a.style.display = 'none'; });
+    if (!canManage) {
+      // Teknisi: Edit Kabel/Sambungkan tetap, kelola node/ODP/AP khusus Admin.
+      var hideWords = ['Tambah Server/OLT','Tambah ODP','Tandai AP','Sambungkan Banyak','Undo','Simpan Slack','Atur Lokasi','Edit ODP','Hapus ODP'];
+      document.querySelectorAll('button,a').forEach(function(el){
+        var text = (el.textContent || '').trim();
+        if (hideWords.some(function(w){ return text.indexOf(w) >= 0; })) el.style.display = 'none';
+      });
+      document.querySelectorAll('form.ap-form,form[action*="/odps"],form[action*="ap-voucher/profile"]').forEach(function(el){ el.style.display = 'none'; });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rewriteForms);
+  else rewriteForms();
+  new MutationObserver(rewriteForms).observe(document.documentElement, { childList:true, subtree:true });
+})();
+</script>
+<% } %>

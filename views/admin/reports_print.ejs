@@ -339,7 +339,7 @@
   <div class="section-title">Rincian Kas Masuk Riil <%= filterYear %> (jumlahnya = Total Pemasukan)</div>
   <table><tbody>
     <tr><td>Tagihan langsung</td><td class="text-right mono">Rp <%= Number(_pcc.direct||0).toLocaleString('id-ID') %></td></tr>
-    <tr><td>Topup saldo Agent</td><td class="text-right mono">Rp <%= Number(_pcc.agent_topup||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Topup saldo Seller Voucher</td><td class="text-right mono">Rp <%= Number(_pcc.agent_topup||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Voucher online</td><td class="text-right mono">Rp <%= Number(_pcc.voucher||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Donasi online</td><td class="text-right mono">Rp <%= Number(_pcc.donation||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Kas manual lain-lain (non-billing)</td><td class="text-right mono">Rp <%= Number(_pcc.manual||0).toLocaleString('id-ID') %></td></tr>

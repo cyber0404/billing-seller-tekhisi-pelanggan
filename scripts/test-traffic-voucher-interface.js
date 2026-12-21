@@ -93,8 +93,8 @@ ifaces = roles.applyRoles([
   { name: 'ether3', type: 'ether', running: true, status: 'up', statusLabel: 'UP', rateKnown: true, rxSpeedBps: 2e6, txSpeedBps: 1e6, bytesIn: 10, bytesOut: 10 },
   { name: 'ether5-OLT', type: 'ether', running: false, status: 'down', statusLabel: 'LINK DOWN', alarm: false, rateKnown: true, rxSpeedBps: 0, txSpeedBps: 0, bytesIn: 10, bytesOut: 10 }
 ], settings, 1, null);
-eq(ifaces.find(i => i.name === 'ether2').alarm, false, 'Tidak Dipakai tidak alarm LINK DOWN');
-eq(ifaces.find(i => i.name === 'ether3').needsMonitorPrompt, true, 'port Tidak Dipakai aktif+traffic memicu prompt');
+eq(ifaces.find(i => i.name === 'ether2').alarm, false, 'Port Kosong tidak alarm LINK DOWN');
+eq(ifaces.find(i => i.name === 'ether3').needsMonitorPrompt, true, 'port kosong aktif+traffic memicu prompt');
 eq(ifaces.find(i => i.name === 'ether5-OLT').alarm, true, 'Dipakai yang down tetap alarm');
 
 // Puncak: legacy/artefak tidak tampil, puncak terkonfirmasi RX+TX satu sampel.
@@ -134,13 +134,16 @@ ok(read('views/admin/ap_voucher.ejs').includes("attribution:'© Google Satellite
 
 // Settings UI + endpoint admin.
 const settingsEjs = read('views/admin/settings.ejs');
-for (const text of ['Interface MikroTik PPPoE &amp; Voucher', 'Uplink Utama', 'Tidak Dipakai',
-  'Pakai Ini — Uplink Utama', 'Ya, Monitor', 'Port ini sekarang aktif',
+for (const text of ['Jalur Internet MikroTik', 'Jalur Internet', 'Jalur Layanan', 'Port Kosong',
+  'Pakai Jalur Ini', 'Lihat Semua Port', 'Semua Port Kosong', 'Cari port',
+  'Traffic belum terbaca', 'ether1', 'VLAN 100', 'VLAN 200', 'assignments',
+  'Ya, Monitor', 'Port ini sekarang aktif',
   'tidak mengubah port MikroTik', '/admin/api/settings/mikrotik-interfaces',
-  'Rekomendasi Uplink — terbukti rute', 'Kandidat — belum pasti',
+  'Rekomendasi Jalur Internet — terbukti rute', 'Kandidat — belum pasti',
   'kabel internet masuk', 'RX masuk router', 'TX keluar router',
   'Pilihan manual', 'Status aplikasi', 'belum dikunci manual',
-  'Uplink Utama pilihan Imam', 'Uplink terdeteksi dari rute']) {
+  'Jalur Internet pilihan Imam', 'Jalur Internet terdeteksi dari rute',
+  'Pengaturan Cadangan Lama', 'Manajemen Router']) {
   ok(settingsEjs.includes(text), `settings memuat ${text}`);
 }
 const admin = read('routes/adminPortal.js');
@@ -165,7 +168,7 @@ ok(read('views/admin/mikrotik_display.ejs').includes('combined.rateKnown && comb
 const tech = read('services/techMonitoringService.js');
 ok(tech.includes('clientDirection(sumRates(pppoeIfaces'), 'arah PPPoE APK benar');
 ok(tech.includes('clientDirection(sumRates(voucherIfaces'), 'arah Voucher APK benar');
-ok(tech.includes('Jangan menebak ether1'), 'uplink voucher tidak ditebak ether1');
+ok(tech.includes('detectUplinkEvidence') && tech.includes('Tanpa bukti rute'), 'uplink voucher bukti rute, tidak ditebak ether1');
 ok(tech.includes('trafficTotal:') && tech.includes('partial: Boolean(totalWan.partial)'), 'traffic total parsial berlabel');
 const adminHome = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminHomeFragment.kt');
 const techMonitor = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');

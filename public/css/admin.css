@@ -882,3 +882,15 @@ body,.sidebar,.mw{height:100dvh}
  .mf{flex-wrap:wrap}
  .mf .btn{flex:1 1 auto;justify-content:center}
 }
+
+/* Audit 122303: grup sidebar mudah di-scroll, header grup tetap terlihat */
+.sidebar{overflow:hidden!important;overscroll-behavior:contain}
+/* Satu scroll saja: brand tetap, hanya .sb-nav yang bergulir. */
+.sb-brand{flex:0 0 auto;overflow:visible}
+.sb-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding-bottom:18px;scrollbar-width:auto}
+.sb-nav::-webkit-scrollbar{width:10px}
+.sb-nav::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 55%,transparent);border-radius:999px;border:2px solid var(--bg2)}
+.sb-section{position:sticky;top:0;z-index:3;background:var(--bg2);padding-top:12px;padding-bottom:7px;box-shadow:0 1px 0 var(--border)}
+.sb-item{min-height:44px}
+.sb-bottom{position:static!important;margin-top:24px}
+@media(max-width:992px){.sb-item{min-height:48px}}

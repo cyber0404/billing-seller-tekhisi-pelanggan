@@ -137,11 +137,32 @@ function deleteTicket(id) {
   return db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
 }
 
+const TICKET_STATUS_LABELS = {
+  open: 'Belum Ditangani', in_progress: 'Sedang Dikerjakan',
+  pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup'
+};
+function ticketStatusLabel(status) {
+  return TICKET_STATUS_LABELS[String(status || '').trim().toLowerCase()] || 'Status tidak dikenal';
+}
 function getTicketStats() {
-  const open = db.prepare("SELECT COUNT(*) as c FROM tickets WHERE status='open'").get().c;
-  const inProgress = db.prepare("SELECT COUNT(*) as c FROM tickets WHERE status='in_progress'").get().c;
-  const resolved = db.prepare("SELECT COUNT(*) as c FROM tickets WHERE status='resolved'").get().c;
-  return { open, inProgress, resolved, total: open + inProgress + resolved };
+  const row = db.prepare(`
+    SELECT
+      SUM(CASE WHEN LOWER(status)='open' THEN 1 ELSE 0 END) AS open,
+      SUM(CASE WHEN LOWER(status)='in_progress' THEN 1 ELSE 0 END) AS inProgress,
+      SUM(CASE WHEN LOWER(status)='pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN LOWER(status)='resolved' THEN 1 ELSE 0 END) AS resolved,
+      SUM(CASE WHEN LOWER(status)='closed' THEN 1 ELSE 0 END) AS closed,
+      COUNT(*) AS total
+    FROM tickets`).get() || {};
+  const stats = {
+    open: Number(row.open || 0), inProgress: Number(row.inProgress || 0),
+    pending: Number(row.pending || 0), resolved: Number(row.resolved || 0),
+    closed: Number(row.closed || 0), total: Number(row.total || 0)
+  };
+  stats.active = stats.open + stats.inProgress + stats.pending;
+  stats.completed = stats.resolved + stats.closed;
+  stats.unknown = Math.max(0, stats.total - stats.active - stats.completed);
+  return stats;
 }
 
 module.exports = {
@@ -151,5 +172,7 @@ module.exports = {
   createTicket,
   updateTicketStatus,
   deleteTicket,
-  getTicketStats
+  getTicketStats,
+  ticketStatusLabel,
+  TICKET_STATUS_LABELS
 };

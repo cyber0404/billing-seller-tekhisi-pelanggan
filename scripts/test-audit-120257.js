@@ -26,7 +26,7 @@ const combined = combineHealthStatus(
     { name: 'Router / ACS / OLT / WhatsApp', status: 'info', detail: 'lihat menu masing-masing' }
   ]);
 eq(combined.status, 'critical', 'Monitoring tidak HEALTHY saat backup/tiket kritis');
-eq(combined.criticalCount, 3, 'hitungan kritis Monitoring gabungan');
+eq(combined.criticalCount, 2, 'backup satu akar masalah + tiket = 2 kritis, bukan backup dobel');
 ok(read('services/anomalyHealthService.js').includes("backup.status === 'critical' || backup.status === 'missing' ? 'critical'"),
   'backup otomatis nonaktif + backup basi = kritis');
 ok(read('routes/adminPortal.js').includes('combineHealthStatus('), 'route Monitoring memakai status gabungan');
@@ -53,9 +53,9 @@ ok(updateView.includes('Riwayat hasil tombol Update belum tercatat'),
   'riwayat kosong dibedakan dari versi terpasang');
 
 const packages = read('views/admin/packages.ejs');
-const addModal = packages.slice(packages.indexOf('id="addModal"'), packages.indexOf('id="editModal"'));
-eq((addModal.match(/name="speed_up"/g) || []).length, 1, 'Tambah Paket KECEPATAN UPLOAD satu field');
-eq((addModal.match(/name="is_active"/g) || []).length, 1, 'Tambah Paket STATUS satu field');
+const addModal = packages.slice(packages.indexOf('id="packageModal"'));
+eq((addModal.match(/name="speed_up"/g) || []).length, 1, 'Dialog Paket KECEPATAN UPLOAD satu field');
+eq((addModal.match(/name="is_active"/g) || []).length, 1, 'Dialog Paket STATUS satu field');
 
 const portal = read('routes/adminPortal.js');
 const sidebar = read('views/admin/partials/sidebar.ejs');
@@ -83,7 +83,7 @@ ok(dashboard.includes('pctRaw === 100') &&
 eq((Math.round((226 / 227 * 100) * 10) / 10).toString().replace('.', ','), '99,6',
   '226/227 tampil 99,6% bukan 100%');
 ok(dashboard.includes('id="donut-lbl"') && dashboard.includes("'Online ' + online + '/' + total") &&
-   dashboard.includes('white-space:nowrap;max-width:112px'), 'label donut tidak terpotong + hitungan');
+   dashboard.includes('white-space:normal;max-width:128px'), 'label donut tidak terpotong + hitungan');
 
 for (const [name, view] of [['Peta Voucher', read('views/admin/ap_voucher.ejs')], ['Peta PPPoE', read('views/admin/map.ejs')]]) {
   ok(view.includes('focusMarkerPopup') && view.includes('subtract([0,170])'),
@@ -92,7 +92,7 @@ for (const [name, view] of [['Peta Voucher', read('views/admin/ap_voucher.ejs')]
   ok(view.includes('id="btn-cancel-pick"') && view.includes('Batal Pilih Titik'),
     `${name} Tambah Server/OLT ada Batal terlihat`);
   ok(view.includes('Escape untuk membatalkan'), `${name} Escape membatalkan pilih titik`);
-  ok(view.includes('id="bulk-submit" disabled') && view.includes('submit.disabled=checked===0'),
+  ok(view.includes('id="bulk-submit" disabled') && (view.includes('submit.disabled=checked===0')||view.includes('submit.disabled=disabled')),
     `${name} bulk 0 dipilih disabled`);
   ok(view.includes('Layer AP (') && view.includes('bertitik'), `${name} Layer AP berhitungan`);
   ok(view.includes('Mode Edit Kabel'), `${name} Edit Kabel dipertahankan`);
@@ -103,8 +103,16 @@ ok(apView.includes('id="ap-result-count"') && apView.includes('visibleCards') &&
 ok(apView.includes('<title>Peta Voucher') && apView.includes('height:calc(100dvh - 210px)'),
   'Peta Voucher besar dipertahankan');
 const ppView = read('views/admin/map.ejs');
-ok(ppView.includes('Fit ke klaster ODP') && ppView.includes('map.fitBounds(odpCoords, {padding:[36,36], maxZoom:15})'),
-  'Fit Peta ke klaster ODP, tidak zoom jauh');
+// Fit Peta kini memuat semua titik yang sedang tampil (ODP,
+// pelanggan, AP, Server/OLT) agar tidak ada yang tersembunyi;
+// zoom AWAL tetap klaster ODP median 14/15, bukan dunia/Jakarta.
+ok(ppView.includes('Fit Peta = semua titik yang sedang tampil') &&
+   ppView.includes('map.fitBounds(coords, {padding:[36,36], maxZoom:16})') &&
+   ppView.includes('odpCoords.forEach(c=>coords.push(c))'),
+  'Fit Peta semua titik tampil, maxZoom terbatas');
+ok(ppView.includes('Zoom awal konsisten dengan AP Voucher: klaster ODP') &&
+   ppView.includes('initialMapView()'),
+  'zoom awal klaster ODP dipertahankan');
 ok(ppView.includes('height:calc(100dvh - 190px)'), 'Peta PPPoE besar dipertahankan');
 ok(read('views/login.ejs').includes('Area Layanan'), 'upgrade publik dipertahankan');
 

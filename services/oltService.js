@@ -2759,6 +2759,11 @@ function enrichOnusWithCustomerData(onus) {
     const macMap = new Map();
     const tagMap = new Map();
     const nameMap = new Map();
+    let apMap = new Map();
+    try {
+      const aps = db.prepare(`SELECT secret, location_name FROM ap_voucher_profiles`).all() || [];
+      apMap = new Map(aps.filter(a => a.secret).map(a => [String(a.secret).trim().toLowerCase(), a]));
+    } catch (_) {}
 
     for (const c of custs) {
       if (c.pppoe_username) pppoeMap.set(String(c.pppoe_username).trim().toLowerCase(), c);
@@ -2800,6 +2805,15 @@ function enrichOnusWithCustomerData(onus) {
         onu.customer_id = matched.id;
         onu.customer_name = matched.name;
         onu.customer_phone = matched.phone || null;
+        onu.pppoe_username = matched.pppoe_username || null;
+        onu.secret = matched.pppoe_username || null;
+      } else if (nameClean && apMap.has(nameClean)) {
+        const ap = apMap.get(nameClean);
+        onu.ap_location = ap.location_name || null;
+        onu.secret = onu.name || null;
+        onu.is_ap_voucher = true;
+      } else if (nameClean) {
+        onu.secret = onu.name || null;
       }
     }
   } catch (e) {

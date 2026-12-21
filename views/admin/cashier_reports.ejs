@@ -71,7 +71,7 @@
           <span class="badge bm"><%= Number(summary?.count || 0) %> transaksi<%= (typeof dateFrom !== 'undefined' && (dateFrom || dateTo)) ? (' • ' + (dateFrom || '…') + ' s/d ' + (dateTo || '…')) : ' • semua tanggal' %><%= cashierId ? ' • kasir terpilih' : ' • semua kasir' %></span>
           <span class="badge bs">Rp <%= Number(summary?.total || 0).toLocaleString('id-ID') %></span>
           <span class="badge bm">Tagihan: <%= Number(summary?.invoice_count || 0) %> (Rp <%= Number(summary?.invoice_total || 0).toLocaleString('id-ID') %>)</span>
-          <span class="badge bm">Deposit Agent: <%= Number(summary?.topup_count || 0) %> (Rp <%= Number(summary?.topup_total || 0).toLocaleString('id-ID') %>)</span>
+          <span class="badge bm">Deposit Seller Voucher: <%= Number(summary?.topup_count || 0) %> (Rp <%= Number(summary?.topup_total || 0).toLocaleString('id-ID') %>)</span>
         </div>
       </div>
     </div>

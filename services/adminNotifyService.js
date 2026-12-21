@@ -109,6 +109,56 @@ function rupiah(n) {
   return 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 }
 
+function attendanceClock(value, ts = Date.now()) {
+  const m = String(value || '').match(/(\d{2}):(\d{2})/);
+  if (m) return `${m[1]}.${m[2]}`;
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(new Date(ts)).replace(':', '.');
+}
+
+/**
+ * Event absen dibuat LANGSUNG oleh route sesudah baris attendance
+ * tersimpan, bukan menunggu scanner 60 detik. Scanner tetap menjadi
+ * cadangan untuk jalur lama; dedupe_key yang sama memastikan notifikasi
+ * aplikasi + suara NOC hanya sekali. Tanpa WA baru di sini: WA absen
+ * admin yang sudah ada tetap lewat techWaNotify, briefing tetap terjadwal.
+ */
+function notifyAttendance(row, action, ts = Date.now()) {
+  if (!row || !row.id) return false;
+  const masuk = action === 'in' || action === 'checkin' || action === 'attendance_in';
+  const name = String(row.employee_name || 'Teknisi').replace(/\s+/g, ' ').trim() || 'Teknisi';
+  const rawTime = masuk ? row.check_in_time : row.check_out_time;
+  const clock = attendanceClock(rawTime, ts);
+  return notify({
+    dedupeKey: masuk ? `attendance_in:${row.id}` : `attendance_out:${row.id}:${rawTime || clock}`,
+    type: masuk ? 'attendance_in' : 'attendance_out',
+    severity: 'info',
+    title: masuk ? `📍 Absen masuk: ${name}` : `🏁 Absen pulang: ${name}`,
+    body: `${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock.replace('.', ':')} WIB.`,
+    speech: `Teknisi ${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock} WIB.`,
+    payload: {
+      attendanceId: Number(row.id),
+      employeeId: row.employee_id ?? null,
+      employeeName: name,
+      action: masuk ? 'in' : 'out',
+      time: rawTime || null,
+      clock
+    },
+    ts
+  });
+}
+
+function recentAttendanceEvents(limit = 20) {
+  ensureTables();
+  const lim = Math.min(50, Math.max(1, Number(limit) || 20));
+  return db.prepare(`
+    SELECT * FROM admin_notifications
+    WHERE type IN ('attendance_in', 'attendance_out') AND created_ts > 0
+    ORDER BY id DESC LIMIT ?
+  `).all(lim).reverse().map(mapRow);
+}
+
 /**
  * Watermark per sumber: pertama kali scanner jalan, watermark diset ke id
  * terbesar saat itu (baseline) agar riwayat lama tidak dibunyikan.
@@ -284,12 +334,7 @@ async function scanOnce(now = Date.now()) {
       const rows = db.prepare(
         `SELECT * FROM attendance WHERE id > ? AND employee_type = 'technician' ORDER BY id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
-        push({
-          dedupeKey: `attendance_in:${r.id}`, type: 'attendance_in', severity: 'info',
-          title: `📍 Absen masuk: ${r.employee_name}`,
-          body: `${r.employee_name} absen masuk pukul ${String(r.check_in_time || '').slice(11, 16)}.`,
-          speech: `Teknisi ${r.employee_name} absen masuk.`
-        });
+        if (notifyAttendance(r, 'in', now)) created.push('attendance_in');
         setState('wm_attendance', String(r.id), now);
       }
     }
@@ -303,12 +348,7 @@ async function scanOnce(now = Date.now()) {
       const baseline = new Set(getState('wm_attendance_out_baseline', '').replace(/^set:/, '').split(',').filter(Boolean));
       for (const r of outs) {
         if (baseline.has(`${r.id}:${r.check_out_time}`)) continue;
-        push({
-          dedupeKey: `attendance_out:${r.id}:${r.check_out_time}`, type: 'attendance_out', severity: 'info',
-          title: `🏁 Absen pulang: ${r.employee_name}`,
-          body: `${r.employee_name} absen pulang pukul ${String(r.check_out_time || '').slice(11, 16)}.`,
-          speech: `Teknisi ${r.employee_name} absen pulang.`
-        });
+        if (notifyAttendance(r, 'out', now)) created.push('attendance_out');
       }
     }
   } catch (e) { logger.warn('[AdminNotify] absen: ' + e.message); }
@@ -722,7 +762,8 @@ function start() {
 }
 
 module.exports = {
-  start, scanOnce, notify, listNotifications, listNotificationHistory,
+  start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
+  listNotifications, listNotificationHistory,
   latestNotificationId, getWhatsAppStatus, latestBackup,
   _internals: { ensureTables, getState, setState }
 };

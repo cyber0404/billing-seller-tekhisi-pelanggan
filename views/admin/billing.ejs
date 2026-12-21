@@ -23,7 +23,8 @@
   <div class="topbar">
     <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-receipt"></i> <%= t('admin.billing.manage_title', 'Manajemen Tagihan') %></div>
     <div class="tb-right">
-      <button class="btn btn-p btn-sm" onclick="openModal('genModal')"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate', 'Generate Tagihan') %></button>
+<% const _isCashierOnly = typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin; %>
+      <% if (!_isCashierOnly) { %><button class="btn btn-p btn-sm" onclick="openModal('genModal')"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate', 'Buat Tagihan') %></button><% } %>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
     </div>
@@ -102,7 +103,7 @@
             <button type="button" class="btn btn-g btn-sm" onclick="window.print()" title="Cetak Rekap Tagihan"><i class="bi bi-printer"></i> Cetak Rekap</button>
             <span class="text-muted small" id="bulkCount">0 dipilih</span>
             <button type="button" class="btn btn-s btn-sm" id="bulkPayBtn" disabled><i class="bi bi-check-lg"></i> Bayar Massal</button>
-            <button type="button" class="btn btn-d btn-sm" id="bulkDeleteBtn" disabled><i class="bi bi-trash"></i> Hapus Massal</button>
+            <% if (!_isCashierOnly) { %><button type="button" class="btn btn-d btn-sm" id="bulkDeleteBtn" disabled><i class="bi bi-trash"></i> Hapus Massal</button><% } %>
           </div>
         </div>
       </div>
@@ -124,7 +125,7 @@
           </thead>
           <tbody data-gobes-pager="tagihan" data-gobes-pager-search="#billing-search">
           <% if (invoices.length===0) { %>
-            <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.billing.empty', 'Tidak ada tagihan. Generate tagihan bulanan terlebih dahulu.') %></td></tr>
+            <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.billing.empty', 'Tidak ada tagihan. Buat tagihan bulanan terlebih dahulu.') %></td></tr>
           <% } %>
           <% invoices.forEach((inv,i)=>{ %>
             <tr class="<%= inv.status==='paid'?'paid-row':'' %>">
@@ -203,40 +204,40 @@
                     data-period="<%= mns[inv.period_month-1] %> <%= inv.period_year %>">
                     <i class="bi bi-check-lg"></i>
                   </button>
-                  <form method="POST" action="/admin/billing/<%= inv.id %>/qris-assign" style="display:inline" title="Buat nominal unik QRIS (semi-otomatis)" onsubmit="return true">
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/qris-assign" style="display:inline" title="Buat nominal unik QRIS (semi-otomatis)" onsubmit="return true">
                     <button class="btn btn-g btn-icon btn-sm"><i class="bi bi-qr-code"></i></button>
-                  </form>
+                  </form><% } %>
                   <% if (inv.qris_amount_unique) { %>
-                    <form method="POST" action="/admin/billing/<%= inv.id %>/qris-assign?force=1" style="display:inline" title="Regenerate kode QRIS" onsubmit="return confirm('Ganti kode QRIS untuk tagihan ini?')">
+                    <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/qris-assign?force=1" style="display:inline" title="Regenerate kode QRIS" onsubmit="return confirm('Ganti kode QRIS untuk tagihan ini?')">
                       <button class="btn btn-w btn-icon btn-sm"><i class="bi bi-arrow-repeat"></i></button>
-                    </form>
-                    <form method="POST" action="/admin/billing/<%= inv.id %>/qris-clear" style="display:inline" title="Hapus kode QRIS" onsubmit="return confirm('Hapus kode QRIS dari tagihan ini?')">
+                    </form><% } %>
+                    <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/qris-clear" style="display:inline" title="Hapus kode QRIS" onsubmit="return confirm('Hapus kode QRIS dari tagihan ini?')">
                       <button class="btn btn-d btn-icon btn-sm"><i class="bi bi-x-lg"></i></button>
-                    </form>
+                    </form><% } %>
                   <% } %>
-                  <form method="POST" action="/admin/customers/<%= inv.customer_id %>/unisolate" style="display:inline" class="needs-confirm" data-confirm-key="confirmUnisolate">
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/customers/<%= inv.customer_id %>/unisolate" style="display:inline" class="needs-confirm" data-confirm-key="confirmUnisolate">
                     <button class="btn btn-p btn-icon btn-sm" title="<%= t('admin.billing.actions.unisolate', 'Buka Isolir') %>"><i class="bi bi-wifi"></i></button>
-                  </form>
-                  <form method="POST" action="/admin/billing/<%= inv.id %>/whatsapp" style="display:inline">
+                  </form><% } %>
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/whatsapp" style="display:inline">
                     <button class="btn btn-icon btn-sm" style="background:#25d366;color:white" title="<%= t('admin.billing.actions.send_wa', 'Kirim Tagihan WA') %>"><i class="bi bi-whatsapp"></i></button>
-                  </form>
+                  </form><% } %>
                 <%}else if(inv.status==='paid'){%>
                   <a href="/admin/billing/<%= inv.id %>/print" target="_blank" class="btn btn-s btn-icon btn-sm" title="Cetak Faktur A4"><i class="bi bi-printer"></i></a>
                   <a href="/admin/billing/<%= inv.id %>/print-thermal" target="_blank" class="btn btn-p btn-icon btn-sm" title="Cetak Struk Bluetooth Thermal (58mm/80mm)"><i class="bi bi-receipt"></i></a>
                   <a href="/admin/billing/<%= inv.id %>/pdf" target="_blank" class="btn btn-g btn-icon btn-sm" title="Unduh Invoice PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                   <% if (inv.customer_phone) { %>
-                    <button type="button" onclick="sendInvoicePdfWa('<%= inv.id %>', this)" class="btn btn-icon btn-sm" style="background:#25d366;color:white" title="Kirim Invoice PDF ke WA"><i class="bi bi-file-earmark-arrow-up"></i></button>
+                    <% if (!_isCashierOnly) { %><button type="button" onclick="sendInvoicePdfWa('<%= inv.id %>', this)" class="btn btn-icon btn-sm" style="background:#25d366;color:white" title="Kirim Invoice PDF ke WA"><i class="bi bi-file-earmark-arrow-up"></i></button><% } %>
                   <% } %>
-                  <form method="POST" action="/admin/billing/<%= inv.id %>/unpay" style="display:inline" class="needs-confirm" data-confirm-key="confirmUnpay">
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/unpay" style="display:inline" class="needs-confirm" data-confirm-key="confirmUnpay">
                     <button class="btn btn-w btn-icon btn-sm" title="<%= t('admin.billing.actions.unpay', 'Batalkan Lunas') %>"><i class="bi bi-arrow-counterclockwise"></i></button>
-                  </form>
+                  </form><% } %>
                 <%}%>
-                  <form method="POST" action="/admin/customers/<%= inv.customer_id %>/isolate" style="display:inline" class="needs-confirm" data-confirm-key="confirmIsolateManual">
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/customers/<%= inv.customer_id %>/isolate" style="display:inline" class="needs-confirm" data-confirm-key="confirmIsolateManual">
                     <button class="btn btn-w btn-icon btn-sm" title="<%= t('admin.billing.actions.isolate_manual', 'Isolir Manual') %>"><i class="bi bi-wifi-off"></i></button>
-                  </form>
-                  <form method="POST" action="/admin/billing/<%= inv.id %>/delete" style="display:inline" class="needs-confirm" data-confirm-key="confirmDelete">
+                  </form><% } %>
+                  <% if (!_isCashierOnly) { %><form method="POST" action="/admin/billing/<%= inv.id %>/delete" style="display:inline" class="needs-confirm" data-confirm-key="confirmDelete">
                     <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
-                  </form>
+                  </form><% } %>
               </td>
             </tr>
           <% }) %>
@@ -251,7 +252,7 @@
 <!-- Modal Generate -->
 <div class="mo" id="genModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate_monthly', 'Generate Tagihan Bulanan') %></span><button class="mc" onclick="closeModal('genModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate_monthly', 'Buat Tagihan Bulanan') %></span><button class="mc" onclick="closeModal('genModal')">&times;</button></div>
     <form method="POST" action="/admin/billing/generate">
       <div class="mbody">
         <div class="alert alert-i"><i class="bi bi-info-circle"></i> <%= t('admin.billing.generate_hint', 'Tagihan akan dibuat untuk semua pelanggan aktif yang belum memiliki tagihan di periode yang dipilih.') %></div>
@@ -279,7 +280,7 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('genModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate', 'Generate Tagihan') %></button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-lightning-charge"></i> <%= t('admin.billing.generate', 'Buat Tagihan') %></button>
       </div>
     </form>
   </div>

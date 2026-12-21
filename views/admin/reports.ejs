@@ -51,9 +51,10 @@
     <!-- Big Stats -->
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
       <div class="sc s"><i class="bi bi-cash-stack sc-icon"></i>
-        <div class="sc-label"><%= t('admin.reports.total_revenue_year', 'Pendapatan Periode Tagihan') %> <%= filterYear %></div>
+        <div class="sc-label"><%= t('admin.reports.total_revenue_year', 'Omzet Tahun') %> <%= filterYear %></div>
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(totalRevenue||0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub" style="font-size:11px">Tagihan lunas + voucher + donasi + kas manual (tanpa deposit agen)</div>
+        <% const _rc = (typeof revenueComponents !== 'undefined' && revenueComponents) ? revenueComponents : null; %>
+        <div class="sc-sub" style="font-size:11px">Tagihan periode lunas + voucher online + donasi + kas manual. Deposit/top-up Seller Voucher dan penjualan voucher Seller Voucher tidak dihitung di sini.<% if (_rc) { %><br>Tagihan Rp <%= Number(_rc.invoicePeriod||0).toLocaleString('id-ID') %> • Voucher online Rp <%= Number(_rc.voucherOnline||0).toLocaleString('id-ID') %> • Donasi Rp <%= Number(_rc.donation||0).toLocaleString('id-ID') %> • Kas manual Rp <%= Number(_rc.manual||0).toLocaleString('id-ID') %><% } %></div>
       </div>
       <div class="sc p"><i class="bi bi-receipt sc-icon"></i>
         <div class="sc-label">Tagihan Lunas <%= selMonthLabel %> <%= filterYear %></div>
@@ -75,7 +76,7 @@
       <div class="sc p"><i class="bi bi-cash-stack sc-icon"></i>
         <div class="sc-label">Total Pemasukan (Kas Masuk) <%= filterYear %></div>
         <div class="sc-val" style="font-size:20px">Rp <%= (cashInYear || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub" style="font-size:11px"><%= selMonthLabel %>: Rp <%= (cashInThisMonth || 0).toLocaleString('id-ID') %><br><span style="color:var(--muted)">Tagihan langsung + topup saldo Agent + voucher online + donasi online + kas manual lain-lain (tagihan via Agent tidak dihitung lagi)</span></div>
+        <div class="sc-sub" style="font-size:11px"><%= selMonthLabel %>: Rp <%= (cashInThisMonth || 0).toLocaleString('id-ID') %><br><span style="color:var(--muted)">Tagihan langsung + topup saldo Seller Voucher + voucher online + donasi online + kas manual lain-lain (tagihan via Seller Voucher tidak dihitung lagi)</span></div>
       </div>
       <div class="sc d"><i class="bi bi-wallet2 sc-icon"></i>
         <div class="sc-label">Total Pengeluaran (Kas Keluar) <%= filterYear %></div>
@@ -95,7 +96,7 @@
     <div class="card" style="margin-top:14px"><div class="card-hd"><h6><i class="bi bi-cash-stack"></i> Rincian Kas Masuk Riil <%= filterYear %> (jumlahnya = Total Pemasukan di atas)</h6></div>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;font-size:13px">
         <div>Tagihan langsung<br><b>Rp <%= Number(_cc.direct||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.direct||0).toLocaleString('id-ID') %></span></div>
-        <div>Topup saldo Agent<br><b>Rp <%= Number(_cc.agent_topup||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.agent_topup||0).toLocaleString('id-ID') %></span></div>
+        <div>Topup saldo Seller Voucher<br><b>Rp <%= Number(_cc.agent_topup||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.agent_topup||0).toLocaleString('id-ID') %></span></div>
         <div>Voucher online<br><b>Rp <%= Number(_cc.voucher||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.voucher||0).toLocaleString('id-ID') %></span></div>
         <div>Donasi online<br><b>Rp <%= Number(_cc.donation||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.donation||0).toLocaleString('id-ID') %></span></div>
         <div><a href="/admin/finance/cash-in">Kas manual lain-lain</a><br><b>Rp <%= Number(_cc.manual||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.manual||0).toLocaleString('id-ID') %></span></div>
@@ -108,7 +109,7 @@
     <div class="card" style="margin-top:14px">
       <div class="card-hd"><h6><i class="bi bi-calendar-week"></i> Laporan Mingguan (7 hari terakhir vs 7 hari sebelumnya)</h6></div>
       <div class="card-bd" style="display:grid;gap:10px;font-size:13px">
-        <div class="text-muted"><%= _w.range.start %> s/d <%= _w.range.end %> WIB • pembanding <%= _w.range.prevStart %> s/d <%= _w.range.prevEnd %>. Definisi kas sama Rincian Kas Masuk Riil; pendapatan periode tagihan tidak dicampur.</div>
+        <div class="text-muted"><%= _w.range.start %> s/d <%= _w.range.end %> WIB • pembanding <%= _w.range.prevStart %> s/d <%= _w.range.prevEnd %>. Definisi kas sama Rincian Kas Masuk Riil; omzet periode tagihan tidak dicampur.</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
           <div>Kas masuk riil<br><b>Rp <%= Number(_w.current.total||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)">sebelumnya Rp <%= Number(_w.previous.total||0).toLocaleString('id-ID') %></span></div>
           <div>Pengeluaran<br><b>Rp <%= Number(_w.current.expense||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)">sebelumnya Rp <%= Number(_w.previous.expense||0).toLocaleString('id-ID') %></span></div>
@@ -117,7 +118,7 @@
           <div>Pelanggan baru / tiket<br><b><%= _w.current.newCustomers === null ? '—' : _w.current.newCustomers %> / <%= _w.current.tickets === null ? '—' : _w.current.tickets %></b></div>
           <div>Piutang tertagih<br><b><%= _w.receivableDue ? 'Rp ' + Number(_w.receivableDue.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableDue.count + ')' : '—' %></b><br><span style="color:var(--muted)">periode depan <%= _w.receivableFuture ? 'Rp ' + Number(_w.receivableFuture.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableFuture.count + ')' : '—' %></span></div>
         </div>
-        <div class="text-muted">Komponen minggu ini — tagihan langsung Rp <%= Number(_w.current.direct||0).toLocaleString('id-ID') %> • topup Agent Rp <%= Number(_w.current.agentTopup||0).toLocaleString('id-ID') %> • voucher Rp <%= Number(_w.current.voucher||0).toLocaleString('id-ID') %> • donasi Rp <%= Number(_w.current.donation||0).toLocaleString('id-ID') %> • kas manual Rp <%= Number(_w.current.manual||0).toLocaleString('id-ID') %>.</div>
+        <div class="text-muted">Komponen minggu ini — tagihan langsung Rp <%= Number(_w.current.direct||0).toLocaleString('id-ID') %> • topup Seller Voucher Rp <%= Number(_w.current.agentTopup||0).toLocaleString('id-ID') %> • voucher Rp <%= Number(_w.current.voucher||0).toLocaleString('id-ID') %> • donasi Rp <%= Number(_w.current.donation||0).toLocaleString('id-ID') %> • kas manual Rp <%= Number(_w.current.manual||0).toLocaleString('id-ID') %>.</div>
       </div>
     </div>
     <% } %>
@@ -128,7 +129,7 @@
 
       <!-- Bar Chart -->
       <div class="card">
-        <div class="card-hd"><h6><i class="bi bi-bar-chart"></i> <%= t('admin.reports.monthly_revenue', 'Pendapatan Bulanan') %> <%= filterYear %></h6></div>
+        <div class="card-hd"><h6><i class="bi bi-bar-chart"></i> <%= t('admin.reports.monthly_revenue', 'Omzet Tagihan per Bulan') %> <%= filterYear %></h6></div>
         <div class="card-bd">
           <canvas id="revenueChart" height="220"></canvas>
         </div>

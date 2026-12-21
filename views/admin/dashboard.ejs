@@ -41,10 +41,10 @@
     .realtime-bar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 
     /* ── CHART WRAPPER ── */
-    #donut-wrap{position:relative;width:160px;height:160px;margin:0 auto}
+    #donut-wrap{position:relative;width:190px;height:190px;max-width:80vw;aspect-ratio:1;margin:0 auto}
     .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-    .donut-num{font-size:26px;font-weight:700;line-height:1;white-space:nowrap;max-width:112px}
-    .donut-lbl{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;max-width:116px;overflow:hidden;text-overflow:ellipsis}
+    .donut-num{font-size:25px;font-weight:700;line-height:1.05;white-space:nowrap;max-width:128px;text-align:center}
+    .donut-lbl{font-size:12px;color:var(--muted);margin-top:5px;white-space:normal;max-width:128px;overflow:visible;text-overflow:clip;text-align:center;line-height:1.3;overflow-wrap:anywhere}
   </style>
   <script src="/js/chart.umd.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>"></script>
 </head>
@@ -53,6 +53,7 @@
 
 <div class="mw">
   <!-- TOPBAR -->
+  <% const _isCashierOnly = typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin; %>
   <div class="topbar">
     <div class="tb-title">
       <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
@@ -60,8 +61,8 @@
       <span id="page-title"><%= t('admin.nav.dashboard', 'Dashboard') %></span>
     </div>
     <div class="tb-right">
-      <a href="/noc" target="_blank" rel="noopener" class="btn btn-g btn-sm" title="Mode TV NOC Wallboard"><i class="bi bi-tv"></i> Mode TV</a>
-      <div class="realtime-bar"><span class="live-dot"></span> <%= t('admin.dashboard.live_update', 'Live Update') %></div>
+      <% if (!_isCashierOnly) { %><a href="/noc" target="_blank" rel="noopener" class="btn btn-g btn-sm" title="Mode TV NOC Wallboard"><i class="bi bi-tv"></i> Mode TV</a><% } %>
+      <div class="realtime-bar"><span class="live-dot"></span> <%= t('admin.dashboard.live_update', 'Pembaruan Langsung') %></div>
       <span class="adm-badge">
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
@@ -76,9 +77,9 @@
       <button class="tab-btn active" id="tab-dash" onclick="showTab('dashboard')">
         <i class="bi bi-speedometer2"></i><%= t('admin.nav.dashboard', 'Dashboard') %>
       </button>
-      <button class="tab-btn" id="tab-mon" onclick="showTab('monitoring')">
-        <i class="bi bi-router"></i><%= t('admin.dashboard.monitoring_onu', 'Monitoring ONU') %>
-      </button>
+      <% if (!_isCashierOnly) { %><button class="tab-btn" id="tab-mon" onclick="showTab('monitoring')">
+        <i class="bi bi-router"></i><%= t('admin.dashboard.monitoring_onu', 'Pemantauan ONU') %>
+      </button><% } %>
     </div>
 
     <!-- ═══════════════════════════════════════════════════════ -->
@@ -111,12 +112,12 @@
         </div>
         <div class="sc w">
           <i class="bi bi-exclamation-triangle sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.warning', 'Warning') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.warning', 'Peringatan') %></div>
           <div class="sc-val" id="stat-warning"><span class="text-muted" style="font-size:16px">...</span></div>
-          <div class="sc-sub" id="onu-warning-sub">Sinyal lemah Rx &le; -25 dBm</div>
+          <div class="sc-sub" id="onu-warning-sub">Sinyal lemah redaman terima (RX) &le; -25 dBm</div>
         </div>
       </div>
-      <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div>
+      <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div><button type="button" id="onu-retry" class="btn btn-g btn-sm" style="display:none;margin-top:8px;min-height:44px" onclick="retryOnuStats()"><i class="bi bi-arrow-repeat"></i> Coba Lagi Data ONU</button>
 
       <!-- Billing Stats -->
       <% if (typeof billing !== 'undefined' && billing) { const _pm = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py = Number(billing.periodYear || new Date().getFullYear()); const _unpaidHref = '/admin/billing?status=unpaid&month=' + _pm + '&year=' + _py; %>
@@ -126,9 +127,9 @@
       <div class="stat-grid">
         <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Pendapatan Periode Ini') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.revenue_month', 'Omzet Tagihan PPPoE Periode Ini') %></div>
           <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
-          <div class="sc-sub">dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> periode ini</div>
+          <div class="sc-sub">dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> periode ini • belum termasuk voucher/kas lain</div>
         </div>
         <div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
           <i class="bi bi-people sc-icon"></i>
@@ -228,6 +229,13 @@
           <div class="card">
             <div class="card-hd"><h6><i class="bi bi-lightning-charge"></i> <%= t('admin.dashboard.quick_actions', 'Aksi Cepat') %></h6></div>
             <div class="card-bd quick-actions-grid">
+              <% if (_isCashierOnly) { %>
+              <a href="/admin/customers" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center"><i class="bi bi-people" style="font-size:20px;color:var(--primary)"></i><span style="font-size:12px">Lihat Pelanggan</span></a>
+              <a href="/admin/billing" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center"><i class="bi bi-cash-coin" style="font-size:20px;color:var(--success)"></i><span style="font-size:12px">Bayar Tagihan</span></a>
+              <a href="/admin/packages" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center"><i class="bi bi-box-seam" style="font-size:20px;color:var(--warning)"></i><span style="font-size:12px">Lihat Paket</span></a>
+              <a href="/admin/cashiers/reports" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center"><i class="bi bi-journal-text" style="font-size:20px;color:var(--info)"></i><span style="font-size:12px">Laporan Kasir</span></a>
+              <% } else { %>
+
               <a href="/admin/customers" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center">
                 <i class="bi bi-person-plus" style="font-size:20px;color:var(--primary)"></i>
                 <span style="font-size:12px"><%= t('admin.dashboard.qa_add_customer', 'Tambah Pelanggan') %></span>
@@ -250,12 +258,14 @@
               </button>
               <a href="/admin/bulk" class="btn btn-g" style="flex-direction:column;gap:4px;padding:14px 10px;text-align:center">
                 <i class="bi bi-layers" style="font-size:20px;color:var(--muted)"></i>
-                <span style="font-size:12px"><%= t('admin.dashboard.qa_bulk', 'Bulk Config') %></span>
+                <span style="font-size:12px"><%= t('admin.dashboard.qa_bulk', 'Konfigurasi Massal') %></span>
               </a>
+            
+              <% } %>
             </div>
           </div>
 
-          <!-- Top Perangkat Offline -->
+          <% if (!_isCashierOnly) { %><!-- Top Perangkat Offline -->
           <div class="card" style="flex:1">
             <div class="card-hd">
               <h6><i class="bi bi-exclamation-circle"></i> <%= t('admin.dashboard.latest_offline', 'ONU Offline Terbaru') %></h6>
@@ -264,7 +274,7 @@
             <div id="offline-list" style="padding:0">
               <div class="text-center text-muted" style="padding:24px;font-size:13px"><%= t('common.loading', 'Memuat data...') %></div>
             </div>
-          </div>
+          </div><% } %>
         </div>
       </div>
     </div>
@@ -417,11 +427,11 @@
         </div>
         
         <div class="fg">
-          <label class="fl">RX Power Threshold (dBm)</label>
+          <label class="fl">Ambang Redaman Terima / RX (dBm)</label>
           <input type="number" class="fc" id="genieacs_rxpower_threshold" name="genieacs_rxpower_threshold" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_rxpower_threshold ? settings.genieacs_rxpower_threshold : -27 %>" 
                  min="-40" max="-15" step="0.5">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Ambang peringatan RX Power (-40 sampai -15 dBm)</small>
+          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Ambang peringatan redaman terima (RX), -40 sampai -15 dBm</small>
         </div>
 
         <div class="fg">
@@ -439,7 +449,7 @@
                    style="width:40px;height:20px;cursor:pointer"
                    <%= typeof settings !== 'undefined' && settings.genieacs_monitoring_enabled !== false ? 'checked' : '' %>>
             <label for="genieacs_monitoring_enabled" style="cursor:pointer;font-size:13px;margin:0">
-              Aktifkan monitoring otomatis RX Power & Perangkat Offline
+              Aktifkan pemantauan otomatis redaman terima (RX) &amp; perangkat offline
             </label>
           </div>
         </div>
@@ -523,7 +533,7 @@ const I18N = {
   loadingData: <%- JSON.stringify(t('common.loading', 'Memuat data...')) %>,
   loadingOnu: <%- JSON.stringify(t('admin.dashboard.loading_onu', 'Memuat data ONU...')) %>,
   loadingDevices: <%- JSON.stringify(t('admin.dashboard.loading_devices', 'Memuat perangkat...')) %>,
-  updatePrefix: <%- JSON.stringify(t('admin.dashboard.update_prefix', 'Update:')) %>,
+  updatePrefix: <%- JSON.stringify(t('admin.dashboard.update_prefix', 'Pembaruan:')) %>,
   allOnuOnline: <%- JSON.stringify(t('admin.dashboard.all_onu_online', 'Semua ONU online!')) %>,
   never: <%- JSON.stringify(t('admin.dashboard.never', 'Tidak pernah')) %>,
   secondsAgo: <%- JSON.stringify(t('admin.dashboard.seconds_ago', 'detik lalu')) %>,
@@ -536,7 +546,7 @@ const I18N = {
   success: <%- JSON.stringify(t('common.success', 'Berhasil')) %>,
   errorLoadData: <%- JSON.stringify(t('admin.dashboard.load_failed', 'Gagal memuat data')) %>,
   noDevicesFound: <%- JSON.stringify(t('admin.dashboard.no_devices_found', 'Tidak ada perangkat ditemukan')) %>,
-  onuDevice: <%- JSON.stringify(t('admin.dashboard.onu_device_fallback', 'ONU Device')) %>,
+  onuDevice: <%- JSON.stringify(t('admin.dashboard.onu_device_fallback', 'Perangkat ONU')) %>,
   noIp: <%- JSON.stringify(t('admin.dashboard.no_ip', 'No IP')) %>,
   connectedSuffix: <%- JSON.stringify(t('admin.dashboard.connected_suffix', 'dev tersambung')) %>,
   titleDetail: <%- JSON.stringify(t('common.details', 'Detail')) %>,
@@ -578,6 +588,9 @@ document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => {
 
 // ── LOAD STATS ─────────────────────────────────────────────────
 let staleStatsPollTimer = null;
+let onuRetryTimer = null;
+let onuRetryCount = 0;
+function retryOnuStats(){onuRetryCount=0;loadStats();}
 let staleStatsPollCount = 0;
 function ageTextStats(sec) {
   if (sec < 60) return sec + ' detik lalu';
@@ -619,9 +632,9 @@ async function loadStats() {
     if (_totalSub) _totalSub.textContent = d.source === 'OLT' ? 'Semua ONU di PON (OLT)' : 'Modem inform TR-069 (ACS)';
     if (_onlineSub) _onlineSub.textContent = d.source === 'OLT' ? 'Status PON online' : 'Inform <15 mnt / PPPoE aktif';
     if (_warnSub) _warnSub.textContent = ((d.warning === null || d.warning === undefined) && d.critical !== null && d.critical !== undefined
-        ? 'Kritis Rx ≤ -27 dBm (sumber NOC)'
-        : 'Sinyal lemah Rx ≤ -25 dBm')
-      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • Rx terbaca ' + d.rxKnown + ' dari ' + total : ' • Rx belum terbaca')
+        ? 'Kritis redaman terima (RX) ≤ -27 dBm (sumber NOC)'
+        : 'Sinyal lemah redaman terima (RX) ≤ -25 dBm')
+      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • RX terbaca ' + d.rxKnown + ' dari ' + total : ' • RX belum terbaca')
       + (Number(d.losCount || 0) > 0 ? ' • LOS ' + d.losCount : '');
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
       (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '') +
@@ -634,7 +647,7 @@ async function loadStats() {
       (d.oltCompareStatus === 'partial' ? ' • pembanding OLT sebagian (' + (d.oltCompareErrors || 0) + ' OLT belum terbaca)' : '') +
       (d.oltCachedAt ? ' • pembanding OLT data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.oltCachedAt).getTime()) / 1000))) + (d.oltStale ? ' (cache basi)' : '') : '') +
       (d.acsPartial ? ' • sebagian sumber ACS tidak terjangkau (' + (d.acsFailedServers || []).join(', ') + '), angka dari ACS yang menjawab' : '') +
-      ((d.warning === null || d.warning === undefined) && (d.critical === null || d.critical === undefined) ? ' • Sinyal lemah belum terbaca (Rx tidak tersedia)' : '') +
+      ((d.warning === null || d.warning === undefined) && (d.critical === null || d.critical === undefined) ? ' • Sinyal lemah belum terbaca (RX tidak tersedia)' : '') +
       (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
     // Cache basi: muat ulang terbatas sampai refresh latar selesai,
@@ -653,15 +666,47 @@ async function loadStats() {
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' + new Date().toLocaleTimeString('id-ID');
     }
     updateDonut(online, offline);
+    onuRetryCount = 0;
+    const retryBtn=document.getElementById('onu-retry'); if(retryBtn) retryBtn.style.display='none';
+    try{localStorage.setItem('gobes-onu-last-known',JSON.stringify({total,online,offline,warning:document.getElementById('stat-warning').textContent,source:d.source||'ACS',at:Date.now()}));}catch(_){}
     if (Array.isArray(d.offlineDevices)) renderOfflineList(d.offlineDevices);
     else if (offline === 0) renderOfflineList([]);
   } catch(e) {
-    // Gagal baca != 0 ONU. Tampilkan — dan alasannya.
-    ['stat-total','stat-online','stat-offline','stat-warning','m-total','m-online','m-offline','leg-online','leg-offline']
-      .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
-    const pctEl = document.getElementById('donut-pct'); if (pctEl) pctEl.textContent = '—';
-    const mPct = document.getElementById('m-pct'); if (mPct) mPct.textContent = '—';
-    if (srcEl) srcEl.textContent = e.message || 'Data ONU belum terbaca dari ACS maupun OLT';
+    // Gagal baca != 0 ONU. Pakai data terakhir yang jelas berlabel bila ada,
+    // lalu coba lagi otomatis; jangan biarkan kartu macet belum terbaca.
+    let lastKnown=null;
+    try{lastKnown=JSON.parse(localStorage.getItem('gobes-onu-last-known')||'null');}catch(_){}
+    const retryBtn=document.getElementById('onu-retry'); if(retryBtn) retryBtn.style.display='inline-flex';
+    if(lastKnown && Number(lastKnown.total)>0 && Date.now()-Number(lastKnown.at||0)<86400000){
+      const total=Number(lastKnown.total),online=Number(lastKnown.online),offline=Number(lastKnown.offline);
+      const pctRaw=total?online/total*100:0;
+      const pct=(pctRaw===0||pctRaw===100)?String(pctRaw):(Math.round(pctRaw*10)/10).toString().replace('.',',');
+      document.getElementById('stat-total').textContent=total;
+      document.getElementById('stat-online').textContent=online;
+      document.getElementById('stat-offline').textContent=offline;
+      document.getElementById('stat-warning').textContent=lastKnown.warning||'—';
+      document.getElementById('m-total').textContent=total;
+      document.getElementById('m-online').textContent=online;
+      document.getElementById('m-offline').textContent=offline;
+      document.getElementById('m-pct').textContent=pct+'%';
+      document.getElementById('donut-pct').textContent=pct+'%';
+      document.getElementById('donut-lbl').textContent='Online '+online+'/'+total;
+      document.getElementById('leg-online').textContent=online;
+      document.getElementById('leg-offline').textContent=offline;
+      updateDonut(online,offline);
+      if(srcEl)srcEl.textContent='Data ONU terakhir terbaca '+ageTextStats(Math.max(0,Math.round((Date.now()-Number(lastKnown.at))/1000)))+' dari '+(lastKnown.source||'ACS')+'. Pembacaan baru belum berhasil: '+(e.message||'belum terbaca')+'. Mencoba lagi otomatis.';
+    }else{
+      ['stat-total','stat-online','stat-offline','stat-warning','m-total','m-online','m-offline','leg-online','leg-offline']
+        .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
+      const pctEl = document.getElementById('donut-pct'); if (pctEl) pctEl.textContent = '—';
+      const mPct = document.getElementById('m-pct'); if (mPct) mPct.textContent = '—';
+      if (srcEl) srcEl.textContent = (e.message || 'Data ONU belum terbaca dari ACS maupun OLT') + '. Mencoba lagi otomatis.';
+    }
+    if(onuRetryCount<6){
+      onuRetryCount++;
+      if(onuRetryTimer)clearTimeout(onuRetryTimer);
+      onuRetryTimer=setTimeout(loadStats,Math.min(30000,5000*onuRetryCount));
+    }
     const lu = document.getElementById('last-update-time');
     if (lu) lu.textContent = 'Belum terbaca';
     if (!offlineListRendered) {
@@ -771,7 +816,7 @@ async function loadDevices() {
           </td>
           <td>
             <div><span class="badge ${isOn ? 'ds-on' : 'ds-off'}"><span class="dot ${isOn ? 'dot-on' : 'dot-off'}"></span>${escHtml(isOn ? I18N.online : I18N.offline)}</span></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="RX Power"><i class="bi bi-activity"></i> ${escHtml(d.rxPower)}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="Redaman terima (RX)"><i class="bi bi-activity"></i> ${escHtml(d.rxPower)}</div>
             <div style="font-size:11px;color:var(--muted)" title="Uptime"><i class="bi bi-clock-history"></i> ${escHtml(d.uptime)}</div>
             <div style="font-size:11px;color:var(--muted)" title="${I18N.lastSync}"><i class="bi bi-hourglass-split"></i> ${escHtml(d.lastSyncAgo || '-')}</div>
             ${syncBadge}
@@ -880,7 +925,7 @@ async function showDetail(tag) {
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
         <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;overflow:hidden">
-          <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted)"><i class="bi bi-info-circle"></i> Device Info</div>
+          <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted)"><i class="bi bi-info-circle"></i> Info Perangkat</div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Tag</span><span style="font-weight:800">${escHtml(d.phone || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Model</span><span>${escHtml(d.model || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Serial</span><code style="color:var(--info)">${escHtml(d.serialNumber || '-')}</code></div>
@@ -891,7 +936,7 @@ async function showDetail(tag) {
           <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted)"><i class="bi bi-diagram-3"></i> Network Info</div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">PPPoE User</span><span>${escHtml(d.pppoeUsername || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">IP</span><code>${escHtml(d.pppoeIP || '-')}</code></div>
-          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">RX Power</span><span class="badge" style="background:var(--primary);color:white">${escHtml(d.rxPower || '-')}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Redaman Terima (RX)</span><span class="badge" style="background:var(--primary);color:white">${escHtml(d.rxPower || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">SSID</span><span>${escHtml(d.ssid || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px"><span style="color:var(--muted)">Uptime</span><span>${escHtml(d.uptime || '-')}</span></div>
         </div>
@@ -1111,7 +1156,7 @@ async function saveGenieACSSettings() {
     return;
   }
   if (formData.genieacs_rxpower_threshold < -40 || formData.genieacs_rxpower_threshold > -15) {
-    showGenieACSMessage('RX Power threshold harus antara -40 sampai -15 dBm', 'danger');
+    showGenieACSMessage('Ambang redaman terima (RX) harus antara -40 sampai -15 dBm', 'danger');
     return;
   }
   if (formData.genieacs_monitoring_interval < 1 || formData.genieacs_monitoring_interval > 24) {

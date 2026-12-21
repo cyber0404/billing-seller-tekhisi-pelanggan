@@ -47,16 +47,29 @@ ok('bypass DND hanya berizin', policy.includes('if (hasDndAccess(context)) setBy
 ok('poller semua role staf', poller.includes('PORTAL_CASHIER') && poller.includes('PORTAL_TECH'));
 ok('poller saring role lagi', poller.includes('NotificationPolicy.roleAllowed(role, type)'));
 ok('poller anti dobel monitoring', poller.includes('monitorTypes'));
-ok('monitor kritis alarm', monitor.includes('TYPE_ALARM') && monitor.includes('critical = critical'));
+ok('monitor kritis alarm', monitor.includes('NotificationPolicy.applyCritical') && monitor.includes('critical = critical'));
+ok('channel DND terpisah sesudah izin', policy.includes('CHANNEL_CRITICAL_DND') && policy.includes('canBypassDnd()'));
+ok('full screen hanya kritis berizin', policy.includes('setFullScreenIntent(pending, true)') && policy.includes('canUseFullScreenIntent(context)'));
+ok('nonkritis monitor bukan alarm', monitor.includes('if (critical) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_MESSAGE'));
 ok('soundbox brute antre depan', soundbox.includes('speechQueue.addFirst'));
 ok('soundbox antre lanjut sesudah sukses', soundbox.includes('onComplete = { advance() }'));
 ok('suara kritis jalur alarm 60 persen', speaker.includes('STREAM_ALARM') && speaker.includes('max * 0.6f'));
-ok('tombol tes suara', profile.includes('Tes Suara Kritis') && profile.includes('Tes Suara Pembayaran'));
-ok('tombol izin DND', profile.includes('ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS'));
+ok('tombol tes suara', profile.includes('Tes Notifikasi & Suara Kritis') && profile.includes('Tes Suara Pembayaran') && profile.includes('showTestCritical'));
+ok('tombol izin DND', profile.includes('Pengaturan Izin Jangan Ganggu') && policy.includes('ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS'));
+ok('status DND jujur', policy.includes('BELUM diberikan') && policy.includes('bypass DND aktif'));
+ok('pengaturan aplikasi menu tembus', menus.includes('Pengaturan Aplikasi') && menus.includes('ProfileFragment()') && menus.includes('Pengaturan ISP'));
+ok('mic geser kecil', main.includes('setupDraggableVoiceMic') && main.includes('Mic dikecilkan') && main.includes('translation_x'));
+ok('padding bawah menu mic', menus.includes('(144*dp).toInt()'));
 
 // Server: endpoint notifikasi teknisi + kasir payment saja
 ok('endpoint notifikasi staf', api.includes("'/app/admin/notifications', requireStaffNotifyAuth"));
-ok('teknisi nonaktif ditolak notifikasi', api.includes("Akun teknisi tidak aktif"));
+// Pesan kini generik per peran: label 'teknisi' + template yang sama,
+// dan requireStaffNotifyAuth wajib memanggil validateStaffPayload
+// (cek is_active di DB) sebelum teknisi lolos ke notifikasi.
+ok('teknisi nonaktif ditolak notifikasi',
+  api.includes("tech: ['technicians', payload.techId || payload.id, 'teknisi']") &&
+  api.includes('`Akses ditolak: Akun ${label} tidak aktif.`') &&
+  /function requireStaffNotifyAuth[\s\S]*?validateStaffPayload\(payload\)/.test(api));
 ok('server kasir payment saja', notifySvc.includes("cashierOnly ? \"AND type = 'payment'\" : ''"));
 ok('brute force jadi notifikasi kritis', watchdog.includes("type: 'login_failed', severity: 'critical'"));
 

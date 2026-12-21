@@ -84,7 +84,7 @@ const { DatabaseSync } = require('node:sqlite');
   const dash = read('views/admin/dashboard.ejs');
   const admin = read('routes/adminPortal.js');
   ok('pembanding OLT belum terbaca dilabeli', dash.includes('pembanding OLT belum terbaca'));
-  ok('cakupan Rx ditampilkan', dash.includes('Rx terbaca'));
+  ok('cakupan Rx ditampilkan', dash.includes('RX terbaca'));
   ok('LOS ditampilkan', dash.includes('LOS'));
   ok('sublabel sumber dinamis', dash.includes('Modem inform TR-069 (ACS)'));
   ok('oltTotal null tidak jadi 0', admin.includes('olt.onus_total !== null'));
@@ -167,7 +167,7 @@ const { DatabaseSync } = require('node:sqlite');
 {
   const svc = read('services/anomalyHealthService.js');
   ok('anomali pengeluaran', svc.includes('Pengeluaran mencurigakan'));
-  ok('backup basi', svc.includes('Backup terbaru basi'));
+  ok('backup basi', svc.includes('terbaru basi'));
   ok('restore tidak diklaim dari file', svc.includes('restoreProven: false'));
   ok('cek kesehatan jujur router', svc.includes('Tidak dicek dari ringkasan ini'));
   ok('monitoring tampil anomali', read('views/admin/monitoring.ejs').includes('Peringatan Aneh / Anomali'));

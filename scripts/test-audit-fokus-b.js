@@ -5,6 +5,6 @@ ok(read('views/admin/radius-settings.ejs').includes('Contoh: 10.10.10.2'),'place
 ok(read('config/settingsManager.js').includes("naive ? 'Z'"),'UTC naive');
 ok(read('views/admin/audit_logs.ejs').includes('Waktu (WIB)')&&read('views/admin/audit_logs.ejs').includes('totalPages'),'audit pager WIB');
 ok(read('services/backupService.js').includes("type:'update'"),'backup update terlihat');
-ok(read('views/admin/monitoring.ejs').includes('performanceSummary.period.samples %> Sample'),'sample dinamis');
+ok(read('views/admin/monitoring.ejs').includes('performanceSummary.period.samples %> Sampel Terakhir'),'sample dinamis');
 ok(read('services/diagnosticsService.js').includes('berulang'),'error dedupe');
 console.log('test-audit-fokus-b lulus',n);

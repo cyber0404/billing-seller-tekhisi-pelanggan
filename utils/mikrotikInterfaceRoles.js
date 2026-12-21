@@ -7,9 +7,9 @@
  */
 const ROLES = new Set(['uplink', 'used', 'unused']);
 const ROLE_LABELS = {
-  uplink: 'Uplink Utama',
-  used: 'Dipakai',
-  unused: 'Tidak Dipakai'
+  uplink: 'Jalur Internet',
+  used: 'Jalur Layanan',
+  unused: 'Port Kosong'
 };
 
 function cleanName(value) {
@@ -28,7 +28,7 @@ function normalizeRoles(raw) {
       const name = cleanName(iface);
       let role = String(roleRaw || '').trim().toLowerCase();
       if (!name || name.startsWith('<') || !ROLES.has(role)) continue;
-      // Satu router hanya boleh punya satu Uplink Utama.
+      // Satu router hanya boleh punya satu Jalur Internet.
       if (role === 'uplink' && uplinkSeen) role = 'used';
       if (role === 'uplink') uplinkSeen = true;
       out[rid][name] = role;
@@ -292,7 +292,7 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     let alarm = Boolean(iface.alarm);
     if (manualRole === 'unused' && !iface.disabled) {
       status = 'unused';
-      statusLabel = activeUnused ? 'Tidak Dipakai (sekarang aktif)' : 'Tidak Dipakai';
+      statusLabel = activeUnused ? 'Port Kosong (sekarang aktif)' : 'Port Kosong';
       alarm = false;
     } else if ((manualRole === 'used' || manualRole === 'uplink') &&
         !iface.running && !iface.disabled && !isDynamic(iface)) {
@@ -330,7 +330,9 @@ function chooseUplink(interfaces, settings, routerId, detectedWanName) {
   const list = Array.isArray(interfaces) ? interfaces : [];
   const manual = list.find(iface => !isDynamic(iface) &&
     roleFor(settings, routerId, iface.name) === 'uplink');
-  if (manual) return manual.name;
+  // Penandaan lama pada interface yang kini Nonaktif tidak boleh
+  // mengalahkan bukti rute ether1 dan membuat traffic 0 palsu.
+  if (manual && !truthy(manual.disabled)) return manual.name;
   // Bila admin sudah menandai interface lain tetapi belum memilih uplink,
   // jangan diam-diam menganggap deteksi lama pasti benar untuk Voucher.
   // Deteksi rute tetap dipakai hanya bila belum ada penandaan sama sekali

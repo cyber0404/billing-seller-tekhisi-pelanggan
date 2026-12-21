@@ -140,7 +140,7 @@ const t0 = 1700000000000;
     'event lama tidak diputar ulang sesudah reload');
   ok(ejs.includes('if (!isNocVoiceEnabled) continue'),
     'event saat voice OFF dilewati, tidak menumpuk');
-  ok(ejs.includes('presenceSpeechQueue.length < 10'),
+  ok(ejs.includes('presenceSpeechQueue.length >= 10'),
     'antrean suara dibatasi anti-spam');
   const svc = fs.readFileSync(
     path.join(__dirname, '..', 'services', 'nocService.js'), 'utf8');

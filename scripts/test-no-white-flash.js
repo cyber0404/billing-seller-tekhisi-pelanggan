@@ -63,7 +63,7 @@ for (const rel of views) {
     ok(rel + ' tidak ada admin.css tanpa versi', !s.includes('href="/css/admin.css"'));
   }
 }
-ok('84 view ber-head tersapu', headViews === 84);
+ok('83 view ber-head tersapu', headViews === 83);
 ok('halaman tema admin >= 45', adminTheme >= 45);
 ok('admin.css berversi di >= 46 halaman', versionedCss >= 46);
 
