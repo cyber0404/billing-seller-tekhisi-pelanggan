@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.104158",
-  "notes": "perbaiki rekomendasi uplink voucher bukti rute",
+  "version": "2026.12.21.104857",
+  "notes": "uplink bukti rute ap campuran vlan100 vlan200",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -404,8 +404,8 @@
     },
     {
       "path": "scripts/test-ap-voucher.js",
-      "sha256": "7ac2427a87ba202fb7bf70224db3eac2e4382ef0974c2337d5e8388b22b7c24c",
-      "size": 9998
+      "sha256": "5a0bfab412cb3273bcc1ff2f84331af6370d976e8b7edcd3768e39a0a9c17123",
+      "size": 11757
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
@@ -724,8 +724,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "9388b15e2decd89b5a310c766d888e67255f415b4bdb6cf291a5202b01ce10ae",
-      "size": 25494
+      "sha256": "84c34e44eadbbc55a74ab2628e3858572ea2676da62ec2729138b57bd813ebfa",
+      "size": 26993
     },
     {
       "path": "services/areaService.js",
@@ -1154,8 +1154,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "07e9bdf6432d914dc233c8ef5e7b4fd2b0b1fdb6855ee5cf184bac83a4ccd615",
-      "size": 16607
+      "sha256": "b1f9a7e3ba551c073ff070552bafed4e171cb2e4761cb9f9938eddba250cc5c6",
+      "size": 17727
     },
     {
       "path": "views/admin/areas.ejs",
