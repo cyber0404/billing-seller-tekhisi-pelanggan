@@ -5,7 +5,10 @@
  * - Auto isolir mengikuti tanggal yang diinput per pelanggan
  *   (isolate_day): tanggal 2 ya tanggal 2, tanggal 5 ya tanggal 5,
  *   dan seterusnya. Tidak boleh sebelum tanggalnya; server yang
- *   sempat mati mengejar sesudah tanggalnya (hari berikutnya).
+ *   sempat mati mengejar sesudah tanggalnya pada bulan yang sama.
+ *   Terlewat sampai ganti bulan: menunggu tanggal isolir bulan
+ *   berikutnya (tidak dimajukan ke tanggal 1, supaya tidak ada
+ *   isolir sebelum tanggal pelanggan).
  * - Broadcast berlaku KESELURUHAN: satu tanggal untuk semua
  *   pelanggan, tanggal 28 pukul 09.00 WIB, bukan per pelanggan.
  */
@@ -102,6 +105,43 @@ function parseBroadcastProgress(raw) {
   return { sentIds: new Set(), done: true }; // kunci lama = selesai
 }
 
+/** Nomor WA ternormalisasi untuk dedupe broadcast (0… -> 62…). */
+function broadcastPhoneKey(phone) {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  return digits;
+}
+
+/**
+ * Kelompokkan penerima broadcast per nomor: beberapa pelanggan bisa
+ * berbagi satu nomor WA. Satu kiriman menandai SEMUA id di nomor itu
+ * sudah menerima; bila salah satu id sudah tercatat terkirim bulan
+ * ini, nomor itu tidak dikirimi lagi dan id sisanya dilaporkan
+ * sebagai alreadyNotifiedIds (dulu id kedua justru dikirimi dobel
+ * pada hari kejar berikutnya).
+ * customers: yang sudah lolos saringan target, urutan dipertahankan.
+ */
+function groupBroadcastRecipients(customers, sentIds) {
+  const sent = sentIds instanceof Set ? sentIds : new Set(sentIds || []);
+  const byPhone = new Map();
+  for (const c of (Array.isArray(customers) ? customers : [])) {
+    const key = broadcastPhoneKey(c && c.phone);
+    if (!key) continue;
+    if (!byPhone.has(key)) byPhone.set(key, { customer: c, ids: [] });
+    byPhone.get(key).ids.push(Number(c.id));
+  }
+  const targets = [];
+  const alreadyNotifiedIds = [];
+  for (const group of byPhone.values()) {
+    if (group.ids.some((id) => sent.has(id))) {
+      for (const id of group.ids) if (!sent.has(id)) alreadyNotifiedIds.push(id);
+    } else {
+      targets.push(group);
+    }
+  }
+  return { targets, alreadyNotifiedIds };
+}
+
 function serializeBroadcastProgress(sentIds, done) {
   return JSON.stringify({
     sentIds: [...sentIds].map(Number),
@@ -118,5 +158,7 @@ module.exports = {
   broadcastKey,
   broadcastDue,
   parseBroadcastProgress,
-  serializeBroadcastProgress
+  serializeBroadcastProgress,
+  broadcastPhoneKey,
+  groupBroadcastRecipients
 };

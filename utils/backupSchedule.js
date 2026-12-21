@@ -75,21 +75,52 @@ function zonedParts(date, timezone) {
   return { year: Number(p.year), month: Number(p.month), day: Number(p.day),
     hour: Number(p.hour) % 24, minute: Number(p.minute), dow };
 }
+// Tanggal+jam dinding di zona waktu -> instant UTC. Diverifikasi ulang
+// oleh pemanggil: jam yang tidak ada (lompatan DST) tidak dikarang.
+function zonedTimeToUtc(year, month, day, hour, minute, timezone) {
+  let utc = Date.UTC(year, month - 1, day, hour, minute);
+  for (let i = 0; i < 3; i++) {
+    const z = zonedParts(new Date(utc), timezone);
+    const asUtc = Date.UTC(z.year, z.month - 1, z.day, z.hour, z.minute);
+    const diff = Date.UTC(year, month - 1, day, hour, minute) - asUtc;
+    if (diff === 0) break;
+    utc += diff;
+  }
+  return utc;
+}
 function nextCronRun(schedule, timezone = 'Asia/Jakarta', from = new Date()) {
   const parsed = parseCronSchedule(schedule);
   if (!parsed || !validTimezone(timezone)) return null;
   const [minutes, hours, doms, months, dows] = parsed.sets;
-  let t = Math.floor(from.getTime() / 60000) * 60000 + 60000;
-  const limit = t + 366 * 24 * 60 * 60000;
-  while (t <= limit) {
-    const z = zonedParts(new Date(t), timezone);
-    const domOk = doms.has(z.day);
-    const dowOk = dows.has(z.dow);
-    const dayOk = parsed.domRestricted && parsed.dowRestricted ? (domOk || dowOk) : (domOk && dowOk);
-    if (minutes.has(z.minute) && hours.has(z.hour) && months.has(z.month) && dayOk) {
-      return new Date(t);
+  // Iterasi per hari, bukan per menit: jadwal langka (29 Feb) dulu
+  // memblokir event loop ±42 detik di halaman Backup/status. Cari
+  // sampai 5 tahun agar 29 Feb berikutnya tetap ketemu.
+  const times = [];
+  for (const h of [...hours].sort((a, b) => a - b)) {
+    for (const mi of [...minutes].sort((a, b) => a - b)) times.push([h, mi]);
+  }
+  const start = zonedParts(from, timezone);
+  const firstDayUtc = Date.UTC(start.year, start.month - 1, start.day);
+  for (let offset = 0; offset <= 366 * 5; offset++) {
+    const d = new Date(firstDayUtc + offset * 86400000);
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    if (!months.has(month)) continue;
+    const domOk = doms.has(day);
+    const dowOk = dows.has(d.getUTCDay());
+    const dayOk = parsed.domRestricted && parsed.dowRestricted
+      ? (domOk || dowOk) : (domOk && dowOk);
+    if (!dayOk) continue;
+    for (const [hour, minute] of times) {
+      const utc = zonedTimeToUtc(year, month, day, hour, minute, timezone);
+      if (utc <= from.getTime()) continue;
+      const z = zonedParts(new Date(utc), timezone);
+      if (z.year === year && z.month === month && z.day === day
+        && z.hour === hour && z.minute === minute) {
+        return new Date(utc);
+      }
     }
-    t += 60000;
   }
   return null;
 }

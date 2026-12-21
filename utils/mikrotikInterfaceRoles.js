@@ -407,13 +407,34 @@ function applyRoles(interfaces, settings, routerId, evidence) {
   });
 }
 
-function chooseUplink(interfaces, settings, routerId, detectedWanName) {
+/**
+ * Pilih interface WAN untuk traffic, pola sederhana upstream AliJaya
+ * (nama ISP/WAN, lalu interface pertama) sesudah bukti yang lebih kuat:
+ *   1. pilihan manual Imam (Jalur Internet),
+ *   2. bukti rute/DHCP/PPPoE-client/NAT (detectedWanName),
+ *   3. nama/komentar ISP/WAN/uplink/internet yang sedang running,
+ *   4. port ether1/sfp pertama yang running (live: ether1-HIMNET di
+ *      MikroTik PPPoE dan ether1 di MikroTik Voucher),
+ *   5. port fisik ether/sfp running pertama.
+ * Langkah 3-5 adalah PERKIRAAN berlabel (source name/port/first),
+ * bukan bukti rute: tanpa fallback ini speedometer/kartu gabungan
+ * tampil -- selamanya hanya karena rute tidak terbaca, padahal
+ * upstream menampilkan angka dari interface yang sama. Interface
+ * distribusi (hotspot/voucher/OLT/payment/LAN/bridge/pelanggan),
+ * dinamis, nonaktif, dan yang ditandai Port Kosong tidak pernah
+ * jadi perkiraan. Pilihan manual/rute selalu mengalahkan perkiraan,
+ * jadi Imam cukup memilih Jalur Internet sekali di Pengaturan bila
+ * perkiraannya salah.
+ */
+function chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName) {
   const list = Array.isArray(interfaces) ? interfaces : [];
   const manual = list.find(iface => !isDynamic(iface) &&
     roleFor(settings, routerId, iface.name) === 'uplink');
   // Penandaan lama pada interface yang kini Nonaktif tidak boleh
   // mengalahkan bukti rute ether1 dan membuat traffic 0 palsu.
-  if (manual && !truthy(manual.disabled)) return manual.name;
+  if (manual && !truthy(manual.disabled)) {
+    return { name: manual.name, source: 'manual' };
+  }
   // Bukti rute/DHCP/PPPoE/NAT yang pasti tidak boleh dimatikan tanda
   // manual lama "Jalur Layanan"/"Port Kosong" (mis. hasil tandai massal):
   // traffic gabungan Voucher hilang padahal uplink terbukti. Tanda manual
@@ -422,9 +443,31 @@ function chooseUplink(interfaces, settings, routerId, detectedWanName) {
   // lain (di atas) yang mengalahkan deteksi.
   if (detectedWanName && list.some(iface => iface.name === detectedWanName &&
       !isDynamic(iface) && !truthy(iface.disabled))) {
-    return detectedWanName;
+    return { name: detectedWanName, source: 'route' };
   }
-  return null;
+  const usable = list.filter(iface => iface && iface.name &&
+    !isDynamic(iface) && !truthy(iface.disabled) && truthy(iface.running) &&
+    roleFor(settings, routerId, iface.name) !== 'unused');
+  const special = (iface) => {
+    const text = `${iface.name || ''} ${iface.comment || ''}`.toLowerCase();
+    return /hotspot|voucher|olt|pon|onu|ont|payment|pembayaran|bridge|distribusi|pelanggan|klien|client|management|mgmt|lokal|local/.test(text) ||
+      /(^|[^a-z0-9])lan([^a-z0-9]|$)/.test(text);
+  };
+  const byName = usable.find(iface => !special(iface) &&
+    /(^|[^a-z0-9])(isp|wan|uplink|internet|gateway)([^a-z0-9]|$)/i
+      .test(`${iface.name || ''} ${iface.comment || ''}`));
+  if (byName) return { name: byName.name, source: 'name' };
+  const physical = usable.filter(iface => !special(iface) &&
+    /^(ether|sfp)/i.test(String(iface.name || '')));
+  const firstPort = physical.find(iface =>
+    /^ether1(?:$|[^0-9])|^sfp(?:-?sfp)?1(?:$|[^0-9])/i.test(String(iface.name || '')));
+  if (firstPort) return { name: firstPort.name, source: 'port' };
+  if (physical.length) return { name: physical[0].name, source: 'first' };
+  return { name: null, source: null };
+}
+
+function chooseUplink(interfaces, settings, routerId, detectedWanName) {
+  return chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName).name;
 }
 
 module.exports = {
@@ -438,5 +481,6 @@ module.exports = {
   recommendation,
   applyRoles,
   isLogicalInterface,
-  chooseUplink
+  chooseUplink,
+  chooseUplinkWithSource
 };

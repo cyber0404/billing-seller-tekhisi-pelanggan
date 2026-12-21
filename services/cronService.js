@@ -38,6 +38,7 @@ function isPermanentError(errorMessage) {
     /banned/i,
     /not.*registered/i,
     /user.*not.*found/i,
+    /WA_GUARD_HELD/i, // ditahan penjaga anti-spam: retry hanya membakar antrean
     /404/i,
     /400/i
   ];
@@ -301,17 +302,14 @@ function startCronJobs() {
     const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
     const templateQris = String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate);
 
-    // Filter pelanggan yang perlu diingatkan
-    const targetCustomers = [];
-    const seenPhones = new Set();
+    // Filter pelanggan yang perlu diingatkan. Dedupe per nomor
+    // dilakukan sesudah saringan (groupBroadcastRecipients): satu
+    // nomor bersama ditandai terkirim untuk semua id-nya.
+    const eligibleCustomers = [];
     for (const c of customers) {
       const phone = c.phone ? String(c.phone).trim() : '';
       if (!phone || phone.length < 9) continue;
-      let digits = phone.replace(/\D/g, '');
-      if (!digits) continue;
-      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-      if (seenPhones.has(digits)) continue;
-      if (_bcProgress.sentIds.has(Number(c.id))) continue; // sudah menerima bulan ini
+      if (!isolirSchedule.broadcastPhoneKey(phone)) continue;
 
       const isPrepaid = c.package_billing_type === 'prepaid';
       let shouldSend = false;
@@ -338,9 +336,14 @@ function startCronJobs() {
 
       if (!shouldSend) continue;
 
-      seenPhones.add(digits);
-      targetCustomers.push(c);
+      eligibleCustomers.push(c);
     }
+    const _bcGrouped = isolirSchedule.groupBroadcastRecipients(
+      eligibleCustomers, _bcProgress.sentIds);
+    for (const id of _bcGrouped.alreadyNotifiedIds) _bcProgress.sentIds.add(id);
+    const targetCustomers = _bcGrouped.targets.map((g) => g.customer);
+    const targetIdsByCustomerId = new Map(
+      _bcGrouped.targets.map((g) => [Number(g.customer.id), g.ids]));
 
     if (targetCustomers.length === 0) {
       logger.info('[CRON] Tidak ada pelanggan yang perlu diingatkan hari ini.');
@@ -352,7 +355,9 @@ function startCronJobs() {
     logger.info(`[CRON] Memulai pengingat tagihan otomatis untuk ${targetCustomers.length} pelanggan dengan smart rate limit.`);
 
     // Kirim pesan dengan smart rate limit
+    let guardHeld = false;
     for (let i = 0; i < targetCustomers.length; i++) {
+      if (guardHeld) break; // sisa dikejar jadwal berikutnya, bukan dipaksa sekarang
       const c = targetCustomers[i];
       let attemptCount = 0;
       const maxAttempts = 3;
@@ -441,13 +446,16 @@ function startCronJobs() {
             sendOptions.image = qrisImageBuffer;
           }
 
-          await waSvc.sendWhatsAppMessage(c.phone, formattedMsg, sendOptions);
-          const ok = true;
+          // sendWhatsAppMessage melempar WA_GUARD_HELD bila ditahan
+          // penjaga; false biasa = gagal kirim. Keduanya bukan sukses.
+          const ok = await waSvc.sendWhatsAppMessage(c.phone, formattedMsg, sendOptions);
           if (ok) {
             sent++;
             targetCount++;
             batchCount++;
-            _bcProgress.sentIds.add(Number(c.id));
+            for (const id of (targetIdsByCustomerId.get(Number(c.id)) || [Number(c.id)])) {
+              _bcProgress.sentIds.add(id);
+            }
             // Simpan progres tiap terkirim: crash/gagal sebagian
             // dikejar besok tanpa dobel ke yang sudah menerima.
             db.saveAppSetting(_bcKey, isolirSchedule
@@ -468,6 +476,15 @@ function startCronJobs() {
           attemptCount++;
           const errorMsg = e.message || e.toString();
 
+          if (/WA_GUARD_HELD/.test(errorMsg)) {
+            // Ditahan anti-spam (pause/jam tenang/batas/pemutus arus):
+            // berhenti total, pelanggan ini + sisa tidak ditandai
+            // terkirim dan dikejar jadwal catch-up berikutnya.
+            logger.warn(`[CRON] Broadcast berhenti: ${errorMsg}`);
+            guardHeld = true;
+            failed++;
+            break;
+          }
           // Cek apakah error permanent (tidak perlu retry)
           if (isPermanentError(errorMsg)) {
             logger.warn(`[CRON] SKIP: Error permanent untuk ${c.phone} - ${errorMsg}`);

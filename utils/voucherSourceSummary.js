@@ -231,22 +231,47 @@ function parseVoucherCommentSource(comment) {
   return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}` };
 }
 function normSellerKey(v) {
-  return String(v || '').trim().toLowerCase().replace(/[\s_]+/g, '_');
+  // Nama seller di comment bisa memakai spasi/underscore/strip
+  // bergantian (vc-Budi-Santoso-… vs "Budi Santoso"): ketiganya
+  // pemisah yang sama, bukan seller berbeda.
+  return String(v || '').trim().toLowerCase()
+    .replace(/[\s_-]+/g, '_').replace(/^_+|_+$/g, '');
 }
 function sellerAttribution(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const agents = safeAll(db, 'SELECT id, username, name FROM agents');
   const byKey = new Map();
+  const ambiguousKeys = new Set();
   for (const a of agents) {
-    byKey.set(normSellerKey(a.name), a);
-    byKey.set(normSellerKey(a.username), a);
+    for (const key of [normSellerKey(a.name), normSellerKey(a.username)]) {
+      if (!key) continue;
+      const prev = byKey.get(key);
+      // Nama/username yang sama menunjuk dua seller berbeda adalah
+      // ambigu: jangan menebak pemilik omzetnya.
+      if (prev && Number(prev.id) !== Number(a.id)) {
+        ambiguousKeys.add(key);
+        byKey.delete(key);
+      } else if (!ambiguousKeys.has(key)) {
+        byKey.set(key, a);
+      }
+    }
   }
   const batchByCode = new Map();
+  const ambiguousBatchCodes = new Set();
   for (const r of safeAll(db, `SELECT v.code, v.comment, v.profile_name,
       b.id AS batch_id, b.created_by, b.prefix, b.profile_name AS batch_profile
     FROM vouchers v JOIN voucher_batches b ON b.id = v.batch_id
     WHERE (? IS NULL OR v.router_id = ? OR v.router_id IS NULL)`, [rid, rid])) {
-    batchByCode.set(String(r.code).trim().toLowerCase(), r);
+    const codeKey = String(r.code).trim().toLowerCase();
+    const prev = batchByCode.get(codeKey);
+    // Kode voucher dipakai ulang di batch lain: bukti batch mana
+    // yang aktif tidak bisa dipastikan dari kode saja.
+    if (prev && Number(prev.batch_id) !== Number(r.batch_id)) {
+      ambiguousBatchCodes.add(codeKey);
+      batchByCode.delete(codeKey);
+    } else if (!ambiguousBatchCodes.has(codeKey)) {
+      batchByCode.set(codeKey, r);
+    }
   }
   const prefixes = safeAll(db, `SELECT prefix, profile_name FROM voucher_packages
     WHERE prefix IS NOT NULL AND TRIM(prefix) <> '' AND is_active = 1
@@ -262,7 +287,7 @@ function sellerAttribution(db, routerId) {
       WHERE type='voucher_sale' AND ${cond}
         AND (? IS NULL OR router_id = ?) GROUP BY agent_id`, [rid, rid]);
   };
-  return { agents, byKey, batchByCode, prefixes, recordedBySeller };
+  return { agents, byKey, ambiguousKeys, batchByCode, ambiguousBatchCodes, prefixes, recordedBySeller };
 }
 function classifyActivation(item, attr) {
   const batch = attr.batchByCode.get(String(item.user).trim().toLowerCase());
@@ -405,6 +430,11 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
           };
           cur.recordedAmount += Number(r.amount || 0);
           cur.recordedCount += Number(r.count || 0);
+          // Penjualan seller tercatat hanya lahir dari generate di
+          // aplikasi (agentService); aktivasi comment-nya memang
+          // didedupe, tetapi tetap generate, bukan hilang dari
+          // rincian generate/fisik.
+          cur.generateCount += Number(r.count || 0);
           sellerAgg[key].set(agent.id, cur);
         }
         const rows = [...sellerAgg[key].values()].map(r => ({
@@ -547,6 +577,7 @@ module.exports = {
   recordedVoucherCodes,
   mergeVoucherOmzet,
   parseVoucherCommentSource,
+  normSellerKey,
   classifyActivation,
   sellerAttribution,
   reconcilePackageStock,

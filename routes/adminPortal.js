@@ -6612,9 +6612,15 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   // ?router_id=all benar-benar semua router (dulu NaN -> default
   // Voucher, batch di router lain/legacy tak pernah tampil).
   const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
+  let voucherSellers = [];
+  try {
+    voucherSellers = db.prepare(
+      'SELECT id, name, username FROM agents WHERE COALESCE(is_active, 1) = 1 ORDER BY name ASC'
+    ).all();
+  } catch (_) {}
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
-    routers, selectedRouterId, explicitAll, ...roleRouterLabels(),
+    routers, selectedRouterId, explicitAll, voucherSellers, ...roleRouterLabels(),
     msg: flashMsg(req), settings: settingsForRender(getSettings()),
     sidebarSelectedRouterId: explicitAll ? null : selectedRouterId,
     sidebarRouterPage: '/admin/vouchers'
@@ -7191,7 +7197,20 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yy = String(now.getFullYear()).slice(-2);
     const defaultComment = `vc-${createdBy}-${dd}.${mm}.${yy}`;
-    const comment = String(req.body.comment || defaultComment).trim();
+    let comment = String(req.body.comment || defaultComment).trim();
+    // Batch fisik untuk seller: comment adalah ciri omzetnya.
+    // Seller dipilih dari daftar (id), nama di comment ditulis
+    // server persis vc-batch-<dd.mm.yy>-<nama_seller> agar aktivasi
+    // Mikhmon teratribusi ke seller itu, bukan admin-batch.
+    const sellerId = Number(req.body.sellerId) || 0;
+    if (sellerId > 0) {
+      const seller = db.prepare(
+        'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
+      ).get(sellerId);
+      if (!seller) return res.status(400).json({ error: 'Seller fisik tidak ditemukan / nonaktif' });
+      const sellerName = String(seller.name || seller.username || '').trim().replace(/\s+/g, '_');
+      comment = `vc-batch-${dd}.${mm}.${yy}-${sellerName}`;
+    }
 
     const insertBatch = db.prepare(`
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset)
@@ -7635,6 +7654,7 @@ function isPermanentError(errorMessage) {
     /banned/i,
     /not.*registered/i,
     /user.*not.*found/i,
+    /WA_GUARD_HELD/i, // ditahan penjaga anti-spam: jangan retry
     /404/i,
     /400/i
   ];
@@ -8097,13 +8117,17 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
       customers = allCust.filter(c => c.unpaid_count > 0);
     }
 
-    // Ambil pelanggan unik berdasarkan nomor HP
+    // Ambil pelanggan unik berdasarkan nomor HP ternormalisasi
+    // (08.. dan 628.. adalah orang yang sama, jangan kirim dobel).
     const uniqueCustomers = [];
     const seenPhones = new Set();
     for (const c of customers) {
-      if (c.phone && c.phone.length > 8 && !seenPhones.has(c.phone)) {
+      let digits = String(c.phone || '').replace(/\D/g, '');
+      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+      else if (digits.startsWith('8')) digits = '62' + digits;
+      if (digits.length >= 10 && !seenPhones.has(digits)) {
         uniqueCustomers.push(c);
-        seenPhones.add(c.phone);
+        seenPhones.add(digits);
       }
     }
 
@@ -8130,7 +8154,9 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
       let windowStartTime = Date.now();
       let messagesInCurrentHour = 0;
 
+      let guardHeld = false;
       for (let i = 0; i < uniqueCustomers.length; i++) {
+        if (guardHeld) break;
         if (global.broadcastStatus.stopped) {
           logger.info('[Broadcast] Dihentikan oleh admin.');
           break;
@@ -8176,7 +8202,8 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
             formattedMsg = parseSpintax(formattedMsg);
             formattedMsg = addMessageVariation(formattedMsg, i);
 
-            await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg, { category: 'broadcast' });
+            const bcOk = await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg, { category: 'broadcast' });
+            if (!bcOk) throw new Error('Gagal kirim pesan broadcast');
             global.broadcastStatus.sent++;
             messagesInCurrentHour++;
             global.broadcastStatus.messagesPerHour = messagesInCurrentHour;
@@ -8194,7 +8221,15 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
           } catch (e) {
             attemptCount++;
             const errorMsg = e.message || e.toString();
-            
+
+            if (/WA_GUARD_HELD/.test(errorMsg)) {
+              // Ditahan penjaga anti-spam: berhenti, jangan retry dan
+              // jangan lanjut membanjiri antrean ke pelanggan berikutnya.
+              logger.warn(`[Broadcast] Berhenti: ${errorMsg}`);
+              guardHeld = true;
+              global.broadcastStatus.failed++;
+              break;
+            }
             // Cek apakah error permanent (tidak perlu retry)
             if (isPermanentError(errorMsg)) {
               logger.warn(`[Broadcast] SKIP: Error permanent untuk ${cust.phone} - ${errorMsg}`);

@@ -177,6 +177,16 @@ async function processQueue(limit = 20) {
         db.prepare(`UPDATE tech_wa_notifications SET status='sent', sent_at=NOW_LOCAL(), attempts=attempts+1, last_error='' WHERE id=?`).run(row.id);
         sent++;
       } catch (e) {
+        if (e && (e.code === 'WA_GUARD_HELD' || /WA_GUARD_HELD/.test(String(e.message || e)))) {
+          // Ditahan penjaga anti-spam di tengah batch: attempts TIDAK
+          // dibakar, antrean menunggu 15 menit, batch berhenti.
+          try {
+            db.prepare(`UPDATE tech_wa_notifications SET last_error=?, next_retry_at=datetime(NOW_LOCAL(), '+15 minutes') WHERE id=?`)
+              .run(String(e.message || e).slice(0, 500), row.id);
+          } catch (_) {}
+          logger.warn(`[TechWA] Antrean menunggu penjaga anti-spam: ${e.message}`);
+          break;
+        }
         const attempts = Number(row.attempts || 0) + 1;
         const delayMin = Math.min(60, [1, 5, 15, 30, 60][Math.min(attempts - 1, 4)] || 60);
         const status = attempts >= 5 ? 'failed' : 'pending';

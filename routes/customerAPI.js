@@ -2183,7 +2183,18 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yy = String(now.getFullYear()).slice(-2);
     const defaultComment = `vc-${roleName}-${dd}.${mm}.${yy}`;
-    const batchComment = String(req.body.comment || defaultComment).trim();
+    let batchComment = String(req.body.comment || defaultComment).trim();
+    // Batch fisik seller: comment ciri omzet, ditulis server dari
+    // seller terdaftar (sama seperti web admin).
+    const sellerId = Number(req.body.sellerId) || 0;
+    if (sellerId > 0) {
+      const seller = db.prepare(
+        'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
+      ).get(sellerId);
+      if (!seller) return res.status(400).json({ success: false, message: 'Seller fisik tidak ditemukan / nonaktif' });
+      const sellerName = String(seller.name || seller.username || '').trim().replace(/\s+/g, '_');
+      batchComment = `vc-batch-${dd}.${mm}.${yy}-${sellerName}`;
+    }
 
     if (!profileName) return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' });
     if (!qty) return res.status(400).json({ success: false, message: 'Jumlah voucher wajib diisi' });

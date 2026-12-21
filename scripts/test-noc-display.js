@@ -204,6 +204,8 @@ async function main() {
 
   const noc = freshNocService();
   const I = noc._internals;
+  eq(typeof noc.getLiveTrafficSample, 'function',
+    'getLiveTrafficSample diekspor untuk route SSE speedometer');
 
   const routers = noc.getNocRouters();
   eq(routers.length, 2, 'router settings duplikat host tidak tampil dobel');
@@ -307,6 +309,41 @@ async function main() {
   fmt = I.formatInterfaces(iface(2_250_000_000, 20_000_000), prevRace, 105_000, 'ether1-ISP');
   eq(fmt[0].rateKnown, false, 'artefak >2,5 Gbps ditolak');
   eq(fmt[0].rxSpeedBps, 0, 'artefak Gbps tidak tampil');
+
+  // Inti delta counter pola upstream 0,3-20 detik (bundle+live sama).
+  const crPrev = { bytesIn: 1_000_000, bytesOut: 500_000, time: 100_000,
+    rxSpeedBps: 8_000_000, txSpeedBps: 4_000_000, rateKnown: true };
+  let cr = I.counterRate(crPrev, 2_000_000, 750_000, 101_000);
+  eq(cr.rateKnown, true, 'counterRate 1 detik sah');
+  eq(cr.rxBps, 8_000_000, 'counterRate RX delta x8 / 1 detik');
+  cr = I.counterRate(crPrev, 1_100_000, 510_000, 100_100);
+  eq(cr.keepPrev, true, 'counterRate jeda <0,3 detik baseline tidak digeser');
+  eq(cr.rxBps, 8_000_000, 'counterRate jeda pendek tampil rate terakhir sah');
+  cr = I.counterRate(crPrev, 50_000_000, 20_000_000, 121_000);
+  eq(cr.rateKnown, false, 'counterRate jeda >20 detik basi, re-baseline');
+  cr = I.counterRate(crPrev, 10, 10, 101_000);
+  eq(cr.rateKnown, false, 'counterRate reset belum diketahui');
+  cr = I.counterRate(crPrev, 1_000_000 + 400_000_000, 500_000, 101_000);
+  eq(cr.rateKnown, false, 'counterRate artefak >2,5 Gbps ditolak');
+  eq(cr.rxBps, 0, 'counterRate artefak tidak tampil Gbps');
+
+  // Bundle tanpa bukti rute: fallback ether1-HIMNET/ether1 berlabel
+  // port agar speedometer terbaca (pola upstream), bukan --.
+  const noRoute = (name) => ({
+    routerId: `fixture-${name}`, connected: true,
+    results: {
+      interfaces: { ok: true, startedAt: 200_000, fetchedAt: 203_000, data: [
+        { name, type: 'ether', running: 'true', 'rx-byte': '9000000000', 'tx-byte': '1000000000' },
+        { name: 'vlan200', type: 'vlan', running: 'true', 'rx-byte': '8000000000', 'tx-byte': '9000000000' },
+        { name: 'bridge-hotspot', type: 'bridge', running: 'true', 'rx-byte': '1000000000', 'tx-byte': '9000000000' }
+      ] },
+      routes: { ok: false, data: null }
+    }
+  });
+  eq(I.bundleInterfaces(noRoute('ether1-HIMNET'), 203_000).wanName, 'ether1-HIMNET',
+    'tanpa rute WAN PPPoE fallback ether1-HIMNET');
+  eq(I.bundleInterfaces(noRoute('ether1'), 203_000).wanSource, 'port',
+    'tanpa rute WAN Voucher fallback ether1 berlabel port');
 
   // Traffic agregat: arah pelanggan + kelengkapan.
   const dyn = [

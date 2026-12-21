@@ -553,12 +553,17 @@ function detectWanInterface(routesRaw, interfacesRaw) {
 }
 
 /** Hasil fetch yang jujur: kegagalan tidak ditelan menjadi []. */
-function settle(promise) {
+function settle(promise, startedAt) {
+  // startedAt = waktu query dikirim; counter interface dibaca router
+  // di awal print, jadi delta rate memakai startedAt, bukan waktu
+  // respons selesai (durasi print berubah = artefak Gbps).
+  const start = Number(startedAt) || Date.now();
   return Promise.resolve(promise).then(
     data => ({ ok: true, data: Array.isArray(data) ? data : (data ? [data] : []),
-      error: null, fetchedAt: Date.now() }),
+      error: null, fetchedAt: Date.now(), startedAt: start }),
     err => ({ ok: false, data: null,
-      error: err && err.message ? err.message : String(err), fetchedAt: Date.now() })
+      error: err && err.message ? err.message : String(err),
+      fetchedAt: Date.now(), startedAt: start })
   );
 }
 
@@ -1173,7 +1178,8 @@ const previousTrafficSamples = new Map();
 // Sampler live 1 detik cukup membaca counter interface ini saja
 // (satu baris), tidak membaca 246 interface + routes tiap detik.
 const liveWanIdentity = new Map(); // routerId -> { name, at }
-const liveWanPrevCounter = new Map(); // routerId|iface -> {rxBytes,txBytes,at,rxBps,txBps}
+const liveWanPrevCounter = new Map(); // routerId|iface -> {bytesIn,bytesOut,time,rxSpeedBps,txSpeedBps,rateKnown}
+const liveWanDiscoveryAt = new Map(); // routerId -> waktu identifikasi WAN terakhir (anti bundle tiap detik)
 const liveWanConnections = new Map(); // routerId -> { conn, lastUsedAt }
 
 // In-memory rolling history of REAL WAN samples only (no dummy/random points)
@@ -1187,6 +1193,49 @@ const MAX_HISTORY_POINTS = 30;
  * supaya 0 tidak diklaim sebagai traffic nyata.
  */
 const MAX_PLAUSIBLE_IFACE_BPS = 2500 * 1000 * 1000;
+
+/**
+ * Inti rate traffic satu-satunya, pola upstream AliJaya: delta counter
+ * rx-byte/tx-byte dibagi jeda detik nyata, jendela sah 0,3-20 detik.
+ * Dipakai bersama formatInterfaces (bundle) dan sampler live 1 detik
+ * agar dua jalur tidak pernah beda rumus/ambang (dulu bundle 0,4-120
+ * detik dan live 0,4-120 detik dengan cap masing-masing).
+ * - Sampel pertama / counter reset / jeda >20 detik: rateKnown=false,
+ *   sampel ini jadi baseline; sampel berikut (1-2,5 detik) langsung sah.
+ * - Jeda <0,3 detik (poll bersamaan): baseline TIDAK digeser, rate
+ *   terakhir yang sah ditampilkan lagi (keepPrev).
+ * - Artefak >2,5 Gbps: ditolak, baseline tetap maju agar sampel
+ *   berikut normal, bukan Gbps palsu berulang.
+ * Timestamp `at` wajib waktu query DIKIRIM (counter dibaca router di
+ * awal print), bukan waktu respons selesai: print 246 interface yang
+ * durasinya berubah-ubah pernah membuat byte beberapa detik dibagi
+ * jeda 1 detik = artefak Gbps.
+ */
+function counterRate(prev, rxBytes, txBytes, at) {
+  const out = { rxBps: 0, txBps: 0, rateKnown: false, keepPrev: false, intervalMs: null };
+  if (!prev || !(at > prev.time)) return out;
+  const intervalMs = at - prev.time;
+  out.intervalMs = intervalMs;
+  const countersOk = rxBytes >= prev.bytesIn && txBytes >= prev.bytesOut;
+  if (!countersOk) return out; // reset: re-baseline oleh pemanggil
+  const deltaSec = intervalMs / 1000;
+  if (deltaSec < 0.3) {
+    out.keepPrev = true;
+    out.rxBps = prev.rxSpeedBps || 0;
+    out.txBps = prev.txSpeedBps || 0;
+    out.rateKnown = Boolean(prev.rateKnown);
+    return out;
+  }
+  if (deltaSec > 20) return out; // basi: re-baseline, jangan label live
+  const rxBps = Math.round(((rxBytes - prev.bytesIn) * 8) / deltaSec);
+  const txBps = Math.round(((txBytes - prev.bytesOut) * 8) / deltaSec);
+  if (rxBps > MAX_PLAUSIBLE_IFACE_BPS || txBps > MAX_PLAUSIBLE_IFACE_BPS) return out;
+  out.rxBps = rxBps;
+  out.txBps = txBps;
+  out.rateKnown = true;
+  return out;
+}
+
 function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
   const list = Array.isArray(interfacesRaw) ? interfacesRaw : [];
   // Snapshot lama yang selesai diproses belakangan (poll bersamaan
@@ -1206,37 +1255,17 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     let txSpeedBps = 0;
     let rateKnown = false;
     let keepPrevSample = false;
-    if (prev && (prev.time < now || staleSnapshot)) {
-      const deltaSec = (now - prev.time) / 1000;
-      const countersOk = cls.bytesIn >= prev.bytesIn && cls.bytesOut >= prev.bytesOut;
-      if (staleSnapshot) {
-        keepPrevSample = true;
-        rxSpeedBps = prev.rxSpeedBps || 0;
-        txSpeedBps = prev.txSpeedBps || 0;
-        rateKnown = Boolean(prev.rateKnown);
-      } else if (deltaSec >= 0.4 && deltaSec < 120 && countersOk) {
-        rxSpeedBps = Math.round(((cls.bytesIn - prev.bytesIn) * 8) / deltaSec);
-        txSpeedBps = Math.round(((cls.bytesOut - prev.bytesOut) * 8) / deltaSec);
-        // Artefak timestamp/counter (mis. byte beberapa detik dibagi
-        // jeda <1 detik) tidak ditampilkan sebagai Gbps nyata.
-        // Baseline tetap maju ke counter ini agar sampel berikut normal.
-        if (rxSpeedBps > MAX_PLAUSIBLE_IFACE_BPS ||
-            txSpeedBps > MAX_PLAUSIBLE_IFACE_BPS) {
-          rxSpeedBps = 0; txSpeedBps = 0; rateKnown = false;
-        } else {
-          rateKnown = true;
-        }
-      } else if (deltaSec < 0.4 && countersOk) {
-        // Poll bersamaan (dua layar / sampler + layar): jangan timpa
-        // sampel acuan, tampilkan rate terakhir yang benar-benar terhitung
-        // agar poll berikutnya tetap punya jendela delta yang cukup.
-        keepPrevSample = true;
-        rxSpeedBps = prev.rxSpeedBps || 0;
-        txSpeedBps = prev.txSpeedBps || 0;
-        rateKnown = Boolean(prev.rateKnown);
-      }
-      // Counter reset (router reboot / sesi baru) atau jeda >= 20 detik:
-      // rate belum diketahui, sampel baru jadi acuan berikutnya.
+    if (staleSnapshot && prev) {
+      keepPrevSample = true;
+      rxSpeedBps = prev.rxSpeedBps || 0;
+      txSpeedBps = prev.txSpeedBps || 0;
+      rateKnown = Boolean(prev.rateKnown);
+    } else if (prev) {
+      const rate = counterRate(prev, cls.bytesIn, cls.bytesOut, now);
+      rxSpeedBps = rate.rxBps;
+      txSpeedBps = rate.txBps;
+      rateKnown = rate.rateKnown;
+      keepPrevSample = rate.keepPrev;
     }
     if (!keepPrevSample) {
       prevSamples.set(i.name, {
@@ -1414,6 +1443,7 @@ function combinedTraffic(sources) {
       rxMbps: Number(((Number(x.iface.rxSpeedBps) || 0) / 1e6).toFixed(2)),
       txMbps: Number(((Number(x.iface.txSpeedBps) || 0) / 1e6).toFixed(2)),
       rateKnown: Boolean(x.iface.rateKnown),
+      wanSource: x.iface.wanSource || x.wanSource || null,
       rxBytes: Number(x.iface.bytesIn) || 0,
       txBytes: Number(x.iface.bytesOut) || 0
     }))
@@ -1721,7 +1751,7 @@ async function fetchRouterBundle(routerId, needs) {
         results[key] = { ok: true, data: structuredClone(hit.data), error: null, cached: true, fetchedAt: hit.at };
         continue;
       }
-      results[key] = await settle(fetchMenu(conn, key));
+      results[key] = await settle(fetchMenu(conn, key), Date.now());
       if (ttl && results[key].ok) {
         menuCache.set(cacheKey, { at: Date.now(), data: structuredClone(results[key].data) });
       }
@@ -1737,11 +1767,11 @@ async function fetchRouterBundle(routerId, needs) {
 }
 
 function bundleInterfaces(bundle, now, settingsOverride) {
-  if (!bundle || !bundle.connected) return { formatted: [], wanName: null, detectedWanName: null, evidence: null };
+  if (!bundle || !bundle.connected) return { formatted: [], wanName: null, wanSource: null, detectedWanName: null, evidence: null };
   const ifaceRes = bundle.results.interfaces;
   if (!ifaceRes || !ifaceRes.ok) {
     // Query interface gagal sesaat: jangan hapus sampel acuan rate.
-    return { formatted: [], wanName: null, detectedWanName: null, evidence: null };
+    return { formatted: [], wanName: null, wanSource: null, detectedWanName: null, evidence: null };
   }
   const raw = ifaceRes.data;
   const okData = (key) => {
@@ -1774,15 +1804,18 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   if (!settings) {
     try { settings = getSettings() || {}; } catch (_) { settings = {}; }
   }
-  const snapshotAt = Number(ifaceRes.fetchedAt) || now;
+  const snapshotAt = Number(ifaceRes.startedAt) || Number(ifaceRes.fetchedAt) || now;
   const formattedRaw = formatInterfaces(raw, prev, snapshotAt, detectedWanName)
     .map(i => ({ ...i,
       bridgePort: bridgePorts.has(i.name) ? bridgePorts.get(i.name) : null,
       vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
   const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
-  const wanName = interfaceRoles.chooseUplink(formatted, settings, bundle.routerId, detectedWanName);
+  const wanChoice = interfaceRoles.chooseUplinkWithSource(
+    formatted, settings, bundle.routerId, detectedWanName);
+  const wanName = wanChoice.name;
   if (wanName) {
-    liveWanIdentity.set(String(bundle.routerId), { name: wanName, at: Date.now() });
+    liveWanIdentity.set(String(bundle.routerId),
+      { name: wanName, source: wanChoice.source, at: Date.now() });
     const wanIfaceSeed = formatted.find(i => i.name === wanName);
     if (wanIfaceSeed) {
       const seedKey = `${bundle.routerId}|${wanName}`;
@@ -1792,20 +1825,24 @@ function bundleInterfaces(bundle, now, settingsOverride) {
       // timestamp prosesnya, lalu delta live berikutnya meledak Gbps.
       if (!seedPrev) {
         liveWanPrevCounter.set(seedKey, {
-          rxBytes: wanIfaceSeed.bytesIn, txBytes: wanIfaceSeed.bytesOut, at: snapshotAt,
-          rxBps: wanIfaceSeed.rxSpeedBps, txBps: wanIfaceSeed.txSpeedBps,
+          bytesIn: wanIfaceSeed.bytesIn, bytesOut: wanIfaceSeed.bytesOut,
+          time: snapshotAt,
+          rxSpeedBps: wanIfaceSeed.rxSpeedBps, txSpeedBps: wanIfaceSeed.txSpeedBps,
           rateKnown: wanIfaceSeed.rateKnown
         });
       }
     }
   }
-  for (const iface of formatted) iface.isWan = Boolean(wanName && iface.name === wanName);
+  for (const iface of formatted) {
+    iface.isWan = Boolean(wanName && iface.name === wanName);
+    iface.wanSource = iface.isWan ? wanChoice.source : null;
+  }
   formatted.sort((a, b) => {
     if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
     if (Boolean(a.isDynamic) !== Boolean(b.isDynamic)) return a.isDynamic ? 1 : -1;
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
-  return { formatted, wanName, detectedWanName, evidence };
+  return { formatted, wanName, wanSource: wanChoice.source, detectedWanName, evidence };
 }
 
 /**
@@ -2133,6 +2170,7 @@ async function fetchNocData(effectiveRouterId) {
   let wanTraffic = wanIface
     ? trafficShape(wanIface.name, wanIface.rxSpeedBps, wanIface.txSpeedBps, {
         rateKnown: wanIface.rateKnown,
+        wanSource: pppoeIfaces.wanSource || null,
         routerId: pppoeId,
         routerName: roles.pppoe ? roles.pppoe.name : null
       })
@@ -2176,6 +2214,7 @@ async function fetchNocData(effectiveRouterId) {
     ? trafficShape(voucherWanIfaceEarly.name,
         voucherWanIfaceEarly.rxSpeedBps, voucherWanIfaceEarly.txSpeedBps, {
           rateKnown: voucherWanIfaceEarly.rateKnown,
+          wanSource: voucherIfaces.wanSource || null,
           routerId: voucherId,
           routerName: roles.voucher ? roles.voucher.name : null
         })
@@ -2288,7 +2327,7 @@ async function fetchNocData(effectiveRouterId) {
   // Sampel counter WAN 1 detik yang sama dengan SSE dipakai bila ada.
   try {
     const liveSample = await Promise.race([
-      getLiveTrafficSample(),
+      getLiveTrafficSample(false),
       new Promise(resolve => setTimeout(() => resolve(null), 1500))
     ]);
     const liveAgeMs = liveSample && liveSample.timestamp
@@ -2296,9 +2335,12 @@ async function fetchNocData(effectiveRouterId) {
     const liveIntervals = [liveSample && liveSample.wanPppoe,
       liveSample && liveSample.wanVoucher]
       .map(x => x && x.intervalMs).filter(x => x !== null && x !== undefined);
+    const bundleKnownCount = combinedTr
+      ? Number(combinedTr.knownSourceCount || 0) : 0;
     if (liveSample && liveSample.combined && liveAgeMs <= 2500 &&
         liveIntervals.every(x => Number(x) <= 2500) &&
-        Number(liveSample.combined.knownSourceCount || 0) > 0) {
+        Number(liveSample.combined.knownSourceCount || 0) > 0 &&
+        Number(liveSample.combined.knownSourceCount || 0) >= bundleKnownCount) {
       combinedTr = liveSample.combined;
       if (liveSample.wanPppoe && liveSample.wanPppoe.rateKnown) wanTraffic = liveSample.wanPppoe;
       if (liveSample.wanVoucher && liveSample.wanVoucher.rateKnown) voucherWanTraffic = liveSample.wanVoucher;
@@ -2495,7 +2537,7 @@ async function fetchNocData(effectiveRouterId) {
     interfaceSetup: {
       pppoe: {
         routerId: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
-        uplink: pppoeIfaces.wanName, detectedUplink: pppoeIfaces.detectedWanName || null,
+        uplink: pppoeIfaces.wanName, uplinkSource: pppoeIfaces.wanSource || null, detectedUplink: pppoeIfaces.detectedWanName || null,
         uplinkEvidence: pppoeIfaces.evidence || null,
         recommendedUplink: (pppoeIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
         candidateUplink: (pppoeIfaces.formatted.find(i => i.candidateUplink) || {}).name || null,
@@ -2503,7 +2545,7 @@ async function fetchNocData(effectiveRouterId) {
       },
       voucher: {
         routerId: voucherId, routerName: roles.voucher ? roles.voucher.name : null,
-        uplink: voucherIfaces.wanName, detectedUplink: voucherIfaces.detectedWanName || null,
+        uplink: voucherIfaces.wanName, uplinkSource: voucherIfaces.wanSource || null, detectedUplink: voucherIfaces.detectedWanName || null,
         uplinkEvidence: voucherIfaces.evidence || null,
         recommendedUplink: (voucherIfaces.formatted.find(i => i.recommendedUplink) || {}).name || null,
         candidateUplink: (voucherIfaces.formatted.find(i => i.candidateUplink) || {}).name || null,
@@ -2605,37 +2647,27 @@ async function sampleLiveWanCounter(role, entry, dualRole) {
     const row = (Array.isArray(rows) ? rows : [])
       .find(r => String(r.name || '') === identity.name);
     if (!row) { liveWanIdentity.delete(String(entry.id)); return null; }
-    // Counter dibaca router di antara kirim dan terima; titik tengah
-    // lebih jujur daripada waktu selesai saat query sempat lambat.
-    const at = Math.round((startedAt + Date.now()) / 2);
+    // Timestamp = waktu query dikirim, sama seperti bundle: counter
+    // dibaca router di awal print satu baris ini.
+    const at = startedAt;
     const rxBytes = toCount(firstDefined(row, ['rx-byte', 'rxByte']));
     const txBytes = toCount(firstDefined(row, ['tx-byte', 'txByte']));
     const key = `${entry.id}|${identity.name}`;
     const prev = liveWanPrevCounter.get(key);
-    let rxBps = 0, txBps = 0, rateKnown = false, intervalMs = null;
-    if (prev && at > prev.at && rxBytes >= prev.rxBytes && txBytes >= prev.txBytes) {
-      intervalMs = at - prev.at;
-      if (intervalMs >= 400 && intervalMs <= 120000) {
-        rxBps = Math.round(((rxBytes - prev.rxBytes) * 8 * 1000) / intervalMs);
-        txBps = Math.round(((txBytes - prev.txBytes) * 8 * 1000) / intervalMs);
-        if (rxBps > MAX_PLAUSIBLE_IFACE_BPS || txBps > MAX_PLAUSIBLE_IFACE_BPS) {
-          rxBps = 0; txBps = 0; rateKnown = false;
-        } else {
-          rateKnown = true;
-        }
-      } else if (intervalMs < 400 && prev.rateKnown) {
-        rxBps = prev.rxBps; txBps = prev.txBps; rateKnown = true;
-      }
-    }
-    if (!prev || at - prev.at >= 400 || rxBytes < prev.rxBytes || txBytes < prev.txBytes) {
-      liveWanPrevCounter.set(key, { rxBytes, txBytes, at, rxBps, txBps, rateKnown });
+    const rate = counterRate(prev, rxBytes, txBytes, at);
+    if (!rate.keepPrev) {
+      liveWanPrevCounter.set(key, {
+        bytesIn: rxBytes, bytesOut: txBytes, time: at,
+        rxSpeedBps: rate.rxBps, txSpeedBps: rate.txBps, rateKnown: rate.rateKnown
+      });
     }
     return {
       role, routerId: entry.id, routerName: entry.name || null, dualRole,
-      sampledAt: at, intervalMs,
+      sampledAt: at, intervalMs: rate.intervalMs,
       iface: {
-        name: identity.name, rxSpeedBps: rxBps, txSpeedBps: txBps,
-        rateKnown, bytesIn: rxBytes, bytesOut: txBytes
+        name: identity.name, rxSpeedBps: rate.rxBps, txSpeedBps: rate.txBps,
+        rateKnown: rate.rateKnown, bytesIn: rxBytes, bytesOut: txBytes,
+        wanSource: identity.source || null
       }
     };
   } catch (_) {
@@ -2668,6 +2700,14 @@ async function sampleCombinedTrafficOnce() {
   if (fetched.some(x => !x)) {
     fetched = await Promise.all(unique.map(async ({ role, entry }, idx) => {
       if (fetched[idx]) return fetched[idx];
+      // Identifikasi gagal tidak diulang tiap detik SSE: bundle
+      // interfaces+routes itu berat dan berebut CPU MikroTik dengan
+      // sampler/poll, membuat counter live ikut lambat/artefak.
+      // Poll penuh 2,5 detik tetap mengisi identitas; discovery di
+      // sini cukup 1x per 10 detik per router.
+      const lastDiscovery = liveWanDiscoveryAt.get(String(entry.id)) || 0;
+      if (Date.now() - lastDiscovery < 10000) return null;
+      liveWanDiscoveryAt.set(String(entry.id), Date.now());
       const bundle = await fetchRouterBundle(entry.id, ['interfaces', 'routes']);
       const ifaces = bundleInterfaces(bundle, Date.now(), settings);
       const wan = ifaces.wanName
@@ -2675,16 +2715,18 @@ async function sampleCombinedTrafficOnce() {
       if (!wan) return null;
       // Seed counter jalur cepat agar sampel detik berikut langsung
       // punya delta 1 detik yang jujur.
+      const seedAt = Number(bundle.results.interfaces.startedAt) ||
+        Number(bundle.results.interfaces.fetchedAt) || Date.now();
       if (!liveWanPrevCounter.has(`${entry.id}|${wan.name}`)) {
         liveWanPrevCounter.set(`${entry.id}|${wan.name}`, {
-          rxBytes: wan.bytesIn, txBytes: wan.bytesOut,
-          at: Number(bundle.results.interfaces.fetchedAt) || Date.now(),
-          rxBps: wan.rxSpeedBps, txBps: wan.txSpeedBps, rateKnown: wan.rateKnown
+          bytesIn: wan.bytesIn, bytesOut: wan.bytesOut, time: seedAt,
+          rxSpeedBps: wan.rxSpeedBps, txSpeedBps: wan.txSpeedBps,
+          rateKnown: wan.rateKnown
         });
       }
       return {
         role, routerId: entry.id, routerName: entry.name || null, dualRole,
-        sampledAt: Date.now(), intervalMs: null, iface: wan
+        sampledAt: seedAt, intervalMs: null, iface: wan
       };
     }));
   }
@@ -2696,11 +2738,38 @@ async function sampleCombinedTrafficOnce() {
   const sampledAt = sources.length
     ? Math.max(...sources.map(x => x.sampledAt || Date.now())) : Date.now();
   const combined = combinedTraffic(sources);
-  if (combined) recordCombinedTraffic(combined, settings, sampledAt, true);
+  if (combined) recordCombinedTraffic(combined, settings, sampledAt);
+  // History grafik dari sampel live yang sama (1 detik), terpisah
+  // PPPoE/Voucher, agar grafik kanan/kiri tetap jalan walau poll
+  // penuh lambat. Kunci sama dengan fetchNocData.
+  for (const src of sources) {
+    if (!src.iface.rateKnown) continue;
+    const histKey = src.role === 'voucher'
+      ? `voucher|${src.routerId}|${src.iface.name}`
+      : `${src.routerId}|${src.iface.name}`;
+    let hist = trafficWaveHistory.get(histKey);
+    if (!hist) { hist = []; trafficWaveHistory.set(histKey, hist); }
+    const lastPt = hist[hist.length - 1];
+    if (!lastPt || src.sampledAt - lastPt.time >= 1500) {
+      hist.push({
+        time: src.sampledAt,
+        label: new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit',
+          second: '2-digit', hourCycle: 'h23'
+        }).format(new Date(src.sampledAt)),
+        interface: src.iface.name,
+        routerId: src.routerId,
+        rxMbps: Number((src.iface.rxSpeedBps / 1e6).toFixed(2)),
+        txMbps: Number((src.iface.txSpeedBps / 1e6).toFixed(2))
+      });
+      if (hist.length > MAX_HISTORY_POINTS) hist.shift();
+    }
+  }
   const wanOf = (role) => {
     const src = sources.find(x => x.role === role);
     return src ? trafficShape(src.iface.name, src.iface.rxSpeedBps, src.iface.txSpeedBps, {
-      rateKnown: src.iface.rateKnown, routerId: src.routerId, routerName: src.routerName,
+      rateKnown: src.iface.rateKnown, wanSource: src.iface.wanSource || null,
+      routerId: src.routerId, routerName: src.routerName,
       sampledAt: src.sampledAt || sampledAt, intervalMs: src.intervalMs ?? null
     }) : null;
   };
@@ -2724,7 +2793,10 @@ function sampleCombinedTrafficOnly() {
 // satu bacaan MikroTik (dedupe 250ms), bukan tiap layar query sendiri.
 let liveTrafficCache = { at: 0, data: null };
 let liveTrafficPending = null;
-async function getLiveTrafficSample() {
+async function getLiveTrafficSample(isUserRequest = true) {
+  // Hanya SSE layar yang menandai aktif; poll penuh latar (cek ONT
+  // 5 menit) tidak boleh membuat sampler selamanya mode aktif.
+  if (isUserRequest) lastClientActivityTime = Date.now();
   const now = Date.now();
   if (liveTrafficCache.data && now - liveTrafficCache.at < 250) {
     return liveTrafficCache.data;
@@ -2776,14 +2848,11 @@ function ensureBackgroundSampler() {
         }
         return;
       }
-      // Hangatkan history WAN MikroTik PPPoE yang sebenarnya, bukan
-      // selalu router settings (bisa router lain / duplikat Voucher).
-      let samplerId = 'settings_json';
-      try {
-        const pppoeId = getRoleRouterId('pppoe');
-        if (pppoeId !== null && pppoeId !== undefined) samplerId = pppoeId;
-      } catch (_) {}
-      await getNocData(samplerId, false);
+      // Layar aktif: cukup counter WAN dua MikroTik (pola sampler
+      // upstream 2,5 detik). Bundle penuh sudah dibaca poll UI;
+      // mengulang bundle penuh di sampler membebani MikroTik dan
+      // membuat durasi print interface berubah-ubah (artefak rate).
+      await sampleCombinedTrafficOnly();
     } catch (_) {}
   }, 2500);
   if (timer.unref) timer.unref();
@@ -2887,7 +2956,8 @@ function publicCombinedTraffic(tr) {
       routerName: x.routerName || null,
       rxBps: x.rxBps ?? null, txBps: x.txBps ?? null,
       rxMbps: x.rxMbps ?? null, txMbps: x.txMbps ?? null,
-      rateKnown: x.rateKnown !== false
+      rateKnown: x.rateKnown !== false,
+      wanSource: x.wanSource || null
     }))
   };
 }
@@ -3148,6 +3218,11 @@ async function setMikrotikInterfaceRoles(routerId, assignments) {
 module.exports = {
   getNocRouters,
   getNocData,
+  // Sampel counter WAN live 1 detik untuk SSE speedometer/kartu
+  // gabungan. WAJIB diekspor: route SSE memanggilnya langsung;
+  // dulu hanya ada di _internals sehingga SSE selalu error dan
+  // mengirim combined:null tiap detik (speedometer --).
+  getLiveTrafficSample,
   toPublicNocData,
   // Statistik ACS dari sumber terkonfigurasi yang sama dengan NOC
   // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
@@ -3194,6 +3269,7 @@ module.exports = {
     evaluateOnt,
     resolveRouterRoles,
     formatInterfaces,
+    counterRate,
     pppoeTraffic,
     hotspotTraffic,
     tallyOntDevices,

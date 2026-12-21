@@ -152,12 +152,22 @@
             <label class="fl"><%= t('admin.vouchers.create.prefix', 'Prefix') %></label>
             <input class="fc" id="prefix" placeholder="Opsional">
           </div>
+          <div class="fg w160">
+            <label class="fl">Seller Fisik (Opsional)</label>
+            <select class="fc" id="sellerId">
+              <option value="">— Bukan untuk seller —</option>
+              <% (typeof voucherSellers !== 'undefined' ? voucherSellers : []).forEach(function(s) { %>
+                <option value="<%= s.id %>"><%= s.name %></option>
+              <% }); %>
+            </select>
+          </div>
           <div class="fg w120" style="flex:0 0 auto;min-width:0">
             <button class="btn btn-p" onclick="createBatch()" id="btnCreate"><i class="bi bi-magic"></i> <%= t('admin.vouchers.create.create_btn', 'Buat') %></button>
           </div>
         </div>
         <div class="hint" style="margin-top:10px" id="modeHint">
           <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profile. Harga mengikuti profile MikroTik setiap ganti profile. Prefix, karakter, dan panjang kode mengikuti Paket Voucher.') %>
+          Batch fisik untuk seller: pilih seller-nya agar comment voucher menjadi ciri omzet seller tersebut saat voucher dipakai.
         </div>
       </div>
     </div>
@@ -543,6 +553,7 @@
     const mode = document.getElementById('mode')?.value || 'voucher';
     const charset = document.getElementById('charset')?.value || 'numbers';
     const price = document.getElementById('price')?.value;
+    const sellerId = Number(document.getElementById('sellerId')?.value || 0) || undefined;
 
     if (!profile) return alert(I18N.chooseProfileFirst);
     if (!qty || qty < 1) return alert(I18N.invalidQty);
@@ -556,7 +567,7 @@
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, qty, codeLength, prefix, mode, charset, price })
+        body: JSON.stringify({ profile, qty, codeLength, prefix, mode, charset, price, sellerId })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || I18N.createFailed);

@@ -1,6 +1,7 @@
 const { logger } = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 const db = require('../config/database');
+const waGuard = require('../utils/waGuard');
 
 /**
  * Service untuk Fonnte WhatsApp API Gateway (Cloud & Self-Hosted)
@@ -112,7 +113,13 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
  */
 async function testFonnteConnection(targetPhone, customMessage) {
   const msg = customMessage || '🔔 *Tes Koneksi Fonnte WhatsApp Gateway Berhasil!*\n\nSistem GobesNet Billing siap mengirimkan notifikasi otomatis melalui gateway Fonnte.';
-  return await sendFonnteMessage(targetPhone, msg);
+  // Tes manual tetap satu antrean anti-spam yang sama.
+  let heldReason = null;
+  const res = await waGuard.run(
+    { to: targetPhone, text: msg, category: 'manual', onHeld: (r) => { heldReason = r; } },
+    () => sendFonnteMessage(targetPhone, msg));
+  if (!res && heldReason) throw waGuard.heldError(heldReason);
+  return res;
 }
 
 /**
@@ -159,10 +166,14 @@ async function processFonnteWebhook(data = {}) {
     return { ok: true, handled: false };
   }
 
-  // Fungsi reply otomatis via Fonnte API Gateway
+  // Fungsi reply otomatis via Fonnte API Gateway — lewat antrean
+  // anti-spam yang sama (dulu bypass: tanpa jeda/dedupe/batas).
   const reply = async (replyMsg) => {
     logger.info(`[Fonnte Bot Reply] Mengirim balasan ke ${phone}: "${replyMsg.substring(0, 60)}..."`);
-    return await sendFonnteMessage(phone, replyMsg, { inboxid });
+    const res = await waGuard.run(
+      { to: phone, text: replyMsg, category: 'reply' },
+      () => sendFonnteMessage(phone, replyMsg, { inboxid }));
+    return res || false;
   };
 
   try {

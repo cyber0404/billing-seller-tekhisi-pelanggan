@@ -4,8 +4,12 @@
  *
  * Semua kiriman WA (Baileys/Fonnte/Meta) wajib lewat sini:
  * - Antrean serial: satu kiriman selesai dulu, jeda antar pesan
- *   (otomatis 4-6 detik, balasan/manual/bukti bayar 1,5 detik).
- * - Dedupe: pesan identik ke nomor sama dalam 10 menit ditahan.
+ *   (broadcast minimal 5 detik + acak, otomatis lain 4-6 detik,
+ *   balasan/manual/bukti bayar 1,5 detik). Antrean dibatasi agar
+ *   loop tidak menumpuk kiriman basi berjam-jam.
+ * - Dedupe: pesan identik ke nomor sama dalam 10 menit ditahan
+ *   (balasan bot 30 detik); dedupe hanya dicatat sesudah kiriman
+ *   BERHASIL, kegagalan tidak meracuni retry berikutnya.
  * - Batas per nomor & global untuk kiriman otomatis.
  * - Jam tenang 21.00-06.00 WIB: broadcast/briefing/notifikasi
  *   otomatis ditahan (alert keamanan & bukti bayar tetap jalan).
@@ -56,7 +60,11 @@ const state = {
   lastSentAt: 0,
   dedupe: new Map(),       // phone|hash -> ts
   perPhone: new Map(),     // phone -> [ts,...] otomatis
-  globalAuto: [],          // [ts,...] otomatis
+  globalAuto: [],          // [ts,...] otomatis (semua kategori)
+  burstAuto: [],           // [ts,...] otomatis NON-broadcast (pemutus arus)
+  replyPerPhone: new Map(),// phone -> [ts,...] balasan bot
+  inFlight: new Set(),     // kunci dedupe yang sedang dikirim
+  pending: 0,              // pekerjaan menunggu di antrean
   pausedUntil: 0,          // pemutus arus
   stats: { sent: 0, held: 0 }
 };
@@ -105,6 +113,31 @@ function holdReason(category) {
   return null;
 }
 
+/** Error khusus kiriman ditahan penjaga: pemanggil JANGAN retry. */
+function heldError(reason) {
+  const e = new Error(`WA_GUARD_HELD: kiriman ditahan penjaga anti-spam (${reason}). Jangan retry sekarang.`);
+  e.code = 'WA_GUARD_HELD';
+  e.heldReason = reason;
+  return e;
+}
+function isHeldError(e) {
+  return !!(e && (e.code === 'WA_GUARD_HELD' || /WA_GUARD_HELD/.test(String(e.message || e))));
+}
+
+/** Jeda minimum antar kiriman per kategori (ms, sebelum acak). */
+function gapMsFor(cat) {
+  if (LIGHT.has(cat)) return 1500;
+  if (cat === 'broadcast') {
+    // Lantai 5 detik seperti default upstream, walau pengaturan
+    // whatsapp_broadcast_delay diturunkan admin ke 1 detik.
+    const configured = Math.max(
+      Number(setting('whatsapp_broadcast_delay', 5) || 5) * 1000,
+      Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
+    return Math.max(5000, configured);
+  }
+  return Math.max(4000, Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
+}
+
 function hashText(text) {
   return crypto.createHash('sha256').update(String(text || '')).digest('hex').slice(0, 24);
 }
@@ -113,75 +146,112 @@ function hashText(text) {
  * Jalankan fn() (pengiriman asli) lewat penjaga.
  * Mengembalikan hasil fn(), atau false bila ditahan penjaga.
  */
-function run({ to, text, category, allowDuplicate } = {}, fn) {
+function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
   const cat = String(category || 'notification');
   const phone = normalizePhone(to);
+  // Batas antrean: loop yang mengantre ribuan kiriman ditolak di
+  // depan, bukan dikirim beruntun berjam-jam kemudian (spam basi).
+  const maxPending = LIGHT.has(cat) ? 600 : 300;
+  if (state.pending >= maxPending) {
+    state.stats.held++;
+    const reason = `antrean WA penuh (${state.pending} menunggu)`;
+    logger.error(`[WA-Guard] Ditolak (${cat} -> ${phone}): ${reason}. Indikasi loop/spam.`);
+    if (typeof onHeld === 'function') { try { onHeld(reason); } catch (_) {} }
+    return Promise.resolve(false);
+  }
+  state.pending++;
+  const held = (reason) => {
+    state.stats.held++;
+    logger.warn(`[WA-Guard] Ditahan (${cat} -> ${phone}): ${reason}`);
+    if (typeof onHeld === 'function') { try { onHeld(reason); } catch (_) {} }
+    return false;
+  };
   const job = async () => {
     const now = Date.now();
     const hold = holdReason(cat);
-    if (hold) {
-      state.stats.held++;
-      logger.warn(`[WA-Guard] Ditahan (${cat} -> ${phone}): ${hold}`);
-      return false;
+    if (hold) return held(hold);
+    // Dedupe: otomatis 10 menit, balasan bot 30 detik (peringatan
+    // rate-limit/penolakan berulang tidak membalas tiap pesan).
+    // Manual admin & bukti pembayaran tidak didedupe.
+    const dedupeWindowMs = cat === 'reply' ? 30 * 1000
+      : (LIGHT.has(cat) ? 0 : 10 * 60 * 1000);
+    let dedupeKey = null;
+    if (dedupeWindowMs && !allowDuplicate) {
+      dedupeKey = `${phone}|${hashText(text)}`;
+      const last = state.dedupe.get(dedupeKey) || 0;
+      if (now - last < dedupeWindowMs || state.inFlight.has(dedupeKey)) {
+        return held(`pesan identik sudah terkirim/sedang dikirim (dedupe ${Math.round(dedupeWindowMs / 1000)} detik)`);
+      }
+      state.inFlight.add(dedupeKey);
     }
-    if (!LIGHT.has(cat) && !allowDuplicate) {
-      const key = `${phone}|${hashText(text)}`;
-      const last = state.dedupe.get(key) || 0;
-      if (now - last < 10 * 60 * 1000) {
-        state.stats.held++;
-        logger.warn(`[WA-Guard] Dedupe: pesan identik ke ${phone} ditahan (10 menit).`);
-        return false;
+    try {
+      if (cat === 'reply') {
+        // Satu perintah bot boleh membalas beberapa potong, tetapi
+        // dibatasi 20 balasan/menit/nomor agar tidak amplifikasi spam.
+        const mine = prune(state.replyPerPhone.get(phone) || [], now - 60 * 1000);
+        state.replyPerPhone.set(phone, mine);
+        if (mine.length >= 20) return held('batas 20 balasan bot/menit ke nomor ini tercapai');
       }
-      state.dedupe.set(key, now);
-      if (state.dedupe.size > 2000) {
-        for (const [k, v] of state.dedupe) if (now - v > 10 * 60 * 1000) state.dedupe.delete(k);
-      }
-    }
-    if (!LIGHT.has(cat)) {
-      const hourAgo = now - 3600 * 1000;
-      const mine = prune(state.perPhone.get(phone) || [], hourAgo);
-      state.perPhone.set(phone, mine);
-      const perPhoneCap = cat === 'alert' ? 3 : 6;
-      if (mine.length >= perPhoneCap) {
-        state.stats.held++;
-        logger.warn(`[WA-Guard] Batas ${perPhoneCap}/jam ke ${phone} tercapai, ditahan.`);
-        return false;
-      }
-      prune(state.globalAuto, hourAgo);
-      if (state.globalAuto.length >= 150) {
-        state.stats.held++;
-        logger.warn('[WA-Guard] Batas global 150 kiriman otomatis/jam tercapai, ditahan.');
-        return false;
-      }
-      // Pemutus arus: ledakan kiriman otomatis = indikasi loop/spam.
-      const burst = state.globalAuto.filter(t => t >= now - 10 * 60 * 1000).length;
-      if (burst >= 30 && cat !== 'broadcast') {
-        state.pausedUntil = now + 30 * 60 * 1000;
-        state.stats.held++;
-        logger.error('[WA-Guard] PEMUTUS ARUS: >30 kiriman otomatis/10 menit. Kiriman otomatis dijeda 30 menit agar nomor tidak banned.');
-        return false;
-      }
-    }
-    // Jeda antar pesan (serial).
-    const gapMs = LIGHT.has(cat)
-      ? 1500
-      : Math.max(2000, Number(setting('wa_guard_min_gap_ms', 4000)) || 4000) + Math.floor(Math.random() * 2000);
-    const wait = state.lastSentAt + gapMs - Date.now();
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    const result = await fn();
-    state.lastSentAt = Date.now();
-    if (result) {
-      state.stats.sent++;
       if (!LIGHT.has(cat)) {
-        const t = Date.now();
-        (state.perPhone.get(phone) || state.perPhone.set(phone, []).get(phone)).push(t);
-        state.globalAuto.push(t);
+        const hourAgo = now - 3600 * 1000;
+        const mine = prune(state.perPhone.get(phone) || [], hourAgo);
+        state.perPhone.set(phone, mine);
+        const perPhoneCap = cat === 'alert' ? 3 : 6;
+        if (mine.length >= perPhoneCap) {
+          return held(`batas ${perPhoneCap} kiriman otomatis/jam ke nomor ini tercapai`);
+        }
+        prune(state.globalAuto, hourAgo);
+        if (state.globalAuto.length >= 150) {
+          return held('batas global 150 kiriman otomatis/jam tercapai');
+        }
+        // Pemutus arus hanya menghitung kiriman otomatis NON-broadcast:
+        // broadcast sah (150 pelanggan, jeda >=5 detik) memang >30/10
+        // menit dan tidak boleh mematikan notifikasi lain, sebaliknya
+        // ledakan notifikasi/alert/briefing = indikasi loop/spam.
+        if (cat !== 'broadcast') {
+          prune(state.burstAuto, now - 10 * 60 * 1000);
+          if (state.burstAuto.length >= 30) {
+            state.pausedUntil = now + 30 * 60 * 1000;
+            logger.error('[WA-Guard] PEMUTUS ARUS: >30 kiriman otomatis non-broadcast/10 menit. Kiriman otomatis dijeda 30 menit agar nomor tidak banned.');
+            return held('pemutus arus anti-spam aktif 30 menit');
+          }
+        }
       }
+      // Jeda antar pesan (serial, satu antrean untuk semua gateway).
+      const gapMs = gapMsFor(cat) + (LIGHT.has(cat) ? 0 : Math.floor(Math.random() * 2000));
+      const wait = state.lastSentAt + gapMs - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      const result = await fn();
+      state.lastSentAt = Date.now();
+      if (result) {
+        state.stats.sent++;
+        // Dedupe dicatat HANYA sesudah berhasil: kiriman gagal
+        // (offline/error gateway) boleh dicoba lagi, tidak ditahan
+        // dedupe lalu dibakar retry oleh pemanggil.
+        if (dedupeKey) {
+          state.dedupe.set(dedupeKey, Date.now());
+          if (state.dedupe.size > 2000) {
+            const cutoff = Date.now() - 10 * 60 * 1000;
+            for (const [k, v] of state.dedupe) if (v < cutoff) state.dedupe.delete(k);
+          }
+        }
+        const t = Date.now();
+        if (cat === 'reply') {
+          (state.replyPerPhone.get(phone) || state.replyPerPhone.set(phone, []).get(phone)).push(t);
+        }
+        if (!LIGHT.has(cat)) {
+          (state.perPhone.get(phone) || state.perPhone.set(phone, []).get(phone)).push(t);
+          state.globalAuto.push(t);
+          if (cat !== 'broadcast') state.burstAuto.push(t);
+        }
+      }
+      return result;
+    } finally {
+      if (dedupeKey) state.inFlight.delete(dedupeKey);
     }
-    return result;
   };
   const result = state.chain.then(job, job);
-  state.chain = result.then(() => {}, () => {});
+  state.chain = result.then(() => { state.pending--; }, () => { state.pending--; });
   return result;
 }
 
@@ -191,8 +261,9 @@ function status() {
     quietHours: isQuietHours(),
     sent: state.stats.sent,
     held: state.stats.held,
-    autoLastHour: prune(state.globalAuto, Date.now() - 3600 * 1000).length
+    autoLastHour: prune(state.globalAuto, Date.now() - 3600 * 1000).length,
+    pending: state.pending
   };
 }
 
-module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, _state: state };
+module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, heldError, isHeldError, gapMsFor, _state: state };

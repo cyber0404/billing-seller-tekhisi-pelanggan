@@ -324,13 +324,15 @@ async function fetchRouter(router, now) {
         interfaceListMembers,
         interfaces: [...byName.values()]
       });
-      // Tanpa bukti rute/DHCP/PPPoE/NAT dan tanpa pilihan manual Imam,
-      // uplink dinyatakan belum teridentifikasi. Nama WAN/ISP saja tidak
-      // ditebak jadi uplink: salah tebak membuat traffic gabungan salah.
-      const wanName = interfaceRoles.chooseUplink(
+      // Pilihan manual/bukti rute utama; tanpa keduanya fallback
+      // pola upstream (nama ISP/WAN, lalu ether1/port fisik pertama)
+      // berlabel wanSource agar traffic tetap terbaca, bukan --.
+      const wanChoice = interfaceRoles.chooseUplinkWithSource(
         [...byName.values()], settings, router.id,
         evidence.definite ? evidence.name : null);
+      const wanName = wanChoice.name;
       base.traffic.wanInterface = wanName;
+      base.traffic.wanSource = wanChoice.source;
       base.traffic.wanEvidence = evidence.definite ? evidence.reason : null;
       if (wanName && byName.has(wanName.toLowerCase())) {
         const f = byName.get(wanName.toLowerCase());

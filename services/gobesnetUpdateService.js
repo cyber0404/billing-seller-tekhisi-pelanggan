@@ -156,6 +156,7 @@ const PERMANENT_FILES = [
   'scripts/test-audit-round2.js',
   'scripts/test-audit-round3.js',
   'scripts/test-audit-174145-isolir.js',
+  'scripts/test-voucher-seller-isolir-backup.js',
   'scripts/test-audit-175901.js',
   'scripts/test-customer-login-p0p1.js',
   'scripts/test-dashboard-alignment.js',

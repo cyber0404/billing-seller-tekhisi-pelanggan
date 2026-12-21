@@ -91,8 +91,15 @@ ok(noc.includes('Jangan pernah menimpa baseline sampler live'), 'seed bundle tid
 ok(noc.includes('sampleCombinedPending'), 'sampler gabungan didedupe global');
 
 // Server: delta poll lambat + sampel live + total user satu snapshot.
-ok(noc.includes('deltaSec < 120'), 'delta counter poll lambat tidak kedaluwarsa 20 detik');
-ok(noc.includes('getLiveTrafficSample()') && noc.includes('knownSourceCount'),
+ok(noc.includes('deltaSec > 20'), 'jendela delta counter pola upstream 0,3-20 detik');
+ok(noc.includes('function counterRate('), 'satu inti delta counter bundle+live');
+ok(/module\.exports = \{[\s\S]*?getLiveTrafficSample,/.test(noc),
+  'getLiveTrafficSample diekspor untuk route SSE (akar speedometer --)');
+ok(noc.includes('await sampleCombinedTrafficOnly();'),
+  'sampler latar layar aktif ringan counter saja pola upstream');
+ok(!noc.includes('recordCombinedTraffic(combined, settings, sampledAt, true)'),
+  'statistik tidak menulis berkas sinkron tiap detik SSE');
+ok(noc.includes('getLiveTrafficSample(false)') && noc.includes('knownSourceCount'),
   'poll penuh memakai sampel counter WAN live');
 ok(noc.includes("hotspotClients.totalSource = 'stok-voucher'"),
   'total user satu snapshot stok (5075 vs 5076)');
@@ -100,4 +107,22 @@ ok(ejs.includes('Kartu atas SELALU total gabungan'), 'KPI tidak ditimpa pilihan 
 ok(ejs.includes('max-height: 38%') && ejs.includes('.ont-alert-title {\n      display: none;'),
   'panel kanan anti-overlap judul dobel hilang');
 ok(ejs.includes('Data NOC terbaca'), 'ticker tidak stuck Memuat sesudah poll sukses');
+// Sampel pertama sesudah restart: WAN teridentifikasi, nilai 0,
+// rateKnown false -> tampil 0 menunggu sampel, bukan --.
+sandbox.renderLiveSpeed({
+  rateKnown: false, complete: true, knownSourceCount: 0,
+  rxBps: 0, txBps: 0, partialRxBps: 0, partialTxBps: 0,
+  sources: [
+    { role: 'pppoe', interface: 'ether1-HIMNET', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' },
+    { role: 'voucher', interface: 'ether1', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' }
+  ]
+}, now + 4000,
+{ interface: 'ether1-HIMNET', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' },
+{ interface: 'ether1', rxBps: 0, txBps: 0, rateKnown: false, wanSource: 'port' });
+ok(makeEl('pppoe-download').textContent.includes('0'), 'sampel pertama PPPoE tampil 0 bukan --');
+ok(makeEl('voucher-download').textContent.includes('0'), 'sampel pertama Voucher tampil 0 bukan --');
+ok(makeEl('kpi-rx-val').textContent === '0', 'kartu gabungan sampel pertama tampil 0 bukan --');
+ok(makeEl('pppoe-detail').textContent.includes('menunggu sampel'), 'detail jujur menunggu sampel berikutnya');
+ok(makeEl('voucher-detail').textContent.includes('perkiraan nama/port'), 'fallback WAN berlabel perkiraan di panel kanan');
+
 console.log(`test-audit-185903-noc-dom: ${passed} lulus`);

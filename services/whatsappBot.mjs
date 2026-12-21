@@ -163,6 +163,20 @@ const rateLimitStore = new Map(); // Format: { phone: { count: 0, lastReset: tim
 const MAX_COMMANDS_PER_MINUTE = 10;
 const COMMAND_COOLDOWN_MS = 2000; // 2 detik cooldown antar perintah
 const commandCooldownStore = new Map(); // Format: { phone: lastCommandTimestamp }
+const rateWarnStore = new Map(); // phone -> ts peringatan terakhir (anti amplifikasi balasan)
+// Peringatan cooldown/rate-limit hanya dibalas sekali per menit per
+// nomor; pesan spam berikutnya dibuang diam-diam, bukan dibalas
+// satu-satu (balasan beruntun = sinyal spam ke WhatsApp).
+function shouldWarnRateLimit(phone) {
+  const now = Date.now();
+  const last = rateWarnStore.get(phone) || 0;
+  if (now - last < 60000) return false;
+  rateWarnStore.set(phone, now);
+  if (rateWarnStore.size > 2000) {
+    for (const [k, v] of rateWarnStore) if (now - v > 60000) rateWarnStore.delete(k);
+  }
+  return true;
+}
 
 function checkRateLimit(phone) {
   const now = Date.now();
@@ -1066,6 +1080,11 @@ async function notifyCustomer(sock, lidStore, tag, message) {
         logger.info(`[WA notifyCustomer] Notifikasi terkirim via gateway universal ke ${phoneNumber}`);
         return true;
       }
+      // Gagal/ditahan penjaga anti-spam: JANGAN coba jalur langsung
+      // kedua ke nomor yang sama (risiko dobel/bypass dedupe).
+      // Fallback LID di bawah hanya untuk tag tanpa nomor HP.
+      logger.warn(`[WA notifyCustomer] Kiriman ke ${phoneNumber} gagal/ditahan, tidak dicoba jalur kedua.`);
+      return false;
     }
 
     let targetJid = null;
@@ -1347,6 +1366,7 @@ export async function sendMonitoringAlert(message, priority = 'medium') {
         } else {
           const res = await waGuard.run({ to: jid, text: formattedMessage, category: 'alert' },
             () => currentSock.sendMessage(jid, { text: formattedMessage }));
+          if (!res) throw new Error('Alert ditahan penjaga anti-spam WA');
           if (res && res.key && res.message) {
             cacheSentMessage(res.key, res.message);
           }
@@ -1394,7 +1414,7 @@ export async function simulateHumanTyping(sock, jid, text = '') {
 
 export async function sendWA(to, text, options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate },
+    return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
       () => sendWA(to, text, { ...options, __waGuarded: true }));
   }
   if (options && options.image) {
@@ -1476,7 +1496,7 @@ export async function sendWA(to, text, options = {}) {
 
 export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate },
+    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
       () => sendWAImage(to, imageBuffer, caption, { ...options, __waGuarded: true }));
   }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
@@ -1536,7 +1556,7 @@ export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
 
 export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate },
+    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
       () => sendWADocument(to, documentBuffer, filename, caption, mimetype, { ...options, __waGuarded: true }));
   }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
@@ -2009,7 +2029,9 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
       const r = await customerDevice.requestReboot(p.data.tag);
       await reply(`🔄 Reboot *${p.data.label}*\n${r?.message || 'Perintah reboot dikirim.'}`);
     } else if (p.action === 'broadcast' || p.action === 'darurat') {
-      const rows = waSafeAll("SELECT DISTINCT phone FROM customers WHERE phone<>'' AND (status='active' OR status IS NULL)" + (p.data.area ? " AND area LIKE ?" : ''), ...(p.data.area ? ['%' + p.data.area + '%'] : [])) || [];
+      const rawRows = waSafeAll("SELECT DISTINCT phone FROM customers WHERE phone<>'' AND (status='active' OR status IS NULL)" + (p.data.area ? " AND area LIKE ?" : ''), ...(p.data.area ? ['%' + p.data.area + '%'] : [])) || [];
+      const seenBcPhones = new Set();
+      const rows = rawRows.filter(r => { const d = waGuard.normalizePhone(r.phone); if (d.length < 10 || seenBcPhones.has(d)) return false; seenBcPhones.add(d); return true; });
       await reply(`📣 Broadcast ${p.data.area ? 'area ' + p.data.area + ' ' : ''}dimulai ke ${rows.length} nomor.`);
       (async () => { let ok = 0; for (const r of rows) { try { if (await sendWA(r.phone, p.data.text, { category: 'broadcast' })) ok++; } catch (_) {} await new Promise(x => setTimeout(x, 1200)); } logger.info(`[WA broadcast] terkirim ${ok}/${rows.length}`); })();
     } else if (p.action === 'restartbilling') {
@@ -2228,7 +2250,7 @@ export async function processIncomingCommand({
           // Cek command cooldown (2 detik)
           const cooldownCheck = checkCommandCooldown(phone);
           if (!cooldownCheck.allowed) {
-            await reply(`⏳ Mohon tunggu *${cooldownCheck.waitTime} detik* sebelum mengirim perintah lagi.`);
+            if (shouldWarnRateLimit(phone)) await reply(`⏳ Mohon tunggu *${cooldownCheck.waitTime} detik* sebelum mengirim perintah lagi.`);
             logger.warn(`[WhatsApp Bot] Rate limit cooldown triggered for ${phone}`);
             return true;
           }
@@ -2236,7 +2258,7 @@ export async function processIncomingCommand({
           // Cek rate limit per menit (10 perintah)
           const rateLimitCheck = checkRateLimit(phone);
           if (!rateLimitCheck.allowed) {
-            await reply(`⚠️ Anda telah mencapai batas perintah. Tunggu *${rateLimitCheck.waitTime} detik* sebelum mencoba lagi.`);
+            if (shouldWarnRateLimit(phone)) await reply(`⚠️ Anda telah mencapai batas perintah. Tunggu *${rateLimitCheck.waitTime} detik* sebelum mencoba lagi.`);
             logger.warn(`[WhatsApp Bot] Rate limit exceeded for ${phone}`);
             return true;
           }

@@ -73,10 +73,12 @@ eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'ether1',
 settings = { mikrotik_interface_roles: { '2': { vlan200: 'uplink', ether1: 'unused' } } };
 eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'vlan200',
   'pilihan manual Jalur Internet tetap menang');
-eq(roles.chooseUplink(ifaces, {}, 2, null), null,
-  'tanpa bukti/pilihan uplink tidak dikarang');
-eq(roles.chooseUplink(ifaces, {}, 2, 'tidak-ada'), null,
-  'uplink terdeteksi yang tidak ada di daftar tidak dipakai');
+eq(roles.chooseUplink(ifaces, {}, 2, null), 'ether1',
+  'tanpa bukti/pilihan fallback ether1 pola upstream berlabel port');
+eq(roles.chooseUplinkWithSource(ifaces, {}, 2, null).source, 'port',
+  'fallback tidak diklaim bukti rute');
+eq(roles.chooseUplink(ifaces, {}, 2, 'tidak-ada'), 'ether1',
+  'uplink terdeteksi yang tidak ada di daftar jatuh ke fallback ether1');
 
 // Label Port Kosong aktif tidak lagi kontradiktif.
 settings = { mikrotik_interface_roles: { '2': { ether1: 'unused' } } };

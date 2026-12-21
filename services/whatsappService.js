@@ -18,15 +18,30 @@ const waGuard = require('../utils/waGuard');
  */
 async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
   const gatewayType = getSetting('wa_gateway_type', 'baileys'); // 'baileys', 'fonnte', or 'meta'
+  // Kiriman ditahan penjaga anti-spam harus terlihat sebagai error
+  // khusus WA_GUARD_HELD di SEMUA gateway, bukan false diam-diam:
+  // pemanggil broadcast dulu menghitung false Fonnte/Meta sebagai
+  // "terkirim" (pelanggan tidak menerima, progres ditandai selesai)
+  // dan me-retry kiriman Baileys yang ditahan sampai 3x.
+  let heldReason = null;
+  const guardOpts = {
+    to: toPhone, text: messageText, category: options.category,
+    allowDuplicate: options.allowDuplicate,
+    onHeld: (reason) => { heldReason = reason; }
+  };
+  const throwIfHeld = (result) => {
+    if (!result && heldReason) throw waGuard.heldError(heldReason);
+    return result;
+  };
 
   if (gatewayType === 'fonnte') {
     // Mode FONNTE API GATEWAY (Cloud / Self-Hosted) — lewat penjaga anti-spam
-    return waGuard.run({ to: toPhone, text: messageText, category: options.category, allowDuplicate: options.allowDuplicate }, async () => {
+    return throwIfHeld(await waGuard.run(guardOpts, async () => {
       const res = await fonnteWAService.sendFonnteMessage(toPhone, messageText, options);
       return !!(res && res.success);
-    });
+    }));
   } else if (gatewayType === 'meta') {
-    return waGuard.run({ to: toPhone, text: messageText, category: options.category, allowDuplicate: options.allowDuplicate }, async () => {
+    return throwIfHeld(await waGuard.run(guardOpts, async () => {
     // Mode META API RESMI
     if (options.templateName) {
       // Kirim via Meta Template Message
@@ -40,16 +55,17 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
       // Kirim via Meta Direct Text Message
       return await metaWAService.sendMetaTextMessage(toPhone, messageText);
     }
-    });
+    }));
   } else {
-    // Mode BAILEYS WEB (Default Socket)
+    // Mode BAILEYS WEB (Default Socket) — sendWA sendiri lewat
+    // penjaga anti-spam yang sama (satu antrean semua gateway).
     const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
 
     if (!whatsappStatus || whatsappStatus.connection !== 'open') {
       throw new Error('Bot WhatsApp (Baileys) belum terhubung / offline. Silakan scan QR Code di menu /admin/whatsapp.');
     }
 
-    const ok = await sendWA(toPhone, messageText, options);
+    const ok = throwIfHeld(await sendWA(toPhone, messageText, { ...options, onHeld: guardOpts.onHeld }));
 
     if (!ok) {
       throw new Error('Gagal mengirim pesan via Baileys. Pastikan nomor HP tujuan terdaftar di WhatsApp.');

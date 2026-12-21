@@ -27,7 +27,10 @@ eq(ifaces.some(i => i.recommendedUplink), false, 'tanpa bukti rute tidak ada rek
 eq(ifaces.find(i => i.candidateUplink).name, 'ether1', 'kandidat pola RX besar ether1, bukan vlan200');
 eq(ifaces.find(i => i.name === 'vlan200').candidateUplink, false, 'vlan200 TX besar mirip distribusi');
 eq(ifaces.find(i => i.name.startsWith('ether8')).candidateUplink, false, 'ether8 payment tidak diasumsikan');
-eq(roles.chooseUplink(ifaces, {}, 2, null), null, 'tanpa pilihan/bukti uplink belum dikarang');
+eq(roles.chooseUplink(ifaces, {}, 2, null), 'ether1',
+  'tanpa bukti rute fallback pola upstream ether1, bukan --');
+eq(roles.chooseUplinkWithSource(ifaces, {}, 2, null).source, 'port',
+  'fallback ether1 berlabel perkiraan port, bukan bukti rute');
 
 // Bukti rute mengalahkan pola traffic: route ether1 -> rekomendasi ether1.
 let ev = roles.detectUplinkEvidence({
@@ -168,7 +171,7 @@ ok(read('views/admin/mikrotik_display.ejs').includes('combined.rateKnown && comb
 const tech = read('services/techMonitoringService.js');
 ok(tech.includes('clientDirection(sumRates(pppoeIfaces'), 'arah PPPoE APK benar');
 ok(tech.includes('clientDirection(sumRates(voucherIfaces'), 'arah Voucher APK benar');
-ok(tech.includes('detectUplinkEvidence') && tech.includes('Tanpa bukti rute'), 'uplink voucher bukti rute, tidak ditebak ether1');
+ok(tech.includes('detectUplinkEvidence') && tech.includes('chooseUplinkWithSource') && tech.includes('wanSource'), 'uplink voucher bukti rute utama, fallback berlabel sumber');
 ok(tech.includes('trafficTotal:') && tech.includes('partial: Boolean(totalWan.partial)'), 'traffic total parsial berlabel');
 const adminHome = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminHomeFragment.kt');
 const techMonitor = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');

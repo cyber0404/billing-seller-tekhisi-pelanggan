@@ -210,7 +210,7 @@ function createCustomer(data) {
 }
 
 function updateCustomer(id, data) {
-  const prev = db.prepare('SELECT package_id, expired_at, install_date, nik, birth_date FROM customers WHERE id=?').get(id);
+  const prev = db.prepare('SELECT package_id, expired_at, install_date, nik, birth_date, isolate_day, auto_isolate FROM customers WHERE id=?').get(id);
   const newPkgId = data.package_id ? parseInt(data.package_id, 10) : null;
   const pkgChanged = prev && Number(prev.package_id || 0) !== Number(newPkgId || 0);
 
@@ -245,8 +245,16 @@ function updateCustomer(id, data) {
     data.install_date || null,
     expiredAt,
     data.notes || '',
-    data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1,
-    data.isolate_day !== undefined ? parseInt(data.isolate_day) : 10,
+    // Tanggal isolir per pelanggan tidak boleh ter-reset ke 10
+    // hanya karena jalur update tidak mengirim field-nya.
+    (data.auto_isolate !== undefined && data.auto_isolate !== null && data.auto_isolate !== '')
+      ? parseInt(data.auto_isolate) : (prev && prev.auto_isolate !== null && prev.auto_isolate !== undefined ? prev.auto_isolate : 1),
+    (() => {
+      const d = parseInt(data.isolate_day, 10);
+      if (Number.isFinite(d) && d >= 1 && d <= 31) return d;
+      const p = parseInt(prev && prev.isolate_day, 10);
+      return Number.isFinite(p) && p >= 1 && p <= 31 ? p : 10;
+    })(),
     data.cable_path || null,
     data.connection_type || 'pppoe',
     data.static_ip || '',

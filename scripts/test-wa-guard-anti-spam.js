@@ -16,9 +16,36 @@ const guard = require('../utils/waGuard');
   const b = await guard.run({ to: '6281200000001', text: 'halo sama', category: 'notification' }, fn);
   ok(a === true && b === false && calls === 1, 'dedupe pesan identik 10 menit');
 
-  // Balasan bot tidak kena dedupe/jam tenang.
-  const c = await guard.run({ to: '081200000001', text: 'halo sama', category: 'reply' }, fn);
-  ok(c === true, 'balasan bot lolos dedupe');
+  // Balasan bot: dedupe pendek 30 detik (peringatan berulang tidak
+  // dibalas tiap pesan), tetapi tidak kena jam tenang/pause.
+  guard._state.lastSentAt = 0;
+  const c = await guard.run({ to: '081200000001', text: 'peringatan sama', category: 'reply' }, fn);
+  guard._state.lastSentAt = 0;
+  const c2 = await guard.run({ to: '081200000001', text: 'peringatan sama', category: 'reply' }, fn);
+  ok(c === true && c2 === false, 'balasan bot identik didedupe 30 detik');
+
+  // Kegagalan kirim tidak meracuni dedupe: retry boleh jalan.
+  guard._state.lastSentAt = 0;
+  let failCalls = 0;
+  const f1 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'notification' },
+    async () => { failCalls++; return false; });
+  guard._state.lastSentAt = 0;
+  const f2 = await guard.run({ to: '081200000002', text: 'coba lagi', category: 'notification' },
+    async () => { failCalls++; return true; });
+  ok(f1 === false && f2 === true && failCalls === 2, 'gagal kirim tidak ditahan dedupe saat retry');
+
+  // onHeld memberi alasan agar pemanggil berhenti retry (WA_GUARD_HELD).
+  let heldReason = null;
+  const h = await guard.run({ to: '081200000001', text: 'halo sama', category: 'notification',
+    onHeld: (r) => { heldReason = r; } }, fn);
+  ok(h === false && /dedupe/.test(heldReason || ''), 'onHeld melaporkan alasan ditahan');
+  ok(guard.isHeldError(guard.heldError('x')), 'heldError dikenali isHeldError');
+
+  // Jeda broadcast lantai 5 detik walau setting diturunkan.
+  ok(guard.gapMsFor('broadcast') >= 5000, 'jeda broadcast minimal 5 detik');
+  ok(guard.gapMsFor('notification') >= 4000, 'jeda notifikasi minimal 4 detik');
+  ok(guard.gapMsFor('reply') === 1500, 'jeda balasan 1,5 detik');
+  ok(typeof guard.status().pending === 'number', 'status antrean tampil');
 
   // Jam tenang: 21-06 WIB menahan broadcast, alert lolos.
   ok(guard.holdReason('reply') === null, 'reply tidak ditahan');
@@ -42,6 +69,14 @@ const guard = require('../utils/waGuard');
   ok(tech.includes('Kedaluwarsa >24 jam'), 'antrean basi dibuang');
   ok(tech.includes('holdReason'), 'antrean menghormati pause/jam tenang');
   ok(read('routes/adminPortal.js').includes('/whatsapp/guard-pause'), 'rute pause darurat ada');
+  ok(read('services/fonnteWhatsappService.js').includes("category: 'reply'"), 'balasan webhook Fonnte terjaga');
+  ok(read('services/fonnteWhatsappService.js').includes("category: 'manual'"), 'tes Fonnte terjaga');
+  ok(svc.includes('WA_GUARD_HELD') || svc.includes('heldError'), 'gateway melempar error ditahan, bukan false diam-diam');
+  ok(read('services/cronService.js').includes('guardHeld'), 'broadcast tagihan berhenti saat ditahan');
+  ok(read('routes/adminPortal.js').includes('guardHeld'), 'broadcast admin berhenti saat ditahan');
+  ok(bot.includes('shouldWarnRateLimit'), 'peringatan rate-limit bot sekali per menit');
+  ok(bot.includes('tidak dicoba jalur kedua'), 'notifyCustomer tidak kirim ganda fallback');
+  ok(tech.includes('attempts TIDAK'), 'antrean teknisi tidak membakar attempts saat ditahan');
   ok(read('views/admin/whatsapp.ejs').includes('Pause Darurat WA'), 'tombol pause darurat tampil');
 
   const upd = require('../services/gobesnetUpdateService');

@@ -643,7 +643,24 @@ function recordTelegramBackup(ok, detail, state) {
   } catch (_) {}
 }
 
+let scheduledBackupRunning = false;
 async function runScheduledBackupOnce(options = {}) {
+  // Cron, catch-up, dan simpan-pengaturan bisa memicu bersamaan:
+  // dua jalan sekaligus bertabrakan nama file/tar per detik dan
+  // saling menghapus arsip kirim. Jalan kedua dilewati, bukan gagal.
+  if (scheduledBackupRunning) {
+    logger.info('[Backup] Backup terjadwal lain sedang berjalan; jalan ini dilewati.');
+    return { success: false, skipped: true,
+      error: 'Backup terjadwal lain sedang berjalan.', telegramState: 'not_attempted' };
+  }
+  scheduledBackupRunning = true;
+  try {
+    return await runScheduledBackupInner(options);
+  } finally {
+    scheduledBackupRunning = false;
+  }
+}
+async function runScheduledBackupInner(options = {}) {
   logger.info('[Backup] Starting scheduled backup...');
   const result = await backupAll();
   if (!result.success) {
@@ -667,7 +684,7 @@ async function runScheduledBackupOnce(options = {}) {
     return { ...result, telegramState: 'skipped', telegramReason: reason };
   }
 
-  const tarName = `gobesnet-backup-${getBackupTimestamp()}.tar.gz`;
+  const tarName = `gobesnet-backup-${getBackupTimestamp()}-${process.pid}.tar.gz`;
   const tarPath = path.join(backupDir, tarName);
   try {
     const { execFileSync } = require('child_process');

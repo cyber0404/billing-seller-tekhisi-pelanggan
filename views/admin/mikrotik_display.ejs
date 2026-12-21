@@ -3828,8 +3828,7 @@
       const usable = combined && (combined.rateKnown ||
         Number(combined.knownSourceCount || 0) > 0 ||
         Number(combined.rxBps) > 0 || Number(combined.txBps) > 0 ||
-        (Array.isArray(combined.sources) && combined.sources.some(x =>
-          Number(x.rxBps) > 0 || Number(x.txBps) > 0)));
+        (Array.isArray(combined.sources) && combined.sources.length > 0));
       if (!usable && lastGoodSpeed && Date.now() - lastGoodSpeed.at < 30000) {
         combined = lastGoodSpeed.combined;
       } else if (usable) {
@@ -3837,6 +3836,9 @@
       }
       const known = Boolean(combined && combined.rateKnown &&
         (combined.complete || Number(combined.knownSourceCount || 0) >= 2));
+      // Sebagian termasuk sampel pertama dua router (nilai 0,
+      // menunggu delta 1 detik berikutnya): tampil 0 berlabel
+      // sebagian seperti upstream, bukan --.
       const partial = Boolean(combined && !known && usable);
       const rxBps = known ? combined.rxBps
         : partial ? (combined.partialRxBps ?? combined.rxBps) : null;
@@ -3881,15 +3883,16 @@
       renderCombinedPeak(txBps, 'upload');
 
       const sourceFor = (role, wan) => {
-        if (wan && (wan.rateKnown || Number(wan.rxBps) > 0 || Number(wan.txBps) > 0)) {
-          return { rxBps: wan.rxBps, txBps: wan.txBps, interface: wan.interface || null,
-            routerName: wan.routerName || null, rateKnown: true };
+        if (wan && wan.interface) {
+          return { rxBps: wan.rxBps, txBps: wan.txBps, interface: wan.interface,
+            routerName: wan.routerName || null,
+            rateKnown: Boolean(wan.rateKnown), wanSource: wan.wanSource || null };
         }
         const src = combined && Array.isArray(combined.sources)
-          ? combined.sources.find(x => x.role === role && (x.rateKnown || Number(x.rxBps) > 0 || Number(x.txBps) > 0)) : null;
+          ? combined.sources.find(x => x.role === role) : null;
         return src ? { rxBps: src.rxBps, txBps: src.txBps,
           interface: src.interface || null, routerName: src.routerName || null,
-          rateKnown: true } : null;
+          rateKnown: Boolean(src.rateKnown), wanSource: src.wanSource || null } : null;
       };
       const renderRouterSpeedo = (role, wan, label) => {
         let source = sourceFor(role, wan);
@@ -3926,8 +3929,10 @@
         setText(`speedo-${role}-peak`, peak.download > 0 || peak.upload > 0
           ? `Puncak sesi Download ${peak.download.toFixed(1).replace('.', ',')} • Upload ${peak.upload.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
           : 'Puncak sesi: -- • skala dinamis');
+        const guessNote = source && ['name', 'port', 'first'].includes(source.wanSource)
+          ? ' • perkiraan nama/port, pilih Jalur Internet di Pengaturan bila salah' : '';
         setText(`${role}-detail`, source
-          ? `${label} saja${source.interface ? ` • ${source.interface}` : ''} • jarum = Download`
+          ? `${label} saja${source.interface ? ` • ${source.interface}` : ''} • jarum = Download${source.rateKnown ? '' : ' • menunggu sampel berikutnya'}${guessNote}`
           : `${label} belum terbaca`);
       };
       renderRouterSpeedo('pppoe', wanPppoe, 'PPPoE');

@@ -57,7 +57,7 @@ ok(cron.includes("scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'))"),
 ok(cron.includes("scheduleJob('0 9 * * *'"), 'broadcast jam 09.00');
 ok(cron.includes('isolirSchedule.postpaidIsolationDue'), 'cron pakai logika isolir per pelanggan');
 ok(cron.includes('isolirSchedule.broadcastDue'), 'cron pakai logika broadcast keseluruhan');
-ok(cron.includes('_bcProgress.sentIds.has(Number(c.id))'), 'broadcast lewati yang sudah menerima');
+ok(cron.includes('groupBroadcastRecipients') && cron.includes('alreadyNotifiedIds'), 'broadcast lewati yang sudah menerima (termasuk nomor bersama)');
 ok(!cron.includes('if(sent>0) db.saveAppSetting(_bcKey, new Date().toISOString())'), 'kunci broadcast tidak lagi menutup kegagalan sebagian');
 
 // Bug 174145
