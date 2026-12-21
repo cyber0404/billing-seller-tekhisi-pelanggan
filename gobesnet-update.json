@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.181335",
-  "notes": "Audit 175901 Mikhmon ACS overlay Jalur timestamp backup kering NOC tanpa omzet",
+  "version": "2026.12.21.181457",
+  "notes": "Audit 175901 NOC tanpa omzet grafik WAN PPPoE Voucher",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -454,8 +454,8 @@
     },
     {
       "path": "scripts/test-audit-175901.js",
-      "sha256": "edf43eef1db77db2d1ff4c8caa8b4755774a296d82fa7a056de9df5d8f670b2e",
-      "size": 4156
+      "sha256": "78e7e681b5f2053421ff2af6e93d61629dc79d4c9ab4c6f48cf6c424239ba846",
+      "size": 4714
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -889,8 +889,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "5ea8990eac8bdd5cee852019f495c69b2e252b087c07636331df3d25718a323d",
-      "size": 123241
+      "sha256": "e360894965be2c198a4410d2cdb8dc8269c8eae1bc0f49426f407072c27cc6b9",
+      "size": 125347
     },
     {
       "path": "services/odpService.js",
@@ -1389,8 +1389,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "1361a3573b0cd229bbe9648e21037c4fed5b0fcf06485a7739cc3f87a0c7a552",
-      "size": 203141
+      "sha256": "1a4b8dc5b9af6bbda916fb8eab47e822d351e5212457d2ac93f9350f240d3cdb",
+      "size": 209233
     },
     {
       "path": "views/admin/monitoring.ejs",
