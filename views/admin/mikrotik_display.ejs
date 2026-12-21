@@ -2466,8 +2466,14 @@
     function hideLoadingOverlay() {
       const overlay = document.getElementById('loading-overlay');
       if (overlay) {
+        // Sembunyikan sungguhan + kosongkan teks: opacity 0 saja membuat
+        // teks "Menghubungkan..." tertinggal di DOM/aksesibilitas walau
+        // data sudah live.
+        overlay.style.display = 'none';
         overlay.style.opacity = '0';
         overlay.style.pointerEvents = 'none';
+        overlay.setAttribute('aria-hidden', 'true');
+        overlay.textContent = '';
       }
     }
     function resetChartSeries() {
@@ -3636,8 +3642,14 @@
       if (!hasLoadedData) {
         const overlay = document.getElementById('loading-overlay');
         if (overlay) {
+          overlay.style.display = '';
           overlay.style.opacity = '1';
           overlay.style.pointerEvents = 'auto';
+          overlay.removeAttribute('aria-hidden');
+          if (!overlay.textContent.trim()) {
+            overlay.innerHTML = '<div class="noc-spinner"></div>' +
+              '<div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">Menghubungkan ke NOC Telemetry...</div>';
+          }
         }
       } else {
         // Data sudah masuk: tetap tampil, cukup penanda MEMUAT di header.

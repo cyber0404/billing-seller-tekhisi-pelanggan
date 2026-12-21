@@ -872,19 +872,20 @@ async function fetchMultiServerAcsStats() {
       // (customerDevice.listAllDevices): /devices jatuh ke /api/devices,
       // 8 detik, proyeksi memuat semua jalur RX (bukan VirtualParameters
       // saja) agar RX yang terbaca Dashboard juga terbaca NOC.
-      let rows = null;
-      let lastErr = null;
-      for (const endpoint of ['/devices', '/api/devices']) {
-        try {
-          const res = await axios.get(`${src.url}${endpoint}`, {
-            params: { projection: ACS_DEVICE_PROJECTION }, auth, timeout: 8000
-          });
-          if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
-          rows = res.data;
-          break;
-        } catch (e) { lastErr = e; }
-      }
-      if (!rows) throw lastErr || new Error('ACS tidak terjangkau');
+      // Dua endpoint dicoba bersamaan, yang pertama menjawab daftar
+      // perangkat yang dipakai. Berurutan membuat ACS lambat menunggu
+      // 8+8 detik dan panel keburu ditandai offline padahal endpoint
+      // Dashboard (/api/devices) sebenarnya menjawab.
+      const rows = await Promise.any(['/devices', '/api/devices'].map(async (endpoint) => {
+        const res = await axios.get(`${src.url}${endpoint}`, {
+          params: { projection: ACS_DEVICE_PROJECTION }, auth, timeout: 8000
+        });
+        if (!Array.isArray(res.data)) throw new Error('Respons ACS bukan daftar perangkat');
+        return res.data;
+      })).catch((e) => {
+        const errs = e && Array.isArray(e.errors) ? e.errors : [e];
+        throw errs[errs.length - 1] || new Error('ACS tidak terjangkau');
+      });
       const devices = rows.map((d) => {
         const sn = (d._deviceId && d._deviceId._SerialNumber) ? d._deviceId._SerialNumber : d._id;
         return entryFrom(sn, extractOntIdentity(d), extractRxFromDevice(d),
@@ -1492,10 +1493,24 @@ const MENU_PATHS = {
 async function fetchMenu(conn, key) {
   const path = MENU_PATHS[key];
   const proplist = MENU_PROPLISTS[key];
-  if (proplist && conn.api && typeof conn.api.send === 'function') {
-    return conn.api.send([`${path}/print`, `=.proplist=${proplist}`]);
+  const request = (proplist && conn.api && typeof conn.api.send === 'function')
+    ? conn.api.send([`${path}/print`, `=.proplist=${proplist}`])
+    : conn.client.menu(path).get();
+  // Tanpa batas waktu satu menu yang menggantung menahan seluruh bundle
+  // dan poll berikutnya bisa membaca sisa/parsial (mis. voucher online
+  // 4 padahal sesi aktif ±196). Gagal jujur per-menu, bukan angka parsial.
+  let timer = null;
+  try {
+    return await Promise.race([
+      request,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timeout membaca ${path}`)), 12000);
+        if (timer.unref) timer.unref();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return conn.client.menu(path).get();
 }
 
 /**
@@ -2125,6 +2140,31 @@ async function fetchNocData(effectiveRouterId) {
       new Promise(resolve => setTimeout(() => resolve(null), 4000))
     ]);
   } catch (_) {}
+  // Rekonsiliasi voucher online: stok voucher membaca /ip/hotspot/active
+  // lewat jalur terpisah (cache sendiri). Bila bundle NOC sesaat hanya
+  // mengembalikan segelintir sesi (mis. 4) sedangkan stok router yang
+  // sama membaca ±196 online, angka bundle itu parsial dan tidak boleh
+  // tampil sebagai kebenaran. Pakai bacaan stok yang lebih lengkap,
+  // berlabel sumbernya; selisih kecil (fluktuasi wajar) tidak disentuh.
+  if (voucherSource && voucherSource.stock && voucherSource.stock.available &&
+      Number.isFinite(Number(voucherSource.stock.onlineUsers))) {
+    const stockOnline = Number(voucherSource.stock.onlineUsers);
+    const bundleOnline = hotspotClients.activeUsers;
+    if (bundleOnline === null || bundleOnline === undefined ||
+        (stockOnline >= 20 && bundleOnline < stockOnline * 0.5)) {
+      hotspotClients.activeUsers = stockOnline;
+      if (Number.isFinite(Number(voucherSource.stock.onlineSessions))) {
+        hotspotClients.activeSessions = Number(voucherSource.stock.onlineSessions);
+        hotspotClients.active = hotspotClients.activeSessions;
+      }
+      hotspotClients.available = true;
+      hotspotClients.onlineSource = 'stok-voucher';
+      if (hotspotClients.enabled > 0) {
+        hotspotClients.activePercent = Math.min(100,
+          Number(((stockOnline / hotspotClients.enabled) * 100).toFixed(1)));
+      }
+    }
+  }
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),

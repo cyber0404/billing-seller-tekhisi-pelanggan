@@ -710,6 +710,25 @@ function scheduleAutoBackup(options = {}) {
   if (catchUpTimer) { clearTimeout(catchUpTimer); catchUpTimer = null; }
   if (!config.enabled) {
     logger.info('[Backup] Auto backup disabled');
+    // Jadwal otomatis nonaktif adalah pilihan Imam dan tidak diubah.
+    // Tetapi backup lokal yang sudah basi >36 jam tetap dikejar SEKALI
+    // saat server jalan (tanpa Telegram, tanpa mengaktifkan jadwal),
+    // supaya update/restart tidak membiarkan database tanpa salinan
+    // segar berhari-hari.
+    if (options.catchUp !== false) {
+      const latest = latestLocalBackupAge();
+      if (latest.ageHours === null || latest.ageHours > 36) {
+        const delayMs = Number.isFinite(Number(options.catchUpDelayMs))
+          ? Math.max(0, Number(options.catchUpDelayMs)) : 90000;
+        catchUpTimer = setTimeout(() => {
+          catchUpTimer = null;
+          runScheduledBackupOnce({ skipTelegram: true }).catch((e) =>
+            logger.warn('[Backup] Backup lokal kejar ketertinggalan gagal: ' + e.message));
+        }, delayMs);
+        if (catchUpTimer.unref) catchUpTimer.unref();
+        logger.info(`[Backup] Otomatis nonaktif, tetapi backup terakhir ${latest.ageHours === null ? 'belum ada' : 'basi ' + latest.ageHours + ' jam'}; backup lokal sekali dijadwalkan.`);
+      }
+    }
     return getAutoBackupStatus();
   }
   const nodeCron = require('node-cron');

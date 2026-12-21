@@ -261,4 +261,20 @@ ok(portal.includes('reconcilePackageStock') &&
 ok(pkg.includes('belum ada di tabel paket') && pkg.includes('Total tabel paket'),
   'tabel paket menampilkan profil lain + total rekonsiliasi');
 
+
+// Regresi audit mendalam: laporan Mikhmon ringan + NOC voucher online
+// tidak parsial + overlay loading tidak tertinggal.
+ok(mt.includes("'=.proplist=.id,name,owner,comment'") && !mt.includes('owner,comment,source'),
+  'laporan Mikhmon tanpa source berat agar tidak timeout');
+ok(mt.includes("'?#&'"), 'query laporan Mikhmon comment+owner eksplisit AND');
+const nocSrc = read('services/nocService.js');
+ok(nocSrc.includes('Timeout membaca') && nocSrc.includes('onlineSource'),
+  'NOC timeout per-menu + rekonsiliasi voucher online dari stok');
+ok(nocSrc.includes('Promise.any'), 'ACS dua endpoint bersamaan, bukan 8+8 detik berurutan');
+const nocView = read('views/admin/mikrotik_display.ejs');
+ok(nocView.includes("overlay.style.display = 'none'") && nocView.includes("overlay.textContent = ''"),
+  'overlay Menghubungkan hilang sungguhan sesudah data live');
+ok(read('services/backupService.js').includes('Otomatis nonaktif, tetapi backup terakhir'),
+  'backup lokal basi dikejar sekali walau jadwal otomatis nonaktif');
+
 console.log('\n' + n + ' tes lulus');

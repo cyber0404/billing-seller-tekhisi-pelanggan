@@ -1364,8 +1364,8 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
       const targets = ownerList.length ? ownerList : [null];
       for (const owner of targets) {
         const query = ['/system/script/print',
-          '=.proplist=.id,name,owner,comment,source', '?comment=mikhmon'];
-        if (owner) query.push(`?owner=${owner}`);
+          '=.proplist=.id,name,owner,comment', '?comment=mikhmon'];
+        if (owner) query.push(`?owner=${owner}`, '?#&');
         const found = await withTimeout(conn.api.send(query), 20000,
           'getMikhmonReportScripts');
         for (const row of (Array.isArray(found) ? found : [])) {
@@ -1374,7 +1374,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
             name: row.name || '',
             owner: row.owner || '',
             comment: row.comment || '',
-            source: row.source || ''
+            source: ''
           });
         }
       }
