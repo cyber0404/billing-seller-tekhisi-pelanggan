@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.21.103229",
-  "notes": "traffic voucher interface peta pppoe ap voucher hapus digiflazz",
+  "version": "2026.12.21.103850",
+  "notes": "perbaiki rekomendasi uplink voucher bukti rute",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -199,8 +199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "a9855863da7d40f2977f4c187c4bf1c49819e52980304997f535549f35090f4b",
-      "size": 598
+      "sha256": "f9c0adfa8d91be6e9d2e46a877dd1be4142dd4d0476f520189383613828ef1e0",
+      "size": 614
     },
     {
       "path": "public/css/admin.css",
@@ -679,8 +679,8 @@
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
-      "sha256": "94331ed1c9354fb4919fe83b1dbefae5da854df5cfd8c31924a2d19de60948ba",
-      "size": 9444
+      "sha256": "ec9edd6ccc9d64b3d3f4a9bff8a54463068eb4478577ae892b312786c1db0093",
+      "size": 13173
     },
     {
       "path": "scripts/test-ux-daftar-besar.js",
@@ -819,8 +819,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "cb84907a9732c9bfba48b4aaf28a65fd9c132f776bb9be1f11e629e6aa1fa4fe",
-      "size": 101255
+      "sha256": "82806ead18ccf7de599c0f4c1e642c67687d410f0c3412151967fbe14f7e6610",
+      "size": 101742
     },
     {
       "path": "services/odpService.js",
@@ -1054,8 +1054,8 @@
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
-      "sha256": "de91d8c0908ce262193d915dd6cb35929584cacc819b336787ce0e951c2440d1",
-      "size": 7766
+      "sha256": "cd95bab6025b6dedf19eb6e8960a1031a9a7cc1943025fe2e922146e82eb923b",
+      "size": 15046
     },
     {
       "path": "utils/nocAiChat.js",
@@ -1344,8 +1344,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "3e2b7fe73e89c0a705c39101356ddb96c0cd34141c9ef442e0532fe0576810e7",
-      "size": 95204
+      "sha256": "7f76bdc400b875cb2be78e72409a137b3306d2b54fd2e71eae7282f6b8a9b723",
+      "size": 96909
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
