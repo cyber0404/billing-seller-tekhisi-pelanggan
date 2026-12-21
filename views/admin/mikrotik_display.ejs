@@ -1615,18 +1615,24 @@
       margin-top: 6px;
     }
     .speedometer { text-align: center; }
-    .speedometer svg { width: min(210px, 100%); height: auto; display: block; margin: 0 auto; }
+    .speedometer svg { width: min(240px, 100%); height: auto; display: block; margin: 0 auto; }
+    .speedo-arc {
+      filter: drop-shadow(0 0 6px rgba(0,229,255,0.85)) drop-shadow(0 0 14px rgba(255,214,0,0.35));
+      transition: stroke-dashoffset 0.7s cubic-bezier(0.22,1,0.36,1);
+    }
+    .speedo-needle-line { filter: drop-shadow(0 0 5px rgba(255,255,255,0.9)); }
+    .speedo-tick { fill: #cbd5e1; font-size: 9px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
     .speedo-needle {
       transform-origin: 100px 100px;
       transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .speedo-value {
-      font-family: 'JetBrains Mono', monospace; font-size: 26px;
+      font-family: 'JetBrains Mono', monospace; font-size: 34px;
       font-weight: 900; line-height: 1.05; color: var(--text-light);
     }
     .speedo-unit { font-size: 11px; font-weight: 800; color: var(--text-dim); }
     @media (prefers-reduced-motion: reduce) {
-      .speedo-needle { transition: none; }
+      .speedo-needle, .speedo-arc { transition: none; }
     }
     .combined-stat {
       min-width: 0;
@@ -2241,14 +2247,23 @@
             <div class="combined-stat speedometer">
               <span class="combined-label"><i class="bi bi-download"></i> Download Gabungan 2 MikroTik</span>
               <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Download gabungan Mbps">
-                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="10" stroke-linecap="round"></path>
-                <path id="speedo-rx-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--cyan)" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 0.7s cubic-bezier(0.22,1,0.36,1)"></path>
+                <defs>
+                  <linearGradient id="speedo-grad-rx" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00e5ff"></stop>
+                    <stop offset="55%" stop-color="#ffffff"></stop>
+                    <stop offset="100%" stop-color="#ffd600"></stop>
+                  </linearGradient>
+                </defs>
+                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
+                <path id="speedo-rx-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-rx)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-rx-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
                 <g id="speedo-rx-needle" class="speedo-needle" style="transform: rotate(-90deg)">
-                  <line x1="100" y1="100" x2="100" y2="38" stroke="var(--cyan)" stroke-width="4" stroke-linecap="round"></line>
+                  <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
+                  <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
-                <circle cx="100" cy="100" r="8" fill="var(--cyan)"></circle>
-                <text x="18" y="116" fill="#94a3b8" font-size="10" font-weight="700">0</text>
-                <text id="speedo-rx-scale" x="182" y="116" fill="#94a3b8" font-size="10" font-weight="700" text-anchor="end">-- Mbps</text>
+                <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
+                <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
+                <text id="speedo-rx-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
               <div><span class="speedo-value" id="combined-rx">--</span></div>
               <span class="combined-sub" id="speedo-rx-peak">Puncak sesi: --</span>
@@ -2257,14 +2272,23 @@
             <div class="combined-stat speedometer">
               <span class="combined-label"><i class="bi bi-upload"></i> Upload Gabungan 2 MikroTik</span>
               <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Upload gabungan Mbps">
-                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="10" stroke-linecap="round"></path>
-                <path id="speedo-tx-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--emerald)" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 0.7s cubic-bezier(0.22,1,0.36,1)"></path>
+                <defs>
+                  <linearGradient id="speedo-grad-tx" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00e5ff"></stop>
+                    <stop offset="55%" stop-color="#ffffff"></stop>
+                    <stop offset="100%" stop-color="#ffd600"></stop>
+                  </linearGradient>
+                </defs>
+                <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
+                <path id="speedo-tx-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-tx)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-tx-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
                 <g id="speedo-tx-needle" class="speedo-needle" style="transform: rotate(-90deg)">
-                  <line x1="100" y1="100" x2="100" y2="38" stroke="var(--emerald)" stroke-width="4" stroke-linecap="round"></line>
+                  <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
+                  <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
-                <circle cx="100" cy="100" r="8" fill="var(--emerald)"></circle>
-                <text x="18" y="116" fill="#94a3b8" font-size="10" font-weight="700">0</text>
-                <text id="speedo-tx-scale" x="182" y="116" fill="#94a3b8" font-size="10" font-weight="700" text-anchor="end">-- Mbps</text>
+                <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
+                <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
+                <text id="speedo-tx-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
               <div><span class="speedo-value" id="combined-tx">--</span></div>
               <span class="combined-sub" id="speedo-tx-peak">Puncak sesi: --</span>
@@ -3782,6 +3806,10 @@
         const arc = document.getElementById(`speedo-${id}-arc`);
         if (arc) arc.style.strokeDashoffset = String(251.3 * (1 - frac));
         setText(`speedo-${id}-scale`, `${scale.toLocaleString('id-ID')} Mbps`);
+        for (let i = 0; i < 5; i++) {
+          setText(`speedo-${id}-tick-${i}`,
+            Math.round(scale * i / 4).toLocaleString('id-ID'));
+        }
         setText(`speedo-${id}-peak`, peak > 0
           ? `Puncak sesi: ${peak.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
           : 'Puncak sesi: -- • skala dinamis');

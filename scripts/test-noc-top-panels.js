@@ -96,4 +96,8 @@ ok(read2('app-customer.js').includes('/api/noc/traffic-stream') &&
 ok(noc.includes('getLiveTrafficSample') && noc.includes("['interfaces', 'routes']"),
   'sampler live bersama ringan');
 
+ok(ejs.includes('speedo-grad-rx') && ejs.includes('#00e5ff') &&
+  ejs.includes('#ffd600') && ejs.includes('speedo-tx-tick-4') &&
+  !/alamy/i.test(ejs), 'speedometer SVG glow gradasi buatan sendiri tanpa watermark');
+
 console.log(`test-noc-top-panels: ${passed} lulus`);
