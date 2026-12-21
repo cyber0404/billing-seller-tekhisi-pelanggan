@@ -8,6 +8,7 @@ const { logger } = require('../config/logger');
 const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
 const customerSvc = require('../services/customerService');
+const ticketChatSvc = require('../services/ticketChatService');
 const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
 const ewalletLog = require('../utils/ewalletLog');
@@ -24,7 +25,7 @@ const path = require('path');
 const os = require('os');
 const XLSX = require('xlsx');
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 const qrisUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 
 // Promo slides upload storage
@@ -39,7 +40,8 @@ const promoSlidesStorage = multer.diskStorage({
   },
   filename: function(req, file, cb) {
     // Generate unique filename
-    const ext = path.extname(file.originalname);
+    const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
+    const ext = extMap[file.mimetype] || '.jpg';
     const name = 'slide-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9) + ext;
     cb(null, name);
   }
@@ -60,6 +62,12 @@ const promoUpload = multer({
 const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
+const techStockReports = require('../services/techStockReportService');
+const techStockHoldings = require('../services/techStockHoldingService');
+const techStockTransfers = require('../services/techStockTransferService');
+const techLocations = require('../services/techLocationService');
+const techRouteHistory = require('../services/techRouteHistoryService');
+const ticketChatArchives = require('../services/ticketChatArchiveService');
 const auditSvc = require('../services/auditTrailService');
 // Log Aktivitas untuk kejadian penting admin (login, update). Pemanggil
 // hanya menyerahkan field aman (status/versi/pesan); password, token, dan
@@ -1092,6 +1100,44 @@ router.get('/technicians', requireAdminSession, requireSidebarMenuAccess('techni
   res.render('admin/technicians', { title: 'Manajemen Teknisi', company: company(), activePage: 'technicians', technicians, masterAreas, msg: flashMsg(req) });
 });
 
+// Riwayat rute teknisi per hari (khusus admin utama, kasir tidak bisa).
+router.get('/technicians/route-history', requireAdminSession, requireSidebarMenuAccess('technicians'), restrictToAdmin, (req, res) => {
+  try {
+    const date = techRouteHistory.validDateText(req.query.date) || techRouteHistory.todayWib();
+    const summaries = techRouteHistory.listDailySummaries(db, { date });
+    let selectedTechId = Number(req.query.technicianId || 0) || null;
+    if (!selectedTechId || !summaries.some(s => Number(s.technician_id) === selectedTechId)) {
+      const withRoute = summaries.find(s => s.summary.point_count > 0);
+      selectedTechId = withRoute ? withRoute.technician_id
+        : (summaries.length ? summaries[0].technician_id : null);
+    }
+    const route = selectedTechId
+      ? techRouteHistory.getDailyRoute(db, { technicianId: selectedTechId, date })
+      : null;
+    res.render('admin/tech_route_history', {
+      title: 'Riwayat Rute Teknisi', company: company(), activePage: 'technicians',
+      date, summaries, selectedTechId, route, msg: flashMsg(req)
+    });
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal memuat riwayat rute: ' + e.message };
+    res.redirect('/admin/technicians');
+  }
+});
+router.get('/technicians/live-locations', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.listLive(), generated_at: new Date().toISOString() });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+router.get('/technicians/:id/route', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    res.json({ success: true, data: techLocations.routeFor(req.params.id) });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  }
+});
+
 router.post('/technicians', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
     adminSvc.createTechnician(req.body);
@@ -1960,6 +2006,20 @@ router.get('/customers/:id/sticker-onu', requireAdminSession, async (req, res) =
 });
 
 // ─── CUSTOMERS ─────────────────────────────────────────────────────────────
+// Pencarian pelanggan global Ctrl+K: SELECT sempit, tanpa NIK/password/WA penuh.
+router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('customers'), (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  if (q.length < 2) return res.json({ customers: [] });
+  const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
+  try {
+    const customers = db.prepare(`
+      SELECT id, name, phone, pppoe_username, area, status FROM customers
+      WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\'
+      ORDER BY name ASC LIMIT 8`).all(like, like, like)
+      .map((c) => ({ id: c.id, name: c.name, phoneMasked: c.phone ? String(c.phone).replace(/(\d{4})\d+(\d{3})$/, '$1•••$2') : '', pppoe: c.pppoe_username || '', area: c.area || '', status: c.status || '' }));
+    res.json({ customers });
+  } catch (_) { res.json({ customers: [] }); }
+});
 router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customers'), async (req, res) => {
   const { search = '', status: filterStatus = '', area: filterArea = '' } = req.query;
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
@@ -2110,22 +2170,6 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       
       // Set effective router ID
       req.body.router_id = effectiveRouterId;
-    }
-
-    // Password tidak ditanam di halaman edit: kosong = tetap pakai tersimpan.
-    // Hotspot: username berubah + password kosong = sama dengan username baru
-    // (perilaku lama), username sama + kosong = password lama dipertahankan.
-    {
-      const oldCustForSecret = customerSvc.getCustomerById(customerId);
-      if (connectionType === 'pppoe' && !String(req.body.pppoe_password || '').trim()) {
-        req.body.pppoe_password = oldCustForSecret ? (oldCustForSecret.pppoe_password || '') : '';
-      }
-      if (connectionType === 'hotspot' && !String(req.body.hotspot_password || '').trim()) {
-        const oldHotspotUsername = oldCustForSecret ? String(oldCustForSecret.hotspot_username || '').trim() : '';
-        req.body.hotspot_password = (oldHotspotUsername && oldHotspotUsername === String(req.body.hotspot_username || '').trim())
-          ? (oldCustForSecret.hotspot_password || oldHotspotUsername)
-          : String(req.body.hotspot_username || '').trim();
-      }
     }
 
     const radiusEnabled = getSetting('radius_enabled', '0') === '1';
@@ -2336,7 +2380,22 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
 
     // Get old customer data to detect username changes
     const oldCustomer = customerSvc.getCustomerById(customerId);
-    
+    // Password tidak ditanam di halaman edit: kosong = tetap pakai tersimpan.
+    // Hotspot: username berubah + password kosong = sama dengan username baru
+    // (perilaku lama), username sama + kosong = password lama dipertahankan.
+    {
+      const oldCustForSecret = oldCustomer;
+      if (connectionType === 'pppoe' && !String(req.body.pppoe_password || '').trim()) {
+        req.body.pppoe_password = oldCustForSecret ? (oldCustForSecret.pppoe_password || '') : '';
+      }
+      if (connectionType === 'hotspot' && !String(req.body.hotspot_password || '').trim()) {
+        const oldHotspotUsername = oldCustForSecret ? String(oldCustForSecret.hotspot_username || '').trim() : '';
+        req.body.hotspot_password = (oldHotspotUsername && oldHotspotUsername === String(req.body.hotspot_username || '').trim())
+          ? (oldCustForSecret.hotspot_password || oldHotspotUsername)
+          : String(req.body.hotspot_username || '').trim();
+      }
+    }
+
     customerSvc.updateCustomer(req.params.id, req.body);
     
     // ========================================================================
@@ -3762,6 +3821,91 @@ router.get('/tickets', requireAdminSession, requireSidebarMenuAccess('tickets'),
   });
 });
 
+// Arsip chat per tiket: khusus admin utama (kasir tidak ikut), bisa dicari,
+// di-snapshot, dan diekspor sebagai transkrip teks.
+function requireTicketChatArchiveAdmin(req, res, next) {
+  if (req.session?.isCashier && !req.session?.isAdmin) {
+    return res.status(403).json({ success: false, message: 'Arsip chat tiket khusus admin.' });
+  }
+  return next();
+}
+router.get('/tickets/chat-archives', requireAdminSession, requireTicketChatArchiveAdmin, (req, res) => {
+  try {
+    res.json({ success: true, data: ticketChatArchives.listTicketChatArchives(db, {
+      search: req.query.q || '', limit: req.query.limit
+    }) });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.get('/tickets/:id/chat-archive', requireAdminSession, requireTicketChatArchiveAdmin, (req, res) => {
+  try {
+    res.json({ success: true, data: ticketChatArchives.getTicketChatArchive(db, req.params.id, {
+      search: req.query.q || '', limit: req.query.limit, offset: req.query.offset
+    }) });
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
+router.post('/tickets/:id/chat-archive', requireAdminSession, requireTicketChatArchiveAdmin, (req, res) => {
+  try {
+    const data = ticketChatArchives.archiveTicketChat(db, req.params.id, {
+      archivedBy: req.session?.adminUser || 'Admin'
+    });
+    res.json({ success: true, message: 'Arsip chat tiket tersimpan.', data });
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
+router.get('/tickets/:id/chat-archive/export', requireAdminSession, requireTicketChatArchiveAdmin, (req, res) => {
+  try {
+    const archive = ticketChatArchives.getTicketChatArchive(db, req.params.id, { includeAll: true });
+    res.set('Content-Type', 'text/plain; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="arsip-chat-tiket-${Number(req.params.id)}.txt"`);
+    res.send(ticketChatArchives.formatTranscript(archive));
+  } catch (e) {
+    res.status(/tidak ditemukan/.test(e.message) ? 404 : 400)
+      .json({ success: false, message: e.message });
+  }
+});
+
+// ─── CHAT TEKNISI–PELANGGAN: admin melihat semua (kasir ditolak) ───
+router.get('/ticket-chats', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('ticket_chats'), (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const { conversations, totalUnread } = ticketChatSvc.listConversationsForAdmin({ q, limit: 100 });
+    const wantedId = parseInt(req.query.ticketId, 10) || (conversations[0] ? conversations[0].ticket_id : 0);
+    let selected = null;
+    let messages = [];
+    if (wantedId) {
+      const data = ticketChatSvc.listMessages({ role: 'admin', id: 0, name: 'Admin' }, wantedId, { limit: 200 });
+      selected = data.ticket;
+      messages = data.messages;
+      ticketChatSvc.markRead({ role: 'admin', id: 0, name: 'Admin' }, wantedId);
+    }
+    res.render('admin/ticket_chats', {
+      title: 'Chat Teknisi–Pelanggan', company: company(), activePage: 'ticket_chats',
+      conversations, totalUnread, selected, messages, q, msg: flashMsg(req)
+    });
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal membuka chat: ' + e.message };
+    res.redirect('/admin/tickets');
+  }
+});
+router.post('/ticket-chats/:id/messages', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('ticket_chats'),
+  express.urlencoded({ extended: true }), (req, res) => {
+    const ticketId = parseInt(req.params.id, 10) || 0;
+    try {
+      ticketChatSvc.postMessage(
+        { role: 'admin', id: 0, name: String(req.session.adminName || req.session.username || 'Admin') },
+        ticketId, { message: req.body.message });
+      req.session._msg = { type: 'success', text: 'Pesan admin terkirim ke pelanggan dan teknisi.' };
+    } catch (e) {
+      req.session._msg = { type: 'error', text: 'Gagal mengirim pesan: ' + e.message };
+    }
+    res.redirect('/admin/ticket-chats?ticketId=' + ticketId);
+  });
+
 router.post('/tickets/create', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { customer_id, subject, message, technician_id, status } = req.body;
@@ -3772,7 +3916,11 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
 
     const custId = customer_id ? parseInt(customer_id, 10) : 0;
     const techId = technician_id ? parseInt(technician_id, 10) : null;
-    const ticketStatus = status || (techId ? 'in_progress' : 'open');
+    const ticketStatus = String(status || (techId ? 'in_progress' : 'open')).trim().toLowerCase();
+    if (!['open', 'in_progress', 'pending'].includes(ticketStatus)) {
+      req.session._msg = { type: 'error', text: 'Tiket baru tidak bisa langsung selesai: teknisi wajib mengerjakan dan mengirim laporan stok dulu (ada bahan terpakai atau tidak pakai bahan).' };
+      return res.redirect('/admin/tickets');
+    }
 
     const result = ticketSvc.createTicket(custId, subject, message, {
       technicianId: techId,
@@ -3834,6 +3982,15 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
     const oldTicket = ticketSvc.getTicketById(ticketId);
     
     const techId = (technician_id && parseInt(technician_id, 10) > 0) ? parseInt(technician_id, 10) : null;
+    if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket &&
+        (oldTicket.technician_id || techId) &&
+        !['resolved', 'closed'].includes(String(oldTicket.status || '').toLowerCase())) {
+      const hasStockReport = techStockReports.validTicketStockReport(Number(ticketId));
+      if (!hasStockReport) {
+        req.session._msg = { type: 'error', text: 'Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).' };
+        return res.redirect('/admin/tickets');
+      }
+    }
     ticketSvc.updateTicketStatus(ticketId, status, techId);
     req.session._msg = { type: 'success', text: 'Status & penugasan keluhan berhasil diperbarui.' };
 
@@ -4294,12 +4451,15 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
 
 router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess('reports'), (req, res) => {
   const filterYear = parseInt(req.query.year) || new Date().getFullYear();
-  const yStr = String(filterYear);
+  const _rm = parseInt(req.query.month, 10);
+  const filterMonth = (_rm >= 1 && _rm <= 12) ? _rm : null;
+  const yStr = filterMonth ? `${filterYear}-${String(filterMonth).padStart(2, '0')}` : String(filterYear);
+  const periodLen = yStr.length;
 
   // Ambil data detail pengeluaran & pemasukan
-  const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE strftime('%Y', date) = ? ORDER BY date ASC").all(yStr);
-  const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE strftime('%Y', date) = ? ORDER BY date ASC").all(yStr);
-  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ? ORDER BY date ASC").all(yStr);
+  const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
 
   // Sel CSV aman: kutip di-escape, awalan = + - @ dinetralkan (formula injection).
   const csvCell = (v) => {
@@ -4307,16 +4467,16 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
     if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
     return '"' + t.replace(/"/g, '""') + '"';
   };
-  let csvContent = `Laporan Keuangan ${company()} - Tahun ${filterYear}\n`;
+  let csvContent = `Laporan Keuangan ${company()} - Periode ${yStr}\n`;
   csvContent += 'Catatan: berkas ini berisi rincian pengeluaran, kas masuk manual, dan voucher. Ringkasan kas masuk/laba ada di halaman Laporan.\n\n';
   // Ringkasan 5 komponen Kas Masuk Riil (definisi sama dengan Laporan):
-  const _sumYear = (sql) => Number(db.prepare(sql).get(yStr)?.t || 0);
+  const _sumYear = (sql) => Number(db.prepare(sql).get(periodLen, yStr)?.t || 0);
   const _comp = {
-    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
-    agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND strftime('%Y', created_at) = ?"),
-    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ?"),
-    donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND strftime('%Y', COALESCE(paid_at, created_at)) = ?"),
-    manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE strftime('%Y', date) = ?"),
+    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND substr(paid_at, 1, ?) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
+    agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND substr(created_at, 1, ?) = ?"),
+    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
+    donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
+    manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE substr(date, 1, ?) = ?"),
   };
   csvContent += '=== RINGKASAN KAS MASUK RIIL ===\nKomponen,Nominal\n';
   csvContent += `Tagihan langsung,${_comp.direct}\nTopup saldo Agent,${_comp.agent_topup}\nVoucher online,${_comp.voucher}\nDonasi online,${_comp.donation}\nKas manual lain-lain,${_comp.manual}\n`;
@@ -4349,7 +4509,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   }
 
   res.setHeader('Content-Type', 'text/csv');
-  res.setHeader('Content-Disposition', `attachment; filename="Laporan_Keuangan_${filterYear}.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="Laporan_Keuangan_${yStr}.csv"`);
   res.send(csvContent);
 });
 
@@ -4919,6 +5079,14 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     newSettings.telegram_notify_outage_enabled = (newSettings.telegram_notify_outage_enabled === 'true');
     newSettings.telegram_notify_bruteforce_enabled = (newSettings.telegram_notify_bruteforce_enabled === 'true');
     newSettings.morning_briefing_enabled = (newSettings.morning_briefing_enabled === 'true');
+    if (newSettings.tech_daily_admin_report_enabled !== undefined) {
+      newSettings.tech_daily_admin_report_enabled =
+        (newSettings.tech_daily_admin_report_enabled === 'true' || newSettings.tech_daily_admin_report_enabled === true);
+    }
+    if (newSettings.tech_daily_admin_report_time !== undefined &&
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(newSettings.tech_daily_admin_report_time))) {
+      newSettings.tech_daily_admin_report_time = '17:10';
+    }
     newSettings.security_auto_block_enabled = (newSettings.security_auto_block_enabled === 'true');
     if (newSettings.security_admin_threshold !== undefined) {
       newSettings.security_admin_threshold = Math.max(parseInt(newSettings.security_admin_threshold, 10) || 5, 2);
@@ -4933,7 +5101,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     } else {
       newSettings.whatsapp_ai_enabled = false;
     }
-    newSettings.auto_backup_enabled = (newSettings.auto_backup_enabled === 'true');
+    if (newSettings.auto_backup_enabled !== undefined) newSettings.auto_backup_enabled = (newSettings.auto_backup_enabled === 'true' || newSettings.auto_backup_enabled === true);
     newSettings.use_builtin_acs = (newSettings.use_builtin_acs === 'true' || newSettings.use_builtin_acs === true);
     newSettings.portal_banner_enabled = (newSettings.portal_banner_enabled === 'true' || newSettings.portal_banner_enabled === true);
 
@@ -5201,6 +5369,20 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
     itemId: req.query.log_item_id || null
   });
   const stats = inventorySvc.getInventoryStats();
+  let techStockReportRows = [];
+  let techStockPendingCount = 0;
+  let techStockHoldingsByTech = [];
+  let techStockTransferRows = [];
+  try {
+    techStockReportRows = techStockReports.listTechStockReports({
+      status: req.query.report_status || '', limit: 150
+    });
+    techStockPendingCount = techStockReports.pendingTechStockReportCount();
+    techStockHoldingsByTech = techStockHoldings.summaryByTechnician();
+    techStockTransferRows = techStockTransfers.listTransfers({ limit: 100 });
+  } catch (e) {
+    logger.warn('[Inventory] laporan stok teknisi: ' + e.message);
+  }
 
   let customers = [];
   try {
@@ -5227,6 +5409,10 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
     stats,
     customers,
     technicians,
+    techStockReports: techStockReportRows,
+    techStockPendingCount,
+    techStockHoldingsByTech,
+    techStockTransfers: techStockTransferRows,
     query: req.query
   });
 });
@@ -5377,6 +5563,84 @@ router.post('/inventory/stock/return', requireAdminSession, express.urlencoded({
     req.session._msg = { type: 'error', text: 'Gagal mencatat pengembalian: ' + e.message };
   }
   res.redirect('/admin/inventory');
+});
+
+// Verifikasi laporan stok teknisi: khusus admin utama. Menolak laporan
+// pending mengembalikan stok dari alokasi asal tepat sekali (service).
+router.post('/inventory/tech-stock-reports/:id/verify', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  const actor = req.session.adminUser || (req.session.user && req.session.user.name) || 'Admin';
+  try {
+    const result = techStockReports.verifyTechStockReport(req.params.id, {
+      decision: req.body.decision,
+      note: req.body.note || '',
+      actor
+    });
+    const restoredText = result.status === 'rejected'
+      ? ` Stok dikembalikan: ${(result.restored || []).length} alokasi` +
+        ((result.unrestored || []).length ? `, ${(result.unrestored || []).length} perlu penyesuaian manual.` : '.')
+      : '';
+    req.session._msg = {
+      type: 'success',
+      text: `Laporan stok teknisi #${result.id} ${result.status === 'verified' ? 'diverifikasi' : 'ditolak'}.${restoredText}`
+    };
+    logAdminActivity(req, 'verify_tech_stock_report', 'inventory', actor,
+      `Laporan #${result.id} ${result.status}; teknisi ${result.technician_name || result.technician_id || '-'}`);
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal verifikasi laporan stok: ' + e.message };
+  }
+  res.redirect('/admin/inventory?tab=tech-stock');
+});
+
+// Serah terima stok bawaan per teknisi (admin utama): gudang <-> teknisi.
+// Hanya memindahkan kepemilikan; total stok tidak berubah.
+function adminTechHoldingTransfer(direction) {
+  return (req, res) => {
+    const actor = req.session.adminUser || (req.session.user && req.session.user.name) || 'Admin';
+    try {
+      const input = {
+        technicianId: req.body.technician_id,
+        itemId: req.body.item_id,
+        quantity: req.body.quantity,
+        serialNumber: req.body.serial_number || '',
+        note: req.body.note || '',
+        actor
+      };
+      const result = direction === 'issue'
+        ? techStockHoldings.issueToTechnician(input)
+        : techStockHoldings.returnFromTechnician(input);
+      req.session._msg = {
+        type: 'success',
+        text: direction === 'issue'
+          ? `${result.quantity} ${result.unit} ${result.item_name} diserahkan ke ${result.technician_name}. Bawaan sekarang ${result.holding_quantity}, gudang ${result.gudang_available}.`
+          : `${result.quantity} ${result.unit} ${result.item_name} kembali ke gudang dari ${result.technician_name}. Bawaan sekarang ${result.holding_quantity}, gudang ${result.gudang_available}.`
+      };
+      logAdminActivity(req, direction === 'issue' ? 'tech_stock_issue' : 'tech_stock_return',
+        'inventory', actor,
+        `${result.item_name} x${result.quantity} ${direction === 'issue' ? 'ke' : 'dari'} ${result.technician_name}`);
+    } catch (e) {
+      req.session._msg = { type: 'error', text: 'Gagal serah terima stok teknisi: ' + e.message };
+    }
+    res.redirect('/admin/inventory?tab=tech-holdings');
+  };
+}
+router.post('/inventory/tech-holdings/issue', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), adminTechHoldingTransfer('issue'));
+router.post('/inventory/tech-holdings/return', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), adminTechHoldingTransfer('return'));
+
+// Batalkan serah terima antar teknisi yang masih pending (admin).
+router.post('/inventory/tech-stock-transfers/:id/cancel', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  const actor = req.session.adminUser || (req.session.user && req.session.user.name) || 'Admin';
+  try {
+    const transfer = techStockTransfers.decideTransfer(req.params.id, {
+      decision: 'cancelled', isAdmin: true, note: String(req.body.note || '').trim()
+    });
+    req.session._msg = { type: 'success',
+      text: `Serah terima #${transfer.id} dibatalkan; stok tetap bawaan ${transfer.from_technician_name || 'pengirim'}.` };
+    logAdminActivity(req, 'cancel_tech_stock_transfer', 'inventory', actor,
+      `Serah terima #${transfer.id} ${transfer.from_technician_name || ''} -> ${transfer.to_technician_name || ''} dibatalkan`);
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal membatalkan serah terima: ' + e.message };
+  }
+  res.redirect('/admin/inventory?tab=tech-holdings');
 });
 
 router.get('/audit-logs', requireAdminSession, requireSidebarMenuAccess('audit_logs'), restrictToAdmin, (req, res) => {
