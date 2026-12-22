@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.122443",
-  "notes": "Telegram semua notifikasi + pembayaran WA apa pun",
+  "version": "2026.12.22.123330",
+  "notes": "label audit WA Telegram broadcast template lunas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -349,8 +349,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "975128a76254f140857e2bb7908c1dcef0241ed510e36658ac811af1e7c44310",
-      "size": 467911
+      "sha256": "0a15f48cedd6301a9a01a66240ad525b0bc125a50d20392347510d64b0908cea",
+      "size": 468020
     },
     {
       "path": "routes/agentPortal.js",
@@ -819,8 +819,8 @@
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "bbb08bd0fcabd560a6750244188e285105bc182cecb37466c992f675b9d23aac",
-      "size": 21763
+      "sha256": "1a34dda4b344d378a6f79a3cef8044902175955833fb06450d5d3979c2c3f12e",
+      "size": 23775
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -1254,8 +1254,8 @@
     },
     {
       "path": "services/whatsappService.js",
-      "sha256": "bf9636fd3e36bd0095d0782f3fa58c1041891a4e3bf26664c55d1ac1b1516ea7",
-      "size": 14527
+      "sha256": "acdf6948d4bd25e6e8ad128635c0ff94ea4f7ff1d64019f4f075cc66f13a2de1",
+      "size": 15148
     },
     {
       "path": "settings.example.json",
@@ -1519,8 +1519,8 @@
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "28ae0f348e288ed9c701c083fa24c62660cce49db4ec5da9ccbc9e681f7e156c",
-      "size": 16908
+      "sha256": "453cd3f2553a85e0addffc9d93dca455df46524ed80d063df953b26839b261c5",
+      "size": 17217
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
@@ -1684,8 +1684,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "29f0db2f741b30e1e8e47fc648a9120b5f464b9d49d50bdccc1987422a29c6f6",
-      "size": 112323
+      "sha256": "f48ee03c4d6bdd9fe40c629bfab9735f037fdca8190a5de1f4fc7f6d6b01c2bd",
+      "size": 112520
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1739,8 +1739,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "be01585b1890142361ca282257843679a89dda0b31c117803ec5b8f93eb8cf6a",
-      "size": 34832
+      "sha256": "6f16a10bc0005cd7a5423a89291019af9976075b60f3ae9e59d51445c5c1dc07",
+      "size": 34846
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
