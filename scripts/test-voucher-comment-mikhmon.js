@@ -81,6 +81,6 @@ ok('API batch + single comment format Mikhmon',
   (api.match(/buildMikhmonVoucherComment\(/g) || []).length === 2
   && !api.includes('vc-batch-${dd}'));
 ok('UI menjelaskan contoh comment Mikhmon seller',
-  read('views/admin/vouchers.ejs').includes('vc-9-12.22.26-Adhar 7h'));
+  read('views/admin/vouchers.ejs').includes('vc-9-12.22.26-Seller 7h'));
 
 console.log(`\n${n} pemeriksaan comment voucher Mikhmon lulus.`);

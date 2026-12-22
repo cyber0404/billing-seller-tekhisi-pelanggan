@@ -12,6 +12,7 @@ const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
 const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
 const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
+const { resolveHotspotHost, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
@@ -2074,25 +2075,7 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) 
     const settings = getSettingsWithCache();
     const companyName = settings.company_header || settings.company_name || 'ISP NETWORK';
     const companyPhone = settings.company_phone || '';
-    let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
-
-    // If not in settings, try fetching dns-name from MikroTik /ip/hotspot/profile
-    if (!hotspotDns) {
-      try {
-        const mikrotikConn = await mikrotikService.getApiConnection(routerId);
-        if (mikrotikConn) {
-          const hpProfiles = await mikrotikConn.write('/ip/hotspot/profile/print');
-          if (Array.isArray(hpProfiles)) {
-            const withDns = hpProfiles.find(h => (h['dns-name'] || h.dnsName) && (h['dns-name'] || h.dnsName).trim() !== '');
-            if (withDns) {
-              hotspotDns = (withDns['dns-name'] || withDns.dnsName).trim();
-            }
-          }
-        }
-      } catch (_e) {}
-    }
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
+    const hotspotDns = (await resolveHotspotHost({ settings, routerId, mikrotikService })).host;
 
     const roleName = (req.admin?.role === 'cashier' || req.admin?.username?.toLowerCase().includes('kasir')) 
       ? (req.admin?.username || 'kasir') 
@@ -2152,9 +2135,9 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
 
     if (!username) {
-      const prefix = String(req.body.prefix || '').trim();
-      const len = Math.max(4, Math.min(12, Number(req.body.codeLength) || 8));
       const charset = String(req.body.charset || 'numbers');
+      const prefix = sanitizeVoucherPrefix(req.body.prefix || '', charset);
+      const len = Math.max(4, Math.min(12, Number(req.body.codeLength) || 8));
       username = prefix + generateVoucherCode(len - prefix.length, charset);
       if (!password) password = username;
     } else if (!password) {
@@ -2198,8 +2181,7 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     const settings = getSettingsWithCache();
     const companyName = settings.company_header || settings.company_name || 'ISP NETWORK';
     const companyPhone = settings.company_phone || '';
-    let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
+    const hotspotDns = (await resolveHotspotHost({ settings, routerId, mikrotikService })).host;
 
     res.json({
       success: true,
@@ -2233,10 +2215,10 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
         || String(req.body.confirmPppoeRouter || '') === '1' });
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(2000, Number(req.body.qty) || 0));
-    const prefix = String(req.body.prefix || '').trim();
     const codeLength = Math.max(4, Math.min(16, Number(req.body.codeLength) || 8));
     const mode = String(req.body.mode || 'voucher');
     const charset = String(req.body.charset || 'numbers');
+    const prefix = sanitizeVoucherPrefix(req.body.prefix || '', charset);
     let price = Number(req.body.price) || 0;
     let validity = String(req.body.validity || '').trim();
 
@@ -2349,7 +2331,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
   }
 });
 
-router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, async (req, res) => {
   try {
     const batchId = Number(req.params.id);
     const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
@@ -2359,8 +2341,7 @@ router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, (req, 
     const settings = getSettingsWithCache();
     const companyName = settings.company_header || settings.company_name || 'ISP NETWORK';
     const companyPhone = settings.company_phone || '';
-    let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
+    const hotspotDns = (await resolveHotspotHost({ settings, routerId: batch.router_id, mikrotikService })).host;
 
     res.json({
       success: true,
@@ -2392,8 +2373,7 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, async (req, res)
     const settings = getSettingsWithCache();
     const companyName = settings.company_header || settings.company_name || 'ISP NETWORK';
     const companyPhone = settings.company_phone || '';
-    let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
+    const hotspotDns = (await resolveHotspotHost({ settings, routerId: null, mikrotikService })).host;
 
     const pass = password || code;
     const isSame = code === pass;
@@ -2431,7 +2411,7 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, async (req, res)
   }
 });
 
-router.get('/app/admin/vouchers/batch/:id/print', (req, res) => {
+router.get('/app/admin/vouchers/batch/:id/print', async (req, res) => {
   try {
     const queryToken = String(req.query.token || '');
     const token = extractHeaderToken(req) || cookieToken(req, 'gobes_app_print') || queryToken;
@@ -2459,8 +2439,7 @@ router.get('/app/admin/vouchers/batch/:id/print', (req, res) => {
     const settings = getSettingsWithCache();
     const companyName = settings.company_header || settings.company_name || 'ISP NETWORK';
     const companyPhone = settings.company_phone || '';
-    let hotspotDns = (settings.hotspot_dns || settings.hotspot_name || '').trim();
-    if (hotspotDns === 'wifi.id') hotspotDns = '';
+    const hotspotDns = (await resolveHotspotHost({ settings, routerId: batch.router_id, mikrotikService })).host;
     const priceText = Number(batch.price || 0).toLocaleString('id-ID');
     const validityText = batch.validity ? formatVoucherValidity(batch.validity) : '-';
 

@@ -4,7 +4,9 @@
 // Alamat hotspot TIDAK dikarang: dari setting (hotspot_dns/hotspot_name/
 // hotspot_gateway/hotspot_login_host), kalau kosong dibaca dns-name profil
 // hotspot MikroTik router tujuan (baca saja, sama seperti customerAPI).
-// Kalau tetap tidak ketemu, QR kembali berisi kode saja + pemberitahuan jujur.
+// Kalau tetap tidak ketemu, instalasi GobesNet memakai preset SSID voucher
+// Imam yang terbukti (gobes.net.wifi.id); instalasi lain QR berisi kode saja
+// + pemberitahuan jujur, alamat tidak dikarang untuk merek lain.
 const cache = new Map(); // routerId -> {host, at}
 const TTL = 10 * 60 * 1000;
 
@@ -39,23 +41,32 @@ async function resolveHotspotHost({ settings, routerId, mikrotikService } = {}) 
   if (rid && cache.has(rid) && Date.now() - cache.get(rid).at < TTL) {
     return { host: cache.get(rid).host, source: 'mikrotik-cache' };
   }
-  if (mikrotikService && typeof mikrotikService.getApiConnection === 'function') {
-    try {
+  // Baca dns-name profil hotspot server MikroTik. Fungsi nyata di
+  // mikrotikService adalah getHotspotProfiles (menu /ip/hotspot/profile);
+  // dulu kode memanggil getApiConnection yang tidak ada, jadi dns-name
+  // tidak pernah terbaca dan QR selalu berisi kode saja.
+  try {
+    let profiles = null;
+    if (mikrotikService && typeof mikrotikService.getHotspotProfiles === 'function') {
+      profiles = await mikrotikService.getHotspotProfiles(rid);
+    } else if (mikrotikService && typeof mikrotikService.getApiConnection === 'function') {
       const conn = await mikrotikService.getApiConnection(rid);
-      if (conn) {
-        const profiles = await conn.write('/ip/hotspot/profile/print');
-        if (Array.isArray(profiles)) {
-          for (const p of profiles) {
-            const h = normalizeHost(p['dns-name'] || p.dnsName);
-            if (h) {
-              if (rid) cache.set(rid, { host: h, at: Date.now() });
-              return { host: h, source: 'mikrotik' };
-            }
-          }
+      if (conn) profiles = await conn.write('/ip/hotspot/profile/print');
+    }
+    if (Array.isArray(profiles)) {
+      for (const prof of profiles) {
+        const h = normalizeHost(prof && (prof['dns-name'] || prof.dnsName));
+        if (h) {
+          if (rid) cache.set(rid, { host: h, at: Date.now() });
+          return { host: h, source: 'mikrotik' };
         }
       }
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
+  // Preset hanya untuk instalasi GobesNet Imam: SSID voucher semua AP
+  // terbukti gobes.net.wifi.id, jadi alamat login hotspotnya sama.
+  const company = String((settings && (settings.company_header || settings.company_name)) || '');
+  if (/gobes/i.test(company)) return { host: 'gobes.net.wifi.id', source: 'preset-ssid-gobesnet' };
   return { host: '', source: '' };
 }
 
@@ -64,4 +75,14 @@ function qrPayload(host, code, password) {
   return loginUrl(host, code, password) || String(code || '');
 }
 
-module.exports = { normalizeHost, hostFromSettings, loginUrl, resolveHotspotHost, qrPayload };
+module.exports = { normalizeHost, hostFromSettings, loginUrl, resolveHotspotHost, qrPayload, sanitizeVoucherPrefix };
+
+// Awalan kode mengikuti karakter terpilih: Hanya Angka tidak boleh
+// dipaksa awalan huruf dari paket lama (mis. 7h), kode harus angka penuh
+// sepanjang code_length. Hanya Huruf sebaliknya membuang awalan angka.
+function sanitizeVoucherPrefix(prefix, charset) {
+  const p = String(prefix || '').trim();
+  if (charset === 'numbers') return /^\d+$/.test(p) ? p : '';
+  if (charset === 'letters') return /^[a-zA-Z]+$/.test(p) ? p : '';
+  return p;
+}

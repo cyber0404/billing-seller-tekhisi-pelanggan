@@ -12,7 +12,7 @@ const longHtml=renderMikhmonPrint({batch:{price:2500,validity:'7h'},vouchers:[{c
 assert(longHtml.includes(longComment));assert(longHtml.includes('mks-comment'));assert(longHtml.includes('overflow-wrap:anywhere'));assert(longHtml.includes('overflow-wrap:anywhere'));
 for(const x of ['openVoucherTemplateModal','syncPrintStyleControls','renderTemplatePreview','tpl_preview','value="minimal"','minimal: {','cards: {','created_at_display','Asia/Jakarta'])assert(view.includes(x),x);
 assert(view.includes("fetch('/admin/api/vouchers/template'"));assert(view.includes('default_style: style'));
-for(const x of ["['cards','mks','simple','minimal','template']",'default_style: defaultStyle','created_at_display: r.created_at ? formatDateWib(r.created_at)'])assert(route.includes(x),x);
+for(const x of ["['cards','mks','simple','minimal','template']",'default_style: defaultStyle','created_at_display: r.created_at ? formatBatchCreatedWib(r.created_at)'])assert(route.includes(x),x);
 assert(!html.includes('logo-billing-rtrw'));assert(route.includes("logo: '/img/logo-voucher-gobesnet.svg?v=20261222b'"));
 const printView=fs.readFileSync('views/admin/print_vouchers.ejs','utf8');assert(printView.includes("style === 'mks'")&&printView.includes('@page { size: A4 portrait; margin: 5mm; }'));
 // Audit 180625: logo pratinjau absolut, teks kecil tidak bertumpuk,

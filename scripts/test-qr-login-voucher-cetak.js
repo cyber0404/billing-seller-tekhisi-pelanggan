@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
-const { normalizeHost, hostFromSettings, loginUrl, resolveHotspotHost, qrPayload } = require('../utils/hotspotLoginQr');
+const { normalizeHost, hostFromSettings, loginUrl, resolveHotspotHost, qrPayload, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 
 // Host dari setting, dibersihkan dari skema/path; placeholder wifi.id ditolak.
@@ -21,16 +21,21 @@ ok(qrPayload('', '12345678', '12345678') === '12345678'); // host belum ketemu: 
 
 (async () => {
   // Fallback baca dns-name profil hotspot MikroTik (mock, baca saja).
-  const mock = { getApiConnection: async () => ({ write: async (cmd) => {
-    assert.strictEqual(cmd, '/ip/hotspot/profile/print');
-    return [{ name: 'default', 'dns-name': '' }, { name: 'voucher', 'dns-name': 'gobes.net.wifi.id' }];
-  } }) };
+  const mock = { getHotspotProfiles: async (rid) => {
+    assert.strictEqual(rid, 99);
+    return [{ name: 'default', 'dns-name': '' }, { name: 'gobes.net', 'dns-name': 'gobes.net.wifi.id' }];
+  } };
   const r = await resolveHotspotHost({ settings: {}, routerId: 99, mikrotikService: mock });
   ok(r.host === 'gobes.net.wifi.id' && r.source === 'mikrotik');
   const r2 = await resolveHotspotHost({ settings: { hotspot_dns: 'login.gobes.net' }, routerId: 99, mikrotikService: mock });
   ok(r2.host === 'login.gobes.net' && r2.source === 'setting');
-  const r3 = await resolveHotspotHost({ settings: {}, routerId: 98, mikrotikService: { getApiConnection: async () => { throw new Error('putus'); } } });
+  const r3 = await resolveHotspotHost({ settings: {}, routerId: 98, mikrotikService: { getHotspotProfiles: async () => { throw new Error('putus'); } } });
   ok(r3.host === '');
+  // Preset GobesNet: DNS Name terbukti screenshot Imam gobes.net.wifi.id.
+  const r4 = await resolveHotspotHost({ settings: { company_header: 'GOBES NET' }, routerId: 97, mikrotikService: { getHotspotProfiles: async () => [{ name: 'gobes.net', 'dns-name': '' }] } });
+  ok(r4.host === 'gobes.net.wifi.id' && r4.source === 'preset-ssid-gobesnet');
+  ok(sanitizeVoucherPrefix('7h', 'numbers') === '' && sanitizeVoucherPrefix('77', 'numbers') === '77');
+  ok(sanitizeVoucherPrefix('7h', 'mixed') === '7h' && sanitizeVoucherPrefix('77', 'letters') === '');
 
   // Decode QR asli: payload hasil scan harus URL login + kode, bukan kode saja.
   let QRCode, jsQR, PNG;
@@ -75,3 +80,16 @@ ok(qrPayload('', '12345678', '12345678') === '12345678'); // host belum ketemu: 
   ok(mks.includes('white-space:nowrap') && mks.includes('font-size:6.5px;font-style:italic'));
   console.log(`test-qr-login-voucher-cetak: ${n} lulus`);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// Audit 182958: templat khusus QR/keterangan, dropdown belum simpan,
+// awalan 7h tidak dipaksa, jam batch UTC->WIB.
+{
+  const admin2 = fs.readFileSync('routes/adminPortal.js', 'utf8');
+  const view2 = fs.readFileSync('views/admin/vouchers.ejs', 'utf8');
+  let m = 0; const ok2 = (c, msg) => { assert(c, msg); m++; };
+  ok2(admin2.includes('isOldDefaultRow') && admin2.includes('Scan QR untuk langsung login'));
+  ok2(view2.includes('outside: false') && view2.includes('closeVoucherTemplateModal'));
+  ok2(view2.includes('cleanPrefixForCharset') && admin2.includes('sanitizeVoucherPrefix(prefix, charset)'));
+  ok2(admin2.includes('formatBatchCreatedWib') && admin2.includes('CURRENT_TIMESTAMP'));
+  console.log(`audit-182958: ${m} lulus`);
+}

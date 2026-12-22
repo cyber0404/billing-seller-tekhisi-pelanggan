@@ -228,7 +228,7 @@ function routerRoleLabel(role, name) {
 }
 const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
-const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings } = require('../utils/hotspotLoginQr');
+const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
@@ -678,7 +678,7 @@ async function createVoucherBatchAsync(batchId) {
   const existsCode = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
 
   const makeUniqueCode = () => {
-    const prefix = String(batch.prefix || '').trim();
+    const prefix = sanitizeVoucherPrefix(batch.prefix, batch.charset || 'numbers');
     const coreLen = Math.max(4, Math.min(16, (Number(batch.code_length) || 8) - prefix.length));
     const userCode = prefix + genCode(coreLen, batch.charset || 'numbers');
     
@@ -6968,6 +6968,26 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
   });
 });
 
+
+// Jam batch: skema lama server live memakai DEFAULT CURRENT_TIMESTAMP
+// (UTC), instalasi baru NOW_LOCAL (zona setting). Tampilan WIB mengikuti
+// asal timestamp skema itu, bukan asal memberi label WIB pada jam UTC.
+let batchCreatedIsUtcCache = null;
+function formatBatchCreatedWib(value) {
+  if (!value) return '-';
+  const raw = String(value).trim();
+  if (batchCreatedIsUtcCache === null) {
+    try {
+      const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='voucher_batches'").get();
+      batchCreatedIsUtcCache = /CURRENT_TIMESTAMP/i.test(String((row && row.sql) || ''));
+    } catch (_) { batchCreatedIsUtcCache = false; }
+  }
+  if (batchCreatedIsUtcCache && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+    return formatDateWib(new Date(raw.replace(' ', 'T') + 'Z'));
+  }
+  return formatDateWib(raw);
+}
+
 router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), async (req, res) => {
   const annotated = annotateVoucherRouters(withoutPassword(mikrotikService.getAllRouters()));
   const routers = annotated.routers;
@@ -7034,14 +7054,23 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>
   <div class="code">%username%</div>
   <div class="meta">%password%</div>
+  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
+  <div style="float:right;margin-top:-52px">%qrcode%</div>
   <div class="wa">WA: %phone%</div>
 </div>`,
   footer: `</div>`
 };
 function voucherTemplateWithDefaults(header, row, footer) {
+  // Baris templat khusus lama bawaan (tanpa QR/keterangan) dinaikkan ke
+  // bawaan baru; templat buatan admin sendiri tidak diubah.
+  const rowText = String(row || '');
+  const isOldDefaultRow = rowText.includes('%username%') && rowText.includes('%password%')
+    && !rowText.includes('%qrcode%') && !rowText.includes('Scan QR')
+    && rowText.includes('class="card"') && rowText.includes('WA: %phone%')
+    && rowText.trim().split('\n').length <= 8;
   return {
     header: String(header || '').trim() ? String(header) : DEFAULT_VOUCHER_TEMPLATE.header,
-    row: String(row || '').trim() ? String(row) : DEFAULT_VOUCHER_TEMPLATE.row,
+    row: (String(row || '').trim() && !isOldDefaultRow) ? String(row) : DEFAULT_VOUCHER_TEMPLATE.row,
     footer: String(footer || '').trim() ? String(footer) : DEFAULT_VOUCHER_TEMPLATE.footer
   };
 }
@@ -7528,7 +7557,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       legacy: r.router_id === null || r.router_id === undefined,
       status_label: voucherBatchStatusLabel(r),
       validity_label: formatVoucherValidity(r.validity),
-      created_at_display: r.created_at ? formatDateWib(r.created_at) : '-'
+      created_at_display: r.created_at ? formatBatchCreatedWib(r.created_at) : '-'
     })),
     routerId,
     q,
@@ -7585,7 +7614,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       legacy: batch.router_id === null || batch.router_id === undefined,
       status_label: voucherBatchStatusLabel(batch),
       validity_label: formatVoucherValidity(batch.validity),
-      created_at_display: batch.created_at ? formatDateWib(batch.created_at) : '-'
+      created_at_display: batch.created_at ? formatBatchCreatedWib(batch.created_at) : '-'
     },
     vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status) })),
     vouchersTotal: Number(batch.vouchers_count || 0),
@@ -7651,6 +7680,9 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     if (!['numbers', 'letters', 'mixed'].includes(charset)) {
       return res.status(400).json({ error: 'Karakter kode tidak valid' });
     }
+    // Hanya Angka panjang 8 berarti 8 digit penuh; awalan paket lama
+    // 7h tidak dipaksakan. Awalan yang cocok karakter tetap dipakai.
+    const cleanPrefix = sanitizeVoucherPrefix(prefix, charset);
     if (prefix.length >= codeLength) return res.status(400).json({ error: 'Prefix terlalu panjang' });
 
     const createdBy = req.session?.isAdmin ? (req.session.adminUser || 'admin') : (req.session.cashierName || 'kasir');
@@ -7680,7 +7712,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset)
       VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, 'creating', ?, ?, ?)
     `);
-    const batchRes = insertBatch.run(routerId, profileName, qty, price, meta.validity || '', prefix, codeLength, createdBy, mode, charset);
+    const batchRes = insertBatch.run(routerId, profileName, qty, price, meta.validity || '', cleanPrefix, codeLength, createdBy, mode, charset);
     const batchId = Number(batchRes.lastInsertRowid);
     const comment = buildMikhmonVoucherComment({
       batchId, owner: commentOwner, validity: meta.validity
@@ -7694,8 +7726,8 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const exists = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
     const codes = new Set();
     const makeCode = () => {
-      const coreLen = Math.max(4, Math.min(16, codeLength - prefix.length));
-      const userCode = prefix + genCode(coreLen, charset);
+      const coreLen = Math.max(4, Math.min(16, codeLength - cleanPrefix.length));
+      const userCode = cleanPrefix + genCode(coreLen, charset);
       let passCode = userCode;
       if (mode === 'member') {
         passCode = genCode(coreLen, charset);

@@ -153,7 +153,7 @@
           </div>
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.charset', 'Karakter') %></label>
-            <select class="fc" id="charset">
+            <select class="fc" id="charset" onchange="onCharsetChanged()">
               <option value="numbers"><%= t('admin.vouchers.create.charset_numbers', 'Hanya Angka') %></option>
               <option value="letters"><%= t('admin.vouchers.create.charset_letters', 'Hanya Huruf (Kecil)') %></option>
               <option value="mixed"><%= t('admin.vouchers.create.charset_mixed', 'Huruf & Angka') %></option>
@@ -272,7 +272,7 @@
   <div class="mb" style="max-width:980px">
     <div class="mh">
       <span class="mt"><%= t('admin.vouchers.template.title', 'Templat Cetak Voucher') %></span>
-      <button class="mc" onclick="closeModal('voucherTemplateModal')">&times;</button>
+      <button class="mc" onclick="closeVoucherTemplateModal()">&times;</button>
     </div>
     <div class="mbody">
       <div class="fg" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
@@ -332,7 +332,7 @@
       </div>
     </div>
     <div class="mf">
-      <button type="button" class="btn btn-g" onclick="closeModal('voucherTemplateModal')"><%= t('common.close', 'Tutup') %></button>
+      <button type="button" class="btn btn-g" onclick="closeVoucherTemplateModal()"><%= t('common.close', 'Tutup') %></button>
       <button type="button" class="btn btn-p" onclick="saveVoucherTemplate()"><%= t('common.save', 'Simpan') %></button>
     </div>
   </div>
@@ -410,19 +410,20 @@
     const v = String(style || '').trim().toLowerCase();
     return PRINT_STYLES.includes(v) ? v : 'mks';
   }
-  function syncPrintStyleControls(style) {
+  function syncPrintStyleControls(style, opts) {
+    const syncOutside = !opts || opts.outside !== false;
     const v = normalizePrintStyle(style);
     const ps = document.getElementById('print_style');
     const preset = document.getElementById('tpl_preset');
     const def = document.getElementById('tpl_default_style');
     const use = document.getElementById('tpl_use');
-    if (ps) ps.value = v;
+    if (ps && syncOutside) ps.value = v;
     if (preset) preset.value = v;
     if (def) def.value = v;
     if (use) use.value = v === 'template' ? '1' : '0';
     document.querySelectorAll('.tpl-editor').forEach(el => { el.style.display = v === 'template' ? '' : 'none'; });
     const badge = document.getElementById('print_a4_badge');
-    if (badge) badge.style.display = v === 'mks' ? '' : 'none';
+    if (badge && syncOutside) badge.style.display = v === 'mks' ? '' : 'none';
     const a4 = document.getElementById('tpl_a4_hint');
     if (a4) a4.textContent = v === 'mks' ? 'Mikhmon (MKS) dicetak A4 potret: 32 voucher per lembar (4 kolom × 8 baris).' : '';
     return v;
@@ -453,7 +454,7 @@
   function renderTemplatePreview(style) {
     const frame = document.getElementById('tpl_preview');
     if (!frame) return;
-    const v = syncPrintStyleControls(style || document.getElementById('tpl_default_style')?.value || document.getElementById('print_style')?.value);
+    const v = syncPrintStyleControls(style || document.getElementById('tpl_default_style')?.value || document.getElementById('print_style')?.value, { outside: false });
     frame.srcdoc = templatePreviewHtml(v);
   }
   let savedPrintState = null;
@@ -518,6 +519,14 @@
     }
     refreshSaveStatus();
     openModal('voucherTemplateModal');
+  }
+  function closeVoucherTemplateModal() {
+    // Tutup tanpa Simpan: dropdown gaya di luar modal kembali ke
+    // pilihan tersimpan, tidak ikut pilihan pratinjau yang belum disimpan.
+    if (savedPrintState) {
+      try { syncPrintStyleControls(JSON.parse(savedPrintState).style); } catch (_) {}
+    }
+    closeModal('voucherTemplateModal');
   }
   fillEmptyTemplateDefaults();
   syncPrintStyleControls(document.getElementById('print_style')?.value);
@@ -731,9 +740,9 @@
     // bila kosong, sehingga harga profil pertama tertinggal.
     document.getElementById('price').value = String(Number(meta.price || 0));
     if (pkg) {
-      document.getElementById('prefix').value = pkg.prefix || '';
       document.getElementById('charset').value = pkg.charset || 'mixed';
       document.getElementById('codeLength').value = Number(pkg.code_length || 8);
+      document.getElementById('prefix').value = cleanPrefixForCharset(pkg.prefix || '', document.getElementById('charset').value);
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     if (meta.source === 'paket') text += ' • Harga/durasi dari Paket Voucher (metadata MikroTik belum terbaca)';
@@ -749,6 +758,17 @@
     hint.innerText = text;
   }
 
+  function cleanPrefixForCharset(prefix, charset) {
+    const p = String(prefix || '').trim();
+    if (charset === 'numbers') return /^\d+$/.test(p) ? p : '';
+    if (charset === 'letters') return /^[a-zA-Z]+$/.test(p) ? p : '';
+    return p;
+  }
+  function onCharsetChanged() {
+    const cs = document.getElementById('charset');
+    const pf = document.getElementById('prefix');
+    if (cs && pf) pf.value = cleanPrefixForCharset(pf.value, cs.value);
+  }
   function onModeChanged() {
     const mode = document.getElementById('mode')?.value;
     const hint = document.getElementById('modeHint');
@@ -763,9 +783,9 @@
     const profile = document.getElementById('profileName')?.value;
     const qty = Number(document.getElementById('qty')?.value || 0);
     const codeLength = Number(document.getElementById('codeLength')?.value || 8);
-    const prefix = String(document.getElementById('prefix')?.value || '').trim();
-    const mode = document.getElementById('mode')?.value || 'voucher';
     const charset = document.getElementById('charset')?.value || 'numbers';
+    const prefix = cleanPrefixForCharset(document.getElementById('prefix')?.value || '', charset);
+    const mode = document.getElementById('mode')?.value || 'voucher';
     const price = document.getElementById('price')?.value;
     const sellerId = Number(document.getElementById('sellerId')?.value || 0) || undefined;
 

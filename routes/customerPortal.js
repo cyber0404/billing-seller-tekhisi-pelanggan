@@ -7,6 +7,7 @@ const pdfSvc = require('../services/pdfInvoiceService');
 const paymentSvc = require('../services/paymentService');
 const customerSvc = require('../services/customerService');
 const mikrotikService = require('../services/mikrotikService');
+const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, formatVoucherValidity, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
@@ -3631,9 +3632,9 @@ router.post('/payment/callback', express.json({
           try {
             const pkg = db.prepare('SELECT * FROM voucher_packages WHERE router_id IS ? AND profile_name = ?').get(fresh.router_id ?? null, fresh.profile_name);
             if (pkg) {
-              prefix = String(pkg.prefix || '').trim();
               codeLength = Math.max(4, Math.min(16, Number(pkg.code_length) || 8));
               charset = String(pkg.charset || 'mixed');
+              prefix = sanitizeVoucherPrefix(pkg.prefix || '', charset);
             }
           } catch (pkgErr) {
             logger.error('[Fulfillment] Gagal query voucher_packages: ' + pkgErr.message);

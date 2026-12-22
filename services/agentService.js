@@ -6,6 +6,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
 const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx } = require('../utils/agentTransactionSummary');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
@@ -677,15 +678,15 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     if (profileMeta?.validity) validity = profileMeta.validity;
   } catch (e) {}
 
-  const prefix = opts.prefix || price.prefix || pkgMeta?.prefix || '';
   const charset = opts.charset || price.charset || pkgMeta?.charset || 'numbers';
+  const prefix = sanitizeVoucherPrefix(opts.prefix || price.prefix || pkgMeta?.prefix || '', charset);
   const length = Math.max(4, Math.min(16, Number(opts.code_length || price.code_length || pkgMeta?.code_length) || 8));
 
   let created = null;
   let attempt = 0;
   while (attempt < 10) {
     attempt++;
-    const code = (prefix ? prefix : '') + genCode(length, charset);
+    const code = prefix + genCode(Math.max(4, length - prefix.length), charset);
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
