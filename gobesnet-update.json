@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.094933",
-  "notes": "kartu omzet dashboard dikecilkan rapi desktop HP angka tetap jelas",
+  "version": "2026.12.22.100144",
+  "notes": "Password dan kode voucher tampil penuh khusus admin login di semua halaman admin; kasir seller publik export tetap tanpa password; token API key QRIS tetap tersamar",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -314,13 +314,13 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "b7085b54088070c7fb4cdb0fa7b7c6d3a0787effcd85defc93e91be9ec2352a7",
-      "size": 100594
+      "sha256": "e9874cc7cd45b9e83564496cccfbd85f98367c4f4bb91ea0827207e8102e457d",
+      "size": 100657
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "61bec19dec34f09f08a4dff86a9e7fe76a9bcdf8f239e9fc6d779aa9ab0c3e00",
-      "size": 465133
+      "sha256": "f7c23afc4747af1f52f590d079be9cc47024a6699bb2a590de2252e04c9bde19",
+      "size": 466598
     },
     {
       "path": "routes/agentPortal.js",
@@ -389,13 +389,18 @@
     },
     {
       "path": "scripts/test-acs-radius-isolir.js",
-      "sha256": "0d559dca10e537541d3bf9985e44a015c7ae3bf60577c3a2b9bc68bfb4893381",
-      "size": 13403
+      "sha256": "377afe7f180db1c5549447a7041c404e125ec8ace49f0021f2c7838743472b83",
+      "size": 13347
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "cf67b4bff23135196bfc4c114e4480181e24cad132816d1b79b47811c592470a",
-      "size": 22222
+      "sha256": "ab95ec13284fc8e8b87a4c98db060e7758aac7af1ea55803886453e33fd99125",
+      "size": 22243
+    },
+    {
+      "path": "scripts/test-admin-password-tampil-penuh.js",
+      "sha256": "6583a59694aae1b38e2a7805fbdf5c57d000c824cfd34ba59988d024cb810ff4",
+      "size": 5304
     },
     {
       "path": "scripts/test-admin-shell-audit.js",
@@ -534,8 +539,8 @@
     },
     {
       "path": "scripts/test-audit-secret-livechat-voucher.js",
-      "sha256": "c28b158d85bfd3058ce9e2e65e5c8e7b13f009c80079b77f99d5f7a9cecb78a9",
-      "size": 4660
+      "sha256": "1b5b7c0506fd779d9937c8aade29557cdcd0dc43616b5750a0b9266457ca368c",
+      "size": 4596
     },
     {
       "path": "scripts/test-audit-ui-typo.js",
@@ -579,8 +584,8 @@
     },
     {
       "path": "scripts/test-digiflazz-log-privasi.js",
-      "sha256": "01960e77d70f984efb1817c7d595fef401ebb56eb0a78139f2602da43dc619b7",
-      "size": 8049
+      "sha256": "f88a60649548706ee9352749c7705dcb25ffdd09e9db583e46b2d64077877aca",
+      "size": 7829
     },
     {
       "path": "scripts/test-donation-qris.js",
@@ -729,8 +734,8 @@
     },
     {
       "path": "scripts/test-seller-password-reveal.js",
-      "sha256": "9cc64bbc154ecaa74c0ff01ed3ad62d2cd82b0d4c1dbd2b580e07f05cb5562db",
-      "size": 8013
+      "sha256": "ac81d582d5d110b31a7130960719edf1997b73abc67e5c99e974dcc17f7bc044",
+      "size": 8128
     },
     {
       "path": "scripts/test-stok-offline-kritis.js",
@@ -979,8 +984,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "54e56d4e526428e23c4b1cd3c6e6c6755cb5ccfb2946465b05a074740a6d5857",
-      "size": 62868
+      "sha256": "03fd6fc6ab4990e26d0ccb1e0bcde2e6f5ba117e2f93d1be5ad7e4ddaed412ae",
+      "size": 62917
     },
     {
       "path": "services/inventoryService.js",
@@ -994,8 +999,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "3bdef04135c15234245728aaabf7f7b5922d60210a9a335e0305f7dc6457d907",
-      "size": 89690
+      "sha256": "0f15fee4db3b591f4be76ad70153914c86231fa414b61aaa1ae9a968ee63b36c",
+      "size": 89691
     },
     {
       "path": "services/monitoringService.js",
@@ -1269,8 +1274,8 @@
     },
     {
       "path": "utils/hotspotUserList.js",
-      "sha256": "872f932d3c41d030947549af2f12151adf10d243ea09b09c8a862014c649c9a2",
-      "size": 2733
+      "sha256": "f6461abd71688087dcf6bd41581816be582a29a4734f5b169a6b043a346b351f",
+      "size": 2755
     },
     {
       "path": "utils/isolirSchedule.js",
@@ -1424,18 +1429,18 @@
     },
     {
       "path": "views/admin/acs.ejs",
-      "sha256": "2511bc04e5d321b670f04fa9f1f95623457af91bc468dc5580ed986c45effd55",
-      "size": 75000
+      "sha256": "ffeb98ea71429b1083b9eab2a18fb06d678856d06969029f0a80399ece288fd9",
+      "size": 75286
     },
     {
       "path": "views/admin/acs_device.ejs",
-      "sha256": "75e70d5bd78078a4871ebdbd2495f7dfe518df42374bbffd6fd240fcac504efd",
-      "size": 19425
+      "sha256": "a72d66ff5102718f13f36c96d26e94d7b05c491eac34023ff448840ce5adbfae",
+      "size": 19710
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "fe7c8e9396cf997650aea153801802a05d958c838ffd154269164a4e62060c94",
-      "size": 33080
+      "sha256": "2874800141fbc44a78866f7c785dad8151c06ff50090cce64e41b442674a9af0",
+      "size": 33164
     },
     {
       "path": "views/admin/agent_reports_print.ejs",
@@ -1444,8 +1449,8 @@
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "b09229819a294dbf59d7f7da88e032131614e60b3286efccdf646d14d346f886",
-      "size": 42878
+      "sha256": "5bc68827cc6c2483e9a8348396e8f4529733cd51466956724b82016958689c3e",
+      "size": 40111
     },
     {
       "path": "views/admin/ap_voucher.ejs",
@@ -1494,8 +1499,8 @@
     },
     {
       "path": "views/admin/cashiers.ejs",
-      "sha256": "3ec037645b42d4775a89aa019f883593b417536cdb8bbc9b450ee38d7cd08c1f",
-      "size": 8781
+      "sha256": "33364ecbd4d29c475347675cc7b15b5a3d49f999228aca407094bd7bc250d337",
+      "size": 9312
     },
     {
       "path": "views/admin/collector_payments.ejs",
@@ -1504,13 +1509,13 @@
     },
     {
       "path": "views/admin/collectors.ejs",
-      "sha256": "f4c6fbbaf701b31ea664c0ed8dc44ce5727095f12bcc37cb8dcf96e2da87831c",
-      "size": 13609
+      "sha256": "ebf2575dfa439b92b6fb26b5ca650fb289157bb8a676735a0457157b9bbb3c9c",
+      "size": 14105
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "8f7498f2a5c724df17a8d9b56d263d209665a82af757cd3eb3a42105ec61e9e6",
-      "size": 116293
+      "sha256": "eaf983af46ce9b778b6aab41723a19a53b610553825c4847c15395fbd0fe9bfe",
+      "size": 117315
     },
     {
       "path": "views/admin/dashboard.ejs",
@@ -1554,8 +1559,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "6397d75a3f62f184447f4abd1b3bd8e71491a649fbc8d39cc7a4fc4245d18c1d",
-      "size": 82411
+      "sha256": "7c257e3eba37cfba0eda1efe9efa7622efb54072c5e74a4ab6a127cf89bfabef",
+      "size": 82541
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
@@ -1569,13 +1574,13 @@
     },
     {
       "path": "views/admin/olts.ejs",
-      "sha256": "793f9b29d0920fa13a9376bbe5d9558c2813d7c4cf3a5ba7a9ccffb724fb8430",
-      "size": 66336
+      "sha256": "29a3d023f54d48c55ad9c970da9d099c5ec5ff0d1d39258a3ff97836d692b05b",
+      "size": 66303
     },
     {
       "path": "views/admin/onu_provision.ejs",
-      "sha256": "08656b0abade22fa8961ce003d91bd242f629504d68876ecaead579a5cc3f63f",
-      "size": 41779
+      "sha256": "03cfba90d91ae98c65cc2ee1eeb882b481a5f2ed9b16ae1f5bc78aa3da827188",
+      "size": 41720
     },
     {
       "path": "views/admin/onu_stickers.ejs",
@@ -1624,8 +1629,8 @@
     },
     {
       "path": "views/admin/radius-settings.ejs",
-      "sha256": "2aa0a3c83808ff63c350733acef2f005c2c8a888b2dd6a048a59a77ce0465373",
-      "size": 42582
+      "sha256": "27b4ab8a1c841e50b247df9cd3994f5cad4867a8f3a16003a83d20c28a832d28",
+      "size": 42456
     },
     {
       "path": "views/admin/reports.ejs",
@@ -1639,13 +1644,13 @@
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "9a9a0a5eb9f60ddcaec10c5cad266a63b4e0f6b63acd2950b811369c3eb85813",
-      "size": 48477
+      "sha256": "424d753a7eb3cf4118e7ed19228b814fd4492477db32e8d49612b3938a2f9238",
+      "size": 48683
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "77f29b8870a06586a46c696702e38f2a52e19552f8a9a9f5b6237374254bce4d",
-      "size": 112280
+      "sha256": "f4041bab091de6921491167b77bebff5613f4d13c6546c8b7efb149bd30a9820",
+      "size": 112478
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1659,8 +1664,8 @@
     },
     {
       "path": "views/admin/technicians.ejs",
-      "sha256": "af0fce3e3cdf55a3c0f87ae9171e0c3cde06ef0ed7a32acd4be7d7caa7566028",
-      "size": 18895
+      "sha256": "43c6af39c8a78c61840b1f20d6b39504cb52f9c07a306150502422bfcea7f058",
+      "size": 19432
     },
     {
       "path": "views/admin/ticket_chats.ejs",
