@@ -339,6 +339,7 @@ const PERMANENT_FILES = [
   'utils/voucherBatchSync.js',
   'utils/voucherBatchDelete.js',
   'utils/voucherPackageSync.js',
+  'utils/agentTransactionSummary.js',
   'utils/voucherSourceSummary.js',
   'utils/voucherReportFinance.js',
   'version.txt',

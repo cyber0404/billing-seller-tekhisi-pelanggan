@@ -6,6 +6,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
 const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx } = require('../utils/agentTransactionSummary');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
 const digiflazzApi = axios.create({
@@ -426,75 +427,33 @@ function deleteAgentHotspotPrice(agentId, priceId) {
 }
 
 function listAgentTransactions({ agentId = null, limit = 300,
-  dateFrom = null, dateTo = null, q = '', type = null } = {}) {
-  const aId = agentId !== null && agentId !== undefined && String(agentId).trim() !== '' ? Number(agentId) : null;
-  const from = dateFrom ? String(dateFrom) : null;
-  const to = dateTo ? String(dateTo) : null;
-  const needle = String(q || '').trim()
-    ? '%' + String(q).trim().replace(/[%_\\]/g, '\\$&') + '%' : null;
-  const txType = type ? String(type) : null;
+  dateFrom = null, dateTo = null, q = '', type = null,
+  routerId = null } = {}) {
+  const { where, params } = agentTransactionFilter(
+    { agentId, dateFrom, dateTo, q, type, routerId });
   return db
     .prepare(
       `
-      SELECT t.*, a.name AS agent_name, c.name AS customer_name, c.phone AS customer_phone, r.name AS router_name
+      SELECT t.*, COALESCE(a.name, 'Seller tidak tercatat') AS agent_name,
+        c.name AS customer_name, c.phone AS customer_phone, r.name AS router_name
       FROM agent_transactions t
-      JOIN agents a ON a.id = t.agent_id
+      LEFT JOIN agents a ON a.id = t.agent_id
       LEFT JOIN customers c ON c.id = t.customer_id
       LEFT JOIN routers r ON r.id = t.router_id
-      WHERE (? IS NULL OR t.agent_id = ?)
-        AND (? IS NULL OR t.created_at >= ?)
-        AND (? IS NULL OR t.created_at < ?)
-        AND (? IS NULL OR t.type = ?)
-        AND (? IS NULL OR a.name LIKE ? ESCAPE '\\'
-          OR t.profile_name LIKE ? ESCAPE '\\'
-          OR t.note LIKE ? ESCAPE '\\'
-          OR t.type LIKE ? ESCAPE '\\')
+      ${where}
       ORDER BY t.created_at DESC, t.id DESC
       LIMIT ?
     `
     )
-    .all(aId, aId, from, from, to, to, txType, txType,
-      needle, needle, needle, needle, needle,
-      Math.max(1, Math.min(5000, Number(limit) || 300)));
+    .all(...params, Math.max(1, Math.min(5000, Number(limit) || 300)));
 }
 
 /**
- * Total Riwayat Saldo Seller sesuai filter yang sama dengan daftar
- * (seller + bulan/tahun/hari + cari + jenis): potong saldo, harga
- * jual, komisi/keuntungan. Dihitung dari SEMUA transaksi terfilter,
- * bukan hanya baris yang tampil (daftar dibatasi 1000 baris).
+ * Total Riwayat Saldo Seller: voucher/isi saldo/tagihan/
+ * penyesuaian dipisah di utils/agentTransactionSummary.
  */
-function summarizeAgentTransactions({ agentId = null,
-  dateFrom = null, dateTo = null, q = '', type = null } = {}) {
-  const aId = agentId !== null && agentId !== undefined && String(agentId).trim() !== '' ? Number(agentId) : null;
-  const from = dateFrom ? String(dateFrom) : null;
-  const to = dateTo ? String(dateTo) : null;
-  const needle = String(q || '').trim()
-    ? '%' + String(q).trim().replace(/[%_\\]/g, '\\$&') + '%' : null;
-  const txType = type ? String(type) : null;
-  const row = db.prepare(`
-      SELECT COUNT(*) AS count,
-        COALESCE(SUM(t.amount_buy),0) AS total_buy,
-        COALESCE(SUM(t.amount_sell),0) AS total_sell,
-        COALESCE(SUM(t.fee),0) AS total_fee
-      FROM agent_transactions t
-      JOIN agents a ON a.id = t.agent_id
-      WHERE (? IS NULL OR t.agent_id = ?)
-        AND (? IS NULL OR t.created_at >= ?)
-        AND (? IS NULL OR t.created_at < ?)
-        AND (? IS NULL OR t.type = ?)
-        AND (? IS NULL OR a.name LIKE ? ESCAPE '\\'
-          OR t.profile_name LIKE ? ESCAPE '\\'
-          OR t.note LIKE ? ESCAPE '\\'
-          OR t.type LIKE ? ESCAPE '\\')
-    `).get(aId, aId, from, from, to, to, txType, txType,
-      needle, needle, needle, needle, needle);
-  return {
-    count: Number(row.count || 0),
-    totalBuy: Number(row.total_buy || 0),
-    totalSell: Number(row.total_sell || 0),
-    totalFee: Number(row.total_fee || 0)
-  };
+function summarizeAgentTransactions(opts = {}) {
+  return summarizeAgentTx(db, opts);
 }
 
 function getAgentTransactionById(agentId, txId) {

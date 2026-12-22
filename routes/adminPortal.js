@@ -2003,18 +2003,27 @@ async function renderVoucherSalesReport(req, res, agentId) {
     : new Date(Date.UTC(year, month, 1));
   const txTo = txToDate.toISOString().slice(0, 10);
   const sourceFilter = agentId ? null : (req.query.source || null);
+  // Lingkup router voucher report yang sama untuk voucher_sale
+  // riwayat: Buat Sendiri report = voucher_sale riwayat persis.
+  const txRouterId = report && Array.isArray(report.routers)
+    && report.routers.length === 1 ? report.routers[0].id : null;
+  const emptyTxSummary = { count: 0, voucherCount: 0, voucherBuy: 0,
+    voucherSell: 0, voucherFee: 0, totalBuy: 0, totalSell: 0, totalFee: 0,
+    topupCount: 0, topupAmount: 0, invoiceCount: 0, invoiceBuy: 0,
+    invoiceAmount: 0, invoiceFee: 0, otherCount: 0, otherDelta: 0 };
   const txRows = sourceFilter && sourceFilter !== 'seller-generate'
     ? []
     : agentSvc.listAgentTransactions({
       agentId: agentId || null, limit: 1000,
       dateFrom: txFrom, dateTo: txTo, q: req.query.q || '',
+      routerId: txRouterId,
       type: sourceFilter === 'seller-generate' ? 'voucher_sale' : null
     });
   const txSummary = sourceFilter && sourceFilter !== 'seller-generate'
-    ? { count: 0, totalBuy: 0, totalSell: 0, totalFee: 0 }
+    ? emptyTxSummary
     : agentSvc.summarizeAgentTransactions({
       agentId: agentId || null, dateFrom: txFrom, dateTo: txTo,
-      q: req.query.q || '',
+      q: req.query.q || '', routerId: txRouterId,
       type: sourceFilter === 'seller-generate' ? 'voucher_sale' : null
     });
   const txs = txRows.map((tx) => {

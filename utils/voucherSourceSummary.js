@@ -523,11 +523,15 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
         username: cls.agent.username,
         recordedAmount: 0, recordedCount: 0,
         activationAmount: 0, activationCount: 0,
-        generateCount: 0, fisikCount: 0
+        generateCount: 0, generateActivationCount: 0,
+        generateTotalCount: 0, fisikCount: 0
       };
       cur.activationCount++;
       if (item.amountKnown) cur.activationAmount += item.amount;
-      if (cls.source === 'seller-generate') cur.generateCount++;
+      // Aktivasi comment generate yang belum tercatat BUKAN
+      // transaksi Riwayat Saldo: dipisah agar Buat Sendiri
+      // selalu sama dengan voucher_sale tercatat seller.
+      if (cls.source === 'seller-generate') cur.generateActivationCount++;
       if (cls.source === 'seller-fisik') cur.fisikCount++;
       sellerAgg[key].set(cls.agent.id, cur);
     }
@@ -607,7 +611,8 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
             agentId: agent.id, name: agent.name, username: agent.username,
             recordedAmount: 0, recordedCount: 0,
             activationAmount: 0, activationCount: 0,
-            generateCount: 0, fisikCount: 0
+            generateCount: 0, generateActivationCount: 0,
+            generateTotalCount: 0, fisikCount: 0
           };
           cur.recordedAmount += Number(r.amount || 0);
           cur.recordedCount += Number(r.count || 0);
@@ -620,6 +625,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
         }
         const rows = [...sellerAgg[key].values()].map(r => ({
           ...r,
+          generateTotalCount: r.generateCount + r.generateActivationCount,
           amount: r.recordedAmount + r.activationAmount,
           count: r.recordedCount + r.activationCount
         })).sort((a, b) => b.amount - a.amount || b.count - a.count);
@@ -775,15 +781,22 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const agg = (listRows) => {
     const out = { amount: 0, count: 0, recordedAmount: 0, recordedCount: 0,
       activationAmount: 0, activationCount: 0, generateCount: 0,
+      generateActivationCount: 0, generateTotalCount: 0,
       fisikCount: 0, unknownAmount: 0 };
     for (const r of listRows) {
       out.count++;
       if (r.amountKnown) out.amount += r.amount; else out.unknownAmount++;
       if (r.recorded) { out.recordedCount++; out.recordedAmount += r.amount || 0; }
       else { out.activationCount++; if (r.amountKnown) out.activationAmount += r.amount; }
-      if (r.source === 'seller-generate') out.generateCount++;
+      // Buat Sendiri = voucher_sale tercatat di Riwayat Saldo.
+      // Aktivasi comment vc-<seller>-<tgl> yang kodenya belum
+      // tercatat tetap omzet seller, tetapi hitungannya dipisah
+      // (kasus SUHEM 7 vs riwayat 6) agar tidak bertentangan.
+      if (r.source === 'seller-generate' && r.recorded) out.generateCount++;
+      if (r.source === 'seller-generate' && !r.recorded) out.generateActivationCount++;
       if (r.source === 'seller-fisik') out.fisikCount++;
     }
+    out.generateTotalCount = out.generateCount + out.generateActivationCount;
     return out;
   };
   const periodTotal = agg(rows);

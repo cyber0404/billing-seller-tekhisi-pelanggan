@@ -440,7 +440,7 @@
     if (Array.isArray(sellers) && sellers.length) {
       const subId = 'pkgOmzetMonthSub';
       document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
-        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} transaksi, dibuat sendiri ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} transaksi, dibuat sendiri tercatat ${fmtNum(x.generateCount)}${x.generateActivationCount ? ', aktivasi buat sendiri belum tercatat ' + fmtNum(x.generateActivationCount) : ''}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
     }
   }
 

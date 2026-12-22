@@ -168,7 +168,7 @@
       <div class="omzet-card">
         <div class="label">Buat Sendiri / Fisik Print</div>
         <div class="value"><%= num(R.filteredTotal.generateCount) %> / <%= num(R.filteredTotal.fisikCount) %></div>
-        <div class="sub">transaksi generate di aplikasi / voucher fisik</div>
+        <div class="sub">buat sendiri tercatat di Riwayat Saldo / voucher fisik<% if (R.filteredTotal.generateActivationCount) { %> • +<%= num(R.filteredTotal.generateActivationCount) %> aktivasi buat sendiri belum tercatat<% } %></div>
       </div>
       <div class="omzet-card">
         <div class="label">Tercatat / Aktivasi</div>
@@ -227,19 +227,20 @@
         <table class="dtbl">
           <thead><tr>
             <th>Seller Voucher</th><th class="num">Transaksi</th>
-            <th class="num">Buat Sendiri</th><th class="num">Fisik Print</th>
+            <th class="num">Buat Sendiri Tercatat</th><th class="num">Aktivasi Buat Sendiri Belum Tercatat</th><th class="num">Fisik Print</th>
             <th class="num">Tercatat</th><th class="num">Aktivasi</th>
             <th class="num">Omzet</th>
           </tr></thead>
           <tbody>
             <% if (!R.bySeller || !R.bySeller.length) { %>
-              <tr><td colspan="7" class="text-center text-muted" style="padding:24px">Belum ada omzet seller pada periode ini.</td></tr>
+              <tr><td colspan="8" class="text-center text-muted" style="padding:24px">Belum ada omzet seller pada periode ini.</td></tr>
             <% } %>
             <% (R.bySeller || []).forEach(s => { %>
               <tr>
                 <td><a class="seller-link" href="/admin/agents/reports/seller/<%= s.agentId %>?<%= qs({ source: null, q: null }) %>"><%= s.name %></a></td>
                 <td class="num"><%= num(s.count) %></td>
                 <td class="num"><%= num(s.generateCount) %></td>
+                <td class="num"><%= num(s.generateActivationCount) %></td>
                 <td class="num"><%= num(s.fisikCount) %></td>
                 <td class="num"><%= rp(s.recordedAmount) %></td>
                 <td class="num"><%= R.reportAvailable ? rp(s.activationAmount) : '—' %></td>
@@ -250,7 +251,7 @@
               <tr>
                 <td class="text-muted"><%= x.label %></td>
                 <td class="num"><%= num(x.count) %></td>
-                <td class="num">—</td><td class="num">—</td>
+                <td class="num">—</td><td class="num">—</td><td class="num">—</td>
                 <td class="num"><%= rp(x.recordedAmount) %></td>
                 <td class="num"><%= R.reportAvailable ? rp(x.activationAmount) : '—' %></td>
                 <td class="num fw6"><%= rp(x.amount) %></td>
@@ -262,6 +263,7 @@
             <td class="fw6">TOTAL SESUAI FILTER</td>
             <td class="num fw6"><%= num(R.filteredTotal.count) %></td>
             <td class="num fw6"><%= num(R.filteredTotal.generateCount) %></td>
+            <td class="num fw6"><%= num(R.filteredTotal.generateActivationCount) %></td>
             <td class="num fw6"><%= num(R.filteredTotal.fisikCount) %></td>
             <td class="num fw6"><%= rp(R.filteredTotal.recordedAmount) %></td>
             <td class="num fw6"><%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : '—' %></td>
@@ -276,13 +278,14 @@
       <div class="card-hd"><h6><i class="bi bi-ticket-perforated"></i> Rincian per Profil — <%= seller.name %></h6></div>
       <div class="tbl-wrap">
         <table class="dtbl">
-          <thead><tr><th>Profil</th><th class="num">Transaksi</th><th class="num">Buat Sendiri</th><th class="num">Fisik Print</th><th class="num">Omzet</th></tr></thead>
+          <thead><tr><th>Profil</th><th class="num">Transaksi</th><th class="num">Buat Sendiri Tercatat</th><th class="num">Aktivasi Buat Sendiri Belum Tercatat</th><th class="num">Fisik Print</th><th class="num">Omzet</th></tr></thead>
           <tbody>
             <% R.byProfile.forEach(x => { %>
               <tr>
                 <td class="fw6"><%= x.profile %></td>
                 <td class="num"><%= num(x.count) %></td>
                 <td class="num"><%= num(x.generateCount) %></td>
+                <td class="num"><%= num(x.generateActivationCount) %></td>
                 <td class="num"><%= num(x.fisikCount) %></td>
                 <td class="num fw6"><%= rp(x.amount) %></td>
               </tr>
@@ -341,7 +344,7 @@
       <div class="card-bd text-muted" style="font-size:12px">
         Sumber: penjualan tercatat Billing (seller buat sendiri + publik) + aktivasi Mikhmon batch fisik/offline.
         Kode yang sudah tercatat tidak dihitung dobel<%= R.duplicatesRecorded ? ' (' + num(R.duplicatesRecorded) + ' aktivasi kode tercatat dilewati)' : '' %>.
-        Comment voucher adalah ciri omzet seller.
+        Comment voucher adalah ciri omzet seller. Buat Sendiri Tercatat sama dengan voucher di Riwayat Saldo; aktivasi comment generate yang belum tercatat dipisah.
       </div>
     </div>
 
@@ -351,18 +354,21 @@
         <span class="badge bm"><%= (txs || []).length %> transaksi sesuai filter<%= (txs || []).length >= 1000 ? ' (1000 pertama)' : '' %></span>
       </div>
       <div class="card-bd text-muted" style="font-size:12px;padding-bottom:0">Mengikuti filter seller, hari/bulan/tahun, sumber, dan Cari Kode di atas. Default bulan berjalan.</div>
-      <% const TS = (typeof txSummary !== 'undefined' && txSummary) ? txSummary : { count: (txs || []).length, totalBuy: 0, totalSell: 0, totalFee: 0 }; %>
+      <% const TS = (typeof txSummary !== 'undefined' && txSummary) ? txSummary : { count: (txs || []).length, voucherCount: 0, totalBuy: 0, totalSell: 0, totalFee: 0, topupCount: 0, topupAmount: 0, invoiceCount: 0, invoiceBuy: 0, invoiceAmount: 0, invoiceFee: 0, otherCount: 0, otherDelta: 0 }; %>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
-        <div class="omzet-card"><div class="label">Total Potong Saldo — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalBuy) %></div><div class="sub"><%= num(TS.count) %> transaksi seller</div></div>
-        <div class="omzet-card"><div class="label">Total Harga Jual — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalSell) %></div><div class="sub">sesuai filter laporan</div></div>
-        <div class="omzet-card"><div class="label">Total Komisi/Keuntungan — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalFee) %></div><div class="sub">sesuai filter laporan</div></div>
+        <div class="omzet-card"><div class="label">Total Potong Saldo Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalBuy) %></div><div class="sub"><%= num(TS.voucherCount) %> voucher buat sendiri tercatat</div></div>
+        <div class="omzet-card"><div class="label">Total Harga Jual Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalSell) %></div><div class="sub">voucher saja, isi saldo tidak ikut</div></div>
+        <div class="omzet-card"><div class="label">Total Komisi/Keuntungan Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalFee) %></div><div class="sub">voucher saja, sesuai filter laporan</div></div>
+        <div class="omzet-card"><div class="label">Total Isi Saldo — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.topupAmount) %></div><div class="sub"><%= num(TS.topupCount) %> isi saldo/topup, bukan potong saldo/harga jual</div></div>
+        <div class="omzet-card"><div class="label">Total Tagihan — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.invoiceAmount) %></div><div class="sub"><%= num(TS.invoiceCount) %> tagihan • potong saldo <%= rp(TS.invoiceBuy) %> • komisi <%= rp(TS.invoiceFee) %></div></div>
+        <div class="omzet-card"><div class="label">Penyesuaian/Lainnya — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= TS.otherDelta < 0 ? '− ' : '' %><%= rp(Math.abs(TS.otherDelta || 0)) %></div><div class="sub"><%= num(TS.otherCount) %> transaksi • perubahan saldo bersih</div></div>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
             <tr>
               <th>Waktu</th><th>Seller Voucher</th><th>Jenis</th><th>Detail</th>
-              <th class="num">Potong Saldo</th><th class="num">Harga Jual</th>
+              <th class="num">Saldo Keluar</th><th class="num">Harga Jual / Saldo Masuk</th>
               <th class="num">Komisi/Keuntungan</th><th class="num">Saldo Akhir</th>
             </tr>
           </thead>
@@ -390,9 +396,20 @@
                       <div class="text-muted"><%= tx.note || '-' %></div>
                     <% } %>
                   </td>
-                  <td class="num fw6" style="color:var(--danger)">Rp <%= Number(tx.amount_buy||0).toLocaleString('id-ID') %></td>
-                  <td class="num">Rp <%= Number(tx.amount_sell||0).toLocaleString('id-ID') %></td>
-                  <td class="num" style="color:var(--success)">Rp <%= Number(tx.fee||0).toLocaleString('id-ID') %></td>
+                  <% const txDelta = Number(tx.balance_after || 0) - Number(tx.balance_before || 0); %>
+                  <% if (tx.type === 'topup') { %>
+                    <td class="num text-muted">—</td>
+                    <td class="num fw6" style="color:var(--success)">+Rp <%= Number(txDelta || tx.amount_buy || 0).toLocaleString('id-ID') %></td>
+                    <td class="num text-muted">—</td>
+                  <% } else if (tx.type === 'voucher_sale' || tx.type === 'invoice_payment') { %>
+                    <td class="num fw6" style="color:var(--danger)">Rp <%= Number(tx.amount_buy||0).toLocaleString('id-ID') %></td>
+                    <td class="num">Rp <%= Number((tx.type === 'invoice_payment' ? (tx.amount_invoice || tx.amount_sell) : tx.amount_sell)||0).toLocaleString('id-ID') %></td>
+                    <td class="num" style="color:var(--success)">Rp <%= Number(tx.fee||0).toLocaleString('id-ID') %></td>
+                  <% } else { %>
+                    <td class="num fw6" style="color:var(--danger)"><%= txDelta < 0 ? 'Rp ' + Math.abs(txDelta).toLocaleString('id-ID') : '—' %></td>
+                    <td class="num fw6" style="color:var(--success)"><%= txDelta > 0 ? '+Rp ' + txDelta.toLocaleString('id-ID') : '—' %></td>
+                    <td class="num text-muted">—</td>
+                  <% } %>
                   <td class="num fw6">Rp <%= Number(tx.balance_after||0).toLocaleString('id-ID') %></td>
                 </tr>
               <% }) %>

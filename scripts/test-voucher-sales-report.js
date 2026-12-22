@@ -215,9 +215,9 @@ const agentSvcSrc = read('services/agentService.js');
 ok(agentSvcSrc.includes('dateFrom = null, dateTo = null'),
   'listAgentTransactions menerima filter tanggal');
 
-ok(view.includes('Total Potong Saldo'), 'total potong saldo riwayat tampil');
-ok(view.includes('Total Harga Jual'), 'total harga jual riwayat tampil');
-ok(view.includes('Total Komisi/Keuntungan'), 'total komisi riwayat tampil');
+ok(view.includes('Total Potong Saldo Voucher'), 'total potong saldo voucher riwayat tampil');
+ok(view.includes('Total Harga Jual Voucher'), 'total harga jual voucher riwayat tampil');
+ok(view.includes('Total Komisi/Keuntungan Voucher'), 'total komisi voucher riwayat tampil');
 ok(view.includes('Default bulan berjalan'), 'riwayat default bulan berjalan berlabel');
 ok(routes.includes('summarizeAgentTransactions'), 'route menghitung total riwayat terfilter');
 ok(agentSvcSrc.includes('function summarizeAgentTransactions'),
@@ -248,5 +248,81 @@ const cariJauh = buildVoucherSalesReport(db, reports2,
   { year: 2026, month: 12, q: 'carisaya', routerId: 9 });
 eq(cariJauh.filteredCount, 1, 'Cari Kode menemukan kode di luar halaman pertama');
 eq(cariJauh.rows[0].username, 'carisaya', 'hasil Cari Kode langsung tampil');
+
+
+// --- Bug audit 084815: Buat Sendiri vs Riwayat + ISI SALDO ---
+// SUHEM: 6 voucher_sale tercatat Rp52.000 + 1 aktivasi comment
+// generate belum tercatat. Buat Sendiri wajib 6 (sama riwayat),
+// aktivasi dipisah 1, omzet tetap ikut keduanya.
+raw.exec(`INSERT INTO agents VALUES (5,'suhem','SUHEM');
+  CREATE TABLE agent_tx_full (id INTEGER PRIMARY KEY, agent_id INTEGER,
+    type TEXT, router_id INTEGER, profile_name TEXT, voucher_code TEXT,
+    amount_invoice INTEGER, amount_buy INTEGER, amount_sell INTEGER,
+    fee INTEGER, balance_before INTEGER, balance_after INTEGER,
+    note TEXT, created_at TEXT);`);
+const suhemSell = [2500, 3500, 5000, 8000, 15000, 18000]; // total 52000
+suhemSell.forEach((sell, i) => {
+  raw.prepare(`INSERT INTO agent_transactions VALUES
+    (?,5,'voucher_sale',9,'7-Jam',?,?,'2027-01-0${i + 1} 08:00:00')`)
+    .run(100 + i, 'suhem' + i, sell);
+});
+const repSuhem = buildVoucherSalesReport(db, [{ routerId: 9, ok: true, rows: [
+  script('jan/07/2027', '09:00:00', 'suhemx', 2500, '7-Jam', 'vc-SUHEM-07.01.27')
+] }], { year: 2027, month: 1, routerId: 9 });
+const suhem = repSuhem.bySeller.find(x => x.name === 'SUHEM');
+eq(suhem.generateCount, 6, 'SUHEM Buat Sendiri tercatat 6 sama Riwayat Saldo');
+eq(suhem.generateActivationCount, 1, 'SUHEM aktivasi generate belum tercatat dipisah 1');
+eq(suhem.generateTotalCount, 7, 'SUHEM total generate tercatat+aktivasi 7');
+eq(suhem.recordedAmount, 52000, 'SUHEM tercatat Rp52.000 sama 6 riwayat');
+eq(suhem.amount, 54500, 'omzet SUHEM tetap tercatat+aktivasi');
+eq(repSuhem.filteredTotal.generateCount, 6, 'footer Buat Sendiri tercatat konsisten');
+const suhemGen = buildVoucherSalesReport(db, [{ routerId: 9, ok: true, rows: [
+  script('jan/07/2027', '09:00:00', 'suhemx', 2500, '7-Jam', 'vc-SUHEM-07.01.27')
+] }], { year: 2027, month: 1, source: 'seller-generate', routerId: 9 });
+eq(suhemGen.filteredCount, 7, 'filter sumber buat sendiri memuat tercatat+aktivasi');
+eq(suhemGen.filteredTotal.generateCount
+  + suhemGen.filteredTotal.generateActivationCount, 7,
+  'filter sumber: tercatat+aktivasi = seluruh baris');
+
+// Total Riwayat Saldo: voucher vs isi saldo/tagihan/penyesuaian.
+const { summarizeAgentTransactions } = require('../utils/agentTransactionSummary');
+raw.exec(`
+  INSERT INTO agent_tx_full VALUES
+    (1,5,'voucher_sale',9,'7-Jam','suhem0',0,2000,2500,500,100000,98000,'','2026-11-02 08:00:00'),
+    (2,5,'topup',NULL,'','',0,935500,935500,0,98000,1033500,'isi saldo','2026-11-03 08:00:00'),
+    (3,5,'invoice_payment',NULL,'','',50000,48000,50000,2000,1033500,985500,'tagihan','2026-11-04 08:00:00'),
+    (4,5,'adjustment',NULL,'','',0,0,0,0,985500,990500,'penyesuaian','2026-11-05 08:00:00'),
+    (5,5,'voucher_sale',99,'7-Jam','lainrouter',0,2000,2500,500,990500,988500,'','2026-11-06 08:00:00');
+`);
+const txDb = { prepare: (sql) => raw.prepare(
+  sql.replace('FROM agent_transactions t', 'FROM agent_tx_full t')) };
+const nov = summarizeAgentTransactions(txDb,
+  { dateFrom: '2026-11-01', dateTo: '2026-12-01', routerId: 9 });
+eq(nov.count, 4, 'riwayat Nov: voucher router laporan + isi saldo/tagihan/penyesuaian');
+eq(nov.voucherCount, 1, 'riwayat Nov voucher router report saja');
+eq(nov.totalBuy, 2000, 'ISI SALDO Rp935.500 tidak ikut potong saldo voucher');
+eq(nov.totalSell, 2500, 'ISI SALDO tidak ikut harga jual voucher');
+eq(nov.totalFee, 500, 'komisi voucher saja');
+eq(nov.topupCount, 1, 'isi saldo dihitung terpisah');
+eq(nov.topupAmount, 935500, 'total isi saldo Nov Rp935.500 terpisah');
+eq(nov.invoiceAmount, 50000, 'tagihan terpisah dari voucher');
+eq(nov.invoiceBuy, 48000, 'potong saldo tagihan terpisah');
+eq(nov.otherCount, 1, 'penyesuaian terpisah');
+eq(nov.otherDelta, 5000, 'penyesuaian perubahan saldo bersih');
+const novVoucherOnly = summarizeAgentTransactions(txDb,
+  { dateFrom: '2026-11-01', dateTo: '2026-12-01', type: 'voucher_sale', routerId: 9 });
+eq(novVoucherOnly.count, 1, 'filter buat sendiri riwayat = voucher tercatat');
+eq(novVoucherOnly.topupAmount, 0, 'filter voucher tidak membawa isi saldo');
+const cariRiwayat = summarizeAgentTransactions(txDb,
+  { dateFrom: '2026-11-01', dateTo: '2026-12-01', q: 'vc-SUHEM-02.11.26', routerId: 9 });
+eq(cariRiwayat.voucherCount, 1, 'Cari Kode comment generate menemukan riwayat voucher');
+ok(view.includes('Total Isi Saldo'), 'kartu Total Isi Saldo terpisah tampil');
+ok(view.includes('Aktivasi Buat Sendiri Belum Tercatat'),
+  'kolom aktivasi buat sendiri belum tercatat tampil');
+ok(view.includes('Buat Sendiri Tercatat'), 'kolom Buat Sendiri Tercatat tampil');
+ok(agentSvcSrc.includes('agentTransactionSummary'),
+  'layanan saldo memakai total terpisah satu sumber');
+ok(routes.includes('routerId: txRouterId'),
+  'riwayat voucher mengikuti router report omzet');
 
 console.log(`\n${n} pemeriksaan lulus`);

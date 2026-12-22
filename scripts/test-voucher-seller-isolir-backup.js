@@ -98,7 +98,9 @@ let om = vs.mergeVoucherOmzet(db, [{ routerId: 2, ok: true, rows: [
   row('GEN2', 'vc-Budi-Santoso-21.12.26')
 ] }], { routerId: 2 });
 const budi = om.bySeller.month.find((x) => x.name === 'Budi Santoso');
-eq(budi.generateCount, 2, 'generate tercatat + aktivasi generate terhitung');
+eq(budi.generateCount, 1, 'Buat Sendiri tercatat sama Riwayat Saldo');
+eq(budi.generateActivationCount, 1, 'aktivasi generate belum tercatat dipisah');
+eq(budi.generateTotalCount, 2, 'total generate tercatat+aktivasi');
 eq(budi.recordedCount, 1, 'tercatat tidak dobel aktivasi');
 eq(om.bySeller.month.find((x) => x.name === 'Sari').fisikCount, 1, 'fisik comment batch terhitung');
 
