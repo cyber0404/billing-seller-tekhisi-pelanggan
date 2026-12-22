@@ -46,7 +46,16 @@ ok(view.includes('#pon-health-list {') && view.includes('grid-template-columns: 
 ok(view.includes('grid-template-rows: auto auto auto minmax(0, 1fr) auto') &&
    view.includes('padding-bottom: 52px'), 'kolom kanan setinggi isi + reservasi Chat AI');
 ok(view.includes('@media (max-height: 620px) and (min-width: 981px)') &&
-   view.includes('.noc-chat-fab { right: 10px; bottom: 28px;'), 'layar pendek 1366x543 Chat AI tidak menutupi kartu/footer');
+   view.includes('AUDIT 164158 (1366x543): SATU LAYAR TANPA SCROLL'),
+  'layar pendek 1366x543 satu layar tanpa scroll');
+// Audit 164158: hitungan tinggi 543 = header32+KPI46+ticker20+padding/gap28
+// + main417; ringkasan 6 baris x31, Chat AI di baris ticker.
+for (const frag of ['.noc-header { height: 32px;', '.kpi-card { height: 46px;',
+  'grid-template-rows: repeat(6, 31px);', '.noc-ticker-bar { min-height: 20px; padding-right: 122px;',
+  'right: 8px; bottom: 4px; height: 24px;', '.chart-canvas-wrap { height: 32px;',
+  '.speedometer svg { width: min(76px, 100%); }',
+  'grid-template-rows: auto auto auto minmax(0, 1fr);'])
+  ok(view.includes(frag), 'satu layar 543: ' + frag);
 ok(!view.includes('top-offline-list') && !view.includes('top-seller-list') &&
    view.includes('top-bandwidth-list') && view.includes('top-frequent-list'),
   'panel Terputus Terlama+Seller dihapus, Bandwidth+Sering Terputus tetap');

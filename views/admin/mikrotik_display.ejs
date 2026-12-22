@@ -2343,6 +2343,86 @@
       .top-panel-secret { display: inline; font-size: 8.5px; }
     }
     @media (max-width: 380px) { .vital-val { font-size: 10px; } .vital-key { font-size: 8px; } }
+
+    /* ============================================================
+       AUDIT 164158 (1366x543): SATU LAYAR TANPA SCROLL.
+       Tinggi nyata: header 32 + KPI 46 + ticker 20 + padding/gap
+       28 = 126, sisa main 417px. Chat AI dipindah ke baris ticker
+       (ruang kanan ticker direservasi) sehingga tidak menutupi
+       ringkasan/footer; footer dekoratif kanan disembunyikan.
+       Ringkasan 11 isi: 6 baris x 31px. Ringkasan Hari Ini:
+       grafik 32px + speedometer ringkas, panel bawah flex sisa.
+       ============================================================ */
+    @media (max-height: 620px) and (min-width: 981px) {
+      .noc-container { padding: 5px 8px; gap: 5px; }
+      .noc-header { height: 32px; min-height: 32px; padding: 2px 10px; }
+      .brand-icon-box { width: 24px; height: 24px; font-size: 12px; }
+      .ctrl-select { padding: 2px 20px 2px 7px; font-size: 10px; }
+      .btn-noc { padding: 2px 6px; font-size: 10px; }
+      .kpi-grid { gap: 5px; }
+      .kpi-card { height: 46px; min-height: 46px; padding: 3px 9px; }
+      .kpi-head { font-size: 8.5px; }
+      .kpi-value { font-size: 16px; }
+      .kpi-sparkline { display: none; }
+      .kpi-sub { font-size: 8.5px; }
+      .noc-main { gap: 6px; }
+      .col-card { padding: 5px 7px; gap: 4px; }
+      .card-title-bar { font-size: 10px; padding-bottom: 2px; }
+
+      /* Tengah: Ringkasan Hari Ini selalu di atas lipatan */
+      .center-section { gap: 5px; }
+      .chart-box { padding: 5px 8px; }
+      .chart-box > div:last-child { display: none; }
+      .wan-chart-head { font-size: 9.5px; }
+      .chart-canvas-wrap { height: 32px; min-height: 32px; margin-top: 2px; }
+      .combined-traffic-box { padding: 5px 8px; }
+      .combined-grid { margin-top: 2px; gap: 5px; }
+      .combined-stat { padding: 4px 5px; }
+      .combined-label { font-size: 9px; }
+      .speedometer svg { width: min(76px, 100%); }
+      .speedo-value { font-size: 16px; }
+      .speedo-upload { font-size: 11px; }
+      .combined-sub { font-size: 8px; line-height: 1.15; }
+      #pppoe-detail, #voucher-detail { display: none; }
+      .combined-value { font-size: 12px; }
+      .capacity-line { margin-top: 2px; font-size: 8.5px; }
+      .interfaces-box { padding: 5px 8px; flex: 1 1 auto; min-height: 0; }
+      .top-panels-grid { margin-top: 3px; gap: 5px; overflow: hidden; }
+      .top-panel { padding: 4px 7px; }
+      .top-panel-title { font-size: 9.5px; margin-bottom: 1px; min-height: 12px; }
+      .top-panel-row { padding: 0; font-size: 9.5px; line-height: 1.2; }
+
+      /* Kanan: 11 isi semua terlihat, tanpa reservasi Chat AI */
+      .noc-main > .col-card:last-child {
+        padding-bottom: 5px; gap: 4px;
+        grid-template-rows: auto auto auto minmax(0, 1fr);
+      }
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+      .noc-main > .col-card:last-child .stat-bar-box { padding: 4px 7px; gap: 2px; }
+      .noc-main > .col-card:last-child .ont-servers-breakdown { display: none !important; }
+      .ratio-bar { height: 5px; }
+      .pon-health-box { padding: 4px 6px; gap: 2px; }
+      .pon-health-box .ont-data-status { display: none; }
+      #pon-health-list { gap: 3px; }
+      #pon-health-list .pon-row { padding: 2px 5px !important; min-height: 21px; }
+      .vitals-list {
+        grid-template-rows: repeat(6, 31px);
+        gap: 3px !important; padding: 4px !important;
+        align-content: start;
+      }
+      .vital-item { padding: 2px 5px; justify-content: center; overflow: hidden; }
+      .vital-key { font-size: 7px; letter-spacing: 0; line-height: 1.1; white-space: normal; overflow-wrap: break-word; }
+      .vital-val { font-size: 9.5px; line-height: 1.12; }
+
+      /* Chat AI di baris ticker, ticker reservasi ruang kanan */
+      .noc-ticker-bar { min-height: 20px; padding-right: 122px; font-size: 9.5px; }
+      .noc-chat-fab {
+        right: 8px; bottom: 4px; height: 24px;
+        padding: 3px 11px; font-size: 11.5px;
+      }
+      .noc-chat-panel { bottom: 34px; height: min(620px, calc(100dvh - 44px)); }
+      .ai-voice-hud { bottom: calc(30px + env(safe-area-inset-bottom, 0px)); }
+    }
   </style>
 </head>
 <body>
