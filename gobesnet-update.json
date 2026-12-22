@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.184112",
-  "notes": "QR login dns-name gobes.net.wifi.id templat khusus awalan angka dropdown jam batch WIB",
+  "version": "2026.12.22.184750",
+  "notes": "detail batch label WIB pratinjau Kartu Minimal QR tidak menutup teks alamat hotspot tampil",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -359,8 +359,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "9ebe65c50c3e38ac960697343518b05bfbc8c47cd2f2cb8fa52f8884fe4cbc61",
-      "size": 475176
+      "sha256": "3c2e9acea6a3adf4778eb908ae73b5f897c96611283043ad46712acffd0f52ef",
+      "size": 476547
     },
     {
       "path": "routes/agentPortal.js",
@@ -614,8 +614,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "76970b2bb9a4052d093e430666bf572103f56de3f245936d7012d4721401b0ce",
-      "size": 3505
+      "sha256": "316ffebbd36c164b02cbbd45ce16e8b1c8397ff39f0c9eb048070ba64bd9b977",
+      "size": 4737
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1424,8 +1424,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "5032a5999fdb7e2c08ca2a23159266b4ffcedb77e79e78470926d023e99bf503",
-      "size": 5126
+      "sha256": "7ab45843e1ff1bcdbb46165f90d146cee74984d5e3d300cc41cd27a1d362e0fc",
+      "size": 5317
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1759,8 +1759,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "21ec2ad643f02557e4a846369b1478ff6c4bb2d5901a3e9e0a468c0bcc0c26d2",
-      "size": 7607
+      "sha256": "16582d617996ce1bf9e7751be87d191213feb8a654eab6fd638ac9259678a7ad",
+      "size": 7788
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "d52cec0f7699af3e71b601ec07097c48ccae2e355c87e77e72ecf1667808d9ce",
-      "size": 75478
+      "sha256": "0827dc3e7364546118152920c2b9a3cd82fb71e14d552cb5f106966dc51ad9c6",
+      "size": 76252
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
