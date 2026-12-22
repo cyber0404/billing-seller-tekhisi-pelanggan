@@ -1781,85 +1781,105 @@ function deleteRouter(id) {
 }
 
 /**
- * RouterOS (.rsc) untuk mengarahkan pelanggan di address-list LIST_ISOLIR ke portal billing
- * (HTTP/HTTPS ke IP server sesuai Pengaturan → app_url). Salin ke Terminal / Import.
- * PPPoE: set profil isolir on-up agar IP masuk LIST_ISOLIR (sama seperti tombol Setup Firewall di panel).
+ * RouterOS (.rsc) captive portal isolir: HP pelanggan di LIST_ISOLIR memicu
+ * notif login (probe HTTP di-dstnat ke portal), klik membuka /isolated,
+ * portal + payment gateway diloloskan, sisa internet diblokir. HTTPS TIDAK
+ * di-dstnat (sertifikat situs lain akan rusak); probe HTTP cukup memicu notif.
+ * Skrip siap paste, backup dulu, idempoten, ada rollback. TIDAK diterapkan
+ * otomatis ke MikroTik live dari fungsi ini.
  */
 async function generateIsolirPortalScript() {
   const settings = getSettingsWithCache();
   const raw = String(settings.app_url || '').trim();
   const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
   let hostname = '';
-  let port = 443;
-  let isHttps = true;
-  try {
-    const u = new URL(normalized || 'http://127.0.0.1:4555');
-    hostname = u.hostname;
-    port = u.port ? parseInt(u.port, 10) : (u.protocol === 'https:' ? 443 : 80);
-    isHttps = u.protocol === 'https:';
-  } catch {
-    hostname = 'GANTI-host-portal-billing';
-    port = 4555;
-    isHttps = false;
+  try { hostname = new URL(normalized || 'https://www.gobes.my.id').hostname; } catch { hostname = 'www.gobes.my.id'; }
+  // IP LAN server billing lebih benar untuk dstnat dari PPPoE daripada IP
+  // publik/Cloudflare hostname. Imam bisa isi isolir_portal_ip di settings.
+  let billingIp = String(settings.isolir_portal_ip || settings.billing_lan_ip || '').trim();
+  if (!billingIp) {
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) billingIp = hostname;
+    else { try { billingIp = await resolveIpv4(hostname); } catch { billingIp = '192.168.4.53'; } }
   }
-
-  let billingIp = hostname;
-  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    try {
-      billingIp = await resolveIpv4(hostname);
-    } catch {
-      billingIp = 'GANTI_IP_SERVER_PORTAL';
-    }
-  }
-
-  const httpServicePort = isHttps ? 80 : port;
-  const httpsServicePort = isHttps ? port : 443;
-
+  const portalPort = Number(settings.isolir_portal_port || 3001) || 3001;
+  const profile = String(settings.isolir_profile || 'isolir').trim() || 'isolir';
   const lines = [
     '# ============================================================',
-    '# Script halaman isolir / portal penagihan (generate Billing)',
-    `# Sumber URL: ${normalized || '(atur app_url di Pengaturan)'}`,
-    `# Host: ${hostname}  →  IP NAT: ${billingIp}`,
-    '# Address-list: LIST_ISOLIR — saat isolir, billing memasang on-up di profil PPPoE (nama = isolir_profile pelanggan).',
-    '# Hapus rule lama dengan comment=BILLING_ISOLIR_* sebelum import ulang.',
+    '# GobesNet Portal Isolir / Captive Portal MikroTik (generate Billing)',
+    '# HP terisolir: notif login -> klik -> halaman /isolated -> bayar QRIS',
+    '# -> lunas internet dibuka otomatis oleh Billing (profil PPPoE normal).',
+    `# Portal: https://${hostname}/isolated  |  Server LAN: ${billingIp}:${portalPort}`,
+    '# PERIKSA dulu: IP LAN + port + nama profil isolir di bawah sudah benar.',
+    '# JANGAN paste bila belum yakin. Skrip ini tidak mengubah pembayaran/QR.',
     '# ============================================================',
     '',
-    '# --- DNS ---',
+    '# --- 0. BACKUP DULU (wajib) ---',
+    '/system backup save name=gobesnet-sebelum-portal-isolir',
+    '/export file=gobesnet-sebelum-portal-isolir',
+    '',
+    '# --- 1. Bersihkan rule lama Billing (idempoten, aman paste ulang) ---',
+    '/ip firewall nat remove [find comment~"^BILLING_(API_)?ISOLIR"]',
+    '/ip firewall nat remove [find comment="ISOLIR_REDIRECT"]',
+    '/ip firewall filter remove [find comment~"^BILLING_(API_)?ISOLIR"]',
+    '/ip firewall filter remove [find comment="BLOCK_ISOLIR"]',
+    '',
+    '# --- 2. Profil PPPoE isolir: IP masuk LIST_ISOLIR saat login ---',
+    '# Hook ditambah tanpa menghapus on-up/on-down lama (mis. notifikasi).',
+    `:local gobesProfile "${profile}"`,
+    ':if ([:len [/ppp profile find name=$gobesProfile]] = 0) do={ /ppp profile add name=$gobesProfile comment="GobesNet isolir" }',
+    ':local gobesUp [/ppp profile get [find name=$gobesProfile] on-up]',
+    ':if ([:find $gobesUp "LIST_ISOLIR"] = nil) do={ /ppp profile set [find name=$gobesProfile] on-up=($gobesUp . "; /ip firewall address-list remove [find list=LIST_ISOLIR address=$remote-address]; /ip firewall address-list add list=LIST_ISOLIR address=$remote-address comment=$user timeout=23h") }',
+    ':local gobesDown [/ppp profile get [find name=$gobesProfile] on-down]',
+    ':if ([:find $gobesDown "LIST_ISOLIR"] = nil) do={ /ppp profile set [find name=$gobesProfile] on-down=($gobesDown . "; /ip firewall address-list remove [find list=LIST_ISOLIR address=$remote-address]") }',
+    '',
+    '# --- 3. Walled garden: DNS + portal Billing + payment gateway ---',
     '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR protocol=udp dst-port=53 action=accept comment="BILLING_ISOLIR_DNS"',
     '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR protocol=tcp dst-port=53 action=accept comment="BILLING_ISOLIR_DNS_TCP"',
+    `/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR dst-address=${billingIp} protocol=tcp dst-port=${portalPort},80,443 action=accept comment="BILLING_ISOLIR_ALLOW_PORTAL"`,
+    '/ip firewall address-list remove [find list=LIST_ISOLIR_GATEWAY comment="GobesNet gateway"]',
+    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=tripay.co.id comment="GobesNet gateway"',
+    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=app.midtrans.com comment="GobesNet gateway"',
+    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=api.xendit.co comment="GobesNet gateway"',
+    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=passport.duitku.com comment="GobesNet gateway"',
+    '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR dst-address-list=LIST_ISOLIR_GATEWAY protocol=tcp dst-port=443,80 action=accept comment="BILLING_ISOLIR_ALLOW_GATEWAYS"',
     '',
-    '# --- Izinkan akses ke server portal billing ---',
-    `/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR dst-address=${billingIp} action=accept comment="BILLING_ISOLIR_ALLOW"`,
+    '# --- 4. Captive portal: HTTP apa pun -> portal (memicu notif login HP) ---',
+    '# HTTPS sengaja TIDAK di-dstnat agar tidak error sertifikat.',
+    `/ip firewall nat add chain=dstnat protocol=tcp dst-port=80 src-address-list=LIST_ISOLIR dst-address=!${billingIp} action=dst-nat to-addresses=${billingIp} to-ports=${portalPort} comment="BILLING_ISOLIR_HTTP_CAPTIVE"`,
     '',
-    '# --- Walled Garden: Izinkan Akses Payment Gateway (Tripay / Midtrans / Duitku / Xendit) ---',
-    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=tripay.co.id comment="Tripay Gateway" disabled=no',
-    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=app.midtrans.com comment="Midtrans Gateway" disabled=no',
-    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=api.xendit.co comment="Xendit Gateway" disabled=no',
-    '/ip firewall address-list add list=LIST_ISOLIR_GATEWAY address=passport.duitku.com comment="Duitku Gateway" disabled=no',
-    '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR dst-address-list=LIST_ISOLIR_GATEWAY action=accept comment="BILLING_ISOLIR_ALLOW_GATEWAYS"',
+    '# --- 5. Blokir sisa internet pelanggan terisolir ---',
+    '# PENTING: rule ini harus di bawah accept di atas, dan tidak ada rule',
+    '# drop forward lain di atasnya yang menelan trafik LIST_ISOLIR lebih dulu.',
+    '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR action=drop comment="BILLING_ISOLIR_BLOCK_REST"',
     '',
-    '# --- NAT: HTTP menuju portal (untuk redirect ke /isolated, dll.) ---',
-    `/ip firewall nat add chain=dstnat protocol=tcp dst-port=80 src-address-list=LIST_ISOLIR action=dst-nat to-addresses=${billingIp} to-ports=${httpServicePort} comment="BILLING_ISOLIR_HTTP"`,
+    '# --- 6. Cek hasil ---',
+    '/ip firewall nat print where comment~"BILLING_ISOLIR"',
+    '/ip firewall filter print where comment~"BILLING_ISOLIR"',
+    '/ip firewall address-list print where list=LIST_ISOLIR',
+    '# Tes 1 pelanggan isolir: putus-sambung PPPoE, HP harus dapat notif login,',
+    '# klik membuka /isolated, QRIS tampil, situs lain tidak bisa dibuka.',
+    '# Sesudah lunas Billing mengembalikan profil normal + sesi dibuka ulang.',
     '',
-    '# --- NAT: HTTPS ke portal (jika portal pakai TLS) ---',
-    `/ip firewall nat add chain=dstnat protocol=tcp dst-port=443 src-address-list=LIST_ISOLIR action=dst-nat to-addresses=${billingIp} to-ports=${httpsServicePort} comment="BILLING_ISOLIR_HTTPS"`,
-    '',
-    '# --- Blokir sisa traffic forward dari pelanggan terisolir (opsional; sesuaikan urutan) ---',
-    '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR action=drop comment="BILLING_ISOLIR_BLOCK_REST" disabled=yes',
-    '',
-    '# --- PPPoE: contoh memasukkan IP ke LIST_ISOLIR saat login (nama profil = isolir) ---',
-    '# Jalankan sekali, atau salin ke on-up profil isolir di Winbox:',
-    '# /ppp profile set [find name=isolir] on-up="/ip firewall address-list add list=LIST_ISOLIR address=$remote-address comment=$user timeout=23h"',
+    '# ============================================================',
+    '# ROLLBACK (paste hanya bila mau membatalkan portal isolir ini):',
+    '# /ip firewall nat remove [find comment~"^BILLING_(API_)?ISOLIR"]',
+    '# /ip firewall filter remove [find comment~"^BILLING_(API_)?ISOLIR"]',
+    '# /ip firewall filter remove [find comment="BLOCK_ISOLIR"]',
+    '# /ip firewall address-list remove [find list=LIST_ISOLIR_GATEWAY comment="GobesNet gateway"]',
+    '# Hook on-up/on-down profil isolir hapus manual bagian LIST_ISOLIR saja,',
+    '# jangan hapus isi lama lain. Backup: /system backup load name=gobesnet-sebelum-portal-isolir',
+    '# ============================================================',
     '',
   ];
-
   return {
     script: lines.join('\n'),
     appUrl: normalized || raw,
     billingHost: hostname,
     billingIp,
-    httpNatPort: httpServicePort,
-    httpsNatPort: httpsServicePort,
+    httpNatPort: portalPort,
+    httpsNatPort: 443,
+    portalUrl: `https://${hostname}/isolated`,
+    profile,
   };
 }
 
@@ -1949,25 +1969,22 @@ async function setupIsolirFirewall(routerId = null) {
     const settings = getSettingsWithCache();
 
     /** IP portal (app_url) untuk rule allow/NAT — pelanggan isolir tetap bisa DNS + ke server billing saja */
-    let billingIp = '';
-    let httpNatPort = 80;
-    let httpsNatPort = 443;
+    let billingIp = String(settings.isolir_portal_ip || settings.billing_lan_ip || '').trim();
+    let httpNatPort = Number(settings.isolir_portal_port || 3001) || 3001;
     try {
-      const raw = String(settings.app_url || '').trim();
-      const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
-      const u = new URL(normalized || 'http://127.0.0.1:4555');
-      const isHttps = u.protocol === 'https:';
-      const port = u.port ? parseInt(u.port, 10) : (isHttps ? 443 : 80);
-      httpNatPort = isHttps ? 80 : port;
-      httpsNatPort = isHttps ? port : 443;
-      let host = u.hostname;
-      if (host && !/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) host = await resolveIpv4(host);
-      billingIp = host || '';
+      if (!billingIp) {
+        const raw = String(settings.app_url || '').trim();
+        const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
+        const u = new URL(normalized || 'https://www.gobes.my.id');
+        let host = u.hostname;
+        if (host && !/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) host = await resolveIpv4(host);
+        billingIp = host || '';
+      }
     } catch (e) {
       logger.warn('[setupIsolirFirewall] app_url tidak valid / tidak bisa di-resolve:', e.message);
     }
 
-    // 1. NAT HTTP/HTTPS untuk mengarahkan pelanggan isolir ke portal billing
+    // 1. NAT HTTP captive untuk mengarahkan pelanggan isolir ke portal billing
     const natMenu = conn.client.menu('/ip/firewall/nat');
     const ensureNat = async (comment, dstPort, toPort) => {
       if (!billingIp) return;
@@ -1999,8 +2016,10 @@ async function setupIsolirFirewall(routerId = null) {
       await natMenu.add(desired);
     };
 
+    // Captive portal cukup HTTP; HTTPS tidak di-dstnat (error sertifikat).
     await ensureNat('BILLING_API_ISOLIR_HTTP', 80, httpNatPort);
-    await ensureNat('BILLING_API_ISOLIR_HTTPS', 443, httpsNatPort);
+    const oldHttps = await natMenu.where('comment', 'BILLING_API_ISOLIR_HTTPS').get();
+    for (const r of oldHttps || []) { const rid = r['.id'] || r.id; if (rid) await natMenu.remove(rid); }
 
     const filterMenu = conn.client.menu('/ip/firewall/filter');
     let blockRows = await filterMenu.where('comment', 'BLOCK_ISOLIR').get();
@@ -2043,9 +2062,23 @@ async function setupIsolirFirewall(routerId = null) {
         chain: 'forward',
         'src-address-list': 'LIST_ISOLIR',
         'dst-address': billingIp,
+        protocol: 'tcp',
+        'dst-port': `${httpNatPort},80,443`,
         action: 'accept',
       });
     }
+
+    try {
+      const addrMenu = conn.client.menu('/ip/firewall/address-list');
+      for (const domain of ['tripay.co.id','app.midtrans.com','api.xendit.co','passport.duitku.com']) {
+        const ex = await addrMenu.where('list', 'LIST_ISOLIR_GATEWAY').where('address', domain).get();
+        if (!ex || ex.length === 0) await addrMenu.add({ list: 'LIST_ISOLIR_GATEWAY', address: domain, comment: 'GobesNet gateway' });
+      }
+      await insertBeforeBlock('BILLING_API_ISOLIR_GATEWAYS', {
+        chain: 'forward', 'src-address-list': 'LIST_ISOLIR',
+        'dst-address-list': 'LIST_ISOLIR_GATEWAY', protocol: 'tcp', 'dst-port': '443,80', action: 'accept',
+      });
+    } catch (e) { logger.warn('[setupIsolirFirewall] gateway walled garden:', e.message); }
 
     const hookResults = [];
     for (const pname of getDistinctIsolirProfilesForRouter(routerId)) {

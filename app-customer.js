@@ -119,6 +119,26 @@ app.set('trust proxy', trustProxySetting ? 1 : false);
 
 // Header keamanan dasar (tanpa CSP ketat agar inline script lama tetap jalan)
 app.disable('x-powered-by');
+// Captive portal isolir: probe Android/iPhone/Windows yang di-dstnat MikroTik
+// (HTTP 80 dari LIST_ISOLIR) harus menerima redirect, bukan 204/Success, agar HP
+// menampilkan notif "masuk ke jaringan" dan klik membuka /isolated. Host asing
+// (situs HTTP apa pun yang di-dstnat) juga diarahkan ke portal; host portal,
+// localhost, dan IP privat/LAN tidak diganggu. Pembayaran/QR tidak diubah.
+const CAPTIVE_PROBE_PATHS = new Set(['/generate_204','/gen_204','/hotspot-detect.html','/library/test/success.html','/ncsi.txt','/connecttest.txt','/redirect','/canonical.html','/success.txt','/kindle-wifi/wifistub.html']);
+app.use((req, res, next) => {
+  if (!['GET','HEAD'].includes(req.method)) return next();
+  const probe = CAPTIVE_PROBE_PATHS.has(String(req.path || '').toLowerCase());
+  const host = String(req.headers.host || '').split(':')[0].toLowerCase();
+  let portalHost = '';
+  try { portalHost = new URL(String(getSetting('app_url', '') || '')).hostname.toLowerCase(); } catch (_) {}
+  const privateHost = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+  const knownHost = !host || privateHost || host === portalHost || host.endsWith('.gobes.my.id');
+  if (probe || !knownHost) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.redirect(302, '/isolated');
+  }
+  return next();
+});
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','SAMEORIGIN');res.setHeader('Referrer-Policy','same-origin');if(req.secure||req.headers['x-forwarded-proto']==='https')res.setHeader('Strict-Transport-Security','max-age=31536000');next();});
 // Middleware dasar
 app.use(express.json({

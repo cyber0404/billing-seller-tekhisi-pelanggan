@@ -502,7 +502,7 @@
         <div class="alert alert-info p-3 small mb-3" style="background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.3); color:#e0e7ff;">
           <h6 class="fw-bold mb-1"><i class="bi bi-info-circle me-1 text-info"></i> Otomatisasi Redirect Halaman Isolir</h6>
           <p class="mb-0 small" style="opacity:0.9;">
-            Sistem akan mengirimkan perintah API ke MikroTik untuk membuat <strong>Rule NAT Redirect (Port 80/443)</strong>, <strong>Firewall Rule (LIST_ISOLIR)</strong>, serta memasang <strong>Hook Script on-up di Profil PPPoE Isolir</strong> secara otomatis.
+            Sistem akan mengirimkan perintah API ke MikroTik untuk membuat <strong>Rule NAT Captive Portal (HTTP 80, memicu notif login HP)</strong>, <strong>Firewall Rule (LIST_ISOLIR)</strong>, serta memasang <strong>Hook Script on-up di Profil PPPoE Isolir</strong> secara otomatis.
           </p>
         </div>
 
@@ -524,7 +524,7 @@
 
       <!-- TAB 2: RouterOS Manual Script (.rsc) -->
       <div id="isolir-tab-script" style="display:none;">
-        <p class="small text-muted mb-2">Script ini di-generate otomatis berdasarkan IP server & URL billing (app_url). Anda dapat menyalin dan menempelkannya di Winbox Terminal MikroTik.</p>
+        <p class="small text-muted mb-2">Skrip siap paste di WinBox Terminal MikroTik PPPoE: backup dulu, periksa IP LAN/port/profil isolir di kepala skrip, tes satu pelanggan dulu. Ada rollback di akhir skrip. Jangan terapkan tanpa konfirmasi pemilik.</p>
         <div id="isolir-script-meta" class="small text-muted mb-2 fw-bold" style="color:#a5b4fc !important;"></div>
         <textarea id="isolir-script-body" class="fc" readonly rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;background:rgba(15,23,42,0.9);color:#818cf8;border-radius:8px;"></textarea>
       </div>
