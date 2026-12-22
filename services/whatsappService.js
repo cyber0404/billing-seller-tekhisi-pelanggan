@@ -242,81 +242,189 @@ Terima kasih.`;
 
 /**
  * Template isolir lama di database bisa dobel/kontradiktif sesudah
- * gambar QRIS ditambahkan: kalimat "Silakan scan QRIS terlampir...:"
- * diikuti {{qris_qr}} yang render-nya mengulang kalimat + link
- * portal, portal tampil dua kali, dan {{tagihan}} ikut nominal unik
- * QRIS. Normalisasi satu jalur (tampil/simpan/render):
+ * gambar QRIS ditambahkan. Pola live persis (audit 130237/133354):
+ * baris tagihan "Rp {{tagihan}} {{qris_nominal}}" berdampingan tanpa
+ * label, "Silakan scan QRIS terlampir...:" + {{qris_qr}}, lalu
+ * "Pembayaran WAJIB dilakukan melalui {{qris_qr}} di link berikut:"
+ * + link portal yang tampil lagi sebagai baris portal, dan ajakan
+ * kirim bukti transfer. Normalisasi satu jalur (tampil/simpan/render):
  * - satu instruksi QRIS saja, sebagai baris {{qris_qr}} tunggal;
- * - satu baris portal saja;
- * - {{tagihan}} = total tunggakan, {{qris_nominal}} = nominal unik
- *   QRIS berlabel kode unik bila keduanya tampil;
+ * - satu baris portal berlabel saja, berapa pun varian {{link}}/
+ *   {{link_portal}} dan kalimat portal yang tersimpan;
+ * - {{tagihan}} = total tunggakan tampil sekali per baris, tidak
+ *   menggantung dobel; {{qris_nominal}} tidak hilang dan tidak
+ *   menempel tanpa label: selalu dipindah ke baris berlabel
+ *   "Nominal QRIS (termasuk kode unik)" sesudah {{qris_qr}};
  * - konteks "tagihan sebesar" memakai {{tagihan}}, konteks
- *   "scan QRIS sebesar" memakai {{qris_nominal}}.
+ *   "scan QRIS sebesar" memakai {{qris_nominal}} berlabel.
  * Logika/nominal/QR pembayaran tidak diubah.
  */
 function normalizeIsolirTemplate(template) {
   const raw = String(template || '').trim();
   if (!raw) return DEFAULT_ISOLIR_TEMPLATE;
-  const lines = raw.split(/\r?\n/);
+  const LABELED_NOMINAL =
+    '💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}';
+  const CANONICAL_PORTAL = 'Portal pelanggan: {{link}}';
   const out = [];
   let seenQris = false;
   let seenPortal = false;
-  const isPortalLine = (line) =>
-    /portal/i.test(line) && /\{\{\s*link(?:_portal)?\s*\}\}/i.test(line);
-  const isQrisInstruction = (line) =>
-    /\{\{\s*qris_qr\s*\}\}/i.test(line) ||
-    (/qris/i.test(line) && /(scan|terlampir|gambar)/i.test(line));
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i];
-    // Konteks nominal yang kontradiktif diluruskan per baris.
-    if (/tagihan\s+sebesar/i.test(line)) {
-      line = line.replace(/\{\{\s*qris_nominal\s*\}\}/gi, '{{tagihan}}');
-    }
-    if (/(scan|qris)[^\n]*sebesar/i.test(line) && !/tagihan\s+sebesar/i.test(line)) {
-      line = line.replace(/\{\{\s*tagihan\s*\}\}/gi, '{{qris_nominal}}');
-    }
-    if (isPortalLine(line)) {
-      if (seenPortal) continue;
-      seenPortal = true;
-      out.push(line);
-      continue;
-    }
-    if (isQrisInstruction(line)) {
-      if (seenQris) continue;
-      seenQris = true;
-      // Kalimat instruksi + {{qris_qr}} diringkas jadi baris tunggal
-      // {{qris_qr}}; render-nya satu kalimat utuh, tanpa portal.
-      out.push('{{qris_qr}}');
-      // Nominal/kode unik di kalimat yang sama jangan hilang, kecuali
-      // sudah tampil di baris lain (anti nominal dobel).
-      const elsewhere = lines.filter((_, j) => j !== i).join('\n');
-      if (/\{\{\s*qris_nominal\s*\}\}/i.test(line) &&
-          !/\{\{\s*qris_nominal\s*\}\}/i.test(elsewhere)) {
-        out.push('💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}');
-      }
-      continue;
-    }
+  let needsNominalLabel = false;
+  let nominalLabelPlaced = false;
+
+  const hasVar = (line, name) =>
+    new RegExp('\\{\\{\\s*' + name + '\\s*\\}\\}', 'i').test(line);
+  const stripVar = (line, name) =>
+    line.replace(new RegExp('\\{\\{\\s*' + name + '\\s*\\}\\}', 'gi'), '');
+  // Bersihkan sisa menggantung sesudah variabel dicabut dari baris:
+  // "Rp *.", "* *", spasi ganda, spasi sebelum tanda baca.
+  const cleanDangling = (line) => line
+    .replace(/\bRp\s*(?=[*.,;:!?)]|$)/gi, '')
+    .replace(/\*\s*\*/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s+\*(?=[.,;:!?]|$)/g, '*')
+    .trimEnd();
+  const isLabeledNominalLine = (line) =>
+    hasVar(line, 'qris_nominal') && /nominal\s+qris/i.test(line) &&
+    /kode\s+unik/i.test(line);
+  const placeNominalLabel = () => {
+    if (!needsNominalLabel || nominalLabelPlaced) return;
+    const qrisIdx = out.indexOf('{{qris_qr}}');
+    if (qrisIdx >= 0) out.splice(qrisIdx + 1, 0, LABELED_NOMINAL);
+    else out.push(LABELED_NOMINAL);
+    nominalLabelPlaced = true;
+  };
+  const pushLine = (line) => {
+    // Baris identik berurutan (selain baris kosong) tampil sekali.
+    const prev = [...out].reverse().find((l) => l.trim() !== '');
+    if (line.trim() !== '' && prev === line) return;
     out.push(line);
-  }
-  let cleaned = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  if (!cleaned) return DEFAULT_ISOLIR_TEMPLATE;
-  // Label nominal QRIS dibedakan dari total tagihan bila keduanya ada.
-  if (/\{\{\s*tagihan\s*\}\}/i.test(cleaned) && /\{\{\s*qris_nominal\s*\}\}/i.test(cleaned)) {
-    cleaned = cleaned.split('\n').map((line) => {
-      if (!/\{\{\s*qris_nominal\s*\}\}/i.test(line) || /kode\s+unik/i.test(line)) return line;
-      if (/^\s*(?:[^\w\s]+\s*)?\*?\s*(?:Nominal|Total\s+Tagihan|Tagihan)\s*:?\s*\*?\s*(?:Rp\s*)?\{\{\s*qris_nominal\s*\}\}\s*\*?\s*$/i.test(line)) {
-        return '💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}';
+  };
+  const ensurePortal = () => {
+    if (seenPortal) return;
+    seenPortal = true;
+    pushLine(CANONICAL_PORTAL);
+  };
+
+  for (const originalLine of raw.split(/\r?\n/)) {
+    let line = originalLine;
+
+    // Ajakan bukti transfer kontradiktif dengan QRIS otomatis.
+    if (/kirim\s+bukti\s+(?:transfer|bayar|pembayaran)/i.test(line)) continue;
+    // Sisa menggantung "di link berikut:" tanpa link.
+    if (/^\s*(?:di\s+)?link\s+berikut\s*:?\s*$/i.test(line)) continue;
+
+    // --- Nominal: {{qris_nominal}} selalu berlabel, tidak hilang ---
+    if (isLabeledNominalLine(line)) {
+      needsNominalLabel = true;
+      if (!nominalLabelPlaced) {
+        pushLine(LABELED_NOMINAL);
+        nominalLabelPlaced = true;
       }
-      return line;
-    }).join('\n');
+      continue;
+    }
+    if (hasVar(line, 'qris_nominal')) {
+      needsNominalLabel = true;
+      if (!hasVar(line, 'tagihan') && /tagihan\s+sebesar/i.test(line)) {
+        // Kalimat tagihan memakai total tunggakan; nominal unik
+        // tetap tampil terpisah berlabel (tidak hilang).
+        line = line.replace(/\{\{\s*qris_nominal\s*\}\}/gi, '{{tagihan}}');
+      } else {
+        // Cabut dari baris ini (termasuk pola live berdampingan
+        // "Rp {{tagihan}} {{qris_nominal}}"); label dipasang
+        // sesudah {{qris_qr}} oleh placeNominalLabel().
+        line = cleanDangling(stripVar(line, 'qris_nominal'));
+        // Baris sisa hanya label nominal kosong -> buang.
+        if (/^[\s💰*]*(?:nominal(?:\s+qris)?|total\s+tagihan|tagihan)?\s*:?\s*\*?\s*$/i.test(line)) {
+          if (seenQris) placeNominalLabel();
+          continue;
+        }
+      }
+    }
+    // "scan QRIS sebesar Rp {{tagihan}}" = nominal unik berlabel.
+    if (!hasVar(line, 'qris_nominal') && hasVar(line, 'tagihan') &&
+        /(?:scan|qris)[^\n]*sebesar/i.test(line) &&
+        !/tagihan\s+sebesar/i.test(line)) {
+      needsNominalLabel = true;
+      line = cleanDangling(stripVar(line, 'tagihan'));
+    }
+    // {{tagihan}} dobel dalam satu baris tampil sekali.
+    if ((line.match(/\{\{\s*tagihan\s*\}\}/gi) || []).length > 1) {
+      let kept = false;
+      line = cleanDangling(line.replace(/\{\{\s*tagihan\s*\}\}/gi, () => {
+        if (kept) return '';
+        kept = true;
+        return '{{tagihan}}';
+      }));
+    }
+
+    // --- Portal/link: satu baris berlabel, varian apa pun ---
+    if (hasVar(line, 'link') || hasVar(line, 'link_portal')) {
+      const remainder = cleanDangling(
+        stripVar(stripVar(line, 'link'), 'link_portal'));
+      const otherVars = /\{\{\s*(?:nama|paket|tagihan|periode|rincian|rincian_detail|company|qris_kode)\s*\}\}/i.test(remainder);
+      const portalInstruction =
+        /portal/i.test(remainder) || /link\s+berikut/i.test(remainder) ||
+        remainder.replace(/[^\p{L}\p{N}]/gu, '').length < 4;
+      if (otherVars && !portalInstruction) {
+        // Kalimat lain yang kebetulan memuat link: teksnya tetap,
+        // link dipindah ke baris portal berlabel satu-satunya.
+        pushLine(remainder);
+        ensurePortal();
+      } else {
+        ensurePortal();
+      }
+      continue;
+    }
+    // Kalimat portal tanpa variabel link (mis. "Pembayaran WAJIB
+    // dilakukan melalui portal pelanggan di link berikut:") adalah
+    // portal kedua yang menggantung; baris portal berlabel cukup.
+    if (/portal/i.test(line) &&
+        (/(?:melalui|di\s+link|link\s+berikut)/i.test(line) || /:\s*$/.test(line)) &&
+        !/\{\{/.test(line)) {
+      ensurePortal();
+      continue;
+    }
+
+    // --- Instruksi QRIS: satu baris {{qris_qr}} tunggal ---
+    const isQrisInstruction = hasVar(line, 'qris_qr') ||
+      (/qris/i.test(line) && /(?:scan|terlampir|gambar)/i.test(line));
+    if (isQrisInstruction) {
+      const remainder = cleanDangling(stripVar(line, 'qris_qr'));
+      const otherVars = /\{\{\s*(?:nama|paket|tagihan|periode|rincian|rincian_detail|company|qris_kode)\s*\}\}/i.test(remainder);
+      if (!seenQris) {
+        seenQris = true;
+        pushLine('{{qris_qr}}');
+        placeNominalLabel();
+      }
+      // Teks lain di baris yang sama jangan hilang; kalimat
+      // instruksi/WAJIB/link-berikut memang dibuang.
+      if (otherVars) pushLine(remainder);
+      continue;
+    }
+
+    pushLine(line);
   }
+
   const insertBeforeClosing = (text, addition) => {
     const closing = text.search(/\n\s*(?:Terima kasih|Salam\b)/i);
     if (closing >= 0) return text.slice(0, closing) + '\n\n' + addition + text.slice(closing);
     return text + '\n\n' + addition;
   };
-  if (!seenQris) cleaned = insertBeforeClosing(cleaned, '{{qris_qr}}');
-  if (!seenPortal) cleaned = insertBeforeClosing(cleaned, 'Portal pelanggan: {{link}}');
+  let cleaned = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!cleaned) return DEFAULT_ISOLIR_TEMPLATE;
+  if (!seenQris) {
+    cleaned = insertBeforeClosing(cleaned, '{{qris_qr}}');
+    seenQris = true;
+  }
+  if (needsNominalLabel && !nominalLabelPlaced) {
+    // Label tepat sesudah baris {{qris_qr}}.
+    cleaned = cleaned.replace(/^\{\{qris_qr\}\}$/m,
+      '{{qris_qr}}\n' + LABELED_NOMINAL);
+    nominalLabelPlaced = true;
+  }
+  if (!seenPortal) cleaned = insertBeforeClosing(cleaned, CANONICAL_PORTAL);
   return cleaned.replace(/\n{3,}/g, '\n\n').trim() || DEFAULT_ISOLIR_TEMPLATE;
 }
 

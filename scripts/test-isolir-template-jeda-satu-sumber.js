@@ -1,5 +1,5 @@
 'use strict';
-/* Fixture audit live 130237: template isolir {{qris_qr}} dobel/
+/* Fixture audit live 130237/133354: template isolir {{qris_qr}} dobel/
    kalimat rusak/nominal dobel/kontradiktif + jeda BC Broadcast/
    Pengaturan satu sumber. Tanpa WA/BC/isolir/pembayaran asli. */
 const fs = require('fs');
@@ -84,6 +84,62 @@ const scanAmount = ctx.normalizeIsolirTemplate(
   'Silakan scan QRIS sebesar Rp {{tagihan}}.\nPortal pelanggan: {{link}}');
 ok(scanAmount.includes('Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}') && count(scanAmount, /\{\{qris_qr\}\}/g) === 1,
   'isolir: scan QRIS sebesar memakai nominal unik, instruksi tidak dobel');
+
+// Pola live persis audit 133354: tagihan + qris_nominal berdampingan
+// tanpa label, qris_qr kedua di kalimat WAJIB/link berikut, link
+// portal tampil lagi sebagai baris portal, ajakan bukti transfer.
+// Normalisasi tampil wajib: portal satu berlabel, tagihan sekali
+// tidak menggantung, qris_nominal berlabel kode unik, idempoten.
+const liveExact = [
+  'Yth. Pelanggan {{nama}},',
+  '',
+  'Layanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}} {{qris_nominal}}*.',
+  '',
+  'Silakan scan QRIS terlampir untuk melakukan pembayaran:',
+  '{{qris_qr}}',
+  '',
+  'Pembayaran WAJIB dilakukan melalui {{qris_qr}} di link berikut:',
+  '{{link}}',
+  '',
+  'Portal pelanggan: {{link}}',
+  '',
+  'Jika sudah membayar, kirim bukti transfer ke admin.',
+  '',
+  'Terima kasih.'
+].join('\n');
+for (const [label, tpl] of [
+  ['link', liveExact],
+  ['link_portal', liveExact.replace('\n{{link}}\n', '\n{{link_portal}}\n')],
+  ['kalimat portal', liveExact.replace(
+    'Pembayaran WAJIB dilakukan melalui {{qris_qr}} di link berikut:\n{{link}}',
+    'Pembayaran WAJIB dilakukan melalui portal pelanggan di link berikut:\n{{link_portal}}')]
+]) {
+  const norm = ctx.normalizeIsolirTemplate(tpl);
+  ok(count(norm, /\{\{tagihan\}\}/g) === 1 &&
+     norm.includes('tagihan sebesar *Rp {{tagihan}}*.') &&
+     !norm.includes('{{tagihan}} {{tagihan}}'),
+    `pola live ${label}: tagihan sekali, tidak dobel menggantung`);
+  ok(count(norm, /\{\{qris_nominal\}\}/g) === 1 &&
+     norm.includes('💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}') &&
+     norm.indexOf('{{qris_qr}}') < norm.indexOf('Nominal QRIS'),
+    `pola live ${label}: qris_nominal berlabel sesudah qris_qr`);
+  ok(count(norm, /\{\{qris_qr\}\}/g) === 1 &&
+     count(norm, /\{\{link(?:_portal)?\}\}/g) === 1 &&
+     count(norm, /Portal pelanggan:/g) === 1 &&
+     !/WAJIB|link berikut|bukti transfer/i.test(norm),
+    `pola live ${label}: portal satu berlabel, tanpa sisa menggantung`);
+  ok(ctx.normalizeIsolirTemplate(norm) === norm,
+    `pola live ${label}: normalisasi idempoten tampil/simpan`);
+  const rend = ctx.renderIsolirTemplate(tpl, {
+    nama: 'Budi', paket: '10 Mbps', tagihan: '150.000',
+    qrisNominal: '150.123', qrisKode: '123',
+    link: 'https://www.gobes.my.id/customer/login', qrisAttached: true
+  });
+  ok(count(rend, /150\.000/g) === 1 && count(rend, /150\.123/g) === 1 &&
+     count(rend, /customer\/login/g) === 1 &&
+     count(rend, /QRIS terlampir/g) === 1 && !rend.includes('{{'),
+    `pola live ${label}: render nominal/portal/QRIS masing-masing sekali`);
+}
 
 // Preset/default bersih.
 ok(count(ctx.DEFAULT_ISOLIR_TEMPLATE, /\{\{qris_qr\}\}/g) === 1 &&
