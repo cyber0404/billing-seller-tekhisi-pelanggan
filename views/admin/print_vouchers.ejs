@@ -117,7 +117,7 @@
       <b>Templat Cetak:</b> <%= templateError %>
     </div>
   <% } %>
-  <% if (style === 'template' && renderedHtml) { %>
+  <% if (renderedHtml) { %>
     <div class="tpl"><%- renderedHtml %></div>
   <% } else { %>
     <div class="grid">

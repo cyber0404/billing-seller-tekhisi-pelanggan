@@ -194,8 +194,8 @@
           <div style="display:flex;gap:6px;align-items:center">
             <span class="muted" style="font-size:12px"><%= t('admin.vouchers.print_style', 'Gaya Cetak') %></span>
             <select class="fc" id="print_style" style="min-width:220px" onchange="onPrintStyleChanged()">
-              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
-              <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Templat Jadi: MKS') %></option>
+              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
+              <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
               <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
               <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
               <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
@@ -297,8 +297,8 @@
       <div class="fg" style="margin-bottom:12px">
         <label class="fl"><%= t('admin.vouchers.template.default_style', 'Gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_default_style">
-          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
-          <option value="mks" <%= (settings.voucher_print_default_style || '') === 'mks' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Templat Jadi: MKS') %></option>
+          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
+          <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
           <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
           <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
           <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>

@@ -227,6 +227,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
+const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
@@ -7120,7 +7121,7 @@ router.post('/api/webhook/payment-notif/clear', requireAdminSession, restrictToA
   }
 });
 
-router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
+router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMenuAccess('vouchers'), async (req, res) => {
   const batchId = Number(req.params.id);
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
@@ -7131,7 +7132,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
 
   const vouchers = db.prepare(`
-    SELECT code, password, profile_name, used_at
+    SELECT code, password, profile_name, comment, used_at
     FROM vouchers
     WHERE batch_id = ?
     ORDER BY code ASC
@@ -7139,7 +7140,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
 
   const settings = getSettings();
   const requestedStyle = String(req.query.style || '').trim().toLowerCase();
-  const style = requestedStyle || String(settings.voucher_print_default_style || '').trim().toLowerCase() || (settings.voucher_print_use_template ? 'template' : 'cards');
+  const style = requestedStyle || String(settings.voucher_print_default_style || '').trim().toLowerCase() || (settings.voucher_print_use_template ? 'template' : 'mks');
 
   const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -7268,7 +7269,11 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     return '';
   };
 
-  if (style === 'mks' || style === 'simple' || style === 'minimal') {
+  if (style === 'mks') {
+    const qrByCode = {};
+    for (const v of vouchers) { try { qrByCode[v.code] = await QRCode.toDataURL(String(v.code), { width: 120, margin: 1 }); } catch (_) {} }
+    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: settings.company_logo || '/img/logo-billing-rtrw.png', qrByCode });
+  } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
     const tpl = voucherTemplateWithDefaults(
@@ -7345,6 +7350,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   }
 
   let finalStyle = style;
+  if (finalStyle === 'mks' && !String(renderedHtml||'').trim()) finalStyle = 'cards';
   if (finalStyle === 'template') {
     const s = String(renderedHtml || '').trim();
     if (!s || !/<\s*[a-zA-Z][^>]*>/.test(s) || templateError) {
