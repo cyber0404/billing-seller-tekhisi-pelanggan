@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.182958",
-  "notes": "pratinjau cetak QR login semua gaya dan alamat hotspot",
+  "version": "2026.12.22.184112",
+  "notes": "QR login dns-name gobes.net.wifi.id templat khusus awalan angka dropdown jam batch WIB",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -359,8 +359,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "d262e99a78300c9a86e75a593d4c0057d8e4cebd5840151d865e9ab57ef0d20a",
-      "size": 473367
+      "sha256": "9ebe65c50c3e38ac960697343518b05bfbc8c47cd2f2cb8fa52f8884fe4cbc61",
+      "size": 475176
     },
     {
       "path": "routes/agentPortal.js",
@@ -374,13 +374,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "2dd2c5463b7b5a02fd316b5f82aa4110ee8f0b3fc9a7ab7995459656ca82022a",
-      "size": 390230
+      "sha256": "458c3e284b19706126c39f7640f7073e8ecc2a7385072a88522a78e01e9d09aa",
+      "size": 389524
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "212d88b540a592e61c7b1032acafc624ff11192bcf38eb8cedf252bf2d8d1daf",
-      "size": 191585
+      "sha256": "212181e355148d38f193a9bc997d614601107da005f52bf8fe0742f8ac77b2a8",
+      "size": 191672
     },
     {
       "path": "routes/financePortal.js",
@@ -614,8 +614,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "53cb41ccc63121d6b3a06eb400f8882783f93b64c2506a2fdb9b7f65a8c42754",
-      "size": 3497
+      "sha256": "76970b2bb9a4052d093e430666bf572103f56de3f245936d7012d4721401b0ce",
+      "size": 3505
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -824,8 +824,8 @@
     },
     {
       "path": "scripts/test-qr-login-voucher-cetak.js",
-      "sha256": "090106b406228ce8b62959f078f5147ce38d895c385eac71dbb7f36123c7e8b2",
-      "size": 5060
+      "sha256": "a3d755c1c118cb9d200902c7cb12f8ed37f86a33feaac851f3ada46c89419765",
+      "size": 6338
     },
     {
       "path": "scripts/test-router-filter-noc-banner.js",
@@ -964,8 +964,8 @@
     },
     {
       "path": "scripts/test-voucher-comment-mikhmon.js",
-      "sha256": "983c0f22a6cecd6fc383de90b4f8fccd366b123b5bff7acca7f15eda89e3bdda",
-      "size": 4327
+      "sha256": "2e907b3eea25b6f66839893ee4695106904871d20d51e5f08b223dd82ddb5dcc",
+      "size": 4328
     },
     {
       "path": "scripts/test-voucher-generate-harga-profil.js",
@@ -1034,8 +1034,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "ec7cc2a2aa03cbb0bcad383d65fefe6462001a14539299c193e6769f2fe7b8f1",
-      "size": 39319
+      "sha256": "afb75148af2a3ef6de37fb8867efb0279544b2a47d61da2def403d0c74fe6c8f",
+      "size": 39434
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -1404,8 +1404,8 @@
     },
     {
       "path": "utils/hotspotLoginQr.js",
-      "sha256": "b350115b51a1ca70ff25a8793e415bc8455bb2c15e75e9ddfb1ce3ac849d33bd",
-      "size": 2626
+      "sha256": "540dd0144a1845aaf6f690f7d1b503c227072fae875dfa874406da9cfc584fa0",
+      "size": 3990
     },
     {
       "path": "utils/hotspotUserList.js",
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "8db27ce03611077ffa5f94a816cc08af170d45f289e5d79ecc48be54a68f8e91",
-      "size": 74465
+      "sha256": "d52cec0f7699af3e71b601ec07097c48ccae2e355c87e77e72ecf1667808d9ce",
+      "size": 75478
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
