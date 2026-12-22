@@ -11,7 +11,7 @@ const usageSvc = require('./usageService');
 const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
-const { formatUnpaidInvoicesSummary } = require('./whatsappService');
+const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate } = require('./whatsappService');
 const isolirSchedule = require('../utils/isolirSchedule');
 
 // Helper: Random delay generator untuk smart rate limiting
@@ -301,6 +301,7 @@ function startCronJobs() {
     const template = String(db.getAppSetting('whatsapp_auto_billing_message', defaultTemplate) || defaultTemplate);
     const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
     const templateQris = String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate);
+    const templateBroadcastPaid = normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
     // Target BC tgl 28: SEMUA pelanggan PPPoE aktif (Imam 22 Des),
     // bukan hanya penunggak. Dedupe per nomor bersama sesudah ini:
@@ -394,16 +395,15 @@ function startCronJobs() {
           // Semua PPPoE aktif dikirimi: yang sudah lunas menerima
           // pemberitahuan periode berjalan tanpa tagihan Rp0/QRIS.
           const hasUnpaid = unpaidInvoices.length > 0 && totalTagihan > 0;
-          const paidTemplate =
-            `Yth. Pelanggan {{nama}},\n\n` +
-            `Broadcast tagihan Gobes Net tanggal 28: tagihan Anda saat ini ` +
-            `*sudah lunas / tidak ada tunggakan*.\n\n` +
-            `📦 *Paket:* {{paket}}\n` +
-            `Terima kasih sudah membayar tepat waktu. Portal pelanggan: {{link}}\n\n` +
-            `Salam,\nAdmin ${getSetting('company_header', 'ISP')}`;
-          const activeTemplate = !hasUnpaid ? paidTemplate
+          const activeTemplate = !hasUnpaid ? templateBroadcastPaid
             : (qrisImageBuffer && templateQris) ? templateQris : template;
-          let formattedMsg = activeTemplate
+          let formattedMsg = !hasUnpaid
+            ? renderBroadcastPaidTemplate(activeTemplate, {
+                nama: c.name || 'Pelanggan', paket: c.package_name || '-',
+                periode: displayPeriode || '-', rincian: displayPeriode || '-',
+                company: getSetting('company_header', 'ISP'), link: loginLink
+              })
+            : activeTemplate
             .replace(/{{nama}}/gi, c.name || 'Pelanggan')
             .replace(/{{tagihan}}/gi, finalTagihanStr)
             .replace(/{{qris_nominal}}/gi, finalTagihanStr)
@@ -413,6 +413,7 @@ function startCronJobs() {
             .replace(/{{rincian}}/gi, displayPeriode || '-')
             .replace(/{{periode}}/gi, displayPeriode || '-')
             .replace(/{{paket}}/gi, c.package_name || '-')
+            .replace(/{{link_portal}}/gi, loginLink)
             .replace(/{{link}}/gi, loginLink);
 
           const { parseSpintax } = await import('./whatsappBot.mjs');

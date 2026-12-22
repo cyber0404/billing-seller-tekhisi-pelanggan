@@ -60,7 +60,7 @@
               <label class="fl">Template Pengingat Tagihan (Bulanan / Manual)</label>
               <textarea class="fc" id="tmpl_auto_billing" name="whatsapp_auto_billing_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_auto_billing_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px; display:flex; justify-between; align-items:center;">
-                <span><i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>.</span>
+                <span><i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.</span>
               </div>
             </div>
             
@@ -68,7 +68,7 @@
               <label class="fl">Template Tagihan QRIS (Manual)</label>
               <textarea class="fc" id="tmpl_billing_qris" name="whatsapp_billing_qris_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_billing_qris_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>.
+                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{paket}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.
               </div>
             </div>
           </div>
@@ -78,7 +78,15 @@
               <label class="fl">Template Pembayaran Sukses (Lunas)</label>
               <textarea class="fc" id="tmpl_payment_success" name="whatsapp_payment_success_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_payment_success_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{no_invoice}}</b>, <b>{{username}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{waktu}}</b>, <b>{{metode}}</b>, <b>{{total}}</b>, <b>{{company}}</b>, <b>{{company_phone}}</b>, <b>{{link_portal}}</b>.
+                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{no_invoice}}</b>, <b>{{username}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{waktu}}</b>, <b>{{metode}}</b>, <b>{{total}}</b>, <b>{{company}}</b>, <b>{{company_phone}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{tunggakan_info}}</b>.
+              </div>
+            </div>
+
+            <div class="fg" style="margin-top: 20px;">
+              <label class="fl">Template Kabar Lunas Broadcast Tanggal 28 (Terpisah)</label>
+              <textarea class="fc" id="tmpl_broadcast_paid" name="whatsapp_broadcast_paid_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_broadcast_paid_message %></textarea>
+              <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
+                <i class="bi bi-info-circle"></i> Khusus pelanggan sudah lunas pada broadcast tanggal 28. Variabel: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{company}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.
               </div>
             </div>
 
@@ -86,7 +94,7 @@
               <label class="fl">Template Pemberitahuan Isolir (Otomatis / Manual)</label>
               <textarea class="fc" id="tmpl_isolir" name="whatsapp_isolir_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_isolir_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{link}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_qr}}</b>.
+                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_qr}}</b>.
                 <br><b>{{qris_nominal}}</b> terisi total tunggakan (sama dengan {{tagihan}}); <b>{{qris_qr}}</b> terisi arahan QRIS di portal pelanggan beserta link-nya (gambar QR tidak dilampirkan pada pesan isolir).
               </div>
             </div>
@@ -117,6 +125,7 @@
               <option value="tmpl_auto_billing">Template Pengingat Tagihan</option>
               <option value="tmpl_billing_qris">Template Tagihan QRIS</option>
               <option value="tmpl_payment_success">Template Pembayaran Sukses</option>
+              <option value="tmpl_broadcast_paid">Template Kabar Lunas Broadcast Tanggal 28</option>
               <option value="tmpl_isolir">Template Pemberitahuan Isolir</option>
             </select>
           </div>

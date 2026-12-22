@@ -131,6 +131,31 @@ guard._state.sentGlobal.length = 0;
     });
     ok(renderedPay.includes('*Metode Bayar:* QRIS') && !renderedPay.includes('Bank Transfer'),
       'render lunas metode sebenarnya, bukan Bank Transfer tetap');
+    const liveTpl = '• *Metode Bayar:* {{metode}} Bank Transfer';
+    ok(waSvc.normalizePaymentSuccessTemplate(liveTpl) === '• *Metode Bayar:* {{metode}}',
+      'format live {{metode}} Bank Transfer dinormalisasi');
+    const paidRendered = waSvc.renderBroadcastPaidTemplate(
+      'Halo {{nama}}\nAbaikan pesan ini bila sudah membayar\n' +
+      'Tagihan Rp 0\nScan QRIS {{qris_qr}}\nNominal {{tagihan}}\n' +
+      'Paket {{paket}} sudah lunas. Portal {{link_portal}}',
+      { nama: 'Uji', paket: '10 Mbps', link: 'https://contoh.invalid/customer/login', company: 'Gobes Net' });
+    ok(paidRendered.includes('Halo Uji') && paidRendered.includes('10 Mbps') &&
+       paidRendered.includes('https://contoh.invalid/customer/login') &&
+       !/abaikan|Rp\s*0|QRIS|\{\{/i.test(paidRendered),
+      'kabar lunas broadcast tanpa abaikan/Rp0/QRIS/variabel mentah');
+    const templatesUi = read('views/admin/whatsapp_templates.ejs');
+    ok(templatesUi.includes('whatsapp_broadcast_paid_message') &&
+       broadcastUi.includes('name="paid_message"') &&
+       broadcastUi.includes('sinkron dengan Template Pesan') &&
+       read('services/cronService.js').includes("whatsapp_broadcast_paid_message") &&
+       read('routes/adminPortal.js').includes("whatsapp_broadcast_paid_message"),
+      'template kabar lunas terpisah sinkron Broadcast/Template/cron');
+    ok(templatesUi.includes('{{qris_qr}}') && templatesUi.includes('{{link_portal}}') &&
+       templatesUi.includes('{{tunggakan_info}}') &&
+       broadcastUi.includes('{{qris_qr}}') && broadcastUi.includes('{{link_portal}}') &&
+       read('routes/adminPortal.js').includes('.replace(/{{link_portal}}/gi, loginLink)') &&
+       read('services/cronService.js').includes('.replace(/{{link_portal}}/gi, loginLink)'),
+      'daftar variabel qris_qr/link/link_portal akurat dan terisi');
     ok(!guard.status().label.includes('token') || guard.status().chatCount === 1,
       'status Telegram tanpa menampilkan token');
 

@@ -698,6 +698,7 @@ async function suspendCustomer(id) {
             .replace(/{{rincian_detail}}/gi, summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '')
             .replace(/{{rincian}}/gi, displayPeriode || '-')
             .replace(/{{periode}}/gi, displayPeriode || '-')
+            .replace(/{{link_portal}}/gi, loginLink)
             .replace(/{{link}}/gi, loginLink)
             .replace(/\{([^{}]+)\}/g, (_, choices) => choices.split('|')[0]);
 

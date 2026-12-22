@@ -101,7 +101,7 @@
               <label class="fl"><%= t('admin.broadcast.message', 'Isi Pesan WhatsApp') %></label>
               <textarea class="fc" name="message" id="messageBox" rows="8" required style="width: 100%;"></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> <%= t('admin.broadcast.variables', 'Variabel:') %> <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{paket}}</b>, <b>{{link}}</b> (<%= t('admin.broadcast.portal_link', 'Link Portal') %>).
+                <i class="bi bi-info-circle"></i> <%= t('admin.broadcast.variables', 'Variabel:') %> <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (<%= t('admin.broadcast.portal_link', 'Link Portal') %>).
                 <br>
                 <i class="bi bi-chat-text"></i> <%= t('admin.broadcast.formatting', 'Gunakan *Tebal*, _Miring_, atau ~Coret~ sesuai standar WhatsApp.') %>
               </div>
@@ -161,10 +161,20 @@
 
           <div class="form-row">
             <div class="fg" style="width: 100%;">
-              <label class="fl">Isi Pesan WhatsApp</label>
+              <label class="fl">Template Pengingat Tunggakan Broadcast Tanggal 28</label>
               <textarea class="fc" name="message" rows="8" required style="width: 100%;"><%= autoBillingMsg %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{paket}}</b>, <b>{{link}}</b> (link login otomatis).
+                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (link login otomatis).
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top: 12px;">
+            <div class="fg" style="width: 100%;">
+              <label class="fl">Template Kabar Lunas Broadcast Tanggal 28 (Terpisah)</label>
+              <textarea class="fc" name="paid_message" rows="8" required style="width: 100%;"><%= broadcastPaidMsg %></textarea>
+              <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
+                <i class="bi bi-info-circle"></i> Khusus pelanggan sudah lunas, sinkron dengan Template Pesan. Variabel: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{company}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.
               </div>
             </div>
           </div>

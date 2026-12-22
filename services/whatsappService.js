@@ -174,16 +174,58 @@ _Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
 
 /**
  * Template lunas lama di database bisa memuat metode tetap
- * "Bank Transfer" walau pembayaran sebenarnya QRIS/tunai/dll.
- * Baris Metode Bayar bernilai tetap itu diganti {{metode}} agar
- * terisi metode pembayaran sebenarnya. Logika/QR pembayaran
- * tidak diubah; hanya label template yang diluruskan.
+ * "Bank Transfer" walau pembayaran sebenarnya QRIS/tunai/dll,
+ * termasuk format live "{{metode}} Bank Transfer" yang lolos
+ * normalisasi lama. Baris Metode Bayar diluruskan menjadi
+ * {{metode}} saja. Logika/QR pembayaran tidak diubah.
  */
 function normalizePaymentSuccessTemplate(template) {
   return String(template || '').replace(
-    /^([^\n]*?\b(?:Metode\s+(?:Bayar|Pembayaran)|Payment\s+Method)\b\s*(?:\*?\s*:\s*\*?)\s*)\*?\s*Bank\s+Transfer\b[^\n]*$/gim,
-    '$1{{metode}}'
+    /^([^\n]*?\b(?:Metode\s+(?:Bayar|Pembayaran)|Payment\s+Method)\b\s*(?:\*?\s*:\s*\*?)\s*)[^\n]*$/gim,
+    (line, prefix) => /bank\s+transfer/i.test(line) ? prefix + '{{metode}}' : line
   );
+}
+
+const DEFAULT_BROADCAST_PAID_TEMPLATE =
+`Yth. Pelanggan {{nama}},
+
+Broadcast tagihan {{company}} tanggal 28: tagihan Anda saat ini *sudah lunas / tidak ada tunggakan*.
+
+📦 *Paket:* {{paket}}
+Terima kasih sudah membayar tepat waktu. Portal pelanggan: {{link}}
+
+Salam,
+Admin {{company}}`;
+
+/**
+ * Kabar lunas broadcast tanggal 28 template terpisah dari pengingat
+ * tunggakan. Baris "abaikan...", nominal Rp0, QRIS, dan variabel
+ * tagihan/QRIS dibuang agar pelanggan lunas tidak menerima tagihan
+ * Rp0/QRIS. Bila hasil bersih kosong, pakai template bawaan.
+ */
+function normalizeBroadcastPaidTemplate(template) {
+  const cleaned = String(template || '')
+    .split(/\r?\n/)
+    .filter((line) => !/\babaikan\b/i.test(line)
+      && !/\bRp\s*0(?:[.,]0+)?\b/i.test(line)
+      && !/qris/i.test(line)
+      && !/\{\{\s*(?:tagihan|qris_nominal|qris_kode|qris_qr)\s*\}\}/i.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return cleaned || DEFAULT_BROADCAST_PAID_TEMPLATE;
+}
+
+function renderBroadcastPaidTemplate(template, values = {}) {
+  const portal = values.link || values.linkPortal || '-';
+  return normalizeBroadcastPaidTemplate(template)
+    .replace(/{{nama}}/gi, values.nama || 'Pelanggan')
+    .replace(/{{paket}}/gi, values.paket || '-')
+    .replace(/{{periode}}/gi, values.periode || '-')
+    .replace(/{{rincian}}/gi, values.rincian || values.periode || '-')
+    .replace(/{{company}}/gi, values.company || 'GOBESNET')
+    .replace(/{{link_portal}}/gi, portal)
+    .replace(/{{link}}/gi, portal);
 }
 
 const INDONESIAN_MONTH_NAMES = [
@@ -417,5 +459,8 @@ module.exports = {
   formatUnpaidInvoicesSummary,
   formatPaymentSuccessMessage,
   normalizePaymentSuccessTemplate,
-  DEFAULT_PAYMENT_SUCCESS_TEMPLATE
+  normalizeBroadcastPaidTemplate,
+  renderBroadcastPaidTemplate,
+  DEFAULT_PAYMENT_SUCCESS_TEMPLATE,
+  DEFAULT_BROADCAST_PAID_TEMPLATE
 };

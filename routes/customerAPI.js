@@ -994,7 +994,14 @@ function renderTemplateMessage(template, customer, invoice = null) {
     // ke portal pelanggan (perilaku pembayaran/QRIS tidak diubah).
     .replace(/\{\{qris_nominal\}\}/gi, fmtMoney)
     .replace(/\{\{qris_qr\}\}/gi, `QRIS tersedia di portal pelanggan: ${link}`)
+    .replace(/\{\{link_portal\}\}/gi, link)
     .replace(/\{\{link\}\}/gi, link)
+    .replace(/\{\{total\}\}/gi, fmtMoney)
+    .replace(/\{\{metode\}\}/gi, '-')
+    .replace(/\{\{username\}\}/gi, customer.pppoe_username || '-')
+    .replace(/\{\{no_invoice\}\}/gi, invoice ? String(invoice.id || '-') : '-')
+    .replace(/\{\{waktu\}\}/gi, '-')
+    .replace(/\{\{company_phone\}\}/gi, settings.company_phone || '-')
     .replace(/\{\{rincian\}\}/gi, rincian)
     .replace(/\{\{periode\}\}/gi, period)
     .replace(/\{\{tgl_isolir\}\}/gi, String(customer.isolate_day || 10))
@@ -1023,7 +1030,8 @@ router.get('/app/admin/customer/:id/wa-templates', requireAdminApiAuth, (req, re
 
     const rawBilling = (db.getAppSetting && db.getAppSetting('whatsapp_auto_billing_message')) || defaultAutoBilling;
     const rawIsolir = (db.getAppSetting && db.getAppSetting('whatsapp_isolir_message')) || defaultIsolir;
-    const rawSuccess = (db.getAppSetting && db.getAppSetting('whatsapp_payment_success_message')) || defaultSuccess;
+    const rawSuccess = require('../services/whatsappService').normalizePaymentSuccessTemplate(
+      (db.getAppSetting && db.getAppSetting('whatsapp_payment_success_message')) || defaultSuccess);
 
     const renderedBilling = renderTemplateMessage(rawBilling, customer, invoice);
     const renderedIsolir = renderTemplateMessage(rawIsolir, customer, invoice);

@@ -4318,6 +4318,8 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
           .replace(/{{tagihan}}/gi, finalNominalStr)
           .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
           .replace(/{{qris_qr}}/gi, `QRIS terlampir (gambar).\n🌐 Portal Pelanggan: ${loginLink}`)
+          .replace(/{{link_portal}}/gi, loginLink)
+          .replace(/{{link}}/gi, loginLink)
       : '';
 
     const formattedMsg = isQrisCase
@@ -4331,6 +4333,8 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
           .replace(/{{tagihan}}/gi, finalNominalStr)
           .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
           .replace(/{{qris_qr}}/gi, `🔗 Link QRIS JPG: ${qrisJpgLink}\n🌐 Portal Pelanggan: ${loginLink}`)
+          .replace(/{{link_portal}}/gi, loginLink)
+          .replace(/{{link}}/gi, loginLink)
       : template
           .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
           .replace(/{{tagihan}}/gi, finalNominalStr)
@@ -4339,6 +4343,9 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
           .replace(/{{periode}}/gi, displayPeriode)
           .replace(/{{rincian}}/gi, displayPeriode)
           .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
+          .replace(/{{qris_kode}}/gi, String(qrisCode || 0).padStart(3, '0'))
+          .replace(/{{qris_qr}}/gi, `QRIS tersedia di portal pelanggan: ${loginLink}`)
+          .replace(/{{link_portal}}/gi, loginLink)
           .replace(/{{link}}/gi, loginLink);
 
     let sent = false;
@@ -8529,6 +8536,7 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
     whatsapp_auto_billing_message: db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling),
     whatsapp_billing_qris_message: db.getAppSetting('whatsapp_billing_qris_message', defaultQris),
     whatsapp_payment_success_message: whatsappService.normalizePaymentSuccessTemplate(db.getAppSetting('whatsapp_payment_success_message', defaultSuccess)),
+    whatsapp_broadcast_paid_message: whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', '')),
     whatsapp_isolir_message: db.getAppSetting('whatsapp_isolir_message', defaultIsolir)
   };
 
@@ -8547,12 +8555,14 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
       whatsapp_auto_billing_message,
       whatsapp_billing_qris_message,
       whatsapp_payment_success_message,
+      whatsapp_broadcast_paid_message,
       whatsapp_isolir_message
     } = req.body;
 
     db.saveAppSetting('whatsapp_auto_billing_message', whatsapp_auto_billing_message || '');
     db.saveAppSetting('whatsapp_billing_qris_message', whatsapp_billing_qris_message || '');
     db.saveAppSetting('whatsapp_payment_success_message', whatsappService.normalizePaymentSuccessTemplate(whatsapp_payment_success_message || ''));
+    db.saveAppSetting('whatsapp_broadcast_paid_message', whatsappService.normalizeBroadcastPaidTemplate(whatsapp_broadcast_paid_message || ''));
     db.saveAppSetting('whatsapp_isolir_message', String(whatsapp_isolir_message || '').replace(/scan QRIS terlampir/gi, 'buka QRIS di portal pelanggan').replace(/QRIS terlampir/gi, 'QRIS di portal pelanggan'));
 
     req.session._msg = { type: 'success', text: 'Template WhatsApp berhasil disimpan ke database.' };
@@ -8594,10 +8604,11 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
     `Terima kasih atas kerja samanya.\n` +
     `Salam,\nAdmin ${comp}`;
   const autoBillingMsg = db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBillingMsg);
+  const broadcastPaidMsg = whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
   res.render('admin/broadcast', {
     title: 'Broadcast WhatsApp', company: comp, activePage: 'broadcast', msg: flashMsg(req),
-    broadcastStatus: global.broadcastStatus, getSetting, autoBillingMsg, waConnection: await whatsappConnectionSnapshot()
+    broadcastStatus: global.broadcastStatus, getSetting, autoBillingMsg, broadcastPaidMsg, waConnection: await whatsappConnectionSnapshot()
   });
 });
 
@@ -8756,6 +8767,9 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
               .replace(/{{tagihan}}/gi, Number(cust.unpaid_amount || cust.total_unpaid || 0).toLocaleString('id-ID'))
               .replace(/{{rincian}}/gi, cust.unpaid_periods || cust.period_text || '-')
               .replace(/{{paket}}/gi, cust.package_name || '-')
+              .replace(/{{periode}}/gi, cust.unpaid_periods || cust.period_text || '-')
+              .replace(/{{rincian_detail}}/gi, '')
+              .replace(/{{link_portal}}/gi, (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login')
               .replace(/{{link}}/gi, (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login');
 
             const { parseSpintax } = await import('../services/whatsappBot.mjs');
@@ -8838,6 +8852,11 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
     const msg = req.body && typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (msg) {
       db.saveAppSetting('whatsapp_auto_billing_message', msg);
+    }
+    const paidMsg = req.body && typeof req.body.paid_message === 'string' ? req.body.paid_message.trim() : '';
+    if (paidMsg) {
+      db.saveAppSetting('whatsapp_broadcast_paid_message',
+        whatsappService.normalizeBroadcastPaidTemplate(paidMsg));
     }
     saveSettings(next);
     req.session._msg = { type: 'success', text: `Broadcast tagihan otomatis tanggal 28 ${enabled ? 'diaktifkan' : 'dimatikan'}. Notifikasi tagihan ke pelanggan ${billingEnabled ? 'diaktifkan' : 'dimatikan'}.` };
