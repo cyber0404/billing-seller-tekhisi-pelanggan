@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.164750",
-  "notes": "NOC 1366x543 satu layar tanpa scroll ringkasan 11 Chat AI ticker Ringkasan Hari Ini",
+  "version": "2026.12.22.165840",
+  "notes": "NOC satu layar tanpa scroll ukur nyata 1366x543 768 1080 ringkasan PON Chat AI footer",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -741,6 +741,11 @@
       "path": "scripts/test-noc-pon-health.js",
       "sha256": "468d24b1805445dbd9f9a7a47269cc36c82ad3ff89660da7190898be3794c2fd",
       "size": 4941
+    },
+    {
+      "path": "scripts/test-noc-satu-layar-164750.js",
+      "sha256": "3fe5660cedeffcfa9bb60c5d5f376530e81b57d7c0945b36f3721fe08c5b90a0",
+      "size": 2673
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -1659,8 +1664,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "7aff7741b59267cd533025321ec2169943fd2b2c919a3855a09edc107cd899ea",
-      "size": 268602
+      "sha256": "2cca737b134256743c1fc37777dfffb758325787479c207a37b92161ff853687",
+      "size": 274560
     },
     {
       "path": "views/admin/monitoring.ejs",
