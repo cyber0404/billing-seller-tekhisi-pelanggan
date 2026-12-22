@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.171554",
-  "notes": "NOC anti tumpang tindih satu layar 1366x543",
+  "version": "2026.12.22.172729",
+  "notes": "NOC satu layar sungguh rapi 1366x543 grafik tidak pipih",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -746,6 +746,11 @@
       "path": "scripts/test-noc-pon-health.js",
       "sha256": "468d24b1805445dbd9f9a7a47269cc36c82ad3ff89660da7190898be3794c2fd",
       "size": 4941
+    },
+    {
+      "path": "scripts/test-noc-rapi-171554.js",
+      "sha256": "005eb726b7e2474e9de26bb807f0a5c780095bbe8fdacd8f032a39d210f6fdd2",
+      "size": 2418
     },
     {
       "path": "scripts/test-noc-satu-layar-164750.js",
@@ -1669,8 +1674,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "0ff973a79e48ae7720c16d714e9f322e256161cf6aaba9ee7ed509ec0dcf1fa2",
-      "size": 280418
+      "sha256": "e1499c428a8b07c1de5995f546a4e1353e630e54e894c338d93d7427e007062d",
+      "size": 289548
     },
     {
       "path": "views/admin/monitoring.ejs",
