@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.133354",
-  "notes": "template isolir qris tidak dobel jeda BC satu sumber",
+  "version": "2026.12.22.134006",
+  "notes": "template isolir tampil portal tagihan qris nominal berlabel",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -654,8 +654,8 @@
     },
     {
       "path": "scripts/test-isolir-template-jeda-satu-sumber.js",
-      "sha256": "85924f372d39412cf92fa3b5d3a0eb7f570b5994538ac7ceac3d4b18a209165b",
-      "size": 7822
+      "sha256": "bab20833307dccc85eed32b5064f092f012096b23dccd7071d2387929e791f20",
+      "size": 10452
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
@@ -1264,8 +1264,8 @@
     },
     {
       "path": "services/whatsappService.js",
-      "sha256": "a8131a44f5381a6ba5e5ea82a101d283520b9b2081f5840569b84c901dde957a",
-      "size": 22183
+      "sha256": "2abf9605f66a3ff108b2d629d467846e12dcb5b5da18cab0e7f690d1e54e5634",
+      "size": 26372
     },
     {
       "path": "settings.example.json",
