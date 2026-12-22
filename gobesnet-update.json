@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.22.160610",
+  "version": "2026.12.22.161603",
   "notes": "sisa audit e-wallet NOC Monitoring label Indonesia routing seller Telegram",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -504,8 +504,8 @@
     },
     {
       "path": "scripts/test-audit-155133-sisa.js",
-      "sha256": "7e5f0e3f6d414648df3191e31e685b9ee5ae7e0f5ce0c0854cd48a859a095387",
-      "size": 4456
+      "sha256": "005a2918ab311de238d44aeed4c94c9e04fcf93e9e2528e8533c20476479c0c0",
+      "size": 5234
     },
     {
       "path": "scripts/test-audit-174145-isolir.js",
@@ -734,8 +734,8 @@
     },
     {
       "path": "scripts/test-noc-ont-rincian-layout.js",
-      "sha256": "6c8dc33618951bc45ef97ae22bec2686c355b371e77ed326527a4c19c152f37d",
-      "size": 9771
+      "sha256": "cb164c5690e1ca9af6ef32b51432d2c57708aa2ab501f9a3c281ccb7a1eb7a28",
+      "size": 9792
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -999,8 +999,8 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "3bd8210e553819e1bb73ad18afa445b11de33ec7510e89087b9f9b00214ab658",
-      "size": 24826
+      "sha256": "bc2c5531e944d6a1d8ace9a0e675f44756ac6918f8589539288f4daa81e2fd9b",
+      "size": 24830
     },
     {
       "path": "services/apVoucherService.js",
@@ -1054,8 +1054,8 @@
     },
     {
       "path": "services/diagnosticsService.js",
-      "sha256": "c1b31b7bba08fcd35d2c809c71cb7bb5ea710389e875d846d56208a07ad6f589",
-      "size": 16146
+      "sha256": "1c68a72f2958ddd950f78e4e7c4c9ec4d95cf79b160d676b837045a54e271859",
+      "size": 17539
     },
     {
       "path": "services/fonnteWhatsappService.js",
@@ -1069,8 +1069,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "45f39d1ae56a7b23c769323195bc846f70d7ac32925e9e2d9abba676fd715b94",
-      "size": 65296
+      "sha256": "dc1c74b3a8b59b36e7efbdaef359198c524ef770144752600b9ef974ff82afe8",
+      "size": 65335
     },
     {
       "path": "services/inventoryService.js",
@@ -1089,8 +1089,8 @@
     },
     {
       "path": "services/monitoringService.js",
-      "sha256": "607d4f556e58c4ba8beb7e7e74c2b49abba0e674a8f533a8822da6db661a3985",
-      "size": 11273
+      "sha256": "ac3c1b342c364417cc920f8de0cb926253f07550d050b0b510a81c6ec2d86652",
+      "size": 11315
     },
     {
       "path": "services/morningBriefingService.js",
@@ -1154,8 +1154,8 @@
     },
     {
       "path": "services/selfHealingService.js",
-      "sha256": "f72b6d24fae3b02c07c2708b7388642c0db60dff49beabbe893ca08172ea37c6",
-      "size": 15892
+      "sha256": "b9a385ff1e82c16087a9a993db1ef61b7f36f3156d34cdcbd06ec140a6aa5dbe",
+      "size": 15871
     },
     {
       "path": "services/sidebarMenuService.js",
@@ -1654,13 +1654,13 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "fe11898719e1b9acd0c0a8115e061d5bc7ed167ad489174dbe46351e769c08a4",
-      "size": 260173
+      "sha256": "695d9e5896b9c58c43c9302bbe8818051227aa7c5e2295af8c81b17b845ded03",
+      "size": 260365
     },
     {
       "path": "views/admin/monitoring.ejs",
-      "sha256": "55c7db6bb34dbaec4cdb105f9105b0d46e5d9aceaf41dc9a0e1c96b77eee6877",
-      "size": 59058
+      "sha256": "8b9b7979cd0ef36b533fcb0163b4eee2dd93aedea03ae95d8a6e2f499ee7eb18",
+      "size": 59553
     },
     {
       "path": "views/admin/olts.ejs",
