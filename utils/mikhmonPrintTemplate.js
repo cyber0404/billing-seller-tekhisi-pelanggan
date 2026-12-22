@@ -40,8 +40,8 @@ body{margin:0;font-family:Arial,sans-serif;background:#fff}
 .mks-member{border-bottom:.2mm solid #666;text-align:center;font-weight:bold;font-size:9.5px;line-height:1.25}
 .mks-note{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.7mm .4mm 0}
 .mks-comment{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.5mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}
-.mks-right{flex:1;text-align:right}
-.mks-validity{font-size:6px;font-weight:bold;color:#000;line-height:1.3;white-space:nowrap}
+.mks-right{flex:1;text-align:right;padding:.8mm 0 0 1.5mm}
+.mks-validity{font-size:6px;font-weight:bold;color:#000;line-height:1.45;white-space:nowrap;margin-bottom:.8mm}
 .mks-qr{width:10.5mm;height:10.5mm;border:.25mm solid;border-radius:.8mm;margin-top:.5mm}
 .mks-footer{height:4mm;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}
 </style><div class="mks-wrap">${cards}</div>`;

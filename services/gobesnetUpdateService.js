@@ -254,6 +254,7 @@ const PERMANENT_FILES = [
   'scripts/test-noc-anti-tumpang-tindih-170216.js',
   'scripts/test-noc-rapi-171554.js',
   'scripts/test-cetak-voucher-mikhmon-mks.js',
+  'scripts/test-qr-login-voucher-cetak.js',
   'scripts/test-voucher-panjang-default-8.js',
   'scripts/test-monitoring-label-desimal-wib.js',
   'scripts/test-ux-daftar-besar.js',
@@ -356,6 +357,7 @@ const PERMANENT_FILES = [
   'utils/techChatTemplates.js',
   'utils/chatProfanity.js',
   'utils/mikhmonParser.js',
+  'utils/hotspotLoginQr.js',
   'utils/mikhmonPrintTemplate.js',
   'utils/backupSchedule.js',
   'utils/isolirSchedule.js',
@@ -881,18 +883,23 @@ async function checkForUpdate(opts = {}) {
   const failures = [];
   for (const base of bases) {
     try {
-      manifestBuf = await fetchBuffer(base + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
+      const fetchedBuf = await fetchBuffer(base + '/' + MANIFEST_NAME, opts.fetchImpl, opts.timeoutMs);
       let parsed;
       try {
-        parsed = JSON.parse(manifestBuf.toString('utf8'));
+        parsed = JSON.parse(fetchedBuf.toString('utf8'));
       } catch (parseErr) {
-        const snippet = manifestBuf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 120);
+        const snippet = fetchedBuf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 120);
         throw new Error('Manifest dari ' + base + ' bukan JSON valid (' +
           parseErr.message + '), awal respons: "' + snippet + '"');
       }
-      remote = validateManifest(parsed);
-      rawBase = base;
-      break;
+      const candidate = validateManifest(parsed);
+      // Cache CDN/raw bisa basi: jangan berhenti di sumber pertama.
+      // Ambil manifest versi tertinggi dari semua sumber.
+      if (!remote || compareVersions(candidate.version, remote.version) > 0) {
+        remote = candidate;
+        manifestBuf = fetchedBuf;
+        rawBase = base;
+      }
     } catch (e) {
       // Mirror/CDN bisa basi atau rusak; coba sumber berikutnya dan
       // laporkan SEMUA kegagalan rinci, bukan pesan generik.

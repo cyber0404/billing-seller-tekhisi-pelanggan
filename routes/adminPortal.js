@@ -228,7 +228,7 @@ function routerRoleLabel(role, name) {
 }
 const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
-const { resolveHotspotHost, qrPayload, loginUrl } = require('../utils/hotspotLoginQr');
+const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
@@ -5522,6 +5522,11 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       newSettings.whatsapp_admin_numbers = newSettings.whatsapp_admin_numbers.split(',').map(n => n.trim()).filter(Boolean);
     }
     // whatsapp_tech_numbers removed - now automatically fetched from technicians table
+    if (newSettings.hotspot_dns !== undefined) {
+      const rawHotspot = String(newSettings.hotspot_dns || '').trim();
+      newSettings.hotspot_dns = normalizeHost(rawHotspot);
+      if (rawHotspot && !newSettings.hotspot_dns) newSettings.hotspot_dns = '';
+    }
     if (newSettings.server_port) newSettings.server_port = parseInt(newSettings.server_port);
     if (newSettings.mikrotik_port) newSettings.mikrotik_port = parseInt(newSettings.mikrotik_port);
     for (const capacityKey of ['noc_capacity_rx_mbps', 'noc_capacity_tx_mbps']) {
@@ -6963,7 +6968,7 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
   });
 });
 
-router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
+router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), async (req, res) => {
   const annotated = annotateVoucherRouters(withoutPassword(mikrotikService.getAllRouters()));
   const routers = annotated.routers;
   // Default Manajemen Voucher = router Voucher/Hotspot nyata, supaya
@@ -6980,8 +6985,23 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
       'SELECT id, name, username FROM agents WHERE COALESCE(is_active, 1) = 1 ORDER BY name ASC'
     ).all();
   } catch (_) {}
+  // QR contoh pratinjau cetak: payload sama seperti cetak asli
+  // (URL login hotspot + kode contoh), bukan kode saja. Alamat dari
+  // setting; bila kosong dicoba dns-name MikroTik router voucher.
+  const allSettings = getSettings();
+  let previewHotspotHost = hostFromSettings(allSettings);
+  if (!previewHotspotHost) {
+    try {
+      const resolved = await resolveHotspotHost({ settings: allSettings, routerId: annotated.info.voucherRouter ? annotated.info.voucherRouter.id : null, mikrotikService });
+      previewHotspotHost = resolved.host || '';
+    } catch (_) {}
+  }
+  let previewQrLogin = '';
+  try { previewQrLogin = await QRCode.toDataURL(qrPayload(previewHotspotHost, '12345678', '12345678'), { width: 160, margin: 1 }); } catch (_) {}
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
+    previewQrLogin, previewHotspotHost,
+    previewLoginUrl: loginUrl(previewHotspotHost, '12345678', '12345678'),
     routers, selectedRouterId, explicitAll, voucherSellers, ...roleRouterLabels(),
     voucherRouters: annotated.info.voucherRouters,
     pppoeRouters: annotated.info.pppoeRouters,
@@ -7250,6 +7270,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
   <div class="code">${r.username}</div>
   <div class="meta">${r.password}</div>
+  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
   ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:64px;height:64px;float:right;margin-top:-40px">` : ''}
   <div class="wa">WA: ${r.phone}</div>
 </div>`).join('\n');
@@ -7272,6 +7293,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
   <div class="k">${r.username}</div>
+  <div class="m">Simpan voucher, jika hilang tidak ada garansi. Scan QR langsung login.</div>
   ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:48px;height:48px;float:right;margin-top:-30px">` : ''}
   <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone}</div>
 </div>`).join('\n');

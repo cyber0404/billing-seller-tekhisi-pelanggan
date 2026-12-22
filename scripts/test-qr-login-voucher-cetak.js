@@ -58,7 +58,18 @@ ok(qrPayload('', '12345678', '12345678') === '12345678'); // host belum ketemu: 
 
   const vouchersView = fs.readFileSync('views/admin/vouchers.ejs', 'utf8');
   ok(vouchersView.includes('tpl-editor') && vouchersView.includes("v === 'template' ? '' : 'none'"));
-  ok(vouchersView.includes('transform:scale(1.9)'));
+  ok(vouchersView.includes('transform:scale(1.55)'));
+  ok(vouchersView.includes('previewQrLogin') && vouchersView.includes('previewLoginUrl'));
+  ok((vouchersView.match(/%qrcode%/g) || []).length >= 4, 'QR pratinjau semua gaya');
+  ok(vouchersView.includes('height:270px'));
+  ok(!vouchersView.includes('Adhar'));
+  ok(vouchersView.includes('savedPrintState') && vouchersView.includes('refreshSaveStatus'));
+  ok(admin.includes('previewQrLogin') && admin.includes("qrPayload(previewHotspotHost, '12345678'"));
+  const settingsView = fs.readFileSync('views/admin/settings.ejs', 'utf8');
+  ok(settingsView.includes('name="hotspot_dns"') && settingsView.includes('Alamat Login Hotspot'));
+  ok(admin.includes('normalizeHost(rawHotspot)'));
+  const updater = fs.readFileSync('services/gobesnetUpdateService.js', 'utf8');
+  ok(updater.includes('compareVersions(candidate.version, remote.version)'));
   ok(!vouchersView.includes('Durasi:7Jam'));
   const mks = fs.readFileSync('utils/mikhmonPrintTemplate.js', 'utf8');
   ok(mks.includes('white-space:nowrap') && mks.includes('font-size:6.5px;font-style:italic'));
