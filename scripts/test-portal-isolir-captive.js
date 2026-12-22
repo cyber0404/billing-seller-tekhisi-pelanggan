@@ -43,6 +43,16 @@ ok('IP privat setting diterima', resolveTarget({ isolir_portal_ip: '10.10.10.5',
 ok('172.16 privat diterima, 172.67 publik ditolak', mtSvc._internals.isPrivateIpv4('172.16.0.5') && !mtSvc._internals.isPrivateIpv4('172.67.198.144'));
 ok('port invalid kembali 3001', resolveTarget({ isolir_portal_ip: '192.168.4.53', isolir_portal_port: 99999 }, '').port === 3001);
 
+const routersPage = read('views/admin/routers.ejs');
+ok('modal header Script Isolir jelas', routersPage.includes('Script Isolir — Setup Firewall'));
+ok('modal teks portal LAN preset + HTTPS tidak dstnat', routersPage.includes('preset 192.168.4.53:3001') && routersPage.includes('HTTPS tidak di-dstnat') && !routersPage.includes('httpsNatPort'));
+ok('modal meta portal LAN HTTP dstnat', routersPage.includes("'Portal LAN: '") && routersPage.includes('HTTP 80 dstnat → portal LAN'));
+ok('deep link Ctrl+K buka modal skrip', routersPage.includes("get('script-isolir') === '1'") && routersPage.includes("switchIsolirTab('script')"));
+ok('kepala skrip HTTP dstnat portal LAN + HTTPS tidak', mt.includes('# HTTP 80 dstnat -> ${billingIp}:${portalPort} (portal LAN)') && mt.includes('# HTTPS TIDAK di-dstnat'));
+ok('API meta httpsDstnat false tanpa httpsNatPort', mt.includes('httpsDstnat: false') && mt.includes('portalLan:') && !mt.includes('httpsNatPort'));
+const ui = read('public/js/gobes-ui.js');
+ok('Ctrl+K cari isolir ketemu Script Isolir/Router', ui.includes("label:'Script Isolir — Router MikroTik'") && ui.includes("href:'/admin/routers?script-isolir=1'") && ui.includes("(x.keywords||'')"));
+
 const docs = read('docs/PORTAL-ISOLIR-MIKROTIK.md');
 ok('panduan paste rollback konfirmasi', docs.includes('Rollback') && docs.includes('tanpa\n   konfirmasi pemilik') || docs.includes('konfirmasi pemilik'));
 const svc = require('../services/gobesnetUpdateService');

@@ -483,7 +483,7 @@
 <div class="mo" id="isolirScriptModal">
   <div class="mb" style="max-width:740px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-shield-lock text-warning me-2"></i> Setup Firewall & Halaman Isolir Pelanggan</span>
+      <span class="mt"><i class="bi bi-shield-lock text-warning me-2"></i> Script Isolir — Setup Firewall & Halaman Isolir Pelanggan</span>
       <button class="mc" onclick="closeModal('isolirScriptModal')">&times;</button>
     </div>
     <div class="mbody">
@@ -502,7 +502,7 @@
         <div class="alert alert-info p-3 small mb-3" style="background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.3); color:#e0e7ff;">
           <h6 class="fw-bold mb-1"><i class="bi bi-info-circle me-1 text-info"></i> Otomatisasi Redirect Halaman Isolir</h6>
           <p class="mb-0 small" style="opacity:0.9;">
-            Sistem akan mengirimkan perintah API ke MikroTik untuk membuat <strong>Rule NAT Captive Portal (HTTP 80, memicu notif login HP)</strong>, <strong>Firewall Rule (LIST_ISOLIR)</strong>, serta memasang <strong>Hook Script on-up di Profil PPPoE Isolir</strong> secara otomatis.
+            Sistem akan mengirimkan perintah API ke MikroTik untuk membuat <strong>dstnat HTTP 80 ke portal LAN Billing (preset 192.168.4.53:3001, memicu notif login HP)</strong>, <strong>Firewall Rule (LIST_ISOLIR)</strong>, serta memasang <strong>Hook Script on-up di Profil PPPoE Isolir</strong> secara otomatis. <strong>HTTPS tidak di-dstnat</strong> agar tidak error sertifikat.
           </p>
         </div>
 
@@ -524,7 +524,7 @@
 
       <!-- TAB 2: RouterOS Manual Script (.rsc) -->
       <div id="isolir-tab-script" style="display:none;">
-        <p class="small text-muted mb-2">Skrip siap paste di WinBox Terminal MikroTik PPPoE: backup dulu, periksa IP LAN/port/profil isolir di kepala skrip, tes satu pelanggan dulu. Ada rollback di akhir skrip. Jangan terapkan tanpa konfirmasi pemilik.</p>
+        <p class="small text-muted mb-2">Skrip siap paste di WinBox Terminal MikroTik PPPoE: <strong>HTTP 80 di-dstnat ke portal LAN Billing (preset 192.168.4.53:3001)</strong>, <strong>HTTPS tidak di-dstnat</strong>. Backup dulu, periksa IP LAN/port/profil isolir di kepala skrip, tes satu pelanggan dulu. Ada rollback di akhir skrip. Jangan terapkan tanpa konfirmasi pemilik.</p>
         <div id="isolir-script-meta" class="small text-muted mb-2 fw-bold" style="color:#a5b4fc !important;"></div>
         <textarea id="isolir-script-body" class="fc" readonly rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;background:rgba(15,23,42,0.9);color:#818cf8;border-radius:8px;"></textarea>
       </div>
@@ -998,7 +998,7 @@ async function openIsolirScriptModal(routerId = null) {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Gagal');
     ta.value = data.script || '';
-    meta.textContent = (data.appUrl ? ('app_url: ' + data.appUrl + ' | ') : '') + 'IP Server: ' + (data.billingIp || '-') + ' | NAT → HTTP:' + (data.httpNatPort ?? '-') + ' HTTPS:' + (data.httpsNatPort ?? '-');
+    meta.textContent = 'Portal LAN: ' + (data.portalLan || ((data.billingIp || '-') + ':' + (data.httpNatPort ?? '-'))) + ' | HTTP 80 dstnat → portal LAN | HTTPS tidak di-dstnat';
   } catch (e) {
     ta.value = '';
     meta.textContent = e.message || 'Error';
@@ -1047,6 +1047,11 @@ window.addEventListener('DOMContentLoaded', () => {
   routersData.forEach(r => {
     loadRouterLiveSummary(r);
   });
+  // Ctrl+K "Script Isolir" -> /admin/routers?script-isolir=1 langsung modal skrip.
+  if (new URLSearchParams(window.location.search).get('script-isolir') === '1' || window.location.hash === '#script-isolir') {
+    openIsolirScriptModal();
+    switchIsolirTab('script');
+  }
 });
 </script>
 </body>
