@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.090426",
-  "notes": "password seller tersamar daftar dan modal ubah lihat salin khusus admin teraudit hash reset jujur",
+  "version": "2026.12.22.092132",
+  "notes": "password reveal modal terpisah reset salin selalu audit label subtotal filter ISI SALDO eksplisit aktivasi belum tercatat jelas Cari Kode header report kanan atas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "99cd806db08ef26cf17a883f01f014887bfe2e88afdfe6f5086b3262b5223239",
-      "size": 464649
+      "sha256": "61bec19dec34f09f08a4dff86a9e7fe76a9bcdf8f239e9fc6d779aa9ab0c3e00",
+      "size": 465133
     },
     {
       "path": "routes/agentPortal.js",
@@ -729,8 +729,8 @@
     },
     {
       "path": "scripts/test-seller-password-reveal.js",
-      "sha256": "f142915f5395b848c4f2eef7f9d6846223ee9d052b3483e9a96483ac5dea4fa5",
-      "size": 4011
+      "sha256": "fe4fed01e20cb98f46e50a2110d9078c3fb34909a8d94267db7144ea5a6c88ab",
+      "size": 5008
     },
     {
       "path": "scripts/test-stok-offline-kritis.js",
@@ -864,8 +864,8 @@
     },
     {
       "path": "scripts/test-voucher-sales-report.js",
-      "sha256": "1eb7386dec0c3a9ab683123e383e5773f2f3540f484d9ac6b82fc51e7552a143",
-      "size": 19757
+      "sha256": "15dfcee3a49734769b350d4a0de39b67d6fe432d5f351c43f3822bcc7b99f102",
+      "size": 21061
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
@@ -1434,18 +1434,18 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "8b9e9bd674cdca6e1df60cd822828fc006f164053af908b9f484253810d04bbb",
-      "size": 30710
+      "sha256": "fe7c8e9396cf997650aea153801802a05d958c838ffd154269164a4e62060c94",
+      "size": 33080
     },
     {
       "path": "views/admin/agent_reports_print.ejs",
-      "sha256": "8f37fc4834995c31e278d6b6d44ea4f6c08efc4840dcc61f5f48a652ba985668",
-      "size": 4214
+      "sha256": "2c5f4df18e325782cb7d3e0ae9db3ea70095e847b543cfc2a0474fb190641e13",
+      "size": 4498
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "82bec9c35c02170b0dc48af56b5aec8c66d51184ce5dbb343ef18102d9386d5e",
-      "size": 39117
+      "sha256": "67ed8f04ea90e987124bb715bb8a0cb5822af1743898357caf5a44c7631aa995",
+      "size": 40699
     },
     {
       "path": "views/admin/ap_voucher.ejs",
