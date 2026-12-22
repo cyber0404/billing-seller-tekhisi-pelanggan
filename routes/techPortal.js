@@ -605,7 +605,7 @@ router.post('/customers', requireTechSession, express.urlencoded({ extended: tru
       install_date: req.body.install_date ? String(req.body.install_date).trim() : null,
       notes: String(req.body.notes || '').trim(),
       auto_isolate: req.body.auto_isolate !== undefined ? Number(req.body.auto_isolate) : 1,
-      isolate_day: req.body.isolate_day !== undefined ? Number(req.body.isolate_day) : 10
+      isolate_day: req.body.isolate_day !== undefined && Number(req.body.isolate_day) >= 1 && Number(req.body.isolate_day) <= 31 ? Number(req.body.isolate_day) : 2
     };
 
     // VALIDATION: If customer has PPPoE connection, router_id is REQUIRED

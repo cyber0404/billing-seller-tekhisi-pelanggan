@@ -100,6 +100,6 @@
   "radius_isolir_rate_limit": "512k/512k",
   "radius_limit_simultaneous": "1",
   "radius_send_group": "0",
-  "whatsapp_broadcast_delay": 60,
+  "whatsapp_broadcast_delay": 15,
   "whatsapp_lid_map_file": "data/wa-lid-map.json"
 }

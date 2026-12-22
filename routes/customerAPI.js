@@ -895,7 +895,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, async (req, res)
       pppoe_username: String(pppoe_username || phone).trim(),
       pppoe_password: String(pppoe_password || '123456').trim(),
       connection_type: 'pppoe',
-      isolate_day: Number(isolate_day || 10),
+      isolate_day: Number(isolate_day) >= 1 && Number(isolate_day) <= 31 ? Number(isolate_day) : 2,
       status: 'active'
     };
 
@@ -944,7 +944,7 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, (req, res) => {
       package_id: Number(package_id || existing.package_id),
       pppoe_username: String(pppoe_username || existing.pppoe_username || phone).trim(),
       pppoe_password: String(pppoe_password || existing.pppoe_password || '123456').trim(),
-      isolate_day: Number(isolate_day || existing.isolate_day || 10)
+      isolate_day: Number(isolate_day) >= 1 && Number(isolate_day) <= 31 ? Number(isolate_day) : (Number(existing.isolate_day) >= 1 && Number(existing.isolate_day) <= 31 ? Number(existing.isolate_day) : 2)
     };
 
     customerSvc.updateCustomer(cId, updated);
@@ -989,11 +989,11 @@ function renderTemplateMessage(template, customer, invoice = null) {
     .replace(/\{\{tagihan\}\}/gi, fmtMoney)
     .replace(/\{\{nominal\}\}/gi, fmtMoney)
     // {{qris_nominal}}/{{qris_qr}} terisi juga di template isolir:
-    // nominal = total tagihan yang sama dengan {{tagihan}}; QR tidak
-    // dilampirkan sebagai gambar di jalur teks ini, jadi arahkan jujur
-    // ke portal pelanggan (perilaku pembayaran/QRIS tidak diubah).
+    // gambar QRIS dilampirkan jalur suspendCustomer yang sama
+    // seperti broadcast; nominal/status tagihan tidak diubah.
     .replace(/\{\{qris_nominal\}\}/gi, fmtMoney)
-    .replace(/\{\{qris_qr\}\}/gi, `QRIS tersedia di portal pelanggan: ${link}`)
+    .replace(/\{\{qris_kode\}\}/gi, String((invoice && invoice.qris_unique_code) || 0).padStart(3, '0'))
+    .replace(/\{\{qris_qr\}\}/gi, `QRIS terlampir (gambar) pada pesan isolir.\n🌐 Portal Pelanggan: ${link}`)
     .replace(/\{\{link_portal\}\}/gi, link)
     .replace(/\{\{link\}\}/gi, link)
     .replace(/\{\{total\}\}/gi, fmtMoney)
@@ -1004,7 +1004,7 @@ function renderTemplateMessage(template, customer, invoice = null) {
     .replace(/\{\{company_phone\}\}/gi, settings.company_phone || '-')
     .replace(/\{\{rincian\}\}/gi, rincian)
     .replace(/\{\{periode\}\}/gi, period)
-    .replace(/\{\{tgl_isolir\}\}/gi, String(customer.isolate_day || 10))
+    .replace(/\{\{tgl_isolir\}\}/gi, String(customer.isolate_day || 2))
     .replace(/\{\{company\}\}/gi, comp);
 
   // Resolve spintax {option1|option2|...}
@@ -1025,7 +1025,7 @@ router.get('/app/admin/customer/:id/wa-templates', requireAdminApiAuth, (req, re
     const invoice = billingSvc.getLatestInvoiceForCustomer ? billingSvc.getLatestInvoiceForCustomer(cId) : null;
 
     const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin {{company}}`;
-    const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan lakukan pembayaran segera melalui portal pelanggan: {{link}}\n\nTerima kasih.`;
+    const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan scan QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
     const defaultSuccess = `✅ *PEMBAYARAN DITERIMA*\n\nTerima kasih, Bp/Ibu {{nama}}.\nPembayaran tagihan internet Paket *{{paket}}* sebesar *Rp {{tagihan}}* telah kami terima dan dinyatakan *LUNAS*.\n\nSalam,\nAdmin {{company}}`;
 
     const rawBilling = (db.getAppSetting && db.getAppSetting('whatsapp_auto_billing_message')) || defaultAutoBilling;
@@ -3843,7 +3843,7 @@ router.post('/app/tech/customers/create', requireTechApiAuth, async (req, res) =
       status: 'active',
       install_date: new Date().toISOString().slice(0, 10),
       notes: String(req.body.notes || 'Pasang Baru via Teknisi APK').trim(),
-      isolate_day: req.body.isolate_day ? Number(req.body.isolate_day) : 10
+      isolate_day: Number(req.body.isolate_day) >= 1 && Number(req.body.isolate_day) <= 31 ? Number(req.body.isolate_day) : 2
     };
 
     if (customerData.pppoe_username) {
@@ -4530,7 +4530,7 @@ router.get('/dashboard', requireCustomerApiAuth, async (req, res) => {
         address: customer.address || '',
         pppoeUsername: customer.pppoe_username || '',
         status: customer.status || 'active',
-        isolateDay: customer.isolate_day || 10,
+        isolateDay: customer.isolate_day || 2,
         installDate: customer.install_date || null,
         expiredAt: customer.expired_at || null,
         balance: Number(customer.balance || 0)

@@ -393,7 +393,7 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           status: 'active',
           install_date: today,
           auto_isolate: 1,
-          isolate_day: 10
+          isolate_day: 2
         };
 
         const res = customerSvc.createCustomer(newCustData);
@@ -1043,7 +1043,7 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
           status: 'active',
           install_date: today,
           auto_isolate: 1,
-          isolate_day: 10
+          isolate_day: 2
         };
 
         const res = customerSvc.createCustomer(newCustData);

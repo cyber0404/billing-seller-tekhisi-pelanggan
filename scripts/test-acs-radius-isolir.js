@@ -209,16 +209,17 @@ async function main() {
     { name: 'Budi', package_name: 'Paket 10M', pppoe_username: 'budi', phone: '0812' },
     { amount: 150000, period_month: 12, period_year: 2026 });
   ok('isolir: qris_nominal terisi nominal tagihan', rendered.includes('Rp 150.000'));
-  ok('isolir: qris_qr terisi arahan portal + link', rendered.includes('QRIS tersedia di portal pelanggan: https://www.gobes.my.id/customer/login?u=budi'));
+  ok('isolir: qris_qr terisi keterangan gambar terlampir + link', rendered.includes('QRIS terlampir (gambar) pada pesan isolir') && rendered.includes('https://www.gobes.my.id/customer/login?u=budi'));
   ok('isolir: tidak ada variabel mentah tersisa', !rendered.includes('{{'));
   const custSvc = read('services/customerService.js');
-  ok('isolir otomatis: qris_nominal/qris_qr terisi di jalur suspend',
+  ok('isolir otomatis: qris_nominal/qris_qr + gambar QRIS di jalur suspend',
     custSvc.includes('.replace(/{{qris_nominal}}/gi, nominalStr)') &&
-    custSvc.includes('QRIS tersedia di portal pelanggan: ${loginLink}'));
+    custSvc.includes('QRIS terlampir (gambar)') &&
+    custSvc.includes('sendOptions.image = qrisImageBuffer'));
   const tmpl = read('views/admin/whatsapp_templates.ejs');
   ok('isolir: daftar variabel memuat qris_nominal & qris_qr sebagai terisi',
     tmpl.includes('Variabel yang terisi di template isolir:') &&
-    tmpl.includes('<b>{{qris_nominal}}</b>, <b>{{qris_qr}}</b>') &&
+    tmpl.includes('<b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>') &&
     !tmpl.includes('tidak terisi otomatis pada template isolir'));
 
   console.log(`\nSEMUA LULUS (${n} pemeriksaan)`);

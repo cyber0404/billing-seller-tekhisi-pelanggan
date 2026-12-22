@@ -198,7 +198,7 @@ function createCustomer(data) {
     expiredAt,
     data.notes || '',
     data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1,
-    data.isolate_day !== undefined ? parseInt(data.isolate_day) : 10,
+    (() => { const d = parseInt(data.isolate_day, 10); return Number.isFinite(d) && d >= 1 && d <= 31 ? d : 2; })(),
     data.connection_type || 'pppoe',
     data.static_ip || '',
     data.mac_address || '',
@@ -246,7 +246,7 @@ function updateCustomer(id, data) {
     data.install_date || null,
     expiredAt,
     data.notes || '',
-    // Tanggal isolir per pelanggan tidak boleh ter-reset ke 10
+    // Tanggal isolir per pelanggan tidak boleh ter-reset
     // hanya karena jalur update tidak mengirim field-nya.
     (data.auto_isolate !== undefined && data.auto_isolate !== null && data.auto_isolate !== '')
       ? parseInt(data.auto_isolate) : (prev && prev.auto_isolate !== null && prev.auto_isolate !== undefined ? prev.auto_isolate : 1),
@@ -254,7 +254,7 @@ function updateCustomer(id, data) {
       const d = parseInt(data.isolate_day, 10);
       if (Number.isFinite(d) && d >= 1 && d <= 31) return d;
       const p = parseInt(prev && prev.isolate_day, 10);
-      return Number.isFinite(p) && p >= 1 && p <= 31 ? p : 10;
+      return Number.isFinite(p) && p >= 1 && p <= 31 ? p : 2;
     })(),
     data.cable_path || null,
     data.connection_type || 'pppoe',
@@ -660,7 +660,7 @@ async function suspendCustomer(id) {
       if (getSetting('whatsapp_enabled', false)) {
         const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
         if (whatsappStatus && whatsappStatus.connection === 'open') {
-          const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan lakukan pembayaran segera melalui portal pelanggan: {{link}}\n\nTerima kasih.`;
+          const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan scan QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
           const template = db.getAppSetting('whatsapp_isolir_message', defaultIsolir);
 
           // Get unpaid invoices & calculate total amount
@@ -685,16 +685,52 @@ async function suspendCustomer(id) {
           }
           const loginLink = `${baseUrl}/customer/login`;
 
-          const nominalStr = summary.totalAmountStr || totalTagihan.toLocaleString('id-ID');
+          // Gambar QRIS isolir sama seperti broadcast tanggal 28:
+          // nominal unik dari invoice tunggakan yang sama (ensure
+          // hanya mengalokasikan kode unik, nominal/status tagihan
+          // tidak diubah). Gagal QRIS -> teks portal, isolir tetap.
+          let qrisImageBuffer = null;
+          let qrisUniqueCode = 0;
+          let qrisAmountUnique = 0;
+          if (unpaidInvoices.length > 0 && totalTagihan > 0) {
+            try {
+              const inv = unpaidInvoices[0];
+              let code = Number(inv.qris_unique_code || 0) || 0;
+              let amt = Number(inv.qris_amount_unique || 0) || 0;
+              if ((!code || !amt || (amt - code !== totalTagihan)) && Number(inv.id) > 0) {
+                const ensured = require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false);
+                code = ensured.uniqueCode;
+                amt = ensured.amountUnique;
+              }
+              const qrisPayload = String(getSetting('qris_static_payload', '') || '').trim();
+              const qrisEnabledRaw = getSetting('qris_static_enabled', true);
+              const qrisEnabled = !(qrisEnabledRaw === false || qrisEnabledRaw === 'false' || qrisEnabledRaw === 0 || qrisEnabledRaw === '0');
+              const qrisUtil = require('../utils/qrisUtil');
+              if (amt > 0 && qrisEnabled && qrisPayload && typeof qrisUtil.buildDynamicQrisJpgBuffer === 'function') {
+                qrisImageBuffer = await qrisUtil.buildDynamicQrisJpgBuffer(qrisPayload, amt, {
+                  customerName: customer.name,
+                  invoiceNumber: inv ? inv.invoice_number : '',
+                  packageName: customer.package_name || inv?.package_name || '-'
+                });
+                if (qrisImageBuffer) { qrisUniqueCode = code; qrisAmountUnique = amt; }
+              }
+            } catch (qrisErr) {
+              logger.warn(`[suspendCustomer] Gagal generate QRIS isolir untuk ${customer.name}: ${qrisErr.message}`);
+              qrisImageBuffer = null; qrisUniqueCode = 0; qrisAmountUnique = 0;
+            }
+          }
+          const nominalStr = qrisAmountUnique > 0
+            ? qrisAmountUnique.toLocaleString('id-ID')
+            : (summary.totalAmountStr || totalTagihan.toLocaleString('id-ID'));
           let formattedMsg = template
             .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
             .replace(/{{paket}}/gi, customer.package_name || '-')
             .replace(/{{tagihan}}/gi, nominalStr)
-            // {{qris_nominal}}/{{qris_qr}} terisi di template isolir:
-            // nominal = total tunggakan; QR diarahkan jujur ke portal
-            // (jalur teks ini tidak melampirkan gambar QRIS).
             .replace(/{{qris_nominal}}/gi, nominalStr)
-            .replace(/{{qris_qr}}/gi, `QRIS tersedia di portal pelanggan: ${loginLink}`)
+            .replace(/{{qris_kode}}/gi, String(qrisUniqueCode || 0).padStart(3, '0'))
+            .replace(/{{qris_qr}}/gi, qrisImageBuffer
+              ? `QRIS terlampir (gambar).\n🌐 Portal Pelanggan: ${loginLink}`
+              : `QRIS tersedia di portal pelanggan: ${loginLink}`)
             .replace(/{{rincian_detail}}/gi, summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '')
             .replace(/{{rincian}}/gi, displayPeriode || '-')
             .replace(/{{periode}}/gi, displayPeriode || '-')
@@ -711,7 +747,9 @@ async function suspendCustomer(id) {
             }
           }
 
-          await sendWA(customer.phone, formattedMsg, { category: 'isolir' });
+          const sendOptions = { category: 'isolir' };
+          if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
+          await sendWA(customer.phone, formattedMsg, sendOptions);
         }
       }
     } catch (waErr) {

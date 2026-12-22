@@ -94,8 +94,8 @@
               <label class="fl">Template Pemberitahuan Isolir (Otomatis / Manual)</label>
               <textarea class="fc" id="tmpl_isolir" name="whatsapp_isolir_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_isolir_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_qr}}</b>.
-                <br><b>{{qris_nominal}}</b> terisi total tunggakan (sama dengan {{tagihan}}); <b>{{qris_qr}}</b> terisi arahan QRIS di portal pelanggan beserta link-nya (gambar QR tidak dilampirkan pada pesan isolir).
+                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>.
+                <br><b>{{qris_nominal}}</b> terisi nominal unik QRIS yang sama seperti broadcast tagihan; <b>{{qris_qr}}</b> terisi keterangan QRIS terlampir + link portal, dan gambar QRIS dilampirkan pada pesan isolir. Bila QRIS gagal dibuat, pesan teks mengarahkan ke portal pelanggan.
               </div>
             </div>
           </div>
@@ -165,7 +165,7 @@ function fillSpintaxPreset() {
 
   document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\nYth. Pelanggan *{{nama}}*,\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Invoice:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
 
-  document.querySelector('[name="whatsapp_isolir_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini {ditangguhkan|terisolir sementara} karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\n{Mohon segera|Silakan} lakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih.`;
+  document.querySelector('[name="whatsapp_isolir_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini {ditangguhkan|terisolir sementara} karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 }
 
 function showMetaConverter() {

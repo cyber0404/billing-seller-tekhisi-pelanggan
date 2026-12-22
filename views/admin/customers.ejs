@@ -285,7 +285,7 @@
                 <div style="font-size:10px;margin-top:4px">
                   <i class="bi bi-clock-history"></i> <%= t('admin.customers.auto_isolate.label', 'Auto Isolir') %>:
                   <span class="<%= c.auto_isolate === 0 ? 'text-danger' : 'text-success' %>">
-                    <%= c.auto_isolate === 0 ? t('admin.customers.auto_isolate.off', 'OFF') : t('admin.customers.auto_isolate.date_prefix', 'Tgl ') + (c.isolate_day || 10) %>
+                    <%= c.auto_isolate === 0 ? t('admin.customers.auto_isolate.off', 'OFF') : t('admin.customers.auto_isolate.date_prefix', 'Tgl ') + (c.isolate_day || 2) %>
                   </span>
                 </div>
               </td>
@@ -524,7 +524,7 @@
             </div>
             <div class="fg">
               <label class="fl">Tanggal Isolir (1-31)</label>
-              <input class="fc" type="number" name="isolate_day" value="10" min="1" max="31">
+              <input class="fc" type="number" name="isolate_day" value="2" min="1" max="31">
             </div>
           </div>
           <div class="form-row">
@@ -1701,7 +1701,7 @@ function editCust(idx) {
   }
   document.getElementById('e_notes').value=c.notes||'';
   document.getElementById('e_auto_isolate').value=(c.auto_isolate !== undefined ? c.auto_isolate : 1);
-  document.getElementById('e_isolate_day').value=(c.isolate_day || 10);
+  document.getElementById('e_isolate_day').value=(c.isolate_day || 2);
   toggleConnectionFields('edit');
   openModal('editModal');
   loadRouterLists('edit', c.router_id || '', c.id || '');

@@ -518,6 +518,7 @@ class AdminCustomersFragment : Fragment() {
         val etIsolDay = EditText(ctx).apply {
             hint = "Tgl Isolir Bulanan (wajib, 1-28)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText("2")
         }
 
         val spinnerPkg = Spinner(ctx)

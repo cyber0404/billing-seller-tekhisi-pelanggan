@@ -144,9 +144,9 @@ const VALIDATION_RULES = {
   },
   whatsapp_broadcast_delay: {
     type: 'number',
-    min: 10,
-    max: 5000,
-    description: 'Delay broadcast WhatsApp (ms)'
+    min: 15,
+    max: 60,
+    description: 'Jeda broadcast WhatsApp (detik, minimal 15)'
   },
 
   // Telegram Configuration

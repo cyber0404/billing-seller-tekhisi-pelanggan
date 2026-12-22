@@ -3172,7 +3172,7 @@ router.post('/customers/import', requireAdminSession, upload.single('file'), asy
         status: (cleanRow['Status'] || cleanRow['status'] || 'active').toLowerCase(),
         install_date: cleanRow['Tanggal Pasang'] || cleanRow['install_date'],
         auto_isolate: (cleanRow['Auto Isolir'] === 'TIDAK' || cleanRow['auto_isolate'] === 0) ? 0 : 1,
-        isolate_day: parseInt(cleanRow['Tgl Isolir'] || cleanRow['isolate_day']) || 10,
+        isolate_day: parseInt(cleanRow['Tgl Isolir'] || cleanRow['isolate_day']) || 2,
         notes: cleanRow['Catatan'] || cleanRow['notes']
       };
       
@@ -5526,7 +5526,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
           ? Math.min(100000, Math.round(capacityValue)) : '';
       }
     }
-    if (newSettings.whatsapp_broadcast_delay) newSettings.whatsapp_broadcast_delay = parseInt(newSettings.whatsapp_broadcast_delay);
+    if (newSettings.whatsapp_broadcast_delay) newSettings.whatsapp_broadcast_delay = Math.min(60, Math.max(15, parseInt(newSettings.whatsapp_broadcast_delay) || 15));
     
     newSettings.login_otp_enabled = (newSettings.login_otp_enabled === 'true');
     newSettings.telegram_enabled = backupSvc.parseBooleanSetting(newSettings.telegram_enabled, false);
@@ -8530,7 +8530,7 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
 
   const defaultSuccess = whatsappService.DEFAULT_PAYMENT_SUCCESS_TEMPLATE;
 
-  const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan lakukan pembayaran segera melalui portal pelanggan: {{link}}\n\nTerima kasih.`;
+  const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan scan QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
   const templates = {
     whatsapp_auto_billing_message: db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling),
@@ -8563,7 +8563,7 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
     db.saveAppSetting('whatsapp_billing_qris_message', whatsapp_billing_qris_message || '');
     db.saveAppSetting('whatsapp_payment_success_message', whatsappService.normalizePaymentSuccessTemplate(whatsapp_payment_success_message || ''));
     db.saveAppSetting('whatsapp_broadcast_paid_message', whatsappService.normalizeBroadcastPaidTemplate(whatsapp_broadcast_paid_message || ''));
-    db.saveAppSetting('whatsapp_isolir_message', String(whatsapp_isolir_message || '').replace(/scan QRIS terlampir/gi, 'buka QRIS di portal pelanggan').replace(/QRIS terlampir/gi, 'QRIS di portal pelanggan'));
+    db.saveAppSetting('whatsapp_isolir_message', String(whatsapp_isolir_message || ''));
 
     req.session._msg = { type: 'success', text: 'Template WhatsApp berhasil disimpan ke database.' };
   } catch (e) {
@@ -8655,7 +8655,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
     if (!waConnection.connected) throw new Error(waConnection.reason || 'WhatsApp belum terhubung. Broadcast tidak dijalankan.');
     
     // Smart Rate Limit Settings
-    const baseDelayMs = (parseInt(customDelay) || getSetting('whatsapp_broadcast_delay', 5)) * 1000; // Default 5 detik
+    const baseDelayMs = Math.max(15, parseInt(customDelay) || Number(getSetting('whatsapp_broadcast_delay', 15) || 15)) * 1000; // Minimal 15 detik
     const batchSize = parseInt(customBatchSize) || 15; // Default 15 pesan per batch (lebih aman)
     const batchPauseMs = 120000; // Pause 2 menit setelah setiap batch (lebih aman)
     const hourlyLimit = parseInt(customHourlyLimit) || 80; // Default 80 pesan per jam (lebih aman)
@@ -8663,7 +8663,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
     if (customDelay) {
       const v = parseInt(customDelay);
       if (Number.isFinite(v) && v >= 1 && v <= 60) {
-        saveSettings({ whatsapp_broadcast_delay: v });
+        saveSettings({ whatsapp_broadcast_delay: Math.max(15, v) });
       }
     }
 
@@ -8847,7 +8847,7 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
     const delay = req.body && req.body.delay ? parseInt(req.body.delay) : null;
     const next = { whatsapp_auto_billing_enabled: enabled, whatsapp_billing_to_customer_enabled: billingEnabled };
     if (delay != null && Number.isFinite(delay) && delay >= 1 && delay <= 60) {
-      next.whatsapp_broadcast_delay = delay;
+      next.whatsapp_broadcast_delay = Math.max(15, delay);
     }
     const msg = req.body && typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (msg) {

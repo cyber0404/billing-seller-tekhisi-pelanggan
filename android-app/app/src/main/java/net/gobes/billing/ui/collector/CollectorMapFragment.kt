@@ -164,7 +164,7 @@ class CollectorMapFragment : Fragment() {
             val lng = c.optString("lng", "").trim()
             val amount = c.optDouble("invoice_amount", c.optDouble("package_price", 0.0))
             val status = c.optString("status", "active")
-            val isolateDay = c.optInt("isolate_day", 20)
+            val isolateDay = c.optInt("isolate_day", 2)
 
             val card = CardView(ctx).apply {
                 radius = 20f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 3f

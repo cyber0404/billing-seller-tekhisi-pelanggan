@@ -761,7 +761,7 @@ try {
   db.exec("ALTER TABLE customers ADD COLUMN auto_isolate INTEGER DEFAULT 1");
 } catch (e) { /* ignore if already exists */ }
 try {
-  db.exec("ALTER TABLE customers ADD COLUMN isolate_day INTEGER DEFAULT 10");
+  db.exec("ALTER TABLE customers ADD COLUMN isolate_day INTEGER DEFAULT 2");
 } catch (e) { /* ignore if already exists */ }
 try {
   db.exec("ALTER TABLE customers ADD COLUMN email TEXT DEFAULT ''");
