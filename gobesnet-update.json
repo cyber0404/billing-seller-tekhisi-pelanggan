@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.064118",
-  "notes": "Fix voucher 30-Hari nonaktif omzet laporan seller Mikhmon batch label WA print template NOC ONT teks Seller",
+  "version": "2026.12.22.070921",
+  "notes": "DARURAT anti-spam WA offline pulih Telegram saja WA hanya brute-force briefing pagi BC28 lunas isolir Pause Darurat antrean lama dibuang + fix ONT Invalid Date layout NOC batch voucher omzet cache",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -86,8 +86,8 @@
     },
     {
       "path": "config/customerTag.js",
-      "sha256": "b97e10c7b31fa85d46efb4fb801b2f3f278824fcf60cead9d3ccb8f9ac2b2674",
-      "size": 11248
+      "sha256": "49c9359d5d1754b668b84963cc245229c0f58d3d4d1d6d07645bae97e81109dd",
+      "size": 11627
     },
     {
       "path": "config/database.js",
@@ -101,13 +101,13 @@
     },
     {
       "path": "config/genieacs-commands.js",
-      "sha256": "d7d27e24f6601faa1e339025ec1ba876a23fb095c6e2ce3ac4fae4eac5e22781",
-      "size": 44947
+      "sha256": "0880f50f51dd22c8322b92d0d3f4af809cea5cdf4da7fd6c60c147aef404b4b2",
+      "size": 45324
     },
     {
       "path": "config/genieacs.js",
-      "sha256": "d2155497208d02ac14bccc8e23cab7d4ef958bc6d9ba8643ad6ccd3179f0a511",
-      "size": 49001
+      "sha256": "a0f4222a4c838f875058320e9c2146c34218df209389355afd1cff73960e5f61",
+      "size": 49089
     },
     {
       "path": "config/i18n.js",
@@ -314,13 +314,13 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "384b8a04a825b14dc5c53fe0db68d83d89201fbe47fb7ab01820810c0f01790b",
-      "size": 100545
+      "sha256": "b7085b54088070c7fb4cdb0fa7b7c6d3a0787effcd85defc93e91be9ec2352a7",
+      "size": 100594
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e01c034b44c63ef085d5a2e7de124101d2e5e220d93b5259f61868fbdca3bc1f",
-      "size": 445228
+      "sha256": "41ad6bd6e5b29faf63f10c2b272de7f69403f91cf3af23b950abe99cecb26958",
+      "size": 445280
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,13 +334,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "e5098fca99b98dbe39842dd2989f4f07e14a1b98d24947d501d2cb8a56c1ca95",
-      "size": 385363
+      "sha256": "49ea7bf54f66bfee5dae5a04930d2d531c5adce2615faeb6c7d9e549006a2f53",
+      "size": 384164
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "2f82b10c5563a4cfdef7fa333f9891785222838ca9fdea672daa916cab0938ee",
-      "size": 183991
+      "sha256": "ba91b6eba14cf7d6e6c05c0ea7781a254b02ae8d6dbff169ef5189f1e91d8549",
+      "size": 181223
     },
     {
       "path": "routes/financePortal.js",
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "50419002279c429a5449ae17075a0e5dd938c881815b46f807d2510e9dc4f807",
-      "size": 77342
+      "sha256": "f97cc64167aefe29cef3c8fb3264161505c9eb62007b4eaaec5a641c8c458f7a",
+      "size": 76632
     },
     {
       "path": "routes/voucherPaymentAPI.js",
@@ -414,8 +414,8 @@
     },
     {
       "path": "scripts/test-ap-voucher.js",
-      "sha256": "c00153273f5222952c2d752371f2bdcc306a09a8660aeea0f70910bf59e9e8c8",
-      "size": 16664
+      "sha256": "b1bd8071619abd9a626ae19ac6393c96579465868dde2bbf1ec1ed25873d2213",
+      "size": 16769
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
@@ -481,6 +481,11 @@
       "path": "scripts/test-audit-185903-noc-dom.js",
       "sha256": "bd3b1751caa7b624bb9fcc4b4c4615dd17b5ca1d89a36c9fbdbe3ad199006b99",
       "size": 7385
+    },
+    {
+      "path": "scripts/test-audit-20261222-064118.js",
+      "sha256": "c5d0eb16be3d5b41e82648e82e23b6d97200783cf457a45cd6f95a149c4df628",
+      "size": 8904
     },
     {
       "path": "scripts/test-audit-204048.js",
@@ -564,8 +569,8 @@
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
-      "sha256": "c6827236c8f5666050598bcaec3fe5f7e27ea95e1810139c0f6c4e255f481a2e",
-      "size": 8512
+      "sha256": "1e975a1c941cea8073ea4cb797e43d824e75bdc85d9a9fe7ed1561350c1a0e6e",
+      "size": 8747
     },
     {
       "path": "scripts/test-dashboard-alignment.js",
@@ -734,8 +739,8 @@
     },
     {
       "path": "scripts/test-tech-daily-admin-report.js",
-      "sha256": "dda1a475c0bd912ed798ff68a81bd6cde96f50cb9768ef1c19d356bc1e815b70",
-      "size": 10429
+      "sha256": "03866e0191628b24e5bfc987d9c14dd46a320ca496038da7ed99e70c4931ed26",
+      "size": 10633
     },
     {
       "path": "scripts/test-tech-eta.js",
@@ -773,6 +778,11 @@
       "size": 9829
     },
     {
+      "path": "scripts/test-telegram-routing-anti-spam.js",
+      "sha256": "f59b74fd83d1d553a1f0d8430aef0c56aa09c612b280a87c753dcb78ac54d783",
+      "size": 17853
+    },
+    {
       "path": "scripts/test-telepon-wa-pelanggan.js",
       "sha256": "e468715f5e4478b37a6d995121dc1c1be77200ebc3c18833a12727a60ba4bb19",
       "size": 4343
@@ -784,8 +794,8 @@
     },
     {
       "path": "scripts/test-tiket-lebih-4-jam.js",
-      "sha256": "10c8aa52c5708ff3f3c84caff9fb4f1df826558f3e565f560a896f4f78a04f6f",
-      "size": 11542
+      "sha256": "0b4342b1eda00c17dfb26ebce2fdad9da14da15eb34798be03c4870a39dc43f8",
+      "size": 11797
     },
     {
       "path": "scripts/test-topology-map.js",
@@ -819,8 +829,8 @@
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
-      "sha256": "266aeb6932bbcd1cce9e47bd5fef1a986713cd40a4f48ed3efc6ea4e7d2ec67a",
-      "size": 5606
+      "sha256": "a11f9db3e0e99bc48a121438b282ff794f48eae6201d47cff97e2486480721dd",
+      "size": 5681
     },
     {
       "path": "scripts/test-voucher-report-finance.js",
@@ -834,8 +844,13 @@
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
-      "sha256": "3f9c44c4c320512a8dafde27d6a1b8547c19d0d1d615697fd5308b47e480cbd7",
-      "size": 6864
+      "sha256": "db70e155585715b575aef5d0aec844f63fc84770f12cde441e0b06afa2c9713c",
+      "size": 6996
+    },
+    {
+      "path": "scripts/test-wa-spam-baseline-antrean.js",
+      "sha256": "075fad4ef45028985b383f4b3eebf44a6d15b1dd028f1a67c5635ce64c4f5c3b",
+      "size": 11987
     },
     {
       "path": "services/acsServerService.js",
@@ -849,8 +864,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "bb4d9b6ba7b529e180f151c8c59f27b69a2ee9fd32b69bea2e63a65d5a072d18",
-      "size": 36533
+      "sha256": "9b1661661613df18a299542d22f4846dcbef4938d370c699f71100605b55205b",
+      "size": 37914
     },
     {
       "path": "services/adminService.js",
@@ -869,8 +884,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "f918badc6c89949bf05d6d10fcd8d280c347f86ce9629b68c2a9b84069335ebf",
-      "size": 34436
+      "sha256": "a4a16245ef7b8690ba5b846cc8df2e9348569b60c879edcd510f483e3713f5aa",
+      "size": 36029
     },
     {
       "path": "services/areaService.js",
@@ -899,8 +914,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "7869d23242c631f70360d7d3ceaab32d6f1f5f67ddf95904afd4f03001530da9",
-      "size": 39802
+      "sha256": "05dda4aecdb626dfb0dcd1210a81f4144aecd50a26336cb8da09e522d946d331",
+      "size": 39806
     },
     {
       "path": "services/customerDeviceService.js",
@@ -924,8 +939,8 @@
     },
     {
       "path": "services/fonnteWhatsappService.js",
-      "sha256": "c1694919e1f2eadeb9d2e1e85494f6fdf9262b6c4a4683e4e0ef0f3f310b12bc",
-      "size": 6908
+      "sha256": "8d16179268b8d37232505422641e15ee90c9987d3736245f2fe3c4150c52d488",
+      "size": 7479
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -934,8 +949,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "914788eb63e5d5802dc2d16a53f06eea5fdfee28d7325657e64029b092e7ba36",
-      "size": 62247
+      "sha256": "72bbc5bf4a5ba5ba9ad5924de78a3100602a32a9b493cb3ef0ebf1123f6978c8",
+      "size": 62412
     },
     {
       "path": "services/inventoryService.js",
@@ -944,8 +959,8 @@
     },
     {
       "path": "services/metaWhatsappService.js",
-      "sha256": "48b4e95f6b915a246a0fe457a4cd53243744deb0e7f449d49a5ea62fd8dbdbc1",
-      "size": 9429
+      "sha256": "84c84623442f53d3f91dc38058c8414636b5812578a1c72b7010b27977ff7734",
+      "size": 10448
     },
     {
       "path": "services/mikrotikService.js",
@@ -959,13 +974,13 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "3e548dd5d05784de30be12acacb56f8ce4bd3ecf62bf1eb9518f523bf98e80ce",
-      "size": 21908
+      "sha256": "b38f538c34e125e29187d09839c84e397029035bfb2aa82a46f4b7a13a38d4a9",
+      "size": 23319
     },
     {
       "path": "services/nocService.js",
-      "sha256": "53413cf7f556716ab32d43011866162b1c4df235f6cc1f48e4ccfda0c37ba69b",
-      "size": 158686
+      "sha256": "d39c4eafaf5fdff968c6b0d24d410b8ad96d412cf76fc48595711c6f2a788c79",
+      "size": 158722
     },
     {
       "path": "services/odpService.js",
@@ -984,8 +999,8 @@
     },
     {
       "path": "services/outageWatchdogService.js",
-      "sha256": "4100ee75037d8987edc7e6f79543afe97088550e2f3ee2b49df7bde7babcbdc7",
-      "size": 19248
+      "sha256": "09cf83ee01d5e43326d200cd4a0eb02240521bd2b0b5f93610bffb066002514d",
+      "size": 19618
     },
     {
       "path": "services/paymentService.js",
@@ -1009,8 +1024,8 @@
     },
     {
       "path": "services/securityWatchdogService.js",
-      "sha256": "0317699bf6035a3fb250f9cc08c6b977a587e85b5d2363cddc3c3cfc46797a26",
-      "size": 52348
+      "sha256": "ddca86b1b98b7f8d0ed983aee168fd7314ff5e9c899521b9a24d70be128b53b2",
+      "size": 52457
     },
     {
       "path": "services/selfHealingService.js",
@@ -1039,8 +1054,8 @@
     },
     {
       "path": "services/techDailyAdminReportService.js",
-      "sha256": "f7fb91c3383eb320d61ac695b0921052e6eed3e9c3abe5322e0aca7d25e153e5",
-      "size": 19631
+      "sha256": "f6846abebc28ee30a5c667eeabf97421916e2691ecb0fa91ebbfebdddc92f420",
+      "size": 19749
     },
     {
       "path": "services/techGeofenceService.js",
@@ -1064,8 +1079,8 @@
     },
     {
       "path": "services/techMonitoringService.js",
-      "sha256": "2a788b84f92f7d5776dca7e95f7fa83377eff7f0ae456384f2ddabd25cba8f40",
-      "size": 51230
+      "sha256": "3b8a5d27ab3530d1633e17b5d999cbd2a2760b8a58dca01505800e80e595937a",
+      "size": 53436
     },
     {
       "path": "services/techRouteHistoryService.js",
@@ -1094,8 +1109,8 @@
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "5cd63da8e6df9bb51efb995d071e83d87e1fc4d4073a17fc0d625478cd8c76d4",
-      "size": 23779
+      "sha256": "95e5670ab42a9127f5e6e6aad651bc55976bcf4d90f61a47215618bd4b01282a",
+      "size": 26609
     },
     {
       "path": "services/telegramAiService.js",
@@ -1104,8 +1119,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "845f6735bae78799174429c63f4c2f419ecdf868ef674aa0ef40349b3ec0c4d0",
-      "size": 60502
+      "sha256": "2f4310c8725e15762c5e016d9e7d986f52906d6f19463685e4bcdf4f4c69dc7e",
+      "size": 61058
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -1164,8 +1179,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "e18b926784318699b10a4580c320136150479cb86d48b4108983e34b822713fc",
-      "size": 190268
+      "sha256": "0b62a4e283436d994ab2275924a100cbe796073a099a48893f05a98d85fc3f69",
+      "size": 188069
     },
     {
       "path": "services/whatsappService.js",
@@ -1224,13 +1239,13 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "ab2594758c107e90818973f79898e2cf83002fa9b0f9f1e6b696b3b7849436ea",
-      "size": 5989
+      "sha256": "9cf92697f95c91ebe0462bee41952571848d81ad31fb300c3fa45c1447129d34",
+      "size": 6856
     },
     {
       "path": "utils/mikhmonParser.js",
-      "sha256": "9c25e12332bed4bc72d81b8da8b6d08b48c8bfaf59c2598238407cfc0003c4a4",
-      "size": 7898
+      "sha256": "0d154302f80911764577421d3cd15cb73fe45ec3f8b39a420aa16b4b76662238",
+      "size": 8817
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1308,6 +1323,11 @@
       "size": 4796
     },
     {
+      "path": "utils/telegramGuard.js",
+      "sha256": "6a7751b797e2b69c728d771d0519e6820d53127509919e3690b36ba6e7cc735b",
+      "size": 18339
+    },
+    {
       "path": "utils/ticketAgeReminder.js",
       "sha256": "08fa322e9dda2804ef50faff3c076dc776eec390fb64033be813c0117b11f78b",
       "size": 5540
@@ -1329,18 +1349,18 @@
     },
     {
       "path": "utils/voucherReportFinance.js",
-      "sha256": "7282db7b459dd06d7e1374f14a02192d0c5e025a17571858a90f2b6c5501f4d8",
-      "size": 2893
+      "sha256": "a660abc420676ef380087ff1ce19a52e9d9554315e2cf26798cb37f8da92810c",
+      "size": 3931
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "e0291f8026c3bebf97c56ab281e0b1f0c19273eb13ce71725a4caf4c39b953b8",
-      "size": 29351
+      "sha256": "566dd3682f3e42e8d30d4e85d88429ee35e7c0f3071f751e9cf46c920450fab2",
+      "size": 30176
     },
     {
       "path": "utils/waGuard.js",
-      "sha256": "c36e7c511509704cbd4be604b0468204e7cf3b8378681c4b1514733ccdb642fd",
-      "size": 10972
+      "sha256": "fac9b5138e335d4116391df4335afae025dfc5a387ee4b72293340c56e4bbca6",
+      "size": 13790
     },
     {
       "path": "version.txt",
@@ -1359,8 +1379,8 @@
     },
     {
       "path": "views/admin/acs_device.ejs",
-      "sha256": "d42f61c422649cc997e34d2a1b86cc73a6e51758dc01d8db6881249a7c3ce045",
-      "size": 18564
+      "sha256": "75e70d5bd78078a4871ebdbd2495f7dfe518df42374bbffd6fd240fcac504efd",
+      "size": 19425
     },
     {
       "path": "views/admin/agent_reports.ejs",
@@ -1439,8 +1459,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "e1ecf480d379a47e680b450b93cc504815ffaad66cc1cd010d91275ffc5f5157",
-      "size": 87097
+      "sha256": "07c77997c830cd74953d5c47241356714aa1ccb463d949493ec29fe3a71a5a50",
+      "size": 87389
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
@@ -1484,8 +1504,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "68ac8de561481ba30d5e7b60c5a0a374d76ac78e4299e19039c93f683f603cb5",
-      "size": 247815
+      "sha256": "707ee1a47bfeea84270b18dd51a60922aa952bb0778dd271914152f0fc291d72",
+      "size": 252613
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -1569,8 +1589,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "a2a3e92653d86bc945dc77fcbade1263183b4c21ec4ee7434ab624e6bd11c235",
-      "size": 111077
+      "sha256": "77f29b8870a06586a46c696702e38f2a52e19552f8a9a9f5b6237374254bce4d",
+      "size": 112280
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1609,13 +1629,13 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "42f34a405482e2681306e46b260062cca111047101864da976884cf257136c74",
-      "size": 56570
+      "sha256": "059569cf14b607594e0e94e9a688dbc3f3c6ca01438034fed64c4bea27c0e527",
+      "size": 56969
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
-      "sha256": "866f42b9cfd66a546e0d4053a7d41604612d4b29a340cedee0ef273237053875",
-      "size": 16381
+      "sha256": "60191fadf678de7a23576b0fe3f8fee9adf19333ebaa9f63adaa0166272c7b90",
+      "size": 16451
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
@@ -1624,8 +1644,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "a7f86397ca127de7d9e54aaab5dafab84c81327b729d0af0ee0fe0d4f0e3d755",
-      "size": 30362
+      "sha256": "59a18f5a344d632e7ed87bd351f3683e647a5b89fb4465a018d399992c96aecd",
+      "size": 34657
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
