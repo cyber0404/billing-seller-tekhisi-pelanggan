@@ -690,7 +690,7 @@ body{background:radial-gradient(900px 500px at 85% -10%,color-mix(in srgb,var(--
 .gobes-target{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
 .gobes-gauge{--pct:0;width:132px;height:132px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--gobes-accent) calc(var(--pct)*1%),var(--bg3) 0);flex:0 0 auto}
 .gobes-gauge>div{width:102px;height:102px;border-radius:50%;background:var(--bg2);display:grid;place-content:center;text-align:center}
-.gobes-gauge b{font-size:24px}.gobes-gauge small{color:var(--muted)}
+.gobes-gauge b{font-size:24px;line-height:1.1}.gobes-gauge small{color:var(--muted);font-size:11px;line-height:1.25;max-width:84px;margin:2px auto 0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .gobes-target-stats{flex:1;min-width:min(100%,260px);display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .gobes-target-stats div{background:var(--bg3);border-radius:12px;padding:12px}
 .gobes-target-stats small{display:block;color:var(--muted);margin-bottom:4px}
