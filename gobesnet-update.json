@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.163217",
-  "notes": "NOC Kesehatan PON OLT dan ringkasan 2 kolom",
+  "version": "2026.12.22.164158",
+  "notes": "NOC ringkasan kanan 11 isi tanpa scroll PON 2x2 dua kartu Ringkasan Hari Ini sejajar",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -724,8 +724,8 @@
     },
     {
       "path": "scripts/test-noc-display.js",
-      "sha256": "178ad2911cec3b9fa77800c5aa3dc14708a92da4064100abd9773a8d7eba5cda",
-      "size": 36712
+      "sha256": "45c86ff9e5b31e983e947a70476880b92f837e144ede6995f362b475327086cb",
+      "size": 36832
     },
     {
       "path": "scripts/test-noc-ont-offline.js",
@@ -734,13 +734,13 @@
     },
     {
       "path": "scripts/test-noc-ont-rincian-layout.js",
-      "sha256": "7aa49c453753ae04a80799010422855ff8c8272196d1d3ab5e543e5e75e660b6",
-      "size": 9606
+      "sha256": "638be692257f5594de1267dd56507713223f5b076b7246e6e43a2bdc937f34ef",
+      "size": 9687
     },
     {
       "path": "scripts/test-noc-pon-health.js",
-      "sha256": "b2a5546e3f8d664d506ac6c36cdd6c4812829e2d3a0c33e6c6da75314060c75b",
-      "size": 3021
+      "sha256": "d033185f0920611fb5b7bba304bdfa53d2505c008df4438152f5076b80da9170",
+      "size": 4380
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -749,8 +749,8 @@
     },
     {
       "path": "scripts/test-noc-top-panels.js",
-      "sha256": "f7e367e9b11bf7bbd25b4dabe9650ae6b05c9706edbc7775fe398537232e1fdf",
-      "size": 5670
+      "sha256": "80db9f298b2f7b41f7898f300dc6cb1cbd65db55ac44a8fa790f8226ab89d068",
+      "size": 5797
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -1074,8 +1074,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "dc1c74b3a8b59b36e7efbdaef359198c524ef770144752600b9ef974ff82afe8",
-      "size": 65335
+      "sha256": "c095c56532e70e75938414abcbbfb8a0f97a5a7a4fd9488a22b6bf0bfb0023aa",
+      "size": 65371
     },
     {
       "path": "services/inventoryService.js",
@@ -1659,8 +1659,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "04b87c93c2ac07622df807e1d70f7ecc400c179229d0542545f22eed598b941b",
-      "size": 262326
+      "sha256": "55c395f15092ea440a4df9b46e73385843f0769d9dbc111232d6a7b559b2e37c",
+      "size": 264464
     },
     {
       "path": "views/admin/monitoring.ejs",
