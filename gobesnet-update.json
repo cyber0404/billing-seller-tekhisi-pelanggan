@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.101825",
-  "notes": "Perbaikan audit password penuh: ACS WiFi daftar detail modal konsisten, RADIUS script secret tersimpan, OLT panel community dan modal kelola, kolom password PPPoE pelanggan, password grid router; khusus admin, pembayaran QR tidak diubah",
+  "version": "2026.12.22.102256",
+  "notes": "Login pelanggan fokus utama hero kecil hamburger tema terang putih bersih Bantuan CS tidak menutupi galeri screenshot fitur data dummy README termasuk perbaikan password 101825 pembayaran OTP tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -76,8 +76,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "f41598c372d725878b08b40e81533db95fec07b8d74e5307f960b7f031984dcd",
-      "size": 22896
+      "sha256": "edcdf43ca86ec1996191595fa0d6b34ae619b0c036924120001081512bcf1d95",
+      "size": 23731
     },
     {
       "path": "app-customer.js",
@@ -153,6 +153,36 @@
       "path": "docs/DEPLOY-STB.md",
       "sha256": "1f7f08bc95582ea4e107b678b66c08bee03a888bf73f07d29b94114db95583f7",
       "size": 7876
+    },
+    {
+      "path": "docs/screenshots/dashboard-omzet.svg",
+      "sha256": "b01a838d4026dd09ec930dc78c308cb5d95836ad79a7164d6367aa122c778331",
+      "size": 6187
+    },
+    {
+      "path": "docs/screenshots/laporan-voucher-seller.svg",
+      "sha256": "05e6a45e61a122e6a89f68fb0ee3e8b8a3754c8cfe35b1572a6a3e45c07aec59",
+      "size": 5522
+    },
+    {
+      "path": "docs/screenshots/noc-live.svg",
+      "sha256": "e5f789f03d70dd672ddc47385dbf80831805ee89ba438fd3b8e95e3518554f5e",
+      "size": 4586
+    },
+    {
+      "path": "docs/screenshots/peta-jaringan.svg",
+      "sha256": "fd704b9435c5442ba0f8c1a71f043316275ebc8b2efabe2b1c6e90a4b19d0a56",
+      "size": 5755
+    },
+    {
+      "path": "docs/screenshots/portal-pelanggan.svg",
+      "sha256": "01ede8e9bfbe3a97faab7232fb96504a13448d1e8981527f180dc7a9320caef8",
+      "size": 4184
+    },
+    {
+      "path": "docs/screenshots/teknisi-seller.svg",
+      "sha256": "af39cff84deb100dd75341e8093ef39ae47fe4d569733bb0b7080b34ab139435",
+      "size": 5322
     },
     {
       "path": "env-example.txt",
@@ -569,8 +599,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "12849e9b6748089e261c61c7f93ccf80c0ee3913a06ffdf0595a691feb3b1c10",
-      "size": 27902
+      "sha256": "67b31444de1b53da478af8c6243b8ce40e6ae84977bb66a0cc9fe747f1f2a1c9",
+      "size": 29445
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -984,8 +1014,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "03fd6fc6ab4990e26d0ccb1e0bcde2e6f5ba117e2f93d1be5ad7e4ddaed412ae",
-      "size": 62917
+      "sha256": "6cd2a462d30738f7cbfbeacfae7618f590f275e3a404b86044f7fb8653e38281",
+      "size": 63167
     },
     {
       "path": "services/inventoryService.js",
@@ -1799,8 +1829,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "4904f77f9a7fd9658bc14f43e6a5b3e79c5fec18292778dd7eb398f62de8b747",
-      "size": 83139
+      "sha256": "60e1dda95cc431a27a6365de4a2e901be6cea198dcd19f38b0a59907c3fbb04c",
+      "size": 87526
     },
     {
       "path": "views/login_otp.ejs",
