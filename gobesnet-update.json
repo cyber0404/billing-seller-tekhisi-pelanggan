@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.082802",
-  "notes": "laporan omzet voucher ala Mikhmon dropdown seller detail per seller report keseluruhan",
+  "version": "2026.12.22.084815",
+  "notes": "rekonsiliasi omzet voucher Mikhmon cari kode langsung report 10 per halaman riwayat saldo filter bulan cetak semua",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "dc6478d9bc468a2e5486f826f00985462404ba19cfaf47ca7d7e453f8b944c23",
-      "size": 457413
+      "sha256": "10e16bdebf4cf00348512a86d2411a8f3f2a73b92e2521db6c0816513a6e0d60",
+      "size": 461013
     },
     {
       "path": "routes/agentPortal.js",
@@ -469,13 +469,13 @@
     },
     {
       "path": "scripts/test-audit-182903-noc.js",
-      "sha256": "2a3f211a3922ab52eba042011f3de3cc308e15053e63e350392d55bfdfc8385a",
-      "size": 3467
+      "sha256": "f533305bf1a3c73d981b6a4d223612b0d9f65785b9a0ebc8226486bae5858fe6",
+      "size": 3456
     },
     {
       "path": "scripts/test-audit-183826.js",
-      "sha256": "20229f29b16e0094f14e419fc23bab1a73eea708d7afff0e60ff381e1ed83c6b",
-      "size": 3392
+      "sha256": "962afd852e46ab6bcf639cf88fff84d7c0cebb6878e6a2114ebac0a278fc36ab",
+      "size": 3381
     },
     {
       "path": "scripts/test-audit-185903-noc-dom.js",
@@ -859,13 +859,13 @@
     },
     {
       "path": "scripts/test-voucher-sales-report.js",
-      "sha256": "7107bc079b6b10c6936ffa1708a99c34193da8c659de9aa9e91b2096e8712043",
-      "size": 7711
+      "sha256": "42af332702975aeca4ee88456e04dc4b942942c42afcccc8af2a3e4546afc82d",
+      "size": 14959
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
-      "sha256": "dd07fea1d1eebcca0cceda76e309b1917af739ad91f2bfebff466b86e08210b0",
-      "size": 8365
+      "sha256": "ad20bc6bf5ee69f00915a3ee981e9c34e49d17fce470a488eef661e3e52c2720",
+      "size": 8354
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
@@ -899,8 +899,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "85bf0b578785864279b968dc56103c88f730a337fe4c9ae312a254ae170d3731",
-      "size": 36628
+      "sha256": "ac093344879ee4778a7ff5a280abacdf92c5513c94ef4bd24db8a69c2611cb83",
+      "size": 39049
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -974,8 +974,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "8a27590e60a8a2d57a2005fc25dc9d5368d69f1298ae999caf791187747f20b7",
-      "size": 62710
+      "sha256": "af298239dd2e956abf1c6b9154c61189927a05297965e034863271a1146368f3",
+      "size": 62751
     },
     {
       "path": "services/inventoryService.js",
@@ -1389,8 +1389,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "ce1bc6c86bfb10d849f0c6b64900a8ba76c52d6f5955cea32c19ffa86b982071",
-      "size": 41921
+      "sha256": "3a5ab7ef7ddcb9e09eafc64e6e86547cb25724c6500e73f931201dcd96d38bf4",
+      "size": 52809
     },
     {
       "path": "utils/waGuard.js",
@@ -1419,8 +1419,13 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "3d6fa8890796575945577ebf2962ca5ca1028b5a73c9f93c0a222b32ba1be381",
-      "size": 19824
+      "sha256": "7e52861d2c27e35dcfee059bdb4ce22473c5b38f05acf40de2b2e78e15a2c184",
+      "size": 27911
+    },
+    {
+      "path": "views/admin/agent_reports_print.ejs",
+      "sha256": "8f37fc4834995c31e278d6b6d44ea4f6c08efc4840dcc61f5f48a652ba985668",
+      "size": 4214
     },
     {
       "path": "views/admin/agents.ejs",
