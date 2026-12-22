@@ -314,7 +314,7 @@
                 <div class="mb-1">Profil SNMP: <strong id="oid-profile-name" style="color:#38bdf8;">-</strong></div>
                 <div class="mb-1">Host OLT: <strong id="oid-host">-</strong></div>
                 <div class="mb-1">Port SNMP: <strong id="oid-port">161</strong></div>
-                <div>Community: <strong id="oid-community" style="color:#4ade80;">••••••</strong></div>
+                <div>Community: <strong id="oid-community" style="color:#4ade80;">-</strong></div>
               </div>
             </div>
             <div class="col-md-8">
@@ -563,14 +563,14 @@
                 </select>
             </div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="password" name="snmp_community" id="e_snmp_community" class="fc" autocomplete="off"></div>
+        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="text" name="snmp_community" id="e_snmp_community" class="fc" autocomplete="off"></div>
         <div class="form-row">
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_user', 'Login User') %></label><input type="text" name="web_user" id="e_web_user" class="fc"></div>
-            <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password', 'Login Pass') %></label><input type="password" name="web_password" id="e_web_password" class="fc"></div>
+            <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password', 'Login Pass') %></label><input type="text" name="web_password" id="e_web_password" class="fc"></div>
         </div>
         <div class="form-row">
             <div class="fg"><label class="fl">Telnet port</label><input type="number" name="telnet_port" id="e_telnet_port" class="fc" min="1" max="65535"></div>
-            <div class="fg"><label class="fl">Enable password (ZTE)</label><input type="password" name="enable_password" id="e_enable_password" class="fc" placeholder="Kosongkan jika tidak diubah"></div>
+            <div class="fg"><label class="fl">Enable password (ZTE)</label><input type="text" name="enable_password" id="e_enable_password" class="fc" placeholder="Kosongkan jika tidak diubah"></div>
         </div>
         <div class="fg"><label class="fl">API Base URL (go-api-c320)</label><input type="url" name="api_base_url" id="e_api_base_url" class="fc" placeholder="http://IP:8081"></div>
         <div class="fg"><label class="fl"><%= t('admin.olts.form.description', 'Deskripsi / Lokasi') %></label><textarea name="description" id="e_description" class="fc" rows="2"></textarea></div>
@@ -727,17 +727,17 @@ function editOlt(id) {
   document.getElementById('e_snmp_port').value = olt.snmp_port;
   document.getElementById('e_brand').value = olt.brand;
   const communityInput = document.getElementById('e_snmp_community');
-  communityInput.value = '';
-  communityInput.placeholder = olt.has_snmp_community ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'public';
+  communityInput.value = olt.snmp_community || '';
+  communityInput.placeholder = 'public';
   document.getElementById('e_web_user').value = olt.web_user || '';
   const webPasswordInput = document.getElementById('e_web_password');
-  webPasswordInput.value = '';
-  webPasswordInput.placeholder = olt.has_web_password ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'Kosongkan jika tidak ada';
+  webPasswordInput.value = olt.web_password || '';
+  webPasswordInput.placeholder = 'Kosongkan jika tidak ada';
   document.getElementById('editOltForm').dataset.oltId = olt.id;
   document.getElementById('e_telnet_port').value = olt.telnet_port != null ? olt.telnet_port : 23;
   const enableInput = document.getElementById('e_enable_password');
-  enableInput.value = '';
-  enableInput.placeholder = olt.has_enable_password ? 'Tersimpan (••••••) — kosongkan jika tidak diubah' : 'Kosongkan jika tidak diubah';
+  enableInput.value = olt.enable_password || '';
+  enableInput.placeholder = 'Kosongkan jika tidak diubah';
   document.getElementById('e_api_base_url').value = olt.api_base_url || '';
   document.getElementById('e_description').value = olt.description || '';
   document.getElementById('e_is_active').value = olt.is_active ? '1' : '0';
@@ -865,7 +865,7 @@ async function loadOltDashboard(id, forceRefresh) {
       oidProfileName.innerText = 'Semua OLT (' + stats.olts_summary.length + ' Perangkat)';
       oidHost.innerText = 'Banyak Host';
       oidPort.innerText = '161';
-      oidCommunity.innerText = '••••••';
+      oidCommunity.innerText = (oltsData.find(o => String(o.id) === String(document.getElementById('oid-olt-select')?.value)) || {}).snmp_community || '-';
 
       let rowsHtml = '';
       stats.olts_summary.forEach((oSummary, idx) => {
@@ -894,7 +894,7 @@ async function loadOltDashboard(id, forceRefresh) {
       oidProfileName.innerText = prof.name || 'SNMP Khusus';
       oidHost.innerText = cfg.host || stats.host || '-';
       oidPort.innerText = cfg.port || '161';
-      oidCommunity.innerText = '••••••';
+      oidCommunity.innerText = (oltsData.find(o => String(o.id) === String(document.getElementById('oid-olt-select')?.value)) || {}).snmp_community || '-';
 
       oidTableBody.innerHTML = `
         <tr><td style="color:var(--muted)">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${escHtml((stats.detected_brand || '-').toUpperCase())}${stats.pon_type ? ' ' + escHtml(stats.pon_type) : ''}</code>${stats.detection_source ? ' <span style="color:var(--muted)">via ' + escHtml(stats.detection_source) + '</span>' : ''}</td></tr>

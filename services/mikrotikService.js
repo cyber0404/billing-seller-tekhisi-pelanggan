@@ -542,6 +542,7 @@ async function getPppoeUsers(routerId = null) {
     return results.map(r => ({
       id: r['.id'],
       name: r.name,
+      password: r.password || '',
       profile: r.profile,
       disabled: r.disabled === 'true'
     }));
@@ -670,7 +671,7 @@ async function getPppoeSecrets(routerId = null) {
         conn.api.send([
           '/ppp/secret/print',
           '?service=pppoe', // Only get PPPoE service
-          '=.proplist=.id,name,profile,local-address,remote-address,disabled,service'
+          '=.proplist=.id,name,password,profile,local-address,remote-address,disabled,service'
         ]),
         25000, // Increased timeout to 25s for very slow routers
         'getPppoeSecrets'
@@ -729,7 +730,7 @@ async function updatePppoeSecret(id, data, routerId = null) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    // Daftar secret tidak mengambil password (proplist), form edit kosong
+    // Form edit kosong
     // berarti password tetap — jangan timpa jadi kosong di MikroTik.
     const safe = { ...(data || {}) };
     if (!String(safe.password || '')) delete safe.password;
@@ -1327,7 +1328,7 @@ async function getHotspotUsers(routerId = null, opts = {}) {
       const rows = await withTimeout(
         conn.api.send([
           '/ip/hotspot/user/print',
-          '=.proplist=.id,name,profile,address,limit-uptime,mac-address,disabled,comment,uptime'
+          '=.proplist=.id,name,password,profile,address,limit-uptime,mac-address,disabled,comment,uptime'
         ]),
         20000,
         'getHotspotUsers'

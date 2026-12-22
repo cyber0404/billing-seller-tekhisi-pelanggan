@@ -61,6 +61,7 @@
             <tr>
               <th><%= t('admin.technicians.table.name', 'Nama') %></th>
               <th><%= t('admin.technicians.table.username', 'Username') %></th>
+              <th>Password</th>
               <th><%= t('admin.technicians.table.whatsapp', 'WhatsApp') %></th>
               <th><%= t('admin.technicians.table.area', 'Area Tugas') %></th>
               <th><%= t('admin.technicians.table.status', 'Status') %></th>
@@ -69,12 +70,13 @@
           </thead>
           <tbody>
             <% if (technicians.length === 0) { %>
-              <tr><td colspan="6" class="text-center text-muted" style="padding:20px"><%= t('admin.technicians.empty', 'Belum ada data teknisi.') %></td></tr>
+              <tr><td colspan="7" class="text-center text-muted" style="padding:20px"><%= t('admin.technicians.empty', 'Belum ada data teknisi.') %></td></tr>
             <% } else { %>
             <% technicians.forEach(tech => { %>
                 <tr>
                   <td><strong><%= String(tech.name || '').trim().replace(/^(["'\u201c])(.*)(["'\u201d])$/, (m, a, b, c) => ((a === '"' && c === '"') || (a === "'" && c === "'") || (a === '\u201c' && c === '\u201d')) ? b.trim() : m) %></strong></td>
                   <td><code><%= tech.username %></code></td>
+                  <td><% if (tech.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Edit</span><% } else { %><code><%= tech.password_display || '-' %></code><% } %></td>
                   <td><%= tech.phone || '-' %></td>
                   <td>
                     <% if (tech.area) { %>
@@ -147,7 +149,8 @@
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.technicians.form.full_name', 'Nama Lengkap') %></label><input type="text" name="name" id="e-name" class="fc" required></div>
         <div class="fg"><label class="fl"><%= t('admin.technicians.form.login_username', 'Username Login') %></label><input type="text" name="username" id="e-username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Password') %></label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Password') %> Tersimpan</label><input type="text" id="e-password-display" class="fc" readonly></div>
+        <div class="fg"><label class="fl">Password Baru/Reset</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
         <div class="fg"><label class="fl"><%= t('admin.technicians.form.whatsapp', 'No. WhatsApp') %></label><input type="text" name="phone" id="e-phone" class="fc"></div>
         <div class="fg">
           <label class="fl"><%= t('admin.technicians.form.area', 'Area Tugas') %></label>
@@ -192,6 +195,7 @@ function editTech(t) {
     .replace(/^"([\s\S]*)"$/, '$1').replace(/^'([\s\S]*)'$/, '$1').trim();
   document.getElementById('e-username').value = t.username;
   document.getElementById('e-password').value = ''; // kosong = tetap
+  document.getElementById('e-password-display').value = t.password_hashed ? 'Ter-hash — reset di Password Baru' : (t.password_display || '-');
   document.getElementById('e-phone').value = t.phone || '';
   const areaSelect = document.getElementById('e-area');
   const targetArea = t.area || '';

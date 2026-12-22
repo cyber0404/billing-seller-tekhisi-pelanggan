@@ -1,7 +1,7 @@
 'use strict';
-/* Password Seller Voucher: tersamar di daftar + modal Ubah,
-   lihat/salin khusus admin login teraudit, hash jujur reset,
-   kosong tetap password lama, tidak bocor publik/export. */
+/* Password Seller Voucher: tampil PENUH khusus admin login di
+   daftar + modal Ubah (Imam 2026-12-22), salin teraudit, hash
+   jujur reset, kosong tetap lama, kasir/publik/export tanpa. */
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -41,7 +41,8 @@ ok(routes.includes("x-gobes-admin-action"), 'reveal wajib header aksi admin anti
 ok(routes.includes("Cache-Control', 'no-store, private'"), 'respons password tidak disimpan cache');
 ok(routes.includes('REVEAL_SELLER_PASSWORD'), 'lihat/salin password tercatat audit log');
 ok(routes.includes('password TIDAK dicatat'), 'audit log tidak mencatat password');
-ok(routes.includes('password_revealable'), 'daftar hanya membawa status tersamar');
+ok(routes.includes('withAdminPasswordDisplay(agentSvc.getAllAgents(), req)'),
+  'daftar password penuh hanya lewat helper khusus admin login');
 ok(routes.includes('agent: withoutPassword([updatedAgent])[0]'),
   'respons batch harga tidak membocorkan password seller');
 ok(!routes.includes('agents.csv') && !routes.includes('agents/export'),
@@ -49,17 +50,18 @@ ok(!routes.includes('agents.csv') && !routes.includes('agents/export'),
 
 const view = read('views/admin/agents.ejs');
 ok(view.includes('<th>Kata Sandi</th>'), 'kolom Kata Sandi di Daftar Seller Voucher');
-ok(view.includes('••••••'), 'password tampil tersamar');
-ok(view.includes('toggleSellerPassword'), 'tombol lihat password daftar seller');
+ok(view.includes('a.password_display'), 'password tampil penuh di daftar seller admin');
+ok(!view.includes('toggleSellerPassword'), 'tidak ada sensor/mata daftar seller lagi');
 ok(view.includes('copySellerPassword'), 'tombol salin password daftar seller');
-ok(view.includes('toggleEditSellerPassword'), 'tombol lihat di modal Ubah Seller Voucher');
+ok(!view.includes('toggleEditSellerPassword') && view.includes('a.password_display'),
+  'modal Ubah tampil penuh tanpa mata/sensor');
 ok(view.includes('copyEditSellerPassword'), 'tombol salin di modal Ubah Seller Voucher');
 ok(view.includes('reset kosong tetap memakai password lama') || view.includes('Reset kosong tetap password lama'),
   'modal: kosong tetap password lama, isi baru untuk ganti/reset');
 ok(view.includes('id="ea-password-revealed"') && !view.includes('name="password" id="ea-password-revealed"'),
   'reveal modal terpisah readonly tanpa name, tidak ikut Simpan');
-ok(view.includes("shown.value = '••••••';") && view.includes('menyembunyikan + mengosongkan'),
-  'sembunyi reveal wajib mengosongkan tampilan password');
+ok(view.includes("shown.value = '';") && view.includes('clearEditSellerPasswordReveal'),
+  'tutup modal mengosongkan tampilan password tersimpan');
 ok(view.includes("await fetchSellerPassword(id, 'copy')") && !view.includes("revealedSellerPasswords[id] || await fetchSellerPassword"),
   'salin daftar sesudah reveal tetap endpoint teraudit, bukan cache');
 ok(view.includes("await fetchSellerPassword(editSellerId, 'modal-copy')") && !view.includes("input.value || await fetchSellerPassword(editSellerId, 'modal-copy')"),
@@ -91,7 +93,7 @@ ok(view.includes("session.isAdmin"), 'kolom password hanya admin');
 (async () => {
   const vm = require('vm');
   const start = view.indexOf('async function copyText');
-  const end = view.indexOf('async function toggleSellerPassword');
+  const end = view.indexOf('async function copySellerPassword');
   ok(start >= 0 && end > start, 'fungsi salin/toast bisa diekstrak untuk uji jalan');
   const els = {};
   const fakeEl = () => ({

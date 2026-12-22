@@ -69,8 +69,7 @@
                       <span class="text-muted" style="font-size:12px" title="Password lama ter-hash, reset di Ubah Seller Voucher">Ter-hash — reset di Ubah</span>
                     <% } else { %>
                       <span style="display:inline-flex;align-items:center;gap:6px">
-                        <code id="seller-pw-<%= a.id %>">••••••</code>
-                        <button type="button" class="btn btn-g btn-sm" title="Lihat password (khusus admin, tercatat audit)" onclick="toggleSellerPassword(<%= a.id %>, this)"><i class="bi bi-eye"></i></button>
+                        <code id="seller-pw-<%= a.id %>"><%= a.password_display || '-' %></code>
                         <button type="button" class="btn btn-g btn-sm" title="Salin password (khusus admin, tercatat audit)" onclick="copySellerPassword(<%= a.id %>, this)"><i class="bi bi-clipboard"></i></button>
                       </span>
                     <% } %>
@@ -157,14 +156,13 @@
         <div class="fg">
           <label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="text" id="ea-password-revealed" class="fc" readonly value="••••••" aria-label="Password tersimpan (tersamar)" style="flex:1">
+            <input type="text" id="ea-password-revealed" class="fc" readonly value="" aria-label="Password tersimpan" style="flex:1">
             <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Password baru/reset saja — kosong = tetap pakai yang tersimpan" style="flex:1">
             <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-            <button type="button" class="btn btn-g" title="Lihat password tersimpan (khusus admin, tercatat audit)" onclick="toggleEditSellerPassword(this)"><i class="bi bi-eye"></i></button>
             <button type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
             <% } %>
           </div>
-          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Password tersimpan tampil terpisah dan tidak ikut terkirim saat Simpan. Pencet mata untuk melihat, mata coret untuk menyembunyikan sekaligus mengosongkan tampilan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
+          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Password tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
         </div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" id="ea-phone" class="fc"></div>
         <div class="fg">
@@ -381,29 +379,6 @@ function flashButton(btn, icon, label) {
     delete btn.dataset.flashing;
   }, 2000);
 }
-async function toggleSellerPassword(id, btn) {
-  const el = document.getElementById('seller-pw-' + id);
-  if (!el) return;
-  if (revealedSellerPasswords[id]) {
-    delete revealedSellerPasswords[id];
-    clearTimeout(revealedSellerTimers[id]);
-    el.textContent = '••••••';
-    btn.innerHTML = '<i class="bi bi-eye"></i>';
-    return;
-  }
-  try {
-    const pw = await fetchSellerPassword(id, 'view');
-    revealedSellerPasswords[id] = pw;
-    el.textContent = pw;
-    btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
-    clearTimeout(revealedSellerTimers[id]);
-    revealedSellerTimers[id] = setTimeout(() => {
-      delete revealedSellerPasswords[id];
-      el.textContent = '••••••';
-      btn.innerHTML = '<i class="bi bi-eye"></i>';
-    }, 15000);
-  } catch (e) { alert(e.message); }
-}
 async function copySellerPassword(id, btn) {
   if (btn) btn.disabled = true;
   try {
@@ -417,35 +392,6 @@ async function copySellerPassword(id, btn) {
     flashButton(btn, 'bi-x-lg', 'Gagal');
     showSellerCopyToast(e.message || 'Gagal menyalin password seller.', false);
   } finally { if (btn) btn.disabled = false; }
-}
-async function toggleEditSellerPassword(btn) {
-  const shown = document.getElementById('ea-password-revealed');
-  const reset = document.getElementById('ea-password');
-  if (!shown || !reset || !editSellerId) return;
-  if (shown.dataset.revealed === '1') {
-    // Sembunyi WAJIB mengosongkan tampilan password tersimpan.
-    // Field reset terpisah dan tidak pernah diisi hasil reveal,
-    // jadi Simpan tidak bisa mengirim password lama sebagai reset.
-    shown.value = '••••••';
-    delete shown.dataset.revealed;
-    btn.innerHTML = '<i class="bi bi-eye"></i>';
-    document.getElementById('ea-password-note').textContent =
-      'Password tersimpan disembunyikan dan dikosongkan dari tampilan. Kolom password baru/reset tetap kosong = password lama tidak berubah.';
-    return;
-  }
-  try {
-    shown.value = await fetchSellerPassword(editSellerId, 'modal-view');
-    shown.dataset.revealed = '1';
-    btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
-    document.getElementById('ea-password-note').textContent =
-      'Password tersimpan tampil terpisah untuk admin dan TIDAK ikut terkirim saat Simpan. Pencet mata coret untuk menyembunyikan + mengosongkan. Isi kolom password baru/reset hanya bila ingin mengganti.';
-  } catch (e) {
-    shown.value = '••••••';
-    delete shown.dataset.revealed;
-    document.getElementById('ea-password-note').textContent =
-      e.message + ' Isi password baru di kolom reset lalu Simpan untuk reset.';
-    reset.focus();
-  }
 }
 async function copyEditSellerPassword(btn) {
   const reset = document.getElementById('ea-password');
@@ -468,7 +414,7 @@ async function copyEditSellerPassword(btn) {
 }
 function clearEditSellerPasswordReveal() {
   const shown = document.getElementById('ea-password-revealed');
-  if (shown) { shown.value = '••••••'; delete shown.dataset.revealed; }
+  if (shown) { shown.value = ''; delete shown.dataset.revealed; }
   const reset = document.getElementById('ea-password');
   if (reset) { reset.value = ''; reset.type = 'password'; }
 }
@@ -478,10 +424,12 @@ function editAgent(a) {
   document.getElementById('editAgentForm').action = '/admin/agents/' + a.id + '/update';
   document.getElementById('ea-name').value = a.name || '';
   document.getElementById('ea-username').value = a.username || '';
-  clearEditSellerPasswordReveal(); // reveal kosong, reset kosong = tetap pakai tersimpan
+  clearEditSellerPasswordReveal(); // reset kosong = tetap pakai tersimpan
+  document.getElementById('ea-password-revealed').value = a.password_hashed
+    ? 'Ter-hash — reset di kolom password baru' : (a.password_display || '-');
   document.getElementById('ea-password-note').textContent = a.password_hashed
-    ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom ini lalu Simpan untuk reset; kosong tetap memakai yang lama.'
-    : 'Password tersimpan tampil terpisah dan tidak ikut terkirim saat Simpan. Pencet mata untuk melihat, mata coret untuk menyembunyikan sekaligus mengosongkan tampilan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
+    ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom reset lalu Simpan untuk reset; kosong tetap memakai yang lama.'
+    : 'Password tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
   document.getElementById('ea-phone').value = a.phone || '';
   document.getElementById('ea-router-id').value = a.router_id || '';
   document.getElementById('ea-fee').value = Number(a.billing_fee || 0);

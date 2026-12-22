@@ -59,6 +59,7 @@
             <tr>
               <th>Nama</th>
               <th>Username</th>
+              <th>Password</th>
               <th>No. HP</th>
               <th>Area Tugas</th>
               <th>Status</th>
@@ -68,12 +69,13 @@
           </thead>
           <tbody>
             <% if (!collectors || collectors.length === 0) { %>
-              <tr><td colspan="7" class="text-center text-muted" style="padding:20px">Belum ada data kolektor.</td></tr>
+              <tr><td colspan="8" class="text-center text-muted" style="padding:20px">Belum ada data kolektor.</td></tr>
             <% } else { %>
               <% collectors.forEach(c => { %>
                 <tr data-mode="<%= c.auto_approve ? 'direct' : 'approval' %>" data-status="<%= c.is_active ? 'active' : 'inactive' %>">
                   <td><strong><%= c.name %></strong></td>
                   <td><code><%= c.username %></code></td>
+                  <td><% if (c.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Edit</span><% } else { %><code><%= c.password_display || '-' %></code><% } %></td>
                   <td><%= c.phone || '-' %></td>
                   <td><span class="badge" style="background:rgba(99,102,241,0.15);color:#818cf8"><%= c.area ? c.area : 'Semua Area (bebas)' %></span></td>
                   <td>
@@ -153,7 +155,8 @@
       <div class="mbody">
         <div class="fg"><label class="fl">Nama Lengkap</label><input type="text" name="name" id="e-name" class="fc" required></div>
         <div class="fg"><label class="fl">Username Login</label><input type="text" name="username" id="e-username" class="fc" required></div>
-        <div class="fg"><label class="fl">Password</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
+        <div class="fg"><label class="fl">Password Tersimpan</label><input type="text" id="e-password-display" class="fc" readonly></div>
+        <div class="fg"><label class="fl">Password Baru/Reset</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
         <div class="fg"><label class="fl">No. HP</label><input type="text" name="phone" id="e-phone" class="fc"></div>
         <div class="fg">
           <label class="fl">Area / Wilayah Tugas</label>
@@ -226,7 +229,8 @@ function editCollector(c){
   document.getElementById('editForm').action='/admin/collectors/'+c.id+'/update';
   document.getElementById('e-name').value=c.name||'';
   document.getElementById('e-username').value=c.username||'';
-  document.getElementById('e-password').value=''; // password tidak ditanam di halaman; kosong = tetap
+  document.getElementById('e-password').value=''; // kosong = tetap
+  document.getElementById('e-password-display').value = c.password_hashed ? 'Ter-hash — reset di Password Baru' : (c.password_display || '-');
   document.getElementById('e-phone').value=c.phone||'';
   (function(){var sel=document.getElementById('e-area');var val=c.area||'';
   if(val && !Array.from(sel.options).some(function(o){return o.value===val;})){

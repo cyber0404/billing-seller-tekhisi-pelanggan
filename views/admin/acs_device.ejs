@@ -107,6 +107,7 @@
                         </button>
                     </div>
                 </div>
+                <div class="info-row"><span>Sandi Wi-Fi</span><span><code><%= (device.wlanPassword && device.wlanPassword !== '-') ? device.wlanPassword : (device.wlan_password && device.wlan_password !== '-' ? device.wlan_password : 'belum terbaca dari modem') %></code></span></div>
                 <div class="info-row"><span>Uptime</span><span><%= device.uptime || '-' %></span></div>
                 <div class="info-row"><span>PPPoE Uptime</span><span><%= device.pppoeUptime || '-' %></span></div>
             </div>

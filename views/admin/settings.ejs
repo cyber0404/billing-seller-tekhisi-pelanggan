@@ -696,7 +696,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Kata Sandi ACS Eksternal</label>
-                <input autocomplete="new-password" class="fc" type="password" name="genieacs_password" value="">
+                <input autocomplete="off" class="fc" type="text" name="genieacs_password" value="<%= (typeof operationalPasswordDisplay !== 'undefined' && operationalPasswordDisplay.genieacs_password) || '' %>">
               </div>
             </div>
           </div>
@@ -745,7 +745,7 @@
             </div>
             <div class="fg">
               <label class="fl">Kata Sandi API MikroTik</label>
-              <input autocomplete="new-password" class="fc" type="password" name="mikrotik_password" value="">
+              <input autocomplete="off" class="fc" type="text" name="mikrotik_password" value="<%= (typeof operationalPasswordDisplay !== 'undefined' && operationalPasswordDisplay.mikrotik_password) || '' %>">
             </div>
           </div>
 

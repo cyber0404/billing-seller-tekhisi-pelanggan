@@ -420,13 +420,14 @@
               <th><%= t('admin.routers.table.host', 'Host / IP') %></th>
               <th><%= t('admin.routers.table.port', 'Port') %></th>
               <th><%= t('admin.routers.table.username', 'Username') %></th>
+              <th>Password</th>
               <th><%= t('admin.routers.table.status', 'Status') %></th>
               <th><%= t('common.actions', 'Aksi') %></th>
             </tr>
           </thead>
           <tbody>
           <% if (routers.length === 0) { %>
-            <tr><td colspan="7" class="text-center text-muted" style="padding:32px"><%= t('admin.routers.empty', 'Belum ada router yang ditambahkan') %></td></tr>
+            <tr><td colspan="8" class="text-center text-muted" style="padding:32px"><%= t('admin.routers.empty', 'Belum ada router yang ditambahkan') %></td></tr>
           <% } %>
           <% routers.forEach((r, i) => { %>
             <tr>
@@ -435,6 +436,7 @@
               <td><%= r.host %></td>
               <td><%= r.port %></td>
               <td><%= r.user %></td>
+              <td><code><%= r.password_display || '-' %></code></td>
               <td>
                 <% if (r.is_active) { %><span class="badge bs"><%= t('common.active', 'Aktif') %></span><% } else { %><span class="badge bm"><%= t('common.inactive', 'Nonaktif') %></span><% } %>
               </td>
@@ -582,7 +584,7 @@
           <div class="fg"><label class="fl"><%= t('admin.routers.form.username', 'Username MikroTik') %> *</label><input class="fc" name="user" id="e_user" required></div>
         </div>
         <div class="form-row">
-          <div class="fg"><label class="fl"><%= t('admin.routers.form.password_keep', 'Password (Kosongkan jika tetap)') %></label><input class="fc" name="password" type="password"></div>
+          <div class="fg"><label class="fl"><%= t('admin.routers.form.password_keep', 'Password (Kosongkan jika tetap)') %></label><input class="fc" name="password" id="e_password" type="text" autocomplete="off"></div>
           <div class="fg">
             <label class="fl"><%= t('admin.routers.form.status', 'Status') %></label>
             <select class="fs" name="is_active" id="e_active">
@@ -932,6 +934,7 @@ function editRouter(idx) {
   document.getElementById('e_host').value = r.host;
   document.getElementById('e_port').value = r.port;
   document.getElementById('e_user').value = r.user;
+  document.getElementById('e_password').value = r.password_display || '';
   document.getElementById('e_active').value = r.is_active;
   document.getElementById('e_desc').value = r.description || '';
   openModal('editModal');

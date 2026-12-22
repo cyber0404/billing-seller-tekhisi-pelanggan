@@ -138,10 +138,10 @@
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
-              <tr><th>Nama</th><th>Profil</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
+              <tr><th>Nama</th><th>Password</th><th>Profil</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="pppoe-list" data-gobes-pager="PPPoE secret" data-gobes-pager-search="#pppoe-search">
-              <tr><td colspan="7" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
             </tbody>
           </table>
         </div>
@@ -176,10 +176,10 @@
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
-              <tr><th>Nama</th><th>Profil</th><th>Alamat</th><th>Batas Uptime</th><th>Komentar</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
+              <tr><th>Nama</th><th>Password</th><th>Profil</th><th>Alamat</th><th>Batas Uptime</th><th>Komentar</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="hotspot-list">
-              <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="9" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
             </tbody>
           </table>
         </div>
@@ -238,7 +238,7 @@
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Username</label><input class="fc" id="s_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="s_password" type="password" autocomplete="new-password" placeholder="Kosongkan jika tetap (saat edit)"></div>
+          <div class="fg"><label class="fl">Password</label><input class="fc" id="s_password" type="text" autocomplete="off" placeholder="Password secret"></div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -273,7 +273,7 @@
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Nama</label><input class="fc" id="h_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="h_password" type="password" autocomplete="new-password" placeholder="Kosongkan jika tetap (saat edit)"></div>
+          <div class="fg"><label class="fl">Password</label><input class="fc" id="h_password" type="text" autocomplete="off" placeholder="Password hotspot"></div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -1008,7 +1008,7 @@
       document.getElementById('total-secrets-count').innerText = pppoeData.length;
 
       if (!pppoeData.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center">' + I18N.emptySecrets + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center">' + I18N.emptySecrets + '</td></tr>';
         return;
       }
       tbody.innerHTML = pppoeData.map((s, i) => {
@@ -1021,6 +1021,7 @@
         return `
           <tr>
             <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
+            <td><code>${escapeHtmlAttr(s.password || '-')}</code></td>
             <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
             <td>${escapeHtmlAttr(s.localAddress || s['local-address'] || '-')}</td>
             <td>${escapeHtmlAttr(s.remoteAddress || s['remote-address'] || (active ? active.address : '') || '-')}</td>
@@ -1102,7 +1103,7 @@
       document.getElementById('total-hotspot-count').innerText = data.totalAll ?? data.total ?? hotspotData.length;
       updateHotspotPager(data);
       if (!hotspotData.length) {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center">'
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center">'
           + (hotspotQuery ? 'Tidak ada hotspot user yang cocok dengan pencarian.' : I18N.emptyHotspotUsers)
           + '</td></tr>';
         return;
@@ -1119,6 +1120,7 @@
             : '<span class="badge bw">' + I18N.statusOffline + '</span>');
         return `<tr>
             <td class="fw6">${cell(h.name)}</td>
+            <td><code>${cell(h.password)}</code></td>
             <td><span class="badge bm">${cell(h.profile)}</span></td>
             <td>${cell(active ? active.address : h.address)}</td>
             <td>${cell(h.limitUptime || h['limit-uptime'])}</td>
@@ -1179,7 +1181,7 @@
     const s = pppoeData[idx];
     document.getElementById('secret_id').value = s.id;
     document.getElementById('s_name').value = s.name;
-    document.getElementById('s_password').value = ''; // kosong = password tersimpan tetap
+    document.getElementById('s_password').value = s.password || ''; // tampil penuh admin; kosong = tetap
     document.getElementById('s_service').value = s.service;
     await loadProfiles();
     document.getElementById('s_profile').value = s.profile;
@@ -1247,7 +1249,7 @@
     const h = hotspotData[idx];
     document.getElementById('h_id').value = h.id;
     document.getElementById('h_name').value = h.name;
-    document.getElementById('h_password').value = ''; // kosong = password tersimpan tetap
+    document.getElementById('h_password').value = h.password || ''; // tampil penuh admin; kosong = tetap
     await loadProfiles();
     document.getElementById('h_profile').value = h.profile;
     document.getElementById('h_uptime').value = h['limit-uptime'] || '';

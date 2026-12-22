@@ -19,26 +19,24 @@ ok('webhook historis dan tabel data tidak dihapus',
   read('app-customer.js').includes("/webhook/digiflazz") &&
   read('config/database.js').includes('digiflazz_staff_transactions'));
 
-/* --- Kolom PASSWORD dihilangkan (teknisi/kasir/kolektor/agent/pelanggan) --- */
-for (const [view, colspan] of [['views/admin/technicians.ejs', '6'],
-  ['views/admin/cashiers.ejs', '5'], ['views/admin/collectors.ejs', '7']]) {
+/* --- Kolom Password tampil penuh khusus admin (Imam 2026-12-22) --- */
+for (const [view, colspan] of [['views/admin/technicians.ejs', '7'],
+  ['views/admin/cashiers.ejs', '6'], ['views/admin/collectors.ejs', '8']]) {
   const s = read(view);
-  ok(view + ' tanpa kolom Password', !/<th[^>]*>[^<]*(Password|PASSWORD)/.test(s) &&
-    !s.includes('<td><span class="text-muted">••••••</span></td>'));
+  ok(view + ' kolom Password penuh admin', /<th[^>]*>Password/.test(s) &&
+    s.includes('password_display'));
   ok(view + ' colspan kosong klop', s.includes('colspan="' + colspan + '"'));
 }
-for (const view of ['views/admin/agents.ejs', 'views/admin/customers.ejs']) {
-  ok(view + ' tanpa kolom Password', !/<th[^>]*>[^<]*(Password|PASSWORD)/.test(read(view)));
-}
 
-/* --- Laporan Agent: kode voucher tersamar, password hilang dari HTML --- */
+/* --- Laporan Agent (restrictToAdmin): kode/password voucher
+   tampil PENUH khusus admin login (Imam 2026-12-22) --- */
 const report = read('views/admin/agent_reports.ejs');
-ok('Laporan Agent tanpa kode/password voucher plaintext',
-  !report.includes('tx.voucher_code %>') && !report.includes('tx.voucher_password') &&
-  report.includes('tx.voucher_code_masked') && report.includes('disamarkan demi keamanan'));
-ok('route Laporan Agent menghapus voucher_code/password sebelum render',
-  admin.includes('delete safe.voucher_code;') && admin.includes('delete safe.voucher_password;') &&
-  admin.includes('voucher_code_masked'));
+ok('Laporan Agent admin tampil kode + password voucher penuh tanpa sensor',
+  report.includes('tx.voucher_code') && report.includes('tx.voucher_password') &&
+  !report.includes('voucher_code_masked') && !report.includes('disamarkan demi keamanan'));
+ok('route Laporan Agent admin saja dan tidak menyensor kode voucher',
+  admin.includes("router.get('/agents/reports'") &&
+  !admin.includes('voucher_code_masked'));
 
 /* --- Log: sumber bocor ditutup --- */
 ok('RADIUS tidak mencatat password input/expected',
@@ -101,10 +99,10 @@ ok('getMaskedSettings menyamarkan semua secret (termasuk kunci baru), nama perus
   masked.company_name === 'Gobes Net' && masked.digiflazz_api_key === '••••••••');
 
 /* --- Secret di HTML/export --- */
-ok('API MikroTik secrets/hotspot tidak mengirim password ke browser',
-  admin.includes('delete safe.password; return safe;') &&
-  read('views/admin/mikrotik.ejs').includes("getElementById('s_password').value = ''; // kosong") &&
-  read('views/admin/mikrotik.ejs').includes("getElementById('h_password').value = ''; // kosong"));
+ok('API MikroTik secrets/hotspot password penuh hanya sesi admin login',
+  admin.includes("if (!req.session?.isAdmin) delete safe.password;") &&
+  read('views/admin/mikrotik.ejs').includes("getElementById('s_password').value = s.password") &&
+  read('views/admin/mikrotik.ejs').includes("getElementById('h_password').value = h.password"));
 ok('halaman Pelanggan: routers/olts hanya field aman ke HTML',
   admin.includes('routers = mikrotikService.getAllRouters().map((r) => ({') &&
   admin.includes('olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }))'));

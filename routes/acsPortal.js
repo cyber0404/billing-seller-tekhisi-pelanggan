@@ -1553,6 +1553,7 @@ router.get('/device/:deviceId', async (req, res) => {
                 pppoeUsername: pppoeUser,
                 pppoeUptime: extractPppoeUptime(deviceData),
                 ssid: extractSsid(deviceData),
+                wlanPassword: extractWlanPassword(deviceData),
                 uptime: extractUptime(deviceData)
             },
             clients,

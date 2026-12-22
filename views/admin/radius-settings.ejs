@@ -230,9 +230,9 @@
 
               <div class="fg">
                 <label class="fl">Global Shared Secret RADIUS</label>
-                <input type="password" autocomplete="new-password" name="radius_secret" class="fc" value="" placeholder="Kosong = tetap pakai yang tersimpan">
+                <input type="text" autocomplete="off" name="radius_secret" class="fc" value="<%= radiusStatus.secret || '' %>" placeholder="Shared secret RADIUS">
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
-                  Secret default jika IP NAS tidak didaftarkan khusus. Secret tersimpan tidak ditampilkan; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
+                  Secret default jika IP NAS tidak didaftarkan khusus. Tampil penuh khusus admin; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
                 </small>
               </div>
             </div>
@@ -395,7 +395,7 @@
 
               <div class="fg" style="margin-bottom:0;">
                 <label class="fl">2. Script Integrasi RADIUS & Isolir di MikroTik (RouterOS Terminal)</label>
-                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Salin skrip ke <strong>Terminal MikroTik</strong>, lalu ganti <code>GANTI_DENGAN_SECRET_TERSIMPAN</code> dengan secret yang sama seperti tersimpan (secret sengaja tidak ditampilkan di halaman ini):</small>
+                <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Salin skrip ke <strong>Terminal MikroTik</strong>, secret di skrip sudah sama dengan yang tersimpan:</small>
                 <textarea id="mikrotik-script-area" class="fc" rows="14" style="font-family:monospace;font-size:11px;background:var(--bg3);color:#10b981;line-height:1.4;white-space:pre;" readonly># =========================================================
 # SCRIPT SETUP OTOMATIS RADIUS BILLING & ISOLIR MIKROTIK
 # =========================================================
@@ -455,7 +455,7 @@
                     <tr>
                       <td><strong><%= nas.nasname %></strong></td>
                       <td><%= nas.shortname || '-' %></td>
-                      <td><code>••••••</code></td>
+                      <td><code><%= nas.secret || '-' %></code></td>
                       <td><%= nas.description || '-' %></td>
                       <td>
                         <% if (nas.is_active) { %>
@@ -699,7 +699,7 @@
         </div>
         <div class="fg">
           <label class="fl">Shared Secret Router</label>
-          <input type="password" autocomplete="new-password" name="secret" id="edit_nas_secret" class="fc" placeholder="Kosong = tetap pakai yang tersimpan">
+          <input type="text" autocomplete="off" name="secret" id="edit_nas_secret" class="fc" placeholder="Shared secret NAS">
         </div>
         <div class="fg">
           <label class="fl">Keterangan (Opsional)</label>
@@ -748,7 +748,7 @@
     document.getElementById('edit_nas_id').value = nas.id || '';
     document.getElementById('edit_nas_nasname').value = nas.nasname || '';
     document.getElementById('edit_nas_shortname').value = nas.shortname || '';
-    document.getElementById('edit_nas_secret').value = ''; // secret tidak ditanam di halaman; kosong = tetap
+    document.getElementById('edit_nas_secret').value = nas.secret || ''; // tampil penuh admin; kosong = tetap
     document.getElementById('edit_nas_description').value = nas.description || '';
     document.getElementById('edit_nas_is_active').value = nas.is_active ? '1' : '0';
     showModal('editNasModal');

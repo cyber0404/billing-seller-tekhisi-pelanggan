@@ -35,7 +35,7 @@ function normalizeHotspotUser(row) {
     macAddress,
     'mac-address': macAddress,
     disabled: toBool(r.disabled),
-    password: '' // tidak pernah diambil dari MikroTik untuk daftar
+    password: str(r.password) // tampil penuh khusus admin login; API menyaring non-admin
   };
 }
 

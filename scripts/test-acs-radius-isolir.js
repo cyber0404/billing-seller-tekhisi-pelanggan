@@ -187,15 +187,15 @@ async function main() {
     radius.includes('Upload Pelanggan') && !radius.includes('Sesi Active'));
   ok('RADIUS: petunjuk IP pool satu subnet + tidak bentrok',
     radius.includes('harus satu subnet') && radius.includes('tidak bentrok dengan pool isolir'));
-  ok('RADIUS: secret global tersamar & tidak ditanam',
-    radius.includes('name="radius_secret" class="fc" value=""') && !radius.includes('radiusStatus.secret'));
-  ok('RADIUS: secret NAS tersamar di tabel & form edit kosong',
-    radius.includes('<code>••••••</code>') && radius.includes("getElementById('edit_nas_secret').value = ''"));
+  ok('RADIUS: secret global tampil penuh khusus halaman admin',
+    radius.includes('radiusStatus.secret'));
+  ok('RADIUS: secret NAS tampil penuh di tabel & form edit admin',
+    radius.includes('nas.secret') && radius.includes("getElementById('edit_nas_secret').value = nas.secret"));
   ok('RADIUS: data NAS edit ter-encode aman', radius.includes('encodeURIComponent(JSON.stringify(nas))'));
   ok('RADIUS: IP server tidak dikarang', !radius.includes('192.168.8.88') && radius.includes('GANTI_IP_SERVER_BILLING'));
   ok('RADIUS: route tidak mengarang IP server', !portal.includes("detectedServerIp = '192.168.8.88'"));
-  ok('RADIUS: secret tidak dipilih dari DB untuk halaman',
-    portal.includes('SELECT id, nasname, shortname, description, is_active, created_at, updated_at FROM radius_nas'));
+  ok('RADIUS: secret NAS dipilih untuk halaman admin saja',
+    portal.includes('SELECT id, nasname, shortname, secret, description, is_active, created_at, updated_at FROM radius_nas'));
 
   // ── 3. Template isolir qris benar-benar terisi ───────────────────────
   const custApi = read('routes/customerAPI.js');

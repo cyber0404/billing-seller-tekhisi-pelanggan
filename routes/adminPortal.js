@@ -578,6 +578,26 @@ function withoutPassword(rows) {
   });
 }
 
+// Password operasional (seller/teknisi/kasir/kolektor/pelanggan)
+// tampil PENUH khusus admin login agar mudah identifikasi (Imam
+// 2026-12-22). Kasir/seller/publik/export tetap tanpa password:
+// field display hanya ditambah bila sesi isAdmin, dan nilai
+// ter-hash tidak dikarang (tampil status reset).
+function withAdminPasswordDisplay(rows, req, fields = ['password']) {
+  const isAdmin = Boolean(req && req.session && req.session.isAdmin);
+  const { sellerPasswordState } = require('../utils/sellerPasswordReveal');
+  return (rows || []).map((row) => {
+    const safe = withoutPassword([row])[0];
+    if (!isAdmin) return safe;
+    for (const field of fields) {
+      const state = sellerPasswordState(row ? row[field] : '');
+      safe[field + '_display'] = state.revealable ? String(row[field]) : '';
+      safe[field + '_hashed'] = Boolean(state.hasPassword && !state.revealable);
+    }
+    return safe;
+  });
+}
+
 function flashMsg(req) {
   const m = req.session._msg;
   delete req.session._msg;
@@ -815,14 +835,17 @@ router.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/admi
 
 // ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
 router.get('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
-  // Hanya field aman ke HTML: password/community/enable TIDAK pernah
-  // ditanam di halaman. Form edit kosong = tidak diubah (server yang
-  // mempertahankan nilai tersimpan).
+  // Halaman restrictToAdmin: community/password OLT tampil penuh
+  // khusus admin login (Imam 2026-12-22). Form edit kosong tetap
+  // berarti tidak diubah di server.
   const olts = oltSvc.getAllOlts().map((o) => ({
     id: o.id, name: o.name, host: o.host, snmp_port: o.snmp_port,
     brand: o.brand, description: o.description || '', is_active: o.is_active,
     web_user: o.web_user || '', telnet_port: o.telnet_port,
     api_base_url: o.api_base_url || '',
+    snmp_community: o.snmp_community || '',
+    web_password: o.web_password || '',
+    enable_password: o.enable_password || '',
     has_snmp_community: Boolean(o.snmp_community),
     has_web_password: Boolean(o.web_password),
     has_enable_password: Boolean(o.enable_password)
@@ -1220,7 +1243,7 @@ router.post('/odps/:id/delete', requireAdminSession, restrictToAdmin, express.ur
 
 // --- TECHNICIAN MANAGEMENT ---
 router.get('/technicians', requireAdminSession, requireSidebarMenuAccess('technicians'), restrictToAdmin, (req, res) => {
-  const technicians = withoutPassword(adminSvc.getAllTechnicians());
+  const technicians = withAdminPasswordDisplay(adminSvc.getAllTechnicians(), req);
   const masterAreas = areaSvc.getAllAreas();
   res.render('admin/technicians', { title: 'Manajemen Teknisi', company: company(), activePage: 'technicians', technicians, masterAreas, msg: flashMsg(req) });
 });
@@ -1291,7 +1314,7 @@ router.post('/technicians/:id/delete', requireAdminSession, restrictToAdmin, (re
 
 // --- CASHIER MANAGEMENT ---
 router.get('/cashiers', requireAdminSession, requireSidebarMenuAccess('cashiers'), restrictToAdmin, (req, res) => {
-  const cashiers = withoutPassword(adminSvc.getAllCashiers());
+  const cashiers = withAdminPasswordDisplay(adminSvc.getAllCashiers(), req);
   res.render('admin/cashiers', { title: 'Manajemen Kasir', company: company(), activePage: 'cashiers', cashiers, msg: flashMsg(req) });
 });
 
@@ -1323,7 +1346,7 @@ router.post('/cashiers/:id/delete', requireAdminSession, restrictToAdmin, (req, 
 
 // --- COLLECTOR MANAGEMENT ---
 router.get('/collectors', requireAdminSession, requireSidebarMenuAccess('collectors'), restrictToAdmin, (req, res) => {
-  const collectors = withoutPassword(adminSvc.getAllCollectors());
+  const collectors = withAdminPasswordDisplay(adminSvc.getAllCollectors(), req);
   const masterAreas = areaSvc.getAllAreas();
   res.render('admin/collectors', { title: 'Manajemen Kolektor', company: company(), activePage: 'collectors', collectors, masterAreas, msg: flashMsg(req) });
 });
@@ -1904,19 +1927,14 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
 // --- AGENT MANAGEMENT ---
 router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (req, res) => {
-  // Password seller TIDAK ditanam di HTML/export: halaman hanya
-  // membawa status tersamar; nilai asli diambil per klik lewat
-  // endpoint admin teraudit di bawah. Kasir tidak melihat kolomnya.
-  const { sellerPasswordState } = require('../utils/sellerPasswordReveal');
-  const agents = (agentSvc.getAllAgents() || []).map((row) => {
-    const safe = withoutPassword([row])[0];
-    if (req.session?.isAdmin) {
-      const state = sellerPasswordState(row.password);
-      safe.password_revealable = state.revealable;
-      safe.password_hashed = state.hasPassword && !state.revealable;
-    }
-    return safe;
-  });
+  // Password seller tampil penuh khusus admin login (Imam
+  // 2026-12-22); kasir tidak melihat kolomnya dan export tidak
+  // membawa password. Salin tetap lewat endpoint teraudit.
+  const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req)
+    .map((safe) => {
+      safe.password_revealable = Boolean(safe.password_display);
+      return safe;
+    });
   const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
     title: 'Manajemen Agent',
@@ -2101,17 +2119,9 @@ async function renderVoucherSalesReport(req, res, agentId) {
     agentId: agentId || null, dateFrom: txFrom, dateTo: txTo,
     q: '', routerId: txRouterId, type: null
   });
-  const txs = txRows.map((tx) => {
-    const safe = { ...tx };
-    const code = String(safe.voucher_code || '');
-    if (code) {
-      safe.voucher_code_masked = code.length > 4 ? '••••' + code.slice(-2) : '••••••';
-      if (safe.note && String(safe.note).includes(code)) safe.note = String(safe.note).split(code).join(safe.voucher_code_masked);
-    }
-    delete safe.voucher_code;
-    delete safe.voucher_password;
-    return safe;
-  });
+  // Halaman ini restrictToAdmin: kode + password voucher tampil
+  // penuh untuk admin login (Imam 2026-12-22), tidak disensor.
+  const txs = txRows.map((tx) => ({ ...tx }));
   const years = [];
   for (let y = nowParts.year; y >= nowParts.year - 3; y--) years.push(y);
   if (!years.includes(year)) years.push(year);
@@ -2494,7 +2504,9 @@ router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('
 router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customers'), async (req, res) => {
   const { search = '', status: filterStatus = '', area: filterArea = '' } = req.query;
   const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
-  const customers = withoutPassword(customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea));
+  const customers = withAdminPasswordDisplay(
+    customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea),
+    req, ['pppoe_password', 'hotspot_password']);
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages(selectedRouterId);
   // Hanya field aman ke HTML: password router & community/password OLT
@@ -5163,6 +5175,12 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     settings, msg: flashMsg(req),
     paymentWebhookUrl,
     telegramNotifyStatus: (() => { try { return require('../utils/telegramGuard').status(); } catch (_) { return null; } })(),
+    // Password operasional perangkat tampil penuh khusus admin;
+    // token/API key/QRIS/admin login tetap tidak ditanam.
+    operationalPasswordDisplay: {
+      genieacs_password: String(rawSettings.genieacs_password || ''),
+      mikrotik_password: String(rawSettings.mikrotik_password || '')
+    },
     qrisStaticPayloadSaved: Boolean(String(rawSettings.qris_static_payload || '').trim()),
     donationQrisPayloadSaved: Boolean(String(rawSettings.donation_qris_payload || '').trim())
   });
@@ -6798,7 +6816,7 @@ router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
     const users = (await mikrotikService.getPppoeUsers(routerId) || [])
-      .map(u => { const safe = { ...u }; delete safe.password; return safe; });
+      .map(u => { const safe = { ...u }; if (!req.session?.isAdmin) delete safe.password; return safe; });
     if (!onlyUnused) return res.json(users);
 
     // Pelanggan legacy router_id NULL/0 milik router PPPoE settings.
@@ -7807,8 +7825,14 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
 router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
   try {
     const rows = await mikrotikService.getPppoeSecrets(roleRouterIdOrDefault(req.query.routerId, 'pppoe'));
-    // Password PPPoE tidak dikirim ke browser (form edit kosong = tetap).
-    res.json((rows || []).map((r) => { const safe = { ...r }; delete safe.password; return safe; }));
+    // Password PPPoE tampil penuh khusus admin login; kasir/API key
+    // tetap tanpa password. Form edit kosong tetap berarti tidak diubah.
+    res.set('Cache-Control', 'no-store, private');
+    res.json((rows || []).map((r) => {
+      const safe = { ...r };
+      if (!req.session?.isAdmin) delete safe.password;
+      return safe;
+    }));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -7827,9 +7851,13 @@ router.post('/api/mikrotik/secrets/:id/delete', requireAdmin, async (req, res) =
 router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
   try {
     const routerId = voucherDestinationRouterId(req, req.query.routerId);
-    // Password hotspot (= kode voucher) tidak dikirim ke browser.
+    // Password hotspot (= kode voucher) tampil penuh khusus admin
+    // login; kasir/API key tetap tanpa password.
+    res.set('Cache-Control', 'no-store, private');
     const users = (await mikrotikService.getHotspotUsers(routerId) || []).map((u) => {
-      const safe = { ...u }; delete safe.password; return safe;
+      const safe = { ...u };
+      if (!req.session?.isAdmin) delete safe.password;
+      return safe;
     });
     const labels = roleRouterLabels();
     const source = labels.voucherRouter && String(labels.voucherRouter.id) === String(routerId)
@@ -8927,13 +8955,15 @@ router.post('/whatsapp/repair-keys', requireAdminSession, restrictToAdmin, requi
 router.get('/routers', requireAdminSession, requireSidebarMenuAccess('routers'), (req, res) => {
   res.render('admin/routers', {
     title: 'Manajemen Router', company: company(), activePage: 'routers',
-    // Password router TIDAK pernah dikirim ke HTML (form edit kosong = tetap).
+    // Password router tampil penuh khusus admin login (Imam
+    // 2026-12-22); kasir terhalang guard dan tidak menerima field ini.
     // role/roleLabel: label sumber PPPoE vs Hotspot Voucher yang sama
     // dengan Monitoring/NOC, supaya kartu tidak tercampur peran.
     routers: mikrotikService.getAllRouters().map((r) => {
       const role = routerRoleOf(r.id);
       return {
         id: r.id, name: r.name, host: r.host, port: r.port, user: r.user,
+        password_display: req.session?.isAdmin ? String(r.password || '') : '',
         description: r.description || '', is_active: r.is_active,
         role, roleLabel: routerRoleLabel(role, r.name),
       };
@@ -9300,7 +9330,7 @@ router.get('/api/mikrotik/users/:routerId', requireAdmin, async (req, res) => {
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
     const users = (await mikrotikService.getPppoeUsers(routerId) || [])
-      .map(u => { const safe = { ...u }; delete safe.password; return safe; });
+      .map(u => { const safe = { ...u }; if (!req.session?.isAdmin) delete safe.password; return safe; });
     if (!onlyUnused) return res.json(users);
 
     const rows = excludeCustomerId
@@ -9723,8 +9753,9 @@ function getEffectiveOltConfig() {
 
 router.get('/onu-provision', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), (req, res) => {
   const effective = getEffectiveOltConfig();
-  // Password OLT tidak ditanam di HTML; form kosong = password tersimpan tetap.
-  const oltConfig = { ...effective, password: '', hasPassword: !!effective.password };
+  // Halaman restrictToAdmin: password OLT tampil penuh admin;
+  // form kosong tetap berarti password tersimpan tidak diubah.
+  const oltConfig = { ...effective, hasPassword: !!effective.password };
   
   res.render('admin/onu_provision', {
     title: 'ONU Provision',
@@ -9998,10 +10029,10 @@ const radiusSvc = require('../services/radiusServerService');
 
 router.get('/radius-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('radius_server'), async (req, res) => {
   try {
-    const radiusStatus = { ...radiusSvc.getStatus(), secret: '' }; // secret tidak ditanam di HTML; kosong = tetap
+    const radiusStatus = { ...radiusSvc.getStatus() }; // halaman admin saja: secret tampil penuh, kosong saat simpan = tetap
     const onlineSessions = radiusSvc.getOnlineSessions();
     const acctLogs = radiusSvc.getAccountingLogs(100);
-    const nasList = db.prepare(`SELECT id, nasname, shortname, description, is_active, created_at, updated_at FROM radius_nas ORDER BY id DESC`).all() || [];
+    const nasList = db.prepare(`SELECT id, nasname, shortname, secret, description, is_active, created_at, updated_at FROM radius_nas ORDER BY id DESC`).all() || [];
 
     const todayStats = db.prepare(`
       SELECT 
