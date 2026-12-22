@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.092936",
-  "notes": "toast centang salin password seller daftar modal gagal merah clipboard terverifikasi",
+  "version": "2026.12.22.094933",
+  "notes": "kartu omzet dashboard dikecilkan rapi desktop HP angka tetap jelas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1514,8 +1514,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "07c77997c830cd74953d5c47241356714aa1ccb463d949493ec29fe3a71a5a50",
-      "size": 87389
+      "sha256": "f9158200cf2a0d560e9732bc5aeedb8f109d9c87ffa509e331e79eb5a101389d",
+      "size": 87921
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
