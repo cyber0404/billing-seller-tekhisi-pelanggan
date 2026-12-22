@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.22.172729",
+  "version": "2026.12.22.173111",
   "notes": "NOC satu layar sungguh rapi 1366x543 grafik tidak pipih",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -1089,8 +1089,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "64e60dac9022484c98905798a603a6106a27206e709f083d24fcc732fae2cea3",
-      "size": 65414
+      "sha256": "8ede0dba5c9c962889e9f61c276de68fd0ef367471c10c60d4b3d672bc3156f0",
+      "size": 65503
     },
     {
       "path": "services/inventoryService.js",
