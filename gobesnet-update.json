@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.103707",
-  "notes": "perbaikan galeri dummy README kolom kanan disclaimer Bantuan CS reload posisi tengah spasi halaman update pembayaran OTP tidak diubah",
+  "version": "2026.12.22.104333",
+  "notes": "perbaikan update gagal CDN basi dashboard-omzet reload login ke atas spasi update padat pembayaran OTP tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -599,8 +599,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "9b38a1b5526f9ad8e43b6a9ab887856a06c20bddb28efad2c1a47afc68b05c99",
-      "size": 30978
+      "sha256": "e5f54c87eab06c76146d492bbd3559e2bf24aabb14e79d9df99bbc36a8512066",
+      "size": 31241
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -629,8 +629,8 @@
     },
     {
       "path": "scripts/test-gobesnet-update.js",
-      "sha256": "f5627ee1a35ee25336a181d23ed84324418e0f4745a0c00fbe31b3d967bfc703",
-      "size": 62042
+      "sha256": "56884b78ea1f336462cbf7e97b4246a067b3bc6f3c71f8481fbac36222f995ab",
+      "size": 63583
     },
     {
       "path": "scripts/test-gps-palsu-teknisi.js",
@@ -1014,8 +1014,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "6cd2a462d30738f7cbfbeacfae7618f590f275e3a404b86044f7fb8653e38281",
-      "size": 63167
+      "sha256": "97a56edfbd85d99ee795819cf296f0932576ecfd0cb58f033fe6cfa771f1557b",
+      "size": 64778
     },
     {
       "path": "services/inventoryService.js",
@@ -1709,8 +1709,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "e1264d9a9a25f6fb60bb6928ba62c70d747ce432333b342b09b246d4ae63122f",
-      "size": 17965
+      "sha256": "2cead7925350466caab44d0f63545f9b9bb327641ffd590de900139db7576071",
+      "size": 18150
     },
     {
       "path": "views/admin/voice_assistant.ejs",
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "71aae3f35d7f07853b5b87be707b274755d60b023d96dc768fe8ea0bfcdd852e",
-      "size": 88129
+      "sha256": "c90b700dc05fbb0a0e525dbba8d26cc4267eae99c94ab7f9ea5dd1f41f8846d0",
+      "size": 89153
     },
     {
       "path": "views/login_otp.ejs",
