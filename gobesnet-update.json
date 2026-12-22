@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.22.165840",
+  "version": "2026.12.22.170216",
   "notes": "NOC satu layar tanpa scroll ukur nyata 1366x543 768 1080 ringkasan PON Chat AI footer",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -1079,8 +1079,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "c095c56532e70e75938414abcbbfb8a0f97a5a7a4fd9488a22b6bf0bfb0023aa",
-      "size": 65371
+      "sha256": "64e60dac9022484c98905798a603a6106a27206e709f083d24fcc732fae2cea3",
+      "size": 65414
     },
     {
       "path": "services/inventoryService.js",
