@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.110113",
-  "notes": "omzet empat kotak klik detail rank seller baris penuh format Rp konsisten pembayaran tidak diubah",
+  "version": "2026.12.22.110728",
+  "notes": "label donut nominal terkumpul tidak terpotong jumlah transaksi pemisah ribuan konsisten pembayaran tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -234,8 +234,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "c210e0c38f87d42f93775caba9264ae21a82dbb66f7e31d0a674fcfd08548a8b",
-      "size": 44262
+      "sha256": "3e6e7530b4e3c51f874cdfabc73962efb808222feaa49945402f89ac423d3ceb",
+      "size": 44421
     },
     {
       "path": "public/css/style.css",
@@ -1549,8 +1549,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "4abd337022ba4b07dee7cf88548a5fbdd9d3ecc77dc576bd5cb657d03609d14e",
-      "size": 92441
+      "sha256": "4feaf35dbf9d5c45f1c9125723333efb042c79ebaa2b95e5fe92fcd2f867a574",
+      "size": 92450
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
