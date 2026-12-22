@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.141319",
-  "notes": "portal isolir dstnat hanya IP LAN privat preset 192.168.4.53",
+  "version": "2026.12.22.142122",
+  "notes": "modal Script Isolir portal LAN HTTP dstnat HTTPS tidak dstnat Ctrl+K isolir",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -299,8 +299,8 @@
     },
     {
       "path": "public/js/gobes-ui.js",
-      "sha256": "71fd2a93b71d2e7058d89dff497b733f6e19411fb46ccea5b1ef1b01094b21e6",
-      "size": 28999
+      "sha256": "856447c898f86610592802176938e8db23f24b757128ebbfec791e739cdb2cb1",
+      "size": 29559
     },
     {
       "path": "public/js/soundbox.js",
@@ -754,8 +754,8 @@
     },
     {
       "path": "scripts/test-portal-isolir-captive.js",
-      "sha256": "bf84d7762c38d49a2c6d74dc61c48fbcb394f178b027da17dd53e2cb5c053615",
-      "size": 4718
+      "sha256": "e583bc7e070e7700f207ea56c37d8935c69838d55d8ca003999f5871729b7dde",
+      "size": 5922
     },
     {
       "path": "scripts/test-premium-lock.js",
@@ -1054,8 +1054,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "55cda56e6871b0a49bc16b4f2a044079b08ec634b1ebc29268442450b6c5672b",
-      "size": 94630
+      "sha256": "964314155562bc2258b7381c67905f268ad00a5b1a0c84048f18a4f38fd78e2e",
+      "size": 94855
     },
     {
       "path": "services/monitoringService.js",
@@ -1704,8 +1704,8 @@
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "0e9542b683819cd23dff8c1b4926877f9c6ae7788aaebca1b52f8441173fff73",
-      "size": 48967
+      "sha256": "93782bc3848a8f129b633dcd3b2e46d102cb6ae6616a50cd6f68f2ab6063af6b",
+      "size": 49452
     },
     {
       "path": "views/admin/settings.ejs",
