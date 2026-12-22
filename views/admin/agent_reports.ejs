@@ -9,23 +9,55 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title><%= t('admin.agent_reports.title', 'Laporan Seller Voucher') %> | <%= company %></title>
+  <title><%= seller ? 'Laporan Seller ' + seller.name : 'Laporan Omzet Voucher' %> | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+  <style>
+    .omzet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}
+    .omzet-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px}
+    .omzet-card .label{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+    .omzet-card .value{font-size:26px;font-weight:800;margin:6px 0 2px}
+    .omzet-card .sub{font-size:12px;color:var(--muted);line-height:1.5}
+    .report-filter{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+    .report-filter .fld{display:flex;flex-direction:column;gap:5px}
+    .report-filter label{font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+    .report-filter .fs{width:auto;min-width:130px}
+    .seller-link{font-weight:700;color:var(--primary);text-decoration:none}
+    .seller-link:hover{text-decoration:underline}
+    @media print{.sidebar,.topbar,.no-print{display:none!important}.mw{margin:0!important}}
+  </style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'agents_reports', company }) %>
-
+<%
+  const rp = (v) => v === null || v === undefined ? 'Belum terbaca' : 'Rp ' + Number(v || 0).toLocaleString('id-ID');
+  const num = (v) => Number(v || 0).toLocaleString('id-ID');
+  const R = report || {};
+  const basePath = seller ? '/admin/agents/reports/seller/' + seller.id : '/admin/agents/reports';
+  const qs = (extra) => {
+    const p = new URLSearchParams();
+    if (R.day) p.set('day', R.day);
+    p.set('month', R.month); p.set('year', R.year);
+    if (!seller && R.source) p.set('source', R.source);
+    if (R.q) p.set('q', R.q);
+    Object.entries(extra || {}).forEach(([k, v]) => {
+      if (v === null || v === '') p.delete(k); else p.set(k, v);
+    });
+    return p.toString();
+  };
+  const periodLabel = (R.day ? R.day + ' ' : '') + monthNames[R.month - 1] + ' ' + R.year;
+%>
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
       <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-journal-text"></i>
-      <span><%= t('admin.agent_reports.title', 'Laporan Seller Voucher') %></span>
+      <span><%= seller ? 'Laporan Detail Seller — ' + seller.name : 'Laporan Omzet Voucher' %></span>
     </div>
     <div class="tb-right">
-      <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/agents" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i></a>
+      <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? 'Kasir' : 'Admin' %></span>
+      <% if (seller) { %><a href="/admin/agents/reports?<%= qs() %>" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Semua Seller</a><% } %>
+      <a href="/admin/agents" class="btn btn-g btn-sm"><i class="bi bi-people"></i> Seller Voucher</a>
     </div>
   </div>
 
@@ -33,60 +65,262 @@
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
+    <% if (R.partial) { %>
+      <div class="alert alert-d">Belum lengkap: <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>. Angka di bawah hanya penjualan tercatat Billing, aktivasi batch fisik belum ikut.</div>
+    <% } %>
 
-    <div class="card">
-      <div class="card-hd">
-        <h6><i class="bi bi-funnel"></i> <%= t('common.filter', 'Filter') %></h6>
-      </div>
-      <div class="card-bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <select class="fs" style="min-width:220px" onchange="location='/admin/agents/reports?agentId='+encodeURIComponent(this.value)">
-          <option value=""><%= t('admin.agent_reports.filter.all_agents', 'Semua Seller Voucher') %></option>
-          <% (agents || []).forEach(a => { %>
-            <% const cleanUsername = String(a.username || '').replace(/^@+/, ''); %>
-            <% const sellerName = String(a.name || '').trim(); %>
-            <% const nameHasUsername = cleanUsername && sellerName.toLowerCase().includes('@' + cleanUsername.toLowerCase()); %>
-            <option value="<%= a.id %>" <%= agentId && Number(agentId)===Number(a.id) ? 'selected' : '' %>><%= sellerName %><%= cleanUsername && !nameHasUsername ? ' (@' + cleanUsername + ')' : '' %></option>
-          <% }) %>
-        </select>
-        <span class="badge bm"><%= (txs || []).length %> <%= t('admin.agent_reports.transactions_suffix', 'transaksi') %></span>
+    <div class="card no-print" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-funnel"></i> Filter Laporan</h6></div>
+      <div class="card-bd">
+        <form class="report-filter" method="get" action="<%= basePath %>">
+          <div class="fld">
+            <label for="fSeller">Seller Voucher</label>
+            <select class="fs" id="fSeller" style="min-width:220px"
+              onchange="if(this.value){location='/admin/agents/reports/seller/'+encodeURIComponent(this.value)+'?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'}else{location='/admin/agents/reports?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'}">
+              <option value="">Semua Seller (keseluruhan)</option>
+              <% (agents || []).forEach(a => { %>
+                <% const cleanUsername = String(a.username || '').replace(/^@+/, ''); %>
+                <% const sellerName = String(a.name || '').trim(); %>
+                <% const nameHasUsername = cleanUsername && sellerName.toLowerCase().includes('@' + cleanUsername.toLowerCase()); %>
+                <option value="<%= a.id %>" <%= seller && Number(seller.id)===Number(a.id) ? 'selected' : '' %>><%= sellerName %><%= cleanUsername && !nameHasUsername ? ' (@' + cleanUsername + ')' : '' %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="fld">
+            <label for="fDay">Hari</label>
+            <select class="fs" id="fDay" name="day">
+              <option value="">Semua hari</option>
+              <% for (let d = 1; d <= 31; d++) { %>
+                <option value="<%= d %>" <%= R.day === d ? 'selected' : '' %>><%= d %></option>
+              <% } %>
+            </select>
+          </div>
+          <div class="fld">
+            <label for="fMonth">Bulan</label>
+            <select class="fs" id="fMonth" name="month">
+              <% monthNames.forEach((m, i) => { %>
+                <option value="<%= i + 1 %>" <%= R.month === i + 1 ? 'selected' : '' %>><%= m %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="fld">
+            <label for="fYear">Tahun</label>
+            <select class="fs" id="fYear" name="year">
+              <% years.forEach(y => { %>
+                <option value="<%= y %>" <%= R.year === y ? 'selected' : '' %>><%= y %></option>
+              <% }) %>
+            </select>
+          </div>
+          <% if (!seller) { %>
+          <div class="fld">
+            <label for="fSource">Sumber</label>
+            <select class="fs" id="fSource" name="source">
+              <option value="">Semua sumber</option>
+              <% Object.entries(R.sourceLabels || {}).forEach(([key, label]) => { %>
+                <option value="<%= key %>" <%= R.source === key ? 'selected' : '' %>><%= label %></option>
+              <% }) %>
+            </select>
+          </div>
+          <% } %>
+          <div class="fld">
+            <label for="fQ">Cari username/comment</label>
+            <input class="fs" id="fQ" name="q" value="<%= R.q || '' %>" placeholder="Ketik lalu Filter" style="min-width:190px">
+          </div>
+          <button class="btn btn-p" type="submit"><i class="bi bi-funnel"></i> Filter</button>
+          <a class="btn btn-g" href="/admin/agents/reports.csv?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-filetype-csv"></i> CSV</a>
+          <button class="btn btn-g" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Cetak</button>
+        </form>
       </div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div class="omzet-cards">
+      <div class="omzet-card">
+        <div class="label"><%= seller ? 'Omzet ' + seller.name : 'Omzet Total Keseluruhan' %> — <%= periodLabel %></div>
+        <div class="value"><%= rp(R.filteredTotal ? R.filteredTotal.amount : null) %></div>
+        <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : 0) %> transaksi</div>
+      </div>
+      <% if (!seller && R.total) { %>
+      <div class="omzet-card">
+        <div class="label">Tercatat Billing</div>
+        <div class="value"><%= rp(R.total.recordedAmount) %></div>
+        <div class="sub"><%= num(R.total.recordedCount) %> transaksi seller buat sendiri + publik</div>
+      </div>
+      <div class="omzet-card">
+        <div class="label">Aktivasi Mikhmon Belum Tercatat</div>
+        <div class="value"><%= R.reportAvailable ? rp(R.total.activationAmount) : 'Belum terbaca' %></div>
+        <div class="sub"><%= R.reportAvailable ? num(R.total.activationCount) + ' aktivasi batch fisik/offline' : 'Laporan Mikhmon MikroTik Voucher belum terbaca' %></div>
+      </div>
+      <% } %>
+      <% if (seller && R.filteredTotal) { %>
+      <div class="omzet-card">
+        <div class="label">Buat Sendiri / Fisik Print</div>
+        <div class="value"><%= num(R.filteredTotal.generateCount) %> / <%= num(R.filteredTotal.fisikCount) %></div>
+        <div class="sub">transaksi generate di aplikasi / voucher fisik</div>
+      </div>
+      <div class="omzet-card">
+        <div class="label">Tercatat / Aktivasi</div>
+        <div class="value"><%= rp(R.filteredTotal.recordedAmount) %></div>
+        <div class="sub">tercatat Billing • aktivasi belum tercatat <%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : 'belum terbaca' %></div>
+      </div>
+      <% } %>
+    </div>
+
+    <% if (!seller) { %>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-people"></i> Omzet Masing-Masing Seller — <%= periodLabel %></h6></div>
+      <div class="tbl-wrap">
+        <table class="dtbl">
+          <thead><tr>
+            <th>Seller Voucher</th><th class="num">Transaksi</th>
+            <th class="num">Buat Sendiri</th><th class="num">Fisik Print</th>
+            <th class="num">Tercatat</th><th class="num">Aktivasi</th>
+            <th class="num">Omzet</th>
+          </tr></thead>
+          <tbody>
+            <% if (!R.bySeller || !R.bySeller.length) { %>
+              <tr><td colspan="7" class="text-center text-muted" style="padding:24px">Belum ada omzet seller pada periode ini.</td></tr>
+            <% } %>
+            <% (R.bySeller || []).forEach(s => { %>
+              <tr>
+                <td><a class="seller-link" href="/admin/agents/reports/seller/<%= s.agentId %>?<%= qs({ source: null, q: null }) %>"><%= s.name %></a></td>
+                <td class="num"><%= num(s.count) %></td>
+                <td class="num"><%= num(s.generateCount) %></td>
+                <td class="num"><%= num(s.fisikCount) %></td>
+                <td class="num"><%= rp(s.recordedAmount) %></td>
+                <td class="num"><%= R.reportAvailable ? rp(s.activationAmount) : '—' %></td>
+                <td class="num fw6"><%= rp(s.amount) %></td>
+              </tr>
+            <% }) %>
+            <% (R.bySource || []).filter(x => !String(x.source).startsWith('seller-')).forEach(x => { %>
+              <tr>
+                <td class="text-muted"><%= x.label %></td>
+                <td class="num"><%= num(x.count) %></td>
+                <td class="num">—</td><td class="num">—</td>
+                <td class="num"><%= rp(x.recordedAmount) %></td>
+                <td class="num"><%= R.reportAvailable ? rp(x.activationAmount) : '—' %></td>
+                <td class="num fw6"><%= rp(x.amount) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+          <% if (R.total) { %>
+          <tfoot><tr>
+            <td class="fw6">TOTAL KESELURUHAN</td>
+            <td class="num fw6"><%= num(R.total.count) %></td>
+            <td class="num fw6"><%= num(R.total.generateCount) %></td>
+            <td class="num fw6"><%= num(R.total.fisikCount) %></td>
+            <td class="num fw6"><%= rp(R.total.recordedAmount) %></td>
+            <td class="num fw6"><%= R.reportAvailable ? rp(R.total.activationAmount) : '—' %></td>
+            <td class="num fw6"><%= rp(R.total.amount) %></td>
+          </tr></tfoot>
+          <% } %>
+        </table>
+      </div>
+    </div>
+    <% } else if (R.byProfile && R.byProfile.length) { %>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-ticket-perforated"></i> Rincian per Profil — <%= seller.name %></h6></div>
+      <div class="tbl-wrap">
+        <table class="dtbl">
+          <thead><tr><th>Profil</th><th class="num">Transaksi</th><th class="num">Buat Sendiri</th><th class="num">Fisik Print</th><th class="num">Omzet</th></tr></thead>
+          <tbody>
+            <% R.byProfile.forEach(x => { %>
+              <tr>
+                <td class="fw6"><%= x.profile %></td>
+                <td class="num"><%= num(x.count) %></td>
+                <td class="num"><%= num(x.generateCount) %></td>
+                <td class="num"><%= num(x.fisikCount) %></td>
+                <td class="num fw6"><%= rp(x.amount) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <% } %>
+
+    <div class="card" style="margin-bottom:16px">
       <div class="card-hd">
-        <h6><i class="bi bi-list-ul"></i> <%= t('admin.agent_reports.history', 'Riwayat Transaksi') %></h6>
+        <h6><i class="bi bi-list-ul"></i> Report Penjualan <%= seller ? seller.name : 'Keseluruhan' %> — <%= periodLabel %></h6>
+        <span class="badge bm"><%= num(R.filteredCount) %> transaksi</span>
+      </div>
+      <div class="tbl-wrap">
+        <table class="dtbl">
+          <thead><tr>
+            <th>No</th><th>Tanggal</th><th>Jam</th><th>Username</th>
+            <th>Profil</th><th>Seller</th><th>Sumber</th><th>Comment</th>
+            <th class="num">Harga</th>
+          </tr></thead>
+          <tbody>
+            <% if (!R.rows || !R.rows.length) { %>
+              <tr><td colspan="9" class="text-center text-muted" style="padding:24px">Tidak ada penjualan voucher pada filter ini.</td></tr>
+            <% } %>
+            <% (R.rows || []).forEach((r, i) => { %>
+              <tr>
+                <td><%= (R.page - 1) * R.pageSize + i + 1 %></td>
+                <td style="white-space:nowrap"><%= r.date %></td>
+                <td style="white-space:nowrap"><%= r.time || '-' %></td>
+                <td><code><%= r.username %></code></td>
+                <td><%= r.profile || '-' %></td>
+                <td><%= r.agentName || '-' %></td>
+                <td><span class="badge <%= r.recorded ? 'bp' : 'bm' %>"><%= (R.sourceLabels || {})[r.source] || r.source %></span></td>
+                <td style="font-size:12px"><%= r.comment || '-' %></td>
+                <td class="num fw6"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+          <% if (R.filteredTotal) { %>
+          <tfoot><tr>
+            <td colspan="8" class="fw6" style="text-align:right">TOTAL</td>
+            <td class="num fw6"><%= rp(R.filteredTotal.amount) %></td>
+          </tr></tfoot>
+          <% } %>
+        </table>
+      </div>
+      <% if (R.totalPages > 1) { %>
+      <div class="card-bd no-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <% if (R.page > 1) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page - 1 }) %>">← Sebelumnya</a><% } %>
+        <span class="text-muted">Halaman <%= R.page %> dari <%= R.totalPages %></span>
+        <% if (R.page < R.totalPages) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page + 1 }) %>">Berikutnya →</a><% } %>
+      </div>
+      <% } %>
+      <div class="card-bd text-muted" style="font-size:12px">
+        Sumber: penjualan tercatat Billing (seller buat sendiri + publik) + aktivasi Mikhmon batch fisik/offline.
+        Kode yang sudah tercatat tidak dihitung dobel<%= R.duplicatesRecorded ? ' (' + num(R.duplicatesRecorded) + ' aktivasi kode tercatat dilewati)' : '' %>.
+        Comment voucher adalah ciri omzet seller.
+      </div>
+    </div>
+
+    <div class="card no-print">
+      <div class="card-hd">
+        <h6><i class="bi bi-wallet2"></i> Riwayat Saldo Seller<%= seller ? ' — ' + seller.name : '' %></h6>
+        <span class="badge bm"><%= (txs || []).length %> transaksi terakhir</span>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
             <tr>
-              <th><%= t('admin.agent_reports.table.time', 'Waktu') %></th>
-              <th><%= t('admin.agent_reports.table.agent', 'Seller Voucher') %></th>
-              <th><%= t('admin.agent_reports.table.type', 'Jenis') %></th>
-              <th><%= t('admin.agent_reports.table.detail', 'Detail') %></th>
-              <th class="num"><%= t('admin.agent_reports.table.deduct', 'Potong Saldo') %></th>
-              <th class="num"><%= t('admin.agent_reports.table.sell', 'Harga Jual') %></th>
-              <th class="num"><%= t('admin.agent_reports.table.fee', 'Komisi/Keuntungan') %></th>
-              <th class="num"><%= t('admin.agent_reports.table.balance_after', 'Saldo Akhir') %></th>
+              <th>Waktu</th><th>Seller Voucher</th><th>Jenis</th><th>Detail</th>
+              <th class="num">Potong Saldo</th><th class="num">Harga Jual</th>
+              <th class="num">Komisi/Keuntungan</th><th class="num">Saldo Akhir</th>
             </tr>
           </thead>
           <tbody data-gobes-pager="transaksi Seller Voucher">
             <% if (!txs || txs.length === 0) { %>
-              <tr><td colspan="8" class="text-center text-muted" style="padding:24px"><%= t('admin.agent_reports.empty', 'Belum ada transaksi.') %></td></tr>
+              <tr><td colspan="8" class="text-center text-muted" style="padding:24px">Belum ada transaksi.</td></tr>
             <% } else { %>
               <% txs.forEach(tx => { %>
                 <tr>
-                  <td style="font-size:11px;color:var(--muted)"><%= tx.created_at ? new Date(tx.created_at).toLocaleString((lang || 'id') === 'en' ? 'en-US' : 'id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
+                  <td style="font-size:11px;color:var(--muted)"><%= tx.created_at ? new Date(tx.created_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
                   <td class="fw6"><%= tx.agent_name %></td>
                   <td>
                     <span class="badge <%= tx.type==='topup' ? 'bs' : (tx.type==='invoice_payment' ? 'bm' : (tx.type==='voucher_sale' ? 'bp' : 'bd')) %>">
-                      <%= tx.type === 'topup' ? t('admin.agent_reports.type.topup', 'ISI SALDO') : (tx.type === 'invoice_payment' ? t('admin.agent_reports.type.invoice', 'TAGIHAN') : (tx.type === 'voucher_sale' ? t('admin.agent_reports.type.voucher', 'VOUCHER') : t('admin.agent_reports.type.adjust', 'PENYESUAIAN'))) %>
+                      <%= tx.type === 'topup' ? 'ISI SALDO' : (tx.type === 'invoice_payment' ? 'TAGIHAN' : (tx.type === 'voucher_sale' ? 'VOUCHER' : 'PENYESUAIAN')) %>
                     </span>
                   </td>
                   <td style="font-size:12px">
                     <% if (tx.type === 'invoice_payment') { %>
                       <div class="fw6"><%= tx.customer_name || '-' %></div>
-                      <div class="text-muted" style="font-size:11px"><%= t('admin.agent_reports.invoice_prefix', 'Tagihan #') %><%= tx.invoice_id %> &bull; Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %></div>
+                      <div class="text-muted" style="font-size:11px">Tagihan #<%= tx.invoice_id %> &bull; Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %></div>
                     <% } else if (tx.type === 'voucher_sale') { %>
                       <div class="fw6"><%= tx.profile_name || '-' %> <span class="text-muted" style="font-size:11px"><%= tx.router_name ? '(' + tx.router_name + ')' : '' %></span></div>
                       <div class="text-muted" style="font-size:11px">Kode voucher <code><%= tx.voucher_code_masked || '••••••' %></code> (disamarkan demi keamanan)</div>

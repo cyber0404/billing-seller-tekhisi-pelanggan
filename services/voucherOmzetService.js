@@ -8,7 +8,7 @@
  */
 const db = require('../config/database');
 const {
-  mergeVoucherOmzet, summarizeHotspotStock,
+  mergeVoucherOmzet, buildVoucherSalesReport, summarizeHotspotStock,
   ownerForMonth, jakartaParts, shiftDay
 } = require('../utils/voucherSourceSummary');
 
@@ -207,4 +207,39 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
   }
 }
 
-module.exports = { getVoucherSourceSummary, voucherRouters };
+
+/**
+ * Report penjualan voucher ala Mikhmon untuk bulan terpilih.
+ * Aktivasi dibaca dari laporan Mikhmon MikroTik Voucher (owner
+ * bulan itu); gagal baca = partial jujur, baris tercatat tetap tampil.
+ */
+async function getVoucherSalesReport(opts = {}) {
+  const parts = jakartaParts(new Date());
+  const year = Math.min(2100, Math.max(2000, Number(opts.year) || parts.year));
+  const month = Math.min(12, Math.max(1, Number(opts.month) || parts.month));
+  const routers = voucherRouters(opts.routerId, opts);
+  const mikrotik = require('./mikrotikService');
+  const reports = [];
+  for (const router of routers) {
+    try {
+      const rows = await mikrotik.getMikhmonReportScripts(
+        router.id, [ownerForMonth(year, month)]);
+      reports.push({ routerId: router.id, routerName: router.name, ok: true, rows });
+    } catch (e) {
+      reports.push({ routerId: router.id, routerName: router.name, ok: false,
+        rows: null, error: e.message || 'Laporan Mikhmon belum terbaca' });
+    }
+  }
+  if (!routers.length) {
+    reports.push({ routerId: null, routerName: null, ok: false, rows: null,
+      error: 'Router Voucher belum terdeteksi' });
+  }
+  const report = buildVoucherSalesReport(db, reports, {
+    ...opts, year, month,
+    routerId: routers.length === 1 ? routers[0].id : null
+  });
+  return { ...report, routers, fetchedAt: new Date().toISOString(),
+    reportError: reports.find(r => !r.ok)?.error || null };
+}
+
+module.exports = { getVoucherSourceSummary, getVoucherSalesReport, voucherRouters };

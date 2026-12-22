@@ -1959,12 +1959,41 @@ router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ exten
   res.redirect('/admin/agents');
 });
 
-router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, (req, res) => {
+// Laporan omzet voucher ala Mikhmon: report keseluruhan + halaman
+// khusus detail seller. Dropdown nama seller langsung diarahkan ke
+// /admin/agents/reports/seller/:id. Anti dobel comment seller
+// fisik/generate ada di buildVoucherSalesReport.
+async function renderVoucherSalesReport(req, res, agentId) {
   const agents = withoutPassword(agentSvc.getAllAgents());
-  const agentId = req.query.agentId ? Number(req.query.agentId) : null;
-  // Laporan admin tidak menanam kode/password voucher plaintext di HTML:
-  // cukup 2 karakter terakhir kode untuk pencocokan, password disamarkan penuh.
-  const txs = agentSvc.listAgentTransactions({ agentId, limit: 500 }).map((tx) => {
+  const seller = agentId
+    ? agents.find(a => Number(a.id) === Number(agentId)) : null;
+  if (agentId && !seller) {
+    req.session._msg = { type: 'error', text: 'Seller Voucher tidak ditemukan.' };
+    return res.redirect('/admin/agents/reports');
+  }
+  const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
+  const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
+  const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
+  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  let report = null;
+  try {
+    report = await require('../services/voucherOmzetService').getVoucherSalesReport({
+      year, month, day, agentId: agentId || null,
+      source: agentId ? null : (req.query.source || null),
+      q: req.query.q || '', page: req.query.page, pageSize: req.query.pageSize
+    });
+  } catch (e) {
+    report = { year, month, day, agentId: agentId || null, source: null, q: '',
+      reportAvailable: false, partial: true,
+      partialLabel: 'laporan omzet voucher belum terbaca',
+      reportError: e.message, total: null, filteredTotal: null,
+      bySeller: [], bySource: [], byProfile: [], rows: [],
+      page: 1, pageSize: 100, totalPages: 1, filteredCount: 0,
+      duplicatesRecorded: 0, sourceLabels: {} };
+  }
+  // Riwayat transaksi saldo seller tetap ada di bawah report
+  // (topup/tagihan/penyesuaian), kode voucher disamarkan.
+  const txs = agentSvc.listAgentTransactions({ agentId: agentId || null, limit: 200 }).map((tx) => {
     const safe = { ...tx };
     const code = String(safe.voucher_code || '');
     if (code) {
@@ -1975,15 +2004,63 @@ router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('age
     delete safe.voucher_password;
     return safe;
   });
+  const years = [];
+  for (let y = nowParts.year; y >= nowParts.year - 3; y--) years.push(y);
+  if (!years.includes(year)) years.push(year);
   res.render('admin/agent_reports', {
-    title: 'Laporan Agent',
+    title: seller ? `Laporan Seller ${seller.name}` : 'Laporan Omzet Voucher',
     company: company(),
     activePage: 'agents_reports',
-    agents,
-    agentId,
+    agents, agentId: agentId || null, seller, report, years,
+    monthNames: ['Januari','Februari','Maret','April','Mei','Juni','Juli',
+      'Agustus','September','Oktober','November','Desember'],
     txs,
     msg: flashMsg(req)
   });
+}
+
+router.get('/agents/reports', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, async (req, res) => {
+  // Tautan lama ?agentId= diarahkan ke halaman khusus detail seller.
+  const legacyAgentId = Number(req.query.agentId) > 0 ? Number(req.query.agentId) : null;
+  if (legacyAgentId) {
+    const params = new URLSearchParams();
+    for (const key of ['day', 'month', 'year', 'q']) {
+      if (req.query[key]) params.set(key, req.query[key]);
+    }
+    const qs = params.toString();
+    return res.redirect(`/admin/agents/reports/seller/${legacyAgentId}${qs ? '?' + qs : ''}`);
+  }
+  return renderVoucherSalesReport(req, res, null);
+});
+
+router.get('/agents/reports/seller/:id', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, async (req, res) => {
+  return renderVoucherSalesReport(req, res, Number(req.params.id) || null);
+});
+
+router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, async (req, res) => {
+  const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
+  const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
+  const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
+  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  const agentId = Number(req.query.agentId) > 0 ? Number(req.query.agentId) : null;
+  const report = await require('../services/voucherOmzetService').getVoucherSalesReport({
+    year, month, day, agentId,
+    source: agentId ? null : (req.query.source || null),
+    q: req.query.q || '', page: 1, pageSize: 1000
+  });
+  const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Comment,Harga\n';
+  (report.allFilteredRows || []).forEach((r, i) => {
+    csv += [i + 1, r.date, r.time, r.username, r.profile, r.agentName || '',
+      (report.sourceLabels || {})[r.source] || r.source, r.comment,
+      r.amountKnown ? r.amount : ''].map(cell).join(',') + '\n';
+  });
+  csv += ['', '', '', '', '', '', '', 'TOTAL',
+    report.filteredTotal ? report.filteredTotal.amount : ''].map(cell).join(',') + '\n';
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition',
+    `attachment; filename="laporan-omzet-voucher-${year}-${String(month).padStart(2, '0')}.csv"`);
+  res.send('\uFEFF' + csv);
 });
 
 // Middleware auth khusus JSON API Agen

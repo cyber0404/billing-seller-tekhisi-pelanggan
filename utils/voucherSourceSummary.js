@@ -500,6 +500,196 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
   };
 }
 
+
+const SOURCE_LABELS = {
+  'seller-generate': 'Seller buat sendiri',
+  'seller-fisik': 'Seller fisik (print)',
+  'publik': 'Publik/online',
+  'admin-batch': 'Admin/batch',
+  'comment-belum-cocok': 'Comment belum cocok seller',
+  'belum-diketahui': 'Belum diketahui'
+};
+
+/**
+ * Report penjualan voucher ala Mikhmon (Selling Report): satu baris
+ * per voucher terjual/teraktivasi pada bulan terpilih.
+ * - Penjualan tercatat Billing (seller generate sendiri + publik)
+ *   tampil sebagai baris tercatat.
+ * - Aktivasi Mikhmon (/system/script comment=mikhmon) yang kodenya
+ *   sudah tercatat TIDAK ditambah lagi (anti dobel uang yang sama);
+ *   aktivasi batch fisik/offline yang belum tercatat tampil sebagai
+ *   baris aktivasi, seller dikenali dari comment vc-<batch>-<tgl>-
+ *   <seller> / vc-<seller>-<tgl> / batch created_by.
+ * Total tabel = total omzet (tercatat + aktivasi belum tercatat),
+ * sama definisi mergeVoucherOmzet. Laporan Mikhmon tidak terbaca:
+ * baris aktivasi kosong + partial, bukan Rp0 palsu.
+ */
+function buildVoucherSalesReport(db, reports, opts = {}) {
+  const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
+  const nowParts = jakartaParts(opts.now || new Date());
+  const year = Math.min(2100, Math.max(2000, Number(opts.year) || nowParts.year));
+  const month = Math.min(12, Math.max(1, Number(opts.month) || nowParts.month));
+  const day = Number(opts.day) > 0 ? Math.min(31, Number(opts.day)) : null;
+  const monthKey = `${year}-${pad2(month)}`;
+  const attr = sellerAttribution(db, routerId);
+  const rows = [];
+  const recordedCodes = new Set();
+  const splitDateTime = (raw) => {
+    const m = String(raw || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/);
+    return m ? { date: m[1], time: m[2].length === 5 ? m[2] + ':00' : m[2] }
+      : { date: String(raw || '').slice(0, 10), time: '' };
+  };
+  // Kode tercatat s.d. akhir bulan report (jendela 62 hari ke belakang
+  // dari awal bulan) untuk anti dobel aktivasi bulan ini yang
+  // penjualannya tercatat bulan sebelumnya.
+  for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
+      WHERE type='voucher_sale' AND voucher_code <> ''
+        AND created_at < date(?, '+1 month') AND created_at >= date(?, '-62 days')
+        AND (? IS NULL OR router_id = ?)`, [`${monthKey}-01`, `${monthKey}-01`, routerId, routerId])) {
+    recordedCodes.add(String(r.code).trim().toLowerCase());
+  }
+  for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
+      WHERE status IN ('paid','fulfilled') AND voucher_code <> ''
+        AND COALESCE(paid_at,fulfilled_at,created_at) < date(?, '+1 month')
+        AND COALESCE(paid_at,fulfilled_at,created_at) >= date(?, '-62 days')
+        AND (? IS NULL OR router_id = ?)`, [`${monthKey}-01`, `${monthKey}-01`, routerId, routerId])) {
+    recordedCodes.add(String(r.code).trim().toLowerCase());
+  }
+  for (const r of safeAll(db, `SELECT t.id, t.agent_id, a.name AS agent_name,
+        a.username AS agent_username, t.created_at, t.profile_name,
+        t.voucher_code, t.amount_sell
+      FROM agent_transactions t JOIN agents a ON a.id = t.agent_id
+      WHERE t.type='voucher_sale' AND strftime('%Y-%m', t.created_at) = ?
+        AND (? IS NULL OR t.router_id = ?)`, [monthKey, routerId, routerId])) {
+    const dt = splitDateTime(r.created_at);
+    const sellerName = String(r.agent_name || r.agent_username || '').trim();
+    const stamp = dt.date.length === 10
+      ? `${dt.date.slice(8, 10)}.${dt.date.slice(5, 7)}.${dt.date.slice(2, 4)}` : '';
+    rows.push({
+      date: dt.date, time: dt.time, username: String(r.voucher_code || ''),
+      profile: String(r.profile_name || ''), amount: Number(r.amount_sell || 0),
+      amountKnown: true, recorded: true, source: 'seller-generate',
+      agentId: Number(r.agent_id), agentName: sellerName,
+      comment: `vc-${sellerName.replace(/\s+/g, '_')}-${stamp}`
+    });
+  }
+  for (const r of safeAll(db, `SELECT id, profile_name, price, voucher_code,
+        voucher_comment, COALESCE(paid_at,fulfilled_at,created_at) AS at
+      FROM public_voucher_orders
+      WHERE status IN ('paid','fulfilled')
+        AND strftime('%Y-%m', COALESCE(paid_at,fulfilled_at,created_at)) = ?
+        AND (? IS NULL OR router_id = ?)`, [monthKey, routerId, routerId])) {
+    const dt = splitDateTime(r.at);
+    rows.push({
+      date: dt.date, time: dt.time, username: String(r.voucher_code || ''),
+      profile: String(r.profile_name || ''), amount: Number(r.price || 0),
+      amountKnown: true, recorded: true, source: 'publik',
+      agentId: null, agentName: null,
+      comment: String(r.voucher_comment || 'vc-online')
+    });
+  }
+  const list = Array.isArray(reports) ? reports : [];
+  const okReports = list.filter(r => r && r.ok);
+  const reportAvailable = list.length > 0 && okReports.length === list.length;
+  const seen = new Set();
+  let duplicatesRecorded = 0, duplicatesReport = 0;
+  for (const report of okReports) {
+    for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
+      const item = parseMikhmonReportScript(row);
+      if (!item || !item.user || !item.date.startsWith(monthKey)) continue;
+      const key = `${report.routerId || ''}|${item.date}|${item.time}|${item.user.toLowerCase()}`;
+      if (seen.has(key)) { duplicatesReport++; continue; }
+      seen.add(key);
+      if (recordedCodes.has(item.user.toLowerCase())) { duplicatesRecorded++; continue; }
+      const cls = classifyActivation(item, attr);
+      rows.push({
+        date: item.date, time: item.time, username: item.user,
+        profile: item.profile || cls.profile || '',
+        amount: item.amountKnown ? item.amount : null,
+        amountKnown: item.amountKnown, recorded: false, source: cls.source,
+        agentId: cls.agent ? Number(cls.agent.id) : null,
+        agentName: cls.agent ? cls.agent.name : (cls.commentName || null),
+        comment: cls.comment || item.comment || ''
+      });
+    }
+  }
+  rows.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)
+    || a.username.localeCompare(b.username));
+  const agg = (listRows) => {
+    const out = { amount: 0, count: 0, recordedAmount: 0, recordedCount: 0,
+      activationAmount: 0, activationCount: 0, generateCount: 0,
+      fisikCount: 0, unknownAmount: 0 };
+    for (const r of listRows) {
+      out.count++;
+      if (r.amountKnown) out.amount += r.amount; else out.unknownAmount++;
+      if (r.recorded) { out.recordedCount++; out.recordedAmount += r.amount || 0; }
+      else { out.activationCount++; if (r.amountKnown) out.activationAmount += r.amount; }
+      if (r.source === 'seller-generate') out.generateCount++;
+      if (r.source === 'seller-fisik') out.fisikCount++;
+    }
+    return out;
+  };
+  const dayRows = day
+    ? rows.filter(r => Number(r.date.slice(8, 10)) === day) : rows;
+  const bySellerMap = new Map();
+  const bySourceMap = new Map();
+  for (const r of dayRows) {
+    const s = bySourceMap.get(r.source) || { source: r.source, label: SOURCE_LABELS[r.source] || r.source, rows: [] };
+    s.rows.push(r); bySourceMap.set(r.source, s);
+    if (r.agentId) {
+      const cur = bySellerMap.get(r.agentId) || {
+        agentId: r.agentId, name: r.agentName, rows: [] };
+      cur.rows.push(r); bySellerMap.set(r.agentId, cur);
+    }
+  }
+  const bySeller = [...bySellerMap.values()]
+    .map(x => ({ agentId: x.agentId, name: x.name, ...agg(x.rows) }))
+    .sort((a, b) => b.amount - a.amount || b.count - a.count);
+  const bySource = [...bySourceMap.values()]
+    .map(x => ({ source: x.source, label: x.label, ...agg(x.rows) }))
+    .sort((a, b) => b.amount - a.amount || b.count - a.count);
+  const agentId = Number(opts.agentId) > 0 ? Number(opts.agentId) : null;
+  const sourceFilter = String(opts.source || '').trim() || null;
+  const q = String(opts.q || '').trim().toLowerCase();
+  let filtered = dayRows;
+  if (agentId) filtered = filtered.filter(r => r.agentId === agentId);
+  else if (sourceFilter) filtered = filtered.filter(r => r.source === sourceFilter);
+  if (q) filtered = filtered.filter(r =>
+    r.username.toLowerCase().includes(q)
+    || String(r.comment || '').toLowerCase().includes(q)
+    || String(r.agentName || '').toLowerCase().includes(q)
+    || String(r.profile || '').toLowerCase().includes(q));
+  const byProfileMap = new Map();
+  for (const r of filtered) {
+    const key = r.profile || 'Profil tidak tercatat';
+    const cur = byProfileMap.get(key) || { profile: key, rows: [] };
+    cur.rows.push(r); byProfileMap.set(key, cur);
+  }
+  const pageSize = Math.max(10, Math.min(1000, Number(opts.pageSize) || 100));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Number(opts.page) || 1));
+  const unknownAmount = dayRows.filter(r => !r.amountKnown).length;
+  return {
+    year, month, day, agentId, source: sourceFilter, q: opts.q || '',
+    reportAvailable,
+    partial: !reportAvailable || unknownAmount > 0,
+    partialLabel: !reportAvailable
+      ? 'aktivasi Mikhmon belum terbaca'
+      : unknownAmount > 0 ? `${unknownAmount} aktivasi harga belum terbaca` : null,
+    total: agg(dayRows),
+    filteredTotal: agg(filtered),
+    bySeller, bySource,
+    byProfile: [...byProfileMap.values()]
+      .map(x => ({ profile: x.profile, ...agg(x.rows) }))
+      .sort((a, b) => b.amount - a.amount),
+    rows: filtered.slice((page - 1) * pageSize, page * pageSize),
+    allFilteredRows: filtered,
+    page, pageSize, totalPages, filteredCount: filtered.length,
+    duplicatesRecorded, duplicatesReport,
+    sourceLabels: SOURCE_LABELS
+  };
+}
+
 /**
  * Rekonsiliasi tabel paket vs stok MikroTik per router+profile.
  * Dulu stok ditempel hanya dari nama profile: profile MikroTik yang
@@ -687,6 +877,7 @@ module.exports = {
   recordedVoucherSales,
   recordedVoucherCodes,
   mergeVoucherOmzet,
+  buildVoucherSalesReport,
   parseVoucherCommentSource,
   buildMikhmonVoucherComment,
   normSellerKey,

@@ -163,7 +163,7 @@
         "technicians": "Technicians",
         "cashiers": "Cashiers",
         "agents": "Voucher Sellers",
-        "agent_reports": "Voucher Seller Reports",
+        "agent_reports": "Voucher Sales Report",
         "update": "Update GobesNet",
         "settings": "Settings",
         "cashiers_reports": "Cashier Reports",
@@ -992,7 +992,7 @@
       "technicians": "Technicians",
       "cashiers": "Cashiers",
       "agents": "Voucher Sellers",
-      "agent_reports": "Voucher Seller Reports",
+      "agent_reports": "Voucher Sales Report",
       "update": "Update GobesNet",
       "settings": "Settings"
     },

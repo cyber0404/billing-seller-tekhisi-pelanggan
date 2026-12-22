@@ -711,11 +711,12 @@
     };
     fillOmzet('source-omzet-today', 'source-omzet-today-sub', omzet && omzet.today);
     fillOmzet('source-omzet-month', 'source-omzet-month-sub', omzet && omzet.month);
-    const sellers = omzet && omzet.bySeller && omzet.bySeller.month;
-    if (Array.isArray(sellers) && sellers.length) {
-      const subId = 'source-omzet-month-sub';
-      document.getElementById(subId).innerText += ' • Seller bulan ini: ' +
-        sellers.slice(0, 5).map(x => `${x.name} ${fmtRp(x.amount)} (${fmtNum(x.count)} transaksi, dibuat sendiri ${fmtNum(x.generateCount)}, fisik ${fmtNum(x.fisikCount)})`).join(' • ');
+    // Rincian per seller tidak ditumpuk di kartu ini (tidak rapi):
+    // cukup tautan ke Laporan Omzet Voucher (dropdown seller,
+    // detail per seller, report keseluruhan ala Mikhmon).
+    const monthSub = document.getElementById('source-omzet-month-sub');
+    if (monthSub && omzet && omzet.month) {
+      monthSub.innerHTML = `${fmtNum(omzet.month.count)} transaksi • tercatat ${fmtRp(omzet.month.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(omzet.month.activationUnrecorded?.amount)}<br><a href="/admin/agents/reports" style="font-weight:700">Lihat laporan omzet per seller →</a>`;
     }
     document.getElementById('sourceHint').innerText = omzet
       ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Belum lengkap: ' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + '.' : ' Laporan aktivasi terbaca lengkap.'}`

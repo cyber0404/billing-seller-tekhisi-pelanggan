@@ -166,7 +166,7 @@
         "technicians": "Teknisi",
         "cashiers": "Kasir",
         "agents": "Seller Voucher",
-        "agent_reports": "Laporan Seller Voucher",
+        "agent_reports": "Laporan Omzet Voucher",
         "update": "Update GobesNet",
         "settings": "Pengaturan",
         "cashiers_reports": "Laporan Kasir",
@@ -1016,7 +1016,7 @@
       "technicians": "Teknisi",
       "cashiers": "Kasir",
       "agents": "Seller Voucher",
-      "agent_reports": "Laporan Seller Voucher",
+      "agent_reports": "Laporan Omzet Voucher",
       "update": "Update GobesNet",
       "settings": "Pengaturan"
     },
