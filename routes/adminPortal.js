@@ -7044,7 +7044,8 @@ router.get('/api/vouchers/template', requireAdminSession, (req, res) => {
 router.post('/api/vouchers/template', requireAdminSession, restrictToAdmin, express.json({ limit: '1mb' }), (req, res) => {
   try {
     const useTemplate = !!req.body.use_template;
-    const defaultStyle = String(req.body.default_style || '').trim().toLowerCase();
+    const rawDefaultStyle = String(req.body.default_style || '').trim().toLowerCase();
+    const defaultStyle = ['cards','mks','simple','minimal','template'].includes(rawDefaultStyle) ? rawDefaultStyle : 'mks';
     const tpl = voucherTemplateWithDefaults(req.body.header, req.body.row, req.body.footer);
     const header = tpl.header;
     const row = tpl.row;
@@ -7056,7 +7057,7 @@ router.post('/api/vouchers/template', requireAdminSession, restrictToAdmin, expr
       voucher_print_template_row: row,
       voucher_print_template_footer: footer
     });
-    res.json({ success: true });
+    res.json({ success: true, use_template: useTemplate, default_style: defaultStyle });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -7491,7 +7492,8 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       router_name: r.router_name || 'Router tidak tercatat',
       legacy: r.router_id === null || r.router_id === undefined,
       status_label: voucherBatchStatusLabel(r),
-      validity_label: formatVoucherValidity(r.validity)
+      validity_label: formatVoucherValidity(r.validity),
+      created_at_display: r.created_at ? formatDateWib(r.created_at) : '-'
     })),
     routerId,
     q,
@@ -7547,7 +7549,8 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       router_name: batch.router_name || 'Router tidak tercatat',
       legacy: batch.router_id === null || batch.router_id === undefined,
       status_label: voucherBatchStatusLabel(batch),
-      validity_label: formatVoucherValidity(batch.validity)
+      validity_label: formatVoucherValidity(batch.validity),
+      created_at_display: batch.created_at ? formatDateWib(batch.created_at) : '-'
     },
     vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status) })),
     vouchersTotal: Number(batch.vouchers_count || 0),

@@ -201,7 +201,7 @@
               <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
             </select>
           </div>
-          <button class="btn btn-g btn-sm" onclick="fillEmptyTemplateDefaults(); openModal('voucherTemplateModal')"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
+          <button class="btn btn-g btn-sm" onclick="openVoucherTemplateModal()"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
           <div class="batch-tools">
             <input class="fc" id="batchSearch" type="search" placeholder="Cari ID, profil, pembuat, router…" oninput="onBatchSearch()">
             <select class="fc" id="batchPageSize" onchange="onBatchPageSize()" aria-label="Jumlah batch per halaman">
@@ -279,8 +279,11 @@
           <label class="fl"><%= t('admin.vouchers.template.preset', 'Pilihan Templat') %></label>
           <select class="fc" id="tpl_preset" onchange="applyTemplatePreset(this.value)">
             <option value=""><%= t('common.choose', '-- Pilih --') %></option>
-            <option value="mks"><%= t('admin.vouchers.template.preset_mks', 'Mikhmon (MKS)') %></option>
-            <option value="simple"><%= t('admin.vouchers.template.preset_simple', 'Sederhana') %></option>
+            <option value="cards"><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
+            <option value="mks"><%= t('admin.vouchers.template.preset_mks', 'Templat Jadi: MKS') %></option>
+            <option value="simple"><%= t('admin.vouchers.template.preset_simple', 'Templat Jadi: Sederhana') %></option>
+            <option value="minimal"><%= t('admin.vouchers.template.preset_minimal', 'Templat Jadi: Minimal') %></option>
+            <option value="template"><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
           </select>
         </div>
         <div class="hint" style="flex:2;min-width:260px">
@@ -288,15 +291,22 @@
         </div>
       </div>
       <div class="fg" style="margin-bottom:12px">
+        <label class="fl">Pratinjau Templat</label>
+        <div style="border:1px solid var(--border,#cbd5e1);border-radius:10px;background:#f8fafc;padding:10px;overflow:auto">
+          <iframe id="tpl_preview" title="Pratinjau templat cetak voucher" sandbox="" style="width:100%;height:190px;border:0;background:#fff;border-radius:6px"></iframe>
+        </div>
+        <div class="hint">Contoh satu voucher. Pilihan gaya di sini, di daftar batch, dan gaya bawaan selalu sama dan tersimpan.</div>
+      </div>
+      <div class="fg" style="margin-bottom:12px">
         <label class="fl"><%= t('admin.vouchers.template.use', 'Gunakan templat khusus sebagai gaya cetak bawaan') %></label>
-        <select class="fc" id="tpl_use">
+        <select class="fc" id="tpl_use" onchange="onTemplateStyleControlChanged()">
           <option value="0" <%= settings.voucher_print_use_template ? '' : 'selected' %>><%= t('common.off', 'Mati') %></option>
           <option value="1" <%= settings.voucher_print_use_template ? 'selected' : '' %>><%= t('common.on', 'Nyala') %></option>
         </select>
       </div>
       <div class="fg" style="margin-bottom:12px">
         <label class="fl"><%= t('admin.vouchers.template.default_style', 'Gaya cetak bawaan') %></label>
-        <select class="fc" id="tpl_default_style">
+        <select class="fc" id="tpl_default_style" onchange="onTemplateStyleControlChanged()">
           <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
           <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
           <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
@@ -306,18 +316,18 @@
       </div>
       <div class="fg">
         <label class="fl"><%= t('admin.vouchers.template.header', 'Bagian atas templat (opsional)') %></label>
-        <textarea class="fc" id="tpl_header" rows="5" spellcheck="false"><%= settings.voucher_print_template_header || '' %></textarea>
+        <textarea class="fc" id="tpl_header" oninput="onTemplateTextChanged()" rows="5" spellcheck="false"><%= settings.voucher_print_template_header || '' %></textarea>
       </div>
       <div class="fg">
         <label class="fl"><%= t('admin.vouchers.template.row', 'Baris voucher (wajib, diulang untuk setiap voucher)') %></label>
-        <textarea class="fc" id="tpl_row" rows="10" spellcheck="false"><%= settings.voucher_print_template_row || '' %></textarea>
+        <textarea class="fc" id="tpl_row" oninput="onTemplateTextChanged()" rows="10" spellcheck="false"><%= settings.voucher_print_template_row || '' %></textarea>
         <div class="hint">
           Penanda yang bisa dipakai: %credential% %username% %password% %profile% %validity% %validityText% %price% %priceText% %currency% %company% %phone% %timeStamp% %#%
         </div>
       </div>
       <div class="fg">
         <label class="fl"><%= t('admin.vouchers.template.footer', 'Bagian bawah templat (opsional)') %></label>
-        <textarea class="fc" id="tpl_footer" rows="5" spellcheck="false"><%= settings.voucher_print_template_footer || '' %></textarea>
+        <textarea class="fc" id="tpl_footer" oninput="onTemplateTextChanged()" rows="5" spellcheck="false"><%= settings.voucher_print_template_footer || '' %></textarea>
       </div>
     </div>
     <div class="mf">
@@ -381,20 +391,89 @@
         row: `<div class="vc">\n  <div class="vh">%company%</div>\n  <div class="vp">%currency% %priceText%</div>\n  <div class="vm">%profile% • %validityText%</div>\n  <div class="vu">%credential%</div>\n  <div class="vf">WA: %phone%</div>\n</div>`,
         footer: `</div>`
       }
+    ,
+    minimal: {
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}\n.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 18px;min-height:84px;position:relative;break-inside:avoid}\n.t{font-weight:900;font-size:10px}\n.m{font-size:9.5px;color:#334155;margin-top:4px}\n.k{font-weight:950;font-size:18px;letter-spacing:2px;margin-top:8px;font-family:Consolas,monospace}\n.w{position:absolute;left:6px;right:6px;bottom:5px;font-size:9px;color:#334155}\n</style>\n<div class="g">`,
+        row: `<div class="c">\n  <div class="t">%company%</div>\n  <div class="m">%profile%</div>\n  <div class="k">%username%</div>\n  <div class="w">%validityText% • %currency% %priceText% • %phone%</div>\n</div>`,
+        footer: `</div>`
+    },
+    cards: {
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:8px;padding:8px 10px 24px;min-height:112px;position:relative;break-inside:avoid}\n.co{font-weight:900;font-size:11px}\n.code{font-weight:900;font-size:24px;text-align:center;font-family:Consolas,monospace}\n.meta{font-size:10px;color:#334155}\n.wa{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font-size:9px}\n</style>\n<div class="grid">`,
+        row: `<div class="card">\n  <div class="co">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="wa">CS/WA: %phone%</div>\n</div>`,
+        footer: `</div>`
+    }
   };
 
+  const PRINT_STYLES = ['cards','mks','simple','minimal','template'];
+  function normalizePrintStyle(style) {
+    const v = String(style || '').trim().toLowerCase();
+    return PRINT_STYLES.includes(v) ? v : 'mks';
+  }
+  function syncPrintStyleControls(style) {
+    const v = normalizePrintStyle(style);
+    const ps = document.getElementById('print_style');
+    const preset = document.getElementById('tpl_preset');
+    const def = document.getElementById('tpl_default_style');
+    const use = document.getElementById('tpl_use');
+    if (ps) ps.value = v;
+    if (preset) preset.value = v;
+    if (def) def.value = v;
+    if (use) use.value = v === 'template' ? '1' : '0';
+    return v;
+  }
+  function templatePreviewHtml(style) {
+    const v = normalizePrintStyle(style);
+    const sample = { company:'GOBES NET', profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'7habc1', password:'7habc1', credential:'7habc1', phone:'087 824 100 900', '#':'1' };
+    if (v === 'mks') {
+      return `<style>*{box-sizing:border-box}body{margin:0;padding:10px;font-family:Arial,sans-serif;background:#fff}.card{width:190px;border:1px solid #444}.hd,.ft{background:#000;color:#fff;font-weight:bold;text-align:center;padding:3px;font-size:10px}.ft{text-align:left;font-size:8px}.row{display:flex}.left{width:95px;padding:4px}.right{width:95px;padding:4px;text-align:right;font-size:8px;font-weight:bold}.price{text-align:right;font-size:15px;font-weight:bold;padding:4px}.code{border-bottom:1px solid;text-align:center;font-size:15px;font-weight:bold}.lbl{border-bottom:1px solid;text-align:center;font-size:9px;font-weight:bold;color:#444}.note,.comment{text-align:center;font-size:7px;font-weight:bold;padding:2.5px;overflow-wrap:anywhere;word-break:break-word;line-height:1.15}</style><table class="card"><tr><td class="hd" colspan="2">WE DEFINITELY CAN'T</td></tr><tr><td colspan="2"><div class="price">Rp 2.500</div></td></tr><tr><td class="left"><div class="lbl">kode voucher</div><div class="code">7habc1</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-10-12.22.26-Adhar 7h</div></td><td class="right">MASA AKTIF : 7 Jam<br>Durasi:7Jam</td></tr><tr><td class="ft" colspan="2">CS : 087 824 100 900 [1]</td></tr></table>`;
+    }
+    const preset = TEMPLATE_PRESETS[v];
+    let header, row, footer;
+    if (v === 'template') {
+      header = document.getElementById('tpl_header')?.value || '';
+      row = document.getElementById('tpl_row')?.value || '';
+      footer = document.getElementById('tpl_footer')?.value || '';
+    } else if (preset) {
+      header = preset.header; row = preset.row; footer = preset.footer;
+    } else return '';
+    const fill = (tpl) => String(tpl || '')
+      .replace(/<\?(?:php)?[\s\S]*?\?>/gi, '')
+      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+      .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
+      .replace(/%([a-zA-Z0-9_#]+)%/g, (m,k) => sample[k] != null ? sample[k] : m);
+    return fill(header) + fill(row) + fill(footer);
+  }
+  function renderTemplatePreview(style) {
+    const frame = document.getElementById('tpl_preview');
+    if (!frame) return;
+    const v = syncPrintStyleControls(style || document.getElementById('tpl_default_style')?.value || document.getElementById('print_style')?.value);
+    frame.srcdoc = templatePreviewHtml(v);
+  }
   function applyTemplatePreset(preset) {
+    const v = normalizePrintStyle(preset);
     const headerEl = document.getElementById('tpl_header');
     const rowEl = document.getElementById('tpl_row');
     const footerEl = document.getElementById('tpl_footer');
-    if (!headerEl || !rowEl || !footerEl) return;
-    const p = TEMPLATE_PRESETS[preset];
-    if (!p) return;
-    headerEl.value = p.header;
-    rowEl.value = p.row;
-    footerEl.value = p.footer;
+    const p = TEMPLATE_PRESETS[v];
+    if (p && headerEl && rowEl && footerEl) {
+      headerEl.value = p.header;
+      rowEl.value = p.row;
+      footerEl.value = p.footer;
+    }
+    renderTemplatePreview(v);
   }
-
+  function onTemplateStyleControlChanged() {
+    const def = document.getElementById('tpl_default_style');
+    const use = document.getElementById('tpl_use');
+    let v = normalizePrintStyle(def?.value);
+    if (use?.value === '1' && v !== 'template') v = 'template';
+    if (use?.value === '0' && v === 'template') v = 'mks';
+    if (TEMPLATE_PRESETS[v]) applyTemplatePreset(v);
+    else renderTemplatePreview(v);
+  }
+  function onTemplateTextChanged() {
+    renderTemplatePreview('template');
+  }
   // Templat khusus tidak boleh tampil kosong: bagian atas, baris
   // voucher, dan bagian bawah yang kosong diisi templat bawaan
   // Sederhana, supaya langsung bisa dilihat/diedit/dicetak.
@@ -408,7 +487,13 @@
     if (!rowEl.value.trim()) rowEl.value = fallback.row;
     if (!footerEl.value.trim()) footerEl.value = fallback.footer;
   }
+  function openVoucherTemplateModal() {
+    fillEmptyTemplateDefaults();
+    renderTemplatePreview(document.getElementById('print_style')?.value);
+    openModal('voucherTemplateModal');
+  }
   fillEmptyTemplateDefaults();
+  syncPrintStyleControls(document.getElementById('print_style')?.value);
 
   function getRouterId() {
     const v = document.getElementById('global-router-id')?.value;
@@ -595,8 +680,7 @@
   (function initPrintStyle() {
     const ps = document.getElementById('print_style');
     if (!ps) return;
-    const current = String(ps.value || 'cards');
-    ps.value = current || 'cards';
+    syncPrintStyleControls(ps.value);
   })();
 
   function onProfileChanged() {
@@ -794,14 +878,12 @@
           // terverifikasi 0) tampil kuning, bukan "Siap" hijau.
           const verifiedReady = status === 'ready' && !b.legacy && Number(b.ready_count || 0) > 0;
           const stClass = verifiedReady ? 's' : (status === 'failed' ? 'd' : 'w');
-          const created = b.created_at ? new Date(b.created_at).toLocaleString('id-ID') : '-';
+          const created = b.created_at_display || (b.created_at ? new Date(b.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB' : '-');
           const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
           const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
           const routerName = b.router_name || 'Router tidak tercatat';
-          const selectedStyle = String(document.getElementById('print_style')?.value || 'cards');
-          const printHref = selectedStyle === 'cards'
-            ? `/admin/vouchers/batches/${b.id}/print`
-            : `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
+          const selectedStyle = normalizePrintStyle(document.getElementById('print_style')?.value);
+          const printHref = `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
           return `
             <tr>
               <td class="mono">#${esc(b.id)}</td>
@@ -859,15 +941,38 @@
       alert(I18N.templateSaved);
       closeModal('voucherTemplateModal');
       const ps = document.getElementById('print_style');
-      if (ps) ps.value = default_style || 'cards';
+      syncPrintStyleControls(default_style);
       await reloadBatches();
     } catch (e) {
       alert(e.message);
     }
   }
 
-  function onPrintStyleChanged() {
-    reloadBatches();
+  async function onPrintStyleChanged() {
+    const ps = document.getElementById('print_style');
+    const style = syncPrintStyleControls(ps?.value);
+    if (ps) ps.disabled = true;
+    try {
+      const res = await fetch('/admin/api/vouchers/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          use_template: style === 'template',
+          default_style: style,
+          header: document.getElementById('tpl_header')?.value || '',
+          row: document.getElementById('tpl_row')?.value || '',
+          footer: document.getElementById('tpl_footer')?.value || ''
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || I18N.templateSaveFailed);
+      syncPrintStyleControls(data.default_style || style);
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      if (ps) ps.disabled = false;
+      await reloadBatches();
+    }
   }
 
   function updateStats(batches, totals) {

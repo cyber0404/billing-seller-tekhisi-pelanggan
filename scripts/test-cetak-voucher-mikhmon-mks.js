@@ -5,4 +5,12 @@ const html=renderMikhmonPrint({batch:{price:2500,validity:'7h'},vouchers:[{code:
 for(const s of ['WE DEFINITELY',"kode voucher",'7habc1','vc-10-12.22.26-Adhar 7h','CS : 087 824 100 900','[1]','/img/logo-billing-rtrw.png','data:image/png'])assert(html.includes(s),s);
 const route=fs.readFileSync('routes/adminPortal.js','utf8');assert(route.includes("style === 'mks'"));assert(route.includes('renderMikhmonPrint'));
 const view=fs.readFileSync('views/admin/vouchers.ejs','utf8');for(const s of ['value="cards"','value="mks"','value="simple"','value="minimal"','value="template"'])assert(view.includes(s),s);
-console.log('test-cetak-voucher-mikhmon-mks: 17 lulus');
+
+// Audit 174702: persist/sinkron, pratinjau+Minimal, comment panjang, jam WIB.
+const longComment='vc-123456789-12.22.26-NamaSellerSangatPanjangTanpaSpasi123456789 7h';
+const longHtml=renderMikhmonPrint({batch:{price:2500,validity:'7h'},vouchers:[{code:'7habc1',password:'7habc1',comment:longComment}],qrByCode:{}});
+assert(longHtml.includes(longComment));assert(longHtml.includes('mks-comment'));assert(longHtml.includes('overflow-wrap:anywhere'));assert(!longHtml.includes('overflow:hidden'));
+for(const x of ['openVoucherTemplateModal','syncPrintStyleControls','renderTemplatePreview','tpl_preview','value="minimal"','minimal: {','cards: {','created_at_display','Asia/Jakarta'])assert(view.includes(x),x);
+assert(view.includes("fetch('/admin/api/vouchers/template'"));assert(view.includes('default_style: style'));
+for(const x of ["['cards','mks','simple','minimal','template']",'default_style: defaultStyle','created_at_display: r.created_at ? formatDateWib(r.created_at)'])assert(route.includes(x),x);
+console.log('test-cetak-voucher-mikhmon-mks: 34 lulus');
