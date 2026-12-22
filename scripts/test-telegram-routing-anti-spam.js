@@ -5,7 +5,8 @@
  * - Telegram SEMUA notifikasi + aplikasi: WA bot putus/pulih, absen,
  *   tiket, darurat, laporan teknisi, pendaftaran baru, offline/pulih.
  * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) WA admin +
- *   Telegram + aplikasi. WA lain hanya brute-force, briefing pagi,
+ *   Telegram + aplikasi, kecuali laporan voucher terjual seller
+ *   Telegram + aplikasi saja (WA pembeli tetap). WA lain hanya brute-force, briefing pagi,
  *   BC tgl 28, isolir, OTP/balasan/manual.
  * - Telegram: antrean serial jeda >=1,1 dtk/chat, dedupe kunci,
  *   rate per chat/global ditunda, baseline restart pulih lama,
@@ -102,7 +103,7 @@ guard._state.sentGlobal.length = 0;
        read('views/admin/whatsapp.ejs').includes('Status Telegram'),
       'UI WhatsApp label routing + status Telegram');
     // ── Label audit 122443: sinkron & jujur ──
-    const payLabel = 'pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up)';
+    const payLabel = 'pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)';
     const settingsUi = read('views/admin/settings.ejs');
     const whatsappUi = read('views/admin/whatsapp.ejs');
     const broadcastUi = read('views/admin/broadcast.ejs');
@@ -368,6 +369,29 @@ guard._state.sentGlobal.length = 0;
       .run(`%payment:uji:${stamp}%`);
     db.prepare('DELETE FROM admin_notifications WHERE dedupe_key=?')
       .run(`payment:uji:${stamp}`);
+
+    // ── Voucher terjual seller: Telegram + aplikasi, TANPA WA admin ──
+    sent.length = 0;
+    guard._state.lastSentByChat.clear();
+    const saleRes = payNotify.notifyPaymentAdmin({
+      dedupeKey: `payment:agent-voucher-sale:uji-${stamp}`, type: 'payment',
+      whatsapp: false,
+      title: `Voucher terjual seller uji ${stamp}`, body: 'uji',
+      text: `VOUCHER TERJUAL SELLER uji ${stamp}`
+    });
+    const saleWaRows = db.prepare(
+      "SELECT id FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
+      .all(`%agent-voucher-sale:uji-${stamp}%`);
+    ok(saleRes.app && saleRes.whatsappQueued === 0 && saleWaRows.length === 0,
+      'voucher terjual seller aplikasi tanpa antre WA admin');
+    await guard.processQueue();
+    ok(sent.some(m => m.text.includes('VOUCHER TERJUAL SELLER uji')),
+      'voucher terjual seller Telegram terkirim fixture');
+    ok(read('services/agentService.js').includes('whatsapp: false') &&
+       read('views/admin/whatsapp.ejs').includes('laporan voucher terjual seller hanya Telegram'),
+      'sumber + label routing voucher seller Telegram saja');
+    db.prepare('DELETE FROM admin_notifications WHERE dedupe_key=?')
+      .run(`payment:agent-voucher-sale:uji-${stamp}`);
 
     // ── Pause Darurat WA ──
     const waEjs = read('views/admin/whatsapp.ejs');

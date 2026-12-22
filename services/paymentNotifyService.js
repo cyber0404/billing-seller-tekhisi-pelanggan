@@ -2,7 +2,9 @@
 /**
  * Satu pintu notifikasi pembayaran admin GobesNet.
  * Aturan Imam 22 Des 2026: pembayaran apa pun WAJIB WhatsApp admin,
- * dan semua notifikasi WAJIB Telegram + aplikasi. Berlaku lunas,
+ * kecuali laporan voucher terjual seller (Telegram + aplikasi saja,
+ * WA pembeli tetap jalur biasa), dan semua notifikasi WAJIB
+ * Telegram + aplikasi. Berlaku lunas,
  * gagal/kedaluwarsa, dan bukti bayar QRIS yang menunggu verifikasi.
  * Hanya notifikasi sesudah kejadian tersimpan; logika pembayaran,
  * QR/QRIS, nominal, dan status tidak diubah di sini.
@@ -25,6 +27,7 @@ function rupiah(n) {
  * @param {string} [ev.severity]
  * @param {object} [ev.payload]
  * @param {string} [ev.speech]
+ * @param {boolean} [ev.whatsapp] false hanya pengecualian eksplisit Imam
  */
 function notifyPaymentAdmin(ev = {}) {
   const dedupeKey = String(ev.dedupeKey || '').trim();
@@ -48,6 +51,7 @@ function notifyPaymentAdmin(ev = {}) {
     logger.warn('[PaymentNotify] aplikasi+Telegram gagal: ' + e.message);
   }
   let wa = { queued: 0, recipients: 0 };
+  if (ev.whatsapp === false) return { app, whatsappQueued: 0, whatsappRecipients: 0 };
   try {
     wa = require('./techWaNotifyService').enqueuePaymentAdmins({
       dedupeBase: dedupeKey,

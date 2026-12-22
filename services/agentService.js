@@ -746,10 +746,11 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   const tx = run();
 
-  // Penjualan voucher seller = pembayaran: WA admin + Telegram + aplikasi.
+  // Laporan voucher terjual seller: Telegram + aplikasi saja (Imam 22 Des 2026,
+  // WA admin spam). WA pembeli tetap jalur biasa; transaksi/saldo tidak berubah.
   try {
     require('./paymentNotifyService').notifyPaymentAdmin({
-      dedupeKey: `payment:agent-voucher-sale:${tx.id}`, type: 'payment',
+      dedupeKey: `payment:agent-voucher-sale:${tx.id}`, type: 'payment', whatsapp: false,
       title: `💰 Voucher terjual seller #${tx.id}`,
       body: `${agent.name} menjual voucher ${profileName} Rp ${sellPrice.toLocaleString('id-ID')} (potong saldo Rp ${buyPrice.toLocaleString('id-ID')}).`,
       speech: `Voucher ${profileName} terjual oleh seller ${agent.name}.`,
