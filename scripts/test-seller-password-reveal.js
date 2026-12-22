@@ -54,8 +54,18 @@ ok(view.includes('toggleSellerPassword'), 'tombol lihat password daftar seller')
 ok(view.includes('copySellerPassword'), 'tombol salin password daftar seller');
 ok(view.includes('toggleEditSellerPassword'), 'tombol lihat di modal Ubah Seller Voucher');
 ok(view.includes('copyEditSellerPassword'), 'tombol salin di modal Ubah Seller Voucher');
-ok(view.includes('Kosong tetap memakai password lama'),
+ok(view.includes('reset kosong tetap memakai password lama') || view.includes('Reset kosong tetap password lama'),
   'modal: kosong tetap password lama, isi baru untuk ganti/reset');
+ok(view.includes('id="ea-password-revealed"') && !view.includes('name="password" id="ea-password-revealed"'),
+  'reveal modal terpisah readonly tanpa name, tidak ikut Simpan');
+ok(view.includes("shown.value = '••••••';") && view.includes('menyembunyikan + mengosongkan'),
+  'sembunyi reveal wajib mengosongkan tampilan password');
+ok(view.includes("await fetchSellerPassword(id, 'copy')") && !view.includes("revealedSellerPasswords[id] || await fetchSellerPassword"),
+  'salin daftar sesudah reveal tetap endpoint teraudit, bukan cache');
+ok(view.includes("await fetchSellerPassword(editSellerId, 'modal-copy')") && !view.includes("input.value || await fetchSellerPassword(editSellerId, 'modal-copy')"),
+  'salin modal sesudah reveal tetap audit, bukan nilai tampil/reset');
+ok(!view.includes("input.value = await fetchSellerPassword(editSellerId, 'modal-view')"),
+  'reveal modal tidak mengisi field reset berisiko Simpan');
 ok(view.includes('Ter-hash — reset di Ubah'), 'hash tampil jujur reset di Ubah');
 ok(!/\ba\.password(?!_)/.test(view),
   'password asli tidak ditanam di HTML daftar/modal');

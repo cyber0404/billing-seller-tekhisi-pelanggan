@@ -2094,6 +2094,13 @@ async function renderVoucherSalesReport(req, res, agentId) {
       q: req.query.q || '', routerId: txRouterId,
       type: sourceFilter === 'seller-generate' ? 'voucher_sale' : null
     });
+  // ISI SALDO periode selalu dihitung eksplisit walau filter sumber
+  // mengeluarkannya dari riwayat tampil: tidak boleh tampak hilang/Rp0
+  // seolah tidak ada. q kode voucher tidak menyaring isi saldo periode.
+  const txPeriodSummary = agentSvc.summarizeAgentTransactions({
+    agentId: agentId || null, dateFrom: txFrom, dateTo: txTo,
+    q: '', routerId: txRouterId, type: null
+  });
   const txs = txRows.map((tx) => {
     const safe = { ...tx };
     const code = String(safe.voucher_code || '');
@@ -2115,7 +2122,7 @@ async function renderVoucherSalesReport(req, res, agentId) {
     agents, agentId: agentId || null, seller, report, years,
     monthNames: ['Januari','Februari','Maret','April','Mei','Juni','Juli',
       'Agustus','September','Oktober','November','Desember'],
-    txs, txSummary,
+    txs, txSummary, txPeriodSummary, sourceFilter,
     msg: flashMsg(req)
   });
 }
@@ -2182,7 +2189,7 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
       (report.sourceLabels || {})[r.source] || r.source, r.comment,
       r.amountKnown ? r.amount : ''].map(cell).join(',') + '\n';
   });
-  csv += ['', '', '', '', '', '', '', 'TOTAL',
+  csv += ['', '', '', '', '', '', '', (req.query.source || req.query.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL',
     report.filteredTotal ? report.filteredTotal.amount : ''].map(cell).join(',') + '\n';
   const rec = report.reconciliation;
   if (rec && rec.reportAvailable && !agentId) {

@@ -23,7 +23,7 @@
   const rows = R.allFilteredRows || [];
 %>
 <div class="no-print"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
-<h1><%= seller ? 'Laporan Detail Seller — ' + seller.name : 'Laporan Omzet Voucher' %></h1>
+<h1><%= seller ? 'Laporan Detail Seller — ' + seller.name : ((R.source || R.q) ? 'Laporan Omzet Voucher — Subtotal Sesuai Filter' : 'Laporan Omzet Voucher') %></h1>
 <div class="sub"><%= company %> • <%= periodLabel %>
   <% if (R.source) { %> • Sumber: <%= (R.sourceLabels || {})[R.source] || R.source %><% } %>
   <% if (R.q) { %> • Cari Kode: <%= R.q %><% } %>
@@ -53,14 +53,14 @@
       <td><%= i + 1 %></td><td><%= r.date %></td><td><%= r.time || '-' %></td>
       <td><%= r.username %></td><td><%= r.profile || '-' %></td>
       <td><%= r.agentName || '-' %></td>
-      <td><%= (R.sourceLabels || {})[r.source] || r.source %></td>
+      <td><%= r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || r.source) %></td>
       <td><%= r.comment || '-' %></td>
       <td class="num"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
     </tr>
     <% }) %>
   </tbody>
   <% if (R.filteredTotal) { %>
-  <tfoot><tr><td colspan="8" style="text-align:right">TOTAL SESUAI FILTER</td>
+  <tfoot><tr><td colspan="8" style="text-align:right"><%= (R.source || R.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL SESUAI FILTER' %></td>
     <td class="num"><%= rp(R.filteredTotal.amount) %></td></tr></tfoot>
   <% } %>
 </table>

@@ -198,7 +198,7 @@ eq(fisik.total.amount, fisik.reconciliation.billingAmount,
 // UI: Cari Kode langsung, cetak semua, riwayat ikut filter.
 ok(view.includes('Cari Kode'), 'kotak Cari Kode tampil');
 ok(view.includes("input.addEventListener('input'"), 'ketik langsung mencari tanpa tombol');
-ok(view.includes('setTimeout(search,350)'), 'pencarian langsung debounce');
+ok(view.includes('},350)'), 'pencarian langsung debounce');
 ok(view.includes('reportResults'), 'hasil pencarian langsung tanpa reload penuh');
 ok(view.includes('/admin/agents/reports/print?'), 'tombol Cetak Semua ke halaman cetak');
 ok(view.includes('Rekonsiliasi Billing vs Mikhmon'), 'kartu rekonsiliasi tampil');
@@ -324,5 +324,22 @@ ok(agentSvcSrc.includes('agentTransactionSummary'),
   'layanan saldo memakai total terpisah satu sumber');
 ok(routes.includes('routerId: txRouterId'),
   'riwayat voucher mengikuti router report omzet');
+
+// Bug audit 090426 + Cari Kode di atas tabel report.
+ok(view.indexOf('id="fQ"') > view.indexOf('Report Penjualan') && view.indexOf('id="fQ"') < view.indexOf('transaksi</span>', view.indexOf('Report Penjualan')),
+  'Cari Kode di header Report Penjualan kanan atas dekat jumlah transaksi');
+ok(view.includes('form="reportFilterForm"'), 'Cari Kode tetap terikat form filter');
+ok(view.includes('var next=bind()'), 'Cari Kode diikat ulang sesudah hasil langsung, fokus tidak hilang');
+ok(view.includes('Subtotal Sesuai Filter'), 'label total saat filter sumber/cari = subtotal filter');
+ok(view.includes('bukan total keseluruhan'), 'subtotal filter tidak diklaim keseluruhan');
+ok(view.includes('ISI SALDO tidak termasuk filter sumber/Cari Kode'),
+  'ISI SALDO eksplisit tidak hilang saat filter sumber');
+ok(routes.includes('txPeriodSummary'), 'total ISI SALDO periode selalu dihitung eksplisit');
+ok(view.includes('Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)'),
+  'aktivasi SUHEM belum tercatat berlabel harga profil, bukan bug harga');
+ok(view.includes('Buat sendiri tercatat (harga jual)'),
+  'buat sendiri tercatat berlabel harga jual');
+ok(printView.includes('Subtotal Sesuai Filter'), 'cetak filter berlabel subtotal');
+ok(routes.includes('SUBTOTAL SESUAI FILTER'), 'CSV filter berlabel subtotal');
 
 console.log(`\n${n} pemeriksaan lulus`);

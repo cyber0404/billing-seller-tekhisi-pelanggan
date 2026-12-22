@@ -157,13 +157,14 @@
         <div class="fg">
           <label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="•••••• Kosong = tetap pakai yang tersimpan" style="flex:1">
+            <input type="text" id="ea-password-revealed" class="fc" readonly value="••••••" aria-label="Password tersimpan (tersamar)" style="flex:1">
+            <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Password baru/reset saja — kosong = tetap pakai yang tersimpan" style="flex:1">
             <% if (typeof session !== 'undefined' && session.isAdmin) { %>
             <button type="button" class="btn btn-g" title="Lihat password tersimpan (khusus admin, tercatat audit)" onclick="toggleEditSellerPassword(this)"><i class="bi bi-eye"></i></button>
             <button type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
             <% } %>
           </div>
-          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Tersamar. Pencet mata untuk melihat, salin untuk menyalin. Kosong tetap memakai password lama; isi baru hanya bila ingin mengganti/reset.</div>
+          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Password tersimpan tampil terpisah dan tidak ikut terkirim saat Simpan. Pencet mata untuk melihat, mata coret untuk menyembunyikan sekaligus mengosongkan tampilan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
         </div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" id="ea-phone" class="fc"></div>
         <div class="fg">
@@ -317,7 +318,7 @@ const I18N = {
 };
 
 function openModal(id) { document.getElementById(id).classList.add('show'); }
-function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+function closeModal(id) { if (id === 'editAgentModal') clearEditSellerPasswordReveal(); document.getElementById(id).classList.remove('show'); }
 
 let editSellerId = null;
 const revealedSellerPasswords = {};
@@ -373,43 +374,62 @@ async function toggleSellerPassword(id, btn) {
 }
 async function copySellerPassword(id, btn) {
   try {
-    const pw = revealedSellerPasswords[id] || await fetchSellerPassword(id, 'copy');
+    // Salin SELALU lewat endpoint teraudit, walau password sedang
+    // tampil dari reveal sebelumnya (cache tidak boleh bypass audit).
+    const pw = await fetchSellerPassword(id, 'copy');
     await copyText(pw);
     flashButton(btn, 'bi-check-lg');
   } catch (e) { alert(e.message); }
 }
 async function toggleEditSellerPassword(btn) {
-  const input = document.getElementById('ea-password');
-  if (!input || !editSellerId) return;
-  if (input.value) {
-    input.type = input.type === 'password' ? 'text' : 'password';
-    btn.innerHTML = '<i class="bi ' + (input.type === 'text' ? 'bi-eye-slash' : 'bi-eye') + '"></i>';
+  const shown = document.getElementById('ea-password-revealed');
+  const reset = document.getElementById('ea-password');
+  if (!shown || !reset || !editSellerId) return;
+  if (shown.dataset.revealed === '1') {
+    // Sembunyi WAJIB mengosongkan tampilan password tersimpan.
+    // Field reset terpisah dan tidak pernah diisi hasil reveal,
+    // jadi Simpan tidak bisa mengirim password lama sebagai reset.
+    shown.value = '••••••';
+    delete shown.dataset.revealed;
+    btn.innerHTML = '<i class="bi bi-eye"></i>';
+    document.getElementById('ea-password-note').textContent =
+      'Password tersimpan disembunyikan dan dikosongkan dari tampilan. Kolom password baru/reset tetap kosong = password lama tidak berubah.';
     return;
   }
   try {
-    input.value = await fetchSellerPassword(editSellerId, 'modal-view');
-    input.type = 'text';
+    shown.value = await fetchSellerPassword(editSellerId, 'modal-view');
+    shown.dataset.revealed = '1';
     btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
     document.getElementById('ea-password-note').textContent =
-      'Password tersimpan tampil untuk admin. Kosongkan lagi bila tidak ingin mengubah; ubah isinya hanya untuk reset password baru.';
+      'Password tersimpan tampil terpisah untuk admin dan TIDAK ikut terkirim saat Simpan. Pencet mata coret untuk menyembunyikan + mengosongkan. Isi kolom password baru/reset hanya bila ingin mengganti.';
   } catch (e) {
+    shown.value = '••••••';
+    delete shown.dataset.revealed;
     document.getElementById('ea-password-note').textContent =
-      e.message + ' Isi password baru di kolom ini lalu Simpan untuk reset.';
-    input.focus();
+      e.message + ' Isi password baru di kolom reset lalu Simpan untuk reset.';
+    reset.focus();
   }
 }
 async function copyEditSellerPassword(btn) {
-  const input = document.getElementById('ea-password');
-  if (!input || !editSellerId) return;
+  const reset = document.getElementById('ea-password');
+  if (!reset || !editSellerId) return;
   try {
-    const pw = input.value || await fetchSellerPassword(editSellerId, 'modal-copy');
+    // Salin sesudah reveal pun WAJIB audit: selalu ambil lewat
+    // endpoint purpose modal-copy, jangan pakai nilai tampil/reset.
+    const pw = await fetchSellerPassword(editSellerId, 'modal-copy');
     await copyText(pw);
     flashButton(btn, 'bi-check-lg');
   } catch (e) {
     document.getElementById('ea-password-note').textContent =
-      e.message + ' Isi password baru di kolom ini lalu Simpan untuk reset.';
-    input.focus();
+      e.message + ' Isi password baru di kolom reset lalu Simpan untuk reset.';
+    reset.focus();
   }
+}
+function clearEditSellerPasswordReveal() {
+  const shown = document.getElementById('ea-password-revealed');
+  if (shown) { shown.value = '••••••'; delete shown.dataset.revealed; }
+  const reset = document.getElementById('ea-password');
+  if (reset) { reset.value = ''; reset.type = 'password'; }
 }
 
 function editAgent(a) {
@@ -417,11 +437,10 @@ function editAgent(a) {
   document.getElementById('editAgentForm').action = '/admin/agents/' + a.id + '/update';
   document.getElementById('ea-name').value = a.name || '';
   document.getElementById('ea-username').value = a.username || '';
-  const pwInput = document.getElementById('ea-password');
-  pwInput.value = ''; pwInput.type = 'password'; // kosong = tetap pakai tersimpan
+  clearEditSellerPasswordReveal(); // reveal kosong, reset kosong = tetap pakai tersimpan
   document.getElementById('ea-password-note').textContent = a.password_hashed
     ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom ini lalu Simpan untuk reset; kosong tetap memakai yang lama.'
-    : 'Tersamar. Pencet mata untuk melihat, salin untuk menyalin. Kosong tetap memakai password lama; isi baru hanya bila ingin mengganti/reset.';
+    : 'Password tersimpan tampil terpisah dan tidak ikut terkirim saat Simpan. Pencet mata untuk melihat, mata coret untuk menyembunyikan sekaligus mengosongkan tampilan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
   document.getElementById('ea-phone').value = a.phone || '';
   document.getElementById('ea-router-id').value = a.router_id || '';
   document.getElementById('ea-fee').value = Number(a.billing_fee || 0);

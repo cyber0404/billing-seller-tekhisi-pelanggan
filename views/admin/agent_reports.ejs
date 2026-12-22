@@ -51,6 +51,10 @@
     return p.toString();
   };
   const periodLabel = (R.day ? R.day + ' ' : '') + monthNames[R.month - 1] + ' ' + R.year;
+  const sourceLabel = R.source ? ((R.sourceLabels || {})[R.source] || R.source) : '';
+  const isSubtotal = Boolean(R.source || R.q);
+  const totalLabel = seller ? ('Omzet ' + seller.name) : (isSubtotal ? 'Subtotal Sesuai Filter' : 'Omzet Total Keseluruhan');
+  const filterLabel = [sourceLabel ? 'sumber ' + sourceLabel : '', R.q ? 'Cari Kode “' + R.q + '”' : ''].filter(Boolean).join(' • ');
 %>
 <div class="mw">
   <div class="topbar">
@@ -77,7 +81,7 @@
     <div class="card no-print" style="margin-bottom:16px">
       <div class="card-hd"><h6><i class="bi bi-funnel"></i> Filter Laporan</h6></div>
       <div class="card-bd">
-        <form class="report-filter" method="get" action="<%= basePath %>">
+        <form class="report-filter" id="reportFilterForm" method="get" action="<%= basePath %>">
           <div class="fld">
             <label for="fSeller">Seller Voucher</label>
             <select class="fs" id="fSeller" style="min-width:220px"
@@ -127,16 +131,6 @@
             </select>
           </div>
           <% } %>
-          <div class="fld search-code">
-            <label for="fQ">Cari Kode</label>
-            <div style="position:relative">
-              <i class="bi bi-search"></i>
-              <input class="fs" id="fQ" name="q" value="<%= R.q || '' %>"
-                placeholder="Ketik username / comment, langsung tersaring…"
-                autocomplete="off" autocapitalize="none" spellcheck="false">
-            </div>
-            <span class="search-status" id="searchStatus" aria-live="polite"></span>
-          </div>
           <button class="btn btn-p" type="submit"><i class="bi bi-funnel"></i> Filter</button>
           <a class="btn btn-g" href="/admin/agents/reports.csv?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-filetype-csv"></i> CSV</a>
           <a class="btn btn-g" target="_blank" rel="noopener"
@@ -148,9 +142,9 @@
     <div id="reportResults">
     <div class="omzet-cards">
       <div class="omzet-card">
-        <div class="label"><%= seller ? 'Omzet ' + seller.name : 'Omzet Total Keseluruhan' %> — <%= periodLabel %></div>
+        <div class="label"><%= totalLabel %> — <%= periodLabel %></div>
         <div class="value"><%= rp(R.filteredTotal ? R.filteredTotal.amount : null) %></div>
-        <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : 0) %> transaksi</div>
+        <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : 0) %> transaksi<%= filterLabel ? ' • ' + filterLabel + ' (bukan total keseluruhan)' : '' %></div>
       </div>
       <% if (!seller && R.filteredTotal) { %>
       <div class="omzet-card">
@@ -222,7 +216,7 @@
 
     <% if (!seller) { %>
     <div class="card" style="margin-bottom:16px">
-      <div class="card-hd"><h6><i class="bi bi-people"></i> Omzet Masing-Masing Seller — <%= periodLabel %></h6></div>
+      <div class="card-hd"><h6><i class="bi bi-people"></i> Omzet Masing-Masing Seller<%= isSubtotal ? ' — Subtotal Sesuai Filter' : '' %> — <%= periodLabel %></h6></div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead><tr>
@@ -297,9 +291,18 @@
     <% } %>
 
     <div class="card" style="margin-bottom:16px">
-      <div class="card-hd">
-        <h6><i class="bi bi-list-ul"></i> Report Penjualan <%= seller ? seller.name : 'Keseluruhan' %> — <%= periodLabel %></h6>
-        <span class="badge bm"><%= num(R.filteredCount) %> transaksi</span>
+      <div class="card-hd" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <h6 style="flex:1;min-width:220px"><i class="bi bi-list-ul"></i> Report Penjualan <%= seller ? seller.name : (isSubtotal ? 'Subtotal Sesuai Filter' : 'Keseluruhan') %> — <%= periodLabel %></h6>
+          <div class="fld search-code no-print" style="min-width:240px;max-width:360px;flex:1">
+            <div style="position:relative">
+              <i class="bi bi-search"></i>
+              <input class="fs" id="fQ" name="q" form="reportFilterForm" value="<%= R.q || '' %>"
+                placeholder="Cari Kode: username / comment, langsung tersaring…" aria-label="Cari Kode"
+                autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <span class="search-status" id="searchStatus" aria-live="polite"></span>
+          </div>
+                <span class="badge bm"><%= num(R.filteredCount) %> transaksi</span>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -320,7 +323,7 @@
                 <td><code><%= r.username %></code></td>
                 <td><%= r.profile || '-' %></td>
                 <td><%= r.agentName || '-' %></td>
-                <td><span class="badge <%= r.recorded ? 'bp' : 'bm' %>"><%= (R.sourceLabels || {})[r.source] || r.source %></span></td>
+                <td><span class="badge <%= r.recorded ? 'bp' : 'bm' %>"><%= r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || r.source) %></span></td>
                 <td style="font-size:12px"><%= r.comment || '-' %></td>
                 <td class="num fw6"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
               </tr>
@@ -328,7 +331,7 @@
           </tbody>
           <% if (R.filteredTotal) { %>
           <tfoot><tr>
-            <td colspan="8" class="fw6" style="text-align:right">TOTAL</td>
+            <td colspan="8" class="fw6" style="text-align:right"><%= isSubtotal ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL' %></td>
             <td class="num fw6"><%= rp(R.filteredTotal.amount) %></td>
           </tr></tfoot>
           <% } %>
@@ -344,7 +347,7 @@
       <div class="card-bd text-muted" style="font-size:12px">
         Sumber: penjualan tercatat Billing (seller buat sendiri + publik) + aktivasi Mikhmon batch fisik/offline.
         Kode yang sudah tercatat tidak dihitung dobel<%= R.duplicatesRecorded ? ' (' + num(R.duplicatesRecorded) + ' aktivasi kode tercatat dilewati)' : '' %>.
-        Comment voucher adalah ciri omzet seller. Buat Sendiri Tercatat sama dengan voucher di Riwayat Saldo; aktivasi comment generate yang belum tercatat dipisah.
+        Comment voucher adalah ciri omzet seller. Buat Sendiri Tercatat sama dengan voucher di Riwayat Saldo dan memakai harga jual tercatat. Aktivasi buat sendiri belum tercatat (mis. SUHEM) memakai harga profil Mikhmon — itu bukan bug harga dan tidak masuk Riwayat Saldo sampai penjualan tercatat di Billing; omzet tetap dihitung dari aktivasi agar tidak hilang.
       </div>
     </div>
 
@@ -353,13 +356,14 @@
         <h6><i class="bi bi-wallet2"></i> Riwayat Saldo Seller<%= seller ? ' — ' + seller.name : '' %> — <%= periodLabel %></h6>
         <span class="badge bm"><%= (txs || []).length %> transaksi sesuai filter<%= (txs || []).length >= 1000 ? ' (1000 pertama)' : '' %></span>
       </div>
-      <div class="card-bd text-muted" style="font-size:12px;padding-bottom:0">Mengikuti filter seller, hari/bulan/tahun, sumber, dan Cari Kode di atas. Default bulan berjalan.</div>
+      <div class="card-bd text-muted" style="font-size:12px;padding-bottom:0">Mengikuti filter seller, hari/bulan/tahun, sumber, dan Cari Kode di atas. Default bulan berjalan.<% if (typeof sourceFilter !== 'undefined' && sourceFilter) { %> Filter sumber aktif: baris/total riwayat adalah subtotal sesuai filter; ISI SALDO periode tetap eksplisit pada kartu Total Isi Saldo.<% } %></div>
       <% const TS = (typeof txSummary !== 'undefined' && txSummary) ? txSummary : { count: (txs || []).length, voucherCount: 0, totalBuy: 0, totalSell: 0, totalFee: 0, topupCount: 0, topupAmount: 0, invoiceCount: 0, invoiceBuy: 0, invoiceAmount: 0, invoiceFee: 0, otherCount: 0, otherDelta: 0 }; %>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
         <div class="omzet-card"><div class="label">Total Potong Saldo Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalBuy) %></div><div class="sub"><%= num(TS.voucherCount) %> voucher buat sendiri tercatat</div></div>
         <div class="omzet-card"><div class="label">Total Harga Jual Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalSell) %></div><div class="sub">voucher saja, isi saldo tidak ikut</div></div>
         <div class="omzet-card"><div class="label">Total Komisi/Keuntungan Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalFee) %></div><div class="sub">voucher saja, sesuai filter laporan</div></div>
-        <div class="omzet-card"><div class="label">Total Isi Saldo — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.topupAmount) %></div><div class="sub"><%= num(TS.topupCount) %> isi saldo/topup, bukan potong saldo/harga jual</div></div>
+        <% const TPS = (typeof txPeriodSummary !== 'undefined' && txPeriodSummary) ? txPeriodSummary : TS; %>
+        <div class="omzet-card"><div class="label">Total Isi Saldo (ISI SALDO) — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TPS.topupAmount) %></div><div class="sub"><%= num(TPS.topupCount) %> isi saldo/topup periode ini, bukan potong saldo/harga jual<% if ((typeof sourceFilter !== 'undefined' && sourceFilter) || R.q) { %> • ISI SALDO tidak termasuk filter sumber/Cari Kode di atas, tetapi total periodenya tetap ditampilkan di sini agar tidak hilang<% } %></div></div>
         <div class="omzet-card"><div class="label">Total Tagihan — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.invoiceAmount) %></div><div class="sub"><%= num(TS.invoiceCount) %> tagihan • potong saldo <%= rp(TS.invoiceBuy) %> • komisi <%= rp(TS.invoiceFee) %></div></div>
         <div class="omzet-card"><div class="label">Penyesuaian/Lainnya — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= TS.otherDelta < 0 ? '− ' : '' %><%= rp(Math.abs(TS.otherDelta || 0)) %></div><div class="sub"><%= num(TS.otherCount) %> transaksi • perubahan saldo bersih</div></div>
       </div>
@@ -423,26 +427,26 @@
 </div>
 <script>
 (function(){
-  var input=document.getElementById('fQ');
-  var status=document.getElementById('searchStatus');
   var results=document.getElementById('reportResults');
-  if(!input||!results)return;
+  if(!results)return;
   var timer=null,seq=0,controller=null;
-  function buildUrl(){
-    var form=input.form;
-    var params=new URLSearchParams(new FormData(form));
-    params.delete('day');var day=form.querySelector('[name=day]');
+  function buildUrl(input){
+    var form=document.getElementById('reportFilterForm');
+    var params=new URLSearchParams(form?new FormData(form):[]);
+    params.delete('day');var day=form?form.querySelector('[name=day]'):null;
     if(day&&day.value)params.set('day',day.value);
-    if(!input.value.trim())params.delete('q');
+    if(input.value.trim())params.set('q',input.value.trim());else params.delete('q');
     var qs=params.toString();
     return location.pathname+(qs?'?'+qs:'');
   }
-  function search(){
+  function search(input){
+    var status=document.getElementById('searchStatus');
     var mine=++seq;
     if(controller)controller.abort();
     controller=('AbortController' in window)?new AbortController():null;
     if(status)status.textContent='Mencari…';
-    var url=buildUrl();
+    var url=buildUrl(input);
+    var value=input.value, caret=input.selectionStart;
     fetch(url,{headers:{'X-Requested-With':'fetch'},signal:controller?controller.signal:undefined})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
       .then(function(html){
@@ -452,22 +456,38 @@
         if(!fresh)throw new Error('hasil tidak terbaca');
         results.innerHTML=fresh.innerHTML;
         history.replaceState(null,'',url);
-        if(status)status.textContent=input.value.trim()?'Hasil langsung untuk “'+input.value.trim()+'”':'Semua kode tampil';
+        // Cari Kode berada di dalam hasil (tepat di atas tabel):
+        // ikat ulang input baru + kembalikan fokus/posisi ketik.
+        var next=bind();
+        if(next){
+          next.value=value;next.focus();
+          try{next.setSelectionRange(caret,caret);}catch(e){}
+          var st=document.getElementById('searchStatus');
+          if(st)st.textContent=value.trim()?'Hasil langsung untuk “'+value.trim()+'”':'Semua kode tampil';
+        }
       })
       .catch(function(e){
         if(mine!==seq||(e&&e.name==='AbortError'))return;
-        if(status)status.textContent='Pencarian langsung gagal, pencet Filter untuk coba lagi.';
+        var st=document.getElementById('searchStatus');
+        if(st)st.textContent='Pencarian langsung gagal, pencet Filter untuk coba lagi.';
       });
   }
-  input.addEventListener('input',function(){
-    clearTimeout(timer);
-    if(status)status.textContent=input.value.trim()?'Mencari…':'';
-    timer=setTimeout(search,350);
-  });
-  input.addEventListener('keydown',function(e){
-    if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);search();}
-    if(e.key==='Escape'&&input.value){input.value='';clearTimeout(timer);search();}
-  });
+  function bind(){
+    var input=document.getElementById('fQ');
+    if(!input)return null;
+    input.addEventListener('input',function(){
+      clearTimeout(timer);
+      var st=document.getElementById('searchStatus');
+      if(st)st.textContent=input.value.trim()?'Mencari…':'';
+      timer=setTimeout(function(){search(input);},350);
+    });
+    input.addEventListener('keydown',function(e){
+      if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);search(input);}
+      if(e.key==='Escape'&&input.value){input.value='';clearTimeout(timer);search(input);}
+    });
+    return input;
+  }
+  bind();
 })();
 </script>
 </body>
