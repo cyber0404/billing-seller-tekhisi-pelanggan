@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.153633",
-  "notes": "audit 152318 jam audit WIB label e-wallet NOC monitoring",
+  "version": "2026.12.22.155133",
+  "notes": "audit 153633 log 90 hari e-wallet NOC monitoring",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -499,8 +499,8 @@
     },
     {
       "path": "scripts/test-audit-152318-label-jam.js",
-      "sha256": "bb0dc03683a159e93dcc2ea5dc89a250c5e67ff67178d287dcf44a924efdd4c3",
-      "size": 2930
+      "sha256": "ea7ebfb5b151d6e80309a8cf037a4855acbbbed26c3f61c5d33222c3a9989478",
+      "size": 13454
     },
     {
       "path": "scripts/test-audit-174145-isolir.js",
@@ -693,6 +693,11 @@
       "size": 8275
     },
     {
+      "path": "scripts/test-monitoring-label-desimal-wib.js",
+      "sha256": "24788fbe0f39ebad8cc86016b610f01e5dfc97df494d246dc5fade0d9b66e9e1",
+      "size": 9709
+    },
+    {
       "path": "scripts/test-no-white-flash.js",
       "sha256": "b7f88bca94543ada493730e3a8b2a1e1dee8474a065bab3252b93e7640304a07",
       "size": 4396
@@ -724,8 +729,8 @@
     },
     {
       "path": "scripts/test-noc-ont-rincian-layout.js",
-      "sha256": "a592ece6a673cb5dfd2f8d8222e25af1cf27749c755f477804962e57175168b1",
-      "size": 9759
+      "sha256": "893976e6b2226629c52206960d4d0f0bda1760994d46d332061fc3ab3c76b1d2",
+      "size": 9761
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -741,6 +746,11 @@
       "path": "scripts/test-noc-user-presence.js",
       "sha256": "cf9ae18b4d79165fcd1166ff5fe65a5d40c5cc9fe396dea1471ca0f4eabd5505",
       "size": 7178
+    },
+    {
+      "path": "scripts/test-noc-wallboard-format-label-layout.js",
+      "sha256": "d53db832034e4b9b3b6370a57f51f4c8b92ce1a675405c25851b185bcef15b97",
+      "size": 8807
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -984,8 +994,8 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "eaa1907885bcfd3ca2e17f054ce51e623af0b0e088bc2a137ee7c41aace6573e",
-      "size": 22760
+      "sha256": "3bd8210e553819e1bb73ad18afa445b11de33ec7510e89087b9f9b00214ab658",
+      "size": 24826
     },
     {
       "path": "services/apVoucherService.js",
@@ -1004,8 +1014,8 @@
     },
     {
       "path": "services/auditTrailService.js",
-      "sha256": "dfdecb10ef06461a1b1b79fde41e4eaeedc363ec887535bb0e7550b17a51e065",
-      "size": 10340
+      "sha256": "7ca5913b10d0268c1a76ef0a1824ddddb9188b480141c798557f7c51429696a1",
+      "size": 22420
     },
     {
       "path": "services/backupService.js",
@@ -1039,8 +1049,8 @@
     },
     {
       "path": "services/diagnosticsService.js",
-      "sha256": "395ed44910227adee0cf2a0317d653588db6beef59edd8d2ab12dbdfe680e2b6",
-      "size": 11332
+      "sha256": "1d65374c33791014d33d9e5e68de161fff14fddc67d5be74b22a8aee035a1a1a",
+      "size": 13921
     },
     {
       "path": "services/fonnteWhatsappService.js",
@@ -1054,8 +1064,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "02b9d93a9f350ba7dbbd94f63c88cdd24e44ae3e9f2b76fdd28516bea455d4b8",
-      "size": 65191
+      "sha256": "45f39d1ae56a7b23c769323195bc846f70d7ac32925e9e2d9abba676fd715b94",
+      "size": 65296
     },
     {
       "path": "services/inventoryService.js",
@@ -1084,8 +1094,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "d39c4eafaf5fdff968c6b0d24d410b8ad96d412cf76fc48595711c6f2a788c79",
-      "size": 158722
+      "sha256": "b48bdad791e14fb2ee9076c5aaba3ddd01731598fb9fb9d3c73cf92849356b30",
+      "size": 159688
     },
     {
       "path": "services/odpService.js",
@@ -1544,8 +1554,8 @@
     },
     {
       "path": "views/admin/audit_logs.ejs",
-      "sha256": "968196eeb59adec85c967afa5549cf271395b30b411e21d2c6f9197040713eeb",
-      "size": 10744
+      "sha256": "e5c9a99fec50226b316ab3812da2fa868783cc0ba5f2dd7da26790ad2587af87",
+      "size": 10064
     },
     {
       "path": "views/admin/backup.ejs",
@@ -1639,13 +1649,13 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "2f06213405d0121655b0cca7c4d726c01d2434d4b4a5a0e0defcf21703383d2b",
-      "size": 253311
+      "sha256": "a8b30b38e3686d14b0ed0f04efeebd49e35e16f2972bc83946706d59ce9c3da8",
+      "size": 259087
     },
     {
       "path": "views/admin/monitoring.ejs",
-      "sha256": "67bee4e0950a344553992b9015fa9d74b706dffbee5a47362d5190280c43e9e3",
-      "size": 48509
+      "sha256": "155b57f979d42face60389f1ea846ffbbd1338ed2b7dacb4bf084c8a7fac3e28",
+      "size": 58321
     },
     {
       "path": "views/admin/olts.ejs",
@@ -1724,8 +1734,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "18a6aa5083fcfdcfa6ebcf1e59ce200f05f220f2724a06e402d90fe798d8a517",
-      "size": 113410
+      "sha256": "319b56c62ebebf9d3d3da729653957fd4878fe2591b913b9c3fc808b816c0ff9",
+      "size": 114867
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
