@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.145902",
-  "notes": "audit keseluruhan admin lanjutan promo approval pelanggan ONU radius",
+  "version": "2026.12.22.152318",
+  "notes": "sisa audit jam WIB label NOC monitoring kode unik langsung saat generate tagihan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -136,8 +136,8 @@
     },
     {
       "path": "config/settingsManager.js",
-      "sha256": "84a99b15ef5b1026498ed845ec6ba4cb05e185a24f8b97bdb7753e1fec064ed5",
-      "size": 16326
+      "sha256": "00d767d5f73535c6c3b3c12da68358ba79414f193cff18536a51ee41a091dd84",
+      "size": 17173
     },
     {
       "path": "config/settingsValidator.js",
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "999b9ff975e552c7d56518e0188183d843a1e3ee6a2c8e75e7a79054d591d6c6",
-      "size": 469953
+      "sha256": "93f462175750b9653853bc8b93408a78ce2b564015dbc901e1ab7b7dd6505634",
+      "size": 470069
     },
     {
       "path": "routes/agentPortal.js",
@@ -793,6 +793,11 @@
       "size": 8128
     },
     {
+      "path": "scripts/test-sisa-audit-kode-unik-generate.js",
+      "sha256": "ac490921ad0d8e4c9bfa9da6bedc2b114cc0a68a1dbc015a021ae5176703c2f3",
+      "size": 7161
+    },
+    {
       "path": "scripts/test-stok-offline-kritis.js",
       "sha256": "9a9b87fa61a6754048abb04580f19ffbab114136f2a929191b2dcb3ac20e573d",
       "size": 6557
@@ -974,8 +979,8 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "d266011f2269ac191bbbdde14be3b22bda54d51f6b15cc019f461d7e629dda63",
-      "size": 22606
+      "sha256": "104db58ec5f6856a13f5f99294b541959db231a3e20a7f25ca21f9b9d5bcfeb6",
+      "size": 22752
     },
     {
       "path": "services/apVoucherService.js",
@@ -1004,8 +1009,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "b514e8224b1b141b02a889bbaab2d379055e81b99d102ec705e01308ef8ec787",
-      "size": 38549
+      "sha256": "cd9c98f62f33637387e0989293c3dc842042f2cb5d083cfe1a91ba0a45b73894",
+      "size": 40657
     },
     {
       "path": "services/cronService.js",
@@ -1044,8 +1049,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "1152ea9a73774fbeea8977d7e6ea3240aa4a7ddcedd81fc1cdcb9c57cc51d3ef",
-      "size": 65096
+      "sha256": "edff4f1f144a6ce91f6c149c3c6acf8b537690507913af4ca6e91ca7b485a3d7",
+      "size": 65147
     },
     {
       "path": "services/inventoryService.js",
@@ -1244,8 +1249,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "c85f3f04a15d3480007205ea141436c34d1126bd38831828758650c34442d1db",
-      "size": 17842
+      "sha256": "d4a945006c17300a69a9c421ad854fedd2780aaf659be76a50291ac4f001f41a",
+      "size": 18110
     },
     {
       "path": "services/usageService.js",
@@ -1494,8 +1499,8 @@
     },
     {
       "path": "views/admin/acs.ejs",
-      "sha256": "f43ae130c93a277fddea584a500b89225b8883f1852c3c048182f9bc4f7dd20d",
-      "size": 76909
+      "sha256": "2a1a6c73508369c5613738ee2c37a0ba010ec520c6d391996e0ceb905fc6db69",
+      "size": 76904
     },
     {
       "path": "views/admin/acs_device.ejs",
@@ -1519,8 +1524,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "5863a97b983a4adc21bd49c76d165cbf81ab1d784ede5952bbba6dde61c4322e",
-      "size": 102836
+      "sha256": "79a4aa448df200ad97261fa3092ac90d042216a81ac8235228467832cfa61459",
+      "size": 102862
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1534,18 +1539,18 @@
     },
     {
       "path": "views/admin/audit_logs.ejs",
-      "sha256": "f5158262ec10b2bdb457ee26eababc150ce8d3ace3b46a9143c0621fa608aff6",
-      "size": 8854
+      "sha256": "d4092fd9b33987d1d69f17f17a7b209ca8325371112cee4ccb0c9d5d8282d5ea",
+      "size": 9043
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "30c44d691698b52da858ca4d0baba3e7ebda320a6c46bc7cc24ebde10d47eed8",
-      "size": 16625
+      "sha256": "4d0a335e13c33e43f255f491455c4c3ac1916b2f98a562c969bc9e336815a123",
+      "size": 16653
     },
     {
       "path": "views/admin/billing.ejs",
-      "sha256": "ea49f318e897008a642ba66bd201d2375985c861c1bf722963795c67f0bb5965",
-      "size": 33612
+      "sha256": "6f2784fedbabc117301c96596e785ee0f0b2529d62f03003a11d32b6e6e79c76",
+      "size": 33607
     },
     {
       "path": "views/admin/broadcast.ejs",
@@ -1579,8 +1584,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "8cb959f5797098e68e4b12fbed2ddcfea522262618207c305a8e42c1ed9e93c6",
-      "size": 118257
+      "sha256": "d95548d80f310e5b391ac147cabf9c5b2d5fe172d343c61c1de0754f4a8e0016",
+      "size": 118278
     },
     {
       "path": "views/admin/dashboard.ejs",
@@ -1614,8 +1619,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "10903540f1316da3a8e9b23c9c47864889b1d5b42b88e95fbf5df12651f15940",
-      "size": 143446
+      "sha256": "bf281abaa5b9e7d2015038f7bcdf15fead718e3999c9ee26539b1e692482d007",
+      "size": 143498
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1629,13 +1634,13 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "dd0ef678c01801d5aa48ead15bdeb92ae1b7ffeae78a2f5ff5a419c16ca1c645",
-      "size": 252611
+      "sha256": "6d38e8d62f3fa1de6874bf129399ae6843385136a7bbedcdaf45978bb0368399",
+      "size": 252668
     },
     {
       "path": "views/admin/monitoring.ejs",
-      "sha256": "f61ab6ae32a198dd8671986e429714a4e4abe069526c6c1281615af6a82af98d",
-      "size": 47411
+      "sha256": "7ccae8f3a2ed06db7abb66b090c0a948bb1b67b194c122450187049d145957a1",
+      "size": 47615
     },
     {
       "path": "views/admin/olts.ejs",
@@ -1689,8 +1694,8 @@
     },
     {
       "path": "views/admin/promo_slides.ejs",
-      "sha256": "2fc2bc1c5ba8c3a87cd333ccbd6b92333fd88a52ba4bac933aad74656f6c2a60",
-      "size": 17306
+      "sha256": "2caa7125c3b75101ae7896295ff3e56d2288ced194eba8acf8d6f54a70bc4b3d",
+      "size": 17358
     },
     {
       "path": "views/admin/radius-settings.ejs",
@@ -1714,8 +1719,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "0b223953f74419bd0abf33a757a4ad2a08de71a348b1ff74841acb47b299f828",
-      "size": 112757
+      "sha256": "c4e311dd1f9b95fed7ab9e7128f717866e2fb019a9308df11acce17c9ec78452",
+      "size": 112839
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
