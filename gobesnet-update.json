@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.174702",
-  "notes": "template cetak voucher Mikhmon Imam gaya MKS",
+  "version": "2026.12.22.175528",
+  "notes": "perbaikan cetak MKS persisten pratinjau comment jam WIB",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "26dcad0f1b912885e480c90c723f7c050c7a7addcad61fba81317090634e36fa",
-      "size": 470541
+      "sha256": "25445823ae7cc90a56e1c787a9264a4e0fa29b2ad7657db6ac5f67e883d192df",
+      "size": 470884
     },
     {
       "path": "routes/agentPortal.js",
@@ -609,8 +609,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "7f6e345ebfe2962af42fc340022c97c4e8b37688a482256c621f0bc13cf1545d",
-      "size": 1403
+      "sha256": "b0c2d48a01cd18b96e25491b9cf4d45a4010c435994fb0324c682adef3be2a62",
+      "size": 2410
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1404,8 +1404,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "6710d65007c2f0231cfe6910bb9f48c8c0c67d08e006086b83bfa0e4fd7baff6",
-      "size": 4286
+      "sha256": "8472cf92ff8a4ea406f933be691408e7f8c923b86c973ca044d50abf08dcc2ff",
+      "size": 4449
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1809,8 +1809,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "1ab9f959aaeecd83c647dae407aabfc5d956dd280015f1ca78be9b6d37948ae8",
-      "size": 62044
+      "sha256": "541861c979fc4e3e34403f19e94861d93d511916738c4b4223f31350b6a72b92",
+      "size": 69981
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
