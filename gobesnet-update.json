@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.075153",
-  "notes": "hapus batch voucher ikut hapus user MikroTik terverifikasi, comment Mikhmon seller",
+  "version": "2026.12.22.082802",
+  "notes": "laporan omzet voucher ala Mikhmon dropdown seller detail per seller report keseluruhan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -169,13 +169,13 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "16477e4e5d6db5dff52742a524bd5434c2ace0976d1f3fd0de4f1083899f7c84",
-      "size": 46947
+      "sha256": "05f38ffab920e776af71d56270bbbb8151dd752168740acf6e7e3190f06c078d",
+      "size": 46943
     },
     {
       "path": "locales/id.json",
-      "sha256": "1d839d64c7ca85d8aaa75ddd89055ba52a6be4ce275d2b73f62d266170ce8329",
-      "size": 49720
+      "sha256": "4a9ea907a5cd808b234e31cd9125041f7f0d33879d93d696a8b3e7613107e629",
+      "size": 49718
     },
     {
       "path": "middleware/attendanceUpload.js",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e31bf4c5401a082504ac9b334358a04b1e15c8b28a051ed6a79ff05892acbd12",
-      "size": 453128
+      "sha256": "dc6478d9bc468a2e5486f826f00985462404ba19cfaf47ca7d7e453f8b944c23",
+      "size": 457413
     },
     {
       "path": "routes/agentPortal.js",
@@ -858,6 +858,11 @@
       "size": 6718
     },
     {
+      "path": "scripts/test-voucher-sales-report.js",
+      "sha256": "7107bc079b6b10c6936ffa1708a99c34193da8c659de9aa9e91b2096e8712043",
+      "size": 7711
+    },
+    {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
       "sha256": "dd07fea1d1eebcca0cceda76e309b1917af739ad91f2bfebff466b86e08210b0",
       "size": 8365
@@ -969,8 +974,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "4097ef4b1dfd74e741b00ae89e446ee9584c075edac91755ed84317d69cd34de",
-      "size": 62668
+      "sha256": "8a27590e60a8a2d57a2005fc25dc9d5368d69f1298ae999caf791187747f20b7",
+      "size": 62710
     },
     {
       "path": "services/inventoryService.js",
@@ -1054,8 +1059,8 @@
     },
     {
       "path": "services/sidebarMenuService.js",
-      "sha256": "7fc79af522a1fc3f6a9de5805ba1ed57e9d378a9bb55f9b789280a5594c83adb",
-      "size": 27657
+      "sha256": "a46d4207a8e1d5db312fb2d79446b2c5bb248ca7a0c2e6535d85cb93eedd63b0",
+      "size": 27656
     },
     {
       "path": "services/soundboxService.js",
@@ -1184,8 +1189,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "9bbdcb1408f9d18ea7e64aaa994721c2e5a2bc43e101ba0a32d6fac8e519b2c3",
-      "size": 8568
+      "sha256": "b35f3b8e535aedbab4d28065b27d46b36f0dc0d36d1b4cc6ef4799363634de54",
+      "size": 10053
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -1384,8 +1389,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "8cae8af79bc93261b1adde5c2330a5d9623f4399933f49d2f89a0b8fe3a2d959",
-      "size": 32288
+      "sha256": "ce1bc6c86bfb10d849f0c6b64900a8ba76c52d6f5955cea32c19ffa86b982071",
+      "size": 41921
     },
     {
       "path": "utils/waGuard.js",
@@ -1414,8 +1419,8 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "640c6fe263e451f5485a29a1f0963c7bedcc4713cbfc2f8f9459581b06df5689",
-      "size": 7648
+      "sha256": "3d6fa8890796575945577ebf2962ca5ca1028b5a73c9f93c0a222b32ba1be381",
+      "size": 19824
     },
     {
       "path": "views/admin/agents.ejs",
@@ -1659,8 +1664,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "d036c6e6a47a8cf22f0d3bafa76d8ca6aa04d0b43f1216ccf0bc9d501afcc151",
-      "size": 61788
+      "sha256": "674122d974654d5879fbb0725bcca250d37e3fa266a7d233230216bea10707c0",
+      "size": 61958
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
