@@ -2659,6 +2659,174 @@
       }
       .noc-chat-fab { right: 8px; bottom: 5px; height: 20px; }
     }
+
+    /* ============================================================
+       AUDIT 171554 (1366x543): SATU LAYAR SUNGGUH RAPI.
+       Ukur visual Chromium: KPI 46px terpotong, canvas grafik
+       20px pipih, vitals MikroTik 3 kolom tumpang tindih,
+       Ringkasan/ringkasan kanan berongga. Anggaran baru:
+       padding 8 + gap 12 + header 30 + KPI 54 + ticker 20,
+       main 419. Tengah: grafik 116 + speedometer 146 +
+       Ringkasan Hari Ini sisa 147. Isi dikurangi mode pendek:
+       tema/APK/audio header, sparkline KPI, frekuensi CPU,
+       badge sumber gabungan, detail speedometer, catatan kaki.
+       11 ringkasan + PON 1-4 + Ringkasan Hari Ini tetap utuh.
+       ============================================================ */
+    @media (max-height: 620px) and (min-width: 981px) {
+      .noc-container {
+        grid-template-rows: 30px 54px minmax(0, 1fr) 20px;
+        padding: 4px 8px; gap: 4px;
+      }
+      .noc-header { height: 30px; min-height: 30px; padding: 2px 8px; }
+      .brand-icon-box { width: 24px; height: 24px; font-size: 12px; }
+      .brand-name { font-size: 13px; white-space: nowrap; }
+      .brand-sub { display: flex; }
+      #board-model-badge { display: none; }
+      .digital-clock { font-size: 15px; white-space: nowrap; }
+      .controls-section { gap: 4px; flex-wrap: nowrap; }
+      .controls-section > .ctrl-select-wrap:first-child,
+      .controls-section > a[download],
+      #audio-toggle-btn { display: none; }
+      .ctrl-select { max-width: 122px; padding: 2px 18px 2px 6px; font-size: 10px; }
+      .btn-noc { padding: 2px 6px; font-size: 10px; gap: 4px; white-space: nowrap; }
+
+      .kpi-grid { height: 54px; gap: 6px; }
+      .kpi-card { height: 54px; min-height: 54px; padding: 4px 8px; gap: 1px; }
+      .kpi-head { font-size: 8.5px; letter-spacing: .3px; }
+      .kpi-head i { font-size: 11px; }
+      .kpi-value { font-size: 17px; }
+      .kpi-unit { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      .kpi-sparkline { display: none; }
+      .kpi-sub { font-size: 8.5px; gap: 4px; }
+      .kpi-sub > span { min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+      .kpi-sub .badge-pill { flex: none; max-width: 48%; }
+      .badge-pill { font-size: 8px; padding: 0 4px; }
+
+      .noc-main { grid-template-columns: 238px minmax(0, 1fr) 296px; gap: 6px; }
+      .col-card { padding: 6px 8px; gap: 5px; }
+      .card-title-bar { font-size: 10px; padding-bottom: 3px; gap: 6px; }
+      .card-title-bar > div:first-child {
+        min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
+      }
+
+      /* Kiri MikroTik: gauge menyamping, vitals 2 kolom tanpa tumpang */
+      .hardware-stack { gap: 5px; }
+      .hardware-panel { padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+      .hardware-head { align-items: center; }
+      .hardware-role { font-size: 10px; }
+      .hardware-head-badges { flex-direction: row; }
+      .hardware-head-badges .badge-pill:last-child { display: none; }
+      .hardware-gauges { gap: 6px; }
+      .hardware-gauge-box {
+        display: grid; grid-template-columns: 38px minmax(0, 1fr);
+        grid-template-rows: auto auto; align-items: center;
+        column-gap: 5px; padding: 4px 6px; text-align: left;
+      }
+      .hardware-gauge-wrap { width: 38px; height: 38px; grid-row: span 2; }
+      .hardware-gauge-num { font-size: 10px; }
+      .gauge-status-pill { display: none; }
+      .gauge-title { font-size: 9px; text-align: left; line-height: 1.15; }
+      .gauge-detail { font-size: 8.5px; text-align: left; line-height: 1.15; }
+      .hardware-storage { gap: 2px; }
+      .hardware-storage .stat-bar-header > span { font-size: 9px; }
+      .hardware-vitals { grid-template-columns: 1fr 1fr; gap: 3px 10px; padding-top: 4px; }
+      .hardware-vital { font-size: 8.5px; }
+      .hardware-vital:nth-child(3) { display: none; }
+      .hardware-vital:last-child { grid-column: auto; }
+      .hardware-vital strong {
+        font-size: 8.5px; overflow: hidden; text-overflow: clip;
+        white-space: nowrap; overflow-wrap: normal;
+      }
+      .hardware-host { padding: 4px 7px; font-size: 8px; gap: 5px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+      .hardware-host > span { min-width: 0; overflow: hidden; text-overflow: clip; }
+      .hardware-host > span:first-child { display: none; }
+
+      /* Tengah: grafik tidak pipih, speedometer terbaca */
+      .center-section { grid-template-rows: 116px 146px minmax(0, 1fr); gap: 5px; }
+      .chart-box { padding: 6px 8px; }
+      .chart-controls .ctrl-select { max-width: 250px; font-size: 9.5px; }
+      .wan-chart-grid { gap: 8px; margin-top: 2px; }
+      .wan-chart-head { font-size: 9px; gap: 4px; }
+      .wan-chart-panel .chart-canvas-wrap { margin-top: 2px; }
+      .combined-traffic-box { padding: 6px 8px; }
+      #combined-source-badge { display: none; }
+      .combined-grid {
+        grid-template-columns: 1.3fr 1.3fr .85fr .85fr;
+        gap: 6px; margin-top: 3px;
+      }
+      .combined-stat { padding: 4px 6px; }
+      .combined-label { font-size: 8.5px; text-overflow: clip; }
+      .speedometer svg { width: min(92px, 100%); }
+      .speedo-value { font-size: 16px; }
+      .speedo-upload { font-size: 10.5px; margin-top: 0; }
+      .combined-value { font-size: 15px; margin-top: 4px; }
+      .combined-sub {
+        font-size: 8px; line-height: 1.2; white-space: normal;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        overflow: hidden; overflow-wrap: anywhere;
+      }
+      #pppoe-detail, #voucher-detail { display: none; }
+      .capacity-track { height: 3px; margin-top: 3px; }
+      .capacity-line { font-size: 8.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
+      .capacity-line > span { min-width: 0; overflow: hidden; text-overflow: clip; }
+
+      /* Ringkasan Hari Ini: 5+5 baris muat, tanpa rongga */
+      .interfaces-box { padding: 6px 8px; }
+      .interfaces-box > div:last-child { display: none; }
+      .top-panels-grid { gap: 8px; margin-top: 3px; }
+      .top-panel { padding: 5px 8px; display: flex; flex-direction: column; }
+      .top-panel-title { font-size: 9.5px; margin-bottom: 3px; text-overflow: clip; }
+      .top-panel-row {
+        flex: 1 1 auto; align-items: center; padding: 2px 0;
+        font-size: 10px; gap: 6px;
+      }
+      .top-panel-name { text-overflow: clip; }
+      .top-panel-secret { font-size: 8.5px; }
+      .top-panel-value { font-size: 10px; }
+
+      /* Kanan: ONT + PON 2x2 + 11 ringkasan, semua terlihat */
+      .noc-main > .col-card:last-child { gap: 5px; padding-bottom: 6px; }
+      .stat-bar-box { padding: 5px 7px; }
+      .stat-bar-header { font-size: 9.5px; }
+      .noc-main > .col-card:last-child .ont-ratio-labels { display: flex; font-size: 8px; flex-wrap: nowrap; gap: 6px; }
+      .ont-ratio-labels > span { min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+      .pon-health-box { padding: 5px 7px; }
+      .ont-alert-title { font-size: 10px; }
+      .pon-health-box .ont-data-status { display: block; font-size: 8.5px; margin: 2px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      #pon-health-list .ont-alert-meta { display: block; }
+      #pon-health-list .pon-bar { display: block; }
+      .ont-alert-section-title { display: none; }
+      #pon-health-list {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 4px; overflow: hidden;
+      }
+      .pon-row { padding: 4px 6px !important; min-width: 0; }
+      .pon-row .ont-alert-label { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      .pon-row .ont-alert-meta { font-size: 7.5px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      .pon-bar { height: 3px; margin-top: 2px; }
+      .pon-value { font-size: 7.5px; padding: 1px 4px; }
+      .noc-main > .col-card:last-child .vitals-list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(4, minmax(0, 1fr));
+        gap: 4px; padding: 0; background: transparent; border: 0;
+      }
+      .vital-item {
+        flex-direction: column; align-items: stretch; justify-content: center;
+        gap: 0; padding: 3px 7px; border: 1px solid var(--card-border);
+        border-radius: 7px; background: rgba(255,255,255,.02);
+      }
+      .vital-key { font-size: 7px; line-height: 1.12; white-space: normal; overflow-wrap: break-word; }
+      .vital-val { font-size: 9.5px; line-height: 1.18; text-align: left; max-width: 100%; white-space: normal; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; }
+
+      /* Ticker + Chat AI: ruang reservasi, teks tidak jalan di bawah tombol */
+      .noc-ticker-bar { margin-right: 90px; padding-right: 8px; gap: 6px; }
+      .ticker-badge { font-size: 8.5px; white-space: nowrap; }
+      .ticker-track { min-width: 0; overflow: hidden; }
+      .ticker-time { display: none; }
+      .noc-chat-fab {
+        right: 8px; bottom: 4px; height: 20px; z-index: 6;
+        font-size: 10px; padding: 0 10px;
+      }
+    }
   </style>
 </head>
 <body>
