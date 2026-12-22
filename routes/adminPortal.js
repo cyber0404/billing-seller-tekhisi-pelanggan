@@ -678,7 +678,7 @@ async function createVoucherBatchAsync(batchId) {
 
   const makeUniqueCode = () => {
     const prefix = String(batch.prefix || '').trim();
-    const coreLen = Math.max(4, Math.min(16, (Number(batch.code_length) || 6) - prefix.length));
+    const coreLen = Math.max(4, Math.min(16, (Number(batch.code_length) || 8) - prefix.length));
     const userCode = prefix + genCode(coreLen, batch.charset || 'numbers');
     
     let passCode = userCode;
@@ -3568,7 +3568,7 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
       : null;
     const rId = Number(lockedRouterId);
     const prc = intentionallyDisabled30 ? Math.max(0, Math.floor(Number(price) || 0)) : Math.floor(Number(price));
-    const len = Math.max(4, Math.min(16, Number(code_length) || 6));
+    const len = Math.max(4, Math.min(16, Number(code_length) || 8));
     const act = intentionallyDisabled30 ? 0 : (is_active === false || is_active === 0 || is_active === '0' ? 0 : 1);
 
     const editId = Number(id) || null;
@@ -7273,7 +7273,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   if (style === 'mks') {
     const qrByCode = {};
     for (const v of vouchers) { try { qrByCode[v.code] = await QRCode.toDataURL(String(v.code), { width: 120, margin: 1 }); } catch (_) {} }
-    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: settings.company_logo || '/img/logo-billing-rtrw.png', qrByCode });
+    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-gn.png', qrByCode });
   } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
@@ -7606,7 +7606,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const prefix = has('prefix') ? String(req.body.prefix).trim()
       : String((pkg && pkg.prefix) || '').trim();
     const codeLength = Math.max(4, Math.min(16,
-      Number(has('codeLength') ? req.body.codeLength : (pkg && pkg.code_length)) || 6));
+      Number(has('codeLength') ? req.body.codeLength : (pkg && pkg.code_length)) || 8));
     const mode = String(req.body.mode || 'voucher').trim().toLowerCase();
     const charset = String(has('charset') ? req.body.charset
       : ((pkg && pkg.charset) || 'numbers')).trim().toLowerCase();
@@ -8055,7 +8055,7 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
           price: Number(pkg.price || 0),
           validity: pkg.validity,
           prefix: pkg.prefix || '',
-          code_length: Number(pkg.code_length || 6),
+          code_length: Number(pkg.code_length || 8),
           charset: pkg.charset || 'mixed',
           is_active: Number(pkg.is_active || 0),
           price_conflict: !!(meta && meta.price_conflict),

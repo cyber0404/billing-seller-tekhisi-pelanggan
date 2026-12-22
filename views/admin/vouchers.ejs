@@ -161,7 +161,7 @@
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.length', 'Panjang') %></label>
-            <input class="fc" id="codeLength" type="number" min="4" max="16" value="6">
+            <input class="fc" id="codeLength" type="number" min="4" max="16" value="8">
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.prefix', 'Awalan Kode') %></label>
@@ -705,7 +705,7 @@
     if (pkg) {
       document.getElementById('prefix').value = pkg.prefix || '';
       document.getElementById('charset').value = pkg.charset || 'mixed';
-      document.getElementById('codeLength').value = Number(pkg.code_length || 6);
+      document.getElementById('codeLength').value = Number(pkg.code_length || 8);
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     if (meta.source === 'paket') text += ' • Harga/durasi dari Paket Voucher (metadata MikroTik belum terbaca)';
@@ -734,7 +734,7 @@
   async function createBatch() {
     const profile = document.getElementById('profileName')?.value;
     const qty = Number(document.getElementById('qty')?.value || 0);
-    const codeLength = Number(document.getElementById('codeLength')?.value || 6);
+    const codeLength = Number(document.getElementById('codeLength')?.value || 8);
     const prefix = String(document.getElementById('prefix')?.value || '').trim();
     const mode = document.getElementById('mode')?.value || 'voucher';
     const charset = document.getElementById('charset')?.value || 'numbers';

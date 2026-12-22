@@ -702,7 +702,7 @@ function parseRupiahAmountFromNotification(content) {
   return Number.isFinite(amount) ? amount : null;
 }
 
-function genRandomCode(len = 6) {
+function genRandomCode(len = 8) {
   const n = Math.max(1, Math.min(16, Number(len) || 6));
   let out = '';
   for (let i = 0; i < n; i++) {
@@ -881,13 +881,13 @@ async function fulfillVoucherOrder(settings, orderId) {
   if (String(ord.status) !== 'paid') return { ok: false, reason: 'not_paid' };
 
   let prefix = '';
-  let codeLength = 6;
+  let codeLength = 8;
   let charset = 'mixed';
   try {
     const pkg = db.prepare('SELECT * FROM voucher_packages WHERE router_id IS ? AND profile_name = ?').get(ord.router_id ?? null, ord.profile_name);
     if (pkg) {
       prefix = String(pkg.prefix || '').trim();
-      codeLength = Math.max(4, Math.min(16, Number(pkg.code_length) || 6));
+      codeLength = Math.max(4, Math.min(16, Number(pkg.code_length) || 8));
       charset = String(pkg.charset || 'mixed');
     }
   } catch (e) {

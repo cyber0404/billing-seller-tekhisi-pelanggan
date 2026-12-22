@@ -68,7 +68,7 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
     }
     const insert = db.prepare(`
       INSERT INTO voucher_packages (router_id, profile_name, price, validity, prefix, code_length, charset, is_active, updated_at)
-      VALUES (?, ?, ?, ?, '', 6, 'mixed', 0, (NOW_LOCAL()))
+      VALUES (?, ?, ?, ?, '', 8, 'mixed', 0, (NOW_LOCAL()))
       ON CONFLICT(router_id, profile_name) DO NOTHING
     `);
 

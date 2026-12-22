@@ -253,6 +253,7 @@ const PERMANENT_FILES = [
   'scripts/test-noc-anti-tumpang-tindih-170216.js',
   'scripts/test-noc-rapi-171554.js',
   'scripts/test-cetak-voucher-mikhmon-mks.js',
+  'scripts/test-voucher-panjang-default-8.js',
   'scripts/test-monitoring-label-desimal-wib.js',
   'scripts/test-ux-daftar-besar.js',
   'scripts/test-voucher-kasir-angka.js',

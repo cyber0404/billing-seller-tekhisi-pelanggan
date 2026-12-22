@@ -2153,7 +2153,7 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
 
     if (!username) {
       const prefix = String(req.body.prefix || '').trim();
-      const len = Math.max(4, Math.min(12, Number(req.body.codeLength) || 6));
+      const len = Math.max(4, Math.min(12, Number(req.body.codeLength) || 8));
       const charset = String(req.body.charset || 'numbers');
       username = prefix + generateVoucherCode(len - prefix.length, charset);
       if (!password) password = username;
@@ -2234,7 +2234,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(2000, Number(req.body.qty) || 0));
     const prefix = String(req.body.prefix || '').trim();
-    const codeLength = Math.max(4, Math.min(16, Number(req.body.codeLength) || 6));
+    const codeLength = Math.max(4, Math.min(16, Number(req.body.codeLength) || 8));
     const mode = String(req.body.mode || 'voucher');
     const charset = String(req.body.charset || 'numbers');
     let price = Number(req.body.price) || 0;

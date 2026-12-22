@@ -329,7 +329,7 @@ function normalizeBuyerPhone(input) {
   return '62' + digits;
 }
 
-function genRandomCode(length = 6) {
+function genRandomCode(length = 8) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
   for (let i = 0; i < length; i++) out += chars[Math.floor(Math.random() * chars.length)];
@@ -3626,13 +3626,13 @@ router.post('/payment/callback', express.json({
           
           // ── Load Paket Voucher Config ──────────────────
           let prefix = '';
-          let codeLength = 6;
+          let codeLength = 8;
           let charset = 'mixed';
           try {
             const pkg = db.prepare('SELECT * FROM voucher_packages WHERE router_id IS ? AND profile_name = ?').get(fresh.router_id ?? null, fresh.profile_name);
             if (pkg) {
               prefix = String(pkg.prefix || '').trim();
-              codeLength = Math.max(4, Math.min(16, Number(pkg.code_length) || 6));
+              codeLength = Math.max(4, Math.min(16, Number(pkg.code_length) || 8));
               charset = String(pkg.charset || 'mixed');
             }
           } catch (pkgErr) {

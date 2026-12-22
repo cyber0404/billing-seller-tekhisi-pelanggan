@@ -168,7 +168,7 @@
           </div>
           <div class="fg">
             <label class="fl">Panjang Kode (Jumlah Digit) *</label>
-            <input class="fc" id="form_code_length" type="number" min="4" max="16" value="6" required>
+            <input class="fc" id="form_code_length" type="number" min="4" max="16" value="8" required>
           </div>
         </div>
 
@@ -553,7 +553,7 @@
       const pkg = profile.package_config;
       if (pkg) {
         document.getElementById('form_prefix').value = pkg.prefix || '';
-        document.getElementById('form_code_length').value = Number(pkg.code_length || 6);
+        document.getElementById('form_code_length').value = Number(pkg.code_length || 8);
         document.getElementById('form_charset').value = pkg.charset || 'mixed';
       }
     } else {
@@ -603,7 +603,7 @@
       (p.price === null || p.price === undefined) ? '' : p.price;
     document.getElementById('form_validity').value = p.validity || '';
     document.getElementById('form_prefix').value = p.prefix || '';
-    document.getElementById('form_code_length').value = p.code_length || 6;
+    document.getElementById('form_code_length').value = p.code_length || 8;
     document.getElementById('form_charset').value = p.charset || 'mixed';
     document.getElementById('form_is_active').value = p.is_active ? '1' : '0';
     document.getElementById('profileHint').innerText = '';

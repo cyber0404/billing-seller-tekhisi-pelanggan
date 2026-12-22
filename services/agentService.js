@@ -344,7 +344,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             has_custom: true,
             router_name: mp.router_name || custom.router_name || 'Hotspot',
             prefix: mp.prefix || '',
-            code_length: mp.code_length || 6,
+            code_length: mp.code_length || 8,
             charset: mp.charset || 'numbers'
           });
         }
@@ -368,7 +368,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           has_custom: false,
           router_name: mp.router_name || 'Hotspot',
           prefix: mp.prefix || '',
-          code_length: mp.code_length || 6,
+          code_length: mp.code_length || 8,
           charset: mp.charset || 'numbers'
         });
       }
@@ -646,7 +646,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         is_active: 1,
         router_name: vp.router_name || 'Hotspot',
         prefix: vp.prefix || '',
-        code_length: vp.code_length || 6,
+        code_length: vp.code_length || 8,
         charset: vp.charset || 'numbers'
       };
     }
@@ -679,7 +679,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   const prefix = opts.prefix || price.prefix || pkgMeta?.prefix || '';
   const charset = opts.charset || price.charset || pkgMeta?.charset || 'numbers';
-  const length = Math.max(4, Math.min(16, Number(opts.code_length || price.code_length || pkgMeta?.code_length) || 6));
+  const length = Math.max(4, Math.min(16, Number(opts.code_length || price.code_length || pkgMeta?.code_length) || 8));
 
   let created = null;
   let attempt = 0;
