@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.173111",
-  "notes": "NOC satu layar sungguh rapi 1366x543 grafik tidak pipih",
+  "version": "2026.12.22.174702",
+  "notes": "template cetak voucher Mikhmon Imam gaya MKS",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "184008a5ca5fabab4dd6e3ed325bf08ef5c094f69b8ff85406145226c197e9c8",
-      "size": 470059
+      "sha256": "26dcad0f1b912885e480c90c723f7c050c7a7addcad61fba81317090634e36fa",
+      "size": 470541
     },
     {
       "path": "routes/agentPortal.js",
@@ -606,6 +606,11 @@
       "path": "scripts/test-baterai-teknisi.js",
       "sha256": "36b694d2bc177a56737de2914363817b6bd64a2d5901d01677228abdd558c9a8",
       "size": 8072
+    },
+    {
+      "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
+      "sha256": "7f6e345ebfe2962af42fc340022c97c4e8b37688a482256c621f0bc13cf1545d",
+      "size": 1403
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1089,8 +1094,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "8ede0dba5c9c962889e9f61c276de68fd0ef367471c10c60d4b3d672bc3156f0",
-      "size": 65503
+      "sha256": "53d852a0a6164639cb5c807d56476237fe64f19a59adaa3108f7c11a10e6c4d7",
+      "size": 65585
     },
     {
       "path": "services/inventoryService.js",
@@ -1396,6 +1401,11 @@
       "path": "utils/mikhmonParser.js",
       "sha256": "9b99e54b6917674386a616bc6e181c561c6b1b007e6a1bfd66c5e583b5977ef0",
       "size": 11261
+    },
+    {
+      "path": "utils/mikhmonPrintTemplate.js",
+      "sha256": "6710d65007c2f0231cfe6910bb9f48c8c0c67d08e006086b83bfa0e4fd7baff6",
+      "size": 4286
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1729,8 +1739,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "043fda46d22275682f7e4c12fcb5ff3c8cc8404df88b990220ac995743a62e74",
-      "size": 6702
+      "sha256": "e82653d1fd2be973388035b1588b7f030c47dfc73d075a5394ebc790016214df",
+      "size": 6678
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -1799,8 +1809,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "9ced4ebbb4c6bf556b83642847b9fd7d0acdfa50ea5f001608cec004e46ef052",
-      "size": 62000
+      "sha256": "1ab9f959aaeecd83c647dae407aabfc5d956dd280015f1ca78be9b6d37948ae8",
+      "size": 62044
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
