@@ -109,6 +109,13 @@
       }
     }
   </style>
+  <% if (typeof style !== 'undefined' && style === 'mks') { %>
+  <style>
+    /* MKS Imam: A4 potret 32 voucher (4x8), margin 5mm tepat. */
+    @page { size: A4 portrait; margin: 5mm; }
+    @media print { body { padding: 0 !important; } .tpl { width: 200mm; } }
+  </style>
+  <% } %>
 </head>
 <body>
   <% /* Durasi dari formatter tunggal server: batch.validity_label (4w = 28 hari) */ %>

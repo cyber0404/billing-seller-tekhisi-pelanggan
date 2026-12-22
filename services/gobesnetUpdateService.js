@@ -117,6 +117,7 @@ const PERMANENT_FILES = [
   'public/img/logo-billing-rtrw.png',
   'public/img/logo-gn.png',
   'public/img/logo.png',
+  'public/img/logo-voucher-gobesnet.svg',
   'public/img/pwa-192.png',
   'public/img/pwa-512.png',
   'public/img/pwa-icon.svg',

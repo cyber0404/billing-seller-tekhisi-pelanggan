@@ -7273,7 +7273,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   if (style === 'mks') {
     const qrByCode = {};
     for (const v of vouchers) { try { qrByCode[v.code] = await QRCode.toDataURL(String(v.code), { width: 120, margin: 1 }); } catch (_) {} }
-    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-gn.png', qrByCode });
+    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg', qrByCode });
   } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
