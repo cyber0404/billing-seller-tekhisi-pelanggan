@@ -119,6 +119,11 @@
 </head>
 <body>
   <% /* Durasi dari formatter tunggal server: batch.validity_label (4w = 28 hari) */ %>
+  <% if (typeof hotspotQrNotice !== 'undefined' && hotspotQrNotice) { %>
+    <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
+      <b>QR Login:</b> <%= hotspotQrNotice %>
+    </div>
+  <% } %>
   <% if (templateError) { %>
     <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
       <b>Templat Cetak:</b> <%= templateError %>
@@ -158,6 +163,7 @@
               <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } %>
           </div>
+          <% if (typeof qrByCode !== 'undefined' && qrByCode[v.code]) { %><img src="<%= qrByCode[v.code] %>" alt="QR login" style="width:56px;height:56px;position:absolute;right:8px;bottom:20px"><% } %>
           <div class="wa-btm">CS/WA: <%= (typeof printPhone !== 'undefined' && printPhone) ? printPhone : 'belum diatur' %></div>
         </div>
       <% }) %>

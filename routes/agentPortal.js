@@ -12,6 +12,8 @@ const db = require('../config/database');
 const securityWatchdog = require('../services/securityWatchdogService');
 const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { pickPrintPhone } = require('../utils/voucherSourceSummary');
+const mikrotikService = require('../services/mikrotikService');
+const { resolveHotspotHost, qrPayload } = require('../utils/hotspotLoginQr');
 
 function isEnabledFlag(val) {
   if (val === true || val === 1) return true;
@@ -546,7 +548,7 @@ router.post('/receipt/clear', requireAgentSession, (req, res) => {
   res.redirect('/agent');
 });
 
-router.get('/print/tx/:id', requireAgentSession, (req, res) => {
+router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
   try {
     const txId = Number(req.params.id || 0);
     if (!txId) return res.status(400).send('ID transaksi tidak valid');
@@ -561,10 +563,17 @@ router.get('/print/tx/:id', requireAgentSession, (req, res) => {
         company_whatsapp: getSetting('company_whatsapp', ''),
         whatsapp_admin_numbers: getSetting('whatsapp_admin_numbers', [])
       };
+      // QR struk seller: scan langsung login hotspot + kode voucher.
+      let qrLogin = '';
+      try {
+        const hotspot = await resolveHotspotHost({ settings: getSettings(), routerId: tx.router_id, mikrotikService });
+        if (tx.voucher_code) qrLogin = await QRCode.toDataURL(qrPayload(hotspot.host, tx.voucher_code, tx.voucher_password), { width: 220, margin: 1 });
+      } catch (_) {}
       return res.render('agent/print_thermal_voucher', {
         company: company(),
         settings,
         printPhone: pickPrintPhone(settings),
+        qrLogin,
         tx
       });
     }

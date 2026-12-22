@@ -98,6 +98,13 @@
     <div class="code"><%= tx.voucher_password || '-' %></div>
   </div>
 
+  <% if (typeof qrLogin !== 'undefined' && qrLogin) { %>
+  <div class="text-center mt">
+    <img src="<%= qrLogin %>" alt="QR login" style="width:32mm;height:32mm">
+    <div class="small">Scan QR untuk langsung login WiFi</div>
+  </div>
+  <% } %>
+
   <div class="divider"></div>
 
   <div class="row bold">

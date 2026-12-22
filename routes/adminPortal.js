@@ -228,6 +228,7 @@ function routerRoleLabel(role, name) {
 }
 const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
+const { resolveHotspotHost, qrPayload, loginUrl } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
@@ -7143,6 +7144,12 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
   const requestedStyle = String(req.query.style || '').trim().toLowerCase();
   const style = requestedStyle || String(settings.voucher_print_default_style || '').trim().toLowerCase() || (settings.voucher_print_use_template ? 'template' : 'mks');
 
+  // QR scan langsung login: URL hotspot router batch + kode (bukan kode saja).
+  const hotspot = await resolveHotspotHost({ settings, routerId: batch.router_id, mikrotikService });
+  const qrByCode = {};
+  for (const v of vouchers) { try { qrByCode[v.code] = await QRCode.toDataURL(qrPayload(hotspot.host, v.code, v.password), { width: 160, margin: 1 }); } catch (_) {} }
+  const hotspotQrNotice = hotspot.host ? '' : 'Alamat login hotspot belum ketemu (setting hotspot_dns kosong dan dns-name profil hotspot MikroTik tidak terbaca), QR sementara berisi kode saja dan belum bisa scan langsung login.';
+
   const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -7196,6 +7203,8 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
         priceText: escapeHtml(priceText),
         validity: escapeHtml(batch.validity || ''),
         validityText: escapeHtml(validityText),
+        qr: qrByCode[v.code] || '',
+        loginUrl: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
       };
     });
 
@@ -7241,6 +7250,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
   <div class="code">${r.username}</div>
   <div class="meta">${r.password}</div>
+  ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:64px;height:64px;float:right;margin-top:-40px">` : ''}
   <div class="wa">WA: ${r.phone}</div>
 </div>`).join('\n');
       return `${css}<div class="grid">\n${html}\n</div>`;
@@ -7262,6 +7272,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
   <div class="k">${r.username}</div>
+  ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:48px;height:48px;float:right;margin-top:-30px">` : ''}
   <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone}</div>
 </div>`).join('\n');
       return `${css}<div class="g">\n${html}\n</div>`;
@@ -7271,8 +7282,6 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   };
 
   if (style === 'mks') {
-    const qrByCode = {};
-    for (const v of vouchers) { try { qrByCode[v.code] = await QRCode.toDataURL(String(v.code), { width: 120, margin: 1 }); } catch (_) {} }
     renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg?v=20261222b', qrByCode });
   } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
@@ -7332,6 +7341,8 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
           phone: escapeHtml(phone),
           timeStamp: escapeHtml(timeStamp),
           '#': escapeHtml(String(i + 1)),
+          qrcode: qrByCode[v.code] ? `<img src="${qrByCode[v.code]}" alt="QR login" style="width:64px;height:64px">` : '',
+          login_url: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
           credential
         };
         parts.push(stripUnsafe(applyVars(rowTpl, vars)));
@@ -7368,6 +7379,8 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     vouchers,
     style: finalStyle,
     renderedHtml,
+    qrByCode,
+    hotspotQrNotice,
     templateError,
     printPhone: pickPrintPhone(settings)
   });
