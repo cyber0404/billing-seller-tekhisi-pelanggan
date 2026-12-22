@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.074929",
-  "notes": "comment voucher format Mikhmon seller Adhar, sinkron perbaiki batch lama",
+  "version": "2026.12.22.075153",
+  "notes": "hapus batch voucher ikut hapus user MikroTik terverifikasi, comment Mikhmon seller",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -169,13 +169,13 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "8a376dc2106c687be1f49358a2f1eebe70276bde6a4860fdf35f79b6f580da8c",
-      "size": 46884
+      "sha256": "16477e4e5d6db5dff52742a524bd5434c2ace0976d1f3fd0de4f1083899f7c84",
+      "size": 46947
     },
     {
       "path": "locales/id.json",
-      "sha256": "b352578d5563b7bcb8647f731ec7145fe849f9f5e8544d09861d2334f983178a",
-      "size": 49672
+      "sha256": "1d839d64c7ca85d8aaa75ddd89055ba52a6be4ce275d2b73f62d266170ce8329",
+      "size": 49720
     },
     {
       "path": "middleware/attendanceUpload.js",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "f47ad77cf3f5748e26f0846135a61af7a6244f55c5b3a16f76ca361e27744372",
-      "size": 451868
+      "sha256": "e31bf4c5401a082504ac9b334358a04b1e15c8b28a051ed6a79ff05892acbd12",
+      "size": 453128
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,8 +334,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "5dad5fcc5de7727f230da94eaaea5d7e6ba04f4dea6bb1ced84efba8eb1b4778",
-      "size": 386498
+      "sha256": "ae8d0bcf20d3dbebf50df8af06aa151e8c21cfb6f800134d786fc30cf5fd45fe",
+      "size": 387619
     },
     {
       "path": "routes/customerPortal.js",
@@ -823,6 +823,11 @@
       "size": 16284
     },
     {
+      "path": "scripts/test-voucher-batch-delete-mikrotik.js",
+      "sha256": "04895a7eeb00198e3c34162610000474405cc29624cfd687214743690325eedf",
+      "size": 5672
+    },
+    {
       "path": "scripts/test-voucher-batch-label-print-seller.js",
       "sha256": "6b28766fddcef838b3c3482a14e163097c83c2ee207ea47ed39966d8f79b942f",
       "size": 9180
@@ -964,8 +969,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "7cc60d152087b861c00ddd1379ccf76d935949b4cd9df3d0409847a11e78efa6",
-      "size": 62584
+      "sha256": "4097ef4b1dfd74e741b00ae89e446ee9584c075edac91755ed84317d69cd34de",
+      "size": 62668
     },
     {
       "path": "services/inventoryService.js",
@@ -979,8 +984,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "b7f8f986c6465bb2244ee1abc2fd03a1fe4cd05324a09f28044e3e0899b02d87",
-      "size": 89604
+      "sha256": "3bdef04135c15234245728aaabf7f7b5922d60210a9a335e0305f7dc6457d907",
+      "size": 89690
     },
     {
       "path": "services/monitoringService.js",
@@ -1353,6 +1358,11 @@
       "size": 3056
     },
     {
+      "path": "utils/voucherBatchDelete.js",
+      "sha256": "6b3662afe8dce72ad40b392bff0a9c2d72d687ce5a0f4d69e413fc4f06c8192e",
+      "size": 2971
+    },
+    {
       "path": "utils/voucherBatchSync.js",
       "sha256": "4c26327e5a9086129ebeefe690395e29bfd0a1ad06526a3bc2cad0e8295017a8",
       "size": 3947
@@ -1649,8 +1659,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "491993c248ace374736c28f02fbbb26216210759c263d91e57203f5596a39a5c",
-      "size": 61562
+      "sha256": "d036c6e6a47a8cf22f0d3bafa76d8ca6aa04d0b43f1216ccf0bc9d501afcc151",
+      "size": 61788
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
