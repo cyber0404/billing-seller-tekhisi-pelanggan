@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.135041",
-  "notes": "template pengingat nominal qris qris manual nominal unik portal",
+  "version": "2026.12.22.135708",
+  "notes": "portal isolir captive navy tema gelap redup terang skrip mikrotik",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "4efdf0c3e31c34421969d09f5911a9fb4c82ebbb3a86fe7ccb8e1bbf24d226af",
-      "size": 126135
+      "sha256": "8202b1c81b2339175327ba427399e7b446f77262068b18cbc166ae02742fb55a",
+      "size": 127469
     },
     {
       "path": "config/customerTag.js",
@@ -153,6 +153,11 @@
       "path": "docs/DEPLOY-STB.md",
       "sha256": "1f7f08bc95582ea4e107b678b66c08bee03a888bf73f07d29b94114db95583f7",
       "size": 7876
+    },
+    {
+      "path": "docs/PORTAL-ISOLIR-MIKROTIK.md",
+      "sha256": "5fd8f6917b49ea9a550f0d2062227a833e05684ea108741e430fb298bf4eb8d1",
+      "size": 3003
     },
     {
       "path": "docs/screenshots/dashboard-omzet.svg",
@@ -748,6 +753,11 @@
       "size": 16209
     },
     {
+      "path": "scripts/test-portal-isolir-captive.js",
+      "sha256": "aa65db05e0b48bc71d5a4649258cdd2d0036acc8103779046f710a12ced374ce",
+      "size": 3546
+    },
+    {
       "path": "scripts/test-premium-lock.js",
       "sha256": "144e38574d9954ee17393403a2ebe7da273b1f2d1a2c2d989032aa6abef53202",
       "size": 17547
@@ -1029,8 +1039,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "7619c3eb616116f6f63bb081e73773960efce860cce14cfb6d8c262f2d6aaa86",
-      "size": 64972
+      "sha256": "40afc3d8374b2f765469a0f2eca8a3e3cb6b5a4b3bf694e4f534ccd3a233e3eb",
+      "size": 65051
     },
     {
       "path": "services/inventoryService.js",
@@ -1044,8 +1054,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "0f15fee4db3b591f4be76ad70153914c86231fa414b61aaa1ae9a968ee63b36c",
-      "size": 89691
+      "sha256": "b726dab6fbe2ca752481bc1f97ac624d72d1a5ef7e9d2d3b50950d76334348b3",
+      "size": 93320
     },
     {
       "path": "services/monitoringService.js",
@@ -1694,8 +1704,8 @@
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "c487492eebde03402a35bad7b42485c105368b12c3b4b4c35be3b2ebe6d624da",
-      "size": 48877
+      "sha256": "0e9542b683819cd23dff8c1b4926877f9c6ae7788aaebca1b52f8441173fff73",
+      "size": 48967
     },
     {
       "path": "views/admin/settings.ejs",
@@ -1844,8 +1854,8 @@
     },
     {
       "path": "views/isolated.ejs",
-      "sha256": "a4ab9ba763bf58eafcaeafadc9c584b80695eed129b6588a098b16992d390682",
-      "size": 27050
+      "sha256": "66c943f24a6b27b0fdf2eabe0127b33bb9c1e1924759d747014a957d0f3af013",
+      "size": 18277
     },
     {
       "path": "views/login.ejs",
