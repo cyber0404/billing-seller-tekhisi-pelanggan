@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.100144",
-  "notes": "Password dan kode voucher tampil penuh khusus admin login di semua halaman admin; kasir seller publik export tetap tanpa password; token API key QRIS tetap tersamar",
+  "version": "2026.12.22.101825",
+  "notes": "Perbaikan audit password penuh: ACS WiFi daftar detail modal konsisten, RADIUS script secret tersimpan, OLT panel community dan modal kelola, kolom password PPPoE pelanggan, password grid router; khusus admin, pembayaran QR tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -314,8 +314,8 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "e9874cc7cd45b9e83564496cccfbd85f98367c4f4bb91ea0827207e8102e457d",
-      "size": 100657
+      "sha256": "9d9afecc52e99e12e906f17e23fa1e86100f9a4e6b7ae46125e226cc459bb38c",
+      "size": 101420
     },
     {
       "path": "routes/adminPortal.js",
@@ -399,8 +399,8 @@
     },
     {
       "path": "scripts/test-admin-password-tampil-penuh.js",
-      "sha256": "6583a59694aae1b38e2a7805fbdf5c57d000c824cfd34ba59988d024cb810ff4",
-      "size": 5304
+      "sha256": "e99d22af99e0c25be01fe60eb52684adff6a954f650123b145e115695ff9d07b",
+      "size": 7521
     },
     {
       "path": "scripts/test-admin-shell-audit.js",
@@ -1429,13 +1429,13 @@
     },
     {
       "path": "views/admin/acs.ejs",
-      "sha256": "ffeb98ea71429b1083b9eab2a18fb06d678856d06969029f0a80399ece288fd9",
-      "size": 75286
+      "sha256": "2a1a6c73508369c5613738ee2c37a0ba010ec520c6d391996e0ceb905fc6db69",
+      "size": 76904
     },
     {
       "path": "views/admin/acs_device.ejs",
-      "sha256": "a72d66ff5102718f13f36c96d26e94d7b05c491eac34023ff448840ce5adbfae",
-      "size": 19710
+      "sha256": "c06369e7bb7aaa6cd4aedbc679e3dd7311b8dfde775de957784fbaca990ab66d",
+      "size": 20688
     },
     {
       "path": "views/admin/agent_reports.ejs",
@@ -1514,8 +1514,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "eaf983af46ce9b778b6aab41723a19a53b610553825c4847c15395fbd0fe9bfe",
-      "size": 117315
+      "sha256": "8e4046f5c08c939b5d1bd20240b578c8380c5a905e8ace68e95de9dc067e38ed",
+      "size": 118150
     },
     {
       "path": "views/admin/dashboard.ejs",
@@ -1574,8 +1574,8 @@
     },
     {
       "path": "views/admin/olts.ejs",
-      "sha256": "29a3d023f54d48c55ad9c970da9d099c5ec5ff0d1d39258a3ff97836d692b05b",
-      "size": 66303
+      "sha256": "e85a7bfb6db189f8491fed3148d10c2401cbcffeb5e1b6beefd26024980cb775",
+      "size": 67277
     },
     {
       "path": "views/admin/onu_provision.ejs",
@@ -1629,8 +1629,8 @@
     },
     {
       "path": "views/admin/radius-settings.ejs",
-      "sha256": "27b4ab8a1c841e50b247df9cd3994f5cad4867a8f3a16003a83d20c28a832d28",
-      "size": 42456
+      "sha256": "b4ed94b53ae1bb8401328406fafc7a40ce949be66ac50e61ede14f1da73f6b24",
+      "size": 43260
     },
     {
       "path": "views/admin/reports.ejs",
@@ -1644,8 +1644,8 @@
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "424d753a7eb3cf4118e7ed19228b814fd4492477db32e8d49612b3938a2f9238",
-      "size": 48683
+      "sha256": "c487492eebde03402a35bad7b42485c105368b12c3b4b4c35be3b2ebe6d624da",
+      "size": 48877
     },
     {
       "path": "views/admin/settings.ejs",
