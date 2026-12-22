@@ -263,6 +263,21 @@ ok('kartu login satu warna peringatan tenang', login.includes('.otp-notice{backg
 ok('teks bantuan legal besar', login.includes('.login-help{font-size:1rem') && login.includes('.login-legal{font-size:.97rem'));
 ok('tema terang putih bersih login', login.includes('--bg:#ffffff; --bg-2:#f2f7fc; --card:#ffffff') && !login.includes('#f4f1e8') && login.includes("theme === 'light' ? '#ffffff'"));
 ok('Bantuan CS tidak menutupi login', login.includes('.floating-wa.is-shown{opacity:1') && login.includes('lewatHero') && login.includes('.floating-wa{display:none !important}'));
+ok('Bantuan CS desktop tampil sesudah reload posisi tengah', login.includes('window.scrollY > 180') && login.includes("window.addEventListener('pageshow', syncBantuan)") && login.includes("window.addEventListener('load', syncBantuan)") && login.includes('setTimeout(syncBantuan, 1200)'));
+{
+  const readme = read('README.md');
+  const gallery = ['dashboard-omzet','noc-live','laporan-voucher-seller','portal-pelanggan','peta-jaringan','teknisi-seller'];
+  ok('galeri dummy README enam gambar data contoh', readme.includes('data contoh/dummy') && gallery.every((name) => readme.includes('docs/screenshots/' + name + '.svg')));
+  for (const name of gallery) {
+    const svg = read('docs/screenshots/' + name + '.svg');
+    ok('galeri ' + name + ' kolom kanan tidak terpotong', !svg.includes('x="1204"') && svg.includes('viewBox="0 0 1280 720"'));
+    ok('galeri ' + name + ' disclaimer tidak tumpang tindih', svg.includes('<text x="48" y="706"') && !svg.includes('<text x="48" y="694"'));
+  }
+  const dashSvg = read('docs/screenshots/dashboard-omzet.svg');
+  ok('galeri dashboard tabel selesai sebelum disclaimer', dashSvg.includes('y="548" width="1184" height="132"') && dashSvg.includes('x="980" y="668"'));
+  const updateView = read('views/admin/update.ejs');
+  ok('spasi halaman update rapi tidak menempel', updateView.includes('.update-page{max-width:980px') && updateView.includes('.update-version,.update-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}') && updateView.includes('class="update-actions"'));
+}
 ok('logika OTP/pembayaran tidak diubah tampilan saja', login.includes('action="/customer/login"') && login.includes('Kirim Kode OTP via WhatsApp') && login.includes('Jangan bagikan kode'));
 
 console.log('SEMUA LULUS:', passed, 'pemeriksaan login pelanggan P0/P1');

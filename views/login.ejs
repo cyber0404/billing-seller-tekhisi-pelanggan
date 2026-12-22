@@ -1252,13 +1252,23 @@
       }
       var bantuan = document.querySelector('.floating-wa');
       var hero = document.getElementById('hero');
-      if (bantuan && hero) {
+      if (bantuan) {
         var syncBantuan = function () {
-          var lewatHero = window.scrollY > hero.offsetTop + hero.offsetHeight - 120;
+          // Reload di posisi tengah: scroll restoration/layout shift bisa
+          // terjadi sesudah script jalan, jadi sinkron ulang di load,
+          // pageshow, dan jeda singkat. Ambang 180px membuat tombol
+          // tampil di tengah halaman tanpa menutupi kartu login di atas.
+          var lewatHero = window.scrollY > 180 ||
+            !!(hero && window.scrollY > hero.offsetTop + hero.offsetHeight - 120);
           bantuan.classList.toggle('is-shown', lewatHero);
         };
         window.addEventListener('scroll', syncBantuan, { passive: true });
         window.addEventListener('resize', syncBantuan);
+        window.addEventListener('load', syncBantuan);
+        window.addEventListener('pageshow', syncBantuan);
+        if (window.requestAnimationFrame) window.requestAnimationFrame(syncBantuan);
+        setTimeout(syncBantuan, 350);
+        setTimeout(syncBantuan, 1200);
         syncBantuan();
       }
     })();

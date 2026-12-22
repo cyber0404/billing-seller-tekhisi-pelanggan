@@ -12,6 +12,18 @@
   <title><%= title %> | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+  <style>
+    /* Spasi halaman update: kartu tidak melebar kosong, teks/badge/tombol
+       tidak menempel saat membungkus di desktop maupun HP. */
+    .update-page{max-width:980px;margin:0 auto}
+    .update-card .card-bd{display:flex;flex-direction:column;gap:14px;padding:20px}
+    .update-card p,.update-version,.update-status{margin:0;line-height:1.65;overflow-wrap:anywhere}
+    .update-version,.update-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+    .update-status{padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.07)}
+    .update-actions{display:flex;gap:10px;flex-wrap:wrap}
+    .update-actions .btn{flex:0 1 auto}
+    @media(max-width:640px){.update-card .card-bd{padding:16px}.update-actions .btn{flex:1 1 100%;justify-content:center}}
+  </style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: activePage || 'update', company }) %>
@@ -23,18 +35,18 @@
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Logout') %></a>
     </div>
   </div>
-  <div class="page">
+  <div class="page update-page">
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
         <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
       </div>
     <% } %>
 
-    <div class="card mb16" style="border:2px solid var(--accent,#0b5fa5)">
+    <div class="card mb16 update-card" style="border:2px solid var(--accent,#0b5fa5)">
       <div class="card-hd"><h6><i class="bi bi-cloud-arrow-down-fill"></i> Update GobesNet</h6></div>
       <div class="card-bd">
-        <p style="margin:0 0 12px;line-height:1.5">Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
-        <div style="margin-bottom:12px;line-height:1.6">
+        <p>Satu tombol: cek GitHub GobesNet, backup otomatis, pasang update, restart, dan cek server sehat. Bila gagal, otomatis kembali ke versi lama. Data pelanggan, pengaturan, dan sesi WhatsApp tidak disentuh.</p>
+        <div class="update-version">
           <strong>Versi terpasang:</strong>
           <% if (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) { %>
             <%= gobesnetInstalled.version %> <span class="text-muted">(manifest lokal terbaca, <%= gobesnetInstalled.totalFiles %> file permanen)</span>
@@ -42,7 +54,7 @@
             belum terbaca dari manifest lokal <span class="text-muted">(pencet Cek Update; jangan simpulkan belum pernah update)</span>
           <% } %>
         </div>
-        <div id="gobesnetStatus" style="margin-bottom:12px;line-height:1.6">
+        <div id="gobesnetStatus" class="update-status">
           <% const _installedVersion = (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) ? String(gobesnetInstalled.version || '') : ''; %>
           <% const _lastVersion = gobesnetLast ? String(gobesnetLast.version || '') : ''; %>
           <% const _bannerStale = !!(gobesnetLast && _installedVersion && _lastVersion && _installedVersion >= _lastVersion && ['success','latest','failed','rolled-back'].includes(gobesnetLast.status)); %>
@@ -51,7 +63,7 @@
             <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
             <%= gobesnetLast.version ? 'Versi ' + gobesnetLast.version : 'Versi lama tetap dipakai' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
             <% if (!['restarting','installed-needs-restart'].includes(gobesnetLast.status)) { %>
-              <button type="button" id="gobesnetDismissStatus" class="btn btn-g btn-sm" style="margin-left:8px;min-height:36px" aria-label="Tutup pemberitahuan hasil update"><i class="bi bi-x-lg"></i> Tutup</button>
+              <button type="button" id="gobesnetDismissStatus" class="btn btn-g btn-sm" style="min-height:36px" aria-label="Tutup pemberitahuan hasil update"><i class="bi bi-x-lg"></i> Tutup</button>
             <% } %>
           <% } else if (_bannerStale) { %>
             Hasil update lama sudah tidak ditampilkan karena versi terpasang sudah sama atau lebih baru. Pencet Cek Update untuk memeriksa GitHub.
@@ -59,11 +71,11 @@
             Riwayat hasil tombol Update belum tercatat. Versi terpasang di atas tetap acuan; pencet Cek Update untuk membandingkan dengan GitHub.
           <% } %>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div class="update-actions">
           <button type="button" id="gobesnetCheckBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-arrow-repeat"></i> Cek Update</button>
           <button type="button" id="gobesnetRunBtn" class="btn btn-s" disabled title="Cek Update dulu" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> <span id="gobesnetRunText">Cek Update Dulu</span></button>
         </div>
-        <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:14px;padding:16px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
+        <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:0;padding:16px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
           <strong id="gobesnetConfirmTitle" style="display:block;font-size:17px;margin-bottom:6px">Update GobesNet sekarang?</strong>
           <span id="gobesnetConfirmText" style="display:block;line-height:1.5;margin-bottom:14px">Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.</span>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -71,12 +83,12 @@
             <button type="button" id="gobesnetCancelBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-x-circle"></i> Batal</button>
           </div>
         </div>
-        <div id="gobesnetRelogin" style="display:none;margin-top:14px;padding:16px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
+        <div id="gobesnetRelogin" style="display:none;margin-top:0;padding:16px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
           <strong style="display:block;font-size:17px;margin-bottom:6px">Server sudah hidup lagi — sesi login habis karena restart</strong>
           <span style="display:block;line-height:1.5;margin-bottom:14px">Ini tanda update sudah terpasang dan server selesai restart, bukan tanda update gagal. Login lagi, lalu halaman Update menampilkan status akhir (Berhasil + versi). <strong>Jangan pencet Update lagi sebelum melihat status akhir itu.</strong></span>
           <a href="/admin/login" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800;display:inline-flex;align-items:center;gap:8px"><i class="bi bi-box-arrow-in-right"></i> Login Lagi untuk Lihat Hasil</a>
         </div>
-        <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:12px 0 0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
+        <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
       </div>
     </div>
 
