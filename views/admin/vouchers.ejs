@@ -508,6 +508,20 @@
     return null;
   }
 
+  // Metadata efektif dari server (MikroTik, cadangan Paket Voucher
+  // router+profile sama) agar label dan generate tidak berbeda.
+  function effectiveProfileMeta(p) {
+    if (!p) return null;
+    const price = Number(p.effective_price || 0);
+    const validity = String(p.effective_validity || '').trim();
+    if (price > 0 && validity) return { price, validity, source: p.metadata_source || '' };
+    const pkg = p.package_config || null;
+    if (pkg && Number(pkg.price || 0) > 0 && String(pkg.validity || '').trim()) {
+      return { price: Number(pkg.price), validity: String(pkg.validity).trim(), source: 'paket' };
+    }
+    return parseMikhmonOnLogin(p.onLogin || p['on-login']);
+  }
+
   let profilesCache = [];
   let batchPage = 1;
   let batchTotalPages = 1;
@@ -551,7 +565,7 @@
     profilesCache = Array.isArray(data) ? data : [];
 
     const filtered = profilesCache
-      .map(p => ({ raw: p, meta: parseMikhmonOnLogin(p.onLogin || p['on-login']) }))
+      .map(p => ({ raw: p, meta: effectiveProfileMeta(p) }))
       .filter(x => x.meta && x.meta.validity);
 
     const sel = document.getElementById('profileName');
@@ -588,10 +602,10 @@
   function onProfileChanged() {
     const name = document.getElementById('profileName')?.value;
     const raw = profilesCache.find(p => p.name === name);
-    const meta = raw ? parseMikhmonOnLogin(raw.onLogin || raw['on-login']) : null;
+    const meta = raw ? effectiveProfileMeta(raw) : null;
     const hint = document.getElementById('profileHint');
     if (!meta) {
-      hint.innerText = name ? 'Profil belum memiliki harga/durasi Mikhmon.' : '';
+      hint.innerText = name ? 'Profil belum memiliki harga/durasi di MikroTik maupun Paket Voucher.' : '';
       document.getElementById('price').value = '';
       return;
     }
@@ -610,6 +624,7 @@
       document.getElementById('codeLength').value = Number(pkg.code_length || 6);
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
+    if (meta.source === 'paket') text += ' • Harga/durasi dari Paket Voucher (metadata MikroTik belum terbaca)';
     if (pkg) {
       const charsetLabel = pkg.charset === 'numbers' ? 'hanya angka' : (pkg.charset === 'letters' ? 'hanya huruf kecil' : 'huruf & angka');
       text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${pkg.code_length}`;

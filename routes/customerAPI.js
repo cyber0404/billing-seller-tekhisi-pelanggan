@@ -10,7 +10,7 @@ const { getSetting, getSettingsWithCache, getNowLocal } = require('../config/set
 const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
-const { formatVoucherValidity, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerDevice = require('../services/customerDeviceService');
@@ -59,6 +59,30 @@ async function adminFinanceWithVoucherSource() {
     ]);
   } catch (_) {}
   return getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null);
+}
+// Metadata voucher satu sumber: MikroTik bila sah, Paket Voucher
+// router+profile sama bila on-login kosong/parsial.
+function voucherPackageRow(routerId, profileName) {
+  try {
+    return db.prepare(`
+      SELECT price, validity, prefix, code_length, charset, is_active
+      FROM voucher_packages WHERE router_id = ? AND profile_name = ?
+    `).get(routerId, profileName) || null;
+  } catch (_) { return null; }
+}
+function fillVoucherMetadataFromPackage(routerId, profileName, price, validity) {
+  const pkg = voucherPackageRow(routerId, profileName);
+  if (pkg && !pkg.is_active) {
+    const e = new Error('Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.');
+    e.statusCode = 400;
+    throw e;
+  }
+  const meta = resolveVoucherProfileMetadata(null, pkg);
+  return {
+    price: Number(price) > 0 ? Number(price) : (meta ? meta.price : 0),
+    validity: String(validity || '').trim() || (meta ? meta.validity : ''),
+    pkg
+  };
 }
 const securityWatchdog = require('../services/securityWatchdogService');
 let apiLoginRateLimiter = (req, res, next) => next();
@@ -2013,16 +2037,18 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) 
     let profiles = [];
     try {
       const mikrotikProfiles = await mikrotikService.getHotspotUserProfiles(routerId);
-      const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
       profiles = (mikrotikProfiles || []).map(p => {
         const rawOnLogin = p.onLogin || p['on-login'] || '';
-        const meta = parseMikhmonOnLogin(rawOnLogin);
+        const pkg = voucherPackageRow(routerId, String(p.name || '').trim());
+        const meta = resolveVoucherProfileMetadata(p, pkg);
         return {
           name: p.name,
           sharedUsers: p['shared-users'] || p.sharedUsers || 1,
           rateLimit: p['rate-limit'] || p.rateLimit || '',
           price: meta?.price || 0,
           validity: meta?.validity || '',
+          metadata_source: meta?.source || null,
+          package_active: pkg ? Number(pkg.is_active || 0) : null,
           rawOnLogin
         };
       });
@@ -2090,8 +2116,8 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     const profileName = String(req.body.profile || '').trim();
     let username = String(req.body.username || '').trim();
     let password = String(req.body.password || '').trim();
-    const price = Number(req.body.price) || 0;
-    const validity = String(req.body.validity || '').trim();
+    let price = Number(req.body.price) || 0;
+    let validity = String(req.body.validity || '').trim();
     const buyerPhone = String(req.body.buyerPhone || '').trim();
 
     const roleName = (req.admin?.role === 'cashier' || req.admin?.username?.toLowerCase().includes('kasir')) 
@@ -2105,6 +2131,7 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     const comment = String(req.body.comment || defaultComment).trim();
 
     if (!profileName) return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' });
+    ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
 
     if (!username) {
       const prefix = String(req.body.prefix || '').trim();
@@ -2189,8 +2216,8 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     const codeLength = Math.max(4, Math.min(16, Number(req.body.codeLength) || 6));
     const mode = String(req.body.mode || 'voucher');
     const charset = String(req.body.charset || 'numbers');
-    const price = Number(req.body.price) || 0;
-    const validity = String(req.body.validity || '').trim();
+    let price = Number(req.body.price) || 0;
+    let validity = String(req.body.validity || '').trim();
 
     const roleName = (req.admin?.role === 'cashier' || req.admin?.username?.toLowerCase().includes('kasir')) 
       ? (req.admin?.username || 'kasir') 
@@ -2214,6 +2241,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     }
 
     if (!profileName) return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' });
+    ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
     if (!qty) return res.status(400).json({ success: false, message: 'Jumlah voucher wajib diisi' });
     if (prefix.length >= codeLength) return res.status(400).json({ success: false, message: 'Prefix terlalu panjang untuk panjang kode yang dipilih' });
 

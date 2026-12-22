@@ -18,10 +18,46 @@ const eq = (actual, expected, name) => {
 };
 
 // --- Harga profil persis terbaca dari metadata Mikhmon ---
-const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
 const meta = parseMikhmonOnLogin(':put (",rem,2000,7h,2500,,Disable,");');
 eq(meta.price, 2500, 'harga profil 7-Jam terbaca persis Rp2.500');
 eq(meta.validity, '7h', 'durasi profil 7-Jam terbaca 7h');
+
+// --- Screenshot Imam 22 Des 07.34: profil tampil 7-Jam Rp2.500 \u2022 7h
+// tetapi generate ditolak metadata Mikhmon. Metadata efektif harus
+// satu sumber: on-login MikroTik bila sah, Paket Voucher router+
+// profile sama bila bacaan on-login kosong/parsial. ---
+const pkg7Jam = { price: 2500, validity: '7h', prefix: '7h', code_length: 6, charset: 'mixed', is_active: 1 };
+const metaDariPaket = resolveVoucherProfileMetadata(
+  { name: '7-Jam', 'on-login': '' }, pkg7Jam);
+eq(metaDariPaket.price, 2500, 'on-login kosong: harga dari Paket Voucher Rp2.500');
+eq(metaDariPaket.validity, '7h', 'on-login kosong: durasi dari Paket Voucher 7h');
+eq(metaDariPaket.source, 'paket', 'sumber metadata cadangan = Paket Voucher');
+const metaParsial = resolveVoucherProfileMetadata(
+  { name: '7-Jam', 'on-login': ':put (",rem,2000,7h,0,,Disable,");' }, pkg7Jam);
+eq(metaParsial.price, 2500, 'on-login harga Rp0 parsial dilengkapi Paket Voucher');
+eq(metaParsial.validity, '7h', 'on-login parsial durasi tetap 7h');
+const metaMikrotik = resolveVoucherProfileMetadata(
+  { name: '7-Jam', 'on-login': ':put (",rem,2000,7h,2500,,Disable,");' },
+  { price: 9999, validity: '1d' });
+eq(metaMikrotik.price, 2500, 'on-login sah menang atas Paket Voucher');
+eq(metaMikrotik.source, 'mikrotik', 'sumber metadata utama = MikroTik');
+ok('konflik MikroTik vs Paket ditandai, tidak diubah diam-diam',
+  metaMikrotik.price_conflict && metaMikrotik.validity_conflict);
+eq(resolveVoucherProfileMetadata({ name: 'X', 'on-login': '' }, null), null,
+  'tanpa MikroTik dan tanpa Paket tetap ditolak jujur');
+const adminSrc = read('routes/adminPortal.js');
+ok('generate web memakai resolver metadata satu sumber',
+  adminSrc.includes('resolveVoucherProfileMetadata(candidate, pkg)')
+  && adminSrc.includes('effective_price')
+  && !adminSrc.includes('Profile belum memiliki metadata harga/durasi (Format Mikhmon)'));
+ok('UI voucher memakai metadata efektif server',
+  read('views/admin/vouchers.ejs').includes('effectiveProfileMeta(p)')
+  && read('views/admin/vouchers_packages.ejs').includes('effectiveProfileMeta(profile)'));
+const customerApiSrc = read('routes/customerAPI.js');
+ok('opsi/generate APK memakai metadata Paket Voucher yang sama',
+  customerApiSrc.includes('resolveVoucherProfileMetadata(p, pkg)')
+  && (customerApiSrc.match(/= fillVoucherMetadataFromPackage\(routerId, profileName, price, validity\)/g) || []).length === 2);
 
 // --- Semua input harga voucher menerima harga profil persis ---
 // Validitas step HTML: (value - min) harus kelipatan step.
@@ -78,13 +114,14 @@ const payload = {
   charset: 'mixed', codeLength: 6, prefix: '7h', seller: 'ADHAR',
 };
 // Harga isian form (string dari input) -> harga batch server.
-let price = Number(meta.price || 0);
+let price = Number(metaDariPaket.price || 0);
 if (String(payload.price).trim() !== '') {
   const p = Number(payload.price);
   assert(Number.isFinite(p) && p >= 0, 'harga tidak valid');
   price = Math.floor(p);
 }
 eq(price, 2500, 'harga batch = harga profil persis, bukan Rp3.000/Rp2.000');
+eq(metaDariPaket.validity, '7h', 'durasi batch generate lokal 7h dari Paket Voucher');
 
 const now = new Date();
 const dd = String(now.getDate()).padStart(2, '0');

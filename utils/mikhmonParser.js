@@ -206,4 +206,54 @@ function voucherMismatchLabel(profileName, validity) {
   return `Nama paket menjanjikan ${mismatch.expectedLabel}, masa aktif nyata ${mismatch.actualLabel}`;
 }
 
-module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel };
+/**
+ * Metadata efektif SATU SUMBER untuk tampilan dan generate voucher.
+ * MikroTik (on-login Mikhmon) adalah bukti yang sedang berlaku;
+ * Paket Voucher router+profile yang sama adalah cadangan resmi bila
+ * on-login tidak terbaca/parsial pada bacaan sesaat. Dengan begitu
+ * profil yang tampil 7-Jam Rp2.500 • 7h tidak ditolak generate hanya
+ * karena satu bacaan MikroTik kehilangan metadata. Konflik tetap
+ * dilaporkan, harga/durasi tidak diubah diam-diam.
+ */
+function resolveVoucherProfileMetadata(profile, packageRow) {
+  const mikrotik = parseMikhmonOnLogin(
+    profile && (profile.onLogin || profile['on-login'] || ''),
+    { allowZeroPrice: true });
+  const pkgPrice = Math.floor(Number(packageRow && packageRow.price) || 0);
+  const pkgValidity = String((packageRow && packageRow.validity) || '').trim();
+  const pkg = (pkgPrice > 0 && parseVoucherValiditySeconds(pkgValidity) > 0)
+    ? { price: pkgPrice, validity: pkgValidity } : null;
+  const mikrotikPrice = mikrotik ? Math.floor(Number(mikrotik.price) || 0) : 0;
+  const mikrotikValidity = mikrotik ? String(mikrotik.validity || '').trim() : '';
+  const mikrotikValid = mikrotikPrice > 0
+    && parseVoucherValiditySeconds(mikrotikValidity) > 0;
+  if (mikrotikValid) {
+    return {
+      price: mikrotikPrice, validity: mikrotikValidity,
+      cost: Number(mikrotik.cost || 0) || 0, source: 'mikrotik',
+      mikrotik: { price: mikrotikPrice, validity: mikrotikValidity },
+      package: pkg,
+      price_conflict: !!(pkg && pkg.price !== mikrotikPrice),
+      validity_conflict: !!(pkg && pkg.validity !== mikrotikValidity)
+    };
+  }
+  if (pkg) {
+    // Lengkapi hanya field MikroTik yang memang sah; sisanya dari
+    // Paket Voucher yang sama, bukan menebak dari nama profil.
+    const validity = parseVoucherValiditySeconds(mikrotikValidity) > 0
+      ? mikrotikValidity : pkg.validity;
+    const price = mikrotikPrice > 0 ? mikrotikPrice : pkg.price;
+    return {
+      price, validity, cost: Number((mikrotik && mikrotik.cost) || 0) || 0,
+      source: (price === pkg.price && validity === pkg.validity)
+        ? 'paket' : 'mikrotik+paket',
+      mikrotik: mikrotik ? { price: mikrotikPrice, validity: mikrotikValidity } : null,
+      package: pkg,
+      price_conflict: mikrotikPrice > 0 && pkg.price !== mikrotikPrice,
+      validity_conflict: !!(mikrotikValidity && pkg.validity !== mikrotikValidity)
+    };
+  }
+  return null;
+}
+
+module.exports = { parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel };

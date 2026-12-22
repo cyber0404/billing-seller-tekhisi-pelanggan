@@ -227,7 +227,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { parseMikhmonOnLogin, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
@@ -7288,22 +7288,30 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     if (!qty) return res.status(400).json({ error: 'Jumlah voucher wajib diisi' });
 
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
-    const profile = profiles.find(p => p.name === profileName);
-    if (!profile) return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di MikroTik' });
+    const matchingProfiles = (Array.isArray(profiles) ? profiles : [])
+      .filter(p => String((p && p.name) || '').trim() === profileName);
+    if (!matchingProfiles.length) return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di MikroTik' });
 
-    const meta = parseMikhmonOnLogin(profile.onLogin || profile['on-login']);
-    if (!meta || !meta.validity) return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi (Format Mikhmon)' });
-
-    // Konfigurasi paket adalah fallback resmi prefix/karakter/panjang
-    // kode. Isian form yang dikirim eksplisit tetap dihormati.
+    // Metadata efektif satu sumber dengan tampilan/Paket Voucher:
+    // on-login MikroTik bila sah, Paket Voucher router+profile yang
+    // sama bila bacaan on-login sesaat kosong/parsial. Profil tampil
+    // 7-Jam Rp2.500 \u2022 7h tidak boleh ditolak generate.
     let pkg = null;
     try {
       pkg = db.prepare(`
-        SELECT prefix, code_length, charset, is_active FROM voucher_packages
+        SELECT price, validity, prefix, code_length, charset, is_active
+        FROM voucher_packages
         WHERE router_id = ? AND profile_name = ?
       `).get(routerId, profileName) || null;
     } catch (_) {}
     if (pkg && !pkg.is_active) return res.status(400).json({ error: 'Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.' });
+    let profile = matchingProfiles[0];
+    let meta = null;
+    for (const candidate of matchingProfiles) {
+      const resolved = resolveVoucherProfileMetadata(candidate, pkg);
+      if (resolved) { profile = candidate; meta = resolved; break; }
+    }
+    if (!meta || !meta.validity) return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi di MikroTik maupun Paket Voucher. Sinkronkan Paket Voucher dari MikroTik lalu coba lagi.' });
     const has = (key) => req.body[key] !== undefined && req.body[key] !== null
       && String(req.body[key]).trim() !== '';
     const prefix = has('prefix') ? String(req.body.prefix).trim()
@@ -7652,14 +7660,18 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
     } catch (_) {}
     const packageByProfile = new Map(packageRows.map(r => [String(r.profile_name), r]));
     res.json((Array.isArray(rows) ? rows : []).map((r) => {
-      const meta = parseMikhmonOnLogin(r.onLogin || r['on-login'] || '');
-      const pkg = packageByProfile.get(String(r.name || '')) || null;
+      const pkg = packageByProfile.get(String(r.name || '').trim()) || null;
+      const meta = resolveVoucherProfileMetadata(r, pkg);
+      const mikrotikMeta = meta && meta.mikrotik;
       return {
         ...r,
         id: r.id || r['.id'],
         router_id: routerId,
-        mikrotik_price: meta ? Number(meta.price || 0) : null,
-        mikrotik_validity: meta ? meta.validity : null,
+        mikrotik_price: mikrotikMeta ? Number(mikrotikMeta.price || 0) : null,
+        mikrotik_validity: mikrotikMeta ? mikrotikMeta.validity : null,
+        effective_price: meta ? Number(meta.price || 0) : null,
+        effective_validity: meta ? meta.validity : null,
+        metadata_source: meta ? meta.source : null,
         validity_label: meta && meta.validity ? formatVoucherValidity(meta.validity) : '',
         duration_mismatch: meta && meta.validity ? voucherNameDurationMismatch(r.name, meta.validity) : null,
         session_timeout_label: r.sessionTimeout ? formatVoucherValidity(r.sessionTimeout) : '',
@@ -7670,8 +7682,8 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
           code_length: Number(pkg.code_length || 6),
           charset: pkg.charset || 'mixed',
           is_active: Number(pkg.is_active || 0),
-          price_conflict: !!(meta && Number(pkg.price || 0) !== Number(meta.price || 0)),
-          validity_conflict: !!(meta && String(pkg.validity || '') !== String(meta.validity || ''))
+          price_conflict: !!(meta && meta.price_conflict),
+          validity_conflict: !!(meta && meta.validity_conflict)
         } : null
       };
     }));

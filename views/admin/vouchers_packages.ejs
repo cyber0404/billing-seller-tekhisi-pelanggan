@@ -514,6 +514,18 @@
     return null;
   }
 
+  function effectiveProfileMeta(p) {
+    if (!p) return null;
+    const price = Number(p.effective_price || 0);
+    const validity = String(p.effective_validity || '').trim();
+    if (price > 0 && validity) return { price, validity, source: p.metadata_source || '' };
+    const pkg = p.package_config || null;
+    if (pkg && Number(pkg.price || 0) > 0 && String(pkg.validity || '').trim()) {
+      return { price: Number(pkg.price), validity: String(pkg.validity).trim(), source: 'paket' };
+    }
+    return parseMikhmonOnLogin(p.onLogin || p['on-login']);
+  }
+
   // Isi harga dan durasi otomatis dari profil terpilih
   function onProfileSelected() {
     const profileName = document.getElementById('form_profile_select').value;
@@ -527,7 +539,7 @@
       return;
     }
     
-    const meta = parseMikhmonOnLogin(profile.onLogin || profile['on-login']);
+    const meta = effectiveProfileMeta(profile);
     const locked30Name = is30HariName(profileName);
     if (meta) {
       if (!locked30Name && !editingLocked30) {
@@ -549,7 +561,7 @@
       document.getElementById('form_validity').value = '';
       hintEl.innerHTML = locked30Name
         ? '<span style="color:var(--warning,#f59e0b)"><b>Paket 30-Hari nonaktif karena sengaja dimatikan Imam.</b> Isi masa aktif manual; harga dan status aktif tidak diubah dari halaman ini.</span>'
-        : '<span class="text-muted">Profil tidak memiliki metadata Mikhmon. Isi masa aktif manual; harga wajib hanya untuk paket aktif.</span>';
+        : '<span class="text-muted">Profil belum memiliki harga/durasi di MikroTik maupun Paket Voucher. Isi masa aktif manual; harga wajib hanya untuk paket aktif.</span>';
       checkDurationMismatch();
     }
     refreshPackageFormState();
