@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.134006",
-  "notes": "template isolir tampil portal tagihan qris nominal berlabel",
+  "version": "2026.12.22.135041",
+  "notes": "template pengingat nominal qris qris manual nominal unik portal",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -349,8 +349,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "7523a72470720080d365b939794c9cff0a9607eb76eb9e72119c681f9f6eb90f",
-      "size": 469385
+      "sha256": "999b9ff975e552c7d56518e0188183d843a1e3ee6a2c8e75e7a79054d591d6c6",
+      "size": 469953
     },
     {
       "path": "routes/agentPortal.js",
@@ -364,8 +364,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "1abb8c1efcdcd97acc80d05e84d771c4dc8a4022d15a2b36a64f63e7973d8950",
-      "size": 389906
+      "sha256": "a8e1d7390ce3da30430ccbab5d9de6dcc4b06268f53ef31348371b1e71566218",
+      "size": 390230
     },
     {
       "path": "routes/customerPortal.js",
@@ -843,6 +843,11 @@
       "size": 3703
     },
     {
+      "path": "scripts/test-template-pengingat-qris-manual.js",
+      "sha256": "880318a325be44954451caaba89ba61fae5a536a66dc81708a034f74d9491c48",
+      "size": 10159
+    },
+    {
       "path": "scripts/test-tiket-lebih-4-jam.js",
       "sha256": "cdde646db73915a0fc00f87da013d52a7d16ef412d1e423f4ecca9174b6bf068",
       "size": 11808
@@ -989,8 +994,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "200254776cd573a2747d591d9d8de66eece907c28d419060233cdd58e8cfb995",
-      "size": 42269
+      "sha256": "898544676b18591e5d8e9fbc0a38d9c3116cec77e1aad2cd3a5b682eb7374edc",
+      "size": 42541
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1024,8 +1029,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "677d1ef570fdb5cdc631c890dc4d2d3db3ed51ee7cd1281685f218bf361ff535",
-      "size": 64920
+      "sha256": "7619c3eb616116f6f63bb081e73773960efce860cce14cfb6d8c262f2d6aaa86",
+      "size": 64972
     },
     {
       "path": "services/inventoryService.js",
@@ -1264,8 +1269,8 @@
     },
     {
       "path": "services/whatsappService.js",
-      "sha256": "2abf9605f66a3ff108b2d629d467846e12dcb5b5da18cab0e7f690d1e54e5634",
-      "size": 26372
+      "sha256": "bcfc92463c648255d95f7c33eb1041b5bf053fc48ad328616c8a02f852ea5a4d",
+      "size": 34906
     },
     {
       "path": "settings.example.json",
@@ -1529,8 +1534,8 @@
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "cdc5f03a7ebf92b1da371a86e925de819d556293ca5a971fdb7294355a351ad3",
-      "size": 18486
+      "sha256": "f93e8d2163ac99c924d40e542fcd0403bfadedf3cb69748440aea681920326fd",
+      "size": 18658
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
@@ -1759,8 +1764,8 @@
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "5de1890183ca7a9ff19a1e03767b37c2dd809cc9aa91735b7cf4d676996a58f0",
-      "size": 17226
+      "sha256": "bb18faa1f4ae087593d562eff47c02c0ac24b78fa96b77351894be50c83588dc",
+      "size": 17702
     },
     {
       "path": "views/agent/dashboard.ejs",
