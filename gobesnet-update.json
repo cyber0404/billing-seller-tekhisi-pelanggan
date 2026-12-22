@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.161603",
-  "notes": "sisa audit e-wallet NOC Monitoring label Indonesia routing seller Telegram",
+  "version": "2026.12.22.163217",
+  "notes": "NOC Kesehatan PON OLT dan ringkasan 2 kolom",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -714,8 +714,8 @@
     },
     {
       "path": "scripts/test-noc-acs-ont-layout.js",
-      "sha256": "3d61a576dc2636ed6a1c07d09a185d885b1bc87ce410693575f874c6ac4b60e5",
-      "size": 9187
+      "sha256": "a65888bbda3ecb62813016a0ce62e0131312b58842576d164a7a07cefb08be6a",
+      "size": 9116
     },
     {
       "path": "scripts/test-noc-ai-chat.js",
@@ -724,8 +724,8 @@
     },
     {
       "path": "scripts/test-noc-display.js",
-      "sha256": "7a947461073bdd149ef5bfcf0733f50f7da27a702d241040cf34a43f42a830a7",
-      "size": 36467
+      "sha256": "178ad2911cec3b9fa77800c5aa3dc14708a92da4064100abd9773a8d7eba5cda",
+      "size": 36712
     },
     {
       "path": "scripts/test-noc-ont-offline.js",
@@ -734,8 +734,13 @@
     },
     {
       "path": "scripts/test-noc-ont-rincian-layout.js",
-      "sha256": "cb164c5690e1ca9af6ef32b51432d2c57708aa2ab501f9a3c281ccb7a1eb7a28",
-      "size": 9792
+      "sha256": "7aa49c453753ae04a80799010422855ff8c8272196d1d3ab5e543e5e75e660b6",
+      "size": 9606
+    },
+    {
+      "path": "scripts/test-noc-pon-health.js",
+      "sha256": "b2a5546e3f8d664d506ac6c36cdd6c4812829e2d3a0c33e6c6da75314060c75b",
+      "size": 3021
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -1099,8 +1104,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "b48bdad791e14fb2ee9076c5aaba3ddd01731598fb9fb9d3c73cf92849356b30",
-      "size": 159688
+      "sha256": "99f9c0320909af6237f28613366e6859e9463ca705daa8520ec36a74e0303c03",
+      "size": 165838
     },
     {
       "path": "services/odpService.js",
@@ -1654,8 +1659,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "695d9e5896b9c58c43c9302bbe8818051227aa7c5e2295af8c81b17b845ded03",
-      "size": 260365
+      "sha256": "04b87c93c2ac07622df807e1d70f7ecc400c179229d0542545f22eed598b941b",
+      "size": 262326
     },
     {
       "path": "views/admin/monitoring.ejs",
