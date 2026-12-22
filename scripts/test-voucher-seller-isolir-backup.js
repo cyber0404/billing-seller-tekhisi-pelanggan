@@ -129,12 +129,12 @@ eq(om.bySeller.month.find((x) => x.name === 'Sari').fisikCount, 1,
 
 // Jalur pembuatan batch fisik seller terjangkau dari web + API.
 const adminRoute = read('routes/adminPortal.js');
-ok(adminRoute.includes('vc-batch-${dd}.${mm}.${yy}-${sellerName}'), 'web batch menulis comment fisik seller');
+ok(adminRoute.includes('buildMikhmonVoucherComment') && adminRoute.includes('owner: commentOwner'), 'web batch menulis comment Mikhmon seller');
 ok(adminRoute.includes('voucherSellers'), 'halaman voucher membawa daftar seller');
 const vouchersView = read('views/admin/vouchers.ejs');
 ok(vouchersView.includes('id="sellerId"') && vouchersView.includes('Seller Fisik'),
   'form batch ada pilihan seller fisik');
-ok(read('routes/customerAPI.js').includes('vc-batch-${dd}.${mm}.${yy}-${sellerName}'),
+ok(read('routes/customerAPI.js').includes('buildMikhmonVoucherComment'),
   'API batch menulis comment fisik seller');
 
 console.log(`\n${n} pemeriksaan voucher seller + isolir/broadcast + backup lulus`);

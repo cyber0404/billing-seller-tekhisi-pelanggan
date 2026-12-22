@@ -218,15 +218,60 @@ function recordedVoucherCodes(db, routerId) {
  *  vc-<namaSeller>-dd.mm.yy = seller generate sendiri di aplikasi,
  *  vc-online-... = publik, vc-admin-... = admin/batch print.
  *  Nama seller dicocokkan ke agents (name underscore / username). */
+function mikhmonCommentOwner(owner) {
+  const clean = String(owner || 'admin').trim()
+    .replace(/\s+/g, '_').replace(/[^A-Za-z0-9_.-]/g, '') || 'admin';
+  // Persis pola Imam: ADHAR ditulis Adhar di comment Mikhmon.
+  return clean.split('_').map(part => {
+    if (!part) return part;
+    if (part === part.toUpperCase() || part === part.toLowerCase()) {
+      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+    }
+    return part;
+  }).join('_');
+}
+/** Comment user persis pola Mikhmon Imam:
+ * vc-330-11.29.26-Adhar 7h (batch, tanggal MM.DD.YY, seller,
+ * durasi). Filter Comment Mikhmon menampilkannya berkelompok
+ * sebagai vc-330-11.29.26-Adhar 7-Jam [233]. */
+function buildMikhmonVoucherComment({ batchId, date, owner, validity } = {}) {
+  const parsedDate = date instanceof Date ? date
+    : (date ? new Date(String(date).replace(' ', 'T')) : new Date());
+  const d = !Number.isNaN(parsedDate.getTime()) ? parsedDate : new Date();
+  const parts = jakartaParts(d);
+  const stamp = `${pad2(parts.month)}.${pad2(parts.day)}.${String(parts.year).slice(-2)}`;
+  const batch = Number(batchId) > 0 ? Math.floor(Number(batchId)) : 0;
+  const duration = String(validity || '').trim();
+  return `vc-${batch}-${stamp}-${mikhmonCommentOwner(owner)}`
+    + (duration ? ` ${duration}` : '');
+}
+function stripMikhmonCommentSuffix(name) {
+  return String(name || '').trim()
+    .replace(/\s+.+?\s+\[\d+\]$/, '')
+    .replace(/\s+\[\d+\]$/, '')
+    .replace(/\s+\d+[smhdw]$/i, '')
+    .trim();
+}
 function parseVoucherCommentSource(comment) {
   const c = String(comment || '').trim();
-  // Fisik print: vc-batch-<dd.mm.yy>-<namaSeller> (juga varian
-  // vc-batch-<namaSeller>-<dd.mm.yy> dan vc-<batchId>-<dd.mm.yy>-<seller>).
-  let m = c.match(/^vc-(?:batch|\d+)-(\d{2})\.(\d{2})\.(\d{2})-(.+)$/i);
-  if (m) return { name: m[4].trim(), generatedAt: `${m[1]}.${m[2]}.${m[3]}`, fisik: true };
-  m = c.match(/^vc-(?:batch|\d+)-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
+  // Comment user Mikhmon: vc-330-11.29.26-Adhar 7h.
+  // Label filter Mikhmon: vc-330-11.29.26-Adhar 7-Jam [233].
+  // Keduanya seller yang sama, ciri omzet seller.
+  let m = c.match(/^vc-(\d+)-(\d{2})\.(\d{2})\.(\d{2})-([^\s]+)(?:\s+(\d+[smhdw])|\s+(.+?)\s+\[(\d+)\])?$/i);
+  if (m) return {
+    name: m[5].trim(), batchId: Number(m[1]),
+    generatedAt: `${m[2]}.${m[3]}.${m[4]}`,
+    validity: m[6] ? m[6].trim() : null,
+    profile: m[7] ? m[7].trim() : null,
+    qty: m[8] ? Number(m[8]) : null, fisik: true
+  };
+  // Fisik print lama: vc-batch-<dd.mm.yy>-<namaSeller> (juga varian
+  // vc-batch-<namaSeller>-<dd.mm.yy>), suffix opsional.
+  m = c.match(/^vc-batch-(\d{2})\.(\d{2})\.(\d{2})-(.+)$/i);
+  if (m) return { name: stripMikhmonCommentSuffix(m[4]), generatedAt: `${m[1]}.${m[2]}.${m[3]}`, fisik: true };
+  m = c.match(/^vc-batch-(.+?)-(\d{2})\.(\d{2})\.(\d{2})(?:\s+.+?\s+\[\d+\]|\s+\d+[smhdw])?$/i);
   if (m) return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}`, fisik: true };
-  m = c.match(/^vc-(.+?)-(\d{2})\.(\d{2})\.(\d{2})$/i);
+  m = c.match(/^vc-(.+?)-(\d{2})\.(\d{2})\.(\d{2})(?:\s+.+?\s+\[\d+\]|\s+\d+[smhdw])?$/i);
   if (!m) return null;
   return { name: m[1].trim(), generatedAt: `${m[2]}.${m[3]}.${m[4]}` };
 }
@@ -643,6 +688,7 @@ module.exports = {
   recordedVoucherCodes,
   mergeVoucherOmzet,
   parseVoucherCommentSource,
+  buildMikhmonVoucherComment,
   normSellerKey,
   classifyActivation,
   sellerAttribution,

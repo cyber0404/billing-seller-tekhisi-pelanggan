@@ -191,6 +191,7 @@ const PERMANENT_FILES = [
   'scripts/test-voucher-audit-source.js',
   'scripts/test-voucher-report-finance.js',
   'scripts/test-voucher-batch-label-print-seller.js',
+  'scripts/test-voucher-comment-mikhmon.js',
   'scripts/test-voucher-generate-harga-profil.js',
   'scripts/test-voucher-router-tujuan.js',
   'utils/voucherRouterGuard.js',

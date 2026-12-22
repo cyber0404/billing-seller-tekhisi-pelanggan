@@ -88,7 +88,7 @@ ok('buat batch server pakai tujuan terpilih + konfirmasi',
   admin.includes('voucherDestinationRouterId(\n        req, req.query.routerId ?? (req.body && req.body.routerId))'));
 ok('batch tercatat router tujuan + comment seller',
   admin.includes('routerName: destRouter ? destRouter.name : null, comment')
-  && admin.includes('comment = `vc-batch-${dd}.${mm}.${yy}-${sellerName}`'));
+  && admin.includes('owner: commentOwner, validity: meta.validity'));
 ok('stok daftar batch dari tujuan voucher',
   admin.includes('req.query.destRouterId ?? routerId'));
 ok('sinkron paket hanya MikroTik Voucher',

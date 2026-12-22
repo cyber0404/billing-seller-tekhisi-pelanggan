@@ -11,6 +11,7 @@ const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
 const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
+const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerDevice = require('../services/customerDeviceService');
@@ -2123,12 +2124,15 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     const roleName = (req.admin?.role === 'cashier' || req.admin?.username?.toLowerCase().includes('kasir')) 
       ? (req.admin?.username || 'kasir') 
       : 'admin';
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yy = String(now.getFullYear()).slice(-2);
-    const defaultComment = `vc-${roleName}-${dd}.${mm}.${yy}`;
-    const comment = String(req.body.comment || defaultComment).trim();
+    let commentOwner = roleName;
+    const sellerId = Number(req.body.sellerId) || 0;
+    if (sellerId > 0) {
+      const seller = db.prepare(
+        'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
+      ).get(sellerId);
+      if (!seller) return res.status(400).json({ success: false, message: 'Seller fisik tidak ditemukan / nonaktif' });
+      commentOwner = String(seller.name || seller.username || '').trim();
+    }
 
     if (!profileName) return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' });
     ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
@@ -2149,6 +2153,9 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
     `);
     const batchRes = insertBatch.run(routerId, profileName, price, validity, username.length, roleName, username === password ? 'voucher' : 'member');
     const batchId = Number(batchRes.lastInsertRowid);
+    const comment = buildMikhmonVoucherComment({
+      batchId, owner: commentOwner, validity
+    });
 
     const insertVoucher = db.prepare(`
       INSERT INTO vouchers (batch_id, router_id, code, password, profile_name, comment, status, created_at)
@@ -2222,22 +2229,16 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     const roleName = (req.admin?.role === 'cashier' || req.admin?.username?.toLowerCase().includes('kasir')) 
       ? (req.admin?.username || 'kasir') 
       : 'admin';
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yy = String(now.getFullYear()).slice(-2);
-    const defaultComment = `vc-${roleName}-${dd}.${mm}.${yy}`;
-    let batchComment = String(req.body.comment || defaultComment).trim();
-    // Batch fisik seller: comment ciri omzet, ditulis server dari
-    // seller terdaftar (sama seperti web admin).
+    // Batch fisik seller: comment ciri omzet format Mikhmon
+    // vc-<batch>-MM.DD.YY-<seller> <durasi>, sama web.
+    let commentOwner = roleName;
     const sellerId = Number(req.body.sellerId) || 0;
     if (sellerId > 0) {
       const seller = db.prepare(
         'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
       ).get(sellerId);
       if (!seller) return res.status(400).json({ success: false, message: 'Seller fisik tidak ditemukan / nonaktif' });
-      const sellerName = String(seller.name || seller.username || '').trim().replace(/\s+/g, '_');
-      batchComment = `vc-batch-${dd}.${mm}.${yy}-${sellerName}`;
+      commentOwner = String(seller.name || seller.username || '').trim();
     }
 
     if (!profileName) return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' });
@@ -2251,6 +2252,9 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.jso
     `);
     const batchRes = insertBatch.run(routerId, profileName, qty, price, validity, prefix, codeLength, roleName, mode, charset);
     const batchId = Number(batchRes.lastInsertRowid);
+    const batchComment = buildMikhmonVoucherComment({
+      batchId, owner: commentOwner, validity
+    });
 
     const insertVoucher = db.prepare(`
       INSERT INTO vouchers (batch_id, router_id, code, password, profile_name, comment, status, created_at)

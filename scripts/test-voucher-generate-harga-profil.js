@@ -123,13 +123,13 @@ if (String(payload.price).trim() !== '') {
 eq(price, 2500, 'harga batch = harga profil persis, bukan Rp3.000/Rp2.000');
 eq(metaDariPaket.validity, '7h', 'durasi batch generate lokal 7h dari Paket Voucher');
 
-const now = new Date();
-const dd = String(now.getDate()).padStart(2, '0');
-const mm = String(now.getMonth() + 1).padStart(2, '0');
-const yy = String(now.getFullYear()).slice(-2);
-const comment = `vc-batch-${dd}.${mm}.${yy}-${payload.seller}`;
-ok('comment ciri omzet seller fisik ADHAR',
-  /^vc-batch-\d{2}\.\d{2}\.\d{2}-ADHAR$/.test(comment));
+const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
+const comment = buildMikhmonVoucherComment({
+  batchId: 9, date: new Date('2026-12-22T07:41:00+07:00'),
+  owner: payload.seller, validity: metaDariPaket.validity
+});
+eq(comment, 'vc-9-12.22.26-Adhar 7h',
+  'comment Mikhmon ciri omzet seller fisik ADHAR');
 
 const codes = new Set();
 const vouchers = [];

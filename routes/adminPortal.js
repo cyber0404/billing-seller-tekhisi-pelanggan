@@ -231,7 +231,7 @@ const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidit
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
-const { voucherStatusLabel, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -644,7 +644,7 @@ async function createVoucherBatchAsync(batchId) {
       db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
     } catch (_) {}
   }
-  const vouchers = db.prepare('SELECT id, code, profile_name FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+  const vouchers = db.prepare('SELECT id, code, password, profile_name, comment FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
 
   const updateVoucher = db.prepare('UPDATE vouchers SET code=?, password=?, comment=?, status=?, created_at=created_at WHERE id=?');
   const markVoucherCreated = db.prepare('UPDATE vouchers SET status=? WHERE id=?');
@@ -684,7 +684,13 @@ async function createVoucherBatchAsync(batchId) {
         }
 
         try {
-          const comment = current.comment || `vc-${batch.created_by || 'admin'}`;
+          // Comment tersimpan wajib dikirim apa adanya ke MikroTik:
+          // itulah ciri seller di filter Comment Mikhmon. Fallback
+          // tetap format Mikhmon, bukan vc-<admin> polos.
+          const comment = String(current.comment || '').trim() || buildMikhmonVoucherComment({
+            batchId, date: batch.created_at, owner: batch.created_by || 'admin',
+            validity: batch.validity
+          });
           const userData = {
             server: 'all',
             name: generated.userCode,
@@ -7337,24 +7343,19 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       price = Math.floor(p);
     }
 
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yy = String(now.getFullYear()).slice(-2);
-    const defaultComment = `vc-${createdBy}-${dd}.${mm}.${yy}`;
-    let comment = String(req.body.comment || defaultComment).trim();
     // Batch fisik untuk seller: comment adalah ciri omzetnya.
-    // Seller dipilih dari daftar (id), nama di comment ditulis
-    // server persis vc-batch-<dd.mm.yy>-<nama_seller> agar aktivasi
-    // Mikhmon teratribusi ke seller itu, bukan admin-batch.
+    // Format persis pola Mikhmon existing Imam:
+    // vc-<batch>-MM.DD.YY-<seller> <durasi>, mis.
+    // vc-9-12.22.26-Adhar 7h (filter Mikhmon: 7-Jam [5]). Tanpa seller, pemiliknya
+    // admin pembuat, tetap terbaca filter Comment Mikhmon.
+    let commentOwner = createdBy;
     const sellerId = Number(req.body.sellerId) || 0;
     if (sellerId > 0) {
       const seller = db.prepare(
         'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
       ).get(sellerId);
       if (!seller) return res.status(400).json({ error: 'Seller fisik tidak ditemukan / nonaktif' });
-      const sellerName = String(seller.name || seller.username || '').trim().replace(/\s+/g, '_');
-      comment = `vc-batch-${dd}.${mm}.${yy}-${sellerName}`;
+      commentOwner = String(seller.name || seller.username || '').trim();
     }
 
     const insertBatch = db.prepare(`
@@ -7363,6 +7364,9 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     `);
     const batchRes = insertBatch.run(routerId, profileName, qty, price, meta.validity || '', prefix, codeLength, createdBy, mode, charset);
     const batchId = Number(batchRes.lastInsertRowid);
+    const comment = buildMikhmonVoucherComment({
+      batchId, owner: commentOwner, validity: meta.validity
+    });
 
     const insertVoucher = db.prepare(`
       INSERT INTO vouchers (batch_id, router_id, code, password, profile_name, comment, status)
@@ -7429,11 +7433,59 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       return res.status(400).json({ error: e.message, code: e.code || null });
     }
     const users = await mikrotikService.getHotspotUsers(routerId);
-    const list = db.prepare('SELECT id, code, status, used_at FROM vouchers WHERE batch_id = ?').all(batchId);
+    const list = db.prepare('SELECT id, code, status, used_at, comment FROM vouchers WHERE batch_id = ?').all(batchId);
     // Kode+profile harus cocok; profile suspended/beda, user disabled,
     // kode ganda, dan voucher used yang sudah hilang dari MikroTik
     // tidak mengacaukan status (utils/voucherBatchSync.js).
     const { actions, counts } = classifyBatchSync(list, users, batch.profile_name);
+
+    // Perbaiki comment batch lama yang terlanjur salah di MikroTik
+    // (mis. batch ADHAR terbaca vc-Cyber 7h) saat Imam pencet
+    // Sinkron: comment disamakan format Mikhmon dari seller
+    // tersimpan. Hanya voucher belum terpakai + kode unik + profil
+    // sama; comment voucher terpakai (tanggal kedaluwarsa Mikhmon)
+    // tidak ditimpa.
+    let commentRepaired = 0;
+    let commentRepairFailed = 0;
+    const usersByCode = new Map();
+    const duplicateCodes = new Set();
+    for (const u of (Array.isArray(users) ? users : [])) {
+      const code = String((u && u.name) || '');
+      if (!code) continue;
+      if (usersByCode.has(code)) duplicateCodes.add(code);
+      else usersByCode.set(code, u);
+    }
+    const voucherById = new Map(list.map(v => [Number(v.id), v]));
+    for (const a of actions) {
+      if (a.action !== 'seen') continue;
+      const voucher = voucherById.get(Number(a.id));
+      if (!voucher || duplicateCodes.has(String(voucher.code || ''))) continue;
+      const user = usersByCode.get(String(voucher.code || ''));
+      const userId = user && (user.id || user['.id']);
+      if (!userId) continue;
+      const stored = parseVoucherCommentSource(voucher.comment);
+      const desired = buildMikhmonVoucherComment({
+        batchId, date: batch.created_at,
+        owner: (stored && stored.name) || batch.created_by || 'admin',
+        validity: batch.validity
+      });
+      const currentComment = String(user.comment || '').trim();
+      if (currentComment === desired) {
+        if (String(voucher.comment || '').trim() !== desired) {
+          try { db.prepare('UPDATE vouchers SET comment = ? WHERE id = ?').run(desired, voucher.id); } catch (_) {}
+        }
+        continue;
+      }
+      if (currentComment && !/^vc\b|^vc-/i.test(currentComment)) continue;
+      try {
+        await mikrotikService.updateHotspotUser(userId, { comment: desired }, routerId);
+        db.prepare('UPDATE vouchers SET comment = ? WHERE id = ?').run(desired, voucher.id);
+        a.comment = desired;
+        commentRepaired++;
+      } catch (_) {
+        commentRepairFailed++;
+      }
+    }
 
     const updSeen = db.prepare("UPDATE vouchers SET last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
     const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
@@ -7460,7 +7512,8 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       success: true, routerId,
       usedNew: counts.usedNew, missing: counts.missing, total: counts.total,
       profileMismatch: counts.profileMismatch, disabled: counts.disabled,
-      duplicates: counts.duplicates, keptUsed: counts.keptUsed
+      duplicates: counts.duplicates, keptUsed: counts.keptUsed,
+      commentRepaired, commentRepairFailed
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
