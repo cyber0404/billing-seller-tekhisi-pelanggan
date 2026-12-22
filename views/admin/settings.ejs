@@ -42,15 +42,15 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <a class="btn btn-g btn-sm" href="/admin/settings"><i class="bi bi-arrow-left"></i> <%= t('common.back', 'Kembali') %></a>
           <button type="button" class="btn btn-g btn-sm" onclick="enableEwalletNotif()"><i class="bi bi-bell"></i> <%= t('admin.settings.ewallet_logs.enable_notif', 'Aktifkan Notif') %></button>
-          <button type="button" class="btn btn-p btn-sm" onclick="toggleEwalletLive()" id="ew_live_btn"><i class="bi bi-broadcast"></i> <%= t('admin.settings.ewallet_logs.live', 'Live') %></button>
-          <button type="button" class="btn btn-g btn-sm" onclick="loadEwalletLogs()"><i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %></button>
-          <button type="button" class="btn btn-d btn-sm" onclick="clearEwalletLogs()"><i class="bi bi-trash"></i> <%= t('common.clear', 'Clear') %></button>
+          <button type="button" class="btn btn-p btn-sm" onclick="toggleEwalletLive()" id="ew_live_btn"><i class="bi bi-broadcast"></i> <%= t('admin.settings.ewallet_logs.live', 'Langsung') %></button>
+          <button type="button" class="btn btn-g btn-sm" onclick="loadEwalletLogs()"><i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Muat Ulang') %></button>
+          <button type="button" class="btn btn-d btn-sm" onclick="clearEwalletLogs()"><i class="bi bi-trash"></i> <%= t('common.clear', 'Hapus') %></button>
         </div>
       </div>
       <div class="card-bd">
         <div class="form-row" style="align-items:flex-end">
           <div class="fg">
-            <label class="fl"><%= t('admin.settings.ewallet_logs.service', 'Service') %></label>
+            <label class="fl"><%= t('admin.settings.ewallet_logs.service', 'Layanan') %></label>
             <input class="fc" id="ew_service" placeholder="DANA / Gojek / ShopeePay (opsional)">
           </div>
           <div class="fg" style="flex:2">
@@ -68,7 +68,7 @@
             </select>
           </div>
           <div class="fg w160">
-            <label class="fl"><%= t('admin.settings.ewallet_logs.limit', 'Limit') %></label>
+            <label class="fl"><%= t('admin.settings.ewallet_logs.limit', 'Jumlah') %></label>
             <select class="fs" id="ew_limit">
               <option value="50">50</option>
               <option value="100">100</option>
@@ -87,12 +87,12 @@
           <table class="dtbl">
             <thead>
               <tr>
-                <th style="width:160px"><%= t('common.time', 'Waktu') %></th>
-                <th style="width:110px">Service</th>
+                <th style="width:190px;white-space:nowrap"><%= t('common.time', 'Waktu (WIB)') %></th>
+                <th style="width:110px">Layanan</th>
                 <th style="width:120px"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
                 <th style="width:130px">Status</th>
-                <th style="width:110px">Match</th>
-                <th><%= t('admin.settings.ewallet_logs.content', 'Content') %></th>
+                <th style="width:110px">Cocok</th>
+                <th><%= t('admin.settings.ewallet_logs.content', 'Isi Pesan') %></th>
                 <th style="width:80px"><%= t('common.actions', 'Aksi') %></th>
               </tr>
             </thead>
@@ -618,7 +618,7 @@
             <label class="fl">Ganti Logo Aplikasi (Portal Pelanggan & Login)</label>
             <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
               <div style="flex: 1 1 200px">
-                <input class="fc" type="file" id="logo_upload_file" name="logo_file" accept="image/png,image/jpeg,image/jpg,image/webp">
+                <input class="fc" type="file" id="logo_upload_file" name="logo_file" accept="image/png,image/jpeg,image/jpg,image/webp" aria-label="Pilih berkas">
                 <div style="font-size:10px; color:var(--muted); margin-top:4px">Format file: PNG/JPG/WebP. Ukuran maks 2MB. Logo akan langsung diunggah dan menimpa yang lama.</div>
               </div>
               <button class="btn btn-s" type="button" id="logo_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Unggah Logo</button>
@@ -938,7 +938,7 @@
               <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
                 <div class="fg" style="min-width:260px; flex: 1 1 260px">
                   <label class="fl">Unggah Gambar QRIS Pembayaran WiFi (opsional)</label>
-                  <input class="fc" type="file" id="qris_upload_file" name="qris_file" accept="image/png,image/jpeg,image/jpg,image/webp">
+                  <input class="fc" type="file" id="qris_upload_file" name="qris_file" accept="image/png,image/jpeg,image/jpg,image/webp" aria-label="Pilih berkas">
                   <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diunggah, sistem akan menyimpan file dan otomatis mengisi URL QRIS.</div>
                 </div>
                 <button class="btn btn-s" type="button" id="qris_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Unggah</button>
@@ -1013,7 +1013,7 @@
               <div style="margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap">
                 <div style="font-size:10px; color:var(--muted)">Preview:</div>
                 <img src="<%= settings.qris_static_qr_url %>" alt="QRIS" style="height:72px; width:72px; object-fit:contain; background:#fff; border-radius:12px; padding:8px; border:1px solid rgba(0,0,0,0.08)">
-                <div style="font-size:10px; color:var(--muted)">Gunakan tombol <span style="font-weight:700">QR</span> di menu Billing untuk membuat nominal unik per invoice.</div>
+                <div style="font-size:10px; color:var(--muted)">Gunakan tombol <span style="font-weight:700"> QR </span> di menu Billing untuk membuat nominal unik per invoice.</div>
               </div>
             <% } %>
 
@@ -1354,7 +1354,7 @@ async function loadEwalletLogs() {
     body.innerHTML = rows.map(r => {
       const ok = Number(r.parsed_ok || 0) ? 'Y' : 'N';
       const amount = (r.parsed_amount != null && r.parsed_amount !== '') ? Number(r.parsed_amount).toLocaleString('id-ID') : '-';
-      const created = r.created_at ? escHtml(String(r.created_at).replace('T',' ').slice(0,16)+' WIB') : '-';
+      const created = escHtml(r.created_at_display || r.created_at || '-');
       const svc = escHtml(r.service || '-');
       const content = escHtml(((r.content_display || r.content) || '').replace(/\r?\n/g, ' '));
       const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
@@ -1379,7 +1379,7 @@ async function loadEwalletLogs() {
                     ? `<span class="mono badge bg-info text-dark">TOPUP#${matchedTopupId}</span>`
                     : '<span class="muted">-</span>')));
       return `<tr>
-        <td class="mono">${created}</td>
+        <td class="mono" style="white-space:nowrap">${created}</td>
         <td>${svc}</td>
         <td>${amountHtml}</td>
         <td>${okBadge}</td>

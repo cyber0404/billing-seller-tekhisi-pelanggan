@@ -937,7 +937,7 @@
           <div class="fg"><label class="fl">PON</label><input type="text" name="pon_port" class="fc" placeholder="Contoh: PON 1"></div>
           <div class="fg"><label class="fl">Kapasitas Port</label><input type="number" name="port_capacity" class="fc" min="1" max="1024" value="16" required></div>
         </div>
-        <div class="fg"><label class="fl">Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" class="fc" rows="2"></textarea></div>
+        <div class="fg"><label class="fl">Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp" aria-label="Pilih berkas"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" class="fc" rows="2"></textarea></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('addOdpModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -967,7 +967,7 @@
           <div class="fg"><label class="fl">PON</label><input type="text" name="pon_port" id="e_odp_pon_port" class="fc"></div>
           <div class="fg"><label class="fl">Kapasitas Port</label><input type="number" name="port_capacity" id="e_odp_port_capacity" class="fc" min="1" max="1024" required></div>
         </div>
-        <div class="fg"><label class="fl">Ganti Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" id="e_odp_description" class="fc" rows="2"></textarea></div>
+        <div class="fg"><label class="fl">Ganti Foto ODP</label><input type="file" name="photo" class="fc" accept="image/jpeg,image/png,image/webp" aria-label="Pilih berkas"></div><div class="fg"><label class="fl"><%= t('admin.map.form.description', 'Deskripsi') %></label><textarea name="description" id="e_odp_description" class="fc" rows="2"></textarea></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editOdpModal')"><%= t('common.cancel', 'Batal') %></button>

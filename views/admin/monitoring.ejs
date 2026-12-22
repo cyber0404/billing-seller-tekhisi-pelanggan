@@ -315,9 +315,9 @@
         <h6 class="mb16"><%= t('admin.monitoring.system_health', 'Status Kesehatan Sistem') %></h6>
         <div class="health-badge health-<%= healthStatus.status %>">
           <i class="bi bi-<%= healthStatus.status === 'healthy' ? 'check-circle' : healthStatus.status === 'warning' ? 'exclamation-triangle' : 'x-circle' %>"></i>
-          <%= healthStatus.status.toUpperCase() %>
+          <%= ({healthy:'SEHAT',warning:'PERINGATAN',critical:'KRITIS'})[healthStatus.status] || 'BELUM DIKETAHUI' %>
         </div>
-        <p class="text-muted mt-2 fs12">Update terakhir: <%= new Date(healthStatus.timestamp).toLocaleString('id-ID') %><% if (healthStatus.status !== 'healthy') { %> • <%= healthStatus.criticalCount || healthStatus.issues.length %> kritis, <%= healthStatus.warningCount || healthStatus.warnings.length %> peringatan (termasuk backup/tiket di bawah)<% } %></p>
+        <p class="text-muted mt-2 fs12">Pembaruan terakhir: <%= typeof formatDateWib === 'function' ? formatDateWib(new Date(healthStatus.timestamp)) : new Date(healthStatus.timestamp).toLocaleString('id-ID') %><% if (healthStatus.status !== 'healthy') { %> • <%= healthStatus.criticalCount || healthStatus.issues.length %> kritis, <%= healthStatus.warningCount || healthStatus.warnings.length %> peringatan (termasuk backup/tiket di bawah)<% } %></p>
       </div>
     </div>
 
@@ -372,7 +372,7 @@
               <i class="bi bi-robot"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Network Self-Healing & Auto-Repair</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Pemulihan Jaringan Otomatis</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
                 Mendeteksi dan memperbaiki otomatis ketidaksesuaian status billing, secret PPPoE MikroTik, bypass/stuck isolir, dan sesi macet.
               </p>
@@ -402,7 +402,7 @@
               <i class="bi bi-shield-lock-fill"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Security Watchdog & Voice Alert Shield</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Pengawas Keamanan & Peringatan Suara</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
                 Mendeteksi anomali brute force login aplikasi & MikroTik secara real-time, membunyikan sirine darurat Voice TTS Soundbox, memblokir IP penyerang, dan notifikasi WA/Telegram.
               </p>
@@ -477,7 +477,7 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              <%= healthStatus.metrics.system.cpu.cores %> cores • <%= healthStatus.metrics.system.cpu.model %>
+              <%= healthStatus.metrics.system.cpu.cores %> inti • <%= healthStatus.metrics.system.cpu.model %>
             </small>
           </div>
           <!-- Memory -->
@@ -503,7 +503,7 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              5m: <%= healthStatus.metrics.system.loadAverage['5min'] %> • 15m: <%= healthStatus.metrics.system.loadAverage['15min'] %>
+              5 menit: <%= healthStatus.metrics.system.loadAverage['5min'] %> • 15 menit: <%= healthStatus.metrics.system.loadAverage['15min'] %>
             </small>
           </div>
           <!-- Disk Usage -->
@@ -557,15 +557,15 @@
           <div>
             <table class="dtbl">
               <tr>
-                <td class="text-muted">Size</td>
+                <td class="text-muted">Ukuran</td>
                 <td class="fw6"><%= healthStatus.metrics.database.size %></td>
               </tr>
               <tr>
-                <td class="text-muted">Tables</td>
+                <td class="text-muted">Jumlah Tabel</td>
                 <td class="fw6"><%= healthStatus.metrics.database.totalTables %></td>
               </tr>
               <tr>
-                <td class="text-muted">Path</td>
+                <td class="text-muted">Lokasi Berkas</td>
                 <td class="fw6 wb-all fs11"><%= healthStatus.metrics.database.path %></td>
               </tr>
             </table>
@@ -574,8 +574,8 @@
             <table class="dtbl">
               <thead>
                 <tr>
-                  <th>Table</th>
-                  <th class="num">Records</th>
+                  <th>Tabel</th>
+                  <th class="num">Jumlah Baris</th>
                 </tr>
               </thead>
               <tbody>
@@ -612,11 +612,11 @@
                 <td class="fw6"><%= performanceSummary.averages.cpu %>%</td>
               </tr>
               <tr>
-                <td class="text-muted">Memory</td>
+                <td class="text-muted">Memori</td>
                 <td class="fw6"><%= performanceSummary.averages.memory %>%</td>
               </tr>
               <tr>
-                <td class="text-muted">Load (1m)</td>
+                <td class="text-muted">Beban (1 menit)</td>
                 <td class="fw6"><%= performanceSummary.averages.load1 %></td>
               </tr>
             </table>
@@ -629,11 +629,11 @@
                 <td class="fw6 text-danger"><%= performanceSummary.maximums.cpu %>%</td>
               </tr>
               <tr>
-                <td class="text-muted">Memory</td>
+                <td class="text-muted">Memori</td>
                 <td class="fw6 text-danger"><%= performanceSummary.maximums.memory %>%</td>
               </tr>
               <tr>
-                <td class="text-muted">Load (1m)</td>
+                <td class="text-muted">Beban (1 menit)</td>
                 <td class="fw6 text-danger"><%= performanceSummary.maximums.load1 %></td>
               </tr>
             </table>
@@ -672,7 +672,7 @@
               <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID') %> • sumber sama dengan Dashboard/NOC</div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
-                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>
+                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>
@@ -680,7 +680,7 @@
               <td>WhatsApp Bot</td>
               <td class="text-right">
                 <span class="badge <%= dependencies.whatsapp.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(dependencies.whatsapp.status||'').toLowerCase()] || 'Belum diketahui' %>
+                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(dependencies.whatsapp.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>
@@ -693,7 +693,7 @@
               <td><%= r.name %> (<%= r.host %>)</td>
               <td class="text-right">
                 <span class="badge <%= r.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= ({online:'Online',warning:'Peringatan',offline:'Offline',error:'Galat'})[String(r.status||'').toLowerCase()] || 'Belum diketahui' %>
+                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(r.status||'').toLowerCase()] || 'Belum diketahui' %>
                 </span>
               </td>
             </tr>

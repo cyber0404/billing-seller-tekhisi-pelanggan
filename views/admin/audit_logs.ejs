@@ -95,11 +95,11 @@
           </thead>
           <tbody>
             <% const entityLabel = (e) => ({ admin_login: 'Login Admin', cashier_login: 'Login Kasir', agent_login: 'Login Agen', technician_login: 'Login Teknisi', collector_login: 'Login Kolektor', customer_login: 'Login Pelanggan', api_login: 'Login API', customer_api_login: 'Login API Pelanggan', technician_api_login: 'Login API Teknisi', agent_api_login: 'Login API Agen', app_login: 'Login Aplikasi', gobesnet_update: 'Update GobesNet' }[e] || e); %>
-            <% const actionLabel = (a) => ({ LOGIN_FAILED: 'Login Gagal', BRUTE_FORCE_BLOCKED: 'Brute Force Diblokir', LOGIN: 'Login Berhasil' }[a] || a); %>
+            <% const actionLabel = (a) => ({ LOGIN_FAILED: 'Login Gagal', BRUTE_FORCE_BLOCKED: 'Brute Force Diblokir', LOGIN: 'Login Berhasil', UPDATE: 'Diperbarui', CREATE: 'Dibuat', DELETE: 'Dihapus', LOGOUT: 'Keluar' }[a] || a); %>
             <% logs.forEach(log => { %>
               <tr>
-                <td class="text-muted" style="font-size:11px">
-                  <%= typeof formatDateLocal === 'function' ? formatDateLocal(log.created_at) : (log.created_at ? new Date(log.created_at).toLocaleString('id-ID') : '-') %>
+                <td class="text-muted" style="font-size:11px;white-space:nowrap">
+                  <%= typeof formatDateWib === 'function' ? formatDateWib(log.created_at) : (log.created_at || '-') %>
                 </td>
                 <td>
                   <span class="badge-action badge-<%= log.action %>"><%= actionLabel(log.action) %></span>
@@ -108,7 +108,7 @@
                 <td class="text-muted"><%= log.entity_id || '-' %></td>
                 <td>
                   <div class="fw6"><%= log.actor_name || 'Sistem' %></div>
-                  <div class="text-muted" style="font-size:10px"><%= log.actor_type || 'sistem' %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
+                  <div class="text-muted" style="font-size:10px"><%= ({admin:'Admin',cashier:'Kasir',technician:'Teknisi',agent:'Seller',collector:'Kolektor',customer:'Pelanggan',system:'Sistem'}[log.actor_type] || log.actor_type || 'Sistem') %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
                 </td>
                 <td>
                   <% if (log.details && log.details.message) { %>

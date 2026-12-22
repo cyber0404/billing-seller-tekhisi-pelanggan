@@ -148,7 +148,7 @@ function getAnomalies(now = new Date()) {
   if (backup.status === 'critical' || backup.status === 'missing') add('critical', 'Backup perlu diperiksa',
     backup.label + (backup.fileName ? ` (${backup.fileName})` : '')
     + (backup.ageHours != null ? `, umur ${backup.ageHours} jam` : '')
-    + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis NONAKTIF — aktifkan di menu Backup & Pemulihan.')
+    + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis tetap Nonaktif sesuai pengaturan Imam; aplikasi tidak mengubahnya. Ubah hanya bila Imam mau di menu Backup & Pemulihan.')
     + ' File ada saja belum membuktikan restore berhasil.', '/admin/backup');
   else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${backup.ageHours} jam).`, '/admin/backup');
 
@@ -223,7 +223,7 @@ function getHealthChecks(monitoringHealth) {
     name: 'Backup terakhir',
     status: backup.status === 'ok' ? 'ok' : backup.status === 'warning' ? 'warning' : 'critical',
     detail: backup.fileName
-      ? `${backup.fileName} • ${backup.sizeBytes} byte • umur ${backup.ageHours} jam • restore belum dibuktikan dari cek ini`
+      ? `${backup.fileName} • ${Number(backup.sizeBytes || 0).toLocaleString('id-ID')} byte • umur ${backup.ageHours} jam • restore belum dibuktikan dari cek ini`
       : backup.label
   });
   const autoEnabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
@@ -237,7 +237,7 @@ function getHealthChecks(monitoringHealth) {
       ? (backup.status === 'critical' || backup.status === 'missing' ? 'critical' : 'warning')
       : (scheduleStatus && scheduleStatus.scheduled ? 'ok' : 'critical'),
     detail: !autoEnabled
-      ? `Nonaktif di pengaturan${backup.ageHours != null ? `, backup terakhir umur ${backup.ageHours} jam` : ''}`
+      ? `Tetap Nonaktif sesuai pengaturan Imam (tidak diubah aplikasi)${backup.ageHours != null ? `, backup terakhir umur ${backup.ageHours} jam` : ''}`
       : scheduleStatus && scheduleStatus.scheduled
         ? `Aktif dan terjadwal ${scheduleStatus.schedule} (${scheduleStatus.timezone})${scheduleStatus.error ? '; ' + scheduleStatus.error : ''}; kirim Telegram tetap perlu bukti log`
         : 'Aktif di pengaturan tetapi jadwal belum terpasang di proses server; simpan ulang Pengaturan atau restart server'

@@ -186,8 +186,10 @@ function allocateUniqueCode(baseAmount, opts = {}) {
     throw new Error('Nominal dasar tidak valid untuk alokasi kode unik.');
   }
 
-  // Bersihkan order kadaluarsa terlebih dahulu agar slot kosong kembali terbuka
-  cleanupExpiredPendingOrders();
+  // Bersihkan order kadaluarsa agar slot kosong kembali terbuka.
+  // Generate tagihan memakai skipCleanup: alokasi kode tidak boleh
+  // memicu notifikasi kedaluwarsa/WA sebagai efek samping generate.
+  if (!opts.skipCleanup) cleanupExpiredPendingOrders();
 
   const excludeInvoiceId = Number(opts.excludeInvoiceId || 0);
   const excludeVoucherOrderId = Number(opts.excludeVoucherOrderId || 0);
@@ -338,7 +340,7 @@ function ensureVoucherOrderQrisUnique(order, force = false) {
 /**
  * Pastikan invoice memiliki QRIS amount unik
  */
-function ensureInvoiceQrisUnique(inv, force = false) {
+function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   const invId = Number(inv?.id || 0);
   if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
   if (String(inv?.status) !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
@@ -358,7 +360,8 @@ function ensureInvoiceQrisUnique(inv, force = false) {
 
   const currentAmount = Number(inv?.qris_amount_unique || 0) || 0;
   const currentCode = Number(inv?.qris_unique_code || 0) || 0;
-  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)) {
+  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
+      && isQrisAmountAvailable(currentAmount, { excludeInvoiceId: invId })) {
     return { uniqueCode: currentCode, amountUnique: currentAmount };
   }
 
@@ -366,7 +369,8 @@ function ensureInvoiceQrisUnique(inv, force = false) {
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
     preferredCode: prefCode,
     randomize: false,
-    excludeInvoiceId: invId
+    excludeInvoiceId: invId,
+    skipCleanup: !!opts.skipCleanup
   });
 
   db.prepare(`

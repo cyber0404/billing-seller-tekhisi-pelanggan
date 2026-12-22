@@ -5,6 +5,7 @@ const db = require('../config/database');
 const auditTrail = require('./auditTrailService');
 const { getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
+const uniqueCodeService = require('./uniqueCodeService');
 
 function daysInMonth(year, month1to12) {
   return new Date(year, month1to12, 0).getDate();
@@ -96,22 +97,47 @@ function computeInvoiceAmountAndMeta(customer, pkg, periodMonth, periodYear) {
   };
 }
 
+// Kode unik langsung dibuat sistem saat tagihan digenerate (Imam),
+// bukan menunggu pelanggan membuka QRIS. Nominal aktif berbeda
+// otomatis lintas invoice/voucher/topup/donasi. skipCleanup agar
+// generate tidak memicu notifikasi kedaluwarsa/WA. Tagihan lama yang
+// sudah berkode sah tidak diubah; yang belum berkode dilengkapi.
+function assignGeneratedInvoiceUnique(invoiceId) {
+  const inv = db.prepare(
+    'SELECT id, customer_id, amount, status, qris_unique_code, qris_amount_unique FROM invoices WHERE id=?'
+  ).get(invoiceId);
+  if (!inv || inv.status !== 'unpaid' || !(Number(inv.amount) > 0)) return null;
+  return uniqueCodeService.ensureInvoiceQrisUnique(inv, false, { skipCleanup: true });
+}
+function assignMissingInvoiceUnique(invoiceId) {
+  const inv = db.prepare(
+    'SELECT id, customer_id, amount, status, qris_unique_code, qris_amount_unique FROM invoices WHERE id=?'
+  ).get(invoiceId);
+  if (!inv || inv.status !== 'unpaid' || !(Number(inv.amount) > 0)) return null;
+  if (Number(inv.qris_amount_unique) > 0 && Number(inv.qris_unique_code) > 0) return null;
+  return assignGeneratedInvoiceUnique(invoiceId);
+}
+
 function generateMonthlyInvoices(month, year) {
   // Hanya generate untuk pelanggan aktif dan ditangguhkan. Pelanggan isolir (suspended) TIDAK di-generate tagihan baru.
   const customers = db.prepare("SELECT * FROM customers WHERE status IN ('active','ditangguhkan') AND package_id IS NOT NULL").all();
-  const existing  = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(month, year);
-  const existingIds = new Set(existing.map(e => e.customer_id));
+  const existing  = db.prepare('SELECT id, customer_id FROM invoices WHERE period_month=? AND period_year=?').all(month, year);
+  const existingByCustomer = new Map(existing.map(e => [e.customer_id, e.id]));
   const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)`);
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let created = 0;
   const run = db.transaction(() => {
     for (const c of customers) {
-      if (existingIds.has(c.id)) continue;
+      if (existingByCustomer.has(c.id)) {
+        assignMissingInvoiceUnique(existingByCustomer.get(c.id));
+        continue;
+      }
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       // Pelanggan prabayar (prepaid) masa aktifnya diatur via expired_at, tidak dibuatkan tagihan pascabayar berulang
       if (!pkg || pkg.billing_type === 'prepaid') continue;
       const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(c, pkg, month, year);
-      insert.run(c.id, month, year, amount, notesAuto);
+      const inserted = insert.run(c.id, month, year, amount, notesAuto);
+      assignGeneratedInvoiceUnique(inserted.lastInsertRowid);
       if (bump) bumpPromo.run(c.id);
 
       // Jika pelanggan berstatus 'ditangguhkan', otomatis ubah kembali ke 'active' saat tagihan baru terbit di awal bulan
@@ -140,19 +166,30 @@ function generateInvoiceForCustomer(customerId, month, year) {
 
   const exists = db.prepare('SELECT id FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1').get(cid, m, y);
   if (exists) {
-    return { created: false, invoiceId: exists.id, customerName: customer.name };
+    const assigned = assignMissingInvoiceUnique(exists.id);
+    return { created: false, invoiceId: exists.id, customerName: customer.name,
+      uniqueCode: assigned ? assigned.uniqueCode : null,
+      amountUnique: assigned ? assigned.amountUnique : null };
   }
 
   const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(customer.package_id);
   if (!pkg) throw new Error('Paket pelanggan tidak ditemukan');
 
   const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(customer, pkg, m, y);
-  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)').run(cid, m, y, amount, notesAuto);
-  if (bump) {
-    db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?').run(cid);
-  }
+  let invoiceId = null;
+  let assigned = null;
+  db.transaction(() => {
+    const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)').run(cid, m, y, amount, notesAuto);
+    invoiceId = r.lastInsertRowid;
+    assigned = assignGeneratedInvoiceUnique(invoiceId);
+    if (bump) {
+      db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?').run(cid);
+    }
+  })();
 
-  return { created: true, invoiceId: r.lastInsertRowid, customerName: customer.name };
+  return { created: true, invoiceId, customerName: customer.name,
+    uniqueCode: assigned ? assigned.uniqueCode : null,
+    amountUnique: assigned ? assigned.amountUnique : null };
 }
 
 function payInvoiceForCustomerPeriod(customerId, month, year, paidByName, notes) {
@@ -833,12 +870,20 @@ function createInstallProrataCatchUpInvoice(customerId) {
   const finalAmount = baseAmount + taxAmount;
   const notesAuto = `AUTO: ${metaParts.join(' | ')}`;
 
-  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)').run(
-    cid, periodMonth, periodYear, finalAmount, notesAuto
-  );
+  let invoiceId = null;
+  let assigned = null;
+  db.transaction(() => {
+    const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)').run(
+      cid, periodMonth, periodYear, finalAmount, notesAuto
+    );
+    invoiceId = r.lastInsertRowid;
+    assigned = assignGeneratedInvoiceUnique(invoiceId);
+  })();
 
   return {
-    invoiceId: r.lastInsertRowid,
+    invoiceId,
+    uniqueCode: assigned ? assigned.uniqueCode : null,
+    amountUnique: assigned ? assigned.amountUnique : null,
     amount: finalAmount,
     periodMonth,
     periodYear,

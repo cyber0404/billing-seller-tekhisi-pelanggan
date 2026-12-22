@@ -2998,7 +2998,7 @@
         hideLoadingOverlay();
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
-        if (pulseText) pulseText.textContent = 'DISCONNECTED';
+        if (pulseText) pulseText.textContent = 'TIDAK TERHUBUNG';
         if (pulse) pulse.style.color = 'var(--rose)';
       }, 10000);
     }
@@ -4583,14 +4583,14 @@
         const healthStatus = (data.health && data.health.status) ||
           (data.offline ? 'offline' : (data.warning ? 'degraded' : 'operational'));
         if (healthStatus === 'offline') {
-          pulseText.textContent = 'OFFLINE';
+          pulseText.textContent = 'TERPUTUS';
           pulse.style.color = 'var(--rose)';
         } else if (healthStatus === 'degraded') {
-          pulseText.textContent = 'DEGRADED';
+          pulseText.textContent = 'GANGGUAN SEBAGIAN';
           pulseText.title = data.warning || ((data.health && data.health.reasons) || []).join(', ');
           pulse.style.color = 'var(--amber)';
         } else {
-          pulseText.textContent = 'OPERATIONAL';
+          pulseText.textContent = 'NORMAL';
           pulse.style.color = 'var(--emerald)';
         }
 
@@ -4623,13 +4623,13 @@
           byId('name').textContent = hw.name || roleFallbackName[key];
           byId('name').title = hw.name || roleFallbackName[key];
           const status = byId('status');
-          status.textContent = !configured ? 'BELUM DIATUR' : !connected ? 'OFFLINE' : resourceKnown ? 'ONLINE' : 'BELUM TERBACA';
+          status.textContent = !configured ? 'BELUM DIATUR' : !connected ? 'TERPUTUS' : resourceKnown ? 'TERHUBUNG' : 'BELUM TERBACA';
           status.style.color = !configured || !connected ? 'var(--rose)' : resourceKnown ? 'var(--emerald)' : 'var(--amber)';
-          byId('uptime').textContent = `Up: ${resourceKnown ? (hw.uptime || '-') : '-'}`;
+          byId('uptime').textContent = `Aktif: ${resourceKnown ? (hw.uptime || '-') : '-'}`;
           byId('board').textContent = resourceKnown ? (hw.boardName || '-') : '-';
           byId('version').textContent = resourceKnown ? (hw.version || '-') : '-';
           byId('freq').textContent = resourceKnown && hw.cpuFrequency
-            ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} Cores)` : 'tidak terbaca';
+            ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)` : 'tidak terbaca';
           byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
             ? `${hw.temperature} °C` : 'tidak terbaca';
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
@@ -4644,17 +4644,17 @@
             cpuNum.style.color = 'var(--text-dim)';
             byId('cpu-detail').textContent = !configured ? 'Belum diatur' : !connected ? 'Router offline' : 'Belum terbaca';
             setGaugeArc(`hw-${key}-cpu-bar`, 0);
-            cpuPill.textContent = !connected ? 'OFFLINE' : '--';
+            cpuPill.textContent = !connected ? 'TERPUTUS' : '--';
             cpuPill.style.color = 'var(--rose)';
           } else {
             const cpuColor = cpuVal >= 90 ? 'var(--rose)' : cpuVal >= 75 ? 'var(--amber)'
               : cpuVal >= 50 ? 'var(--cyan)' : 'var(--emerald)';
             cpuNum.textContent = `${cpuVal}%`;
             cpuNum.style.color = cpuColor;
-            byId('cpu-detail').textContent = `${hw.cpuCount || 1} Cores`;
+            byId('cpu-detail').textContent = `${hw.cpuCount || 1} inti`;
             setGaugeArc(`hw-${key}-cpu-bar`, cpuVal);
             byId('cpu-bar').setAttribute('stroke', cpuColor);
-            cpuPill.textContent = cpuVal >= 90 ? 'CRITICAL' : cpuVal >= 75 ? 'HIGH'
+            cpuPill.textContent = cpuVal >= 90 ? 'KRITIS' : cpuVal >= 75 ? 'TINGGI'
               : cpuVal >= 50 ? 'NORMAL' : 'OPTIMAL';
             cpuPill.style.color = cpuColor;
           }
@@ -4666,7 +4666,7 @@
             memNum.style.color = 'var(--text-dim)';
             byId('mem-detail').textContent = !configured ? 'Belum diatur' : !connected ? 'Router offline' : 'Belum terbaca';
             setGaugeArc(`hw-${key}-mem-bar`, 0);
-            memPill.textContent = !connected ? 'OFFLINE' : '--';
+            memPill.textContent = !connected ? 'TERPUTUS' : '--';
             memPill.style.color = 'var(--rose)';
           } else {
             const memPercent = Math.round(Number(hw.memoryPercent) || 0);
@@ -4674,23 +4674,23 @@
             const memColor = memPercent >= 85 ? 'var(--rose)' : memPercent >= 70 ? 'var(--amber)' : 'var(--cyan)';
             memNum.textContent = `${memPercent}%`;
             memNum.style.color = memColor;
-            byId('mem-detail').textContent = `${freeMb} MB Free`;
+            byId('mem-detail').textContent = `Sisa ${freeMb} MB`;
             setGaugeArc(`hw-${key}-mem-bar`, memPercent);
             byId('mem-bar').setAttribute('stroke', memColor);
-            memPill.textContent = memPercent >= 85 ? 'FULL' : memPercent >= 70 ? 'WARNING' : 'NORMAL';
+            memPill.textContent = memPercent >= 85 ? 'PENUH' : memPercent >= 70 ? 'PERINGATAN' : 'NORMAL';
             memPill.style.color = memColor;
           }
 
           if (!resourceKnown || !(hw.totalHdd > 0)) {
             byId('hdd-percent').textContent = '--%';
             byId('hdd-fill').style.width = '0%';
-            byId('hdd-free').textContent = 'Free: --';
+            byId('hdd-free').textContent = 'Sisa: --';
             byId('hdd-total').textContent = 'Total: --';
           } else {
             const hddPercent = Math.round(Number(hw.hddPercent) || 0);
             byId('hdd-percent').textContent = `${hddPercent}%`;
             byId('hdd-fill').style.width = `${hddPercent}%`;
-            byId('hdd-free').textContent = `Free: ${Math.round((hw.freeHdd || 0) / (1024 * 1024))} MB`;
+            byId('hdd-free').textContent = `Sisa: ${Math.round((hw.freeHdd || 0) / (1024 * 1024))} MB`;
             byId('hdd-total').textContent = `Total: ${Math.round((hw.totalHdd || 0) / (1024 * 1024))} MB`;
           }
           return cpuVal;
@@ -4867,7 +4867,7 @@
           : '';
         document.getElementById('combined-capacity-text').textContent =
           capacity.status === 'unconfigured'
-            ? 'Kapasitas belum diisi Imam, jadi peringatan 80%/95% belum aktif. Isi Mbps asli paket/uplink di Pengaturan → MikroTik, jangan dikarang.'
+            ? 'Kapasitas belum diisi Imam, jadi persen dan peringatan 80%/95% belum aktif. Angka Mbps tidak dikarang; isi Mbps asli paket/uplink di Pengaturan → MikroTik bila Imam mau.'
             : capacity.status === 'unknown'
               ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps), tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap/terbaca.${capacityPartialNote}`
               : capacity.status === 'critical'
@@ -5549,7 +5549,7 @@
         const pollAge = lastPollOkAt ? Date.now() - lastPollOkAt : Infinity;
         if (!hasLoadedData || pollAge > 15000) {
           document.getElementById('header-pulse-text').textContent =
-            hasLoadedData ? 'DATA BASI' : 'DISCONNECTED';
+            hasLoadedData ? 'DATA BASI' : 'TIDAK TERHUBUNG';
           document.getElementById('header-pulse').style.color = 'var(--rose)';
         }
         // Satu poll gagal sesaat bukan DATA BASI: coba lagi cepat.

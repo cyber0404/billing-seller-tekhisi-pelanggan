@@ -301,6 +301,22 @@ function formatDateLocal(date) {
 /**
  * Helper untuk memformat objek Date menjadi string waktu lokal (hanya Jam:Menit)
  */
+// Tampil eksplisit WIB (Asia/Jakarta) untuk halaman berlabel WIB.
+// Timestamp DB naive dibaca sebagai zona setting (NOW_LOCAL), lalu
+// dikonversi ke WIB; bila setting server UTC, jam tidak lagi kurang 7 jam.
+function formatDateWib(date) {
+  if (!date) return '-';
+  let d;
+  if (typeof date === 'string') d = parseDateInTimezone(date);
+  else d = typeof date === 'number' ? new Date(date) : date;
+  if (!d || isNaN(d.getTime())) return '-';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(d).reduce((a, p) => (a[p.type] = p.value, a), {});
+  return `${parts.day}/${parts.month}/${parts.year}, ${parts.hour}.${parts.minute}.${parts.second} WIB`;
+}
+
 function formatTimeLocal(date) {
   if (!date) return '-';
   const tz = getSetting('timezone', 'Asia/Jakarta');
@@ -441,6 +457,7 @@ module.exports = {
   saveSettings,
   getNowLocal,
   formatDateLocal,
+  formatDateWib,
   formatTimeLocal,
   getCurrentDateInTimezone,
   getCurrentTimeInfo,

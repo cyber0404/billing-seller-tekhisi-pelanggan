@@ -260,7 +260,7 @@
         <label>OLT<select name="olt_id" id="odp-olt"><option value="">Belum dipilih</option><% (olts||[]).forEach(function(o){ %><option value="<%= o.id %>"><%= o.name %></option><% }) %></select></label>
         <label>PON<input name="pon_port" id="odp-pon" placeholder="Contoh: PON 1"></label>
         <label>Kapasitas Port<input name="port_capacity" id="odp-capacity" type="number" min="1" max="1024" value="16" required></label>
-        <label>Jarak kabel induk→ODP (m, kosong=hitung garis)<input name="cable_length_m" id="odp-cable-length" type="number" min="0" max="200000" step="1" placeholder="Contoh: 1250"></label><label>Deskripsi<input name="description" id="odp-description"></label><label>Foto ODP<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <label>Jarak kabel induk→ODP (m, kosong=hitung garis)<input name="cable_length_m" id="odp-cable-length" type="number" min="0" max="200000" step="1" placeholder="Contoh: 1250"></label><label>Deskripsi<input name="description" id="odp-description"></label><label>Foto ODP<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pilih berkas"></label>
         <label>Latitude<input name="lat" id="odp-lat" inputmode="decimal" required placeholder="Klik peta"></label>
         <label>Longitude<input name="lng" id="odp-lng" inputmode="decimal" required placeholder="Klik peta"></label>
       </div>

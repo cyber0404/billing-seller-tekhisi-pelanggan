@@ -3,7 +3,7 @@
  */
 const express = require('express');
 const router = express.Router();
-const { getSetting, getSettings, getSettingsWithCache, saveSettings, normalizeBroadcastDelaySeconds, getBroadcastDelaySeconds, saveBroadcastDelaySeconds, getNowLocal, getCurrentDateInTimezone, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
+const { getSetting, getSettings, getSettingsWithCache, saveSettings, normalizeBroadcastDelaySeconds, getBroadcastDelaySeconds, saveBroadcastDelaySeconds, getNowLocal, getCurrentDateInTimezone, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatDateWib, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
@@ -768,6 +768,7 @@ router.use((req, res, next) => {
   res.locals.settings = getSettings();
   res.locals.company = company();
   res.locals.formatDateLocal = formatDateLocal;
+  res.locals.formatDateWib = formatDateWib;
   res.locals.formatTimeLocal = formatTimeLocal;
   res.locals.parseDateInTimezone = parseDateInTimezone;
   res.locals.getNowLocal = getNowLocal;
@@ -7100,7 +7101,8 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     // Convert created_at to local timezone
     const rowsWithLocalTime = rows.map(row => ewalletLog.decorateEwalletLog({
       ...row,
-      created_at: row.created_at ? formatDateLocal(row.created_at, 'YYYY-MM-DD HH:mm:ss') : null
+      created_at: row.created_at ? formatDateLocal(row.created_at) : null,
+      created_at_display: row.created_at ? formatDateWib(row.created_at) : '-'
     }));
 
     res.json({ ok: true, status, counts, rows: rowsWithLocalTime });
