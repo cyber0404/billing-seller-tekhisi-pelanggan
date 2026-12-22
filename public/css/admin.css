@@ -905,3 +905,6 @@ input[type=file]{max-width:100%}
 input[type=file]::file-selector-button{margin-right:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);cursor:pointer}
 .var-chip,.tpl-var{display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:999px;background:var(--bg3);font-size:11px}
 @media(max-width:768px){.page select{min-width:min(150px,100%)}.dtbl{font-size:13px}}
+
+.sb-section{position:static}
+.mo .mb{max-height:calc(100dvh - 32px);overflow-y:auto}

@@ -543,7 +543,7 @@
                     %>
                     <tr>
                       <td><strong><%= s.username %></strong></td>
-                      <td><%= s.customer_name || '<span class="text-muted">-</span>' %></td>
+                      <td><%= s.customer_name || '-' %></td>
                       <td><%= s.framed_ip || '-' %></td>
                       <td><%= s.nas_ip || '-' %></td>
                       <td><%= inMB %></td>
@@ -617,11 +617,13 @@
                       <td><%= log.nas_ip %></td>
                       <td>
                         <% if (log.status_type === 1) { %>
-                          <span class="badge bs">Start</span>
+                          <span class="badge bs">Mulai</span>
                         <% } else if (log.status_type === 2) { %>
-                          <span class="badge bd">Stop</span>
+                          <span class="badge bd">Berhenti</span>
+                        <% } else if (log.status_type === 3) { %>
+                          <span class="badge bp">Berlanjut</span>
                         <% } else { %>
-                          <span class="badge bp">Interim</span>
+                          <span class="badge">Belum diketahui</span>
                         <% } %>
                       </td>
                       <td><%= logInStr %></td>

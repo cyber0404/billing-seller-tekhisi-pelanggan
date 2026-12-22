@@ -77,6 +77,7 @@
                   const decidedRole = String(r.decided_by_role || '').toLowerCase();
                   const processLabel =
                     r.status === 'pending' ? 'Butuh Approval' :
+                    r.status === 'rejected' ? (decidedRole==='cashier'?'Ditolak Kasir':decidedRole==='admin'?'Ditolak Admin':'Ditolak Manual') :
                     decidedRole === 'system' ? 'Auto Kolektor' :
                     decidedRole === 'cashier' ? 'Disetujui Kasir' :
                     decidedRole === 'admin' ? 'Disetujui Admin' :
@@ -84,6 +85,7 @@
                     'Diproses Manual';
                   const processBadge =
                     r.status === 'pending' ? 'bm' :
+                    r.status === 'rejected' ? 'bd' :
                     decidedRole === 'system' ? 'bs' :
                     decidedRole === 'cashier' || decidedRole === 'admin' ? 'bp' :
                     r.status === 'rejected' ? 'bd' :

@@ -777,6 +777,7 @@ function trafficText(v) {
     ? 'tidak terbaca dari OLT' : formatBytes(n) + '/s';
 }
 function ageText(sec) {
+  if (!Number.isFinite(sec)) return 'belum terbaca';
   if (sec < 60) return sec + ' detik lalu';
   if (sec < 3600) return Math.floor(sec / 60) + ' menit ' + (sec % 60) + ' detik lalu';
   return Math.floor(sec / 3600) + ' jam ' + Math.floor((sec % 3600) / 60) + ' menit lalu';

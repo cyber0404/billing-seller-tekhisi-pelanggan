@@ -560,8 +560,8 @@
     const routerId = getDestinationRouterId();
     const confirm = destinationIsConfirmed() && destinationConfirmedFor ? '&confirmPppoeRouter=1' : '';
     const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}${confirm}` : `/admin/api/mikrotik/hotspot-user-profiles`;
-    const res = await fetch(url);
-    const data = await res.json();
+    let data = [];
+    try { const res = await fetch(url); data = await res.json(); } catch (_) { data = []; }
     profilesCache = Array.isArray(data) ? data : [];
 
     const filtered = profilesCache

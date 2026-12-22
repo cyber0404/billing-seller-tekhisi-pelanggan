@@ -23,4 +23,7 @@ ok('live chat tanggal+jam WIB',read('views/admin/whatsapp_live_chat.ejs').includ
 ok('css rapi lintas halaman',read('public/css/admin.css').includes('Audit keseluruhan admin 2026-12-22'));
 ok('ONU provision tanpa template ter-escape',!read('views/admin/onu_provision.ejs').includes('\\${'));
 ok('konverter Meta spintax hanya pilihan',read('views/admin/whatsapp_templates.ejs').includes('[^{}|]+\\|[^{}]+'));
+ok('promo hamburger tidak ditimpa',!read('views/admin/promo_slides.ejs').includes('sidebar-collapsed'));
+ok('approval ditolak bukan disetujui',read('views/admin/collector_payments.ejs').includes('Ditolak Admin'));
+ok('pelanggan ditangguhkan label benar',read('views/admin/customers.ejs').includes('Ditangguhkan</span>'));
 console.log('SEMUA LULUS:',n,'pemeriksaan audit admin keseluruhan');

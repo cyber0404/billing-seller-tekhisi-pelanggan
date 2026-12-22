@@ -280,7 +280,8 @@
               </td>
               <td>
                 <% if (c.status==='active') { %><span class="badge bs"><i class="bi bi-circle-fill" style="font-size:7px"></i><%= t('admin.customers.filter.active', 'Aktif') %></span>
-                <% } else if (c.status==='suspended') { %><span class="badge bw"><%= t('admin.customers.filter.suspended', 'Isolir') %></span>
+                <% } else if (['suspended','isolated','isolir'].includes(c.status)) { %><span class="badge bw">Isolir</span>
+                <% } else if (['ditangguhkan','paused'].includes(c.status)) { %><span class="badge bw">Ditangguhkan</span>
                 <% } else { %><span class="badge bm"><%= t('admin.customers.filter.inactive', 'Nonaktif') %></span><% } %>
                 <div style="font-size:10px;margin-top:4px">
                   <i class="bi bi-clock-history"></i> <%= t('admin.customers.auto_isolate.label', 'Auto Isolir') %>:
