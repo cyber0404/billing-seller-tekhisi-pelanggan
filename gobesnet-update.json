@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.124207",
-  "notes": "template kabar lunas broadcast terpisah variabel akurat Bank Transfer",
+  "version": "2026.12.22.125227",
+  "notes": "BC 28 konfirmasi Telegram jeda 15 detik isolir per tanggal anti pemutus",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -819,8 +819,8 @@
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "84456fe20f6c0e45706dabb8af673796e7f9c8911cf5d01868956e85b04dc843",
-      "size": 25620
+      "sha256": "008e356fbdef2ebeb79c77a2c9706960a7e01e87d0ed836ab5f52b8ac617f6e1",
+      "size": 25622
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -909,8 +909,8 @@
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
-      "sha256": "25369b1bbf18707397919cc268ef5a626f98b4cf1bde446c4431feda315f4448",
-      "size": 7076
+      "sha256": "441ea8dc5280d3d9e84263f08ac5986f5e44b17e752c85d2c36850156e480aed",
+      "size": 7574
     },
     {
       "path": "scripts/test-wa-spam-baseline-antrean.js",
@@ -979,8 +979,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "7efd6b829e788785caa422073783b9e20b30401cbcb52a3ebe5a089be712e2d7",
-      "size": 39977
+      "sha256": "db500e9f619cd2bcbf879a862ba0cac2c32f5e442fba01a4b63209cd366cb36c",
+      "size": 42300
     },
     {
       "path": "services/customerDeviceService.js",
@@ -989,8 +989,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "9a8195b0a9ef8c6f170e768268d9314f0b49cf2d1efde76cd28b446facd98978",
-      "size": 45833
+      "sha256": "c97ab0946e985e948d1e98cc42872d93ac4952551f8469416aa21d9ef0e4bfde",
+      "size": 45827
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -1449,8 +1449,8 @@
     },
     {
       "path": "utils/waGuard.js",
-      "sha256": "fac9b5138e335d4116391df4335afae025dfc5a387ee4b72293340c56e4bbca6",
-      "size": 13790
+      "sha256": "d1fa20b8d752e7fe2602fd0c592984dbc979ca313f9fa733b81b3d7df9eb813d",
+      "size": 14189
     },
     {
       "path": "version.txt",
@@ -1519,8 +1519,8 @@
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "825e07ea4a5a2403e73508b75602632c741c88e4b083cb1b702663825ec04c96",
-      "size": 18226
+      "sha256": "a2be22db5440a056b32bbf915e4400d7e5bb0ddf60c2134c2007d998eb930900",
+      "size": 18442
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
@@ -1684,8 +1684,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "f48ee03c4d6bdd9fe40c629bfab9735f037fdca8190a5de1f4fc7f6d6b01c2bd",
-      "size": 112520
+      "sha256": "efe6a6f7816d06758b56d75e882c67d2f2509f30fe102b823b7a894cac047457",
+      "size": 112570
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
