@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.180010",
-  "notes": "panjang kode voucher default 8 logo MKS Gobes Net",
+  "version": "2026.12.22.180625",
+  "notes": "Cetak voucher MKS A4 32 logo GobesNet",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -268,6 +268,11 @@
       "size": 293719
     },
     {
+      "path": "public/img/logo-voucher-gobesnet.svg",
+      "sha256": "551502a279db524b136d4c123a785a05929d4d2b57862172c84f6c158eab55b9",
+      "size": 57321
+    },
+    {
       "path": "public/img/logo.png",
       "sha256": "82060384bc60c45bec2cbfeaf555d6ccd5caded97e6d77a2c7ee3517ada57515",
       "size": 293719
@@ -354,8 +359,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "2cb83900c4ead22009ebde1d9702b310846e8ee7c55bcd91b960e43e51c407b6",
-      "size": 470849
+      "sha256": "f00494569654627a63f8982382b36d1845db4a168d4397598b00165ba736b139",
+      "size": 470863
     },
     {
       "path": "routes/agentPortal.js",
@@ -609,8 +614,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "3c9ef9163d00d8a251c13aae0521d831630f71d92373bc39ef5006c26a1f082b",
-      "size": 2496
+      "sha256": "c48350f7ae81797333ccc6f7b0a618b58c99161da23e575cce6367fa327f5ffa",
+      "size": 2719
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1099,8 +1104,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "76ab509fb737195f74de68e2bb2d3a66097237a6b8e1cf957c6c57268a8425e1",
-      "size": 65632
+      "sha256": "e03216c7fd05a21bba38e8a8287b34b0472b9db8a3234fcdfef3ae46c3d77c99",
+      "size": 65674
     },
     {
       "path": "services/inventoryService.js",
@@ -1409,8 +1414,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "b82071c473fef868ea72a1ee322d6e588d81c623ddd120a87d98880d391ba8c3",
-      "size": 4465
+      "sha256": "cf7854e41e37ea7eb1ef443ae7553697f652b0ec3b76a30691e03fa66ffa389c",
+      "size": 4965
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1744,8 +1749,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "e82653d1fd2be973388035b1588b7f030c47dfc73d075a5394ebc790016214df",
-      "size": 6678
+      "sha256": "9c330bbac8915f93d38dc5fb5643c91f60f63a887bcc152f6a40479b4f81b90b",
+      "size": 6960
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -1814,8 +1819,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "d0ab8b965e4361ec090ea054a3da21bc684bf8c65abd1ecae6c0d4d3075a6320",
-      "size": 69981
+      "sha256": "a7fa135002782934317fe9fc75113a3ab957433734273f00cb3343401409248f",
+      "size": 70525
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
