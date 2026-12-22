@@ -7,7 +7,7 @@ function colorForPrice(price){const p=Number(price||0);if(p===2500)return'#00000
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function masaAktif(validity){const v=String(validity||'').trim();const m=v.match(/^(\d+)([dhw])$/i);if(!m)return v?('MASA AKTIF : '+v):'';const n=m[1],u=m[2].toLowerCase();if(u==='d')return 'MASA AKTIF : '+n+' HARI';if(u==='h')return 'MASA AKTIF : '+n+' Jam';return 'MASA AKTIF : '+(Number(n)*7)+' HARI';}
 function durasi(timelimit){const v=String(timelimit||'').trim();const m=v.match(/^(\d+)([dhw])$/i);if(!m)return v?('Durasi:'+v):'';const n=m[1],u=m[2].toLowerCase();if(u==='d')return 'Durasi:'+n+' HARI';if(u==='h')return 'Durasi:'+n+'Jam';return 'Durasi:'+(Number(n)*7)+' HARI';}
-function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesnet.svg',qrByCode={}}={}){
+function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesnet.svg?v=20261222b',qrByCode={}}={}){
  const color=colorForPrice(batch.price);
  const price='Rp '+Number(batch.price||0).toLocaleString('id-ID');
  const validity=masaAktif(batch.validity);
@@ -28,18 +28,18 @@ function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesn
 body{margin:0;font-family:Arial,sans-serif;background:#fff}
 .mks-wrap{display:grid;grid-template-columns:repeat(4,49.25mm);grid-auto-rows:35mm;gap:1mm;width:200mm;line-height:1}
 .mks-card{width:49.25mm;height:35mm;border:.3mm solid #444;background:#fff;overflow:hidden;display:flex;flex-direction:column;break-inside:avoid;page-break-inside:avoid}
-.mks-top{display:flex;align-items:flex-start;height:10.6mm;padding:.7mm 1.2mm 0}
+.mks-top{display:flex;align-items:flex-start;height:11mm;padding:.6mm 1.2mm 0}
 .mks-logo-wrap{width:30mm;flex:none}
-.mks-logo{display:block;width:28mm;height:7.4mm;object-fit:contain;object-position:left center}
-.mks-tagline{margin:-.7mm 0 0 8.6mm;font-size:5.5px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8;white-space:nowrap}
+.mks-logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}
+.mks-tagline{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:5.5px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8;white-space:nowrap}
 .mks-price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm;white-space:nowrap}
 .mks-mid{flex:1;display:flex;min-height:0;padding:0 1.2mm}
 .mks-left{width:30mm;flex:none;color:#555}
 .mks-label{border-bottom:.2mm solid #666;text-align:center;font-weight:bold;font-size:7px;color:#444;line-height:1.25}
 .mks-code{border-bottom:.2mm solid #666;text-align:center;font-weight:bold;font-size:14px;letter-spacing:.4mm;line-height:1.3;white-space:nowrap}
 .mks-member{border-bottom:.2mm solid #666;text-align:center;font-weight:bold;font-size:9.5px;line-height:1.25}
-.mks-note{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.15;padding:.6mm .4mm 0}
-.mks-comment{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.15;padding:.4mm;overflow-wrap:anywhere;word-break:break-word}
+.mks-note{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.7mm .4mm 0}
+.mks-comment{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.5mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}
 .mks-right{flex:1;text-align:right}
 .mks-validity{font-size:6px;font-weight:bold;color:#000;line-height:1.3}
 .mks-qr{width:10.5mm;height:10.5mm;border:.25mm solid;border-radius:.8mm;margin-top:.5mm}

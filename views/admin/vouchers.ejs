@@ -201,6 +201,7 @@
               <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
             </select>
           </div>
+          <span id="print_a4_badge" class="hint" style="display:none;border:1px solid var(--border,#cbd5e1);border-radius:999px;padding:3px 10px;font-weight:700">A4 • 32 voucher/lembar (4×8)</span>
           <button class="btn btn-g btn-sm" onclick="openVoucherTemplateModal()"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
           <div class="batch-tools">
             <input class="fc" id="batchSearch" type="search" placeholder="Cari ID, profil, pembuat, router…" oninput="onBatchSearch()">
@@ -276,7 +277,7 @@
     <div class="mbody">
       <div class="fg" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
         <div style="flex:1;min-width:240px">
-          <label class="fl"><%= t('admin.vouchers.template.preset', 'Pilihan Templat') %></label>
+          <label class="fl"><%= t('admin.vouchers.template.preset', 'Pilihan Gaya Cetak (satu-satunya pilihan di sini)') %></label>
           <select class="fc" id="tpl_preset" onchange="applyTemplatePreset(this.value)">
             <option value=""><%= t('common.choose', '-- Pilih --') %></option>
             <option value="cards"><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
@@ -287,7 +288,7 @@
           </select>
         </div>
         <div class="hint" style="flex:2;min-width:260px">
-          <%= t('admin.vouchers.template.preset_hint', 'Bagian yang kosong otomatis diisi templat bawaan Sederhana. Catatan: templat Mikhmon yang masih berisi kode PHP tidak bisa dipakai langsung. Gunakan pilihan templat ini lalu ubah sesuai kebutuhan.') %>
+          Pilih gaya, lihat pratinjau, lalu tekan <b>Simpan</b>. Pilihan belum berlaku sebelum disimpan. <span id="tpl_save_status" aria-live="polite"></span>
         </div>
       </div>
       <div class="fg" style="margin-bottom:12px">
@@ -295,16 +296,16 @@
         <div style="border:1px solid var(--border,#cbd5e1);border-radius:10px;background:#f8fafc;padding:10px;overflow:auto">
           <iframe id="tpl_preview" title="Pratinjau templat cetak voucher" sandbox="" style="width:100%;height:190px;border:0;background:#fff;border-radius:6px"></iframe>
         </div>
-        <div class="hint">Contoh satu voucher. Pilihan gaya di sini, di daftar batch, dan gaya bawaan selalu sama dan tersimpan.</div>
+        <div class="hint">Contoh satu voucher, kode contoh hanya angka 8 digit. <span id="tpl_a4_hint"></span></div>
       </div>
-      <div class="fg" style="margin-bottom:12px">
+      <div class="fg" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.use', 'Gunakan templat khusus sebagai gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_use" onchange="onTemplateStyleControlChanged()">
           <option value="0" <%= settings.voucher_print_use_template ? '' : 'selected' %>><%= t('common.off', 'Mati') %></option>
           <option value="1" <%= settings.voucher_print_use_template ? 'selected' : '' %>><%= t('common.on', 'Nyala') %></option>
         </select>
       </div>
-      <div class="fg" style="margin-bottom:12px">
+      <div class="fg" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.default_style', 'Gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_default_style" onchange="onTemplateStyleControlChanged()">
           <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
@@ -419,13 +420,17 @@
     if (preset) preset.value = v;
     if (def) def.value = v;
     if (use) use.value = v === 'template' ? '1' : '0';
+    const badge = document.getElementById('print_a4_badge');
+    if (badge) badge.style.display = v === 'mks' ? '' : 'none';
+    const a4 = document.getElementById('tpl_a4_hint');
+    if (a4) a4.textContent = v === 'mks' ? 'Mikhmon (MKS) dicetak A4 potret: 32 voucher per lembar (4 kolom × 8 baris).' : '';
     return v;
   }
   function templatePreviewHtml(style) {
     const v = normalizePrintStyle(style);
-    const sample = { company:'GOBES NET', profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'7habc1', password:'7habc1', credential:'7habc1', phone:'087 824 100 900', '#':'1' };
+    const sample = { company:'GOBES NET', profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'12345678', password:'12345678', credential:'12345678', phone:'087 824 100 900', '#':'1' };
     if (v === 'mks') {
-      return `<style>*{box-sizing:border-box}body{margin:0;padding:10px;font-family:Arial,sans-serif;background:#fff}.card{width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:10.6mm;padding:.7mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:7.4mm;object-fit:contain;object-position:left center}.tag{margin:-.7mm 0 0 8.6mm;font-size:5.5px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.3}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:14px;font-weight:bold;letter-spacing:.4mm;line-height:1.3}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.15;padding:.5mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}</style><div class="card"><div class="top"><div class="lw"><img class="logo" src="/img/logo-voucher-gobesnet.svg" alt="Logo Gobes Net"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">7habc123</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-10-12.22.26-Adhar 7h</div></div><div class="right">MASA AKTIF : 7 Jam<br>Durasi:7Jam</div></div><div class="ft"><span><b>CS : 087 824 100 900</b></span><span>[1]</span></div></div>`;
+      return `<style>*{box-sizing:border-box}body{margin:0;padding:10px;font-family:Arial,sans-serif;background:#fff}.card{width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:11mm;padding:.6mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}.tag{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:5.5px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.3}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:14px;font-weight:bold;letter-spacing:.4mm;line-height:1.3}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.6mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}</style><div class="card"><div class="top"><div class="lw"><img class="logo" src="${window.location.origin}/img/logo-voucher-gobesnet.svg?v=20261222b" alt="Logo Gobes Net"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">12345678</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-10-12.22.26-Adhar 7h</div></div><div class="right">MASA AKTIF : 7 Jam<br>Durasi:7Jam</div></div><div class="ft"><span><b>CS : 087 824 100 900</b></span><span>[1]</span></div></div>`;
     }
     const preset = TEMPLATE_PRESETS[v];
     let header, row, footer;
@@ -454,12 +459,10 @@
     const headerEl = document.getElementById('tpl_header');
     const rowEl = document.getElementById('tpl_row');
     const footerEl = document.getElementById('tpl_footer');
-    const p = TEMPLATE_PRESETS[v];
-    if (p && headerEl && rowEl && footerEl) {
-      headerEl.value = p.header;
-      rowEl.value = p.row;
-      footerEl.value = p.footer;
-    }
+    // Gaya jadi (Kartu/MKS/Sederhana/Minimal) tidak menimpa isi
+    // penyunting templat khusus; editor hanya untuk gaya Khusus.
+    const st = document.getElementById('tpl_save_status');
+    if (st) st.textContent = 'Belum disimpan — tekan Simpan untuk memakai pilihan ini.';
     renderTemplatePreview(v);
   }
   function onTemplateStyleControlChanged() {
@@ -489,6 +492,8 @@
   }
   function openVoucherTemplateModal() {
     fillEmptyTemplateDefaults();
+    const st = document.getElementById('tpl_save_status');
+    if (st) st.textContent = 'Pilihan saat ini sudah tersimpan.';
     renderTemplatePreview(document.getElementById('print_style')?.value);
     openModal('voucherTemplateModal');
   }
@@ -925,8 +930,8 @@
 
   async function saveVoucherTemplate() {
     fillEmptyTemplateDefaults();
-    const use_template = document.getElementById('tpl_use')?.value === '1';
-    const default_style = document.getElementById('tpl_default_style')?.value || '';
+    const default_style = normalizePrintStyle(document.getElementById('tpl_preset')?.value || document.getElementById('tpl_default_style')?.value);
+    const use_template = default_style === 'template';
     const header = document.getElementById('tpl_header')?.value || '';
     const row = document.getElementById('tpl_row')?.value || '';
     const footer = document.getElementById('tpl_footer')?.value || '';
@@ -938,6 +943,8 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || I18N.templateSaveFailed);
+      const st = document.getElementById('tpl_save_status');
+      if (st) st.textContent = 'Tersimpan.';
       alert(I18N.templateSaved);
       closeModal('voucherTemplateModal');
       const ps = document.getElementById('print_style');
