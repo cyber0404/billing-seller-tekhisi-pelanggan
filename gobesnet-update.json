@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.104333",
-  "notes": "perbaikan update gagal CDN basi dashboard-omzet reload login ke atas spasi update padat pembayaran OTP tidak diubah",
+  "version": "2026.12.22.105352",
+  "notes": "omzet admin empat kotak rank seller bulan ini catatan kaki dihapus pembayaran tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -424,8 +424,8 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "ab95ec13284fc8e8b87a4c98db060e7758aac7af1ea55803886453e33fd99125",
-      "size": 22243
+      "sha256": "11d145b2ce874cc6705afc4f41a234ba6c335d68928ff9dea0efc9959cf52b01",
+      "size": 23855
     },
     {
       "path": "scripts/test-admin-password-tampil-penuh.js",
@@ -1269,8 +1269,8 @@
     },
     {
       "path": "utils/adminDashboardFinance.js",
-      "sha256": "426e3247db735a7e0ae40f067ebe4a69a92a345473e8df8e0f99a892d728c238",
-      "size": 14143
+      "sha256": "37db124cbe8e876751db59cf2563c10c7b427ab204e5f0803c2267f713044df8",
+      "size": 15880
     },
     {
       "path": "utils/agentTransactionSummary.js",
@@ -1549,8 +1549,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "f9158200cf2a0d560e9732bc5aeedb8f109d9c87ffa509e331e79eb5a101389d",
-      "size": 87921
+      "sha256": "a4136c149ec1e53532f7a3716feda3b4ab0cd0c986688132ae75773b2b31d5e0",
+      "size": 90477
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
