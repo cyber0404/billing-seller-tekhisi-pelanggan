@@ -1999,8 +1999,16 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, (req, res) => {
 
 router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) => {
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
-    const routers = db.prepare(`SELECT id, name, host, port, is_active FROM routers ORDER BY id ASC`).all() || [];
+    // Tujuan bisa MikroTik Voucher mana pun; kosong = Voucher utama.
+    // PPPoE/belum teridentifikasi hanya dengan konfirmasi jelas.
+    const routerId = mikrotikService.lockedVoucherRouterId(
+      req.query.routerId || null,
+      { confirmPppoeRouter: String(req.query.confirmPppoeRouter || '') === '1' });
+    const info = mikrotikService.voucherRouterInfo();
+    const roleOf = (id) => info.voucherRouters.some(r => String(r.id) === String(id)) ? 'voucher'
+      : info.pppoeRouters.some(r => String(r.id) === String(id)) ? 'pppoe' : 'unknown';
+    const routers = (db.prepare(`SELECT id, name, host, port, is_active FROM routers ORDER BY id ASC`).all() || [])
+      .map(r => ({ ...r, voucher_role: roleOf(r.id) }));
 
     let profiles = [];
     try {
@@ -2058,6 +2066,9 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) 
       success: true,
       data: {
         routers,
+        routerId,
+        defaultVoucherRouterId: info.voucherRouter ? info.voucherRouter.id : null,
+        voucherRouters: info.voucherRouters,
         profiles,
         companyName,
         companyPhone,
@@ -2072,7 +2083,10 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) 
 
 router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.json(), async (req, res) => {
   try {
-    const routerId = req.body.routerId ? Number(req.body.routerId) : null;
+    const routerId = mikrotikService.lockedVoucherRouterId(
+      req.body.routerId || null,
+      { confirmPppoeRouter: req.body.confirmPppoeRouter === true
+        || String(req.body.confirmPppoeRouter || '') === '1' });
     const profileName = String(req.body.profile || '').trim();
     let username = String(req.body.username || '').trim();
     let password = String(req.body.password || '').trim();
@@ -2165,7 +2179,10 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.js
 
 router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, express.json(), async (req, res) => {
   try {
-    const routerId = req.body.routerId ? Number(req.body.routerId) : null;
+    const routerId = mikrotikService.lockedVoucherRouterId(
+      req.body.routerId || null,
+      { confirmPppoeRouter: req.body.confirmPppoeRouter === true
+        || String(req.body.confirmPppoeRouter || '') === '1' });
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(2000, Number(req.body.qty) || 0));
     const prefix = String(req.body.prefix || '').trim();

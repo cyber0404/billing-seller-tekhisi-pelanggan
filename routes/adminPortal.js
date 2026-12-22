@@ -131,6 +131,32 @@ function roleRouterIdOrDefault(rawRouterId, role) {
   return defaultRoleRouterId(role);
 }
 /**
+ * Tujuan voucher (Imam): bisa MikroTik Voucher mana pun, default
+ * aman Voucher utama, MikroTik PPPoE/belum teridentifikasi hanya
+ * dengan konfirmasi jelas sesudah peringatan.
+ */
+function voucherDestinationRouterId(req, rawRouterId) {
+  const confirm = String(
+    (req && req.query && req.query.confirmPppoeRouter)
+    ?? (req && req.body && req.body.confirmPppoeRouter) ?? ''
+  ).trim();
+  return mikrotikService.lockedVoucherRouterId(rawRouterId, {
+    confirmPppoeRouter: confirm === '1' || confirm.toLowerCase() === 'true'
+  });
+}
+function annotateVoucherRouters(routers) {
+  const info = mikrotikService.voucherRouterInfo();
+  const roleOf = (id) => {
+    if (info.voucherRouters.some(r => String(r.id) === String(id))) return 'voucher';
+    if (info.pppoeRouters.some(r => String(r.id) === String(id))) return 'pppoe';
+    return 'unknown';
+  };
+  return {
+    info,
+    routers: (routers || []).map(r => ({ ...r, voucher_role: roleOf(r.id) }))
+  };
+}
+/**
  * Pilihan router eksplisit PER HALAMAN (bukan sesi global halaman lain):
  * ?router_id=all  -> semua router (selectedRouterId null, explicitAll)
  * ?router_id=<id> -> router itu bila ada di daftar
@@ -603,7 +629,21 @@ async function createVoucherBatchAsync(batchId) {
   const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
   if (!batch) return;
 
-  const routerId = batch.router_id ?? null;
+  // Batch pending diarahkan ke MikroTik Voucher tujuannya; batch
+  // lama yang terlanjur tercatat di router PPPoE/kosong diperbaiki
+  // catatannya ke Voucher utama, bukan dibuat di PPPoE.
+  let routerId;
+  try {
+    routerId = mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
+  } catch (_) {
+    routerId = mikrotikService.lockedVoucherRouterId(null);
+  }
+  if (String(batch.router_id ?? '') !== String(routerId)) {
+    try {
+      db.prepare('UPDATE voucher_batches SET router_id = ? WHERE id = ?').run(routerId, batchId);
+      db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
+    } catch (_) {}
+  }
   const vouchers = db.prepare('SELECT id, code, profile_name FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
 
   const updateVoucher = db.prepare('UPDATE vouchers SET code=?, password=?, comment=?, status=?, created_at=created_at WHERE id=?');
@@ -3100,11 +3140,16 @@ router.post('/packages/:id/delete', requireAdminSession, (req, res) => {
 // ?router_id=all = semua. Sesi router halaman lain (mis. Monitoring
 // PPPoE/Rumahan) tidak boleh menyaring paket voucher sampai hilang.
 router.get('/vouchers/packages', requireAdminSession, requireSidebarMenuAccess('voucher_packages'), (req, res) => {
-  const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
+  const annotated = annotateVoucherRouters(
+    db.prepare('SELECT id, name, description, is_active FROM routers WHERE is_active = 1').all());
+  const routers = annotated.routers;
   const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
   res.render('admin/vouchers_packages', {
     title: 'Paket Voucher Hotspot', company: company(), activePage: 'voucher_packages',
     routers, selectedRouterId, explicitAll, ...roleRouterLabels(), msg: flashMsg(req),
+    voucherRouters: annotated.info.voucherRouters,
+    pppoeRouters: annotated.info.pppoeRouters,
+    defaultVoucherRouterId: annotated.info.voucherRouter ? annotated.info.voucherRouter.id : null,
     sidebarSelectedRouterId: explicitAll ? null : selectedRouterId,
     sidebarRouterPage: '/admin/vouchers/packages'
   });
@@ -3139,11 +3184,17 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
     // keputusan Imam/admin. Pilihan halaman kosong tetap membaca
     // router Voucher nyata, bukan berhenti tanpa profile.
     const isCashierOnly = req.session?.isCashier && !req.session?.isAdmin;
-    const fallbackRouterId = roleRouterLabels().voucherRouter?.id || null;
+    const info = mikrotikService.voucherRouterInfo();
+    const fallbackRouterId = info.voucherRouter ? info.voucherRouter.id : null;
+    // Filter PPPoE tidak menyinkronkan profil PPPoE jadi paket
+    // voucher; sinkron hanya MikroTik Voucher mana pun yang dipilih,
+    // atau semua MikroTik Voucher pada Semua Router.
+    const selectedIsVoucher = selectedRouterId
+      && info.voucherRouters.some(r => String(r.id) === String(selectedRouterId));
     const effectiveRouterId = explicitAll ? null
-      : (selectedRouterId || fallbackRouterId);
+      : (selectedIsVoucher ? selectedRouterId : fallbackRouterId);
     const syncTargets = isCashierOnly ? [] : (explicitAll
-      ? routers.map(r => r.id)
+      ? info.voucherRouters.map(r => r.id)
       : (effectiveRouterId ? [effectiveRouterId] : []));
     const sync = [];
     for (const rid of syncTargets) {
@@ -3238,11 +3289,15 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
   try {
     const { id, router_id, profile_name, price, validity, prefix, code_length, charset, is_active } = req.body;
     
-    // VALIDATION: router_id is REQUIRED for voucher packages
-    if (!router_id || Number(router_id) <= 0) return res.status(400).json({ ok: false, error: 'Router harus dipilih' });
-    
-    // Verify router exists
-    const router = db.prepare('SELECT id FROM routers WHERE id = ? LIMIT 1').get(Number(router_id));
+    // Paket voucher diarahkan ke MikroTik Voucher mana pun yang
+    // dipilih; PPPoE/belum teridentifikasi hanya dengan konfirmasi.
+    let lockedRouterId;
+    try {
+      lockedRouterId = voucherDestinationRouterId(req, router_id);
+    } catch (e) {
+      return res.status(400).json({ ok: false, error: e.message, code: e.code || null });
+    }
+    const router = db.prepare('SELECT id FROM routers WHERE id = ? LIMIT 1').get(Number(lockedRouterId));
     if (!router) return res.status(400).json({ ok: false, error: 'Router tidak ditemukan di database' });
     
     const profileName = String(profile_name || '').trim();
@@ -3263,7 +3318,7 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
     const warning = durationMismatch
       ? `${voucherMismatchLabel(profileName, validityText)}. Paket tersimpan apa adanya; perbaiki nama profile atau durasi di MikroTik bila tidak sesuai maksud.`
       : null;
-    const rId = router_id ? Number(router_id) : null;
+    const rId = Number(lockedRouterId);
     const prc = intentionallyDisabled30 ? Math.max(0, Math.floor(Number(price) || 0)) : Math.floor(Number(price));
     const len = Math.max(4, Math.min(16, Number(code_length) || 6));
     const act = intentionallyDisabled30 ? 0 : (is_active === false || is_active === 0 || is_active === '0' ? 0 : 1);
@@ -6628,7 +6683,8 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
 });
 
 router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
-  const routers = withoutPassword(mikrotikService.getAllRouters());
+  const annotated = annotateVoucherRouters(withoutPassword(mikrotikService.getAllRouters()));
+  const routers = annotated.routers;
   // Default Manajemen Voucher = router Voucher/Hotspot nyata, supaya
   // profile hotspot langsung terisi. Dulu default "-- Default --"
   // (routerId kosong) menanya router PPPoE/settings lama -> profile
@@ -6646,6 +6702,9 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   res.render('admin/vouchers', {
     title: 'Manajemen Voucher', company: company(), activePage: 'vouchers',
     routers, selectedRouterId, explicitAll, voucherSellers, ...roleRouterLabels(),
+    voucherRouters: annotated.info.voucherRouters,
+    pppoeRouters: annotated.info.pppoeRouters,
+    defaultVoucherRouterId: annotated.info.voucherRouter ? annotated.info.voucherRouter.id : null,
     msg: flashMsg(req), settings: settingsForRender(getSettings()),
     sidebarSelectedRouterId: explicitAll ? null : selectedRouterId,
     sidebarRouterPage: '/admin/vouchers'
@@ -7130,10 +7189,12 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
         WHERE b.router_id IS NULL) AS vouchers_legacy
   `).get() || {};
   let voucherSource = null;
+  let stockRouterId = null;
+  try { stockRouterId = voucherDestinationRouterId(req, req.query.destRouterId ?? routerId); } catch (_) {}
   try {
     voucherSource = await Promise.race([
       require('../services/voucherOmzetService').getVoucherSourceSummary({
-        routerId, force: String(req.query.sync || '') === '1'
+        routerId: stockRouterId, force: String(req.query.sync || '') === '1'
       }),
       new Promise(resolve => setTimeout(() => resolve(null), 6000))
     ]);
@@ -7161,6 +7222,8 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
     readyFiltered: Number(filtered.ready_filtered || 0),
     unverifiedFiltered: Number(filtered.unverified_filtered || 0),
     voucherSource,
+    stockRouterId,
+    voucherRouters: mikrotikService.voucherRouterInfo().voucherRouters,
     truncated: Number(filtered.batches_filtered || 0) > rows.length
   });
 });
@@ -7208,10 +7271,16 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
 
 router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, res) => {
   try {
-    // Batch baru wajib tercatat router Voucher nyatanya; routerId
-    // kosong/all tidak boleh menghasilkan batch router_id NULL yang
-    // lalu hilang saat daftar difilter per router.
-    const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+    // Batch baru diarahkan ke MikroTik Voucher mana pun yang dipilih
+    // (query/body routerId); kosong/all = Voucher utama. PPPoE hanya
+    // dengan konfirmasi jelas sesudah peringatan.
+    let routerId;
+    try {
+      routerId = voucherDestinationRouterId(
+        req, req.query.routerId ?? (req.body && req.body.routerId));
+    } catch (e) {
+      return res.status(400).json({ error: e.message, code: e.code || null });
+    }
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(5000, Number(req.body.qty) || 0));
     const priceInput = req.body.price;
@@ -7324,7 +7393,11 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       createVoucherBatchAsync(batchId).catch(e => logger.error('[VoucherBatch] Error: ' + (e?.message || e)));
     });
 
-    res.json({ success: true, batchId });
+    const destRouter = db.prepare('SELECT id, name FROM routers WHERE id = ?').get(routerId);
+    res.json({
+      success: true, batchId, routerId,
+      routerName: destRouter ? destRouter.name : null, comment
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -7340,13 +7413,12 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     // router terpilih di halaman), BUKAN router bawaan/settings lama
     // yang bisa jadi PPPoE — salah router membuat semua voucher
     // tertandai missing. Tanpa router yang jelas, berhenti jujur.
-    const routerId = (batch.router_id !== null && batch.router_id !== undefined)
-      ? batch.router_id
-      : roleRouterIdOrDefault(req.query.routerId, 'voucher');
-    if (routerId === null || routerId === undefined || routerId === 'all') {
-      return res.status(400).json({
-        error: 'Router batch lama ini tidak tercatat dan router Voucher belum terdeteksi; pilih router Voucher dulu lalu sinkron lagi. Status voucher tidak diubah.'
-      });
+    let routerId;
+    try {
+      routerId = voucherDestinationRouterId(
+        req, req.query.routerId ?? batch.router_id);
+    } catch (e) {
+      return res.status(400).json({ error: e.message, code: e.code || null });
     }
     const users = await mikrotikService.getHotspotUsers(routerId);
     const list = db.prepare('SELECT id, code, status, used_at FROM vouchers WHERE batch_id = ?').all(batchId);
@@ -7359,6 +7431,13 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
     const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL AND COALESCE(status,'') <> 'used'");
 
+    if ((counts.seen + counts.usedNew) > 0
+        && String(batch.router_id ?? '') !== String(routerId)) {
+      try {
+        db.prepare('UPDATE voucher_batches SET router_id = ? WHERE id = ?').run(routerId, batchId);
+        db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
+      } catch (_) {}
+    }
     const tx = db.transaction(() => {
       for (const a of actions) {
         if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id);
@@ -7428,7 +7507,7 @@ router.post('/api/mikrotik/secrets/:id/delete', requireAdmin, async (req, res) =
 
 router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
   try {
-    const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+    const routerId = voucherDestinationRouterId(req, req.query.routerId);
     // Password hotspot (= kode voucher) tidak dikirim ke browser.
     const users = (await mikrotikService.getHotspotUsers(routerId) || []).map((u) => {
       const safe = { ...u }; delete safe.password; return safe;
@@ -7451,15 +7530,15 @@ router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
 });
 
 router.post('/api/mikrotik/hotspot-users', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addHotspotUser(req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.addHotspotUser(req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/hotspot-users/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updateHotspotUser(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.updateHotspotUser(req.params.id, req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/hotspot-users/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deleteHotspotUser(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.deleteHotspotUser(req.params.id, voucherDestinationRouterId(req, req.query.routerId)); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/traffic-stream', requireAdmin, async (req, res) => {
@@ -7522,7 +7601,7 @@ router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, re
 });
 
 router.get('/api/mikrotik/hotspot-summary', requireAdmin, async (req, res) => {
-  const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+  const routerId = voucherDestinationRouterId(req, req.query.routerId);
   try {
     const summary = await mikrotikService.getHotspotSummary(routerId);
     const labels = roleRouterLabels();
@@ -7533,7 +7612,7 @@ router.get('/api/mikrotik/hotspot-summary', requireAdmin, async (req, res) => {
 });
 
 router.get('/api/mikrotik/hotspot-profiles', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getHotspotProfiles(roleRouterIdOrDefault(req.query.routerId, 'voucher'))); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { res.json(await mikrotikService.getHotspotProfiles(voucherDestinationRouterId(req, req.query.routerId))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/active-pppoe', requireAdmin, async (req, res) => {
@@ -7541,7 +7620,7 @@ router.get('/api/mikrotik/active-pppoe', requireAdmin, async (req, res) => {
 });
 
 router.get('/api/mikrotik/active-hotspot', requireAdmin, async (req, res) => {
-  try { res.json(await mikrotikService.getHotspotActive(roleRouterIdOrDefault(req.query.routerId, 'voucher'))); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { res.json(await mikrotikService.getHotspotActive(voucherDestinationRouterId(req, req.query.routerId))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/ip-pools', requireAdmin, async (req, res) => {
@@ -7562,7 +7641,7 @@ router.post('/api/mikrotik/pppoe-profiles/:id/delete', requireAdmin, async (req,
 // Hotspot User Profiles CRUD
 router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res) => {
   try {
-    const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');
+    const routerId = voucherDestinationRouterId(req, req.query.routerId);
     const rows = await mikrotikService.getHotspotUserProfiles(routerId);
     let packageRows = [];
     try {
@@ -7602,7 +7681,7 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
 });
 router.get('/api/mikrotik/hotspot-user-profiles/:id', requireAdmin, async (req, res) => {
   try {
-    const row = await mikrotikService.getHotspotUserProfileById(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher'));
+    const row = await mikrotikService.getHotspotUserProfileById(req.params.id, voucherDestinationRouterId(req, req.query.routerId));
     if (!row) return res.status(404).json({ error: 'Profile tidak ditemukan' });
     return res.json({ ok: true, row });
   } catch (e) {
@@ -7610,13 +7689,13 @@ router.get('/api/mikrotik/hotspot-user-profiles/:id', requireAdmin, async (req, 
   }
 });
 router.post('/api/mikrotik/hotspot-user-profiles', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addHotspotUserProfile(req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.addHotspotUserProfile(req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updateHotspotUserProfile(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.updateHotspotUserProfile(req.params.id, req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deleteHotspotUserProfile(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'voucher')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try { await mikrotikService.deleteHotspotUserProfile(req.params.id, voucherDestinationRouterId(req, req.query.routerId)); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/backup', requireAdmin, async (req, res) => {

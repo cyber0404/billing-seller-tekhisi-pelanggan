@@ -192,6 +192,8 @@ const PERMANENT_FILES = [
   'scripts/test-voucher-report-finance.js',
   'scripts/test-voucher-batch-label-print-seller.js',
   'scripts/test-voucher-generate-harga-profil.js',
+  'scripts/test-voucher-router-tujuan.js',
+  'utils/voucherRouterGuard.js',
   'scripts/test-noc-ont-rincian-layout.js',
   'scripts/test-subset-ap-interface-cert.js',
   'scripts/test-router-filter-noc-banner.js',

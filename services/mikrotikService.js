@@ -8,6 +8,7 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const db = require('../config/database');
 const { normalizeHotspotUser, normalizeHotspotActive } = require('../utils/hotspotUserList');
+const { resolveVoucherRouterId, resolveVoucherPppoeRouters } = require('../utils/voucherRouterGuard');
 
 // Runtime patches for node-routeros to prevent uncaught exceptions under RouterOS v7
 try {
@@ -77,6 +78,44 @@ const CACHE_ENABLED = false; // Set false untuk disable cache
 function cacheKey(routerId, name) {
   const rid = routerId == null || String(routerId).trim() === '' ? 'default' : String(routerId).trim();
   return `${name}:${rid}`;
+}
+
+/**
+ * Penjaga MikroTik Voucher (Imam): voucher bisa dipilih ke MikroTik
+ * Voucher mana pun, default aman Voucher utama, dan MikroTik PPPoE
+ * hanya terpilih sesudah peringatan + konfirmasi jelas.
+ */
+function voucherRouterContext() {
+  let routers = [];
+  try { routers = db.prepare('SELECT id, name, description, is_active FROM routers').all() || []; } catch (_) {}
+  let settings = {};
+  try { settings = getSettingsWithCache() || {}; } catch (_) {}
+  const voucherRouterIds = new Set();
+  const pppoeRouterIds = new Set();
+  const collect = (sql, set) => {
+    try {
+      for (const row of db.prepare(sql).all()) {
+        if (row.router_id !== null && row.router_id !== undefined) set.add(String(row.router_id));
+      }
+    } catch (_) {}
+  };
+  collect('SELECT DISTINCT router_id FROM voucher_packages WHERE router_id IS NOT NULL', voucherRouterIds);
+  collect('SELECT DISTINCT router_id FROM voucher_batches WHERE router_id IS NOT NULL', voucherRouterIds);
+  collect('SELECT DISTINCT router_id FROM vouchers WHERE router_id IS NOT NULL', voucherRouterIds);
+  collect("SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''", pppoeRouterIds);
+  return { routers, settings, usage: { voucherRouterIds, pppoeRouterIds } };
+}
+function lockedVoucherRouterId(requestedId, opts) {
+  return resolveVoucherRouterId(requestedId, voucherRouterContext(), opts);
+}
+function voucherRouterInfo() {
+  const ctx = voucherRouterContext();
+  const r = resolveVoucherPppoeRouters(ctx.routers, ctx.settings, ctx.usage);
+  return {
+    voucherRouter: r.voucher, pppoeRouter: r.pppoe,
+    voucherRouters: r.voucherRouters, pppoeRouters: r.pppoeRouters,
+    unknownRouters: r.unknownRouters
+  };
 }
 
 function getCachedList(key, ttlMs) {
@@ -995,6 +1034,7 @@ async function getAllActiveSessionsMap(forceRefresh = false) {
 
 
 async function getHotspotActive(routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotActive');
   const cached = getCachedList(ck, 5000); // Increased cache from 3s to 5s for better performance
   if (cached) return cached;
@@ -1095,6 +1135,7 @@ async function deletePppoeProfile(id, routerId = null) {
 
 // Hotspot Profiles CRUD (User Profiles)
 async function getHotspotUserProfiles(routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotUserProfiles');
   const cached = getCachedList(ck, 15000);
   if (cached) return cached;
@@ -1121,6 +1162,7 @@ async function getHotspotUserProfiles(routerId = null) {
 }
 
 async function getHotspotUserProfileById(id, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const rid = String(id || '').trim();
   if (!rid) throw new Error('Hotspot profile id is required');
   let conn = null;
@@ -1139,6 +1181,7 @@ async function getHotspotUserProfileById(id, routerId = null) {
 }
 
 async function addHotspotUserProfile(data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1196,6 +1239,7 @@ async function addHotspotUserProfile(data, routerId = null) {
 }
 
 async function updateHotspotUserProfile(id, data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1240,6 +1284,7 @@ async function updateHotspotUserProfile(id, data, routerId = null) {
 }
 
 async function deleteHotspotUserProfile(id, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1263,6 +1308,7 @@ async function deleteHotspotUserProfile(id, routerId = null) {
 }
 
 async function getHotspotUsers(routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotUsers');
   const hit = hotspotUsersCache.get(ck);
   if (hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
@@ -1305,6 +1351,7 @@ async function getHotspotUsers(routerId = null) {
 }
 
 async function getHotspotSummary(routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotSummary');
   const hit = hotspotSummaryCache.get(ck);
   if (hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
@@ -1357,6 +1404,7 @@ async function getHotspotSummary(routerId = null) {
  * isi source script dan data voucher aktif tidak disentuh.
  */
 async function getMikhmonReportScripts(routerId = null, owners = []) {
+  routerId = lockedVoucherRouterId(routerId);
   const ownerList = [...new Set((Array.isArray(owners) ? owners : [])
     .map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
   const ck = cacheKey(routerId, `mikhmonReport:${ownerList.join(',') || 'all'}`);
@@ -1455,6 +1503,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
 }
 
 async function addHotspotUser(data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1468,6 +1517,7 @@ async function addHotspotUser(data, routerId = null) {
 }
 
 async function updateHotspotUser(id, data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1483,6 +1533,7 @@ async function updateHotspotUser(id, data, routerId = null) {
 }
 
 async function deleteHotspotUser(id, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1496,6 +1547,7 @@ async function deleteHotspotUser(id, routerId = null) {
 }
 
 async function getHotspotUserByName(username, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const normalizedUsername = String(username || '').trim();
   if (!normalizedUsername) throw new Error('Hotspot username wajib diisi');
   let conn = null;
@@ -1512,6 +1564,7 @@ async function getHotspotUserByName(username, routerId = null) {
 }
 
 async function setHotspotUserDisabled(username, disabled, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const normalizedUsername = String(username || '').trim();
   if (!normalizedUsername) throw new Error('Hotspot username wajib diisi');
   let conn = null;
@@ -1544,6 +1597,7 @@ async function setHotspotUserDisabled(username, disabled, routerId = null) {
 }
 
 async function upsertHotspotUser(data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const username = String(data?.username || '').trim();
   if (!username) throw new Error('Hotspot username wajib diisi');
   const password = data?.password != null ? String(data.password) : '';
@@ -1636,6 +1690,7 @@ async function getSystemResource(routerId = null) {
 }
 
 async function getHotspotProfiles(routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotProfiles');
   const cached = getCachedList(ck, 30000);
   if (cached) return cached;
@@ -1654,6 +1709,7 @@ async function getHotspotProfiles(routerId = null) {
 }
 
 async function addHotspotProfile(data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1666,6 +1722,7 @@ async function addHotspotProfile(data, routerId = null) {
 }
 
 async function updateHotspotProfile(id, data, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1678,6 +1735,7 @@ async function updateHotspotProfile(id, data, routerId = null) {
 }
 
 async function deleteHotspotProfile(id, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -2340,6 +2398,8 @@ module.exports = {
   getSystemScripts,
   getAllRouters,
   getRouterById,
+  lockedVoucherRouterId,
+  voucherRouterInfo,
   createRouter,
   updateRouter,
   deleteRouter,

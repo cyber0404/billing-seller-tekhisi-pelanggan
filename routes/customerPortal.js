@@ -1450,6 +1450,13 @@ router.post('/public/voucher/create-payment', publicRateLimiter, async (req, res
   if (!selected) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Profile voucher tidak ditemukan'));
   if (!Number.isFinite(selected.price) || selected.price <= 0) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Harga voucher tidak valid'));
 
+  // Order dicatat di MikroTik Voucher tujuannya; fallback lama yang
+  // menunjuk PPPoE diarahkan ke Voucher utama, bukan dibuat di PPPoE.
+  try {
+    selectedRouterId = mikrotikService.lockedVoucherRouterId(selectedRouterId);
+  } catch (_) {
+    selectedRouterId = mikrotikService.lockedVoucherRouterId(null);
+  }
   let orderId = null;
   try {
     const ins = db.prepare(`

@@ -123,8 +123,9 @@ ok(portal.includes("roleRouterIdOrDefault(req.query.routerId, 'pppoe')"),
   'endpoint PPPoE kosong ke router PPPoE nyata');
 ok(portal.includes('batchesLegacy') && portal.includes('batchesAll'),
   'batch legacy NULL dihitung terpisah + total keseluruhan jujur');
-ok(portal.includes("const routerId = roleRouterIdOrDefault(req.query.routerId, 'voucher');\n    const profileName"),
-  'buat batch tercatat router Voucher nyata');
+ok(portal.includes('routerId = voucherDestinationRouterId(')
+  && portal.includes('confirmPppoeRouter'),
+  'buat batch ke MikroTik Voucher terpilih, PPPoE butuh konfirmasi');
 
 // ── Query batch: 2 batch / 20 voucher tidak hilang karena filter ───────
 const raw2 = new DatabaseSync(':memory:');

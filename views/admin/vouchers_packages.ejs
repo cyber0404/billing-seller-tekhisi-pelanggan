@@ -73,7 +73,7 @@
           <select class="fs" style="width:180px" onchange="window.location.href='/admin/vouchers/packages?router_id=' + encodeURIComponent(this.value)" aria-label="Filter router paket voucher">
             <option value="all" <%= (typeof explicitAll !== 'undefined' && explicitAll) ? 'selected' : '' %>>🌐 Semua Router</option>
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>>🔌 <%= r.name %><%= (typeof voucherRouter !== 'undefined' && voucherRouter && String(voucherRouter.id) === String(r.id) && !/voucher/i.test(r.name)) ? ' (Voucher)' : '' %></option>
+              <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.voucher_role === 'voucher' ? '✅ MikroTik Voucher — ' : r.voucher_role === 'pppoe' ? '⚠️ MikroTik PPPoE — ' : '⚠️ Belum teridentifikasi — ' %><%= r.name %></option>
             <% }) %>
           </select>
           <% } %>
@@ -126,13 +126,13 @@
         
         <div class="fg">
           <label class="fl">Pilih Router MikroTik <span class="text-danger">*</span></label>
-          <select class="fc" id="form_router_id" required onchange="loadMikrotikProfiles()">
-            <option value="">-- Pilih Router --</option>
+          <select class="fc" id="form_router_id" required onchange="onPackageRouterChanged()">
+            <option value="">-- Pilih Router Tujuan Voucher --</option>
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>"><%= r.name %></option>
+              <option value="<%= r.id %>" data-role="<%= r.voucher_role || 'unknown' %>" <%= (String(typeof defaultVoucherRouterId !== 'undefined' ? defaultVoucherRouterId : '') === String(r.id)) ? 'selected' : '' %>><%= r.voucher_role === 'voucher' ? '✅ MikroTik Voucher — ' : r.voucher_role === 'pppoe' ? '⚠️ MikroTik PPPoE — ' : '⚠️ Belum teridentifikasi — ' %><%= r.name %></option>
             <% }) %>
           </select>
-          <small class="text-muted d-block mt-1">Router harus dipilih untuk paket voucher</small>
+          <small class="text-muted d-block mt-1">Paket diarahkan ke MikroTik Voucher terpilih. Bawaan aman: MikroTik Voucher utama. PPPoE hanya dengan peringatan + konfirmasi.</small>
         </div>
 
         <div class="fg">
@@ -444,10 +444,33 @@
     }
   }
 
+  let packageRouterConfirmedFor = '';
+  let lastSafePackageRouter = '';
+  function onPackageRouterChanged() {
+    const sel = document.getElementById('form_router_id');
+    const opt = sel.selectedOptions?.[0];
+    const role = opt?.dataset?.role || 'unknown';
+    if (sel.value && role !== 'voucher') {
+      const label = role === 'pppoe' ? 'MikroTik PPPoE' : 'router yang belum teridentifikasi sebagai MikroTik Voucher';
+      const ok = window.confirm(
+        'PERINGATAN: tujuan terpilih adalah ' + label + ' (' + (opt?.textContent || '').trim() + '), bukan MikroTik Voucher.\n\n'
+        + 'Paket voucher di sana tidak akan bisa dipakai di jaringan voucher.\n\nTetap lanjutkan dengan sadar?');
+      if (!ok) {
+        sel.value = lastSafePackageRouter || '';
+        return;
+      }
+      packageRouterConfirmedFor = String(sel.value);
+    } else {
+      packageRouterConfirmedFor = '';
+      if (sel.value) lastSafePackageRouter = String(sel.value);
+    }
+    loadMikrotikProfiles();
+  }
   // Muat profil MikroTik waktu nyata
   async function loadMikrotikProfiles() {
     const routerId = document.getElementById('form_router_id').value;
-    const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}` : `/admin/api/mikrotik/hotspot-user-profiles`;
+    const confirm = packageRouterConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}${confirm}` : `/admin/api/mikrotik/hotspot-user-profiles`;
     const profileSelect = document.getElementById('form_profile_select');
     
     profileSelect.innerHTML = '<option value="">Memuat...</option>';
@@ -637,8 +660,15 @@
     if (!locked30 && price < 0) {
       return alert('Harga tidak boleh negatif.');
     }
+    const routerSel = document.getElementById('form_router_id');
+    const routerRole = routerSel.selectedOptions?.[0]?.dataset?.role || 'unknown';
+    if (routerSel.value && routerRole !== 'voucher'
+        && packageRouterConfirmedFor !== String(routerSel.value)) {
+      return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan router.');
+    }
     const payload = { id: document.getElementById('packageId').value || null,
-      router_id: document.getElementById('form_router_id').value || null,
+      router_id: routerSel.value || null,
+      confirmPppoeRouter: packageRouterConfirmedFor ? 1 : 0,
       profile_name: document.getElementById('form_profile_name').value,
       price,
       validity: document.getElementById('form_validity').value,

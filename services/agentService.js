@@ -633,7 +633,10 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   const sellPrice = Math.max(0, Number(price.sell_price || 0) || 0);
   if (buyPrice <= 0) throw new Error('Harga beli belum valid');
 
-  const routerId = price.router_id ?? agent.router_id ?? null;
+  // Seller generate diarahkan ke MikroTik Voucher paketnya; paket
+  // yang terlanjur menunjuk PPPoE ditolak sebelum saldo terpotong.
+  const routerId = mikrotikSvc.lockedVoucherRouterId(
+    price.router_id ?? agent.router_id ?? null);
   const profileName = String(price.profile_name || '').trim();
 
   let validity = String(price.validity || '').trim();

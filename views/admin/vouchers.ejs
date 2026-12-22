@@ -62,7 +62,7 @@
         <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()" aria-label="Filter router voucher">
           <option value="all" <%= (typeof explicitAll !== 'undefined' && explicitAll) ? 'selected' : '' %>>🌐 Semua Router</option>
           <% routers.forEach(r => { %>
-            <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %><%= (typeof voucherRouter !== 'undefined' && voucherRouter && String(voucherRouter.id) === String(r.id) && !/voucher/i.test(r.name)) ? ' (Voucher)' : '' %></option>
+            <option value="<%= r.id %>" <%= (String(selectedRouterId || '') === String(r.id)) ? 'selected' : '' %>><%= r.name %><%= r.voucher_role === 'voucher' ? ' (MikroTik Voucher)' : r.voucher_role === 'pppoe' ? ' (MikroTik PPPoE)' : ' (belum teridentifikasi)' %></option>
           <% }) %>
         </select>
       </div>
@@ -114,6 +114,21 @@
       </div>
       <div class="card-bd">
         <div class="kv">
+          <div class="fg">
+            <label class="fl">Router Tujuan Voucher</label>
+            <% const destDefaultId = (typeof selectedRouterId !== 'undefined' && selectedRouterId && routers.some(x => String(x.id) === String(selectedRouterId) && x.voucher_role === 'voucher'))
+              ? selectedRouterId
+              : (typeof defaultVoucherRouterId !== 'undefined' ? defaultVoucherRouterId : ''); %>
+            <select class="fc" id="destinationRouterId" onchange="onDestinationRouterChanged()">
+              <% routers.forEach(r => { %>
+                <option value="<%= r.id %>" data-role="<%= r.voucher_role || 'unknown' %>"
+                  <%= String(destDefaultId) === String(r.id) ? 'selected' : '' %>>
+                  <%= r.voucher_role === 'voucher' ? '✅ MikroTik Voucher — ' : r.voucher_role === 'pppoe' ? '⚠️ MikroTik PPPoE — ' : '⚠️ Belum teridentifikasi — ' %><%= r.name %>
+                </option>
+              <% }) %>
+            </select>
+            <div class="hint" id="destinationHint">Voucher dibuat di MikroTik Voucher terpilih. Bawaan aman: MikroTik Voucher utama.</div>
+          </div>
           <div class="fg">
             <label class="fl"><%= t('admin.vouchers.create.profile', 'Profil Pengguna Hotspot') %></label>
             <select class="fc" id="profileName" onchange="onProfileChanged()">
@@ -399,6 +414,47 @@
     const v = document.getElementById('global-router-id')?.value;
     return v ? encodeURIComponent(v) : 'all';
   }
+  let destinationConfirmedFor = '';
+  let lastSafeDestination = '';
+  function destinationSelect() { return document.getElementById('destinationRouterId'); }
+  function getDestinationRouterId() {
+    const v = destinationSelect()?.value;
+    return v ? encodeURIComponent(v) : '';
+  }
+  function destinationIsConfirmed() {
+    const sel = destinationSelect();
+    if (!sel) return false;
+    const role = sel.selectedOptions?.[0]?.dataset?.role || 'unknown';
+    return role === 'voucher' || destinationConfirmedFor === String(sel.value);
+  }
+  function onDestinationRouterChanged() {
+    const sel = destinationSelect();
+    if (!sel) return;
+    const opt = sel.selectedOptions?.[0];
+    const role = opt?.dataset?.role || 'unknown';
+    const hint = document.getElementById('destinationHint');
+    if (role !== 'voucher') {
+      const label = role === 'pppoe' ? 'MikroTik PPPoE' : 'router yang belum teridentifikasi sebagai MikroTik Voucher';
+      const ok = window.confirm(
+        'PERINGATAN: tujuan terpilih adalah ' + label + ' (' + (opt?.textContent || '').trim() + '), bukan MikroTik Voucher.\n\n'
+        + 'Voucher yang dibuat di sana tidak akan bisa dipakai di jaringan voucher.\n\n'
+        + 'Tetap lanjutkan dengan sadar?');
+      if (!ok) {
+        if (lastSafeDestination) sel.value = lastSafeDestination;
+        if (hint) hint.innerText = 'Dibatalkan. Tujuan dikembalikan ke MikroTik Voucher.';
+        return;
+      }
+      destinationConfirmedFor = String(sel.value);
+      if (hint) hint.innerText = '⚠️ Tujuan bukan MikroTik Voucher dan sudah Imam konfirmasi dengan sadar.';
+    } else {
+      destinationConfirmedFor = '';
+      lastSafeDestination = String(sel.value);
+      if (hint) hint.innerText = 'Voucher dibuat di MikroTik Voucher terpilih: ' + (opt?.textContent || '').trim();
+    }
+  if (destinationSelect()?.selectedOptions?.[0]?.dataset?.role === 'voucher') lastSafeDestination = String(destinationSelect().value);
+    loadProfiles();
+    reloadBatches();
+  }
   function esc(v) {
     return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -487,8 +543,9 @@
   }
 
   async function loadProfiles() {
-    const routerId = getRouterId();
-    const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}` : `/admin/api/mikrotik/hotspot-user-profiles`;
+    const routerId = getDestinationRouterId();
+    const confirm = destinationIsConfirmed() && destinationConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}${confirm}` : `/admin/api/mikrotik/hotspot-user-profiles`;
     const res = await fetch(url);
     const data = await res.json();
     profilesCache = Array.isArray(data) ? data : [];
@@ -517,9 +574,8 @@
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
       }
     }
-    document.getElementById('profileHint').innerText = (routerId === 'all')
-      ? 'Filter Semua Router: profil yang tampil dari router Voucher bawaan, dan batch baru dibuat di router Voucher tersebut. Pilih router tertentu di atas untuk membuat batch di router lain.'
-      : '';
+    document.getElementById('profileHint').innerText =
+      'Profil dari router tujuan terpilih. Ganti Router Tujuan Voucher untuk mengarahkan batch ke MikroTik Voucher lain.';
   }
 
   (function initPrintStyle() {
@@ -592,8 +648,12 @@
     }
     if (!qty || qty < 1) return alert(I18N.invalidQty);
 
-    const routerId = getRouterId();
-    const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}` : `/admin/api/vouchers/batches`;
+    const routerId = getDestinationRouterId();
+    if (!destinationIsConfirmed()) {
+      return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan Router Tujuan Voucher.');
+    }
+    const confirm = destinationConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}${confirm}` : `/admin/api/vouchers/batches`;
     const btn = document.getElementById('btnCreate');
     btn.disabled = true;
     btn.innerHTML = '<i class="bi bi-hourglass-split"></i> ' + I18N.processing;
@@ -652,8 +712,10 @@
     const q = String(document.getElementById('batchSearch')?.value || '').trim();
     const pageSize = Number(document.getElementById('batchPageSize')?.value || 20);
     const params = new URLSearchParams({
-      routerId, q, page: String(batchPage), pageSize: String(pageSize)
+      routerId, q, page: String(batchPage), pageSize: String(pageSize),
+      destRouterId: getDestinationRouterId()
     });
+    if (destinationConfirmedFor) params.set('confirmPppoeRouter', '1');
     if (forceSync) params.set('sync', '1');
     const syncBtn = document.getElementById('btnSyncSource');
     if (forceSync && syncBtn) {
@@ -904,6 +966,7 @@
     await reloadBatches();
   }
 
+  if (destinationSelect()?.selectedOptions?.[0]?.dataset?.role === 'voucher') lastSafeDestination = String(destinationSelect().value);
   reloadAll();
   setInterval(() => reloadBatches(), 12000);
 </script>

@@ -1,8 +1,8 @@
 'use strict';
 /**
  * Omzet + stok voucher satu sumber untuk web Admin, APK, NOC, dan
- * briefing. Router Voucher ditentukan resolusi peran yang sama
- * dengan NOC; filter router eksplisit tetap dihormati.
+ * briefing. Router tujuan bisa MikroTik Voucher mana pun yang
+ * dipilih; kosong/Semua = Voucher utama, PPPoE tidak jadi sumber.
  * Kegagalan MikroTik tidak diganti angka karangan: komponen
  * aktivasi/stok ditandai belum terbaca/sebagian.
  */
@@ -24,23 +24,20 @@ const pendings = new Map(); // key -> Promise
 const FRESH_MS = 60000;
 const STALE_MS = 30 * 60 * 1000;
 
-function voucherRouters(routerId) {
-  const rid = Number(routerId) > 0 ? Number(routerId) : null;
-  let rows = [];
+function voucherRouters(routerId, opts) {
+  // Stok/omzet dari MikroTik Voucher mana pun yang dipilih; kosong/
+  // Semua = Voucher utama. Filter PPPoE tidak pernah jadi sumber
+  // stok voucher (kecuali konfirmasi jelas pemanggil).
   try {
-    rows = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all() || [];
-  } catch (_) {}
-  if (rid) {
-    const row = rows.find(r => Number(r.id) === rid);
-    return [{ id: rid, name: row ? row.name : null }];
+    const mikrotik = require('./mikrotikService');
+    const id = mikrotik.lockedVoucherRouterId(routerId, opts);
+    const info = mikrotik.voucherRouterInfo();
+    const all = [...info.voucherRouters, ...info.pppoeRouters, ...info.unknownRouters];
+    const row = all.find(r => String(r.id) === String(id));
+    return [{ id, name: row ? row.name : null }];
+  } catch (_) {
+    return [];
   }
-  try {
-    const noc = require('./nocService');
-    const list = noc.getNocRouters() || [];
-    const voucher = list.find(r => r.role === 'voucher' || r.role === 'dual');
-    if (voucher) return [{ id: voucher.id, name: voucher.name || null }];
-  } catch (_) {}
-  return rows.length === 1 ? [{ id: rows[0].id, name: rows[0].name }] : [];
 }
 
 function cacheKeyFor(routerId, includeStock, routers) {
@@ -82,10 +79,10 @@ function startFetch(key, routerId, includeStock, routers) {
 async function getVoucherSourceSummary(opts = {}) {
   const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
   const includeStock = opts.includeStock !== false;
-  const routers = voucherRouters(routerId);
+  const routers = voucherRouters(routerId, opts);
   // Satu lingkup untuk Dashboard/APK/NOC/Paket: tanpa router eksplisit
   // = router Voucher teresolusi, cache dan angka tercatatnya sama.
-  const effectiveRouterId = routerId || (routers.length === 1 ? routers[0].id : null);
+  const effectiveRouterId = routers.length === 1 ? routers[0].id : null;
   const fullKey = cacheKeyFor(effectiveRouterId, true, routers);
   const ownKey = cacheKeyFor(effectiveRouterId, includeStock, routers);
   // Permintaan omzet saja boleh memakai cache lengkap (stok+omzet)
