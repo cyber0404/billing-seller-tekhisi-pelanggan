@@ -1,0 +1,26 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.resolve(__dirname,'..');const read=r=>fs.readFileSync(path.join(root,r),'utf8');
+let n=0;const ok=(name,c)=>{assert(c,name);n++;console.log('ok -',name)};
+// Zona waktu: naive DB = WIB, tidak bergantung TZ server
+const sm=read('config/settingsManager.js');
+ok('parse naive tanpa bergantung TZ server',sm.includes('wallAsUtc')&&!sm.includes("new Date(localDateStr)"));
+ok('tanggal saja tanpa jam palsu',sm.includes("toLocaleDateString('id-ID',{timeZone:'UTC'"));
+ok('absensi hari WIB',read('views/admin/attendance.ejs').includes("timeZone:'Asia/Jakarta'"));
+ok('label omzet tidak dobel',!read('views/admin/agent_reports.ejs').includes('Total Isi Saldo (ISI SALDO)'));
+ok('payroll label Indonesia',read('views/admin/payroll.ejs').includes('draf</span>'));
+ok('NOC tanpa klaim tanpa gulir',!read('views/admin/mikrotik_display.ejs').includes('Tampilan NOC Tanpa Gulir'));
+ok('router secret PPPoE jelas',read('views/admin/routers.ejs').includes('Secret PPPoE Aktif'));
+ok('peta scroll halaman bebas',read('views/admin/map.ejs').includes('scrollWheelZoom: false')&&read('views/admin/ap_voucher.ejs').includes('scrollWheelZoom:false'));
+ok('teknisi GPS tanpa undefined',read('views/admin/technicians.ejs').includes('loc.speed_kmh != null'));
+ok('kasir modal tanpa null',read('views/admin/cashiers.ejs').includes("c.name || ''"));
+ok('update versi numerik+guard',read('views/admin/update.ejs').includes('numeric:true')&&read('views/admin/update.ejs').includes('(d.changedFiles||[])'));
+ok('ewallet tanpa Rp -',read('views/admin/settings.ejs').includes("amount==='-'?'-':'Rp '+amount"));
+ok('inventaris status tak dikenal jujur',read('views/admin/inventory.ejs').includes('tidak diketahui'));
+ok('audit log total pemisah ribuan',read('views/admin/audit_logs.ejs').includes("Number(stats.total||0).toLocaleString('id-ID')"));
+ok('sidebar settings ada cari',read('views/admin/sidebar_settings.ejs').includes('sidebarMenuSearch'));
+ok('live chat tanggal+jam WIB',read('views/admin/whatsapp_live_chat.ejs').includes("timeZone:'Asia/Jakarta',day:'2-digit'"));
+ok('css rapi lintas halaman',read('public/css/admin.css').includes('Audit keseluruhan admin 2026-12-22'));
+ok('ONU provision tanpa template ter-escape',!read('views/admin/onu_provision.ejs').includes('\\${'));
+ok('konverter Meta spintax hanya pilihan',read('views/admin/whatsapp_templates.ejs').includes('[^{}|]+\\|[^{}]+'));
+console.log('SEMUA LULUS:',n,'pemeriksaan audit admin keseluruhan');

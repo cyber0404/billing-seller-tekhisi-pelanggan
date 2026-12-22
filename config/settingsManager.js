@@ -269,18 +269,24 @@ function parseDateInTimezone(dateStr) {
   
   const raw = String(dateStr).trim();
   const naive = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw);
-  const date = new Date(raw.replace(' ', 'T') + (naive ? 'Z' : '')); // SQLite CURRENT_TIMESTAMP = UTC
-  if (isNaN(date.getTime())) return null;
-
-  const localDateStr = date.toLocaleString('en-US', { timeZone: tz, hourCycle: 'h23' });
-  const localDate = new Date(localDateStr);
-  const diff = localDate.getTime() - date.getTime();
-  
-  return new Date(date.getTime() - diff);
+  if (!naive) { const d = new Date(raw); return isNaN(d.getTime()) ? null : d; }
+  // DB menyimpan waktu dinding lokal (NOW_LOCAL). Konversi ke instant yang
+  // benar tanpa bergantung TZ proses server (dulu +7 jam bila TZ=Jakarta).
+  const wallAsUtc = new Date(raw.replace(' ', 'T') + 'Z');
+  if (isNaN(wallAsUtc.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit' })
+    .formatToParts(wallAsUtc).reduce((a,p)=>(a[p.type]=p.value,a),{});
+  const shownAsUtc = Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second);
+  return new Date(wallAsUtc.getTime() - (shownAsUtc - wallAsUtc.getTime()));
 }
 
 function formatDateLocal(date) {
   if (!date) return '-';
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    const [y,m,d] = date.trim().split('-').map(Number);
+    return new Date(Date.UTC(y,m-1,d)).toLocaleDateString('id-ID',{timeZone:'UTC',day:'2-digit',month:'2-digit',year:'numeric'});
+  }
   const tz = getSetting('timezone', 'Asia/Jakarta');
   let d;
   if (typeof date === 'string') {

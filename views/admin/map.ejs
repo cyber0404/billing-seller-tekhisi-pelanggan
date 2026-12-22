@@ -1080,7 +1080,7 @@
     lng: parseFloat(appSettings.office_lng) || median(odpCoords.map(c=>c[1])) || 108.5
   };
   // Zoom awal konsisten dengan AP Voucher: klaster ODP, bukan Jakarta/dunia.
-  const map = L.map('map', { editable: true }).setView([officeCoords.lat, officeCoords.lng], window.innerWidth<640?14:15);
+  const map = L.map('map', { editable: true, scrollWheelZoom: false }).setView([officeCoords.lat, officeCoords.lng], window.innerWidth<640?14:15);
   function initialMapView(){
     if(!odpCoords.length){map.setView([officeCoords.lat,officeCoords.lng],window.innerWidth<640?14:15);return;}
     const lats=odpCoords.map(c=>c[0]).sort((a,b)=>a-b),lngs=odpCoords.map(c=>c[1]).sort((a,b)=>a-b);

@@ -168,6 +168,7 @@ function fillSpintaxPreset() {
   document.querySelector('[name="whatsapp_isolir_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini {ditangguhkan|terisolir sementara} karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 }
 
+function closeModal(id){document.getElementById(id).classList.remove('show');}
 function showMetaConverter() {
   document.getElementById('metaConverterModal').classList.add('show');
   convertCurrentTemplate();
@@ -187,7 +188,7 @@ function convertCurrentTemplate() {
   let convertedText = sourceText;
 
   // Clear spintax if present: {A|B|C} -> A
-  convertedText = convertedText.replace(/\{([^{}]+)\}/g, (full, choices) => {
+  convertedText = convertedText.replace(/\{([^{}|]+\|[^{}]+)\}/g, (full, choices) => {
     return choices.split('|')[0];
   });
 

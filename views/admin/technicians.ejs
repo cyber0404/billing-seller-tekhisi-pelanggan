@@ -243,12 +243,12 @@ function editTech(t) {
     rows.forEach(function (t) {
       var row = el('div', '', 'display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border,#334155)');
       var left = el('div', '', 'min-width:0;flex:1');
-      var title = el('strong', t.name + ' — ' + statusText(t));
+      var title = el('strong', (t.name||'Teknisi') + ' — ' + statusText(t));
       left.appendChild(title);
       var loc = t.location;
       var detail = loc
-        ? ('Terakhir ' + age(loc.age_seconds) + ' • akurasi ±' + Math.round(loc.accuracy_m || 0) + ' m' +
-           (loc.speed_kmh !== null ? ' • ' + loc.speed_kmh + ' km/jam' : '') +
+        ? ('Terakhir ' + age(loc.age_seconds) + (loc.accuracy_m!=null ? ' • akurasi ±' + Math.round(loc.accuracy_m) + ' m' : '') +
+           (loc.speed_kmh != null ? ' • ' + loc.speed_kmh + ' km/jam' : '') +
            (loc.battery_percent !== null && loc.battery_percent !== undefined
              ? ' • baterai ' + loc.battery_percent + '%' +
                (loc.battery_charging ? ' (mengisi daya)'

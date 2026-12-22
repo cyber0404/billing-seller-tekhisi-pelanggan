@@ -243,6 +243,7 @@ const PERMANENT_FILES = [
   'scripts/test-template-chat-sopan.js',
   'scripts/test-template-pengingat-qris-manual.js',
   'scripts/test-portal-isolir-captive.js',
+  'scripts/test-audit-admin-keseluruhan.js',
   'scripts/test-ux-daftar-besar.js',
   'scripts/test-voucher-kasir-angka.js',
   'scripts/test-ap-voucher.js',

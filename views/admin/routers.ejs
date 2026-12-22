@@ -380,7 +380,7 @@
               </div>
               <div class="rc-spec-box">
                 <div class="rc-spec-val text-success" id="spec-pppoe-<%= r.id %>">…</div>
-                <div class="rc-spec-lbl">PPPoE Aktif di <%= r.name %></div>
+                <div class="rc-spec-lbl">Secret PPPoE Aktif di <%= r.name %></div>
               </div>
               <div class="rc-spec-box">
                 <div class="rc-spec-val text-warning" id="spec-hs-<%= r.id %>">…</div>
@@ -797,7 +797,7 @@ async function openLiveDetailModal(id) {
           <i class="bi bi-cpu me-1"></i> Sistem & Metrik
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-pppoe" onclick="switchModalTab('pppoe')">
-          <i class="bi bi-plug me-1"></i> PPPoE Aktif di ${escHtml(r.name)} (${l.activePppoe ?? '—'})
+          <i class="bi bi-plug me-1"></i> Secret Secret PPPoE Aktif di ${escHtml(r.name)} (${l.activePppoe ?? '—'})
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-hs" onclick="switchModalTab('hs')">
           <i class="bi bi-wifi me-1"></i> Hotspot Voucher di ${escHtml(r.name)} (${l.activeHotspot ?? '—'})

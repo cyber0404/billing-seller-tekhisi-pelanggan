@@ -12,7 +12,7 @@ function walk(dir) {
     .flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : [dir + '/' + e.name]);
 }
 const adminViews = walk('views/admin').filter(f => f.endsWith('.ejs'));
-ok('57 view admin + partial', adminViews.length === 57);
+ok('58 view admin + partial', adminViews.length === 58);
 
 for (const rel of adminViews) {
   const s = read(rel);
@@ -25,7 +25,7 @@ for (const rel of adminViews) {
   ok(rel + ' viewport', s.includes('name="viewport"'));
   ok(rel + ' tutup body/html', s.includes('</body>') && s.includes('</html>'));
   if (s.includes('partials/sidebar')) {
-    ok(rel + ' shell mw/topbar/page', s.includes('class="mw"') && s.includes('class="topbar"') && s.includes('class="page"'));
+    ok(rel + ' shell mw/topbar/page', s.includes('class="mw"') && s.includes('class="topbar"') && /class="page[ "]/.test(s));
     ok(rel + ' admin.css berversi', /\/css\/admin\.css<%/.test(s));
   }
 }

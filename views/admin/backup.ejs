@@ -82,7 +82,7 @@
         <div><b>Telegram admin</b><br><%= _ab && _ab.telegramState === 'ready' ? 'Siap kirim' : _ab && _ab.telegramState === 'not_configured' ? 'Aktif, belum terkonfigurasi' : 'Nonaktif' %><br>
           <span class="text-muted"><%= _ab && _ab.telegramReason ? _ab.telegramReason : '' %></span><br>
           <span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
-        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1) %> MB<br><span class="text-muted">Untuk rollback updater; bukan backup terjadwal dan tidak disentuh retensi/pembersihan backup.</span></div>
+        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1).replace('.',',') %> MB<br><span class="text-muted">Untuk rollback updater; bukan backup terjadwal dan tidak disentuh retensi/pembersihan backup.</span></div>
       </div>
     </div>
 
@@ -109,7 +109,7 @@
       <div class="sc i">
         <i class="bi bi-hdd sc-icon"></i>
         <div class="sc-label">Total Ukuran</div>
-        <div class="sc-val"><%= (((typeof totalSize !== 'undefined' ? totalSize : backups.reduce((sum, b) => sum + (b.size || 0), 0))) / 1048576).toFixed(1) %><span style="font-size:14px"> MB</span></div>
+        <div class="sc-val"><%= (((typeof totalSize !== 'undefined' ? totalSize : backups.reduce((sum, b) => sum + (b.size || 0), 0))) / 1048576).toFixed(1).replace('.',',') %><span style="font-size:14px"> MB</span></div>
         <div class="sc-sub">Database + pengaturan saja</div>
       </div>
     </div>

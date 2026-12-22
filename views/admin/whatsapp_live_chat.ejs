@@ -193,7 +193,7 @@ function renderUserList(list) {
     const name = String(c.customer_name || c.phone || '').trim().replace(/^["'\u201c](.*)["'\u201d]$/, '$1');
     const initial = name.charAt(0).toUpperCase();
     const isActive = c.phone === activePhone ? 'active' : '';
-    const dateStr = c.created_at ? new Date(c.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+    const dateStr = c.created_at ? new Date(String(c.created_at).replace(' ','T')).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
     
     return `
       <div class="chat-user-item ${isActive}" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(name)}" role="button" tabindex="0">

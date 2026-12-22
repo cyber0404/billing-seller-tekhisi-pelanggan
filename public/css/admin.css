@@ -894,3 +894,14 @@ body,.sidebar,.mw{height:100dvh}
 .sb-item{min-height:44px}
 .sb-bottom{position:static!important;margin-top:24px}
 @media(max-width:992px){.sb-item{min-height:48px}}
+
+/* Audit keseluruhan admin 2026-12-22: rapi lintas halaman */
+.page select{min-width:min(170px,100%)}
+.page textarea{max-width:100%}
+.sc-val,.omzet-card .value{overflow-wrap:anywhere}
+.dtbl td{vertical-align:top}
+.badge,.adm-badge{white-space:normal;text-align:center}
+input[type=file]{max-width:100%}
+input[type=file]::file-selector-button{margin-right:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);cursor:pointer}
+.var-chip,.tpl-var{display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:999px;background:var(--bg3);font-size:11px}
+@media(max-width:768px){.page select{min-width:min(150px,100%)}.dtbl{font-size:13px}}

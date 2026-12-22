@@ -1296,7 +1296,7 @@ function showEwalletNotification(row) {
   if (!notifEnabled()) return;
   if (!canNotify() || Notification.permission !== 'granted') return;
   const svc = String(row?.service || 'E-Wallet');
-  const amt = row?.parsed_ok ? `Rp ${(Number(row.parsed_amount) || 0).toLocaleString('id-ID')}` : 'Nominal tidak terdeteksi';
+  const amt = row?.parsed_ok ? `${(Number(row.parsed_amount) || 0).toLocaleString('id-ID')}` : 'Nominal tidak terdeteksi';
   const body = String(row?.content || '').replace(/\r?\n/g, ' ').slice(0, 140);
   try {
     new Notification(`${svc}: ${amt}`, { body });
@@ -1354,15 +1354,15 @@ async function loadEwalletLogs() {
     body.innerHTML = rows.map(r => {
       const ok = Number(r.parsed_ok || 0) ? 'Y' : 'N';
       const amount = (r.parsed_amount != null && r.parsed_amount !== '') ? Number(r.parsed_amount).toLocaleString('id-ID') : '-';
-      const created = r.created_at ? escHtml(r.created_at) : '-';
+      const created = r.created_at ? escHtml(String(r.created_at).replace('T',' ').slice(0,16)+' WIB') : '-';
       const svc = escHtml(r.service || '-');
       const content = escHtml(((r.content_display || r.content) || '').replace(/\r?\n/g, ' '));
       const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
       const statusDetail = r.log_status_detail ? '<div class="muted" style="font-size:11px">' + escHtml(r.log_status_detail) + '</div>' : '';
       const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 's' : (r.log_status === 'belum_cocok' ? 'w' : '')) + '">' + statusLabel + '</span>' + statusDetail;
       const amountHtml = ok === 'Y'
-        ? `<span class="mono" style="font-weight:900;color:#065f46">Rp ${amount}</span>`
-        : `<span class="mono">Rp ${amount}</span>`;
+        ? `<span class="mono" style="font-weight:900;color:#065f46">${amount==='-'?'-':'Rp '+amount}</span>`
+        : `<span class="mono">${amount==='-'?'-':'Rp '+amount}</span>`;
       const rawEnc = encodeURIComponent(String(r.content_display || r.content || ''));
       const rawShortEnc = encodeURIComponent(String(r.content_display || r.content || '').replace(/\r?\n/g, ' ').slice(0, 180));
       const matchedInvoiceId = Number(r.matched_invoice_id || 0) || 0;

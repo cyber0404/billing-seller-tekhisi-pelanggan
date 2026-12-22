@@ -473,11 +473,11 @@
                     <strong>Laporan #<%= report.id %> — <%= report.technician_name || 'Teknisi' %></strong>
                     <% if (report.status === 'pending') { %><span class="badge" style="background:#fef3c7;color:#92400e;">Menunggu verifikasi</span>
                     <% } else if (report.status === 'verified') { %><span class="badge" style="background:#dcfce7;color:#166534;">Terverifikasi</span>
-                    <% } else { %><span class="badge" style="background:#fee2e2;color:#991b1b;">Ditolak</span><% } %>
+                    <% } else if (report.status === 'rejected') { %><span class="badge" style="background:#fee2e2;color:#991b1b;">Ditolak</span><% } else { %><span class="badge" style="background:var(--bg3);color:var(--text);">Status: <%= report.status || 'tidak diketahui' %></span><% } %>
                     <span class="badge" style="background:var(--bg3);color:var(--text);"><%= report.usage_status === 'none' ? 'Tidak pakai bahan' : 'Ada bahan terpakai' %></span>
                   </div>
                   <div class="text-muted fs12" style="margin-top:6px; line-height:1.6;">
-                    <%= report.created_at || '-' %>
+                    <%= report.created_at ? String(report.created_at).replace('T',' ').slice(0,16)+' WIB' : '-' %>
                     <% if (report.ticket_id) { %> • Tiket #<%= report.ticket_id %><%= report.ticket_subject ? ' — ' + report.ticket_subject : '' %><% } %>
                     <% if (report.customer_name) { %> • Pelanggan: <%= report.customer_name %><% } %>
                     <% if (report.usage_status === 'none') { %><br><strong>Alasan tidak pakai bahan:</strong> <%= report.no_material_reason || report.note || 'Belum tercatat (laporan lama)' %><% } else if (report.note) { %><br>Keperluan: <%= report.note %><% } %>

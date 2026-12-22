@@ -44,7 +44,7 @@
     <div class="stat-grid stat-grid-4">
       <div class="sc p">
         <div class="sc-label">Total Log</div>
-        <div class="sc-val"><%= stats.total %></div>
+        <div class="sc-val"><%= Number(stats.total||0).toLocaleString('id-ID') %></div>
       </div>
       <div class="sc s">
         <div class="sc-label">Aktivitas 24 Jam</div>
@@ -107,8 +107,8 @@
                 <td><span class="badge bm"><%= entityLabel(log.entity_type) %></span></td>
                 <td class="text-muted"><%= log.entity_id || '-' %></td>
                 <td>
-                  <div class="fw6"><%= log.actor_name %></div>
-                  <div class="text-muted" style="font-size:10px"><%= log.actor_type %> (ID: <%= log.actor_id %>)</div>
+                  <div class="fw6"><%= log.actor_name || 'Sistem' %></div>
+                  <div class="text-muted" style="font-size:10px"><%= log.actor_type || 'sistem' %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
                 </td>
                 <td>
                   <% if (log.details && log.details.message) { %>

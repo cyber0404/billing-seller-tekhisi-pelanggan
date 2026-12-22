@@ -873,7 +873,7 @@
   function initMap(){
    try {
     if(typeof L==='undefined') throw new Error('Leaflet belum termuat');
-    map = L.map('ap-map',{worldCopyJump:true}).setView([-7.7,108.5],11);
+    map = L.map('ap-map',{worldCopyJump:true,scrollWheelZoom:false}).setView([-7.7,108.5],11);
     var googleHybrid=L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{maxZoom:20,subdomains:['mt0','mt1','mt2','mt3'],attribution:'© Google Satellite'});
     var esriSatellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
     var googleRoad=L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{maxZoom:20,subdomains:['mt0','mt1','mt2','mt3'],attribution:'© Google Maps'});

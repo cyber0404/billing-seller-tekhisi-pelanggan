@@ -59,7 +59,7 @@
         <div id="gobesnetStatus" class="update-status">
           <% const _installedVersion = (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) ? String(gobesnetInstalled.version || '') : ''; %>
           <% const _lastVersion = gobesnetLast ? String(gobesnetLast.version || '') : ''; %>
-          <% const _bannerStale = !!(gobesnetLast && _installedVersion && _lastVersion && _installedVersion >= _lastVersion && ['success','latest','failed','rolled-back'].includes(gobesnetLast.status)); %>
+          <% const _bannerStale = !!(gobesnetLast && _installedVersion && _lastVersion && _installedVersion.localeCompare(_lastVersion, undefined, {numeric:true}) >= 0 && ['success','latest','failed','rolled-back'].includes(gobesnetLast.status)); %>
           <% if (gobesnetLast && !_bannerStale) { %>
             <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
             <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
@@ -186,10 +186,10 @@
       try {
         var d = await fetchJson('/admin/update/gobesnet/check?t=' + Date.now());
         statusEl.textContent = d.needsUpdate
-          ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + d.remoteVersion + ' (' + d.changedFiles.length + ' file berubah). ' + (d.notes || '')
-          : 'Sudah versi terbaru ' + d.remoteVersion + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ').';
+          ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + (d.remoteVersion || 'versi baru') + ' (' + ((d.changedFiles||[]).length) + ' file berubah). ' + (d.notes || '')
+          : 'Sudah versi terbaru ' + (d.remoteVersion || '') + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ').';
         setHasUpdate(!!d.needsUpdate, d.remoteVersion);
-        showLog(d.changedFiles);
+        showLog(d.changedFiles || []);
       } catch (e) {
         setHasUpdate(false);
         if (runText) runText.textContent = 'Cek Update Dulu';
@@ -237,7 +237,7 @@
               clearInterval(poll);
               // rollback-unhealthy/helper-error: hasil + error tampil
               // sesudah reload dari status terakhir yang tersimpan.
-              statusEl.textContent = 'Update selesai dengan status ' + sd.last.status +
+              statusEl.textContent = 'Update selesai: ' + ({success:'berhasil',latest:'sudah terbaru',failed:'gagal','rolled-back':'dikembalikan ke versi lama','rollback-unhealthy':'rollback bermasalah','helper-error':'helper bermasalah','installed-needs-restart':'terpasang, perlu restart'}[sd.last.status] || sd.last.status) +
                 (sd.last.error ? ' — ' + sd.last.error : '') + '. Memuat ulang halaman...';
               setTimeout(function () { location.reload(); }, 1200);
             }

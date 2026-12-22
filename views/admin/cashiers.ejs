@@ -141,8 +141,8 @@ function openModal(id) { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 function editCashier(c) {
   document.getElementById('editForm').action = '/admin/cashiers/' + c.id + '/update';
-  document.getElementById('e-name').value = c.name;
-  document.getElementById('e-username').value = c.username;
+  document.getElementById('e-name').value = c.name || '';
+  document.getElementById('e-username').value = c.username || '';
   document.getElementById('e-password').value = ''; // kosong = tetap
   document.getElementById('e-password-display').value = c.password_hashed ? 'Ter-hash — reset di Password Baru' : (c.password_display || '-');
   document.getElementById('e-phone').value = c.phone || '';

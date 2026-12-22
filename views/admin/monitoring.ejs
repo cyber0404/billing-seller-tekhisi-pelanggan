@@ -429,7 +429,7 @@
       <% if (healthStatus.issues.length > 0) { %>
       <div class="card">
         <div class="card-hd chd-d">
-          <h6><i class="bi bi-exclamation-triangle-fill"></i> Issues (<%= healthStatus.issues.length %>)</h6>
+          <h6><i class="bi bi-exclamation-triangle-fill"></i> Masalah (<%= healthStatus.issues.length %>)</h6>
         </div>
         <div class="card-bd">
           <% healthStatus.issues.forEach(issue => {
@@ -445,7 +445,7 @@
       <% if (healthStatus.warnings.length > 0) { %>
       <div class="card">
         <div class="card-hd chd-w">
-          <h6><i class="bi bi-exclamation-triangle"></i> Warnings (<%= healthStatus.warnings.length %>)</h6>
+          <h6><i class="bi bi-exclamation-triangle"></i> Peringatan (<%= healthStatus.warnings.length %>)</h6>
         </div>
         <div class="card-bd">
           <% healthStatus.warnings.forEach(warning => {

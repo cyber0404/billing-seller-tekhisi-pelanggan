@@ -56,6 +56,7 @@
 
           <% if (canManageSidebar) { %>
             <form method="POST" action="/admin/sidebar-settings">
+              <input id="sidebarMenuSearch" class="sinput" type="search" placeholder="Cari menu…" aria-label="Cari menu" style="margin:0 0 12px;width:min(360px,100%)" oninput="document.querySelectorAll('.dtbl tbody tr').forEach(function(r){r.style.display=r.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none'}.bind(this))">
               <div class="tbl-wrap">
                 <table class="dtbl">
                   <thead>

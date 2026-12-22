@@ -820,7 +820,7 @@ async function scanConfiguredONUs() {
       listDiv.innerHTML = html;
     } else {
       const errorMsg = data.error || 'Tidak ada ONU terkonfigurasi yang ditemukan';
-      listDiv.innerHTML = `<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-info-circle" style="font-size:32px;color:#f59e0b"></i><p>\${errorMsg}</p></div>`;
+      listDiv.innerHTML = `<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-info-circle" style="font-size:32px;color:#f59e0b"></i><p>${errorMsg}</p></div>`;
     }
   } catch (error) {
     listDiv.innerHTML = '<div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> Error: ' + error.message + '</div>';
@@ -832,7 +832,7 @@ async function rebootConfiguredOnu(oltId, index) {
   if (!confirm('Apakah Anda yakin ingin me-reboot ONU dengan index ' + index + '?')) return;
   
   try {
-    const res = await fetch(`/admin/olts/\${oltId}/onu/\${index}/reboot`, { method: 'POST' });
+    const res = await fetch(`/admin/olts/${oltId}/onu/${index}/reboot`, { method: 'POST' });
     const data = await res.json();
     if (data.success) {
       alert('Perintah reboot berhasil dikirim!');
@@ -851,7 +851,7 @@ async function renameConfiguredOnu(oltId, index, oldName) {
   if (!newName || newName.trim() === '') return;
   
   try {
-    const res = await fetch(`/admin/olts/\${oltId}/onu/\${index}/rename`, {
+    const res = await fetch(`/admin/olts/${oltId}/onu/${index}/rename`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ name: newName })
