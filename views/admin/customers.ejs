@@ -177,6 +177,7 @@
               <th><%= t('admin.customers.table.phone_tag', 'Telepon / Tag ONU') %></th>
               <th><%= t('admin.customers.table.package', 'Paket') %></th>
               <th>Koneksi MikroTik</th>
+              <% if (!_isCashierOnly) { %><th>Password PPPoE</th><% } %>
               <th><%= t('admin.customers.table.address', 'Alamat') %></th>
               <th><%= t('admin.customers.table.status', 'Status') %></th>
               <th><%= t('admin.customers.table.unpaid', 'Tagihan Belum Bayar') %></th>
@@ -185,7 +186,7 @@
           </thead>
           <tbody data-gobes-pager="pelanggan" data-gobes-pager-search="#customer-search">
           <% if (customers.length === 0) { %>
-            <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
+            <tr><td colspan="<%= _isCashierOnly ? 10 : 11 %>" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
           <% } %>
           <% customers.forEach((c, i) => { %>
             <tr>
@@ -263,6 +264,16 @@
                   <span style="color:#f472b6" title="Upload (Transmit)"><i class="bi bi-arrow-up"></i>TX: <strong class="conn-tx"><%= fmtB(txBytes) %></strong></span>
                 </div>
               </td>
+              <% if (!_isCashierOnly) { %>
+              <td style="white-space:nowrap">
+                <% if (c.pppoe_username) { %><div style="font-size:11px;color:var(--muted)"><%= c.pppoe_username %></div><% } %>
+                <code><%= c.pppoe_password_display || (c.pppoe_password_hashed ? 'Ter-hash — reset di Edit' : 'belum diisi') %></code>
+                <% if (c.hotspot_username) { %>
+                  <div style="font-size:11px;color:var(--muted);margin-top:3px">Hotspot: <%= c.hotspot_username %></div>
+                  <code><%= c.hotspot_password_display || (c.hotspot_password_hashed ? 'Ter-hash — reset di Edit' : 'belum diisi') %></code>
+                <% } %>
+              </td>
+              <% } %>
               <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
                 <div><%= c.address || '-' %></div>
                 <% if (c.area) { %><div style="font-size:11px;color:#818cf8"><i class="bi bi-geo-alt"></i> <%= c.area %></div><% } %>

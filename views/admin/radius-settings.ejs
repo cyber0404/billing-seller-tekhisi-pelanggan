@@ -230,7 +230,7 @@
 
               <div class="fg">
                 <label class="fl">Global Shared Secret RADIUS</label>
-                <input type="text" autocomplete="off" name="radius_secret" class="fc" value="<%= radiusStatus.secret || '' %>" placeholder="Shared secret RADIUS">
+                <input type="text" autocomplete="off" id="radius-secret-input" name="radius_secret" class="fc" value="<%= radiusStatus.secret || '' %>" placeholder="Shared secret RADIUS" oninput="updateScriptSecret(this.value)">
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
                   Secret default jika IP NAS tidak didaftarkan khusus. Tampil penuh khusus admin; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
                 </small>
@@ -408,7 +408,7 @@
 
 # 3. Tambahkan Server RADIUS Billing ke MikroTik
 /radius remove [find comment="RTRW-Billing-RADIUS"]
-/radius add service=ppp address=<%= (typeof serverIp !== 'undefined' && serverIp) ? serverIp : 'GANTI_IP_SERVER_BILLING' %> secret="GANTI_DENGAN_SECRET_TERSIMPAN" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
+/radius add service=ppp address=<%= (typeof serverIp !== 'undefined' && serverIp) ? serverIp : 'GANTI_IP_SERVER_BILLING' %> secret="<%= String(radiusStatus.secret || 'GANTI_SECRET_RADIUS').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$') %>" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
 
 # 4. Tambahkan IP Address Gateway Subnet Isolir RADIUS
 /ip address remove [find comment="Gateway-Isolir-RADIUS"]
@@ -754,6 +754,14 @@
     showModal('editNasModal');
   }
 
+  function updateScriptSecret(newSecret) {
+    const el = document.getElementById('mikrotik-script-area');
+    if (!el) return;
+    const clean = String(newSecret || '').trim() || 'GANTI_SECRET_RADIUS';
+    const escaped = clean.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
+    el.value = el.value.replace(/secret="(?:\\.|[^"\\])*"/, 'secret="' + escaped + '"');
+  }
+
   function updateScriptIp(newIp) {
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
@@ -764,6 +772,11 @@
   function copyMikrotikScript() {
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
+    if (el.value.includes('GANTI_SECRET_RADIUS')) {
+      alert('Isi dulu Global Shared Secret RADIUS di atas — script belum bisa dipakai sebelum secret-nya benar.');
+      document.getElementById('radius-secret-input')?.focus();
+      return;
+    }
     if (el.value.includes('GANTI_IP_SERVER_BILLING')) {
       alert('Isi dulu IP Server Billing di atas — script belum bisa dipakai sebelum IP-nya benar.');
       document.getElementById('billing-ip-input')?.focus();

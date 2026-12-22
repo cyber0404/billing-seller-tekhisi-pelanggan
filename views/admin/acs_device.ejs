@@ -102,7 +102,7 @@
                     <span>SSID Wi-Fi</span>
                     <div style="display:flex; align-items:center; gap:8px;">
                         <span style="font-weight:700;"><%= device.ssid || '-' %></span>
-                        <button type="button" class="btn btn-p btn-sm" onclick="openWifiModal('<%= device.id || device.sn %>', '<%= String(device.ssid || '').replace(/'/g, '\\\'') %>', '<%= device.serialNumber || device.sn || '' %>', '<%= String(device.pppoeUsername || '').replace(/'/g, '\\\'') %>')" style="padding:2px 8px; font-size:11px;">
+                        <button type="button" class="btn btn-p btn-sm" onclick="openWifiModal('<%= device.id || device.sn %>', '<%= String(device.ssid || '').replace(/'/g, '\\\'') %>', '<%= device.serialNumber || device.sn || '' %>', '<%= String(device.pppoeUsername || '').replace(/'/g, '\\\'') %>', '<%= encodeURIComponent((device.wlanPassword && device.wlanPassword !== '-') ? device.wlanPassword : ((device.wlan_password && device.wlan_password !== '-') ? device.wlan_password : '')) %>')" style="padding:2px 8px; font-size:11px;">
                             <i class="bi bi-pencil-square me-1"></i>Ubah Wi-Fi
                         </button>
                     </div>
@@ -198,6 +198,9 @@
         <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">
           <i class="bi bi-key-fill text-warning me-1"></i>Sandi Wi-Fi (Password)
         </label>
+        <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi tersimpan saat ini (sama dengan daftar/detail)</label>
+        <input type="text" id="modalWifiPasswordCurrent" class="fc" readonly style="width:100%; font-size:13px; margin-bottom:8px;" value="belum terbaca dari modem">
+        <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi baru (kosong = tidak diganti)</label>
         <div style="display:flex; gap:8px;">
           <div style="position:relative; flex:1;">
             <input type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:34px;">
@@ -225,11 +228,15 @@ function openModal(id) { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); }));
 
-function openWifiModal(deviceId, currentSsid, sn, pppoeUser) {
+function openWifiModal(deviceId, currentSsid, sn, pppoeUser, currentPasswordEncoded) {
     document.getElementById('modalWifiDeviceId').value = deviceId || '';
     document.getElementById('modalWifiPppoeUser').value = pppoeUser || '';
     document.getElementById('modalWifiSsid').value = currentSsid || '';
     document.getElementById('modalWifiPassword').value = '';
+    let currentPassword = '';
+    try { currentPassword = decodeURIComponent(currentPasswordEncoded || ''); } catch (e) { currentPassword = ''; }
+    const currentEl = document.getElementById('modalWifiPasswordCurrent');
+    if (currentEl) currentEl.value = currentPassword || 'belum terbaca dari modem';
     
     document.getElementById('modalWifiPppoe').textContent = pppoeUser || '-';
     document.getElementById('modalWifiDeviceSn').textContent = sn || deviceId || '-';

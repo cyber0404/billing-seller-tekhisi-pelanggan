@@ -445,7 +445,7 @@
 
 <!-- Modal Manage OLTs (Table List) -->
 <div class="mo" id="manageOltsModal">
-  <div class="mb" style="max-width: 900px;">
+  <div class="mb" style="max-width: 1100px;">
     <div class="mh">
       <span class="mt"><%= t('admin.olts.manage_modal.title', 'Manajemen Perangkat OLT') %></span>
       <button type="button" class="mc" onclick="closeModal('manageOltsModal')">&times;</button>
@@ -457,6 +457,9 @@
             <th><%= t('admin.olts.manage_modal.table.name', 'Nama OLT') %></th>
             <th><%= t('admin.olts.manage_modal.table.host', 'Host / IP') %></th>
             <th><%= t('admin.olts.manage_modal.table.brand', 'Brand') %></th>
+            <th>Community</th>
+            <th>Login Pass</th>
+            <th>Enable</th>
             <th><%= t('admin.olts.manage_modal.table.status', 'Status') %></th>
             <th><%= t('admin.olts.manage_modal.table.actions', 'Aksi') %></th>
           </tr>
@@ -467,6 +470,9 @@
               <td><strong><%= olt.name %></strong></td>
               <td><code><%= olt.host %></code></td>
               <td><span class="brand-badge brand-<%= olt.brand %>"><%= olt.brand %></span></td>
+              <td><code><%= olt.snmp_community || 'belum diisi' %></code></td>
+              <td><code><%= olt.web_password || 'belum diisi' %></code></td>
+              <td><code><%= olt.enable_password || 'belum diisi' %></code></td>
               <td><span class="badge <%= olt.is_active ? 'bs' : 'bd' %>"><%= olt.is_active ? t('common.active', 'Aktif') : t('common.inactive', 'Nonaktif') %></span></td>
               <td>
                 <div class="d-flex gap-2">
@@ -514,14 +520,14 @@
                 </select>
             </div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="password" name="snmp_community" class="fc" value="public" autocomplete="off"></div>
+        <div class="fg"><label class="fl"><%= t('admin.olts.form.snmp_community', 'SNMP Community') %></label><input type="text" name="snmp_community" class="fc" value="public" autocomplete="off"></div>
         <div class="form-row">
             <div class="fg"><label class="fl"><%= t('admin.olts.form.web_user_optional', 'Login User (Optional)') %></label><input type="text" name="web_user" class="fc" placeholder="admin"></div>
-            <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password_optional', 'Login Pass (Optional)') %></label><input type="password" name="web_password" class="fc" placeholder="admin"></div>
+            <div class="fg"><label class="fl"><%= t('admin.olts.form.web_password_optional', 'Login Pass (Optional)') %></label><input type="text" autocomplete="off" name="web_password" class="fc" placeholder="admin"></div>
         </div>
         <div class="form-row">
             <div class="fg"><label class="fl">Telnet port</label><input type="number" name="telnet_port" class="fc" value="23" min="1" max="65535"></div>
-            <div class="fg"><label class="fl">Enable password (ZTE)</label><input type="password" name="enable_password" class="fc" placeholder="zxr10 (opsional)"></div>
+            <div class="fg"><label class="fl">Enable password (ZTE)</label><input type="text" autocomplete="off" name="enable_password" class="fc" placeholder="zxr10 (opsional)"></div>
         </div>
         <div class="fg"><label class="fl">API Base URL (go-api-c320 ZTE)</label><input type="url" name="api_base_url" class="fc" placeholder="http://127.0.0.1:8081 — kosong jika tidak pakai"></div>
         <div class="fg"><label class="fl"><%= t('admin.olts.form.description', 'Deskripsi / Lokasi') %></label><textarea name="description" class="fc" rows="2"></textarea></div>
@@ -718,6 +724,21 @@ function closeModal(id) { document.getElementById(id).classList.remove('show'); 
 
 const oltsData = JSON.parse(document.getElementById('olt-data-store').dataset.olts);
 
+// Panel OID: community dari OLT terpilih di pemilih utama
+// Semua OLT: tampil per nama.
+function currentOltCommunityText() {
+  const selected = document.getElementById('olt-selector')?.value || '';
+  if (selected && selected !== 'all') {
+    const olt = oltsData.find(o => String(o.id) === String(selected));
+    if (olt) return olt.snmp_community || 'belum diisi';
+  }
+  if (oltsData.length === 1) return oltsData[0].snmp_community || 'belum diisi';
+  if (oltsData.length > 1) {
+    return oltsData.map(o => o.name + ': ' + (o.snmp_community || 'belum diisi')).join(' • ');
+  }
+  return 'belum diisi';
+}
+
 function editOlt(id) {
   const olt = oltsData.find(o => o.id == id);
   if (!olt) return;
@@ -728,16 +749,16 @@ function editOlt(id) {
   document.getElementById('e_brand').value = olt.brand;
   const communityInput = document.getElementById('e_snmp_community');
   communityInput.value = olt.snmp_community || '';
-  communityInput.placeholder = 'public';
+  communityInput.placeholder = olt.snmp_community ? 'public' : 'belum diisi — kosong = tetap belum diisi';
   document.getElementById('e_web_user').value = olt.web_user || '';
   const webPasswordInput = document.getElementById('e_web_password');
   webPasswordInput.value = olt.web_password || '';
-  webPasswordInput.placeholder = 'Kosongkan jika tidak ada';
+  webPasswordInput.placeholder = olt.web_password ? 'Kosongkan jika tidak diubah' : 'belum diisi — kosong = tetap belum diisi';
   document.getElementById('editOltForm').dataset.oltId = olt.id;
   document.getElementById('e_telnet_port').value = olt.telnet_port != null ? olt.telnet_port : 23;
   const enableInput = document.getElementById('e_enable_password');
   enableInput.value = olt.enable_password || '';
-  enableInput.placeholder = 'Kosongkan jika tidak diubah';
+  enableInput.placeholder = olt.enable_password ? 'Kosongkan jika tidak diubah' : 'belum diisi — kosong = tetap belum diisi';
   document.getElementById('e_api_base_url').value = olt.api_base_url || '';
   document.getElementById('e_description').value = olt.description || '';
   document.getElementById('e_is_active').value = olt.is_active ? '1' : '0';
@@ -865,7 +886,7 @@ async function loadOltDashboard(id, forceRefresh) {
       oidProfileName.innerText = 'Semua OLT (' + stats.olts_summary.length + ' Perangkat)';
       oidHost.innerText = 'Banyak Host';
       oidPort.innerText = '161';
-      oidCommunity.innerText = (oltsData.find(o => String(o.id) === String(document.getElementById('oid-olt-select')?.value)) || {}).snmp_community || '-';
+      oidCommunity.innerText = currentOltCommunityText();
 
       let rowsHtml = '';
       stats.olts_summary.forEach((oSummary, idx) => {
@@ -894,7 +915,7 @@ async function loadOltDashboard(id, forceRefresh) {
       oidProfileName.innerText = prof.name || 'SNMP Khusus';
       oidHost.innerText = cfg.host || stats.host || '-';
       oidPort.innerText = cfg.port || '161';
-      oidCommunity.innerText = (oltsData.find(o => String(o.id) === String(document.getElementById('oid-olt-select')?.value)) || {}).snmp_community || '-';
+      oidCommunity.innerText = currentOltCommunityText();
 
       oidTableBody.innerHTML = `
         <tr><td style="color:var(--muted)">Merk / Type Terdeteksi</td><td><code style="color:#4ade80">${escHtml((stats.detected_brand || '-').toUpperCase())}${stats.pon_type ? ' ' + escHtml(stats.pon_type) : ''}</code>${stats.detection_source ? ' <span style="color:var(--muted)">via ' + escHtml(stats.detection_source) + '</span>' : ''}</td></tr>

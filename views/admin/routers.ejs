@@ -337,6 +337,7 @@
                   <h6 class="rc-name"><%= r.name %></h6>
                   <div class="rc-host"><%= r.host %>:<%= r.port %></div>
                   <div class="rc-host" title="Peran router ini: angka PPPoE/Hotspot di kartu ini hanya dari router ini"><i class="bi bi-diagram-3"></i> <%= r.roleLabel || ('Router — ' + r.name) %></div>
+                  <div class="rc-host"><i class="bi bi-person-fill"></i> <%= r.user || '-' %> &bull; <i class="bi bi-key-fill"></i> <code><%= r.password_display || 'belum diisi' %></code></div>
                 </div>
               </div>
               <div>

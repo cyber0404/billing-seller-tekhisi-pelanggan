@@ -893,7 +893,9 @@ function extractWlanPassword(d) {
     const passKeys = [
         'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase',
         'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase',
-        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey'
+        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey',
+        'Device.WiFi.AccessPoint.1.Security.KeyPassphrase',
+        'Device.WiFi.AccessPoint.1.Security.PreSharedKey'
     ];
     for (const path of passKeys) {
         const val = getNestedValue(d, path);
@@ -1849,7 +1851,7 @@ router.get('/api/wifi-settings/:deviceId', requireAdmin, async (req, res) => {
             ...getAxiosConfig(server),
             params: {
                 query: JSON.stringify({ _id: deviceId }),
-                projection: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration'
+                projection: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration,VirtualParameters.WlanPassword'
             }
         });
         
@@ -1862,9 +1864,19 @@ router.get('/api/wifi-settings/:deviceId', requireAdmin, async (req, res) => {
         // Return all SSID indices (1 to 8) that exist on the ONU
         for (let i = 1; i <= 8; i++) {
             if (wlanConfig[String(i)]) {
+                const bandCfg = wlanConfig[String(i)];
+                let bandPassword = getNestedValue(bandCfg, 'KeyPassphrase')
+                    || getNestedValue(bandCfg, 'PreSharedKey.1.KeyPassphrase')
+                    || getNestedValue(bandCfg, 'PreSharedKey.1.PreSharedKey')
+                    || '';
+                if ((!bandPassword || bandPassword === '-') && i === 1) {
+                    const vpPassword = extractWlanPassword(deviceData);
+                    bandPassword = (vpPassword && vpPassword !== '-') ? vpPassword : '';
+                }
                 bands.push({
                     index: String(i),
-                    ssid: getNestedValue(wlanConfig[String(i)], 'SSID') || `SSID ${i}`,
+                    ssid: getNestedValue(bandCfg, 'SSID') || `SSID ${i}`,
+                    password: String(bandPassword || '-'),
                     name: i <= 4 ? `Wi-Fi 2.4GHz (SSID ${i})` : `Wi-Fi 5GHz (SSID ${i})`
                 });
             }

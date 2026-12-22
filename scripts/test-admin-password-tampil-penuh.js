@@ -89,4 +89,39 @@ ok(read('config/logger.js').includes('redactLogText'),
 ok(read('views/admin/settings.ejs').includes('Payload tersimpan (••••••)'),
   'payload QRIS tetap tersamar (pembayaran tidak dioprek)');
 
+
+// --- Audit live 100144: konsistensi daftar/detail/modal ---
+const acsList = read('views/admin/acs.ejs');
+const acsDetail = read('views/admin/acs_device.ejs');
+ok((acsList.match(/Sandi: <\% if \(d\.wlan_password/g) || []).length >= 2,
+  'ACS daftar: sandi tampil ada/tidak ada SSID, belum terbaca jujur');
+ok(acsList.includes('modalWifiPasswordCurrent') && acsDetail.includes('modalWifiPasswordCurrent'),
+  'ACS modal daftar+detail: sandi tersimpan tampil terpisah dari sandi baru');
+ok(acsList.includes('encodeURIComponent(d.wlan_password') &&
+   acsDetail.includes('encodeURIComponent((device.wlanPassword'),
+  'ACS modal menerima sandi yang sama dengan daftar/detail');
+ok(read('routes/acsPortal.js').includes("password: String(bandPassword || '-')") &&
+   acsList.includes('wifiPass24\').value = (b.password'),
+  'ACS Tambah WAN: sandi per band terisi dari wifi-settings admin');
+const radius = read('views/admin/radius-settings.ejs');
+ok(radius.includes("String(radiusStatus.secret || 'GANTI_SECRET_RADIUS')"),
+  'RADIUS script: secret tersimpan, bukan placeholder');
+ok(radius.includes('function updateScriptSecret') && radius.includes("el.value.includes('GANTI_SECRET_RADIUS')"),
+  'RADIUS script ikut input secret + salin ditolak bila placeholder');
+const olts = read('views/admin/olts.ejs');
+ok(!olts.includes('oid-olt-select') && olts.includes('function currentOltCommunityText'),
+  'OLT panel OID: community dari pemilih OLT utama');
+ok(olts.includes('<th>Community</th>') && olts.includes('olt.enable_password || \'belum diisi\''),
+  'OLT modal kelola: community/login/enable tampil, kosong jujur belum diisi');
+ok(!olts.includes('type="password" name="snmp_community"') &&
+   !olts.includes('type="password" name="enable_password"'),
+  'OLT modal tambah: community/enable teks penuh admin');
+const customers = read('views/admin/customers.ejs');
+ok(customers.includes('<th>Password PPPoE</th>') &&
+   customers.includes('<% if (!_isCashierOnly) { %><th>Password PPPoE</th>'),
+  'daftar pelanggan: kolom Password PPPoE khusus admin');
+const routers = read('views/admin/routers.ejs');
+ok((routers.match(/r\.password_display/g) || []).length >= 3,
+  'router grid kartu + tabel + modal: password tampil');
+
 console.log(`\n${n} pemeriksaan password admin tampil penuh lulus`);

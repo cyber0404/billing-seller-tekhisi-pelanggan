@@ -231,22 +231,21 @@
                                     %>
                                     <% if (hasSsid) { %>
                                         <div style="font-weight:600; font-size:11px; color:var(--text); max-width:115px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Klik untuk ubah SSID / Password WiFi (<%= strSsid %>)">
-                                            <a href="javascript:void(0)" onclick="openWifiModal('<%= d.id %>', '<%= safeSsid %>', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>')" style="color:inherit; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                                            <a href="javascript:void(0)" onclick="openWifiModal('<%= d.id %>', '<%= safeSsid %>', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '') %>')" style="color:inherit; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
                                                 <i class="bi bi-wifi text-primary"></i>
                                                 <span><%= strSsid %></span>
                                                 <i class="bi bi-pencil-square text-primary" style="font-size:10px; margin-left:2px;" title="Ubah Wi-Fi"></i>
                                             </a>
                                         </div>
-                                        <% if (d.wlan_password && d.wlan_password !== '-') { %>
-                                            <div style="font-size:10px; color:var(--muted);">Sandi: <code><%= d.wlan_password %></code></div>
-                                        <% } %>
+                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><code><%= d.wlan_password %></code><% } else { %>belum terbaca dari modem<% } %></div>
                                         <% if (d.connected_clients !== null && d.connected_clients !== undefined) { %>
                                             <span style="font-size:10px; color:var(--muted);"><i class="bi bi-people me-1"></i><%= d.connected_clients %> klien</span>
                                         <% } %>
                                     <% } else { %>
-                                        <button type="button" class="btn btn-g btn-sm" style="padding:2px 6px; font-size:10px; font-weight:600;" onclick="openWifiModal('<%= d.id %>', '', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>')" title="Atur SSID & Password">
+                                        <button type="button" class="btn btn-g btn-sm" style="padding:2px 6px; font-size:10px; font-weight:600;" onclick="openWifiModal('<%= d.id %>', '', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '') %>')" title="Atur SSID & Password">
                                             <i class="bi bi-wifi me-1"></i>Set Wi-Fi
                                         </button>
+                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><code><%= d.wlan_password %></code><% } else { %>belum terbaca dari modem<% } %></div>
                                     <% } %>
                                 </td>
                                 <td>
@@ -429,6 +428,9 @@
         <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">
           <i class="bi bi-key-fill text-warning me-1"></i>Sandi Wi-Fi (Password)
         </label>
+        <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi tersimpan saat ini (sama dengan daftar/detail)</label>
+        <input type="text" id="modalWifiPasswordCurrent" class="fc" readonly style="width:100%; font-size:13px; margin-bottom:8px;" value="belum terbaca dari modem">
+        <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi baru (kosong = tidak diganti)</label>
         <div style="display:flex; gap:8px;">
           <div style="position:relative; flex:1;">
             <input type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:34px;">
@@ -546,7 +548,7 @@
                             </div>
                             <div class="fg" style="margin: 0;">
                               <label class="fl">Sandi Wi-Fi (WPA2)</label>
-                              <input type="password" id="wifiPass24" class="fc" placeholder="Biarkan kosong jika tidak diganti">
+                              <input type="text" autocomplete="off" id="wifiPass24" class="fc" placeholder="Sandi tersimpan tampil di sini; kosong = tidak diganti">
                             </div>
                         </div>
                     </div>
@@ -560,7 +562,7 @@
                             </div>
                             <div class="fg" style="margin: 0;">
                               <label class="fl">Sandi Wi-Fi (WPA2)</label>
-                              <input type="password" id="wifiPass5" class="fc" placeholder="Biarkan kosong jika tidak diganti">
+                              <input type="text" autocomplete="off" id="wifiPass5" class="fc" placeholder="Sandi tersimpan tampil di sini; kosong = tidak diganti">
                             </div>
                         </div>
                     </div>
@@ -854,15 +856,19 @@ async function toggleWifiFields() {
                 // Reset fields
                 document.getElementById('wifiSsid24').value = '';
                 document.getElementById('wifiSsid5').value = '';
+                document.getElementById('wifiPass24').value = '';
+                document.getElementById('wifiPass5').value = '';
                 band5Fields.style.display = 'none';
                 
                 d.bands.forEach(b => {
                     if (b.index === '1') {
                         document.getElementById('wifiSsid24').value = b.ssid;
+                        document.getElementById('wifiPass24').value = (b.password && b.password !== '-') ? b.password : '';
                         document.getElementById('wifiSsid24').placeholder = 'Nama Wi-Fi 2.4G';
                     } else if (b.index === '5' || b.index === '2') {
                         band5Fields.style.display = 'block';
                         document.getElementById('wifiSsid5').value = b.ssid;
+                        document.getElementById('wifiPass5').value = (b.password && b.password !== '-') ? b.password : '';
                         document.getElementById('wifiSsid5').placeholder = 'Nama Wi-Fi 5G';
                     }
                 });
@@ -1225,11 +1231,15 @@ async function deleteDevice(deviceId, acsId) {
     }
 }
 
-function openWifiModal(deviceId, currentSsid, sn, customerName, pppoeUser) {
+function openWifiModal(deviceId, currentSsid, sn, customerName, pppoeUser, currentPasswordEncoded) {
     document.getElementById('modalWifiDeviceId').value = deviceId || '';
     document.getElementById('modalWifiPppoeUser').value = pppoeUser || '';
     document.getElementById('modalWifiSsid').value = currentSsid || '';
     document.getElementById('modalWifiPassword').value = '';
+    let currentPassword = '';
+    try { currentPassword = decodeURIComponent(currentPasswordEncoded || ''); } catch (e) { currentPassword = ''; }
+    const currentEl = document.getElementById('modalWifiPasswordCurrent');
+    if (currentEl) currentEl.value = currentPassword || 'belum terbaca dari modem';
     
     document.getElementById('modalWifiCustomer').textContent = customerName || '-';
     document.getElementById('modalWifiPppoe').textContent = pppoeUser || '-';
