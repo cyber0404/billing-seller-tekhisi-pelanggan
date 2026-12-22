@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.175528",
-  "notes": "perbaikan cetak MKS persisten pratinjau comment jam WIB",
+  "version": "2026.12.22.180010",
+  "notes": "panjang kode voucher default 8 logo MKS Gobes Net",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,7 +81,7 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "8202b1c81b2339175327ba427399e7b446f77262068b18cbc166ae02742fb55a",
+      "sha256": "0818970ab49f95f8d98509220cbabcacd3ae7554f323eda5a35011d17e50976a",
       "size": 127469
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "fdee3e21a14a2591e7d9fc0355ea855eff2084c1ae6a8e0b80ac110f142bb12c",
+      "sha256": "e12d9b7ed2baaa2c7ba188ceb0a8dc1c91caf49b5c5c9fa84a1e9f0db3148955",
       "size": 68020
     },
     {
@@ -354,8 +354,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "25445823ae7cc90a56e1c787a9264a4e0fa29b2ad7657db6ac5f67e883d192df",
-      "size": 470884
+      "sha256": "2cb83900c4ead22009ebde1d9702b310846e8ee7c55bcd91b960e43e51c407b6",
+      "size": 470849
     },
     {
       "path": "routes/agentPortal.js",
@@ -369,12 +369,12 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "a8e1d7390ce3da30430ccbab5d9de6dcc4b06268f53ef31348371b1e71566218",
+      "sha256": "2dd2c5463b7b5a02fd316b5f82aa4110ee8f0b3fc9a7ab7995459656ca82022a",
       "size": 390230
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "d38d1bc566e05e6cae18a54032be57e4b873b2f5bdc711eed037ab74c707946d",
+      "sha256": "212d88b540a592e61c7b1032acafc624ff11192bcf38eb8cedf252bf2d8d1daf",
       "size": 191585
     },
     {
@@ -609,8 +609,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "b0c2d48a01cd18b96e25491b9cf4d45a4010c435994fb0324c682adef3be2a62",
-      "size": 2410
+      "sha256": "3c9ef9163d00d8a251c13aae0521d831630f71d92373bc39ef5006c26a1f082b",
+      "size": 2496
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -968,6 +968,11 @@
       "size": 5681
     },
     {
+      "path": "scripts/test-voucher-panjang-default-8.js",
+      "sha256": "294a564d9ed0b0b2b2bfd0eae1f90d8eefbaad4d0e15e39818c1e063902b6ddc",
+      "size": 1816
+    },
+    {
       "path": "scripts/test-voucher-report-finance.js",
       "sha256": "3ee87c7d031d2c06555df4c3c05aa166a941ccdb033d90e7cd492f76e231d341",
       "size": 2061
@@ -1019,7 +1024,7 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "266f0cf8c76874da92ba5209b340b6b44c5351d92690a4f191c922d0769f9d25",
+      "sha256": "ec7cc2a2aa03cbb0bcad383d65fefe6462001a14539299c193e6769f2fe7b8f1",
       "size": 39319
     },
     {
@@ -1094,8 +1099,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "53d852a0a6164639cb5c807d56476237fe64f19a59adaa3108f7c11a10e6c4d7",
-      "size": 65585
+      "sha256": "76ab509fb737195f74de68e2bb2d3a66097237a6b8e1cf957c6c57268a8425e1",
+      "size": 65632
     },
     {
       "path": "services/inventoryService.js",
@@ -1404,8 +1409,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "8472cf92ff8a4ea406f933be691408e7f8c923b86c973ca044d50abf08dcc2ff",
-      "size": 4449
+      "sha256": "b82071c473fef868ea72a1ee322d6e588d81c623ddd120a87d98880d391ba8c3",
+      "size": 4465
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1514,7 +1519,7 @@
     },
     {
       "path": "utils/voucherPackageSync.js",
-      "sha256": "4b93080e5ec6f512023eeca3aaa3283017f61c9e76f77f05793f3dc61556f2b5",
+      "sha256": "bcaab857b039b8e021e1b45cde00c5d6b1a9465a42be9bd973f7a6de660fbae2",
       "size": 5813
     },
     {
@@ -1809,7 +1814,7 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "541861c979fc4e3e34403f19e94861d93d511916738c4b4223f31350b6a72b92",
+      "sha256": "d0ab8b965e4361ec090ea054a3da21bc684bf8c65abd1ecae6c0d4d3075a6320",
       "size": 69981
     },
     {
@@ -1819,7 +1824,7 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "8b2032939ca3616cfc08726697bf77b134a812c192d2989d26a02b86f7162b5c",
+      "sha256": "224a2e00d65fbfd2e21115bfeb849de6c106122cf379d740f2b10442c8002f87",
       "size": 41826
     },
     {
