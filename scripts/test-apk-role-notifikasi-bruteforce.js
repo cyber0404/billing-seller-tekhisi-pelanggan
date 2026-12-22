@@ -59,7 +59,7 @@ ok('tombol izin DND', profile.includes('Pengaturan Izin Jangan Ganggu') && polic
 ok('status DND jujur', policy.includes('BELUM diberikan') && policy.includes('bypass DND aktif'));
 ok('pengaturan aplikasi menu tembus', menus.includes('Pengaturan Aplikasi') && menus.includes('ProfileFragment()') && menus.includes('Pengaturan ISP'));
 ok('mic geser kecil', main.includes('setupDraggableVoiceMic') && main.includes('Mic dikecilkan') && main.includes('translation_x'));
-ok('padding bawah menu mic', menus.includes('(144*dp).toInt()'));
+ok('padding bawah menu mic', menus.includes('(176*dp).toInt()'));
 
 // Server: endpoint notifikasi teknisi + kasir payment saja
 ok('endpoint notifikasi staf', api.includes("'/app/admin/notifications', requireStaffNotifyAuth"));

@@ -3329,7 +3329,15 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, (req, res) 
         }
       }
     }
+    const prevStatusRow = db.prepare('SELECT status FROM tickets WHERE id=?').get(Number(ticketId));
     db.prepare('UPDATE tickets SET status = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(finalStatus, Number(ticketId));
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(ticketId),
+      fromStatus: prevStatusRow?.status, toStatus: finalStatus, actorName: 'Admin' }); } catch (_) {}
+    if (finalStatus === 'resolved' && prevStatusRow &&
+        !['resolved','closed'].includes(String(prevStatusRow.status || '').toLowerCase())) {
+      try { techWaNotify.notifyTicketCompleted({
+        ticket: techTicketApi(getTechTicketRow(Number(ticketId))), techName: 'Admin', extra: {} }); } catch (_) {}
+    }
     res.json({ success: true, message: 'Status tiket berhasil diperbarui' });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -3442,6 +3450,9 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
     if (!isAdminTech && prevTicket.technician_id && Number(prevTicket.technician_id)!==Number(techId)) return res.status(403).json({success:false,message:'Tiket milik teknisi lain'});
     assertLegacyTicketStockDeclaration(req, ticketId, techId, status);
     techSvc.updateTicketStatus(ticketId, techId, status, { notes });
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId,
+      fromStatus: prevTicket.status, toStatus: status,
+      actorName: techSvc.getTechById(techId)?.name || 'Teknisi' }); } catch (_) {}
 
     // Laporan pengerjaan via antrean WA anti-dobel (admin lengkap + konsumen ringkas),
     // hanya pada transisi pertama ke resolved agar tidak dobel.
@@ -4836,10 +4847,14 @@ router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
 
     // Tiket baru internal: Telegram saja (bukan WA admin/teknisi).
     try {
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+      require('../services/adminNotifyService').notify({
+        dedupeKey: `ticket_new:${ticketId}`,
         type: 'ticket_new', severity: 'warning', immediate: true,
-        text: `🎫 *TIKET KELUHAN BARU (Mobile App)*\n\n` +
+        title: `🎫 Tiket gangguan baru #${ticketId}`,
+        body: `${customer.name || 'Pelanggan'}: ${subject} ${message}`.trim(),
+        speech: `Tiket gangguan baru. Pelanggan ${customer.name || 'tanpa nama'}. ${subject}`,
+        payload: { ticketId },
+        telegramText: `🎫 *TIKET KELUHAN BARU (Mobile App)*\n\n` +
           `👤 *Pelanggan:* ${customer.name || 'Unknown'}\n` +
           `📞 *WhatsApp:* ${customer.phone || '-'}\n` +
           `📝 *Subjek:* ${subject}\n` +
@@ -4950,12 +4965,20 @@ router.post('/tech/tickets/:id/update', requireTechApiAuth, express.json(), (req
       return res.status(400).json({ success: false, message: 'Status tiket tidak valid.' });
     }
     const techSvc = require('../services/techService');
+    const prevLegacyStatus = db.prepare('SELECT status FROM tickets WHERE id=?').get(req.params.id)?.status || '';
     assertLegacyTicketStockDeclaration(req, req.params.id, req.tech.techId, finalStatus);
     if (techSvc.updateTicket) {
       techSvc.updateTicket(req.params.id, req.tech.techId, { status: finalStatus, notes: notes || '' });
     } else {
       db.prepare(`UPDATE tickets SET status = ?, technician_notes = ?, updated_at = (NOW_LOCAL()) WHERE id = ?`)
         .run(finalStatus, notes || '', req.params.id);
+    }
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
+      fromStatus: prevLegacyStatus, toStatus: finalStatus, actorName: 'Teknisi' }); } catch (_) {}
+    if (finalStatus === 'resolved' &&
+        !['resolved','closed'].includes(String(prevLegacyStatus || '').toLowerCase())) {
+      try { techWaNotify.notifyTicketCompleted({
+        ticket: techTicketApi(getTechTicketRow(Number(req.params.id))), techName: 'Teknisi', extra: {} }); } catch (_) {}
     }
     res.json({ success: true, message: 'Status tiket berhasil diperbarui.' });
   } catch (e) {

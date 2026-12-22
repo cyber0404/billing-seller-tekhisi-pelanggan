@@ -17,7 +17,9 @@
  * briefing pagi 07.30; WA pelanggan tetap. Tipe yang sudah dikirim
  * detail lewat techWaNotifyService (absen, tiket selesai/terlambat,
  * darurat, laporan harian) dan brute-force (WA+Telegram watchdog)
- * dikecualikan di sini agar tidak dobel; pembayaran tidak ke Telegram.
+ * memakai kunci Telegram yang sama agar tidak dobel. Imam 22 Des:
+ * Telegram semua notifikasi harus ada; pembayaran apa pun juga
+ * wajib WA admin (lunas/gagal/bukti QRIS), WA lain tidak ditambah.
  */
 const fs = require('fs');
 const path = require('path');
@@ -103,13 +105,11 @@ function setState(key, value, now = Date.now()) {
     .run(key, String(value), now);
 }
 
-// Tipe yang salinan Telegram-nya sudah dikirim jalur detail lain
-// (techWaNotifyService/watchdog) atau bukan notifikasi internal.
-const TELEGRAM_EXCLUDED = new Set([
-  'payment', 'login_failed', 'attendance_in', 'attendance_out',
-  'report_done', 'daily_report', 'tech_daily_admin_report',
-  'ticket_age_reminder', 'emergency_mass'
-]);
+// Semua notifikasi aplikasi internal wajib punya salinan Telegram.
+// Jalur detail (absen/tiket/darurat/laporan) memakai telegramDedupeKey
+// yang sama dengan pesan detailnya, jadi lengkap tanpa dobel.
+// login_failed detailnya dikirim watchdog (Telegram + WA brute-force);
+// salinan generik di sini tetap dikirim bila kunci detail tidak ada.
 function notify(ev) {
   ensureTables();
   const info = db.prepare(`
@@ -119,14 +119,15 @@ function notify(ev) {
   `).run(ev.dedupeKey, ev.type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
     ev.severity || 'info', JSON.stringify(ev.payload || {}), ev.ts || Date.now());
   const created = info.changes > 0;
-  if (created && !TELEGRAM_EXCLUDED.has(String(ev.type || '')) && ev.telegram !== false) {
+  if (created && ev.telegram !== false) {
     try {
       require('../utils/telegramGuard').enqueue({
-        dedupeKey: 'admin-notify:' + ev.dedupeKey,
+        dedupeKey: ev.telegramDedupeKey || ('admin-notify:' + ev.dedupeKey),
         type: ev.type,
         severity: ev.severity || 'info',
         title: ev.title || '',
-        text: [ev.title, ev.body].filter(Boolean).join('\n')
+        immediate: ev.immediate === true,
+        text: ev.telegramText || [ev.title, ev.body].filter(Boolean).join('\n')
       });
     } catch (e) {
       logger.warn('[AdminNotify] antre Telegram gagal (tanpa fallback WA): ' + e.message);
@@ -167,6 +168,7 @@ function notifyAttendance(row, action, ts = Date.now()) {
     title: masuk ? `📍 Absen masuk: ${name}` : `🏁 Absen pulang: ${name}`,
     body: `${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock.replace('.', ':')} WIB.`,
     speech: `Teknisi ${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock} WIB.`,
+    telegramDedupeKey: `tech-notify:attendance:${row.id}:${masuk ? 'checkin' : 'checkout'}`,
     payload: {
       attendanceId: Number(row.id),
       employeeId: row.employee_id ?? null,
@@ -219,16 +221,36 @@ async function scanOnce(now = Date.now()) {
     if (wm !== null) {
       const rows = db.prepare('SELECT * FROM soundbox_events WHERE id > ? ORDER BY id ASC LIMIT 100').all(wm);
       for (const r of rows) {
-        if (r.type === 'security_alert') {
-          // Notifikasi aplikasi dibuat sekali langsung oleh watchdog
-          // dengan dedupe insiden; scanner soundbox tidak membuat lagi.
+        if (['security_alert', 'network_recovery', 'morning_briefing', 'test'].includes(r.type)) {
+          // Sudah dibuat langsung jalur detail (watchdog/outage/briefing)
+          // sebagai aplikasi + Telegram; scanner tidak membuat salinan
+          // salah label pembayaran. Uji speaker bukan notifikasi.
         } else {
-          push({
-            dedupeKey: `payment:soundbox:${r.id}`, type: 'payment', severity: 'info',
+          // Selaraskan kunci dengan notifikasi pembayaran langsung
+          // (payment:invoice:<id> / payment:voucher:<id>) agar scanner
+          // cadangan tidak dobel Telegram/aplikasi/WA admin.
+          const titleId = String(r.title || '').match(/#(\d+)/)?.[1];
+          const payKey = r.type === 'invoice' && titleId ? `payment:invoice:${titleId}`
+            : r.type === 'voucher' && titleId ? `payment:voucher:${titleId}`
+            : `payment:soundbox:${r.id}`;
+          const createdPay = notify({ ts: now,
+            dedupeKey: payKey, telegramDedupeKey: payKey,
+            type: 'payment', severity: 'info', immediate: true,
             title: `💰 ${r.title || 'Pembayaran masuk'}`,
             body: r.speech_text || `${r.customer_name || ''} ${rupiah(r.amount)}`.trim(),
-            speech: r.speech_text || 'Pembayaran masuk diterima.'
+            speech: r.speech_text || 'Pembayaran masuk diterima.',
+            telegramText: `✅ *PEMBAYARAN MASUK*\n\n${r.speech_text || r.title || 'Pembayaran diterima.'}\n💰 *Nominal:* ${rupiah(r.amount)}`
           });
+          if (createdPay) created.push('payment');
+          // WA admin wajib untuk pembayaran; antrean dedupe per kunci
+          // membuat panggilan cadangan ini tidak dobel bila jalur
+          // langsung sudah mengantre.
+          try {
+            require('./techWaNotifyService').enqueuePaymentAdmins({
+              dedupeBase: payKey, type: 'payment',
+              message: `✅ *PEMBAYARAN MASUK*\n\n${r.speech_text || r.title || 'Pembayaran diterima.'}\n💰 *Nominal:* ${rupiah(r.amount)}`
+            });
+          } catch (_) {}
         }
         setState('wm_soundbox', String(r.id), now);
       }
@@ -287,6 +309,7 @@ async function scanOnce(now = Date.now()) {
         if (baseline.has(`${r.id}:${r.completed_at}`)) continue;
         push({
           dedupeKey: `report_done:ticket:${r.id}:${r.completed_at}`, type: 'report_done', severity: 'info',
+          telegramDedupeKey: `tech-notify:ticket:${r.id}:completed`,
           title: `✅ Laporan pengerjaan selesai #${r.id}`,
           body: `${r.customer_name || 'Pelanggan'} oleh ${r.tech_name || 'teknisi'}: ${r.completion_notes || ''}`.trim(),
           speech: `Laporan pengerjaan selesai. Pelanggan ${r.customer_name || 'tanpa nama'}, oleh teknisi ${r.tech_name || ''}.`,
@@ -308,7 +331,8 @@ async function scanOnce(now = Date.now()) {
       if (g.isEmergencyGroup) {
         const names = g.tickets.map(t => t.customer_name).filter(Boolean).slice(0, 3).join(', ');
         push({
-          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder',
+          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder', immediate: true,
+          telegramDedupeKey: 'tech-notify:' + ticketAge.dedupeBase(g),
           severity: ticketAge.severityFor(g),
           title: `🚨 Darurat massal belum selesai ${ageLabel}`,
           body: `${g.tickets.length} tiket darurat masih belum selesai sesudah ${ageLabel}${names ? ` (${names}${g.tickets.length > 3 ? ', …' : ''})` : ''}. Teknisi: ${techNames.join(', ') || 'belum diambil'}. Mohon segera ditindaklanjuti.`,
@@ -316,8 +340,22 @@ async function scanOnce(now = Date.now()) {
           payload: { emergencyGroupId: g.emergencyGroupId, ticketIds: g.tickets.map(t => t.id), ageMinutes: g.ageMinutes, tierHours: g.tierHours }
         });
       } else {
+        // Tier 4 jam yang sudah dapat Telegram tiket terlambat tidak
+        // dobel; aplikasi tetap masuk, eskalasi berikutnya Telegram lagi.
+        let ageTelegram = true;
+        if (g.tierHours === 4) {
+          try {
+            ageTelegram = !(
+              db.prepare("SELECT 1 FROM telegram_notifications WHERE dedupe_key LIKE ? LIMIT 1")
+                .get(`tech-notify:ticket:${first.id}:overdue:%`) ||
+              db.prepare("SELECT 1 FROM tech_wa_notifications WHERE dedupe_key LIKE ? LIMIT 1")
+                .get(`ticket:${first.id}:overdue:%`));
+          } catch (_) {}
+        }
         push({
-          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder',
+          dedupeKey: ticketAge.dedupeBase(g), type: 'ticket_age_reminder', immediate: true,
+          telegramDedupeKey: 'tech-notify:' + ticketAge.dedupeBase(g),
+          telegram: ageTelegram,
           severity: ticketAge.severityFor(g),
           title: `⏰ Tiket #${first.id} belum selesai ${ageLabel}`,
           body: `${first.customer_name || 'Pelanggan'}${first.customer_area ? ` (${first.customer_area})` : ''}: ${first.subject || ''} — status ${first.status}, prioritas ${first.priority || 'normal'}, teknisi ${first.technician_name || 'belum diambil'}. Dibuat ${first.created_at}.`.trim(),
@@ -343,6 +381,9 @@ async function scanOnce(now = Date.now()) {
       for (const r of rows) {
         push({
           dedupeKey: `monitor:${r.id}`, type: r.type,
+          telegramDedupeKey: r.type === 'emergency_mass'
+            ? `tech-notify:emergency:${(() => { try { return JSON.parse(r.payload_json || '{}').groupId || r.id; } catch (_) { return r.id; } })()}`
+            : undefined,
           severity: r.severity || 'warning',
           title: r.title, body: r.body,
           speech: r.type === 'emergency_mass' ? `Darurat gangguan massal dilaporkan teknisi. ${String(r.title || '').replace(/[^A-Za-z0-9 ]/g, '')}. Mohon segera ditindaklanjuti.`
@@ -388,12 +429,16 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_daily_report', maxIdOf('tech_daily_reports'), now);
     if (wm !== null) {
       const rows = db.prepare(`
-        SELECT r.id, r.report_date, r.summary, tech.name AS tech_name
+        SELECT r.id, r.technician_id, r.report_date, r.summary, r.obstacles, r.plan_tomorrow, tech.name AS tech_name
         FROM tech_daily_reports r LEFT JOIN technicians tech ON tech.id = r.technician_id
         WHERE r.id > ? ORDER BY r.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
+        const dailyHash = require('crypto').createHash('sha256')
+          .update(String(r.summary || '') + '|' + String(r.obstacles || '') + '|' + String(r.plan_tomorrow || ''))
+          .digest('hex').slice(0, 12);
         push({
           dedupeKey: `daily_report:${r.id}`, type: 'daily_report', severity: 'info',
+          telegramDedupeKey: `tech-notify:daily-report:${r.technician_id}:${r.report_date}:${dailyHash}`,
           title: `📋 Laporan harian: ${r.tech_name || 'Teknisi'}`,
           body: `${r.report_date}: ${String(r.summary || '').slice(0, 200)}`,
           speech: `Laporan kegiatan harian teknisi ${r.tech_name || ''} sudah masuk.`
@@ -477,6 +522,10 @@ async function scanOnce(now = Date.now()) {
   try {
     const wa = await getWhatsAppStatus();
     const prev = getState('wa_connection', '');
+    if (!wa.enabled) {
+      // WA dimatikan sengaja oleh admin bukan bot putus.
+      if (prev !== 'disabled') setState('wa_connection', 'disabled', now);
+    } else
     if (prev === '') {
       setState('wa_connection', wa.connection, now);
     } else if (prev !== wa.connection) {
@@ -707,6 +756,16 @@ async function scanOnce(now = Date.now()) {
 async function getWhatsAppStatus() {
   const enabledRaw = getSetting('whatsapp_enabled', false);
   const enabled = enabledRaw === true || String(enabledRaw) === 'true';
+  const gateway = String(getSetting('wa_gateway_type', 'baileys') || 'baileys').toLowerCase();
+  if (gateway === 'fonnte') {
+    const ok = Boolean(String(getSetting('fonnte_token', '') || '').trim());
+    return { enabled, connection: ok ? 'open' : 'close', phoneNumber: null, connected: ok };
+  }
+  if (gateway === 'meta') {
+    const ok = Boolean(String(getSetting('meta_wa_phone_number_id', '') || '').trim() &&
+      String(getSetting('meta_wa_access_token', '') || '').trim());
+    return { enabled, connection: ok ? 'open' : 'close', phoneNumber: null, connected: ok };
+  }
   try {
     const mod = await import('./whatsappBot.mjs');
     const st = mod.whatsappStatus || {};

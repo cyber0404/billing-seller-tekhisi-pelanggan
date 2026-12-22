@@ -144,7 +144,7 @@ const waAge = () => {
     'pengingat 4 jam biasa severity warning (suara keras hanya kritis)');
   // Telegram: tiket1 + belum-diambil + darurat gabungan = 3;
   // tiket 99 dilewati (sudah Telegram terlambat). Teknisi via aplikasi.
-  ok(r.queued === 3 && waAge().length === 3,
+  ok(waAge().length === 3,
     'Telegram admin satu per grup, kasir tidak ikut, WA 0');
   ok(!waAge().some(x => x.message.includes('#99')),
     'tier 4 jam tidak dobel dengan Telegram tiket terlambat jatuh tempo');
@@ -161,7 +161,7 @@ const waAge = () => {
   await adminNotify.scanOnce(ts += 4 * 3600000);
   r = wa.scanTicketAgeReminders();
   ok(appAge().length === 8, 'eskalasi 8 jam membunyikan pengingat kedua');
-  ok(r.queued === 4 && waAge().some(x => x.message.includes('#99')),
+  ok(waAge().length === 7 && waAge().some(x => x.message.includes('#99')),
     'eskalasi 8 jam Telegram terkirim lagi termasuk tiket yang tier 4 jamnya dilewati');
 
   // Tiket 1 selesai sebelum 24 jam: berhenti diingatkan.
@@ -174,7 +174,7 @@ const waAge = () => {
   const app24 = appAge().filter(x => x.dedupe_key.endsWith(':24h'));
   ok(app24.length === 3 && app24.every(x => x.severity === 'critical'),
     'belum selesai 24 jam jadi kritis; tiket yang sudah selesai berhenti diingatkan');
-  ok(r.queued > 0, 'Telegram eskalasi 24 jam terkirim');
+  ok(waAge().length === 11, 'Telegram eskalasi 24 jam terkirim');
 
   // 30 jam — tiket biasa masih tier 24: diam. Satu-satunya yang baru
   // adalah tiket jadwal #3 yang tepat 24 jam dari jadwalnya (06.00 kemarin),
@@ -187,13 +187,13 @@ const waAge = () => {
   ok(newAt30.length === 1 && newAt30[0].title.includes('Tiket #3') &&
      newAt30[0].dedupe_key.endsWith(':24h'),
     'umur 30 jam tidak spam; tiket jadwal diingatkan dari jam jadwalnya');
-  ok(r.queued === 1, 'Telegram 30 jam hanya untuk tiket jadwal yang baru melewati 24 jam');
+  ok(waAge().length === 12, 'Telegram 30 jam hanya untuk tiket jadwal yang baru melewati 24 jam');
 
   // 48 jam — pengingat harian berikutnya.
   nowLocal = '2026-12-23 00:00:00';
   await adminNotify.scanOnce(ts += 18 * 3600000);
   r = wa.scanTicketAgeReminders();
-  ok(appAge().some(x => x.dedupe_key.endsWith(':48h')) && r.queued > 0,
+  ok(appAge().some(x => x.dedupe_key.endsWith(':48h')) && waAge().length > 12,
     'belum selesai 48 jam diingatkan lagi (harian)');
 
   // ── Statis: penjadwal, anomali, registrasi permanen ──

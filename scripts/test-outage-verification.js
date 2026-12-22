@@ -49,6 +49,9 @@ Module._load = function (request, ...args) {
   if (request === './telegramBot') {
     return { sendAdminMessage: async (msg) => { telegram.push(msg); } };
   }
+  if (request === './adminNotifyService') {
+    return { notify: (ev) => { telegram.push(ev.telegramText || ev.body || ''); return { created: true }; } };
+  }
   if (request === './soundboxService') {
     return { queueSoundboxEvent: (ev) => { soundbox.push(ev); } };
   }

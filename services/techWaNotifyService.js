@@ -7,7 +7,8 @@
  * - WhatsApp internal hanya brute-force + briefing pagi 07.30
  *   (jalur lain, bukan layanan ini).
  * - WhatsApp hanya daftar Imam: brute-force, briefing pagi, BC
- *   tagihan tgl 28 semua PPPoE aktif, pembayaran lunas, isolir
+ *   tagihan tgl 28 semua PPPoE aktif, SEMUA pembayaran (lunas,
+ *   gagal/kedaluwarsa, bukti QRIS admin), isolir
  *   (+ respons OTP/balasan bot dan kirim manual eksplisit).
  *   Tiket selesai ke pelanggan tidak lagi WA.
  * Kegagalan Telegram tidak fallback ke WhatsApp.
@@ -82,10 +83,13 @@ function purgeStaleQueue() {
     internal = db.prepare(
       `UPDATE tech_wa_notifications
        SET status='failed', last_error='Routing internal kini Telegram saja, bukan WhatsApp'
-       WHERE status='pending' AND recipient_role <> 'customer'`).run().changes;
+       WHERE status='pending' AND recipient_role NOT IN ('customer','admin_payment','payment_customer')`).run().changes;
+    // Pembayaran wajib WA (Imam): antrean admin_payment tidak dibuang
+    // karena umur/reconnect; menunggu WA pulih, dedupe mencegah dobel.
     stale = db.prepare(`UPDATE tech_wa_notifications
       SET status='failed', last_error='Kedaluwarsa >${STALE_QUEUE_MINUTES} menit, antrean lama dibuang (anti-spam)'
-      WHERE status='pending' AND created_at < datetime(NOW_LOCAL(), '-${STALE_QUEUE_MINUTES} minutes')`).run().changes;
+      WHERE status='pending' AND recipient_role NOT IN ('admin_payment','payment_customer')
+        AND created_at < datetime(NOW_LOCAL(), '-${STALE_QUEUE_MINUTES} minutes')`).run().changes;
   } catch (e) {
     logger.warn('[TechWA] purge antrean basi gagal: ' + e.message);
   }
@@ -187,6 +191,47 @@ function enqueueAdminsAndTechnicians({ dedupeBase, type, message, imagePath = ''
   return enqueueAdmins({ dedupeBase, type, message, imagePath });
 }
 
+/**
+ * Pembayaran WAJIB WA admin (Imam 22 Des: pembayaran apa pun itu),
+ * selain Telegram + aplikasi. Antrean persisten per nomor admin,
+ * kategori payment (lolos jam tenang/pause, tetap antrean serial
+ * waGuard anti-banned), retry, dedupe per kejadian+nomor.
+ */
+function enqueuePaymentAdmins({ dedupeBase, type = 'payment', message }) {
+  ensureTable();
+  if (!dedupeBase || !message) return { queued: 0, recipients: 0, duplicate: false };
+  const phones = adminPhones();
+  let queued = 0;
+  for (const phone of phones) {
+    const info = db.prepare(`
+      INSERT OR IGNORE INTO tech_wa_notifications
+        (dedupe_key, recipient_phone, recipient_role, event_type, message, image_path)
+      VALUES (?, ?, 'admin_payment', ?, ?, '')
+    `).run(`payment-admin:${dedupeBase}:wa:${phone}`, phone,
+      String(type || 'payment'), String(message).slice(0, 6000));
+    queued += info.changes;
+  }
+  if (queued) kick();
+  return { queued, recipients: phones.length, whatsappQueued: queued,
+    duplicate: queued === 0 && phones.length > 0 };
+}
+
+/** WA pembayaran ke pelanggan/pembeli/seller: antrean persisten
+ * kategori payment, tidak dibuang karena umur/reconnect. */
+function enqueuePaymentCustomer({ dedupeBase, phone, type = 'payment', message }) {
+  ensureTable();
+  const to = normalizePhone(phone);
+  if (!dedupeBase || to.length < 10 || !message) return { queued: 0 };
+  const info = db.prepare(`
+    INSERT OR IGNORE INTO tech_wa_notifications
+      (dedupe_key, recipient_phone, recipient_role, event_type, message, image_path)
+    VALUES (?, ?, 'payment_customer', ?, ?, '')
+  `).run(`payment-customer:${dedupeBase}:wa:${to}`, to,
+    String(type || 'payment'), String(message).slice(0, 6000));
+  if (info.changes) kick();
+  return { queued: info.changes, whatsappQueued: info.changes };
+}
+
 // ── Pengiriman antrean (satu per satu, jeda, retry) ─────────────────────────
 let processing = false;
 let senderOverride = null; // khusus uji fixture
@@ -195,9 +240,10 @@ function __setTelegramSenderForTest(fn) {
   require('../utils/telegramGuard').__setSenderForTest(fn);
 }
 
-async function defaultSender(phone, message, imagePath) {
+async function defaultSender(phone, message, imagePath, row = {}) {
   const { sendWhatsAppMessage } = require('./whatsappService');
-  const options = { spintax: false, category: 'notification' };
+  const isPayment = row.recipient_role === 'admin_payment' || row.recipient_role === 'payment_customer' || /^payment/i.test(String(row.event_type || ''));
+  const options = { spintax: false, category: isPayment ? 'payment' : 'notification' };
   if (imagePath) {
     try {
       const full = path.join(__dirname, '../public', String(imagePath).replace(/^\//, ''));
@@ -228,7 +274,11 @@ async function processQueue(limit = 20) {
     try {
       const waGuard = require('../utils/waGuard');
       const hold = waGuard.holdReason('notification');
-      if (hold) return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
+      if (hold) {
+        const payPending = db.prepare(
+          "SELECT COUNT(*) c FROM tech_wa_notifications WHERE status='pending' AND recipient_role IN ('admin_payment','payment_customer')").get()?.c || 0;
+        if (!payPending) return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
+      }
     } catch (_) {}
   }
   processing = true;
@@ -236,14 +286,14 @@ async function processQueue(limit = 20) {
   try {
     const rows = db.prepare(`
       SELECT * FROM tech_wa_notifications
-      WHERE status = 'pending' AND recipient_role = 'customer'
+      WHERE status = 'pending' AND recipient_role IN ('customer','admin_payment','payment_customer')
         AND (next_retry_at IS NULL OR next_retry_at <= NOW_LOCAL())
       ORDER BY id ASC LIMIT ?
     `).all(Math.min(50, Math.max(1, limit)));
     for (const row of rows) {
       try {
         const sender = senderOverride || defaultSender;
-        await sender(row.recipient_phone, row.message, row.image_path);
+        await sender(row.recipient_phone, row.message, row.image_path, row);
         db.prepare(`UPDATE tech_wa_notifications SET status='sent', sent_at=NOW_LOCAL(), attempts=attempts+1, last_error='' WHERE id=?`).run(row.id);
         sent++;
       } catch (e) {
@@ -259,7 +309,8 @@ async function processQueue(limit = 20) {
         }
         const attempts = Number(row.attempts || 0) + 1;
         const delayMin = Math.min(60, [1, 5, 15, 30, 60][Math.min(attempts - 1, 4)] || 60);
-        const status = attempts >= 5 ? 'failed' : 'pending';
+        const maxAttempts = ['admin_payment','payment_customer'].includes(row.recipient_role) ? 20 : 5;
+        const status = attempts >= maxAttempts ? 'failed' : 'pending';
         db.prepare(`
           UPDATE tech_wa_notifications
           SET status=?, attempts=?, last_error=?,
@@ -367,8 +418,53 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
     imagePath: afterPhoto
   });
   queued += adminRes.queued; telegramQueued += adminRes.telegramQueued;
-
+  // Aplikasi juga langsung (scanner report_done cadangan, dedupe sama).
+  try {
+    require('./adminNotifyService').notify({
+      dedupeKey: `report_done:ticket:${ticket.id}:${ticket.completed_at || 'completed'}`,
+      telegramDedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
+      type: 'report_done', severity: 'info',
+      title: `✅ Laporan pengerjaan selesai #${ticket.id}`,
+      body: `${ticket.customer_name || 'Pelanggan'} oleh ${techName || ticket.technician_name || 'teknisi'}: ${ticket.completion_notes || ''}`.trim(),
+      speech: `Laporan pengerjaan selesai. Pelanggan ${ticket.customer_name || 'tanpa nama'}.`,
+      payload: { ticketId: ticket.id }
+    });
+  } catch (_) {}
   return { queued, telegramQueued, whatsappQueued };
+}
+
+const TICKET_STATUS_LABEL = { open: 'Belum ditangani', in_progress: 'Sedang dikerjakan',
+  pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup' };
+/** Perubahan status tiket (selain selesai yang punya laporan detail):
+ * Telegram + aplikasi, bukan WA. Upstream WA teknisi/pelanggan/admin;
+ * aturan Imam memindahkannya ke Telegram semua notifikasi. */
+function notifyTicketStatusChanged({ ticketId, fromStatus, toStatus, actorName }) {
+  const from = String(fromStatus || '').toLowerCase();
+  const to = String(toStatus || '').toLowerCase();
+  if (!ticketId || !to || from === to || to === 'resolved') return { queued: 0 };
+  let t = null;
+  try {
+    t = db.prepare(`SELECT t.id, t.subject, t.status, t.updated_at,
+        c.name AS customer_name, tech.name AS technician_name
+      FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id
+      LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.id=?`).get(ticketId);
+  } catch (_) {}
+  const stamp = String(t?.updated_at || nowLocal()).replace(/\D/g, '');
+  const label = TICKET_STATUS_LABEL[to] || to;
+  const text = `🎫 *STATUS TIKET BERUBAH*\n\n🎫 *Tiket:* #${ticketId} — ${t?.subject || '-'}\n👤 *Pelanggan:* ${t?.customer_name || '-'}\n🛠️ *Teknisi:* ${t?.technician_name || 'belum diambil'}\n📌 *Status:* ${TICKET_STATUS_LABEL[from] || from || '-'} → ${label}${actorName ? `\n👤 *Oleh:* ${actorName}` : ''}`;
+  try {
+    const created = require('./adminNotifyService').notify({
+      dedupeKey: `ticket_status:${ticketId}:${from}:${to}:${stamp}`,
+      telegramDedupeKey: `ticket-status:${ticketId}:${from}:${to}:${stamp}`,
+      type: 'ticket_status', severity: 'info', immediate: true,
+      title: `🎫 Tiket #${ticketId}: ${label}`,
+      body: `${t?.customer_name || 'Pelanggan'}: ${t?.subject || '-'} (${label}).`,
+      speech: `Status tiket ${ticketId} berubah menjadi ${label}.`,
+      payload: { ticketId: Number(ticketId), fromStatus: from, toStatus: to },
+      telegramText: text
+    });
+    return { queued: created ? 1 : 0, telegramQueued: created ? 1 : 0, whatsappQueued: 0 };
+  } catch (_) { return { queued: 0, whatsappQueued: 0 }; }
 }
 
 function notifyEmergency({ groupId, title, message, area, odpId, created, targetCustomers, techName, cause, latitude, longitude, reporterPhone }) {
@@ -417,11 +513,23 @@ function notifyDailyReport({ techId, techName, report, stats }) {
     report.obstacles ? `\n⚠️ Kendala: ${report.obstacles}` : null,
     report.plan_tomorrow ? `🗓️ Rencana besok: ${report.plan_tomorrow}` : null
   ].filter(x => x !== null);
-  return enqueueAdmins({
+  const res = enqueueAdmins({
     dedupeBase: `daily-report:${techId}:${report.report_date}:${hash}`,
     type: 'daily_report',
     message: lines.join('\n')
   });
+  try {
+    require('./adminNotifyService').notify({
+      dedupeKey: report.id ? `daily_report:${report.id}` : `daily_report:${techId}:${report.report_date}:${hash}`,
+      telegramDedupeKey: `tech-notify:daily-report:${techId}:${report.report_date}:${hash}`,
+      type: 'daily_report', severity: 'info',
+      title: `📋 Laporan harian: ${techName || 'Teknisi'}`,
+      body: `${report.report_date}: ${String(report.summary || '').slice(0, 200)}`,
+      speech: `Laporan kegiatan harian teknisi ${techName || ''} sudah masuk.`,
+      payload: { technicianId: techId, reportDate: report.report_date }
+    });
+  } catch (_) {}
+  return res;
 }
 
 /** Tiket terlambat -> Telegram admin, sekali per tiket per tanggal jatuh tempo. */
@@ -461,11 +569,24 @@ function scanOverdue() {
       `📌 Prioritas: ${t.priority || 'normal'} • Status: ${t.status}`,
       `⌛ Jatuh tempo: ${t.due_at} (terlambat ${late})`
     ];
+    const overdueBase = `ticket:${t.id}:overdue:${String(t.due_at).replace(/\D/g, '')}`;
     queued += enqueueAdmins({
-      dedupeBase: `ticket:${t.id}:overdue:${String(t.due_at).replace(/\D/g, '')}`,
+      dedupeBase: overdueBase,
       type: 'ticket_overdue',
       message: lines.join('\n')
     }).queued;
+    try {
+      require('./adminNotifyService').notify({
+        dedupeKey: `ticket_overdue:${t.id}:${String(t.due_at).replace(/\D/g, '')}`,
+        telegramDedupeKey: 'tech-notify:' + overdueBase,
+        type: 'ticket_overdue', severity: 'warning',
+        title: `⏰ Tiket terlambat #${t.id}`,
+        body: `${t.customer_name || 'Pelanggan'}: ${t.subject || '-'} terlambat ${late}, teknisi ${t.technician_name || 'belum diambil'}.`,
+        speech: `Tiket ${t.id} terlambat ${late}. Mohon segera ditindaklanjuti.`,
+        payload: { ticketId: t.id },
+        telegramText: lines.join('\n')
+      });
+    } catch (_) {}
   }
   return { scanned: rows.length, queued };
 }
@@ -559,9 +680,9 @@ function start() {
 }
 
 module.exports = {
-  enqueue, enqueueAdmins, enqueueAdminsAndTechnicians, adminPhones, technicianPhones, processQueue, scanOverdue,
+  enqueue, enqueueAdmins, enqueueAdminsAndTechnicians, enqueuePaymentAdmins, enqueuePaymentCustomer, adminPhones, technicianPhones, processQueue, scanOverdue,
   purgeStaleQueue, isAppOnlyEvent, STALE_QUEUE_MINUTES,
   scanTicketAgeReminders, start,
-  notifyAttendance, notifyTicketCompleted, notifyEmergency, notifyDailyReport,
+  notifyAttendance, notifyTicketCompleted, notifyTicketStatusChanged, notifyEmergency, notifyDailyReport,
   __setSenderForTest, __setTelegramSenderForTest, telegramEnqueue
 };

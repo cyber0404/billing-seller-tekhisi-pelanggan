@@ -838,11 +838,12 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
   const before = Number(customer.balance || 0);
   const after = Math.max(0, before + delta);
 
+  const manualOrderId = `MANUAL-${Date.now()}-${cid}`;
   // Execute in SQLite transaction
   db.transaction(() => {
     db.prepare('UPDATE customers SET balance = ? WHERE id = ?').run(after, cid);
 
-    const orderId = `MANUAL-${Date.now()}`;
+    const orderId = manualOrderId;
     const desc = note ? note.trim() : (isDeduct ? `Penyesuaian/Pemotongan Saldo oleh ${actorName}` : `Deposit Manual oleh ${actorName}`);
     
     try {
@@ -863,34 +864,30 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
     }
   })();
 
-  // WhatsApp Notification
-  if (sendWhatsApp && customer.phone) {
-    try {
-      const { getSettings } = require('../config/settingsManager');
-      const settings = getSettings();
-      if (settings.whatsapp_enabled) {
-        const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
-        if (whatsappStatus.connection === 'open') {
-          const waMsg = !isDeduct
-            ? `✅ *DEPOSIT SALDO BERHASIL*\n\n` +
-              `Halo *${customer.name}*,\n` +
-              `Deposit saldo dompet Anda telah berhasil ditambahkan oleh pihak admin/kasir.\n\n` +
-              `💰 *Nominal:* Rp ${amt.toLocaleString('id-ID')}\n` +
-              `💳 *Total Saldo Sekarang:* Rp ${after.toLocaleString('id-ID')}\n` +
-              `📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n` +
-              `👤 *Diterima oleh:* ${actorName}\n\n` +
-              `Saldo tercatat di akun pelanggan GobesNet. Terima kasih!`
-            : `⚠️ *PENYESUAIAN SALDO DOMPET*\n\n` +
-              `Halo *${customer.name}*,\n` +
-              `Terdapat penyesuaian/pemotongan saldo dompet Anda oleh pihak admin.\n\n` +
-              `🔻 *Nominal:* -Rp ${amt.toLocaleString('id-ID')}\n` +
-              `💳 *Sisa Saldo:* Rp ${after.toLocaleString('id-ID')}\n` +
-              `📝 *Keterangan:* ${note || 'Penyesuaian Saldo'}\n` +
-              `👤 *Petugas:* ${actorName}`;
+  // Pembayaran/deposit wajib WA admin + Telegram + aplikasi (Imam).
+  try {
+    require('./paymentNotifyService').notifyPaymentAdmin({
+      dedupeKey: `payment:customer-balance:${manualOrderId}`, type: 'payment',
+      severity: isDeduct ? 'warning' : 'info',
+      title: isDeduct ? `⚠️ Penyesuaian saldo pelanggan` : `💰 Deposit saldo pelanggan`,
+      body: `${customer.name} ${isDeduct ? '-' : '+'}Rp ${amt.toLocaleString('id-ID')} oleh ${actorName}. Saldo Rp ${after.toLocaleString('id-ID')}.`,
+      speech: isDeduct ? `Penyesuaian saldo ${customer.name}.` : `Deposit saldo ${customer.name} berhasil.`,
+      payload: { customerId: cid, amount: amt, orderId: manualOrderId },
+      text: `${isDeduct ? '⚠️ *PENYESUAIAN SALDO PELANGGAN*' : '✅ *DEPOSIT SALDO PELANGGAN*'}\n\n👤 *Nama:* ${customer.name}\n💰 *Nominal:* ${isDeduct ? '-' : ''}Rp ${amt.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
+    });
+  } catch (_) {}
 
-          await sendWA(customer.phone, waMsg);
-        }
-      }
+  // WhatsApp Notification pelanggan: antrean pembayaran persisten
+  // (tidak hilang saat WA putus), kategori payment anti-spam.
+  if (sendWhatsApp && customer.phone) {
+    const waMsg = !isDeduct
+      ? `✅ *DEPOSIT SALDO BERHASIL*\n\nHalo *${customer.name}*,\nDeposit saldo dompet Anda telah berhasil ditambahkan oleh pihak admin/kasir.\n\n💰 *Nominal:* Rp ${amt.toLocaleString('id-ID')}\n💳 *Total Saldo Sekarang:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n👤 *Diterima oleh:* ${actorName}\n\nSaldo tercatat di akun pelanggan GobesNet. Terima kasih!`
+      : `⚠️ *PENYESUAIAN SALDO DOMPET*\n\nHalo *${customer.name}*,\nTerdapat penyesuaian/pemotongan saldo dompet Anda oleh pihak admin.\n\n🔻 *Nominal:* -Rp ${amt.toLocaleString('id-ID')}\n💳 *Sisa Saldo:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Penyesuaian Saldo'}\n👤 *Petugas:* ${actorName}`;
+    try {
+      require('./techWaNotifyService').enqueuePaymentCustomer({
+        dedupeBase: `customer-balance:${manualOrderId}`, phone: customer.phone,
+        type: 'payment', message: waMsg
+      });
     } catch (waErr) {
       logger.error('[topupCustomerBalance] WA notification error: ' + waErr.message);
     }

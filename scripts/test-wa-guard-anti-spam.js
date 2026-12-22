@@ -84,7 +84,7 @@ const guard = require('../utils/waGuard');
   ok(read('services/morningBriefingService.js').includes("category: 'briefing'"), 'briefing terjaga');
   ok(read('services/securityWatchdogService.js').includes("category: 'alert'"), 'alert brute-force terjaga');
   const tech = read('services/techWaNotifyService.js');
-  ok(tech.includes('attempts >= 5'), 'retry antrean teknisi maks 5x');
+  ok(tech.includes('maxAttempts') && tech.includes('? 20 : 5'), 'retry antrean pelanggan 5x, pembayaran wajib 20x');
   ok(tech.includes('purgeStaleQueue') && tech.includes('STALE_QUEUE_MINUTES = 60'), 'antrean basi >60 menit dibuang');
   ok(tech.includes('isAppOnlyEvent'), 'event offline/pulih ditolak antrean WA');
   ok(tech.includes('holdReason'), 'antrean menghormati pause/jam tenang');
@@ -104,4 +104,5 @@ const guard = require('../utils/waGuard');
   ok(upd.discoverPermanentFiles(root).includes('scripts/test-wa-guard-anti-spam.js'), 'tes masuk manifest');
 
   console.log('test-wa-guard-anti-spam:', n, 'pemeriksaan', process.exitCode ? 'GAGAL' : 'lulus');
-})().catch(e => { console.error(e); process.exitCode = 1; });
+  process.exit(process.exitCode || 0);
+})().catch(e => { console.error(e); process.exit(1); });

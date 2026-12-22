@@ -398,18 +398,23 @@ function insertEvent(ev) {
   `).run(ev.dedupeKey, ev.type, ev.customerId || null, ev.routerKey || '', ev.title, ev.body,
     ev.severity || 'info', ev.isMass ? 1 : 0, JSON.stringify(ev.payload || {}), ev.ts);
   const created = info.changes > 0;
-  // PPPoE per-user offline/pulih tidak lewat scanner adminNotify
-  // (massal/router/PON/darurat lewat sana), jadi Telegram di sini.
+  // PPPoE per-user offline/pulih: Telegram + aplikasi langsung
+  // (scanner monitor hanya massal/router/PON/darurat).
   if (created && (ev.type === 'user_offline' || ev.type === 'user_online')) {
     try {
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: 'tech-monitor:' + ev.dedupeKey,
+      require('./adminNotifyService').notify({
+        dedupeKey: 'monitor-user:' + ev.dedupeKey,
+        telegramDedupeKey: 'tech-monitor:' + ev.dedupeKey,
         type: ev.type, severity: ev.severity || 'info',
-        title: ev.title || '',
-        text: [ev.title, ev.body].filter(Boolean).join('\n')
+        title: ev.title || '', body: ev.body || '',
+        speech: ev.type === 'user_offline'
+          ? 'Pelanggan PPPoE offline lebih dari lima menit.'
+          : 'Pelanggan PPPoE pulih online kembali.',
+        payload: ev.payload || {},
+        telegramText: [ev.title, ev.body].filter(Boolean).join('\n')
       });
     } catch (e) {
-      logger.warn('[TechMonitor] antre Telegram gagal (tanpa fallback WA): ' + e.message);
+      logger.warn('[TechMonitor] antre Telegram+aplikasi gagal (tanpa fallback WA): ' + e.message);
     }
   }
   return created;

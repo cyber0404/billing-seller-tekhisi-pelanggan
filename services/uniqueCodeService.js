@@ -37,7 +37,27 @@ function cleanupExpiredPendingOrders() {
   const twoHoursAgo = new Date(Date.now() - VOUCHER_ORDER_EXPIRY_MS);
   const twoHoursAgoLocal = formatLocalTimestamp(twoHoursAgo);
 
+  // Pembayaran kedaluwarsa wajib WA admin + Telegram + aplikasi
+  // (Imam), pembeli/pelanggan WA pembayaran. Hanya notifikasi
+  // sesudah status expired tersimpan; logika QR tidak diubah.
+  const notifyExpired = (ev, phone) => {
+    try { require('./paymentNotifyService').notifyPaymentAdmin(ev); } catch (_) {}
+    if (phone) {
+      try {
+        require('./techWaNotifyService').enqueuePaymentCustomer({
+          dedupeBase: ev.dedupeKey, phone, type: 'payment_failed',
+          message: ev.text + '\n\nSilakan buat pesanan baru atau hubungi admin Gobes Net.'
+        });
+      } catch (_) {}
+    }
+  };
   try {
+    const vRows = db.prepare(`
+      SELECT id, profile_name, price, buyer_phone FROM public_voucher_orders
+      WHERE status = 'pending'
+        AND ((payment_expires_at IS NOT NULL AND payment_expires_at != '' AND payment_expires_at < ?)
+          OR (created_at < datetime('now', '-2 hours')))
+    `).all(nowIso);
     const vRes = db.prepare(`
       UPDATE public_voucher_orders
       SET status = 'expired', updated_at = (NOW_LOCAL())
@@ -48,11 +68,26 @@ function cleanupExpiredPendingOrders() {
         )
     `).run(nowIso);
     expiredVouchers = Number(vRes?.changes || 0);
+    if (expiredVouchers) for (const r of vRows) notifyExpired({
+      dedupeKey: `payment-failed:voucher-expired:${r.id}`, type: 'payment_failed', severity: 'warning',
+      title: `❌ Pembayaran voucher kedaluwarsa #${r.id}`,
+      body: `Voucher ${r.profile_name || '-'} Rp ${Number(r.price || 0).toLocaleString('id-ID')} kedaluwarsa belum dibayar.`,
+      speech: 'Pembayaran voucher kedaluwarsa.',
+      payload: { voucherOrderId: r.id, amount: r.price },
+      text: `❌ *PEMBAYARAN VOUCHER KEDALUWARSA*\n\n🧾 *Order:* VOUCHER-${r.id}\n📦 *Paket:* ${r.profile_name || '-'}\n💰 *Nominal:* Rp ${Number(r.price || 0).toLocaleString('id-ID')}`
+    }, r.buyer_phone);
   } catch (e) {
     logger.error(`[uniqueCodeService] Cleanup expired vouchers error: ${e?.message || e}`);
   }
 
   try {
+    const tRows = db.prepare(`
+      SELECT t.id, t.amount, t.customer_id, c.name AS customer_name, c.phone AS customer_phone
+      FROM customer_topup_requests t LEFT JOIN customers c ON c.id=t.customer_id
+      WHERE t.status = 'pending'
+        AND ((t.payment_expires_at IS NOT NULL AND t.payment_expires_at != '' AND t.payment_expires_at < ?)
+          OR (t.created_at < datetime('now', '-2 hours')))
+    `).all(nowIso);
     const tRes = db.prepare(`
       UPDATE customer_topup_requests
       SET status = 'expired', updated_at = (NOW_LOCAL())
@@ -63,17 +98,35 @@ function cleanupExpiredPendingOrders() {
         )
     `).run(nowIso);
     expiredTopups = Number(tRes?.changes || 0);
+    if (expiredTopups) for (const r of tRows) notifyExpired({
+      dedupeKey: `payment-failed:topup-expired:${r.id}`, type: 'payment_failed', severity: 'warning',
+      title: `❌ Top-up saldo kedaluwarsa #${r.id}`,
+      body: `${r.customer_name || 'Pelanggan'} Rp ${Number(r.amount || 0).toLocaleString('id-ID')} kedaluwarsa belum dibayar.`,
+      speech: 'Top-up saldo kedaluwarsa.',
+      payload: { topupId: r.id, customerId: r.customer_id, amount: r.amount },
+      text: `❌ *TOP-UP SALDO KEDALUWARSA*\n\n👤 *Nama:* ${r.customer_name || 'Pelanggan'}\n🧾 *Top-Up:* #${r.id}\n💰 *Nominal:* Rp ${Number(r.amount || 0).toLocaleString('id-ID')}`
+    }, r.customer_phone);
   } catch (e) {
     logger.error(`[uniqueCodeService] Cleanup expired topups error: ${e?.message || e}`);
   }
 
   try {
+    const dRows = db.prepare(
+      "SELECT * FROM public_donation_orders WHERE status = 'pending' AND created_at < datetime('now', '-2 hours')").all();
     const dRes = db.prepare(`
       UPDATE public_donation_orders
       SET status = 'expired', updated_at = (NOW_LOCAL())
       WHERE status = 'pending' AND created_at < datetime('now', '-2 hours')
     `).run();
     expiredDonations = Number(dRes?.changes || 0);
+    if (expiredDonations) for (const r of dRows) notifyExpired({
+      dedupeKey: `payment-failed:donation-expired:${r.id}`, type: 'payment_failed', severity: 'warning',
+      title: `❌ Donasi kedaluwarsa #${r.id}`,
+      body: `Donasi Rp ${Number(r.qris_amount_unique || r.amount || 0).toLocaleString('id-ID')} kedaluwarsa belum dibayar.`,
+      speech: 'Donasi kedaluwarsa.',
+      payload: { donationId: r.id, amount: r.qris_amount_unique || r.amount },
+      text: `❌ *DONASI KEDALUWARSA*\n\n🧾 *Order:* #${r.id}\n💰 *Nominal:* Rp ${Number(r.qris_amount_unique || r.amount || 0).toLocaleString('id-ID')}`
+    }, r.phone || r.buyer_phone || r.donor_phone || '');
   } catch (e) {
     logger.error(`[uniqueCodeService] Cleanup expired donations error: ${e?.message || e}`);
   }

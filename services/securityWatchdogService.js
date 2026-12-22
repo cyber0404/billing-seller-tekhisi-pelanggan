@@ -219,10 +219,6 @@ class SecurityWatchdogService {
         amount: 0,
         customerName: `IP: ${ip} (Target: ${targetList})`
       });
-      this._notifyAppCritical(
-        `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`,
-        `Brute force portal ${type} dari IP ${ip}, target ${targetList}, ${record.count} kali gagal.`);
-
       const waMsg = 
         `🚨 *PERINGATAN KEAMANAN (BRUTE FORCE APLIKASI DIBLOKIR)*\n\n` +
         `Sistem mendeteksi percobaan login gagal berulang kali ke portal *${type.toUpperCase()}*:\n` +
@@ -233,7 +229,11 @@ class SecurityWatchdogService {
         `🛡️ *Status Tindakan:* IP telah diblokir sementara dari akses aplikasi selama 15 menit.\n\n` +
         `_Peringatan suara telah dibunyikan otomatis melalui Soundbox._`;
 
-      await this._notifyAdmin(waMsg);
+      this._notifyAppCritical(
+        `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`,
+        `Brute force portal ${type} dari IP ${ip}, target ${targetList}, ${record.count} kali gagal.`,
+        waMsg);
+      await this._notifyAdmin(waMsg, `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`);
 
       this._recordAudit({
         action: 'BRUTE_FORCE_BLOCKED',
@@ -940,10 +940,6 @@ class SecurityWatchdogService {
                   amount: 0,
                   customerName: `Router: ${r.name} | IP: ${attackerIp} | MAC: ${macAddress || '-'}`
                 });
-                this._notifyAppCritical(
-                  `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`,
-                  `Brute force ${data.type} ${data.service} di router ${r.name} dari IP ${attackerIp}, ${data.count} kali gagal.`);
-
                 // 2. KIRIM NOTIFIKASI SIAGA KE TELEGRAM ADMIN & WHATSAPP
                 const actionListText = autoBlockEnabled && actionResults.length > 0 
                   ? actionResults.map(a => `• ✅ ${a}`).join('\n')
@@ -970,7 +966,11 @@ class SecurityWatchdogService {
                   `*Status Tindakan:*\n${actionListText}\n\n` +
                   alertTip;
 
-                await this._notifyAdmin(alertMessage);
+                this._notifyAppCritical(
+                  `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`,
+                  `Brute force ${data.type} ${data.service} di router ${r.name} dari IP ${attackerIp}, ${data.count} kali gagal.`,
+                  alertMessage);
+                await this._notifyAdmin(alertMessage, `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`);
 
                 // 3. CATAT KE AUDIT TRAIL
                 this._recordAudit({
@@ -1097,12 +1097,16 @@ class SecurityWatchdogService {
   }
 
   /** Satu notifikasi aplikasi kritis per insiden (Admin+Teknisi, kasir tersaring). */
-  _notifyAppCritical(dedupeKey, body) {
+  _notifyAppCritical(dedupeKey, body, telegramText) {
     try {
       require('./adminNotifyService').notify({
-        dedupeKey, type: 'login_failed', severity: 'critical',
+        dedupeKey, telegramDedupeKey: `brute-force:${dedupeKey}`,
+        type: 'login_failed', severity: 'critical', immediate: true,
         title: '🚨 Login gagal / brute force', body,
-        speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.'
+        speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.',
+        // Teks detail yang sama dengan WA/Telegram watchdog, agar
+        // salinan generik tidak menang dedupe dan detail hilang.
+        telegramText: telegramText || undefined
       });
     } catch (err) {
       logger.warn(`[SecurityWatchdog] Notifikasi aplikasi gagal: ${err.message}`);
@@ -1155,7 +1159,7 @@ class SecurityWatchdogService {
    * kirim ke Telegram Admin & WhatsApp semua admin termasuk teknisi aktif. Kegagalan satu nomor tidak menghentikan
    * pengiriman ke nomor berikutnya.
    */
-  async _notifyAdmin(message) {
+  async _notifyAdmin(message, dedupeKey = '') {
     const result = {
       telegramSent: false,
       whatsappRecipients: 0,
@@ -1166,18 +1170,18 @@ class SecurityWatchdogService {
     };
     try {
       // 1. Telegram Admin Bot
-      const notifyTelegram = getSetting('telegram_notify_bruteforce_enabled', true);
-      if (notifyTelegram !== false && notifyTelegram !== 'false') {
-        try {
-          const { sendAdminMessage } = require('./telegramBot');
-          if (typeof sendAdminMessage === 'function') {
-            result.telegramSent = Boolean(await sendAdminMessage(message,
-              { type: 'brute_force', severity: 'critical' }));
-            if (result.telegramSent) logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke Telegram Admin');
-          }
-        } catch (err) {
-          logger.warn(`[SecurityWatchdog] Gagal kirim notifikasi Telegram: ${err.message}`);
+      // Imam: semua notifikasi Telegram harus ada; toggle kategori
+      // lama tidak menyembunyikan brute-force. WA tetap pengecualian.
+      try {
+        const { sendAdminMessage } = require('./telegramBot');
+        if (typeof sendAdminMessage === 'function') {
+          result.telegramSent = Boolean(await sendAdminMessage(message,
+            { type: 'brute_force', severity: 'critical',
+              dedupeKey: dedupeKey ? `brute-force:${dedupeKey}` : undefined }));
+          if (result.telegramSent) logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke Telegram Admin');
         }
+      } catch (err) {
+        logger.warn(`[SecurityWatchdog] Gagal kirim notifikasi Telegram: ${err.message}`);
       }
 
       // 2. WhatsApp ke SEMUA nomor admin + teknisi aktif.

@@ -1,28 +1,29 @@
 'use strict';
 /**
- * Satu pintu notifikasi internal Telegram GobesNet (keputusan Imam
- * 22 Des: user offline/pulih jangan WhatsApp, lewat Telegram saja).
+ * Satu pintu notifikasi Telegram GobesNet (Imam 22 Des: Telegram
+ * semua notifikasi harus ada, jangan hilang; spam Telegram aman).
  *
  * Routing tetap:
- * - Internal Admin/Teknisi (offline/pulih PPPoE/AP Voucher/ONT, absen,
- *   tiket, darurat, laporan harian teknisi, monitoring/alert internal,
- *   briefing sore 17.00) -> Telegram + notifikasi aplikasi.
- * - WhatsApp internal HANYA brute-force + briefing pagi 07.30.
- * - WhatsApp ke pelanggan (broadcast tagihan, isolir, bukti bayar, OTP,
- *   balasan bot, kirim manual) bukan notifikasi internal, tetap WA.
- * Kegagalan Telegram TIDAK fallback ke WhatsApp.
+ * - Semua internal Admin/Teknisi (offline/pulih PPPoE/AP/ONT, WA bot
+ *   putus/pulih, absen, tiket, darurat, laporan teknisi, pendaftaran
+ *   baru, monitoring, briefing pagi/sore) -> Telegram + aplikasi.
+ * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) -> WA admin +
+ *   Telegram + aplikasi; WA pelanggan pembayaran tetap.
+ * - WhatsApp lain hanya brute-force, briefing pagi, BC tgl 28,
+ *   isolir, OTP/balasan bot/manual eksplisit.
  *
  * Anti-spam Telegram:
  * - Antrean serial persisten (DB), jeda >=1,1 detik per chat
  *   (batas Telegram ±1 pesan/detik/chat).
- * - Dedupe kunci unik + pesan identik 10 menit.
+ * - Dedupe kunci kejadian unik (teks sama kunci beda tetap kirim).
  * - Rate per chat (20/menit) + global (60/menit), ditunda bukan dibuang.
- * - Baseline restart: antrean pulih/online dari sebelum restart dan
- *   antrean basi >15 menit dibuang, tidak dikirim massal belakangan.
- * - Kejadian massal sejenis >5 dalam jendela singkat diringkas 1 pesan.
- * - Jam tenang 21.00-06.00 WIB untuk non-kritis (kritis tetap jalan);
- *   yang tertahan jam tenang lalu basi >15 menit dibuang, notifikasi
- *   aplikasi tetap ada.
+ * - Baseline restart: antrean pulih/online dari sebelum restart
+ *   dibuang agar tidak mengumumkan pulih massal belakangan.
+ * - Kejadian massal sejenis >5 dalam jendela singkat diringkas 1 pesan,
+ *   rincian lengkap tetap di notifikasi aplikasi.
+ * - Imam 22 Des 12.08: semua notifikasi Telegram harus ada, spam
+ *   Telegram aman. Tidak ada jam tenang/stale yang membuang antrean;
+ *   konfigurasi belum lengkap/gagal/rate hanya menunda dan retry.
  * Konfigurasi memakai bot/chat Telegram yang sudah ada (backup admin):
  * telegram_enabled + telegram_bot_token + telegram_admin_id/
  * telegram_admin_chat_id/telegram_chat_id. Token tidak pernah
@@ -127,23 +128,22 @@ function status() {
 }
 
 // ── Klasifikasi routing (matriks) ───────────────────────────────────
-const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi']);
+const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin']);
 const CUSTOMER_WA = new Set([
-  'broadcast', 'broadcast_tagihan', 'isolir', 'bukti_bayar', 'payment',
+  'broadcast', 'broadcast_tagihan', 'isolir', 'bukti_bayar',
   'otp', 'reply', 'manual', 'ticket_completed_customer', 'birthday'
 ]);
 const TELEGRAM_INTERNAL = /^(ap_voucher|ont|user_offline|user_online|mass_|router_|pon_|monitoring|network_|attendance|ticket_|emergency|daily_report|tech_daily|tech_|stock_|wa_down|wa_up|backup_failed|customer_new|isolated|unisolated|chat_profanity|briefing_sore|outage|gps|battery|geofence|payment_proof)/i;
 function routeFor(type) {
   const t = String(type || '').toLowerCase();
-  if (WA_INTERNAL_ALLOWED.has(t)) return 'wa+telegram'; // brute-force; briefing pagi WA saja di pemanggil
-  if (t === 'briefing_pagi') return 'wa';
+  if (WA_INTERNAL_ALLOWED.has(t)) return 'wa+telegram+aplikasi';
   if (CUSTOMER_WA.has(t)) return 'wa-pelanggan';
   if (TELEGRAM_INTERNAL.test(t)) return 'telegram+aplikasi';
   return 'telegram+aplikasi';
 }
 function waInternalAllowed(type) {
   const t = String(type || '').toLowerCase();
-  return t === 'brute_force' || t === 'login_failed' || t === 'briefing_pagi';
+  return WA_INTERNAL_ALLOWED.has(t);
 }
 const CRITICAL_TYPES = /^(emergency|mass_offline|router_down|wa_down|backup_failed|brute_force|login_failed|outage)/i;
 function isCritical(type, severity) {
@@ -190,19 +190,10 @@ function hashText(text) {
   return crypto.createHash('sha256').update(String(text || '')).digest('hex').slice(0, 24);
 }
 
-/** Buang antrean basi >15 menit. Mengembalikan jumlah dibuang. */
-function purgeStale(now = nowMs()) {
-  ensureTable();
-  const r = db().prepare(
-    `UPDATE telegram_notifications
-     SET status='failed', last_error='Kedaluwarsa >15 menit, antrean lama dibuang (anti-spam)'
-     WHERE status='pending' AND created_ts < ?`).run(now - STALE_MS);
-  if (r.changes) {
-    state.stats.held += r.changes;
-    logger.warn(`[TelegramGuard] ${r.changes} antrean basi >15 menit dibuang.`);
-  }
-  return r.changes;
-}
+/** Kompatibilitas pemanggil lama: antrean Telegram TIDAK dibuang
+ * karena umur (Imam: semua notifikasi harus ada). Baseline pulih
+ * pra-restart tetap ditangani purgePreRestartRecovery. */
+function purgeStale(now = nowMs()) { return 0; }
 
 /**
  * Baseline restart: kabar pulih/online yang mengantre sebelum proses
@@ -231,23 +222,11 @@ function enqueueNow(item) {
   const text = String(item.text || '').slice(0, 3900);
   if (!text.trim()) return { queued: false, reason: 'teks kosong' };
   const cfg = config();
-  if (!configured(cfg)) {
-    state.stats.held++;
-    return { queued: false, reason: cfg.enabled
-      ? 'Telegram belum lengkap (token/Admin ID), notifikasi aplikasi tetap ada, tanpa fallback WA'
-      : 'Telegram nonaktif, notifikasi aplikasi tetap ada, tanpa fallback WA' };
-  }
-  purgeStale(now);
   const hash = hashText(text);
-  // Dedupe pesan identik 10 menit walau kunci beda.
-  const dup = db().prepare(
-    `SELECT id FROM telegram_notifications
-     WHERE text_hash=? AND created_ts >= ? AND status IN ('pending','sent') LIMIT 1`)
-    .get(hash, now - DEDUPE_MS);
-  if (dup && !item.allowDuplicate) {
-    state.stats.held++;
-    return { queued: false, duplicate: true, reason: 'pesan identik <10 menit (dedupe)' };
-  }
+  // Kunci dedupe persis tetap anti-dobel; teks sama dengan kunci beda
+  // adalah kejadian berbeda dan wajib masuk (spam Telegram aman).
+  // Konfigurasi belum lengkap tidak membuang: antrean persisten
+  // menunggu sampai Telegram dilengkapi, tanpa fallback WA.
   const dedupeKey = String(item.dedupeKey || `${item.type || 'internal'}:${hash}:${Math.floor(now / DEDUPE_MS)}`);
   const info = db().prepare(
     `INSERT OR IGNORE INTO telegram_notifications
@@ -260,7 +239,8 @@ function enqueueNow(item) {
     return { queued: false, duplicate: true, reason: 'kunci dedupe sudah ada' };
   }
   kick();
-  return { queued: true, id: Number(info.lastInsertRowid) };
+  return { queued: true, id: Number(info.lastInsertRowid),
+    reason: configured(cfg) ? '' : 'menunggu Telegram aktif/lengkap, antrean tidak dibuang' };
 }
 
 function flushBatch(groupKey) {
@@ -355,23 +335,14 @@ async function processQueue(limit = 50) {
        WHERE status='pending' AND next_retry_ts <= ?
        ORDER BY id ASC LIMIT ?`).all(nowMs(), Math.min(100, Math.max(1, limit)));
     for (const row of rows) {
-      const now = nowMs();
-      if (now - row.created_ts > STALE_MS) { purgeStale(now); held++; continue; }
-      if (!isCritical(row.type, row.severity) && isQuietHours(new Date(now))) {
-        // Jam tenang: ditunda; bila sampai basi >15 menit akan dibuang
-        // purgeStale, notifikasi aplikasi tetap menjadi catatan.
-        db().prepare(
-          'UPDATE telegram_notifications SET next_retry_ts=? WHERE id=?')
-          .run(now + 5 * 60 * 1000, row.id);
-        held++;
-        continue;
-      }
       const cfg = config();
       if (!configured(cfg)) {
+        // Tahan persisten, jangan gagalkan/hilangkan. Begitu token/
+        // Admin ID dilengkapi, antrean lama tetap terkirim serial.
         db().prepare(
-          `UPDATE telegram_notifications SET status='failed',
-           last_error='Telegram nonaktif/belum lengkap, tanpa fallback WA' WHERE id=?`)
-          .run(row.id);
+          `UPDATE telegram_notifications
+           SET next_retry_ts=?, last_error='Menunggu Telegram aktif/lengkap, tanpa fallback WA'
+           WHERE id=?`).run(nowMs() + 5 * 60 * 1000, row.id);
         held++;
         continue;
       }
@@ -409,13 +380,13 @@ async function processQueue(limit = 50) {
         break;
       } else {
         const attempts = Number(row.attempts || 0) + 1;
-        const giveUp = attempts >= 3;
+        const giveUp = attempts >= 20;
         db().prepare(
           `UPDATE telegram_notifications SET status=?, attempts=?,
            last_error=?, next_retry_ts=? WHERE id=?`)
           .run(giveUp ? 'failed' : 'pending', attempts,
             lastErr + ' (tanpa fallback WA)',
-            nowMs() + attempts * 60 * 1000, row.id);
+            nowMs() + Math.min(attempts, 15) * 60 * 1000, row.id);
         failed++;
         logger.warn(`[TelegramGuard] Gagal kirim #${row.id} (${row.type}) percobaan ${attempts}: ${lastErr}. Tanpa fallback WA.`);
       }
@@ -437,7 +408,6 @@ function start() {
   state.startedAt = Date.now();
   try {
     ensureTable();
-    purgeStale(state.startedAt);
     purgePreRestartRecovery(state.startedAt);
   } catch (_) {}
   const t = setInterval(() => { kick(); }, 60 * 1000);

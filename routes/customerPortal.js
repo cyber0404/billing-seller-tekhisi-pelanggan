@@ -55,6 +55,22 @@ const whatsappService = require('../services/whatsappService');
 const uniqueCodeService = require('../services/uniqueCodeService');
 const auditTrail = require('../services/auditTrailService');
 const { BinaryBitmap, HybridBinarizer, RGBLuminanceSource, MultiFormatReader, BarcodeFormat, DecodeHintType } = require('@zxing/library');
+
+// Pembayaran wajib WA admin + Telegram + aplikasi (Imam 22 Des).
+// Helper ini hanya notifikasi; logika/status/QR pembayaran tidak diubah.
+function notifyPaymentAdminSafe(ev) {
+  try { return require('../services/paymentNotifyService').notifyPaymentAdmin(ev); }
+  catch (e) { logger.warn('[PaymentNotify] ' + e.message); return null; }
+}
+function notifyPaymentCustomerWa(phone, message, dedupeBase) {
+  try {
+    return require('../services/techWaNotifyService').enqueuePaymentCustomer({
+      dedupeBase: dedupeBase || ('gateway:' + Date.now()), phone,
+      type: 'payment_failed', message
+    });
+  } catch (_) { return { queued: 0 }; }
+}
+
 const _passThrough = (req, res, next) => next();
 let loginRateLimiter = _passThrough;
 let otpResendRateLimiter = _passThrough;
@@ -1699,10 +1715,14 @@ router.post('/register', registerRateLimiter, async (req, res) => {
         const row = db.prepare('SELECT id FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1').get(phone);
         if (row) newCustomerId = row.id;
       } catch (_) {}
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: newCustomerId ? `admin-notify:customer_new:${newCustomerId}` : `customer_new:register:${normalizeWaDigits(phone)}`,
+      require('../services/adminNotifyService').notify({
+        dedupeKey: newCustomerId ? `customer_new:${newCustomerId}` : `customer_new:register:${normalizeWaDigits(phone)}`,
         type: 'customer_new', severity: 'info', immediate: true,
-        text: `🔔 *PENDAFTARAN BARU - PERLU SURVEI*\n\nAda calon pelanggan baru yang mendaftar via web:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}${mapLine}\n\nSilakan cek di panel Admin, koordinasi jadwal survei teknisi.`
+        title: `🆕 Pendaftaran baru: ${name}`,
+        body: `${name} (${phone}) paket ${pkgName}, alamat ${address}. Perlu survei.`,
+        speech: `Pendaftaran pelanggan baru. ${name}. Perlu survei.`,
+        telegramText: `🔔 *PENDAFTARAN BARU - PERLU SURVEI*\n\nAda calon pelanggan baru yang mendaftar via web:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}${mapLine}\n\nSilakan cek di panel Admin, koordinasi jadwal survei teknisi.`,
+        payload: { customerId: newCustomerId || null }
       });
     } catch (_) {}
 
@@ -2937,10 +2957,14 @@ router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('pho
       const customer = customerSvc.getCustomerById(customerId);
       const photoCount = photoPaths.length;
       const photoText = photoCount > 0 ? `\n📸 *Foto Masalah:* ${photoCount} foto terlampir` : '';
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+      require('../services/adminNotifyService').notify({
+        dedupeKey: `ticket_new:${ticketId}`,
         type: 'ticket_new', severity: 'warning', immediate: true,
-        text: `🎫 *TIKET KELUHAN BARU*\n\n` +
+        title: `🎫 Tiket gangguan baru #${ticketId}`,
+        body: `${customer ? customer.name : 'Pelanggan'}: ${subject} ${message}`.trim(),
+        speech: `Tiket gangguan baru. Pelanggan ${customer ? customer.name : 'tanpa nama'}. ${subject}`,
+        payload: { ticketId },
+        telegramText: `🎫 *TIKET KELUHAN BARU*\n\n` +
           `👤 *Pelanggan:* ${customer ? customer.name : 'Unknown'}\n` +
           `📞 *WhatsApp:* ${customer ? customer.phone : '-'}\n` +
           `📍 *Alamat:* ${customer ? customer.address : '-'}\n` +
@@ -3231,12 +3255,16 @@ router.post('/payment/proof/:invoiceId', requireInvoiceProofAuth, uploadProof.si
     }
 
     try {
-      // Konfirmasi bukti bayar ke admin internal: Telegram saja.
-      // Bukti bayar ke pelanggan tetap WhatsApp di jalur pembayaran.
+      // Bukti bayar QRIS admin: WA admin + Telegram + aplikasi
+      // (pembayaran wajib WA, Imam 22 Des).
       const who = payload ? (inv.customer_name || 'Pelanggan') : (profile?.name || inv.customer_name || 'Pelanggan');
-      require('../utils/telegramGuard').enqueue({
+      require('../services/paymentNotifyService').notifyPaymentAdmin({
         dedupeKey: `payment-proof:invoice:${inv.id}:${proofUrl}`,
         type: 'payment_proof_admin', severity: 'info', immediate: true,
+        title: `🧾 Bukti bayar QRIS INV-${inv.id}`,
+        body: `${who} mengunggah bukti bayar Rp ${Number(amountUnique).toLocaleString('id-ID')} periode ${inv.period_month}/${inv.period_year}.`,
+        speech: `Bukti pembayaran QRIS baru dari ${who}. Mohon diverifikasi admin.`,
+        payload: { invoiceId: inv.id, proofUrl },
         text: `🧾 *KONFIRMASI PEMBAYARAN (QRIS STATIS)*\n\n` +
           `👤 *Nama:* ${who}\n` +
           `🧾 *Invoice:* INV-${inv.id}\n` +
@@ -3328,9 +3356,13 @@ router.post('/voucher/proof/:orderId', requireVoucherProofAuth, uploadProof.sing
     `).run(proofUrl, orderId);
 
     try {
-      require('../utils/telegramGuard').enqueue({
+      require('../services/paymentNotifyService').notifyPaymentAdmin({
         dedupeKey: `payment-proof:voucher:${orderId}:${proofUrl}`,
         type: 'payment_proof_admin', severity: 'info', immediate: true,
+        title: `🎫 Bukti bayar voucher QRIS #${orderId}`,
+        body: `Order voucher ${order.profile_name || '-'} Rp ${Number(amountUnique).toLocaleString('id-ID')} menunggu verifikasi admin.`,
+        speech: 'Bukti pembayaran voucher QRIS baru. Mohon diverifikasi admin.',
+        payload: { voucherOrderId: orderId, proofUrl },
         text: `🎫 *KONFIRMASI PEMBAYARAN VOUCHER (QRIS STATIS)*\n\n` +
           `🧾 *Order:* VOUCHER-${orderId}\n` +
           `📦 *Paket:* ${order.profile_name || '-'}${order.validity ? ' (' + formatVoucherValidity(order.validity) + ')' : ''}\n` +
@@ -3478,8 +3510,16 @@ router.post('/payment/callback', express.json({
           db.prepare(`UPDATE customers SET balance = balance + ? WHERE id=?`).run(topupReq.amount, topupReq.customer_id);
         })();
 
-        // Kirim notifikasi WA ke pelanggan
         const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(topupReq.customer_id);
+        notifyPaymentAdminSafe({
+          dedupeKey: `payment:topup:${reqId}`, type: 'payment',
+          title: `💰 Top-up saldo lunas #${reqId}`,
+          body: `${customer?.name || 'Pelanggan'} Rp ${Number(topupReq.amount).toLocaleString('id-ID')} via ${gateway}.`,
+          speech: `Top-up saldo ${customer?.name || 'pelanggan'} lunas.`,
+          payload: { topupId: reqId, customerId: topupReq.customer_id, amount: topupReq.amount },
+          text: `✅ *TOP-UP SALDO LUNAS*\n\n👤 *Nama:* ${customer?.name || 'Pelanggan'}\n🧾 *Top-Up:* #${reqId}\n💰 *Nominal:* Rp ${Number(topupReq.amount).toLocaleString('id-ID')}\n🏷️ *Via:* ${gateway}`
+        });
+        // Kirim notifikasi WA ke pelanggan
         if (settings.whatsapp_enabled && customer && customer.phone) {
           try {
             const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
@@ -3527,8 +3567,16 @@ router.post('/payment/callback', express.json({
           `).run(agentTopupReq.agent_id, creditAmount, creditAmount, balBefore, balAfter, `Top-Up Deposit + Kode Unik (${uniqueCode > 0 ? '+Rp ' + uniqueCode : ''}) via ${String(gateway || 'Payment Gateway').toUpperCase()} (Req #${reqId})`);
         })();
 
-        // Kirim notifikasi WA ke Agen
         const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(agentTopupReq.agent_id);
+        notifyPaymentAdminSafe({
+          dedupeKey: `payment:agent-topup:${reqId}`, type: 'payment',
+          title: `💰 Top-up deposit seller lunas #${reqId}`,
+          body: `${agent?.name || 'Seller'} Rp ${Number(creditAmount).toLocaleString('id-ID')} via ${gateway}.`,
+          speech: `Top-up deposit seller ${agent?.name || ''} lunas.`,
+          payload: { agentTopupId: reqId, agentId: agentTopupReq.agent_id, amount: creditAmount },
+          text: `✅ *TOP-UP DEPOSIT SELLER LUNAS*\n\n👤 *Seller:* ${agent?.name || 'Seller'}\n🧾 *Top-Up:* #${reqId}\n💰 *Saldo masuk:* Rp ${Number(creditAmount).toLocaleString('id-ID')}\n🏷️ *Via:* ${gateway}`
+        });
+        // Kirim notifikasi WA ke Agen
         if (settings.whatsapp_enabled && agent && agent.phone) {
           try {
             const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
@@ -3646,6 +3694,14 @@ router.post('/payment/callback', express.json({
             logger.warn('[Soundbox] CP voucher event error: ' + (e?.message || e));
           }
 
+          notifyPaymentAdminSafe({
+            dedupeKey: `payment:voucher:${orderId}`, type: 'payment',
+            title: `💰 Pembayaran voucher lunas #${orderId}`,
+            body: `Voucher ${fresh.profile_name || '-'} Rp ${Number(fresh.price || 0).toLocaleString('id-ID')} via ${gateway}.`,
+            speech: `Pembayaran voucher ${fresh.profile_name || ''} lunas.`,
+            payload: { voucherOrderId: orderId, amount: fresh.price },
+            text: `✅ *PEMBAYARAN VOUCHER LUNAS*\n\n🧾 *Order:* VOUCHER-${orderId}\n📦 *Paket:* ${fresh.profile_name || '-'}\n💰 *Nominal:* Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}\n📞 *WA Pembeli:* ${fresh.buyer_phone || '-'}\n🏷️ *Via:* ${gateway}`
+          });
           if (settings.whatsapp_enabled) {
             try {
               const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
@@ -3675,6 +3731,15 @@ router.post('/payment/callback', express.json({
           }
         } catch (e) {
           logger.error(`[Webhook] Voucher fulfill gagal (order=${orderId}): ${e.message}`);
+          notifyPaymentAdminSafe({
+            dedupeKey: `payment-failed:voucher-fulfill:${orderId}`, type: 'payment_failed',
+            severity: 'warning',
+            title: `⚠️ Voucher lunas gagal dibuat #${orderId}`,
+            body: `Pembayaran voucher ${fresh.profile_name || '-'} Rp ${Number(fresh.price || 0).toLocaleString('id-ID')} sudah diterima via ${gateway}, tetapi voucher gagal dibuat: ${e.message}`,
+            speech: 'Peringatan. Pembayaran voucher diterima tetapi voucher gagal dibuat.',
+            payload: { voucherOrderId: orderId, amount: fresh.price },
+            text: `⚠️ *VOUCHER LUNAS GAGAL DIBUAT*\n\n🧾 *Order:* VOUCHER-${orderId}\n📦 *Paket:* ${fresh.profile_name || '-'}\n💰 *Nominal:* Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}\n🏷️ *Via:* ${gateway}\n❌ *Sebab:* ${e.message}\n\nMohon admin tindak lanjuti.`
+          });
         }
       }
       return res.json({ success: true });
@@ -3732,6 +3797,53 @@ router.post('/payment/callback', express.json({
           }
         }
       }
+    }
+  }
+
+  // Pembayaran gagal/kedaluwarsa/dibatalkan gateway: wajib WA admin
+  // + Telegram + aplikasi, dan WA pelanggan/pembeli/seller. Status
+  // pembayaran tidak diubah di sini (hanya notifikasi kejadian).
+  const terminalFail = ['failed','failure','expired','expire','cancel','cancelled','canceled','deny','denied','refunded','refund'];
+  const statusNorm = String(status || '').trim().toLowerCase();
+  if (gatewayOrderId && statusNorm && statusNorm !== 'paid' && terminalFail.includes(statusNorm)) {
+    const statusLabel = { failed: 'gagal', failure: 'gagal', expired: 'kedaluwarsa', expire: 'kedaluwarsa',
+      cancel: 'dibatalkan', cancelled: 'dibatalkan', canceled: 'dibatalkan', deny: 'ditolak',
+      denied: 'ditolak', refunded: 'dikembalikan (refund)', refund: 'dikembalikan (refund)' }[statusNorm] || statusNorm;
+    let kind = 'Pembayaran', entityId = gatewayOrderId, amount = 0, who = '', phone = '';
+    try {
+      if (orderPrefix === 'TOPUP' || gatewayOrderId.startsWith('TOPUP')) {
+        const r = db.prepare('SELECT * FROM customer_topup_requests WHERE payment_order_id=? OR id=?').get(gatewayOrderId, gatewayOrderId.replace('TOPUP','').replace(/^-/,''));
+        if (r) { kind = 'Top-up saldo'; entityId = '#' + r.id; amount = r.amount;
+          const c = db.prepare('SELECT name, phone FROM customers WHERE id=?').get(r.customer_id);
+          who = c?.name || ''; phone = c?.phone || ''; }
+      } else if (orderPrefix === 'AGTOP' || gatewayOrderId.startsWith('AGTOP')) {
+        const r = db.prepare('SELECT * FROM agent_topup_requests WHERE payment_order_id=? OR id=?').get(gatewayOrderId, gatewayOrderId.replace('AGTOP','').replace(/^-/,''));
+        if (r) { kind = 'Top-up deposit seller'; entityId = '#' + r.id; amount = r.amount;
+          const a = db.prepare('SELECT name, phone FROM agents WHERE id=?').get(r.agent_id);
+          who = a?.name || ''; phone = a?.phone || ''; }
+      } else if (orderPrefix === 'VOUCHER' || gatewayOrderId.startsWith('VOUCHER')) {
+        const r = db.prepare('SELECT * FROM public_voucher_orders WHERE payment_order_id=? OR id=?').get(gatewayOrderId, targetIdCandidate);
+        if (r) { kind = 'Voucher ' + (r.profile_name || ''); entityId = 'VOUCHER-' + r.id; amount = r.price; phone = r.buyer_phone || ''; }
+      } else if (Number(targetIdCandidate) > 0) {
+        const inv = billingSvc.getInvoiceById(Number(targetIdCandidate));
+        if (inv) { kind = 'Tagihan'; entityId = 'INV-' + inv.id; amount = inv.amount; who = inv.customer_name || '';
+          const c = customerSvc.getCustomerById(inv.customer_id); phone = c?.phone || ''; who = who || c?.name || ''; }
+      }
+    } catch (_) {}
+    const failText = `❌ *PEMBAYARAN ${statusLabel.toUpperCase()}*\n\n🧾 *Jenis:* ${kind} ${entityId}\n${who ? `👤 *Nama:* ${who}\n` : ''}💰 *Nominal:* Rp ${Number(amount || 0).toLocaleString('id-ID')}\n🏷️ *Via:* ${gateway || 'Gateway'}\n📌 *Status gateway:* ${status}`;
+    notifyPaymentAdminSafe({
+      dedupeKey: `payment-failed:gateway:${gatewayOrderId}:${statusNorm}`,
+      type: 'payment_failed', severity: 'warning',
+      title: `❌ Pembayaran ${statusLabel} ${entityId}`,
+      body: `${kind} ${who ? who + ' ' : ''}Rp ${Number(amount || 0).toLocaleString('id-ID')} via ${gateway || 'Gateway'} berstatus ${statusLabel}.`,
+      speech: `Pembayaran ${statusLabel}. ${kind}.`,
+      payload: { gatewayOrderId, status: statusNorm, amount },
+      text: failText
+    });
+    if (phone) {
+      notifyPaymentCustomerWa(phone,
+        `❌ *PEMBAYARAN ${statusLabel.toUpperCase()}*\n\n${kind} ${entityId} sebesar Rp ${Number(amount || 0).toLocaleString('id-ID')} berstatus *${statusLabel}*.\nSilakan coba lagi atau hubungi admin Gobes Net.`,
+        `gateway:${gatewayOrderId}:${statusNorm}`);
     }
   }
 
@@ -4013,6 +4125,27 @@ router.post('/topup/proof/:id', requireTopupOwner, uploadProof.single('proof'), 
 
     db.prepare('UPDATE customer_topup_requests SET payment_payload = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
       .run(JSON.stringify(pObj), topupId);
+
+    // Bukti bayar top-up QRIS ke admin: WA admin + Telegram + aplikasi.
+    // Logika pembayaran/QR tidak diubah, hanya notifikasi sesudah simpan.
+    try {
+      const amountUnique = Number(pObj.total_amount || topup.amount || 0);
+      const baseUrl = getBaseUrl(req, getSettingsWithCache());
+      const fullProofUrl = `${baseUrl}${proofUrl}`;
+      require('../services/paymentNotifyService').notifyPaymentAdmin({
+        dedupeKey: `payment-proof:topup:${topupId}:${proofUrl}`,
+        type: 'payment_proof_admin', severity: 'info', immediate: true,
+        title: `🧾 Bukti bayar top-up QRIS #${topupId}`,
+        body: `${customer.name || 'Pelanggan'} mengunggah bukti top-up Rp ${amountUnique.toLocaleString('id-ID')}.`,
+        speech: `Bukti pembayaran top-up QRIS baru dari ${customer.name || 'pelanggan'}. Mohon diverifikasi admin.`,
+        payload: { topupId, customerId: customer.id, proofUrl },
+        text: `🧾 *KONFIRMASI TOP-UP SALDO (QRIS STATIS)*\n\n` +
+          `👤 *Nama:* ${customer.name || 'Pelanggan'}\n` +
+          `🧾 *Top-Up:* #${topupId}\n` +
+          `💰 *Nominal:* Rp ${amountUnique.toLocaleString('id-ID')}${pObj.unique_code ? ` (kode ${String(pObj.unique_code).padStart(3, '0')})` : ''}\n` +
+          `📎 *Bukti:* ${fullProofUrl}\n`
+      });
+    } catch (e) { logger.error('[TopupProof] notifikasi admin error: ' + (e?.message || e)); }
 
     return res.redirect('/customer/topup/pay/' + topupId + '?info=' + encodeURIComponent('Bukti transfer berhasil diunggah. Menunggu verifikasi admin/sistem.'));
   } catch (e) {

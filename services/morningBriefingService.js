@@ -25,9 +25,9 @@ function normalizeWaNumber(raw) {
   return d;
 }
 /**
- * Routing briefing (Imam 22 Des): pagi 07.30 WhatsApp admin,
- * sore 17.00 Telegram saja (tidak WA, tanpa fallback WA bila
- * Telegram gagal/nonaktif).
+ * Routing briefing (Imam 22 Des): pagi 07.30 WhatsApp admin +
+ * Telegram + aplikasi; sore 17.00 Telegram + aplikasi (tidak WA).
+ * Telegram semua notifikasi harus ada, briefing tidak hilang.
  */
 function briefingChannel(now = new Date(), tz = 'Asia/Jakarta') {
   const hour = Number(new Intl.DateTimeFormat('en-GB', {
@@ -313,8 +313,8 @@ class MorningBriefingService {
   }
 
   /**
-   * Mengirim briefing: pagi 07.30 ke WhatsApp Admin, sore 17.00
-   * ke Telegram saja. Dedupe per slot+saluran+penerima.
+   * Mengirim briefing: pagi 07.30 WA Admin + Telegram + aplikasi,
+   * sore 17.00 Telegram + aplikasi. Dedupe per slot+saluran+penerima.
    */
   async sendMorningBriefing() {
     try {
@@ -324,6 +324,21 @@ class MorningBriefingService {
       const msg = await this.getFormattedBriefing();
       const slot = briefingSlot(new Date(), tz);
       let sent = 0, skipped = 0;
+      // Salinan Telegram + aplikasi selalu (pagi maupun sore),
+      // dedupe per slot; WA pagi di bawah tetap seperti aturan Imam.
+      try {
+        require('./adminNotifyService').notify({
+          dedupeKey: `briefing:${channel}:${slot}`,
+          telegramDedupeKey: `briefing-${channel === 'telegram' ? 'sore' : 'pagi'}:${slot}`,
+          type: channel === 'telegram' ? 'briefing_sore' : 'briefing_pagi',
+          severity: 'info', immediate: true,
+          title: channel === 'telegram' ? '🌇 Briefing sore Gobes Net' : '☀️ Briefing pagi Gobes Net',
+          body: msg.replace(/\*/g, '').slice(0, 500),
+          speech: channel === 'telegram' ? 'Briefing sore GobesNet sudah dibuat.' : 'Briefing pagi GobesNet sudah dibuat.',
+          payload: { slot, channel },
+          telegramText: msg
+        });
+      } catch (e) { logger.warn('[Briefing] salinan Telegram+aplikasi gagal: ' + e.message); }
 
       const claim = (dedupeKey) => {
         try {
@@ -388,8 +403,8 @@ class MorningBriefingService {
           type: 'morning_briefing',
           title: channel === 'telegram' ? 'Briefing Sore' : 'Morning Briefing',
           speechText: sent
-            ? `Briefing GobesNet telah dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'} Anda.`
-            : `Briefing GobesNet gagal dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'}.`,
+            ? `Briefing GobesNet telah dikirim ke ${channel === 'telegram' ? 'Telegram dan aplikasi' : 'WhatsApp, Telegram, dan aplikasi'} Anda.`
+            : `Briefing GobesNet gagal dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'}, salinan aplikasi dan Telegram tetap diantre.`,
           amount: 0,
           customerName: 'System'
         });

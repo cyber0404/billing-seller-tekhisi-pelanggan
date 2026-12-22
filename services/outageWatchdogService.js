@@ -341,13 +341,20 @@ class OutageWatchdogService {
         `🔍 *Kemungkinan penyebab:* kabel feeder/distribusi ODP, splitter, atau pemadaman listrik lokal. Perlu cek fisik untuk memastikan penyebabnya.\n\n` +
         `_Notifikasi tidak diulang selama insiden yang sama belum memburuk nyata._`;
 
-      if (settingEnabled('telegram_notify_outage_enabled', true)) {
-        const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') {
-          await sendAdminMessage(msg, { type: 'outage_mass', severity: 'critical',
-            dedupeKey: `outage:${inc.odpId}:${inc.confirmedAt || ''}:${worsened ? 'worsened' : 'detected'}` });
-        }
-      }
+      // Imam: semua notifikasi Telegram harus ada; toggle kategori
+      // lama tidak boleh menyembunyikan outage. Aplikasi + Telegram.
+      try {
+        require('./adminNotifyService').notify({
+          dedupeKey: `outage:${inc.odpId}:${inc.confirmedAt || ''}:${worsened ? 'worsened' : 'detected'}`,
+          telegramDedupeKey: `outage:${inc.odpId}:${inc.confirmedAt || ''}:${worsened ? 'worsened' : 'detected'}`,
+          type: 'outage_mass', severity: 'critical', immediate: true,
+          title: `🚨 Gangguan massal ${inc.odpName}`,
+          body: `${inc.offlineCount} dari ${inc.totalCount} pelanggan offline (${inc.offlinePercent}%).`,
+          speech: `Peringatan. Gangguan massal terverifikasi di area ODP ${inc.odpName}. ${inc.offlineCount} pelanggan terputus.`,
+          telegramText: msg,
+          payload: { odpId: inc.odpId, odpName: inc.odpName, offlineCount: inc.offlineCount, totalCount: inc.totalCount }
+        });
+      } catch (_) {}
       try {
         const soundboxSvc = require('./soundboxService');
         soundboxSvc.queueSoundboxEvent({
@@ -384,13 +391,18 @@ class OutageWatchdogService {
         `👥 *Pelanggan Online:* *${onlineCount} dari ${totalCount} Pelanggan*\n` +
         `⏱️ *Waktu Pulih:* ${new Date().toLocaleString('id-ID')}\n\n` +
         `_Jaringan beroperasi normal kembali._`;
-      if (settingEnabled('telegram_notify_outage_enabled', true)) {
-        const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') {
-          await sendAdminMessage(msg, { type: 'outage_recovery', severity: 'info',
-            dedupeKey: `outage-recovery:${odpName}:${onlineCount}/${totalCount}:${new Date().toISOString().slice(0, 13)}` });
-        }
-      }
+      try {
+        require('./adminNotifyService').notify({
+          dedupeKey: `outage-recovery:${odpName}:${onlineCount}/${totalCount}:${new Date().toISOString().slice(0, 13)}`,
+          telegramDedupeKey: `outage-recovery:${odpName}:${onlineCount}/${totalCount}:${new Date().toISOString().slice(0, 13)}`,
+          type: 'outage_recovery', severity: 'info', immediate: true,
+          title: `🟢 Jalur pulih: ${odpName}`,
+          body: `${onlineCount} dari ${totalCount} pelanggan online kembali.`,
+          speech: `Kabar baik. Jalur distribusi pada ODP ${odpName} telah pulih terverifikasi.`,
+          telegramText: msg,
+          payload: { odpName, onlineCount, totalCount }
+        });
+      } catch (_) {}
       try {
         const soundboxSvc = require('./soundboxService');
         soundboxSvc.queueSoundboxEvent({

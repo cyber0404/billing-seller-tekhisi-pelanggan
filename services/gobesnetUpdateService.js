@@ -279,6 +279,7 @@ const PERMANENT_FILES = [
   'services/oltService.js',
   'services/onuProvisionService.js',
   'services/outageWatchdogService.js',
+  'services/paymentNotifyService.js',
   'services/paymentService.js',
   'services/payrollService.js',
   'services/pdfInvoiceService.js',

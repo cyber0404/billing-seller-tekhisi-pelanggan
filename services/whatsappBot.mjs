@@ -1342,7 +1342,7 @@ function loadWhatsappAdminSendList() {
 /**
  * Alert monitoring (AP/ONT/PPPoE offline-pulih dsb): Telegram +
  * notifikasi aplikasi Admin/Teknisi, TIDAK PERNAH WhatsApp.
- * WA internal hanya brute-force + briefing pagi 07.30. Fungsi
+ * WA hanya daftar Imam (pembayaran wajib WA). Fungsi
  * dipertahankan agar pemanggil lama tidak bisa menghidupkan
  * spam WA monitoring lagi.
  */
@@ -3811,12 +3811,17 @@ export async function startWhatsAppBot() {
             `🙏 Jika aplikasi ini bermanfaat dan Anda ingin mendukung pengembangan Gobes Net, Anda dapat berdonasi secara sukarela melalui halaman /donasi pada aplikasi atau DANA/WA 082316968658.\n` +
             `Terima kasih atas dukungannya.`;
           const msg = waWrap('🤖 *WHATSAPP BOT AKTIF*', body);
-          // Kabar internal WA aktif: Telegram saja, bukan WA admin
-          // (WA internal hanya brute-force + briefing pagi).
+          // Kabar internal WA aktif: Telegram + aplikasi, bukan WA
+          // admin (WA internal hanya daftar Imam).
           try {
-            require('../utils/telegramGuard.js').enqueue({
-              dedupeKey: `wa-up:${wid}:${new Date().toISOString().slice(0, 13)}`,
-              type: 'wa_up', severity: 'info', text: msg, immediate: true
+            require('./adminNotifyService.js').notify({
+              dedupeKey: `wa_up:qr:${wid}:${new Date().toISOString().slice(0, 13)}`,
+              telegramDedupeKey: `wa-up:${wid}:${new Date().toISOString().slice(0, 13)}`,
+              type: 'wa_up', severity: 'info', immediate: true,
+              title: '🟢 WhatsApp bot aktif',
+              body: `QR berhasil dipindai, bot aktif sebagai ${wid}.`,
+              speech: 'WhatsApp bot aktif kembali.',
+              telegramText: msg
             });
           } catch (_) {}
           qrShownSinceStart = false;

@@ -198,7 +198,7 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   const payInv = db.prepare(`UPDATE invoices SET status='paid', paid_at=NOW_LOCAL(), paid_by_name=?, notes=? WHERE id=?`);
 
-  const summary = { customerName: customer.name, year: y, paidMonths: [], alreadyPaidMonths: [], createdMonths: [], totalAmount: 0, totalMonths: 0 };
+  const summary = { customerName: customer.name, year: y, paidMonths: [], alreadyPaidMonths: [], createdMonths: [], totalAmount: 0, totalMonths: 0, paidInvoices: [] };
   const run = db.transaction(() => {
     for (const m of selectedMonths) {
       const inv = selectInv.get(cid, m, y);
@@ -217,6 +217,7 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
         if (bump) bumpPromo.run(cid);
       }
       payInv.run(paidByName || 'Admin', notes || '', invoiceId);
+      summary.paidInvoices.push({ id: invoiceId, month: m, amount });
       summary.paidMonths.push(m);
       summary.totalAmount += (Number.isFinite(amount) ? amount : 0);
       summary.totalMonths += 1;
@@ -226,6 +227,21 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
 
   if (summary.totalMonths > 0) {
     renewCustomerPrepaidValidity(cid, summary.totalMonths);
+    // Pembayaran wajib WA admin + Telegram + aplikasi (Imam), per tagihan.
+    try {
+      const payNotify = require('./paymentNotifyService');
+      for (const pi of summary.paidInvoices) {
+        payNotify.notifyPaymentAdmin({
+          dedupeKey: `payment:invoice:${pi.id}`,
+          type: 'payment',
+          title: `💰 Pembayaran lunas INV-${pi.id}`,
+          body: `${customer.name} periode ${pi.month}/${y} ${payNotify.rupiah(pi.amount)} via ${paidByName || 'Admin'}.`,
+          speech: `Pembayaran tagihan ${customer.name} sebesar ${payNotify.rupiah(pi.amount)} lunas.`,
+          payload: { invoiceId: pi.id, customerId: cid, amount: pi.amount },
+          text: `✅ *PEMBAYARAN LUNAS*\n\n👤 *Nama:* ${customer.name}\n🧾 *Invoice:* INV-${pi.id}\n📅 *Periode:* ${pi.month}/${y}\n💰 *Nominal:* ${payNotify.rupiah(pi.amount)}\n🏷️ *Via:* ${paidByName || 'Admin'}`
+        });
+      }
+    } catch (_) {}
   }
 
   return summary;
@@ -448,6 +464,24 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
       });
     } catch (e) {
       logger.warn('[Soundbox] Billing invoice event error: ' + (e?.message || e));
+    }
+    // Pembayaran wajib WA admin + Telegram + aplikasi (Imam 22 Des),
+    // dari titik pusat lunas agar semua jalur (admin/kasir/kolektor/
+    // agen/gateway/bot) tercakup sekali. WA pelanggan jalur lama tetap.
+    try {
+      const cust = db.prepare('SELECT name FROM customers WHERE id=?').get(existing.customer_id);
+      const payNotify = require('./paymentNotifyService');
+      payNotify.notifyPaymentAdmin({
+        dedupeKey: `payment:invoice:${invId}`,
+        type: 'payment',
+        title: `💰 Pembayaran lunas INV-${invId}`,
+        body: `${cust?.name || 'Pelanggan'} periode ${existing.period_month}/${existing.period_year} ${payNotify.rupiah(existing.amount)} via ${paidByName || 'Admin'}.`,
+        speech: `Pembayaran tagihan ${cust?.name || 'pelanggan'} sebesar ${payNotify.rupiah(existing.amount)} lunas.`,
+        payload: { invoiceId: invId, customerId: existing.customer_id, amount: existing.amount },
+        text: `✅ *PEMBAYARAN LUNAS*\n\n👤 *Nama:* ${cust?.name || 'Pelanggan'}\n🧾 *Invoice:* INV-${invId}\n📅 *Periode:* ${existing.period_month}/${existing.period_year}\n💰 *Nominal:* ${payNotify.rupiah(existing.amount)}\n🏷️ *Via:* ${paidByName || 'Admin'}`
+      });
+    } catch (e) {
+      logger.warn('[PaymentNotify] invoice paid error: ' + (e?.message || e));
     }
   }
 

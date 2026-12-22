@@ -341,7 +341,8 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
     }
     const ticketId = req.params.id;
     const techId = req.session.techId;
-    
+    const prevTicketStatus = db.prepare('SELECT status FROM tickets WHERE id=?').get(ticketId)?.status || '';
+
     // Prepare photo data
     let photoPaths = [];
     let photoMetadata = [];
@@ -472,6 +473,9 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
       photos: JSON.stringify(photoPaths),
       photoMetadata: JSON.stringify(photoMetadata)
     });
+    try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
+      ticketId: Number(ticketId), fromStatus: prevTicketStatus, toStatus: status,
+      actorName: req.session.techName || 'Teknisi' }); } catch (_) {}
     
     req.session._msg = { type: 'success', text: 'Status keluhan berhasil diperbarui.' };
 
@@ -486,10 +490,15 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
           const photoCount = photoPaths.length;
           const photoText = photoCount > 0 ? `\n📸 *Foto Pekerjaan:* ${photoCount} foto terlampir` : '';
           const notesText = notes ? `\n💬 *Catatan:* ${notes}` : '';
-          require('../utils/telegramGuard').enqueue({
-            dedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
-            type: 'ticket_completed_admin', severity: 'info', immediate: true,
-            text: `✅ *LAPORAN TIKET SELESAI*\n\n` +
+          require('../services/adminNotifyService').notify({
+            dedupeKey: `report_done:ticket:${ticket.id}:${ticket.completed_at || 'completed'}`,
+            telegramDedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
+            type: 'report_done', severity: 'info', immediate: true,
+            title: `✅ Laporan pengerjaan selesai #${ticket.id}`,
+            body: `${ticket.customer_name || 'Pelanggan'} oleh ${req.session.techName || 'teknisi'}: ${ticket.subject || ''}`,
+            speech: `Laporan pengerjaan selesai. Pelanggan ${ticket.customer_name || 'tanpa nama'}.`,
+            payload: { ticketId: ticket.id },
+            telegramText: `✅ *LAPORAN TIKET SELESAI*\n\n` +
               `🎫 *ID Tiket:* #${ticket.id}\n` +
               `👤 *Pelanggan:* ${ticket.customer_name}\n` +
               `🛠️ *Teknisi:* ${req.session.techName}\n` +

@@ -419,6 +419,7 @@ function sendDailyAdminReport(options = {}) {
     const t = report.totals;
     adminNotificationCreated = adminNotify.notify({
       dedupeKey: dedupeBase,
+      telegramDedupeKey: 'tech-notify:' + dedupeBase,
       type: 'tech_daily_admin_report',
       severity: needsAttention(report) ? 'warning' : 'info',
       title: `📋 Laporan harian teknisi ${date}`,

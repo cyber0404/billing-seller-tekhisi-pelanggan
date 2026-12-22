@@ -486,7 +486,7 @@ function topupAgent(agentId, amount, note, actorName = 'Admin') {
     const after = before + delta;
 
     db.prepare('UPDATE agents SET balance = ? WHERE id = ?').run(after, agentId);
-    db.prepare(
+    const ins = db.prepare(
       `
       INSERT INTO agent_transactions (
         agent_id, type, amount_buy, amount_sell, fee, balance_before, balance_after, note
@@ -494,10 +494,26 @@ function topupAgent(agentId, amount, note, actorName = 'Admin') {
     `
     ).run(agentId, delta, delta, before, after, `${actorName}: ${note || 'Topup saldo'}`);
 
-    return { before, after };
+    return { before, after, txId: Number(ins.lastInsertRowid) };
   });
 
-  return run();
+  const result = run();
+  // Pembayaran/top-up wajib WA admin + Telegram + aplikasi, seller WA.
+  try {
+    require('./paymentNotifyService').notifyPaymentAdmin({
+      dedupeKey: `payment:agent-topup-manual:${result.txId}`, type: 'payment',
+      title: `💰 Top-up deposit seller #${result.txId}`,
+      body: `${agent.name} Rp ${delta.toLocaleString('id-ID')} oleh ${actorName}. Saldo Rp ${result.after.toLocaleString('id-ID')}.`,
+      speech: `Top-up deposit seller ${agent.name} berhasil.`,
+      payload: { agentId, txId: result.txId, amount: delta },
+      text: `✅ *TOP-UP DEPOSIT SELLER*\n\n👤 *Seller:* ${agent.name}\n💰 *Nominal:* Rp ${delta.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${result.after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
+    });
+    if (agent.phone) require('./techWaNotifyService').enqueuePaymentCustomer({
+      dedupeBase: `agent-topup-manual:${result.txId}`, phone: agent.phone, type: 'payment',
+      message: `✅ *TOP-UP DEPOSIT BERHASIL*\n\n👤 *Nama:* ${agent.name}\n💰 *Nominal:* Rp ${delta.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${result.after.toLocaleString('id-ID')}`
+    });
+  } catch (_) {}
+  return result;
 }
 
 async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
@@ -729,6 +745,18 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   });
 
   const tx = run();
+
+  // Penjualan voucher seller = pembayaran: WA admin + Telegram + aplikasi.
+  try {
+    require('./paymentNotifyService').notifyPaymentAdmin({
+      dedupeKey: `payment:agent-voucher-sale:${tx.id}`, type: 'payment',
+      title: `💰 Voucher terjual seller #${tx.id}`,
+      body: `${agent.name} menjual voucher ${profileName} Rp ${sellPrice.toLocaleString('id-ID')} (potong saldo Rp ${buyPrice.toLocaleString('id-ID')}).`,
+      speech: `Voucher ${profileName} terjual oleh seller ${agent.name}.`,
+      payload: { agentId, txId: tx.id, amount: sellPrice, profile: profileName },
+      text: `✅ *VOUCHER TERJUAL SELLER*\n\n👤 *Seller:* ${agent.name}\n📦 *Paket:* ${profileName}\n💰 *Harga jual:* Rp ${sellPrice.toLocaleString('id-ID')}\n💳 *Potong saldo:* Rp ${buyPrice.toLocaleString('id-ID')}`
+    });
+  } catch (_) {}
 
   return {
     agent: getAgentById(agentId),

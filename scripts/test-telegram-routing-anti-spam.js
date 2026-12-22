@@ -2,14 +2,14 @@
 /**
  * Routing Imam 22 Des + anti-spam Telegram + Pause Darurat WA.
  * Tanpa kirim WA/Telegram asli: pengirim diganti fixture, chat uji.
- * - Internal (offline/pulih PPPoE/AP/ONT, absen, tiket, darurat,
- *   laporan harian, monitoring) -> Telegram + aplikasi, bukan WA.
- * - WA internal hanya brute-force + briefing pagi 07.30;
- *   briefing sore 17.00 Telegram. Pelanggan tetap WA.
- * - Telegram: antrean serial jeda >=1,1 dtk/chat, dedupe 10 mnt,
- *   rate per chat/global, baseline restart, stale >15 mnt dibuang,
- *   massal >5 diringkas 1, jam tenang non-kritis, gagal tanpa
- *   fallback WA.
+ * - Telegram SEMUA notifikasi + aplikasi: WA bot putus/pulih, absen,
+ *   tiket, darurat, laporan teknisi, pendaftaran baru, offline/pulih.
+ * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) WA admin +
+ *   Telegram + aplikasi. WA lain hanya brute-force, briefing pagi,
+ *   BC tgl 28, isolir, OTP/balasan/manual.
+ * - Telegram: antrean serial jeda >=1,1 dtk/chat, dedupe kunci,
+ *   rate per chat/global ditunda, baseline restart pulih lama,
+ *   massal >5 diringkas 1, tanpa jam tenang/stale yang membuang.
  * - Pause Darurat WA: klik langsung (tanpa confirm), endpoint JSON,
  *   antrean otomatis langsung berhenti, status Pause/Lanjutkan.
  */
@@ -42,12 +42,18 @@ guard._state.sentGlobal.length = 0;
       'user_offline', 'user_online', 'mass_offline', 'router_down',
       'attendance_checkin', 'ticket_new', 'ticket_completed_admin',
       'ticket_overdue', 'emergency', 'daily_report', 'tech_daily_admin_report',
-      'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down']) {
+      'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down', 'wa_up', 'customer_new']) {
       ok(guard.routeFor(t) === 'telegram+aplikasi', `routing ${t} Telegram+aplikasi`);
       ok(!guard.waInternalAllowed(t), `${t} bukan WA internal`);
     }
     ok(guard.waInternalAllowed('brute_force') && guard.waInternalAllowed('briefing_pagi'),
-      'WA internal hanya brute-force + briefing pagi');
+      'WA internal brute-force + briefing pagi');
+    for (const t of ['payment', 'payment_failed', 'payment_proof_admin']) {
+      ok(guard.routeFor(t) === 'wa+telegram+aplikasi' && guard.waInternalAllowed(t),
+        `pembayaran ${t} WA admin + Telegram + aplikasi`);
+    }
+    ok(guard.routeFor('briefing_pagi') === 'wa+telegram+aplikasi',
+      'briefing pagi WA + Telegram + aplikasi');
     ok(!guard.waInternalAllowed('briefing_sore'), 'briefing sore bukan WA');
     for (const t of ['broadcast', 'isolir', 'bukti_bayar', 'otp', 'reply', 'manual',
       'ticket_completed_customer']) {
@@ -74,10 +80,21 @@ guard._state.sentGlobal.length = 0;
       ok(!/sendWA\(digits, (waMsg|adminMsg|finalAdminMsg|finalTechMsg)\)/.test(src) &&
          !src.includes('sendWA(adminWaDigits'),
         f + ' tidak WA admin/teknisi internal');
-      ok(src.includes('telegramGuard'), f + ' internal lewat telegramGuard');
+      ok(src.includes('adminNotifyService') || src.includes('paymentNotifyService') || src.includes('techWaNotify'), f + ' internal lewat Telegram+aplikasi');
     }
     ok(!read('services/whatsappBot.mjs').includes("category: 'alert'"),
       'whatsappBot tidak ada WA alert internal (QR aktif ke Telegram)');
+    ok(read('services/paymentNotifyService.js').includes('enqueuePaymentAdmins') &&
+       read('services/billingService.js').includes('payment:invoice:') &&
+       read('routes/customerPortal.js').includes('payment-proof:invoice:') &&
+       read('routes/customerPortal.js').includes('payment-proof:voucher:') &&
+       read('routes/customerPortal.js').includes('payment-proof:topup:') &&
+       read('routes/customerPortal.js').includes('payment-failed:gateway:') &&
+       read('services/uniqueCodeService.js').includes('payment-failed:voucher-expired:'),
+      'pembayaran lunas/gagal/bukti QRIS invoice-voucher-topup WA+Telegram+aplikasi');
+    ok(read('views/admin/settings.ejs').includes('Telegram semua notifikasi') &&
+       read('views/admin/settings.ejs').includes('pembayaran apa pun'),
+      'UI Pengaturan Telegram semua + pembayaran WA');
     ok(read('views/admin/settings.ejs').includes('briefing pagi 07.30') &&
        read('views/admin/settings.ejs').includes('Status Telegram'),
       'UI Pengaturan label routing + status Telegram');
@@ -94,10 +111,10 @@ guard._state.sentGlobal.length = 0;
       text: `tiket uji ${stamp}`, immediate: true });
     const r3 = guard.enqueue({ dedupeKey: `uji-tg-${stamp}-b`, type: 'ticket_new',
       text: `tiket uji ${stamp}`, immediate: true });
-    ok(r1.queued && !r2.queued && !r3.queued, 'dedupe kunci + pesan identik 10 menit');
+    ok(r1.queued && !r2.queued && r3.queued, 'dedupe hanya kunci persis, teks sama kunci beda tetap antre');
     await guard.processQueue();
-    ok(sent.filter(m => m.text === `tiket uji ${stamp}`).length === 1,
-      'dedupe terkirim tepat sekali');
+    ok(sent.filter(m => m.text === `tiket uji ${stamp}`).length === 2,
+      'kunci beda terkirim masing-masing, kunci sama sekali');
 
     // ── Jeda >=1,1 detik per chat ──
     sent.length = 0;
@@ -127,17 +144,19 @@ guard._state.sentGlobal.length = 0;
       text: `basi ${stamp}`, now: now - 20 * 60 * 1000 });
     guard.enqueueNow({ dedupeKey: `uji-tg-${stamp}-pulih-lama`, type: 'ap_voucher_online',
       text: `pulih lama ${stamp}`, now: now - 60 * 1000 });
-    guard.purgeStale(now);
+    ok(guard.purgeStale(now) === 0, 'purgeStale tidak membuang antrean Telegram');
     const staleRow = db.prepare(
       'SELECT status FROM telegram_notifications WHERE dedupe_key=?')
       .get(`uji-tg-${stamp}-stale`);
-    ok(staleRow && staleRow.status === 'failed', 'antrean stale >15 menit dibuang');
+    ok(staleRow && staleRow.status === 'pending', 'antrean lama tetap pending, tidak hilang');
     ok(guard.purgePreRestartRecovery(now) >= 1,
       'baseline restart kabar pulih lama dibuang');
     sent.length = 0;
+    guard._state.lastSentByChat.clear();
     await guard.processQueue();
-    ok(!sent.some(m => /basi|pulih lama/.test(m.text)),
-      'stale/pulih lama tidak terkirim');
+    ok(sent.some(m => m.text.includes('basi')) &&
+       !sent.some(m => m.text.includes('pulih lama')),
+      'antrean lama non-pulih tetap terkirim, baseline pulih pra-restart dibuang');
 
     // ── Jam tenang non-kritis, kritis tetap ──
     const quietNow = Date.parse('2026-12-22T16:00:00Z'); // 23.00 WIB
@@ -151,11 +170,10 @@ guard._state.sentGlobal.length = 0;
     sent.length = 0;
     await guard.processQueue();
     ok(sent.some(m => m.text.includes('darurat')) &&
-       !sent.some(m => m.text.includes('quiet')),
-      'jam tenang: non-kritis ditahan, kritis tetap kirim');
+       sent.some(m => m.text.includes('quiet')),
+      'Telegram tanpa jam tenang: semua notifikasi tetap kirim');
     guard.__setNowForTest(null);
-    db.prepare("DELETE FROM telegram_notifications WHERE dedupe_key LIKE ?")
-      .run(`uji-tg-${stamp}-quiet`);
+
 
     // ── Rate per chat ──
     guard._state.sentByChat.set('uji-chat-1',
@@ -188,6 +206,14 @@ guard._state.sentGlobal.length = 0;
     });
 
     // ── techWaNotify: absen/tiket/darurat Telegram, pelanggan WA ──
+    // Nomor admin fixture: tes tidak bergantung settings.json lokal.
+    const smPath = require.resolve('../config/settingsManager');
+    const realSm = require.cache[smPath] && require.cache[smPath].exports;
+    require.cache[smPath] = { id: smPath, filename: smPath, loaded: true, exports: {
+      ...(realSm || {}),
+      getSetting: (key, fallback) => key === 'whatsapp_admin_numbers'
+        ? ['081200000099'] : (realSm && realSm.getSetting ? realSm.getSetting(key, fallback) : fallback)
+    } };
     const techWa = require('../services/techWaNotifyService');
     guard._state.lastSentByChat.clear();
     sent.length = 0;
@@ -211,6 +237,7 @@ guard._state.sentGlobal.length = 0;
     });
     ok(ticketRes.telegramQueued === 1 && ticketRes.whatsappQueued === 0,
       'tiket selesai admin Telegram, pelanggan tidak WA (di luar daftar Imam)');
+    techWa.purgeStaleQueue();
     db.prepare("DELETE FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
       .run(`ticket:${987000000 + (stamp % 100000)}:%`);
     await guard.processQueue();
@@ -230,7 +257,7 @@ guard._state.sentGlobal.length = 0;
     db.prepare('DELETE FROM tech_wa_notifications WHERE dedupe_key=?')
       .run(`uji-internal-wa-${stamp}`);
 
-    // ── adminNotify: aplikasi + Telegram, payment/login tidak ──
+    // ── adminNotify: aplikasi + Telegram semua, termasuk payment/login ──
     const adminNotify = require('../services/adminNotifyService');
     sent.length = 0;
     guard._state.lastSentByChat.clear();
@@ -244,10 +271,48 @@ guard._state.sentGlobal.length = 0;
     await guard.processQueue();
     ok(sent.some(m => m.text.includes('AP offline uji')),
       'AP offline aplikasi + Telegram');
-    ok(!sent.some(m => m.text.includes('Bayar uji') || m.text.includes('Brute uji')),
-      'payment tidak Telegram, brute-force tidak dobel dari adminNotify');
+    ok(sent.some(m => m.text.includes('Bayar uji')) &&
+       sent.some(m => m.text.includes('Brute uji')),
+      'payment + brute-force aplikasi + Telegram tidak hilang');
     db.prepare('DELETE FROM admin_notifications WHERE dedupe_key LIKE ?')
       .run(`uji-%-${stamp}`);
+
+    // ── Pembayaran: WA admin antre persisten + Telegram + aplikasi ──
+    const payNotify = require('../services/paymentNotifyService');
+    sent.length = 0;
+    guard._state.lastSentByChat.clear();
+    const payRes = payNotify.notifyPaymentAdmin({
+      dedupeKey: `payment:uji:${stamp}`, type: 'payment_proof_admin',
+      title: `Bukti bayar uji ${stamp}`, body: 'uji',
+      text: `Bukti bayar QRIS uji ${stamp}`
+    });
+    const payWaRows = db.prepare(
+      "SELECT recipient_role, status FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
+      .all(`payment-admin:payment:uji:${stamp}:wa:%`);
+    ok(payRes.app && payWaRows.length >= 1 &&
+       payWaRows.every(r => r.recipient_role === 'admin_payment' && r.status === 'pending'),
+      'bukti bayar QRIS aplikasi + antre WA admin persisten');
+    techWa.purgeStaleQueue();
+    const payWaAfterPurge = db.prepare(
+      "SELECT status FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
+      .all(`payment-admin:payment:uji:${stamp}:wa:%`);
+    ok(payWaAfterPurge.length >= 1 &&
+       payWaAfterPurge.every(r => r.status === 'pending'),
+      'antrean WA pembayaran tidak dibuang purge/reconnect');
+    await guard.processQueue();
+    ok(sent.some(m => m.text.includes('Bukti bayar QRIS uji')),
+      'bukti bayar QRIS Telegram terkirim fixture');
+    const payDup = payNotify.notifyPaymentAdmin({
+      dedupeKey: `payment:uji:${stamp}`, type: 'payment_proof_admin',
+      title: `Bukti bayar uji ${stamp}`, body: 'uji',
+      text: `Bukti bayar QRIS uji ${stamp}`
+    });
+    ok(!payDup.app && payDup.whatsappQueued === 0,
+      'pembayaran dedupe aplikasi+WA tidak dobel');
+    db.prepare('DELETE FROM tech_wa_notifications WHERE dedupe_key LIKE ?')
+      .run(`%payment:uji:${stamp}%`);
+    db.prepare('DELETE FROM admin_notifications WHERE dedupe_key=?')
+      .run(`payment:uji:${stamp}`);
 
     // ── Pause Darurat WA ──
     const waEjs = read('views/admin/whatsapp.ejs');

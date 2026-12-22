@@ -4512,10 +4512,14 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
       const cust = custId ? customerSvc.getCustomerById(custId) : null;
       const techSvc = require('../services/techService');
       const tech = techId ? techSvc.getTechById(techId) : null;
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+      require('../services/adminNotifyService').notify({
+        dedupeKey: `ticket_new:${ticketId}`,
         type: 'ticket_new', severity: 'warning', immediate: true,
-        text: `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
+        title: `🎫 Tiket/tugas baru #${ticketId}`,
+        body: `${cust ? cust.name : 'Tugas umum'}: ${subject} ${message}`.trim(),
+        speech: `Tiket tugas baru nomor ${ticketId}. ${subject}`,
+        payload: { ticketId, technicianId: techId },
+        telegramText: `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
           `🎫 *ID Tiket:* #${ticketId}\n` +
           `👤 *Pelanggan/Objek:* ${cust ? cust.name : 'Tugas Umum / Maintenance Admin'}\n` +
           `📞 *Kontak:* ${cust ? cust.phone : '-'}\n` +
@@ -4551,6 +4555,8 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       }
     }
     ticketSvc.updateTicketStatus(ticketId, status, techId);
+    try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
+      ticketId: Number(ticketId), fromStatus: oldTicket?.status, toStatus: status, actorName: 'Admin' }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Status & penugasan keluhan berhasil diperbarui.' };
 
     // Penugasan teknisi internal: Telegram saja (bukan WA teknisi).
@@ -4560,10 +4566,15 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
         const newTech = techSvc.getTechById(techId);
         const updatedTicket = ticketSvc.getTicketById(ticketId);
         if (newTech && updatedTicket) {
-          require('../utils/telegramGuard').enqueue({
+          require('../services/adminNotifyService').notify({
             dedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}`,
+            telegramDedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}`,
             type: 'ticket_assigned', severity: 'info', immediate: true,
-            text: `📌 *PENUGASAN TIKET OLEH ADMIN*\n\n` +
+            title: `📌 Tiket #${updatedTicket.id} ditugaskan ke ${newTech.name}`,
+            body: `${updatedTicket.customer_name || 'Pelanggan'}: ${updatedTicket.subject || ''}`,
+            speech: `Tiket nomor ${updatedTicket.id} ditugaskan ke teknisi ${newTech.name}.`,
+            payload: { ticketId: updatedTicket.id, technicianId: techId },
+            telegramText: `📌 *PENUGASAN TIKET OLEH ADMIN*\n\n` +
               `🎫 *ID Tiket:* #${updatedTicket.id}\n` +
               `🛠️ *Teknisi:* ${newTech.name}\n` +
               `👤 *Pelanggan/Objek:* ${updatedTicket.customer_name}\n` +
@@ -4585,10 +4596,15 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       try {
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
-          require('../utils/telegramGuard').enqueue({
-            dedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
-            type: 'ticket_completed_admin', severity: 'info', immediate: true,
-            text: `✅ *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
+          require('../services/adminNotifyService').notify({
+            dedupeKey: `report_done:ticket:${ticket.id}:${ticket.completed_at || 'completed'}`,
+            telegramDedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
+            type: 'report_done', severity: 'info', immediate: true,
+            title: `✅ Laporan pengerjaan selesai #${ticket.id}`,
+            body: `${ticket.customer_name || 'Pelanggan'}: ${ticket.subject || ''}`,
+            speech: `Laporan pengerjaan selesai. Pelanggan ${ticket.customer_name || 'tanpa nama'}.`,
+            payload: { ticketId: ticket.id },
+            telegramText: `✅ *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
               `🎫 *ID Tiket:* #${ticket.id}\n` +
               `👤 *Pelanggan:* ${ticket.customer_name}\n` +
               `📝 *Subjek:* ${ticket.subject}\n` +
