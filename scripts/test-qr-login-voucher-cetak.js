@@ -56,5 +56,11 @@ ok(qrPayload('', '12345678', '12345678') === '12345678'); // host belum ketemu: 
   const thermal = fs.readFileSync('views/agent/print_thermal_voucher.ejs', 'utf8');
   ok(thermal.includes('qrLogin') && thermal.includes('Scan QR untuk langsung login WiFi'));
 
+  const vouchersView = fs.readFileSync('views/admin/vouchers.ejs', 'utf8');
+  ok(vouchersView.includes('tpl-editor') && vouchersView.includes("v === 'template' ? '' : 'none'"));
+  ok(vouchersView.includes('transform:scale(1.9)'));
+  ok(!vouchersView.includes('Durasi:7Jam'));
+  const mks = fs.readFileSync('utils/mikhmonPrintTemplate.js', 'utf8');
+  ok(mks.includes('white-space:nowrap') && mks.includes('font-size:6.5px;font-style:italic'));
   console.log(`test-qr-login-voucher-cetak: ${n} lulus`);
 })().catch((e) => { console.error(e); process.exit(1); });

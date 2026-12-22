@@ -294,7 +294,7 @@
       <div class="fg" style="margin-bottom:12px">
         <label class="fl">Pratinjau Templat</label>
         <div style="border:1px solid var(--border,#cbd5e1);border-radius:10px;background:#f8fafc;padding:10px;overflow:auto">
-          <iframe id="tpl_preview" title="Pratinjau templat cetak voucher" sandbox="" style="width:100%;height:190px;border:0;background:#fff;border-radius:6px"></iframe>
+          <iframe id="tpl_preview" title="Pratinjau templat cetak voucher" sandbox="" style="width:100%;height:150px;border:0;background:#fff;border-radius:6px"></iframe>
         </div>
         <div class="hint">Contoh satu voucher, kode contoh hanya angka 8 digit. <span id="tpl_a4_hint"></span></div>
       </div>
@@ -315,18 +315,18 @@
           <option value="template" <%= (settings.voucher_print_default_style || '') === 'template' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
         </select>
       </div>
-      <div class="fg">
+      <div class="fg tpl-editor" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.header', 'Bagian atas templat (opsional)') %></label>
         <textarea class="fc" id="tpl_header" oninput="onTemplateTextChanged()" rows="5" spellcheck="false"><%= settings.voucher_print_template_header || '' %></textarea>
       </div>
-      <div class="fg">
+      <div class="fg tpl-editor" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.row', 'Baris voucher (wajib, diulang untuk setiap voucher)') %></label>
         <textarea class="fc" id="tpl_row" oninput="onTemplateTextChanged()" rows="10" spellcheck="false"><%= settings.voucher_print_template_row || '' %></textarea>
         <div class="hint">
-          Penanda yang bisa dipakai: %credential% %username% %password% %profile% %validity% %validityText% %price% %priceText% %currency% %company% %phone% %timeStamp% %#%
+          Penanda yang bisa dipakai: %credential% %username% %password% %profile% %validity% %validityText% %price% %priceText% %currency% %company% %phone% %timeStamp% %#% %qrcode% %login_url%
         </div>
       </div>
-      <div class="fg">
+      <div class="fg tpl-editor" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.footer', 'Bagian bawah templat (opsional)') %></label>
         <textarea class="fc" id="tpl_footer" oninput="onTemplateTextChanged()" rows="5" spellcheck="false"><%= settings.voucher_print_template_footer || '' %></textarea>
       </div>
@@ -420,6 +420,7 @@
     if (preset) preset.value = v;
     if (def) def.value = v;
     if (use) use.value = v === 'template' ? '1' : '0';
+    document.querySelectorAll('.tpl-editor').forEach(el => { el.style.display = v === 'template' ? '' : 'none'; });
     const badge = document.getElementById('print_a4_badge');
     if (badge) badge.style.display = v === 'mks' ? '' : 'none';
     const a4 = document.getElementById('tpl_a4_hint');
@@ -430,7 +431,7 @@
     const v = normalizePrintStyle(style);
     const sample = { company:'GOBES NET', profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'12345678', password:'12345678', credential:'12345678', phone:'087 824 100 900', '#':'1' };
     if (v === 'mks') {
-      return `<style>*{box-sizing:border-box}body{margin:0;padding:10px;font-family:Arial,sans-serif;background:#fff}.card{width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:11mm;padding:.6mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}.tag{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:5.5px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.3}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:14px;font-weight:bold;letter-spacing:.4mm;line-height:1.3}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.6mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}</style><div class="card"><div class="top"><div class="lw"><img class="logo" src="${window.location.origin}/img/logo-voucher-gobesnet.svg?v=20261222b" alt="Logo Gobes Net"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">12345678</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-10-12.22.26-Adhar 7h</div></div><div class="right">MASA AKTIF : 7 Jam<br>Durasi:7Jam</div></div><div class="ft"><span><b>CS : 087 824 100 900</b></span><span>[1]</span></div></div>`;
+      return `<style>*{box-sizing:border-box}body{margin:0;padding:6px;font-family:Arial,sans-serif;background:#fff;display:flex;justify-content:center}.card{transform:scale(1.9);transform-origin:top center;margin-bottom:32mm;width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:11mm;padding:.6mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}.tag{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:7px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.3;white-space:nowrap}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:14px;font-weight:bold;letter-spacing:.4mm;line-height:1.3}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.6mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}</style><div class="card"><div class="top"><div class="lw"><img class="logo" src="${window.location.origin}/img/logo-voucher-gobesnet.svg?v=20261222b" alt="Logo Gobes Net"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">12345678</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-10-12.22.26-Adhar 7h</div></div><div class="right">MASA AKTIF : 7 Jam</div></div><div class="ft"><span><b>CS : 087 824 100 900</b></span><span>[1]</span></div></div>`;
     }
     const preset = TEMPLATE_PRESETS[v];
     let header, row, footer;
