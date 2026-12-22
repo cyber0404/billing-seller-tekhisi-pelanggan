@@ -157,7 +157,7 @@ function getAnomalies(now = new Date()) {
     backup.label + (backup.fileName ? ` (${backup.fileName})` : '')
     + (backup.ageHours != null ? `, umur ${fmtJam(backup.ageHours)}` : '')
     + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis tetap Nonaktif sesuai pengaturan Imam; aplikasi tidak mengubahnya. Ubah hanya bila Imam mau di menu Backup & Pemulihan.')
-    + ' File ada saja belum membuktikan restore berhasil.', '/admin/backup');
+    + ' File ada saja belum membuktikan pemulihan berhasil.', '/admin/backup');
   else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${fmtJam(backup.ageHours)}).`, '/admin/backup');
 
   return { anomalies, backup, checkedAt: now.toISOString() };
@@ -181,7 +181,7 @@ function refreshCert() {
   if (certCache.host === host && certCache.checking && now - certCache.startedAt < 5000) return;
   if (certCache.host === host && certCache.checking && now - certCache.startedAt >= 5000) {
     certGeneration++;
-    certCache = { at: now, host, status: 'warning', detail: `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
+    certCache = { at: now, host, status: 'warning', detail: `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
     return;
   }
   if (certCache.host === host && now < (certCache.nextRetryAt || 0)) return;
@@ -212,11 +212,11 @@ function refreshCert() {
     });
   } catch (_) { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); return; }
   watchdog = setTimeout(() => {
-    finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`);
+    finish('warning', `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`);
     try { sock.destroy(); } catch (_) {}
   }, 4000);
   if (watchdog.unref) watchdog.unref();
-  sock.on('timeout', () => { finish('warning', `Cek sertifikat ${host} timeout, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
+  sock.on('timeout', () => { finish('warning', `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
   sock.on('error', () => { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); });
   sock.on('close', () => { if (watchdog) clearTimeout(watchdog); });
 }
@@ -231,7 +231,7 @@ function getHealthChecks(monitoringHealth) {
     name: 'Backup terakhir',
     status: backup.status === 'ok' ? 'ok' : backup.status === 'warning' ? 'warning' : 'critical',
     detail: backup.fileName
-      ? `${backup.fileName} • ${Number(backup.sizeBytes || 0).toLocaleString('id-ID')} byte • umur ${fmtJam(backup.ageHours)} • pemulihan (restore) belum dibuktikan dari cek ini`
+      ? `${backup.fileName} • ${Number(backup.sizeBytes || 0).toLocaleString('id-ID')} byte • umur ${fmtJam(backup.ageHours)} • pemulihan belum dibuktikan dari cek ini`
       : backup.label
   });
   const autoEnabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);

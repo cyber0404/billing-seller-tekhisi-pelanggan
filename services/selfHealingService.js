@@ -96,7 +96,7 @@ class SelfHealingService {
       logger.info(`[SelfHealing] Pemindaian selesai dalam ${result.durationMs}ms. Ditemukan: ${result.stats.anomaliesFound}, Diperbaiki: ${result.stats.anomaliesRepaired}`);
     } catch (err) {
       logger.error(`[SelfHealing] Fatal error during self-healing: ${err.message}`);
-      result.errors.push(`Fatal error: ${err.message}`);
+      result.errors.push(`Galat fatal: ${err.message}`);
     }
 
     return result;
@@ -161,7 +161,7 @@ class SelfHealingService {
         } catch (_) {}
 
         if (!isOnline) {
-          result.warnings.push(`Router "${r.name}" (${r.host}) offline atau API port tidak merespons.`);
+          result.warnings.push(`Router "${r.name}" (${r.host}) terputus atau port API tidak merespons.`);
           continue;
         }
 
@@ -213,7 +213,7 @@ class SelfHealingService {
                   routerId: r.id
                 });
                 result.stats.anomaliesRepaired++;
-                result.repairs.push(`[MikroTik] Dibuatkan Secret PPPoE baru '${cust.pppoe_username}' (Profile: ${targetProfile}) di router "${r.name}".`);
+                result.repairs.push(`[MikroTik] Dibuatkan Secret PPPoE baru '${cust.pppoe_username}' (Profil: ${targetProfile}) di router "${r.name}".`);
               } catch (e) {
                 result.stats.failedRepairs++;
                 result.errors.push(`Gagal membuat secret '${cust.pppoe_username}': ${e.message}`);
@@ -228,7 +228,7 @@ class SelfHealingService {
 
             if (isSecDisabled || isSecIsolirProfile) {
               result.stats.anomaliesFound++;
-              const desc = `Pelanggan aktif #${cust.id} (${cust.name}) di MikroTik berstatus disabled (${isSecDisabled}) atau profil masih '${sec.profile}'.`;
+              const desc = `Pelanggan aktif #${cust.id} (${cust.name}) di MikroTik berstatus nonaktif atau profil masih '${sec.profile}'.`;
               result.issues.push({ type: 'active_but_blocked_secret', customerId: cust.id, username: cust.pppoe_username, description: desc });
 
               if (autoRepair) {
@@ -267,7 +267,7 @@ class SelfHealingService {
                   await mikrotikService.isolateCustomerPppoe(r.id, cust.pppoe_username, { pppoeProfile: 'ISOLIR' });
                   await mikrotikService.kickPppoeUser(cust.pppoe_username, r.id).catch(() => {});
                   result.stats.anomaliesRepaired++;
-                  result.repairs.push(`[MikroTik] Menerapkan isolir & kick sesi '${cust.pppoe_username}' di router "${r.name}".`);
+                  result.repairs.push(`[MikroTik] Menerapkan isolir & putus sesi '${cust.pppoe_username}' di router "${r.name}".`);
                 } catch (e) {
                   result.stats.failedRepairs++;
                   result.errors.push(`Gagal menerapkan isolir '${cust.pppoe_username}': ${e.message}`);
@@ -295,7 +295,7 @@ class SelfHealingService {
         if (cleaned > 0) {
           result.stats.anomaliesFound += cleaned;
           result.stats.anomaliesRepaired += cleaned;
-          result.repairs.push(`[RADIUS Server] Membersihkan ${cleaned} sesi accounting yang menggantung (stale).`);
+          result.repairs.push(`[RADIUS Server] Membersihkan ${cleaned} sesi akuntansi yang menggantung (basi).`);
         }
       }
     } catch (e) {
@@ -331,7 +331,7 @@ class SelfHealingService {
             }
             if (fixed > 0) {
               result.stats.anomaliesRepaired += fixed;
-              result.repairs.push(`[ACS TR-069] Memperbarui IP address untuk ${fixed} modem ONU dari sesi aktif MikroTik.`);
+              result.repairs.push(`[ACS TR-069] Memperbarui alamat IP untuk ${fixed} modem ONU dari sesi aktif MikroTik.`);
             }
           }
         }

@@ -693,7 +693,7 @@
               </tr>
               <tr>
                 <td class="text-muted">Lokasi Berkas</td>
-                <td class="fw6 wb-all fs11"><%= healthStatus.metrics.database.path === 'N/A' ? 'belum terbaca' : healthStatus.metrics.database.path %></td>
+                <td class="fw6 wb-all fs11"><%= healthStatus.metrics.database.path === 'N/A' ? 'belum terbaca' : String(healthStatus.metrics.database.path).split(/[\\/]/).pop() %></td>
               </tr>
             </table>
           </div>
@@ -1121,7 +1121,13 @@
           html += '<div style="color:#cbd5e1; font-size:11px;"><em>Catatan: ' + r.warnings.map((w) => escHtml(teksBersih(w))).join('; ') + '</em></div>';
         }
 
-        if (r.stats.anomaliesFound === 0) {
+        if (r.errors && r.errors.length > 0) {
+          html += '<div style="color:#fca5a5; margin-bottom:6px;"><strong>Galat:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          r.errors.forEach(e => { html += `<li>${escHtml(teksBersih(e))}</li>`; });
+          html += '</ul></div>';
+        }
+
+        if (r.stats.anomaliesFound === 0 && !(r.errors && r.errors.length) && !(r.warnings && r.warnings.length)) {
           html += '<div style="color:#38bdf8;"><i class="bi bi-check-circle"></i> Seluruh status pelanggan dan router MikroTik sudah sinkron sempurna. Tidak ada anomali yang perlu diperbaiki.</div>';
         }
 
@@ -1173,7 +1179,7 @@
             const safeRouter = item.router ? ` [${item.router}]` : '';
             const safeTimeout = item.timeout && item.timeout !== '-' ? ` • Sisa: ${escHtml(sisaWaktuId(item.timeout))}` : '';
             const rid = item.routerId ? item.routerId : 'null';
-            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.address)}</code> <span style="color:#cbd5e1;font-size:11px;">(daftar blokir: ${escHtml(item.list)}${escHtml(safeRouter)}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.address)}</code> <span style="color:#cbd5e1;font-size:11px;">(daftar blokir: ${escHtml(({BLACKLIST_BRUTEFORCE:'brute force',BLACKLIST_ANOMALY:'anomali'})[item.list] || item.list)}${escHtml(safeRouter)}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }

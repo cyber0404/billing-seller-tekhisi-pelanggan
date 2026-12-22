@@ -54,7 +54,8 @@ ok(!html.includes('@@'), 'baris ONT tanpa @@ mentah');
 ok(noc.includes("fmtIdTrim(voucherStock.availableStock, 0)"), 'stok voucher format ribuan');
 ok(noc.includes("fmtIdTrim(earlyStock.availableStock, 0)"), 'stok awal format ribuan');
 for (const buruk of ['Terisolir (Suspended)', 'Brute Force Block', 'MIKROTIK OFFLINE',
-  'LINK DOWN', 'User Voucher Online', 'Backup Terakhir']) {
+  'LINK DOWN', 'User Voucher Online', 'Backup Terakhir', 'System Hardware',
+  'CPU Load', 'MB Free', 'Storage / Disk', 'LIVE TELEMETRY', 'NOC AI ASSISTANT']) {
   ok(!noc.includes(buruk), `label Inggris hilang: ${buruk}`);
 }
 
@@ -77,5 +78,14 @@ ok(D.terjemahPesanGalat('connect ECONNREFUSED').includes('koneksi ditolak'),
   'ECONNREFUSED Indonesia');
 ok(D.formatErrorLogLine('2026-12-21 06:12:31 error: Error getting devices')
   .includes('WIB — Gagal mengambil'), 'log galat WIB + Indonesia');
+
+ok(D.formatErrorLogLine(JSON.stringify({ timestamp: '2026-12-22T08:05:06Z', message: '[OLT] SNMP timeout' }))
+  .includes('15.05.06 WIB'), 'log JSON jam WIB tidak hilang');
+ok(!D.formatErrorLogLine('2026-12-22 08:05:06 error: gagal {"error":{"message":"sesi putus"}}')
+  .includes('[object Object]'), 'JSON bersarang tidak object mentah');
+ok(D.formatErrorLogLine('2026-12-22 08:05:06 error: password=rahasia123 gagal')
+  .includes('password=••••••'), 'secret log teredaksi tampilan');
+ok(!D.formatErrorLogLine('2026-12-22 08:05:06 error: [MikroTik] Failed to get sessions: connect ETIMEDOUT')
+  .match(/Failed|ETIMEDOUT/), 'galat MikroTik Inggris diterjemahkan');
 
 console.log(`\n${n} lulus`);

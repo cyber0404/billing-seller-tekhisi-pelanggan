@@ -307,9 +307,9 @@ function getHealthStatus() {
   const load1 = parseFloat(metrics.system.loadAverage['1min']);
   const cores = metrics.system.cpu.cores;
   if (load1 > cores * 2) {
-    issues.push(`Beban sistem (Load Average) tinggi: ${load1} (${cores} cores)`);
+    issues.push(`Beban sistem (beban rata-rata) tinggi: ${String(load1).replace('.', ',')} (${cores} inti)`);
   } else if (load1 > cores) {
-    warnings.push(`Beban sistem (Load Average) agak tinggi: ${load1} (${cores} cores)`);
+    warnings.push(`Beban sistem (beban rata-rata) agak tinggi: ${String(load1).replace('.', ',')} (${cores} inti)`);
   }
   
   // Check disk usage
@@ -317,9 +317,9 @@ function getHealthStatus() {
   if (diskPercentage !== 'N/A') {
     const diskPercent = parseFloat(diskPercentage.replace('%', ''));
     if (diskPercent > 90) {
-      issues.push(`Kapasitas Penyimpanan (Disk) Hampir Penuh: ${diskPercentage}`);
+      issues.push(`Kapasitas penyimpanan hampir penuh: ${diskPercentage}`);
     } else if (diskPercent > 75) {
-      warnings.push(`Kapasitas Penyimpanan (Disk) Terpakai: ${diskPercentage}`);
+      warnings.push(`Kapasitas penyimpanan terpakai: ${diskPercentage}`);
     }
   }
   

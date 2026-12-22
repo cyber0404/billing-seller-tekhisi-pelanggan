@@ -1795,7 +1795,7 @@
     }
 
     /* Lebar menengah: tanggal & badge board (duplikat info di kartu
-       System Hardware) disembunyikan agar header tidak bertabrakan */
+       Perangkat MikroTik) disembunyikan agar header tidak bertabrakan */
     @media (max-width: 1240px) {
       .digital-date { display: none; }
       #board-model-badge { display: none; }
@@ -2091,7 +2091,7 @@
        (noc-main min-height:540 + header/KPI/ticker) sehingga panel
        bawah terpotong, Ringkasan Hari Ini tidak tampil tanpa
        gulir, daftar kanan tertutup tombol Chat AI (padding bawah
-       kolom kanan ditimpa jadi 12px), dan Node.js/Host RAM di
+       kolom kanan ditimpa jadi 12px), dan Node.js/RAM Server di
        kaki kolom hardware terpotong — padahal footer mengklaim
        "Tanpa Gulir". Mode ringkas ini: halaman tidak menggulir,
        grafik/speedometer/panel menyusut, yang menggulir hanya
@@ -2253,7 +2253,7 @@
   <div id="loading-overlay" class="noc-overlay" role="status" aria-label="Memuat NOC">
     <div class="noc-spinner"></div>
     <div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">
-      Menghubungkan ke NOC Telemetry...
+      Menghubungkan ke Telemetri NOC...
     </div>
   </div>
 
@@ -2328,13 +2328,13 @@
         <% } %>
 
         <!-- AI Voice Assistant & Announcer Toggle -->
-        <button id="ai-voice-toggle-btn" class="btn-noc" onclick="toggleNocVoice()" title="Aktifkan AI Voice Announcer & Asisten Suara Interaktif">
+        <button id="ai-voice-toggle-btn" class="btn-noc" onclick="toggleNocVoice()" title="Aktifkan Pengumuman Suara AI & Asisten Suara Interaktif">
           <i class="bi bi-mic" id="ai-voice-btn-icon"></i>
-          <span id="ai-voice-btn-text">AI Voice</span>
+          <span id="ai-voice-btn-text">Suara AI</span>
         </button>
 
         <!-- Audio Alert Toggle -->
-        <button id="audio-toggle-btn" class="btn-noc" onclick="toggleAudioAlert()" title="Bunyi alarm jika link interface down">
+        <button id="audio-toggle-btn" class="btn-noc" onclick="toggleAudioAlert()" title="Bunyi alarm jika jalur antarmuka terputus">
           <i class="bi bi-volume-mute" id="audio-btn-icon"></i>
           <span id="audio-btn-text">Audio</span>
         </button>
@@ -2348,12 +2348,12 @@
         <!-- Fullscreen Button -->
         <button class="btn-noc" onclick="toggleFullscreen()" title="Masuk Mode Layar Penuh (F11)">
           <i class="bi bi-fullscreen" id="fs-icon"></i>
-          <span id="fs-text">Fullscreen</span>
+          <span id="fs-text">Layar Penuh</span>
         </button>
 
         <!-- Exit Link -->
         <% if (typeof isPublicNoc === 'undefined' || !isPublicNoc) { %>
-        <a href="/admin/mikrotik" class="btn-noc" title="Kembali ke Admin Portal">
+        <a href="/admin/mikrotik" class="btn-noc" title="Kembali ke Panel Admin">
           <i class="bi bi-box-arrow-left"></i>
         </a>
         <% } %>
@@ -2467,7 +2467,7 @@
       <!-- LEFT COLUMN: HARDWARE DUA MIKROTIK (PPPoE + VOUCHER) -->
       <div class="col-card tech-frame hardware-column">
         <div class="card-title-bar">
-          <div><i class="bi bi-speedometer2"></i> System Hardware</div>
+          <div><i class="bi bi-speedometer2"></i> Perangkat MikroTik</div>
           <span class="badge-pill" id="hardware-count-badge">2 MikroTik</span>
         </div>
 
@@ -2484,7 +2484,7 @@
               </div>
               <div class="hardware-head-badges">
                 <span class="badge-pill hardware-status" id="hw-<%= hw.key %>-status">MEMUAT</span>
-                <span class="badge-pill" id="hw-<%= hw.key %>-uptime">Up: --</span>
+                <span class="badge-pill" id="hw-<%= hw.key %>-uptime">Aktif: --</span>
               </div>
             </div>
 
@@ -2501,8 +2501,8 @@
                     <span class="gauge-status-pill" id="hw-<%= hw.key %>-cpu-pill">--</span>
                   </div>
                 </div>
-                <div class="gauge-title">CPU Load</div>
-                <div class="gauge-detail" id="hw-<%= hw.key %>-cpu-detail">-- Cores</div>
+                <div class="gauge-title">Beban CPU</div>
+                <div class="gauge-detail" id="hw-<%= hw.key %>-cpu-detail">-- inti</div>
               </div>
 
               <div class="hardware-gauge-box">
@@ -2517,28 +2517,28 @@
                     <span class="gauge-status-pill" id="hw-<%= hw.key %>-mem-pill">--</span>
                   </div>
                 </div>
-                <div class="gauge-title">Memory RAM</div>
-                <div class="gauge-detail" id="hw-<%= hw.key %>-mem-detail">-- MB Free</div>
+                <div class="gauge-title">Memori RAM</div>
+                <div class="gauge-detail" id="hw-<%= hw.key %>-mem-detail">Sisa -- MB</div>
               </div>
             </div>
 
             <div class="hardware-storage">
               <div class="stat-bar-header">
-                <span><i class="bi bi-hdd"></i> Storage / Disk</span>
+                <span><i class="bi bi-hdd"></i> Penyimpanan</span>
                 <span id="hw-<%= hw.key %>-hdd-percent">--%</span>
               </div>
               <div class="ratio-bar"><div class="ratio-fill blue" id="hw-<%= hw.key %>-hdd-fill" style="width:0%"></div></div>
               <div class="ratio-labels">
-                <span id="hw-<%= hw.key %>-hdd-free">Free: --</span>
+                <span id="hw-<%= hw.key %>-hdd-free">Sisa: --</span>
                 <span id="hw-<%= hw.key %>-hdd-total">Total: --</span>
               </div>
             </div>
 
             <div class="hardware-vitals">
-              <div class="hardware-vital"><span>Board</span><strong id="hw-<%= hw.key %>-board">--</strong></div>
+              <div class="hardware-vital"><span>Papan</span><strong id="hw-<%= hw.key %>-board">--</strong></div>
               <div class="hardware-vital"><span>RouterOS</span><strong id="hw-<%= hw.key %>-version">--</strong></div>
-              <div class="hardware-vital"><span>CPU Freq</span><strong id="hw-<%= hw.key %>-freq">--</strong></div>
-              <div class="hardware-vital"><span>Suhu Board</span><strong id="hw-<%= hw.key %>-temp">--</strong></div>
+              <div class="hardware-vital"><span>Frekuensi CPU</span><strong id="hw-<%= hw.key %>-freq">--</strong></div>
+              <div class="hardware-vital"><span>Suhu Papan</span><strong id="hw-<%= hw.key %>-temp">--</strong></div>
               <div class="hardware-vital"><span>Voltase</span><strong id="hw-<%= hw.key %>-voltage">--</strong></div>
             </div>
           </section>
@@ -2547,7 +2547,7 @@
 
         <div class="hardware-host" title="Server billing">
           <span><i class="bi bi-server"></i> Node.js <strong id="vital-node-ver">--</strong></span>
-          <span><i class="bi bi-memory"></i> Host RAM <strong id="vital-server-ram">-- MB</strong></span>
+          <span><i class="bi bi-memory"></i> RAM Server <strong id="vital-server-ram">-- MB</strong></span>
         </div>
       </div>
 
@@ -2745,7 +2745,7 @@
             </div>
           </div>
           <div class="ont-alert-section" id="ont-offline-section">
-            <div class="ont-alert-section-title">Terputus Terlama (inform terakhir &gt;15 menit)</div>
+            <div class="ont-alert-section-title">Terputus Terlama (laporan terakhir &gt;15 menit)</div>
             <div class="ont-alert-list" id="ont-longest-offline-list">
               <div class="ont-alert-empty">Memuat data offline…</div>
             </div>
@@ -2808,9 +2808,9 @@
 
     </main>
 
-    <!-- FANRUAN LIVE TELEMETRY TICKER BAR -->
+    <!-- FANRUAN TELEMETRI LANGSUNG TICKER BAR -->
     <footer class="noc-ticker-bar tech-frame">
-      <div class="ticker-badge"><i class="bi bi-broadcast-pin"></i> LIVE TELEMETRY</div>
+      <div class="ticker-badge"><i class="bi bi-broadcast-pin"></i> TELEMETRI LANGSUNG</div>
       <div class="ticker-track" id="noc-ticker-track">
         <span class="ticker-msg" id="noc-ticker-msg"><span class="ticker-copy"><i class="bi bi-shield-check" style="color:var(--emerald)"></i> Memuat data NOC…</span></span>
       </div>
@@ -2822,13 +2822,13 @@
 
   <!-- AI VOICE FLOATING HUD -->
   <div id="ai-voice-hud" class="ai-voice-hud">
-    <button class="ai-orb-btn" id="ai-orb-btn" onclick="startNocVoiceRecognition()" title="Klik untuk bicara dengan AI Voice">
+    <button class="ai-orb-btn" id="ai-orb-btn" onclick="startNocVoiceRecognition()" title="Klik untuk bicara dengan Suara AI">
       <i class="bi bi-mic-fill" id="ai-orb-icon"></i>
     </button>
     <div class="ai-hud-content">
       <div class="ai-hud-title">
         <span class="pulse-dot" style="width:5px;height:5px"></span>
-        <span id="ai-hud-title-text">NOC AI ASSISTANT</span>
+        <span id="ai-hud-title-text">ASISTEN AI NOC</span>
       </div>
       <div class="ai-hud-msg" id="ai-hud-msg">Siap mendengarkan pertanyaan...</div>
     </div>
@@ -2839,7 +2839,7 @@
   </div>
 
 
-  <!-- CHAT AI NOC: tombol selalu terlihat, tidak tergantung AI Voice ON/OFF -->
+  <!-- CHAT AI NOC: tombol selalu terlihat, tidak tergantung Suara AI Aktif/OFF -->
   <button type="button" id="noc-chat-toggle-btn" class="noc-chat-fab" onclick="toggleNocChat()"
           aria-haspopup="dialog" aria-expanded="false" aria-controls="noc-chat-panel"
           title="Chat AI NOC (ketik atau suara) — tombol C">
@@ -2855,7 +2855,7 @@
         <div class="noc-chat-title" id="noc-chat-title">Chat AI NOC</div>
         <div class="noc-chat-subtitle" id="noc-chat-subtitle">
           Tanya kondisi jaringan dengan ketik atau suara •
-          <span id="noc-chat-voice-state">Suara: OFF (jawaban teks saja)</span>
+          <span id="noc-chat-voice-state">Suara: Mati (jawaban teks saja)</span>
         </div>
       </div>
       <button type="button" class="noc-chat-close" id="noc-chat-close-btn" onclick="closeNocChat()"
@@ -2889,7 +2889,7 @@
         <i class="bi bi-send-fill" aria-hidden="true"></i><span>Kirim</span>
       </button>
     </form>
-    <div class="noc-chat-hint">Enter: kirim • Esc: tutup • Panah/Tab: pindah fokus (remote) • Jawaban dibacakan hanya bila AI Voice ON.</div>
+    <div class="noc-chat-hint">Enter: kirim • Esc: tutup • Panah/Tab: pindah fokus (remote) • Jawaban dibacakan hanya bila Suara AI Aktif.</div>
   </section>
 
   <!-- Local Chart.js 4.4 with CDN Fallback -->
@@ -3018,7 +3018,7 @@
       const unmatched = it.category === 'unknown' || it.category === 'ambiguous' || !it.category;
       const name = cleanNocName(it.customerName) ||
         (it.category === 'ap_voucher'
-          ? (it.locationName ? `AP ${it.locationName}` : 'AP Voucher') : '') ||
+          ? (it.locationName ? `AP ${cleanNocName(it.locationName)}` : 'AP Voucher') : '') ||
         (unmatched && !it.secretName ? 'Belum cocok secret' : '') ||
         cleanNocName(it.displayLabel || it.label) || 'Belum cocok secret';
       const meta = [escapeHtml(ontCategoryLabel(it))];
@@ -3033,8 +3033,8 @@
         ? (it.offlineMs !== null && it.offlineMs !== undefined ? it.offlineMs : it.ageMs)
         : it.ageMs;
       meta.push(ageMs === null || ageMs === undefined || !Number.isFinite(Number(ageMs))
-        ? 'inform belum terbaca'
-        : `inform ${formatOntAge(ageMs)} lalu`);
+        ? 'laporan belum terbaca'
+        : `terakhir melapor ${formatOntAge(ageMs)} lalu`);
       if (kind === 'offline') {
         meta.push(`RX terakhir ${fmtRxDbm(it.rx)}`);
       }
@@ -3174,31 +3174,31 @@
     // Event dibuat server (konfirmasi offline 5 menit anti kedip,
     // pengingat >1 hari berkala 12 jam, gangguan massal diringkas).
     // Layar hanya membunyikan event BARU sesudah halaman dibuka dan
-    // hanya bila AI Voice ON saat event tiba: event lama tidak diputar
+    // hanya bila Suara AI Aktif saat event tiba: event lama tidak diputar
     // ulang sesudah reload / voice baru dinyalakan (anti spam).
     // Antrean dibunyikan satu-satu bergantian, tidak saling menimpa.
     let lastPresenceEventId = null;
     let presenceSpeechQueue = [];
     let presenceSpeakingUntil = 0;
     function presenceEventText(ev) {
-      const label = String(ev.label || 'tanpa nama');
+      const label = cleanNocName(ev.label) || 'tanpa nama';
       if (ev.type === 'offline') {
-        return `User ${label} baru saja offline, sudah terkonfirmasi 5 menit. Kita tunggu 5 menit ke depan, mohon dipantau.`;
+        return `Pengguna ${label} baru saja terputus, sudah terkonfirmasi 5 menit. Kita tunggu 5 menit ke depan, mohon dipantau.`;
       }
       if (ev.type === 'online') {
-        return `User ${label} baru saja online kembali.`;
+        return `Pengguna ${label} baru saja terhubung kembali.`;
       }
       if (ev.type === 'long-offline') {
-        return `User ${label} telah offline lebih dari 1 hari. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
+        return `Pengguna ${label} telah terputus lebih dari 1 hari. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
       }
       if (ev.type === 'offline-mass') {
-        return `Peringatan: ${ev.count} user baru saja offline bersamaan, antara lain ${label}. Mohon periksa jaringan.`;
+        return `Peringatan: ${fmtIdTrim(ev.count, 0)} pengguna baru saja terputus bersamaan, antara lain ${label}. Mohon periksa jaringan.`;
       }
       if (ev.type === 'online-mass') {
-        return `Pemberitahuan: ${ev.count} user baru saja online kembali bersamaan, antara lain ${label}.`;
+        return `Pemberitahuan: ${fmtIdTrim(ev.count, 0)} pengguna baru saja terhubung kembali bersamaan, antara lain ${label}.`;
       }
       if (ev.type === 'long-offline-mass') {
-        return `Peringatan: ${ev.count} user telah offline lebih dari 1 hari, antara lain ${label}. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
+        return `Peringatan: ${fmtIdTrim(ev.count, 0)} pengguna telah terputus lebih dari 1 hari, antara lain ${label}. Mohon untuk ditindaklanjuti, melalui chat admin atau periksa ke lapangan.`;
       }
       return '';
     }
@@ -3278,7 +3278,7 @@
       processPresenceSpeechQueue();
     }
     function ontOfflineEventText(ev) {
-      const label = String(ev.speechLabel || ev.label || 'satu ONT');
+      const label = cleanNocName(ev.speechLabel || ev.label) || 'satu ONT';
       const mins = Math.floor((Number(ev.offlineMs) || 0) / 60000);
       const duration = mins < 60 ? `${mins} menit`
         : mins < 1440 ? `${Math.floor(mins / 60)} jam ${mins % 60} menit`
@@ -3402,7 +3402,7 @@
     let voucherChartHistory = { labels: [], rx: [], tx: [] };
     const MAX_CHART_POINTS = 30;
 
-    // Toggle AI Voice ON / OFF
+    // Toggle Suara AI Aktif / OFF
     function toggleNocVoice(forceState) {
       if (typeof forceState === 'boolean') {
         isNocVoiceEnabled = forceState;
@@ -3420,16 +3420,16 @@
         btn.classList.add('active');
         icon.className = 'bi bi-mic-fill';
         icon.style.color = 'var(--cyan)';
-        text.textContent = 'Voice: ON';
+        text.textContent = 'Suara: Aktif';
         hud.classList.add('active');
-        document.getElementById('ai-hud-msg').textContent = 'AI Voice aktif • Siap memantau';
+        document.getElementById('ai-hud-msg').textContent = 'Suara AI aktif • Siap memantau';
         speakNocVoice('Asisten Suara NOC GobesNet aktif. Sistem siap memantau jaringan.');
         setTimeout(() => { flushPendingAttendanceSpeech(); flushPendingOntSpeech(); }, 4500);
       } else {
         btn.classList.remove('active');
         icon.className = 'bi bi-mic';
         icon.style.color = '';
-        text.textContent = 'AI Voice';
+        text.textContent = 'Suara AI';
         hud.classList.remove('active');
         for (const item of presenceSpeechQueue) {
           if (!item || typeof item !== 'object' || !item.expiresAt || item.expiresAt <= Date.now()) continue;
@@ -3695,7 +3695,7 @@
 
     // Handle Quick Local Voice Commands & AI Queries.
     // Transcript suara selalu masuk riwayat Chat AI dan jawabannya tampil
-    // sebagai teks; bunyi hanya bila AI Voice ON (suara = ON, karena
+    // sebagai teks; bunyi hanya bila Suara AI Aktif (suara = ON, karena
     // startNocVoiceRecognition menyalakan AI Voice lebih dulu).
     async function handleNocVoiceCommand(text) {
       const lower = text.toLowerCase().trim();
@@ -3753,7 +3753,7 @@
        CHAT AI NOC (ketik + suara, satu riwayat)
        POST /api/noc/ai-voice/ask {message, history:[{role,content}]
        maks 8, source:'chat'|'voice'}. Jawaban selalu tampil teks,
-       dibacakan hanya bila AI Voice ON. Semua teks dinamis memakai
+       dibacakan hanya bila Suara AI Aktif. Semua teks dinamis memakai
        textContent (aman XSS, tidak ada innerHTML dari data AI/user).
        ============================================================ */
     let nocChatHistory = [];       // {role:'user'|'assistant', content}
@@ -3766,8 +3766,8 @@
       const el = document.getElementById('noc-chat-voice-state');
       if (el) {
         el.textContent = isNocVoiceEnabled
-          ? 'Suara: ON (jawaban dibacakan)'
-          : 'Suara: OFF (jawaban teks saja)';
+          ? 'Suara: Aktif (jawaban dibacakan)'
+          : 'Suara: Mati (jawaban teks saja)';
       }
     }
 
@@ -3860,7 +3860,7 @@
         if (!answer) throw new Error('Jawaban AI kosong.');
         recordNocChatMessage('assistant', answer);
         setNocChatStatus('', '');
-        // Dibacakan hanya bila AI Voice ON (speakNocVoice juga menjaga ini).
+        // Dibacakan hanya bila Suara AI Aktif (speakNocVoice juga menjaga ini).
         if (isNocVoiceEnabled) speakNocVoice(result.speechText || answer);
       } catch (e) {
         console.error('Chat AI ask error:', e);
@@ -4411,7 +4411,7 @@
       const ageEl = document.getElementById('live-speed-age');
       if (ageEl && lastLiveSpeedAt) {
         const ageSec = Math.max(0, Math.round((Date.now() - lastLiveSpeedAt) / 1000));
-        ageEl.textContent = `Live ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
+        ageEl.textContent = `Langsung ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
         ageEl.style.color = ageSec <= 3 ? 'var(--emerald)' : 'var(--amber)';
       }
     }
@@ -4420,7 +4420,7 @@
       const ageEl = document.getElementById('live-speed-age');
       if (!ageEl || !lastLiveSpeedAt) return;
       const ageSec = Math.max(0, Math.round((Date.now() - lastLiveSpeedAt) / 1000));
-      ageEl.textContent = `Live ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
+      ageEl.textContent = `Langsung ${wibTimeLabel(new Date(lastLiveSpeedAt))} WIB • umur ${ageSec} dtk`;
       ageEl.style.color = ageSec <= 3 ? 'var(--emerald)' : 'var(--amber)';
     }, 250);
     function startLiveSpeedStream() {
@@ -4509,7 +4509,7 @@
           overlay.removeAttribute('aria-hidden');
           if (!overlay.textContent.trim()) {
             overlay.innerHTML = '<div class="noc-spinner"></div>' +
-              '<div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">Menghubungkan ke NOC Telemetry...</div>';
+              '<div style="font-size:12px; font-weight:700; letter-spacing:1px; color:#94a3b8; text-transform:uppercase;">Menghubungkan ke Telemetri NOC...</div>';
           }
           armLoadingOverlayWatchdog();
         }
@@ -4531,7 +4531,7 @@
       const text = document.getElementById('cycle-btn-text');
       if (isAutoCycleEnabled) {
         btn.classList.add('active');
-        text.textContent = 'Rotasi: ON';
+        text.textContent = 'Rotasi: Aktif';
         cycleTimer = setInterval(() => {
           const select = document.getElementById('router-select');
           let nextIndex = select.selectedIndex + 1;
@@ -4555,7 +4555,7 @@
       if (isAudioAlertEnabled) {
         btn.classList.add('active');
         icon.className = 'bi bi-volume-up';
-        text.textContent = 'Audio: ON';
+        text.textContent = 'Audio: Aktif';
         playBeepAlert(880, 0.15);
       } else {
         btn.classList.remove('active');
@@ -4571,7 +4571,7 @@
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen().then(() => {
           icon.className = 'bi bi-fullscreen-exit';
-          text.textContent = 'Exit Screen';
+          text.textContent = 'Keluar Layar Penuh';
         }).catch(err => console.error(err));
       } else {
         document.exitFullscreen().then(() => {
@@ -5401,7 +5401,7 @@
           ? `<div class="ont-alert-empty">${ontEmptyText('offline')}</div>`
           : longestOffline.length
             ? longestOffline.map(item => ontAlertRowHtml(item, 'offline', { retained: ontRetained })).join('')
-            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT offline.'}</div>`;
+            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT terputus.'}</div>`;
 
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {

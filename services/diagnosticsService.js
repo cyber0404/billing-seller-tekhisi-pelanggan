@@ -251,23 +251,23 @@ async function checkDependencies() {
 function terjemahPesanGalat(teks) {
   let t = String(teks || '');
   const pola = [
-    [/^Error getting\b/i, 'Gagal mengambil'],
+    [/\bError getting\b/gi, 'Gagal mengambil'],
     [/^Error fetching\b/i, 'Gagal mengambil'],
     [/^Error loading\b/i, 'Gagal memuat'],
     [/^Error sending\b/i, 'Gagal mengirim'],
     [/^Error connecting\b/i, 'Gagal menyambung'],
     [/^Error reading\b/i, 'Gagal membaca'],
     [/^Error writing\b/i, 'Gagal menulis'],
-    [/^Failed to fetch\b/i, 'Gagal mengambil data'],
-    [/^Failed to connect\b/i, 'Gagal menyambung'],
-    [/^Failed to load\b/i, 'Gagal memuat'],
-    [/^Failed to send\b/i, 'Gagal mengirim'],
-    [/^Failed to\b/i, 'Gagal'],
-    [/^Unable to connect\b/i, 'Tidak bisa menyambung'],
-    [/^Unable to\b/i, 'Tidak bisa'],
-    [/^Cannot read\b/i, 'Tidak bisa membaca'],
-    [/^Cannot connect\b/i, 'Tidak bisa menyambung'],
-    [/^Cannot\b/i, 'Tidak bisa'],
+    [/\bFailed to fetch\b/gi, 'Gagal mengambil data'],
+    [/\bFailed to connect\b/gi, 'Gagal menyambung'],
+    [/\bFailed to load\b/gi, 'Gagal memuat'],
+    [/\bFailed to send\b/gi, 'Gagal mengirim'],
+    [/\bFailed to\b/gi, 'Gagal'],
+    [/\bUnable to connect\b/gi, 'Tidak bisa menyambung'],
+    [/\bUnable to\b/gi, 'Tidak bisa'],
+    [/\bCannot read\b/gi, 'Tidak bisa membaca'],
+    [/\bCannot connect\b/gi, 'Tidak bisa menyambung'],
+    [/\bCannot\b/gi, 'Tidak bisa'],
     [/\bconnect ECONNREFUSED\b/gi, 'koneksi ditolak'],
     [/\bECONNREFUSED\b/g, 'koneksi ditolak'],
     [/\bETIMEDOUT\b/g, 'waktu habis'],
@@ -290,6 +290,13 @@ function terjemahPesanGalat(teks) {
     [/\bpermission denied\b/gi, 'izin ditolak'],
     [/\bdatabase is locked\b/gi, 'database terkunci'],
     [/\bSQLITE_BUSY\b/g, 'database sibuk'],
+    [/\bECONNRESET\b/g, 'koneksi diputus'],
+    [/\bEACCES\b/g, 'izin ditolak'],
+    [/\bsocket hang up\b/gi, 'koneksi diputus'],
+    [/\bfetch failed\b/gi, 'gagal mengambil data'],
+    [/\bRequest failed with status code\b/gi, 'Permintaan gagal dengan kode status'],
+    [/\bTypeError:\s*/g, 'Galat program: '],
+    [/\bReferenceError:\s*/g, 'Galat program: '],
     [/\bError:\s*/g, 'Galat: ']
   ];
   for (const [re, ganti] of pola) t = t.replace(re, ganti);
@@ -299,24 +306,44 @@ function terjemahPesanGalat(teks) {
 function formatErrorLogLine(line) {
   let teks = String(line || '').replace(/\u001b\[[0-9;]*m/g, '').trim();
   let waktu = null;
+  const ambilPesan = (obj) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const pesan = obj.message || obj.error || obj.detail || obj.title;
+    if (typeof pesan === 'string' || typeof pesan === 'number') return String(pesan);
+    if (pesan && typeof pesan === 'object') return ambilPesan(pesan);
+    return null;
+  };
+  // Baris JSON utuh (logger OLT): ambil timestamp + message-nya,
+  // jangan buang jamnya jadi "Waktu tidak tercatat".
+  if (teks.startsWith('{')) {
+    try {
+      const obj = JSON.parse(teks);
+      const ts = obj.timestamp || obj.time || obj.ts;
+      if (ts) { const d = new Date(ts); if (!Number.isNaN(d.getTime())) waktu = d; }
+      teks = ambilPesan(obj) || '(rincian teknis di log server)';
+    } catch (_) { /* bukan JSON utuh, lanjut jalur teks */ }
+  }
   const m = teks.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?(Z|[+-]\d{2}:?\d{2})?\s+/);
-  if (m) {
+  if (m && !waktu) {
     const dasar = `${m[1]}T${m[2].length === 5 ? m[2] + ':00' : m[2]}`;
     const d = m[4] ? new Date(dasar + m[4]) : new Date(dasar);
     if (!Number.isNaN(d.getTime())) waktu = d;
     teks = teks.slice(m[0].length).trim();
   }
   teks = teks.replace(/^(error|warn|warning|info|debug)\s*:\s*/i, '');
-  // JSON mentah tidak ditampilkan: ambil field pesannya bila ada,
-  // selain itu ganti penanda rincian teknis.
+  // JSON mentah tidak ditampilkan: ambil field pesannya bila ada
+  // (termasuk bersarang), selain itu penanda rincian teknis.
   teks = teks.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, (json) => {
     try {
-      const obj = JSON.parse(json);
-      const pesan = obj && (obj.message || obj.error || obj.detail || obj.title);
+      const pesan = ambilPesan(JSON.parse(json));
       return pesan ? String(pesan) : '(rincian teknis di log server)';
     } catch (_) { return '(rincian teknis di log server)'; }
   });
-  teks = teks.replace(/(?:\/[\w.@-]+)+\.(?:js|json|log)(?::\d+)?/g, '[berkas sistem]')
+  teks = teks
+    .replace(/\s+at\s+[\w$.<>[\]]+\s*\([^)]*\)/g, '')
+    .replace(/(?:\/[\w.@-]+)+\.[a-z0-9]+(?::\d+)?/gi, '[berkas sistem]')
+    .replace(/\b(password|passwd|token|secret|api[_-]?key|authorization)(\s*[:=]\s*)\S+/gi, '$1$2••••••')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer ••••••')
     .replace(/\s{2,}/g, ' ').trim();
   teks = terjemahPesanGalat(teks);
   if (!teks) teks = 'Galat tanpa pesan tercatat';
