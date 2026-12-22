@@ -240,6 +240,7 @@ const PERMANENT_FILES = [
   'scripts/test-chat-teknisi-pelanggan.js',
   'scripts/test-kata-kasar-chat.js',
   'scripts/test-template-chat-sopan.js',
+  'scripts/test-template-pengingat-qris-manual.js',
   'scripts/test-ux-daftar-besar.js',
   'scripts/test-voucher-kasir-angka.js',
   'scripts/test-ap-voucher.js',

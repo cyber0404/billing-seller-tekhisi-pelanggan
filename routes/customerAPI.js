@@ -978,6 +978,9 @@ function renderTemplateMessage(template, customer, invoice = null) {
   const pkgName = customer.package_name || customer.packageName || 'Paket Internet';
   const billAmount = invoice ? Number(invoice.amount || 0) : Number(customer.package_price || 0);
   const fmtMoney = new Intl.NumberFormat('id-ID').format(billAmount);
+  const qrisAmount = invoice && Number(invoice.qris_amount_unique || 0) > 0
+    ? Number(invoice.qris_amount_unique) : billAmount;
+  const fmtQrisMoney = new Intl.NumberFormat('id-ID').format(qrisAmount);
 
   const now = new Date();
   const period = invoice ? `${invoice.period_month || (now.getMonth() + 1)}/${invoice.period_year || now.getFullYear()}` : `${now.getMonth() + 1}/${now.getFullYear()}`;
@@ -991,7 +994,7 @@ function renderTemplateMessage(template, customer, invoice = null) {
     // {{qris_nominal}}/{{qris_qr}} terisi juga di template isolir:
     // gambar QRIS dilampirkan jalur suspendCustomer yang sama
     // seperti broadcast; nominal/status tagihan tidak diubah.
-    .replace(/\{\{qris_nominal\}\}/gi, fmtMoney)
+    .replace(/\{\{qris_nominal\}\}/gi, fmtQrisMoney)
     .replace(/\{\{qris_kode\}\}/gi, String((invoice && invoice.qris_unique_code) || 0).padStart(3, '0'))
     .replace(/\{\{qris_qr\}\}/gi, 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
     .replace(/\{\{link_portal\}\}/gi, link)
@@ -1024,11 +1027,12 @@ router.get('/app/admin/customer/:id/wa-templates', requireAdminApiAuth, (req, re
 
     const invoice = billingSvc.getLatestInvoiceForCustomer ? billingSvc.getLatestInvoiceForCustomer(cId) : null;
 
-    const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin {{company}}`;
+    const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin {{company}}`;
     const defaultIsolir = require('../services/whatsappService').DEFAULT_ISOLIR_TEMPLATE;
     const defaultSuccess = `✅ *PEMBAYARAN DITERIMA*\n\nTerima kasih, Bp/Ibu {{nama}}.\nPembayaran tagihan internet Paket *{{paket}}* sebesar *Rp {{tagihan}}* telah kami terima dan dinyatakan *LUNAS*.\n\nSalam,\nAdmin {{company}}`;
 
-    const rawBilling = (db.getAppSetting && db.getAppSetting('whatsapp_auto_billing_message')) || defaultAutoBilling;
+    const rawBilling = require('../services/whatsappService').normalizeReminderTemplate(
+      (db.getAppSetting && db.getAppSetting('whatsapp_auto_billing_message')) || defaultAutoBilling);
     const rawIsolir = require('../services/whatsappService').normalizeIsolirTemplate(
       (db.getAppSetting && db.getAppSetting('whatsapp_isolir_message')) || defaultIsolir);
     const rawSuccess = require('../services/whatsappService').normalizePaymentSuccessTemplate(

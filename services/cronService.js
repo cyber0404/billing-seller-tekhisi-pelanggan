@@ -11,7 +11,7 @@ const usageSvc = require('./usageService');
 const { getSetting, getCurrentDateInTimezone, getBroadcastDelaySeconds } = require('../config/settingsManager');
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
-const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate } = require('./whatsappService');
+const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate, normalizeReminderTemplate, normalizeQrisManualTemplate } = require('./whatsappService');
 const isolirSchedule = require('../utils/isolirSchedule');
 
 // Helper: Random delay generator untuk smart rate limiting
@@ -313,13 +313,14 @@ function startCronJobs() {
       `Ini adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n` +
       `📦 *Paket:* {{paket}}\n` +
       `💰 *Total Tagihan:* Rp {{tagihan}}\n` +
+      `💰 *Nominal QRIS:* Rp {{qris_nominal}}\n` +
       `📅 *Periode:* {{rincian}}\n\n` +
       `Mohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\n` +
       `Terima kasih atas kerja samanya.\n` +
       `Salam,\nAdmin ${getSetting('company_header', 'ISP')}`;
-    const template = String(db.getAppSetting('whatsapp_auto_billing_message', defaultTemplate) || defaultTemplate);
-    const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
-    const templateQris = String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate);
+    const template = normalizeReminderTemplate(String(db.getAppSetting('whatsapp_auto_billing_message', defaultTemplate) || defaultTemplate));
+    const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+    const templateQris = normalizeQrisManualTemplate(String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate));
     const templateBroadcastPaid = normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
     // Target BC tgl 28: SEMUA pelanggan PPPoE aktif (Imam 22 Des),
@@ -426,10 +427,10 @@ function startCronJobs() {
               })
             : activeTemplate
             .replace(/{{nama}}/gi, c.name || 'Pelanggan')
-            .replace(/{{tagihan}}/gi, finalTagihanStr)
+            .replace(/{{tagihan}}/gi, totalTagihan.toLocaleString('id-ID'))
             .replace(/{{qris_nominal}}/gi, finalTagihanStr)
             .replace(/{{qris_kode}}/gi, String(qrisUniqueCode || '').padStart(3, '0'))
-            .replace(/{{qris_qr}}/gi, `QRIS terlampir (gambar).\n🌐 Portal Pelanggan: ${loginLink}`)
+            .replace(/{{qris_qr}}/gi, qrisImageBuffer ? 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.' : 'QRIS tersedia di portal pelanggan di bawah ini.')
             .replace(/{{rincian_detail}}/gi, summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '')
             .replace(/{{rincian}}/gi, displayPeriode || '-')
             .replace(/{{periode}}/gi, displayPeriode || '-')

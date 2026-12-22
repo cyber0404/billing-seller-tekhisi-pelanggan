@@ -60,7 +60,7 @@
               <label class="fl">Template Pengingat Tagihan (Bulanan / Manual)</label>
               <textarea class="fc" id="tmpl_auto_billing" name="whatsapp_auto_billing_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_auto_billing_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px; display:flex; justify-between; align-items:center;">
-                <span><i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.</span>
+                <span><i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS</b>. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.</span>
               </div>
             </div>
             
@@ -68,7 +68,7 @@
               <label class="fl">Template Tagihan QRIS (Manual)</label>
               <textarea class="fc" id="tmpl_billing_qris" name="whatsapp_billing_qris_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_billing_qris_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{paket}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.
+                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{paket}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS (termasuk kode unik)</b>, satu <b>{{qris_qr}}</b> dan satu tautan portal. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.
               </div>
             </div>
           </div>
@@ -159,9 +159,9 @@ function fillOfficialReceiptPreset() {
 function fillSpintaxPreset() {
   if (!confirm('Isi otomatis form template dengan format Anti-Ban (Spintax)? Teks lama di form akan digantikan.')) return;
   const company = <%- JSON.stringify(company) %>;
-  document.querySelector('[name="whatsapp_auto_billing_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n📌 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ` + company;
+  document.querySelector('[name="whatsapp_auto_billing_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ` + company;
 
-  document.querySelector('[name="whatsapp_billing_qris_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} pengingat tagihan internet Anda:\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n📌 *Periode:* {{rincian}}\n\n{Silakan scan|Mohon scan} QRIS di portal pelanggan atau buka link berikut: {{link}}\n\nTerima kasih.`;
+  document.querySelector('[name="whatsapp_billing_qris_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} pengingat tagihan internet Anda:\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
   document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\nYth. Pelanggan *{{nama}}*,\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Invoice:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
 

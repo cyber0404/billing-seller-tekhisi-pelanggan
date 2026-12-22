@@ -4292,16 +4292,17 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
     const qrisJpgLink = `${baseUrl}/customer/qris.jpg?amount=${qrisAmountUnique}`;
 
     const comp = company();
-    const defaultAutoBilling = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ${comp}`;
+    const defaultAutoBilling = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ${comp}`;
     
-    const defaultQris = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
+    const defaultQris = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
-    const templateQris = db.getAppSetting('whatsapp_billing_qris_message', defaultQris);
-    const template = db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling);
+    const templateQris = whatsappService.normalizeQrisManualTemplate(db.getAppSetting('whatsapp_billing_qris_message', defaultQris));
+    const template = whatsappService.normalizeReminderTemplate(db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling));
 
     const isQrisCase = (qrisAmountUnique > 0 && qrisCode > 0);
     const finalNominal = qrisAmountUnique > 0 ? qrisAmountUnique : totalTagihan;
     const finalNominalStr = Number(finalNominal).toLocaleString('id-ID');
+    const totalTagihanStr = Number(totalTagihan).toLocaleString('id-ID');
 
     const displayPeriode = summary.isMultiple
       ? `${rincianBulan}\n\n${rincianDetail}`.trim()
@@ -4315,9 +4316,9 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
           .replace(/{{rincian}}/gi, displayPeriode)
           .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
           .replace(/{{qris_nominal}}/gi, finalNominalStr)
-          .replace(/{{tagihan}}/gi, finalNominalStr)
+          .replace(/{{tagihan}}/gi, totalTagihanStr)
           .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, `QRIS terlampir (gambar).\n🌐 Portal Pelanggan: ${loginLink}`)
+          .replace(/{{qris_qr}}/gi, 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
           .replace(/{{link_portal}}/gi, loginLink)
           .replace(/{{link}}/gi, loginLink)
       : '';
@@ -4330,21 +4331,21 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
           .replace(/{{rincian}}/gi, displayPeriode)
           .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
           .replace(/{{qris_nominal}}/gi, finalNominalStr)
-          .replace(/{{tagihan}}/gi, finalNominalStr)
+          .replace(/{{tagihan}}/gi, totalTagihanStr)
           .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, `🔗 Link QRIS JPG: ${qrisJpgLink}\n🌐 Portal Pelanggan: ${loginLink}`)
+          .replace(/{{qris_qr}}/gi, `🔗 Link QRIS JPG: ${qrisJpgLink}`)
           .replace(/{{link_portal}}/gi, loginLink)
           .replace(/{{link}}/gi, loginLink)
       : template
           .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
-          .replace(/{{tagihan}}/gi, finalNominalStr)
+          .replace(/{{tagihan}}/gi, totalTagihanStr)
           .replace(/{{qris_nominal}}/gi, finalNominalStr)
           .replace(/{{rincian_detail}}/gi, rincianDetail)
           .replace(/{{periode}}/gi, displayPeriode)
           .replace(/{{rincian}}/gi, displayPeriode)
           .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
           .replace(/{{qris_kode}}/gi, String(qrisCode || 0).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, `QRIS tersedia di portal pelanggan: ${loginLink}`)
+          .replace(/{{qris_qr}}/gi, 'QRIS tersedia di portal pelanggan di bawah ini.')
           .replace(/{{link_portal}}/gi, loginLink)
           .replace(/{{link}}/gi, loginLink);
 
@@ -8526,17 +8527,17 @@ router.post('/api/soundbox/test', requireAdminSession, (req, res) => {
 
 router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp_templates'), async (req, res) => {
   const comp = company();
-  const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${comp}`;
+  const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${comp}`;
   
-  const defaultQris = `Yth. Pelanggan {{nama}},\n\nBerikut rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\nSilakan scan QRIS berikut untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
+  const defaultQris = `Yth. Pelanggan {{nama}},\n\nBerikut rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
   const defaultSuccess = whatsappService.DEFAULT_PAYMENT_SUCCESS_TEMPLATE;
 
   const defaultIsolir = whatsappService.DEFAULT_ISOLIR_TEMPLATE;
 
   const templates = {
-    whatsapp_auto_billing_message: db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling),
-    whatsapp_billing_qris_message: db.getAppSetting('whatsapp_billing_qris_message', defaultQris),
+    whatsapp_auto_billing_message: whatsappService.normalizeReminderTemplate(db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling)),
+    whatsapp_billing_qris_message: whatsappService.normalizeQrisManualTemplate(db.getAppSetting('whatsapp_billing_qris_message', defaultQris)),
     whatsapp_payment_success_message: whatsappService.normalizePaymentSuccessTemplate(db.getAppSetting('whatsapp_payment_success_message', defaultSuccess)),
     whatsapp_broadcast_paid_message: whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', '')),
     whatsapp_isolir_message: whatsappService.normalizeIsolirTemplate(db.getAppSetting('whatsapp_isolir_message', defaultIsolir))
@@ -8561,8 +8562,8 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
       whatsapp_isolir_message
     } = req.body;
 
-    db.saveAppSetting('whatsapp_auto_billing_message', whatsapp_auto_billing_message || '');
-    db.saveAppSetting('whatsapp_billing_qris_message', whatsapp_billing_qris_message || '');
+    db.saveAppSetting('whatsapp_auto_billing_message', whatsappService.normalizeReminderTemplate(whatsapp_auto_billing_message || ''));
+    db.saveAppSetting('whatsapp_billing_qris_message', whatsappService.normalizeQrisManualTemplate(whatsapp_billing_qris_message || ''));
     db.saveAppSetting('whatsapp_payment_success_message', whatsappService.normalizePaymentSuccessTemplate(whatsapp_payment_success_message || ''));
     db.saveAppSetting('whatsapp_broadcast_paid_message', whatsappService.normalizeBroadcastPaidTemplate(whatsapp_broadcast_paid_message || ''));
     db.saveAppSetting('whatsapp_isolir_message', whatsappService.normalizeIsolirTemplate(whatsapp_isolir_message || ''));
@@ -8601,11 +8602,12 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
     `Ini adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n` +
     `📦 *Paket:* {{paket}}\n` +
     `💰 *Total Tagihan:* Rp {{tagihan}}\n` +
+    `💰 *Nominal QRIS:* Rp {{qris_nominal}}\n` +
     `📅 *Periode:* {{rincian}}\n\n` +
     `Mohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\n` +
     `Terima kasih atas kerja samanya.\n` +
     `Salam,\nAdmin ${comp}`;
-  const autoBillingMsg = db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBillingMsg);
+  const autoBillingMsg = whatsappService.normalizeReminderTemplate(db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBillingMsg));
   const broadcastPaidMsg = whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
   res.render('admin/broadcast', {
@@ -8850,7 +8852,7 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
     }
     const msg = req.body && typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (msg) {
-      db.saveAppSetting('whatsapp_auto_billing_message', msg);
+      db.saveAppSetting('whatsapp_auto_billing_message', whatsappService.normalizeReminderTemplate(msg));
     }
     const paidMsg = req.body && typeof req.body.paid_message === 'string' ? req.body.paid_message.trim() : '';
     if (paidMsg) {
