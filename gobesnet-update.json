@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.145704",
-  "notes": "audit keseluruhan admin zona waktu WIB label rapi ONU template Meta",
+  "version": "2026.12.22.145902",
+  "notes": "audit keseluruhan admin lanjutan promo approval pelanggan ONU radius",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -239,8 +239,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "1c4811fc604c9855b92e456c16a442ea9399496120c9c700a1eef2c1b647f753",
-      "size": 45124
+      "sha256": "f23bc094224fccf0002e9c26650275a8f1b5da1afa5e42c4618c05ae05fcafc2",
+      "size": 45210
     },
     {
       "path": "public/css/style.css",
@@ -539,8 +539,8 @@
     },
     {
       "path": "scripts/test-audit-admin-keseluruhan.js",
-      "sha256": "e06aa04e1526a72f464ebc283ddeff15d5d91b7c3871f8430fd2f85758209ec3",
-      "size": 2541
+      "sha256": "d4decb29c4c5e8814b79c94f233ad520427d99937cda4605da95588c820a1ad5",
+      "size": 2863
     },
     {
       "path": "scripts/test-audit-dashboard-paket.js",
@@ -1569,8 +1569,8 @@
     },
     {
       "path": "views/admin/collector_payments.ejs",
-      "sha256": "fc2aca47adfbd134702085136cc4ae7920eee9832d7e31668dfc19619ac8fa33",
-      "size": 9908
+      "sha256": "a00436a91a961e4f60c67db4502198b9bf862fc449605db93f051a90c518bf81",
+      "size": 10106
     },
     {
       "path": "views/admin/collectors.ejs",
@@ -1579,13 +1579,13 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "8e82915bb01f0d86293777fb9700786b0651daea24d2ace3933cd38409ec9a21",
-      "size": 118152
+      "sha256": "8cb959f5797098e68e4b12fbed2ddcfea522262618207c305a8e42c1ed9e93c6",
+      "size": 118257
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "4feaf35dbf9d5c45f1c9125723333efb042c79ebaa2b95e5fe92fcd2f867a574",
-      "size": 92450
+      "sha256": "519240fb8a4f7abae29030a83a62c3946ad138451e9e50ba81767f1e03fee5a0",
+      "size": 92513
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
@@ -1639,13 +1639,13 @@
     },
     {
       "path": "views/admin/olts.ejs",
-      "sha256": "e85a7bfb6db189f8491fed3148d10c2401cbcffeb5e1b6beefd26024980cb775",
-      "size": 67277
+      "sha256": "87c207b39851c8ce4f42fa30f1331d6878f2c67f8ab818448298ba92884d9016",
+      "size": 67330
     },
     {
       "path": "views/admin/onu_provision.ejs",
-      "sha256": "0ad364384b5064174e80fbbc09e6fbb133ce8d8c1a77f69b5d93211db7e3ae3f",
-      "size": 41715
+      "sha256": "8b780e94d63976a31fcc5111584a3af5baf0d6238a55ea99205eb96f00c32508",
+      "size": 41827
     },
     {
       "path": "views/admin/onu_stickers.ejs",
@@ -1689,13 +1689,13 @@
     },
     {
       "path": "views/admin/promo_slides.ejs",
-      "sha256": "8b17fcf0b8cdf7f52f817fe1c92b58d8acb021fc7cc1484b0b94c190d116547a",
-      "size": 17396
+      "sha256": "2fc2bc1c5ba8c3a87cd333ccbd6b92333fd88a52ba4bac933aad74656f6c2a60",
+      "size": 17306
     },
     {
       "path": "views/admin/radius-settings.ejs",
-      "sha256": "b4ed94b53ae1bb8401328406fafc7a40ce949be66ac50e61ede14f1da73f6b24",
-      "size": 43260
+      "sha256": "97a8c5d226f42fe5ce58d08adf894521a0edc55712959027a9f1fdee76661010",
+      "size": 43369
     },
     {
       "path": "views/admin/reports.ejs",
@@ -1749,13 +1749,13 @@
     },
     {
       "path": "views/admin/voice_assistant.ejs",
-      "sha256": "19c56590d229faf5e24fb23f397b1be18a238095d54f34703943cdc220259b7e",
-      "size": 55051
+      "sha256": "f9996aaa410c4aaf6538cd333216352896d64c450b407800b7cfe9ae93a6988f",
+      "size": 55055
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "674122d974654d5879fbb0725bcca250d37e3fa266a7d233230216bea10707c0",
-      "size": 61958
+      "sha256": "9ced4ebbb4c6bf556b83642847b9fd7d0acdfa50ea5f001608cec004e46ef052",
+      "size": 62000
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
