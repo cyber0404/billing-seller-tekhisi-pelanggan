@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.070921",
-  "notes": "DARURAT anti-spam WA offline pulih Telegram saja WA hanya brute-force briefing pagi BC28 lunas isolir Pause Darurat antrean lama dibuang + fix ONT Invalid Date layout NOC batch voucher omzet cache",
+  "version": "2026.12.22.072208",
+  "notes": "fix generate voucher harga profil persis 2500 step harga voucher seller profil hotspot tes 5 voucher 7-Jam ADHAR",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -824,8 +824,13 @@
     },
     {
       "path": "scripts/test-voucher-batch-label-print-seller.js",
-      "sha256": "825896e922c9b308e83936e3f6301054c8589f6a260d7303733071f070766015",
-      "size": 9151
+      "sha256": "6b28766fddcef838b3c3482a14e163097c83c2ee207ea47ed39966d8f79b942f",
+      "size": 9180
+    },
+    {
+      "path": "scripts/test-voucher-generate-harga-profil.js",
+      "sha256": "7b124ea2de504298d58aea019d48055af040b00a77a5e3d7fe4dbd80c269aa54",
+      "size": 5541
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -949,8 +954,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "72bbc5bf4a5ba5ba9ad5924de78a3100602a32a9b493cb3ef0ebf1123f6978c8",
-      "size": 62412
+      "sha256": "503e76cfdf7dbc0d33d87e5237e84b93ea7d93866df11824f0f3c00ec58aff94",
+      "size": 62463
     },
     {
       "path": "services/inventoryService.js",
@@ -1389,8 +1394,8 @@
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "2dd2ae314252d2b4fac8d3345a025edcb55559f29dc4c3cc15bca83adc195f75",
-      "size": 32957
+      "sha256": "46553d268ace33be56a03c382e1f97fac6739a206d8aecc4caa06dfd76cf6ff3",
+      "size": 33011
     },
     {
       "path": "views/admin/ap_voucher.ejs",
@@ -1499,8 +1504,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "64591c01bb6062e1b0f7bcfe8a15d351ba5851c69ce742802797ba4b56ce2aa6",
-      "size": 82375
+      "sha256": "6397d75a3f62f184447f4abd1b3bd8e71491a649fbc8d39cc7a4fc4245d18c1d",
+      "size": 82411
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
@@ -1629,8 +1634,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "059569cf14b607594e0e94e9a688dbc3f3c6ca01438034fed64c4bea27c0e527",
-      "size": 56969
+      "sha256": "cc5e9e3af031afa4f51d0870adfeb68cab946ad822ca84a2d891476114167832",
+      "size": 56986
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -1639,8 +1644,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "40ee7c7c0fa7a710e5965006e05f509ab481cea6bbe14b89bf418853a908b69f",
-      "size": 39151
+      "sha256": "fd871e53d61177f7e8edaa6b98ace9d73768b306753fdc21855ec6335c567f0d",
+      "size": 39180
     },
     {
       "path": "views/admin/whatsapp.ejs",
