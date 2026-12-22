@@ -250,6 +250,8 @@ const PERMANENT_FILES = [
   'scripts/test-audit-155133-sisa.js',
   'scripts/test-sisa-audit-kode-unik-generate.js',
   'scripts/test-noc-wallboard-format-label-layout.js',
+  'scripts/test-noc-anti-tumpang-tindih-170216.js',
+  'scripts/test-noc-rapi-171554.js',
   'scripts/test-monitoring-label-desimal-wib.js',
   'scripts/test-ux-daftar-besar.js',
   'scripts/test-voucher-kasir-angka.js',
