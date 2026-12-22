@@ -9,8 +9,9 @@
  *   Terlewat sampai ganti bulan: menunggu tanggal isolir bulan
  *   berikutnya (tidak dimajukan ke tanggal 1, supaya tidak ada
  *   isolir sebelum tanggal pelanggan).
- * - Broadcast berlaku KESELURUHAN: satu tanggal untuk semua
- *   pelanggan, tanggal 28 pukul 09.00 WIB, bukan per pelanggan.
+ * - Broadcast berlaku KESELURUHAN: satu tanggal untuk SEMUA
+ *   pelanggan PPPoE aktif, tanggal 28 pukul 09.00 WIB, bukan
+ *   hanya penunggak dan bukan per tanggal isolir pelanggan.
  */
 
 function lastDayOfMonth(year, month1to12) {
@@ -150,7 +151,28 @@ function serializeBroadcastProgress(sentIds, done) {
   });
 }
 
+
+/**
+ * Target broadcast tagihan tgl 28 (Imam 22 Des): SEMUA pelanggan
+ * PPPoE aktif yang punya nomor WA, termasuk yang sudah lunas dan
+ * prabayar. Bukan hanya penunggak. Pelanggan nonaktif/terisolir,
+ * tanpa secret PPPoE (mis. hotspot/voucher saja), atau tanpa nomor
+ * tidak dikirimi. Dedupe nomor bersama di groupBroadcastRecipients.
+ */
+function broadcastTargets(customers) {
+  return (Array.isArray(customers) ? customers : []).filter((c) => {
+    if (!c) return false;
+    const status = String(c.status || 'active').toLowerCase();
+    if (status !== 'active') return false;
+    if (!String(c.pppoe_username || '').trim()) return false;
+    const phone = String(c.phone || '').trim();
+    if (phone.length < 9 || !broadcastPhoneKey(phone)) return false;
+    return true;
+  });
+}
+
 module.exports = {
+  broadcastTargets,
   lastDayOfMonth,
   effectiveIsolateDay,
   postpaidIsolationDue,

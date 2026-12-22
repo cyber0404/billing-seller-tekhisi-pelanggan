@@ -1,6 +1,7 @@
 const { logger } = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 const db = require('../config/database');
+const waGuard = require('../utils/waGuard');
 
 /**
  * Service untuk Meta WhatsApp Cloud API (Official Meta Graph API)
@@ -127,7 +128,17 @@ async function processWebhookEvent(req, res) {
 /**
  * Kirim Pesan Teks Bebas via Meta Cloud API (Graph API)
  */
-async function sendMetaTextMessage(toPhone, messageText) {
+async function sendMetaTextMessage(toPhone, messageText, options = {}) {
+  if (!options.__waGuarded) {
+    let heldReason = null;
+    const res = await waGuard.run(
+      { to: toPhone, text: messageText, category: options.category,
+        allowDuplicate: options.allowDuplicate,
+        onHeld: (r) => { heldReason = r; } },
+      () => sendMetaTextMessage(toPhone, messageText, { ...options, __waGuarded: true }));
+    if (!res && heldReason) throw waGuard.heldError(heldReason);
+    return res;
+  }
   const phone = normalizePhone(toPhone);
   if (!phone) throw new Error('Nomor tujuan tidak valid.');
 
@@ -197,7 +208,18 @@ async function sendMetaTextMessage(toPhone, messageText) {
  * @param {string} languageCode Kode bahasa, misal 'id'
  * @param {Array} parameters Array parameter string misal ["Budi", "Rp 150.000", "10 Aug"]
  */
-async function sendMetaTemplateMessage(toPhone, templateName, languageCode = 'id', parameters = []) {
+async function sendMetaTemplateMessage(toPhone, templateName, languageCode = 'id', parameters = [], options = {}) {
+  if (!options.__waGuarded) {
+    let heldReason = null;
+    const res = await waGuard.run(
+      { to: toPhone, text: `template:${templateName}:${(parameters || []).join('|')}`,
+        category: options.category, allowDuplicate: options.allowDuplicate,
+        onHeld: (r) => { heldReason = r; } },
+      () => sendMetaTemplateMessage(toPhone, templateName, languageCode, parameters,
+        { ...options, __waGuarded: true }));
+    if (!res && heldReason) throw waGuard.heldError(heldReason);
+    return res;
+  }
   const phone = normalizePhone(toPhone);
   if (!phone) throw new Error('Nomor tujuan tidak valid.');
 

@@ -2084,6 +2084,104 @@
       .ont-alert-box > .ont-alert-section.is-empty { flex: none; }
       .ont-alert-list { flex: none; max-height: 240px; }
     }
+
+    /* ============================================================
+       LAYAR LEBAR PENDEK (audit 1366x543): MUAT SATU LAYAR.
+       Aturan lama max-height:560 membuat halaman menggulir
+       (noc-main min-height:540 + header/KPI/ticker) sehingga panel
+       bawah terpotong, Ringkasan Hari Ini tidak tampil tanpa
+       gulir, daftar kanan tertutup tombol Chat AI (padding bawah
+       kolom kanan ditimpa jadi 12px), dan Node.js/Host RAM di
+       kaki kolom hardware terpotong — padahal footer mengklaim
+       "Tanpa Gulir". Mode ringkas ini: halaman tidak menggulir,
+       grafik/speedometer/panel menyusut, yang menggulir hanya
+       daftar di dalam panel, kaki hardware selalu terlihat, dan
+       ruang tombol Chat AI direservasi di kolom kanan.
+       ============================================================ */
+    @media (max-height: 620px) and (min-width: 981px) {
+      html, body {
+        height: 100dvh; max-height: 100dvh;
+        overflow: hidden;
+      }
+      .noc-container {
+        height: 100dvh; max-height: 100dvh;
+        overflow: hidden;
+        padding: 6px 10px; gap: 6px;
+      }
+      .noc-header { min-height: 36px; padding: 3px 12px; }
+      .brand-icon-box { width: 26px; height: 26px; font-size: 13px; }
+      .brand-name { font-size: 13px; }
+      .digital-clock { font-size: 15px; }
+      .kpi-grid { gap: 6px; }
+      .kpi-card { min-height: 50px; padding: 4px 10px; }
+      .kpi-value { font-size: 17px; }
+      .kpi-sub { font-size: 9.5px; }
+      .noc-ticker-bar { min-height: 20px; padding-top: 1px; padding-bottom: 1px; font-size: 10px; }
+      .noc-main { gap: 6px; overflow: hidden; flex: 1 1 auto; min-height: 0; }
+      .col-card { padding: 7px 9px; gap: 5px; overflow: hidden; }
+      .card-title-bar { padding-bottom: 3px; font-size: 10.5px; }
+
+      /* Kiri: dua panel hardware berbagi tinggi, kaki Node/Host
+         RAM tidak pernah terpotong. */
+      .hardware-stack { flex: 1 1 auto; min-height: 0; gap: 6px; }
+      .hardware-panel { flex: 1 1 0; min-height: 0; overflow: hidden; padding: 6px 7px; gap: 3px; }
+      .hardware-gauge-wrap { width: 34px; height: 34px; }
+      .hardware-gauge-num { font-size: 11px; }
+      .gauge-title { font-size: 9px; margin-top: 1px; }
+      .gauge-detail { font-size: 8.5px; }
+      .hardware-storage { gap: 2px; }
+      .hardware-vitals { gap: 2px 8px; padding-top: 3px; }
+      .hardware-vital { font-size: 9px; }
+      .hardware-vital strong { font-size: 9px; }
+      .hardware-host { flex: none; padding: 4px 8px; font-size: 9.5px; }
+
+      /* Tengah: grafik + speedometer ringkas, Ringkasan Hari Ini
+         selalu tampil (4 panel sebaris, daftar di dalamnya yang
+         menggulir bila layar lebih pendek lagi). */
+      .center-section { overflow: hidden; gap: 6px; min-height: 0; }
+      .chart-box { flex: none; min-height: 0; padding: 7px 9px; }
+      .wan-chart-grid { margin-top: 3px; gap: 6px; }
+      .wan-chart-head { font-size: 10px; }
+      .chart-canvas-wrap { height: 46px; min-height: 46px; margin-top: 3px; }
+      .combined-traffic-box { flex: none; padding: 6px 8px; }
+      .combined-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+      .combined-stat { padding: 5px 6px; }
+      .speedometer svg { width: min(96px, 100%); }
+      .speedo-value { font-size: 19px; }
+      .speedo-upload { font-size: 13px; margin-top: 0; }
+      .combined-value { font-size: 12.5px; }
+      .combined-sub { font-size: 9px; line-height: 1.25; }
+      .capacity-track { display: none; }
+      .capacity-line { margin-top: 3px; font-size: 9px; }
+      .interfaces-box { flex: 1 1 auto; min-height: 0; padding: 7px 9px; }
+      .top-panels-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px; margin-top: 4px;
+        flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+        scrollbar-width: thin; align-content: start;
+      }
+      .top-panel { padding: 5px 7px; }
+      .top-panel-title { font-size: 10px; margin-bottom: 3px; }
+      .top-panel-row { font-size: 10px; padding: 1.5px 0; }
+
+      /* Kanan: daftar menggulir di dalam panelnya; ruang bawah
+         direservasi untuk tombol Chat AI agar tidak menutupi
+         daftar, dan footer klaim dekoratif disembunyikan. */
+      .noc-main > .col-card:last-child {
+        padding-bottom: 46px; overflow: hidden;
+        grid-template-rows: auto auto minmax(0, 1.15fr) minmax(0, 1fr);
+      }
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+      .stat-bar-box { padding: 6px 8px; gap: 3px; }
+      .noc-chat-fab {
+        right: 12px; bottom: 34px;
+        padding: 8px 14px; font-size: 12.5px;
+      }
+      .noc-chat-panel {
+        bottom: 76px;
+        height: min(620px, calc(100dvh - 92px));
+      }
+    }
   </style>
 </head>
 <body>

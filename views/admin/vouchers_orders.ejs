@@ -230,15 +230,15 @@
           <tr>
             <td><strong>#${r.id}</strong></td>
             <td style="font-size:12px;white-space:nowrap;">
-              <div>${r.paid_at || r.created_at || '-'}</div>
-              <div style="font-size:10px;color:#94a3b8;">${r.time_ago || ''}</div>
+              <div>${r.display_at || r.paid_at || r.created_at || '-'}</div>
+              <div style="font-size:10px;color:#94a3b8;">${r.display_label || ''}${r.time_ago ? ' • ' + r.time_ago : ''}</div>
             </td>
             <td>
               ${waLink ? `<a href="${waLink}" target="_blank" class="text-decoration-none" style="color:#38bdf8;font-weight:600;"><i class="bi bi-whatsapp"></i> ${r.buyer_phone}</a>` : (r.buyer_phone || '-')}
             </td>
             <td>
-              <strong>${r.profile_name || '-'}</strong>
-              <span style="font-size:11px;color:#94a3b8;">(${r.validity_label || r.validity || '-'})</span>
+              <strong>${r.profile_name || '-'}</strong>${r.validity_label ? `
+              <span style="font-size:11px;color:#94a3b8;">(${r.validity_label})</span>` : ''}
               ${r.duration_mismatch ? `<div style="font-size:10px;color:#f59e0b;">⚠ nama ${r.duration_mismatch.expectedLabel} ≠ nyata ${r.duration_mismatch.actualLabel} (data lama)</div>` : ''}
             </td>
             <td>

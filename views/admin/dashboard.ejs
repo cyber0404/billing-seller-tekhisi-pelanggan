@@ -932,8 +932,16 @@ async function showDetail(tag) {
     const res = await fetch('/admin/api/device/' + encodeURIComponent(tag));
     const d   = await res.json();
     const isOn = String(d.status || '').toLowerCase() === 'online';
-    const lastInformText = d.lastInform ? new Date(d.lastInform).toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '-';
-    const lastSyncText = d.lastSync ? new Date(d.lastSync).toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '-';
+    // lastInform/lastSync dari API sudah terformat id-ID; parse
+    // ulang menghasilkan Invalid Date. Pakai nilai mentah ISO,
+    // fallback label apa adanya (tidak pernah "Invalid Date").
+    const _fmtRawOrLabel = (raw, label) => {
+      const t = raw ? new Date(raw) : null;
+      if (t && !isNaN(t.getTime())) return t.toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+      return (label && label !== '-') ? String(label) : '-';
+    };
+    const lastInformText = _fmtRawOrLabel(d.lastInformRaw, d.lastInform);
+    const lastSyncText = _fmtRawOrLabel(d.lastSyncRaw, d.lastSync);
     const syncStateText = d.syncInProgress ? `${escHtml(I18N.syncRunning)} (${escHtml(d.syncPendingCount || 0)})` : (d.syncStatusLabel || '-');
     const connected = Array.isArray(d.connectedUsers) ? d.connectedUsers : [];
     document.getElementById('device-detail').innerHTML = `

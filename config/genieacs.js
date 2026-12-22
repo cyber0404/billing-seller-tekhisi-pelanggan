@@ -252,17 +252,36 @@ function createBuiltinAxiosProxy() {
   };
 }
 
-// Import WhatsApp notification function
-let sendMonitoringAlert = null;
-(async () => {
-  try {
-    const whatsappBot = await import('../services/whatsappBot.mjs');
-    sendMonitoringAlert = whatsappBot.sendMonitoringAlert;
-    logger.info('[GenieACS] WhatsApp monitoring alert integration loaded');
-  } catch (error) {
-    logger.warn('[GenieACS] WhatsApp bot not available for monitoring alerts');
+// Monitoring ONT (RX kritis/offline): Telegram + notifikasi aplikasi
+// Admin/Teknisi, tidak pernah WhatsApp. WA internal hanya
+// brute-force + briefing pagi 07.30.
+// Scan pertama sesudah start = baseline diam (keadaan lama yang
+// sudah diketahui, bukan kabar baru), scan berikutnya satu ringkasan
+// aplikasi per hari per jenis+daftar perangkat (dedupe).
+const monitoringBaselineDone = { rx: false, offline: false };
+function notifyMonitoringApp(kind, title, body, deviceIds) {
+  if (!monitoringBaselineDone[kind]) {
+    monitoringBaselineDone[kind] = true;
+    logger.info(`[Monitoring] Baseline ${kind}: ${deviceIds.length} perangkat dicatat diam, tanpa notifikasi.`);
+    return false;
   }
-})();
+  try {
+    const crypto = require('crypto');
+    const hash = crypto.createHash('sha256')
+      .update([...deviceIds].sort().join('|')).digest('hex').slice(0, 16);
+    const day = new Date().toISOString().slice(0, 10);
+    return require('../services/adminNotifyService').notify({
+      dedupeKey: `acs_monitoring:${kind}:${day}:${hash}`,
+      type: kind === 'rx' ? 'ont_rx_critical' : 'ont_offline_acs',
+      severity: 'warning', title, body,
+      speech: title.replace(/[^A-Za-z0-9 ]/g, ''),
+      payload: { count: deviceIds.length }
+    });
+  } catch (e) {
+    logger.warn('[Monitoring] notif aplikasi gagal: ' + e.message);
+    return false;
+  }
+}
 
 // Konfigurasi ACS eksternal (NBI kompatibel GenieACS; servernya bisa
 // GenieACS atau GobesNet-ACS-Rust). URL legacy HANYA dipakai bila benar-benar
@@ -936,27 +955,18 @@ async function monitorRXPower(threshold = -27) {
             
             message += `⚠️ *Mohon segera dicek untuk menghindari koneksi terputus.*`;
             
-            // Kirim notifikasi WhatsApp jika tersedia
-            if (sendMonitoringAlert) {
-                try {
-                    const result = await sendMonitoringAlert(message, 'high');
-                    if (result.success) {
-                        logger.info(`[RXPower] Notifikasi WhatsApp terkirim: ${result.message}`);
-                    } else {
-                        logger.warn(`[RXPower] Gagal mengirim notifikasi WhatsApp: ${result.message}`);
-                    }
-                } catch (error) {
-                    logger.error(`[RXPower] Error mengirim notifikasi WhatsApp: ${error.message}`);
-                }
-            } else {
-                logger.warn('[RXPower] WhatsApp bot tidak tersedia untuk mengirim notifikasi');
-            }
+            // Telegram + notifikasi aplikasi Admin/Teknisi, bukan WhatsApp.
+            notifyMonitoringApp('rx',
+                `⚠️ ${criticalDevices.length} ONT redaman tinggi`,
+                message.replace(/\*/g, ''),
+                criticalDevices.map(d => String(d.id)));
             
             logger.info(`[RXPower] Pesan peringatan dibuat untuk ${criticalDevices.length} perangkat`);
         } else {
             logger.info('[RXPower] Tidak ada perangkat dengan nilai RXPower di bawah threshold');
         }
         
+        monitoringBaselineDone.rx = true;
         return {
             success: true,
             criticalDevices,
@@ -1092,27 +1102,18 @@ async function monitorOfflineDevices(thresholdHours = 24) {
             
             message += `⚠️ *Mohon segera ditindaklanjuti.*`;
             
-            // Kirim notifikasi WhatsApp jika tersedia
-            if (sendMonitoringAlert) {
-                try {
-                    const result = await sendMonitoringAlert(message, 'medium');
-                    if (result.success) {
-                        logger.info(`[Offline] Notifikasi WhatsApp terkirim: ${result.message}`);
-                    } else {
-                        logger.warn(`[Offline] Gagal mengirim notifikasi WhatsApp: ${result.message}`);
-                    }
-                } catch (error) {
-                    logger.error(`[Offline] Error mengirim notifikasi WhatsApp: ${error.message}`);
-                }
-            } else {
-                logger.warn('[Offline] WhatsApp bot tidak tersedia untuk mengirim notifikasi');
-            }
+            // Telegram + notifikasi aplikasi Admin/Teknisi, bukan WhatsApp.
+            notifyMonitoringApp('offline',
+                `🚨 ${offlineDevices.length} ONT offline lebih dari ${thresholdHours} jam`,
+                message.replace(/\*/g, ''),
+                offlineDevices.map(d => String(d.id)));
             
             logger.info(`[Offline] Pesan peringatan perangkat offline terkirim untuk ${offlineDevices.length} perangkat`);
         } else {
             logger.info('[Offline] Tidak ada perangkat yang offline lebih dari threshold');
         }
         
+        monitoringBaselineDone.offline = true;
         return {
             success: true,
             offlineDevices,

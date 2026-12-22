@@ -171,7 +171,9 @@ ok(read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFrag
 ok(read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminHomeFragment.kt').includes('AP Voucher:'), 'APK admin tampil AP');
 const notify = read('services/adminNotifyService.js');
 ok(notify.includes("cashierOnly ? \"AND type = 'payment'\""), 'kasir hanya notifikasi pembayaran');
-ok(read('services/techWaNotifyService.js').includes('enqueueAdminsAndTechnicians'), 'WA AP admin+teknisi');
+ok(!read('services/apVoucherService.js').includes('enqueueAdminsAndTechnicians') &&
+   !read('services/apVoucherService.js').includes('techWaNotifyService'),
+   'AP offline/pulih hanya aplikasi, tidak antre WA');
 ok(read('services/gobesnetUpdateService.js').includes("'services/apVoucherService.js'") &&
    read('services/gobesnetUpdateService.js').includes("'views/admin/ap_voucher.ejs'"), 'file AP permanen sesudah update');
 

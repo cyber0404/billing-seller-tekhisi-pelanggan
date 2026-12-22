@@ -4,7 +4,7 @@
  *
  * Setiap hari sesudah jam yang diatur (bawaan 17.10 waktu server/WIB),
  * server membuat SATU rekap semua teknisi aktif lalu:
- * - mengantrekan WhatsApp ke nomor admin saja (antrean techWaNotify,
+ * - mengantrekan Telegram admin saja (techWaNotifyService -> telegramGuard,
  *   anti-dobel + retry bila WA sempat putus), dan
  * - membuat satu notifikasi APK admin (adminNotify, anti-dobel).
  *
@@ -390,7 +390,7 @@ function needsAttention(report) {
 
 /**
  * Buat + kirim rekap satu tanggal. Aman dipanggil berulang:
- * WA dan notifikasi APK sama-sama dedupe per tanggal.
+ * Telegram dan notifikasi APK sama-sama dedupe per tanggal.
  */
 function sendDailyAdminReport(options = {}) {
   const date = validDate(options.date) || todayLocal();
@@ -401,7 +401,7 @@ function sendDailyAdminReport(options = {}) {
   const message = formatDailyAdminReport(report);
   const dedupeBase = `tech-daily-admin-report:${date}`;
 
-  let wa = { recipients: 0, queued: 0 };
+  let wa = { recipients: 0, queued: 0, telegramQueued: 0, whatsappQueued: 0 };
   try {
     const techWaNotify = require('./techWaNotifyService');
     wa = techWaNotify.enqueueAdmins({
@@ -410,7 +410,7 @@ function sendDailyAdminReport(options = {}) {
       message
     });
   } catch (e) {
-    logger.warn('[TechDailyAdminReport] antre WA admin gagal: ' + e.message);
+    logger.warn('[TechDailyAdminReport] antre Telegram admin gagal: ' + e.message);
   }
 
   let adminNotificationCreated = false;
@@ -440,8 +440,8 @@ function sendDailyAdminReport(options = {}) {
   const duplicate = wa.queued === 0 && !adminNotificationCreated;
   if (wa.queued || adminNotificationCreated) {
     logger.info(
-      `[TechDailyAdminReport] ${date}: WA admin antre ${wa.queued}/${wa.recipients}, ` +
-      `notif APK admin ${adminNotificationCreated ? 'baru' : 'sudah ada'}.`);
+      `[TechDailyAdminReport] ${date}: Telegram admin antre ${wa.telegramQueued || 0}, ` +
+      `WA internal 0, notif APK admin ${adminNotificationCreated ? 'baru' : 'sudah ada'}.`);
   }
   return {
     sent: Boolean(wa.queued || adminNotificationCreated),
@@ -449,7 +449,8 @@ function sendDailyAdminReport(options = {}) {
     date,
     report,
     message,
-    whatsapp: wa,
+    telegram: wa,
+    whatsapp: { recipients: 0, queued: 0 },
     adminNotificationCreated
   };
 }

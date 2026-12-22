@@ -5,9 +5,15 @@ const { logger } = require('./logger');
 
 let sock = null;
 
-// Fungsi untuk set instance sock
+// Semua balasan bot lewat waGuard satu pintu (dedupe/jeda/batas),
+// tidak ada sock.sendMessage langsung yang bypass penjaga anti-spam.
+const waGuard = require('../utils/waGuard');
 function setSock(sockInstance) {
-    sock = sockInstance;
+    sock = sockInstance ? {
+        sendMessage: (jid, content) => waGuard.run(
+            { to: jid, text: (content && (content.text || content.caption)) || '', category: 'reply' },
+            () => sockInstance.sendMessage(jid, content))
+    } : null;
 }
 
 // Fungsi untuk menambahkan tag pelanggan ke perangkat GenieACS

@@ -18,6 +18,10 @@
  *   manual admin, dan bukti pembayaran tetap jalan).
  * - Pemutus arus: >30 kiriman otomatis dalam 10 menit = otomatis
  *   dijeda 30 menit (indikasi spam/loop), dicatat di log.
+ * - Antrean basi dibuang: kiriman otomatis (bukan broadcast/balasan/
+ *   manual/bukti bayar) yang menunggu >10 menit di antrean, atau yang
+ *   diantrekan sebelum WA reconnect (invalidatePendingAutomatic),
+ *   tidak dikirim belakangan sebagai spam lama.
  *
  * Kategori (options.category):
  *   reply | manual | payment  -> ringan, tidak kena jam tenang/pause
@@ -25,6 +29,7 @@
  *   broadcast | briefing | notification (bawaan) -> penuh dijaga
  */
 const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 
 let logger = console;
 try { logger = require('../config/logger').logger || console; } catch (_) {}
@@ -65,9 +70,33 @@ const state = {
   replyPerPhone: new Map(),// phone -> [ts,...] balasan bot
   inFlight: new Set(),     // kunci dedupe yang sedang dikirim
   pending: 0,              // pekerjaan menunggu di antrean
+  generation: 0,           // naik saat WA reconnect: antrean otomatis lama gugur
   pausedUntil: 0,          // pemutus arus
   stats: { sent: 0, held: 0 }
 };
+
+// Penanda "sudah di dalam pekerjaan penjaga": pemanggil berlapis
+// (whatsappService -> sendWA -> gateway Fonnte/Meta) tidak boleh
+// mengantre ulang ke rantai serial yang sama, karena pekerjaan luar
+// menunggu pekerjaan dalam yang menunggu pekerjaan luar (deadlock
+// antrean). Lapisan dalam jalan langsung di bawah payung lapisan luar
+// yang sudah kena dedupe/batas/jeda/jam tenang/pause.
+const insideGuard = new AsyncLocalStorage();
+const MAX_QUEUE_AGE_MS = 10 * 60 * 1000;      // otomatis non-broadcast
+const MAX_BROADCAST_QUEUE_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * WA baru reconnect / scan QR berhasil: semua kiriman otomatis
+ * non-broadcast yang sudah mengantre SEBELUM reconnect adalah kabar
+ * lama (mis. AP pulih beruntun) dan digugurkan saat gilirannya tiba,
+ * bukan dikirim sebagai spam basi. Broadcast tagihan, balasan bot,
+ * kirim manual, dan bukti pembayaran tidak digugurkan.
+ */
+function invalidatePendingAutomatic(reason) {
+  state.generation++;
+  logger.warn(`[WA-Guard] Antrean otomatis lama digugurkan (${reason || 'WA reconnect'}), generasi ${state.generation}.`);
+  return state.generation;
+}
 
 function prune(list, cutoff) {
   let i = 0;
@@ -147,7 +176,10 @@ function hashText(text) {
  * Mengembalikan hasil fn(), atau false bila ditahan penjaga.
  */
 function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
+  if (insideGuard.getStore()) return Promise.resolve().then(fn);
   const cat = String(category || 'notification');
+  const enqueuedAt = Date.now();
+  const enqueuedGeneration = state.generation;
   const phone = normalizePhone(to);
   // Batas antrean: loop yang mengantre ribuan kiriman ditolak di
   // depan, bukan dikirim beruntun berjam-jam kemudian (spam basi).
@@ -168,6 +200,17 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
   };
   const job = async () => {
     const now = Date.now();
+    // Antrean lama/stale: kabar otomatis yang baru dapat giliran
+    // sesudah WA reconnect, atau menunggu terlalu lama, dibuang.
+    if (!LIGHT.has(cat) && cat !== 'broadcast' &&
+        enqueuedGeneration !== state.generation) {
+      return held('antrean lama sebelum WA reconnect dibuang (anti-spam basi)');
+    }
+    const maxAge = cat === 'broadcast' ? MAX_BROADCAST_QUEUE_AGE_MS
+      : LIGHT.has(cat) ? 0 : MAX_QUEUE_AGE_MS;
+    if (maxAge && now - enqueuedAt > maxAge) {
+      return held(`antrean basi >${Math.round(maxAge / 60000)} menit dibuang (anti-spam)`);
+    }
     const hold = holdReason(cat);
     if (hold) return held(hold);
     // Dedupe: otomatis 10 menit, balasan bot 30 detik (peringatan
@@ -199,6 +242,14 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         const perPhoneCap = cat === 'alert' ? 3 : 6;
         if (mine.length >= perPhoneCap) {
           return held(`batas ${perPhoneCap} kiriman otomatis/jam ke nomor ini tercapai`);
+        }
+        // Ledakan notifikasi ke satu nomor (mis. puluhan AP pulih
+        // bersamaan) berhenti di 3 kiriman/10 menit; briefing
+        // terjadwal tidak ikut tertahan ledakan notifikasi,
+        // walau tiap pesan berbeda sehingga lolos dedupe.
+        if (cat === 'notification' &&
+            mine.filter(t => t >= now - 10 * 60 * 1000).length >= 3) {
+          return held('batas 3 kiriman otomatis/10 menit ke nomor ini tercapai (anti ledakan)');
         }
         prune(state.globalAuto, hourAgo);
         if (state.globalAuto.length >= 150) {
@@ -250,7 +301,8 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
       if (dedupeKey) state.inFlight.delete(dedupeKey);
     }
   };
-  const result = state.chain.then(job, job);
+  const guardedJob = () => insideGuard.run(true, job);
+  const result = state.chain.then(guardedJob, guardedJob);
   state.chain = result.then(() => { state.pending--; }, () => { state.pending--; });
   return result;
 }
@@ -266,4 +318,4 @@ function status() {
   };
 }
 
-module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, heldError, isHeldError, gapMsFor, _state: state };
+module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, heldError, isHeldError, gapMsFor, invalidatePendingAutomatic, MAX_QUEUE_AGE_MS, _state: state };

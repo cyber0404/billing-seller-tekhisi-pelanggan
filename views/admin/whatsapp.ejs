@@ -65,27 +65,97 @@
     </div>
 
     <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
+    <div class="card mb16" style="padding:16px 20px;">
+      <strong><i class="bi bi-signpost-split"></i> Routing Notifikasi</strong>
+      <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+        WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran lunas</b>, dan <b>isolir</b>.
+        Offline/pulih PPPoE/AP Voucher/ONT, absen teknisi, tiket, darurat, laporan harian teknisi,
+        monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + notifikasi aplikasi.
+        Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.
+        Kegagalan Telegram tidak dialihkan ke WhatsApp.<br>
+        <b>Status Telegram:</b> <%= (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) ? telegramNotifyStatus.label : 'belum terbaca' %>
+        <% if (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) { %>
+          (<%= telegramNotifyStatus.chatCount %> chat admin, antrean <%= telegramNotifyStatus.pending %>)
+        <% } %> — atur di Pengaturan &gt; Telegram Bot.
+      </div>
+    </div>
     <!-- PENJAGA ANTI-SPAM + PAUSE DARURAT -->
-    <div class="card mb16" style="padding:16px 20px; border:1px solid <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '#ef4444' : 'var(--border)' %>;">
+    <div class="card mb16" id="wa-guard-card" style="padding:16px 20px; position:relative; z-index:2; border:1px solid <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '#ef4444' : 'var(--border)' %>;">
       <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
         <div>
           <strong><i class="bi bi-shield-check"></i> Penjaga Anti-Spam WhatsApp</strong>
-          <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+          <div id="wa-guard-status" role="status" aria-live="polite" style="font-size:12px; color:var(--muted); margin-top:4px;">
             <% if (typeof waGuardPaused !== 'undefined' && waGuardPaused) { %>
               <span style="color:#ef4444; font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.
             <% } else { %>
               Aktif: jeda antar pesan, anti dobel, batas per nomor, jam tenang 21.00–06.00, pemutus arus bila ledakan kiriman.
             <% } %>
           </div>
+          <div id="wa-guard-error" role="alert" style="display:none; font-size:12px; color:#ef4444; font-weight:700; margin-top:4px;"></div>
         </div>
-        <form method="POST" action="/admin/whatsapp/guard-pause" onsubmit="return confirm('<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'Matikan pause darurat WA?' : 'Aktifkan PAUSE DARURAT WA sekarang?' %>');">
-          <input type="hidden" name="paused" value="<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '0' : '1' %>">
-          <button class="btn <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'btn-p' : 'btn-d' %>">
-            <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'Matikan Pause Darurat' : '⏸ Pause Darurat WA' %>
+        <form id="wa-guard-pause-form" method="POST" action="/admin/whatsapp/guard-pause">
+          <input type="hidden" id="wa-guard-paused-value" name="paused" value="<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '0' : '1' %>">
+          <button type="submit" id="wa-guard-pause-btn" class="btn <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'btn-p' : 'btn-d' %>">
+            <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '▶ Lanjutkan Kiriman WA' : '⏸ Pause Darurat WA' %>
           </button>
         </form>
       </div>
     </div>
+    <script>
+      (function () {
+        var form = document.getElementById('wa-guard-pause-form');
+        var btn = document.getElementById('wa-guard-pause-btn');
+        var input = document.getElementById('wa-guard-paused-value');
+        var status = document.getElementById('wa-guard-status');
+        var errorBox = document.getElementById('wa-guard-error');
+        var card = document.getElementById('wa-guard-card');
+        if (!form || !btn || !input) return;
+        // Klik langsung jalan (tanpa dialog confirm yang bisa
+        // tertahan browser): fetch same-origin, status berubah
+        // seketika dari jawaban server. Tanpa JS, form tetap
+        // submit biasa ke endpoint yang sama.
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          if (btn.disabled) return;
+          btn.disabled = true;
+          var original = btn.textContent;
+          btn.textContent = 'Memproses…';
+          if (errorBox) { errorBox.style.display = 'none'; errorBox.textContent = ''; }
+          fetch('/admin/whatsapp/guard-pause', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'Accept': 'application/json',
+              'X-Requested-With': 'fetch'
+            },
+            body: 'paused=' + encodeURIComponent(input.value)
+          }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+              if (!res.ok || !data.ok) throw new Error(data.error || ('Server menjawab ' + res.status));
+              return data;
+            });
+          }).then(function (data) {
+            var paused = Boolean(data.paused);
+            input.value = paused ? '0' : '1';
+            btn.textContent = paused ? '▶ Lanjutkan Kiriman WA' : '⏸ Pause Darurat WA';
+            btn.className = 'btn ' + (paused ? 'btn-p' : 'btn-d');
+            if (card) card.style.border = '1px solid ' + (paused ? '#ef4444' : 'var(--border)');
+            if (status) {
+              status.innerHTML = paused
+                ? '<span style="color:#ef4444; font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.'
+                : 'Aktif: jeda antar pesan, anti dobel, batas per nomor, jam tenang 21.00–06.00, pemutus arus bila ledakan kiriman.';
+            }
+          }).catch(function (err) {
+            btn.textContent = original;
+            if (errorBox) {
+              errorBox.textContent = 'Gagal mengubah Pause Darurat WA: ' + err.message + '. Coba lagi; bila tetap gagal, muat ulang halaman.';
+              errorBox.style.display = 'block';
+            }
+          }).finally(function () { btn.disabled = false; });
+        });
+      })();
+    </script>
 
     <!-- PENGATURAN HYBRID GATEWAY (BAILEYS VS FONNTE VS META API) -->
     <div class="card mb16" style="padding: 20px;">

@@ -11,6 +11,12 @@ const { logger } = require('../config/logger');
 const OFFLINE_ALERT_MS = 15 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 let tablesReady = false;
+// Router yang sudah melewati scan baseline pada proses ini. Scan
+// pertama sesudah server start/restart hanya menyelaraskan state:
+// AP yang ternyata sudah online tidak diumumkan "pulih" beruntun,
+// AP yang masih offline lama tidak diumumkan massal. Perubahan
+// sesudah baseline barulah event nyata.
+const baselineDoneRouters = new Set();
 
 function ensureTables() {
   if (tablesReady) return true;
@@ -473,6 +479,8 @@ function processPresence(summary, opts = {}) {
   if (!summary || summary.available === false || !(Number(summary.secretTotal) > 0)) return [];
   const now = Number(opts.now) || Date.now();
   const routerKey = String(summary.routerKey ?? '');
+  const isBaselineScan = !baselineDoneRouters.has(routerKey);
+  baselineDoneRouters.add(routerKey);
   const prevRows = stateRows(routerKey);
   const prevBy = new Map(prevRows.map(r => [key(r.secret_name), r]));
   const events = [];
@@ -508,7 +516,7 @@ function processPresence(summary, opts = {}) {
       let lastAlert = Number(prev.last_alert_ts) || 0;
       let lastSeen = Number(prev.last_seen_ts) || 0;
       if (status === 'online') {
-        if (prev.state === 'offline' && notified) {
+        if (!isBaselineScan && prev.state === 'offline' && notified) {
           events.push({
             type: 'ap_voucher_online', secretName: ap.secretName,
             locationName: ap.locationName, sellerName: ap.sellerName,
@@ -521,7 +529,13 @@ function processPresence(summary, opts = {}) {
         if (prev.state !== 'offline' || !offlineSince) offlineSince = now;
         const due = now - offlineSince >= OFFLINE_ALERT_MS;
         const cooldownOk = !lastAlert || now - lastAlert >= ALERT_COOLDOWN_MS;
-        if (due && cooldownOk) {
+        if (isBaselineScan && due) {
+          // Sudah offline lama sebelum restart: state diketahui,
+          // bukan kabar baru. Tandai ternotifikasi diam-diam agar
+          // scan berikutnya tidak meledak massal; pulih sesudah ini
+          // tetap event nyata (satu, diringkas bila massal).
+          notified = notified || now; lastAlert = lastAlert || now;
+        } else if (due && cooldownOk) {
           events.push({
             type: 'ap_voucher_offline', secretName: ap.secretName,
             locationName: ap.locationName, sellerName: ap.sellerName,
@@ -543,39 +557,54 @@ function processPresence(summary, opts = {}) {
 }
 
 function dispatchEvents(events) {
+  // AP offline/pulih: Telegram + notifikasi aplikasi Admin/Teknisi
+  // (adminNotifyService meneruskan ke telegramGuard). WhatsApp
+  // internal hanya brute-force + briefing pagi: AP tidak pernah
+  // mengantre WA, jadi scan QR/reconnect WA tidak bisa meledakkan
+  // spam "AP VOUCHER PULIH" beruntun lagi.
   if (!events || !events.length) return { app: 0, whatsappQueued: 0 };
-  let app = 0, whatsappQueued = 0;
-  for (const ev of events) {
-    const label = ev.locationName || ev.secretName;
-    const offline = ev.type === 'ap_voucher_offline';
-    const title = offline ? `📡 AP Voucher offline: ${label}` : `🟢 AP Voucher pulih: ${label}`;
-    const body = offline
-      ? `AP voucher ${label} (${ev.secretName}) offline ${ev.duration || 'lebih dari 15 menit'}${ev.sellerName ? `. Seller: ${ev.sellerName}` : ''}. Ini AP voucher, bukan pelanggan tagihan.`
-      : `AP voucher ${label} (${ev.secretName}) online kembali${ev.duration ? ` sesudah offline ${ev.duration}` : ''}.`;
+  let app = 0;
+  const notifyApp = (ev) => {
     try {
       const adminNotify = require('./adminNotifyService');
-      if (adminNotify.notify({
+      if (adminNotify.notify(ev)) app++;
+    } catch (e) { logger.warn('[APVoucher] notif aplikasi: ' + e.message); }
+  };
+  // Massal sejenis dalam satu scan diringkas SATU notifikasi aplikasi.
+  const byType = new Map();
+  for (const ev of events) {
+    if (!byType.has(ev.type)) byType.set(ev.type, []);
+    byType.get(ev.type).push(ev);
+  }
+  for (const [type, list] of byType) {
+    const offline = type === 'ap_voucher_offline';
+    if (list.length > 5) {
+      const names = list.slice(0, 5).map(ev => ev.locationName || ev.secretName).join(', ');
+      notifyApp({
+        dedupeKey: `${type}_mass:${list.map(ev => ev.dedupeKey).sort().join('|')}`,
+        type, severity: offline ? 'warning' : 'info',
+        title: offline ? `📡 ${list.length} AP Voucher offline` : `🟢 ${list.length} AP Voucher pulih`,
+        body: `${list.length} AP voucher ${offline ? 'offline lebih dari 15 menit' : 'online kembali'}, antara lain ${names}. Ini AP voucher, bukan pelanggan tagihan.`,
+        speech: offline ? `Peringatan. ${list.length} AP voucher offline.` : `${list.length} AP voucher online kembali.`,
+        payload: { count: list.length, secretNames: list.map(ev => ev.secretName) }
+      });
+      continue;
+    }
+    for (const ev of list) {
+      const label = ev.locationName || ev.secretName;
+      notifyApp({
         dedupeKey: ev.dedupeKey, type: ev.type,
-        severity: offline ? 'warning' : 'info', title, body,
+        severity: offline ? 'warning' : 'info',
+        title: offline ? `📡 AP Voucher offline: ${label}` : `🟢 AP Voucher pulih: ${label}`,
+        body: offline
+          ? `AP voucher ${label} (${ev.secretName}) offline ${ev.duration || 'lebih dari 15 menit'}${ev.sellerName ? `. Seller: ${ev.sellerName}` : ''}. Ini AP voucher, bukan pelanggan tagihan.`
+          : `AP voucher ${label} (${ev.secretName}) online kembali${ev.duration ? ` sesudah offline ${ev.duration}` : ''}.`,
         speech: offline ? `Peringatan. AP voucher ${label} offline.` : `AP voucher ${label} online kembali.`,
         payload: { secretName: ev.secretName, locationName: ev.locationName || null }
-      })) app++;
-    } catch (e) { logger.warn('[APVoucher] notif aplikasi: ' + e.message); }
-    try {
-      const techWa = require('./techWaNotifyService');
-      const message = `${offline ? '📡 *AP VOUCHER OFFLINE*' : '🟢 *AP VOUCHER PULIH*'}\n` +
-        `📍 Lokasi/AP: *${label}*\n🔐 Secret: ${ev.secretName}\n` +
-        (ev.sellerName ? `👤 Seller: ${ev.sellerName}\n` : '') +
-        (offline ? `⏱️ Offline: ${ev.duration || 'lebih dari 15 menit'}\n` : '') +
-        `\nIni AP voucher, bukan pelanggan tagihan.`;
-      if (typeof techWa.enqueueAdminsAndTechnicians === 'function') {
-        whatsappQueued += techWa.enqueueAdminsAndTechnicians({
-          dedupeBase: ev.dedupeKey, type: ev.type, message
-        }).queued || 0;
-      }
-    } catch (e) { logger.warn('[APVoucher] WA: ' + e.message); }
+      });
+    }
   }
-  return { app, whatsappQueued };
+  return { app, whatsappQueued: 0, telegramViaAdminNotify: true };
 }
 
 /** Ringkasan dari bundle NOC yang sudah terverifikasi. */
@@ -704,5 +733,6 @@ module.exports = {
   ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
   OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
-  _internals: { interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters }
+  _internals: { interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters,
+    resetPresenceBaseline: () => baselineDoneRouters.clear() }
 };

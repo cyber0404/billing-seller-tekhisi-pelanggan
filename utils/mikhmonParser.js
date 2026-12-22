@@ -179,6 +179,24 @@ function voucherNameDurationMismatch(profileName, validity) {
   };
 }
 
+/** Label masa aktif di samping nama paket, tanpa pengulangan:
+ *  nama '7-Jam' + validity '7h' cukup tampil '7-Jam' saja (bukan
+ *  '7-Jam (7 jam (7h))'); nama tanpa durasi ('Reguler' + '7h')
+ *  tampil '7 jam' tanpa token mentah. Nama ≠ durasi tetap
+ *  ditampilkan apa adanya agar peringatan mismatch terbaca. */
+function voucherValidityLabelForProfile(profileName, validity) {
+  const raw = String(validity == null ? '' : validity).trim();
+  if (!raw) return '';
+  const name = String(profileName || '');
+  const m = name.match(/(\d+)\s*-?\s*(minggu|hari|jam|menit)\b/i);
+  if (m) {
+    const unitSec = { minggu: 7 * 86400, hari: 86400, jam: 3600, menit: 60 };
+    const nameSeconds = Number(m[1]) * unitSec[m[2].toLowerCase()];
+    if (nameSeconds > 0 && nameSeconds === parseVoucherValiditySeconds(raw)) return '';
+  }
+  return formatVoucherValidity(raw, { withRaw: false });
+}
+
 /** Label peringatan siap tampil, mis. paket '7-Hari' berdurasi '4w':
  *  'Nama paket menjanjikan 7 hari, masa aktif nyata 28 hari (4w)'.
  *  Null bila nama dan durasi cocok / tidak bisa dinilai. */
@@ -188,4 +206,4 @@ function voucherMismatchLabel(profileName, validity) {
   return `Nama paket menjanjikan ${mismatch.expectedLabel}, masa aktif nyata ${mismatch.actualLabel}`;
 }
 
-module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherNameDurationMismatch, voucherMismatchLabel };
+module.exports = { parseMikhmonOnLogin, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel };

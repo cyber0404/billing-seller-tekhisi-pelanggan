@@ -10,6 +10,14 @@
  * tech_daily_reports, customers, audit_trail, status WA, umur backup.
  * Dedupe lewat dedupe_key UNIQUE; baseline pertama tidak membanjiri event lama
  * (scanner hanya mengambil baris sesudah watermark yang disimpan).
+ *
+ * Routing Imam 22 Des: notifikasi internal Admin/Teknisi juga masuk
+ * Telegram lewat telegramGuard (offline/pulih, tiket, darurat,
+ * monitoring/alert), TIDAK WhatsApp. WA internal hanya brute-force +
+ * briefing pagi 07.30; WA pelanggan tetap. Tipe yang sudah dikirim
+ * detail lewat techWaNotifyService (absen, tiket selesai/terlambat,
+ * darurat, laporan harian) dan brute-force (WA+Telegram watchdog)
+ * dikecualikan di sini agar tidak dobel; pembayaran tidak ke Telegram.
  */
 const fs = require('fs');
 const path = require('path');
@@ -95,6 +103,13 @@ function setState(key, value, now = Date.now()) {
     .run(key, String(value), now);
 }
 
+// Tipe yang salinan Telegram-nya sudah dikirim jalur detail lain
+// (techWaNotifyService/watchdog) atau bukan notifikasi internal.
+const TELEGRAM_EXCLUDED = new Set([
+  'payment', 'login_failed', 'attendance_in', 'attendance_out',
+  'report_done', 'daily_report', 'tech_daily_admin_report',
+  'ticket_age_reminder', 'emergency_mass'
+]);
 function notify(ev) {
   ensureTables();
   const info = db.prepare(`
@@ -103,7 +118,21 @@ function notify(ev) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(ev.dedupeKey, ev.type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
     ev.severity || 'info', JSON.stringify(ev.payload || {}), ev.ts || Date.now());
-  return info.changes > 0;
+  const created = info.changes > 0;
+  if (created && !TELEGRAM_EXCLUDED.has(String(ev.type || '')) && ev.telegram !== false) {
+    try {
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: 'admin-notify:' + ev.dedupeKey,
+        type: ev.type,
+        severity: ev.severity || 'info',
+        title: ev.title || '',
+        text: [ev.title, ev.body].filter(Boolean).join('\n')
+      });
+    } catch (e) {
+      logger.warn('[AdminNotify] antre Telegram gagal (tanpa fallback WA): ' + e.message);
+    }
+  }
+  return created;
 }
 
 function rupiah(n) {
@@ -122,8 +151,8 @@ function attendanceClock(value, ts = Date.now()) {
  * Event absen dibuat LANGSUNG oleh route sesudah baris attendance
  * tersimpan, bukan menunggu scanner 60 detik. Scanner tetap menjadi
  * cadangan untuk jalur lama; dedupe_key yang sama memastikan notifikasi
- * aplikasi + suara NOC hanya sekali. Tanpa WA baru di sini: WA absen
- * admin yang sudah ada tetap lewat techWaNotify, briefing tetap terjadwal.
+ * aplikasi + suara NOC hanya sekali. Telegram absen detail lewat
+ * techWaNotifyService (bukan WA lagi); di sini tidak dobel.
  */
 function notifyAttendance(row, action, ts = Date.now()) {
   if (!row || !row.id) return false;
@@ -754,6 +783,7 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  try { require('../utils/telegramGuard').start(); } catch (_) {}
   const tick = async () => {
     try { await scanOnce(); } catch (e) {
       try { logger.warn('[AdminNotify] scan: ' + e.message); } catch (_) {}

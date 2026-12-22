@@ -72,7 +72,7 @@ const topPanelsTracker = createTopPanelsTracker({
     (isFixtureProcess ? null : path.join(__dirname, '..', 'data', 'noc-pppoe-daily.json'))
 });
 let topSellerCache = { at: 0, rows: null };
-// Insiden ONT offline >15 menit: suara Cindy + notifikasi aplikasi Admin/Teknisi saja (tanpa WA),
+// Insiden ONT offline >15 menit: suara Cindy + Telegram + notifikasi aplikasi Admin/Teknisi (tanpa WA),
 // pengingat tiap 1 jam. State persisten anti dobel sesudah restart.
 const ontOfflineTracker = createOntOfflineTracker({
   filePath: process.env.NOC_ONT_OFFLINE_FILE ||
@@ -117,7 +117,7 @@ function dispatchOntOfflineEvents(events) {
       })) app++;
     } catch (e) { logger.warn('[NOC ONT] notif aplikasi: ' + e.message); }
   }
-  return { app, whatsappQueued: 0 };
+  return { app, whatsappQueued: 0, telegramViaAdminNotify: true };
 }
 function recentAttendanceEvents() {
   try {

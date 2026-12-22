@@ -122,8 +122,19 @@
     </div>
 
         <div class="card mb16">
-          <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Telegram Bot (Backup Admin)') %></h6></div>
+          <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Telegram Bot (Backup + Notifikasi Internal)') %></h6></div>
           <div class="card-bd">
+            <div class="hint" style="margin-bottom:12px">
+              <b>Routing notifikasi:</b> WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran lunas</b>, dan <b>isolir</b>.
+              Offline/pulih PPPoE/AP Voucher/ONT, absen teknisi, tiket, darurat, laporan harian teknisi,
+              monitoring/alert internal, dan <b>briefing sore 17.00</b> masuk <b>Telegram</b> + notifikasi aplikasi.
+              Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.
+              Kegagalan Telegram tidak dialihkan ke WhatsApp.<br>
+              <b>Status Telegram:</b> <%= (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) ? telegramNotifyStatus.label : 'belum terbaca' %>
+              <% if (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) { %>
+                (<%= telegramNotifyStatus.chatCount %> chat admin, antrean <%= telegramNotifyStatus.pending %>)
+              <% } %>
+            </div>
             <div class="form-row">
               <div class="fg">
                 <label class="fl"><%= t('admin.settings.telegram.status', 'Status Bot Telegram') %></label>
@@ -200,20 +211,20 @@
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim alert hanya bila gangguan ODP terverifikasi scan berulang (>=3 dan >=60% pelanggan eligible offline); gagal baca MikroTik tidak jadi alarm palsu</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Notif Keamanan / Brute Force</label>
+                  <label class="fl">Notif Keamanan / Brute Force (Telegram + WA)</label>
                   <select class="fs" name="telegram_notify_bruteforce_enabled">
                     <option value="true" <%= settings.telegram_notify_bruteforce_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.telegram_notify_bruteforce_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim alert ke Telegram saat terdeteksi percobaan brute force login MikroTik / Portal</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Brute-force: Telegram + WhatsApp admin/teknisi (satu-satunya alert internal yang tetap WA selain briefing pagi)</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Laporan Pagi Otomatis (07:30 WIB)</label>
+                  <label class="fl">Briefing Pagi 07.30 WA + Sore 17.00 Telegram</label>
                   <select class="fs" name="morning_briefing_enabled">
                     <option value="true" <%= settings.morning_briefing_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.morning_briefing_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Kirim ringkasan harian omzet, jaringan & keamanan setiap pagi ke Telegram Admin</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Briefing pagi 07.30 ke WhatsApp admin; briefing sore 17.00 ke Telegram saja (tanpa nominal keuangan)</div>
                 </div>
                 <div class="fg">
                   <label class="fl">Laporan Harian Teknisi Otomatis ke Admin</label>
@@ -221,7 +232,7 @@
                     <option value="true" <%= settings.tech_daily_admin_report_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.tech_daily_admin_report_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Rekap absen, tiket, stok, kendala, dan teknisi yang belum lapor dikirim ke WhatsApp admin + notifikasi APK admin. Tanpa nominal keuangan.</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Rekap absen, tiket, stok, kendala, dan teknisi yang belum lapor dikirim ke Telegram admin + notifikasi APK admin. Tanpa nominal keuangan.</div>
                 </div>
                 <div class="fg">
                   <label class="fl">Jam Laporan Harian Teknisi (WIB)</label>

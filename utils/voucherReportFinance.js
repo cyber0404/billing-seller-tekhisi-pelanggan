@@ -33,9 +33,26 @@ function reconcileVoucherReportMonth({ recorded, currentOmzet, isCurrentMonth, i
   if (isCurrentMonth && currentOmzet && currentOmzet.month) {
     const month = currentOmzet.month;
     const activation = month.activationUnrecorded || { amount: null, count: null };
+    // SATU snapshot: total, seller, publik, dan aktivasi wajib dari
+    // bacaan cache yang sama. Dulu total+aktivasi dari cache omzet
+    // sedangkan seller/publik di-query segar dari DB saat laporan
+    // dibuka; satu penjualan Rp7.500 sesudah cache terisi membuat
+    // rincian selisih dari total pada muat pertama. Rincian segar
+    // hanya dipakai bila snapshot tidak membawa seller/publik, dan
+    // totalnya lalu dihitung ulang dari rincian itu juga.
+    const snap = month.recorded && month.recorded.seller && month.recorded.public
+      ? month.recorded : null;
+    const sellerRecorded = snap ? snap.seller : rec.seller;
+    const publicRecorded = snap ? snap.public : rec.public;
+    const activationAmount = activation.amount === null || activation.amount === undefined
+      ? 0 : num(activation.amount);
+    const activationCount = activation.count === null || activation.count === undefined
+      ? 0 : num(activation.count);
     return {
-      amount: num(month.amount), count: num(month.count), recorded: month.recorded || rec,
-      sellerRecorded: rec.seller, publicRecorded: rec.public,
+      amount: num(sellerRecorded.amount) + num(publicRecorded.amount) + activationAmount,
+      count: num(sellerRecorded.count) + num(publicRecorded.count) + activationCount,
+      recorded: snap || rec,
+      sellerRecorded, publicRecorded,
       activationUnrecorded: activation,
       partial: !!currentOmzet.partial,
       partialLabel: currentOmzet.partialLabel || null,

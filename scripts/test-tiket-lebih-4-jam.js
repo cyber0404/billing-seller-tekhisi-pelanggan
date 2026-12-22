@@ -3,8 +3,8 @@
  * Regresi pengingat tiket belum selesai >4 jam.
  * Fungsional DB sementara + simulasi waktu: ambang 4 jam, eskalasi
  * 8/24/48 jam anti-spam, tiket selesai/jadwal masa depan tidak diingatkan,
- * darurat massal digabung, WA admin+teknisi (kasir tidak ikut),
- * dan tidak dobel dengan WA tiket terlambat jatuh tempo.
+ * darurat massal digabung, Telegram admin (kasir tidak ikut),
+ * dan tidak dobel dengan Telegram tiket terlambat jatuh tempo.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -102,13 +102,20 @@ stub('config/settingsManager.js', {
 });
 stub('config/logger.js', { logger: { warn() {}, info() {}, error() {} } });
 
+const tgGuard = require('../utils/telegramGuard');
+tgGuard.__setConfigForTest({ enabled: true, hasToken: true, chats: ['uji-chat-tiket'] });
+tgGuard.__setSenderForTest(async () => true);
 const wa = require('../services/techWaNotifyService');
 const adminNotify = require('../services/adminNotifyService');
 
 const appAge = () => db.prepare(
   "SELECT * FROM admin_notifications WHERE type = 'ticket_age_reminder' ORDER BY id").all();
-const waAge = () => db.prepare(
-  "SELECT * FROM tech_wa_notifications WHERE event_type = 'ticket_age_reminder' ORDER BY id").all();
+const waAge = () => {
+  try {
+    return db.prepare(
+      "SELECT *, text AS message FROM telegram_notifications WHERE type = 'ticket_age_reminder' ORDER BY id").all();
+  } catch (_) { return []; }
+};
 
 (async () => {
   let ts = Date.parse('2026-12-21T03:59:00+07:00');
@@ -135,14 +142,14 @@ const waAge = () => db.prepare(
     'tiket selesai dan tiket jadwal masa depan tidak diingatkan');
   ok(app4.filter(x => x.severity === 'warning').length === 3,
     'pengingat 4 jam biasa severity warning (suara keras hanya kritis)');
-  // WA: tiket1 admin(2, Jajang rangkap admin sekali) + belum-diambil admin(2)
-  // + darurat admin(2)+teknisi dua(1) = 7; tiket 99 dilewati (sudah WA terlambat).
-  ok(r.queued === 7 && waAge().length === 7,
-    'WA ke admin + teknisi penanggung jawab, nomor rangkap sekali, kasir tidak ikut');
+  // Telegram: tiket1 + belum-diambil + darurat gabungan = 3;
+  // tiket 99 dilewati (sudah Telegram terlambat). Teknisi via aplikasi.
+  ok(r.queued === 3 && waAge().length === 3,
+    'Telegram admin satu per grup, kasir tidak ikut, WA 0');
   ok(!waAge().some(x => x.message.includes('#99')),
-    'tier 4 jam tidak dobel dengan WA tiket terlambat jatuh tempo');
+    'tier 4 jam tidak dobel dengan Telegram tiket terlambat jatuh tempo');
   ok(waAge().every(x => x.message.includes('4 jam')),
-    'isi WA menyebut umur tiket 4 jam');
+    'isi Telegram menyebut umur tiket 4 jam');
 
   // Scan ulang di jam yang sama: tidak spam.
   await adminNotify.scanOnce(ts += 60000);
@@ -154,8 +161,8 @@ const waAge = () => db.prepare(
   await adminNotify.scanOnce(ts += 4 * 3600000);
   r = wa.scanTicketAgeReminders();
   ok(appAge().length === 8, 'eskalasi 8 jam membunyikan pengingat kedua');
-  ok(r.queued === 9 && waAge().some(x => x.message.includes('#99')),
-    'eskalasi 8 jam WA terkirim lagi termasuk tiket yang tier 4 jamnya dilewati');
+  ok(r.queued === 4 && waAge().some(x => x.message.includes('#99')),
+    'eskalasi 8 jam Telegram terkirim lagi termasuk tiket yang tier 4 jamnya dilewati');
 
   // Tiket 1 selesai sebelum 24 jam: berhenti diingatkan.
   db.prepare("UPDATE tickets SET status='resolved', completed_at=? WHERE id=1").run(nowLocal);
@@ -167,7 +174,7 @@ const waAge = () => db.prepare(
   const app24 = appAge().filter(x => x.dedupe_key.endsWith(':24h'));
   ok(app24.length === 3 && app24.every(x => x.severity === 'critical'),
     'belum selesai 24 jam jadi kritis; tiket yang sudah selesai berhenti diingatkan');
-  ok(r.queued > 0, 'WA eskalasi 24 jam terkirim');
+  ok(r.queued > 0, 'Telegram eskalasi 24 jam terkirim');
 
   // 30 jam — tiket biasa masih tier 24: diam. Satu-satunya yang baru
   // adalah tiket jadwal #3 yang tepat 24 jam dari jadwalnya (06.00 kemarin),
@@ -180,7 +187,7 @@ const waAge = () => db.prepare(
   ok(newAt30.length === 1 && newAt30[0].title.includes('Tiket #3') &&
      newAt30[0].dedupe_key.endsWith(':24h'),
     'umur 30 jam tidak spam; tiket jadwal diingatkan dari jam jadwalnya');
-  ok(r.queued === 2, 'WA 30 jam hanya untuk tiket jadwal yang baru melewati 24 jam');
+  ok(r.queued === 1, 'Telegram 30 jam hanya untuk tiket jadwal yang baru melewati 24 jam');
 
   // 48 jam — pengingat harian berikutnya.
   nowLocal = '2026-12-23 00:00:00';
@@ -207,4 +214,5 @@ const waAge = () => db.prepare(
     'tipe pengingat bukan pembayaran (kasir hanya notif pembayaran)');
 
   console.log(`\n${n} pemeriksaan lulus.`);
+  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

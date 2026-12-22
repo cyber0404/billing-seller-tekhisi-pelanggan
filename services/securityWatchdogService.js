@@ -1151,8 +1151,8 @@ class SecurityWatchdogService {
   }
 
   /**
-   * Helper: Kirim notifikasi ke Telegram Admin & WhatsApp semua admin
-   * termasuk teknisi aktif. Kegagalan satu nomor tidak menghentikan
+   * Helper: Brute-force adalah pengecualian WA internal (Imam 22 Des):
+   * kirim ke Telegram Admin & WhatsApp semua admin termasuk teknisi aktif. Kegagalan satu nomor tidak menghentikan
    * pengiriman ke nomor berikutnya.
    */
   async _notifyAdmin(message) {
@@ -1171,7 +1171,8 @@ class SecurityWatchdogService {
         try {
           const { sendAdminMessage } = require('./telegramBot');
           if (typeof sendAdminMessage === 'function') {
-            result.telegramSent = Boolean(await sendAdminMessage(message));
+            result.telegramSent = Boolean(await sendAdminMessage(message,
+              { type: 'brute_force', severity: 'critical' }));
             if (result.telegramSent) logger.info('[SecurityWatchdog] Notifikasi siaga terkirim ke Telegram Admin');
           }
         } catch (err) {

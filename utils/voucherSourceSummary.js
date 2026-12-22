@@ -571,6 +571,24 @@ function voucherStatusLabel(status) {
 }
 
 /**
+ * Label status BATCH: status 'ready' di DB artinya pembuatan
+ * selesai, BUKAN stok terverifikasi di MikroTik. Batch lama tanpa
+ * router tercatat (mis. #7/#8: 10/10 terbuat, siap terverifikasi 0)
+ * tidak boleh berlabel "Siap" hijau yang bertentangan dengan angka
+ * siap terverifikasi 0 di kolom sebelahnya.
+ */
+function voucherBatchStatusLabel(batch) {
+  const b = batch || {};
+  const key = String(b.status || '').trim().toLowerCase();
+  if (key !== 'ready') return voucherStatusLabel(key);
+  const legacy = b.legacy === true || b.router_id === null || b.router_id === undefined;
+  const readyCount = Number(b.ready_count || 0);
+  if (legacy) return 'Selesai dibuat — belum terverifikasi';
+  if (readyCount > 0) return 'Siap terverifikasi';
+  return 'Selesai dibuat — stok siap 0';
+}
+
+/**
  * Nomor WA/Telp yang dicetak di voucher.
  * Setting lama bisa berupa array, satu string berisi beberapa nomor
  * dipisah koma, format 08..., 62..., atau +62.... Semua dinormalkan
@@ -630,6 +648,7 @@ module.exports = {
   sellerAttribution,
   reconcilePackageStock,
   voucherStatusLabel,
+  voucherBatchStatusLabel,
   normalizePrintPhone,
   pickPrintPhone,
   ownerForMonth,

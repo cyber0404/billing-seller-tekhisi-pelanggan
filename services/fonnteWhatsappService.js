@@ -26,6 +26,18 @@ function normalizePhone(phone) {
  * @param {object} options Opsi tambahan (delay, schedule, typing, dll)
  */
 async function sendFonnteMessage(toPhone, messageText, options = {}) {
+  // Satu pintu waGuard walau dipanggil langsung; pemanggil yang sudah
+  // di dalam penjaga tidak mengantre ulang (anti-deadlock di waGuard).
+  if (!options.__waGuarded) {
+    let heldReason = null;
+    const res = await waGuard.run(
+      { to: toPhone, text: messageText, category: options.category,
+        allowDuplicate: options.allowDuplicate,
+        onHeld: (r) => { heldReason = r; } },
+      () => sendFonnteMessage(toPhone, messageText, { ...options, __waGuarded: true }));
+    if (!res && heldReason) throw waGuard.heldError(heldReason);
+    return res;
+  }
   const phone = normalizePhone(toPhone);
   if (!phone) throw new Error('Nomor tujuan WhatsApp tidak valid.');
 

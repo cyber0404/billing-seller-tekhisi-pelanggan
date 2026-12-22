@@ -28,6 +28,13 @@ const HISTORY_MS = 60 * 60 * 1000;             // grafik 1 jam
 const PRUNE_MS = 48 * 60 * 60 * 1000;
 
 let tablesReady = false;
+// Baseline scan pertama sesudah start/restart: state diselaraskan
+// diam-diam, tidak ada event offline/pulih/router massal dari kabar
+// lama. Event PPPoE/router: Telegram + notifikasi aplikasi
+// Admin/Teknisi, tidak pernah WhatsApp (WA internal hanya
+// brute-force + briefing pagi 07.30).
+let presenceBaselineDone = false;
+let routerBaselineDone = false;
 function ensureTables() {
   if (tablesReady) return;
   db.exec(`
@@ -390,7 +397,22 @@ function insertEvent(ev) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(ev.dedupeKey, ev.type, ev.customerId || null, ev.routerKey || '', ev.title, ev.body,
     ev.severity || 'info', ev.isMass ? 1 : 0, JSON.stringify(ev.payload || {}), ev.ts);
-  return info.changes > 0;
+  const created = info.changes > 0;
+  // PPPoE per-user offline/pulih tidak lewat scanner adminNotify
+  // (massal/router/PON/darurat lewat sana), jadi Telegram di sini.
+  if (created && (ev.type === 'user_offline' || ev.type === 'user_online')) {
+    try {
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: 'tech-monitor:' + ev.dedupeKey,
+        type: ev.type, severity: ev.severity || 'info',
+        title: ev.title || '',
+        text: [ev.title, ev.body].filter(Boolean).join('\n')
+      });
+    } catch (e) {
+      logger.warn('[TechMonitor] antre Telegram gagal (tanpa fallback WA): ' + e.message);
+    }
+  }
+  return created;
 }
 
 const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan', 'deferred']);
@@ -422,6 +444,8 @@ function processPresence(customers, onlineUsernames, opts = {}) {
     ? Boolean(opts.allRoutersVerified) : verifiedRouterIds === null;
   const created = [];
   if (!anyRouterUp) return created;
+  const isBaselineScan = !presenceBaselineDone;
+  presenceBaselineDone = true;
   const customerVerified = (customer, onlineUsernames) => {
     const uname = String(customer.pppoe_username || '').trim().toLowerCase();
     if (uname && onlineUsernames.has(uname)) return true;
@@ -473,11 +497,13 @@ function processPresence(customers, onlineUsernames, opts = {}) {
       let lastSeen = prev.last_seen_ts || 0;
       if (state === 'online') {
         lastSeen = now;
-        if (prev.state === 'offline' && notified) recovered.push({ customer: c, offlineSince, notified });
+        if (!isBaselineScan && prev.state === 'offline' && notified) recovered.push({ customer: c, offlineSince, notified });
         offlineSince = 0; notified = 0;
       } else if (state === 'offline') {
         if (prev.state !== 'offline' || !offlineSince) offlineSince = now;
-        if (!notified && now - offlineSince >= OFFLINE_NOTIFY_MS) newlyOffline.push({ customer: c, offlineSince });
+        if (isBaselineScan && now - offlineSince >= OFFLINE_NOTIFY_MS) {
+          notified = notified || now; // diketahui sejak baseline, bukan kabar baru
+        } else if (!notified && now - offlineSince >= OFFLINE_NOTIFY_MS) newlyOffline.push({ customer: c, offlineSince });
       } else {
         offlineSince = 0; notified = 0;
       }
@@ -551,11 +577,28 @@ const routerTransitionCandidates = new Map();
 function processRouterStates(routers, now) {
   ensureTables();
   const created = [];
+  const isBaselineScan = !routerBaselineDone;
+  routerBaselineDone = true;
   const rows = db.prepare('SELECT * FROM tech_monitor_router_state').all();
   const prevByKey = new Map(rows.map(r => [r.router_key, r]));
   for (const r of routers) {
     const observed = r.connected ? 'up' : 'down';
     const prev = prevByKey.get(r.key);
+    if (isBaselineScan) {
+      // Scan pertama sesudah restart: catat keadaan apa adanya
+      // (up maupun down) tanpa event mati/pulih dari kabar lama.
+      routerTransitionCandidates.delete(r.key);
+      if (prev) {
+        db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
+          WHERE router_key=?`).run(r.name, observed,
+          prev.state === observed ? (prev.since_ts || now) : now,
+          r.connected ? now : (prev.last_seen_ts || 0), now, r.key);
+      } else {
+        db.prepare(`INSERT INTO tech_monitor_router_state (router_key, name, state, since_ts, last_seen_ts, notified_ts)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(r.key, r.name, observed, now, r.connected ? now : 0, now);
+      }
+      continue;
+    }
     if (!prev) {
       // Baseline pertama tidak langsung alarm, termasuk bila down.
       db.prepare(`INSERT INTO tech_monitor_router_state (router_key, name, state, since_ts, last_seen_ts, notified_ts)
@@ -1053,6 +1096,7 @@ module.exports = {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
     routerTransitionCandidates, mergeNocCacheFallback,
+    resetBaselines: () => { presenceBaselineDone = false; routerBaselineDone = false; },
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD
   }
 };

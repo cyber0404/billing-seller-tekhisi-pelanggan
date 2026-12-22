@@ -35,7 +35,7 @@ const pkgView = read('views/admin/vouchers_packages.ejs');
 const ordView = read('views/admin/vouchers_orders.ejs');
 const mkView = read('views/admin/mikrotik.ejs');
 ok('paket tampil validity_label', pkgView.includes('p.validity_label || p.validity'));
-ok('riwayat tampil validity_label', ordView.includes('r.validity_label || r.validity'));
+ok('riwayat tampil validity_label tanpa dobel durasi/token mentah', ordView.includes('r.validity_label ?') && !ordView.includes('r.validity_label || r.validity'));
 ok('riwayat tanpa Router #-', !ordView.includes("'Router #'") && ordView.includes('Router tidak tercatat'));
 ok('manajemen tampil label durasi+uptime', mkView.includes('p.validity_label') && mkView.includes('p.session_timeout_label'));
 ok('cetak tanpa formatter lokal', !read('views/admin/print_vouchers.ejs').includes('function formatValidity'));

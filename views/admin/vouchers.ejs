@@ -206,7 +206,7 @@
               <th>ID</th>
               <th><%= t('admin.vouchers.table.router', 'Router') %></th>
               <th>Profil</th>
-              <th>Jumlah</th>
+              <th>Terbuat / Total</th>
               <th><%= t('admin.vouchers.table.used', 'Terpakai') %></th>
               <th>Status</th>
               <th><%= t('admin.vouchers.table.created', 'Dibuat') %></th>
@@ -711,7 +711,11 @@
       } else {
         list.innerHTML = batches.map(b => {
           const status = String(b.status || '');
-          const stClass = status === 'ready' ? 's' : (status === 'failed' ? 'd' : 'w');
+          // Hijau hanya stok yang benar-benar siap terverifikasi.
+          // Batch lama selesai dibuat tanpa router tercatat (siap
+          // terverifikasi 0) tampil kuning, bukan "Siap" hijau.
+          const verifiedReady = status === 'ready' && !b.legacy && Number(b.ready_count || 0) > 0;
+          const stClass = verifiedReady ? 's' : (status === 'failed' ? 'd' : 'w');
           const created = b.created_at ? new Date(b.created_at).toLocaleString('id-ID') : '-';
           const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
           const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
@@ -723,9 +727,9 @@
           return `
             <tr>
               <td class="mono">#${esc(b.id)}</td>
-              <td>${esc(routerName)}${b.legacy ? '<div class="hint">Belum terverifikasi routernya</div>' : ''}</td>
+              <td>${esc(routerName)}${b.legacy ? '<div class="hint">Batch lama: router tidak tercatat, stok belum terverifikasi</div>' : ''}</td>
               <td>${esc(b.profile_name || '-')}<div class="hint">${esc(b.validity_label || b.validity || '')} • Rp ${Number(b.price||0).toLocaleString('id-ID')}</div></td>
-              <td>${qty}<div class="hint">Siap ${Number(b.ready_count || 0)}</div></td>
+              <td>${qty} terbuat<div class="hint">Siap terverifikasi ${Number(b.ready_count || 0)}${b.legacy ? ' (router tidak tercatat)' : ''}</div></td>
               <td>${used}</td>
               <td><span class="badge ${stClass}">${esc(statusLabel(status, b.status_label))}</span></td>
               <td>${esc(created)}</td>

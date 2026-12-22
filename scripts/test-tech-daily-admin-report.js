@@ -2,7 +2,7 @@
 /**
  * Regresi laporan harian teknisi otomatis ke admin.
  * Database sementara sungguhan: rekap absen/tiket/stok/laporan manual,
- * WA hanya ke admin, notifikasi APK admin sekali, dedupe per tanggal,
+ * Telegram hanya ke admin, notifikasi APK admin sekali, dedupe per tanggal,
  * belum waktunya tidak kirim, dan pengaturan nonaktif dihormati.
  */
 const assert = require('assert');
@@ -143,6 +143,9 @@ stub('config/settingsManager.js', {
 });
 stub('config/logger.js', { logger: { warn() {}, info() {}, error() {} } });
 
+const tgGuard = require('../utils/telegramGuard');
+tgGuard.__setConfigForTest({ enabled: true, hasToken: true, chats: ['uji-chat-daily'] });
+tgGuard.__setSenderForTest(async () => true);
 const service = require('../services/techDailyAdminReportService');
 
 const report = service.collectDailyAdminReport('2026-12-21');
@@ -182,25 +185,25 @@ ok(!/Rp\s?\d/.test(message) &&
    !message.includes('081200000001') &&
    !message.includes('081300000002'),
   'pesan tanpa nominal keuangan dan tanpa nomor WA teknisi/pelanggan');
-ok(message.length <= 5800, 'pesan tidak melebihi batas antrean WA');
+ok(message.length <= 5800, 'pesan tidak melebihi batas antrean Telegram');
 
 const early = service.maybeSendDailyAdminReport('2026-12-21 17:09:59');
 ok(early.skipped && early.reason === 'belum waktunya',
   'sebelum jam laporan tidak mengirim');
-ok(!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tech_wa_notifications'").get(),
-  'sebelum waktunya antrean WA belum dibuat');
+ok(!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='telegram_notifications'").get(),
+  'sebelum waktunya antrean Telegram belum dibuat');
 
 const first = service.maybeSendDailyAdminReport('2026-12-21 17:10:00');
-ok(first.sent && first.whatsapp.recipients === 2 && first.whatsapp.queued === 2,
-  'tepat jam laporan WA antre ke semua nomor admin');
+ok(first.sent && first.telegram.queued === 1 && first.whatsapp.queued === 0,
+  'tepat jam laporan Telegram antre satu pesan, WA 0');
 ok(first.adminNotificationCreated === true,
   'notifikasi APK admin dibuat sekali');
 const waRows = db.prepare(
-  'SELECT recipient_phone, recipient_role, event_type, message FROM tech_wa_notifications ORDER BY id'
+  'SELECT type AS event_type, text AS message FROM telegram_notifications ORDER BY id'
 ).all();
-ok(waRows.length === 2 && waRows.every(r => r.recipient_role === 'admin') &&
+ok(waRows.length === 1 &&
    waRows.every(r => r.event_type === 'tech_daily_admin_report'),
-  'WA hanya ke admin, bukan teknisi/kasir/pelanggan');
+  'Telegram hanya chat admin, bukan WA teknisi/kasir/pelanggan');
 const adminRows = db.prepare(
   "SELECT type, severity, title, body, speech FROM admin_notifications WHERE type = 'tech_daily_admin_report'"
 ).all();
@@ -209,12 +212,12 @@ ok(adminRows.length === 1 && adminRows[0].severity === 'warning' &&
   'APK admin menerima satu notifikasi bersuara dengan peringatan belum lapor');
 
 const second = service.maybeSendDailyAdminReport('2026-12-21 18:30:00');
-ok(second.duplicate && second.whatsapp.queued === 0 &&
+ok(second.duplicate && second.telegram.queued === 0 && second.whatsapp.queued === 0 &&
    !second.adminNotificationCreated,
   'cek ulang sesudah jam laporan tidak mengirim dobel');
-ok(db.prepare('SELECT COUNT(*) AS c FROM tech_wa_notifications').get().c === 2 &&
+ok(db.prepare('SELECT COUNT(*) AS c FROM telegram_notifications').get().c === 1 &&
    db.prepare("SELECT COUNT(*) AS c FROM admin_notifications WHERE type = 'tech_daily_admin_report'").get().c === 1,
-  'antrean WA + notif APK tetap satu set per tanggal');
+  'antrean Telegram + notif APK tetap satu set per tanggal');
 
 settings.tech_daily_admin_report_enabled = false;
 const disabled = service.maybeSendDailyAdminReport('2026-12-22 17:10:00');
@@ -226,3 +229,4 @@ ok(service.reportTimeSetting() === '17:10',
   'jam rusak jatuh kembali ke bawaan 17:10');
 
 console.log(`\n${n} pemeriksaan lulus.`);
+process.exit(0);

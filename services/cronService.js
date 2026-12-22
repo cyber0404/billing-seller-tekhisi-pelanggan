@@ -302,42 +302,11 @@ function startCronJobs() {
     const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Nominal:* Rp {{qris_nominal}}\n\n{Silakan scan|Mohon scan} QRIS terlampir untuk melakukan pembayaran otomatis:\n{{qris_qr}}\n\nTerima kasih.`;
     const templateQris = String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate);
 
-    // Filter pelanggan yang perlu diingatkan. Dedupe per nomor
-    // dilakukan sesudah saringan (groupBroadcastRecipients): satu
-    // nomor bersama ditandai terkirim untuk semua id-nya.
-    const eligibleCustomers = [];
-    for (const c of customers) {
-      const phone = c.phone ? String(c.phone).trim() : '';
-      if (!phone || phone.length < 9) continue;
-      if (!isolirSchedule.broadcastPhoneKey(phone)) continue;
-
-      const isPrepaid = c.package_billing_type === 'prepaid';
-      let shouldSend = false;
-
-      if (isPrepaid) {
-        if (c.expired_at) {
-          const expDate = new Date(c.expired_at);
-          if (!isNaN(expDate.getTime())) {
-            const diffMs = expDate.getTime() - today.getTime();
-            const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-            if (diffDays === 1 || diffDays === 2) {
-              shouldSend = true;
-            }
-          }
-        }
-      } else {
-        const unpaidCount = Number(c.unpaid_count || 0) || 0;
-        if (unpaidCount > 0) {
-          const dueDay = Number(c.isolate_day || 0) || Number(getSetting('isolir_day', 2) || 2) || 2;
-          const remind1 = dueDay - 1;
-          shouldSend = true;
-        }
-      }
-
-      if (!shouldSend) continue;
-
-      eligibleCustomers.push(c);
-    }
+    // Target BC tgl 28: SEMUA pelanggan PPPoE aktif (Imam 22 Des),
+    // bukan hanya penunggak. Dedupe per nomor bersama sesudah ini:
+    // satu nomor ditandai terkirim untuk semua id-nya, jeda
+    // anti-spam broadcast waGuard tetap berlaku per kiriman.
+    const eligibleCustomers = isolirSchedule.broadcastTargets(customers);
     const _bcGrouped = isolirSchedule.groupBroadcastRecipients(
       eligibleCustomers, _bcProgress.sentIds);
     for (const id of _bcGrouped.alreadyNotifiedIds) _bcProgress.sentIds.add(id);
@@ -346,13 +315,13 @@ function startCronJobs() {
       _bcGrouped.targets.map((g) => [Number(g.customer.id), g.ids]));
 
     if (targetCustomers.length === 0) {
-      logger.info('[CRON] Tidak ada pelanggan yang perlu diingatkan hari ini.');
+      logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
       db.saveAppSetting(_bcKey,
         isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, true));
       return;
     }
 
-    logger.info(`[CRON] Memulai pengingat tagihan otomatis untuk ${targetCustomers.length} pelanggan dengan smart rate limit.`);
+    logger.info(`[CRON] Memulai broadcast tagihan tgl 28 ke ${targetCustomers.length} nomor pelanggan PPPoE aktif (semua, bukan hanya penunggak) dengan jeda anti-spam.`);
 
     // Kirim pesan dengan smart rate limit
     let guardHeld = false;
@@ -421,8 +390,19 @@ function startCronJobs() {
             }
           }
 
-          // Format pesan dengan Spintax & variation untuk anti-spam
-          const activeTemplate = (qrisImageBuffer && templateQris) ? templateQris : template;
+          // Format pesan dengan Spintax & variation untuk anti-spam.
+          // Semua PPPoE aktif dikirimi: yang sudah lunas menerima
+          // pemberitahuan periode berjalan tanpa tagihan Rp0/QRIS.
+          const hasUnpaid = unpaidInvoices.length > 0 && totalTagihan > 0;
+          const paidTemplate =
+            `Yth. Pelanggan {{nama}},\n\n` +
+            `Broadcast tagihan Gobes Net tanggal 28: tagihan Anda saat ini ` +
+            `*sudah lunas / tidak ada tunggakan*.\n\n` +
+            `📦 *Paket:* {{paket}}\n` +
+            `Terima kasih sudah membayar tepat waktu. Portal pelanggan: {{link}}\n\n` +
+            `Salam,\nAdmin ${getSetting('company_header', 'ISP')}`;
+          const activeTemplate = !hasUnpaid ? paidTemplate
+            : (qrisImageBuffer && templateQris) ? templateQris : template;
           let formattedMsg = activeTemplate
             .replace(/{{nama}}/gi, c.name || 'Pelanggan')
             .replace(/{{tagihan}}/gi, finalTagihanStr)
@@ -837,7 +817,7 @@ function startCronJobs() {
     }
   });
 
-  // 12. Morning Executive Briefing - Laporan Pagi Otomatis (Setiap Hari Pukul 07:30 WIB)
+  // 12. Briefing harian: pagi 07.30 WhatsApp admin, sore 17.00 Telegram saja
   ['30 7 * * *','0 17 * * *'].forEach(expr => scheduleJob(expr, async () => {
     try {
       const isEnabled = getSetting('morning_briefing_enabled', true);
@@ -851,7 +831,7 @@ function startCronJobs() {
   }));
 
 
-  // 12b. Laporan harian teknisi otomatis ke admin (WA admin + notif APK
+  // 12b. Laporan harian teknisi otomatis ke admin (Telegram + notif APK
   // admin). Dicek tiap menit agar jamnya bisa diatur di Pengaturan dan
   // server yang sempat mati tetap mengejar rekap hari yang sama; dedupe
   // per tanggal di service memastikan tidak terkirim dobel.
@@ -864,8 +844,12 @@ function startCronJobs() {
     }
   });
 
-  // Ucapan ulang tahun pelanggan jam 07.00, sekali setahun
+  // Ucapan ulang tahun pelanggan via WA DIMATIKAN (Imam 22 Des:
+  // WA hanya brute-force, briefing pagi, BC tagihan tgl 28,
+  // pembayaran lunas, isolir + respons OTP/balasan bot/manual).
+  // Jadwal dipertahankan nonaktif agar mudah diaudit, tidak mengirim.
   scheduleJob('0 7 * * *', async () => {
+    return; // eslint-disable-line no-unreachable
     try {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
       const mmdd = today.slice(5);

@@ -6,9 +6,15 @@ const genieacsApi = require('./genieacs');
 // Store the WhatsApp socket instance
 let sock = null;
 
-// Set the WhatsApp socket instance
+// Semua balasan bot lewat waGuard satu pintu (dedupe/jeda/batas),
+// tidak ada sock.sendMessage langsung yang bypass penjaga anti-spam.
+const waGuard = require('../utils/waGuard');
 function setSock(sockInstance) {
-    sock = sockInstance;
+    sock = sockInstance ? {
+        sendMessage: (jid, content) => waGuard.run(
+            { to: jid, text: (content && (content.text || content.caption)) || '', category: 'reply' },
+            () => sockInstance.sendMessage(jid, content))
+    } : null;
     logger.info('WhatsApp socket set in genieacs-commands module');
 }
 

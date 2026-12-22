@@ -201,11 +201,11 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
-const { voucherStatusLabel, reconcilePackageStock, pickPrintPhone } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -3377,18 +3377,32 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
       LIMIT ? OFFSET ?
     `).all(...params, limit, offset);
 
-    // Format dates to local
+    // Format dates to local. Satu waktu tampil saja: formatDateLocal
+    // mengabaikan pola format, jadi kolom lama menampilkan tanggal
+    // yang sama dua kali (paid_at + "time_ago" yang bukan relatif).
+    const relativeAgo = (value) => {
+      const d = value ? parseDateInTimezone(value) : null;
+      if (!d || isNaN(d.getTime())) return '';
+      const sec = Math.floor((Date.now() - d.getTime()) / 1000);
+      if (sec < 60) return 'baru saja';
+      if (sec < 3600) return `${Math.floor(sec / 60)} menit lalu`;
+      if (sec < 86400) return `${Math.floor(sec / 3600)} jam lalu`;
+      return `${Math.floor(sec / 86400)} hari lalu`;
+    };
     const formattedRows = rows.map(r => {
       const displayDate = r.paid_at || r.created_at;
       return {
         ...r,
-        validity_label: formatVoucherValidity(r.validity),
+        // '7-Jam' tidak diulang jadi '7-Jam (7 jam (7h))'.
+        validity_label: voucherValidityLabelForProfile(r.profile_name, r.validity),
         duration_mismatch: voucherNameDurationMismatch(r.profile_name, r.validity),
         router_name: (r.router_name && String(r.router_name).trim()) ? r.router_name : 'Router tidak tercatat',
-        created_at: r.created_at ? formatDateLocal(r.created_at, 'YYYY-MM-DD HH:mm:ss') : null,
-        paid_at: r.paid_at ? formatDateLocal(r.paid_at, 'YYYY-MM-DD HH:mm:ss') : null,
-        fulfilled_at: r.fulfilled_at ? formatDateLocal(r.fulfilled_at, 'YYYY-MM-DD HH:mm:ss') : null,
-        time_ago: displayDate ? formatDateLocal(displayDate, 'DD MMM YYYY, HH:mm') : '-'
+        created_at: r.created_at ? formatDateLocal(r.created_at) : null,
+        paid_at: r.paid_at ? formatDateLocal(r.paid_at) : null,
+        fulfilled_at: r.fulfilled_at ? formatDateLocal(r.fulfilled_at) : null,
+        display_at: displayDate ? formatDateLocal(displayDate) : '-',
+        display_label: r.paid_at ? 'Dibayar' : 'Dibuat',
+        time_ago: relativeAgo(displayDate)
       };
     });
 
@@ -4191,44 +4205,27 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
     const ticketId = result.lastInsertRowid;
     req.session._msg = { type: 'success', text: 'Tiket/tugas baru berhasil dibuat!' };
 
-    // --- WHATSAPP NOTIFICATION FOR NEW ADMIN CREATED TICKET ---
+    // Tugas teknisi baru internal: Telegram saja (bukan WA teknisi);
+    // teknisi menerima lewat notifikasi aplikasi.
     try {
-      const settings = getSettings();
-      if (settings.whatsapp_enabled) {
-        const { sendWA } = await import('../services/whatsappBot.mjs');
-        const cust = custId ? customerSvc.getCustomerById(custId) : null;
-        const techSvc = require('../services/techService');
-        const tech = techId ? techSvc.getTechById(techId) : null;
-
-        const custName = cust ? cust.name : 'Tugas Umum / Maintenance Admin';
-        const custPhone = cust ? cust.phone : '-';
-        const custAddr = cust ? cust.address : '-';
-
-        const waMsg = `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
-                     `🎫 *ID Tiket:* #${ticketId}\n` +
-                     `👤 *Pelanggan/Objek:* ${custName}\n` +
-                     `📞 *Kontak:* ${custPhone}\n` +
-                     `📍 *Alamat:* ${custAddr}\n` +
-                     `📝 *Kendala/Tugas:* ${subject}\n` +
-                     `💬 *Detail Pesan:* ${message}\n\n` +
-                     `Silakan cek di portal teknisi/admin untuk menindaklanjuti.`;
-
-        // Send to assigned technician or broadcast to all active technicians if not assigned
-        if (tech && tech.phone) {
-          let digits = String(tech.phone).replace(/\D/g, '');
-          if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-          await sendWA(digits, waMsg);
-        } else if (!techId) {
-          const technicians = techSvc.getAllTechnicians().filter(t => t.is_active === 1 && t.phone);
-          for (const t of technicians) {
-            let digits = String(t.phone).replace(/\D/g, '');
-            if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-            await sendWA(digits, waMsg);
-          }
-        }
-      }
-    } catch (waErr) {
-      console.error(`[AdminPortal] WA Ticket Create Notification Error: ${waErr.message}`);
+      const cust = custId ? customerSvc.getCustomerById(custId) : null;
+      const techSvc = require('../services/techService');
+      const tech = techId ? techSvc.getTechById(techId) : null;
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+        type: 'ticket_new', severity: 'warning', immediate: true,
+        text: `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
+          `🎫 *ID Tiket:* #${ticketId}\n` +
+          `👤 *Pelanggan/Objek:* ${cust ? cust.name : 'Tugas Umum / Maintenance Admin'}\n` +
+          `📞 *Kontak:* ${cust ? cust.phone : '-'}\n` +
+          `📍 *Alamat:* ${cust ? cust.address : '-'}\n` +
+          `🛠️ *Teknisi:* ${tech ? tech.name : 'belum ditugaskan (semua teknisi via aplikasi)'}\n` +
+          `📝 *Kendala/Tugas:* ${subject}\n` +
+          `💬 *Detail Pesan:* ${message}\n\n` +
+          `Silakan cek di portal teknisi/admin untuk menindaklanjuti.`
+      });
+    } catch (tgErr) {
+      console.error(`[AdminPortal] Telegram ticket create notification error: ${tgErr.message}`);
     }
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal membuat tiket: ' + e.message };
@@ -4255,82 +4252,52 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
     ticketSvc.updateTicketStatus(ticketId, status, techId);
     req.session._msg = { type: 'success', text: 'Status & penugasan keluhan berhasil diperbarui.' };
 
-    // --- WHATSAPP NOTIFICATION IF TECHNICIAN IS ASSIGNED / CHANGED ---
+    // Penugasan teknisi internal: Telegram saja (bukan WA teknisi).
     if (techId && (!oldTicket || Number(oldTicket.technician_id) !== techId)) {
       try {
-        const settings = getSettings();
-        if (settings.whatsapp_enabled) {
-          const { sendWA } = await import('../services/whatsappBot.mjs');
-          const techSvc = require('../services/techService');
-          const newTech = techSvc.getTechById(techId);
-          const updatedTicket = ticketSvc.getTicketById(ticketId);
-
-          if (newTech && newTech.phone && updatedTicket) {
-            let digits = String(newTech.phone).replace(/\D/g, '');
-            if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-            
-            const waMsg = `📌 *PENUGASAN TIKET OLEH ADMIN*\n\n` +
-                         `🎫 *ID Tiket:* #${updatedTicket.id}\n` +
-                         `👤 *Pelanggan/Objek:* ${updatedTicket.customer_name}\n` +
-                         `📞 *Kontak:* ${updatedTicket.customer_phone || '-'}\n` +
-                         `📍 *Alamat:* ${updatedTicket.customer_address || '-'}\n` +
-                         `📝 *Kendala/Tugas:* ${updatedTicket.subject}\n` +
-                         `💬 *Detail Pesan:* ${updatedTicket.message}\n` +
-                         `📊 *Status:* ${status}\n\n` +
-                         `Silakan cek portal teknisi untuk memproses tugas ini.`;
-            await sendWA(digits, waMsg);
-          }
+        const techSvc = require('../services/techService');
+        const newTech = techSvc.getTechById(techId);
+        const updatedTicket = ticketSvc.getTicketById(ticketId);
+        if (newTech && updatedTicket) {
+          require('../utils/telegramGuard').enqueue({
+            dedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}`,
+            type: 'ticket_assigned', severity: 'info', immediate: true,
+            text: `📌 *PENUGASAN TIKET OLEH ADMIN*\n\n` +
+              `🎫 *ID Tiket:* #${updatedTicket.id}\n` +
+              `🛠️ *Teknisi:* ${newTech.name}\n` +
+              `👤 *Pelanggan/Objek:* ${updatedTicket.customer_name}\n` +
+              `📞 *Kontak:* ${updatedTicket.customer_phone || '-'}\n` +
+              `📍 *Alamat:* ${updatedTicket.customer_address || '-'}\n` +
+              `📝 *Kendala/Tugas:* ${updatedTicket.subject}\n` +
+              `💬 *Detail Pesan:* ${updatedTicket.message}\n` +
+              `📊 *Status:* ${status}\n\n` +
+              `Silakan cek portal teknisi untuk memproses tugas ini.`
+          });
         }
-      } catch (waErr) {
-        console.error(`[AdminPortal] WA Assign Notification Error: ${waErr.message}`);
+      } catch (tgErr) {
+        console.error(`[AdminPortal] Telegram assign notification error: ${tgErr.message}`);
       }
     }
 
-    // --- WHATSAPP NOTIFICATION FOR RESOLVED TICKET (BY ADMIN) ---
+    // Tiket selesai: admin Telegram saja, pelanggan tidak WA (di luar daftar WA Imam).
     if (status === 'resolved') {
       try {
-        const settings = getSettings();
-        if (settings.whatsapp_enabled) {
-          const { sendWA } = await import('../services/whatsappBot.mjs');
-          const ticket = ticketSvc.getTicketById(ticketId);
-          
-          if (ticket) {
-            const waMsg = `✅ *TIKET KELUHAN SELESAI*\n\n` +
-                         `🎫 *ID Tiket:* #${ticket.id}\n` +
-                         `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-                         `📝 *Subjek:* ${ticket.subject}\n` +
-                         `🛠️ *Petugas:* Admin\n\n` +
-                         `Keluhan Anda telah selesai dikerjakan. Terima kasih atas kesabarannya.`;
-
-            // Kirim ke Pelanggan
-            if (ticket.customer_phone) {
-              await sendWA(ticket.customer_phone, waMsg);
-            }
-
-            // Kirim ke Admin Numbers
-            if (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-              const adminMsg = `✅ *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
-                               `🎫 *ID Tiket:* #${ticket.id}\n` +
-                               `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-                               `📝 *Subjek:* ${ticket.subject}\n` +
-                               `💬 *Pesan:* ${ticket.message}`;
-              const seen = new Set();
-              for (const adminPhone of settings.whatsapp_admin_numbers) {
-                let digits = String(adminPhone || '').replace(/\D/g, '');
-                if (!digits) continue;
-                if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-                if (seen.has(digits)) continue;
-                seen.add(digits);
-                await sendWA(digits, adminMsg);
-              }
-            }
-          }
+        const ticket = ticketSvc.getTicketById(ticketId);
+        if (ticket) {
+          require('../utils/telegramGuard').enqueue({
+            dedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
+            type: 'ticket_completed_admin', severity: 'info', immediate: true,
+            text: `✅ *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
+              `🎫 *ID Tiket:* #${ticket.id}\n` +
+              `👤 *Pelanggan:* ${ticket.customer_name}\n` +
+              `📝 *Subjek:* ${ticket.subject}\n` +
+              `💬 *Pesan:* ${ticket.message}`
+          });
         }
-      } catch (waErr) {
-        console.error(`[AdminPortal] WA Notification Error: ${waErr.message}`);
+      } catch (tgErr) {
+        console.error(`[AdminPortal] Ticket resolved notification error: ${tgErr.message}`);
       }
     }
-    // -------------------------------------------------------------
 
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal update keluhan: ' + e.message };
@@ -4906,6 +4873,7 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     title: 'Pengaturan Sistem', company: company(), activePage: 'settings',
     settings, msg: flashMsg(req),
     paymentWebhookUrl,
+    telegramNotifyStatus: (() => { try { return require('../utils/telegramGuard').status(); } catch (_) { return null; } })(),
     qrisStaticPayloadSaved: Boolean(String(rawSettings.qris_static_payload || '').trim()),
     donationQrisPayloadSaved: Boolean(String(rawSettings.donation_qris_payload || '').trim())
   });
@@ -7175,7 +7143,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       ...r,
       router_name: r.router_name || 'Router tidak tercatat',
       legacy: r.router_id === null || r.router_id === undefined,
-      status_label: voucherStatusLabel(r.status),
+      status_label: voucherBatchStatusLabel(r),
       validity_label: formatVoucherValidity(r.validity)
     })),
     routerId,
@@ -7229,7 +7197,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       ...batch,
       router_name: batch.router_name || 'Router tidak tercatat',
       legacy: batch.router_id === null || batch.router_id === undefined,
-      status_label: voucherStatusLabel(batch.status),
+      status_label: voucherBatchStatusLabel(batch),
       validity_label: formatVoucherValidity(batch.validity)
     },
     vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status) })),
@@ -7825,6 +7793,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     whatsappAiMode,
     waConnection: await whatsappConnectionSnapshot(),
     waGuardPaused: (() => { try { const v = db.getAppSetting('wa_guard_paused', 0); return v === 1 || v === '1' || v === true; } catch (_) { return false; } })(),
+    telegramNotifyStatus: (() => { try { return require('../utils/telegramGuard').status(); } catch (_) { return null; } })(),
     isAdmin: !!req.session?.isAdmin,
     host: req.get('host') || 'localhost:3001'
   });
@@ -7867,16 +7836,36 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, 
 });
 
 router.post('/whatsapp/guard-pause', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {
+  const wantsJson = String(req.headers['x-requested-with'] || '') === 'fetch' ||
+    String(req.headers.accept || '').includes('application/json');
   try {
-    const paused = String(req.body.paused || '') === '1';
-    db.saveAppSetting('wa_guard_paused', paused ? 1 : 0);
-    req.session._msg = { type: paused ? 'danger' : 'success', text: paused
+    const raw = String((req.body && req.body.paused) ?? '');
+    if (!['0', '1'].includes(raw)) throw new Error('Nilai pause tidak valid.');
+    const paused = raw === '1';
+    if (!db.saveAppSetting('wa_guard_paused', paused ? 1 : 0)) {
+      throw new Error('Gagal menyimpan status pause WA.');
+    }
+    // Verifikasi baca-balik: status yang ditampilkan harus sama
+    // dengan yang dijalankan waGuard.
+    const saved = db.getAppSetting('wa_guard_paused', 0);
+    const pausedNow = saved === 1 || saved === '1' || saved === true;
+    if (pausedNow !== paused) throw new Error('Status pause WA tidak tersimpan.');
+    if (paused) {
+      // Langsung hentikan antrean otomatis yang sudah mengantre:
+      // generasi lama digugurkan, kiriman baru ditahan waGuard.
+      // Balasan bot, kirim manual, bukti pembayaran tetap jalan.
+      try { require('../utils/waGuard').invalidatePendingAutomatic('pause darurat WA'); } catch (_) {}
+    }
+    const message = paused
       ? 'PAUSE DARURAT WA AKTIF: broadcast, briefing, dan notifikasi otomatis berhenti. Balasan bot, kirim manual, dan bukti pembayaran tetap jalan.'
-      : 'Pause darurat WA dimatikan. Kiriman otomatis jalan lagi dengan penjaga anti-spam.' };
+      : 'Pause darurat WA dimatikan. Kiriman otomatis jalan lagi dengan penjaga anti-spam.';
+    if (wantsJson) return res.json({ ok: true, paused: pausedNow, message });
+    req.session._msg = { type: paused ? 'danger' : 'success', text: message };
   } catch (e) {
+    if (wantsJson) return res.status(500).json({ ok: false, error: e.message });
     req.session._msg = { type: 'danger', text: 'Gagal mengubah pause WA: ' + e.message };
   }
-  res.redirect('/admin/whatsapp');
+  return res.redirect('/admin/whatsapp');
 });
 
 router.post('/whatsapp/ai-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {

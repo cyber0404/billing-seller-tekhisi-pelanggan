@@ -1362,56 +1362,65 @@ async function sendAdminVoiceNotification(text, caption = '') {
 }
 
 /**
- * Kirim Pesan Teks Siaga / Notifikasi Langsung ke Telegram Admin (Dukung multiple ID dipisah koma)
+ * Kirim langsung ke satu chat Telegram admin. Hanya dipakai
+ * telegramGuard (satu pintu antrean anti-spam); pemanggil lain
+ * wajib lewat sendAdminMessage agar tidak bypass antrean.
+ */
+async function sendAdminMessageToChat(chatId, text) {
+  if (!telegramEnabled()) return false;
+  let activeBot = bot;
+  if (!activeBot) {
+    const token = getSetting('telegram_bot_token', '');
+    if (token) activeBot = new TelegramBot(token, { request: { family: 4 } });
+  }
+  if (!activeBot || !chatId) return false;
+  const str = String(text || '').slice(0, 4000);
+  try {
+    await activeBot.sendMessage(chatId, str, { parse_mode: 'Markdown' });
+  } catch (e) {
+    // Markdown rusak (nama pelanggan dsb): kirim teks polos, jangan hilang.
+    await activeBot.sendMessage(chatId, str);
+  }
+  return true;
+}
+
+/**
+ * Notifikasi internal ke Telegram Admin lewat satu pintu
+ * telegramGuard (antrean serial, dedupe, rate, jam tenang).
+ * Mengembalikan true bila masuk antrean. Kegagalan Telegram
+ * tidak fallback ke WhatsApp.
  */
 async function sendAdminMessage(text, options = {}) {
   try {
-    if (!telegramEnabled()) return false;
-    const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '');
-    const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
-    if (targets.length === 0) return false;
-
-    let activeBot = bot;
-    if (!activeBot) {
-      const token = getSetting('telegram_bot_token', '');
-      if (token) {
-        activeBot = new TelegramBot(token, { request: { family: 4 } });
-      }
-    }
-    if (!activeBot) return false;
-
-    const str = String(text || '');
-    const maxLen = 4000;
-    const chunks = [];
-    if (str.length <= maxLen) {
-      chunks.push(str);
-    } else {
-      for (let i = 0; i < str.length; i += maxLen) {
-        chunks.push(str.slice(i, i + maxLen));
-      }
-    }
-
-    for (const target of targets) {
-      for (const chunk of chunks) {
-        try {
-          await activeBot.sendMessage(target, chunk, {
-            parse_mode: 'Markdown',
-            ...options
-          });
-        } catch (e) {
-          await activeBot.sendMessage(target, chunk, { ...options }).catch((err2) => {
-            logger.warn(`[TelegramBot] Gagal kirim ke ${target}: ${err2.message}`);
-          });
-        }
-      }
-    }
-    return true;
+    const guard = require('../utils/telegramGuard');
+    const r = guard.enqueue({
+      dedupeKey: options.dedupeKey,
+      type: options.type || 'telegram_admin',
+      severity: options.severity || 'info',
+      text: String(text || ''),
+      immediate: options.immediate !== false
+    });
+    return Boolean(r.queued);
   } catch (err) {
     logger.warn('[TelegramBot] sendAdminMessage error: ' + err.message);
     return false;
   }
 }
 
+/** Status bot tanpa token: untuk label Pengaturan/WhatsApp. */
+function getTelegramBotStatus() {
+  const raw = String(getSetting('telegram_admin_id', '') ||
+    getSetting('telegram_admin_chat_id', '') ||
+    getSetting('telegram_chat_id', '') || '');
+  return {
+    enabled: telegramEnabled(),
+    configured: Boolean(telegramEnabled() &&
+      String(getSetting('telegram_bot_token', '') || '').trim() &&
+      raw.split(/[,;\s]+/).filter(Boolean).length),
+    polling: Boolean(bot),
+    username: botMe && botMe.username ? botMe.username : null
+  };
+}
 
 async function sendAdminDocument(filePath, caption = '') {
   try {
@@ -1434,6 +1443,8 @@ module.exports = {
   initTelegram,
   sendAdminVoiceNotification,
   sendAdminMessage,
+  sendAdminMessageToChat,
+  getTelegramBotStatus,
   sendAdminDocument,
   generateTtsAudio,
   terbilang

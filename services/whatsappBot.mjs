@@ -1340,97 +1340,32 @@ function loadWhatsappAdminSendList() {
 }
 
 /**
- * Send monitoring alert to admin and technicians
- * @param {string} message - Alert message to send
- * @param {string} priority - Priority level: 'high', 'medium', 'low'
+ * Alert monitoring (AP/ONT/PPPoE offline-pulih dsb): Telegram +
+ * notifikasi aplikasi Admin/Teknisi, TIDAK PERNAH WhatsApp.
+ * WA internal hanya brute-force + briefing pagi 07.30. Fungsi
+ * dipertahankan agar pemanggil lama tidak bisa menghidupkan
+ * spam WA monitoring lagi.
  */
 export async function sendMonitoringAlert(message, priority = 'medium') {
-  const gatewayType = getSetting('wa_gateway_type', 'baileys');
-  if (gatewayType === 'baileys' && (!currentSock || whatsappStatus._connection !== 'open')) {
-    logger.warn('[WhatsApp] Bot belum siap (koneksi belum terbuka), tidak dapat mengirim alert monitoring');
-    return { success: false, message: 'Bot belum siap' };
-  }
-
   try {
-    const priorityIcon = priority === 'high' ? '🚨' : priority === 'medium' ? '⚠️' : 'ℹ️';
-    const formattedMessage = `${priorityIcon} *MONITORING ALERT*\n\n${message}`;
-
-    // Get admin numbers from settings
-    const adminNumbers = getWhatsappAdminNumbers();
-
-    // Get technician numbers from database (active technicians only)
-    const techSvc = require('./techService');
-    const technicians = techSvc.getAllTechnicians();
-    const techNumbers = technicians
-      .filter(tech => tech.is_active === 1 && tech.phone)
-      .map(tech => {
-        let phone = String(tech.phone || '').replace(/\D/g, '');
-        // Convert 08xxx to 628xxx
-        if (phone.startsWith('0')) {
-          phone = '62' + phone.slice(1);
-        }
-        return phone;
-      })
-      .filter(Boolean);
-
-    const toJid = (raw) => {
-      const s = String(raw || '').trim();
-      if (!s) return '';
-      if (s.includes('@')) return s;
-      let digits = s.replace(/\D/g, '');
-      if (!digits) return '';
-      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-      if (digits.length < 8) return '';
-      return `${digits}@s.whatsapp.net`;
-    };
-
-    const adminJids = Array.from(new Set((adminNumbers || []).map(toJid).filter(Boolean)));
-    const techJids = Array.from(new Set((techNumbers || []).map(toJid).filter(Boolean)));
-    const recipients = Array.from(new Set([...adminJids, ...techJids]));
-
-    if (recipients.length === 0) {
-      logger.warn('[WhatsApp] Tidak ada nomor penerima alert monitoring yang dikonfigurasi');
-      return { success: false, message: 'Tidak ada penerima yang dikonfigurasi' };
-    }
-
-    logger.info(`[WhatsApp] Mengirim alert monitoring ke ${recipients.length} penerima (${adminJids.length} admin, ${techJids.length} teknisi)`);
-
-    const results = [];
-    for (const jid of recipients) {
-      try {
-        if (gatewayType === 'fonnte' || gatewayType === 'meta') {
-          const ok = await sendWA(jid, formattedMessage, { category: 'alert' });
-          if (ok) {
-            results.push({ jid, success: true });
-            logger.info(`[WhatsApp] Alert monitoring terkirim ke ${jid}`);
-          } else {
-            throw new Error(`Gagal mengirim alert via ${gatewayType}`);
-          }
-        } else {
-          const res = await waGuard.run({ to: jid, text: formattedMessage, category: 'alert' },
-            () => currentSock.sendMessage(jid, { text: formattedMessage }));
-          if (!res) throw new Error('Alert ditahan penjaga anti-spam WA');
-          if (res && res.key && res.message) {
-            cacheSentMessage(res.key, res.message);
-          }
-          results.push({ jid, success: true });
-          logger.info(`[WhatsApp] Alert monitoring terkirim ke ${jid}`);
-        }
-      } catch (error) {
-        results.push({ jid, success: false, error: error.message });
-        logger.error(`[WhatsApp] Gagal mengirim alert ke ${jid}: ${error.message}`);
-      }
-    }
-
-    const successCount = results.filter(r => r.success).length;
-    return {
-      success: successCount > 0,
-      message: `Alert terkirim ke ${successCount}/${recipients.length} penerima (${adminJids.length} admin, ${techJids.length} teknisi)`,
-      results
-    };
+    const crypto = require('crypto');
+    const hash = crypto.createHash('sha256').update(String(message || '')).digest('hex').slice(0, 16);
+    const day = new Date().toISOString().slice(0, 10);
+    const created = require('./adminNotifyService').notify({
+      dedupeKey: `monitoring_alert:${day}:${hash}`,
+      type: 'monitoring_alert',
+      severity: priority === 'high' ? 'critical' : 'warning',
+      title: priority === 'high' ? '🚨 Monitoring: perlu perhatian' : '⚠️ Monitoring: perlu perhatian',
+      body: String(message || '').replace(/\*/g, '').slice(0, 2000),
+      speech: 'Peringatan monitoring. Mohon periksa Telegram atau aplikasi Admin/Teknisi.',
+      payload: { priority }
+    });
+    return { success: true, appOnly: false, telegramViaAdminNotify: true,
+      whatsappQueued: 0, created: Boolean(created),
+      message: 'Alert monitoring masuk Telegram + notifikasi aplikasi, bukan WhatsApp.' };
   } catch (error) {
-    logger.error(`[WhatsApp] Error mengirim monitoring alert: ${error.message}`);
-    return { success: false, message: error.message };
+    logger.error(`[MonitoringAlert] Error notifikasi aplikasi: ${error.message}`);
+    return { success: false, appOnly: false, whatsappQueued: 0, message: error.message };
   }
 }
 
@@ -3833,6 +3768,11 @@ export async function startWhatsAppBot() {
         waReconnectAttempt = 0;
         whatsappStatus.reconnectAttempt = 0;
         logger.info('WhatsApp bot terhubung. Akun Bot JID: ' + (sock.user?.id || 'unknown') + ', Name: ' + (sock.user?.name || 'unknown'));
+        // Reconnect/scan QR: antrean otomatis lama + sisa pending
+        // offline/pulih/basi dibuang DULU, sebelum kiriman apa pun,
+        // agar kabar lama tidak meledak beruntun ke admin.
+        try { waGuard.invalidatePendingAutomatic('WA reconnect/scan QR'); } catch (_) {}
+        try { require('./techWaNotifyService').purgeStaleQueue(); } catch (_) {}
 
         // Pre-resolve admin LIDs
         (async () => {
@@ -3862,24 +3802,23 @@ export async function startWhatsAppBot() {
 
         if (qrShownSinceStart && !notifiedAdminForQr) {
           notifiedAdminForQr = true;
-          const toList = loadWhatsappAdminSendList();
-          if (toList.length > 0) {
-            const wid = sock.user?.id ? String(sock.user.id).split(':')[0] : '-';
-            const body =
-              `✅ QR berhasil dipindai dan bot sudah aktif.\n\n` +
-              `Nomor Bot: ${wid}\n` +
-              `Waktu: ${getNowLocal()}\n\n` +
-              `Silakan gunakan menu Admin untuk fitur billing, notifikasi, dan broadcast.\n\n` +
-              `🙏 Jika aplikasi ini bermanfaat dan Anda ingin mendukung pengembangan Gobes Net, Anda dapat berdonasi secara sukarela melalui halaman /donasi pada aplikasi atau DANA/WA 082316968658.\n` +
-              `Terima kasih atas dukungannya.`;
-            const msg = waWrap('🤖 *WHATSAPP BOT AKTIF*', body);
-            for (const digits of toList) {
-              const jid = `${digits}@s.whatsapp.net`;
-              waGuard.run({ to: digits, text: msg, category: 'alert' }, () => sock.sendMessage(jid, { text: msg })).then(res => {
-                if (res && res.key && res.message) cacheSentMessage(res.key, res.message);
-              }).catch(() => { });
-            }
-          }
+          const wid = sock.user?.id ? String(sock.user.id).split(':')[0] : '-';
+          const body =
+            `✅ QR berhasil dipindai dan bot sudah aktif.\n\n` +
+            `Nomor Bot: ${wid}\n` +
+            `Waktu: ${getNowLocal()}\n\n` +
+            `Silakan gunakan menu Admin untuk fitur billing, notifikasi, dan broadcast.\n\n` +
+            `🙏 Jika aplikasi ini bermanfaat dan Anda ingin mendukung pengembangan Gobes Net, Anda dapat berdonasi secara sukarela melalui halaman /donasi pada aplikasi atau DANA/WA 082316968658.\n` +
+            `Terima kasih atas dukungannya.`;
+          const msg = waWrap('🤖 *WHATSAPP BOT AKTIF*', body);
+          // Kabar internal WA aktif: Telegram saja, bukan WA admin
+          // (WA internal hanya brute-force + briefing pagi).
+          try {
+            require('../utils/telegramGuard.js').enqueue({
+              dedupeKey: `wa-up:${wid}:${new Date().toISOString().slice(0, 13)}`,
+              type: 'wa_up', severity: 'info', text: msg, immediate: true
+            });
+          } catch (_) {}
           qrShownSinceStart = false;
         }
       }

@@ -1680,58 +1680,24 @@ router.post('/register', registerRateLimiter, async (req, res) => {
       notes: 'Pendaftar Baru via Online'
     });
 
-    // Kirim notifikasi ke Admin
-    if (settings.whatsapp_enabled && settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-      const { sendWA } = await import('../services/whatsappBot.mjs');
+    // Pendaftaran baru internal: Telegram saja (bukan WA admin/teknisi).
+    try {
       const selectedPkg = packages.find(p => p.id.toString() === package_id.toString());
       const pkgName = selectedPkg ? selectedPkg.name : 'Tidak diketahui';
-      
-      const adminMsg = `🔔 *PENDAFTARAN BARU*\n\nAda calon pelanggan baru yang mendaftar via web:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}\n\nSilakan cek di panel Admin untuk menindaklanjuti.`;
       const latStr = String(lat || '').trim();
       const lngStr = String(lng || '').trim();
       const mapLine = (latStr && lngStr) ? `\n🗺️ *Lokasi:* https://maps.google.com/?q=${encodeURIComponent(latStr)},${encodeURIComponent(lngStr)}` : '';
-      const finalAdminMsg = adminMsg + mapLine;
-      
-      const seen = new Set();
-      for (const adminPhone of settings.whatsapp_admin_numbers) {
-        let digits = String(adminPhone || '').replace(/\D/g, '');
-        if (!digits) continue;
-        if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-        if (seen.has(digits)) continue;
-        seen.add(digits);
-        try { await sendWA(digits, finalAdminMsg); } catch(e) { /* ignore */ }
-      }
-    }
-
-    // Kirim notifikasi ke Teknisi Aktif
-    if (settings.whatsapp_enabled) {
+      let newCustomerId = '';
       try {
-        const { sendWA } = await import('../services/whatsappBot.mjs');
-        const adminSvc = require('../services/adminService');
-        const technicians = adminSvc.getAllTechnicians().filter(t => t.is_active === 1 && t.phone);
-        
-        if (technicians.length > 0) {
-          const selectedPkg = packages.find(p => p.id.toString() === package_id.toString());
-          const pkgName = selectedPkg ? selectedPkg.name : 'Tidak diketahui';
-          
-          const techMsg = `🔧 *PENDAFTARAN BARU - PERLU SURVEI*\n\nAda calon pelanggan baru yang perlu disurvei:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}\n\nSilakan koordinasi dengan admin untuk jadwal survei.`;
-          const latStr = String(lat || '').trim();
-          const lngStr = String(lng || '').trim();
-          const mapLine = (latStr && lngStr) ? `\n🗺️ *Lokasi:* https://maps.google.com/?q=${encodeURIComponent(latStr)},${encodeURIComponent(lngStr)}` : '';
-          const finalTechMsg = techMsg + mapLine;
-          
-          const seenTech = new Set();
-          for (const tech of technicians) {
-            let digits = String(tech.phone || '').replace(/\D/g, '');
-            if (!digits) continue;
-            if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-            if (seenTech.has(digits)) continue;
-            seenTech.add(digits);
-            try { await sendWA(digits, finalTechMsg); } catch(e) { /* ignore */ }
-          }
-        }
-      } catch(e) { /* ignore */ }
-    }
+        const row = db.prepare('SELECT id FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1').get(phone);
+        if (row) newCustomerId = row.id;
+      } catch (_) {}
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: newCustomerId ? `admin-notify:customer_new:${newCustomerId}` : `customer_new:register:${normalizeWaDigits(phone)}`,
+        type: 'customer_new', severity: 'info', immediate: true,
+        text: `🔔 *PENDAFTARAN BARU - PERLU SURVEI*\n\nAda calon pelanggan baru yang mendaftar via web:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}${mapLine}\n\nSilakan cek di panel Admin, koordinasi jadwal survei teknisi.`
+      });
+    } catch (_) {}
 
     res.render('register', { error: null, success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', settings, packages, selectedPackageId: package_id || null, form: {} });
   } catch (err) {
@@ -2958,48 +2924,26 @@ router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('pho
     
     req.session._msg = { type: 'success', text: 'Keluhan berhasil dikirim. Tim teknisi akan segera mengeceknya.' };
 
-    // --- WHATSAPP NOTIFICATION FOR NEW TICKET ---
+    // Tiket baru internal: Telegram saja (bukan WA admin/teknisi);
+    // notifikasi aplikasi tiket_new dari scanner adminNotify.
     try {
-      const settings = getSettingsWithCache();
-      if (settings.whatsapp_enabled) {
-        const { sendWA } = await import('../services/whatsappBot.mjs');
-        const customer = customerSvc.getCustomerById(customerId);
-        
-        const photoCount = photoPaths.length;
-        const photoText = photoCount > 0 ? `\n📸 *Foto Masalah:* ${photoCount} foto terlampir` : '';
-        
-        const waMsg = `🎫 *TIKET KELUHAN BARU*\n\n` +
-                     `👤 *Pelanggan:* ${customer ? customer.name : 'Unknown'}\n` +
-                     `📞 *WhatsApp:* ${customer ? customer.phone : '-'}\n` +
-                     `📍 *Alamat:* ${customer ? customer.address : '-'}\n` +
-                     `📝 *Subjek:* ${subject}\n` +
-                     `💬 *Pesan:* ${message}${photoText}\n\n` +
-                     `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`;
-
-        const recipients = new Set();
-        if (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-          for (const adminPhone of settings.whatsapp_admin_numbers) {
-            const digits = normalizeWaDigits(adminPhone);
-            if (digits) recipients.add(digits);
-          }
-        }
-        const techSvc = require('../services/techService');
-        const technicians = techSvc.getAllTechnicians().filter(t => t.is_active === 1);
-        for (const tech of technicians) {
-          const digits = normalizeWaDigits(tech.phone);
-          if (digits) recipients.add(digits);
-        }
-
-        for (const digits of recipients) {
-          const key = `ticket:new:${ticketId}:${digits}`;
-          if (!shouldSendWa(key)) continue;
-          await sendWA(digits, waMsg);
-        }
-      }
-    } catch (waErr) {
-      logger.error(`[Ticket] WA Notification Error: ${waErr.message}`);
+      const customer = customerSvc.getCustomerById(customerId);
+      const photoCount = photoPaths.length;
+      const photoText = photoCount > 0 ? `\n📸 *Foto Masalah:* ${photoCount} foto terlampir` : '';
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+        type: 'ticket_new', severity: 'warning', immediate: true,
+        text: `🎫 *TIKET KELUHAN BARU*\n\n` +
+          `👤 *Pelanggan:* ${customer ? customer.name : 'Unknown'}\n` +
+          `📞 *WhatsApp:* ${customer ? customer.phone : '-'}\n` +
+          `📍 *Alamat:* ${customer ? customer.address : '-'}\n` +
+          `📝 *Subjek:* ${subject}\n` +
+          `💬 *Pesan:* ${message}${photoText}\n\n` +
+          `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`
+      });
+    } catch (tgErr) {
+      logger.error(`[Ticket] Telegram notification error: ${tgErr.message}`);
     }
-    // --------------------------------------------
 
   } catch (error) {
     cleanupUploadedFiles(req);
@@ -3280,23 +3224,21 @@ router.post('/payment/proof/:invoiceId', requireInvoiceProofAuth, uploadProof.si
     }
 
     try {
-      const adminWaDigits = getFirstAdminWaDigits(settings);
-      if (settings.whatsapp_enabled && adminWaDigits) {
-        const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-        if (whatsappStatus.connection === 'open') {
-          const who = payload ? (inv.customer_name || 'Pelanggan') : (profile?.name || inv.customer_name || 'Pelanggan');
-          const msg =
-            `🧾 *KONFIRMASI PEMBAYARAN (QRIS STATIS)*\n\n` +
-            `👤 *Nama:* ${who}\n` +
-            `🧾 *Invoice:* INV-${inv.id}\n` +
-            `📅 *Periode:* ${inv.period_month}/${inv.period_year}\n` +
-            `💰 *Nominal:* Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${String(uniqueCode).padStart(3, '0')})\n` +
-            `📎 *Bukti:* ${proofUrl}\n`;
-          await sendWA(adminWaDigits, msg);
-        }
-      }
+      // Konfirmasi bukti bayar ke admin internal: Telegram saja.
+      // Bukti bayar ke pelanggan tetap WhatsApp di jalur pembayaran.
+      const who = payload ? (inv.customer_name || 'Pelanggan') : (profile?.name || inv.customer_name || 'Pelanggan');
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: `payment-proof:invoice:${inv.id}:${proofUrl}`,
+        type: 'payment_proof_admin', severity: 'info', immediate: true,
+        text: `🧾 *KONFIRMASI PEMBAYARAN (QRIS STATIS)*\n\n` +
+          `👤 *Nama:* ${who}\n` +
+          `🧾 *Invoice:* INV-${inv.id}\n` +
+          `📅 *Periode:* ${inv.period_month}/${inv.period_year}\n` +
+          `💰 *Nominal:* Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${String(uniqueCode).padStart(3, '0')})\n` +
+          `📎 *Bukti:* ${proofUrl}\n`
+      });
     } catch (e) {
-      logger.error('[PaymentProof] WA error: ' + (e?.message || e));
+      logger.error('[PaymentProof] Telegram error: ' + (e?.message || e));
     }
 
     const adminWaDigits = getFirstAdminWaDigits(settings);
@@ -3379,22 +3321,18 @@ router.post('/voucher/proof/:orderId', requireVoucherProofAuth, uploadProof.sing
     `).run(proofUrl, orderId);
 
     try {
-      const adminWaDigits = getFirstAdminWaDigits(settings);
-      if (settings.whatsapp_enabled && adminWaDigits) {
-        const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-        if (whatsappStatus.connection === 'open') {
-          const msg =
-            `🎫 *KONFIRMASI PEMBAYARAN VOUCHER (QRIS STATIS)*\n\n` +
-            `🧾 *Order:* VOUCHER-${orderId}\n` +
-            `📦 *Paket:* ${order.profile_name || '-'}${order.validity ? ' (' + formatVoucherValidity(order.validity) + ')' : ''}\n` +
-            `💰 *Nominal:* Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${String(uniqueCode).padStart(3, '0')})\n` +
-            `📞 *WA Pembeli:* ${order.buyer_phone || '-'}\n` +
-            `📎 *Bukti:* ${proofUrl}\n`;
-          await sendWA(adminWaDigits, msg);
-        }
-      }
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: `payment-proof:voucher:${orderId}:${proofUrl}`,
+        type: 'payment_proof_admin', severity: 'info', immediate: true,
+        text: `🎫 *KONFIRMASI PEMBAYARAN VOUCHER (QRIS STATIS)*\n\n` +
+          `🧾 *Order:* VOUCHER-${orderId}\n` +
+          `📦 *Paket:* ${order.profile_name || '-'}${order.validity ? ' (' + formatVoucherValidity(order.validity) + ')' : ''}\n` +
+          `💰 *Nominal:* Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${String(uniqueCode).padStart(3, '0')})\n` +
+          `📞 *WA Pembeli:* ${order.buyer_phone || '-'}\n` +
+          `📎 *Bukti:* ${proofUrl}\n`
+      });
     } catch (e) {
-      logger.error('[VoucherProof] WA error: ' + (e?.message || e));
+      logger.error('[VoucherProof] Telegram error: ' + (e?.message || e));
     }
 
     const adminWaDigits = getFirstAdminWaDigits(settings);

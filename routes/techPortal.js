@@ -11,6 +11,7 @@ const db = require('../config/database');
 const oltSvc = require('../services/oltService');
 const attendanceSvc = require('../services/attendanceService');
 const adminNotify = require('../services/adminNotifyService');
+const techWaNotify = require('../services/techWaNotifyService');
 const techStockReports = require('../services/techStockReportService');
 const techStockHoldings = require('../services/techStockHoldingService');
 const sopChecklist = require('../utils/techSopChecklist');
@@ -474,64 +475,32 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
     
     req.session._msg = { type: 'success', text: 'Status keluhan berhasil diperbarui.' };
 
-    // --- WHATSAPP NOTIFICATION FOR RESOLVED TICKET ---
+    // Tiket selesai: admin Telegram saja, pelanggan tidak WA (di luar daftar WA Imam).
     if (status === 'resolved') {
       try {
         const { getSettingsWithCache } = require('../config/settingsManager');
         const settings = getSettingsWithCache();
-        
-        if (settings.whatsapp_enabled) {
-          const { sendWA } = await import('../services/whatsappBot.mjs');
-          const ticketSvc = require('../services/ticketService');
-          const ticket = ticketSvc.getTicketById(ticketId);
-          
-          if (ticket) {
-            const photoCount = photoPaths.length;
-            const photoText = photoCount > 0 ? `\n📸 *Foto Pekerjaan:* ${photoCount} foto terlampir` : '';
-            
-            const waMsg = `✅ *TIKET KELUHAN SELESAI*\n\n` +
-                         `🎫 *ID Tiket:* #${ticket.id}\n` +
-                         `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-                         `📝 *Subjek:* ${ticket.subject}\n` +
-                         `🛠️ *Teknisi:* ${req.session.techName}${photoText}\n\n` +
-                         `Keluhan Anda telah selesai dikerjakan. Terima kasih atas kesabarannya.`;
-
-            // Kirim ke Pelanggan
-            if (ticket.customer_phone) {
-              const digits = normalizeWaDigits(ticket.customer_phone);
-              if (digits) {
-                const key = `ticket:resolved:customer:${ticketId}:${digits}`;
-                if (shouldSendWa(key)) await sendWA(digits, waMsg);
-              }
-            }
-
-            // Kirim ke Admin dengan info foto
-            if (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-              const notesText = notes ? `\n💬 *Catatan:* ${notes}` : '';
-              const adminMsg = `✅ *LAPORAN TIKET SELESAI*\n\n` +
-                               `🎫 *ID Tiket:* #${ticket.id}\n` +
-                               `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-                               `🛠️ *Teknisi:* ${req.session.techName}\n` +
-                               `📝 *Subjek:* ${ticket.subject}\n` +
-                               `💬 *Pesan:* ${ticket.message}${notesText}${photoText}`;
-              const recipients = new Set();
-              for (const adminPhone of settings.whatsapp_admin_numbers) {
-                const digits = normalizeWaDigits(adminPhone);
-                if (digits) recipients.add(digits);
-              }
-              for (const digits of recipients) {
-                const key = `ticket:resolved:admin:${ticketId}:${digits}`;
-                if (!shouldSendWa(key)) continue;
-                await sendWA(digits, adminMsg);
-              }
-            }
-          }
+        const ticketSvc = require('../services/ticketService');
+        const ticket = ticketSvc.getTicketById(ticketId);
+        if (ticket) {
+          const photoCount = photoPaths.length;
+          const photoText = photoCount > 0 ? `\n📸 *Foto Pekerjaan:* ${photoCount} foto terlampir` : '';
+          const notesText = notes ? `\n💬 *Catatan:* ${notes}` : '';
+          require('../utils/telegramGuard').enqueue({
+            dedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
+            type: 'ticket_completed_admin', severity: 'info', immediate: true,
+            text: `✅ *LAPORAN TIKET SELESAI*\n\n` +
+              `🎫 *ID Tiket:* #${ticket.id}\n` +
+              `👤 *Pelanggan:* ${ticket.customer_name}\n` +
+              `🛠️ *Teknisi:* ${req.session.techName}\n` +
+              `📝 *Subjek:* ${ticket.subject}\n` +
+              `💬 *Pesan:* ${ticket.message}${notesText}${photoText}`
+          });
         }
-      } catch (waErr) {
-        console.error(`[TechPortal] WA Notification Error: ${waErr.message}`);
+      } catch (tgErr) {
+        console.error(`[TechPortal] Ticket resolved notification error: ${tgErr.message}`);
       }
     }
-    // -------------------------------------------------
 
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal update keluhan: ' + e.message };
@@ -995,6 +964,13 @@ router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('
       const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?')
         .get(Number(result.lastInsertRowid));
       adminNotify.notifyAttendance(attendanceRow, 'in');
+      // Absen internal: Telegram detail (bukan WA), sama seperti APK.
+      techWaNotify.notifyAttendance({
+        attendanceId: Number(result.lastInsertRowid), type: 'checkin',
+        techName, time: attendanceRow?.check_in_time || '',
+        lat: req.body.lat || '', lng: req.body.lng || '',
+        note: req.body.note || '', photoPath
+      });
     } catch (_) {}
     res.json({ success: true, message: 'Check-in berhasil!', id: result.lastInsertRowid });
   } catch (e) {
@@ -1040,6 +1016,14 @@ router.post('/attendance/checkout', requireTechSession, uploadAttendance.single(
     try {
       const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id);
       adminNotify.notifyAttendance(attendanceRow, 'out');
+      techWaNotify.notifyAttendance({
+        attendanceId: today.id, type: 'checkout',
+        techName: attendanceRow?.employee_name || req.session.techName,
+        time: attendanceRow?.check_out_time || '',
+        lat: req.body.lat || '', lng: req.body.lng || '',
+        note: req.body.note || '', photoPath,
+        durationMinutes: attendanceRow?.work_duration_minutes
+      });
     } catch (_) {}
     res.json({ success: true, message: 'Check-out berhasil!' });
   } catch (e) {

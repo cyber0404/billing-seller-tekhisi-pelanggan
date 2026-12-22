@@ -1547,6 +1547,7 @@ router.get('/device/:deviceId', async (req, res) => {
                 softwareVersion: extractSoftwareVersion(deviceData),
                 status: isOnline ? 'Online' : 'Offline',
                 lastInform: lastInform || null,
+                lastInformRaw: lastInform || '',
                 rxPower: rxPower,
                 pppoeIP: ip,
                 pppoeUsername: pppoeUser,

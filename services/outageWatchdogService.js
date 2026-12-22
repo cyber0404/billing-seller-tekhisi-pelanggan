@@ -343,7 +343,10 @@ class OutageWatchdogService {
 
       if (settingEnabled('telegram_notify_outage_enabled', true)) {
         const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') await sendAdminMessage(msg);
+        if (typeof sendAdminMessage === 'function') {
+          await sendAdminMessage(msg, { type: 'outage_mass', severity: 'critical',
+            dedupeKey: `outage:${inc.odpId}:${inc.confirmedAt || ''}:${worsened ? 'worsened' : 'detected'}` });
+        }
       }
       try {
         const soundboxSvc = require('./soundboxService');
@@ -383,7 +386,10 @@ class OutageWatchdogService {
         `_Jaringan beroperasi normal kembali._`;
       if (settingEnabled('telegram_notify_outage_enabled', true)) {
         const { sendAdminMessage } = require('./telegramBot');
-        if (typeof sendAdminMessage === 'function') await sendAdminMessage(msg);
+        if (typeof sendAdminMessage === 'function') {
+          await sendAdminMessage(msg, { type: 'outage_recovery', severity: 'info',
+            dedupeKey: `outage-recovery:${odpName}:${onlineCount}/${totalCount}:${new Date().toISOString().slice(0, 13)}` });
+        }
       }
       try {
         const soundboxSvc = require('./soundboxService');

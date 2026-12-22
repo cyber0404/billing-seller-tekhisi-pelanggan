@@ -42,7 +42,7 @@ const QRCode = require('qrcode');
 const multer = require('multer');
 // Upload teknisi (foto lapangan/absensi/speedtest): memori, maks 10 MB/berkas.
 const techUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 12 } });
-// Notifikasi WA teknisi (absen, pengerjaan, darurat, terlambat) antre anti-dobel.
+// Notifikasi teknisi (absen, pengerjaan, darurat, terlambat): internal Telegram, pelanggan WA.
 const techWaNotify = require('../services/techWaNotifyService');
 try { techWaNotify.start(); } catch (_) {}
 // Monitoring teknisi multi-MikroTik + event online/offline (aplikasi saja).
@@ -4757,49 +4757,21 @@ router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
       ticketId: ticketId
     });
 
-    // --- WHATSAPP NOTIFICATION (async, tidak blokir response) ---
+    // Tiket baru internal: Telegram saja (bukan WA admin/teknisi).
     try {
-      const settings = getSettingsWithCache();
-      if (settings.whatsapp_enabled) {
-        const { sendWA } = await import('../services/whatsappBot.mjs');
-        const waMsg = `🎫 *TIKET KELUHAN BARU (Mobile App)*\n\n` +
-                     `👤 *Pelanggan:* ${customer.name || 'Unknown'}\n` +
-                     `📞 *WhatsApp:* ${customer.phone || '-'}\n` +
-                     `📝 *Subjek:* ${subject}\n` +
-                     `💬 *Pesan:* ${message}\n\n` +
-                     `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`;
-
-        const recipients = new Set();
-
-        // Kirim ke nomor admin
-        if (Array.isArray(settings.whatsapp_admin_numbers)) {
-          for (const adminPhone of settings.whatsapp_admin_numbers) {
-            const digits = String(adminPhone || '').replace(/\D/g, '');
-            if (digits.length >= 8) recipients.add(digits);
-          }
-        } else if (settings.whatsapp_number) {
-          const digits = String(settings.whatsapp_number).replace(/\D/g, '');
-          if (digits.length >= 8) recipients.add(digits);
-        }
-
-        // Kirim ke semua teknisi aktif
-        try {
-          const techSvc = require('../services/techService');
-          const technicians = techSvc.getAllTechnicians ? techSvc.getAllTechnicians().filter(t => t.is_active === 1) : [];
-          for (const tech of technicians) {
-            const digits = String(tech.phone || '').replace(/\D/g, '');
-            if (digits.length >= 8) recipients.add(digits);
-          }
-        } catch (_) {}
-
-        for (const digits of recipients) {
-          try { await sendWA(digits, waMsg); } catch (_) {}
-        }
-      }
-    } catch (waErr) {
-      logger.error(`[CustomerAPI] Ticket WA Notification Error: ${waErr.message}`);
+      require('../utils/telegramGuard').enqueue({
+        dedupeKey: `admin-notify:ticket_new:${ticketId}`,
+        type: 'ticket_new', severity: 'warning', immediate: true,
+        text: `🎫 *TIKET KELUHAN BARU (Mobile App)*\n\n` +
+          `👤 *Pelanggan:* ${customer.name || 'Unknown'}\n` +
+          `📞 *WhatsApp:* ${customer.phone || '-'}\n` +
+          `📝 *Subjek:* ${subject}\n` +
+          `💬 *Pesan:* ${message}\n\n` +
+          `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`
+      });
+    } catch (tgErr) {
+      logger.error(`[CustomerAPI] Ticket Telegram notification error: ${tgErr.message}`);
     }
-    // ----------------------------------------------------------
 
   } catch (e) {
     res.status(500).json({ success: false, message: `Gagal membuat tiket: ${e.message}` });

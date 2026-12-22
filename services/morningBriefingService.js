@@ -24,6 +24,17 @@ function normalizeWaNumber(raw) {
   if (d.startsWith('8')) return '62' + d;
   return d;
 }
+/**
+ * Routing briefing (Imam 22 Des): pagi 07.30 WhatsApp admin,
+ * sore 17.00 Telegram saja (tidak WA, tanpa fallback WA bila
+ * Telegram gagal/nonaktif).
+ */
+function briefingChannel(now = new Date(), tz = 'Asia/Jakarta') {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz, hour: '2-digit', hour12: false
+  }).format(now)) % 24;
+  return hour >= 12 ? 'telegram' : 'whatsapp';
+}
 function briefingSlot(now = new Date(), tz = 'Asia/Jakarta') {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -302,70 +313,95 @@ class MorningBriefingService {
   }
 
   /**
-   * Mengirim briefing pagi ke Telegram Admin secara otomatis
+   * Mengirim briefing: pagi 07.30 ke WhatsApp Admin, sore 17.00
+   * ke Telegram saja. Dedupe per slot+saluran+penerima.
    */
   async sendMorningBriefing() {
     try {
-      logger.info('[MorningBriefing] Mempersiapkan Morning Executive Briefing...');
-      const msg = await this.getFormattedBriefing();
-
-      const admins = getSetting('whatsapp_admin_numbers', []);
-      const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
-      const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
-      const { sendWhatsAppMessage } = require('./whatsappService');
       const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
+      const channel = briefingChannel(new Date(), tz);
+      logger.info(`[Briefing] Mempersiapkan briefing ${channel === 'telegram' ? 'sore (Telegram)' : 'pagi (WhatsApp)'}...`);
+      const msg = await this.getFormattedBriefing();
       const slot = briefingSlot(new Date(), tz);
       let sent = 0, skipped = 0;
-      for (const phone of [...new Set(targets.map(normalizeWaNumber).filter(Boolean))]) {
-        const dedupeKey = `${slot}|${phone}`;
-        let claimed = false;
+
+      const claim = (dedupeKey) => {
         try {
           const store = db.getAppSetting('briefing_sent_v1', {}) || {};
           const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
           for (const [k, v] of Object.entries(store)) if (!Number.isFinite(v) || v < cutoff) delete store[k];
-          if (store[dedupeKey]) { skipped++; continue; }
+          if (store[dedupeKey]) return false;
           store[dedupeKey] = Date.now();
           db.saveAppSetting('briefing_sent_v1', store);
-          claimed = true;
-        } catch (_) {}
+          return true;
+        } catch (_) { return true; }
+      };
+      const unclaim = (dedupeKey) => {
         try {
-          const r = await sendWhatsAppMessage(phone, msg, { category: 'briefing' });
-          if (r === false || r?.success === false) throw new Error(r?.message || 'WA gagal');
-          sent++;
-        } catch (e) {
-          if (claimed) {
-            try {
-              const store = db.getAppSetting('briefing_sent_v1', {}) || {};
-              delete store[dedupeKey];
-              db.saveAppSetting('briefing_sent_v1', store);
-            } catch (_) {}
+          const store = db.getAppSetting('briefing_sent_v1', {}) || {};
+          delete store[dedupeKey];
+          db.saveAppSetting('briefing_sent_v1', store);
+        } catch (_) {}
+      };
+
+      if (channel === 'telegram') {
+        const dedupeKey = `${slot}|telegram`;
+        if (!claim(dedupeKey)) {
+          skipped++;
+        } else {
+          const guard = require('../utils/telegramGuard');
+          const r = guard.enqueue({
+            dedupeKey: `briefing-sore:${slot}`, type: 'briefing_sore',
+            severity: 'info', text: msg, immediate: true
+          });
+          if (r.queued) sent = 1;
+          else {
+            unclaim(dedupeKey);
+            logger.warn(`[Briefing] Briefing sore tidak masuk Telegram: ${r.reason || 'ditahan'}. Tanpa fallback WA.`);
           }
-          logger.warn(`[MorningBriefing] Gagal WA: ${e.message}`);
+        }
+      } else {
+        const admins = getSetting('whatsapp_admin_numbers', []);
+        const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
+        const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
+        const { sendWhatsAppMessage } = require('./whatsappService');
+        for (const phone of [...new Set(targets.map(normalizeWaNumber).filter(Boolean))]) {
+          const dedupeKey = `${slot}|whatsapp|${phone}`;
+          if (!claim(dedupeKey)) { skipped++; continue; }
+          try {
+            const r = await sendWhatsAppMessage(phone, msg, { category: 'briefing' });
+            if (r === false || r?.success === false) throw new Error(r?.message || 'WA gagal');
+            sent++;
+          } catch (e) {
+            unclaim(dedupeKey);
+            logger.warn(`[Briefing] Gagal WA briefing pagi: ${e.message}`);
+          }
         }
       }
-      if (skipped) logger.info(`[MorningBriefing] ${skipped} penerima dilewati: briefing slot ${slot} sudah terkirim.`);
-      if (sent) logger.info(`[MorningBriefing] Berhasil mengirim briefing ke WhatsApp Admin (${sent}).`);
-      else logger.warn('[MorningBriefing] Gagal mengirim briefing ke WhatsApp Admin.');
+      if (skipped) logger.info(`[Briefing] ${skipped} penerima dilewati: briefing slot ${slot} sudah terkirim.`);
+      if (sent) logger.info(`[Briefing] Briefing ${channel} terkirim/terantre (${sent}).`);
+      else logger.warn(`[Briefing] Briefing ${channel} gagal terkirim.`);
 
-      // Bunyikan Soundbox Kasir (opsional)
       try {
         const soundboxSvc = require('./soundboxService');
         soundboxSvc.queueSoundboxEvent({
           type: 'morning_briefing',
-          title: 'Morning Briefing',
-          speechText: sent ? 'Laporan eksekutif GobesNet telah dikirim ke WhatsApp Anda.' : 'Laporan eksekutif GobesNet gagal dikirim ke WhatsApp.',
+          title: channel === 'telegram' ? 'Briefing Sore' : 'Morning Briefing',
+          speechText: sent
+            ? `Briefing GobesNet telah dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'} Anda.`
+            : `Briefing GobesNet gagal dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'}.`,
           amount: 0,
           customerName: 'System'
         });
       } catch (_) {}
 
-      return sent>0;
+      return sent > 0;
     } catch (err) {
-      logger.error(`[MorningBriefing] Error eksekusi briefing: ${err.message}`);
+      logger.error(`[Briefing] Error eksekusi briefing: ${err.message}`);
       return false;
     }
   }
 }
 
 module.exports = new MorningBriefingService();
-module.exports._internals = { normalizeWaNumber, briefingSlot };
+module.exports._internals = { normalizeWaNumber, briefingSlot, briefingChannel };

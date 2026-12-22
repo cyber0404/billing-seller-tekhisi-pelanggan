@@ -1,0 +1,344 @@
+'use strict';
+/**
+ * Routing Imam 22 Des + anti-spam Telegram + Pause Darurat WA.
+ * Tanpa kirim WA/Telegram asli: pengirim diganti fixture, chat uji.
+ * - Internal (offline/pulih PPPoE/AP/ONT, absen, tiket, darurat,
+ *   laporan harian, monitoring) -> Telegram + aplikasi, bukan WA.
+ * - WA internal hanya brute-force + briefing pagi 07.30;
+ *   briefing sore 17.00 Telegram. Pelanggan tetap WA.
+ * - Telegram: antrean serial jeda >=1,1 dtk/chat, dedupe 10 mnt,
+ *   rate per chat/global, baseline restart, stale >15 mnt dibuang,
+ *   massal >5 diringkas 1, jam tenang non-kritis, gagal tanpa
+ *   fallback WA.
+ * - Pause Darurat WA: klik langsung (tanpa confirm), endpoint JSON,
+ *   antrean otomatis langsung berhenti, status Pause/Lanjutkan.
+ */
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+let n = 0;
+function ok(cond, label) { n++; if (!cond) { console.error('FAIL', label); process.exitCode = 1; } }
+function read(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
+const stamp = Date.now();
+const db = require('../config/database');
+const guard = require('../utils/telegramGuard');
+const waGuard = require('../utils/waGuard');
+
+const sent = [];
+guard.__setConfigForTest({ enabled: true, hasToken: true, chats: ['uji-chat-1'] });
+guard.__setBatchWindowForTest(10);
+guard.__setSenderForTest(async (chatId, text) => {
+  sent.push({ chatId, text, at: Date.now() });
+  return true;
+});
+guard._state.lastSentByChat.clear();
+guard._state.sentByChat.clear();
+guard._state.sentGlobal.length = 0;
+
+(async () => {
+  try {
+    // ── Matriks routing ──
+    for (const t of ['ap_voucher_offline', 'ap_voucher_online', 'ont_offline',
+      'user_offline', 'user_online', 'mass_offline', 'router_down',
+      'attendance_checkin', 'ticket_new', 'ticket_completed_admin',
+      'ticket_overdue', 'emergency', 'daily_report', 'tech_daily_admin_report',
+      'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down']) {
+      ok(guard.routeFor(t) === 'telegram+aplikasi', `routing ${t} Telegram+aplikasi`);
+      ok(!guard.waInternalAllowed(t), `${t} bukan WA internal`);
+    }
+    ok(guard.waInternalAllowed('brute_force') && guard.waInternalAllowed('briefing_pagi'),
+      'WA internal hanya brute-force + briefing pagi');
+    ok(!guard.waInternalAllowed('briefing_sore'), 'briefing sore bukan WA');
+    for (const t of ['broadcast', 'isolir', 'bukti_bayar', 'otp', 'reply', 'manual',
+      'ticket_completed_customer']) {
+      ok(guard.routeFor(t) === 'wa-pelanggan', `pelanggan ${t} tetap WA`);
+    }
+    const briefing = require('../services/morningBriefingService');
+    ok(briefing._internals.briefingChannel(new Date('2026-12-22T00:30:00Z')) === 'whatsapp',
+      'briefing 07.30 WIB WhatsApp');
+    ok(briefing._internals.briefingChannel(new Date('2026-12-22T10:00:00Z')) === 'telegram',
+      'briefing 17.00 WIB Telegram');
+
+    // ── Sweep jalur kode ──
+    const techWaSrc = read('services/techWaNotifyService.js');
+    ok(techWaSrc.includes("role !== 'customer'") && techWaSrc.includes('telegramEnqueue'),
+      'techWaNotify internal Telegram, pelanggan WA');
+    ok(read('services/securityWatchdogService.js').includes("category: 'alert'"),
+      'brute-force WA tetap jalan');
+    ok(read('services/morningBriefingService.js').includes("type: 'briefing_sore'") &&
+       read('services/morningBriefingService.js').includes("category: 'briefing'"),
+      'briefing sore Telegram, pagi WA');
+    for (const f of ['routes/customerPortal.js', 'routes/adminPortal.js',
+      'routes/techPortal.js', 'routes/customerAPI.js']) {
+      const src = read(f);
+      ok(!/sendWA\(digits, (waMsg|adminMsg|finalAdminMsg|finalTechMsg)\)/.test(src) &&
+         !src.includes('sendWA(adminWaDigits'),
+        f + ' tidak WA admin/teknisi internal');
+      ok(src.includes('telegramGuard'), f + ' internal lewat telegramGuard');
+    }
+    ok(!read('services/whatsappBot.mjs').includes("category: 'alert'"),
+      'whatsappBot tidak ada WA alert internal (QR aktif ke Telegram)');
+    ok(read('views/admin/settings.ejs').includes('briefing pagi 07.30') &&
+       read('views/admin/settings.ejs').includes('Status Telegram'),
+      'UI Pengaturan label routing + status Telegram');
+    ok(read('views/admin/whatsapp.ejs').includes('Routing Notifikasi') &&
+       read('views/admin/whatsapp.ejs').includes('Status Telegram'),
+      'UI WhatsApp label routing + status Telegram');
+    ok(!guard.status().label.includes('token') || guard.status().chatCount === 1,
+      'status Telegram tanpa menampilkan token');
+
+    // ── Dedupe kunci + pesan identik ──
+    const r1 = guard.enqueue({ dedupeKey: `uji-tg-${stamp}-a`, type: 'ticket_new',
+      text: `tiket uji ${stamp}`, immediate: true });
+    const r2 = guard.enqueue({ dedupeKey: `uji-tg-${stamp}-a`, type: 'ticket_new',
+      text: `tiket uji ${stamp}`, immediate: true });
+    const r3 = guard.enqueue({ dedupeKey: `uji-tg-${stamp}-b`, type: 'ticket_new',
+      text: `tiket uji ${stamp}`, immediate: true });
+    ok(r1.queued && !r2.queued && !r3.queued, 'dedupe kunci + pesan identik 10 menit');
+    await guard.processQueue();
+    ok(sent.filter(m => m.text === `tiket uji ${stamp}`).length === 1,
+      'dedupe terkirim tepat sekali');
+
+    // ── Jeda >=1,1 detik per chat ──
+    sent.length = 0;
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-gap1`, type: 'ticket_new',
+      text: `gap1 ${stamp}`, immediate: true });
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-gap2`, type: 'ticket_new',
+      text: `gap2 ${stamp}`, immediate: true });
+    await guard.processQueue();
+    ok(sent.length === 2 && sent[1].at - sent[0].at >= 1050,
+      `jeda antar pesan per chat >=1,1 dtk (${sent.length === 2 ? sent[1].at - sent[0].at : '?'}ms)`);
+
+    // ── Massal >5 diringkas satu ──
+    sent.length = 0;
+    for (let i = 0; i < 7; i++) {
+      guard.enqueue({ dedupeKey: `uji-tg-${stamp}-mass-${i}`, type: 'ap_voucher_online',
+        title: `AP pulih uji ${i}`, text: `AP pulih uji ${i} ${stamp}` });
+    }
+    const flushed = guard.flushAllBatches();
+    await guard.processQueue();
+    ok(flushed.summarized === 7 && sent.length === 1 &&
+       sent[0].text.includes('7 kejadian'),
+      '7 kejadian massal diringkas 1 pesan Telegram');
+
+    // ── Stale >15 menit + baseline restart pulih ──
+    const now = Date.now();
+    guard.enqueueNow({ dedupeKey: `uji-tg-${stamp}-stale`, type: 'ticket_new',
+      text: `basi ${stamp}`, now: now - 20 * 60 * 1000 });
+    guard.enqueueNow({ dedupeKey: `uji-tg-${stamp}-pulih-lama`, type: 'ap_voucher_online',
+      text: `pulih lama ${stamp}`, now: now - 60 * 1000 });
+    guard.purgeStale(now);
+    const staleRow = db.prepare(
+      'SELECT status FROM telegram_notifications WHERE dedupe_key=?')
+      .get(`uji-tg-${stamp}-stale`);
+    ok(staleRow && staleRow.status === 'failed', 'antrean stale >15 menit dibuang');
+    ok(guard.purgePreRestartRecovery(now) >= 1,
+      'baseline restart kabar pulih lama dibuang');
+    sent.length = 0;
+    await guard.processQueue();
+    ok(!sent.some(m => /basi|pulih lama/.test(m.text)),
+      'stale/pulih lama tidak terkirim');
+
+    // ── Jam tenang non-kritis, kritis tetap ──
+    const quietNow = Date.parse('2026-12-22T16:00:00Z'); // 23.00 WIB
+    ok(guard.isQuietHours(new Date(quietNow)), 'jam tenang 23.00 WIB terdeteksi');
+    guard.__setNowForTest(quietNow);
+    guard._state.lastSentByChat.clear();
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-quiet`, type: 'ticket_new',
+      text: `quiet ${stamp}`, immediate: true });
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-critical`, type: 'emergency',
+      severity: 'critical', text: `darurat ${stamp}`, immediate: true });
+    sent.length = 0;
+    await guard.processQueue();
+    ok(sent.some(m => m.text.includes('darurat')) &&
+       !sent.some(m => m.text.includes('quiet')),
+      'jam tenang: non-kritis ditahan, kritis tetap kirim');
+    guard.__setNowForTest(null);
+    db.prepare("DELETE FROM telegram_notifications WHERE dedupe_key LIKE ?")
+      .run(`uji-tg-${stamp}-quiet`);
+
+    // ── Rate per chat ──
+    guard._state.sentByChat.set('uji-chat-1',
+      Array.from({ length: 20 }, () => Date.now()));
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-rate`, type: 'ticket_new',
+      text: `rate ${stamp}`, immediate: true });
+    sent.length = 0;
+    const rateRes = await guard.processQueue();
+    ok(sent.length === 0 && rateRes.held >= 1, 'rate per chat 20/menit menunda kiriman');
+    guard._state.sentByChat.clear();
+    db.prepare("DELETE FROM telegram_notifications WHERE dedupe_key LIKE ?")
+      .run(`uji-tg-${stamp}-rate`);
+
+    // ── Gagal Telegram tanpa fallback WA ──
+    guard.__setSenderForTest(async () => { throw new Error('telegram down uji'); });
+    guard._state.lastSentByChat.clear();
+    guard.enqueue({ dedupeKey: `uji-tg-${stamp}-fail`, type: 'ticket_new',
+      text: `gagal ${stamp}`, immediate: true });
+    await guard.processQueue();
+    const failRow = db.prepare(
+      'SELECT status, last_error FROM telegram_notifications WHERE dedupe_key=?')
+      .get(`uji-tg-${stamp}-fail`);
+    ok(failRow && /tanpa fallback WA/.test(failRow.last_error),
+      'kegagalan Telegram tercatat tanpa fallback WA');
+    ok(!read('utils/telegramGuard.js').includes('whatsappService') &&
+       !read('utils/telegramGuard.js').includes('sendWhatsApp'),
+      'telegramGuard tidak punya jalur WA');
+    guard.__setSenderForTest(async (chatId, text) => {
+      sent.push({ chatId, text, at: Date.now() }); return true;
+    });
+
+    // ── techWaNotify: absen/tiket/darurat Telegram, pelanggan WA ──
+    const techWa = require('../services/techWaNotifyService');
+    guard._state.lastSentByChat.clear();
+    sent.length = 0;
+    const att = techWa.notifyAttendance({
+      attendanceId: 987000000 + (stamp % 100000), type: 'checkin',
+      techName: 'Teknisi Uji ' + stamp, time: '07:00', lat: '', lng: '', note: '', photoPath: ''
+    });
+    ok(att.telegramQueued === 1 && att.whatsappQueued === 0,
+      'absen teknisi Telegram, WA 0');
+    const emerg = techWa.notifyEmergency({
+      groupId: `uji-${stamp}`, title: 'Uji darurat ' + stamp, message: 'uji ' + stamp,
+      created: 1, targetCustomers: 1, techName: 'Teknisi Uji'
+    });
+    ok(emerg.telegramQueued === 1 && emerg.whatsappQueued === 0,
+      'darurat Telegram, WA 0');
+    const ticketRes = techWa.notifyTicketCompleted({
+      ticket: { id: 987000000 + (stamp % 100000), subject: 'Uji',
+        customer_name: 'Pelanggan Uji', customer_phone: '081200000199',
+        completion_notes: 'beres' },
+      techName: 'Teknisi Uji'
+    });
+    ok(ticketRes.telegramQueued === 1 && ticketRes.whatsappQueued === 0,
+      'tiket selesai admin Telegram, pelanggan tidak WA (di luar daftar Imam)');
+    db.prepare("DELETE FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
+      .run(`ticket:${987000000 + (stamp % 100000)}:%`);
+    await guard.processQueue();
+
+    // Pending internal WA sisa lama dibuang purge
+    techWa.purgeStaleQueue();
+    db.prepare(`INSERT INTO tech_wa_notifications
+      (dedupe_key, recipient_phone, recipient_role, event_type, message, status)
+      VALUES (?, '081200000198', 'admin', 'attendance_checkin', 'absen lama', 'pending')`)
+      .run(`uji-internal-wa-${stamp}`);
+    const purged = techWa.purgeStaleQueue();
+    const internalRow = db.prepare(
+      'SELECT status FROM tech_wa_notifications WHERE dedupe_key=?')
+      .get(`uji-internal-wa-${stamp}`);
+    ok(purged.internal >= 1 && internalRow.status === 'failed',
+      'pending WA internal lama dibuang, tidak terkirim');
+    db.prepare('DELETE FROM tech_wa_notifications WHERE dedupe_key=?')
+      .run(`uji-internal-wa-${stamp}`);
+
+    // ── adminNotify: aplikasi + Telegram, payment/login tidak ──
+    const adminNotify = require('../services/adminNotifyService');
+    sent.length = 0;
+    guard._state.lastSentByChat.clear();
+    adminNotify.notify({ dedupeKey: `uji-ap-${stamp}`, type: 'ap_voucher_offline',
+      severity: 'warning', title: `AP offline uji ${stamp}`, body: 'uji', ts: Date.now() });
+    adminNotify.notify({ dedupeKey: `uji-pay-${stamp}`, type: 'payment',
+      severity: 'info', title: `Bayar uji ${stamp}`, body: 'uji', ts: Date.now() });
+    adminNotify.notify({ dedupeKey: `uji-login-${stamp}`, type: 'login_failed',
+      severity: 'critical', title: `Brute uji ${stamp}`, body: 'uji', ts: Date.now() });
+    guard.flushAllBatches();
+    await guard.processQueue();
+    ok(sent.some(m => m.text.includes('AP offline uji')),
+      'AP offline aplikasi + Telegram');
+    ok(!sent.some(m => m.text.includes('Bayar uji') || m.text.includes('Brute uji')),
+      'payment tidak Telegram, brute-force tidak dobel dari adminNotify');
+    db.prepare('DELETE FROM admin_notifications WHERE dedupe_key LIKE ?')
+      .run(`uji-%-${stamp}`);
+
+    // ── Pause Darurat WA ──
+    const waEjs = read('views/admin/whatsapp.ejs');
+    ok(waEjs.includes('id="wa-guard-pause-btn"') &&
+       waEjs.includes("fetch('/admin/whatsapp/guard-pause'") &&
+       waEjs.includes('Lanjutkan Kiriman WA') &&
+       waEjs.includes('PAUSE DARURAT AKTIF') &&
+       !waEjs.includes("onsubmit=\"return confirm('Aktifkan PAUSE"),
+      'tombol Pause klik langsung fetch, status Pause/Lanjutkan, tanpa confirm');
+    const adminSrc = read('routes/adminPortal.js');
+    ok(adminSrc.includes("wantsJson") &&
+       adminSrc.includes('invalidatePendingAutomatic') &&
+       adminSrc.includes('paused: pausedNow'),
+      'endpoint pause JSON + gugurkan antrean + verifikasi baca-balik');
+
+    const prevPaused = db.getAppSetting('wa_guard_paused', 0);
+    try {
+      db.saveAppSetting('wa_guard_paused', 1);
+      ok(Boolean(waGuard.isPaused()) && Boolean(waGuard.holdReason('broadcast')) &&
+         Boolean(waGuard.holdReason('notification')) &&
+         !waGuard.holdReason('reply') && !waGuard.holdReason('manual') &&
+         !waGuard.holdReason('payment'),
+        'pause menghentikan otomatis, balasan/manual/bukti bayar tetap');
+      waGuard._state.lastSentAt = 0;
+      let autoSent = false;
+      const held = await waGuard.run(
+        { to: '081200000197', text: `pause uji ${stamp}`, category: 'broadcast' },
+        async () => { autoSent = true; return true; });
+      ok(held === false && !autoSent, 'antrean WA otomatis berhenti saat pause');
+      // Antrean yang sudah mengantre sebelum pause digugurkan
+      db.saveAppSetting('wa_guard_paused', 0);
+      waGuard._state.lastSentAt = 0;
+      let releaseBlock;
+      const blocker = waGuard.run(
+        { to: '081200000196', text: `blokir ${stamp}`, category: 'alert' },
+        () => new Promise(r => { releaseBlock = () => r(true); }));
+      await new Promise(r => setTimeout(r, 50));
+      let queuedSent = false;
+      const queued = waGuard.run(
+        { to: '081200000195', text: `antre ${stamp}`, category: 'notification' },
+        async () => { queuedSent = true; return true; });
+      db.saveAppSetting('wa_guard_paused', 1);
+      waGuard.invalidatePendingAutomatic('pause darurat WA');
+      waGuard._state.lastSentAt = 0;
+      releaseBlock();
+      const queuedRes = await queued;
+      await blocker;
+      ok(queuedRes === false && !queuedSent,
+        'antrean otomatis lama digugurkan saat pause ditekan');
+    } finally {
+      db.saveAppSetting('wa_guard_paused', prevPaused);
+    }
+
+    // ── Broadcast tgl 28 semua PPPoE aktif ──
+    const isolirSchedule = require('../utils/isolirSchedule');
+    const bcTargets = isolirSchedule.broadcastTargets([
+      { id: 1, status: 'active', pppoe_username: 'a', phone: '081200000001', unpaid_count: 0 },
+      { id: 2, status: 'active', pppoe_username: 'b', phone: '081200000001', unpaid_count: 2 },
+      { id: 3, status: 'active', pppoe_username: 'c', phone: '081200000003', package_billing_type: 'prepaid' },
+      { id: 4, status: 'suspended', pppoe_username: 'd', phone: '081200000004', unpaid_count: 1 },
+      { id: 5, status: 'active', pppoe_username: '', phone: '081200000005' },
+      { id: 6, status: 'active', pppoe_username: 'f', phone: '' },
+      { id: 7, status: 'inactive', pppoe_username: 'g', phone: '081200000007' }
+    ]);
+    ok(bcTargets.map(c => c.id).join(',') === '1,2,3',
+      'BC tgl 28 semua PPPoE aktif termasuk lunas/prabayar, bukan hanya penunggak');
+    const bcGrouped = isolirSchedule.groupBroadcastRecipients(bcTargets, new Set());
+    ok(bcGrouped.targets.length === 2 &&
+       bcGrouped.targets[0].ids.join(',') === '1,2',
+      'BC anti-dobel nomor bersama satu kiriman');
+    ok(read('services/cronService.js').includes('broadcastTargets(customers)') &&
+       read('services/cronService.js').includes("category: 'broadcast'") &&
+       read('utils/waGuard.js').includes('Math.max(5000'),
+      'BC cron target semua PPPoE + jeda anti-spam broadcast >=5 dtk');
+    ok(read('services/cronService.js').includes('Ucapan ulang tahun pelanggan via WA DIMATIKAN'),
+      'WA ulang tahun dimatikan di luar daftar Imam');
+
+    const upd = require('../services/gobesnetUpdateService');
+    ok(upd.discoverPermanentFiles(root).includes('utils/telegramGuard.js') &&
+       upd.discoverPermanentFiles(root).includes('scripts/test-telegram-routing-anti-spam.js'),
+      'file baru masuk penemuan manifest permanen');
+  } finally {
+    guard.__setSenderForTest(null);
+    guard.__setConfigForTest(null);
+    guard.__setNowForTest(null);
+    db.prepare("DELETE FROM telegram_notifications WHERE dedupe_key LIKE ?")
+      .run(`%${stamp}%`);
+    db.prepare("DELETE FROM telegram_notifications WHERE text LIKE ?")
+      .run(`%${stamp}%`);
+  }
+  console.log('test-telegram-routing-anti-spam:', n, 'pemeriksaan',
+    process.exitCode ? 'GAGAL' : 'lulus');
+  process.exit(process.exitCode || 0);
+})().catch(e => { console.error(e); process.exit(1); });

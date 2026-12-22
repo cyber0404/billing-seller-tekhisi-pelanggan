@@ -44,10 +44,10 @@ ok(!tech.includes('Buat Darurat Massal (per area)'), 'form darurat lama yang ter
 // ── Server statis: endpoint + migrasi ──
 const route = read('routes/customerAPI.js');
 ok(route.includes('recentDuplicate') && route.includes("'-15 minutes'"),
-  'laporan sama dalam 15 menit tidak membuat grup/WA baru');
+  'laporan sama dalam 15 menit tidak membuat grup/Telegram baru');
 ok(route.includes('GPS darurat tidak valid'), 'GPS di luar rentang ditolak server');
 ok(route.includes('techMonitoring.notifyEmergencyMass'), 'endpoint membuat satu event aplikasi kritis');
-ok(route.includes('reporterPhone: actor.tech?.phone'), 'WA darurat mengecualikan pelapor sendiri');
+ok(route.includes('reporterPhone: actor.tech?.phone'), 'darurat Telegram, bukan WA per nomor');
 const dbSrc = read('config/database.js');
 ok(dbSrc.includes("ADD COLUMN cause") && dbSrc.includes('ADD COLUMN latitude'),
   'migrasi kolom penyebab/GPS untuk database lama');
@@ -95,6 +95,9 @@ stub('config/settingsManager.js', {
 stub('config/logger.js', { logger: { warn() {}, info() {}, error() {} } });
 stub('services/mikrotikService.js', {});
 
+const tgGuard = require('../utils/telegramGuard');
+tgGuard.__setConfigForTest({ enabled: true, hasToken: true, chats: ['uji-chat-darurat'] });
+tgGuard.__setSenderForTest(async () => true);
 const wa = require('../services/techWaNotifyService');
 const monitor = require('../services/techMonitoringService');
 const adminNotify = require('../services/adminNotifyService');
@@ -109,14 +112,14 @@ const adminNotify = require('../services/adminNotifyService');
     latitude: -7.1, longitude: 108.2, reporterPhone: '081200000001'
   };
   const first = wa.notifyEmergency(payload);
-  ok(first.recipients === 2 && first.queued === 2,
-    'WA darurat ke admin + teknisi aktif lain, pelapor & nonaktif dikecualikan, nomor rangkap sekali');
+  ok(first.recipients === 1 && first.telegramQueued === 1 && first.whatsappQueued === 0,
+    'darurat satu pesan Telegram chat admin, WA 0 (teknisi via aplikasi)');
   const second = wa.notifyEmergency(payload);
-  ok(second.queued === 0, 'WA darurat grup sama tidak dobel');
-  const waRows = db.prepare('SELECT recipient_phone, recipient_role, message FROM tech_wa_notifications ORDER BY id').all();
-  ok(waRows.every(r => r.message.includes('DARURAT GANGGUAN MASSAL') &&
+  ok(second.queued === 0, 'Telegram darurat grup sama tidak dobel');
+  const tgRows = db.prepare('SELECT type, text AS message FROM telegram_notifications ORDER BY id').all();
+  ok(tgRows.length === 1 && tgRows.every(r => r.message.includes('DARURAT GANGGUAN MASSAL') &&
        r.message.includes('Fiber/feeder putus') && r.message.includes('maps.google.com')),
-    'isi WA memuat penyebab, area, jumlah tiket, dan tautan GPS');
+    'isi Telegram memuat penyebab, area, jumlah tiket, dan tautan GPS');
 
   ok(monitor.notifyEmergencyMass(payload) === true, 'event aplikasi darurat massal dibuat');
   ok(monitor.notifyEmergencyMass(payload) === false, 'event aplikasi grup sama tidak dobel');
@@ -150,4 +153,5 @@ const adminNotify = require('../services/adminNotifyService');
     'scan ulang tidak mengulang notifikasi darurat');
 
   console.log(`\n${n} pemeriksaan lulus.`);
+process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
