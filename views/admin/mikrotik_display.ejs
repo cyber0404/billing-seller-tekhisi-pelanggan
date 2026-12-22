@@ -2538,6 +2538,127 @@
       .hardware-stack { flex: 1 1 auto; min-height: 0; }
       .hardware-panel { flex: 1 1 0; min-height: 0; overflow: hidden; }
     }
+
+    /* ============================================================
+       AUDIT 170216 (1366x543): ANTI TUMPANG TINDIH SATU LAYAR.
+       Anggaran tinggi terukur: padding 10 + gap 15 + header 32 +
+       KPI 46 + ticker 20 = 123, sisa main 420px. Semua kolom
+       grid minmax(0,1fr) + overflow hidden: isi panjang tidak
+       bisa mendorong/menimpa panel tetangga, grafik, speedometer,
+       Ringkasan, panel kanan, MikroTik, maupun footer ticker.
+       Tengah: grafik 74 + speedometer 132 + Ringkasan sisa.
+       ============================================================ */
+    @media (max-height: 620px) and (min-width: 981px) {
+      html, body { height: 100dvh; max-height: 100dvh; overflow: hidden; }
+      .noc-container {
+        display: grid; grid-template-rows: 32px 46px minmax(0, 1fr) 20px;
+        height: 100dvh; max-height: 100dvh; overflow: hidden;
+        padding: 5px 8px; gap: 5px;
+      }
+      .noc-header { height: 32px; min-height: 32px; overflow: hidden; flex-wrap: nowrap; }
+      .brand-sub, .digital-date { display: none; }
+      .kpi-grid { height: 46px; overflow: hidden; }
+      .kpi-card { height: 46px; min-height: 46px; overflow: hidden; }
+      .kpi-head, .kpi-sub { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+      .kpi-head > span, .kpi-sub > span {
+        min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
+      }
+      .noc-main {
+        display: grid; grid-template-columns: 245px minmax(0, 1fr) 300px;
+        gap: 6px; min-height: 0; overflow: hidden;
+      }
+      .noc-main > *, .col-card, .center-section { min-width: 0; min-height: 0; overflow: hidden; }
+
+      /* Kiri MikroTik: judul + 2 panel sama tinggi + kaki server */
+      .noc-main > .col-card:first-child {
+        display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      .hardware-stack {
+        display: grid; grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: 6px; min-height: 0; overflow: hidden;
+      }
+      .hardware-panel { min-height: 0; overflow: hidden; }
+      .hardware-gauges { flex: none; }
+      .hardware-gauge-wrap { width: 22px; height: 22px; }
+      .hardware-storage, .hardware-vitals { flex: none; }
+      .hardware-host { flex: none; white-space: nowrap; overflow: hidden; }
+
+      /* Tengah: grafik, speedometer, Ringkasan berbagi tetap */
+      .center-section {
+        display: grid; grid-template-rows: 74px 132px minmax(0, 1fr); gap: 5px;
+      }
+      .chart-box, .combined-traffic-box, .interfaces-box {
+        min-height: 0; overflow: hidden;
+      }
+      .chart-box { display: flex; flex-direction: column; }
+      .wan-chart-grid { flex: 1 1 auto; min-height: 0; }
+      .wan-chart-panel { min-height: 0; overflow: hidden; }
+      .wan-chart-head { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+      .wan-chart-head > span:first-child {
+        min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
+      }
+      .wan-chart-panel .chart-canvas-wrap {
+        flex: 1 1 auto; height: auto; min-height: 0; margin-top: 2px;
+      }
+      .combined-traffic-box { display: flex; flex-direction: column; }
+      .combined-traffic-box .card-title-bar { flex-wrap: nowrap; overflow: hidden; }
+      .combined-traffic-box .card-title-bar > div:first-child {
+        min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
+      }
+      .combined-grid {
+        flex: 1 1 auto; min-height: 0;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .combined-stat { min-height: 0; overflow: hidden; }
+      .speedometer svg { width: min(64px, 100%); }
+      .speedo-value { font-size: 15px; }
+      .speedo-upload { font-size: 11px; }
+      .combined-label, .combined-value, .combined-sub {
+        white-space: nowrap; overflow: hidden; text-overflow: clip;
+      }
+      .capacity-line { flex: none; white-space: nowrap; overflow: hidden; }
+      .interfaces-box { display: flex; flex-direction: column; }
+      .top-panels-grid {
+        flex: 1 1 auto; min-height: 0; overflow: hidden;
+        grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr);
+      }
+      .top-panel { min-height: 0; overflow: hidden; }
+      .top-panel-title { white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      .top-panel-row { min-height: 0; overflow: hidden; }
+      .top-panel-name { white-space: nowrap; overflow: hidden; text-overflow: clip; }
+      .top-panel-secret { display: inline; }
+
+      /* Kanan: judul + ONT + PON + ringkasan 11 isi sisa tinggi */
+      .noc-main > .col-card:last-child {
+        display: grid; grid-template-rows: auto auto auto minmax(0, 1fr);
+        padding-bottom: 5px; overflow: hidden;
+      }
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+      .stat-bar-box, .pon-health-box { flex: none; overflow: hidden; }
+      #pon-health-list { overflow: hidden; }
+      .noc-main > .col-card:last-child .vitals-list {
+        display: grid; grid-template-columns: 1fr 1fr;
+        grid-template-rows: repeat(6, minmax(0, 1fr));
+        height: 100%; min-height: 0; overflow: hidden; align-self: stretch;
+      }
+      .vital-item { min-height: 0; overflow: hidden; justify-content: center; }
+      .vital-key {
+        font-size: 7.5px; line-height: 1.1; white-space: nowrap;
+        overflow: hidden; text-overflow: clip;
+      }
+      .vital-val {
+        font-size: 10px; line-height: 1.12; max-width: 100%;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      /* Footer ticker + Chat AI satu baris, tidak menimpa panel */
+      .noc-ticker-bar {
+        height: 20px; min-height: 20px; overflow: hidden;
+        flex-wrap: nowrap; padding-right: 108px;
+      }
+      .noc-chat-fab { right: 8px; bottom: 5px; height: 20px; }
+    }
   </style>
 </head>
 <body>
