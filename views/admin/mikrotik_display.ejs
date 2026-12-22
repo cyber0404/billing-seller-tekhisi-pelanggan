@@ -2423,6 +2423,121 @@
       .noc-chat-panel { bottom: 34px; height: min(620px, calc(100dvh - 44px)); }
       .ai-voice-hud { bottom: calc(30px + env(safe-area-inset-bottom, 0px)); }
     }
+    /* ============================================================
+       AUDIT 164750 (1366x543) UKUR NYATA Chromium headless:
+       panel hardware scrollH 204 > clientH 174 (Voltase terpotong
+       30px), PON 109px label/badge membungkus, Ringkasan Hari Ini
+       panel 92px di grid 137px (45px kosong), ringkasan kanan
+       berakhir 482 dari kolom 513 (31px kosong), Chat AI 24px
+       menimpa ticker 20px. Perbaikan terukur di bawah: kepala
+       hardware sebaris, gauge 26px, vital hardware 3 kolom 2
+       baris, PON sebaris, panel Ringkasan meregang penuh, baris
+       ringkasan kanan 34px, Chat AI setinggi ticker.
+       ============================================================ */
+    @media (max-height: 620px) and (min-width: 981px) {
+      /* Kiri: hemat >=32px/panel agar Voltase terlihat */
+      .hardware-head { align-items: center; }
+      .hardware-name-wrap { flex-direction: row; align-items: baseline; gap: 5px; min-width: 0; }
+      .hardware-role { font-size: 9px; white-space: nowrap; }
+      /* Nama board dobel dengan peran (MikroTik PPPoE/Voucher) */
+      .hardware-name { display: none; }
+      .hardware-head-badges { flex-direction: row; align-items: center; gap: 3px; }
+      .hardware-head-badges .badge-pill:last-child { display: none; }
+      .hardware-gauge-box { padding: 2px 2px 3px; }
+      .hardware-panel { padding-top: 5px; padding-bottom: 5px; gap: 2px; }
+      .hardware-gauge-wrap { width: 22px; height: 22px; }
+      .hardware-gauge-num { font-size: 9.5px; }
+      .gauge-status-pill { display: none; }
+      .gauge-title { font-size: 8.5px; }
+      .gauge-detail { font-size: 8px; }
+      .hardware-storage .ratio-labels { font-size: 8.5px; flex-direction: row; }
+      .hardware-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 6px; }
+      .hardware-vital { flex-direction: column; align-items: flex-start; gap: 0; font-size: 8px; line-height: 1.15; }
+      .hardware-vital:last-child { grid-column: auto; }
+      .hardware-vital strong { font-size: 8.5px; text-align: left; white-space: nowrap; }
+
+      /* Kanan: PON sebaris, hemat ~20px untuk ringkasan */
+      #pon-health-list .pon-row { min-height: 19px; align-items: center; }
+      #pon-health-list .ont-alert-label {
+        font-size: 9px; letter-spacing: -0.2px; white-space: nowrap;
+        overflow: hidden;
+      }
+      #pon-health-list .ont-alert-value { font-size: 7.5px; white-space: nowrap; padding: 1px 2px; }
+      .noc-main > .col-card:last-child .vitals-list {
+        grid-template-rows: repeat(6, minmax(0, 1fr));
+        height: 100%; min-height: 0; align-self: stretch;
+      }
+      .vital-key { font-size: 8px; }
+      .vital-val { font-size: 11px; }
+
+      /* Tengah: Ringkasan Hari Ini meregang mengisi sisa, tanpa
+         ruang kosong di bawah panel */
+      .top-panels-grid {
+        grid-template-rows: minmax(0, 1fr);
+        align-items: stretch; align-content: stretch;
+      }
+      .top-panel { height: auto; }
+
+      /* Chat AI persis setinggi baris ticker, tidak menimpa footer */
+      .noc-ticker-bar { padding-right: 108px; }
+      .noc-chat-fab {
+        right: 8px; bottom: 5px; height: 20px;
+        padding: 2px 10px; font-size: 11px; gap: 5px;
+      }
+      .noc-chat-panel { bottom: 30px; height: min(620px, calc(100dvh - 40px)); }
+    }
+    /* Layar lebar lebih tinggi (768/1080 terukur overflow juga):
+       tengah & kanan menyusut/meregang mengikuti tinggi nyata,
+       Ringkasan Hari Ini + 11 ringkasan selalu di atas lipatan. */
+    @media (min-height: 621px) and (min-width: 981px) {
+      .center-section { overflow: hidden; min-height: 0; }
+      .chart-box { flex: 1 1 0; min-height: 0; }
+      .wan-chart-grid { flex: 1 1 auto; min-height: 0; }
+      .wan-chart-panel .chart-canvas-wrap {
+        flex: 1 1 auto; height: auto; min-height: 48px;
+      }
+      .combined-traffic-box { flex: none; }
+      .combined-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .speedometer svg { width: min(125px, 100%, 17dvh); }
+      .speedo-value { font-size: 21px; }
+      .speedo-upload { font-size: 13px; }
+      #pppoe-detail, #voucher-detail { display: none; }
+      .interfaces-box > div:last-child { display: none; }
+      .top-panel-row { font-size: 10.5px; padding: 1px 0; }
+      .top-panel-secret { display: inline; font-size: 9px; }
+      .col-card { overflow: hidden; }
+      .combined-sub {
+        white-space: nowrap; overflow: hidden;
+      }
+      .hardware-gauge-wrap { width: 44px; height: 44px; }
+      .hardware-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .hardware-vital { flex-direction: column; align-items: flex-start; gap: 0; }
+      .hardware-vital:last-child { grid-column: auto; }
+      .hardware-vital strong { text-align: left; white-space: nowrap; }
+      .interfaces-box { flex: 1 1 0; min-height: 0; }
+      .top-panels-grid {
+        grid-template-rows: minmax(0, 1fr);
+        align-items: stretch; align-content: stretch;
+        flex: 1 1 auto; min-height: 0; overflow: hidden;
+      }
+      .top-panel { height: auto; overflow: hidden; }
+      .noc-main > .col-card:last-child {
+        grid-template-rows: auto auto auto minmax(0, 1fr);
+        overflow: hidden;
+      }
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+      #pon-health-list .pon-row { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+      #pon-health-list .ont-alert-label {
+        white-space: nowrap; overflow: hidden;
+      }
+      #pon-health-list .ont-alert-value { white-space: nowrap; justify-self: start; }
+      .noc-main > .col-card:last-child .vitals-list {
+        grid-template-rows: repeat(6, minmax(0, 1fr));
+        height: 100%; min-height: 0; align-self: stretch;
+      }
+      .hardware-stack { flex: 1 1 auto; min-height: 0; }
+      .hardware-panel { flex: 1 1 0; min-height: 0; overflow: hidden; }
+    }
   </style>
 </head>
 <body>
@@ -5540,7 +5655,7 @@
           ponList.innerHTML = pons.length ? pons.map(r => {
             const state = r.full ? 'is-full' : r.nearFull ? 'is-warning' : '';
             const capText = r.capacity !== null && r.capacity !== undefined
-              ? `${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU`
+              ? `${fmtIdTrim(r.onuCount, 0)}/${fmtIdTrim(r.capacity, 0)}`
               : `${fmtIdTrim(r.onuCount, 0)} ONU • kapasitas belum diketahui`;
             const meta = `${fmtIdTrim(r.online, 0)} online • ${fmtIdTrim(r.offline, 0)} terputus${r.freePorts !== null && r.freePorts !== undefined ? ` • sisa ${fmtIdTrim(r.freePorts, 0)}` : ''}`;
             const badge = r.full ? 'PENUH' : r.nearFull ? 'HAMPIR PENUH'
@@ -5548,7 +5663,7 @@
             const bar = (r.usedPercent !== null && r.usedPercent !== undefined)
               ? `<div class="pon-bar"><div class="pon-bar-fill ${state}" style="width:${Math.min(100, Math.max(0, r.usedPercent))}%"></div></div>` : '';
             return `<div class="ont-alert-row pon-row ${state}"><div class="ont-alert-main">` +
-              `<div class="ont-alert-label">PON ${escapeHtml(String(r.ponPort))} • ${escapeHtml(capText)}</div>` +
+              `<div class="ont-alert-label" title="PON ${escapeHtml(String(r.ponPort))} • ${escapeHtml(capText)} ONU">PON ${escapeHtml(String(r.ponPort))} ${escapeHtml(capText)}</div>` +
               `<div class="ont-alert-meta">${meta}</div>${bar}</div>` +
               `<span class="ont-alert-value pon-value ${state}">${escapeHtml(badge)}</span></div>`;
           }).join('')
