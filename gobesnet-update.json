@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.170216",
-  "notes": "NOC satu layar tanpa scroll ukur nyata 1366x543 768 1080 ringkasan PON Chat AI footer",
+  "version": "2026.12.22.171554",
+  "notes": "NOC anti tumpang tindih satu layar 1366x543",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -721,6 +721,11 @@
       "path": "scripts/test-noc-ai-chat.js",
       "sha256": "15a3c6dafe6cecd4d6dd01f26db81d638d29e126381ee906ed8c18f4f490b42e",
       "size": 37486
+    },
+    {
+      "path": "scripts/test-noc-anti-tumpang-tindih-170216.js",
+      "sha256": "a584afe2610fde0e4a54e93300c5dbddd311047078250d06190fe5e878503bdd",
+      "size": 1741
     },
     {
       "path": "scripts/test-noc-display.js",
@@ -1664,8 +1669,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "2cca737b134256743c1fc37777dfffb758325787479c207a37b92161ff853687",
-      "size": 274560
+      "sha256": "0ff973a79e48ae7720c16d714e9f322e256161cf6aaba9ee7ed509ec0dcf1fa2",
+      "size": 280418
     },
     {
       "path": "views/admin/monitoring.ejs",
