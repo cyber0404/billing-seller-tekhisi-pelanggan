@@ -23,3 +23,18 @@ assert(!view.includes('margin:-.7mm'));assert(view.includes('margin:.5mm 0 0 8.6
 const util=fs.readFileSync('utils/mikhmonPrintTemplate.js','utf8');
 assert(!util.includes('margin:-.7mm'));assert(util.includes('margin:.5mm 0 0 8.6mm'));assert(util.includes('height:6.4mm'));
 console.log('test-cetak-voucher-mikhmon-mks: 61 lulus');
+// Audit 184112: detail batch label WIB, pratinjau Kartu/Minimal teks
+// tidak tertutup QR (flex, bukan float negatif), alamat QR tampil teks.
+assert(view.includes('Dibuat <b>${esc(data.batch.created_at_display'));
+assert(view.includes('used_at_display') && view.includes('last_seen_at_display'));
+assert(route.includes('used_at_display: v.used_at ? formatDateWib(v.used_at)'));
+assert(!view.includes('float:right;margin-top:-'));
+assert(!route.includes('float:right;margin-top:-'));
+assert(view.includes('%hotspot_host%') && view.includes('hotspot_host:'));
+assert(view.includes('Alamat login: <b><%= previewHotspotHost %></b>'));
+assert(route.includes('hotspot_host: escapeHtml(hotspot.host'));
+assert(route.includes("hotspotHost: hotspot.host || ''"));
+const hostHtml=renderMikhmonPrint({batch:{price:2500,validity:'7h'},vouchers:[{code:'12345678',password:'12345678',comment:'vc-13-12.22.26-Adhar 7h'}],qrByCode:{'12345678':'data:image/png;base64,x'},hotspotHost:'gobes.net.wifi.id'});
+assert(hostHtml.includes('mks-host') && hostHtml.includes('gobes.net.wifi.id'));
+assert(printView.includes('hotspotHost') && !printView.includes('position:absolute;right:8px;bottom:20px'));
+console.log('audit-184112 cetak/detail: 11 lulus');

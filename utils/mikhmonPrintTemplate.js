@@ -7,7 +7,7 @@ function colorForPrice(price){const p=Number(price||0);if(p===2500)return'#00000
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function masaAktif(validity){const v=String(validity||'').trim();const m=v.match(/^(\d+)([dhw])$/i);if(!m)return v?('MASA AKTIF : '+v):'';const n=m[1],u=m[2].toLowerCase();if(u==='d')return 'MASA AKTIF : '+n+' HARI';if(u==='h')return 'MASA AKTIF : '+n+' Jam';return 'MASA AKTIF : '+(Number(n)*7)+' HARI';}
 function durasi(timelimit){const v=String(timelimit||'').trim();const m=v.match(/^(\d+)([dhw])$/i);if(!m)return v?('Durasi:'+v):'';const n=m[1],u=m[2].toLowerCase();if(u==='d')return 'Durasi:'+n+' HARI';if(u==='h')return 'Durasi:'+n+'Jam';return 'Durasi:'+(Number(n)*7)+' HARI';}
-function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesnet.svg?v=20261222b',qrByCode={}}={}){
+function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesnet.svg?v=20261222b',qrByCode={},hotspotHost=''}={}){
  const color=colorForPrice(batch.price);
  const price='Rp '+Number(batch.price||0).toLocaleString('id-ID');
  const validity=masaAktif(batch.validity);
@@ -19,7 +19,7 @@ function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesn
   const qr=qrByCode[v.code]?`<img class="mks-qr" alt="QR" src="${qrByCode[v.code]}" style="border-color:${color}">`:'';
   return `<div class="mks-card">
 <div class="mks-top"><div class="mks-logo-wrap"><img class="mks-logo" src="${esc(logo)}" alt="Logo Gobes Net"><div class="mks-tagline">we definitely can</div></div><div class="mks-price" style="color:${color}">${esc(price)}</div></div>
-<div class="mks-mid"><div class="mks-left">${cred}<div class="mks-note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="mks-comment">${esc(v.comment||batch.comment||'')}</div></div><div class="mks-right"><div class="mks-validity">${esc(validity)}${limit?'<br>'+esc(limit):''}${batch.datalimit?'<br>'+esc(batch.datalimit):''}</div>${qr}</div></div>
+<div class="mks-mid"><div class="mks-left">${cred}<div class="mks-note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="mks-comment">${esc(v.comment||batch.comment||'')}</div></div><div class="mks-right"><div class="mks-validity">${esc(validity)}${limit?'<br>'+esc(limit):''}${batch.datalimit?'<br>'+esc(batch.datalimit):''}</div>${qr}${hotspotHost?`<div class="mks-host">${esc(hotspotHost)}</div>`:''}</div></div>
 <div class="mks-footer" style="background:${color}"><span><b>CS : 087 824 100 900</b></span><span>[${i+1}]</span></div>
 </div>`;}).join('\n');
  return `<style>
@@ -42,7 +42,8 @@ body{margin:0;font-family:Arial,sans-serif;background:#fff}
 .mks-comment{text-align:center;color:#111;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.5mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}
 .mks-right{flex:1;text-align:right;padding:.8mm 0 0 1.5mm}
 .mks-validity{font-size:6px;font-weight:bold;color:#000;line-height:1.45;white-space:nowrap;margin-bottom:.8mm}
-.mks-qr{width:10.5mm;height:10.5mm;border:.25mm solid;border-radius:.8mm;margin-top:.5mm}
+.mks-qr{width:9.5mm;height:9.5mm;border:.25mm solid;border-radius:.8mm;margin-top:.5mm}
+.mks-host{font-size:5px;font-weight:bold;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:.5mm}
 .mks-footer{height:4mm;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}
 </style><div class="mks-wrap">${cards}</div>`;
 }

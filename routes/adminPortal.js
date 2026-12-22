@@ -7047,15 +7047,16 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}
 .meta{font-size:10px;color:#334155;margin-top:4px}
 .wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+.rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>
 <div class="grid">`,
-  row: `<div class="card">
+  row: `<div class="card"><div class="rowflex"><div class="txt">
   <div class="hd">%company%</div>
   <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>
   <div class="code">%username%</div>
   <div class="meta">%password%</div>
   <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
-  <div style="float:right;margin-top:-52px">%qrcode%</div>
+  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>
   <div class="wa">WA: %phone%</div>
 </div>`,
   footer: `</div>`
@@ -7254,6 +7255,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
         validityText: escapeHtml(validityText),
         qr: qrByCode[v.code] || '',
         loginUrl: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
+        host: escapeHtml(hotspot.host || ''),
       };
     });
 
@@ -7293,14 +7295,15 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}
 .meta{font-size:10px;color:#334155;margin-top:4px}
 .wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+.rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
-      const html = rows.map(r => `<div class="card">
+      const html = rows.map(r => `<div class="card"><div class="rowflex"><div class="txt">
   <div class="hd">${r.company}</div>
   <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
   <div class="code">${r.username}</div>
   <div class="meta">${r.password}</div>
   <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
-  ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:64px;height:64px;float:right;margin-top:-40px">` : ''}
+  </div><div class="qrcol">${r.qr ? `<img src="${r.qr}" alt="QR login">` : ''}<div class="host">${r.host}</div></div></div>
   <div class="wa">WA: ${r.phone}</div>
 </div>`).join('\n');
       return `${css}<div class="grid">\n${html}\n</div>`;
@@ -7317,13 +7320,14 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .m{font-size:9.5px;color:#334155;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .k{font-weight:950;font-size:18px;letter-spacing:2px;margin-top:8px;font-family:Consolas,monospace}
 .w{position:absolute;left:6px;right:6px;bottom:5px;font-size:9px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rowflex{display:flex;gap:6px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:54px;text-align:center}.qrcol img{display:block;width:48px;height:48px;margin:0 auto}.host{font-size:7px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
-      const html = rows.map(r => `<div class="c">
+      const html = rows.map(r => `<div class="c"><div class="rowflex"><div class="txt">
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
   <div class="k">${r.username}</div>
-  <div class="m">Simpan voucher, jika hilang tidak ada garansi. Scan QR langsung login.</div>
-  ${r.qr ? `<img src="${r.qr}" alt="QR login" style="width:48px;height:48px;float:right;margin-top:-30px">` : ''}
+  <div class="m" style="white-space:normal">Simpan voucher, jika hilang tidak ada garansi. Scan QR langsung login.</div>
+  </div><div class="qrcol">${r.qr ? `<img src="${r.qr}" alt="QR login">` : ''}<div class="host">${r.host}</div></div></div>
   <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone}</div>
 </div>`).join('\n');
       return `${css}<div class="g">\n${html}\n</div>`;
@@ -7333,7 +7337,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   };
 
   if (style === 'mks') {
-    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg?v=20261222b', qrByCode });
+    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg?v=20261222b', qrByCode, hotspotHost: hotspot.host || '' });
   } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
@@ -7394,6 +7398,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
           '#': escapeHtml(String(i + 1)),
           qrcode: qrByCode[v.code] ? `<img src="${qrByCode[v.code]}" alt="QR login" style="width:64px;height:64px">` : '',
           login_url: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
+          hotspot_host: escapeHtml(hotspot.host || ''),
           credential
         };
         parts.push(stripUnsafe(applyVars(rowTpl, vars)));
@@ -7431,6 +7436,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     style: finalStyle,
     renderedHtml,
     qrByCode,
+    hotspotHost: hotspot.host || '',
     hotspotQrNotice,
     templateError,
     printPhone: pickPrintPhone(settings)
@@ -7616,7 +7622,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       validity_label: formatVoucherValidity(batch.validity),
       created_at_display: batch.created_at ? formatBatchCreatedWib(batch.created_at) : '-'
     },
-    vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status) })),
+    vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status), used_at_display: v.used_at ? formatDateWib(v.used_at) : '-', last_seen_at_display: v.last_seen_at ? formatDateWib(v.last_seen_at) : '-' })),
     vouchersTotal: Number(batch.vouchers_count || 0),
     truncated: Number(batch.vouchers_count || 0) > vouchers.length
   });

@@ -163,8 +163,9 @@
               <div class="code" style="font-size:15px; letter-spacing:1px; margin-top:2px">P: <%= v.password %></div>
               <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } %>
+            <% if (typeof qrByCode !== 'undefined' && qrByCode[v.code]) { %><img src="<%= qrByCode[v.code] %>" alt="QR login" style="width:56px;height:56px;margin-top:4px"><% } %>
+            <% if (typeof hotspotHost !== 'undefined' && hotspotHost) { %><div style="font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2"><%= hotspotHost %></div><% } %>
           </div>
-          <% if (typeof qrByCode !== 'undefined' && qrByCode[v.code]) { %><img src="<%= qrByCode[v.code] %>" alt="QR login" style="width:56px;height:56px;position:absolute;right:8px;bottom:20px"><% } %>
           <div class="wa-btm">CS/WA: <%= (typeof printPhone !== 'undefined' && printPhone) ? printPhone : 'belum diatur' %></div>
         </div>
       <% }) %>
