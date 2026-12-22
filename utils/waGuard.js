@@ -4,7 +4,7 @@
  *
  * Semua kiriman WA (Baileys/Fonnte/Meta) wajib lewat sini:
  * - Antrean serial: satu kiriman selesai dulu, jeda antar pesan
- *   (broadcast minimal 5 detik + acak, otomatis lain 4-6 detik,
+ *   (broadcast/isolir minimal 15 detik + acak, otomatis lain 4-6 detik,
  *   balasan/manual/bukti bayar 1,5 detik). Antrean dibatasi agar
  *   loop tidak menumpuk kiriman basi berjam-jam.
  * - Dedupe: pesan identik ke nomor sama dalam 10 menit ditahan
@@ -58,7 +58,7 @@ function normalizePhone(raw) {
 }
 
 const LIGHT = new Set(['reply', 'manual', 'payment']);
-const QUIET_BLOCKED = new Set(['broadcast', 'briefing', 'notification']);
+const QUIET_BLOCKED = new Set(['broadcast', 'briefing', 'notification', 'isolir']);
 
 const state = {
   chain: Promise.resolve(),
@@ -156,13 +156,14 @@ function isHeldError(e) {
 /** Jeda minimum antar kiriman per kategori (ms, sebelum acak). */
 function gapMsFor(cat) {
   if (LIGHT.has(cat)) return 1500;
-  if (cat === 'broadcast') {
-    // Lantai 5 detik seperti default upstream, walau pengaturan
-    // whatsapp_broadcast_delay diturunkan admin ke 1 detik.
+  if (cat === 'broadcast' || cat === 'isolir') {
+    // Lantai 15 detik (Imam 22 Des) walau pengaturan
+    // whatsapp_broadcast_delay diturunkan admin ke 1-2 detik;
+    // pengaturan lebih besar tetap dihormati.
     const configured = Math.max(
-      Number(setting('whatsapp_broadcast_delay', 5) || 5) * 1000,
+      Number(setting('whatsapp_broadcast_delay', 15) || 15) * 1000,
       Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
-    return Math.max(5000, configured);
+    return Math.max(15000, configured);
   }
   return Math.max(4000, Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
 }
@@ -206,7 +207,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         enqueuedGeneration !== state.generation) {
       return held('antrean lama sebelum WA reconnect dibuang (anti-spam basi)');
     }
-    const maxAge = cat === 'broadcast' ? MAX_BROADCAST_QUEUE_AGE_MS
+    const maxAge = (cat === 'broadcast' || cat === 'isolir') ? MAX_BROADCAST_QUEUE_AGE_MS
       : LIGHT.has(cat) ? 0 : MAX_QUEUE_AGE_MS;
     if (maxAge && now - enqueuedAt > maxAge) {
       return held(`antrean basi >${Math.round(maxAge / 60000)} menit dibuang (anti-spam)`);
@@ -252,14 +253,18 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
           return held('batas 3 kiriman otomatis/10 menit ke nomor ini tercapai (anti ledakan)');
         }
         prune(state.globalAuto, hourAgo);
-        if (state.globalAuto.length >= 150) {
+        // Broadcast tgl 28 & isolir massal terjadwal sah dan sudah
+        // berjeda >=15 detik + progres anti-dobel; batas global
+        // 150/jam dulu menghentikan BC sebelum semua PPPoE menerima.
+        if (cat !== 'broadcast' && cat !== 'isolir' &&
+            state.globalAuto.length >= 150) {
           return held('batas global 150 kiriman otomatis/jam tercapai');
         }
         // Pemutus arus hanya menghitung kiriman otomatis NON-broadcast:
         // broadcast sah (150 pelanggan, jeda >=5 detik) memang >30/10
         // menit dan tidak boleh mematikan notifikasi lain, sebaliknya
         // ledakan notifikasi/alert/briefing = indikasi loop/spam.
-        if (cat !== 'broadcast') {
+        if (cat !== 'broadcast' && cat !== 'isolir') {
           prune(state.burstAuto, now - 10 * 60 * 1000);
           if (state.burstAuto.length >= 30) {
             state.pausedUntil = now + 30 * 60 * 1000;
@@ -293,7 +298,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         if (!LIGHT.has(cat)) {
           (state.perPhone.get(phone) || state.perPhone.set(phone, []).get(phone)).push(t);
           state.globalAuto.push(t);
-          if (cat !== 'broadcast') state.burstAuto.push(t);
+          if (cat !== 'broadcast' && cat !== 'isolir') state.burstAuto.push(t);
         }
       }
       return result;

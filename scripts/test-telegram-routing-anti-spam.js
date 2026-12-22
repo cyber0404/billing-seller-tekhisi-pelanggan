@@ -440,8 +440,8 @@ guard._state.sentGlobal.length = 0;
       'BC anti-dobel nomor bersama satu kiriman');
     ok(read('services/cronService.js').includes('broadcastTargets(customers)') &&
        read('services/cronService.js').includes("category: 'broadcast'") &&
-       read('utils/waGuard.js').includes('Math.max(5000'),
-      'BC cron target semua PPPoE + jeda anti-spam broadcast >=5 dtk');
+       read('utils/waGuard.js').includes('Math.max(15000'),
+      'BC cron target semua PPPoE + jeda anti-spam broadcast >=15 dtk');
     ok(read('services/cronService.js').includes('Ucapan ulang tahun pelanggan via WA DIMATIKAN'),
       'WA ulang tahun dimatikan di luar daftar Imam');
 

@@ -144,7 +144,7 @@
                 Jalankan broadcast tagihan otomatis tanggal 28 pukul 09.00 (CRON)
               </label>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                Bukan pengingat H-1 isolir. Sistem mengirim broadcast tanggal 28 pukul 09.00 ke semua pelanggan PPPoE aktif bernomor WA: yang punya tunggakan menerima rincian tagihan, yang sudah lunas menerima kabar lunas tanpa tagihan Rp0/QRIS. Bila server mati pada tanggal 28, sisa kiriman dikejar sesudahnya tanpa dobel ke yang sudah menerima.
+                Bukan pengingat H-1 isolir. Sistem mengirim broadcast tanggal 28 pukul 09.00 ke semua pelanggan PPPoE aktif bernomor WA: yang punya tunggakan menerima rincian tagihan, yang sudah lunas menerima kabar lunas tanpa tagihan Rp0/QRIS. Bila server mati pada tanggal 28, sisa kiriman dikejar sesudahnya tanpa dobel ke yang sudah menerima. Hasilnya dikonfirmasi ke Telegram + notifikasi aplikasi (terkirim/gagal/sisa).
               </div>
             </div>
           </div>
@@ -154,7 +154,7 @@
               <label class="fl">Jeda Antar Pesan (Detik)</label>
               <input class="fc" type="number" name="delay" value="<%= getSetting('whatsapp_broadcast_delay', 2) %>" min="1" max="60">
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                Dipakai untuk broadcast otomatis tanggal 28 dan default broadcast manual.
+                Dipakai untuk broadcast otomatis tanggal 28 dan default broadcast manual. Jeda efektif minimal 15 detik antar pesan + acak, walau diisi lebih kecil, agar tidak kena spam/banned. Istirahat 2 menit tiap 15 pesan.
               </div>
             </div>
           </div>

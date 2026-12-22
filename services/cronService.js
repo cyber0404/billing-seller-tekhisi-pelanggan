@@ -225,10 +225,25 @@ function startCronJobs() {
     const _bcKey = _bc.key;
     const _bcProgress = isolirSchedule.parseBroadcastProgress(db.getAppSetting(_bcKey));
     if (_bc.catchUp) logger.info(`[CRON] Broadcast tagihan ${_bcKey} dikejar (jadwal utama tgl 28 09.00 terlewat/server mati).`);
+    // Konfirmasi ke admin lewat Telegram + aplikasi (bukan WA):
+    // Imam tahu BC jalan/terlewat/terkirim berapa tanpa membuka log.
+    const _bcDate = `${_nowBc.getFullYear()}-${String(_nowBc.getMonth()+1).padStart(2,'0')}-${String(_nowBc.getDate()).padStart(2,'0')}`;
+    const _bcNotify = (suffix, title, body, severity) => {
+      try {
+        require('./adminNotifyService').notify({
+          dedupeKey: `broadcast28:${_bcKey}:${suffix}:${_bcDate}`,
+          type: 'broadcast28', title, body, severity: severity || 'info'
+        });
+      } catch (e) { logger.warn(`[CRON] Konfirmasi broadcast gagal dicatat: ${e.message}`); }
+    };
     const enabled = getSetting('whatsapp_auto_billing_enabled', false);
     const waEnabled = getSetting('whatsapp_enabled', false);
     const billingEnabled = getSetting('whatsapp_billing_to_customer_enabled', true);
-    if (!enabled || !waEnabled || !billingEnabled) return;
+    if (!enabled || !waEnabled || !billingEnabled) {
+      _bcNotify('skipped-settings', '⚠️ Broadcast tagihan tanggal 28 tidak jalan',
+        'Pengaturan broadcast otomatis / WhatsApp / kirim tagihan ke pelanggan belum aktif semua. Sisa kiriman dikejar jadwal berikutnya sesudah diaktifkan.', 'warning');
+      return;
+    }
 
     const gatewayType = getSetting('wa_gateway_type', 'baileys');
     const waSvc = require('./whatsappService');
@@ -238,12 +253,14 @@ function startCronJobs() {
       const token = getSetting('meta_access_token', '');
       if (!phoneId || !token) {
         logger.warn('[CRON] Kredensial Meta API belum diisi, pengingat tagihan otomatis dilewati.');
+        _bcNotify('skipped-meta', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'Kredensial Meta API belum lengkap. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
       }
     } else if (gatewayType === 'fonnte') {
       const token = getSetting('fonnte_token', '');
       if (!token) {
         logger.warn('[CRON] Token Fonnte belum diisi, pengingat tagihan otomatis dilewati.');
+        _bcNotify('skipped-fonnte', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'Token Fonnte belum diisi. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
       }
     } else {
@@ -253,11 +270,13 @@ function startCronJobs() {
         whatsappStatus = mod.whatsappStatus;
       } catch (e) {
         logger.error(`[CRON] Gagal load WhatsApp bot: ${e.message || e}`);
+        _bcNotify('skipped-bot', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'WhatsApp bot gagal dimuat. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
       }
 
       if (!whatsappStatus || whatsappStatus.connection !== 'open') {
         logger.warn('[CRON] WhatsApp bot belum terhubung, pengingat tagihan otomatis dilewati.');
+        _bcNotify('skipped-wa', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'WhatsApp belum terhubung/scan QR. Sisa kiriman dikejar jadwal berikutnya tanpa dobel.', 'warning');
         return;
       }
     }
@@ -276,7 +295,7 @@ function startCronJobs() {
     };
 
     const loginLink = `${resolveBaseUrl()}/customer/login`;
-    const baseDelayMs = (Number(getSetting('whatsapp_broadcast_delay', 5) || 5) * 1000); // Default 5 detik
+    const baseDelayMs = (Math.max(15, Number(getSetting('whatsapp_broadcast_delay', 15) || 15)) * 1000); // Minimal 15 detik (Imam 22 Des)
     const batchSize = 15; // 15 pesan per batch (dari 20)
     const batchPauseMs = 120000; // Pause 2 menit setelah batch (dari 1 menit)
 
@@ -319,6 +338,8 @@ function startCronJobs() {
       logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
       db.saveAppSetting(_bcKey,
         isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, true));
+      _bcNotify('done-empty', '✅ Broadcast tagihan tanggal 28 selesai',
+        `Tidak ada nomor PPPoE aktif yang tersisa untuk dikirimi. Total tercatat menerima: ${_bcProgress.sentIds.size} pelanggan.`);
       return;
     }
 
@@ -492,6 +513,10 @@ function startCronJobs() {
     db.saveAppSetting(_bcKey, isolirSchedule
       .serializeBroadcastProgress(_bcProgress.sentIds, failed === 0));
     logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
+    _bcNotify(failed === 0 ? 'done' : 'partial',
+      failed === 0 ? '✅ Broadcast tagihan tanggal 28 selesai' : '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
+      `Target sesi ini ${targetCustomers.length} nomor, terkirim ${sent}, gagal/ditahan ${failed}, sisa dikejar ${Math.max(0, targetCustomers.length - sent)} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan. Jeda antar pesan minimal 15 detik.`,
+      failed === 0 ? 'info' : 'warning');
   });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00

@@ -46,8 +46,9 @@ const guard = require('../utils/waGuard');
   ok(h === false && /dedupe/.test(heldReason || ''), 'onHeld melaporkan alasan ditahan');
   ok(guard.isHeldError(guard.heldError('x')), 'heldError dikenali isHeldError');
 
-  // Jeda broadcast lantai 5 detik walau setting diturunkan.
-  ok(guard.gapMsFor('broadcast') >= 5000, 'jeda broadcast minimal 5 detik');
+  // Jeda broadcast/isolir lantai 15 detik walau setting diturunkan.
+  ok(guard.gapMsFor('broadcast') >= 15000, 'jeda broadcast minimal 15 detik');
+  ok(guard.gapMsFor('isolir') >= 15000, 'jeda isolir minimal 15 detik');
   ok(guard.gapMsFor('notification') >= 4000, 'jeda notifikasi minimal 4 detik');
   ok(guard.gapMsFor('reply') === 1500, 'jeda balasan 1,5 detik');
   ok(typeof guard.status().pending === 'number', 'status antrean tampil');
@@ -64,7 +65,7 @@ const guard = require('../utils/waGuard');
   ok(guard.holdReason('reply') === null, 'reply tidak ditahan');
   ok(guard.holdReason('payment') === null, 'bukti pembayaran tidak ditahan');
   ok(guard.holdReason('alert') === null || /pause|pemutus/.test(guard.holdReason('alert')), 'alert lolos jam tenang');
-  for (const cat of ['broadcast', 'briefing', 'notification']) {
+  for (const cat of ['broadcast', 'briefing', 'notification', 'isolir']) {
     const reason = guard.holdReason(cat);
     ok(guard.isPaused() ? reason === guard.isPaused()
       : guard.isQuietHours() ? /jam tenang/.test(reason || '') : reason === null,
@@ -93,6 +94,10 @@ const guard = require('../utils/waGuard');
   ok(read('services/fonnteWhatsappService.js').includes("category: 'manual'"), 'tes Fonnte terjaga');
   ok(svc.includes('WA_GUARD_HELD') || svc.includes('heldError'), 'gateway melempar error ditahan, bukan false diam-diam');
   ok(read('services/cronService.js').includes('guardHeld'), 'broadcast tagihan berhenti saat ditahan');
+  ok(read('services/cronService.js').includes('_bcNotify'), 'konfirmasi broadcast ke Telegram+aplikasi');
+  ok(read('services/customerService.js').includes("category: 'isolir'"), 'notif isolir kategori khusus anti pemutus arus');
+  const guardSrc = read('utils/waGuard.js');
+  ok(guardSrc.includes("cat !== 'broadcast' && cat !== 'isolir'"), 'broadcast/isolir terjadwal tidak kena batas global/pemutus');
   ok(read('routes/adminPortal.js').includes('guardHeld'), 'broadcast admin berhenti saat ditahan');
   ok(bot.includes('shouldWarnRateLimit'), 'peringatan rate-limit bot sekali per menit');
   ok(bot.includes('tidak dicoba jalur kedua'), 'notifyCustomer tidak kirim ganda fallback');
