@@ -10,6 +10,21 @@ Sistem manajemen ISP yang mengintegrasikan **penagihan**, **GenieACS**, **OLT (S
 [![GitHub stars](https://img.shields.io/github/stars/cyber0404/billing-seller-tekhisi-pelanggan)](https://github.com/cyber0404/billing-seller-tekhisi-pelanggan/stargazers)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org/)
 
+
+---
+
+## Galeri Fitur
+
+> Semua gambar memakai **data contoh/dummy**. Nama, nomor HP, alamat IP, kode voucher, dan password disensor — bukan data pelanggan asli.
+
+| Dashboard Admin | NOC Live |
+|---|---|
+| ![Dashboard omzet PPPoE dan voucher data dummy](docs/screenshots/dashboard-omzet.svg) | ![NOC live traffic PPPoE dan voucher data dummy](docs/screenshots/noc-live.svg) |
+| **Laporan Omzet Voucher** | **Portal Pelanggan** |
+| ![Laporan omzet voucher per seller data dummy](docs/screenshots/laporan-voucher-seller.svg) | ![Portal pelanggan login OTP data dummy](docs/screenshots/portal-pelanggan.svg) |
+| **Peta PPPoE & Voucher** | **Teknisi & Seller Voucher** |
+| ![Peta jaringan server OLT ODP AP data dummy](docs/screenshots/peta-jaringan.svg) | ![Teknisi dan seller voucher data dummy](docs/screenshots/teknisi-seller.svg) |
+
 ---
 
 ## Daftar fitur (sesuai modul di aplikasi)

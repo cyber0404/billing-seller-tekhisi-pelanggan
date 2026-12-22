@@ -223,7 +223,7 @@ if (ejs) {
 // ── Regresi header desktop 1366: tombol terpotong/membungkus oval ──
 ok('header satu baris nowrap', login.includes('.topbar-in{display:flex;align-items:center;gap:12px;min-height:64px;flex-wrap:nowrap}'));
 ok('tombol header tidak menyusut membungkus', login.includes('.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:nowrap}') && login.includes('.top-actions>*{flex:0 0 auto;height:var(--tap);white-space:nowrap}') && login.includes('.topbar .btn{white-space:nowrap}'));
-ok('Gelap Cek Tagihan Masuk Portal sejajar 48px', login.includes('.top-actions>*{flex:0 0 auto;height:var(--tap)') && login.includes('--tap:48px'));
+ok('Gelap Cek Tagihan sejajar 48px tanpa Masuk Portal header', login.includes('.top-actions>*{flex:0 0 auto;height:var(--tap)') && login.includes('--tap:48px'));
 ok('brand menyusut ellipsis bukan tombol', login.includes('.brand b{font-size:1.12rem;letter-spacing:.2px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}'));
 ok('nav header nowrap tidak membungkus', login.includes('.topnav{display:none;gap:2px;margin:0 auto;flex:0 1 auto;min-width:0;flex-wrap:nowrap}') && login.includes('flex:0 0 auto;\n      padding:10px 13px'));
 ok('kompak desktop >=992 termasuk 1366 logo nav tombol', login.includes('@media (min-width:992px){\n      .topbar .wrap{max-width:1320px}') && login.includes('.brand img{height:32px}') && login.includes('.topnav a{padding:8px 8px;font-size:.88rem}') && login.includes('.top-cta{padding:8px 14px;font-size:.92rem}'));
@@ -234,17 +234,18 @@ ok('HP header tetap simpel', login.includes('.theme-btn span{display:none}.theme
   const logoW = Math.round(27 * 1600 / 440); // logo.png 1600x440
   const brand = logoW + 8 + 88;
   const nav = [45, 83, 64, 83, 58].reduce((a, b) => a + b, 0) + 5 * 10; // teks .82rem + padding 5px
-  const actions = 79 + 122 + 129 + 12; // Gelap + Cek Tagihan + Masuk Portal + gap
+  const actions = 79 + 122 + 6; // Gelap + Cek Tagihan + gap (Masuk Portal header dihapus)
   ok('estimasi lebar header 992 muat (' + (brand + nav + actions + 16) + '<=956)', brand + nav + actions + 16 <= 956);
   const logo1366 = Math.round(32 * 1600 / 440);
-  const total1366 = (logo1366 + 8 + 95) + (360 + 5 * 16) + (84 + 132 + 140 + 12) + 16;
+  const total1366 = (logo1366 + 8 + 95) + (360 + 5 * 16) + (84 + 132 + 6) + 16;
   ok('estimasi lebar header 1366 muat (' + total1366 + '<=1284)', total1366 <= 1284);
 }
 if (ejs) {
   const t4 = (key, fallback) => fallback || key;
   const html4 = ejs.render(login, { settings: { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false }, packages: [], error: null, lang: 'id', t: t4 }, { filename: path.join(root, 'views/login.ejs') });
   const header = html4.slice(html4.indexOf('<header class="topbar">'), html4.indexOf('</header>'));
-  ok('render header Gelap Cek Tagihan Masuk Portal', header.includes('id="themeLabel">Gelap<') && header.includes('btn btn-ghost top-cta') && header.includes('Cek Tagihan') && header.includes('btn btn-brand top-cta') && header.includes('Masuk Portal'));
+  ok('render header Gelap Cek Tagihan tanpa Masuk Portal', header.includes('id="themeLabel">Gelap<') && header.includes('btn btn-ghost top-cta') && header.includes('Cek Tagihan') && !header.includes('Masuk Portal'));
+  ok('render header hamburger HP', header.includes('id="menuToggle"') && header.includes('aria-expanded="false"') && header.includes('id="portalTopNav"'));
 }
 
 // Upgrade modern premium halaman publik
@@ -254,5 +255,14 @@ ok('hero tipografi status paket populer', login.includes('text-wrap:balance') &&
 ok('animasi masuk hormati reduced-motion', login.includes('initReveal') && login.includes("prefers-reduced-motion: reduce") && login.includes('.reveal{opacity:1;transform:none}'));
 ok('HP footer aman tombol bawah', login.includes('footer.site{padding-bottom:calc(34px + env(safe-area-inset-bottom))}') && login.includes('body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}'));
 ok('footer Created by Cyber 004', login.includes('Created by Cyber 004'));
+
+// Fokus login audit 22 Des: promosi kecil, satu warna peringatan, terang putih
+ok('login fokus utama hero kecil', login.includes('Fokus login (audit 22 Des)') && login.includes('.hero h1{font-size:clamp(1.55rem,3.4vw,2.25rem)') && login.includes('.login-card-container{flex:1.08;max-width:540px}'));
+ok('HP hero di bawah login + hamburger rapi', login.includes('.hero-copy{order:1}') && login.includes('.topnav.open{display:flex}') && login.includes("menuBtn.setAttribute('aria-expanded'") && login.includes("e.key === 'Escape'"));
+ok('kartu login satu warna peringatan tenang', login.includes('.otp-notice{background:var(--chip);border:1px solid var(--line)') && login.includes('.otp-notice .otp-warning{color:var(--ink)'));
+ok('teks bantuan legal besar', login.includes('.login-help{font-size:1rem') && login.includes('.login-legal{font-size:.97rem'));
+ok('tema terang putih bersih login', login.includes('--bg:#ffffff; --bg-2:#f2f7fc; --card:#ffffff') && !login.includes('#f4f1e8') && login.includes("theme === 'light' ? '#ffffff'"));
+ok('Bantuan CS tidak menutupi login', login.includes('.floating-wa.is-shown{opacity:1') && login.includes('lewatHero') && login.includes('.floating-wa{display:none !important}'));
+ok('logika OTP/pembayaran tidak diubah tampilan saja', login.includes('action="/customer/login"') && login.includes('Kirim Kode OTP via WhatsApp') && login.includes('Jangan bagikan kode'));
 
 console.log('SEMUA LULUS:', passed, 'pemeriksaan login pelanggan P0/P1');

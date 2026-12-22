@@ -2,7 +2,7 @@
 <html lang="<%= lang || 'id' %>" data-theme="dark">
 <head>
   <meta name="color-scheme" content="dark light">
-  <style id="gobes-critical-bg">html{background:#071426;color-scheme:dark}html[data-theme="dim"]{background:#16283f}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <style id="gobes-critical-bg">html{background:#071426;color-scheme:dark}html[data-theme="dim"]{background:#16283f}html[data-theme="light"]{background:#ffffff;color-scheme:light}</style>
   <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('gobesnet_portal_theme');if(['light','dim','dark'].indexOf(t)<0)t='dark';var d=document.documentElement;if(d)d.setAttribute('data-theme',t);}catch(e){try{document.documentElement.setAttribute('data-theme','dark');}catch(_){}}})();</script>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
@@ -19,7 +19,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>
-    // Tema portal: Gelap navy premium (bawaan pilihan Imam) / Terang krem / Redup, tersimpan di perangkat.
+    // Tema portal: Gelap navy premium (bawaan pilihan Imam) / Terang putih bersih / Redup, tersimpan di perangkat.
     (function () {
       try {
         var saved = localStorage.getItem('gobesnet_portal_theme');
@@ -37,12 +37,12 @@
       --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
     }
     html[data-theme="light"]{
-      --bg:#f4f1e8; --bg-2:#ece5d3; --card:#fffdf7; --card-2:#f8f3e4;
-      --ink:#1c2b3a; --muted:#4d5f70; --line:#ddd3ba;
+      --bg:#ffffff; --bg-2:#f2f7fc; --card:#ffffff; --card-2:#f7fbff;
+      --ink:#14273a; --muted:#43596c; --line:#d7e5f2;
       --brand:#0b5fa5; --brand-2:#0e7cc4; --brand-ink:#ffffff;
-      --accent:#e8a33d; --ok:#157347; --ok-bg:#e2f2e7; --warn:#92580a; --warn-bg:#fbeecd;
-      --bad:#a4232a; --bad-bg:#fbe7e4; --input-bg:#ffffff; --shadow:0 18px 40px rgba(70,58,25,.16);
-      --hero-ink:#17324e; --chip:#e9f2fa;
+      --accent:#d98a16; --ok:#157347; --ok-bg:#e7f4ec; --warn:#92580a; --warn-bg:#fdf3dc;
+      --bad:#a4232a; --bad-bg:#fdecea; --input-bg:#ffffff; --shadow:0 18px 40px rgba(20,55,90,.13);
+      --hero-ink:#17324e; --chip:#eaf3fb;
     }
     html[data-theme="dim"]{
       --bg:#16283f; --bg-2:#10203a; --card:#1d3550; --card-2:#24405f;
@@ -345,7 +345,7 @@
       .brand img{height:auto;max-height:40px;max-width:42vw}
       .theme-btn span{display:none}.theme-btn{padding:0;width:var(--tap)}
     }
-    /* Desktop >=992 (termasuk 1366): header kompak satu baris, Cek Tagihan/Masuk Portal/Gelap sejajar utuh.
+    /* Desktop >=992 (termasuk 1366): header kompak satu baris, Cek Tagihan/Gelap sejajar utuh.
        Tanpa batas atas: wrap 1180 lama juga sempit di layar >1366. */
     @media (min-width:992px){
       .topbar .wrap{max-width:1320px}
@@ -470,6 +470,56 @@
       *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
       .reveal{opacity:1;transform:none}.reveal .ic,.reveal .info-icon{opacity:1;animation:none}.feat .ic,.svc .ic,.info-icon{transform:none}
     }
+
+    /* ===== Fokus login (audit 22 Des): login utama, promosi kecil di bawahnya ===== */
+    .menu-btn{display:none;min-width:var(--tap);min-height:var(--tap);border:1px solid var(--line);
+      background:var(--card);color:var(--ink);border-radius:999px;font-size:1.25rem;cursor:pointer;
+      align-items:center;justify-content:center;padding:0}
+    .login-help{font-size:1rem;line-height:1.6}
+    .login-error{font-size:1rem}
+    .secure-row{font-size:.97rem;line-height:1.55}
+    .login-legal{font-size:.97rem;gap:2px 22px}
+    .login-legal a{font-weight:700}
+    .remember-row label{font-size:.98rem}
+    .btn-forget-id{font-size:.97rem}
+    /* Satu warna tenang di kartu login: pemberitahuan OTP netral, bukan hijau+merah */
+    .otp-notice{background:var(--chip);border:1px solid var(--line);color:var(--ink);font-size:.98rem}
+    .otp-notice .otp-warning{color:var(--ink);font-weight:800}
+    .hero h1{font-size:clamp(1.55rem,3.4vw,2.25rem);line-height:1.2}
+    .hero-sub{font-size:1rem;line-height:1.65;margin-bottom:18px}
+    .hero-badge{font-size:.84rem}
+    .stats{gap:8px}
+    .stat{padding:11px 14px}
+    .stat b{font-size:1.05rem}
+    .login-card{border-width:1.5px}
+    .login-head h2{font-size:1.42rem}
+    @media (min-width:992px){
+      .hero-grid{padding:42px 0 52px;gap:44px}
+      .login-card-container{flex:1.08;max-width:540px}
+      .hero-copy{flex:.92}
+      /* Bantuan CS hanya sesudah melewati area login, tidak menutupi kartu */
+      .floating-wa{opacity:0;pointer-events:none;transform:translateY(10px);transition:opacity .25s,transform .25s}
+      .floating-wa.is-shown{opacity:1;pointer-events:auto;transform:none}
+    }
+    @media (max-width:991.98px){
+      .menu-btn{display:inline-flex}
+      .topbar-in{position:relative}
+      .topnav{position:absolute;top:calc(100% + 1px);left:-18px;right:-18px;z-index:59;
+        flex-direction:column;gap:2px;margin:0;padding:10px 14px 14px;
+        background:var(--card);border-bottom:1px solid var(--line);
+        box-shadow:0 22px 40px rgba(0,0,0,.28)}
+      .topnav.open{display:flex}
+      .topnav a{min-height:52px;padding:12px 14px;border-radius:14px;font-size:1rem}
+      .hero-grid{gap:22px;padding:16px 0 40px}
+      .login-card-container{order:-1}
+      .hero-copy{order:1}
+      .hero h1{font-size:1.5rem;margin:12px 0 10px}
+      .hero-sub{font-size:.98rem;margin-bottom:16px}
+      .hero-ctas{margin-bottom:18px}
+      .hero-ctas .btn{flex:1 1 150px}
+      /* HP: Bantuan lewat nav bawah saja, tombol melayang tidak menutupi isi */
+      .floating-wa{display:none !important}
+    }
   </style>
 </head>
 <body>
@@ -509,7 +559,7 @@
         <img src="/img/logo.png?v=gn20261220" alt="Logo <%= company %>" onerror="this.style.display='none'">
         <b><%= company %></b>
       </a>
-      <nav class="topnav" aria-label="Menu portal">
+      <nav class="topnav" id="portalTopNav" aria-label="Menu portal">
         <a href="#hero">Beranda</a>
         <a href="#packages">Paket &amp; Tarif</a>
         <a href="#features">Keunggulan</a>
@@ -517,11 +567,13 @@
         <a href="#contact-info">Informasi</a>
       </nav>
       <div class="top-actions">
+        <button type="button" class="menu-btn" id="menuToggle" aria-label="Buka menu" aria-expanded="false" aria-controls="portalTopNav">
+          <i class="bi bi-list" aria-hidden="true"></i>
+        </button>
         <button type="button" class="theme-btn" id="themeToggle" aria-label="Ganti tema tampilan">
           <i class="bi bi-circle-half" aria-hidden="true"></i><span id="themeLabel">Gelap</span>
         </button>
         <a href="/customer/check-billing" class="btn btn-ghost top-cta"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg> Cek Tagihan</a>
-        <a href="#login-section" class="btn btn-brand top-cta"><svg class="premium-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M4 12h11M11 7l5 5-5 5"/></svg> Masuk Portal</a>
       </div>
     </div>
   </header>
@@ -972,7 +1024,7 @@
           btn.setAttribute('aria-label', 'Tema ' + labels[theme] + ', tekan untuk ganti tema');
         }
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f1e8' : theme === 'dark' ? '#071426' : '#16283f');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : theme === 'dark' ? '#071426' : '#16283f');
       }
       var current = document.documentElement.getAttribute('data-theme') || 'dark';
       if (order.indexOf(current) < 0) current = 'dim';
@@ -1168,6 +1220,47 @@
         localStorage.setItem('gobesnet_portal_visits', String(visits));
       } catch (e) {}
       if (!('ontouchstart' in window) && window.scrollY < 400) input.focus();
+    })();
+
+
+    // Menu hamburger HP + Bantuan CS tidak menutupi kartu login
+    (function initMenuDanBantuan() {
+      var menuBtn = document.getElementById('menuToggle');
+      var nav = document.getElementById('portalTopNav');
+      function tutupMenu() {
+        if (!nav || !menuBtn) return;
+        nav.classList.remove('open');
+        menuBtn.setAttribute('aria-expanded', 'false');
+        menuBtn.setAttribute('aria-label', 'Buka menu');
+        var icon = menuBtn.querySelector('i');
+        if (icon) icon.className = 'bi bi-list';
+      }
+      if (menuBtn && nav) {
+        menuBtn.addEventListener('click', function () {
+          var open = nav.classList.toggle('open');
+          menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          menuBtn.setAttribute('aria-label', open ? 'Tutup menu' : 'Buka menu');
+          var icon = menuBtn.querySelector('i');
+          if (icon) icon.className = open ? 'bi bi-x-lg' : 'bi bi-list';
+        });
+        nav.addEventListener('click', function (e) { if (e.target.closest('a')) tutupMenu(); });
+        document.addEventListener('click', function (e) {
+          if (nav.classList.contains('open') && !e.target.closest('.topbar')) tutupMenu();
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tutupMenu(); });
+        window.addEventListener('resize', function () { if (window.innerWidth >= 992) tutupMenu(); });
+      }
+      var bantuan = document.querySelector('.floating-wa');
+      var hero = document.getElementById('hero');
+      if (bantuan && hero) {
+        var syncBantuan = function () {
+          var lewatHero = window.scrollY > hero.offsetTop + hero.offsetHeight - 120;
+          bantuan.classList.toggle('is-shown', lewatHero);
+        };
+        window.addEventListener('scroll', syncBantuan, { passive: true });
+        window.addEventListener('resize', syncBantuan);
+        syncBantuan();
+      }
     })();
 
     // Animasi masuk halus; tanpa JS/reduced-motion konten tetap tampil.
