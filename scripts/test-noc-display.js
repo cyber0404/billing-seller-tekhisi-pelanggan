@@ -565,8 +565,9 @@ async function main() {
   ok(view.includes('escapeHtml(cleanNocName(r.label') && view.includes('escapeHtml(data.warning)'),
     'nama panel ringkas/peringatan di-escape');
   ok(!view.includes('interfaces-tbody') && view.includes('top-bandwidth-list') &&
-    view.includes('top-seller-list'),
-    'tabel Interface diganti panel Ringkasan Hari Ini');
+    view.includes('top-frequent-list') && !view.includes('top-seller-list') &&
+    !view.includes('top-offline-list'),
+    'tabel Interface diganti panel Ringkasan Hari Ini (Terputus Terlama+Seller dihapus Imam)');
   ok(view.includes('ACS TR-069 belum dikonfigurasi') && view.includes('Redaman belum terbaca'),
     'label ACS jujur di view');
   ok(!view.includes('>Fiber OK<') && !view.includes('100% Active'),

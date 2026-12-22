@@ -163,6 +163,7 @@ const PERMANENT_FILES = [
   'scripts/test-noc-acs-ont-layout.js',
   'scripts/test-noc-user-presence.js',
   'scripts/test-noc-ont-offline.js',
+  'scripts/test-noc-pon-health.js',
   'scripts/test-noc-absen-teknisi.js',
   'scripts/test-admin-dashboard-v147.js',
   'scripts/test-noc-ai-chat.js',

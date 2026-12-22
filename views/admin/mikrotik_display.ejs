@@ -1925,10 +1925,9 @@
        walau halaman sudah ditata bertumpuk dan bisa digeser. */
     @media (min-width: 981px) {
       .noc-main > .col-card:last-child {
-        padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
-        scrollbar-width: thin;
+        padding-bottom: 52px; overflow: hidden;
         display: grid;
-        grid-template-rows: auto auto minmax(228px, 1fr) auto auto;
+        grid-template-rows: auto auto auto minmax(0, 1fr) auto;
         align-content: stretch;
       }
       /* Kotak peringatan tidak ikut menggulir: hanya dua daftar di
@@ -1938,7 +1937,7 @@
         max-height: none; overflow: hidden;
       }
       .noc-main > .col-card:last-child .vitals-list {
-        min-height: 0; overflow-y: auto; overflow-x: hidden;
+        min-height: 0; overflow: visible;
       }
       .noc-main > .col-card:last-child .vital-item { flex: none; }
     }
@@ -2262,23 +2261,86 @@
       .vital-val { max-width: 100%; margin-left: auto; }
     }
 
-    /* Ringkasan kanan 2 kolom ringkas, lengkap tanpa scroll (Imam) */
+    /* ============================================================
+       RINGKASAN KANAN RAPi TANPA SCROLL (audit 163217, 1366x543)
+       Akar bug: baris grid PON dipaksa tinggi minimum besar sehingga
+       ringkasan 11 isi terpotong (hanya 6 terlihat), daftar PON
+       menggulir, dan tombol Chat AI menutupi kartu bawah.
+       Sekarang: PON grid 2x2 ringkas tanpa scrollbar, ringkasan
+       2 kolom x 6 baris setinggi isi, ruang tombol Chat AI
+       direservasi di bawah kolom kanan (tidak menutupi isi/footer).
+       ============================================================ */
     .vitals-list {
       display: grid !important; grid-template-columns: 1fr 1fr;
       gap: 4px !important; padding: 6px !important;
-      overflow: visible !important; min-height: 0;
+      overflow: visible !important; min-height: 0; align-content: start;
     }
     .vital-item {
       display: flex; flex-direction: column; align-items: flex-start;
-      gap: 0; padding: 4px 6px; min-width: 0;
+      gap: 0; padding: 3px 6px; min-width: 0;
       background: rgba(255,255,255,.025); border: 1px solid var(--card-border);
-      border-radius: 6px; line-height: 1.25;
+      border-radius: 6px; line-height: 1.2;
     }
     .vital-key { font-size: 8.5px; text-transform: uppercase; letter-spacing: .25px; color: var(--text-dim); white-space: normal; }
-    .vital-val { font-size: 11px; font-weight: 800; max-width: 100%; margin-left: 0; text-align: left; white-space: normal; overflow-wrap: break-word; }
+    .vital-val { font-family: inherit; font-size: 11px; font-weight: 800; max-width: 100%; margin-left: 0; text-align: left; white-space: normal; overflow-wrap: break-word; }
+    /* Kesehatan PON: 4 PON grid 2x2, tidak ada scrollbar */
+    .pon-health-box { flex: none; max-height: none; overflow: hidden; padding: 6px 7px; gap: 3px; }
+    .pon-health-box .ont-alert-title { display: flex; }
+    .pon-health-box .ont-alert-section-title { display: none; }
+    .pon-health-box .ont-data-status { font-size: 9px; line-height: 1.3; overflow-wrap: break-word; }
+    .pon-health-box .ont-alert-section { flex: none; }
+    #pon-health-list {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+      overflow: visible; padding-right: 0;
+    }
+    #pon-health-list .pon-row { padding: 4px 6px !important; }
+    #pon-health-list .ont-alert-label { font-size: 10px; }
+    #pon-health-list .ont-alert-meta { font-size: 8.5px; }
+    #pon-health-list .ont-alert-value { font-size: 9px; padding: 1px 4px; }
+    #pon-health-list .ont-alert-empty { grid-column: 1 / -1; }
+    /* HUD suara di kiri bawah: tidak menumpuk Chat AI/kartu kanan */
+    .ai-voice-hud { right: auto; left: 14px; bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
     @media (min-width: 981px) {
-      .noc-main > .col-card:last-child { grid-template-rows: auto auto minmax(228px, 1fr) auto auto; overflow-y: hidden; }
-      .noc-main > .col-card:last-child .vitals-list { overflow: visible; }
+      .noc-main > .col-card:last-child {
+        grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+        overflow: hidden; padding-bottom: 52px;
+      }
+      .noc-main > .col-card:last-child .vitals-list { overflow: visible; align-self: start; }
+    }
+    /* Layar lebar pendek (1366x543): semua 11 isi + 4 PON terlihat
+       satu layar tanpa scroll, footer ticker utuh, Chat AI di
+       ruang reservasi bawah kolom kanan. */
+    @media (max-height: 620px) and (min-width: 981px) {
+      .noc-header { min-height: 32px; }
+      .kpi-card { min-height: 46px; }
+      .noc-main > .col-card:last-child { padding-bottom: 30px; gap: 4px; }
+      .noc-main > .col-card:last-child .stat-bar-box { padding: 5px 7px; gap: 2px; }
+      .noc-main > .col-card:last-child .ont-ratio-labels { display: none; }
+      .pon-health-box { padding: 5px 6px; gap: 2px; }
+      #pon-health-list .pon-row { padding: 3px 5px !important; }
+      #pon-health-list .ont-alert-meta, #pon-health-list .pon-bar { display: none; }
+      .vitals-list { gap: 3px !important; padding: 5px !important; }
+      .vital-item { padding: 2px 5px; }
+      .vital-key { font-size: 7.5px; }
+      .vital-val { font-size: 10px; }
+      .top-panels-grid { grid-template-columns: 1fr 1fr; overflow: visible; }
+      .noc-chat-fab { right: 10px; bottom: 28px; padding: 6px 12px; font-size: 12px; }
+      .noc-chat-panel { bottom: 62px; height: min(620px, calc(100dvh - 78px)); }
+    }
+    /* Ringkasan Hari Ini: 2 kartu sejajar sama ukuran (Imam) —
+       5 Bandwidth PPPoE Terbanyak | 5 PPPoE Sering Terputus,
+       judul/baris rapi, tanpa scroll di dalam kartu. */
+    .top-panels-grid { grid-template-columns: 1fr 1fr; align-items: stretch; }
+    .top-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+    .top-panel-title { min-height: 15px; }
+    .top-panel > div:last-child { display: flex; flex-direction: column; justify-content: space-between; flex: 1 1 auto; min-height: 0; }
+    .top-panel-row { flex: 1 1 auto; align-items: center; }
+    @media (max-height: 620px) and (min-width: 981px) {
+      .interfaces-box > div:last-child { display: none; }
+      .top-panel { padding: 5px 8px; }
+      .top-panel-title { font-size: 10px; margin-bottom: 2px; min-height: 13px; }
+      .top-panel-row { padding: 1px 0; font-size: 10px; }
+      .top-panel-secret { display: inline; font-size: 8.5px; }
     }
     @media (max-width: 380px) { .vital-val { font-size: 10px; } .vital-key { font-size: 8px; } }
   </style>
@@ -2722,21 +2784,13 @@
               <div class="top-panel-title"><i class="bi bi-speedometer2" style="color:var(--cyan)"></i> 5 Bandwidth PPPoE Terbanyak Hari Ini</div>
               <div id="top-bandwidth-list"><div class="top-panel-empty">Memuat…</div></div>
             </section>
-            <section class="top-panel" aria-label="5 PPPoE offline terlama">
-              <div class="top-panel-title"><i class="bi bi-plug" style="color:var(--rose)"></i> 5 PPPoE Terputus Terlama</div>
-              <div id="top-offline-list"><div class="top-panel-empty">Memuat…</div></div>
-            </section>
-            <section class="top-panel" aria-label="5 PPPoE paling sering offline hari ini">
+                        <section class="top-panel" aria-label="5 PPPoE paling sering offline hari ini">
               <div class="top-panel-title"><i class="bi bi-arrow-repeat" style="color:var(--amber, #f59e0b)"></i> 5 PPPoE Sering Terputus Hari Ini</div>
               <div id="top-frequent-list"><div class="top-panel-empty">Memuat…</div></div>
             </section>
-            <section class="top-panel" aria-label="5 Seller penjualan terbanyak hari ini">
-              <div class="top-panel-title"><i class="bi bi-shop" style="color:var(--emerald)"></i> 5 Seller Penjualan Terbanyak Hari Ini</div>
-              <div id="top-seller-list"><div class="top-panel-empty">Memuat…</div></div>
-            </section>
-          </div>
+                      </div>
           <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px">
-            Bandwidth dihitung sejak pencatatan aktif hari ini • Seller hanya jumlah transaksi, tanpa nominal
+            Bandwidth dihitung sejak pencatatan aktif hari ini
           </div>
         </div>
 
@@ -4651,8 +4705,8 @@
         if (badge) badge.textContent = 'Belum terbaca';
         const msg = '<div class="top-panel-empty">Data PPPoE belum terbaca</div>';
         bw.innerHTML = msg;
-        document.getElementById('top-offline-list').innerHTML = msg;
-        document.getElementById('top-frequent-list').innerHTML = msg;
+        const freqEl = document.getElementById('top-frequent-list');
+        if (freqEl) freqEl.innerHTML = msg;
       } else {
         if (badge) {
           badge.textContent = data.fetchedAt
@@ -4660,25 +4714,10 @@
         }
         bw.innerHTML = topPanelRows(data.topBandwidth,
           r => formatBytes(r.totalBytes), 'Belum ada pemakaian tercatat hari ini');
-        document.getElementById('top-offline-list').innerHTML =
-          topPanelRows(data.longestOffline,
-            r => fmtOfflineMs(r.offlineMs), 'Tidak ada PPPoE offline');
-        document.getElementById('top-frequent-list').innerHTML =
+        const freqEl = document.getElementById('top-frequent-list');
+        if (freqEl) freqEl.innerHTML =
           topPanelRows(data.frequentOffline,
             r => `${r.offlineCount} kali`, 'Belum ada yang offline hari ini');
-      }
-      const sellerEl = document.getElementById('top-seller-list');
-      if (sellerEl) {
-        const sellers = data ? data.topSellers : null;
-        sellerEl.innerHTML = !Array.isArray(sellers)
-          ? '<div class="top-panel-empty">Penjualan seller belum terbaca</div>'
-          : sellers.length
-            ? sellers.map((r, idx) => `
-              <div class="top-panel-row">
-                <span class="top-panel-name">${idx + 1}. ${escapeHtml(cleanNocName(r.name) || '-')}</span>
-                <span class="top-panel-value">${fmtIdTrim(Number(r.salesCount) || 0, 0)} transaksi</span>
-              </div>`).join('')
-            : '<div class="top-panel-empty">Belum ada penjualan seller hari ini</div>';
       }
     }
 
@@ -5423,7 +5462,7 @@
             const capText = r.capacity !== null && r.capacity !== undefined
               ? `${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU`
               : `${fmtIdTrim(r.onuCount, 0)} ONU • kapasitas belum diketahui`;
-            const meta = `${escapeHtml(r.oltName || 'OLT')} • ${fmtIdTrim(r.online, 0)} online • ${fmtIdTrim(r.offline, 0)} terputus${r.freePorts !== null && r.freePorts !== undefined ? ` • sisa ${fmtIdTrim(r.freePorts, 0)}` : ''}`;
+            const meta = `${fmtIdTrim(r.online, 0)} online • ${fmtIdTrim(r.offline, 0)} terputus${r.freePorts !== null && r.freePorts !== undefined ? ` • sisa ${fmtIdTrim(r.freePorts, 0)}` : ''}`;
             const badge = r.full ? 'PENUH' : r.nearFull ? 'HAMPIR PENUH'
               : (r.usedPercent !== null && r.usedPercent !== undefined ? fmtIdPercent(r.usedPercent) : 'Belum diketahui');
             const bar = (r.usedPercent !== null && r.usedPercent !== undefined)

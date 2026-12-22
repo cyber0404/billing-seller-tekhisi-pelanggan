@@ -36,6 +36,21 @@ ok(view.includes('HAMPIR PENUH') && view.includes('kapasitas belum diketahui'), 
 ok(src.includes('oltPon: await getOltPonHealth()'), 'payload NOC membawa oltPon');
 for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Secret PPPoE','Brute Force Block'])
   ok(view.includes(label), 'ringkasan lengkap: ' + label);
-ok(view.includes('grid-template-columns: 1fr 1fr') && view.includes('Ringkasan kanan 2 kolom'),
+ok(view.includes('grid-template-columns: 1fr 1fr') && view.includes('RINGKASAN KANAN RAPi TANPA SCROLL'),
   'ringkasan 2 kolom ringkas tanpa scroll');
+// Audit 163217 1366x543: PON tidak dipaksa 228px, grid 2x2 tanpa scrollbar,
+// ruang Chat AI direservasi, panel Terputus Terlama+Seller hilang.
+ok(!view.includes('minmax(228px'), 'grid PON tidak dipaksa 228px (akar ringkasan terpotong)');
+ok(view.includes('#pon-health-list {') && view.includes('grid-template-columns: 1fr 1fr; gap: 4px;') &&
+   view.includes('overflow: visible; padding-right: 0;'), 'PON grid 2x2 tanpa scrollbar');
+ok(view.includes('grid-template-rows: auto auto auto minmax(0, 1fr) auto') &&
+   view.includes('padding-bottom: 52px'), 'kolom kanan setinggi isi + reservasi Chat AI');
+ok(view.includes('@media (max-height: 620px) and (min-width: 981px)') &&
+   view.includes('.noc-chat-fab { right: 10px; bottom: 28px;'), 'layar pendek 1366x543 Chat AI tidak menutupi kartu/footer');
+ok(!view.includes('top-offline-list') && !view.includes('top-seller-list') &&
+   view.includes('top-bandwidth-list') && view.includes('top-frequent-list'),
+  'panel Terputus Terlama+Seller dihapus, Bandwidth+Sering Terputus tetap');
+ok((view.match(/class="vital-item"/g) || []).length === 11, 'ringkasan kanan tepat 11 isi');
+ok(view.includes('2 kartu sejajar sama ukuran') && view.includes('.top-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; }'),
+  'Bandwidth+Sering Terputus sejajar sama ukuran tanpa scroll');
 console.log(`OK test-noc-pon-health: ${checks} checks`);

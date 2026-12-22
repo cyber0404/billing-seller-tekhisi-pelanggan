@@ -44,8 +44,9 @@ has(ejs, '.ont-alert-box > .ont-alert-section.is-empty { flex: 0 0 auto; }',
 has(ejs, '.ont-alert-section-title { flex: none; }', 'judul seksi tidak menyusut');
 has(ejs, '.ont-alert-list { flex: 1 1 auto; min-height: 0; }', 'daftar menggulir di dalam seksi');
 has(ejs, '.ont-alert-row { flex: none; }', 'baris tidak menyusut/terpotong');
-has(ejs, 'grid-template-rows: auto auto minmax(228px, 1fr) auto auto;',
-  'desktop: panel ONT dapat ruang minimum, vitals yang menggulir');
+has(ejs, 'grid-template-rows: auto auto auto minmax(0, 1fr) auto;',
+  'desktop: PON+ringkasan setinggi isi tanpa scroll (audit 163217)');
+lacks(ejs, 'minmax(228px', 'PON tidak dipaksa tinggi minimum pemotong ringkasan');
 has(ejs, '@media (max-width: 980px)', 'aturan HP panel ONT ada');
 has(ejs, '.ont-alert-list { flex: none; max-height: 240px; }', 'HP: daftar dibatasi, halaman menggulir');
 has(ejs, 'id="pon-data-status"', 'status data PON tampil di panel');

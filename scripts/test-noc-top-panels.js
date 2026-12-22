@@ -75,10 +75,13 @@ const read2 = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const ejs = fs.readFileSync(path.join(root, 'views/admin/mikrotik_display.ejs'), 'utf8');
 ok(!ejs.includes('interfaces-tbody') && !ejs.includes('Physical & VLAN'),
   'tabel Interface dibuang');
-for (const id of ['top-bandwidth-list', 'top-offline-list', 'top-frequent-list', 'top-seller-list']) {
+for (const id of ['top-bandwidth-list', 'top-frequent-list']) {
   ok(ejs.includes(id), `panel ${id} ada`);
 }
-ok(ejs.includes('Seller hanya jumlah transaksi, tanpa nominal'), 'label seller tanpa nominal');
+// Imam 2026-12-22: panel Terputus Terlama + Seller Terbanyak dihapus dari NOC.
+for (const gone of ['top-offline-list', 'top-seller-list', '5 PPPoE Terputus Terlama', '5 Seller Penjualan Terbanyak']) {
+  ok(!ejs.includes(gone), `panel dihapus Imam: ${gone}`);
+}
 ok(!ejs.includes('options: trafficChart.options'), 'options grafik tidak dipakai bersama');
 ok(ejs.includes('voucherChart.options.scales.y.suggestedMax'), 'skala sama grafik voucher');
 ok(ejs.includes("'DATA BASI'"), 'poll gagal sesudah data tampil bukan DISCONNECTED');
