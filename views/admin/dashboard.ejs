@@ -51,14 +51,20 @@
     .omzet-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
     .omzet-grid.omzet-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
     .omzet-col{min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:14px}
+    a.omzet-col{display:block;color:inherit;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .15s,background .15s}
+    a.omzet-col:hover,a.omzet-col:focus-visible{border-color:var(--primary);background:var(--bg2);outline:none}
+    a.omzet-col:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 35%,transparent)}
+    .omzet-more{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:11.5px;font-weight:700;color:var(--primary)}
     .omzet-col small{font-size:11.5px;line-height:1.35}
     .omzet-lbl{color:var(--muted);font-weight:700;letter-spacing:.3px}
-    .omzet-big{display:block;font-size:clamp(20px,2vw,25px);line-height:1.15;overflow-wrap:anywhere;margin-top:2px}
-    .omzet-total-big{display:block;font-size:clamp(23px,2.4vw,30px);line-height:1.1;overflow-wrap:anywhere;margin-top:2px}
+    .omzet-big{display:block;font-size:clamp(20px,2vw,25px);line-height:1.15;white-space:nowrap;margin-top:2px}
+    .omzet-total-big{display:block;font-size:clamp(23px,2.4vw,30px);line-height:1.1;white-space:nowrap;margin-top:2px}
     .omzet-month-lbl{display:inline-block;margin-top:10px}
-    .omzet-month{font-size:14px;overflow-wrap:anywhere}
-    .omzet-rank{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:7px}
-    .omzet-rank li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;font-size:12px;line-height:1.25}
+    .omzet-month{font-size:14px;white-space:nowrap}
+    .omzet-rank{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+    .omzet-rank-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:44px;padding:5px 6px;margin:0 -6px;border-radius:9px;font-size:12px;line-height:1.25;color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
+    a.omzet-rank-row:hover,a.omzet-rank-row:focus-visible{background:var(--bg2);outline:none}
+    a.omzet-rank-row:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 35%,transparent)}
     .omzet-rank-no{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--bg2);border:1px solid var(--border);font-weight:700}
     .omzet-rank li:first-child .omzet-rank-no{background:var(--primary);border-color:var(--primary);color:#fff}
     .omzet-rank-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:var(--text);text-decoration:none}
@@ -73,11 +79,11 @@
       .omzet-dash .card-bd{padding:10px}
       .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr 1fr;gap:9px}
       .omzet-col{padding:11px}
-      .omzet-big{font-size:19px}
-      .omzet-total-big{font-size:22px}
-      .omzet-rank li{grid-template-columns:21px minmax(0,1fr);gap:6px}
-      .omzet-rank-amount{grid-column:2;text-align:left}
-      .omzet-rank-amount small{display:inline;margin-left:4px}
+      .omzet-big{font-size:18px}
+      .omzet-total-big{font-size:20px}
+      .omzet-rank-row{grid-template-columns:24px minmax(0,1fr) auto;gap:6px;min-height:48px;padding:6px}
+      .omzet-rank-amount{text-align:right}
+      .omzet-rank-amount small{display:block;margin-left:0}
     }
     @media (max-width:380px){
       .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr}
@@ -187,19 +193,19 @@
           <div class="sc-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
         </div>
       </div>
-      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _rp = v => 'Rp\u00a0' + Number(v || 0).toLocaleString('id-ID'); const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; %>
+      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _rp = v => 'Rp\u00a0' + Number(v || 0).toLocaleString('id-ID'); const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; const _omMonth = Number(_pb.month || _pm); const _omYear = Number(_pb.year || _py); const _pppoeHref = '/admin/billing?status=paid&month=' + _omMonth + '&year=' + _omYear; const _voucherHref = _isCashierOnly ? '/admin/vouchers' : '/admin/agents/reports?month=' + _omMonth + '&year=' + _omYear; const _totalHref = '/admin/reports?month=' + _omMonth + '&year=' + _omYear; %>
       <div class="card omzet-dash" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet PPPoE &amp; Voucher — Sama dengan APK</h6></div>
       <div class="card-bd">
         <div class="omzet-grid<%= _isCashierOnly ? ' omzet-grid-3' : '' %>">
-          <section class="omzet-col"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big"><%= _rp(_om.pppoe.today.amount) %></b> <small>(<%= Number(_om.pppoe.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month"><%= _rp(_om.pppoe.month.amount) %></b> <small>(<%= Number(_om.pppoe.month.count || 0) %>/<%= Number(_om.pppoe.month.totalCount || 0) %> tagihan)</small></section>
-          <section class="omzet-col"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= Number(_om.voucher.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= Number(_om.voucher.month.count || 0) %> transaksi)</small></section>
-          <section class="omzet-col omzet-col-total"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= Number(_om.totalMonth.count || 0) %> transaksi</small></section>
+          <a class="omzet-col" href="<%= _pppoeHref %>" title="Lihat detail tagihan PPPoE lunas <%= _pb.periodLabel %>" aria-label="Lihat detail omzet PPPoE"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big"><%= _rp(_om.pppoe.today.amount) %></b> <small>(<%= Number(_om.pppoe.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month"><%= _rp(_om.pppoe.month.amount) %></b> <small>(<%= Number(_om.pppoe.month.count || 0) %>/<%= Number(_om.pppoe.month.totalCount || 0) %> tagihan)</small><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
+          <a class="omzet-col" href="<%= _voucherHref %>" title="Lihat detail laporan omzet voucher" aria-label="Lihat detail omzet voucher"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= Number(_om.voucher.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= Number(_om.voucher.month.count || 0) %> transaksi)</small><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
+          <a class="omzet-col omzet-col-total" href="<%= _totalHref %>" title="Lihat detail laporan keuangan bulan ini" aria-label="Lihat detail total omzet 1 bulan"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= Number(_om.totalMonth.count || 0) %> transaksi</small><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <% if (!_isCashierOnly) { %>
           <section class="omzet-col"><small class="omzet-lbl">RANK SELLER BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
             <% if (_rankRows.length) { %>
             <ol class="omzet-rank">
               <% _rankRows.forEach(function(_seller, _idx) { %>
-              <li><span class="omzet-rank-no"><%= _idx + 1 %></span><% if (_seller.agentId) { %><a class="omzet-rank-name" href="/admin/agents/reports/seller/<%= Number(_seller.agentId) %>" title="Lihat laporan <%= _seller.name %>"><%= _seller.name %></a><% } else { %><span class="omzet-rank-name"><%= _seller.name %></span><% } %><span class="omzet-rank-amount"><b><%= _rp(_seller.amount) %></b><small><%= Number(_seller.count || 0) %> transaksi</small></span></li>
+              <li><% if (_seller.agentId) { %><a class="omzet-rank-row" href="/admin/agents/reports/seller/<%= Number(_seller.agentId) %>?month=<%= _omMonth %>&year=<%= _omYear %>" title="Lihat laporan <%= _seller.name %>" aria-label="Lihat laporan seller <%= _seller.name %>"><% } else { %><span class="omzet-rank-row"><% } %><span class="omzet-rank-no"><%= _idx + 1 %></span><span class="omzet-rank-name"><%= _seller.name %></span><span class="omzet-rank-amount"><b><%= _rp(_seller.amount) %></b><small><%= Number(_seller.count || 0) %> transaksi</small></span><% if (_seller.agentId) { %></a><% } else { %></span><% } %></li>
               <% }); %>
             </ol>
             <% } else { %>

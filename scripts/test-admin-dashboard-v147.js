@@ -290,6 +290,9 @@ ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.
 ok(!webDash.includes('PPPoE hari ini = uang masuk hari ini') && !webDash.includes('Topup saldo seller tidak dihitung lagi agar tidak dobel'), 'catatan kaki omzet lama dihapus');
 ok(webDash.includes('grid-template-columns:repeat(4,minmax(0,1fr))') && webDash.includes('@media (max-width:1100px)') && webDash.includes('@media (max-width:640px)'), 'omzet 4 kotak desktop tablet HP rapi');
 ok(webDash.includes('/admin/agents/reports/seller/') && webDash.includes('transaksi</small>'), 'rank seller tautan laporan + jumlah transaksi');
+ok(webDash.includes('<a class="omzet-col" href="<%= _pppoeHref %>"') && webDash.includes("'/admin/billing?status=paid&month='") && webDash.includes('<a class="omzet-col" href="<%= _voucherHref %>"') && webDash.includes("'/admin/agents/reports?month='") && webDash.includes('<a class="omzet-col omzet-col-total" href="<%= _totalHref %>"') && webDash.includes("'/admin/reports?month='") && (webDash.match(/Lihat detail/g) || []).length >= 3, 'kotak PPPoE Voucher Total klik detail periode sama');
+ok(webDash.includes('<a class="omzet-rank-row" href="/admin/agents/reports/seller/') && webDash.includes('min-height:44px') && webDash.includes('min-height:48px') && !webDash.includes('<a class="omzet-rank-name"'), 'rank seller seluruh baris klik target HP besar');
+ok(webDash.includes("const _rp = v => 'Rp\\u00a0'") && !/Rp(?!&nbsp;|\\u00a0)/.test(webDash.replace(/Rupiah/g,'')), 'format Rp dashboard konsisten spasi non-breaking');
 ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null)'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');
