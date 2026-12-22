@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.102256",
-  "notes": "Login pelanggan fokus utama hero kecil hamburger tema terang putih bersih Bantuan CS tidak menutupi galeri screenshot fitur data dummy README termasuk perbaikan password 101825 pembayaran OTP tidak diubah",
+  "version": "2026.12.22.103707",
+  "notes": "perbaikan galeri dummy README kolom kanan disclaimer Bantuan CS reload posisi tengah spasi halaman update pembayaran OTP tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -156,33 +156,33 @@
     },
     {
       "path": "docs/screenshots/dashboard-omzet.svg",
-      "sha256": "b01a838d4026dd09ec930dc78c308cb5d95836ad79a7164d6367aa122c778331",
-      "size": 6187
+      "sha256": "99daf181c217a07246cf4d726a4be7c27c8a2f9dd1d17b102afceb8ee6a92cb4",
+      "size": 6184
     },
     {
       "path": "docs/screenshots/laporan-voucher-seller.svg",
-      "sha256": "05e6a45e61a122e6a89f68fb0ee3e8b8a3754c8cfe35b1572a6a3e45c07aec59",
-      "size": 5522
+      "sha256": "39f4c8ef2c65e0404b95b9cd84006535b52c4f9447baeaef3f9e4a850ccc2675",
+      "size": 5517
     },
     {
       "path": "docs/screenshots/noc-live.svg",
-      "sha256": "e5f789f03d70dd672ddc47385dbf80831805ee89ba438fd3b8e95e3518554f5e",
+      "sha256": "1422f8d77cd6eae6f9972259abbec8543427d11d78e0efd1f0f9075dfaca5548",
       "size": 4586
     },
     {
       "path": "docs/screenshots/peta-jaringan.svg",
-      "sha256": "fd704b9435c5442ba0f8c1a71f043316275ebc8b2efabe2b1c6e90a4b19d0a56",
+      "sha256": "a85553853438d614120a1fb5abdc220dd0fb3a195e2ef0186f5f6ac80e1a5f5b",
       "size": 5755
     },
     {
       "path": "docs/screenshots/portal-pelanggan.svg",
-      "sha256": "01ede8e9bfbe3a97faab7232fb96504a13448d1e8981527f180dc7a9320caef8",
+      "sha256": "352ad44ec2bf50b7f6d1b65053123dce43fff5e954ef5377d21bc7245ee33c24",
       "size": 4184
     },
     {
       "path": "docs/screenshots/teknisi-seller.svg",
-      "sha256": "af39cff84deb100dd75341e8093ef39ae47fe4d569733bb0b7080b34ab139435",
-      "size": 5322
+      "sha256": "cc74ee43acaa92031487c363f430f7a822572e3aabb1056bc800167221fbd7fc",
+      "size": 5319
     },
     {
       "path": "env-example.txt",
@@ -599,8 +599,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "67b31444de1b53da478af8c6243b8ce40e6ae84977bb66a0cc9fe747f1f2a1c9",
-      "size": 29445
+      "sha256": "9b38a1b5526f9ad8e43b6a9ab887856a06c20bddb28efad2c1a47afc68b05c99",
+      "size": 30978
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -1709,8 +1709,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "f1660c84052c7ba53bd0a6404627f849f8dce49885d7d57649d6842785435130",
-      "size": 17244
+      "sha256": "e1264d9a9a25f6fb60bb6928ba62c70d747ce432333b342b09b246d4ae63122f",
+      "size": 17965
     },
     {
       "path": "views/admin/voice_assistant.ejs",
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "views/login.ejs",
-      "sha256": "60e1dda95cc431a27a6365de4a2e901be6cea198dcd19f38b0a59907c3fbb04c",
-      "size": 87526
+      "sha256": "71aae3f35d7f07853b5b87be707b274755d60b023d96dc768fe8ea0bfcdd852e",
+      "size": 88129
     },
     {
       "path": "views/login_otp.ejs",
