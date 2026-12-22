@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.181750",
-  "notes": "QR voucher scan langsung login hotspot dan pratinjau MKS rapi",
+  "version": "2026.12.22.182958",
+  "notes": "pratinjau cetak QR login semua gaya dan alamat hotspot",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -359,8 +359,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "361a375d4ea34c92cfd6599abe243d11df3797c0da4ba5cb77b960cd33642ab1",
-      "size": 471974
+      "sha256": "d262e99a78300c9a86e75a593d4c0057d8e4cebd5840151d865e9ab57ef0d20a",
+      "size": 473367
     },
     {
       "path": "routes/agentPortal.js",
@@ -824,8 +824,8 @@
     },
     {
       "path": "scripts/test-qr-login-voucher-cetak.js",
-      "sha256": "de05ddb1094bde4d5acc40d125d6b7780f4757c681f109045bb93204ad558ebb",
-      "size": 4217
+      "sha256": "090106b406228ce8b62959f078f5147ce38d895c385eac71dbb7f36123c7e8b2",
+      "size": 5060
     },
     {
       "path": "scripts/test-router-filter-noc-banner.js",
@@ -1109,8 +1109,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "e03216c7fd05a21bba38e8a8287b34b0472b9db8a3234fcdfef3ae46c3d77c99",
-      "size": 65674
+      "sha256": "fe65cd209b89e81da585d7ccece70bb207722ee1d6f9cf1f11064d23b9550c04",
+      "size": 66025
     },
     {
       "path": "services/inventoryService.js",
@@ -1424,8 +1424,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "37efa01f5c083f9fcaeceed3c0f0b2aecb574ebe94ef7bb6bfd6aa3838617bbb",
-      "size": 5083
+      "sha256": "5032a5999fdb7e2c08ca2a23159266b4ffcedb77e79e78470926d023e99bf503",
+      "size": 5126
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1759,8 +1759,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "59736a85fed4c1b7736963b11a27ffc13e3a9fea715ba05df18e5a1f17e9df69",
-      "size": 7444
+      "sha256": "21ec2ad643f02557e4a846369b1478ff6c4bb2d5901a3e9e0a468c0bcc0c26d2",
+      "size": 7607
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -1789,8 +1789,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "9a46ae5294e542e7aced2029329f72d11ce3fc01893242ff5750d48e0be398ce",
-      "size": 114961
+      "sha256": "3d8a949d7c5f3e1d310b2a0404bcf0b7dd8c60af03395e10ec10d556aeb194a8",
+      "size": 115449
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "bb4c17c0fa5c4c8b30d406ee64905017ea2e82f121007b42f9307b8487d1ec31",
-      "size": 71707
+      "sha256": "8db27ce03611077ffa5f94a816cc08af170d45f289e5d79ecc48be54a68f8e91",
+      "size": 74465
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
