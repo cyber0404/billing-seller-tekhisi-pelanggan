@@ -15,14 +15,16 @@
   <style>
     /* Spasi halaman update: kartu tidak melebar kosong, teks/badge/tombol
        tidak menempel saat membungkus di desktop maupun HP. */
-    .update-page{max-width:980px;margin:0 auto}
-    .update-card .card-bd{display:flex;flex-direction:column;gap:14px;padding:20px}
-    .update-card p,.update-version,.update-status{margin:0;line-height:1.65;overflow-wrap:anywhere}
-    .update-version,.update-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-    .update-status{padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.07)}
-    .update-actions{display:flex;gap:10px;flex-wrap:wrap}
+    .update-page{max-width:980px;margin:0 auto;padding-top:14px;padding-bottom:14px}
+    .update-card{margin-bottom:0}
+    .update-card .card-hd{padding:10px 16px}
+    .update-card .card-bd{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+    .update-card p,.update-version,.update-status{margin:0;line-height:1.5;overflow-wrap:anywhere}
+    .update-version,.update-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+    .update-status{padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.07)}
+    .update-actions{display:flex;gap:8px;flex-wrap:wrap}
     .update-actions .btn{flex:0 1 auto}
-    @media(max-width:640px){.update-card .card-bd{padding:16px}.update-actions .btn{flex:1 1 100%;justify-content:center}}
+    @media(max-width:640px){.update-page{padding-top:10px;padding-bottom:10px}.update-card .card-bd{padding:12px;gap:9px}.update-actions .btn{flex:1 1 100%;justify-content:center}}
   </style>
 </head>
 <body>
@@ -75,17 +77,17 @@
           <button type="button" id="gobesnetCheckBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-arrow-repeat"></i> Cek Update</button>
           <button type="button" id="gobesnetRunBtn" class="btn btn-s" disabled title="Cek Update dulu" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-cloud-arrow-down"></i> <span id="gobesnetRunText">Cek Update Dulu</span></button>
         </div>
-        <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:0;padding:16px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
+        <div id="gobesnetConfirm" role="alertdialog" aria-labelledby="gobesnetConfirmTitle" aria-describedby="gobesnetConfirmText" style="display:none;margin-top:0;padding:12px 14px;border:2px solid var(--accent,#0b5fa5);border-radius:14px;background:rgba(11,95,165,.08)">
           <strong id="gobesnetConfirmTitle" style="display:block;font-size:17px;margin-bottom:6px">Update GobesNet sekarang?</strong>
-          <span id="gobesnetConfirmText" style="display:block;line-height:1.5;margin-bottom:14px">Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.</span>
+          <span id="gobesnetConfirmText" style="display:block;line-height:1.5;margin-bottom:10px">Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.</span>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button type="button" id="gobesnetConfirmBtn" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800"><i class="bi bi-check-circle"></i> Ya, Update Sekarang</button>
             <button type="button" id="gobesnetCancelBtn" class="btn btn-g" style="min-height:48px;font-size:16px"><i class="bi bi-x-circle"></i> Batal</button>
           </div>
         </div>
-        <div id="gobesnetRelogin" style="display:none;margin-top:0;padding:16px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
+        <div id="gobesnetRelogin" style="display:none;margin-top:0;padding:12px 14px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
           <strong style="display:block;font-size:17px;margin-bottom:6px">Server sudah hidup lagi — sesi login habis karena restart</strong>
-          <span style="display:block;line-height:1.5;margin-bottom:14px">Ini tanda update sudah terpasang dan server selesai restart, bukan tanda update gagal. Login lagi, lalu halaman Update menampilkan status akhir (Berhasil + versi). <strong>Jangan pencet Update lagi sebelum melihat status akhir itu.</strong></span>
+          <span style="display:block;line-height:1.5;margin-bottom:10px">Ini tanda update sudah terpasang dan server selesai restart, bukan tanda update gagal. Login lagi, lalu halaman Update menampilkan status akhir (Berhasil + versi). <strong>Jangan pencet Update lagi sebelum melihat status akhir itu.</strong></span>
           <a href="/admin/login" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800;display:inline-flex;align-items:center;gap:8px"><i class="bi bi-box-arrow-in-right"></i> Login Lagi untuk Lihat Hasil</a>
         </div>
         <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>

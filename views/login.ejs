@@ -19,6 +19,30 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>
+    // Reload portal pelanggan selalu mulai dari atas (kartu login), bukan
+    // posisi tengah hasil scroll restoration browser. Tautan anchor
+    // (#packages dsb) dan tombol Kembali tidak diganggu.
+    (function () {
+      try {
+        var nav = window.performance &&
+          performance.getEntriesByType &&
+          performance.getEntriesByType('navigation')[0];
+        var isReload = nav ? nav.type === 'reload'
+          : (window.performance && performance.navigation &&
+             performance.navigation.type === 1);
+        if (!isReload || window.location.hash) return;
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        var keAtas = function () {
+          try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); }
+          catch (e) { window.scrollTo(0, 0); }
+        };
+        keAtas();
+        document.addEventListener('DOMContentLoaded', keAtas);
+        window.addEventListener('load', keAtas);
+      } catch (e) {}
+    })();
+  </script>
+  <script>
     // Tema portal: Gelap navy premium (bawaan pilihan Imam) / Terang putih bersih / Redup, tersimpan di perangkat.
     (function () {
       try {

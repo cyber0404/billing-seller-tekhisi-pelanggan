@@ -188,6 +188,33 @@ async function main() {
   ok('error ukuran tidak cocok rinci', /views\/admin\/update\.ejs/.test(detailErr) &&
     /GitHub 3 byte/.test(detailErr) && /manifest 9999 byte/.test(detailErr));
 
+  // Kasus nyata 103707: CDN menyajikan SVG versi lama (6187) padahal
+  // manifest baru 6184. Sumber basi dilewati, sumber sehat dipakai.
+  const svgBaru = '<svg>baru</svg>\n';
+  const svgEntry = { path: 'docs/screenshots/dashboard-omzet.svg',
+    sha256: svc.sha256(Buffer.from(svgBaru)), size: Buffer.byteLength(svgBaru) };
+  const staleFetch = async (url) => ({
+    ok: true, status: 200, headers: { get: () => null },
+    arrayBuffer: async () => Buffer.from(
+      url.startsWith('http://cdn-basi') ? '<svg>lama-lebih-panjang</svg>\n' : svgBaru)
+  });
+  const staleRecovered = await svc.downloadVerifiedFile(
+    svgEntry, ['http://cdn-basi', 'http://cdn-sehat'], { fetchImpl: staleFetch });
+  ok('file basi di sumber pertama, sumber cadangan dipakai',
+    staleRecovered.buf.toString('utf8') === svgBaru &&
+    staleRecovered.rawBase === 'http://cdn-sehat' && staleRecovered.staleSources === 1);
+  // BOM UTF-8 dari CDN (3 byte ekstra) bukan isi file teks.
+  const bomVerified = svc.verifyDownloaded(svgEntry,
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(svgBaru)]));
+  ok('BOM teks dinormalkan, hash cocok',
+    bomVerified.buf.toString('utf8') === svgBaru && bomVerified.normalized === true);
+  let staleErr = '';
+  try {
+    await svc.downloadVerifiedFile(svgEntry, ['http://cdn-basi'], { fetchImpl: staleFetch });
+  } catch (e) { staleErr = e.message; }
+  ok('semua sumber basi: error rinci upload ulang manifest terakhir',
+    /dashboard-omzet\.svg/.test(staleErr) && /manifest paling akhir/.test(staleErr));
+
   } finally {
     server.close();
   }

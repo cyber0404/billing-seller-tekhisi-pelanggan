@@ -578,7 +578,11 @@ function isTextPath(rel) {
   return TEXT_EXT.test(p) || TEXT_ROOT_FILES.has(p);
 }
 function normalizeLineEndings(buf) {
-  return Buffer.from(buf.toString('utf8').replace(/\r\n?/g, '\n'), 'utf8');
+  // BOM UTF-8 (3 byte) yang ditambah CDN/proxy bukan isi file: buang,
+  // sama seperti akhir baris. Tanpa ini ukuran/hash teks meleset 3 byte.
+  return Buffer.from(
+    buf.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'),
+    'utf8');
 }
 function expandLineEndings(buf) {
   return Buffer.from(normalizeLineEndings(buf).toString('utf8').replace(/\n/g, '\r\n'), 'utf8');
@@ -986,10 +990,37 @@ async function checkForUpdate(opts = {}) {
     changedFiles: changed,
     totalFiles: remote.files.length,
     rawBase,
+    rawBases: [rawBase, ...bases.filter((b) => b !== rawBase)],
     packageWarning,
     manifest: remote,
     manifestBuffer: manifestBuf
   };
+}
+
+// Unduh satu file dan verifikasi hash. CDN/raw bisa menyajikan salinan
+// BASI per file (kasus nyata 103707: manifest sudah baru, dashboard-omzet.svg
+// dari CDN masih versi lama 6187 byte vs manifest 6184) walau cache-bust.
+// Hash manifest adalah acuan: coba sumber berikutnya sebelum menyerah.
+// File dari sumber mana pun aman karena tetap wajib cocok hash+ukuran.
+async function downloadVerifiedFile(entry, bases, opts = {}) {
+  const list = [...new Set((bases || []).filter(Boolean)
+    .map((b) => String(b).replace(/\/+$/, '')))];
+  if (!list.length) throw new Error('Tidak ada sumber unduhan untuk ' + entry.path);
+  const failures = [];
+  for (const base of list) {
+    try {
+      const buf = await fetchBuffer(
+        base + '/' + encodePathForUrl(entry.path), opts.fetchImpl, opts.timeoutMs);
+      const verified = verifyDownloaded(entry, buf);
+      return { ...verified, rawBase: base, staleSources: failures.length };
+    } catch (e) {
+      failures.push(base + ' -> ' + String(e && e.message || e));
+    }
+  }
+  throw new Error('Gagal mengunduh file yang cocok dengan manifest: ' +
+    entry.path + ' (' + list.length + ' sumber dicoba). ' +
+    failures.join(' | ') +
+    '. Upload ulang file ini ke GitHub, manifest paling akhir, lalu coba lagi.');
 }
 
 function syntaxCheck(filePath) {
@@ -1364,16 +1395,19 @@ async function runUpdate(opts = {}) {
     // 2) Download ke staging + verifikasi hash, ukuran, dan syntax.
     for (const entry of toInstall) {
       touchLockHeartbeat(root);
-      const buf = entry.path === MANIFEST_NAME
-        ? check.manifestBuffer
-        : await fetchBuffer(check.rawBase + '/' + encodePathForUrl(entry.path), opts.fetchImpl, opts.timeoutMs);
-      let installBuf = buf;
+      let installBuf;
       if (entry.path !== MANIFEST_NAME) {
-        const verified = verifyDownloaded(entry, buf);
+        const verified = await downloadVerifiedFile(
+          entry, check.rawBases || [check.rawBase], opts);
         installBuf = verified.buf;
         if (verified.normalized) log.push('Akhir baris dinormalkan ke LF: ' + entry.path);
-      } else if (isTextPath(entry.path)) {
-        installBuf = normalizeLineEndings(buf);
+        if (verified.staleSources) {
+          log.push('Sumber pertama basi/tidak cocok, file diambil dari sumber cadangan: ' +
+            entry.path);
+        }
+      } else {
+        installBuf = isTextPath(entry.path)
+          ? normalizeLineEndings(check.manifestBuffer) : check.manifestBuffer;
       }
       const staged = safeJoin(stagingDir, entry.path);
       fs.mkdirSync(path.dirname(staged), { recursive: true });
@@ -1529,6 +1563,7 @@ module.exports = {
   isTextPath,
   normalizeLineEndings,
   verifyDownloaded,
+  downloadVerifiedFile,
   localMatchesManifest,
   KNOWN_PACKAGE_JSON_BASELINES,
   KNOWN_PACKAGE_LOCK_BASELINES,
