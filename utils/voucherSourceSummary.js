@@ -896,7 +896,10 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
     .map(x => ({ source: x.source, label: x.label, name: x.name,
       reason: x.reason, ambiguous: x.ambiguous, ...agg(x.rows) }))
     .sort((a, b) => b.amount - a.amount || b.count - a.count);
-  const pageSize = Math.max(10, Math.min(1000, Number(opts.pageSize) || 100));
+  // Layar report cukup 10 baris per halaman (Imam); pencarian q dan
+  // filter tetap atas SELURUH hasil sebelum pagination, CSV/cetak
+  // memakai allFilteredRows penuh.
+  const pageSize = Math.max(10, Math.min(1000, Number(opts.pageSize) || 10));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(totalPages, Math.max(1, Number(opts.page) || 1));
   const unknownAmount = rows.filter(r => !r.amountKnown).length;

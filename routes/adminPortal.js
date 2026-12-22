@@ -1989,7 +1989,7 @@ async function renderVoucherSalesReport(req, res, agentId) {
       reportError: e.message, total: null, filteredTotal: null,
       reconciliation: null, unmatched: [],
       bySeller: [], bySource: [], byProfile: [], rows: [],
-      page: 1, pageSize: 100, totalPages: 1, filteredCount: 0,
+      page: 1, pageSize: 10, totalPages: 1, filteredCount: 0,
       duplicatesRecorded: 0, sourceLabels: {} };
   }
   // Riwayat transaksi saldo seller mengikuti filter yang sama:

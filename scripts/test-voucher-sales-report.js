@@ -223,4 +223,30 @@ ok(routes.includes('summarizeAgentTransactions'), 'route menghitung total riwaya
 ok(agentSvcSrc.includes('function summarizeAgentTransactions'),
   'total riwayat dari semua transaksi terfilter, bukan baris tampil');
 
+// Pagination layar 10 per halaman, cari tetap seluruh hasil.
+raw.exec(`INSERT INTO agent_transactions VALUES
+  (20,1,'voucher_sale',9,'7-Jam','page01',2500,'2026-12-10 08:00:00'),
+  (21,1,'voucher_sale',9,'7-Jam','page02',2500,'2026-12-10 08:01:00'),
+  (22,1,'voucher_sale',9,'7-Jam','page03',2500,'2026-12-10 08:02:00'),
+  (23,1,'voucher_sale',9,'7-Jam','page04',2500,'2026-12-10 08:03:00'),
+  (24,1,'voucher_sale',9,'7-Jam','page05',2500,'2026-12-10 08:04:00'),
+  (25,1,'voucher_sale',9,'7-Jam','page06',2500,'2026-12-10 08:05:00'),
+  (26,1,'voucher_sale',9,'7-Jam','page07',2500,'2026-12-10 08:06:00'),
+  (27,1,'voucher_sale',9,'7-Jam','page08',2500,'2026-12-10 08:07:00'),
+  (28,1,'voucher_sale',9,'7-Jam','page09',2500,'2026-12-10 08:08:00'),
+  (29,1,'voucher_sale',9,'7-Jam','page10',2500,'2026-12-10 08:09:00'),
+  (30,1,'voucher_sale',9,'7-Jam','page11',2500,'2026-12-10 08:10:00'),
+  (31,1,'voucher_sale',9,'7-Jam','carisaya',2500,'2026-12-10 08:11:00')`);
+const paged = buildVoucherSalesReport(db, reports2,
+  { year: 2026, month: 12, routerId: 9 });
+eq(paged.pageSize, 10, 'report layar 10 baris per halaman');
+eq(paged.rows.length, 10, 'halaman pertama tepat 10 nomor');
+ok(paged.totalPages > 1, 'pagination tetap ada');
+eq(paged.allFilteredRows.length, paged.filteredCount,
+  'seluruh hasil tetap tersedia untuk CSV/cetak');
+const cariJauh = buildVoucherSalesReport(db, reports2,
+  { year: 2026, month: 12, q: 'carisaya', routerId: 9 });
+eq(cariJauh.filteredCount, 1, 'Cari Kode menemukan kode di luar halaman pertama');
+eq(cariJauh.rows[0].username, 'carisaya', 'hasil Cari Kode langsung tampil');
+
 console.log(`\n${n} pemeriksaan lulus`);
