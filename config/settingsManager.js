@@ -93,6 +93,24 @@ function getSetting(key, defaultValue = null) {
 }
 
 // Helper untuk mendapatkan multiple settings
+// Satu sumber jeda broadcast: Broadcast manual/otomatis, Pengaturan,
+// cron tanggal 28, dan waGuard semua membaca/menulis lewat helper ini
+// (kunci whatsapp_broadcast_delay di settings.json), clamp sama
+// 15-60 detik agar tampilan antarhalaman tidak pernah beda.
+function normalizeBroadcastDelaySeconds(value) {
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n)) return 15;
+  return Math.min(60, Math.max(15, n));
+}
+function getBroadcastDelaySeconds() {
+  return normalizeBroadcastDelaySeconds(getSetting('whatsapp_broadcast_delay', 15));
+}
+function saveBroadcastDelaySeconds(value) {
+  const seconds = normalizeBroadcastDelaySeconds(value);
+  saveSettings({ whatsapp_broadcast_delay: seconds });
+  return seconds;
+}
+
 function getSettingsByKeys(keys) {
   const settings = getSettingsWithCache();
   const result = {};
@@ -410,6 +428,9 @@ module.exports = {
   getSettings,
   getSettingsWithCache,
   getSetting,
+  normalizeBroadcastDelaySeconds,
+  getBroadcastDelaySeconds,
+  saveBroadcastDelaySeconds,
   getSettingsByKeys,
   saveSettings,
   getNowLocal,

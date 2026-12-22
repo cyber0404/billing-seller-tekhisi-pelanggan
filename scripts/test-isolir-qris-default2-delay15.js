@@ -24,10 +24,10 @@ ok(cron.includes('ensureInvoiceQrisUnique(inv, false)') &&
 ok(custSvc.includes('if (qrisImageBuffer) sendOptions.image = qrisImageBuffer') &&
    custSvc.includes("category: 'isolir'"),
   'isolir: gambar dilampirkan kategori isolir waGuard');
-ok(custSvc.includes('QRIS terlampir (gambar)') &&
-   custSvc.includes('QRIS tersedia di portal pelanggan: ${loginLink}'),
-  'isolir: caption terlampir, gagal QRIS fallback portal');
-ok(custSvc.includes('.replace(/{{qris_kode}}/gi'),
+ok(custSvc.includes('renderIsolirTemplate(template, {') &&
+   custSvc.includes('qrisAttached: !!qrisImageBuffer'),
+  'isolir: render satu kalimat QRIS, gagal QRIS fallback portal');
+ok(custSvc.includes('qrisKode: String(qrisUniqueCode || 0)'),
   'isolir: qris_kode terisi');
 ok(!/UPDATE invoices SET status|markAsPaid/.test(
   custSvc.slice(custSvc.indexOf('Gambar QRIS isolir sama'),
@@ -38,7 +38,7 @@ const admin = read('routes/adminPortal.js');
 ok(!admin.includes("replace(/scan QRIS terlampir/gi, 'buka QRIS di portal pelanggan')"),
   'template isolir: simpan tidak memaksa QRIS portal');
 const tmpl = read('views/admin/whatsapp_templates.ejs');
-ok(tmpl.includes('gambar QRIS dilampirkan pada pesan isolir') &&
+ok(tmpl.includes('instruksi scan gambar QRIS terlampir') &&
    tmpl.includes('<b>{{qris_kode}}</b>'),
   'template isolir: label gambar QRIS + qris_kode');
 
@@ -52,8 +52,8 @@ vm.runInContext(fnText + '\nthis.f = renderTemplateMessage;', ctx);
 const rendered = ctx.f('Rp {{qris_nominal}} kode {{qris_kode}} {{qris_qr}} tgl {{tgl_isolir}}',
   { name: 'Budi', package_name: 'Paket', pppoe_username: 'budi', phone: '0812' },
   { amount: 150123, qris_unique_code: 123, period_month: 12, period_year: 2026 });
-ok(rendered.includes('QRIS terlampir (gambar) pada pesan isolir'),
-  'fixture render: qris_qr terlampir');
+ok(rendered.includes('Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.'),
+  'fixture render: qris_qr satu kalimat tanpa portal dobel');
 ok(rendered.includes('kode 123') && rendered.includes('tgl 2') && !rendered.includes('{{'),
   'fixture render: qris_kode + default tgl 2, tanpa variabel mentah');
 
@@ -83,14 +83,14 @@ ok(custSvc.includes('prev && prev.isolate_day'),
 // Jeda BC 15 detik default + lantai simpan/kirim.
 ok(JSON.parse(read('settings.example.json')).whatsapp_broadcast_delay === 15,
   'jeda BC: contoh setting 15 detik');
-ok(read('views/admin/broadcast.ejs').includes("getSetting('whatsapp_broadcast_delay', 15)") &&
-   read('views/admin/settings.ejs').includes('settings.whatsapp_broadcast_delay || 15'),
-  'jeda BC: tampilan default 15 detik');
-ok(admin.includes('Math.max(15, delay)') &&
-   admin.includes('Math.max(15, v)') &&
-   admin.includes('Math.min(60, Math.max(15,'),
-  'jeda BC: simpan manual/otomatis/pengaturan lantai 15');
-ok(cron.includes("Math.max(15, Number(getSetting('whatsapp_broadcast_delay', 15)"),
-  'jeda BC: cron lantai 15 detik');
+ok(read('views/admin/broadcast.ejs').includes('value="<%= broadcastDelay %>"') &&
+   read('views/admin/settings.ejs').includes('value="<%= settings.whatsapp_broadcast_delay %>"'),
+  'jeda BC: tampilan Broadcast/Pengaturan satu sumber');
+ok(admin.includes('saveBroadcastDelaySeconds(customDelay)') &&
+   admin.includes('normalizeBroadcastDelaySeconds(req.body.delay)') &&
+   admin.includes('normalizeBroadcastDelaySeconds(newSettings.whatsapp_broadcast_delay)'),
+  'jeda BC: simpan manual/otomatis/pengaturan satu helper lantai 15');
+ok(cron.includes('getBroadcastDelaySeconds() * 1000'),
+  'jeda BC: cron sumber yang sama lantai 15 detik');
 
 console.log(`\nSEMUA LULUS (${n} pemeriksaan)`);

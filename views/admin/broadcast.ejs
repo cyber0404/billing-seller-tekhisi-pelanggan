@@ -88,7 +88,7 @@
             </div>
             <div class="fg">
               <label class="fl"><%= t('admin.broadcast.delay', 'Jeda Antar Pesan (Detik)') %></label>
-              <input class="fc" type="number" name="delay" value="<%= getSetting('whatsapp_broadcast_delay', 15) %>" min="15" max="60">
+              <input class="fc" type="number" name="delay" value="<%= broadcastDelay %>" min="15" max="60">
             </div>
           </div>
 
@@ -152,9 +152,9 @@
           <div class="form-row" style="margin-bottom: 12px;">
             <div class="fg">
               <label class="fl">Jeda Antar Pesan (Detik)</label>
-              <input class="fc" type="number" name="delay" value="<%= getSetting('whatsapp_broadcast_delay', 15) %>" min="15" max="60">
+              <input class="fc" type="number" name="delay" value="<%= broadcastDelay %>" min="15" max="60">
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                Dipakai untuk broadcast otomatis tanggal 28 dan default broadcast manual. Jeda efektif minimal 15 detik antar pesan + acak, walau diisi lebih kecil, agar tidak kena spam/banned. Istirahat 2 menit tiap 15 pesan.
+                Satu sumber dengan Pengaturan: mengubah di sini atau di Pengaturan sama-sama tersimpan dan tampil sama. Dipakai untuk broadcast otomatis tanggal 28 dan broadcast manual. Jeda efektif minimal 15 detik antar pesan + acak, walau diisi lebih kecil, agar tidak kena spam/banned. Istirahat 2 menit tiap 15 pesan.
               </div>
             </div>
           </div>

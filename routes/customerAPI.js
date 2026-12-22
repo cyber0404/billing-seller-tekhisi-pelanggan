@@ -993,7 +993,7 @@ function renderTemplateMessage(template, customer, invoice = null) {
     // seperti broadcast; nominal/status tagihan tidak diubah.
     .replace(/\{\{qris_nominal\}\}/gi, fmtMoney)
     .replace(/\{\{qris_kode\}\}/gi, String((invoice && invoice.qris_unique_code) || 0).padStart(3, '0'))
-    .replace(/\{\{qris_qr\}\}/gi, `QRIS terlampir (gambar) pada pesan isolir.\n🌐 Portal Pelanggan: ${link}`)
+    .replace(/\{\{qris_qr\}\}/gi, 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
     .replace(/\{\{link_portal\}\}/gi, link)
     .replace(/\{\{link\}\}/gi, link)
     .replace(/\{\{total\}\}/gi, fmtMoney)
@@ -1025,11 +1025,12 @@ router.get('/app/admin/customer/:id/wa-templates', requireAdminApiAuth, (req, re
     const invoice = billingSvc.getLatestInvoiceForCustomer ? billingSvc.getLatestInvoiceForCustomer(cId) : null;
 
     const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin {{company}}`;
-    const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan scan QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+    const defaultIsolir = require('../services/whatsappService').DEFAULT_ISOLIR_TEMPLATE;
     const defaultSuccess = `✅ *PEMBAYARAN DITERIMA*\n\nTerima kasih, Bp/Ibu {{nama}}.\nPembayaran tagihan internet Paket *{{paket}}* sebesar *Rp {{tagihan}}* telah kami terima dan dinyatakan *LUNAS*.\n\nSalam,\nAdmin {{company}}`;
 
     const rawBilling = (db.getAppSetting && db.getAppSetting('whatsapp_auto_billing_message')) || defaultAutoBilling;
-    const rawIsolir = (db.getAppSetting && db.getAppSetting('whatsapp_isolir_message')) || defaultIsolir;
+    const rawIsolir = require('../services/whatsappService').normalizeIsolirTemplate(
+      (db.getAppSetting && db.getAppSetting('whatsapp_isolir_message')) || defaultIsolir);
     const rawSuccess = require('../services/whatsappService').normalizePaymentSuccessTemplate(
       (db.getAppSetting && db.getAppSetting('whatsapp_payment_success_message')) || defaultSuccess);
 

@@ -8,7 +8,7 @@ const { logger } = require('../config/logger');
 const customerSvc = require('./customerService');
 const mikrotikService = require('./mikrotikService');
 const usageSvc = require('./usageService');
-const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
+const { getSetting, getCurrentDateInTimezone, getBroadcastDelaySeconds } = require('../config/settingsManager');
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
 const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate } = require('./whatsappService');
@@ -295,7 +295,7 @@ function startCronJobs() {
     };
 
     const loginLink = `${resolveBaseUrl()}/customer/login`;
-    const baseDelayMs = (Math.max(15, Number(getSetting('whatsapp_broadcast_delay', 15) || 15)) * 1000); // Minimal 15 detik (Imam 22 Des)
+    const baseDelayMs = getBroadcastDelaySeconds() * 1000; // satu sumber jeda BC
     const batchSize = 15; // 15 pesan per batch (dari 20)
     const batchPauseMs = 120000; // Pause 2 menit setelah batch (dari 1 menit)
 

@@ -228,6 +228,127 @@ function renderBroadcastPaidTemplate(template, values = {}) {
     .replace(/{{link}}/gi, portal);
 }
 
+
+const DEFAULT_ISOLIR_TEMPLATE =
+`Yth. Pelanggan {{nama}},
+
+Layanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.
+
+{{qris_qr}}
+
+Portal pelanggan: {{link}}
+
+Terima kasih.`;
+
+/**
+ * Template isolir lama di database bisa dobel/kontradiktif sesudah
+ * gambar QRIS ditambahkan: kalimat "Silakan scan QRIS terlampir...:"
+ * diikuti {{qris_qr}} yang render-nya mengulang kalimat + link
+ * portal, portal tampil dua kali, dan {{tagihan}} ikut nominal unik
+ * QRIS. Normalisasi satu jalur (tampil/simpan/render):
+ * - satu instruksi QRIS saja, sebagai baris {{qris_qr}} tunggal;
+ * - satu baris portal saja;
+ * - {{tagihan}} = total tunggakan, {{qris_nominal}} = nominal unik
+ *   QRIS berlabel kode unik bila keduanya tampil;
+ * - konteks "tagihan sebesar" memakai {{tagihan}}, konteks
+ *   "scan QRIS sebesar" memakai {{qris_nominal}}.
+ * Logika/nominal/QR pembayaran tidak diubah.
+ */
+function normalizeIsolirTemplate(template) {
+  const raw = String(template || '').trim();
+  if (!raw) return DEFAULT_ISOLIR_TEMPLATE;
+  const lines = raw.split(/\r?\n/);
+  const out = [];
+  let seenQris = false;
+  let seenPortal = false;
+  const isPortalLine = (line) =>
+    /portal/i.test(line) && /\{\{\s*link(?:_portal)?\s*\}\}/i.test(line);
+  const isQrisInstruction = (line) =>
+    /\{\{\s*qris_qr\s*\}\}/i.test(line) ||
+    (/qris/i.test(line) && /(scan|terlampir|gambar)/i.test(line));
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    // Konteks nominal yang kontradiktif diluruskan per baris.
+    if (/tagihan\s+sebesar/i.test(line)) {
+      line = line.replace(/\{\{\s*qris_nominal\s*\}\}/gi, '{{tagihan}}');
+    }
+    if (/(scan|qris)[^\n]*sebesar/i.test(line) && !/tagihan\s+sebesar/i.test(line)) {
+      line = line.replace(/\{\{\s*tagihan\s*\}\}/gi, '{{qris_nominal}}');
+    }
+    if (isPortalLine(line)) {
+      if (seenPortal) continue;
+      seenPortal = true;
+      out.push(line);
+      continue;
+    }
+    if (isQrisInstruction(line)) {
+      if (seenQris) continue;
+      seenQris = true;
+      // Kalimat instruksi + {{qris_qr}} diringkas jadi baris tunggal
+      // {{qris_qr}}; render-nya satu kalimat utuh, tanpa portal.
+      out.push('{{qris_qr}}');
+      // Nominal/kode unik di kalimat yang sama jangan hilang, kecuali
+      // sudah tampil di baris lain (anti nominal dobel).
+      const elsewhere = lines.filter((_, j) => j !== i).join('\n');
+      if (/\{\{\s*qris_nominal\s*\}\}/i.test(line) &&
+          !/\{\{\s*qris_nominal\s*\}\}/i.test(elsewhere)) {
+        out.push('💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}');
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  let cleaned = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!cleaned) return DEFAULT_ISOLIR_TEMPLATE;
+  // Label nominal QRIS dibedakan dari total tagihan bila keduanya ada.
+  if (/\{\{\s*tagihan\s*\}\}/i.test(cleaned) && /\{\{\s*qris_nominal\s*\}\}/i.test(cleaned)) {
+    cleaned = cleaned.split('\n').map((line) => {
+      if (!/\{\{\s*qris_nominal\s*\}\}/i.test(line) || /kode\s+unik/i.test(line)) return line;
+      if (/^\s*(?:[^\w\s]+\s*)?\*?\s*(?:Nominal|Total\s+Tagihan|Tagihan)\s*:?\s*\*?\s*(?:Rp\s*)?\{\{\s*qris_nominal\s*\}\}\s*\*?\s*$/i.test(line)) {
+        return '💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}';
+      }
+      return line;
+    }).join('\n');
+  }
+  const insertBeforeClosing = (text, addition) => {
+    const closing = text.search(/\n\s*(?:Terima kasih|Salam\b)/i);
+    if (closing >= 0) return text.slice(0, closing) + '\n\n' + addition + text.slice(closing);
+    return text + '\n\n' + addition;
+  };
+  if (!seenQris) cleaned = insertBeforeClosing(cleaned, '{{qris_qr}}');
+  if (!seenPortal) cleaned = insertBeforeClosing(cleaned, 'Portal pelanggan: {{link}}');
+  return cleaned.replace(/\n{3,}/g, '\n\n').trim() || DEFAULT_ISOLIR_TEMPLATE;
+}
+
+/**
+ * Render template isolir ternormalisasi. {{qris_qr}} satu kalimat:
+ * gambar terlampir bila ada, arahan portal bila QRIS gagal dibuat;
+ * link portal tidak diulang di dalamnya (baris portal terpisah).
+ * values.tagihan = total tunggakan, values.qrisNominal = nominal
+ * unik QRIS; keduanya tidak dicampur.
+ */
+function renderIsolirTemplate(template, values = {}) {
+  const link = values.link || values.linkPortal || '-';
+  const qrisText = values.qrisAttached
+    ? 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.'
+    : 'Silakan lakukan pembayaran melalui portal pelanggan di bawah ini.';
+  return normalizeIsolirTemplate(template)
+    .replace(/{{nama}}/gi, values.nama || 'Pelanggan')
+    .replace(/{{paket}}/gi, values.paket || '-')
+    .replace(/{{tagihan}}/gi, values.tagihan || '-')
+    .replace(/{{qris_nominal}}/gi, values.qrisNominal || values.tagihan || '-')
+    .replace(/{{qris_kode}}/gi, values.qrisKode || '000')
+    .replace(/{{qris_qr}}/gi, qrisText)
+    .replace(/{{rincian_detail}}/gi, values.rincianDetail || '')
+    .replace(/{{rincian}}/gi, values.rincian || values.periode || '-')
+    .replace(/{{periode}}/gi, values.periode || values.rincian || '-')
+    .replace(/{{link_portal}}/gi, link)
+    .replace(/{{link}}/gi, link)
+    .replace(/{{company}}/gi, values.company || 'GOBESNET')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 const INDONESIAN_MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -461,6 +582,9 @@ module.exports = {
   normalizePaymentSuccessTemplate,
   normalizeBroadcastPaidTemplate,
   renderBroadcastPaidTemplate,
+  normalizeIsolirTemplate,
+  renderIsolirTemplate,
+  DEFAULT_ISOLIR_TEMPLATE,
   DEFAULT_PAYMENT_SUCCESS_TEMPLATE,
   DEFAULT_BROADCAST_PAID_TEMPLATE
 };

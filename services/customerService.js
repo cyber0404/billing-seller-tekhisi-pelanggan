@@ -660,8 +660,9 @@ async function suspendCustomer(id) {
       if (getSetting('whatsapp_enabled', false)) {
         const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
         if (whatsappStatus && whatsappStatus.connection === 'open') {
-          const defaultIsolir = `Yth. Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\nSilakan scan QRIS terlampir untuk melakukan pembayaran:\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
-          const template = db.getAppSetting('whatsapp_isolir_message', defaultIsolir);
+          const { normalizeIsolirTemplate, renderIsolirTemplate, DEFAULT_ISOLIR_TEMPLATE } = require('./whatsappService');
+          const template = normalizeIsolirTemplate(
+            db.getAppSetting('whatsapp_isolir_message', DEFAULT_ISOLIR_TEMPLATE));
 
           // Get unpaid invoices & calculate total amount
           const billingSvc = require('./billingService');
@@ -719,24 +720,24 @@ async function suspendCustomer(id) {
               qrisImageBuffer = null; qrisUniqueCode = 0; qrisAmountUnique = 0;
             }
           }
-          const nominalStr = qrisAmountUnique > 0
-            ? qrisAmountUnique.toLocaleString('id-ID')
-            : (summary.totalAmountStr || totalTagihan.toLocaleString('id-ID'));
-          let formattedMsg = template
-            .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
-            .replace(/{{paket}}/gi, customer.package_name || '-')
-            .replace(/{{tagihan}}/gi, nominalStr)
-            .replace(/{{qris_nominal}}/gi, nominalStr)
-            .replace(/{{qris_kode}}/gi, String(qrisUniqueCode || 0).padStart(3, '0'))
-            .replace(/{{qris_qr}}/gi, qrisImageBuffer
-              ? `QRIS terlampir (gambar).\n🌐 Portal Pelanggan: ${loginLink}`
-              : `QRIS tersedia di portal pelanggan: ${loginLink}`)
-            .replace(/{{rincian_detail}}/gi, summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '')
-            .replace(/{{rincian}}/gi, displayPeriode || '-')
-            .replace(/{{periode}}/gi, displayPeriode || '-')
-            .replace(/{{link_portal}}/gi, loginLink)
-            .replace(/{{link}}/gi, loginLink)
-            .replace(/\{([^{}]+)\}/g, (_, choices) => choices.split('|')[0]);
+          // {{tagihan}} total tunggakan; {{qris_nominal}} nominal
+          // unik QRIS. Tidak dicampur agar tidak kontradiktif.
+          const tagihanStr = summary.totalAmountStr || totalTagihan.toLocaleString('id-ID');
+          const qrisNominalStr = qrisAmountUnique > 0
+            ? qrisAmountUnique.toLocaleString('id-ID') : tagihanStr;
+          let formattedMsg = renderIsolirTemplate(template, {
+            nama: customer.name || 'Pelanggan',
+            paket: customer.package_name || '-',
+            tagihan: tagihanStr,
+            qrisNominal: qrisNominalStr,
+            qrisKode: String(qrisUniqueCode || 0).padStart(3, '0'),
+            qrisAttached: !!qrisImageBuffer,
+            rincianDetail: summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '',
+            rincian: displayPeriode || '-',
+            periode: displayPeriode || '-',
+            link: loginLink,
+            company: getSetting('company_header', 'GOBESNET')
+          }).replace(/\{([^{}]+)\}/g, (_, choices) => choices.split('|')[0]);
 
           if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
             const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;

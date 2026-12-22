@@ -178,6 +178,7 @@ const PERMANENT_FILES = [
   'scripts/test-gobes-ui.js',
   'scripts/test-acs-radius-isolir.js',
   'scripts/test-isolir-qris-default2-delay15.js',
+  'scripts/test-isolir-template-jeda-satu-sumber.js',
   'scripts/test-audit-fokus-b.js',
   'scripts/test-audit-fokus-c.js',
   'scripts/test-audit-lanjutan.js',

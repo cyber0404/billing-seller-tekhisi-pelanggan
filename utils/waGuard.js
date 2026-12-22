@@ -160,8 +160,13 @@ function gapMsFor(cat) {
     // Lantai 15 detik (Imam 22 Des) walau pengaturan
     // whatsapp_broadcast_delay diturunkan admin ke 1-2 detik;
     // pengaturan lebih besar tetap dihormati.
+    let broadcastDelayMs = 15000;
+    try {
+      broadcastDelayMs = require('../config/settingsManager')
+        .getBroadcastDelaySeconds() * 1000;
+    } catch (_) {}
     const configured = Math.max(
-      Number(setting('whatsapp_broadcast_delay', 15) || 15) * 1000,
+      broadcastDelayMs,
       Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
     return Math.max(15000, configured);
   }

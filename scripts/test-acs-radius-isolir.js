@@ -209,12 +209,12 @@ async function main() {
     { name: 'Budi', package_name: 'Paket 10M', pppoe_username: 'budi', phone: '0812' },
     { amount: 150000, period_month: 12, period_year: 2026 });
   ok('isolir: qris_nominal terisi nominal tagihan', rendered.includes('Rp 150.000'));
-  ok('isolir: qris_qr terisi keterangan gambar terlampir + link', rendered.includes('QRIS terlampir (gambar) pada pesan isolir') && rendered.includes('https://www.gobes.my.id/customer/login?u=budi'));
+  ok('isolir: qris_qr satu kalimat gambar terlampir tanpa portal dobel', rendered.includes('Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.') && !rendered.includes('Portal Pelanggan:'));
   ok('isolir: tidak ada variabel mentah tersisa', !rendered.includes('{{'));
   const custSvc = read('services/customerService.js');
   ok('isolir otomatis: qris_nominal/qris_qr + gambar QRIS di jalur suspend',
-    custSvc.includes('.replace(/{{qris_nominal}}/gi, nominalStr)') &&
-    custSvc.includes('QRIS terlampir (gambar)') &&
+    custSvc.includes('qrisNominal: qrisNominalStr') &&
+    custSvc.includes('renderIsolirTemplate(template, {') &&
     custSvc.includes('sendOptions.image = qrisImageBuffer'));
   const tmpl = read('views/admin/whatsapp_templates.ejs');
   ok('isolir: daftar variabel memuat qris_nominal & qris_qr sebagai terisi',
