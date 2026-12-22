@@ -1904,7 +1904,19 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
 // --- AGENT MANAGEMENT ---
 router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (req, res) => {
-  const agents = withoutPassword(agentSvc.getAllAgents());
+  // Password seller TIDAK ditanam di HTML/export: halaman hanya
+  // membawa status tersamar; nilai asli diambil per klik lewat
+  // endpoint admin teraudit di bawah. Kasir tidak melihat kolomnya.
+  const { sellerPasswordState } = require('../utils/sellerPasswordReveal');
+  const agents = (agentSvc.getAllAgents() || []).map((row) => {
+    const safe = withoutPassword([row])[0];
+    if (req.session?.isAdmin) {
+      const state = sellerPasswordState(row.password);
+      safe.password_revealable = state.revealable;
+      safe.password_hashed = state.hasPassword && !state.revealable;
+    }
+    return safe;
+  });
   const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
     title: 'Manajemen Agent',
@@ -1944,6 +1956,62 @@ router.post('/agents/:id/delete', requireAdminSession, restrictToAdmin, (req, re
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/agents');
+});
+
+// Lihat/salin password seller: KHUSUS admin login (bukan kasir,
+// bukan seller lain, bukan API key, bukan publik/export). Nilai
+// tidak pernah ditanam di HTML; tiap lihat/salin dicatat audit log
+// tanpa mencatat passwordnya. Hash lama tidak bisa dibaca: jujur
+// minta reset lewat modal Ubah Seller Voucher.
+router.post('/agents/:id/password/reveal', express.json(), (req, res) => {
+  res.set('Cache-Control', 'no-store, private');
+  res.set('Pragma', 'no-cache');
+  if (!req.session?.isAdmin) {
+    return res.status(403).json({ success: false,
+      error: 'Hanya Admin login yang dapat melihat password Seller Voucher.' });
+  }
+  if (req.get('x-gobes-admin-action') !== 'reveal-seller-password') {
+    return res.status(403).json({ success: false, error: 'Permintaan tidak valid.' });
+  }
+  const origin = req.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get('host')) {
+        return res.status(403).json({ success: false, error: 'Permintaan lintas situs ditolak.' });
+      }
+    } catch (_) {
+      return res.status(403).json({ success: false, error: 'Permintaan tidak valid.' });
+    }
+  }
+  const agent = agentSvc.getAgentById(Number(req.params.id) || 0);
+  const purpose = ['view', 'copy', 'modal-view', 'modal-copy'].includes(req.body?.purpose)
+    ? req.body.purpose : 'view';
+  const { revealSellerPassword } = require('../utils/sellerPasswordReveal');
+  const result = revealSellerPassword(agent);
+  try {
+    auditSvc.logAuditTrail({
+      action: result.ok ? 'REVEAL_SELLER_PASSWORD' : 'REVEAL_SELLER_PASSWORD_FAILED',
+      entity_type: 'agent',
+      entity_id: agent ? String(agent.id) : String(req.params.id || ''),
+      actor_type: 'admin',
+      actor_id: String(req.session.adminUser || 'admin').slice(0, 80),
+      actor_name: String(req.session.adminUser || 'Admin').slice(0, 80),
+      details: {
+        seller_name: agent ? agent.name : null,
+        seller_username: agent ? agent.username : null,
+        purpose,
+        result: result.ok ? 'revealed' : result.code
+        // password TIDAK dicatat
+      },
+      ip_address: req.ip || req.connection?.remoteAddress || null,
+      user_agent: String(req.get?.('user-agent') || '').slice(0, 300) || null
+    });
+  } catch (_) {}
+  if (!result.ok) {
+    return res.status(result.code === 'NOT_FOUND' ? 404 : 409)
+      .json({ success: false, code: result.code, error: result.error });
+  }
+  return res.json({ success: true, username: result.username, password: result.password });
 });
 
 router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
@@ -2215,7 +2283,7 @@ router.post('/api/agents/:id/prices/batch', requireAdminForAgentApi, express.jso
       success: true,
       message: 'Semua pengaturan harga dan fee agen berhasil disimpan',
       updatedCount,
-      agent: updatedAgent,
+      agent: withoutPassword([updatedAgent])[0],
       prices: updatedPrices
     });
   } catch (e) {
