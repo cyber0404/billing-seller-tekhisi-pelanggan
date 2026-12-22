@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.092132",
-  "notes": "password reveal modal terpisah reset salin selalu audit label subtotal filter ISI SALDO eksplisit aktivasi belum tercatat jelas Cari Kode header report kanan atas",
+  "version": "2026.12.22.092936",
+  "notes": "toast centang salin password seller daftar modal gagal merah clipboard terverifikasi",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -729,8 +729,8 @@
     },
     {
       "path": "scripts/test-seller-password-reveal.js",
-      "sha256": "fe4fed01e20cb98f46e50a2110d9078c3fb34909a8d94267db7144ea5a6c88ab",
-      "size": 5008
+      "sha256": "9cc64bbc154ecaa74c0ff01ed3ad62d2cd82b0d4c1dbd2b580e07f05cb5562db",
+      "size": 8013
     },
     {
       "path": "scripts/test-stok-offline-kritis.js",
@@ -1444,8 +1444,8 @@
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "67ed8f04ea90e987124bb715bb8a0cb5822af1743898357caf5a44c7631aa995",
-      "size": 40699
+      "sha256": "b09229819a294dbf59d7f7da88e032131614e60b3286efccdf646d14d346f886",
+      "size": 42878
     },
     {
       "path": "views/admin/ap_voucher.ejs",
