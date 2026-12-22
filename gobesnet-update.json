@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.105352",
-  "notes": "omzet admin empat kotak rank seller bulan ini catatan kaki dihapus pembayaran tidak diubah",
+  "version": "2026.12.22.110113",
+  "notes": "omzet empat kotak klik detail rank seller baris penuh format Rp konsisten pembayaran tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -424,8 +424,8 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "11d145b2ce874cc6705afc4f41a234ba6c335d68928ff9dea0efc9959cf52b01",
-      "size": 23855
+      "sha256": "ff545aa9f6848752865fb4781e2b2d8da9d00d4fc282502e6b9bc500cd94755a",
+      "size": 24785
     },
     {
       "path": "scripts/test-admin-password-tampil-penuh.js",
@@ -1549,8 +1549,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "a4136c149ec1e53532f7a3716feda3b4ab0cd0c986688132ae75773b2b31d5e0",
-      "size": 90477
+      "sha256": "4abd337022ba4b07dee7cf88548a5fbdd9d3ecc77dc576bd5cb657d03609d14e",
+      "size": 92441
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
