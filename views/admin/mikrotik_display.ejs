@@ -491,7 +491,7 @@
     /* MAIN BODY 3-COLUMNS (ZERO SCROLL, FILL REMAINING HEIGHT) */
     .noc-main {
       display: grid;
-      grid-template-columns: 240px 1fr 250px;
+      grid-template-columns: 245px minmax(0, 1fr) 290px;
       gap: 8px;
       flex: 1;
       min-height: 0;
@@ -1750,7 +1750,7 @@
       .kpi-head { font-size: 11px; }
       .kpi-value { font-size: 25px; }
       .kpi-sub { font-size: 11px; }
-      .noc-main { grid-template-columns: 280px minmax(0, 1fr) 300px; gap: 10px; }
+      .noc-main { grid-template-columns: 275px minmax(0, 1fr) 325px; gap: 10px; }
       .card-title-bar { font-size: 12px; }
       .gauge-svg-wrap { width: 92px; height: 92px; }
       .hardware-gauge-wrap { width: 70px; height: 70px; }
@@ -1801,7 +1801,7 @@
       #board-model-badge { display: none; }
       .brand-name { font-size: 13px; }
       .digital-clock { font-size: 15px; }
-      .noc-main { grid-template-columns: 220px minmax(0, 1fr) 230px; }
+      .noc-main { grid-template-columns: 212px minmax(0, 1fr) 262px; }
       .gauge-svg-wrap { width: 72px; height: 72px; }
       .hardware-gauge-wrap { width: 52px; height: 52px; }
       .hardware-vitals { grid-template-columns: 1fr; }
@@ -2182,6 +2182,69 @@
         height: min(620px, calc(100dvh - 92px));
       }
     }
+    /* ============================================================
+       AUDIT TAMPILAN NOC: KOLOM KANAN LEBAR, BADGE TIDAK PATAH
+       VERTIKAL, TEKS TIDAK TERPOTONG.
+       Akar badge durasi patah per huruf: overflow-wrap:anywhere +
+       max-width:44% membuat kolom grid auto menyusut sampai satu
+       huruf. Sekarang badge durasi/RX selebar isinya (max-content,
+       nowrap) dan label di sebelahnya yang membungkus per kata.
+       overflow-wrap:anywhere diganti break-word di label/nilai:
+       kata panjang tetap patah bila terpaksa, tetapi kalimat
+       membungkus per kata, bukan per huruf vertikal.
+       ============================================================ */
+    .ont-alert-row {
+      grid-template-columns: minmax(0, 1fr) max-content;
+      column-gap: 8px;
+    }
+    .ont-alert-value {
+      max-width: none; white-space: nowrap;
+      overflow-wrap: normal; word-break: normal;
+    }
+    .ont-alert-label, .ont-alert-meta,
+    .vital-key, .vital-val,
+    .kpi-sub > span,
+    .kpi-sub .badge-pill, .card-title-bar .badge-pill,
+    .hardware-role, .hardware-name, .hardware-vital strong,
+    .combined-sub, .gauge-title, .gauge-detail,
+    .stat-bar-header > span, .ratio-labels > span,
+    .ont-ratio-labels > span, .ont-server-chip {
+      overflow-wrap: break-word;
+    }
+    .vital-val { max-width: 66%; }
+    /* Nama + secret panel Ringkasan: membungkus, secret baris
+       sendiri; nilai durasi/bytes tetap utuh satu baris. */
+    .top-panel-row { align-items: flex-start; }
+    .top-panel-name {
+      flex: 1 1 auto; min-width: 0;
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: break-word; line-height: 1.35;
+    }
+    .top-panel-secret { display: block; overflow-wrap: anywhere; }
+    .top-panel-value { flex: none; white-space: nowrap; }
+    /* Label/nilai speedometer & puncak: membungkus, bukan ellipsis. */
+    .combined-label, .combined-value {
+      white-space: normal; overflow: visible; text-overflow: clip;
+      overflow-wrap: break-word; line-height: 1.3;
+    }
+    .capacity-line > span { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+    /* Judul grafik + badge tertinggi: badge turun membungkus bila
+       sempit, judul tidak terpotong. */
+    .wan-chart-head { flex-wrap: wrap; row-gap: 3px; white-space: normal; overflow: visible; }
+    .wan-chart-head > span:first-child { min-width: 0; overflow-wrap: break-word; }
+    .wan-chart-head .badge-pill {
+      white-space: normal; overflow-wrap: break-word; line-height: 1.3;
+    }
+    .brand-name, #board-model-badge {
+      white-space: normal; overflow-wrap: break-word; line-height: 1.3;
+    }
+    @media (max-width: 640px) {
+      /* HP portrait: badge durasi tetap utuh; label dapat ruang
+         sisa dan membungkus di bawahnya bila nama sangat panjang. */
+      .ont-alert-row { grid-template-columns: minmax(0, 1fr) max-content; }
+      .vital-item { flex-wrap: wrap; row-gap: 1px; }
+      .vital-val { max-width: 100%; margin-left: auto; }
+    }
   </style>
 </head>
 <body>
@@ -2249,9 +2312,9 @@
         <!-- Refresh Interval Selector -->
         <div class="ctrl-select-wrap">
           <select id="refresh-interval-select" class="ctrl-select" onchange="updatePollInterval()">
-            <option value="1500">1.5s (Turbo)</option>
-            <option value="2500" selected>2.5s (Normal)</option>
-            <option value="5000">5s (Eco)</option>
+            <option value="1500">1,5 detik (Turbo)</option>
+            <option value="2500" selected>2,5 detik (Normal)</option>
+            <option value="5000">5 detik (Eco)</option>
           </select>
           <i class="bi bi-chevron-down ctrl-select-icon"></i>
         </div>
@@ -2371,7 +2434,7 @@
         </div>
         <div class="kpi-sub">
           <span id="kpi-hotspot-sub"><i class="bi bi-people"></i> Sesi aktif</span>
-          <span class="badge-pill" id="kpi-hotspot-router" style="color:var(--purple)">MikroTik Voucher</span>
+          <span class="badge-pill" id="kpi-hotspot-router" style="color:var(--purple)">--% Aktif</span>
         </div>
       </div>
 
@@ -2512,7 +2575,7 @@
             <div class="wan-chart-panel">
               <div class="wan-chart-head">
                 <span id="chart-pppoe-title"><i class="bi bi-router"></i> WAN PPPoE (kiri)</span>
-                <span class="badge-pill" id="chart-max-rate" style="color:var(--cyan)">Max: --</span>
+                <span class="badge-pill" id="chart-max-rate" style="color:var(--cyan)">Tertinggi di grafik: --</span>
               </div>
               <div class="chart-canvas-wrap">
                 <canvas id="traffic-live-chart" aria-label="Grafik WAN PPPoE Download Upload Mbps waktu WIB"></canvas>
@@ -2521,7 +2584,7 @@
             <div class="wan-chart-panel">
               <div class="wan-chart-head">
                 <span id="chart-voucher-title"><i class="bi bi-ticket-perforated"></i> WAN Voucher (kanan)</span>
-                <span class="badge-pill" id="chart-voucher-max" style="color:var(--purple)">Max: --</span>
+                <span class="badge-pill" id="chart-voucher-max" style="color:var(--purple)">Tertinggi di grafik: --</span>
               </div>
               <div class="chart-canvas-wrap">
                 <canvas id="traffic-voucher-chart" aria-label="Grafik WAN Voucher Download Upload Mbps waktu WIB"></canvas>
@@ -2752,7 +2815,7 @@
         <span class="ticker-msg" id="noc-ticker-msg"><span class="ticker-copy"><i class="bi bi-shield-check" style="color:var(--emerald)"></i> Memuat data NOC…</span></span>
       </div>
       <div class="ticker-time" id="noc-ticker-time">
-        <i class="bi bi-arrow-repeat spin-slow"></i> AUTO-SYNC: 2.5s
+        <i class="bi bi-arrow-repeat spin-slow"></i> Perbarui tiap 2,5 detik
       </div>
     </footer>
   </div>
@@ -2879,6 +2942,48 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     /* ONT-RINCIAN-HELPER-START */
+    // Format angka tampil satu pintu: desimal koma Indonesia dan
+    // pemisah ribuan titik di semua angka (Mbps/persen/bytes/RX/
+    // voltase/tooltip/ticker), bukan titik desimal mentah dari API.
+    function fmtIdNumber(value, digits) {
+      if (value === null || value === undefined || value === '' ||
+          !Number.isFinite(Number(value))) return '--';
+      const d = digits === null || digits === undefined ? 1 : digits;
+      return Number(value).toLocaleString('id-ID',
+        { minimumFractionDigits: d, maximumFractionDigits: d });
+    }
+    function fmtIdTrim(value, maxDigits) {
+      if (value === null || value === undefined || value === '' ||
+          !Number.isFinite(Number(value))) return '--';
+      return Number(value).toLocaleString('id-ID',
+        { minimumFractionDigits: 0, maximumFractionDigits: maxDigits || 2 });
+    }
+    function fmtIdPercent(value) {
+      return value === null || value === undefined || !Number.isFinite(Number(value))
+        ? '--%' : `${fmtIdNumber(value, 1)}%`;
+    }
+    function fmtRxDbm(value) {
+      if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+        return 'belum terbaca';
+      }
+      return `${Number(value).toLocaleString('id-ID',
+        { minimumFractionDigits: 1, maximumFractionDigits: 2 })} dBm`;
+    }
+    // Label peran + nama router tanpa dobel: nama yang sudah memuat
+    // kata peran ("PPPoE", "MikroTik PPPoE", "Hotspot Voucher")
+    // dipakai apa adanya; nama lain ("Rumahan") tetap diberi peran.
+    function roleRouterLabel(roleLabel, routerName) {
+      const name = String(routerName || '').trim();
+      if (!name) return roleLabel;
+      if (name.toLowerCase().includes(String(roleLabel).toLowerCase())) return name;
+      return `${roleLabel} (${name})`;
+    }
+    function roleRouterPrefix(roleLabel, routerName) {
+      const name = String(routerName || '').trim();
+      if (!name) return roleLabel;
+      if (name.toLowerCase().includes(String(roleLabel).toLowerCase())) return name;
+      return `${roleLabel} ${name}`;
+    }
     // Rincian baris peringatan ONT panel kanan: nama pelanggan/AP,
     // secret, kategori, online/offline, inform/RX, dan penanda data
     // terakhir. Fungsi murni (tanpa DOM) agar bisa diuji fixture.
@@ -2923,15 +3028,14 @@
         ? 'inform belum terbaca'
         : `inform ${formatOntAge(ageMs)} lalu`);
       if (kind === 'offline') {
-        meta.push(`RX terakhir ${it.rx === null || it.rx === undefined
-          ? 'belum terbaca' : `${escapeHtml(it.rx)} dBm`}`);
+        meta.push(`RX terakhir ${fmtRxDbm(it.rx)}`);
       }
       if (retained || it.fresh === false) meta.push('data terakhir');
       const value = kind === 'offline'
         ? (it.offlineMs === null || it.offlineMs === undefined ||
             !Number.isFinite(Number(it.offlineMs))
             ? 'Belum terbaca' : formatOntAge(it.offlineMs))
-        : `${escapeHtml(it.rx)} dBm`;
+        : fmtRxDbm(it.rx);
       const valueClass = kind !== 'offline' && Number(it.rx) > -30 ? ' warning' : '';
       const title = it.secretName && !String(name).includes(it.secretName)
         ? `${name} • ${it.secretName}` : name;
@@ -2956,7 +3060,7 @@
       }
       return `Data ACS ${a.stale ? 'terakhir' : 'segar'}${age}` +
         `${a.partial ? ' • sebagian ACS offline' : ''}` +
-        ` • ${a.online || 0}/${a.total || 0} online`;
+        ` • ${a.online || 0} / ${a.total || 0} online`;
     }
     /* ONT-RINCIAN-HELPER-END */
     // Jam WIB benar walau TV/browser di zona waktu lain. hourCycle h23
@@ -3031,7 +3135,7 @@
         trafficChart.update();
       }
       const maxEl = document.getElementById('chart-max-rate');
-      if (maxEl) maxEl.textContent = 'Max: --';
+      if (maxEl) maxEl.textContent = 'Tertinggi di grafik: --';
     }
 
     // AI Voice & Announcer State
@@ -4059,7 +4163,7 @@
               title: { display: true, text: 'Mbps', color: '#64748b', font: { size: 9 } },
               grid: { color: 'rgba(255, 255, 255, 0.03)' },
               ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 },
-                callback: function(v) { return v < 1 ? Number(v).toFixed(1).replace('.', ',') : Number(v).toFixed(0); } }
+                callback: function(v) { return fmtIdTrim(v, Number.isInteger(Number(v)) ? 0 : 1); } }
             }
           }
         });
@@ -4284,7 +4388,7 @@
         setText(`${role}-download`, speedText(downloadBps));
         setText(`${role}-upload`, `Upload ${speedText(uploadBps)}`);
         setText(`speedo-${role}-peak`, peak.download > 0 || peak.upload > 0
-          ? `Puncak sesi Download ${peak.download.toFixed(1).replace('.', ',')} • Upload ${peak.upload.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
+          ? `Puncak sesi Download ${peak.download.toFixed(1).replace('.', ',')} Mbps • Upload ${peak.upload.toFixed(1).replace('.', ',')} Mbps • skala maks ${scale.toLocaleString('id-ID')} Mbps (dinamis)`
           : 'Puncak sesi: -- • skala dinamis');
         const guessNote = source && ['name', 'port', 'first'].includes(source.wanSource)
           ? ' • perkiraan nama/port, pilih Jalur Internet di Pengaturan bila salah' : '';
@@ -4336,7 +4440,7 @@
       bytes = Number(bytes);
       const k = 1024;
       const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
       return (bytes / Math.pow(k, i)).toFixed(1).replace('.', ',') + ' ' + sizes[i];
     }
 
@@ -4622,8 +4726,12 @@
           const connected = configured && hw.connected === true;
           const resourceKnown = connected && hw.resourceAvailable === true;
           const byId = (suffix) => document.getElementById(`hw-${key}-${suffix}`);
-          byId('name').textContent = hw.name || roleFallbackName[key];
-          byId('name').title = hw.name || roleFallbackName[key];
+          const hwDisplayName = hw.name || roleFallbackName[key];
+          const hwRoleLabel = key === 'pppoe' ? 'MikroTik PPPoE' : 'MikroTik Voucher';
+          byId('name').textContent =
+            String(hwDisplayName).trim().toLowerCase() === hwRoleLabel.toLowerCase()
+              ? '' : hwDisplayName;
+          byId('name').title = hwDisplayName;
           const status = byId('status');
           status.textContent = !configured ? 'BELUM DIATUR' : !connected ? 'TERPUTUS' : resourceKnown ? 'TERHUBUNG' : 'BELUM TERBACA';
           status.style.color = !configured || !connected ? 'var(--rose)' : resourceKnown ? 'var(--emerald)' : 'var(--amber)';
@@ -4634,9 +4742,9 @@
           byId('freq').textContent = resourceKnown && hw.cpuFrequency
             ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)` : 'tidak terbaca';
           byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
-            ? `${hw.temperature} °C` : 'tidak terbaca';
+            ? `${fmtIdTrim(hw.temperature, 1)} °C` : 'tidak terbaca';
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
-            ? `${Number(hw.voltage).toFixed(1).replace('.', ',')} V` : 'tidak terbaca';
+            ? `${fmtIdNumber(hw.voltage, 1)} V` : 'tidak terbaca';
 
           const cpuVal = resourceKnown && hw.cpuLoad !== null && hw.cpuLoad !== undefined &&
             Number.isFinite(Number(hw.cpuLoad)) ? Math.round(Number(hw.cpuLoad)) : null;
@@ -4677,7 +4785,7 @@
             const memColor = memPercent >= 85 ? 'var(--rose)' : memPercent >= 70 ? 'var(--amber)' : 'var(--cyan)';
             memNum.textContent = `${memPercent}%`;
             memNum.style.color = memColor;
-            byId('mem-detail').textContent = `Sisa ${freeMb} MB`;
+            byId('mem-detail').textContent = `Sisa ${fmtIdTrim(freeMb, 0)} MB`;
             setGaugeArc(`hw-${key}-mem-bar`, memPercent);
             byId('mem-bar').setAttribute('stroke', memColor);
             memPill.textContent = memPercent >= 85 ? 'PENUH' : memPercent >= 70 ? 'PERINGATAN' : 'NORMAL';
@@ -4693,8 +4801,8 @@
             const hddPercent = Math.round(Number(hw.hddPercent) || 0);
             byId('hdd-percent').textContent = `${hddPercent}%`;
             byId('hdd-fill').style.width = `${hddPercent}%`;
-            byId('hdd-free').textContent = `Sisa: ${Math.round((hw.freeHdd || 0) / (1024 * 1024))} MB`;
-            byId('hdd-total').textContent = `Total: ${Math.round((hw.totalHdd || 0) / (1024 * 1024))} MB`;
+            byId('hdd-free').textContent = `Sisa: ${fmtIdTrim(Math.round((hw.freeHdd || 0) / (1024 * 1024)), 0)} MB`;
+            byId('hdd-total').textContent = `Total: ${fmtIdTrim(Math.round((hw.totalHdd || 0) / (1024 * 1024)), 0)} MB`;
           }
           return cpuVal;
         };
@@ -4709,9 +4817,9 @@
 
         // KPI atas juga menyebut dua router, bukan suhu/voltase satu router.
         const tempText = (hw) => hw.connected && hw.temperature !== null && hw.temperature !== undefined
-          ? `${hw.temperature}°C` : 'tidak terbaca';
+          ? `${fmtIdTrim(hw.temperature, 1)} °C` : 'tidak terbaca';
         const voltText = (hw) => hw.connected && hw.voltage !== null && hw.voltage !== undefined
-          ? `${hw.voltage}V` : 'tidak terbaca';
+          ? `${fmtIdNumber(hw.voltage, 1)} V` : 'tidak terbaca';
         document.getElementById('kpi-hw-title').textContent = 'Hardware 2 MikroTik & ONT TR-069';
         document.getElementById('kpi-temp-val').textContent =
           `PPPoE ${tempText(hardwareByRole.pppoe)}`;
@@ -4727,7 +4835,7 @@
         if (data.server) {
           document.getElementById('vital-node-ver').textContent = data.server.nodeVersion || '-';
           document.getElementById('vital-server-ram').textContent =
-            `${data.server.hostMemoryUsedMb || '-'} / ${data.server.hostMemoryTotalMb || '-'} MB (${data.server.hostMemPercent || 0}%)`;
+            `${data.server.hostMemoryUsedMb ? fmtIdTrim(data.server.hostMemoryUsedMb, 0) : '-'} / ${data.server.hostMemoryTotalMb ? fmtIdTrim(data.server.hostMemoryTotalMb, 0) : '-'} MB (${fmtIdPercent(data.server.hostMemPercent)})`;
         }
 
         // 2. Interface + traffic per router
@@ -4825,10 +4933,10 @@
           combinedKnown ? 'var(--cyan)' : 'var(--amber)';
         const peakToday = trafficStats.peakToday || null;
         document.getElementById('combined-peak').textContent = peakToday
-          ? `${Number(peakToday.totalMbps || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Mbps`
+          ? `${fmtIdTrim(peakToday.totalMbps || 0)} Mbps`
           : '--';
         document.getElementById('combined-peak-detail').textContent = peakToday
-          ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${peakToday.rxMbps} / TX ${peakToday.txMbps} Mbps`
+          ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
@@ -4862,7 +4970,7 @@
         const capacityPercentEl = document.getElementById('combined-capacity-percent');
         capacityPercentEl.textContent = capacity.status === 'unconfigured'
           ? 'belum diisi'
-          : capacityPercent === null ? 'belum terbaca' : `${capacityPercent.toLocaleString('id-ID')}%`;
+          : capacityPercent === null ? 'belum terbaca' : fmtIdPercent(capacityPercent);
         capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
           : capacity.status === 'critical' ? 'is-critical' : '';
         const capacityPartialNote = capacity.partial
@@ -4872,12 +4980,12 @@
           capacity.status === 'unconfigured'
             ? 'Kapasitas belum diisi Imam, jadi persen dan peringatan 80%/95% belum aktif. Angka Mbps tidak dikarang; isi Mbps asli paket/uplink di Pengaturan → MikroTik bila Imam mau.'
             : capacity.status === 'unknown'
-              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps), tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap/terbaca.${capacityPartialNote}`
+              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps), tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap/terbaca.${capacityPartialNote}`
               : capacity.status === 'critical'
-                ? `PERINGATAN MERAH: kapasitas gabungan ${capacityPercent}% (batas kritis 95%).${capacityPartialNote}`
+                ? `PERINGATAN MERAH: kapasitas gabungan ${fmtIdPercent(capacityPercent)} (batas kritis 95%).${capacityPartialNote}`
                 : capacity.status === 'warning'
-                  ? `Peringatan kapasitas gabungan ${capacityPercent}% (mulai 80%).${capacityPartialNote}`
-                  : `Kapasitas aman. RX maks ${capacity.rxMbps || 'belum diisi'} Mbps • TX maks ${capacity.txMbps || 'belum diisi'} Mbps.${capacityPartialNote}`;
+                  ? `Peringatan kapasitas gabungan ${fmtIdPercent(capacityPercent)} (mulai 80%).${capacityPartialNote}`
+                  : `Kapasitas aman. RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps.${capacityPartialNote}`;
 
         // Grafik tidak boleh memblokir panel kanan/klien bila Chart.js
         // atau selector gagal render di TV/browser lama.
@@ -4939,8 +5047,8 @@
             currentTxBps = wan.txBps;
           }
         } else if (selectedInterface === '__PPPOE__') {
-          ifaceLabel = `PPPoE ${pppoeRouterName}${tr.pppoe && tr.pppoe.sessions !== undefined ? ` • ${tr.pppoe.sessions} sesi` : ''}`;
-          chartLabel = `Traffic PPPoE ${pppoeRouterName}`;
+          ifaceLabel = `${roleRouterPrefix('PPPoE', pppoeRouterName)}${tr.pppoe && tr.pppoe.sessions !== undefined ? ` • ${tr.pppoe.sessions} sesi` : ''}`;
+          chartLabel = `Traffic ${roleRouterPrefix('PPPoE', pppoeRouterName)}`;
           rxLabel = 'Download ke Pelanggan PPPoE';
           txLabel = 'Upload dari Pelanggan PPPoE';
           if (tr.pppoe) {
@@ -4950,8 +5058,8 @@
             currentTxBps = tr.pppoe.txBps;
           }
         } else if (selectedInterface === '__VOUCHER__') {
-          ifaceLabel = `Voucher ${voucherRouterName}${tr.voucher && tr.voucher.interface ? `: ${tr.voucher.interface}` : ': interface belum teridentifikasi'}`;
-          chartLabel = `Traffic Voucher ${voucherRouterName}`;
+          ifaceLabel = `${roleRouterPrefix('Voucher', voucherRouterName)}${tr.voucher && tr.voucher.interface ? `: ${tr.voucher.interface}` : ': interface belum teridentifikasi'}`;
+          chartLabel = `Traffic ${roleRouterPrefix('Voucher', voucherRouterName)}`;
           rxLabel = 'Download ke Pelanggan Voucher';
           txLabel = 'Upload dari Pelanggan Voucher';
           if (tr.voucher) {
@@ -5124,7 +5232,7 @@
         const acs = data.acs || {};
         const billing = cl.billing || {};
         const acsPending = Boolean(acs.pending) && !(Number(acs.total) > 0);
-        const fmtNum = (v) => (v === null || v === undefined ? '--' : v);
+        const fmtNum = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : fmtIdTrim(v, 0));
         const fmtPct = (v) => (v === null || v === undefined ? '--%' : `${Number(v).toFixed(1).replace('.', ',')}%`);
 
         document.getElementById('kpi-pppoe-title').textContent =
@@ -5142,7 +5250,7 @@
 
         document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
         document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} user terdaftar`;
-        document.getElementById('kpi-hotspot-router').textContent = hotspot.routerName || 'MikroTik Voucher';
+        document.getElementById('kpi-hotspot-router').textContent = `${fmtPct(hotspot.activePercent)} Aktif`;
         const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
         if (hotspotTitleEl) hotspotTitleEl.textContent = hotspot.routerName || 'MikroTik Voucher';
         document.getElementById('kpi-hotspot-sub').innerHTML = hotspot.configured === false
@@ -5176,12 +5284,12 @@
           // Angka terakhir tetap disebut sebagai data terakhir di semua
           // panel, bukan hilang di KPI tetapi tampil seolah live di kanan.
           ontSummary.innerHTML = '<i class="bi bi-modem"></i> ACS TR-069 belum terhubung' +
-            (acs.total ? ` • data terakhir ${acs.online || 0}/${acs.total} online` : '');
+            (acs.total ? ` • data terakhir ${acs.online || 0} / ${acs.total} online` : '');
           opticalAlert.textContent = 'ACS: offline';
           opticalAlert.style.color = 'var(--rose)';
         } else {
           ontSummary.innerHTML =
-            `<i class="bi bi-modem"></i> ONT: ${acs.online || 0}/${acs.total || 0} Online${acs.partial ? ' (sebagian ACS offline)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • data ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
+            `<i class="bi bi-modem"></i> ONT: ${acs.online || 0} / ${acs.total || 0} Online${acs.partial ? ' (sebagian ACS offline)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • data ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
           if ((acs.critical || 0) > 0) {
             opticalAlert.textContent = `${acs.critical} Kritis!`;
             opticalAlert.style.color = 'var(--rose)';
@@ -5216,7 +5324,7 @@
           Number(acs.total) > 0 &&
           acs.onlinePercent !== null && acs.onlinePercent !== undefined;
         document.getElementById('ont-ratio-num').textContent =
-          acsHasCounts ? `${acs.onlinePercent}%` : '--%';
+          acsHasCounts ? fmtIdPercent(acs.onlinePercent) : '--%';
         document.getElementById('ont-bar-fill').style.width =
           `${acsHasCounts ? Math.min(100, Math.max(0, acs.onlinePercent || 0)) : 0}%`;
         document.getElementById('ont-bar-online').textContent = acsPending
@@ -5228,9 +5336,9 @@
           ? 'Redaman kritis: memuat…'
           : acs.configured === false ? 'Redaman kritis: ACS belum diatur'
           : acs.available
-            ? `Kritis (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+            ? `Kritis (≤ -27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
             : acs.total
-              ? `Kritis data terakhir (≤-27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+              ? `Kritis data terakhir (≤ -27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
               : 'Redaman kritis: --';
         document.getElementById('ont-bar-critical').style.color =
           (acs.critical || 0) > 0 ? 'var(--rose)'
@@ -5326,7 +5434,7 @@
         const weakestRxItem = worstRx.length ? worstRx[0] : null;
         const rxWeakestEl = document.getElementById('rx-weakest-val');
         rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
-          ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${weakestRxItem.rx} dBm${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
+          ? `${weakestRxItem.displayLabel || weakestRxItem.label || 'ONT'} • ${fmtRxDbm(weakestRxItem.rx)}${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
           : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT'
             : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis'));
         rxWeakestEl.title = rxWeakestEl.textContent;
@@ -5343,21 +5451,21 @@
             : `${ops.openTickets} tiket${ops.staleTickets24h ? ` • ${ops.staleTickets24h} lebih dari 1 hari` : ''}`;
         const lastBackup = ops.lastBackup || {};
         document.getElementById('last-backup-val').textContent = lastBackup.modifiedAt
-          ? `${new Date(lastBackup.modifiedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} WIB${lastBackup.ageHours !== null && lastBackup.ageHours !== undefined ? ` (${String(lastBackup.ageHours).replace('.', ',')} jam lalu)` : ''}`
+          ? `${new Date(lastBackup.modifiedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} WIB${lastBackup.ageHours !== null && lastBackup.ageHours !== undefined ? ` (${fmtIdTrim(lastBackup.ageHours, 1)} jam lalu)` : ''}`
           : 'Belum ada backup';
         const pppoeSecretEl = document.getElementById('pppoe-secret-val');
         pppoeSecretEl.textContent =
           categories.pppoeSecrets && categories.pppoeSecrets.enabled !== null &&
           categories.pppoeSecrets.enabled !== undefined
-            ? `${categories.pppoeSecrets.online}/${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline${categories.pppoeSecrets.disabled ? ` • ${categories.pppoeSecrets.disabled} nonaktif` : ''} (total ${categories.pppoeSecrets.total})` : 'Belum terbaca';
+            ? `${categories.pppoeSecrets.online} / ${categories.pppoeSecrets.enabled} aktif • ${categories.pppoeSecrets.offline} offline${categories.pppoeSecrets.disabled ? ` • ${categories.pppoeSecrets.disabled} nonaktif` : ''} (total ${categories.pppoeSecrets.total})` : 'Belum terbaca';
         pppoeSecretEl.title = pppoeSecretEl.textContent;
         document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'
           : acs.configured === false
             ? 'ACS belum diatur'
             : acs.available === false
-              ? (acs.total ? `ACS offline • data terakhir ${acs.online || 0}/${acs.total}` : 'ACS offline')
-              : `${acs.online || 0}/${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
+              ? (acs.total ? `ACS offline • data terakhir ${acs.online || 0} / ${acs.total}` : 'ACS offline')
+              : `${acs.online || 0} / ${acs.total || 0} ONT online${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('sec-blocked-val').textContent =
           data.security && data.security.available !== false &&
           data.security.blockedCount !== null && data.security.blockedCount !== undefined
@@ -5408,20 +5516,20 @@
             }
           });
           if (capacity.status === 'critical' || capacity.status === 'warning') {
-            tickerItems.push(`<span style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${escapeHtml(capacity.percent)}%</span>`);
+            tickerItems.push(`<span style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${escapeHtml(fmtIdPercent(capacity.percent))}</span>`);
           }
           if (data.warning) {
             tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-exclamation-triangle-fill"></i> PERINGATAN: ${escapeHtml(data.warning)}</span>`);
           }
           if (acs.available && (acs.critical || 0) > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤-27 dBm)</span>`);
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤ -27 dBm)</span>`);
           }
           // RX terburuk basi (ONT sudah offline lama) bukan alarm
           // berjalan: daftar peringatan tetap menampilkannya berlabel
           // offline, ticker hanya mengangkat yang inform-nya segar.
           const freshWorstRx = worstRx.find(item => item.fresh);
           if (acs.available && freshWorstRx) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(freshWorstRx.displayLabel || freshWorstRx.label || 'Belum cocok secret')} ${escapeHtml(freshWorstRx.rx)} dBm</span>`);
+            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(freshWorstRx.displayLabel || freshWorstRx.label || 'Belum cocok secret')} ${escapeHtml(fmtRxDbm(freshWorstRx.rx))}</span>`);
           }
           if (acs.available && longestOffline.length > 0) {
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> OFFLINE TERLAMA: ${escapeHtml(longestOffline[0].displayLabel || longestOffline[0].label || 'Belum cocok secret')} ${formatAge(longestOffline[0].offlineMs)}</span>`);
@@ -5430,17 +5538,17 @@
           if (combinedKnown) {
             const tickRx = formatSpeed(combined.rxBps);
             const tickTx = formatSpeed(combined.txBps);
-            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓${tickRx.val} ${tickRx.unit} / ↑${tickTx.val} ${tickTx.unit}</span>`);
+            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓ ${tickRx.val} ${tickRx.unit} / ↑ ${tickTx.val} ${tickTx.unit}</span>`);
           }
           if (peakToday) {
-            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(peakToday.totalMbps)} Mbps</span>`);
+            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(fmtIdTrim(peakToday.totalMbps))} Mbps</span>`);
           }
           if (trafficStats.available) {
             tickerItems.push(`<span style="color:var(--blue)"><i class="bi bi-calendar3"></i> TOTAL BULAN INI: ${escapeHtml(formatDataBytes(monthStats.totalBytes || 0))}${trafficStats.monthComplete ? '' : ' (sejak pencatatan aktif)'}</span>`);
           }
-          tickerItems.push(`<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} PPPoE (${escapeHtml(pppoeRouterName)}) + ${fmtNum(hotspot.activeSessions)} Voucher (${escapeHtml(voucherRouterName)}) Sesi Aktif</span>`);
+          tickerItems.push(`<span style="color:var(--purple)"><i class="bi bi-people-fill"></i> ${fmtNum(pppoe.active)} ${escapeHtml(roleRouterLabel('PPPoE', pppoeRouterName))} + ${fmtNum(hotspot.activeSessions)} ${escapeHtml(roleRouterLabel('Voucher', voucherRouterName))} Sesi Aktif</span>`);
           if (acs.available && (acs.total || 0) > 0) {
-            tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0}/${acs.total} ONT TR-069 Online</span>`);
+            tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0} / ${acs.total} ONT TR-069 Online</span>`);
           }
           const tickerHtml = [...new Set(tickerItems)].join(' &nbsp;•&nbsp; ');
           const tickerSignature = tickerHtml.replace(/\d+(?:[.,]\d+)?/g, '#');

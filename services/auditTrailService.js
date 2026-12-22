@@ -5,6 +5,197 @@
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 
+// Retensi Log Aktivitas: hanya baris audit_trail yang umurnya LEBIH dari
+// 90 hari yang dihapus otomatis. Baris tepat 90 hari / lebih muda /
+// tanggalnya tidak terbaca tidak pernah disentuh.
+const AUDIT_RETENTION_DAYS = 90;
+
+// --- Label tampilan Bahasa Indonesia -------------------------------------
+// Nilai mentah di database (action/entity_type/actor_type) tidak diubah;
+// label hanya untuk tampilan agar admin tidak membaca kode Inggris mentah.
+const AUDIT_ACTION_LABELS = {
+  LOGIN: 'Login Berhasil',
+  LOGOUT: 'Keluar',
+  LOGIN_FAILED: 'Login Gagal',
+  CREATE: 'Dibuat',
+  UPDATE: 'Diperbarui',
+  DELETE: 'Dihapus',
+  MARK_INVOICE_PAID: 'Tagihan Ditandai Lunas',
+  DELETE_INVOICE: 'Tagihan Dihapus',
+  UPDATE_SSID: 'SSID Diperbarui',
+  UPDATE_PASSWORD: 'Password WiFi Diperbarui',
+  REFRESH_DEVICE: 'Perangkat Dimuat Ulang',
+  REBOOT_DEVICE: 'Perangkat Direstart',
+  REVEAL_SELLER_PASSWORD: 'Lihat Password Seller',
+  REVEAL_SELLER_PASSWORD_FAILED: 'Gagal Lihat Password Seller',
+  BRUTE_FORCE_BLOCKED: 'Brute Force Diblokir',
+  HOTSPOT_BRUTE_FORCE_BLOCKED: 'Brute Force Hotspot Diblokir',
+  HOTSPOT_BRUTE_FORCE_DETECTED: 'Brute Force Hotspot Terdeteksi',
+  ROUTER_BRUTE_FORCE_BLOCKED: 'Brute Force Router Diblokir',
+  ROUTER_BRUTE_FORCE_DETECTED: 'Brute Force Router Terdeteksi',
+  SECURITY_TARGET_UNBLOCKED: 'Blokir Keamanan Dibuka',
+  MASS_OUTAGE_DETECTED: 'Gangguan Massal Terdeteksi',
+  MASS_OUTAGE_WORSENED: 'Gangguan Massal Memburuk',
+  MASS_OUTAGE_RECOVERED: 'Gangguan Massal Pulih',
+  verify_tech_stock_report: 'Laporan Stok Teknisi Diverifikasi',
+  tech_stock_issue: 'Stok Teknisi Dikeluarkan',
+  tech_stock_return: 'Stok Teknisi Dikembalikan',
+  cancel_tech_stock_transfer: 'Serah Terima Stok Dibatalkan'
+};
+const AUDIT_ENTITY_LABELS = {
+  admin_login: 'Login Admin',
+  cashier_login: 'Login Kasir',
+  agent_login: 'Login Seller',
+  technician_login: 'Login Teknisi',
+  collector_login: 'Login Kolektor',
+  customer_login: 'Login Pelanggan',
+  api_login: 'Login API',
+  customer_api_login: 'Login API Pelanggan',
+  technician_api_login: 'Login API Teknisi',
+  agent_api_login: 'Login API Seller',
+  app_login: 'Login Aplikasi',
+  gobesnet_update: 'Update GobesNet',
+  inventory: 'Inventaris',
+  agent: 'Seller Voucher',
+  sidebar_settings: 'Pengaturan Sidebar',
+  genieacs_settings: 'Pengaturan ACS',
+  onu_provision: 'Provisioning ONU',
+  invoice: 'Tagihan',
+  device: 'Perangkat',
+  network_odp: 'Jaringan ODP',
+  mac_address: 'Alamat MAC',
+  ip_address: 'Alamat IP',
+  mikrotik_intrusion: 'Keamanan MikroTik',
+  self_healing: 'Pemulihan Otomatis',
+  customer: 'Pelanggan',
+  package: 'Paket',
+  router: 'Router',
+  technician: 'Teknisi',
+  cashier: 'Kasir',
+  collector: 'Kolektor',
+  admin: 'Admin',
+  system: 'Sistem'
+};
+const AUDIT_ACTOR_LABELS = {
+  admin: 'Admin',
+  cashier: 'Kasir',
+  technician: 'Teknisi',
+  agent: 'Seller',
+  collector: 'Kolektor',
+  customer: 'Pelanggan',
+  customer_api: 'API Pelanggan',
+  technician_api: 'API Teknisi',
+  agent_api: 'API Seller',
+  api: 'API',
+  app: 'Aplikasi',
+  system: 'Sistem',
+  unknown: 'Tidak Diketahui'
+};
+// Kamus kata untuk nilai baru yang belum ada di peta di atas, supaya
+// fallback tidak menampilkan kode Inggris mentah apa adanya.
+const AUDIT_WORD_LABELS = {
+  login: 'Login', logout: 'Keluar', failed: 'Gagal', failure: 'Kegagalan',
+  create: 'Dibuat', created: 'Dibuat', update: 'Diperbarui', updated: 'Diperbarui',
+  delete: 'Dihapus', deleted: 'Dihapus', blocked: 'Diblokir', unblocked: 'Blokir Dibuka',
+  detected: 'Terdeteksi', recovered: 'Pulih', worsened: 'Memburuk',
+  mass: 'Massal', outage: 'Gangguan', security: 'Keamanan', target: 'Target',
+  brute: 'Brute', force: 'Force', hotspot: 'Hotspot', router: 'Router',
+  invoice: 'Tagihan', paid: 'Lunas', mark: 'Tandai', device: 'Perangkat',
+  refresh: 'Muat Ulang', reboot: 'Restart', password: 'Password',
+  reveal: 'Lihat', seller: 'Seller', customer: 'Pelanggan', agent: 'Seller',
+  technician: 'Teknisi', cashier: 'Kasir', collector: 'Kolektor',
+  admin: 'Admin', system: 'Sistem', settings: 'Pengaturan', network: 'Jaringan',
+  address: 'Alamat', stock: 'Stok', report: 'Laporan', transfer: 'Serah Terima',
+  cancel: 'Batal', verify: 'Verifikasi', issue: 'Keluarkan', return: 'Kembalikan',
+  tech: 'Teknisi', healing: 'Pemulihan', self: 'Otomatis', intrusion: 'Keamanan',
+  provision: 'Provisioning', package: 'Paket', inventory: 'Inventaris',
+  sidebar: 'Sidebar', update_: 'Update', unknown: 'Tidak Diketahui'
+};
+function humanizeAuditCode(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '-';
+  return raw.split(/[_\-\s]+/).filter(Boolean)
+    .map((w) => AUDIT_WORD_LABELS[w.toLowerCase()] ||
+      (w.length <= 4 && w === w.toUpperCase() ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .join(' ');
+}
+function auditActionLabel(action) {
+  return AUDIT_ACTION_LABELS[action] || humanizeAuditCode(action);
+}
+function auditEntityLabel(entityType) {
+  const raw = String(entityType || '').trim();
+  if (AUDIT_ENTITY_LABELS[raw]) return AUDIT_ENTITY_LABELS[raw];
+  // Portal login baru: "<portal>_login" -> "Login <Portal>".
+  if (raw.endsWith('_login')) return 'Login ' + humanizeAuditCode(raw.slice(0, -6));
+  return humanizeAuditCode(raw);
+}
+function auditActorLabel(actorType) {
+  return AUDIT_ACTOR_LABELS[actorType] || humanizeAuditCode(actorType);
+}
+// Pesan detail lama berisi kode alasan mentah; terjemahkan untuk tampilan
+// tanpa mengubah isi details yang tersimpan.
+const AUDIT_REASON_LABELS = {
+  kredensial_salah: 'kredensial salah',
+  id_tidak_ditemukan: 'ID tidak ditemukan',
+  otp_kedaluwarsa: 'OTP kedaluwarsa',
+  otp_salah: 'OTP salah',
+  otp_terlalu_banyak_percobaan: 'OTP terlalu banyak percobaan'
+};
+function auditMessageLabel(details) {
+  if (typeof details === 'string') return details;
+  const message = details && typeof details.message === 'string' ? details.message : '';
+  if (!message) return '';
+  return message
+    .replace(/\(([a-z0-9_]+)\):\s*([a-z0-9_]+)\s*$/i, (m, portal, reason) =>
+      '(' + auditActorLabel(portal) + '): ' + (AUDIT_REASON_LABELS[reason] || humanizeAuditCode(reason).toLowerCase()))
+    .replace(/->/g, '→');
+}
+
+// Ringkasan user-agent yang mudah dibaca: "Chrome 126 • Android 14 • HP".
+// String Mozilla mentah tidak ditampilkan di UI.
+function summarizeUserAgent(userAgent) {
+  const ua = String(userAgent || '').trim();
+  if (!ua) return '-';
+  if (/gobesnet/i.test(ua)) return 'Aplikasi GobesNet' + (/android/i.test(ua) ? ' • Android' : '');
+  if (/dalvik|okhttp/i.test(ua)) return 'Aplikasi Android';
+  const tool = ua.match(/^(curl|wget|postmanruntime|python-requests|python|go-http-client|axios|node-fetch|insomnia)/i);
+  if (tool) return 'Alat API (' + tool[1].replace(/runtime$/i, '') + ')';
+
+  let browser = '';
+  const ver = (re) => { const m = ua.match(re); return m ? ' ' + m[1] : ''; };
+  if (/EdgA?\/|EdgiOS\//.test(ua)) browser = 'Edge' + ver(/Edg(?:A|iOS)?\/(\d+)/);
+  else if (/OPR\/|Opera/.test(ua)) browser = 'Opera' + ver(/OPR\/(\d+)/);
+  else if (/SamsungBrowser\//.test(ua)) browser = 'Samsung Internet' + ver(/SamsungBrowser\/(\d+)/);
+  else if (/YaBrowser\//.test(ua)) browser = 'Yandex' + ver(/YaBrowser\/(\d+)/);
+  else if (/FxiOS\//.test(ua)) browser = 'Firefox' + ver(/FxiOS\/(\d+)/);
+  else if (/CriOS\//.test(ua)) browser = 'Chrome' + ver(/CriOS\/(\d+)/);
+  else if (/Firefox\//.test(ua)) browser = 'Firefox' + ver(/Firefox\/(\d+)/);
+  else if (/Chrome\//.test(ua)) browser = 'Chrome' + ver(/Chrome\/(\d+)/);
+  else if (/Safari\//.test(ua)) browser = 'Safari' + ver(/Version\/(\d+)/);
+  else if (/MSIE |Trident\//.test(ua)) browser = 'Internet Explorer';
+
+  let os = '';
+  let device = '';
+  const androidVer = ua.match(/Android[ /](\d+(?:\.\d+)?)/i);
+  const iosVer = ua.match(/OS (\d+)[_.](\d+)/);
+  if (/iPhone/i.test(ua)) { device = 'iPhone'; os = 'iOS' + (iosVer ? ' ' + iosVer[1] : ''); }
+  else if (/iPad/i.test(ua)) { device = 'iPad'; os = 'iOS' + (iosVer ? ' ' + iosVer[1] : ''); }
+  else if (/Android/i.test(ua)) {
+    os = 'Android' + (androidVer ? ' ' + androidVer[1] : '');
+    device = /Mobile/i.test(ua) ? 'HP' : 'Tablet';
+  } else if (/Windows/i.test(ua)) { os = 'Windows'; device = 'Komputer'; }
+  else if (/CrOS/i.test(ua)) { os = 'ChromeOS'; device = 'Komputer'; }
+  else if (/Mac OS X|Macintosh/i.test(ua)) { os = 'macOS'; device = 'Komputer'; }
+  else if (/Linux/i.test(ua)) { os = 'Linux'; device = 'Komputer'; }
+
+  const parts = [browser, os, device].filter(Boolean);
+  if (parts.length) return parts.join(' • ');
+  // User-agent asing pendek (mis. nama aplikasi): tampilkan apa adanya
+  // tanpa embel-embel Mozilla, dibatasi panjangnya.
+  const clean = ua.replace(/Mozilla\/[\d.]+/gi, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean ? clean.slice(0, 60) : 'Peramban tidak dikenal';
+}
+
 // Detail audit tidak boleh menyimpan secret plaintext (mis. params provision
 // ONU berisi password WiFi/PPPoE/ACS, kode aktivasi, kode voucher).
 // Disamarkan saat ditulis DAN saat dibaca (baris lama ikut tersamar di UI).
@@ -46,13 +237,15 @@ function initAuditTrailTable() {
       CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_trail(entity_type, entity_id);
       CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_trail(action);
       CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_trail(created_at);
+      CREATE INDEX IF NOT EXISTS idx_audit_created_dt ON audit_trail(datetime(created_at));
     `);
   } catch (e) {
     logger.error(`[Audit Trail] Gagal inisialisasi tabel: ${e.message}`);
   }
 }
 
-// Inisialisasi saat module dimuat
+// Inisialisasi saat module dimuat. Penjadwalan retensi 90 hari dimulai di
+// akhir file (sesudah cleanupOldAuditTrail terdefinisi).
 initAuditTrailTable();
 
 /**
@@ -157,7 +350,14 @@ function getAuditTrail(filters = {}) {
       const created = String(row.created_at || '');
       const created_at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(created)
         ? created.replace(' ', 'T') + 'Z' : row.created_at;
-      return { ...row, created_at, details };
+      return {
+        ...row, created_at, details,
+        action_label: auditActionLabel(row.action),
+        entity_label: auditEntityLabel(row.entity_type),
+        actor_label: auditActorLabel(row.actor_type),
+        user_agent_label: summarizeUserAgent(row.user_agent),
+        details_message_label: auditMessageLabel(details)
+      };
     });
   } catch (e) {
     logger.error(`[Audit Trail] Gagal mengambil audit: ${e.message}`);
@@ -190,7 +390,7 @@ function getAuditStats() {
       GROUP BY action
       ORDER BY count DESC
     `);
-    stats.by_action = actionStmt.all();
+    stats.by_action = actionStmt.all().map((r) => ({ ...r, label: auditActionLabel(r.action) }));
 
     // By entity type
     const entityStmt = db.prepare(`
@@ -199,7 +399,7 @@ function getAuditStats() {
       GROUP BY entity_type
       ORDER BY count DESC
     `);
-    stats.by_entity_type = entityStmt.all();
+    stats.by_entity_type = entityStmt.all().map((r) => ({ ...r, label: auditEntityLabel(r.entity_type) }));
 
     // By actor type
     const actorStmt = db.prepare(`
@@ -208,7 +408,7 @@ function getAuditStats() {
       GROUP BY actor_type
       ORDER BY count DESC
     `);
-    stats.by_actor_type = actorStmt.all();
+    stats.by_actor_type = actorStmt.all().map((r) => ({ ...r, label: auditActorLabel(r.actor_type) }));
 
     // Recent 24h
     const recentStmt = db.prepare(`
@@ -226,22 +426,69 @@ function getAuditStats() {
 }
 
 /**
- * Hapus audit trail lama (retention policy)
+ * Hapus audit trail lama (retention policy).
+ * Hanya baris audit_trail yang umurnya LEBIH dari `days` hari yang dihapus:
+ * baris tepat `days` hari, lebih muda, atau created_at tidak terbaca
+ * (datetime(...) IS NULL) selalu dipertahankan. Nilai days tidak valid /
+ * < 1 ditolak (return 0) agar tabel tidak pernah ternolkan oleh parameter
+ * yang salah. datetime(created_at) menormalisasi format lama
+ * 'YYYY-MM-DD HH:mm:ss' (UTC) dan format baru ISO 'YYYY-MM-DDTHH:mm:ssZ'
+ * ke bentuk yang sama sebelum dibandingkan — perbandingan string mentah
+ * lama salah urut di batas hari yang sama karena 'T' > ' '.
  * @param {number} days - Jumlah hari untuk dipertahankan (default 90 hari)
  */
-function cleanupOldAuditTrail(days = 90) {
+function cleanupOldAuditTrail(days = AUDIT_RETENTION_DAYS) {
+  const n = Number(days);
+  if (!Number.isFinite(n) || n < 1) {
+    logger.warn(`[Audit Trail] Cleanup dibatalkan: retensi tidak valid (${days})`);
+    return 0;
+  }
+  const safeDays = Math.floor(n);
   try {
     const stmt = db.prepare(`
       DELETE FROM audit_trail
-      WHERE created_at < datetime('now', '-${days} days')
+      WHERE datetime(created_at) IS NOT NULL
+        AND datetime(created_at) < datetime('now', ?)
     `);
-    const result = stmt.run();
-    logger.info(`[Audit Trail] Cleaned up ${result.changes} old records (older than ${days} days)`);
+    const result = stmt.run(`-${safeDays} days`);
+    if (result.changes > 0) {
+      logger.info(`[Audit Trail] Retensi ${safeDays} hari: ${result.changes} log lama dihapus`);
+    }
     return result.changes;
   } catch (e) {
     logger.error(`[Audit Trail] Gagal cleanup: ${e.message}`);
     return 0;
   }
+}
+
+// Penjadwalan retensi mandiri di dalam service ini: jalan sekali sesaat
+// sesudah aplikasi start, lalu tiap 24 jam. Tidak membaca/mengubah setting
+// apa pun, idempoten (panggilan berulang tidak membuat timer dobel, dan
+// cleanup yang sudah bersih menghapus 0 baris), dan timer di-unref agar
+// tidak menahan proses tetap hidup. Kegagalan cleanup tidak menggagalkan
+// aplikasi (sudah ditangkap di cleanupOldAuditTrail).
+let _retentionTimers = null;
+function startAuditRetentionSchedule(options = {}) {
+  if (_retentionTimers) return false;
+  const initialDelayMs = Number.isFinite(options.initialDelayMs) ? options.initialDelayMs : 60 * 1000;
+  const intervalMs = Number.isFinite(options.intervalMs) ? options.intervalMs : 24 * 60 * 60 * 1000;
+  const runCleanup = typeof options.runCleanup === 'function'
+    ? options.runCleanup
+    : () => cleanupOldAuditTrail(AUDIT_RETENTION_DAYS);
+  const safeRun = () => { try { runCleanup(); } catch (_) {} };
+  const first = setTimeout(safeRun, Math.max(0, initialDelayMs));
+  const daily = setInterval(safeRun, Math.max(1000, intervalMs));
+  if (first.unref) first.unref();
+  if (daily.unref) daily.unref();
+  _retentionTimers = { first, daily };
+  return true;
+}
+function stopAuditRetentionSchedule() {
+  if (!_retentionTimers) return false;
+  clearTimeout(_retentionTimers.first);
+  clearInterval(_retentionTimers.daily);
+  _retentionTimers = null;
+  return true;
 }
 
 const _loginFailThrottle = new Map();
@@ -296,7 +543,16 @@ function logLoginFailed({ portal = 'app', username = '', ip = '', userAgent = ''
   } catch (_) { return false; }
 }
 
+// Retensi otomatis 90 hari: mulai saat module dimuat (sekali, idempoten).
+startAuditRetentionSchedule();
+
 module.exports = {
+  AUDIT_RETENTION_DAYS,
+  auditActionLabel,
+  auditEntityLabel,
+  auditActorLabel,
+  auditMessageLabel,
+  summarizeUserAgent,
   redactAuditValue,
   logLoginFailed,
   maskLoginIdentifier,
@@ -304,5 +560,7 @@ module.exports = {
   getAuditTrail,
   countAuditTrail,
   getAuditStats,
-  cleanupOldAuditTrail
+  cleanupOldAuditTrail,
+  startAuditRetentionSchedule,
+  stopAuditRetentionSchedule
 };

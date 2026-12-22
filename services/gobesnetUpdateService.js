@@ -246,6 +246,8 @@ const PERMANENT_FILES = [
   'scripts/test-audit-admin-keseluruhan.js',
   'scripts/test-audit-152318-label-jam.js',
   'scripts/test-sisa-audit-kode-unik-generate.js',
+  'scripts/test-noc-wallboard-format-label-layout.js',
+  'scripts/test-monitoring-label-desimal-wib.js',
   'scripts/test-ux-daftar-besar.js',
   'scripts/test-voucher-kasir-angka.js',
   'scripts/test-ap-voucher.js',

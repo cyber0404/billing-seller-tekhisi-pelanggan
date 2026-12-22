@@ -42,6 +42,25 @@ const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice } = require('../utils/acsSources');
 const { liveDegradation } = require('../utils/networkHealthStatus');
 
+// Label peran + nama router tanpa dobel untuk teks peringatan
+// wallboard: nama yang sudah memuat kata peran ("PPPoE",
+// "MikroTik PPPoE", "Hotspot Voucher") dipakai apa adanya, nama
+// lain ("Rumahan") tetap diberi peran di depannya. Angka persen
+// tampil desimal koma Indonesia, bukan titik mentah.
+function roleRouterWarningLabel(roleLabel, routerName) {
+  const name = String(routerName || '').trim();
+  const base = `MikroTik ${roleLabel}`;
+  if (!name) return base;
+  if (name.toLowerCase() === String(roleLabel).toLowerCase()) return base;
+  if (name.toLowerCase().includes(String(roleLabel).toLowerCase())) return name;
+  return `${base} (${name})`;
+}
+function fmtIdPercentText(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '--%';
+  return `${Number(value).toLocaleString('id-ID',
+    { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
 const cachedByRouter = new Map(); // routerId -> { payload, time }
@@ -2321,13 +2340,13 @@ async function fetchNocData(effectiveRouterId) {
   if (!roles.pppoe) {
     warnings.push('MikroTik PPPoE belum terkonfigurasi');
   } else if (pppoeBundle && !pppoeBundle.connected && String(pppoeId) !== String(effectiveRouterId)) {
-    warnings.push(`MikroTik PPPoE${roles.pppoe.name ? ` (${roles.pppoe.name})` : ''} belum terhubung`);
+    warnings.push(`${roleRouterWarningLabel('PPPoE', roles.pppoe.name)} belum terhubung`);
   }
   if (!roles.voucher) {
     warnings.push('MikroTik Voucher belum terkonfigurasi/nonaktif');
   } else if (voucherBundle && !voucherBundle.connected &&
       String(voucherId) !== String(effectiveRouterId)) {
-    warnings.push(`MikroTik Voucher${roles.voucher.name ? ` (${roles.voucher.name})` : ''} belum terhubung`);
+    warnings.push(`${roleRouterWarningLabel('Voucher', roles.voucher.name)} belum terhubung`);
   }
 
   // --- Interface per router (rate dihitung per router, tidak dicampur).
@@ -2554,9 +2573,9 @@ async function fetchNocData(effectiveRouterId) {
   } catch (_) {}
   const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
   if (trafficStats.capacity.status === 'critical') {
-    warnings.push(`Kapasitas traffic gabungan kritis ${trafficStats.capacity.percent}%`);
+    warnings.push(`Kapasitas traffic gabungan kritis ${fmtIdPercentText(trafficStats.capacity.percent)}`);
   } else if (trafficStats.capacity.status === 'warning') {
-    warnings.push(`Kapasitas traffic gabungan ${trafficStats.capacity.percent}%`);
+    warnings.push(`Kapasitas traffic gabungan ${fmtIdPercentText(trafficStats.capacity.percent)}`);
   }
 
   const rawAcsStats = await getAggregatedAcsStats();
@@ -3510,6 +3529,8 @@ module.exports = {
     withAcsAge,
     nocHealth,
     dispatchOntOfflineEvents,
-    recentAttendanceEvents
+    recentAttendanceEvents,
+    roleRouterWarningLabel,
+    fmtIdPercentText
   }
 };

@@ -11,6 +11,14 @@ const { voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/
 const { parseBooleanSetting } = require('../utils/backupSchedule');
 const { getCurrentDateInTimezone, getSetting } = require('../config/settingsManager');
 
+// Angka desimal tampil koma (Indonesia), bukan titik: 40,5 jam / 12,34%.
+function fmtDesimal(nilai, digit = 1) {
+  const n = Number(nilai);
+  if (!Number.isFinite(n)) return 'belum terbaca';
+  return n.toFixed(digit).replace('.', ',');
+}
+function fmtJam(jam) { return fmtDesimal(jam, 1) + ' jam'; }
+
 function safeCount(sql, params = []) {
   try {
     const row = db.prepare(sql).get(...params);
@@ -60,7 +68,7 @@ function latestBackup(nowMs = Date.now()) {
   if (ageHours > 36) { status = 'critical'; label = 'Backup terjadwal/database terbaru basi (>36 jam)'; }
   else if (ageHours > 26) { status = 'warning'; label = 'Backup terjadwal/database terbaru mulai lama (>26 jam)'; }
   if (status !== 'ok' && updateSnapshot) {
-    label += `; snapshot update terakhir ${updateSnapshot.fileName} umur ${updateSnapshot.ageHours} jam (bukan pengganti backup terjadwal)`;
+    label += `; snapshot update terakhir ${updateSnapshot.fileName} umur ${fmtJam(updateSnapshot.ageHours)} (bukan pengganti backup terjadwal)`;
   }
   return { ...best, ageHours: Math.round(ageHours * 10) / 10, status, label, restoreProven: false, updateSnapshot };
 }
@@ -138,7 +146,7 @@ function getAnomalies(now = new Date()) {
   const loginFailed24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action = 'LOGIN_FAILED' AND datetime(created_at) >= datetime('now', '-24 hours')");
   if (loginFailed24h >= 5) add('warning', 'Login gagal berulang 24 jam', `${loginFailed24h} percobaan login gagal tercatat. Periksa Log Aktivitas.`, '/admin/audit-logs');
   const brute24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action LIKE '%BRUTE%' AND datetime(created_at) >= datetime('now', '-24 hours')");
-  if (brute24h > 0) add('critical', 'Brute force 24 jam', `${brute24h} kejadian brute force tercatat.`, '/admin/audit-logs');
+  if (brute24h > 0) add('critical', 'Serangan tebak kata sandi 24 jam', `${brute24h} kejadian serangan tebak kata sandi (brute force) tercatat.`, '/admin/audit-logs');
 
   const ewalletUnmatched = safeCount(`SELECT COUNT(*) AS c FROM webhook_payment_notifs WHERE ${ewalletLog.STATUS_SQL.belum_cocok}`);
   if (ewalletUnmatched >= 5) add('warning', 'E-wallet belum cocok menumpuk', `${ewalletUnmatched} notifikasi pembayaran belum cocok (bisa transfer pribadi/ambigu).`, '/admin/ewallet-logs');
@@ -147,10 +155,10 @@ function getAnomalies(now = new Date()) {
   const autoBackupOn = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
   if (backup.status === 'critical' || backup.status === 'missing') add('critical', 'Backup perlu diperiksa',
     backup.label + (backup.fileName ? ` (${backup.fileName})` : '')
-    + (backup.ageHours != null ? `, umur ${backup.ageHours} jam` : '')
+    + (backup.ageHours != null ? `, umur ${fmtJam(backup.ageHours)}` : '')
     + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis tetap Nonaktif sesuai pengaturan Imam; aplikasi tidak mengubahnya. Ubah hanya bila Imam mau di menu Backup & Pemulihan.')
     + ' File ada saja belum membuktikan restore berhasil.', '/admin/backup');
-  else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${backup.ageHours} jam).`, '/admin/backup');
+  else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${fmtJam(backup.ageHours)}).`, '/admin/backup');
 
   return { anomalies, backup, checkedAt: now.toISOString() };
 }
@@ -167,7 +175,7 @@ function refreshCert() {
   let host = '';
   try { const u = new URL(String(getSetting('public_base_url', '') || '')); if (u.protocol !== 'https:') throw 0; host = u.hostname; } catch (_) {
     certGeneration++;
-    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'public_base_url bukan https, sertifikat tidak diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
+    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'Alamat domain publik belum https, sertifikat tidak diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
   }
   const now = Date.now();
   if (certCache.host === host && certCache.checking && now - certCache.startedAt < 5000) return;
@@ -198,7 +206,7 @@ function refreshCert() {
         const days = validTo && Number.isFinite(validTo.getTime())
           ? Math.floor((validTo - Date.now()) / 86400000) : null;
         finish(days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
-          days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toISOString().slice(0,10)})`);
+          days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' })})`);
       } catch (_) { finish('warning', `Sertifikat ${host} belum terbaca`); }
       try { sock.end(); } catch (_) {}
     });
@@ -223,7 +231,7 @@ function getHealthChecks(monitoringHealth) {
     name: 'Backup terakhir',
     status: backup.status === 'ok' ? 'ok' : backup.status === 'warning' ? 'warning' : 'critical',
     detail: backup.fileName
-      ? `${backup.fileName} • ${Number(backup.sizeBytes || 0).toLocaleString('id-ID')} byte • umur ${backup.ageHours} jam • restore belum dibuktikan dari cek ini`
+      ? `${backup.fileName} • ${Number(backup.sizeBytes || 0).toLocaleString('id-ID')} byte • umur ${fmtJam(backup.ageHours)} • pemulihan (restore) belum dibuktikan dari cek ini`
       : backup.label
   });
   const autoEnabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
@@ -237,19 +245,19 @@ function getHealthChecks(monitoringHealth) {
       ? (backup.status === 'critical' || backup.status === 'missing' ? 'critical' : 'warning')
       : (scheduleStatus && scheduleStatus.scheduled ? 'ok' : 'critical'),
     detail: !autoEnabled
-      ? `Tetap Nonaktif sesuai pengaturan Imam (tidak diubah aplikasi)${backup.ageHours != null ? `, backup terakhir umur ${backup.ageHours} jam` : ''}`
+      ? `Tetap Nonaktif sesuai pengaturan Imam (tidak diubah aplikasi)${backup.ageHours != null ? `, backup terakhir umur ${fmtJam(backup.ageHours)}` : ''}`
       : scheduleStatus && scheduleStatus.scheduled
-        ? `Aktif dan terjadwal ${scheduleStatus.schedule} (${scheduleStatus.timezone})${scheduleStatus.error ? '; ' + scheduleStatus.error : ''}; kirim Telegram tetap perlu bukti log`
+        ? `Aktif dan terjadwal ${scheduleStatus.scheduleLabel || 'sesuai pengaturan'} (${({ 'Asia/Jakarta': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' })[scheduleStatus.timezone] || scheduleStatus.timezone || 'WIB'})${scheduleStatus.error ? '; ' + scheduleStatus.error : ''}; kirim Telegram tetap perlu bukti log`
         : 'Aktif di pengaturan tetapi jadwal belum terpasang di proses server; simpan ulang Pengaturan atau restart server'
   });
   if (monitoringHealth && monitoringHealth.metrics) {
     const cpu = parseFloat(monitoringHealth.metrics.system?.cpu?.usage);
     const mem = parseFloat(monitoringHealth.metrics.system?.memory?.percentage);
-    checks.push({ name: 'CPU host', status: cpu > 85 ? 'critical' : cpu > 65 ? 'warning' : 'ok', detail: Number.isFinite(cpu) ? `${cpu}%` : 'belum terbaca' });
-    checks.push({ name: 'RAM host', status: mem > 85 ? 'critical' : mem > 70 ? 'warning' : 'ok', detail: Number.isFinite(mem) ? `${mem}%` : 'belum terbaca' });
+    checks.push({ name: 'CPU server', status: cpu > 85 ? 'critical' : cpu > 65 ? 'warning' : 'ok', detail: Number.isFinite(cpu) ? `${fmtDesimal(cpu, 2)}%` : 'belum terbaca' });
+    checks.push({ name: 'Memori server', status: mem > 85 ? 'critical' : mem > 70 ? 'warning' : 'ok', detail: Number.isFinite(mem) ? `${fmtDesimal(mem, 2)}%` : 'belum terbaca' });
     const disk = monitoringHealth.metrics.disk?.percentage;
     const diskN = disk && disk !== 'N/A' ? parseFloat(String(disk).replace('%', '')) : null;
-    checks.push({ name: 'Disk host', status: diskN === null ? 'warning' : diskN > 90 ? 'critical' : diskN > 75 ? 'warning' : 'ok', detail: disk || 'belum terbaca' });
+    checks.push({ name: 'Disk server', status: diskN === null ? 'warning' : diskN > 90 ? 'critical' : diskN > 75 ? 'warning' : 'ok', detail: diskN === null ? 'belum terbaca' : `${fmtDesimal(diskN, 2)}% terpakai` });
   }
   refreshCert();
   checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail,
@@ -305,22 +313,53 @@ function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
   const issues = [];
   const warnings = [];
   const seen = new Map();
-  const rootKey = (label) => /backup/i.test(String(label || '')) ? 'backup' : String(label || '').trim().toLowerCase();
+  // Satu akar masalah dihitung sekali: backup basi + backup otomatis
+  // nonaktif + anomali backup = satu kritis, bukan tiga. CPU/RAM/disk
+  // dari metrik host dan cek kesehatan juga satu akar yang sama.
+  const rootKey = (label) => {
+    const t = String(label || '').toLowerCase();
+    if (/backup/.test(t)) return 'backup';
+    if (/cpu/.test(t)) return 'cpu';
+    if (/ram|memori/.test(t)) return 'memori';
+    if (/disk|penyimpanan/.test(t)) return 'disk';
+    if (/beban|load/.test(t)) return 'beban';
+    return t.trim();
+  };
+  // Potongan detail yang faktanya sudah disebut tidak diulang lagi
+  // (umur backup, status nonaktif, restore, persen yang sama), supaya
+  // kartu Masalah tidak berisi kalimat yang sama tiga kali. Status
+  // KRITIS dan hitungannya tidak berubah: yang dibuang hanya pengulangan.
+  const fragmentSudahAda = (teks, potongan) => {
+    const ada = teks.toLowerCase();
+    const baru = potongan.trim().toLowerCase();
+    if (!baru) return true;
+    if (ada.includes(baru)) return true;
+    const umur = baru.match(/umur\s+([\d.,]+)\s*jam/);
+    if (umur && ada.includes('umur ' + umur[1])) return true;
+    if (/nonaktif/.test(baru) && ada.includes('nonaktif')) return true;
+    if (/restore|pemulihan/.test(baru) && /restore|pemulihan/.test(ada)) return true;
+    if (/^[\d.,]+\s*%(\s+terpakai)?$/.test(baru) && /[\d.,]+\s*%/.test(ada)) return true;
+    return false;
+  };
   function add(level, label, detail) {
     const key = rootKey(label);
     const text = `${label}: ${detail}`;
     const prev = seen.get(key);
     if (prev) {
-      // Satu akar masalah dihitung sekali. Backup basi + backup otomatis
-      // nonaktif + anomali backup adalah satu masalah, bukan tiga kritis.
       if (prev.level === 'warning' && level === 'critical') {
         const i = warnings.indexOf(prev.text); if (i >= 0) warnings.splice(i, 1);
         issues.push(text); seen.set(key, { level, text });
-      } else if (!prev.text.includes(String(detail))) {
-        const merged = prev.text + ' • ' + detail;
-        const arr = prev.level === 'critical' ? issues : warnings;
-        const i = arr.indexOf(prev.text); if (i >= 0) arr[i] = merged;
-        seen.set(key, { level: prev.level, text: merged });
+      } else {
+        const potongan = String(detail || '')
+          .split(/\s*•\s*|(?<=\.)\s+/)
+          .map((x) => x.trim()).filter(Boolean)
+          .filter((x) => !fragmentSudahAda(prev.text, x));
+        if (potongan.length) {
+          const merged = prev.text + ' • ' + potongan.join(' • ');
+          const arr = prev.level === 'critical' ? issues : warnings;
+          const i = arr.indexOf(prev.text); if (i >= 0) arr[i] = merged;
+          seen.set(key, { level: prev.level, text: merged });
+        }
       }
       return;
     }
@@ -351,4 +390,4 @@ function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
   };
 }
 
-module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween, refreshCert, getCertCache: () => ({ ...certCache }) } };
+module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween, refreshCert, fmtDesimal, fmtJam, getCertCache: () => ({ ...certCache }) } };

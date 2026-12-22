@@ -33,12 +33,12 @@ async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
     if (hasBuiltin) {
       return {
         status: 'online',
-        message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat)`,
+        message: `Bawaan billing aktif (${builtinCount || 0} perangkat)`,
         total: builtinCount || 0, checkedAt, ageMs: 0,
         sources: [{ name: 'ACS Bawaan Billing', available: true, count: builtinCount || 0 }]
       };
     }
-    return { status: 'warning', message: 'ACS TR-069 belum dikonfigurasi',
+    return { status: 'warning', message: 'Belum dikonfigurasi',
       total: null, checkedAt, ageMs: 0, sources: [] };
   }
   const seen = new Set();
@@ -98,7 +98,7 @@ async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
     const failed = probes.length - online.length;
     return {
       status: 'online',
-      message: `ACS TR-069 terhubung (${total} perangkat)` +
+      message: `Terhubung (${total} perangkat)` +
         (failed > 0 ? `; ${failed} sumber lama tidak terjangkau` : '') +
         (hasBuiltin ? '; ACS bawaan juga aktif' : ''),
       total, checkedAt, ageMs: 0, sources: sourceRows
@@ -107,23 +107,34 @@ async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
   if (hasBuiltin) {
     return {
       status: 'online',
-      message: `ACS bawaan billing aktif (${builtinCount || 0} perangkat); ACS eksternal tidak terjangkau`,
+      message: `Bawaan billing aktif (${builtinCount || 0} perangkat); ACS eksternal tidak terjangkau`,
       total: builtinCount || 0, checkedAt, ageMs: 0, sources: sourceRows
     };
   }
   if (probes.some(p => p.httpStatus === 401 || p.httpStatus === 403)) {
     return {
       status: 'warning',
-      message: 'ACS TR-069 merespons tetapi autentikasi ditolak',
+      message: 'Merespons tetapi autentikasi ditolak',
       total: null, checkedAt, ageMs: 0, sources: sourceRows
     };
   }
-  return { status: 'offline', message: 'ACS TR-069 tidak terjangkau',
+  return { status: 'offline', message: 'Tidak terjangkau',
     total: null, checkedAt, ageMs: 0, sources: sourceRows };
 }
 
+// Galat router diterjemahkan seperlunya; pesan mentah Inggris/JSON
+// tidak ditampilkan ke admin (rincian asli tetap di log server).
+function pesanGalatRouter(err) {
+  const teks = String((err && (err.code || err.message)) || '');
+  if (/ETIMEDOUT|timeout|timed out/i.test(teks)) return 'Waktu habis menunggu router';
+  if (/ECONNREFUSED/i.test(teks)) return 'Router menolak koneksi';
+  if (/EHOSTUNREACH|ENETUNREACH|ENOTFOUND/i.test(teks)) return 'Router tidak terjangkau dari server';
+  if (/auth|login|password|invalid user/i.test(teks)) return 'Login ke router ditolak';
+  return 'Koneksi gagal';
+}
+
 /**
- * Perform a full system dependency check
+ * Cek semua dependensi eksternal
  */
 async function checkDependencies() {
   const results = {
@@ -145,19 +156,19 @@ async function checkDependencies() {
           name: r.name,
           host: r.host,
           status: isOnline ? 'online' : 'offline',
-          error: isOnline ? null : 'Connection failed'
+          error: isOnline ? null : 'Koneksi gagal'
         });
       } catch (err) {
         results.mikrotik.push({
           name: r.name,
           host: r.host,
           status: 'offline',
-          error: err.message
+          error: pesanGalatRouter(err)
         });
       }
     }
   } catch (err) {
-    logger.error(`[Diagnostics] MikroTik check failed: ${err.message}`);
+    logger.error(`[Diagnosa] Cek MikroTik gagal: ${err.message}`);
   }
 
   // 2. Check ACS TR-069 (semua sumber terkonfigurasi, tanpa mengarang
@@ -185,7 +196,7 @@ async function checkDependencies() {
   } catch (err) {
     results.genieacs = {
       status: 'offline',
-      message: `ACS TR-069 error: ${err.message}`
+      message: 'Belum bisa diperiksa (rincian di log server)'
     };
   }
 
@@ -201,18 +212,17 @@ async function checkDependencies() {
     const isQR = waStatus.connection === 'qr';
     const isLoggedOut = waStatus.connection === 'loggedOut';
     
-    let message = 'WhatsApp is disconnected';
+    let message = 'Bot WhatsApp terputus';
     if (isOnline) {
-      const phone = waStatus.user?.id ? String(waStatus.user.id).split(':')[0] : 'Unknown';
-      message = `WhatsApp connected (${phone})`;
+      message = 'Bot WhatsApp terhubung';
     } else if (isQR) {
-      message = 'WhatsApp waiting for QR scan';
+      message = 'Menunggu pindai QR';
     } else if (isLoggedOut) {
-      message = 'WhatsApp logged out - scan QR again';
-    } else {
-      message = `WhatsApp ${waStatus.connection || 'disconnected'}`;
+      message = 'Sesi keluar, pindai QR lagi';
+    } else if (waStatus.connection === 'connecting') {
+      message = 'Sedang menyambung';
     }
-    
+
     results.whatsapp = {
       status: isOnline ? 'online' : 'offline',
       message: message
@@ -220,7 +230,7 @@ async function checkDependencies() {
   } catch (err) {
     results.whatsapp = {
       status: 'offline',
-      message: `WhatsApp check error: ${err.message}`
+      message: 'Belum bisa diperiksa (rincian di log server)'
     };
   }
 
@@ -230,6 +240,42 @@ async function checkDependencies() {
 /**
  * Get recent errors from log file
  */
+// Satu baris log galat -> tampilan admin: jam WIB eksplisit + pesan.
+// Logger menulis "YYYY-MM-DD HH:mm:ss error: pesan" dalam zona proses
+// server (bisa UTC di STB). Timestamp naive itu dibaca sebagai waktu
+// dinding zona proses, lalu dikonversi ke Asia/Jakarta, jadi jam WIB
+// benar apa pun TZ servernya. Timestamp ISO berzona dibaca apa adanya.
+function formatErrorLogLine(line) {
+  let teks = String(line || '').replace(/\u001b\[[0-9;]*m/g, '').trim();
+  let waktu = null;
+  const m = teks.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?(Z|[+-]\d{2}:?\d{2})?\s+/);
+  if (m) {
+    const dasar = `${m[1]}T${m[2].length === 5 ? m[2] + ':00' : m[2]}`;
+    const d = m[4] ? new Date(dasar + m[4]) : new Date(dasar);
+    if (!Number.isNaN(d.getTime())) waktu = d;
+    teks = teks.slice(m[0].length).trim();
+  }
+  teks = teks.replace(/^(error|warn|warning|info|debug)\s*:\s*/i, '');
+  // JSON mentah tidak ditampilkan: ambil field pesannya bila ada,
+  // selain itu ganti penanda rincian teknis.
+  teks = teks.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, (json) => {
+    try {
+      const obj = JSON.parse(json);
+      const pesan = obj && (obj.message || obj.error || obj.detail || obj.title);
+      return pesan ? String(pesan) : '(rincian teknis di log server)';
+    } catch (_) { return '(rincian teknis di log server)'; }
+  });
+  teks = teks.replace(/(?:\/[\w.@-]+)+\.(?:js|json|log)(?::\d+)?/g, '[berkas sistem]')
+    .replace(/\s{2,}/g, ' ').trim();
+  if (!teks) teks = 'Galat tanpa pesan tercatat';
+  if (!waktu) return `Waktu tidak tercatat — ${teks}`;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(waktu).reduce((a, x) => (a[x.type] = x.value, a), {});
+  return `${parts.day}/${parts.month}/${parts.year}, ${parts.hour}.${parts.minute}.${parts.second} WIB — ${teks}`;
+}
+
 function getRecentErrors(limit = 10) {
   try {
     const logPath = path.join(__dirname, '../logs/error.log');
@@ -241,11 +287,19 @@ function getRecentErrors(limit = 10) {
     const buf = Buffer.alloc(size - start);
     fs.readSync(fd, buf, 0, buf.length, start); fs.closeSync(fd);
     const content = buf.toString('utf8');
-    const lines = content.split('\n').filter(line => line.trim() !== '' && !/^\s*at\s/.test(line))
-      .map(line => line.replace(/(?:\/[\w.@-]+)+\.(?:js|json|log)(?::\d+)?/g, '[path]'));
-    const seen=new Map(); for(const line of lines.slice(-200).reverse()){const key=line.replace(/^\S+\s+\S+\s*/,'').replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?/g,''); if(seen.has(key))seen.get(key).n++; else seen.set(key,{line,n:1}); if(seen.size>=limit)break;} return [...seen.values()].map(x=>x.n>1?x.line+' (berulang '+x.n+'x)':x.line);
+    const lines = content.split('\n').filter(line => line.trim() !== '' && !/^\s*at\s/.test(line));
+    const seen = new Map();
+    for (const line of lines.slice(-200).reverse()) {
+      const tampil = formatErrorLogLine(line);
+      // Kunci anti-dobel = pesan saja, tanpa jamnya.
+      const key = tampil.replace(/^.*?WIB — /, '').replace(/^Waktu tidak tercatat — /, '');
+      if (seen.has(key)) seen.get(key).n++;
+      else seen.set(key, { line: tampil, n: 1 });
+      if (seen.size >= limit) break;
+    }
+    return [...seen.values()].map(x => x.n > 1 ? x.line + ' (berulang ' + x.n + 'x)' : x.line);
   } catch (err) {
-    return [`Error reading log: ${err.message}`];
+    return [`Log galat belum bisa dibaca: ${pesanGalatRouter(err)}`];
   }
 }
 
@@ -254,7 +308,7 @@ function getRecentErrors(limit = 10) {
  */
 async function diagnoseCustomer(customerId) {
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
-  if (!customer) throw new Error('Customer not found');
+  if (!customer) throw new Error('Pelanggan tidak ditemukan');
 
   const report = {
     customer: { name: customer.name, pppoe: customer.pppoe_username },
@@ -288,7 +342,7 @@ async function diagnoseCustomer(customerId) {
       }
     } catch (err) {
       report.mikrotik.status = 'error';
-      report.mikrotik.error = err.message;
+      report.mikrotik.error = pesanGalatRouter(err);
     }
   }
 
@@ -299,5 +353,7 @@ module.exports = {
   checkDependencies,
   checkAcsStatus,
   getRecentErrors,
+  formatErrorLogLine,
+  pesanGalatRouter,
   diagnoseCustomer
 };

@@ -38,6 +38,27 @@
       color: var(--danger);
       border: 1px solid rgba(248, 81, 73, 0.3);
     }
+    /* Badge status Monitoring: kontras cukup di tema Gelap/Redup/Terang.
+       Warna pastel lama (#fde68a dsb.) nyaris tak terbaca di tema Terang. */
+    .mon-badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .mon-sev-critical { background: rgba(248,81,73,.20); color: #ffb4ab; border: 1px solid rgba(248,81,73,.55); }
+    .mon-sev-warning { background: rgba(210,153,34,.20); color: #ffd97a; border: 1px solid rgba(210,153,34,.55); }
+    .mon-sev-info { background: rgba(56,189,248,.18); color: #9adcff; border: 1px solid rgba(56,189,248,.5); }
+    .mon-sev-ok { background: rgba(63,185,80,.18); color: #8ff0a4; border: 1px solid rgba(63,185,80,.5); }
+    html[data-theme="light"] .mon-sev-critical { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    html[data-theme="light"] .mon-sev-warning { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    html[data-theme="light"] .mon-sev-info { background: #e0f2fe; color: #075985; border-color: #7dd3fc; }
+    html[data-theme="light"] .mon-sev-ok { background: #dcfce7; color: #166534; border-color: #86efac; }
+    html[data-theme="light"] .health-healthy { background: #dcfce7; color: #166534; border-color: #86efac; }
+    html[data-theme="light"] .health-warning { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    html[data-theme="light"] .health-critical { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    /* Badge koneksi (bs/bw/bd dari admin.css) diperkuat khusus halaman ini */
+    .badge.bs { background: rgba(63,185,80,.18); color: #8ff0a4; }
+    .badge.bw { background: rgba(210,153,34,.20); color: #ffd97a; }
+    .badge.bd { background: rgba(248,81,73,.20); color: #ffb4ab; }
+    html[data-theme="light"] .badge.bs { background: #dcfce7; color: #166534; }
+    html[data-theme="light"] .badge.bw { background: #fef3c7; color: #92400e; }
+    html[data-theme="light"] .badge.bd { background: #fee2e2; color: #991b1b; }
 
     /* Progress Bar */
     .progress {
@@ -308,6 +329,101 @@
 
   <!-- CONTENT -->
   <div class="page">
+<%
+  // Desimal tampil koma; hanya pola angka.persen/jam yang diubah agar
+  // IP, nama berkas, dan pemisah ribuan (Rp1.000) tidak ikut rusak.
+  const fmtIsu = (teks) => String(teks || '')
+    .replace(/(\d+)\.(\d+)%/g, '$1,$2%')
+    .replace(/(\d+)\.(\d+)(\s*\()/g, '$1,$2$3')
+    .replace(/\(Load Average\)/g, '(beban rata-rata)')
+    .replace(/\bcores\b/g, 'inti');
+  const fmtUkuran = (v) => (!v || v === 'N/A') ? 'belum terbaca'
+    : String(v).replace(/(\d)\.(\d)/g, '$1,$2').replace('Bytes', 'B');
+  const labelStatus = (st) => ({ online: 'Terhubung', warning: 'Peringatan',
+    offline: 'Terputus', error: 'Galat', connecting: 'Menyambung',
+    degraded: 'Terganggu', disabled: 'Nonaktif', unknown: 'Belum diketahui'
+  })[String(st || '').toLowerCase()] || 'Belum diketahui';
+  const kelasStatus = (st) => String(st || '').toLowerCase() === 'online' ? 'bs'
+    : ['warning', 'connecting', 'degraded'].includes(String(st || '').toLowerCase()) ? 'bw' : 'bd';
+  // Nama tabel database -> label Indonesia terbaca (bukan audit_logs mentah).
+  const LABEL_TABEL = {
+    acs_devices: 'Perangkat ACS lokal', acs_tasks: 'Tugas ACS',
+    admin_notifications: 'Notifikasi Admin',
+    admin_notify_customer_state: 'Status Notifikasi Pelanggan',
+    admin_notify_state: 'Status Notifikasi Admin',
+    admin_notify_stock_state: 'Status Notifikasi Stok',
+    agent_hotspot_prices: 'Harga Hotspot Seller',
+    agent_topup_requests: 'Permintaan Top Up Seller',
+    agent_transactions: 'Transaksi Seller', agents: 'Seller',
+    ap_voucher_profiles: 'Profil AP Voucher', ap_voucher_state: 'Status AP Voucher',
+    app_settings: 'Pengaturan Aplikasi', areas: 'Area', attendance: 'Absensi',
+    audit_logs: 'Log Audit', audit_trail: 'Log Aktivitas', cash_in: 'Kas Masuk',
+    cashiers: 'Kasir', collector_payment_requests: 'Permintaan Bayar Kolektor',
+    collectors: 'Kolektor', customer_topup_requests: 'Permintaan Top Up Pelanggan',
+    customer_usage: 'Pemakaian Pelanggan', customers: 'Pelanggan',
+    digiflazz_products: 'Produk Digiflazz (historis)',
+    digiflazz_staff_transactions: 'Transaksi Staf Digiflazz (historis)',
+    digiflazz_sync_logs: 'Log Sinkron Digiflazz (historis)',
+    digiflazz_webhook_logs: 'Log Webhook Digiflazz (historis)',
+    expense_categories: 'Kategori Pengeluaran', expenses: 'Pengeluaran',
+    genieacs_servers: 'Server ACS', inventory_categories: 'Kategori Inventaris',
+    inventory_items: 'Barang Inventaris', inventory_logs: 'Log Inventaris',
+    inventory_stock: 'Stok Inventaris', invoices: 'Tagihan', odps: 'ODP',
+    olts: 'OLT', packages: 'Paket', payroll_settings: 'Pengaturan Gaji',
+    payroll_slips: 'Slip Gaji', promo_slides: 'Slide Promo',
+    public_donation_orders: 'Pesanan Donasi Publik',
+    public_ppob_orders: 'Pesanan PPOB Publik',
+    public_voucher_orders: 'Pesanan Voucher Publik',
+    radius_accounting: 'Akuntansi RADIUS', radius_nas: 'Perangkat RADIUS (NAS)',
+    routers: 'Router MikroTik', soundbox_events: 'Kejadian Soundbox',
+    sqlite_sequence: 'Penomoran Otomatis Sistem',
+    tech_battery_alert_state: 'Status Peringatan Baterai Teknisi',
+    tech_chat_messages: 'Pesan Chat Teknisi',
+    tech_daily_reports: 'Laporan Harian Teknisi',
+    tech_emergency_groups: 'Grup Darurat Teknisi',
+    tech_geofence_state: 'Status Area Teknisi',
+    tech_gps_alert_state: 'Status Peringatan GPS Teknisi',
+    tech_gps_integrity_events: 'Kejadian Keaslian GPS Teknisi',
+    tech_gps_integrity_state: 'Status Keaslian GPS Teknisi',
+    tech_live_locations: 'Lokasi Teknisi',
+    tech_location_history: 'Riwayat Lokasi Teknisi',
+    tech_monitor_events: 'Kejadian Pantauan Teknisi',
+    tech_monitor_presence: 'Kehadiran Pantauan Teknisi',
+    tech_monitor_router_state: 'Status Router Pantauan Teknisi',
+    tech_monitor_transitions: 'Perpindahan Pantauan Teknisi',
+    tech_route_points: 'Titik Rute Teknisi',
+    tech_sop_documents: 'Dokumen SOP Teknisi',
+    tech_stock_report_allocations: 'Alokasi Laporan Stok Teknisi',
+    tech_stock_report_items: 'Rincian Laporan Stok Teknisi',
+    tech_stock_reports: 'Laporan Stok Teknisi',
+    tech_stock_transfer_items: 'Rincian Pindah Stok Teknisi',
+    tech_stock_transfers: 'Pindah Stok Teknisi',
+    tech_sync_operations: 'Operasi Sinkron Teknisi',
+    tech_ticket_events: 'Kejadian Tiket Teknisi',
+    tech_ticket_materials: 'Material Tiket Teknisi',
+    tech_ticket_photos: 'Foto Tiket Teknisi',
+    tech_ticket_ratings: 'Penilaian Tiket Teknisi',
+    tech_traffic_samples: 'Sampel Trafik Teknisi',
+    tech_wa_notifications: 'Notifikasi WA Teknisi', technicians: 'Teknisi',
+    telegram_notifications: 'Notifikasi Telegram',
+    ticket_chat_archives: 'Arsip Chat Tiket',
+    ticket_chat_messages: 'Pesan Chat Tiket', tickets: 'Tiket',
+    topology_nodes: 'Titik Topologi', topology_undo: 'Urungkan Topologi',
+    voucher_batches: 'Batch Voucher', voucher_packages: 'Paket Voucher',
+    vouchers: 'Voucher', wa_chat_messages: 'Pesan Chat WhatsApp',
+    webhook_payment_notifs: 'Notifikasi Pembayaran E-Wallet'
+  };
+  const KATA_TABEL = { logs: 'Log', log: 'Log', history: 'Riwayat',
+    state: 'Status', settings: 'Pengaturan', requests: 'Permintaan',
+    notifications: 'Notifikasi', messages: 'Pesan', reports: 'Laporan',
+    events: 'Kejadian', items: 'Rincian', customers: 'Pelanggan',
+    invoices: 'Tagihan', tickets: 'Tiket', vouchers: 'Voucher',
+    agents: 'Seller', tech: 'Teknisi', admin: 'Admin', customer: 'Pelanggan',
+    stock: 'Stok', traffic: 'Trafik', chat: 'Chat', wa: 'WA' };
+  const labelTabel = (nama) => LABEL_TABEL[nama] || String(nama || '')
+    .split('_').filter(Boolean)
+    .map((k) => KATA_TABEL[k] || k.charAt(0).toUpperCase() + k.slice(1)).join(' ');
+%>
 
     <!-- Health Status -->
     <div class="card mb16">
@@ -317,7 +433,7 @@
           <i class="bi bi-<%= healthStatus.status === 'healthy' ? 'check-circle' : healthStatus.status === 'warning' ? 'exclamation-triangle' : 'x-circle' %>"></i>
           <%= ({healthy:'SEHAT',warning:'PERINGATAN',critical:'KRITIS'})[healthStatus.status] || 'BELUM DIKETAHUI' %>
         </div>
-        <p class="text-muted mt-2 fs12">Pembaruan terakhir: <%= typeof formatDateWib === 'function' ? formatDateWib(new Date(healthStatus.timestamp)) : new Date(healthStatus.timestamp).toLocaleString('id-ID') %><% if (healthStatus.status !== 'healthy') { %> • <%= healthStatus.criticalCount || healthStatus.issues.length %> kritis, <%= healthStatus.warningCount || healthStatus.warnings.length %> peringatan (termasuk backup/tiket di bawah)<% } %></p>
+        <p class="text-muted mt-2 fs12">Pembaruan terakhir: <%= typeof formatDateWib === 'function' ? formatDateWib(new Date(healthStatus.timestamp)) : new Date(healthStatus.timestamp).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' %><% if (healthStatus.status !== 'healthy') { %> • <%= healthStatus.criticalCount || healthStatus.issues.length %> kritis, <%= healthStatus.warningCount || healthStatus.warnings.length %> peringatan (termasuk backup/tiket di bawah)<% } %></p>
       </div>
     </div>
 
@@ -328,7 +444,7 @@
         <% if (typeof anomalies !== 'undefined' && anomalies && anomalies.length) { %>
           <% anomalies.forEach(function(a) { %>
             <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
-              <span class="badge" style="background:<%= a.level === 'critical' ? 'rgba(248,81,73,.18);color:#fca5a5' : a.level === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : 'rgba(56,189,248,.16);color:#7dd3fc' %>;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700"><%= a.level === 'critical' ? 'Kritis' : a.level === 'warning' ? 'Peringatan' : 'Info' %></span>
+              <span class="badge mon-badge mon-sev-<%= a.level === 'critical' ? 'critical' : a.level === 'warning' ? 'warning' : 'info' %>"><%= a.level === 'critical' ? 'Kritis' : a.level === 'warning' ? 'Peringatan' : 'Info' %></span>
               <div style="flex:1;min-width:min(260px,100%)"><b><%= a.title %></b><div class="text-muted fs12"><%= a.detail %></div></div>
               <% if (a.href) { %><a class="btn btn-g btn-sm" href="<%= a.href %>">Periksa</a><% } %>
             </div>
@@ -339,7 +455,7 @@
         <% if (typeof healthChecks !== 'undefined' && healthChecks) { %>
           <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
             <% healthChecks.forEach(function(c) { %>
-              <div><b><%= c.name %></b> <span class="badge" style="background:<%= c.status === 'ok' ? 'rgba(63,185,80,.16);color:#86efac' : c.status === 'warning' ? 'rgba(210,153,34,.18);color:#fde68a' : c.status === 'info' ? 'rgba(56,189,248,.16);color:#7dd3fc' : 'rgba(248,81,73,.18);color:#fca5a5' %>;padding:2px 8px;border-radius:999px;font-size:11px"><%= c.checking ? 'Memeriksa' : c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'info' ? 'Info' : 'Kritis' %></span><div class="text-muted fs12"><%= c.detail %><% if (c.checking) { %> Halaman ini dimuat ulang otomatis sesudah cek selesai.<% } %></div></div>
+              <div><b><%= c.name %></b> <span class="badge mon-badge mon-sev-<%= c.checking ? 'info' : c.status === 'ok' ? 'ok' : c.status === 'warning' ? 'warning' : c.status === 'critical' ? 'critical' : 'info' %>"><%= c.checking ? 'Memeriksa' : c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'critical' ? 'Kritis' : c.status === 'info' ? 'Info' : 'Belum diketahui' %></span><div class="text-muted fs12"><%= c.detail %><% if (c.checking) { %> Halaman ini dimuat ulang otomatis sesudah cek selesai.<% } %></div></div>
             <% }) %>
           </div>
           <% const certCheck = healthChecks.find(function(c) { return c.checking; }); %>
@@ -372,7 +488,7 @@
               <i class="bi bi-robot"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Pemulihan Jaringan Otomatis</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">Pemulihan Jaringan Otomatis</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
                 Mendeteksi dan memperbaiki otomatis ketidaksesuaian status billing, secret PPPoE MikroTik, isolir macet, dan sesi macet.
               </p>
@@ -402,9 +518,9 @@
               <i class="bi bi-shield-lock-fill"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Pengawas Keamanan & Peringatan Suara</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">Pengawas Keamanan & Peringatan Suara</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
-                Mendeteksi anomali brute force login aplikasi & MikroTik secara real-time, membunyikan sirine darurat Voice TTS Soundbox, memblokir IP penyerang, dan notifikasi WA/Telegram.
+                Mendeteksi serangan tebak kata sandi (brute force) pada login aplikasi & MikroTik secara langsung, membunyikan sirine darurat suara Soundbox, memblokir IP penyerang, dan mengirim notifikasi WA/Telegram.
               </p>
             </div>
           </div>
@@ -435,7 +551,7 @@
           <% healthStatus.issues.forEach(issue => {
             if (issue) { %>
           <div class="issue-item">
-            <i class="bi bi-x-circle-fill"></i> <%= issue %>
+            <i class="bi bi-x-circle-fill"></i> <%= fmtIsu(issue) %>
           </div>
           <% } }) %>
         </div>
@@ -451,7 +567,7 @@
           <% healthStatus.warnings.forEach(warning => {
             if (warning) { %>
           <div class="warning-item">
-            <i class="bi bi-exclamation-circle"></i> <%= warning %>
+            <i class="bi bi-exclamation-circle"></i> <%= fmtIsu(warning) %>
           </div>
           <% } }) %>
         </div>
@@ -490,7 +606,7 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              <%= String(healthStatus.metrics.system.memory.used).replace('.', ',').replace('Bytes','B') %> / <%= String(healthStatus.metrics.system.memory.total).replace('.', ',').replace('Bytes','B') %>
+              <%= fmtUkuran(healthStatus.metrics.system.memory.used) %> / <%= fmtUkuran(healthStatus.metrics.system.memory.total) %>
             </small>
           </div>
           <!-- Load Average -->
@@ -516,7 +632,7 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              Terpakai: <%= String(healthStatus.metrics.disk.used).replace('.', ',').replace('Bytes','B') %> / <%= String(healthStatus.metrics.disk.total).replace('.', ',').replace('Bytes','B') %>
+              Terpakai: <%= fmtUkuran(healthStatus.metrics.disk.used) %> / <%= fmtUkuran(healthStatus.metrics.disk.total) %>
             </small>
           </div>
         </div>
@@ -527,7 +643,7 @@
     <div class="mon-grid">
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian CPU</h6>
+          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian CPU <span class="text-muted fs11">(jam WIB)</span></h6>
         </div>
         <div class="card-bd">
           <div class="chart-container">
@@ -537,7 +653,7 @@
       </div>
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian Memori</h6>
+          <h6><i class="bi bi-graph-up"></i> Riwayat Pemakaian Memori <span class="text-muted fs11">(jam WIB)</span></h6>
         </div>
         <div class="card-bd">
           <div class="chart-container">
@@ -550,7 +666,7 @@
     <!-- Info Database -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-database"></i> Info Database</h6><div class="text-muted" style="font-size:11px">Angka tabel mentah database, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
+        <h6><i class="bi bi-database"></i> Info Database</h6><div class="text-muted" style="font-size:11px">Jumlah baris tiap tabel database lokal, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
       </div>
       <div class="card-bd">
         <div class="mon-grid mb0">
@@ -558,7 +674,7 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">Ukuran</td>
-                <td class="fw6"><%= String(healthStatus.metrics.database.size).replace('.', ',').replace('Bytes','B') %></td>
+                <td class="fw6"><%= fmtUkuran(healthStatus.metrics.database.size) %></td>
               </tr>
               <tr>
                 <td class="text-muted">Jumlah Tabel</td>
@@ -579,11 +695,13 @@
                 </tr>
               </thead>
               <tbody>
-                <% if (healthStatus.metrics.database.tables && typeof healthStatus.metrics.database.tables === 'object' && healthStatus.metrics.database.tables !== null) {
-                   Object.keys(healthStatus.metrics.database.tables).forEach(tableName => { const label=({collectors:'Kolektor',genieacs_servers:'Server ACS',acs_devices:'Perangkat ACS lokal',audit_trail:'Log Aktivitas',customers:'Pelanggan',invoices:'Tagihan',voucher_batches:'Batch Voucher',admin_notifications:'Notifikasi Admin',tech_live_locations:'Lokasi Teknisi'}[tableName]||tableName.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()))+' (tabel)'; %>
+                <% if (healthStatus.metrics.database.tables && typeof healthStatus.metrics.database.tables === 'object' && healthStatus.metrics.database.tables !== null && Object.keys(healthStatus.metrics.database.tables).length) {
+                   Object.keys(healthStatus.metrics.database.tables)
+                     .sort((a, b) => labelTabel(a).localeCompare(labelTabel(b), 'id-ID'))
+                     .forEach(tableName => { const jumlah = Number(healthStatus.metrics.database.tables[tableName]); %>
                   <tr>
-                    <td><%= label %></td>
-                    <td class="num"><%= Number(healthStatus.metrics.database.tables[tableName]||0).toLocaleString('id-ID') %></td>
+                    <td><%= labelTabel(tableName) %></td>
+                    <td class="num"><%= Number.isFinite(jumlah) ? jumlah.toLocaleString('id-ID') : 'belum terbaca' %></td>
                   </tr>
                   <% }) } else { %>
                 <tr>
@@ -643,11 +761,11 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">Mulai</td>
-                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.start)) : new Date(performanceSummary.period.start).toLocaleString('id-ID') %></td>
+                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.start)) : new Date(performanceSummary.period.start).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' %></td>
               </tr>
               <tr>
                 <td class="text-muted">Selesai</td>
-                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.end)) : new Date(performanceSummary.period.end).toLocaleString('id-ID') %></td>
+                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.end)) : new Date(performanceSummary.period.end).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' %></td>
               </tr>
             </table>
           </div>
@@ -662,22 +780,18 @@
           <h6><i class="bi bi-patch-check"></i> Diagnosa Konektivitas</h6>
         </div>
         <div class="card-bd">
-          <p class="sc-label mb8">Dependensi Eksternal</p>
+          <p class="sc-label mb8">Layanan Terhubung</p>
           <table class="dtbl">
             <tr>
               <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) %> WIB • sumber sama dengan Dashboard/NOC</div><% } %></td>
               <td class="text-right">
-                <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
-                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>
-                </span>
+                <span class="badge <%= kelasStatus(dependencies.genieacs.status) %>"><%= labelStatus(dependencies.genieacs.status) %></span>
               </td>
             </tr>
             <tr>
-              <td>WhatsApp Bot</td>
+              <td>Bot WhatsApp<% if (dependencies.whatsapp.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.whatsapp.message %></div><% } %></td>
               <td class="text-right">
-                <span class="badge <%= dependencies.whatsapp.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(dependencies.whatsapp.status||'').toLowerCase()] || 'Belum diketahui' %>
-                </span>
+                <span class="badge <%= kelasStatus(dependencies.whatsapp.status) %>"><%= labelStatus(dependencies.whatsapp.status) %></span>
               </td>
             </tr>
           </table>
@@ -686,11 +800,9 @@
           <table class="dtbl">
             <% dependencies.mikrotik.forEach(r => { %>
             <tr>
-              <td><%= r.name %> (<%= r.host %>)</td>
+              <td><%= r.name %> (<%= r.host %>)<% if (r.error) { %><div class="text-muted" style="font-size:11px"><%= r.error %></div><% } %></td>
               <td class="text-right">
-                <span class="badge <%= r.status === 'online' ? 'bs' : 'bd' %>">
-                  <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(r.status||'').toLowerCase()] || 'Belum diketahui' %>
-                </span>
+                <span class="badge <%= kelasStatus(r.status) %>"><%= labelStatus(r.status) %></span>
               </td>
             </tr>
             <% }) %>
@@ -700,7 +812,7 @@
 
       <div class="card">
         <div class="card-hd">
-          <h6><i class="bi bi-bug"></i> Log Galat Terbaru</h6>
+          <h6><i class="bi bi-bug"></i> Log Galat Terbaru</h6><div class="text-muted" style="font-size:11px">Jam ditampilkan dalam WIB.</div>
         </div>
         <div class="card-bd err-log-box mh300">
           <% if (recentErrors.length === 0) { %>
@@ -725,14 +837,14 @@
     // CPU Progress Bar
     const cpuProgressBar = document.getElementById('cpuProgressBar');
     if (cpuProgressBar) {
-      const cpuUsage = parseFloat('<%= String(healthStatus.metrics.system.cpu.usage).replace('.', ',') %>');
+      const cpuUsage = parseFloat('<%= parseFloat(healthStatus.metrics.system.cpu.usage) || 0 %>');
       cpuProgressBar.style.width = cpuUsage + '%';
     }
 
     // Memory Progress Bar
     const memoryProgressBar = document.getElementById('memoryProgressBar');
     if (memoryProgressBar) {
-      const memoryUsage = parseFloat('<%= String(healthStatus.metrics.system.memory.percentage).replace('.', ',') %>');
+      const memoryUsage = parseFloat('<%= parseFloat(healthStatus.metrics.system.memory.percentage) || 0 %>');
       memoryProgressBar.style.width = memoryUsage + '%';
     }
 
@@ -778,9 +890,13 @@
       scales: {
         y: {
           beginAtZero: true,
-          max: 100
+          max: 100,
+          ticks: { callback: (v) => String(v).replace('.', ',') + '%' }
         }
-      }
+      },
+      plugins: { tooltip: { callbacks: {
+        label: (c) => ' ' + c.dataset.label + ': ' + Number(c.parsed.y).toFixed(2).replace('.', ',') + '%'
+      } } }
     }
   });
 
@@ -805,9 +921,13 @@
       scales: {
         y: {
           beginAtZero: true,
-          max: 100
+          max: 100,
+          ticks: { callback: (v) => String(v).replace('.', ',') + '%' }
         }
-      }
+      },
+      plugins: { tooltip: { callbacks: {
+        label: (c) => ' ' + c.dataset.label + ': ' + Number(c.parsed.y).toFixed(2).replace('.', ',') + '%'
+      } } }
     }
   });
 
@@ -817,7 +937,7 @@
       const response = await fetch('/admin/api/metrics/history?limit=10');
       const history = (await response.json()).slice().reverse();
 
-      const labels = history.map(m => new Date(m.timestamp).toLocaleTimeString('id-ID'));
+      const labels = history.map(m => new Date(m.timestamp).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }));
       const cpuData = history.map(m => parseFloat(m.system.cpu.usage));
       const memoryData = history.map(m => parseFloat(m.system.memory.percentage));
 
@@ -829,7 +949,7 @@
       memoryChart.data.datasets[0].data = memoryData;
       memoryChart.update();
     } catch (error) {
-      console.error('Failed to load metrics history:', error);
+      console.error('Gagal memuat riwayat metrik:', error);
     }
   }
 
@@ -919,7 +1039,37 @@
     }
   }
 
-  // AI Self-Healing Execution Function
+  // Teks dari server tidak pernah ditempel mentah ke HTML: loloskan
+  // karakter HTML dan buang JSON mentah (ambil field pesannya saja).
+  function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function teksBersih(v) {
+    let teks = String(v == null ? '' : v).trim();
+    if (/^[{[]/.test(teks)) {
+      try {
+        const obj = JSON.parse(teks);
+        const pesan = obj && (obj.message || obj.description || obj.error || obj.title);
+        teks = pesan ? String(pesan) : 'Rincian teknis tercatat di log server.';
+      } catch (e) { teks = 'Rincian teknis tercatat di log server.'; }
+    }
+    return teks.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, '(rincian teknis di log server)');
+  }
+  function pesanGalatFetch(err) {
+    const teks = String((err && err.message) || err || '');
+    if (/failed to fetch|networkerror|load failed/i.test(teks)) return 'Koneksi ke server gagal';
+    return teksBersih(teks) || 'Terjadi kesalahan sistem';
+  }
+  // Sisa waktu blokir MikroTik (format RouterOS 1w2d3h) -> Indonesia.
+  function sisaWaktuId(v) {
+    return String(v || '')
+      .replace(/(\d+)w/g, '$1 minggu ').replace(/(\d+)d/g, '$1 hari ')
+      .replace(/(\d+)h/g, '$1 jam ').replace(/(\d+)m/g, '$1 menit ')
+      .replace(/(\d+)s/g, '$1 detik').replace(/\s+/g, ' ').trim();
+  }
+
+  // Fungsi Pemulihan Otomatis
   async function runAiSelfHeal(autoRepair) {
     const btn = autoRepair ? document.getElementById('btnAiRepair') : document.getElementById('btnAiDiagnose');
     const resultArea = document.getElementById('aiHealResultArea');
@@ -938,22 +1088,26 @@
 
       if (data.success && data.result) {
         const r = data.result;
-        let html = `<div style="margin-bottom:8px;"><strong>Hasil ${autoRepair ? 'Perbaikan Otomatis' : 'Pemindaian'}:</strong> Selesai dalam ${r.durationMs || 0}ms. Ditemukan: <span class="badge" style="background:#f59e0b; color:#fff; padding:2px 6px; border-radius:4px;">${r.stats.anomaliesFound}</span>, Diperbaiki: <span class="badge" style="background:#22c55e; color:#fff; padding:2px 6px; border-radius:4px;">${r.stats.anomaliesRepaired}</span></div>`;
+        const durasi = Number(r.durationMs || 0);
+        const durasiTeks = durasi >= 1000
+          ? (durasi / 1000).toFixed(1).replace('.', ',') + ' detik'
+          : durasi.toLocaleString('id-ID') + ' milidetik';
+        let html = `<div style="margin-bottom:8px;"><strong>Hasil ${autoRepair ? 'Perbaikan Otomatis' : 'Pemindaian'}:</strong> Selesai dalam ${durasiTeks}. Ditemukan: <span class="badge" style="background:#b45309; color:#fff; padding:2px 6px; border-radius:4px;">${Number(r.stats.anomaliesFound || 0).toLocaleString('id-ID')}</span>, Diperbaiki: <span class="badge" style="background:#15803d; color:#fff; padding:2px 6px; border-radius:4px;">${Number(r.stats.anomaliesRepaired || 0).toLocaleString('id-ID')}</span></div>`;
 
         if (r.repairs && r.repairs.length > 0) {
           html += '<div style="color:#4ade80; margin-bottom:6px;"><strong>Perbaikan yang dieksekusi:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
-          r.repairs.forEach(rep => { html += `<li>${rep}</li>`; });
+          r.repairs.forEach(rep => { html += `<li>${escHtml(teksBersih(rep))}</li>`; });
           html += '</ul></div>';
         }
 
         if (r.issues && r.issues.length > 0 && !autoRepair) {
           html += '<div style="color:#fde047; margin-bottom:6px;"><strong>Anomali yang ditemukan:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
-          r.issues.forEach(iss => { html += `<li>${iss.description || iss}</li>`; });
+          r.issues.forEach(iss => { html += `<li>${escHtml(teksBersih((iss && iss.description) || iss))}</li>`; });
           html += '</ul></div>';
         }
 
         if (r.warnings && r.warnings.length > 0) {
-          html += '<div style="color:#cbd5e1; font-size:11px;"><em>Catatan: ' + r.warnings.join('; ') + '</em></div>';
+          html += '<div style="color:#cbd5e1; font-size:11px;"><em>Catatan: ' + r.warnings.map((w) => escHtml(teksBersih(w))).join('; ') + '</em></div>';
         }
 
         if (r.stats.anomaliesFound === 0) {
@@ -962,17 +1116,17 @@
 
         resultContent.innerHTML = html;
       } else {
-        resultContent.innerHTML = `<span style="color:#f87171;">Gagal: ${data.error || 'Terjadi kesalahan sistem'}</span>`;
+        resultContent.innerHTML = `<span style="color:#fca5a5;">Gagal: ${escHtml(teksBersih(data.error) || 'Terjadi kesalahan sistem')}</span>`;
       }
     } catch (err) {
-      resultContent.innerHTML = `<span style="color:#f87171;">Galat: ${err.message}</span>`;
+      resultContent.innerHTML = `<span style="color:#fca5a5;">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
     } finally {
       btn.disabled = false;
       btn.innerHTML = origText;
     }
   }
 
-  // AI Security Watchdog Functions
+  // Fungsi Pengawas Keamanan
   async function loadSecurityWatchdogStatus() {
     const area = document.getElementById('securityStatusArea');
     const content = document.getElementById('securityStatusContent');
@@ -993,33 +1147,33 @@
 
         let html = `<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <span>Status Sistem:</span>
-          <span class="badge" style="background:${isWarning ? '#ef4444' : '#22c55e'}; color:#fff; font-weight:700; padding:3px 8px; border-radius:4px;">
-            ${isWarning ? 'WASPADA / ADA BLOKIR AKTIF' : 'AMAN (NORMAL)'}
+          <span class="badge" style="background:${isWarning ? '#b91c1c' : '#15803d'}; color:#fff; font-weight:700; padding:3px 8px; border-radius:4px;">
+            ${isWarning ? 'WASPADA / ADA BLOKIR AKTIF' : 'AMAN'}
           </span>
-          <span class="badge" style="background:${autoBlockOn ? '#0284c7' : '#64748b'}; color:#fff; font-weight:600; padding:3px 8px; border-radius:4px;">
+          <span class="badge" style="background:${autoBlockOn ? '#0369a1' : '#475569'}; color:#fff; font-weight:600; padding:3px 8px; border-radius:4px;">
             Blokir Otomatis: ${autoBlockOn ? 'Aktif' : 'Nonaktif'}
           </span>
         </div>`;
 
         if (mtIps.length > 0) {
-          html += '<div style="margin-top:8px;"><strong>IP Diblokir di MikroTik (Firewall Address-List):</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          html += '<div style="margin-top:8px;"><strong>IP Diblokir di MikroTik (daftar blokir firewall):</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           mtIps.forEach(item => {
             const safeAddr = String(item.address || '').replace(/'/g, "\\'");
             const safeRouter = item.router ? ` [${item.router}]` : '';
-            const safeTimeout = item.timeout && item.timeout !== '-' ? ` • Sisa: ${item.timeout}` : '';
+            const safeTimeout = item.timeout && item.timeout !== '-' ? ` • Sisa: ${escHtml(sisaWaktuId(item.timeout))}` : '';
             const rid = item.routerId ? item.routerId : 'null';
-            html += `<li style="margin-bottom:4px;"><code>${item.address}</code> <span style="color:#94a3b8;font-size:11px;">(${item.list}${safeRouter}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.address)}</code> <span style="color:#cbd5e1;font-size:11px;">(daftar blokir: ${escHtml(item.list)}${escHtml(safeRouter)}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }
 
         if (mtMacs.length > 0) {
-          html += '<div style="margin-top:8px;"><strong>MAC Diblokir di MikroTik (Hotspot IP-Binding):</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          html += '<div style="margin-top:8px;"><strong>MAC Diblokir di MikroTik (pengikatan IP hotspot):</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           mtMacs.forEach(item => {
             const safeMac = String(item.mac || '').replace(/'/g, "\\'");
             const safeRouter = item.router ? ` [${item.router}]` : '';
             const rid = item.routerId ? item.routerId : 'null';
-            html += `<li style="margin-bottom:4px;"><code>${item.mac}</code> <span style="color:#94a3b8;font-size:11px;">(IP: ${item.address || '-'}${safeRouter})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeMac}', ${rid})">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.mac)}</code> <span style="color:#cbd5e1;font-size:11px;">(IP: ${escHtml(item.address || '-')}${escHtml(safeRouter)})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeMac}', ${rid})">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }
@@ -1028,13 +1182,13 @@
           html += '<div style="margin-top:8px;"><strong>IP Diblokir di Portal Aplikasi:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           appBlocked.forEach(item => {
             const safeIp = String(item.ip || '').replace(/'/g, "\\'");
-            html += `<li style="margin-bottom:4px;"><code>${item.ip}</code> (Tersisa ${item.remainingSeconds} detik) <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#475569; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeIp}', null)">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.ip)}</code> (tersisa ${Number(item.remainingSeconds || 0).toLocaleString('id-ID')} detik) <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#475569; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeIp}', null)">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }
 
         if (!hasBlocks) {
-          html += '<div style="color:#94a3b8;">Tidak ada IP atau MAC yang sedang diblokir di MikroTik maupun Portal.</div>';
+          html += '<div style="color:#cbd5e1;">Tidak ada IP atau MAC yang sedang diblokir di MikroTik maupun Portal.</div>';
         }
 
         html += `<div style="margin-top:10px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -1045,17 +1199,18 @@
         if (d.recentAlerts && d.recentAlerts.length > 0) {
           html += '<div style="margin-top:10px;"><strong>Log Insiden Terakhir:</strong><ul style="margin:4px 0 0 16px; padding:0;">';
           d.recentAlerts.slice(0, 5).forEach(alert => {
-            html += `<li>${alert.created_at_label || alert.created_at || '-'} • <strong>${alert.action_label || alert.action}</strong>${alert.details_label ? ' • ' + alert.details_label : ''}</li>`;
+            const aksi = alert.action_label || String(alert.action || '').replace(/_/g, ' ');
+            html += `<li>${escHtml(alert.created_at_label || '-')} • <strong>${escHtml(teksBersih(aksi))}</strong>${alert.details_label ? ' • ' + escHtml(teksBersih(alert.details_label)) : ''}</li>`;
           });
           html += '</ul></div>';
         }
 
         content.innerHTML = html;
       } else {
-        content.innerHTML = '<span style="color:#f87171;">Gagal mengambil status keamanan</span>';
+        content.innerHTML = '<span style="color:#fca5a5;">Gagal mengambil status keamanan</span>';
       }
     } catch (err) {
-      content.innerHTML = `<span style="color:#f87171;">Galat: ${err.message}</span>`;
+      content.innerHTML = `<span style="color:#fca5a5;">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
     }
   }
 
@@ -1076,7 +1231,7 @@
         alert('Gagal: ' + data.message);
       }
     } catch (e) {
-      alert('Galat: ' + e.message);
+      alert('Galat: ' + pesanGalatFetch(e));
     }
   }
 
@@ -1110,10 +1265,10 @@
       if (data.success) {
         loadSecurityWatchdogStatus();
       } else {
-        alert('Gagal tes alert: ' + (data.error || 'Error'));
+        alert('Gagal tes sirine: ' + (teksBersih(data.error) || 'Terjadi kesalahan sistem'));
       }
     } catch (e) {
-      alert('Galat: ' + e.message);
+      alert('Galat: ' + pesanGalatFetch(e));
     } finally {
       btn.disabled = false;
       btn.innerHTML = orig;

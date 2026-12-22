@@ -19,7 +19,15 @@
 .ew-filters .fg{margin:0;width:auto}.ew-filters .fs{min-width:0}
 .ew-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0 10px}.ew-meta .hint{margin:0}#ew_notif_hint:empty{display:none}
 .ew-log-table{min-width:1120px;table-layout:fixed}.ew-log-table th,.ew-log-table td{padding:9px 10px;vertical-align:top}
-.ew-log-table .badge{white-space:nowrap}.ew-status-detail{margin-top:4px;font-size:11px;line-height:1.35;color:var(--muted)}
+.ew-log-table .badge{white-space:nowrap;font-weight:700}
+.ew-log-table .badge.bm{background:var(--bg3);color:var(--text);border:1px solid var(--border)}
+.ew-status-detail{margin-top:4px;font-size:11.5px;line-height:1.4;color:var(--text);opacity:.8}
+.ew-filters .fc::placeholder{color:var(--muted);opacity:1}
+.ew-filters .fl{color:var(--text);opacity:.85}
+.ew-amount{text-align:right;white-space:nowrap;font-weight:800;color:var(--text)}
+.ew-amount.ew-amount-ok{color:var(--success)}
+.ew-service,.ew-content{overflow-wrap:anywhere;white-space:normal;line-height:1.45}
+.ew-match{white-space:nowrap}.ew-match .badge{white-space:normal;text-align:center}
 @media(max-width:900px){.ew-filters{grid-template-columns:1fr 1fr}}@media(max-width:560px){.ew-filters{grid-template-columns:1fr}}
 </style>
 </head>
@@ -57,11 +65,11 @@
         <div class="form-row ew-filters">
           <div class="fg">
             <label class="fl"><%= t('admin.settings.ewallet_logs.service', 'Layanan') %></label>
-            <input class="fc" id="ew_service" placeholder="DANA / Gojek / ShopeePay (opsional)">
+            <input class="fc" id="ew_service" placeholder="Contoh: GOPAY / DANA / ShopeePay" autocomplete="off">
           </div>
           <div class="fg">
             <label class="fl"><%= t('admin.settings.ewallet_logs.search', 'Cari') %></label>
-            <input class="fc" id="ew_q" placeholder="kata kunci (opsional)">
+            <input class="fc" id="ew_q" placeholder="Cari isi pesan / layanan (opsional)" autocomplete="off">
           </div>
           <div class="fg">
             <label class="fl">Status</label>
@@ -95,7 +103,7 @@
               <tr>
                 <th style="width:205px;white-space:nowrap"><%= t('common.time', 'Waktu (WIB)') %></th>
                 <th style="width:105px">Layanan</th>
-                <th style="width:115px"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
+                <th style="width:125px;text-align:right"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
                 <th style="width:200px">Status</th>
                 <th style="width:115px">Cocok</th>
                 <th><%= t('admin.settings.ewallet_logs.content', 'Isi Pesan') %></th>
@@ -1326,7 +1334,28 @@ function toggleEwalletLive() {
   }
 }
 
+let ewLoadSeq = 0;
+let ewFilterTimer = null;
+// Filter langsung: ketik layanan/kata kunci langsung menyaring (jeda
+// singkat agar tidak menembak server tiap huruf), ganti status/jumlah
+// langsung memuat ulang. Tanpa tombol tambahan.
+function bindEwalletFilters() {
+  const onType = () => {
+    if (ewFilterTimer) clearTimeout(ewFilterTimer);
+    ewFilterTimer = setTimeout(() => loadEwalletLogs(), 350);
+  };
+  ['ew_service', 'ew_q'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && !el.dataset.ewBound) { el.dataset.ewBound = '1'; el.addEventListener('input', onType); }
+  });
+  ['ew_status', 'ew_limit'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && !el.dataset.ewBound) { el.dataset.ewBound = '1'; el.addEventListener('change', () => loadEwalletLogs()); }
+  });
+}
+
 async function loadEwalletLogs() {
+  const seq = ++ewLoadSeq;
   const body = document.getElementById('ew_logs_body');
   const service = document.getElementById('ew_service')?.value || '';
   const q = document.getElementById('ew_q')?.value || '';
@@ -1338,6 +1367,7 @@ async function loadEwalletLogs() {
     const url = `/admin/api/webhook/payment-notif/logs?limit=${encodeURIComponent(limit)}&service=${encodeURIComponent(service)}&q=${encodeURIComponent(q)}&status=${encodeURIComponent(ewStatus)}`;
     const res = await fetch(url);
     const data = await res.json();
+    if (seq !== ewLoadSeq) return; // respons basi dari filter sebelumnya
     if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal memuat log');
     const rows = Array.isArray(data.rows) ? data.rows : [];
     const countsEl = document.getElementById('ew_counts');
@@ -1366,9 +1396,7 @@ async function loadEwalletLogs() {
       const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
       const statusDetail = r.log_status_detail ? '<div class="ew-status-detail">' + escHtml(r.log_status_detail) + '</div>' : '';
       const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 'bs' : (r.log_status === 'belum_cocok' ? 'bw' : 'bm')) + '">' + statusLabel + '</span>' + statusDetail;
-      const amountHtml = ok === 'Y'
-        ? `<span class="mono" style="font-weight:900;color:#065f46">${amount==='-'?'-':'Rp '+amount}</span>`
-        : `<span class="mono">${amount==='-'?'-':'Rp '+amount}</span>`;
+      const amountHtml = `<span class="mono">${amount==='-'?'-':'Rp '+amount}</span>`;
       const rawEnc = encodeURIComponent(String(r.content_display || r.content || ''));
       const rawShortEnc = encodeURIComponent(String(r.content_display || r.content || '').replace(/\r?\n/g, ' ').slice(0, 180));
       const matchedInvoiceId = Number(r.matched_invoice_id || 0) || 0;
@@ -1376,23 +1404,23 @@ async function loadEwalletLogs() {
       const matchedDonationOrderId = Number(r.matched_donation_order_id || 0) || 0;
       const matchedTopupId = Number(r.matched_topup_request_id || 0) || 0;
       const matchHtml = matchedInvoiceId
-        ? `<a class="mono" href="/admin/billing?search=${matchedInvoiceId}" target="_blank">INV#${matchedInvoiceId}</a>`
-        : (matchedVoucherOrderId 
-            ? `<span class="mono badge bg-info text-dark">VOUCHER#${matchedVoucherOrderId}</span>` 
+        ? `<a class="mono" href="/admin/billing?search=${matchedInvoiceId}" target="_blank">Tagihan #${matchedInvoiceId}</a>`
+        : (matchedVoucherOrderId
+            ? `<span class="badge bs">Voucher #${matchedVoucherOrderId}</span>`
             : (matchedDonationOrderId
-                ? `<span class="mono badge bg-warning text-dark">DONASI#${matchedDonationOrderId}</span>`
+                ? `<span class="badge bw">Donasi #${matchedDonationOrderId}</span>`
                 : (matchedTopupId
-                    ? `<span class="mono badge bg-info text-dark">TOPUP#${matchedTopupId}</span>`
-                    : '<span class="muted">-</span>')));
+                    ? `<span class="badge bs">Top-up #${matchedTopupId}</span>`
+                    : '<span class="text-muted">-</span>')));
       return `<tr>
         <td class="mono" style="white-space:nowrap">${created}</td>
-        <td>${svc}</td>
-        <td>${amountHtml}</td>
+        <td class="ew-service">${svc}</td>
+        <td class="ew-amount${ok === 'Y' ? ' ew-amount-ok' : ''}">${amountHtml}</td>
         <td>${okBadge}</td>
-        <td>${matchHtml}</td>
-        <td style="max-width:720px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${content}">${content}</td>
+        <td class="ew-match">${matchHtml}</td>
+        <td class="ew-content">${content}</td>
         <td>
-          <button type="button" class="btn btn-g btn-sm btn-copy-ew" data-raw="${rawEnc}" data-short="${rawShortEnc}">
+          <button type="button" class="btn btn-g btn-sm btn-copy-ew" data-raw="${rawEnc}" data-short="${rawShortEnc}" title="Salin isi pesan" aria-label="Salin isi pesan">
             <i class="bi bi-copy"></i>
           </button>
         </td>
@@ -1414,6 +1442,7 @@ async function loadEwalletLogs() {
       });
     });
   } catch (e) {
+    if (seq !== ewLoadSeq) return;
     body.innerHTML = `<tr><td colspan="7" class="text-center text-muted">${escHtml(e.message)}</td></tr>`;
   }
 }
@@ -1772,6 +1801,7 @@ if (document.getElementById('ai_provider_select')) {
   if (refreshBtn) refreshBtn.addEventListener('click', load);
   load();
 })();
+bindEwalletFilters();
 setTimeout(loadEwalletLogs, 200);
 setTimeout(updateNotifHint, 250);
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);

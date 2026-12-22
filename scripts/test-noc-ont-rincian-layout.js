@@ -79,7 +79,7 @@ has(html, 'Pelanggan PPPoE', 'kategori pelanggan');
 has(html, 'Secret: <span class="ont-alert-secret">budi@pppoe</span>', 'secret eksplisit');
 has(html, 'Online', 'status online');
 has(html, 'inform 2 menit lalu', 'inform terakhir');
-has(html, '-28.5 dBm', 'nilai RX di badge');
+has(html, '-28,5 dBm', 'nilai RX di badge');
 has(html, 'ont-alert-value warning', 'RX -28,5 = warning');
 lacks(html, 'data terakhir', 'data segar tidak dilabeli data terakhir');
 
@@ -92,7 +92,7 @@ has(html, 'AP Voucher', 'kategori AP');
 has(html, 'ap-warung-01', 'secret AP tampil');
 has(html, 'Offline', 'status offline');
 has(html, 'inform 3 jam 5 menit lalu', 'inform terakhir offline');
-has(html, 'RX terakhir -24 dBm', 'RX terakhir offline');
+has(html, 'RX terakhir -24,0 dBm', 'RX terakhir offline');
 has(html, '>3 jam 5 menit<', 'durasi offline di badge');
 
 // Belum cocok secret: perangkat ditampilkan agar bisa ditelusur,

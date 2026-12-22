@@ -22,6 +22,12 @@
     .badge-LOGIN_FAILED { background: var(--ddim); color: var(--danger); }
     .badge-BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
     .badge-LOGOUT { background: var(--bg3); color: var(--muted); }
+    .badge-MASS_OUTAGE_DETECTED,.badge-MASS_OUTAGE_WORSENED,.badge-HOTSPOT_BRUTE_FORCE_BLOCKED,.badge-ROUTER_BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
+    .badge-HOTSPOT_BRUTE_FORCE_DETECTED,.badge-ROUTER_BRUTE_FORCE_DETECTED,.badge-REVEAL_SELLER_PASSWORD_FAILED { background: var(--wdim); color: var(--warning); }
+    .badge-MASS_OUTAGE_RECOVERED,.badge-SECURITY_TARGET_UNBLOCKED { background: var(--sdim); color: var(--success); }
+    .badge-MARK_INVOICE_PAID,.badge-UPDATE_SSID,.badge-UPDATE_PASSWORD,.badge-REFRESH_DEVICE,.badge-REBOOT_DEVICE,.badge-REVEAL_SELLER_PASSWORD,.badge-DELETE_INVOICE { background: var(--pdim); color: var(--primary); }
+    .audit-retention{padding:10px 14px 0;font-size:12px;color:var(--muted)}
+    .audit-ua{margin-top:2px;overflow-wrap:anywhere}
     .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
     .audit-filters{flex-wrap:wrap}.audit-filters .fs{flex:1 1 170px;min-width:0}
     .audit-tbl{min-width:1040px}.audit-tbl th,.audit-tbl td{padding:9px 10px;vertical-align:top}
@@ -45,9 +51,8 @@
   </div>
 
   <div class="page">
+    <% /* Label Indonesia dari auditTrailService (action_label/entity_label/actor_label); fallback hanya untuk data lama tanpa label. */ %>
     <% const humanizeAudit = (v) => String(v||'-').replace(/_/g,' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()); %>
-    <% const actionLabel = (a) => ({ LOGIN_FAILED:'Login Gagal', BRUTE_FORCE_BLOCKED:'Brute Force Diblokir', HOTSPOT_BRUTE_FORCE_BLOCKED:'Brute Force Hotspot Diblokir', ROUTER_BRUTE_FORCE_BLOCKED:'Brute Force Router Diblokir', SECURITY_TARGET_UNBLOCKED:'Blokir Keamanan Dibuka', LOGIN:'Login Berhasil', UPDATE:'Diperbarui', CREATE:'Dibuat', DELETE:'Dihapus', LOGOUT:'Keluar', REVEAL_SELLER_PASSWORD:'Lihat Password Seller', REVEAL_SELLER_PASSWORD_FAILED:'Gagal Lihat Password Seller', MARK_INVOICE_PAID:'Tagihan Ditandai Lunas', DELETE_INVOICE:'Tagihan Dihapus', UPDATE_SSID:'SSID Diperbarui', UPDATE_PASSWORD:'Password WiFi Diperbarui', REFRESH_DEVICE:'Perangkat Dimuat Ulang', REBOOT_DEVICE:'Perangkat Direstart', verify_tech_stock_report:'Laporan Stok Teknisi Diverifikasi', tech_stock_issue:'Stok Teknisi Dikeluarkan', tech_stock_return:'Stok Teknisi Dikembalikan', cancel_tech_stock_transfer:'Serah Terima Stok Dibatalkan' }[a] || humanizeAudit(a)); %>
-    <% const entityLabel = (e) => ({ admin_login:'Login Admin', cashier_login:'Login Kasir', agent_login:'Login Seller', technician_login:'Login Teknisi', collector_login:'Login Kolektor', customer_login:'Login Pelanggan', api_login:'Login API', customer_api_login:'Login API Pelanggan', technician_api_login:'Login API Teknisi', agent_api_login:'Login API Seller', app_login:'Login Aplikasi', gobesnet_update:'Update GobesNet', inventory:'Inventaris', agent:'Seller Voucher', sidebar_settings:'Pengaturan Sidebar', genieacs_settings:'Pengaturan ACS', onu_provision:'ONU Provision', invoice:'Tagihan', device:'Perangkat', network_odp:'Jaringan ODP', mac_address:'Alamat MAC', ip_address:'Alamat IP', mikrotik_intrusion:'Keamanan MikroTik', self_healing:'Pemulihan Otomatis', customer:'Pelanggan', package:'Paket', router:'Router', technician:'Teknisi', cashier:'Kasir', collector:'Kolektor' }[e] || humanizeAudit(e)); %>
     <div class="stat-grid stat-grid-4">
       <div class="sc p"><div class="sc-label">Total Log</div><div class="sc-val"><%= Number(stats.total||0).toLocaleString('id-ID') %></div></div>
       <div class="sc s"><div class="sc-label">Aktivitas 24 Jam</div><div class="sc-val"><%= Number(stats.recent_24h||0).toLocaleString('id-ID') %></div></div>
@@ -60,34 +65,36 @@
         <form class="flex gap audit-filters" method="GET">
           <select class="fs fs-sm" name="action" onchange="this.form.submit()" aria-label="Filter aksi">
             <option value="">-- Semua Aksi --</option>
-            <% stats.by_action.forEach(a => { %><option value="<%= a.action %>" <%= filters.action === a.action ? 'selected' : '' %>><%= actionLabel(a.action) %> (<%= Number(a.count||0).toLocaleString('id-ID') %>)</option><% }) %>
+            <% stats.by_action.forEach(a => { %><option value="<%= a.action %>" <%= filters.action === a.action ? 'selected' : '' %>><%= a.label || humanizeAudit(a.action) %> (<%= Number(a.count||0).toLocaleString('id-ID') %>)</option><% }) %>
           </select>
           <select class="fs fs-sm" name="entity_type" onchange="this.form.submit()" aria-label="Filter modul">
             <option value="">-- Semua Modul --</option>
-            <% stats.by_entity_type.forEach(e => { %><option value="<%= e.entity_type %>" <%= filters.entity_type === e.entity_type ? 'selected' : '' %>><%= entityLabel(e.entity_type) %> (<%= Number(e.count||0).toLocaleString('id-ID') %>)</option><% }) %>
+            <% stats.by_entity_type.forEach(e => { %><option value="<%= e.entity_type %>" <%= filters.entity_type === e.entity_type ? 'selected' : '' %>><%= e.label || humanizeAudit(e.entity_type) %> (<%= Number(e.count||0).toLocaleString('id-ID') %>)</option><% }) %>
           </select>
         </form>
       </div>
+      <div class="audit-retention"><i class="bi bi-clock-history"></i> Log aktivitas disimpan <b>90 hari</b>. Log yang lebih tua dari 90 hari dihapus otomatis; log 90 hari ke bawah tidak dihapus.</div>
       <div class="tbl-wrap"><table class="dtbl audit-tbl">
         <thead><tr><th style="width:170px">Waktu (WIB)</th><th style="width:180px">Aksi</th><th style="width:150px">Modul</th><th style="width:120px">ID</th><th style="width:150px">Pelaku</th><th>Detail</th><th style="width:170px">IP / Perangkat</th></tr></thead>
         <tbody>
+            <% if (!logs.length) { %><tr><td colspan="7" class="text-center text-muted" style="padding:18px">Belum ada log aktivitas untuk filter ini.</td></tr><% } %>
             <% logs.forEach(log => { %>
               <tr>
                 <td class="text-muted" style="font-size:11px;white-space:nowrap">
                   <%= typeof formatDateWib === 'function' ? formatDateWib(log.created_at) : (log.created_at || '-') %>
                 </td>
                 <td>
-                  <span class="badge-action badge-<%= log.action %>"><%= actionLabel(log.action) %></span>
+                  <span class="badge-action badge-<%= log.action %>"><%= log.action_label || humanizeAudit(log.action) %></span>
                 </td>
-                <td><span class="badge bm"><%= entityLabel(log.entity_type) %></span></td>
+                <td><span class="badge bm"><%= log.entity_label || humanizeAudit(log.entity_type) %></span></td>
                 <td class="text-muted audit-wrap"><%= log.entity_id || '-' %></td>
                 <td>
                   <div class="fw6"><%= log.actor_name || 'Sistem' %></div>
-                  <div class="text-muted" style="font-size:10px"><%= ({admin:'Admin',cashier:'Kasir',technician:'Teknisi',agent:'Seller',collector:'Kolektor',customer:'Pelanggan',system:'Sistem'}[log.actor_type] || log.actor_type || 'Sistem') %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
+                  <div class="text-muted" style="font-size:10px"><%= log.actor_label || humanizeAudit(log.actor_type || 'system') %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
                 </td>
                 <td>
-                  <% if (log.details && log.details.message) { %>
-                    <div class="audit-wrap" style="font-size:12px"><%= log.details.message %></div>
+                  <% if (log.details_message_label || (log.details && log.details.message)) { %>
+                    <div class="audit-wrap" style="font-size:12px"><%= log.details_message_label || log.details.message %></div>
                   <% } else if (log.details) { %>
                     <button class="btn btn-g btn-sm" onclick="toggleDetails('det-<%= log.id %>')">Lihat Detail</button>
                     <div id="det-<%= log.id %>" class="log-details mt-2" style="display:none">
@@ -97,11 +104,9 @@
                     <span class="text-muted">-</span>
                   <% } %>
                 </td>
-                <td class="text-muted" style="font-size:10px">
+                <td class="text-muted" style="font-size:11px">
                   <div><%= log.ip_address || '-' %></div>
-                  <div style="max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="<%= log.user_agent %>">
-                    <%= log.user_agent || '-' %>
-                  </div>
+                  <div class="audit-ua"><%= log.user_agent_label || '-' %></div>
                 </td>
               </tr>
             <% }) %>
