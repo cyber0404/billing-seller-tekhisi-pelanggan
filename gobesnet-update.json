@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.073616",
-  "notes": "metadata voucher satu sumber MikroTik dan Paket Voucher, generate 7-Jam tidak ditolak",
+  "version": "2026.12.22.074929",
+  "notes": "comment voucher format Mikhmon seller Adhar, sinkron perbaiki batch lama",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "6faae76a0d9b1a2938415c7c388a92f3cf4f4d79656615fa7a28a3a7bbf89b00",
-      "size": 449489
+      "sha256": "f47ad77cf3f5748e26f0846135a61af7a6244f55c5b3a16f76ca361e27744372",
+      "size": 451868
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,8 +334,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "23a46651e6d034e6bef977d4184e9d84dd016ce390ad05c909dee81d502a8c14",
-      "size": 386468
+      "sha256": "5dad5fcc5de7727f230da94eaaea5d7e6ba04f4dea6bb1ced84efba8eb1b4778",
+      "size": 386498
     },
     {
       "path": "routes/customerPortal.js",
@@ -828,9 +828,14 @@
       "size": 9180
     },
     {
+      "path": "scripts/test-voucher-comment-mikhmon.js",
+      "sha256": "983c0f22a6cecd6fc383de90b4f8fccd366b123b5bff7acca7f15eda89e3bdda",
+      "size": 4327
+    },
+    {
       "path": "scripts/test-voucher-generate-harga-profil.js",
-      "sha256": "9a3ccc5bf338b2c4c13a0c7ccd361dd6df0777f092bdc26dfcc5d2991c98434c",
-      "size": 8080
+      "sha256": "c9f8d2923ce953c78ec6d8974403270545fc04ece92a1c59c8500d7fad54a9d4",
+      "size": 8073
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -844,13 +849,13 @@
     },
     {
       "path": "scripts/test-voucher-router-tujuan.js",
-      "sha256": "8953395a6591af60b564ac23a695ee1d1f50a3b933ea0ab20c847dd2529b9687",
-      "size": 6726
+      "sha256": "3883b2bce31eb1b31b97073d11682199d60f1825f693c4b5817735eada629abe",
+      "size": 6718
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
-      "sha256": "f74d037e19ecce65b05afb5c23cc1b6793f8a6de88a6af939706b030f76d5ce9",
-      "size": 8345
+      "sha256": "dd07fea1d1eebcca0cceda76e309b1917af739ad91f2bfebff466b86e08210b0",
+      "size": 8365
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
@@ -959,8 +964,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "e433b2dee10304354ff595c71b9eab86870f5603dba35494f3eefa73106e32dd",
-      "size": 62539
+      "sha256": "7cc60d152087b861c00ddd1379ccf76d935949b4cd9df3d0409847a11e78efa6",
+      "size": 62584
     },
     {
       "path": "services/inventoryService.js",
@@ -1369,8 +1374,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "566dd3682f3e42e8d30d4e85d88429ee35e7c0f3071f751e9cf46c920450fab2",
-      "size": 30176
+      "sha256": "8cae8af79bc93261b1adde5c2330a5d9623f4399933f49d2f89a0b8fe3a2d959",
+      "size": 32288
     },
     {
       "path": "utils/waGuard.js",
@@ -1644,8 +1649,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "e6ceb3e715e3e78394ce6a5ef898c8c36d3f65aeaaab53083bc2894c7d00ce25",
-      "size": 61467
+      "sha256": "491993c248ace374736c28f02fbbb26216210759c263d91e57203f5596a39a5c",
+      "size": 61562
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
