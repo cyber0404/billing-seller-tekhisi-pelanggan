@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.123330",
-  "notes": "label audit WA Telegram broadcast template lunas",
+  "version": "2026.12.22.124207",
+  "notes": "template kabar lunas broadcast terpisah variabel akurat Bank Transfer",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -349,8 +349,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "0a15f48cedd6301a9a01a66240ad525b0bc125a50d20392347510d64b0908cea",
-      "size": 468020
+      "sha256": "491b3bc3fb62f28aa43e95bf609cc6771b6271e512c1079013e54dc5c3cb79eb",
+      "size": 469432
     },
     {
       "path": "routes/agentPortal.js",
@@ -364,8 +364,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "2c2226336645de3a6517477f0cc15f67e22ce5f0116836d837fab3ff3322ec62",
-      "size": 389283
+      "sha256": "f9fc02a88aea7535c61e1b215279a299f04bc9c1acf59bec82bc03dd7123f617",
+      "size": 389741
     },
     {
       "path": "routes/customerPortal.js",
@@ -819,8 +819,8 @@
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "1a34dda4b344d378a6f79a3cef8044902175955833fb06450d5d3979c2c3f12e",
-      "size": 23775
+      "sha256": "84456fe20f6c0e45706dabb8af673796e7f9c8911cf5d01868956e85b04dc843",
+      "size": 25620
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -979,8 +979,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "05dda4aecdb626dfb0dcd1210a81f4144aecd50a26336cb8da09e522d946d331",
-      "size": 39806
+      "sha256": "7efd6b829e788785caa422073783b9e20b30401cbcb52a3ebe5a089be712e2d7",
+      "size": 39977
     },
     {
       "path": "services/customerDeviceService.js",
@@ -989,8 +989,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "f81346c0b20f90dbae74f9181323cd500db1f321a6625a70220ec5fb43e386bc",
-      "size": 45780
+      "sha256": "9a8195b0a9ef8c6f170e768268d9314f0b49cf2d1efde76cd28b446facd98978",
+      "size": 45833
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -1254,8 +1254,8 @@
     },
     {
       "path": "services/whatsappService.js",
-      "sha256": "acdf6948d4bd25e6e8ad128635c0ff94ea4f7ff1d64019f4f075cc66f13a2de1",
-      "size": 15148
+      "sha256": "207130dc6ba8640311afa2ba14570cb39709d550955e6c6e6d5a295616cbb964",
+      "size": 16822
     },
     {
       "path": "settings.example.json",
@@ -1519,8 +1519,8 @@
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "453cd3f2553a85e0addffc9d93dca455df46524ed80d063df953b26839b261c5",
-      "size": 17217
+      "sha256": "825e07ea4a5a2403e73508b75602632c741c88e4b083cb1b702663825ec04c96",
+      "size": 18226
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
@@ -1749,8 +1749,8 @@
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "799958454bfc0936e6de2818ae39da4dd75dec68f0807f9c27e083b447457cdb",
-      "size": 15793
+      "sha256": "69dd8abfdf7957857b8cdf776a7ee2c7316d13f29a9849f40732c77cfbc4ff6f",
+      "size": 17024
     },
     {
       "path": "views/agent/dashboard.ejs",
