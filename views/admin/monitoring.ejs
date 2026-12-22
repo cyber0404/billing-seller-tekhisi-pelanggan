@@ -419,7 +419,18 @@
     events: 'Kejadian', items: 'Rincian', customers: 'Pelanggan',
     invoices: 'Tagihan', tickets: 'Tiket', vouchers: 'Voucher',
     agents: 'Seller', tech: 'Teknisi', admin: 'Admin', customer: 'Pelanggan',
-    stock: 'Stok', traffic: 'Trafik', chat: 'Chat', wa: 'WA' };
+    stock: 'Stok', traffic: 'Trafik', chat: 'Chat', wa: 'WA',
+    users: 'Pengguna', user: 'Pengguna', sessions: 'Sesi', devices: 'Perangkat',
+    servers: 'Server', orders: 'Pesanan', payments: 'Pembayaran',
+    products: 'Produk', categories: 'Kategori', locations: 'Lokasi',
+    history: 'Riwayat', daily: 'Harian', monthly: 'Bulanan',
+    public: 'Publik', private: 'Pribadi', system: 'Sistem',
+    security: 'Keamanan', intrusion: 'Penyusupan', healing: 'Pemulihan',
+    self: 'Otomatis', sidebar: 'Menu Samping', ewallet: 'E-Wallet',
+    webhook: 'Webhook', gateway: 'Gerbang', topup: 'Top Up',
+    donation: 'Donasi', donations: 'Donasi', voucher: 'Voucher',
+    package: 'Paket', area: 'Area', areas: 'Area', router: 'Router',
+    olt: 'OLT', odp: 'ODP', acs: 'ACS', radius: 'RADIUS' };
   const labelTabel = (nama) => LABEL_TABEL[nama] || String(nama || '')
     .split('_').filter(Boolean)
     .map((k) => KATA_TABEL[k] || k.charAt(0).toUpperCase() + k.slice(1)).join(' ');
@@ -663,10 +674,10 @@
       </div>
     </div>
 
-    <!-- Info Database -->
+    <!-- Info Basis Data -->
     <div class="card mb16">
       <div class="card-hd">
-        <h6><i class="bi bi-database"></i> Info Database</h6><div class="text-muted" style="font-size:11px">Jumlah baris tiap tabel database lokal, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
+        <h6><i class="bi bi-database"></i> Info Basis Data</h6><div class="text-muted" style="font-size:11px">Jumlah baris tiap tabel basis data lokal, bukan jumlah menu (mis. ACS eksternal tidak dihitung di tabel lokal).</div>
       </div>
       <div class="card-bd">
         <div class="mon-grid mb0">

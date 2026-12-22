@@ -50,6 +50,33 @@ function redactEwalletContent(row) {
     .replace(/(kode|otp|password|kata sandi)(\s*[:=]?\s*)\S+/gi, '$1$2••••');
 }
 
+// Tampilan saja: notifikasi HP sering terkirim sebagai judul +
+// teks yang diawali judul sama ("Transfer masuk Transfer masuk ...").
+// Runtuhkan pengulangan frasa huruf murni di awal (1-6 kata, maks 3x);
+// isi asli, klasifikasi, parsing, dan matching tidak diubah.
+function dedupeEwalletTitle(content) {
+  let text = String(content || '');
+  for (let iter = 0; iter < 3; iter++) {
+    const tokens = [...text.matchAll(/\S+/g)].map((m) => ({
+      raw: m[0], start: m.index, end: m.index + m[0].length,
+      norm: m[0].toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')
+    }));
+    let cut = 0;
+    for (let n = Math.min(6, Math.floor(tokens.length / 2)); n >= 1; n--) {
+      const a = tokens.slice(0, n), b = tokens.slice(n, n * 2);
+      if (!a.every((t) => /^\p{L}+$/u.test(t.norm))) continue;
+      if (n === 1 && a[0].norm.length < 3) continue;
+      if (a.map((t) => t.norm).join(' ') === b.map((t) => t.norm).join(' ')) {
+        cut = a[n - 1].end;
+        break;
+      }
+    }
+    if (!cut) break;
+    text = text.slice(cut).replace(/^[\s:;|•·-]+/, '');
+  }
+  return text;
+}
+
 function decorateEwalletLog(row) {
   const cls = classifyEwalletLog(row);
   return {
@@ -57,7 +84,7 @@ function decorateEwalletLog(row) {
     log_status: cls.status,
     log_status_label: cls.label,
     log_status_detail: cls.detail || null,
-    content_display: redactEwalletContent(row)
+    content_display: dedupeEwalletTitle(redactEwalletContent(row))
   };
 }
 
@@ -75,5 +102,6 @@ module.exports = {
   nonPaymentKind,
   classifyEwalletLog,
   redactEwalletContent,
+  dedupeEwalletTitle,
   decorateEwalletLog
 };

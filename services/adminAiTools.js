@@ -744,17 +744,17 @@ ${pm2Log.slice(-3000)}
         }
 
         let filePath = path.join(rootDir, 'logs/error.log');
-        let label = 'Error Log';
+        let label = 'Log Galat';
         if (logType === 'app') {
           filePath = path.join(rootDir, 'logs/app.log');
-          label = 'App Log';
+          label = 'Log Aplikasi';
         } else if (logType === 'webhook') {
           const rows = db.prepare('SELECT id, service, content, parsed_amount, parsed_ok, matched_invoice_id, matched_voucher_order_id, matched_donation_order_id, matched_topup_request_id, created_at FROM webhook_payment_notifs ORDER BY id DESC LIMIT ?').all(maxLines).map((r) => ewalletLog.decorateEwalletLog(r));
           if (!rows || rows.length === 0) return 'Belum ada catatan log webhook di database.';
           let text = `📋 *Log Notifikasi Webhook Terakhir (${rows.length}):*
 `;
           rows.forEach(r => {
-            text += `• [${r.created_at}] ${r.service}: ${(r.content || '').slice(0, 80)} (Parsed: ${r.parsed_amount || 'gagal'})
+            text += `• [${r.created_at}] ${r.service}: ${(r.content_display || r.content || '').slice(0, 80)} (Terbaca: ${r.parsed_amount || 'gagal'})
 `;
           });
           return text;

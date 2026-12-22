@@ -77,7 +77,7 @@ let html = row({ category: 'customer', customerName: 'Budi Santoso', secretName:
 has(html, '>Budi Santoso<', 'nama pelanggan tampil sebagai judul baris');
 has(html, 'Pelanggan PPPoE', 'kategori pelanggan');
 has(html, 'Secret: <span class="ont-alert-secret">budi@pppoe</span>', 'secret eksplisit');
-has(html, 'Online', 'status online');
+has(html, 'Terhubung', 'status terhubung');
 has(html, 'inform 2 menit lalu', 'inform terakhir');
 has(html, '-28,5 dBm', 'nilai RX di badge');
 has(html, 'ont-alert-value warning', 'RX -28,5 = warning');
@@ -90,7 +90,7 @@ html = row({ category: 'ap_voucher', locationName: 'Warung Kopi Panjang Sekali',
 has(html, '>AP Warung Kopi Panjang Sekali<', 'nama AP tampil');
 has(html, 'AP Voucher', 'kategori AP');
 has(html, 'ap-warung-01', 'secret AP tampil');
-has(html, 'Offline', 'status offline');
+has(html, 'Terputus', 'status terputus');
 has(html, 'inform 3 jam 5 menit lalu', 'inform terakhir offline');
 has(html, 'RX terakhir -24,0 dBm', 'RX terakhir offline');
 has(html, '>3 jam 5 menit<', 'durasi offline di badge');
@@ -132,7 +132,7 @@ has(sandbox.ontDataStatusText({ configured: true, available: true, total: 229, o
   'Data ACS segar', 'ACS terbaca: data segar');
 has(sandbox.ontDataStatusText({ configured: true, available: true, stale: true, partial: true,
   total: 229, online: 227, ageMs: 300000 }, false),
-  'sebagian ACS offline', 'sebagian ACS offline disebut');
+  'sebagian ACS terputus', 'sebagian ACS terputus disebut');
 
 // --- Identitas ONT: pelanggan / AP / secret / belum cocok ---
 const { buildOntIdentityIndex, enrichOntAlert } = require(path.join(root, 'utils/nocOntIdentity.js'));

@@ -140,7 +140,7 @@ ok(mon.includes('Jam ditampilkan dalam WIB'), 'log galat berlabel WIB');
 // --- Log galat: jam WIB benar di zona server apa pun ---
 function formatDiZona(tz, baris) {
   const kode = `const fs=require('fs');const src=fs.readFileSync(${JSON.stringify(path.join(root, 'services/diagnosticsService.js'))},'utf8');` +
-    `const fn=src.slice(src.indexOf('function formatErrorLogLine'),src.indexOf('function getRecentErrors'));` +
+    `const fn=src.slice(src.indexOf('// Pesan galat Inggris umum'),src.indexOf('function getRecentErrors'));` +
     `console.log(eval(fn+';formatErrorLogLine')(${JSON.stringify(baris)}));`;
   return execFileSync(process.execPath, ['-e', kode],
     { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim();

@@ -245,6 +245,57 @@ async function checkDependencies() {
 // server (bisa UTC di STB). Timestamp naive itu dibaca sebagai waktu
 // dinding zona proses, lalu dikonversi ke Asia/Jakarta, jadi jam WIB
 // benar apa pun TZ servernya. Timestamp ISO berzona dibaca apa adanya.
+// Pesan galat Inggris umum -> Indonesia untuk tampilan admin.
+// Hanya pola frasa yang jelas; nama layanan/berkas/kode tetap utuh,
+// rincian asli tetap di log server.
+function terjemahPesanGalat(teks) {
+  let t = String(teks || '');
+  const pola = [
+    [/^Error getting\b/i, 'Gagal mengambil'],
+    [/^Error fetching\b/i, 'Gagal mengambil'],
+    [/^Error loading\b/i, 'Gagal memuat'],
+    [/^Error sending\b/i, 'Gagal mengirim'],
+    [/^Error connecting\b/i, 'Gagal menyambung'],
+    [/^Error reading\b/i, 'Gagal membaca'],
+    [/^Error writing\b/i, 'Gagal menulis'],
+    [/^Failed to fetch\b/i, 'Gagal mengambil data'],
+    [/^Failed to connect\b/i, 'Gagal menyambung'],
+    [/^Failed to load\b/i, 'Gagal memuat'],
+    [/^Failed to send\b/i, 'Gagal mengirim'],
+    [/^Failed to\b/i, 'Gagal'],
+    [/^Unable to connect\b/i, 'Tidak bisa menyambung'],
+    [/^Unable to\b/i, 'Tidak bisa'],
+    [/^Cannot read\b/i, 'Tidak bisa membaca'],
+    [/^Cannot connect\b/i, 'Tidak bisa menyambung'],
+    [/^Cannot\b/i, 'Tidak bisa'],
+    [/\bconnect ECONNREFUSED\b/gi, 'koneksi ditolak'],
+    [/\bECONNREFUSED\b/g, 'koneksi ditolak'],
+    [/\bETIMEDOUT\b/g, 'waktu habis'],
+    [/\bENOTFOUND\b/g, 'alamat tidak ditemukan'],
+    [/\bEHOSTUNREACH\b/g, 'host tidak terjangkau'],
+    [/\bENETUNREACH\b/g, 'jaringan tidak terjangkau'],
+    [/\btimed out\b/gi, 'waktu habis'],
+    [/\btimeout\b/gi, 'waktu habis'],
+    [/\bnot found\b/gi, 'tidak ditemukan'],
+    [/\bunauthorized\b/gi, 'tidak berizin'],
+    [/\bforbidden\b/gi, 'dilarang'],
+    [/\binvalid\b/gi, 'tidak valid'],
+    [/\bmissing\b/gi, 'hilang'],
+    [/\bconnection refused\b/gi, 'koneksi ditolak'],
+    [/\bconnection closed\b/gi, 'koneksi ditutup'],
+    [/\bnetwork error\b/gi, 'galat jaringan'],
+    [/\binternal server error\b/gi, 'galat server internal'],
+    [/\brequest failed\b/gi, 'permintaan gagal'],
+    [/\bno such file\b/gi, 'berkas tidak ada'],
+    [/\bpermission denied\b/gi, 'izin ditolak'],
+    [/\bdatabase is locked\b/gi, 'database terkunci'],
+    [/\bSQLITE_BUSY\b/g, 'database sibuk'],
+    [/\bError:\s*/g, 'Galat: ']
+  ];
+  for (const [re, ganti] of pola) t = t.replace(re, ganti);
+  return t;
+}
+
 function formatErrorLogLine(line) {
   let teks = String(line || '').replace(/\u001b\[[0-9;]*m/g, '').trim();
   let waktu = null;
@@ -267,6 +318,7 @@ function formatErrorLogLine(line) {
   });
   teks = teks.replace(/(?:\/[\w.@-]+)+\.(?:js|json|log)(?::\d+)?/g, '[berkas sistem]')
     .replace(/\s{2,}/g, ' ').trim();
+  teks = terjemahPesanGalat(teks);
   if (!teks) teks = 'Galat tanpa pesan tercatat';
   if (!waktu) return `Waktu tidak tercatat — ${teks}`;
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -354,6 +406,7 @@ module.exports = {
   checkAcsStatus,
   getRecentErrors,
   formatErrorLogLine,
+  terjemahPesanGalat,
   pesanGalatRouter,
   diagnoseCustomer
 };
