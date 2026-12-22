@@ -532,8 +532,8 @@
       <div class="mbody">
         <div class="fg"><label class="fl">Nama</label><input class="fc" id="hp_name" required></div>
         <div class="form-row">
-          <div class="fg"><label class="fl">Harga Beli (Rp)</label><input class="fc" id="hp_cost" type="number" min="0" step="500" value="0" oninput="syncMikhmonOnLogin()"></div>
-          <div class="fg"><label class="fl">Harga Jual (Rp)</label><input class="fc" id="hp_price" type="number" min="0" step="500" value="0" oninput="syncMikhmonOnLogin()"></div>
+          <div class="fg"><label class="fl">Harga Beli (Rp)</label><input class="fc" id="hp_cost" type="number" inputmode="numeric" min="0" step="1" value="0" oninput="syncMikhmonOnLogin()"></div>
+          <div class="fg"><label class="fl">Harga Jual (Rp)</label><input class="fc" id="hp_price" type="number" inputmode="numeric" min="0" step="1" value="0" oninput="syncMikhmonOnLogin()"></div>
           <div class="fg"><label class="fl">Durasi Voucher (mis. 1h / 1d / 7d)</label><input class="fc" id="hp_validity" value="1d" oninput="syncMikhmonOnLogin()"></div>
         </div>
         <div class="form-row">

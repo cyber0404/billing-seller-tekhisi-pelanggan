@@ -109,7 +109,7 @@ ok('harga paket utama vs metadata lama dibedakan',
 ok('aksi 30-Hari belum di tabel bukan tambah paket',
   packages.includes('locked30 && p.not_in_package_table'));
 ok('form harga paket nonaktif tidak dipaksa',
-  packages.includes('id="form_price" type="number" min="0"')
+  packages.includes('id="form_price" type="number" inputmode="numeric" min="0" step="1"')
   && !packages.includes('id="form_price" type="number" min="500" required')
   && packages.includes('Paket nonaktif boleh Rp0')
   && packages.includes('priceEl.required = active'));
