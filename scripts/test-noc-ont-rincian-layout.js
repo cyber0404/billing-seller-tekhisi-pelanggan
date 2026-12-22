@@ -30,27 +30,26 @@ const svc = fs.readFileSync(path.join(root, 'services/nocService.js'), 'utf8');
 has(ejs, 'const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];',
   'worstRx dideklarasikan dengan nama yang dipakai render');
 lacks(ejs, 'const weakestRx =', 'deklarasi weakestRx yang tidak dipakai sudah hilang');
-for (const use of ['hasOntAlert = worstRx.length', 'worstRx.map(item => ontAlertRowHtml',
-  'const freshWorstRx = worstRx.find']) {
-  has(ejs, use, `pemakaian worstRx konsisten: ${use}`);
+for (const use of ['const oltPon = data.oltPon', 'pon-health-list', 'ponFull.forEach']) {
+  has(ejs, use, `panel PON terpasang: ${use}`);
 }
+lacks(ejs, 'ont-worst-rx-list', 'daftar RX terburuk hilang');
+lacks(ejs, 'ont-longest-offline-list', 'daftar offline terlama hilang');
 
 // --- Layout stabil: judul utuh, daftar yang menggulir ---
 lacks(ejs, 'style.flexGrow', 'JS tidak lagi memperas seksi dengan flexGrow');
-has(ejs, "classList.toggle('is-empty', !worstRx.length)", 'seksi RX kosong ditandai is-empty');
-has(ejs, "classList.toggle('is-empty', !longestOffline.length)", 'seksi offline kosong ditandai is-empty');
+has(ejs, 'pon-health-box', 'kotak Kesehatan PON/OLT ada');
 has(ejs, '.ont-alert-box > .ont-alert-section.is-empty { flex: 0 0 auto; }',
   'seksi kosong setinggi isinya, judul tidak terpotong');
 has(ejs, '.ont-alert-section-title { flex: none; }', 'judul seksi tidak menyusut');
 has(ejs, '.ont-alert-list { flex: 1 1 auto; min-height: 0; }', 'daftar menggulir di dalam seksi');
 has(ejs, '.ont-alert-row { flex: none; }', 'baris tidak menyusut/terpotong');
-has(ejs, 'grid-template-rows: auto auto minmax(220px, 1.15fr) minmax(150px, 1fr) auto;',
+has(ejs, 'grid-template-rows: auto auto minmax(228px, 1fr) auto auto;',
   'desktop: panel ONT dapat ruang minimum, vitals yang menggulir');
 has(ejs, '@media (max-width: 980px)', 'aturan HP panel ONT ada');
 has(ejs, '.ont-alert-list { flex: none; max-height: 240px; }', 'HP: daftar dibatasi, halaman menggulir');
-has(ejs, 'id="ont-data-status"', 'status data ACS/data terakhir tampil di panel');
-has(ejs, 'class="ont-alert-section" id="ont-worst-section"', 'seksi RX berkelas layout');
-has(ejs, 'class="ont-alert-section" id="ont-offline-section"', 'seksi offline berkelas layout');
+has(ejs, 'id="pon-data-status"', 'status data PON tampil di panel');
+has(ejs, 'class="ont-alert-section" id="pon-health-section"', 'seksi PON berkelas layout');
 
 // --- Helper rincian diekstrak dan dijalankan apa adanya ---
 const start = ejs.indexOf('/* ONT-RINCIAN-HELPER-START */');

@@ -805,7 +805,23 @@
     }
     .hardware-host strong { color: #fff; font-family: 'JetBrains Mono', monospace; }
 
-    /* Peringatan merah RX terburuk + offline terlama */
+    /* Kesehatan PON/OLT (pengganti panel peringatan ONT lama) */
+    .pon-health-box { border-color: rgba(16,185,129,.35); background: linear-gradient(180deg, rgba(16,185,129,.10), rgba(16,185,129,.03)); }
+    .pon-health-box.is-warning { border-color: rgba(245,158,11,.55); background: linear-gradient(180deg, rgba(245,158,11,.13), rgba(245,158,11,.04)); }
+    .pon-health-box.is-full { border-color: rgba(244,63,94,.55); background: linear-gradient(180deg, rgba(244,63,94,.13), rgba(244,63,94,.04)); }
+    .pon-row { border-color: rgba(16,185,129,.25) !important; }
+    .pon-row.is-warning { border-color: rgba(245,158,11,.45) !important; }
+    .pon-row.is-full { border-color: rgba(244,63,94,.55) !important; }
+    .pon-bar { height: 5px; border-radius: 99px; background: rgba(255,255,255,.10); overflow: hidden; margin-top: 3px; }
+    .pon-bar-fill { height: 100%; border-radius: 99px; background: var(--emerald); }
+    .pon-bar-fill.is-warning { background: var(--amber, #f59e0b); }
+    .pon-bar-fill.is-full { background: var(--rose); }
+    .pon-value { background: rgba(16,185,129,.25) !important; }
+    .pon-value.is-warning { background: #b45309 !important; }
+    .pon-value.is-full { background: #e11d48 !important; }
+    .pon-row { padding: 4px 6px !important; }
+    .pon-row .ont-alert-label { font-size: 10.5px; }
+    .pon-row .ont-alert-meta { font-size: 8.5px; }
     .ont-alert-box {
       flex: 0 1 auto;
       max-height: 38%;
@@ -1912,7 +1928,7 @@
         padding-bottom: 58px; overflow-y: auto; overflow-x: hidden;
         scrollbar-width: thin;
         display: grid;
-        grid-template-rows: auto auto minmax(220px, 1.15fr) minmax(150px, 1fr) auto;
+        grid-template-rows: auto auto minmax(228px, 1fr) auto auto;
         align-content: stretch;
       }
       /* Kotak peringatan tidak ikut menggulir: hanya dua daftar di
@@ -2245,6 +2261,26 @@
       .vital-item { flex-wrap: wrap; row-gap: 1px; }
       .vital-val { max-width: 100%; margin-left: auto; }
     }
+
+    /* Ringkasan kanan 2 kolom ringkas, lengkap tanpa scroll (Imam) */
+    .vitals-list {
+      display: grid !important; grid-template-columns: 1fr 1fr;
+      gap: 4px !important; padding: 6px !important;
+      overflow: visible !important; min-height: 0;
+    }
+    .vital-item {
+      display: flex; flex-direction: column; align-items: flex-start;
+      gap: 0; padding: 4px 6px; min-width: 0;
+      background: rgba(255,255,255,.025); border: 1px solid var(--card-border);
+      border-radius: 6px; line-height: 1.25;
+    }
+    .vital-key { font-size: 8.5px; text-transform: uppercase; letter-spacing: .25px; color: var(--text-dim); white-space: normal; }
+    .vital-val { font-size: 11px; font-weight: 800; max-width: 100%; margin-left: 0; text-align: left; white-space: normal; overflow-wrap: break-word; }
+    @media (min-width: 981px) {
+      .noc-main > .col-card:last-child { grid-template-rows: auto auto minmax(228px, 1fr) auto auto; overflow-y: hidden; }
+      .noc-main > .col-card:last-child .vitals-list { overflow: visible; }
+    }
+    @media (max-width: 380px) { .vital-val { font-size: 10px; } .vital-key { font-size: 8px; } }
   </style>
 </head>
 <body>
@@ -2706,12 +2742,12 @@
 
       </div>
 
-      <!-- RIGHT COLUMN: PERINGATAN ONT (RX TERBURUK + OFFLINE TERLAMA).
+      <!-- RIGHT COLUMN: ONT ACS + KESEHATAN PON/OLT.
            Angka PPPoE/Voucher sudah ada di kartu KPI atas, jadi panel
            Network & Clients lama yang dobel diganti fokus peringatan. -->
       <div class="col-card tech-frame">
         <div class="card-title-bar">
-          <div><i class="bi bi-exclamation-triangle-fill" style="color:var(--rose)"></i> Peringatan ONT</div>
+          <div><i class="bi bi-diagram-3-fill" style="color:var(--emerald)"></i> ONT &amp; PON / OLT</div>
           <span class="badge-pill" style="color:var(--rose)" id="right-ont-badge">Memuat ONT</span>
         </div>
 
@@ -2731,23 +2767,17 @@
           <div id="ont-servers-breakdown" class="ont-servers-breakdown" style="display:none"></div>
         </div>
 
-        <!-- Peringatan merah: RX terburuk + offline terlama -->
-        <div class="ont-alert-box" id="ont-alert-box" aria-live="polite">
+        <!-- Kesehatan PON/OLT: ONU online per PON, penuh/tidak -->
+        <div class="ont-alert-box pon-health-box" id="pon-health-box" aria-live="polite">
           <div class="ont-alert-title">
-            <span><i class="bi bi-exclamation-triangle-fill"></i> Rincian Peringatan</span>
-            <span class="badge-pill" id="ont-alert-count" style="color:var(--rose)">Memuat</span>
+            <span><i class="bi bi-diagram-3-fill"></i> Kesehatan PON / OLT</span>
+            <span class="badge-pill" id="pon-health-count" style="color:var(--emerald)">Memuat</span>
           </div>
-          <div class="ont-data-status" id="ont-data-status">Memuat data ACS…</div>
-          <div class="ont-alert-section" id="ont-worst-section">
-            <div class="ont-alert-section-title">RX Terburuk (≤ -27 dBm)</div>
-            <div class="ont-alert-list" id="ont-worst-rx-list">
-              <div class="ont-alert-empty">Memuat data RX…</div>
-            </div>
-          </div>
-          <div class="ont-alert-section" id="ont-offline-section">
-            <div class="ont-alert-section-title">Terputus Terlama (laporan terakhir &gt;15 menit)</div>
-            <div class="ont-alert-list" id="ont-longest-offline-list">
-              <div class="ont-alert-empty">Memuat data offline…</div>
+          <div class="ont-data-status" id="pon-data-status">Memuat data OLT…</div>
+          <div class="ont-alert-section" id="pon-health-section">
+            <div class="ont-alert-section-title">Kesehatan PON / OLT</div>
+            <div class="ont-alert-list" id="pon-health-list">
+              <div class="ont-alert-empty">Memuat data PON…</div>
             </div>
           </div>
         </div>
@@ -2767,7 +2797,7 @@
             <span class="vital-val" id="ap-voucher-val" style="color:var(--cyan)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-wifi"></i> Pengguna Voucher Terhubung</span>
+            <span class="vital-key"><i class="bi bi-wifi"></i> User Voucher Online</span>
             <span class="vital-val" id="voucher-users-val" style="color:var(--purple)">--</span>
           </div>
           <div class="vital-item">
@@ -2779,7 +2809,7 @@
             <span class="vital-val" id="rx-weakest-val" style="color:var(--rose)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-clock-history"></i> ONT Terputus Terlama</span>
+            <span class="vital-key"><i class="bi bi-clock-history"></i> ONT Offline Terlama</span>
             <span class="vital-val" id="ont-offline-longest-val" style="color:var(--amber)">--</span>
           </div>
           <div class="vital-item">
@@ -2787,7 +2817,7 @@
             <span class="vital-val" id="open-tickets-val" style="color:var(--cyan)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-database-check"></i> Cadangan Terakhir</span>
+            <span class="vital-key"><i class="bi bi-database-check"></i> Backup Terakhir</span>
             <span class="vital-val" id="last-backup-val" style="color:var(--emerald)">--</span>
           </div>
           <div class="vital-item">
@@ -2795,7 +2825,7 @@
             <span class="vital-val" id="pppoe-secret-val" style="color:var(--blue)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-shield-x"></i> Blokir Brute Force</span>
+            <span class="vital-key"><i class="bi bi-shield-x"></i> Brute Force Block</span>
             <span class="vital-val" id="sec-blocked-val" style="color:var(--amber)">--</span>
           </div>
         </div>
@@ -5353,55 +5383,58 @@
           (acs.critical || 0) > 0 ? 'var(--rose)'
           : ((acs.staleCritical || 0) > 0 || (acs.rxUnknown || 0) > 0) ? 'var(--amber)' : 'var(--text-dim)';
 
-        // Peringatan merah: RX terburuk mulai -27 dBm sampai -30 dBm
-        // dan lebih rendah, lalu ONT offline paling lama.
+        // Kesehatan PON/OLT (pengganti panel peringatan ONT lama):
+        // ONU online per PON dari OLT asli, penuh/hampir penuh jujur.
         const formatAge = formatOntAge;
         const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
         const longestOffline = Array.isArray(acs.longestOffline) ? acs.longestOffline : [];
-        const alertBox = document.getElementById('ont-alert-box');
-        const alertCount = document.getElementById('ont-alert-count');
-        const hasOntAlert = worstRx.length > 0 || longestOffline.length > 0;
-        // Hijau "aman" hanya bila ACS terbaca, ada ONT, semua RX terbaca,
-        // dan tidak ada peringatan. RX belum terbaca / belum ada ONT /
-        // sebagian ACS terputus tidak boleh tampil hijau seperti aman.
-        const ontClear = Boolean(acs.available && !acsPending && !hasOntAlert &&
-          Number(acs.total) > 0 && !(acs.rxUnknown > 0) && !acs.partial && !acs.stale);
-        alertBox.classList.toggle('is-clear', ontClear);
-        alertCount.textContent = acsPending ? 'Memuat'
-          : acs.configured === false ? 'ACS belum diatur'
-          : acs.available === false ? 'ACS terputus'
-          : hasOntAlert ? `${acs.worstRxTotal ?? worstRx.length} RX • ${acs.longestOfflineTotal ?? longestOffline.length} offline`
-          : !(acs.total > 0) ? 'Belum ada ONT'
-          : (acs.rxUnknown > 0) ? `${acs.rxUnknown} RX belum terbaca`
-          : acs.partial ? 'Sebagian ACS offline' : 'Aman';
-        alertCount.style.color = hasOntAlert || acs.available === false ? 'var(--rose)'
-          : ontClear ? 'var(--emerald)' : 'var(--amber)';
-        // Seksi kosong setinggi judul+pesannya (tidak diperas flexGrow
-        // sampai judul terpotong), seksi berisi berbagi ruang dan
-        // daftarnya yang menggulir di dalam.
-        const rxSection = document.getElementById('ont-worst-section');
-        const offlineSection = document.getElementById('ont-offline-section');
-        if (rxSection) rxSection.classList.toggle('is-empty', !worstRx.length);
-        if (offlineSection) offlineSection.classList.toggle('is-empty', !longestOffline.length);
-        const ontDataStatus = document.getElementById('ont-data-status');
-        if (ontDataStatus) ontDataStatus.textContent = ontDataStatusText(acs, acsPending);
-        const ontRetained = Boolean(acs.stale || (acs.available === false && Number(acs.total) > 0));
-        const ontEmptyText = (kind) => acsPending
-          ? `Memuat data ${kind}…`
-          : acs.configured === false ? 'ACS TR-069 belum dikonfigurasi.'
-          : `Data ${kind} belum terbaca dari ACS.`;
-        document.getElementById('ont-worst-rx-list').innerHTML = !acs.available && !worstRx.length
-          ? `<div class="ont-alert-empty">${ontEmptyText('RX')}</div>`
-          : worstRx.length
-            ? worstRx.map(item => ontAlertRowHtml(item, 'rx', { retained: ontRetained })).join('')
-            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.'
-                : !(acs.rxKnown > 0) ? 'RX belum terbaca dari ACS.'
-                : 'Tidak ada RX ≤ -27 dBm.'}</div>`;
-        document.getElementById('ont-longest-offline-list').innerHTML = !acs.available && !longestOffline.length
-          ? `<div class="ont-alert-empty">${ontEmptyText('offline')}</div>`
-          : longestOffline.length
-            ? longestOffline.map(item => ontAlertRowHtml(item, 'offline', { retained: ontRetained })).join('')
-            : `<div class="ont-alert-empty">${!(acs.total > 0) ? 'Belum ada ONT di ACS.' : 'Tidak ada ONT terputus.'}</div>`;
+        const oltPon = data.oltPon || {};
+        const pons = Array.isArray(oltPon.pons) ? oltPon.pons : [];
+        const ponBox = document.getElementById('pon-health-box');
+        const ponCount = document.getElementById('pon-health-count');
+        const ponFull = pons.filter(r => r.full);
+        const ponNear = pons.filter(r => r.nearFull && !r.full);
+        if (ponBox) {
+          ponBox.classList.toggle('is-full', ponFull.length > 0);
+          ponBox.classList.toggle('is-warning', !ponFull.length && (ponNear.length > 0 || oltPon.available === false));
+          ponBox.classList.toggle('is-clear', oltPon.available && !ponFull.length && !ponNear.length);
+        }
+        if (ponCount) {
+          ponCount.textContent = oltPon.pending ? 'Memuat'
+            : oltPon.configured === false ? 'OLT belum diatur'
+            : !oltPon.available ? 'OLT belum terbaca'
+            : ponFull.length ? `${ponFull.length} PON penuh`
+            : ponNear.length ? `${ponNear.length} PON hampir penuh`
+            : `${fmtIdTrim(oltPon.online, 0)} / ${fmtIdTrim(oltPon.total, 0)} ONU online`;
+          ponCount.style.color = ponFull.length ? 'var(--rose)'
+            : (ponNear.length || !oltPon.available) ? 'var(--amber)' : 'var(--emerald)';
+        }
+        const ponStatus = document.getElementById('pon-data-status');
+        if (ponStatus) {
+          ponStatus.textContent = oltPon.pending ? 'Memuat data OLT…'
+            : oltPon.configured === false ? 'OLT belum dikonfigurasi.'
+            : !oltPon.available ? 'Data PON belum terbaca dari OLT.'
+            : `${fmtIdTrim(oltPon.online, 0)} dari ${fmtIdTrim(oltPon.total, 0)} ONU terhubung${oltPon.stale ? ' • data terakhir' : ''}${oltPon.partial ? ' • sebagian OLT belum terbaca' : ''}`;
+        }
+        const ponList = document.getElementById('pon-health-list');
+        if (ponList) {
+          ponList.innerHTML = pons.length ? pons.map(r => {
+            const state = r.full ? 'is-full' : r.nearFull ? 'is-warning' : '';
+            const capText = r.capacity !== null && r.capacity !== undefined
+              ? `${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU`
+              : `${fmtIdTrim(r.onuCount, 0)} ONU • kapasitas belum diketahui`;
+            const meta = `${escapeHtml(r.oltName || 'OLT')} • ${fmtIdTrim(r.online, 0)} online • ${fmtIdTrim(r.offline, 0)} terputus${r.freePorts !== null && r.freePorts !== undefined ? ` • sisa ${fmtIdTrim(r.freePorts, 0)}` : ''}`;
+            const badge = r.full ? 'PENUH' : r.nearFull ? 'HAMPIR PENUH'
+              : (r.usedPercent !== null && r.usedPercent !== undefined ? fmtIdPercent(r.usedPercent) : 'Belum diketahui');
+            const bar = (r.usedPercent !== null && r.usedPercent !== undefined)
+              ? `<div class="pon-bar"><div class="pon-bar-fill ${state}" style="width:${Math.min(100, Math.max(0, r.usedPercent))}%"></div></div>` : '';
+            return `<div class="ont-alert-row pon-row ${state}"><div class="ont-alert-main">` +
+              `<div class="ont-alert-label">PON ${escapeHtml(String(r.ponPort))} • ${escapeHtml(capText)}</div>` +
+              `<div class="ont-alert-meta">${meta}</div>${bar}</div>` +
+              `<span class="ont-alert-value pon-value ${state}">${escapeHtml(badge)}</span></div>`;
+          }).join('')
+            : `<div class="ont-alert-empty">${oltPon.pending ? 'Memuat data PON…' : oltPon.configured === false ? 'OLT belum dikonfigurasi.' : 'Data PON belum terbaca dari OLT.'}</div>`;
+        }
 
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
@@ -5426,13 +5459,13 @@
         const apVoucher = cl.apVoucher || {};
         const categories = cl.categories || {};
         document.getElementById('ap-voucher-val').textContent = apVoucher.available
-          ? `${fmtIdTrim(apVoucher.online, 0)} / ${fmtIdTrim(apVoucher.enabled, 0)} Terhubung • ${fmtIdTrim(apVoucher.offline, 0)} Terputus` : 'Belum terbaca';
+          ? `${fmtIdTrim(apVoucher.online, 0)}/${fmtIdTrim(apVoucher.enabled, 0)} online • ${fmtIdTrim(apVoucher.offline, 0)} putus` : 'Belum terbaca';
         document.getElementById('voucher-users-val').textContent =
           categories.voucherUsersOnline === null || categories.voucherUsersOnline === undefined
-            ? 'Belum terbaca' : `${fmtIdTrim(categories.voucherUsersOnline, 0)} Pengguna`;
+            ? 'Belum terbaca' : `${fmtIdTrim(categories.voucherUsersOnline, 0)} user`;
         const voucherStock = categories.voucherStock || cl.voucherSource?.stock || {};
         document.getElementById('voucher-stock-val').textContent = voucherStock.available
-          ? `${fmtIdTrim(voucherStock.availableStock, 0)} tersedia • ${fmtIdTrim(voucherStock.used, 0)} terpakai` : 'Belum terbaca';
+          ? `${fmtIdTrim(voucherStock.availableStock, 0)} sisa • ${fmtIdTrim(voucherStock.used, 0)} terpakai` : 'Belum terbaca';
         // Pengganti omzet (privasi keuangan): info operasional penting.
         // Status memuat/belum diatur/offline sama di semua label panel;
         // data terakhir yang dipertahankan diberi penanda eksplisit.
@@ -5442,17 +5475,21 @@
         const acsRetainedSuffix = acs.available === false && acs.total ? ' (data terakhir)' : '';
         const weakestRxItem = worstRx.length ? worstRx[0] : null;
         const rxWeakestEl = document.getElementById('rx-weakest-val');
-        rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
-          ? `${cleanNocName(weakestRxItem.displayLabel || weakestRxItem.label) || 'ONT'} • ${fmtRxDbm(weakestRxItem.rx)}${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
-          : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT'
-            : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis'));
-        rxWeakestEl.title = rxWeakestEl.textContent;
-        const longestOffOnt = Array.isArray(acs.longestOffline) && acs.longestOffline.length ? acs.longestOffline[0] : null;
+        if (rxWeakestEl) {
+          rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
+            ? `${cleanNocName(weakestRxItem.displayLabel || weakestRxItem.label) || 'ONT'} • ${fmtRxDbm(weakestRxItem.rx)}${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
+            : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT'
+              : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis'));
+          rxWeakestEl.title = rxWeakestEl.textContent;
+        }
+        const longestOffOnt = longestOffline.length ? longestOffline[0] : null;
         const ontOfflineEl = document.getElementById('ont-offline-longest-val');
-        ontOfflineEl.textContent = longestOffOnt
-          ? `${cleanNocName(longestOffOnt.displayLabel || longestOffOnt.label) || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}${acsRetainedSuffix}`
-          : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT' : 'Semua ONT terhubung'));
-        ontOfflineEl.title = ontOfflineEl.textContent;
+        if (ontOfflineEl) {
+          ontOfflineEl.textContent = longestOffOnt
+            ? `${cleanNocName(longestOffOnt.displayLabel || longestOffOnt.label) || 'ONT'} • ${formatAge(longestOffOnt.offlineMs ?? longestOffOnt.ageMs)}${acsRetainedSuffix}`
+            : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT' : 'Semua ONT terhubung'));
+          ontOfflineEl.title = ontOfflineEl.textContent;
+        }
         const ops = data.operations || {};
         document.getElementById('open-tickets-val').textContent =
           ops.openTickets === null || ops.openTickets === undefined
@@ -5533,16 +5570,12 @@
           if (acs.available && (acs.critical || 0) > 0) {
             tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤ -27 dBm)</span>`);
           }
-          // RX terburuk basi (ONT sudah offline lama) bukan alarm
-          // berjalan: daftar peringatan tetap menampilkannya berlabel
-          // offline, ticker hanya mengangkat yang inform-nya segar.
-          const freshWorstRx = worstRx.find(item => item.fresh);
-          if (acs.available && freshWorstRx) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-exclamation-triangle-fill"></i> RX TERBURUK: ${escapeHtml(cleanNocName(freshWorstRx.displayLabel || freshWorstRx.label) || 'Belum cocok secret')} ${escapeHtml(fmtRxDbm(freshWorstRx.rx))}</span>`);
-          }
-          if (acs.available && longestOffline.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-wifi-off"></i> TERPUTUS TERLAMA: ${escapeHtml(cleanNocName(longestOffline[0].displayLabel || longestOffline[0].label) || 'Belum cocok secret')} ${formatAge(longestOffline[0].offlineMs)}</span>`);
-          }
+          ponFull.forEach(r => {
+            tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-diagram-3-fill"></i> PON ${escapeHtml(String(r.ponPort))} PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
+          });
+          ponNear.forEach(r => {
+            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-diagram-3"></i> PON ${escapeHtml(String(r.ponPort))} HAMPIR PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
+          });
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'TERHUBUNG' : 'TERPUTUS'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'TERHUBUNG' : 'TERPUTUS'}</span>`);
           if (combinedKnown) {
             const tickRx = formatSpeed(combined.rxBps);
@@ -5649,14 +5682,14 @@
           if (el && /^(--|Memuat|MEMUAT)/.test(el.textContent.trim())) el.textContent = text;
         };
         setIfPlaceholder('right-ont-badge', 'Belum terbaca');
-        setIfPlaceholder('ont-alert-count', 'Belum terbaca');
+        setIfPlaceholder('pon-health-count', 'Belum terbaca');
         for (const id of ['cust-active-val','cust-suspended-val','ap-voucher-val',
           'voucher-users-val','voucher-stock-val','rx-weakest-val',
           'ont-offline-longest-val','open-tickets-val','last-backup-val',
           'pppoe-secret-val','sec-blocked-val']) {
           setIfPlaceholder(id, 'Belum terbaca');
         }
-        for (const id of ['ont-worst-rx-list','ont-longest-offline-list']) {
+        for (const id of ['pon-health-list']) {
           const el = document.getElementById(id);
           if (el && /Memuat data/.test(el.textContent)) {
             el.innerHTML = '<div class="ont-alert-empty">Data belum terbaca, mencoba lagi…</div>';

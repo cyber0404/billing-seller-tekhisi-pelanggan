@@ -720,6 +720,112 @@ function parseOpticalRx(v) {
   return normalizeRxDbm(v);
 }
 
+
+/** Kesehatan PON/OLT untuk panel kanan NOC (atas keputusan Imam). Angka dari OLT asli lewat
+ *  oltService (cache 120 detik di sana); kapasitas EPON 64 / GPON 128
+ *  hanya bila tipe PON terbaca, selain itu null jujur (tidak dikarang).
+ *  PON tanpa ONU tetap ditampilkan 1..4 untuk OLT 4 PON bila PON lain
+ *  terbaca, agar kapasitas kosong terlihat. */
+function shapePonHealth(stats, now = Date.now()) {
+  const summaries = Array.isArray(stats && stats.olts_summary) ? stats.olts_summary : [];
+  const onus = Array.isArray(stats && stats.onus) ? stats.onus : [];
+  if (!summaries.length) {
+    return { available: false, pending: false, configured: false, stale: false,
+      total: null, online: null, offline: null, pons: [], fetchedAt: null,
+      ageMs: null, error: 'OLT belum dikonfigurasi' };
+  }
+  const byKey = new Map();
+  const ensure = (sum, ponPort) => {
+    const key = `${sum.id}|${ponPort}`;
+    if (!byKey.has(key)) {
+      const ponType = String(sum.pon_type || sum.detected_pon_type || '').toLowerCase();
+      const capacity = ponType.includes('gpon') ? 128 : ponType.includes('epon') ? 64 : null;
+      byKey.set(key, {
+        oltId: sum.id, oltName: sum.name || 'OLT', ponPort: Number(ponPort),
+        ponType: ponType || null, onuCount: 0, online: 0, offline: 0,
+        capacity, capacityAssumed: capacity !== null
+      });
+    }
+    return byKey.get(key);
+  };
+  for (const o of onus) {
+    const pon = Number(o.pon_port);
+    if (!Number.isFinite(pon) || pon <= 0) continue;
+    const sum = summaries.find(x => String(x.id) === String(o.olt_id)) || summaries[0];
+    const row = ensure(sum, pon);
+    row.onuCount++;
+    if (o.online) row.online++; else row.offline++;
+  }
+  // OLT 4 PON (HSGQ-E04ID): PON kosong tetap tampil bila ada PON terbaca.
+  for (const sum of summaries) {
+    const seen = [...byKey.values()].filter(r => String(r.oltId) === String(sum.id));
+    if (seen.length && Math.max(...seen.map(r => r.ponPort)) <= 4) {
+      for (let pon = 1; pon <= 4; pon++) ensure(sum, pon);
+    }
+  }
+  const pons = [...byKey.values()].map(r => {
+    const free = r.capacity !== null ? Math.max(0, r.capacity - r.onuCount) : null;
+    const usedPercent = r.capacity ? Math.round(r.onuCount / r.capacity * 1000) / 10 : null;
+    return { ...r, freePorts: free, usedPercent,
+      full: free === 0, nearFull: usedPercent !== null && usedPercent >= 85 };
+  }).sort((a, b) => String(a.oltName).localeCompare(String(b.oltName)) || a.ponPort - b.ponPort);
+  const fetchedAt = stats.cached_at ? new Date(stats.cached_at).getTime() : now;
+  const anyError = summaries.some(x => x.error) || Boolean(stats.error);
+  return {
+    available: pons.length > 0 || summaries.some(x => x.status === 'Online'),
+    pending: false, configured: true, stale: Boolean(stats.stale),
+    partial: anyError && pons.length > 0,
+    total: Number.isFinite(Number(stats.onus_total)) ? Number(stats.onus_total) : null,
+    online: Number.isFinite(Number(stats.onus_online)) ? Number(stats.onus_online) : null,
+    offline: Number.isFinite(Number(stats.onus_offline)) ? Number(stats.onus_offline) : null,
+    pons, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : now,
+    ageMs: Number.isFinite(fetchedAt) ? Math.max(0, now - fetchedAt) : null,
+    error: pons.length ? null : 'Data PON belum terbaca dari OLT'
+  };
+}
+let oltPonCache = { at: 0, data: null };
+let oltPonPromise = null;
+function refreshOltPonHealth() {
+  if (oltPonPromise) return oltPonPromise;
+  oltPonPromise = (async () => {
+    try {
+      const oltService = require('./oltService');
+      const stats = await oltService.getAllOltsStats(true);
+      oltPonCache = { at: Date.now(), data: shapePonHealth(stats) };
+    } catch (e) {
+      logger.warn('[NOC PON] ' + e.message);
+      if (!oltPonCache.data) {
+        oltPonCache = { at: Date.now(), data: { available: false, pending: false,
+          configured: true, stale: false, total: null, online: null, offline: null,
+          pons: [], fetchedAt: null, ageMs: null, error: 'Data PON belum terbaca dari OLT' } };
+      }
+    } finally { oltPonPromise = null; }
+    return oltPonCache.data;
+  })();
+  return oltPonPromise;
+}
+async function getOltPonHealth() {
+  const now = Date.now();
+  if (oltPonCache.data && now - oltPonCache.at < 60000) {
+    return { ...oltPonCache.data, ageMs: oltPonCache.data.fetchedAt ? Math.max(0, now - oltPonCache.data.fetchedAt) : null };
+  }
+  if (isFixtureProcess) {
+    return { available: false, pending: true, configured: true, stale: false,
+      total: null, online: null, offline: null, pons: [], fetchedAt: null, ageMs: null, error: null };
+  }
+  // Jangan menahan poll NOC 2,5 detik menunggu SNMP OLT: beri data
+  // terakhir / status memuat, refresh jalan di latar.
+  const pending = refreshOltPonHealth();
+  const raced = await Promise.race([
+    pending,
+    new Promise(resolve => setTimeout(() => resolve(null), 700))
+  ]);
+  if (raced) return raced;
+  if (oltPonCache.data) return { ...oltPonCache.data, stale: true };
+  return { available: false, pending: true, configured: true, stale: false,
+    total: null, online: null, offline: null, pons: [], fetchedAt: null, ageMs: null, error: null };
+}
+
 /** Kesehatan bersama NOC/publik: satu definisi DEGRADED. */
 function nocHealth(payload, now = Date.now()) {
   const reasons = liveDegradation(payload, now, 6 * 60 * 1000);
@@ -2226,6 +2332,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     },
     operations: operationsSummary(),
     topPanels: { ...topPanelsTracker.panels(now), topSellers: topSellerSales(now) },
+    oltPon: await getOltPonHealth(),
     acs: acsStats,
     attendanceEvents: recentAttendanceEvents(),
     security: { blockedCount: cachedBlockedCount || 0, available: false },
@@ -2817,6 +2924,7 @@ async function fetchNocData(effectiveRouterId) {
       }
     },
     acs: acsStats,
+    oltPon: await getOltPonHealth(),
     operations: operationsSummary(),
     topPanels,
     attendanceEvents: recentAttendanceEvents(),
@@ -3307,6 +3415,21 @@ function toPublicNocData(payload) {
       servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null,
       ageMs: acs.ageMs ?? (acs.lastSuccessAt ? Math.max(0, Date.now() - acs.lastSuccessAt) : null)
     },
+    oltPon: d.oltPon ? {
+      available: Boolean(d.oltPon.available), pending: Boolean(d.oltPon.pending),
+      configured: d.oltPon.configured !== false, stale: Boolean(d.oltPon.stale),
+      partial: Boolean(d.oltPon.partial),
+      total: d.oltPon.total ?? null, online: d.oltPon.online ?? null,
+      offline: d.oltPon.offline ?? null,
+      pons: (Array.isArray(d.oltPon.pons) ? d.oltPon.pons : []).map(r => ({
+        oltName: r.oltName || 'OLT', ponPort: r.ponPort, ponType: r.ponType || null,
+        onuCount: r.onuCount, online: r.online, offline: r.offline,
+        capacity: r.capacity ?? null, freePorts: r.freePorts ?? null,
+        usedPercent: r.usedPercent ?? null, full: Boolean(r.full), nearFull: Boolean(r.nearFull)
+      })),
+      fetchedAt: d.oltPon.fetchedAt || null, ageMs: d.oltPon.ageMs ?? null,
+      error: d.oltPon.error || null
+    } : null,
     // Nama + jam absen memang pengumuman wallboard; GPS/foto/catatan tidak ikut.
     attendanceEvents: (Array.isArray(d.attendanceEvents) ? d.attendanceEvents : []).map(e => ({
       id: e.id, type: e.type, title: e.title, body: e.body, speech: e.speech,
@@ -3531,6 +3654,7 @@ module.exports = {
     dispatchOntOfflineEvents,
     recentAttendanceEvents,
     roleRouterWarningLabel,
-    fmtIdPercentText
+    fmtIdPercentText,
+    shapePonHealth
   }
 };

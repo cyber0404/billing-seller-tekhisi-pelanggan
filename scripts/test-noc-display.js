@@ -562,7 +562,7 @@ async function main() {
   ok(view.includes("addOption('__PPPOE__'") && view.includes("addOption('__VOUCHER__'"),
     'grafik punya pilihan traffic PPPoE dan Voucher terpisah');
   ok(view.includes('newSelectorKey !== selectorKey'), 'selector interface dibangun ulang per router');
-  ok(view.includes('escapeHtml(r.label') && view.includes('escapeHtml(data.warning)'),
+  ok(view.includes('escapeHtml(cleanNocName(r.label') && view.includes('escapeHtml(data.warning)'),
     'nama panel ringkas/peringatan di-escape');
   ok(!view.includes('interfaces-tbody') && view.includes('top-bandwidth-list') &&
     view.includes('top-seller-list'),
@@ -575,18 +575,21 @@ async function main() {
   ok(view.includes('hardware-voucher') || view.includes("key: 'voucher'"), 'panel hardware Voucher ada');
   ok(view.includes('renderHardwarePanel') && view.includes('data.hardware'),
     'view merender hardware dua MikroTik dari payload terpisah');
-  ok(view.includes('Hardware 2 MikroTik'), 'KPI hardware menyebut dua MikroTik');
-  ok(view.includes('ont-worst-rx-list') && view.includes('RX Terburuk (≤ -27 dBm)'),
-    'panel RX terburuk merah ada');
-  ok(view.includes('ont-longest-offline-list') && view.includes('Offline Terlama'),
-    'panel offline terlama ada');
-  ok(view.includes('RX TERBURUK') && view.includes('OFFLINE TERLAMA'),
-    'ticker peringatan merah RX dan offline ada');
+  ok(view.includes('Perangkat 2 MikroTik'), 'KPI hardware menyebut dua MikroTik');
+  ok(!view.includes('ont-worst-rx-list') && !view.includes('RX Terburuk'),
+    'panel RX Terburuk dihilangkan atas keputusan Imam');
+  ok(!view.includes('ont-longest-offline-list') && view.includes('pon-health-list') &&
+    view.includes('Kesehatan PON / OLT'),
+    'Offline Terlama diganti Kesehatan PON/OLT');
+  ok(!view.includes('RX TERBURUK') && view.includes('PON ${escapeHtml(String(r.ponPort))} PENUH'),
+    'ticker RX terburuk hilang, ticker PON penuh ada');
+  ok(view.includes('data.oltPon') && view.includes('RX Terlemah') && view.includes('ONT Offline Terlama'),
+    'panel PON membaca data OLT asli dari payload');
   ok(view.includes('nocApiUrl'), 'view memakai endpoint data sesuai route');
   ok(!view.includes('id="pppoe-bar-fill"') && !view.includes('id="hotspot-bar-fill"'),
     'panel Network & Clients dobel PPPoE/Voucher dihapus');
-  ok(view.includes('id="right-ont-badge"') && view.includes('Offline Terlama (inform terakhir'),
-    'kolom kanan fokus RX terburuk + offline terlama berdefinisi jelas');
+  ok(view.includes('id="right-ont-badge"') && view.includes('id="pon-health-box"'),
+    'kolom kanan fokus ONT ACS + Kesehatan PON/OLT');
   ok(view.includes('voiceRecognitionTimer') && view.includes('stopNocVoiceRecognition'),
     'mic punya watchdog dan klik lagi untuk berhenti');
   ok(view.includes('AbortController') && view.includes('35000'),

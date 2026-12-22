@@ -153,16 +153,16 @@ async function main() {
   ok(ejs.includes('@media (max-width: 980px) {\n      .noc-container { padding-bottom: 76px; }'),
     'layar sempit memberi ruang tombol Chat AI');
   ok(ejs.includes('.ont-alert-label, .ont-alert-meta {'), 'label/meta peringatan ONT membungkus');
-  ok(ejs.includes('id="ont-worst-section"') && ejs.includes('id="ont-offline-section"'),
-    'seksi peringatan ONT punya id untuk ruang mengikuti isi');
-  ok(ejs.includes("classList.toggle('is-empty', !worstRx.length)"),
-    'seksi RX kosong setinggi isi (bukan flexGrow yang memperas judul)');
+  ok(ejs.includes('id="pon-health-section"') && ejs.includes('Kesehatan PON / OLT'),
+    'seksi Kesehatan PON/OLT menggantikan peringatan ONT lama');
+  ok(!ejs.includes('ont-worst-section') && !ejs.includes('ont-offline-section'),
+    'seksi RX/offline lama hilang');
   ok(!ejs.includes('style.flexGrow'), 'tidak ada flexGrow memperas seksi ONT');
   ok(ejs.includes('const worstRx = Array.isArray(acs.worstRx)'),
     'worstRx terdefinisi (akar daftar belum terbaca padahal ACS terbaca)');
-  ok(ejs.includes('const ontEmptyText'), 'pesan kosong ONT membedakan memuat/belum diatur/belum terbaca');
+  ok(ejs.includes('Data PON belum terbaca dari OLT'), 'pesan kosong PON jujur');
   ok(ejs.includes("'ACS belum diatur'"), 'badge kanan membedakan belum diatur vs offline');
-  ok(ejs.includes('const freshWorstRx'), 'ticker RX terburuk hanya yang segar');
+  ok(ejs.includes('ponFull.forEach'), 'ticker PON penuh ada');
   ok(ejs.includes('const acsHasCounts'), 'bar/persen ONT selaras angka data terakhir');
   ok(ejs.includes('kurang dari 1 menit'), 'durasi <1 menit tidak tampil 0 menit');
 
