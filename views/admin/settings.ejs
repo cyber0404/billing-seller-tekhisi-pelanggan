@@ -127,9 +127,9 @@
             <div class="hint" style="margin-bottom:12px">
               <b>Routing notifikasi:</b> <b>Telegram semua notifikasi</b> + notifikasi aplikasi, tidak ada kategori yang dihilangkan.
               WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>,
-              <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin)</b>, dan <b>isolir</b>.
+              <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up)</b>, dan <b>isolir</b>.
               Offline/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, absen teknisi, tiket, darurat, laporan teknisi,
-              pendaftaran baru, monitoring/alert internal, dan briefing pagi/sore masuk <b>Telegram</b> + aplikasi.
+              pendaftaran baru, monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + aplikasi.
               Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.<br>
               <b>Status Telegram:</b> <%= (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) ? telegramNotifyStatus.label : 'belum terbaca' %>
               <% if (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) { %>
@@ -845,7 +845,7 @@
           <div class="fg">
             <label class="fl">Nomor Admin WA (Pisahkan dengan koma)</label>
             <input class="fc" name="whatsapp_admin_numbers" value="<%= (settings.whatsapp_admin_numbers || []).join(', ') %>" placeholder="6281xxx, 6282xxx">
-            <div style="font-size:10px; color:var(--muted); margin-top:4px">Nomor admin akan menerima notifikasi monitoring sistem. Nomor teknisi diambil otomatis dari <a href="/admin/technicians" style="color:var(--brand);font-weight:600">Data Teknisi</a>.</div>
+            <div style="font-size:10px; color:var(--muted); margin-top:4px">Nomor admin menerima WA hanya untuk brute-force, briefing pagi 07.30, dan pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up). Monitoring/offline/pulih dan notifikasi internal lain masuk Telegram + aplikasi, bukan WA. Nomor teknisi diambil otomatis dari <a href="/admin/technicians" style="color:var(--brand);font-weight:600">Data Teknisi</a>.</div>
           </div>
           <div class="fg">
             <label class="fl">Jeda Antar Pesan Broadcast (Detik)</label>

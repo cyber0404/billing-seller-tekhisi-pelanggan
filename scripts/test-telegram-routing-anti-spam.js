@@ -101,6 +101,36 @@ guard._state.sentGlobal.length = 0;
     ok(read('views/admin/whatsapp.ejs').includes('Routing Notifikasi') &&
        read('views/admin/whatsapp.ejs').includes('Status Telegram'),
       'UI WhatsApp label routing + status Telegram');
+    // ── Label audit 122443: sinkron & jujur ──
+    const payLabel = 'pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up)';
+    const settingsUi = read('views/admin/settings.ejs');
+    const whatsappUi = read('views/admin/whatsapp.ejs');
+    const broadcastUi = read('views/admin/broadcast.ejs');
+    ok(settingsUi.includes(payLabel) && whatsappUi.includes(payLabel),
+      'rincian pembayaran sinkron Pengaturan/WhatsApp');
+    ok(!settingsUi.includes('briefing pagi/sore') &&
+       settingsUi.includes('briefing sore 17.00') &&
+       !whatsappUi.includes('pendaftaran baru, bukti bayar,'),
+      'briefing pagi WA, sore Telegram; bukti bayar bukan Telegram-saja');
+    ok(!settingsUi.includes('menerima notifikasi monitoring sistem') &&
+       settingsUi.includes('Monitoring/offline/pulih dan notifikasi internal lain masuk Telegram + aplikasi, bukan WA'),
+      'nomor admin WA bukan penerima monitoring');
+    ok(broadcastUi.includes('Broadcast Tagihan Otomatis Tanggal 28') &&
+       broadcastUi.includes('Bukan pengingat H-1 isolir') &&
+       broadcastUi.includes('semua pelanggan PPPoE aktif bernomor WA') &&
+       !broadcastUi.includes('H-1 sebelum tanggal isolir'),
+      'banner broadcast tanggal 28 jujur, bukan H-1 isolir');
+    const waSvc = require('../services/whatsappService');
+    const fixedTpl = '• *Metode Bayar:* Bank Transfer\n• *Total Bayar:* *Rp {{total}}*';
+    ok(waSvc.normalizePaymentSuccessTemplate(fixedTpl).includes('*Metode Bayar:* {{metode}}') &&
+       !waSvc.normalizePaymentSuccessTemplate(fixedTpl).includes('Bank Transfer'),
+      'template lunas Bank Transfer tetap diganti {{metode}}');
+    const renderedPay = waSvc.formatPaymentSuccessMessage({
+      customerName: 'Uji', invoiceId: 1, amount: 1000,
+      paymentMethod: 'QRIS', customTemplate: fixedTpl
+    });
+    ok(renderedPay.includes('*Metode Bayar:* QRIS') && !renderedPay.includes('Bank Transfer'),
+      'render lunas metode sebenarnya, bukan Bank Transfer tetap');
     ok(!guard.status().label.includes('token') || guard.status().chatCount === 1,
       'status Telegram tanpa menampilkan token');
 

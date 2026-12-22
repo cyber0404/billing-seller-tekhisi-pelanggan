@@ -50,7 +50,7 @@
 
     <% const _waConnected = typeof waConnection !== 'undefined' && waConnection && waConnection.connected; %>
     <% if (!_waConnected) { %>
-    <div class="alert alert-d alert-permanent"><i class="bi bi-whatsapp"></i> <strong>WhatsApp belum terhubung.</strong> <%= (typeof waConnection !== 'undefined' && waConnection && waConnection.reason) || 'Pindai QR di menu WhatsApp dulu.' %> Broadcast dan pengingat terjadwal tidak akan terkirim sampai terhubung.</div>
+    <div class="alert alert-d alert-permanent"><i class="bi bi-whatsapp"></i> <strong>WhatsApp belum terhubung.</strong> <%= (typeof waConnection !== 'undefined' && waConnection && waConnection.reason) || 'Pindai QR di menu WhatsApp dulu.' %> Broadcast manual dan broadcast tagihan terjadwal tanggal 28 tidak akan terkirim sampai terhubung.</div>
     <% } %>
     <div class="card">
       <div class="card-hd" style="display: flex; justify-content: space-between; align-items: center;">
@@ -116,9 +116,9 @@
 
     <div class="card">
       <div class="card-hd">
-        <h6><i class="bi bi-alarm"></i> Pengingat Tagihan Otomatis</h6>
+        <h6><i class="bi bi-alarm"></i> Broadcast Tagihan Otomatis Tanggal 28</h6>
       </div>
-      <form method="POST" action="/admin/whatsapp/auto-billing" onsubmit="return confirm('Simpan pengaturan pengingat tagihan otomatis?');">
+      <form method="POST" action="/admin/whatsapp/auto-billing" onsubmit="return confirm('Simpan pengaturan broadcast tagihan otomatis tanggal 28?');">
         <div class="card-bd">
           <%
             // autoBillingMsg is loaded dynamically from the SQLite database
@@ -138,13 +138,13 @@
 
           <div class="form-row" style="margin-bottom: 12px;">
             <div class="fg" style="width: 100%;">
-              <label class="fl">Pengingat Otomatis (Jadwal)</label>
+              <label class="fl">Broadcast Otomatis (Jadwal)</label>
               <label style="display:flex; align-items:center; gap:10px; font-weight:800; color: var(--text);">
                 <input type="checkbox" name="enabled" value="1" <%= getSetting('whatsapp_auto_billing_enabled', false) ? 'checked' : '' %>>
-                Jalankan pengingat tagihan otomatis (CRON)
+                Jalankan broadcast tagihan otomatis tanggal 28 pukul 09.00 (CRON)
               </label>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                Sistem akan mengirim pengingat ke pelanggan yang punya tunggakan pada H-1 sebelum tanggal isolir (isolate_day).
+                Bukan pengingat H-1 isolir. Sistem mengirim broadcast tanggal 28 pukul 09.00 ke semua pelanggan PPPoE aktif bernomor WA: yang punya tunggakan menerima rincian tagihan, yang sudah lunas menerima kabar lunas tanpa tagihan Rp0/QRIS. Bila server mati pada tanggal 28, sisa kiriman dikejar sesudahnya tanpa dobel ke yang sudah menerima.
               </div>
             </div>
           </div>
@@ -154,7 +154,7 @@
               <label class="fl">Jeda Antar Pesan (Detik)</label>
               <input class="fc" type="number" name="delay" value="<%= getSetting('whatsapp_broadcast_delay', 2) %>" min="1" max="60">
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                Dipakai untuk pengingat otomatis dan default broadcast.
+                Dipakai untuk broadcast otomatis tanggal 28 dan default broadcast manual.
               </div>
             </div>
           </div>

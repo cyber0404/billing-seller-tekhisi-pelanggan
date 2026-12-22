@@ -8528,7 +8528,7 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
   const templates = {
     whatsapp_auto_billing_message: db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling),
     whatsapp_billing_qris_message: db.getAppSetting('whatsapp_billing_qris_message', defaultQris),
-    whatsapp_payment_success_message: db.getAppSetting('whatsapp_payment_success_message', defaultSuccess),
+    whatsapp_payment_success_message: whatsappService.normalizePaymentSuccessTemplate(db.getAppSetting('whatsapp_payment_success_message', defaultSuccess)),
     whatsapp_isolir_message: db.getAppSetting('whatsapp_isolir_message', defaultIsolir)
   };
 
@@ -8552,7 +8552,7 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
 
     db.saveAppSetting('whatsapp_auto_billing_message', whatsapp_auto_billing_message || '');
     db.saveAppSetting('whatsapp_billing_qris_message', whatsapp_billing_qris_message || '');
-    db.saveAppSetting('whatsapp_payment_success_message', whatsapp_payment_success_message || '');
+    db.saveAppSetting('whatsapp_payment_success_message', whatsappService.normalizePaymentSuccessTemplate(whatsapp_payment_success_message || ''));
     db.saveAppSetting('whatsapp_isolir_message', String(whatsapp_isolir_message || '').replace(/scan QRIS terlampir/gi, 'buka QRIS di portal pelanggan').replace(/QRIS terlampir/gi, 'QRIS di portal pelanggan'));
 
     req.session._msg = { type: 'success', text: 'Template WhatsApp berhasil disimpan ke database.' };
@@ -8840,7 +8840,7 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
       db.saveAppSetting('whatsapp_auto_billing_message', msg);
     }
     saveSettings(next);
-    req.session._msg = { type: 'success', text: `Pengingat tagihan otomatis ${enabled ? 'diaktifkan' : 'dimatikan'}. Notifikasi tagihan ke pelanggan ${billingEnabled ? 'diaktifkan' : 'dimatikan'}.` };
+    req.session._msg = { type: 'success', text: `Broadcast tagihan otomatis tanggal 28 ${enabled ? 'diaktifkan' : 'dimatikan'}. Notifikasi tagihan ke pelanggan ${billingEnabled ? 'diaktifkan' : 'dimatikan'}.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan: ' + e.message };
   }

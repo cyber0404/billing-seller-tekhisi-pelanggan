@@ -172,6 +172,20 @@ WhatsApp: {{company_phone}}
 
 _Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
 
+/**
+ * Template lunas lama di database bisa memuat metode tetap
+ * "Bank Transfer" walau pembayaran sebenarnya QRIS/tunai/dll.
+ * Baris Metode Bayar bernilai tetap itu diganti {{metode}} agar
+ * terisi metode pembayaran sebenarnya. Logika/QR pembayaran
+ * tidak diubah; hanya label template yang diluruskan.
+ */
+function normalizePaymentSuccessTemplate(template) {
+  return String(template || '').replace(
+    /^([^\n]*?\b(?:Metode\s+(?:Bayar|Pembayaran)|Payment\s+Method)\b\s*(?:\*?\s*:\s*\*?)\s*)\*?\s*Bank\s+Transfer\b[^\n]*$/gim,
+    '$1{{metode}}'
+  );
+}
+
 const INDONESIAN_MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -313,7 +327,7 @@ function formatPaymentSuccessMessage({
   remainingUnpaidInvoices = null,
   customerId = null
 }) {
-  let template = String(customTemplate || DEFAULT_PAYMENT_SUCCESS_TEMPLATE).trim();
+  let template = normalizePaymentSuccessTemplate(customTemplate || DEFAULT_PAYMENT_SUCCESS_TEMPLATE).trim();
   if (!template) template = DEFAULT_PAYMENT_SUCCESS_TEMPLATE;
 
   const periodText = formatIndonesianPeriod(periodMonth, periodYear);
@@ -402,5 +416,6 @@ module.exports = {
   formatIndonesianPeriod,
   formatUnpaidInvoicesSummary,
   formatPaymentSuccessMessage,
+  normalizePaymentSuccessTemplate,
   DEFAULT_PAYMENT_SUCCESS_TEMPLATE
 };
