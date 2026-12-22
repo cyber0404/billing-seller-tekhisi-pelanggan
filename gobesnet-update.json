@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.072208",
-  "notes": "fix generate voucher harga profil persis 2500 step harga voucher seller profil hotspot tes 5 voucher 7-Jam ADHAR",
+  "version": "2026.12.22.072758",
+  "notes": "voucher bisa dipilih ke MikroTik Voucher mana pun, default aman Voucher utama, PPPoE hanya dengan peringatan dan konfirmasi jelas, harga profil persis diterima",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "41ad6bd6e5b29faf63f10c2b272de7f69403f91cf3af23b950abe99cecb26958",
-      "size": 445280
+      "sha256": "e5e9b55c7c11f976f08b11e46ad9b4d8138d3c388b47363fb1c2a30bb9f8dc52",
+      "size": 448781
     },
     {
       "path": "routes/agentPortal.js",
@@ -334,13 +334,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "49ea7bf54f66bfee5dae5a04930d2d531c5adce2615faeb6c7d9e549006a2f53",
-      "size": 384164
+      "sha256": "bd2feb93b0fdc03ad32b238d3f8f9da5e6c7d1cef752feff8c29e5eba2f9ab9f",
+      "size": 385140
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "ba91b6eba14cf7d6e6c05c0ea7781a254b02ae8d6dbff169ef5189f1e91d8549",
-      "size": 181223
+      "sha256": "af02b97f277f9aaa73e2148fe9938eb0bd2faafbd72c8dcefd9c0e96ee7e0b77",
+      "size": 181539
     },
     {
       "path": "routes/financePortal.js",
@@ -609,8 +609,8 @@
     },
     {
       "path": "scripts/test-hotspot-voucher-router.js",
-      "sha256": "6be85b0843ba55f6d219d7b157da3afcae7b921070e127f320b5b692dd4ddbec",
-      "size": 12911
+      "sha256": "3e7b523552b29853619d54d9287db3fe93080f36e56ada8a2f705554133b106d",
+      "size": 12922
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
@@ -843,6 +843,11 @@
       "size": 2061
     },
     {
+      "path": "scripts/test-voucher-router-tujuan.js",
+      "sha256": "8953395a6591af60b564ac23a695ee1d1f50a3b933ea0ab20c847dd2529b9687",
+      "size": 6726
+    },
+    {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
       "sha256": "f74d037e19ecce65b05afb5c23cc1b6793f8a6de88a6af939706b030f76d5ce9",
       "size": 8345
@@ -879,8 +884,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "6a67046fb0b21264b87fe850c04e4c8927fca93694009f726aa134a0be093a5b",
-      "size": 36453
+      "sha256": "85bf0b578785864279b968dc56103c88f730a337fe4c9ae312a254ae170d3731",
+      "size": 36628
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -954,8 +959,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "503e76cfdf7dbc0d33d87e5237e84b93ea7d93866df11824f0f3c00ec58aff94",
-      "size": 62463
+      "sha256": "e433b2dee10304354ff595c71b9eab86870f5603dba35494f3eefa73106e32dd",
+      "size": 62539
     },
     {
       "path": "services/inventoryService.js",
@@ -969,8 +974,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "530408321a8881e1a9b8849def7748dfdc6c19b8c043b65f9945e2eb5961bcfc",
-      "size": 86821
+      "sha256": "b7f8f986c6465bb2244ee1abc2fd03a1fe4cd05324a09f28044e3e0899b02d87",
+      "size": 89604
     },
     {
       "path": "services/monitoringService.js",
@@ -1169,8 +1174,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "15486fa87bc00450e26d48b51d6733275491da8be0f26c6c0795b87e0937fe7e",
-      "size": 8623
+      "sha256": "9bbdcb1408f9d18ea7e64aaa994721c2e5a2bc43e101ba0a32d6fac8e519b2c3",
+      "size": 8568
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -1356,6 +1361,11 @@
       "path": "utils/voucherReportFinance.js",
       "sha256": "a660abc420676ef380087ff1ce19a52e9d9554315e2cf26798cb37f8da92810c",
       "size": 3931
+    },
+    {
+      "path": "utils/voucherRouterGuard.js",
+      "sha256": "d1df855fb18f3087dd34d2f6bc342147cd76da8535f8b171fe92aebd6f8905cb",
+      "size": 7183
     },
     {
       "path": "utils/voucherSourceSummary.js",
@@ -1634,8 +1644,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "cc5e9e3af031afa4f51d0870adfeb68cab946ad822ca84a2d891476114167832",
-      "size": 56986
+      "sha256": "65c46d13bc48c6af56a690590d53cc0ac55850cebfb8b56f6212cb9a21311760",
+      "size": 60682
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -1644,8 +1654,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "fd871e53d61177f7e8edaa6b98ace9d73768b306753fdc21855ec6335c567f0d",
-      "size": 39180
+      "sha256": "c6bfe40c8928a3bd8787e735424ec68e4aabe68154f51d20097e35a1635fcd21",
+      "size": 41143
     },
     {
       "path": "views/admin/whatsapp.ejs",
