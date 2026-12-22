@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.155659",
-  "notes": "laporan voucher terjual seller Telegram saja WA pembeli tetap",
+  "version": "2026.12.22.160610",
+  "notes": "sisa audit e-wallet NOC Monitoring label Indonesia routing seller Telegram",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -503,6 +503,11 @@
       "size": 13454
     },
     {
+      "path": "scripts/test-audit-155133-sisa.js",
+      "sha256": "7e5f0e3f6d414648df3191e31e685b9ee5ae7e0f5ce0c0854cd48a859a095387",
+      "size": 4456
+    },
+    {
       "path": "scripts/test-audit-174145-isolir.js",
       "sha256": "a325350033b69ed4db4e83fa8b9cf8057958157b7778582dad1bde1b3ac51b89",
       "size": 6517
@@ -694,7 +699,7 @@
     },
     {
       "path": "scripts/test-monitoring-label-desimal-wib.js",
-      "sha256": "24788fbe0f39ebad8cc86016b610f01e5dfc97df494d246dc5fade0d9b66e9e1",
+      "sha256": "1850689d31e52f0876ac997e2b4f4e1eed01fe95258bcc7d1ab0ea97feeec972",
       "size": 9709
     },
     {
@@ -729,8 +734,8 @@
     },
     {
       "path": "scripts/test-noc-ont-rincian-layout.js",
-      "sha256": "893976e6b2226629c52206960d4d0f0bda1760994d46d332061fc3ab3c76b1d2",
-      "size": 9761
+      "sha256": "6c8dc33618951bc45ef97ae22bec2686c355b371e77ed326527a4c19c152f37d",
+      "size": 9771
     },
     {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
@@ -974,8 +979,8 @@
     },
     {
       "path": "services/adminAiTools.js",
-      "sha256": "6257c2b4e1723066db2236d9419d4b96227cad5a400bc6d9f053529f52033254",
-      "size": 53159
+      "sha256": "ff7a8d1d32a93e989e7408a83bd8196dad3b9757b6af6dc9adbf545d6d6cc86f",
+      "size": 53186
     },
     {
       "path": "services/adminNotifyService.js",
@@ -1049,8 +1054,8 @@
     },
     {
       "path": "services/diagnosticsService.js",
-      "sha256": "1d65374c33791014d33d9e5e68de161fff14fddc67d5be74b22a8aee035a1a1a",
-      "size": 13921
+      "sha256": "c1b31b7bba08fcd35d2c809c71cb7bb5ea710389e875d846d56208a07ad6f589",
+      "size": 16146
     },
     {
       "path": "services/fonnteWhatsappService.js",
@@ -1349,8 +1354,8 @@
     },
     {
       "path": "utils/ewalletLog.js",
-      "sha256": "8dd6ad3a4d620fa921bff2b36ee6d5565df1af4bf46c1030434bf13d71727c1c",
-      "size": 2665
+      "sha256": "e1975e2d4bbff1e7f3bec6cf0cef81450e480c3e47657da016f5e53cbef5a915",
+      "size": 3803
     },
     {
       "path": "utils/financeValidation.js",
@@ -1649,13 +1654,13 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "a8b30b38e3686d14b0ed0f04efeebd49e35e16f2972bc83946706d59ce9c3da8",
-      "size": 259087
+      "sha256": "fe11898719e1b9acd0c0a8115e061d5bc7ed167ad489174dbe46351e769c08a4",
+      "size": 260173
     },
     {
       "path": "views/admin/monitoring.ejs",
-      "sha256": "155b57f979d42face60389f1ea846ffbbd1338ed2b7dacb4bf084c8a7fac3e28",
-      "size": 58321
+      "sha256": "55c7db6bb34dbaec4cdb105f9105b0d46e5d9aceaf41dc9a0e1c96b77eee6877",
+      "size": 59058
     },
     {
       "path": "views/admin/olts.ejs",
