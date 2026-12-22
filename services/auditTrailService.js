@@ -39,7 +39,7 @@ function initAuditTrailTable() {
         details TEXT,
         ip_address TEXT,
         user_agent TEXT,
-        created_at DATETIME DEFAULT (NOW_LOCAL())
+        created_at DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
       );
 
       CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_trail(actor_type, actor_id);
@@ -73,8 +73,8 @@ function logAuditTrail(data) {
     const stmt = db.prepare(`
       INSERT INTO audit_trail (
         action, entity_type, entity_id, actor_type, actor_id, actor_name,
-        details, ip_address, user_agent
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        details, ip_address, user_agent, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
     `);
 
     stmt.run(
@@ -130,7 +130,7 @@ function getAuditTrail(filters = {}) {
       params.push(filters.actor_id);
     }
 
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY id DESC';
 
     if (filters.limit) {
       query += ' LIMIT ?';
@@ -146,10 +146,19 @@ function getAuditTrail(filters = {}) {
     const results = stmt.all(...params);
 
     // Parse details JSON
-    return results.map(row => ({
-      ...row,
-      details: row.details ? redactAuditValue(JSON.parse(row.details)) : null
-    }));
+    return results.map(row => {
+      let details = null;
+      if (row.details) {
+        try { details = redactAuditValue(JSON.parse(row.details)); }
+        catch (_) { details = { message: String(row.details) }; }
+      }
+      // Baris lama naive berasal dari CURRENT_TIMESTAMP (UTC); baris baru
+      // ISO Z. Normalisasi agar tampilan WIB tidak kurang 7 jam.
+      const created = String(row.created_at || '');
+      const created_at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(created)
+        ? created.replace(' ', 'T') + 'Z' : row.created_at;
+      return { ...row, created_at, details };
+    });
   } catch (e) {
     logger.error(`[Audit Trail] Gagal mengambil audit: ${e.message}`);
     return [];
@@ -205,7 +214,7 @@ function getAuditStats() {
     const recentStmt = db.prepare(`
       SELECT COUNT(*) as count
       FROM audit_trail
-      WHERE created_at >= datetime(NOW_LOCAL(), '-24 hours')
+      WHERE datetime(created_at) >= datetime('now', '-24 hours')
     `);
     stats.recent_24h = recentStmt.get().count;
 

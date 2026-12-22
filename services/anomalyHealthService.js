@@ -135,9 +135,9 @@ function getAnomalies(now = new Date()) {
     `${staleTickets} tiket sudah melewati 4 jam belum selesai. Pengingat dikirim ke admin dan teknisi penanggung jawab.`,
     '/admin/tickets');
 
-  const loginFailed24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action = 'LOGIN_FAILED' AND created_at >= datetime(NOW_LOCAL(), '-24 hours')");
+  const loginFailed24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action = 'LOGIN_FAILED' AND datetime(created_at) >= datetime('now', '-24 hours')");
   if (loginFailed24h >= 5) add('warning', 'Login gagal berulang 24 jam', `${loginFailed24h} percobaan login gagal tercatat. Periksa Log Aktivitas.`, '/admin/audit-logs');
-  const brute24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action LIKE '%BRUTE%' AND created_at >= datetime(NOW_LOCAL(), '-24 hours')");
+  const brute24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action LIKE '%BRUTE%' AND datetime(created_at) >= datetime('now', '-24 hours')");
   if (brute24h > 0) add('critical', 'Brute force 24 jam', `${brute24h} kejadian brute force tercatat.`, '/admin/audit-logs');
 
   const ewalletUnmatched = safeCount(`SELECT COUNT(*) AS c FROM webhook_payment_notifs WHERE ${ewalletLog.STATUS_SQL.belum_cocok}`);

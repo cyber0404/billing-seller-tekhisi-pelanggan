@@ -453,15 +453,11 @@ class OutageWatchdogService {
 
   _recordAudit(data) {
     try {
-      db.prepare(`
-        INSERT INTO audit_trail (action, entity_type, entity_id, details, created_at)
-        VALUES (?, ?, ?, ?, datetime('now', 'localtime'))
-      `).run(
-        data.action,
-        data.entity_type,
-        data.entity_id,
-        typeof data.details === 'object' ? JSON.stringify(data.details) : String(data.details || '')
-      );
+      require('./auditTrailService').logAuditTrail({
+        action: data.action, entity_type: data.entity_type,
+        entity_id: data.entity_id, actor_type: 'system',
+        actor_name: 'Sistem', details: data.details
+      });
     } catch (_) {}
   }
 }

@@ -9,17 +9,26 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title><%= ((typeof viewMode !== 'undefined' && viewMode === 'ewallet_logs') ? t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet (Webhook)') : t('admin.settings.title', 'Pengaturan')) %> | <%= company %></title>
+  <title><%= ((typeof viewMode !== 'undefined' && viewMode === 'ewallet_logs') ? t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet') : t('admin.settings.title', 'Pengaturan')) %> | <%= company %></title>
   <meta name="theme-color" content="#0f172a">
   <link rel="manifest" href="/admin/manifest.webmanifest">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+<style>
+.ew-filters{grid-template-columns:minmax(180px,1fr) minmax(220px,2fr) 190px 110px;gap:10px;align-items:end}
+.ew-filters .fg{margin:0;width:auto}.ew-filters .fs{min-width:0}
+.ew-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0 10px}.ew-meta .hint{margin:0}#ew_notif_hint:empty{display:none}
+.ew-log-table{min-width:1120px;table-layout:fixed}.ew-log-table th,.ew-log-table td{padding:9px 10px;vertical-align:top}
+.ew-log-table .badge{white-space:nowrap}.ew-status-detail{margin-top:4px;font-size:11px;line-height:1.35;color:var(--muted)}
+@media(max-width:900px){.ew-filters{grid-template-columns:1fr 1fr}}@media(max-width:560px){.ew-filters{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: (typeof activePage !== 'undefined' && activePage ? activePage : 'settings'), company }) %>
+<% const logsOnly = (typeof viewMode !== 'undefined' && viewMode === 'ewallet_logs'); %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-gear"></i> <%= t('admin.settings.system_title', 'Pengaturan Sistem') %></div>
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-<%= logsOnly ? 'wallet2' : 'gear' %>"></i> <%= logsOnly ? t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet') : t('admin.settings.system_title', 'Pengaturan Sistem') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Logout') %></a>
@@ -33,13 +42,10 @@
     </div>
     <% } %>
 
-    <% const logsOnly = (typeof viewMode !== 'undefined' && viewMode === 'ewallet_logs'); %>
-
     <% if (logsOnly) { %>
     <div class="card mb16">
       <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <h6 style="margin:0"><i class="bi bi-wallet2"></i> <%= t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet (Webhook)') %></h6>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
           <a class="btn btn-g btn-sm" href="/admin/settings"><i class="bi bi-arrow-left"></i> <%= t('common.back', 'Kembali') %></a>
           <button type="button" class="btn btn-g btn-sm" onclick="enableEwalletNotif()"><i class="bi bi-bell"></i> <%= t('admin.settings.ewallet_logs.enable_notif', 'Aktifkan Notif') %></button>
           <button type="button" class="btn btn-p btn-sm" onclick="toggleEwalletLive()" id="ew_live_btn"><i class="bi bi-broadcast"></i> <%= t('admin.settings.ewallet_logs.live', 'Langsung') %></button>
@@ -48,16 +54,16 @@
         </div>
       </div>
       <div class="card-bd">
-        <div class="form-row" style="align-items:flex-end">
+        <div class="form-row ew-filters">
           <div class="fg">
             <label class="fl"><%= t('admin.settings.ewallet_logs.service', 'Layanan') %></label>
             <input class="fc" id="ew_service" placeholder="DANA / Gojek / ShopeePay (opsional)">
           </div>
-          <div class="fg" style="flex:2">
+          <div class="fg">
             <label class="fl"><%= t('admin.settings.ewallet_logs.search', 'Cari') %></label>
             <input class="fc" id="ew_q" placeholder="kata kunci (opsional)">
           </div>
-          <div class="fg w160">
+          <div class="fg">
             <label class="fl">Status</label>
             <select class="fs" id="ew_status">
               <option value="pembayaran" selected>Pembayaran</option>
@@ -67,7 +73,7 @@
               <option value="semua">Semua</option>
             </select>
           </div>
-          <div class="fg w160">
+          <div class="fg">
             <label class="fl"><%= t('admin.settings.ewallet_logs.limit', 'Jumlah') %></label>
             <select class="fs" id="ew_limit">
               <option value="50">50</option>
@@ -77,23 +83,23 @@
             </select>
           </div>
         </div>
-        <div class="hint" style="margin-top:6px">
-          Endpoint MacroDroid: <span class="mono">POST /api/webhook/v1/payment-notif</span>
-          <span id="ew_counts" style="margin-left:8px"></span>
+        <div class="ew-meta">
+          <span class="hint">Endpoint MacroDroid: <span class="mono">POST /api/webhook/v1/payment-notif</span></span>
+          <span class="hint" id="ew_counts"></span>
+          <span class="hint">Belum cocok bisa transfer pribadi, nominal tidak dikenal, atau ambigu. Bukan pembayaran (promo/keamanan/OTP/lainnya) hanya klasifikasi tampilan; kode OTP disamarkan.</span>
+          <span class="hint" id="ew_notif_hint"></span>
         </div>
-        <div class="hint" style="margin-top:4px">Belum cocok bisa transfer pribadi, nominal tidak dikenal, atau ambigu. Bukan pembayaran (promo/keamanan/OTP/lainnya) hanya klasifikasi tampilan; kode OTP disamarkan.</div>
-        <div class="hint" style="margin-top:6px" id="ew_notif_hint"></div>
-        <div class="tbl-wrap" style="margin-top:10px;max-height:420px;overflow:auto">
-          <table class="dtbl">
+        <div class="tbl-wrap" style="max-height:min(60vh,560px);overflow:auto">
+          <table class="dtbl ew-log-table">
             <thead>
               <tr>
-                <th style="width:190px;white-space:nowrap"><%= t('common.time', 'Waktu (WIB)') %></th>
-                <th style="width:110px">Layanan</th>
-                <th style="width:120px"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
-                <th style="width:130px">Status</th>
-                <th style="width:110px">Cocok</th>
+                <th style="width:205px;white-space:nowrap"><%= t('common.time', 'Waktu (WIB)') %></th>
+                <th style="width:105px">Layanan</th>
+                <th style="width:115px"><%= t('admin.settings.ewallet_logs.amount', 'Nominal') %></th>
+                <th style="width:200px">Status</th>
+                <th style="width:115px">Cocok</th>
                 <th><%= t('admin.settings.ewallet_logs.content', 'Isi Pesan') %></th>
-                <th style="width:80px"><%= t('common.actions', 'Aksi') %></th>
+                <th style="width:56px"><%= t('common.actions', 'Aksi') %></th>
               </tr>
             </thead>
             <tbody id="ew_logs_body">
@@ -106,7 +112,7 @@
     <% } else { %>
     <div class="card mb16">
       <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <h6 style="margin:0"><i class="bi bi-wallet2"></i> <%= t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet (Webhook)') %></h6>
+        <h6 style="margin:0"><i class="bi bi-wallet2"></i> <%= t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet') %></h6>
         <a class="btn btn-p btn-sm" href="/admin/ewallet-logs"><i class="bi bi-box-arrow-up-right"></i> <%= t('common.open', 'Buka') %></a>
       </div>
       <div class="card-bd">
@@ -1308,7 +1314,7 @@ function toggleEwalletLive() {
   const btn = document.getElementById('ew_live_btn');
   if (btn) {
     btn.className = ewLiveActive ? 'btn btn-d btn-sm' : 'btn btn-p btn-sm';
-    btn.innerHTML = ewLiveActive ? '<i class="bi bi-stop-circle"></i> Stop' : '<i class="bi bi-broadcast"></i> Live';
+    btn.innerHTML = ewLiveActive ? '<i class="bi bi-stop-circle"></i> Berhenti' : '<i class="bi bi-broadcast"></i> Langsung';
   }
   if (ewLiveTimer) {
     clearInterval(ewLiveTimer);
@@ -1358,8 +1364,8 @@ async function loadEwalletLogs() {
       const svc = escHtml(r.service || '-');
       const content = escHtml(((r.content_display || r.content) || '').replace(/\r?\n/g, ' '));
       const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
-      const statusDetail = r.log_status_detail ? '<div class="muted" style="font-size:11px">' + escHtml(r.log_status_detail) + '</div>' : '';
-      const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 's' : (r.log_status === 'belum_cocok' ? 'w' : '')) + '">' + statusLabel + '</span>' + statusDetail;
+      const statusDetail = r.log_status_detail ? '<div class="ew-status-detail">' + escHtml(r.log_status_detail) + '</div>' : '';
+      const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 'bs' : (r.log_status === 'belum_cocok' ? 'bw' : 'bm')) + '">' + statusLabel + '</span>' + statusDetail;
       const amountHtml = ok === 'Y'
         ? `<span class="mono" style="font-weight:900;color:#065f46">${amount==='-'?'-':'Rp '+amount}</span>`
         : `<span class="mono">${amount==='-'?'-':'Rp '+amount}</span>`;

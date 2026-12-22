@@ -23,6 +23,10 @@
     .badge-BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
     .badge-LOGOUT { background: var(--bg3); color: var(--muted); }
     .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
+    .audit-filters{flex-wrap:wrap}.audit-filters .fs{flex:1 1 170px;min-width:0}
+    .audit-tbl{min-width:1040px}.audit-tbl th,.audit-tbl td{padding:9px 10px;vertical-align:top}
+    .audit-tbl .badge,.audit-tbl .badge-action{white-space:nowrap}
+    .audit-wrap{overflow-wrap:anywhere}
   </style>
 </head>
 <body>
@@ -41,61 +45,32 @@
   </div>
 
   <div class="page">
+    <% const humanizeAudit = (v) => String(v||'-').replace(/_/g,' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()); %>
+    <% const actionLabel = (a) => ({ LOGIN_FAILED:'Login Gagal', BRUTE_FORCE_BLOCKED:'Brute Force Diblokir', HOTSPOT_BRUTE_FORCE_BLOCKED:'Brute Force Hotspot Diblokir', ROUTER_BRUTE_FORCE_BLOCKED:'Brute Force Router Diblokir', SECURITY_TARGET_UNBLOCKED:'Blokir Keamanan Dibuka', LOGIN:'Login Berhasil', UPDATE:'Diperbarui', CREATE:'Dibuat', DELETE:'Dihapus', LOGOUT:'Keluar', REVEAL_SELLER_PASSWORD:'Lihat Password Seller', REVEAL_SELLER_PASSWORD_FAILED:'Gagal Lihat Password Seller', MARK_INVOICE_PAID:'Tagihan Ditandai Lunas', DELETE_INVOICE:'Tagihan Dihapus', UPDATE_SSID:'SSID Diperbarui', UPDATE_PASSWORD:'Password WiFi Diperbarui', REFRESH_DEVICE:'Perangkat Dimuat Ulang', REBOOT_DEVICE:'Perangkat Direstart', verify_tech_stock_report:'Laporan Stok Teknisi Diverifikasi', tech_stock_issue:'Stok Teknisi Dikeluarkan', tech_stock_return:'Stok Teknisi Dikembalikan', cancel_tech_stock_transfer:'Serah Terima Stok Dibatalkan' }[a] || humanizeAudit(a)); %>
+    <% const entityLabel = (e) => ({ admin_login:'Login Admin', cashier_login:'Login Kasir', agent_login:'Login Seller', technician_login:'Login Teknisi', collector_login:'Login Kolektor', customer_login:'Login Pelanggan', api_login:'Login API', customer_api_login:'Login API Pelanggan', technician_api_login:'Login API Teknisi', agent_api_login:'Login API Seller', app_login:'Login Aplikasi', gobesnet_update:'Update GobesNet', inventory:'Inventaris', agent:'Seller Voucher', sidebar_settings:'Pengaturan Sidebar', genieacs_settings:'Pengaturan ACS', onu_provision:'ONU Provision', invoice:'Tagihan', device:'Perangkat', network_odp:'Jaringan ODP', mac_address:'Alamat MAC', ip_address:'Alamat IP', mikrotik_intrusion:'Keamanan MikroTik', self_healing:'Pemulihan Otomatis', customer:'Pelanggan', package:'Paket', router:'Router', technician:'Teknisi', cashier:'Kasir', collector:'Kolektor' }[e] || humanizeAudit(e)); %>
     <div class="stat-grid stat-grid-4">
-      <div class="sc p">
-        <div class="sc-label">Total Log</div>
-        <div class="sc-val"><%= Number(stats.total||0).toLocaleString('id-ID') %></div>
-      </div>
-      <div class="sc s">
-        <div class="sc-label">Aktivitas 24 Jam</div>
-        <div class="sc-val"><%= stats.recent_24h %></div>
-      </div>
-      <div class="sc w">
-        <div class="sc-label">Update Data</div>
-        <div class="sc-val"><%= stats.by_action.find(a => a.action === 'UPDATE')?.count || 0 %></div>
-      </div>
-      <div class="sc d">
-        <div class="sc-label">Penghapusan</div>
-        <div class="sc-val"><%= stats.by_action.find(a => a.action === 'DELETE')?.count || 0 %></div>
-      </div>
+      <div class="sc p"><div class="sc-label">Total Log</div><div class="sc-val"><%= Number(stats.total||0).toLocaleString('id-ID') %></div></div>
+      <div class="sc s"><div class="sc-label">Aktivitas 24 Jam</div><div class="sc-val"><%= Number(stats.recent_24h||0).toLocaleString('id-ID') %></div></div>
+      <div class="sc w"><div class="sc-label">Update Data</div><div class="sc-val"><%= stats.by_action.filter(a => /UPDATE/.test(a.action)).reduce((n,a)=>n+Number(a.count||0),0).toLocaleString('id-ID') %></div></div>
+      <div class="sc d"><div class="sc-label">Penghapusan</div><div class="sc-val"><%= stats.by_action.filter(a => /DELETE/.test(a.action)).reduce((n,a)=>n+Number(a.count||0),0).toLocaleString('id-ID') %></div></div>
     </div>
-
     <div class="card">
       <div class="card-hd">
         <h6><i class="bi bi-list-columns-reverse"></i> Log Aktivitas Sistem</h6>
-        <div class="flex gap">
-          <form class="flex gap" method="GET">
-            <select class="fs fs-sm" name="action" onchange="this.form.submit()">
-              <option value="">-- Semua Aksi --</option>
-              <% stats.by_action.forEach(a => { %>
-                <option value="<%= a.action %>" <%= filters.action === a.action ? 'selected' : '' %>><%= a.action %></option>
-              <% }) %>
-            </select>
-            <select class="fs fs-sm" name="entity_type" onchange="this.form.submit()">
-              <option value="">-- Semua Modul --</option>
-              <% stats.by_entity_type.forEach(e => { %>
-                <option value="<%= e.entity_type %>" <%= filters.entity_type === e.entity_type ? 'selected' : '' %>><%= e.entity_type %></option>
-              <% }) %>
-            </select>
-          </form>
-        </div>
+        <form class="flex gap audit-filters" method="GET">
+          <select class="fs fs-sm" name="action" onchange="this.form.submit()" aria-label="Filter aksi">
+            <option value="">-- Semua Aksi --</option>
+            <% stats.by_action.forEach(a => { %><option value="<%= a.action %>" <%= filters.action === a.action ? 'selected' : '' %>><%= actionLabel(a.action) %> (<%= Number(a.count||0).toLocaleString('id-ID') %>)</option><% }) %>
+          </select>
+          <select class="fs fs-sm" name="entity_type" onchange="this.form.submit()" aria-label="Filter modul">
+            <option value="">-- Semua Modul --</option>
+            <% stats.by_entity_type.forEach(e => { %><option value="<%= e.entity_type %>" <%= filters.entity_type === e.entity_type ? 'selected' : '' %>><%= entityLabel(e.entity_type) %> (<%= Number(e.count||0).toLocaleString('id-ID') %>)</option><% }) %>
+          </select>
+        </form>
       </div>
-      <div class="tbl-wrap">
-        <table class="dtbl">
-          <thead>
-            <tr>
-              <th>Waktu (WIB)</th>
-              <th>Aksi</th>
-              <th>Modul</th>
-              <th>ID Entity</th>
-              <th>Pelaku</th>
-              <th>Detail</th>
-              <th>IP / Device</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% const entityLabel = (e) => ({ admin_login: 'Login Admin', cashier_login: 'Login Kasir', agent_login: 'Login Agen', technician_login: 'Login Teknisi', collector_login: 'Login Kolektor', customer_login: 'Login Pelanggan', api_login: 'Login API', customer_api_login: 'Login API Pelanggan', technician_api_login: 'Login API Teknisi', agent_api_login: 'Login API Agen', app_login: 'Login Aplikasi', gobesnet_update: 'Update GobesNet' }[e] || e); %>
-            <% const actionLabel = (a) => ({ LOGIN_FAILED: 'Login Gagal', BRUTE_FORCE_BLOCKED: 'Brute Force Diblokir', LOGIN: 'Login Berhasil', UPDATE: 'Diperbarui', CREATE: 'Dibuat', DELETE: 'Dihapus', LOGOUT: 'Keluar' }[a] || a); %>
+      <div class="tbl-wrap"><table class="dtbl audit-tbl">
+        <thead><tr><th style="width:170px">Waktu (WIB)</th><th style="width:180px">Aksi</th><th style="width:150px">Modul</th><th style="width:120px">ID</th><th style="width:150px">Pelaku</th><th>Detail</th><th style="width:170px">IP / Perangkat</th></tr></thead>
+        <tbody>
             <% logs.forEach(log => { %>
               <tr>
                 <td class="text-muted" style="font-size:11px;white-space:nowrap">
@@ -105,14 +80,14 @@
                   <span class="badge-action badge-<%= log.action %>"><%= actionLabel(log.action) %></span>
                 </td>
                 <td><span class="badge bm"><%= entityLabel(log.entity_type) %></span></td>
-                <td class="text-muted"><%= log.entity_id || '-' %></td>
+                <td class="text-muted audit-wrap"><%= log.entity_id || '-' %></td>
                 <td>
                   <div class="fw6"><%= log.actor_name || 'Sistem' %></div>
                   <div class="text-muted" style="font-size:10px"><%= ({admin:'Admin',cashier:'Kasir',technician:'Teknisi',agent:'Seller',collector:'Kolektor',customer:'Pelanggan',system:'Sistem'}[log.actor_type] || log.actor_type || 'Sistem') %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
                 </td>
                 <td>
                   <% if (log.details && log.details.message) { %>
-                    <div style="font-size:12px"><%= log.details.message %></div>
+                    <div class="audit-wrap" style="font-size:12px"><%= log.details.message %></div>
                   <% } else if (log.details) { %>
                     <button class="btn btn-g btn-sm" onclick="toggleDetails('det-<%= log.id %>')">Lihat Detail</button>
                     <div id="det-<%= log.id %>" class="log-details mt-2" style="display:none">

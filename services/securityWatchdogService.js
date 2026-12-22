@@ -461,7 +461,7 @@ class SecurityWatchdogService {
 
         if (!existingList) {
           await addrListMenu.add({
-            list: 'BLACKLIST_BRUTEFORCE',
+            list: 'Daftar blokir brute force',
             address: ip,
             timeout: '1d',
             comment: `AI_BLOCKED: ${service.toUpperCase()} (${count}x gagal, user: ${targetsStr})`
@@ -1073,11 +1073,29 @@ class SecurityWatchdogService {
     // Audit trail terbaru
     let recentAlerts = [];
     try {
-      recentAlerts = db.prepare(`
-        SELECT * FROM audit_trail 
-        WHERE action LIKE '%BRUTE_FORCE%' 
+      recentAlerts = (db.prepare(`
+        SELECT * FROM audit_trail
+        WHERE action LIKE '%BRUTE_FORCE%'
         ORDER BY id DESC LIMIT 15
-      `).all() || [];
+      `).all() || []).map((row) => {
+        let detail = '';
+        try {
+          const parsed = JSON.parse(row.details || '{}');
+          detail = parsed.message || [parsed.portal ? 'Portal ' + parsed.portal : '',
+            parsed.ip_address || row.ip_address ? 'IP ' + (parsed.ip_address || row.ip_address) : '',
+            parsed.count ? parsed.count + ' kali gagal' : ''].filter(Boolean).join(' • ');
+        } catch (_) { detail = String(row.details || ''); }
+        const raw = String(row.created_at || '');
+        const instant = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw);
+        const when = isNaN(instant.getTime()) ? raw : instant.toLocaleString('id-ID', {
+          timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric',
+          hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+        const action = ({ HOTSPOT_BRUTE_FORCE_BLOCKED: 'Brute force hotspot diblokir',
+          ROUTER_BRUTE_FORCE_BLOCKED: 'Brute force router diblokir',
+          BRUTE_FORCE_BLOCKED: 'Brute force diblokir' })[row.action] ||
+          String(row.action || '').replace(/_/g, ' ').toLowerCase();
+        return { ...row, created_at_label: when, action_label: action, details_label: detail };
+      });
     } catch (_) {}
 
     return {

@@ -374,7 +374,7 @@
             <div>
               <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">AI Pemulihan Jaringan Otomatis</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
-                Mendeteksi dan memperbaiki otomatis ketidaksesuaian status billing, secret PPPoE MikroTik, bypass/stuck isolir, dan sesi macet.
+                Mendeteksi dan memperbaiki otomatis ketidaksesuaian status billing, secret PPPoE MikroTik, isolir macet, dan sesi macet.
               </p>
             </div>
           </div>
@@ -470,7 +470,7 @@
           <!-- CPU -->
           <div class="metric-card">
             <p>Pemakaian CPU</p>
-            <h3><%= healthStatus.metrics.system.cpu.usage %>%</h3>
+            <h3><%= String(healthStatus.metrics.system.cpu.usage).replace('.', ',') %>%</h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.cpu.usage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.cpu.usage) > 60 ? 'bg-warning' : 'bg-success' %>"
                    id="cpuProgressBar">
@@ -483,40 +483,40 @@
           <!-- Memory -->
           <div class="metric-card">
             <p>Pemakaian Memori</p>
-            <h3><%= healthStatus.metrics.system.memory.percentage %>%</h3>
+            <h3><%= String(healthStatus.metrics.system.memory.percentage).replace('.', ',') %>%</h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.memory.percentage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.memory.percentage) > 60 ? 'bg-warning' : 'bg-success' %>"
                    id="memoryProgressBar">
               </div>
             </div>
             <small class="text-muted fs10 db">
-              <%= healthStatus.metrics.system.memory.used %> / <%= healthStatus.metrics.system.memory.total %>
+              <%= String(healthStatus.metrics.system.memory.used).replace('.', ',').replace('Bytes','B') %> / <%= String(healthStatus.metrics.system.memory.total).replace('.', ',').replace('Bytes','B') %>
             </small>
           </div>
           <!-- Load Average -->
           <div class="metric-card">
             <p>Beban Rata-rata (1 menit)</p>
-            <h3><%= healthStatus.metrics.system.loadAverage['1min'] %></h3>
+            <h3><%= String(healthStatus.metrics.system.loadAverage['1min']).replace('.', ',') %></h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores * 2 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores ? 'bg-warning' : 'bg-success' %>"
                    id="loadProgressBar">
               </div>
             </div>
             <small class="text-muted fs10 db">
-              5 menit: <%= healthStatus.metrics.system.loadAverage['5min'] %> • 15 menit: <%= healthStatus.metrics.system.loadAverage['15min'] %>
+              5 menit: <%= String(healthStatus.metrics.system.loadAverage['5min']).replace('.', ',') %> • 15 menit: <%= String(healthStatus.metrics.system.loadAverage['15min']).replace('.', ',') %>
             </small>
           </div>
           <!-- Disk Usage -->
           <div class="metric-card">
             <p>Pemakaian Disk</p>
-            <h3><%= healthStatus.metrics.disk.percentage %></h3>
+            <h3><%= healthStatus.metrics.disk.percentage === 'N/A' ? 'belum terbaca' : String(healthStatus.metrics.disk.percentage).replace('.', ',') %></h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 80 ? 'bg-danger' : healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 60 ? 'bg-warning' : 'bg-success' %>"
                    id="diskProgressBar">
               </div>
             </div>
             <small class="text-muted fs10 db">
-              Terpakai: <%= healthStatus.metrics.disk.used %> / <%= healthStatus.metrics.disk.total %>
+              Terpakai: <%= String(healthStatus.metrics.disk.used).replace('.', ',').replace('Bytes','B') %> / <%= String(healthStatus.metrics.disk.total).replace('.', ',').replace('Bytes','B') %>
             </small>
           </div>
         </div>
@@ -558,7 +558,7 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">Ukuran</td>
-                <td class="fw6"><%= healthStatus.metrics.database.size %></td>
+                <td class="fw6"><%= String(healthStatus.metrics.database.size).replace('.', ',').replace('Bytes','B') %></td>
               </tr>
               <tr>
                 <td class="text-muted">Jumlah Tabel</td>
@@ -566,7 +566,7 @@
               </tr>
               <tr>
                 <td class="text-muted">Lokasi Berkas</td>
-                <td class="fw6 wb-all fs11"><%= healthStatus.metrics.database.path %></td>
+                <td class="fw6 wb-all fs11"><%= healthStatus.metrics.database.path === 'N/A' ? 'belum terbaca' : healthStatus.metrics.database.path %></td>
               </tr>
             </table>
           </div>
@@ -580,10 +580,10 @@
               </thead>
               <tbody>
                 <% if (healthStatus.metrics.database.tables && typeof healthStatus.metrics.database.tables === 'object' && healthStatus.metrics.database.tables !== null) {
-                   Object.keys(healthStatus.metrics.database.tables).forEach(tableName => { const label=({collectors:'Kolektor (tabel)',genieacs_servers:'Server ACS (tabel)',acs_devices:'Perangkat ACS lokal (tabel)',audit_trail:'Log Aktivitas (tabel)'}[tableName]||tableName); %>
+                   Object.keys(healthStatus.metrics.database.tables).forEach(tableName => { const label=({collectors:'Kolektor',genieacs_servers:'Server ACS',acs_devices:'Perangkat ACS lokal',audit_trail:'Log Aktivitas',customers:'Pelanggan',invoices:'Tagihan',voucher_batches:'Batch Voucher',admin_notifications:'Notifikasi Admin',tech_live_locations:'Lokasi Teknisi'}[tableName]||tableName.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()))+' (tabel)'; %>
                   <tr>
                     <td><%= label %></td>
-                    <td class="num"><%= healthStatus.metrics.database.tables[tableName] %></td>
+                    <td class="num"><%= Number(healthStatus.metrics.database.tables[tableName]||0).toLocaleString('id-ID') %></td>
                   </tr>
                   <% }) } else { %>
                 <tr>
@@ -609,15 +609,15 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">CPU</td>
-                <td class="fw6"><%= performanceSummary.averages.cpu %>%</td>
+                <td class="fw6"><%= String(performanceSummary.averages.cpu).replace('.', ',') %>%</td>
               </tr>
               <tr>
                 <td class="text-muted">Memori</td>
-                <td class="fw6"><%= performanceSummary.averages.memory %>%</td>
+                <td class="fw6"><%= String(performanceSummary.averages.memory).replace('.', ',') %>%</td>
               </tr>
               <tr>
                 <td class="text-muted">Beban (1 menit)</td>
-                <td class="fw6"><%= performanceSummary.averages.load1 %></td>
+                <td class="fw6"><%= String(performanceSummary.averages.load1).replace('.', ',') %></td>
               </tr>
             </table>
           </div>
@@ -626,15 +626,15 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">CPU</td>
-                <td class="fw6 text-danger"><%= performanceSummary.maximums.cpu %>%</td>
+                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.cpu).replace('.', ',') %>%</td>
               </tr>
               <tr>
                 <td class="text-muted">Memori</td>
-                <td class="fw6 text-danger"><%= performanceSummary.maximums.memory %>%</td>
+                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.memory).replace('.', ',') %>%</td>
               </tr>
               <tr>
                 <td class="text-muted">Beban (1 menit)</td>
-                <td class="fw6 text-danger"><%= performanceSummary.maximums.load1 %></td>
+                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.load1).replace('.', ',') %></td>
               </tr>
             </table>
           </div>
@@ -643,15 +643,11 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">Mulai</td>
-                <td class="fw6" style="font-size: 11px;"><%= new Date(performanceSummary.period.start).toLocaleString('id-ID') %></td>
+                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.start)) : new Date(performanceSummary.period.start).toLocaleString('id-ID') %></td>
               </tr>
               <tr>
                 <td class="text-muted">Selesai</td>
-                <td class="fw6" style="font-size: 11px;"><%= new Date(performanceSummary.period.end).toLocaleString('id-ID') %></td>
-              </tr>
-              <tr>
-                <td class="text-muted">Sampel</td>
-                <td class="fw6"><%= performanceSummary.period.samples %></td>
+                <td class="fw6" style="font-size: 11px;"><%= typeof formatDateWib === 'function' ? formatDateWib(new Date(performanceSummary.period.end)) : new Date(performanceSummary.period.end).toLocaleString('id-ID') %></td>
               </tr>
             </table>
           </div>
@@ -669,7 +665,7 @@
           <p class="sc-label mb8">Dependensi Eksternal</p>
           <table class="dtbl">
             <tr>
-              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID') %> • sumber sama dengan Dashboard/NOC</div><% } %></td>
+              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) %> WIB • sumber sama dengan Dashboard/NOC</div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= dependencies.genieacs.status === 'online' ? 'bs' : (dependencies.genieacs.status === 'warning' ? 'bw' : 'bd') %>">
                   <%= ({online:'Terhubung',warning:'Peringatan',offline:'Terputus',error:'Galat'})[String(dependencies.genieacs.status||'').toLowerCase()] || 'Belum diketahui' %>
@@ -719,14 +715,6 @@
         </div>
       </div>
     </div>
-
-    <!-- Bottom Actions -->
-    <div class="text-center mb16">
-      <button onclick="location.reload()" class="btn btn-p">
-        <i class="bi bi-arrow-clockwise"></i> Muat Ulang Data
-      </button>
-    </div>
-
   </div>
 </div>
 
@@ -737,14 +725,14 @@
     // CPU Progress Bar
     const cpuProgressBar = document.getElementById('cpuProgressBar');
     if (cpuProgressBar) {
-      const cpuUsage = parseFloat('<%= healthStatus.metrics.system.cpu.usage %>');
+      const cpuUsage = parseFloat('<%= String(healthStatus.metrics.system.cpu.usage).replace('.', ',') %>');
       cpuProgressBar.style.width = cpuUsage + '%';
     }
 
     // Memory Progress Bar
     const memoryProgressBar = document.getElementById('memoryProgressBar');
     if (memoryProgressBar) {
-      const memoryUsage = parseFloat('<%= healthStatus.metrics.system.memory.percentage %>');
+      const memoryUsage = parseFloat('<%= String(healthStatus.metrics.system.memory.percentage).replace('.', ',') %>');
       memoryProgressBar.style.width = memoryUsage + '%';
     }
 
@@ -1009,7 +997,7 @@
             ${isWarning ? 'WASPADA / ADA BLOKIR AKTIF' : 'AMAN (NORMAL)'}
           </span>
           <span class="badge" style="background:${autoBlockOn ? '#0284c7' : '#64748b'}; color:#fff; font-weight:600; padding:3px 8px; border-radius:4px;">
-            Auto-Block: ${autoBlockOn ? 'AKTIF' : 'NONAKTIF'}
+            Blokir Otomatis: ${autoBlockOn ? 'Aktif' : 'Nonaktif'}
           </span>
         </div>`;
 
@@ -1057,7 +1045,7 @@
         if (d.recentAlerts && d.recentAlerts.length > 0) {
           html += '<div style="margin-top:10px;"><strong>Log Insiden Terakhir:</strong><ul style="margin:4px 0 0 16px; padding:0;">';
           d.recentAlerts.slice(0, 5).forEach(alert => {
-            html += `<li>[${alert.created_at}] <strong>${alert.action}</strong>: ${alert.details || '-'}</li>`;
+            html += `<li>${alert.created_at_label || alert.created_at || '-'} • <strong>${alert.action_label || alert.action}</strong>${alert.details_label ? ' • ' + alert.details_label : ''}</li>`;
           });
           html += '</ul></div>';
         }
@@ -1100,7 +1088,7 @@
     const inp = document.getElementById('manualUnblockInput');
     const val = inp ? inp.value.trim() : '';
     if (!val) {
-      alert('Masukkan IP atau MAC address terlebih dahulu.');
+      alert('Masukkan alamat IP atau MAC terlebih dahulu.');
       return;
     }
     unblockSecurityTarget(val, null);

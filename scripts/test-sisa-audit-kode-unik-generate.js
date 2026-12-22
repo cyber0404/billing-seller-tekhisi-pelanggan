@@ -15,7 +15,7 @@ function ok(cond, label) { assert.ok(cond, label); n++; console.log('ok -', labe
 ok(read('views/admin/audit_logs.ejs').includes('formatDateWib(log.created_at)'),
   'Log Aktivitas tampil eksplisit WIB');
 ok(read('views/admin/settings.ejs').includes('created_at_display') &&
-   read('views/admin/settings.ejs').includes('width:190px;white-space:nowrap'),
+   read('views/admin/settings.ejs').includes('width:205px;white-space:nowrap'),
   'kolom waktu e-wallet lebar, menit tidak terpotong');
 ok(read('routes/adminPortal.js').includes('created_at_display: row.created_at ? formatDateWib(row.created_at)'),
   'API e-wallet kirim waktu WIB utuh');

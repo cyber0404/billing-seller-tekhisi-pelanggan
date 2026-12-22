@@ -75,7 +75,7 @@ function ensureTables() {
       details TEXT,
       ip_address TEXT,
       user_agent TEXT,
-      created_at DATETIME DEFAULT (NOW_LOCAL())
+      created_at DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
     );
     CREATE TABLE IF NOT EXISTS admin_notify_stock_state (
       item_id INTEGER PRIMARY KEY,

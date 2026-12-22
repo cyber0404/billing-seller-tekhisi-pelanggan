@@ -5267,7 +5267,7 @@ router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebar
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
   const paymentWebhookUrl = `${baseUrl}/customer/payment/callback`;
   res.render('admin/settings', {
-    title: 'Log Notifikasi E-Wallet (Webhook)', company: company(), activePage: 'ewallet_logs',
+    title: 'Log Notifikasi E-Wallet', company: company(), activePage: 'ewallet_logs',
     settings, msg: flashMsg(req),
     paymentWebhookUrl,
     viewMode: 'ewallet_logs'
