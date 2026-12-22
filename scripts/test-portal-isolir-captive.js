@@ -33,6 +33,16 @@ ok('walled garden portal+gateway', mt.includes('BILLING_ISOLIR_ALLOW_PORTAL') &&
 ok('blokir sisa + rollback', mt.includes('BILLING_ISOLIR_BLOCK_REST') && mt.includes('ROLLBACK'));
 ok('hook tidak hapus on-up lama', mt.includes('gobesUp') && mt.includes('tanpa menghapus on-up/on-down lama'));
 ok('setup API gateway allow', mt.includes('BILLING_API_ISOLIR_GATEWAYS'));
+
+ok('dstnat hanya IP privat, hostname publik tidak di-resolve', mt.includes('resolveIsolirPortalTarget') && mt.includes("DEFAULT_ISOLIR_PORTAL_IP = '192.168.4.53'") && !mt.includes('billingIp = await resolveIpv4(hostname)') && !mt.includes('host = await resolveIpv4(host)'));
+const mtSvc = require('../services/mikrotikService');
+const resolveTarget = mtSvc._internals.resolveIsolirPortalTarget;
+ok('preset LAN Billing 192.168.4.53:3001', JSON.stringify(resolveTarget({}, 'www.gobes.my.id')) === JSON.stringify({ ip: '192.168.4.53', port: 3001, source: 'preset', rejected: 'www.gobes.my.id' }));
+ok('IP publik Cloudflare ditolak ke preset', resolveTarget({ isolir_portal_ip: '172.67.198.144' }, 'www.gobes.my.id').ip === '192.168.4.53');
+ok('IP privat setting diterima', resolveTarget({ isolir_portal_ip: '10.10.10.5', isolir_portal_port: 3001 }, 'www.gobes.my.id').ip === '10.10.10.5');
+ok('172.16 privat diterima, 172.67 publik ditolak', mtSvc._internals.isPrivateIpv4('172.16.0.5') && !mtSvc._internals.isPrivateIpv4('172.67.198.144'));
+ok('port invalid kembali 3001', resolveTarget({ isolir_portal_ip: '192.168.4.53', isolir_portal_port: 99999 }, '').port === 3001);
+
 const docs = read('docs/PORTAL-ISOLIR-MIKROTIK.md');
 ok('panduan paste rollback konfirmasi', docs.includes('Rollback') && docs.includes('tanpa\n   konfirmasi pemilik') || docs.includes('konfirmasi pemilik'));
 const svc = require('../services/gobesnetUpdateService');

@@ -34,6 +34,9 @@ Jangan paste sebelum memeriksa baris portal di kepala skrip:
 - `Server LAN` = IP LAN server Billing yang bisa dijangkau MikroTik
   (Gobes Net: `192.168.4.53`, port `3001`). Bila beda, isi
   `isolir_portal_ip` / `isolir_portal_port` di settings lalu generate ulang.
+  Tujuan dstnat wajib IP privat (10/8, 172.16/12, 192.168/16); IP publik/
+  Cloudflare hasil resolve hostname publik ditolak otomatis dan diganti
+  preset `192.168.4.53:3001`.
 - Nama profil isolir harus sama dengan `isolir_profile` pelanggan
   (bawaan `isolir`).
 

@@ -1780,6 +1780,52 @@ function deleteRouter(id) {
   return db.prepare('DELETE FROM routers WHERE id = ?').run(id);
 }
 
+
+const DEFAULT_ISOLIR_PORTAL_IP = '192.168.4.53';
+const DEFAULT_ISOLIR_PORTAL_PORT = 3001;
+
+/** IP privat RFC1918 saja; IP publik/Cloudflare tidak boleh jadi tujuan dstnat. */
+function isPrivateIpv4(value) {
+  const ip = String(value || '').trim();
+  if (net.isIP(ip) !== 4) return false;
+  const [a, b] = ip.split('.').map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function normalizeIsolirPortalPort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+    ? port
+    : DEFAULT_ISOLIR_PORTAL_PORT;
+}
+
+/**
+ * Tujuan portal isolir wajib IP LAN privat yang dijangkau MikroTik.
+ * Urutan: isolir_portal_ip -> billing_lan_ip -> hostname app_url bila
+ * sudah IP privat -> preset GobesNet 192.168.4.53:3001. Hostname publik
+ * TIDAK di-resolve (www.gobes.my.id = Cloudflare, dstnat ke sana salah).
+ */
+function resolveIsolirPortalTarget(settings = {}, hostname = '') {
+  const candidates = [
+    ['isolir_portal_ip', settings.isolir_portal_ip],
+    ['billing_lan_ip', settings.billing_lan_ip],
+    ['app_url', hostname],
+  ];
+  for (const [source, value] of candidates) {
+    const ip = String(value || '').trim();
+    if (isPrivateIpv4(ip)) {
+      return { ip, port: normalizeIsolirPortalPort(settings.isolir_portal_port), source, rejected: '' };
+    }
+  }
+  const rejected = candidates.map(([, v]) => String(v || '').trim()).find(Boolean) || '';
+  return {
+    ip: DEFAULT_ISOLIR_PORTAL_IP,
+    port: normalizeIsolirPortalPort(settings.isolir_portal_port),
+    source: 'preset',
+    rejected,
+  };
+}
+
 /**
  * RouterOS (.rsc) captive portal isolir: HP pelanggan di LIST_ISOLIR memicu
  * notif login (probe HTTP di-dstnat ke portal), klik membuka /isolated,
@@ -1794,14 +1840,9 @@ async function generateIsolirPortalScript() {
   const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
   let hostname = '';
   try { hostname = new URL(normalized || 'https://www.gobes.my.id').hostname; } catch { hostname = 'www.gobes.my.id'; }
-  // IP LAN server billing lebih benar untuk dstnat dari PPPoE daripada IP
-  // publik/Cloudflare hostname. Imam bisa isi isolir_portal_ip di settings.
-  let billingIp = String(settings.isolir_portal_ip || settings.billing_lan_ip || '').trim();
-  if (!billingIp) {
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) billingIp = hostname;
-    else { try { billingIp = await resolveIpv4(hostname); } catch { billingIp = '192.168.4.53'; } }
-  }
-  const portalPort = Number(settings.isolir_portal_port || 3001) || 3001;
+  const portalTarget = resolveIsolirPortalTarget(settings, hostname);
+  const billingIp = portalTarget.ip;
+  const portalPort = portalTarget.port;
   const profile = String(settings.isolir_profile || 'isolir').trim() || 'isolir';
   const lines = [
     '# ============================================================',
@@ -1810,6 +1851,7 @@ async function generateIsolirPortalScript() {
     '# -> lunas internet dibuka otomatis oleh Billing (profil PPPoE normal).',
     `# Portal: https://${hostname}/isolated  |  Server LAN: ${billingIp}:${portalPort}`,
     '# PERIKSA dulu: IP LAN + port + nama profil isolir di bawah sudah benar.',
+    '# Tujuan dstnat wajib IP privat; IP publik/Cloudflare ditolak otomatis.',
     '# JANGAN paste bila belum yakin. Skrip ini tidak mengubah pembayaran/QR.',
     '# ============================================================',
     '',
@@ -1876,6 +1918,8 @@ async function generateIsolirPortalScript() {
     appUrl: normalized || raw,
     billingHost: hostname,
     billingIp,
+    billingIpSource: portalTarget.source,
+    billingIpRejected: portalTarget.rejected,
     httpNatPort: portalPort,
     httpsNatPort: 443,
     portalUrl: `https://${hostname}/isolated`,
@@ -1968,20 +2012,18 @@ async function setupIsolirFirewall(routerId = null) {
     conn = await getConnection(routerId);
     const settings = getSettingsWithCache();
 
-    /** IP portal (app_url) untuk rule allow/NAT — pelanggan isolir tetap bisa DNS + ke server billing saja */
-    let billingIp = String(settings.isolir_portal_ip || settings.billing_lan_ip || '').trim();
-    let httpNatPort = Number(settings.isolir_portal_port || 3001) || 3001;
+    // Tujuan NAT/allow wajib IP LAN privat; hostname publik tidak di-resolve.
+    let appHostname = '';
     try {
-      if (!billingIp) {
-        const raw = String(settings.app_url || '').trim();
-        const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
-        const u = new URL(normalized || 'https://www.gobes.my.id');
-        let host = u.hostname;
-        if (host && !/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) host = await resolveIpv4(host);
-        billingIp = host || '';
-      }
-    } catch (e) {
-      logger.warn('[setupIsolirFirewall] app_url tidak valid / tidak bisa di-resolve:', e.message);
+      const raw = String(settings.app_url || '').trim();
+      const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
+      appHostname = new URL(normalized || 'https://www.gobes.my.id').hostname;
+    } catch { appHostname = ''; }
+    const portalTarget = resolveIsolirPortalTarget(settings, appHostname);
+    const billingIp = portalTarget.ip;
+    const httpNatPort = portalTarget.port;
+    if (portalTarget.rejected) {
+      logger.warn(`[setupIsolirFirewall] tujuan portal non-privat ditolak, pakai preset ${billingIp}:${httpNatPort}`);
     }
 
     // 1. NAT HTTP captive untuk mengarahkan pelanggan isolir ke portal billing
@@ -2444,5 +2486,5 @@ module.exports = {
   manageStaticIp,
   removeStaticIp,
   // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
-  _internals: { logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt }
+  _internals: { logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget }
 };
