@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><%= title %> | <%= company %></title>
+<style>
+  body{font-family:Arial,sans-serif;color:#111;margin:24px;font-size:12px}
+  h1{font-size:18px;margin:0 0 4px}.sub{color:#555;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse}
+  th,td{border:1px solid #bbb;padding:5px 7px;text-align:left;vertical-align:top}
+  th{background:#eee}.num{text-align:right;white-space:nowrap}
+  tfoot td{font-weight:700;background:#f5f5f5}
+  .no-print{margin-bottom:14px}
+  @media print{.no-print{display:none}body{margin:10mm}}
+</style>
+</head>
+<body>
+<%
+  const rp = (v) => v === null || v === undefined ? 'Belum terbaca' : 'Rp ' + Number(v || 0).toLocaleString('id-ID');
+  const num = (v) => Number(v || 0).toLocaleString('id-ID');
+  const R = report || {};
+  const periodLabel = (R.day ? R.day + ' ' : '') + monthNames[R.month - 1] + ' ' + R.year;
+  const rows = R.allFilteredRows || [];
+%>
+<div class="no-print"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
+<h1><%= seller ? 'Laporan Detail Seller — ' + seller.name : 'Laporan Omzet Voucher' %></h1>
+<div class="sub"><%= company %> • <%= periodLabel %>
+  <% if (R.source) { %> • Sumber: <%= (R.sourceLabels || {})[R.source] || R.source %><% } %>
+  <% if (R.q) { %> • Cari Kode: <%= R.q %><% } %>
+  • <%= num(R.filteredCount) %> transaksi (seluruh hasil filter)
+</div>
+<% if (R.partial) { %><p><b>Belum lengkap:</b> <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</p><% } %>
+<% if (!seller && R.reconciliation && R.reconciliation.reportAvailable) { const C = R.reconciliation; %>
+<table style="margin-bottom:16px"><tbody>
+  <tr><td>Total Mikhmon</td><td class="num"><%= num(C.mikhmonRawCount) %> transaksi</td><td class="num"><%= rp(C.mikhmonRawAmount) %></td></tr>
+  <% if (C.duplicatesReport) { %><tr><td>− Duplikat script persis</td><td class="num"><%= num(C.duplicatesReport) %></td><td class="num">− <%= rp(C.duplicatesReportAmount) %></td></tr><% } %>
+  <tr><td>Selisih harga jual tercatat vs harga profil</td><td class="num"><%= num(C.matchedInPeriodCount) %> pasangan</td><td class="num"><%= C.priceDifference < 0 ? '− ' : '' %><%= rp(Math.abs(C.priceDifference)) %></td></tr>
+  <tr><td>+ Tercatat belum teraktivasi di periode ini</td><td class="num"><%= num(C.recordedUnmatchedCount) %></td><td class="num">+ <%= rp(C.recordedUnmatchedAmount) %></td></tr>
+  <tr><td>− Aktivasi tercatat di luar periode</td><td class="num"><%= num(C.matchedOutsidePeriodCount) %></td><td class="num">− <%= rp(C.matchedOutsidePeriodAmount) %></td></tr>
+  <tr><td><b>Total Billing periode</b></td><td class="num"><b><%= num(C.billingCount) %> transaksi</b></td><td class="num"><b><%= rp(C.billingAmount) %></b></td></tr>
+  <tr><td>Sisa belum jelas</td><td class="num"></td><td class="num"><b><%= rp(C.residual) %></b></td></tr>
+</tbody></table>
+<% } %>
+<table>
+  <thead><tr>
+    <th>No</th><th>Tanggal</th><th>Jam</th><th>Username</th><th>Profil</th>
+    <th>Seller</th><th>Sumber</th><th>Comment</th><th class="num">Harga</th>
+  </tr></thead>
+  <tbody>
+    <% if (!rows.length) { %><tr><td colspan="9">Tidak ada penjualan voucher pada filter ini.</td></tr><% } %>
+    <% rows.forEach((r, i) => { %>
+    <tr>
+      <td><%= i + 1 %></td><td><%= r.date %></td><td><%= r.time || '-' %></td>
+      <td><%= r.username %></td><td><%= r.profile || '-' %></td>
+      <td><%= r.agentName || '-' %></td>
+      <td><%= (R.sourceLabels || {})[r.source] || r.source %></td>
+      <td><%= r.comment || '-' %></td>
+      <td class="num"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
+    </tr>
+    <% }) %>
+  </tbody>
+  <% if (R.filteredTotal) { %>
+  <tfoot><tr><td colspan="8" style="text-align:right">TOTAL SESUAI FILTER</td>
+    <td class="num"><%= rp(R.filteredTotal.amount) %></td></tr></tfoot>
+  <% } %>
+</table>
+<p style="color:#555">Sumber: penjualan tercatat Billing + aktivasi Mikhmon belum tercatat. Kode tercatat tidak dihitung dobel. Created by Cyber 004.</p>
+<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},300);});</script>
+</body>
+</html>

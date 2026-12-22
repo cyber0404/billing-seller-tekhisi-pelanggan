@@ -1987,13 +1987,37 @@ async function renderVoucherSalesReport(req, res, agentId) {
       reportAvailable: false, partial: true,
       partialLabel: 'laporan omzet voucher belum terbaca',
       reportError: e.message, total: null, filteredTotal: null,
+      reconciliation: null, unmatched: [],
       bySeller: [], bySource: [], byProfile: [], rows: [],
       page: 1, pageSize: 100, totalPages: 1, filteredCount: 0,
       duplicatesRecorded: 0, sourceLabels: {} };
   }
-  // Riwayat transaksi saldo seller tetap ada di bawah report
-  // (topup/tagihan/penyesuaian), kode voucher disamarkan.
-  const txs = agentSvc.listAgentTransactions({ agentId: agentId || null, limit: 200 }).map((tx) => {
+  // Riwayat transaksi saldo seller mengikuti filter yang sama:
+  // seller + hari/bulan/tahun + cari. Filter sumber selain
+  // seller buat sendiri tidak punya riwayat saldo seller.
+  const txFrom = day
+    ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    : `${year}-${String(month).padStart(2, '0')}-01`;
+  const txToDate = day
+    ? new Date(Date.UTC(year, month - 1, day + 1))
+    : new Date(Date.UTC(year, month, 1));
+  const txTo = txToDate.toISOString().slice(0, 10);
+  const sourceFilter = agentId ? null : (req.query.source || null);
+  const txRows = sourceFilter && sourceFilter !== 'seller-generate'
+    ? []
+    : agentSvc.listAgentTransactions({
+      agentId: agentId || null, limit: 1000,
+      dateFrom: txFrom, dateTo: txTo, q: req.query.q || '',
+      type: sourceFilter === 'seller-generate' ? 'voucher_sale' : null
+    });
+  const txSummary = sourceFilter && sourceFilter !== 'seller-generate'
+    ? { count: 0, totalBuy: 0, totalSell: 0, totalFee: 0 }
+    : agentSvc.summarizeAgentTransactions({
+      agentId: agentId || null, dateFrom: txFrom, dateTo: txTo,
+      q: req.query.q || '',
+      type: sourceFilter === 'seller-generate' ? 'voucher_sale' : null
+    });
+  const txs = txRows.map((tx) => {
     const safe = { ...tx };
     const code = String(safe.voucher_code || '');
     if (code) {
@@ -2014,7 +2038,7 @@ async function renderVoucherSalesReport(req, res, agentId) {
     agents, agentId: agentId || null, seller, report, years,
     monthNames: ['Januari','Februari','Maret','April','Mei','Juni','Juli',
       'Agustus','September','Oktober','November','Desember'],
-    txs,
+    txs, txSummary,
     msg: flashMsg(req)
   });
 }
@@ -2037,6 +2061,32 @@ router.get('/agents/reports/seller/:id', requireAdminSession, requireSidebarMenu
   return renderVoucherSalesReport(req, res, Number(req.params.id) || null);
 });
 
+// Cetak SELURUH baris terfilter (bukan 100 baris halaman layar).
+router.get('/agents/reports/print', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, async (req, res) => {
+  const agents = withoutPassword(agentSvc.getAllAgents());
+  const agentId = Number(req.query.agentId) > 0 ? Number(req.query.agentId) : null;
+  const seller = agentId ? agents.find(a => Number(a.id) === agentId) : null;
+  if (agentId && !seller) {
+    req.session._msg = { type: 'error', text: 'Seller Voucher tidak ditemukan.' };
+    return res.redirect('/admin/agents/reports');
+  }
+  const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
+  const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
+  const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
+  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  const report = await require('../services/voucherOmzetService').getVoucherSalesReport({
+    year, month, day, agentId,
+    source: agentId ? null : (req.query.source || null),
+    q: req.query.q || '', page: 1, pageSize: 1000
+  });
+  res.render('admin/agent_reports_print', {
+    title: seller ? `Laporan Seller ${seller.name}` : 'Laporan Omzet Voucher',
+    company: company(), seller, report,
+    monthNames: ['Januari','Februari','Maret','April','Mei','Juni','Juli',
+      'Agustus','September','Oktober','November','Desember']
+  });
+});
+
 router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess('agents_reports'), restrictToAdmin, async (req, res) => {
   const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
   const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
@@ -2057,6 +2107,22 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
   });
   csv += ['', '', '', '', '', '', '', 'TOTAL',
     report.filteredTotal ? report.filteredTotal.amount : ''].map(cell).join(',') + '\n';
+  const rec = report.reconciliation;
+  if (rec && rec.reportAvailable && !agentId) {
+    const line = (label, count, amount) => {
+      csv += ['', '', '', '', '', '', '', label,
+        amount === null || amount === undefined ? '' : amount].map(cell).join(',')
+        + ` # ${count} transaksi\n`;
+    };
+    csv += '\nREKONSILIASI BILLING VS MIKHMON (periode, sebelum filter sumber/cari)\n';
+    line('Total Mikhmon mentah', rec.mikhmonRawCount, rec.mikhmonRawAmount);
+    line('Duplikat script persis dikeluarkan', rec.duplicatesReport, -rec.duplicatesReportAmount);
+    line('Selisih harga jual tercatat vs harga profil', rec.priceDifferenceCount, rec.priceDifference);
+    line('Tercatat periode ini belum teraktivasi periode ini', rec.recordedUnmatchedCount, rec.recordedUnmatchedAmount);
+    line('Aktivasi tercatat di luar periode', rec.matchedOutsidePeriodCount, -rec.matchedOutsidePeriodAmount);
+    line('Total Billing', rec.billingCount, rec.billingAmount);
+    line('Sisa belum jelas (wajib 0)', 0, rec.residual);
+  }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition',
     `attachment; filename="laporan-omzet-voucher-${year}-${String(month).padStart(2, '0')}.csv"`);

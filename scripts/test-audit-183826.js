@@ -26,7 +26,7 @@ const db={prepare(sql){return{all(){
  if(sql.includes('FROM vouchers'))return[];
  if(sql.includes('FROM voucher_packages'))return[{prefix:'7d',profile_name:'7-Hari'}];
  if(sql.includes('GROUP BY agent_id'))return[];
- if(sql.includes('voucher_code AS code FROM agent'))return[{code:'7dGEN'}];
+ if(sql.includes('voucher_code AS code'))return[{code:'7dGEN'}];
  return[]},get(){return{today_amount:0,today_count:0,yesterday_amount:0,yesterday_count:0,month_amount:0,month_count:0}}}}};
 const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
 const row=(u,c)=>({comment:'mikhmon',owner:'dec2026',name:[today.split('-').reverse().join('/'),'10:00:00',u,'18000','1.1.1.1','AA','7d','7-Hari',c].join('-|-')});

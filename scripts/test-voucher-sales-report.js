@@ -130,4 +130,97 @@ const vouchers = read('views/admin/vouchers.ejs');
 ok(vouchers.includes('Lihat laporan omzet per seller'), 'kartu omzet voucher tautan laporan rapi');
 ok(!vouchers.includes('Seller bulan ini: '), 'teks seller panjang di kartu omzet dihapus');
 
+
+// --- Rekonsiliasi Billing vs Mikhmon tertutup persis ---
+// Fixture atas: Mikhmon mentah Desember = aktivasi unik 7 (termasuk
+// kode tercatat 7hgen1) + 1 duplikat persis.
+const rec = rep.reconciliation;
+eq(rec.residual, 0, 'rekonsiliasi sisa belum jelas wajib 0');
+eq(rec.billingAmount, rep.total.amount, 'rekonsiliasi total Billing = total report');
+eq(rec.mikhmonRawAmount, 2500 + 2500 + 2000 + 2500 + 2500 + 2500 + 2500,
+  'total Mikhmon mentah termasuk duplikat script');
+eq(rec.duplicatesReportAmount, 2500, 'duplikat script persis dipisah nominalnya');
+eq(rec.matchedInPeriodCount, 1, 'satu pasangan tercatat-aktivasi periode ini');
+eq(rec.priceDifference, 0, 'harga jual = harga profil pada fixture');
+eq(rec.recordedUnmatchedAmount, 5000 + 2500,
+  'tercatat belum teraktivasi: EKA generate + publik');
+eq(rec.difference, rec.billingAmount - rec.mikhmonRawAmount,
+  'selisih Billing-Mikhmon terjelaskan komponen rekonsiliasi');
+ok(rep.unmatched.find(x => x.name === 'ORANGASING'
+  && x.reason.includes('tidak ada di Seller Voucher')),
+  'comment belum cocok dirinci per nama + alasan, tidak ditebak');
+
+// Selisih harga jual/profil + tercatat luar periode + kode dipakai
+// ulang: persamaan tetap tertutup, aktivasi kedua bukan dobel.
+raw.exec(`
+  INSERT INTO agents VALUES (3,'sari','SARI (@sari)'),(4,'sari2','SARI');
+  INSERT INTO agent_transactions VALUES
+    (10,1,'voucher_sale',9,'7-Jam','reuse1',3000,'2026-12-05 08:00:00'),
+    (11,1,'voucher_sale',9,'7-Jam','novsale',2500,'2026-11-20 08:00:00'),
+    (12,3,'voucher_sale',9,'7-Jam','sari1',2500,'2026-12-06 08:00:00');
+`);
+const reports2 = [{ routerId: 9, ok: true, rows: [
+  script('dec/05/2026', '09:00:00', 'reuse1', 2500, '7-Jam', 'vc-ADHAR-05.12.26'),
+  script('dec/20/2026', '09:00:00', 'reuse1', 2500, '7-Jam', 'vc-330-11.29.26-Adhar 7h'),
+  script('dec/02/2026', '09:00:00', 'novsale', 2500, '7-Jam', 'vc-ADHAR-20.11.26'),
+  script('dec/07/2026', '09:00:00', 'ambig1', 2500, '7-Jam', 'vc-100-12.01.26-Sari 7h'),
+  script('dec/07/2026', '10:00:00', 'unk1', 2500, '7-Jam', ''),
+  script('dec/07/2026', '11:00:00', 'ub1', 2500, '7-Jam', 'vc-335-11.29.26-Ub 7h')
+] }];
+const rep2 = buildVoucherSalesReport(db, reports2, { year: 2026, month: 12, routerId: 9 });
+eq(rep2.reconciliation.residual, 0, 'rekonsiliasi kompleks sisa 0');
+eq(rep2.reconciliation.priceDifference, 500,
+  'selisih harga jual 3000 vs profil 2500 terjelaskan');
+eq(rep2.reconciliation.matchedOutsidePeriodAmount, 2500,
+  'aktivasi tercatat November dipisah');
+ok(rep2.rows.find(r => r.username === 'reuse1' && r.date === '2026-12-20'),
+  'kode dipakai ulang aktivasi kedua tetap omzet baru');
+eq(rep2.duplicatesRecorded, 2, 'anti dobel satu-satu reuse+novsale');
+ok(rep2.unmatched.find(x => x.name === 'Sari' && x.ambiguous),
+  'nama seller ambigu dirinci, tidak diatribusi');
+ok(rep2.unmatched.find(x => x.source === 'belum-diketahui'),
+  'comment kosong masuk belum diketahui beralasan');
+ok(rep2.unmatched.find(x => x.name === 'Ub'),
+  'singkatan Ub tidak ditebak jadi seller lain');
+
+// Filter sumber: kartu/tabel seller/sumber dari baris terfilter sama.
+const fisik = buildVoucherSalesReport(db, reports,
+  { year: 2026, month: 12, source: 'seller-fisik', routerId: 9 });
+eq(fisik.filteredTotal.amount,
+  fisik.bySeller.reduce((a, x) => a + x.amount, 0),
+  'filter sumber: total kartu = tabel seller');
+eq(fisik.bySource.length, 1, 'filter sumber: tabel sumber hanya sumber terpilih');
+eq(fisik.bySource[0].amount, fisik.filteredTotal.amount,
+  'filter sumber: tabel sumber = total terfilter');
+eq(fisik.total.amount, fisik.reconciliation.billingAmount,
+  'total periode keseluruhan tetap untuk rekonsiliasi');
+
+// UI: Cari Kode langsung, cetak semua, riwayat ikut filter.
+ok(view.includes('Cari Kode'), 'kotak Cari Kode tampil');
+ok(view.includes("input.addEventListener('input'"), 'ketik langsung mencari tanpa tombol');
+ok(view.includes('setTimeout(search,350)'), 'pencarian langsung debounce');
+ok(view.includes('reportResults'), 'hasil pencarian langsung tanpa reload penuh');
+ok(view.includes('/admin/agents/reports/print?'), 'tombol Cetak Semua ke halaman cetak');
+ok(view.includes('Rekonsiliasi Billing vs Mikhmon'), 'kartu rekonsiliasi tampil');
+ok(view.includes('Comment Belum Cocok / Belum Diketahui'), 'rincian comment belum cocok tampil');
+ok(view.includes('TOTAL SESUAI FILTER'), 'footer tabel sesuai filter');
+ok(view.includes('Mengikuti filter seller'), 'riwayat saldo berlabel ikut filter');
+const printView = read('views/admin/agent_reports_print.ejs');
+ok(printView.includes('allFilteredRows'), 'cetak memakai seluruh baris terfilter');
+ok(printView.includes('seluruh hasil filter'), 'cetak berlabel seluruh filter');
+ok(routes.includes("router.get('/agents/reports/print'"), 'route cetak semua');
+ok(routes.includes('dateFrom: txFrom'), 'riwayat saldo difilter periode');
+ok(routes.includes('Sisa belum jelas (wajib 0)'), 'CSV membawa rekonsiliasi');
+const agentSvcSrc = read('services/agentService.js');
+ok(agentSvcSrc.includes('dateFrom = null, dateTo = null'),
+  'listAgentTransactions menerima filter tanggal');
+
+ok(view.includes('Total Potong Saldo'), 'total potong saldo riwayat tampil');
+ok(view.includes('Total Harga Jual'), 'total harga jual riwayat tampil');
+ok(view.includes('Total Komisi/Keuntungan'), 'total komisi riwayat tampil');
+ok(view.includes('Default bulan berjalan'), 'riwayat default bulan berjalan berlabel');
+ok(routes.includes('summarizeAgentTransactions'), 'route menghitung total riwayat terfilter');
+ok(agentSvcSrc.includes('function summarizeAgentTransactions'),
+  'total riwayat dari semua transaksi terfilter, bukan baris tampil');
+
 console.log(`\n${n} pemeriksaan lulus`);

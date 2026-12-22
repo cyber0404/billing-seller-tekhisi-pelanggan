@@ -346,6 +346,7 @@ const PERMANENT_FILES = [
   'views/admin/acs.ejs',
   'views/admin/acs_device.ejs',
   'views/admin/agent_reports.ejs',
+  'views/admin/agent_reports_print.ejs',
   'views/admin/agents.ejs',
   'views/admin/ap_voucher.ejs',
   'views/admin/areas.ejs',

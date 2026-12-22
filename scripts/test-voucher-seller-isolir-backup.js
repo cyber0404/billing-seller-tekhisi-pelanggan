@@ -75,7 +75,7 @@ function fakeDb({ agents, batches, recordedCodes, recordedBySeller }) {
       if (sql.includes('FROM vouchers')) return batches || [];
       if (sql.includes('FROM voucher_packages')) return [];
       if (sql.includes('GROUP BY agent_id')) return recordedBySeller || [];
-      if (sql.includes('voucher_code AS code FROM agent')) return recordedCodes || [];
+      if (sql.includes('voucher_code AS code')) return recordedCodes || [];
       return [];
     },
     get() { return { today_amount: 0, today_count: 0, yesterday_amount: 0, yesterday_count: 0, month_amount: 0, month_count: 0 }; }

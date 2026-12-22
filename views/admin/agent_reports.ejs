@@ -23,7 +23,12 @@
     .report-filter label{font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
     .report-filter .fs{width:auto;min-width:130px}
     .seller-link{font-weight:700;color:var(--primary);text-decoration:none}
-    .seller-link:hover{text-decoration:underline}
+.seller-link:hover{text-decoration:underline}
+    .search-code{position:relative;min-width:280px;flex:1;max-width:460px}
+    .search-code input{width:100%;padding-left:36px!important;font-size:15px}
+    .search-code i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted)}
+    .search-status{font-size:12px;color:var(--muted);min-height:16px}
+    .recon-table td:first-child{white-space:normal}
     @media print{.sidebar,.topbar,.no-print{display:none!important}.mw{margin:0!important}}
   </style>
 </head>
@@ -76,7 +81,7 @@
           <div class="fld">
             <label for="fSeller">Seller Voucher</label>
             <select class="fs" id="fSeller" style="min-width:220px"
-              onchange="if(this.value){location='/admin/agents/reports/seller/'+encodeURIComponent(this.value)+'?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'}else{location='/admin/agents/reports?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'}">
+              onchange="var q=document.getElementById('fQ');var extra=q&&q.value?'&q='+encodeURIComponent(q.value):'';if(this.value){location='/admin/agents/reports/seller/'+encodeURIComponent(this.value)+'?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'+extra}else{location='/admin/agents/reports?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'+extra}">
               <option value="">Semua Seller (keseluruhan)</option>
               <% (agents || []).forEach(a => { %>
                 <% const cleanUsername = String(a.username || '').replace(/^@+/, ''); %>
@@ -122,33 +127,41 @@
             </select>
           </div>
           <% } %>
-          <div class="fld">
-            <label for="fQ">Cari username/comment</label>
-            <input class="fs" id="fQ" name="q" value="<%= R.q || '' %>" placeholder="Ketik lalu Filter" style="min-width:190px">
+          <div class="fld search-code">
+            <label for="fQ">Cari Kode</label>
+            <div style="position:relative">
+              <i class="bi bi-search"></i>
+              <input class="fs" id="fQ" name="q" value="<%= R.q || '' %>"
+                placeholder="Ketik username / comment, langsung tersaring…"
+                autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <span class="search-status" id="searchStatus" aria-live="polite"></span>
           </div>
           <button class="btn btn-p" type="submit"><i class="bi bi-funnel"></i> Filter</button>
           <a class="btn btn-g" href="/admin/agents/reports.csv?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-filetype-csv"></i> CSV</a>
-          <button class="btn btn-g" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Cetak</button>
+          <a class="btn btn-g" target="_blank" rel="noopener"
+            href="/admin/agents/reports/print?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-printer"></i> Cetak Semua</a>
         </form>
       </div>
     </div>
 
+    <div id="reportResults">
     <div class="omzet-cards">
       <div class="omzet-card">
         <div class="label"><%= seller ? 'Omzet ' + seller.name : 'Omzet Total Keseluruhan' %> — <%= periodLabel %></div>
         <div class="value"><%= rp(R.filteredTotal ? R.filteredTotal.amount : null) %></div>
         <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : 0) %> transaksi</div>
       </div>
-      <% if (!seller && R.total) { %>
+      <% if (!seller && R.filteredTotal) { %>
       <div class="omzet-card">
         <div class="label">Tercatat Billing</div>
-        <div class="value"><%= rp(R.total.recordedAmount) %></div>
-        <div class="sub"><%= num(R.total.recordedCount) %> transaksi seller buat sendiri + publik</div>
+        <div class="value"><%= rp(R.filteredTotal.recordedAmount) %></div>
+        <div class="sub"><%= num(R.filteredTotal.recordedCount) %> transaksi sesuai filter di atas</div>
       </div>
       <div class="omzet-card">
         <div class="label">Aktivasi Mikhmon Belum Tercatat</div>
-        <div class="value"><%= R.reportAvailable ? rp(R.total.activationAmount) : 'Belum terbaca' %></div>
-        <div class="sub"><%= R.reportAvailable ? num(R.total.activationCount) + ' aktivasi batch fisik/offline' : 'Laporan Mikhmon MikroTik Voucher belum terbaca' %></div>
+        <div class="value"><%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : 'Belum terbaca' %></div>
+        <div class="sub"><%= R.reportAvailable ? num(R.filteredTotal.activationCount) + ' aktivasi sesuai filter di atas' : 'Laporan Mikhmon MikroTik Voucher belum terbaca' %></div>
       </div>
       <% } %>
       <% if (seller && R.filteredTotal) { %>
@@ -164,6 +177,48 @@
       </div>
       <% } %>
     </div>
+
+    <% if (!seller && R.reconciliation) { const C = R.reconciliation; %>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-calculator"></i> Rekonsiliasi Billing vs Mikhmon — <%= periodLabel %></h6>
+        <span class="badge bm">periode, sebelum filter sumber/cari</span></div>
+      <div class="tbl-wrap"><table class="dtbl recon-table"><tbody>
+        <% if (!C.reportAvailable) { %>
+          <tr><td colspan="3" class="text-muted">Laporan Mikhmon belum terbaca, selisih belum bisa direkonsiliasi. Angka Billing di atas hanya penjualan tercatat.</td></tr>
+        <% } else { %>
+          <tr><td>Total Mikhmon (Selling Report)</td><td class="num"><%= num(C.mikhmonRawCount) %> transaksi</td><td class="num fw6"><%= rp(C.mikhmonRawAmount) %></td></tr>
+          <% if (C.duplicatesReport) { %><tr><td>− Duplikat script persis (tanggal/jam/kode sama)</td><td class="num"><%= num(C.duplicatesReport) %></td><td class="num">− <%= rp(C.duplicatesReportAmount) %></td></tr><% } %>
+          <tr><td><%= C.priceDifference >= 0 ? '+' : '−' %> Selisih harga jual tercatat vs harga profil aktivasi (<%= num(C.priceDifferenceCount) %> pasangan beda harga dari <%= num(C.matchedInPeriodCount) %> pasangan)</td><td class="num"><%= num(C.matchedInPeriodCount) %></td><td class="num"><%= C.priceDifference < 0 ? '− ' : '' %><%= rp(Math.abs(C.priceDifference)) %></td></tr>
+          <tr><td>+ Tercatat Billing periode ini, belum teraktivasi di periode ini</td><td class="num"><%= num(C.recordedUnmatchedCount) %></td><td class="num">+ <%= rp(C.recordedUnmatchedAmount) %></td></tr>
+          <tr><td>− Aktivasi periode ini, penjualan tercatat di luar periode ini</td><td class="num"><%= num(C.matchedOutsidePeriodCount) %></td><td class="num">− <%= rp(C.matchedOutsidePeriodAmount) %></td></tr>
+          <tr><td class="fw6">Total Billing</td><td class="num fw6"><%= num(C.billingCount) %> transaksi</td><td class="num fw6"><%= rp(C.billingAmount) %></td></tr>
+          <tr><td>Selisih Billing − Mikhmon</td><td class="num"></td><td class="num fw6"><%= C.difference < 0 ? '− ' : '' %><%= rp(Math.abs(C.difference || 0)) %></td></tr>
+          <tr><td>Sisa belum jelas</td><td class="num"></td><td class="num fw6"><%= rp(C.residual) %></td></tr>
+          <% if (C.mikhmonUnknownAmount) { %><tr><td colspan="3" class="text-muted"><%= num(C.mikhmonUnknownAmount) %> aktivasi harga belum terbaca, nominalnya tidak dikarang.</td></tr><% } %>
+        <% } %>
+      </tbody></table></div>
+    </div>
+    <% } %>
+
+    <% if (R.unmatched && R.unmatched.length) { %>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-question-circle"></i> Comment Belum Cocok / Belum Diketahui</h6>
+        <span class="badge bm"><%= num(R.unmatched.reduce((a,x)=>a+x.count,0)) %> transaksi • <%= rp(R.unmatched.reduce((a,x)=>a+x.amount,0)) %></span></div>
+      <div class="tbl-wrap"><table class="dtbl">
+        <thead><tr><th>Nama di Comment</th><th>Alasan</th><th class="num">Transaksi</th><th class="num">Omzet</th></tr></thead>
+        <tbody>
+          <% R.unmatched.slice(0, 50).forEach(x => { %>
+          <tr><td class="fw6"><%= x.name %></td><td class="text-muted"><%= x.reason %></td>
+            <td class="num"><%= num(x.count) %></td><td class="num fw6"><%= rp(x.amount) %></td></tr>
+          <% }) %>
+        </tbody>
+      </table></div>
+      <div class="card-bd text-muted" style="font-size:12px">
+        Nama ini tidak ditebak jadi seller mana pun. Bila memang seller, tambahkan/sesuaikan namanya di Seller Voucher agar comment berikutnya cocok.
+        <% if (R.unmatched.length > 50) { %>Menampilkan 50 nama terbesar dari <%= num(R.unmatched.length) %> nama.<% } %>
+      </div>
+    </div>
+    <% } %>
 
     <% if (!seller) { %>
     <div class="card" style="margin-bottom:16px">
@@ -202,15 +257,15 @@
               </tr>
             <% }) %>
           </tbody>
-          <% if (R.total) { %>
+          <% if (R.filteredTotal) { %>
           <tfoot><tr>
-            <td class="fw6">TOTAL KESELURUHAN</td>
-            <td class="num fw6"><%= num(R.total.count) %></td>
-            <td class="num fw6"><%= num(R.total.generateCount) %></td>
-            <td class="num fw6"><%= num(R.total.fisikCount) %></td>
-            <td class="num fw6"><%= rp(R.total.recordedAmount) %></td>
-            <td class="num fw6"><%= R.reportAvailable ? rp(R.total.activationAmount) : '—' %></td>
-            <td class="num fw6"><%= rp(R.total.amount) %></td>
+            <td class="fw6">TOTAL SESUAI FILTER</td>
+            <td class="num fw6"><%= num(R.filteredTotal.count) %></td>
+            <td class="num fw6"><%= num(R.filteredTotal.generateCount) %></td>
+            <td class="num fw6"><%= num(R.filteredTotal.fisikCount) %></td>
+            <td class="num fw6"><%= rp(R.filteredTotal.recordedAmount) %></td>
+            <td class="num fw6"><%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : '—' %></td>
+            <td class="num fw6"><%= rp(R.filteredTotal.amount) %></td>
           </tr></tfoot>
           <% } %>
         </table>
@@ -292,8 +347,15 @@
 
     <div class="card no-print">
       <div class="card-hd">
-        <h6><i class="bi bi-wallet2"></i> Riwayat Saldo Seller<%= seller ? ' — ' + seller.name : '' %></h6>
-        <span class="badge bm"><%= (txs || []).length %> transaksi terakhir</span>
+        <h6><i class="bi bi-wallet2"></i> Riwayat Saldo Seller<%= seller ? ' — ' + seller.name : '' %> — <%= periodLabel %></h6>
+        <span class="badge bm"><%= (txs || []).length %> transaksi sesuai filter<%= (txs || []).length >= 1000 ? ' (1000 pertama)' : '' %></span>
+      </div>
+      <div class="card-bd text-muted" style="font-size:12px;padding-bottom:0">Mengikuti filter seller, hari/bulan/tahun, sumber, dan Cari Kode di atas. Default bulan berjalan.</div>
+      <% const TS = (typeof txSummary !== 'undefined' && txSummary) ? txSummary : { count: (txs || []).length, totalBuy: 0, totalSell: 0, totalFee: 0 }; %>
+      <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+        <div class="omzet-card"><div class="label">Total Potong Saldo — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalBuy) %></div><div class="sub"><%= num(TS.count) %> transaksi seller</div></div>
+        <div class="omzet-card"><div class="label">Total Harga Jual — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalSell) %></div><div class="sub">sesuai filter laporan</div></div>
+        <div class="omzet-card"><div class="label">Total Komisi/Keuntungan — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalFee) %></div><div class="sub">sesuai filter laporan</div></div>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -339,7 +401,57 @@
         </table>
       </div>
     </div>
+    </div>
   </div>
 </div>
+<script>
+(function(){
+  var input=document.getElementById('fQ');
+  var status=document.getElementById('searchStatus');
+  var results=document.getElementById('reportResults');
+  if(!input||!results)return;
+  var timer=null,seq=0,controller=null;
+  function buildUrl(){
+    var form=input.form;
+    var params=new URLSearchParams(new FormData(form));
+    params.delete('day');var day=form.querySelector('[name=day]');
+    if(day&&day.value)params.set('day',day.value);
+    if(!input.value.trim())params.delete('q');
+    var qs=params.toString();
+    return location.pathname+(qs?'?'+qs:'');
+  }
+  function search(){
+    var mine=++seq;
+    if(controller)controller.abort();
+    controller=('AbortController' in window)?new AbortController():null;
+    if(status)status.textContent='Mencari…';
+    var url=buildUrl();
+    fetch(url,{headers:{'X-Requested-With':'fetch'},signal:controller?controller.signal:undefined})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+      .then(function(html){
+        if(mine!==seq)return;
+        var doc=new DOMParser().parseFromString(html,'text/html');
+        var fresh=doc.getElementById('reportResults');
+        if(!fresh)throw new Error('hasil tidak terbaca');
+        results.innerHTML=fresh.innerHTML;
+        history.replaceState(null,'',url);
+        if(status)status.textContent=input.value.trim()?'Hasil langsung untuk “'+input.value.trim()+'”':'Semua kode tampil';
+      })
+      .catch(function(e){
+        if(mine!==seq||(e&&e.name==='AbortError'))return;
+        if(status)status.textContent='Pencarian langsung gagal, pencet Filter untuk coba lagi.';
+      });
+  }
+  input.addEventListener('input',function(){
+    clearTimeout(timer);
+    if(status)status.textContent=input.value.trim()?'Mencari…':'';
+    timer=setTimeout(search,350);
+  });
+  input.addEventListener('keydown',function(e){
+    if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);search();}
+    if(e.key==='Escape'&&input.value){input.value='';clearTimeout(timer);search();}
+  });
+})();
+</script>
 </body>
 </html>

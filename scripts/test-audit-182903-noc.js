@@ -26,7 +26,7 @@ const db={prepare(sql){return{all(){
  if(sql.includes('FROM vouchers'))return[{code:'7dFISIK',comment:'vc-admin-20.12.26',profile_name:'7-Hari',batch_id:9,created_by:'Sari',prefix:'7d',batch_profile:'7-Hari'}];
  if(sql.includes('FROM voucher_packages'))return[{prefix:'7d',profile_name:'7-Hari'}];
  if(sql.includes('GROUP BY agent_id'))return sql.includes("strftime('%Y-%m'")?[{agent_id:1,amount:18000,count:1}]:[];
- if(sql.includes('voucher_code AS code FROM agent'))return[{code:'7dGEN'}];
+ if(sql.includes('voucher_code AS code'))return[{code:'7dGEN'}];
  return[];},
  get(){ if(sql.includes('FROM agent_transactions'))return sql.includes("strftime('%Y-%m',created_at)")?{today_amount:18000,today_count:1,yesterday_amount:0,yesterday_count:0,month_amount:18000,month_count:1}:{today_amount:0,today_count:0,yesterday_amount:0,yesterday_count:0,month_amount:0,month_count:0};
  return{today_amount:0,today_count:0,yesterday_amount:0,yesterday_count:0,month_amount:0,month_count:0};}}}};

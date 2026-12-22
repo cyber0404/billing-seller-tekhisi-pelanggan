@@ -197,16 +197,110 @@ function recordedVoucherSales(db, routerId) {
   return { today: bucket('today'), yesterday: bucket('yesterday'), month: bucket('month') };
 }
 
+/**
+ * Penjualan tercatat rinci untuk pasangan satu-satu dengan aktivasi
+ * Mikhmon. Satu kode yang terjual dua kali (dipakai ulang) hanya
+ * menelan SATU aktivasi per penjualan tercatat; aktivasi berikutnya
+ * adalah penjualan baru, bukan dobel. window: {from,to} tanggal
+ * inklusif-eksklusif (YYYY-MM-DD); kosong = 366 hari terakhir.
+ */
+function recordedVoucherSalesDetailed(db, routerId, window = {}) {
+  const rid = Number(routerId) > 0 ? Number(routerId) : null;
+  const from = window.from || null;
+  const to = window.to || null;
+  const rows = [];
+  const split = (raw) => {
+    const m = String(raw || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/);
+    return m ? { date: m[1], time: m[2].length === 5 ? m[2] + ':00' : m[2] }
+      : { date: String(raw || '').slice(0, 10), time: '' };
+  };
+  for (const r of safeAll(db, `SELECT t.voucher_code AS code,
+        t.amount_sell AS amount, t.created_at AS at, t.agent_id,
+        t.profile_name, a.id AS agent_exists, a.name AS agent_name, a.username AS agent_username
+      FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
+      WHERE t.type='voucher_sale' AND t.voucher_code IS NOT NULL
+        AND t.voucher_code <> ''
+        AND ((? IS NULL AND t.created_at >= datetime('now','+7 hours','-366 days'))
+          OR (? IS NOT NULL AND t.created_at >= ? AND t.created_at < ?))
+        AND (? IS NULL OR t.router_id = ?)
+      ORDER BY t.created_at, t.id`,
+    [from, from, from, to, rid, rid])) {
+    const dt = split(r.at);
+    const sellerName = String(r.agent_name || r.agent_username || '').trim();
+    const stamp = dt.date.length === 10
+      ? `${dt.date.slice(8, 10)}.${dt.date.slice(5, 7)}.${dt.date.slice(2, 4)}` : '';
+    rows.push({
+      code: String(r.code || '').trim(), date: dt.date, time: dt.time,
+      amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
+      profile: String(r.profile_name || ''), source: 'seller-generate',
+      agentId: r.agent_exists ? (Number(r.agent_id) || null) : null,
+      agentName: sellerName || 'Seller tidak tercatat',
+      comment: `vc-${sellerName.replace(/\s+/g, '_')}-${stamp}`, recorded: true
+    });
+  }
+  for (const r of safeAll(db, `SELECT voucher_code AS code, price AS amount,
+        COALESCE(paid_at,fulfilled_at,created_at) AS at, profile_name,
+        voucher_comment
+      FROM public_voucher_orders
+      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL
+        AND voucher_code <> ''
+        AND ((? IS NULL AND COALESCE(paid_at,fulfilled_at,created_at)
+              >= datetime('now','+7 hours','-366 days'))
+          OR (? IS NOT NULL
+              AND COALESCE(paid_at,fulfilled_at,created_at) >= ?
+              AND COALESCE(paid_at,fulfilled_at,created_at) < ?))
+        AND (? IS NULL OR router_id = ?)
+      ORDER BY COALESCE(paid_at,fulfilled_at,created_at), id`,
+    [from, from, from, to, rid, rid])) {
+    const dt = split(r.at);
+    rows.push({
+      code: String(r.code || '').trim(), date: dt.date, time: dt.time,
+      amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
+      profile: String(r.profile_name || ''), source: 'publik',
+      agentId: null, agentName: null,
+      comment: String(r.voucher_comment || 'vc-online'), recorded: true
+    });
+  }
+  rows.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  return rows;
+}
+
+/**
+ * Pasangkan aktivasi Mikhmon ke penjualan tercatat satu-satu per kode.
+ * Penjualan tercatat sesudah tanggal aktivasi tidak menelan aktivasi
+ * itu (kode dipakai ulang: aktivasi lama dan penjualan baru beda).
+ * Mengembalikan Map indeks aktivasi -> penjualan tercatat.
+ */
+function pairActivationsToRecorded(activations, recordedRows) {
+  const pool = new Map();
+  for (const r of recordedRows || []) {
+    const key = String(r.code || '').trim().toLowerCase();
+    if (!key) continue;
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push(r);
+  }
+  const pairs = new Map();
+  const ordered = (activations || []).map((item, index) => ({ item, index }))
+    .sort((a, b) => (a.item.date + (a.item.time || ''))
+      .localeCompare(b.item.date + (b.item.time || '')));
+  for (const { item, index } of ordered) {
+    const list = pool.get(String(item.user || '').trim().toLowerCase()) || [];
+    const at = list.findIndex(r => !r.date || r.date <= item.date);
+    if (at >= 0) pairs.set(index, list.splice(at, 1)[0]);
+  }
+  return pairs;
+}
+
 function recordedVoucherCodes(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const codes = new Set();
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
-      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-62 days')
+      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-366 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-62 days')
+      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-366 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
@@ -280,6 +374,7 @@ function normSellerKey(v) {
   // bergantian (vc-Budi-Santoso-… vs "Budi Santoso"): ketiganya
   // pemisah yang sama, bukan seller berbeda.
   return String(v || '').trim().toLowerCase()
+    .replace(/[@()]/g, ' ')
     .replace(/[\s_-]+/g, '_').replace(/^_+|_+$/g, '');
 }
 function sellerAttribution(db, routerId) {
@@ -288,7 +383,15 @@ function sellerAttribution(db, routerId) {
   const byKey = new Map();
   const ambiguousKeys = new Set();
   for (const a of agents) {
-    for (const key of [normSellerKey(a.name), normSellerKey(a.username)]) {
+    // Nama seller bisa "ADHAR", "ADHAR (@adhar)", "@adhar": ketiganya
+    // seller yang sama. Token @ di dalam nama ikut dikenali, tetapi
+    // singkatan lain (Ub vs UBE) TIDAK ditebak.
+    const nameText = String(a.name || '');
+    const atTokens = [...nameText.matchAll(/@([A-Za-z0-9_.-]+)/g)].map(m => m[1]);
+    const bareName = nameText.replace(/\([^)]*\)/g, ' ').replace(/@\S+/g, ' ');
+    const variants = [a.name, bareName, a.username,
+      String(a.username || '').replace(/^@+/, ''), ...atTokens];
+    for (const key of [...new Set(variants.map(normSellerKey))]) {
       if (!key) continue;
       const prev = byKey.get(key);
       // Nama/username yang sama menunjuk dua seller berbeda adalah
@@ -351,13 +454,27 @@ function classifyActivation(item, attr) {
     profile: item.profile || (batch ? batch.profile_name : null)
       || (prefixHit ? prefixHit.profile_name : null)
   };
+  const ambiguous = !!(nameKey && attr.ambiguousKeys
+    && attr.ambiguousKeys.has(nameKey));
+  if (agent && batchCreator && Number(agent.id) !== Number(batchCreator.id)) {
+    // Bukti bertentangan: comment seller A, batch dibuat seller B.
+    // Jangan menebak pemilik omzetnya.
+    return { source: 'comment-belum-cocok', agent: null,
+      commentName: commentSrc ? commentSrc.name : null, ambiguous: true,
+      reason: 'comment dan pembuat batch beda seller', ...evidence };
+  }
   if (agent) return { source: commentSrc && commentSrc.fisik ? 'seller-fisik' : 'seller-generate', agent, ...evidence };
-  if (batchCreator) return { source: 'seller-fisik', agent: batchCreator, ...evidence };
   if (nameKey === 'online') return { source: 'publik', agent: null, ...evidence };
+  if (batchCreator && !ambiguous) return { source: 'seller-fisik', agent: batchCreator, ...evidence };
   if (batch || nameKey === 'admin') return { source: 'admin-batch', agent: null, ...evidence };
   if (commentSrc) return { source: 'comment-belum-cocok', agent: null,
-    commentName: commentSrc.name, ...evidence };
-  return { source: 'belum-diketahui', agent: null, ...evidence };
+    commentName: commentSrc.name, ambiguous,
+    reason: ambiguous
+      ? 'nama seller ambigu (lebih dari satu seller)'
+      : 'nama di comment tidak ada di Seller Voucher', ...evidence };
+  return { source: 'belum-diketahui', agent: null,
+    reason: evidence.comment
+      ? 'comment tidak dikenal formatnya' : 'comment kosong', ...evidence };
 }
 
 /**
@@ -367,7 +484,19 @@ function classifyActivation(item, attr) {
 function mergeVoucherOmzet(db, reports, opts = {}) {
   const routerId = Number(opts.routerId) > 0 ? Number(opts.routerId) : null;
   const recorded = recordedVoucherSales(db, routerId);
-  const codes = recordedVoucherCodes(db, routerId);
+  // Anti dobel satu-satu: satu penjualan tercatat menelan satu
+  // aktivasi kode yang sama; aktivasi kode dipakai ulang berikutnya
+  // tetap omzet baru.
+  const recordedDetailed = recordedVoucherSalesDetailed(db, routerId);
+  // Skema lama/kolom belum lengkap: kode tercatat yang tidak terbaca
+  // rinci tetap anti dobel satu kali, bukan dihitung dua kali.
+  const detailedCodes = new Set(recordedDetailed.map(
+    r => String(r.code || '').trim().toLowerCase()));
+  for (const code of recordedVoucherCodes(db, routerId)) {
+    if (!detailedCodes.has(code)) {
+      recordedDetailed.push({ code, date: null, amount: 0 });
+    }
+  }
   const nowParts = jakartaParts(opts.now || new Date());
   const today = dateKey(nowParts.year, nowParts.month, nowParts.day);
   const y = shiftDay(nowParts, -1);
@@ -406,6 +535,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
   const list = Array.isArray(reports) ? reports : [];
   const okReports = list.filter(r => r && r.ok);
   const seen = new Set();
+  const activationItems = [];
   let parsed = 0, duplicatesRecorded = 0, duplicatesReport = 0;
   for (const report of okReports) {
     for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
@@ -415,7 +545,13 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
       if (seen.has(key)) { duplicatesReport++; continue; }
       seen.add(key);
       parsed++;
-      if (codes.has(item.user.toLowerCase())) { duplicatesRecorded++; continue; }
+      activationItems.push(item);
+    }
+  }
+  const paired = pairActivationsToRecorded(activationItems, recordedDetailed);
+  activationItems.forEach((item, index) => {
+    {
+      if (paired.has(index)) { duplicatesRecorded++; return; }
       const add = (bucket) => {
         bucket.count++;
         if (item.amountKnown) bucket.amount += item.amount;
@@ -426,7 +562,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
       if (item.date === yesterday) { add(activation.yesterday); addSource('yesterday', cls, item); }
       if (item.date.startsWith(monthPrefix)) { add(activation.month); addSource('month', cls, item); }
     }
-  }
+  });
   const reportAvailable = list.length > 0 && okReports.length === list.length;
   const unknownActivations = Math.max(
     activation.today.unknownAmount, activation.month.unknownAmount);
@@ -532,87 +668,108 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const day = Number(opts.day) > 0 ? Math.min(31, Number(opts.day)) : null;
   const monthKey = `${year}-${pad2(month)}`;
   const attr = sellerAttribution(db, routerId);
-  const rows = [];
-  const recordedCodes = new Set();
-  const splitDateTime = (raw) => {
-    const m = String(raw || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/);
-    return m ? { date: m[1], time: m[2].length === 5 ? m[2] + ':00' : m[2] }
-      : { date: String(raw || '').slice(0, 10), time: '' };
-  };
-  // Kode tercatat s.d. akhir bulan report (jendela 62 hari ke belakang
-  // dari awal bulan) untuk anti dobel aktivasi bulan ini yang
-  // penjualannya tercatat bulan sebelumnya.
-  for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
-      WHERE type='voucher_sale' AND voucher_code <> ''
-        AND created_at < date(?, '+1 month') AND created_at >= date(?, '-62 days')
-        AND (? IS NULL OR router_id = ?)`, [`${monthKey}-01`, `${monthKey}-01`, routerId, routerId])) {
-    recordedCodes.add(String(r.code).trim().toLowerCase());
-  }
-  for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled') AND voucher_code <> ''
-        AND COALESCE(paid_at,fulfilled_at,created_at) < date(?, '+1 month')
-        AND COALESCE(paid_at,fulfilled_at,created_at) >= date(?, '-62 days')
-        AND (? IS NULL OR router_id = ?)`, [`${monthKey}-01`, `${monthKey}-01`, routerId, routerId])) {
-    recordedCodes.add(String(r.code).trim().toLowerCase());
-  }
-  for (const r of safeAll(db, `SELECT t.id, t.agent_id, a.name AS agent_name,
+  const inPeriod = (date) => String(date || '').startsWith(monthKey)
+    && (!day || Number(String(date).slice(8, 10)) === day);
+  // Penjualan tercatat rinci s.d. akhir bulan report, jendela 366 hari
+  // ke belakang: aktivasi bulan ini yang penjualannya tercatat bulan
+  // sebelumnya tetap anti dobel, dan selisih harga jual vs harga
+  // profil Mikhmon bisa direkonsiliasi persis.
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const windowFrom = new Date(monthStart.getTime() - 366 * 86400000)
+    .toISOString().slice(0, 10);
+  const windowTo = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  const recordedAll = recordedVoucherSalesDetailed(db, routerId,
+    { from: windowFrom, to: windowTo });
+  // Baris tercatat tanpa kode tetap omzet periode (tidak bisa
+  // dipasangkan ke aktivasi); detailed hanya membawa yang berkode,
+  // jadi tambahkan yang tanpa kode khusus periode ini.
+  const recordedNoCode = [];
+  for (const r of safeAll(db, `SELECT t.agent_id, a.name AS agent_name,
         a.username AS agent_username, t.created_at, t.profile_name,
-        t.voucher_code, t.amount_sell
-      FROM agent_transactions t JOIN agents a ON a.id = t.agent_id
-      WHERE t.type='voucher_sale' AND strftime('%Y-%m', t.created_at) = ?
+        t.amount_sell
+      FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
+      WHERE t.type='voucher_sale'
+        AND (t.voucher_code IS NULL OR t.voucher_code = '')
+        AND strftime('%Y-%m', t.created_at) = ?
         AND (? IS NULL OR t.router_id = ?)`, [monthKey, routerId, routerId])) {
-    const dt = splitDateTime(r.created_at);
-    const sellerName = String(r.agent_name || r.agent_username || '').trim();
-    const stamp = dt.date.length === 10
-      ? `${dt.date.slice(8, 10)}.${dt.date.slice(5, 7)}.${dt.date.slice(2, 4)}` : '';
-    rows.push({
-      date: dt.date, time: dt.time, username: String(r.voucher_code || ''),
-      profile: String(r.profile_name || ''), amount: Number(r.amount_sell || 0),
-      amountKnown: true, recorded: true, source: 'seller-generate',
-      agentId: Number(r.agent_id), agentName: sellerName,
-      comment: `vc-${sellerName.replace(/\s+/g, '_')}-${stamp}`
+    const date = String(r.created_at || '').slice(0, 10);
+    const time = String(r.created_at || '').slice(11, 19);
+    recordedNoCode.push({
+      code: '', date, time, amount: Number(r.amount_sell || 0),
+      amountKnown: true, profile: String(r.profile_name || ''),
+      source: 'seller-generate', agentId: Number(r.agent_id) || null,
+      agentName: String(r.agent_name || r.agent_username || '').trim() || null,
+      comment: '', recorded: true
     });
   }
-  for (const r of safeAll(db, `SELECT id, profile_name, price, voucher_code,
-        voucher_comment, COALESCE(paid_at,fulfilled_at,created_at) AS at
+  for (const r of safeAll(db, `SELECT profile_name, price, voucher_comment,
+        COALESCE(paid_at,fulfilled_at,created_at) AS at
       FROM public_voucher_orders
       WHERE status IN ('paid','fulfilled')
+        AND (voucher_code IS NULL OR voucher_code = '')
         AND strftime('%Y-%m', COALESCE(paid_at,fulfilled_at,created_at)) = ?
         AND (? IS NULL OR router_id = ?)`, [monthKey, routerId, routerId])) {
-    const dt = splitDateTime(r.at);
-    rows.push({
-      date: dt.date, time: dt.time, username: String(r.voucher_code || ''),
-      profile: String(r.profile_name || ''), amount: Number(r.price || 0),
-      amountKnown: true, recorded: true, source: 'publik',
+    recordedNoCode.push({
+      code: '', date: String(r.at || '').slice(0, 10),
+      time: String(r.at || '').slice(11, 19),
+      amount: Number(r.price || 0), amountKnown: true,
+      profile: String(r.profile_name || ''), source: 'publik',
       agentId: null, agentName: null,
-      comment: String(r.voucher_comment || 'vc-online')
+      comment: String(r.voucher_comment || 'vc-online'), recorded: true
     });
   }
+  const recordedPool = [...recordedAll, ...recordedNoCode];
+  const rows = recordedPool.filter(r => inPeriod(r.date)).map(r => ({
+    date: r.date, time: r.time, username: r.code, profile: r.profile,
+    amount: r.amount, amountKnown: r.amountKnown, recorded: true,
+    source: r.source, agentId: r.agentId, agentName: r.agentName,
+    comment: r.comment
+  }));
   const list = Array.isArray(reports) ? reports : [];
   const okReports = list.filter(r => r && r.ok);
   const reportAvailable = list.length > 0 && okReports.length === list.length;
   const seen = new Set();
-  let duplicatesRecorded = 0, duplicatesReport = 0;
+  const activationItems = [];
+  let duplicatesReport = 0, duplicatesReportAmount = 0;
+  let duplicatesReportPeriod = 0;
   for (const report of okReports) {
     for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
       const item = parseMikhmonReportScript(row);
       if (!item || !item.user || !item.date.startsWith(monthKey)) continue;
       const key = `${report.routerId || ''}|${item.date}|${item.time}|${item.user.toLowerCase()}`;
-      if (seen.has(key)) { duplicatesReport++; continue; }
+      if (seen.has(key)) {
+        duplicatesReport++;
+        if (inPeriod(item.date)) {
+          duplicatesReportPeriod++;
+          if (item.amountKnown) duplicatesReportAmount += item.amount;
+        }
+        continue;
+      }
       seen.add(key);
-      if (recordedCodes.has(item.user.toLowerCase())) { duplicatesRecorded++; continue; }
-      const cls = classifyActivation(item, attr);
-      rows.push({
-        date: item.date, time: item.time, username: item.user,
-        profile: item.profile || cls.profile || '',
-        amount: item.amountKnown ? item.amount : null,
-        amountKnown: item.amountKnown, recorded: false, source: cls.source,
-        agentId: cls.agent ? Number(cls.agent.id) : null,
-        agentName: cls.agent ? cls.agent.name : (cls.commentName || null),
-        comment: cls.comment || item.comment || ''
-      });
+      activationItems.push(item);
     }
   }
+  // Pasangan satu-satu atas seluruh aktivasi bulan ini (filter hari
+  // tidak mengubah siapa menelan siapa).
+  const paired = pairActivationsToRecorded(activationItems, recordedPool);
+  let duplicatesRecorded = 0;
+  activationItems.forEach((item, index) => {
+    if (paired.has(index)) { duplicatesRecorded++; return; }
+    if (!inPeriod(item.date)) return;
+    const cls = classifyActivation(item, attr);
+    rows.push({
+      date: item.date, time: item.time, username: item.user,
+      profile: item.profile || cls.profile || '',
+      amount: item.amountKnown ? item.amount : null,
+      amountKnown: item.amountKnown, recorded: false, source: cls.source,
+      agentId: cls.agent ? Number(cls.agent.id) : null,
+      agentName: cls.agent ? cls.agent.name : (cls.commentName || null),
+      comment: cls.comment || item.comment || '',
+      commentName: cls.commentName || null,
+      attributionReason: cls.reason || null,
+      ambiguous: !!cls.ambiguous
+    });
+  });
   rows.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)
     || a.username.localeCompare(b.username));
   const agg = (listRows) => {
@@ -629,17 +786,104 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
     }
     return out;
   };
-  const dayRows = day
-    ? rows.filter(r => Number(r.date.slice(8, 10)) === day) : rows;
+  const periodTotal = agg(rows);
+  // Rekonsiliasi jujur Billing vs Mikhmon periode ini. Persamaan
+  // tertutup persis (residual wajib 0):
+  // Billing = Mikhmon unik
+  //   + selisih harga jual tercatat vs harga profil aktivasi
+  //     (pasangan yang keduanya di periode ini)
+  //   + tercatat periode ini belum teraktivasi di periode ini
+  //   - aktivasi periode ini yang penjualannya tercatat di luar
+  //     periode ini
+  // Duplikat script persis dipisah: total mentah Mikhmon = unik +
+  // duplikat. Harga aktivasi tak terbaca tidak dikarang: komponen
+  // nominalnya 0 di persamaan dan jumlahnya disebut terpisah.
+  const rec = {
+    reportAvailable,
+    mikhmonCount: 0, mikhmonAmount: 0, mikhmonUnknownAmount: 0,
+    duplicatesReport: duplicatesReportPeriod, duplicatesReportAmount,
+    mikhmonRawCount: 0, mikhmonRawAmount: 0,
+    matchedInPeriodCount: 0, matchedRecordedAmount: 0,
+    matchedMikhmonAmount: 0, priceDifference: 0,
+    priceDifferenceCount: 0,
+    recordedUnmatchedCount: 0, recordedUnmatchedAmount: 0,
+    matchedOutsidePeriodCount: 0, matchedOutsidePeriodAmount: 0,
+    billingAmount: periodTotal.amount, billingCount: periodTotal.count,
+    difference: null, residual: null
+  };
+  const matchedRecordedInPeriod = new Set();
+  activationItems.forEach((item, index) => {
+    if (!inPeriod(item.date)) return;
+    rec.mikhmonCount++;
+    if (item.amountKnown) rec.mikhmonAmount += item.amount;
+    else rec.mikhmonUnknownAmount++;
+    const sale = paired.get(index);
+    if (!sale) return;
+    if (inPeriod(sale.date)) {
+      matchedRecordedInPeriod.add(sale);
+      rec.matchedInPeriodCount++;
+      rec.matchedRecordedAmount += sale.amount || 0;
+      if (item.amountKnown) rec.matchedMikhmonAmount += item.amount;
+      if (item.amountKnown && (sale.amount || 0) !== item.amount) {
+        rec.priceDifferenceCount++;
+      }
+    } else {
+      rec.matchedOutsidePeriodCount++;
+      if (item.amountKnown) rec.matchedOutsidePeriodAmount += item.amount;
+    }
+  });
+  for (const r of recordedPool) {
+    if (!inPeriod(r.date) || matchedRecordedInPeriod.has(r)) continue;
+    rec.recordedUnmatchedCount++;
+    rec.recordedUnmatchedAmount += r.amount || 0;
+  }
+  rec.priceDifference = rec.matchedRecordedAmount - rec.matchedMikhmonAmount;
+  rec.mikhmonRawCount = rec.mikhmonCount + duplicatesReportPeriod;
+  rec.mikhmonRawAmount = rec.mikhmonAmount + duplicatesReportAmount;
+  if (reportAvailable) {
+    rec.difference = rec.billingAmount - rec.mikhmonRawAmount;
+    rec.residual = rec.billingAmount - (rec.mikhmonRawAmount
+      - duplicatesReportAmount + rec.priceDifference
+      + rec.recordedUnmatchedAmount - rec.matchedOutsidePeriodAmount);
+  }
+  const agentId = Number(opts.agentId) > 0 ? Number(opts.agentId) : null;
+  const sourceFilter = String(opts.source || '').trim() || null;
+  const q = String(opts.q || '').trim().toLowerCase();
+  let filtered = rows;
+  if (agentId) filtered = filtered.filter(r => r.agentId === agentId);
+  else if (sourceFilter) filtered = filtered.filter(r => r.source === sourceFilter);
+  if (q) filtered = filtered.filter(r =>
+    r.username.toLowerCase().includes(q)
+    || String(r.comment || '').toLowerCase().includes(q)
+    || String(r.agentName || '').toLowerCase().includes(q)
+    || String(r.profile || '').toLowerCase().includes(q));
+  // Kartu, tabel seller/sumber, tabel report, CSV, dan cetak semua
+  // dari baris terfilter yang sama: filter sumber/cari/seller tidak
+  // lagi membuat kartu dan tabel beda angka.
   const bySellerMap = new Map();
   const bySourceMap = new Map();
-  for (const r of dayRows) {
+  const byProfileMap = new Map();
+  const unmatchedMap = new Map();
+  for (const r of filtered) {
     const s = bySourceMap.get(r.source) || { source: r.source, label: SOURCE_LABELS[r.source] || r.source, rows: [] };
     s.rows.push(r); bySourceMap.set(r.source, s);
     if (r.agentId) {
       const cur = bySellerMap.get(r.agentId) || {
         agentId: r.agentId, name: r.agentName, rows: [] };
       cur.rows.push(r); bySellerMap.set(r.agentId, cur);
+    }
+    const pkey = r.profile || 'Profil tidak tercatat';
+    const pcur = byProfileMap.get(pkey) || { profile: pkey, rows: [] };
+    pcur.rows.push(r); byProfileMap.set(pkey, pcur);
+    if (r.source === 'comment-belum-cocok' || r.source === 'belum-diketahui') {
+      const name = r.commentName || r.agentName
+        || (r.comment ? r.comment : '(comment kosong)');
+      const ukey = `${r.source}|${name.toLowerCase()}|${r.attributionReason || ''}`;
+      const ucur = unmatchedMap.get(ukey) || {
+        source: r.source, label: SOURCE_LABELS[r.source] || r.source,
+        name, reason: r.attributionReason || 'belum diketahui',
+        ambiguous: !!r.ambiguous, rows: [] };
+      ucur.rows.push(r); unmatchedMap.set(ukey, ucur);
     }
   }
   const bySeller = [...bySellerMap.values()]
@@ -648,27 +892,14 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const bySource = [...bySourceMap.values()]
     .map(x => ({ source: x.source, label: x.label, ...agg(x.rows) }))
     .sort((a, b) => b.amount - a.amount || b.count - a.count);
-  const agentId = Number(opts.agentId) > 0 ? Number(opts.agentId) : null;
-  const sourceFilter = String(opts.source || '').trim() || null;
-  const q = String(opts.q || '').trim().toLowerCase();
-  let filtered = dayRows;
-  if (agentId) filtered = filtered.filter(r => r.agentId === agentId);
-  else if (sourceFilter) filtered = filtered.filter(r => r.source === sourceFilter);
-  if (q) filtered = filtered.filter(r =>
-    r.username.toLowerCase().includes(q)
-    || String(r.comment || '').toLowerCase().includes(q)
-    || String(r.agentName || '').toLowerCase().includes(q)
-    || String(r.profile || '').toLowerCase().includes(q));
-  const byProfileMap = new Map();
-  for (const r of filtered) {
-    const key = r.profile || 'Profil tidak tercatat';
-    const cur = byProfileMap.get(key) || { profile: key, rows: [] };
-    cur.rows.push(r); byProfileMap.set(key, cur);
-  }
+  const unmatched = [...unmatchedMap.values()]
+    .map(x => ({ source: x.source, label: x.label, name: x.name,
+      reason: x.reason, ambiguous: x.ambiguous, ...agg(x.rows) }))
+    .sort((a, b) => b.amount - a.amount || b.count - a.count);
   const pageSize = Math.max(10, Math.min(1000, Number(opts.pageSize) || 100));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(totalPages, Math.max(1, Number(opts.page) || 1));
-  const unknownAmount = dayRows.filter(r => !r.amountKnown).length;
+  const unknownAmount = rows.filter(r => !r.amountKnown).length;
   return {
     year, month, day, agentId, source: sourceFilter, q: opts.q || '',
     reportAvailable,
@@ -676,9 +907,10 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
     partialLabel: !reportAvailable
       ? 'aktivasi Mikhmon belum terbaca'
       : unknownAmount > 0 ? `${unknownAmount} aktivasi harga belum terbaca` : null,
-    total: agg(dayRows),
+    total: periodTotal,
     filteredTotal: agg(filtered),
-    bySeller, bySource,
+    reconciliation: rec,
+    bySeller, bySource, unmatched,
     byProfile: [...byProfileMap.values()]
       .map(x => ({ profile: x.profile, ...agg(x.rows) }))
       .sort((a, b) => b.amount - a.amount),
@@ -689,7 +921,6 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
     sourceLabels: SOURCE_LABELS
   };
 }
-
 /**
  * Rekonsiliasi tabel paket vs stok MikroTik per router+profile.
  * Dulu stok ditempel hanya dari nama profile: profile MikroTik yang
@@ -876,6 +1107,8 @@ module.exports = {
   summarizeHotspotStock,
   recordedVoucherSales,
   recordedVoucherCodes,
+  recordedVoucherSalesDetailed,
+  pairActivationsToRecorded,
   mergeVoucherOmzet,
   buildVoucherSalesReport,
   parseVoucherCommentSource,
