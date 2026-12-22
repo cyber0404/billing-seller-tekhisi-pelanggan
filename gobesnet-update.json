@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.125227",
-  "notes": "BC 28 konfirmasi Telegram jeda 15 detik isolir per tanggal anti pemutus",
+  "version": "2026.12.22.130237",
+  "notes": "QRIS gambar pesan isolir default tanggal isolir 2 jeda BC 15 detik",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -91,8 +91,8 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "9925243e9bd79669156a1cceb06fbbad9c55c371e46c03ea02105b15157451ad",
-      "size": 68021
+      "sha256": "fdee3e21a14a2591e7d9fc0355ea855eff2084c1ae6a8e0b80ac110f142bb12c",
+      "size": 68020
     },
     {
       "path": "config/donationQris.js",
@@ -141,8 +141,8 @@
     },
     {
       "path": "config/settingsValidator.js",
-      "sha256": "67aebde6c294d5371cd8c40c8faad6a10877070def1dd90afc0949820570cd6f",
-      "size": 9018
+      "sha256": "142f6a860f17bba820d60a00479fcef319608d89b4e6765d10e8f7acf7c2ae5d",
+      "size": 9030
     },
     {
       "path": "config/sidebarPremium.js",
@@ -349,8 +349,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "491b3bc3fb62f28aa43e95bf609cc6771b6271e512c1079013e54dc5c3cb79eb",
-      "size": 469432
+      "sha256": "f126a6d687143ff622625ed37d8513ccbe3300e3d6af00eae9e047fc7a0a66cd",
+      "size": 469429
     },
     {
       "path": "routes/agentPortal.js",
@@ -364,8 +364,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "f9fc02a88aea7535c61e1b215279a299f04bc9c1acf59bec82bc03dd7123f617",
-      "size": 389741
+      "sha256": "8e6874c3e2123667959c5dd4e878cd27ff2269074d8bef2727d52ff1849c38bd",
+      "size": 390063
     },
     {
       "path": "routes/customerPortal.js",
@@ -384,8 +384,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "76d08c8e458823a834ac1b7dcbf0f90608384a87c5e360451de94acac2cc92d1",
-      "size": 77421
+      "sha256": "5bc43be126094401d523c40c7a97a260215cba0787d32cfc0a5fb309cb704442",
+      "size": 77495
     },
     {
       "path": "routes/voucherPaymentAPI.js",
@@ -419,8 +419,8 @@
     },
     {
       "path": "scripts/test-acs-radius-isolir.js",
-      "sha256": "377afe7f180db1c5549447a7041c404e125ec8ace49f0021f2c7838743472b83",
-      "size": 13347
+      "sha256": "5aba43e4d40b04beb9eba2982dfddc56564b4f6959a220ca13d6cd980bb48b5c",
+      "size": 13460
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
@@ -646,6 +646,11 @@
       "path": "scripts/test-hotspot-voucher-router.js",
       "sha256": "3e7b523552b29853619d54d9287db3fe93080f36e56ada8a2f705554133b106d",
       "size": 12922
+    },
+    {
+      "path": "scripts/test-isolir-qris-default2-delay15.js",
+      "sha256": "918d022dbe3f316672ec24445c01955f84a6998cd737a8a9d8323af0bf04a9c8",
+      "size": 5175
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
@@ -924,8 +929,8 @@
     },
     {
       "path": "services/adminAiTools.js",
-      "sha256": "1d6e05f9e10c88827feee3a1519c8baa42824479fe2b8733e09e8c3f97cb5477",
-      "size": 53161
+      "sha256": "6257c2b4e1723066db2236d9419d4b96227cad5a400bc6d9f053529f52033254",
+      "size": 53159
     },
     {
       "path": "services/adminNotifyService.js",
@@ -989,8 +994,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "c97ab0946e985e948d1e98cc42872d93ac4952551f8469416aa21d9ef0e4bfde",
-      "size": 45827
+      "sha256": "cbb671cce27f1a7c0744e9b6ed0326eefa8bf0f4271868b083aa60b2cb764f2f",
+      "size": 48186
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -1014,8 +1019,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "8641febc528e4f82485ff681d8a524f93bf36ad6cf875d9778829ed63e8b0b99",
-      "size": 64816
+      "sha256": "ca65427dfb3f3581e2973973c3d8be2ae2071c305e1c94b21dde913556014880",
+      "size": 64866
     },
     {
       "path": "services/inventoryService.js",
@@ -1259,7 +1264,7 @@
     },
     {
       "path": "settings.example.json",
-      "sha256": "d27b66de81c7ff3f0985b63ea60ce00aa667e76581180bf167f142b679df5f64",
+      "sha256": "2af3c18c92283e7c732686d1db58a90c282b0a6cd79cb84a6df20a578aea7892",
       "size": 3229
     },
     {
@@ -1519,8 +1524,8 @@
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "a2be22db5440a056b32bbf915e4400d7e5bb0ddf60c2134c2007d998eb930900",
-      "size": 18442
+      "sha256": "9b8b0cb7e92d94b546a734a382ac717d1641b2632dafc1b506449a0238be6442",
+      "size": 18446
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
@@ -1549,8 +1554,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "8e4046f5c08c939b5d1bd20240b578c8380c5a905e8ace68e95de9dc067e38ed",
-      "size": 118150
+      "sha256": "674f0c8e3c9a606784347944c3a08d47b17c9ae26fac2960b6bed540cee8c061",
+      "size": 118147
     },
     {
       "path": "views/admin/dashboard.ejs",
@@ -1684,8 +1689,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "efe6a6f7816d06758b56d75e882c67d2f2509f30fe102b823b7a894cac047457",
-      "size": 112570
+      "sha256": "53b683bb9cb989a2d7ee5fe50285778b897358772a72b23f4e908b5b23388984",
+      "size": 112572
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -1749,8 +1754,8 @@
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "69dd8abfdf7957857b8cdf776a7ee2c7316d13f29a9849f40732c77cfbc4ff6f",
-      "size": 17024
+      "sha256": "c4184158072dc416f247b10e28651c5c8a8bb3ce0164bede301d1e9d7583e416",
+      "size": 17151
     },
     {
       "path": "views/agent/dashboard.ejs",
@@ -1884,8 +1889,8 @@
     },
     {
       "path": "views/tech/create_customer.ejs",
-      "sha256": "4f5618aaa7eaa71264fe16f6ff0ab3ebe6ba37984e5e7d4c29e8399c8c0f0274",
-      "size": 13352
+      "sha256": "4aa91957e926f6f5710aa8be33d6b847993aa30103766c4b09ceaf57e531824e",
+      "size": 13351
     },
     {
       "path": "views/tech/dashboard.ejs",
