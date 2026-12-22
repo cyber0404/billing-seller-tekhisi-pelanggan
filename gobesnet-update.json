@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.180625",
-  "notes": "Cetak voucher MKS A4 32 logo GobesNet",
+  "version": "2026.12.22.181206",
+  "notes": "perbaikan pratinjau cetak MKS logo teks kecil contoh kode angka modal satu pilihan badge A4 32",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -359,8 +359,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "f00494569654627a63f8982382b36d1845db4a168d4397598b00165ba736b139",
-      "size": 470863
+      "sha256": "cb634acb31cf0b445d9c2da205c2fecfa419a9c99e21fea37040fc8138b4dcad",
+      "size": 470875
     },
     {
       "path": "routes/agentPortal.js",
@@ -614,8 +614,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "c48350f7ae81797333ccc6f7b0a618b58c99161da23e575cce6367fa327f5ffa",
-      "size": 2719
+      "sha256": "53cb41ccc63121d6b3a06eb400f8882783f93b64c2506a2fdb9b7f65a8c42754",
+      "size": 3497
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1414,8 +1414,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "cf7854e41e37ea7eb1ef443ae7553697f652b0ec3b76a30691e03fa66ffa389c",
-      "size": 4965
+      "sha256": "3eaea25aed5323b5ae5fc39efe8de400b626468a6c7f0638632760bb30703069",
+      "size": 4997
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
@@ -1819,8 +1819,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "a7fa135002782934317fe9fc75113a3ab957433734273f00cb3343401409248f",
-      "size": 70525
+      "sha256": "062b1b6ec41187f27252a154976900f3416d041dd0ec0fa60f4de1113079b5d8",
+      "size": 71369
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
