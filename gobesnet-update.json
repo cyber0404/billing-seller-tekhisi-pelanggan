@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.090047",
-  "notes": "perbaiki buat sendiri tercatat vs aktivasi belum tercatat dan pisahkan isi saldo tagihan penyesuaian dari total voucher riwayat saldo",
+  "version": "2026.12.22.090426",
+  "notes": "password seller tersamar daftar dan modal ubah lihat salin khusus admin teraudit hash reset jujur",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -319,8 +319,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "3243f1549b402d3edd4ee124bfda5f19d051bd9c872bf960ea41767e56218e11",
-      "size": 461561
+      "sha256": "99cd806db08ef26cf17a883f01f014887bfe2e88afdfe6f5086b3262b5223239",
+      "size": 464649
     },
     {
       "path": "routes/agentPortal.js",
@@ -728,6 +728,11 @@
       "size": 4646
     },
     {
+      "path": "scripts/test-seller-password-reveal.js",
+      "sha256": "f142915f5395b848c4f2eef7f9d6846223ee9d052b3483e9a96483ac5dea4fa5",
+      "size": 4011
+    },
+    {
       "path": "scripts/test-stok-offline-kritis.js",
       "sha256": "9a9b87fa61a6754048abb04580f19ffbab114136f2a929191b2dcb3ac20e573d",
       "size": 6557
@@ -974,8 +979,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "e4a18c3b6b5a3843ebc21305acad07e772fe312425bf481cdab612c20bda2ed0",
-      "size": 62789
+      "sha256": "54e56d4e526428e23c4b1cd3c6e6c6755cb5ccfb2946465b05a074740a6d5857",
+      "size": 62868
     },
     {
       "path": "services/inventoryService.js",
@@ -1343,6 +1348,11 @@
       "size": 2019
     },
     {
+      "path": "utils/sellerPasswordReveal.js",
+      "sha256": "f1ec63a4b1c396b711c325d8e82ad0bca4f44b1bb49782ad0147e7ee116a3e62",
+      "size": 1819
+    },
+    {
       "path": "utils/techChatTemplates.js",
       "sha256": "068ec3060bfa24c863839dfd3ae9b81930e062a096fb7608bbb2c5b791f04abe",
       "size": 4773
@@ -1434,8 +1444,8 @@
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "46553d268ace33be56a03c382e1f97fac6739a206d8aecc4caa06dfd76cf6ff3",
-      "size": 33011
+      "sha256": "82bec9c35c02170b0dc48af56b5aec8c66d51184ce5dbb343ef18102d9386d5e",
+      "size": 39117
     },
     {
       "path": "views/admin/ap_voucher.ejs",
