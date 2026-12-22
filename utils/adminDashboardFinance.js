@@ -31,6 +31,9 @@ function bucket(row, prefix) {
     count: Number(row[`${prefix}_count`] || 0)
   };
 }
+function all(db, sql, params) {
+  try { return db.prepare(sql).all(...(params || [])) || []; } catch (_) { return []; }
+}
 const MONTH_NAMES = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -160,13 +163,45 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       count: period.paid.count + voucherMonth.count
     }
   };
-  // Tampilan omzet tiga kolom (keputusan Imam 2026-12-21): kiri
+  // Ranking seller bulan berjalan satu sumber dengan Laporan Omzet
+  // Voucher: voucherOmzet.bySeller.month sudah menggabungkan
+  // penjualan tercatat + aktivasi Mikhmon belum tercatat per seller
+  // (anti dobel kode). Bila laporan Mikhmon belum terbaca, ranking
+  // hanya penjualan tercatat dan wajib berlabel sebagian, sama
+  // seperti laporan seller pada keadaan partial.
+  const sellerRankingRows = voucherOmzet && voucherOmzet.bySeller
+    && Array.isArray(voucherOmzet.bySeller.month)
+    ? voucherOmzet.bySeller.month
+    : all(db, `
+      SELECT t.agent_id AS agentId, a.name AS name, a.username AS username,
+        COALESCE(SUM(t.amount_sell),0) AS amount, COUNT(*) AS count
+      FROM agent_transactions t
+      LEFT JOIN agents a ON a.id = t.agent_id
+      WHERE t.type='voucher_sale'
+        AND strftime('%Y-%m',t.created_at)=strftime('%Y-%m','now','localtime')
+      GROUP BY t.agent_id, a.name, a.username`);
+  const sellerRankingMonth = {
+    partial: !(voucherOmzet && voucherOmzet.reportAvailable),
+    partialLabel: voucherOmzet && voucherOmzet.reportAvailable
+      ? null : 'aktivasi Mikhmon belum terbaca',
+    rows: sellerRankingRows.map(r => ({
+      agentId: Number(r.agentId || r.agent_id) || null,
+      name: String(r.name || r.username || 'Seller tidak tercatat'),
+      amount: Number(r.amount || 0),
+      count: Number(r.count || 0)
+    })).filter(r => r.count > 0 || r.amount > 0)
+      .sort((a, b) => b.amount - a.amount || b.count - a.count
+        || a.name.localeCompare(b.name))
+      .slice(0, 5)
+  };
+  // Tampilan omzet empat kotak (keputusan Imam 2026-12-22): kiri
   // PPPoE hari ini = uang diterima hari ini (paid_at), bulan ini =
   // tagihan periode berjalan yang lunas (period_month, kapan pun
-  // dibayar); tengah Voucher hari/bulan = penjualan; kanan Total
-  // 1 Bulan = PPPoE bulan (periode lunas) + Voucher bulan. Dengan
-  // definisi ini angka bulan kiri + tengah selalu sama dengan kanan
-  // dan sama kartu Tagihan Bulan Ini Lunas di atasnya.
+  // dibayar); Voucher hari/bulan = penjualan; Total 1 Bulan =
+  // PPPoE bulan (periode lunas) + Voucher bulan; kotak keempat =
+  // ranking seller bulan berjalan. Dengan definisi ini angka bulan
+  // PPPoE + Voucher selalu sama dengan Total dan sama kartu Tagihan
+  // Bulan Ini Lunas di atasnya.
   const omzet = {
     definition: 'pppoe_today_received_month_period_paid_plus_voucher_sales',
     periodLabel: period.label,
@@ -182,7 +217,8 @@ function getAdminDashboardFinance(db, voucherOmzet) {
     totalMonth: {
       amount: period.paid.amount + voucherMonth.amount,
       count: period.paid.count + voucherMonth.count
-    }
+    },
+    sellerRankingMonth
   };
   return {
     omzet,

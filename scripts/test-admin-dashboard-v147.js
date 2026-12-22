@@ -72,6 +72,21 @@ eq(f.omzet.pppoe.month.amount, 895000, 'Omzet kiri bulan ini tagihan periode lun
 eq(f.omzet.voucher.month.amount, 25000, 'Omzet tengah voucher bulan');
 eq(f.omzet.totalMonth.amount, 920000, 'Omzet kanan total 1 bulan');
 eq(f.omzet.pppoe.month.amount + f.omzet.voucher.month.amount, f.omzet.totalMonth.amount, 'kiri bulan + tengah bulan = kanan total');
+ok(Array.isArray(f.omzet.sellerRankingMonth.rows), 'ranking seller bulan ada');
+eq(f.omzet.sellerRankingMonth.partial, true, 'tanpa laporan Mikhmon ranking berlabel sebagian');
+const fRank = getAdminDashboardFinance(db, {
+  reportAvailable: true, partial: false,
+  today: { amount: 8000, count: 2 }, month: { amount: 25000, count: 4 },
+  bySeller: { month: [
+    { agentId: 2, name: 'EKA', amount: 7500, count: 2 },
+    { agentId: 1, name: 'ADHAR', amount: 17500, count: 4 },
+    { agentId: 3, name: 'SUHEM', amount: 17500, count: 3 }
+  ] }
+});
+eq(fRank.omzet.sellerRankingMonth.rows[0].name, 'ADHAR', 'rank seller pendapatan terbesar');
+eq(fRank.omzet.sellerRankingMonth.rows[0].amount, 17500, 'rank seller jumlah pendapatan');
+eq(fRank.omzet.sellerRankingMonth.rows[1].name, 'SUHEM', 'rank seller seri nominal urut transaksi');
+eq(fRank.omzet.sellerRankingMonth.partial, false, 'ranking laporan lengkap tidak sebagian');
 // Belum bayar: pelanggan unik per kelompok.
 eq(f.unpaid.period.count, 1, 'Belum bayar periode ini jumlah');
 eq(f.unpaid.period.customers, 1, 'Belum bayar periode ini pelanggan unik');
@@ -271,7 +286,10 @@ ok(api.includes('getCachedNocSnapshot()'), 'dashboard/full ambil snapshot NOC ca
 ok(api.includes('unpaidCustomers: Number(dashboardFinance.unpaid.due.customers)'), 'unpaidCustomers = pelanggan unik due');
 ok(!api.includes('unpaidCustomers: Number(unpaid.customers'), 'unpaidCustomers bukan semua periode');
 const webDash = read('views/admin/dashboard.ejs');
-ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.includes('_om.pppoe.today') && webDash.includes('_om.pppoe.month') && webDash.includes('_om.voucher.month') && webDash.includes('_om.totalMonth') && webDash.includes('Hari ini diterima') && webDash.includes('tagihan <%= _pb.periodLabel %> lunas'), 'web omzet kiri PPPoE tengah Voucher kanan total sama APK');
+ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.indexOf('TOTAL 1 BULAN') < webDash.indexOf('RANK SELLER BULAN INI') && webDash.includes('_om.pppoe.today') && webDash.includes('_om.pppoe.month') && webDash.includes('_om.voucher.month') && webDash.includes('_om.totalMonth') && webDash.includes('_om.sellerRankingMonth') && webDash.includes('Hari ini diterima') && webDash.includes('Hari ini terjual') && webDash.includes('tagihan <%= _pb.periodLabel %> lunas'), 'web omzet 4 kotak PPPoE Voucher Total Rank Seller');
+ok(!webDash.includes('PPPoE hari ini = uang masuk hari ini') && !webDash.includes('Topup saldo seller tidak dihitung lagi agar tidak dobel'), 'catatan kaki omzet lama dihapus');
+ok(webDash.includes('grid-template-columns:repeat(4,minmax(0,1fr))') && webDash.includes('@media (max-width:1100px)') && webDash.includes('@media (max-width:640px)'), 'omzet 4 kotak desktop tablet HP rapi');
+ok(webDash.includes('/admin/agents/reports/seller/') && webDash.includes('transaksi</small>'), 'rank seller tautan laporan + jumlah transaksi');
 ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null)'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');

@@ -46,22 +46,41 @@
     .donut-num{font-size:25px;font-weight:700;line-height:1.05;white-space:nowrap;max-width:128px;text-align:center}
     .donut-lbl{font-size:12px;color:var(--muted);margin-top:5px;white-space:normal;max-width:128px;overflow:visible;text-overflow:clip;text-align:center;line-height:1.3;overflow-wrap:anywhere}
 
-    /* ── OMZET PPPoE & VOUCHER (kompak, angka tetap jelas) ── */
-    .omzet-dash .card-bd{padding:12px 14px}
-    .omzet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
-    .omzet-col{min-width:0}
+    /* ── OMZET 4 KOTAK: PPPoE, Voucher, Total, Ranking Seller ── */
+    .omzet-dash .card-bd{padding:12px}
+    .omzet-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .omzet-grid.omzet-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .omzet-col{min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:14px}
     .omzet-col small{font-size:11.5px;line-height:1.35}
     .omzet-lbl{color:var(--muted);font-weight:700;letter-spacing:.3px}
-    .omzet-big{display:block;font-size:clamp(20px,2.2vw,26px);line-height:1.15;overflow-wrap:anywhere}
-    .omzet-total-big{display:block;font-size:clamp(26px,3.2vw,34px);line-height:1.1;overflow-wrap:anywhere}
-    .omzet-month-lbl{display:inline-block;margin-top:6px}
+    .omzet-big{display:block;font-size:clamp(20px,2vw,25px);line-height:1.15;overflow-wrap:anywhere;margin-top:2px}
+    .omzet-total-big{display:block;font-size:clamp(23px,2.4vw,30px);line-height:1.1;overflow-wrap:anywhere;margin-top:2px}
+    .omzet-month-lbl{display:inline-block;margin-top:10px}
     .omzet-month{font-size:14px;overflow-wrap:anywhere}
-    .omzet-note{display:block;margin-top:8px;color:var(--muted);font-size:11px;line-height:1.45}
+    .omzet-rank{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:7px}
+    .omzet-rank li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;font-size:12px;line-height:1.25}
+    .omzet-rank-no{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--bg2);border:1px solid var(--border);font-weight:700}
+    .omzet-rank li:first-child .omzet-rank-no{background:var(--primary);border-color:var(--primary);color:#fff}
+    .omzet-rank-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:var(--text);text-decoration:none}
+    .omzet-rank-name:hover{text-decoration:underline}
+    .omzet-rank-amount{text-align:right;white-space:nowrap}
+    .omzet-rank-amount small{display:block;color:var(--muted);font-size:10.5px}
+    .omzet-rank-empty,.omzet-rank-note{display:block;margin-top:8px;color:var(--muted);font-size:11px;line-height:1.4}
+    @media (max-width:1100px){
+      .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr 1fr}
+    }
     @media (max-width:640px){
-      .omzet-grid{grid-template-columns:1fr 1fr;gap:10px}
-      .omzet-col-total{grid-column:1/-1}
-      .omzet-big{font-size:20px}
-      .omzet-total-big{font-size:27px}
+      .omzet-dash .card-bd{padding:10px}
+      .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr 1fr;gap:9px}
+      .omzet-col{padding:11px}
+      .omzet-big{font-size:19px}
+      .omzet-total-big{font-size:22px}
+      .omzet-rank li{grid-template-columns:21px minmax(0,1fr);gap:6px}
+      .omzet-rank-amount{grid-column:2;text-align:left}
+      .omzet-rank-amount small{display:inline;margin-left:4px}
+    }
+    @media (max-width:380px){
+      .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr}
     }
   </style>
   <script src="/js/chart.umd.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>"></script>
@@ -168,15 +187,28 @@
           <div class="sc-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
         </div>
       </div>
-      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _rp = v => 'Rp\u00a0' + Number(v || 0).toLocaleString('id-ID'); %>
+      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _rp = v => 'Rp\u00a0' + Number(v || 0).toLocaleString('id-ID'); const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; %>
       <div class="card omzet-dash" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet PPPoE &amp; Voucher — Sama dengan APK</h6></div>
       <div class="card-bd">
-        <div class="omzet-grid">
-          <div class="omzet-col"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big"><%= _rp(_om.pppoe.today.amount) %></b> <small>(<%= Number(_om.pppoe.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month"><%= _rp(_om.pppoe.month.amount) %></b> <small>(<%= Number(_om.pppoe.month.count || 0) %>/<%= Number(_om.pppoe.month.totalCount || 0) %> tagihan)</small></div>
-          <div class="omzet-col"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= Number(_om.voucher.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= Number(_om.voucher.month.count || 0) %> transaksi)</small></div>
-          <div class="omzet-col omzet-col-total"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= Number(_om.totalMonth.count || 0) %> transaksi</small></div>
+        <div class="omzet-grid<%= _isCashierOnly ? ' omzet-grid-3' : '' %>">
+          <section class="omzet-col"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big"><%= _rp(_om.pppoe.today.amount) %></b> <small>(<%= Number(_om.pppoe.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month"><%= _rp(_om.pppoe.month.amount) %></b> <small>(<%= Number(_om.pppoe.month.count || 0) %>/<%= Number(_om.pppoe.month.totalCount || 0) %> tagihan)</small></section>
+          <section class="omzet-col"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= Number(_om.voucher.today.count || 0) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= Number(_om.voucher.month.count || 0) %> transaksi)</small></section>
+          <section class="omzet-col omzet-col-total"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= Number(_om.totalMonth.count || 0) %> transaksi</small></section>
+          <% if (!_isCashierOnly) { %>
+          <section class="omzet-col"><small class="omzet-lbl">RANK SELLER BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
+            <% if (_rankRows.length) { %>
+            <ol class="omzet-rank">
+              <% _rankRows.forEach(function(_seller, _idx) { %>
+              <li><span class="omzet-rank-no"><%= _idx + 1 %></span><% if (_seller.agentId) { %><a class="omzet-rank-name" href="/admin/agents/reports/seller/<%= Number(_seller.agentId) %>" title="Lihat laporan <%= _seller.name %>"><%= _seller.name %></a><% } else { %><span class="omzet-rank-name"><%= _seller.name %></span><% } %><span class="omzet-rank-amount"><b><%= _rp(_seller.amount) %></b><small><%= Number(_seller.count || 0) %> transaksi</small></span></li>
+              <% }); %>
+            </ol>
+            <% } else { %>
+            <small class="omzet-rank-empty">Belum ada penjualan seller bulan ini.</small>
+            <% } %>
+            <% if (_rank.partial) { %><small class="omzet-rank-note">Sebagian: <%= _rank.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</small><% } %>
+          </section>
+          <% } %>
         </div>
-        <small class="omzet-note">PPPoE hari ini = uang masuk hari ini. PPPoE bulan ini = tagihan <%= _pb.periodLabel %> yang sudah lunas, kapan pun dibayarnya (termasuk yang dibayar sebelum <%= _pb.periodLabel %>), jadi sama dengan kartu Tagihan Bulan Ini Lunas di atas. Voucher = penjualan hari/bulan ini. Topup saldo seller tidak dihitung lagi agar tidak dobel.</small>
       </div></div>
       <% } %>
       <% } %>
