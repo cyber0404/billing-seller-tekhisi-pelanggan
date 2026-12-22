@@ -1307,13 +1307,14 @@ async function deleteHotspotUserProfile(id, routerId = null) {
   }
 }
 
-async function getHotspotUsers(routerId = null) {
+async function getHotspotUsers(routerId = null, opts = {}) {
   routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotUsers');
+  const force = !!(opts && opts.force);
   const hit = hotspotUsersCache.get(ck);
-  if (hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
-  if (hotspotUsersPending.has(ck)) return hotspotUsersPending.get(ck);
-  const failed = cachedFailure(ck);
+  if (!force && hit && Date.now() - hit.ts < HOTSPOT_USERS_CACHE_MS) return hit.data;
+  if (!force && hotspotUsersPending.has(ck)) return hotspotUsersPending.get(ck);
+  const failed = force ? null : cachedFailure(ck);
   if (failed) throw new Error(failed.message);
   const pending = (async () => {
     let conn = null;

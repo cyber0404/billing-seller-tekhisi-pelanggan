@@ -304,7 +304,7 @@
         "delete_creating_warn": "This batch is being processed. Wait until it finishes, then try deleting again.",
         "delete_confirm_prefix": "Delete Batch",
         "delete_confirm_line1": "- This batch voucher data will be removed from the system.",
-        "delete_confirm_line2": "- This does NOT delete hotspot users already created on MikroTik.",
+        "delete_confirm_line2": "- This batch's hotspot users on the destination MikroTik are deleted and verified gone. If that fails, the batch is not deleted.",
         "delete_confirm_continue": "Continue?",
         "delete_failed": "Failed to delete batch",
         "delete_success_prefix": "Batch",

@@ -12,6 +12,7 @@ const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
 const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
 const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
+const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerDevice = require('../services/customerDeviceService');
@@ -2650,18 +2651,45 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, async (req, 
     const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ success: false, message: 'Batch tidak ditemukan' });
 
-    const vouchers = db.prepare('SELECT code FROM vouchers WHERE batch_id = ?').all(batchId) || [];
-    for (const v of vouchers) {
-      try {
-        const u = await mikrotikService.getHotspotUserByName(v.code, batch.router_id);
-        if (u && u.id) await mikrotikService.deleteHotspotUser(u.id, batch.router_id);
-      } catch (_) {}
+    if (String(batch.status) === 'creating') {
+      return res.status(400).json({ success: false, message: 'Batch sedang diproses (creating). Silakan tunggu hingga selesai.' });
     }
+    const vouchers = db.prepare('SELECT id, code FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId) || [];
+    let routerId;
+    try {
+      routerId = mikrotikService.lockedVoucherRouterId(
+        batch.router_id ?? req.query.routerId ?? null,
+        { confirmPppoeRouter: String(req.query.confirmPppoeRouter || '') === '1' });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message, code: e.code || null });
+    }
+    // MikroTik dulu + verifikasi hilang; gagal = batch tidak dihapus.
+    let mikrotikResult;
+    try {
+      mikrotikResult = await deleteVoucherBatchUsers({
+        batch, vouchers, routerId, mikrotik: mikrotikService
+      });
+    } catch (e) {
+      return res.status(502).json({
+        success: false, message: e.message,
+        code: e.code || 'VOUCHER_BATCH_DELETE_FAILED', details: e.details || null
+      });
+    }
+    db.transaction(() => {
+      db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
+      db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
+    })();
 
-    db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
-    db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
-
-    res.json({ success: true, message: `Batch #${batchId} berhasil dihapus dari sistem & MikroTik.` });
+    res.json({
+      success: true,
+      message: `Batch #${batchId} berhasil dihapus dari sistem & MikroTik.`,
+      data: {
+        deletedBatchId: batchId, routerId,
+        deletedMikrotikUsers: mikrotikResult.deleted,
+        alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
+        verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing
+      }
+    });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }

@@ -307,7 +307,7 @@
         "delete_creating_warn": "Batch sedang diproses. Tunggu sampai statusnya selesai, lalu coba hapus lagi.",
         "delete_confirm_prefix": "Hapus Batch",
         "delete_confirm_line1": "- Data voucher batch ini akan dihapus dari sistem.",
-        "delete_confirm_line2": "- Ini TIDAK menghapus pengguna Hotspot yang sudah terbuat di MikroTik.",
+        "delete_confirm_line2": "- Pengguna Hotspot batch ini di MikroTik tujuan ikut dihapus dan diverifikasi hilang. Bila gagal, batch tidak dihapus.",
         "delete_confirm_continue": "Lanjutkan?",
         "delete_failed": "Gagal menghapus batch",
         "delete_success_prefix": "Batch",

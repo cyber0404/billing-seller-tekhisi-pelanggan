@@ -231,6 +231,7 @@ const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidit
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
+const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
 const { voucherStatusLabel, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
@@ -7525,7 +7526,7 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
     const batchId = Number(req.params.id);
     if (!batchId) return res.status(400).json({ error: 'Batch ID tidak valid' });
 
-    const batch = db.prepare('SELECT id, status FROM voucher_batches WHERE id = ?').get(batchId);
+    const batch = db.prepare('SELECT id, status, router_id, profile_name FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
     if (String(batch.status) === 'creating') {
       return res.status(400).json({ error: 'Batch sedang diproses (creating). Silakan tunggu hingga selesai.' });
@@ -7536,11 +7537,41 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
         (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = ?) AS total,
         (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = ? AND v.used_at IS NOT NULL) AS used
     `).get(batchId, batchId);
+    const vouchers = db.prepare('SELECT id, code FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
 
-    const del = db.prepare('DELETE FROM voucher_batches WHERE id = ?');
-    del.run(batchId);
+    // User hotspot MikroTik tujuan dihapus + diverifikasi hilang
+    // dulu. Gagal/ambigu/masih tersisa: batch Billing TIDAK
+    // dihapus dan tidak diklaim terhapus; retry aman.
+    let routerId;
+    try {
+      routerId = voucherDestinationRouterId(req, batch.router_id ?? req.query.routerId);
+    } catch (e) {
+      return res.status(400).json({ error: e.message, code: e.code || null });
+    }
+    let mikrotikResult;
+    try {
+      mikrotikResult = await deleteVoucherBatchUsers({
+        batch, vouchers, routerId, mikrotik: mikrotikService
+      });
+    } catch (e) {
+      return res.status(502).json({
+        error: e.message, code: e.code || 'VOUCHER_BATCH_DELETE_FAILED',
+        details: e.details || null
+      });
+    }
 
-    res.json({ success: true, deletedBatchId: batchId, deletedVouchers: stats?.total || 0, usedCount: stats?.used || 0 });
+    db.transaction(() => {
+      db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
+      db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
+    })();
+
+    res.json({
+      success: true, deletedBatchId: batchId, routerId,
+      deletedVouchers: stats?.total || 0, usedCount: stats?.used || 0,
+      deletedMikrotikUsers: mikrotikResult.deleted,
+      alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
+      verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

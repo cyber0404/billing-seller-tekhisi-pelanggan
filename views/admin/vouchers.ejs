@@ -356,7 +356,7 @@
     deleteCreatingWarn: "<%= t('admin.vouchers.js.delete_creating_warn', 'Batch sedang diproses. Tunggu sampai statusnya selesai, lalu coba hapus lagi.') %>",
     deleteConfirmPrefix: "<%= t('admin.vouchers.js.delete_confirm_prefix', 'Hapus Batch') %>",
     deleteConfirmLine1: "<%= t('admin.vouchers.js.delete_confirm_line1', '- Data voucher batch ini akan dihapus dari sistem.') %>",
-    deleteConfirmLine2: "<%= t('admin.vouchers.js.delete_confirm_line2', '- Ini TIDAK menghapus pengguna Hotspot yang sudah terbuat di MikroTik.') %>",
+    deleteConfirmLine2: "<%= t('admin.vouchers.js.delete_confirm_line2', '- Pengguna Hotspot batch ini di MikroTik tujuan ikut dihapus dan diverifikasi hilang. Bila gagal, batch tidak dihapus.') %>",
     deleteConfirmContinue: "<%= t('admin.vouchers.js.delete_confirm_continue', 'Lanjutkan?') %>",
     deleteFailed: "<%= t('admin.vouchers.js.delete_failed', 'Gagal menghapus batch') %>",
     deleteSuccessPrefix: "<%= t('admin.vouchers.js.delete_success_prefix', 'Batch') %>",
@@ -970,7 +970,7 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || I18N.deleteFailed);
       await reloadBatches();
-      alert(`${I18N.deleteSuccessPrefix} #${id} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${data.deletedVouchers || 0}. ${I18N.usedPrefix} ${data.usedCount || 0}.`);
+      alert(`${I18N.deleteSuccessPrefix} #${id} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${data.deletedVouchers || 0}. MikroTik terhapus: ${data.deletedMikrotikUsers || 0}, sudah tidak ada: ${data.alreadyMissingMikrotikUsers || 0}, terverifikasi hilang: ${data.verifiedMissingMikrotikUsers || 0}. ${I18N.usedPrefix} ${data.usedCount || 0}.`);
     } catch (e) {
       alert(e.message);
     }
