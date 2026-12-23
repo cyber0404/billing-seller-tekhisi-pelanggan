@@ -613,6 +613,7 @@
 
             <!-- KATEGORI 3: KEUANGAN & KAS -->
             <TextView
+                android:id="@+id/tv_header_keuangan"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
@@ -688,6 +689,7 @@
 
             <!-- KATEGORI 4: TIM, MITRA & GUDANG -->
             <TextView
+                android:id="@+id/tv_header_tim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
@@ -782,6 +784,7 @@
 
             <!-- KATEGORI 5: SERVER, INTEGRASI & PENGATURAN -->
             <TextView
+                android:id="@+id/tv_header_server"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"

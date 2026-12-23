@@ -169,14 +169,14 @@ class AgentHistoryFragment : Fragment() {
         val type = tx.optString("type", "voucher_sale")
         val amount = txAmount(tx)
         val fee = tx.optLong("fee", 0)
-        val note = tx.optString("note", "-")
+        val note = cleanTx(tx.optString("note", ""))
         val date = tx.optString("created_at", "-")
-        val vCode = tx.optString("voucher_code", "")
-        val vPass = tx.optString("voucher_password", vCode)
-        val digiSku = tx.optString("digi_sku", "")
-        val digiTarget = tx.optString("digi_target", "")
-        val digiSn = tx.optString("digi_sn", "")
-        val digiStatus = tx.optString("digi_status", "")
+        val vCode = cleanTx(tx.optString("voucher_code", ""))
+        val vPass = cleanTx(tx.optString("voucher_password", "")).ifBlank { vCode }
+        val digiSku = cleanTx(tx.optString("digi_sku", ""))
+        val digiTarget = cleanTx(tx.optString("digi_target", ""))
+        val digiSn = cleanTx(tx.optString("digi_sn", ""))
+        val digiStatus = cleanTx(tx.optString("digi_status", ""))
 
         val fmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
@@ -387,13 +387,13 @@ class AgentHistoryFragment : Fragment() {
 
         val type = tx.optString("type", "voucher_sale")
         val amount = txAmount(tx)
-        val note = tx.optString("note", "-")
+        val note = cleanTx(tx.optString("note", ""))
         val date = tx.optString("created_at", "-")
-        val vCode = tx.optString("voucher_code", "")
-        val vPass = tx.optString("voucher_password", vCode)
-        val digiSku = tx.optString("digi_sku", "")
-        val digiTarget = tx.optString("digi_target", "")
-        val digiSn = tx.optString("digi_sn", "")
+        val vCode = cleanTx(tx.optString("voucher_code", ""))
+        val vPass = cleanTx(tx.optString("voucher_password", "")).ifBlank { vCode }
+        val digiSku = cleanTx(tx.optString("digi_sku", ""))
+        val digiTarget = cleanTx(tx.optString("digi_target", ""))
+        val digiSn = cleanTx(tx.optString("digi_sn", ""))
 
         val fmt = NumberFormat.getNumberInstance(Locale("id", "ID")).format(amount)
 
@@ -403,7 +403,7 @@ class AgentHistoryFragment : Fragment() {
         lines.add(BluetoothPrinterHelper.centerText("STRUK TRANSAKSI RESMI"))
         lines.add(BluetoothPrinterHelper.centerText("================================"))
         lines.add("Tipe      : " + formatTypeLabel(type))
-        lines.add("Waktu     : $date")
+        lines.add("Waktu     : " + cleanTx(date).ifBlank { "belum terbaca" })
         lines.add("--------------------------------")
 
         if (vCode.isNotEmpty()) {
@@ -416,7 +416,7 @@ class AgentHistoryFragment : Fragment() {
             if (digiSn.isNotEmpty() && digiSn != "-") lines.add("SN        : $digiSn")
         }
 
-        lines.add("Keterangan: $note")
+        lines.add("Keterangan: " + note.ifBlank { "-" })
         lines.add("--------------------------------")
         lines.add("Total     : Rp $fmt")
         lines.add("Status    : SUKSES / LUNAS")
@@ -477,7 +477,8 @@ class AgentHistoryFragment : Fragment() {
             val amount = txAmount(tx)
             val date = tx.optString("created_at", "-")
             val note = tx.optString("note", "-")
-            val balAfter = tx.optLong("balance_after", 0)
+            val balAfter = if (tx.has("balance_after") && !tx.isNull("balance_after"))
+                tx.optLong("balance_after") else null
 
             val fmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
@@ -488,7 +489,7 @@ class AgentHistoryFragment : Fragment() {
                     .ifBlank { cleanTx(tx.optString("customer_name", ""))
                         .ifBlank { formatTypeLabel(type) } }
             }
-            holder.b.tvTxSubtitle.text = "Sisa Saldo: Rp ${fmt.format(balAfter)}"
+            holder.b.tvTxSubtitle.text = balAfter?.let { "Sisa Saldo: Rp ${fmt.format(it)}" } ?: "Sisa Saldo: belum terbaca"
 
             if (type == "topup") {
                 holder.b.tvTxAmount.text = "+ Rp ${fmt.format(amount)}"

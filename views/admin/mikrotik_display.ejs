@@ -3204,6 +3204,68 @@
         font-size: 8px; line-height: 1.25;
       }
     }
+    /* ============================================================
+       AUDIT 093909 NOC/peta (live): toast fullscreen cadangan
+       menimpa ticker + teks panel Perangkat MikroTik terpotong
+       di 1920px. Akar toast: bottom:18px persis di atas baris
+       ticker (padding container 8 + ticker ±24-32px) dan teks
+       panjangnya menutup ticker + tombol Chat AI. Sekarang toast
+       melayang DI ATAS ticker/Chat AI dan tidak menangkap klik.
+       Akar panel terpotong: di >=1600px kolom kiri hanya 272px
+       tetapi font panel membesar (peran 13px, vitals 11px) dan
+       vitals 3 kolom ±69px/kolom, sehingga papan
+       "RB5009UG+S+IN"/RouterOS "7.24.7 (long-term)"/badge uptime
+       jadi ellipsis. Sekarang kolom kiri dilebarkan (tengah di
+       1920 masih ±1200px), vitals 2 kolom, dan semua teks panel
+       membungkus utuh — bukan ellipsis — di layar lebar.
+       ============================================================ */
+    .gobes-fs-toast {
+      bottom: calc(56px + env(safe-area-inset-bottom));
+      max-width: min(92vw, 560px);
+      pointer-events: none;
+    }
+    @media (min-width: 1600px) {
+      .noc-main { grid-template-columns: 320px minmax(0, 1fr) 362px; }
+      .hardware-column .card-title-bar > div:first-child {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word;
+      }
+      .hardware-column .card-title-bar .badge-pill {
+        white-space: nowrap; flex: none;
+      }
+      .hardware-role, .hardware-name {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word;
+      }
+      .hardware-head-badges { max-width: 52%; }
+      .hardware-head-badges .badge-pill {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; text-align: center; line-height: 1.3;
+      }
+      .hardware-vitals { grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+      .hardware-vital span {
+        white-space: normal; overflow-wrap: break-word; line-height: 1.25;
+      }
+      .hardware-vital strong {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; font-size: 10.5px; line-height: 1.3;
+      }
+      .hardware-vital:last-child { grid-column: span 2; }
+      .hardware-host > span {
+        min-width: 0; white-space: normal; overflow: visible;
+        overflow-wrap: break-word;
+      }
+      .gauge-detail {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; text-align: center;
+      }
+    }
+    /* 1920x959: vitals 2 kolom = 3 baris, gauge dipadatkan agar
+       panel hardware tetap muat utuh tanpa tumpah/terpotong. */
+    @media (min-width: 1600px) and (max-height: 1020px) {
+      .hardware-panel { padding: 10px 12px; gap: 6px; }
+      .hardware-gauge-wrap { width: 62px; height: 62px; }
+    }
   </style>
 </head>
 <body>
@@ -3305,8 +3367,8 @@
         </a>
 
         <!-- Fullscreen Button -->
-        <button class="btn-noc" id="btn-fullscreen" onclick="toggleFullscreen()" aria-pressed="false" title="Masuk Mode Layar Penuh">
-          <i class="bi bi-fullscreen" id="fs-icon"></i>
+        <button class="btn-noc" id="btn-fullscreen" onclick="toggleFullscreen()" aria-pressed="false" aria-label="Masuk Mode Layar Penuh" title="Masuk Mode Layar Penuh">
+          <i class="bi bi-fullscreen" id="fs-icon" aria-hidden="true"></i>
           <span id="fs-text">Layar Penuh</span>
         </button>
 
@@ -5098,10 +5160,17 @@
             // di layar 543/768 dan garis tampak datar tanpa sumbu.
             legend: { display: false },
             tooltip: {
-              mode: 'index', intersect: false,
+              // AUDIT 093909: tooltip WAN nyangkut menutupi grafik.
+              // Ringkas (padding/font kecil, tanpa kotak warna besar)
+              // dan disembunyikan paksa oleh bindWanTooltipAutoHide
+              // saat pointer pergi/sentuhan lepas/diam >3,5 detik —
+              // update data berkala tidak lagi menghidupkannya lagi.
+              mode: 'index', intersect: false, position: 'nearest',
               backgroundColor: 'rgba(11, 15, 31, 0.95)',
               borderColor: 'rgba(255, 255, 255, 0.1)', borderWidth: 1,
               titleColor: '#f8fafc', bodyColor: '#cbd5e1',
+              padding: 6, caretPadding: 6, boxWidth: 8, boxHeight: 8,
+              titleFont: { size: 10 }, bodyFont: { size: 10 },
               callbacks: { label: function(context) {
                 return ` ${context.dataset.label}: ${Number(context.parsed.y || 0).toFixed(1).replace('.', ',')} Mbps`;
               } }
@@ -5188,6 +5257,61 @@
           options: makeChartOptions()
         });
       }
+      bindWanTooltipAutoHide(canvasEl, () => trafficChart);
+      if (voucherCanvas) bindWanTooltipAutoHide(voucherCanvas, () => voucherChart);
+    }
+
+    // AUDIT 093909: tooltip grafik WAN tidak boleh nyangkut
+    // menutupi grafik. Akar: Chart.js mempertahankan elemen aktif
+    // melewati update('none') berkala; mouseleave bisa terlewat
+    // (layout/fullscreen berubah) dan touchend tidak termasuk
+    // event bawaan, jadi tooltip tetap tergambar walau pointer/
+    // jari sudah pergi. Sembunyikan paksa pada semua jalan keluar
+    // itu + kedaluwarsa 3,5 detik tanpa gerakan pointer di canvas.
+    function hideWanTooltip(chart) {
+      if (!chart) return;
+      try {
+        if (chart.setActiveElements) chart.setActiveElements([]);
+        if (chart.tooltip && chart.tooltip.setActiveElements)
+          chart.tooltip.setActiveElements([], { x: 0, y: 0 });
+        chart.update('none');
+      } catch (e) { /* grafik belum siap: tidak ada yang disembunyikan */ }
+    }
+    function bindWanTooltipAutoHide(canvas, getChart) {
+      if (!canvas || canvas.dataset.wanTooltipBound) return;
+      canvas.dataset.wanTooltipBound = '1';
+      let idleTimer = null, activity = 0;
+      const hide = () => {
+        clearTimeout(idleTimer);
+        hideWanTooltip(getChart());
+        // Chart.js memproses hover lewat requestAnimationFrame:
+        // aktivasi bisa datang SESUDAH pointer pergi dan tooltip
+        // muncul lagi (nyangkut). Ulangi hide sebentar lagi,
+        // kecuali pointer sudah bergerak lagi di canvas ini.
+        const gen = activity;
+        [150, 400].forEach(ms => setTimeout(() => {
+          if (activity === gen) hideWanTooltip(getChart());
+        }, ms));
+      };
+      const armIdle = () => {
+        activity++;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(hide, 3500);
+      };
+      canvas.addEventListener('pointermove', armIdle);
+      canvas.addEventListener('pointerdown', armIdle);
+      ['pointerleave', 'mouseleave', 'mouseout', 'pointercancel',
+       'touchend', 'touchcancel', 'blur'].forEach(ev =>
+        canvas.addEventListener(ev, hide));
+      document.addEventListener('pointerdown', e => {
+        if (e.target !== canvas) hide();
+      });
+      window.addEventListener('blur', hide);
+      document.addEventListener('fullscreenchange', hide);
+      document.addEventListener('webkitfullscreenchange', hide);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) hide();
+      });
     }
 
     // Format Speed
@@ -5557,25 +5681,44 @@
       toast.textContent = msg; toast.classList.add('show');
       clearTimeout(nocFsToastTimer); nocFsToastTimer = setTimeout(() => toast.classList.remove('show'), 7000);
     }
+    function nocFsHideToast() {
+      clearTimeout(nocFsToastTimer);
+      const toast = document.querySelector('.gobes-fs-toast');
+      if (toast) toast.classList.remove('show');
+    }
     function syncFullscreenButton() {
       const icon = document.getElementById('fs-icon');
       const text = document.getElementById('fs-text');
       const btn = document.getElementById('btn-fullscreen');
       const active = Boolean(nocFsNativeEl()) || nocFsFallback;
-      if (btn) btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      // AUDIT 093909: label aksesibilitas harus ikut berubah.
+      // Dulu title tetap "Masuk Mode Layar Penuh" dan tidak ada
+      // aria-label, jadi pembaca layar/tooltip menyebut "Masuk"
+      // padahal teks tombol sudah "Keluar Layar Penuh".
+      if (btn) {
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.setAttribute('aria-label',
+          active ? 'Keluar Layar Penuh' : 'Masuk Mode Layar Penuh');
+        btn.title = active ? 'Keluar Layar Penuh' : 'Masuk Mode Layar Penuh';
+      }
       if (!icon || !text) return;
       icon.className = active ? 'bi bi-fullscreen-exit' : 'bi bi-fullscreen';
+      icon.setAttribute('aria-hidden', 'true');
       text.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
     }
     function setNocFsFallback(on, reason) {
       nocFsFallback = on;
       document.documentElement.classList.toggle('gobes-fs-fallback', on);
       if (on) window.scrollTo(0, 0);
+      else nocFsHideToast();
       syncFullscreenButton();
       if (on) nocFsToast('Layar penuh asli ' + (reason || 'ditolak browser/WebView ini') + ' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” untuk kembali. Untuk layar penuh asli, buka halaman ini langsung di browser (bukan di dalam aplikasi/iframe).');
     }
     ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
       if (nocFsNativeEl() && nocFsFallback) { nocFsFallback = false; document.documentElement.classList.remove('gobes-fs-fallback'); }
+      // Toast cadangan tidak boleh tertinggal menutupi ticker
+      // sesudah layar penuh asli aktif atau sesudah keluar.
+      if (nocFsNativeEl() || !nocFsFallback) nocFsHideToast();
       syncFullscreenButton();
     }));
     document.addEventListener('fullscreenerror', () => { if (!nocFsNativeEl() && !nocFsFallback) setNocFsFallback(true); });
@@ -5765,6 +5908,9 @@
           byId('board').textContent = resourceKnown ? (hw.boardName || '-') : '-';
           byId('board').title = resourceKnown ? (hw.boardName || '') : '';
           byId('version').textContent = resourceKnown ? (hw.version || '-') : '-';
+          byId('version').title = resourceKnown && hw.version
+            ? 'RouterOS ' + hw.version : '';
+          status.title = status.textContent;
           // Inti CPU sudah tampil di bawah gauge CPU; mengulanginya
           // di sini membuat detail menumpuk 3 baris.
           byId('freq').textContent = resourceKnown && hw.cpuFrequency
@@ -5773,8 +5919,10 @@
             ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)` : '';
           byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
             ? `${fmtIdTrim(hw.temperature, 1)} °C` : 'tidak terbaca';
+          byId('temp').title = 'Suhu Papan: ' + byId('temp').textContent;
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
             ? `${fmtIdNumber(hw.voltage, 1)} V` : 'tidak terbaca';
+          byId('voltage').title = 'Voltase: ' + byId('voltage').textContent;
 
           const cpuVal = resourceKnown && hw.cpuLoad !== null && hw.cpuLoad !== undefined &&
             Number.isFinite(Number(hw.cpuLoad)) ? Math.round(Number(hw.cpuLoad)) : null;

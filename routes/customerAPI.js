@@ -1700,7 +1700,8 @@ router.get('/app/collector/attendance/today', requireCollectorApiAuth, (req, res
     const attendanceSvc = require('../services/attendanceService');
     const { getSetting } = require('../config/settingsManager');
     const companyName = getSetting('company_header', 'GOBESNET');
-    const collectorId = Number(req.collector?.collectorId || req.collector?.id || 1);
+    const collectorId = req.collector?.role === 'collector'
+      ? Number(req.collector?.collectorId || req.collector?.id || 0) : 0;
     const collectorName = req.collector?.name || 'Kolektor';
     const today = attendanceSvc.getTodayAttendance('collector', collectorId);
     const history = attendanceSvc.getAttendanceHistory('collector', collectorId, 10);
@@ -7368,11 +7369,21 @@ function completeTicketCore(actor, ticketId, input, files) {
   const checklist = sopResult.checklist;
   const toolsLeft = String(input.toolsLeft ?? input.tools_left ?? '').trim();
   if (!toolsLeft) throw techErr(400, 'Alat tertinggal wajib dinyatakan (isi "tidak ada" bila tidak ada).');
-  const signatureName = String(input.signatureName || input.signerName || '').trim();
-  if (!signatureName) throw techErr(400, 'Nama penanda tangan pelanggan wajib diisi.');
+  // Penerimaan pekerjaan (Imam 2026-12-23): tanda tangan TIDAK lagi wajib
+  // (kanvas tanda tangan di APK menyebabkan force close, sudah dihapus).
+  // Bukti penerimaan = nama penerima + centang "Pekerjaan diterima" +
+  // foto sesudah (wajib di bawah). Tanda tangan lama tetap diterima bila
+  // antrean aplikasi lama masih mengirimnya, tetapi tidak diwajibkan.
+  const receiverName = String(input.receiverName || input.recipientName ||
+    input.signatureName || input.signerName || '').trim();
+  if (!receiverName) throw techErr(400, 'Nama penerima pekerjaan wajib diisi.');
+  const workAccepted = techBool(input.workAccepted ?? input.work_accepted ??
+    input.accepted ?? input.pekerjaanDiterima);
   const sigBuffer = files?.signature?.buffer || decodeBase64Image(input.signature || input.signatureBase64, 'Tanda tangan');
-  if (!sigBuffer) throw techErr(400, 'Tanda tangan pelanggan wajib dikirim (multipart field signature, atau base64).');
-  if (!detectImage(sigBuffer)) throw techErr(400, 'Tanda tangan bukan gambar yang valid.');
+  if (sigBuffer && !detectImage(sigBuffer)) throw techErr(400, 'Tanda tangan bukan gambar yang valid.');
+  if (!workAccepted && !sigBuffer) {
+    throw techErr(400, 'Centang "Pekerjaan diterima" wajib diisi sebelum tiket selesai.');
+  }
   // Foto sebelum/sesudah: dari kiriman ini atau yang sudah terunggah sebelumnya.
   const beforeInput = files?.before || (input.beforePhoto ? { base64: input.beforePhoto } : null);
   const afterInput = files?.after || (input.afterPhoto ? { base64: input.afterPhoto } : null);
@@ -7441,8 +7452,11 @@ function completeTicketCore(actor, ticketId, input, files) {
         photoPath: stockPhotoPath, photoMeta: stockPhotoMeta,
         requirePhoto: true, source: 'ticket_complete'
       });
-      const sig = saveVerifiedImage(sigBuffer, 'signatures', `ticket-${row.id}-signature`, 200);
-      savedFiles.push(sig.filePath);
+      // Tanda tangan hanya disimpan bila aplikasi lama masih mengirimnya.
+      const sig = sigBuffer
+        ? saveVerifiedImage(sigBuffer, 'signatures', `ticket-${row.id}-signature`, 200)
+        : null;
+      if (sig) savedFiles.push(sig.filePath);
       const now = techNowLocal();
       let warrantyUntil = null;
       if (warrantyDays !== null) {
@@ -7454,10 +7468,15 @@ function completeTicketCore(actor, ticketId, input, files) {
       db.prepare(`
         UPDATE tickets SET status = 'resolved', technician_notes = ?, completion_notes = ?, checklist_json = ?,
           customer_signature_path = ?, signature_name = ?, signed_at = ?, completed_at = ?,
+          receiver_name = ?, work_accepted = ?, work_accepted_at = ?,
           tools_left = ?, warranty_days = ?, warranty_until = ?, updated_at = (NOW_LOCAL())
         WHERE id = ?
-      `).run(notes.slice(0, 5000), notes.slice(0, 5000), JSON.stringify(checklist), sig.filePath,
-        signatureName.slice(0, 200), now, now, toolsLeft.slice(0, 1000), warrantyDays, warrantyUntil, row.id);
+      `).run(notes.slice(0, 5000), notes.slice(0, 5000), JSON.stringify(checklist),
+        sig ? sig.filePath : (row.customer_signature_path || ''),
+        sig ? receiverName.slice(0, 200) : (row.signature_name || ''),
+        sig ? now : (row.signed_at || null), now,
+        receiverName.slice(0, 200), workAccepted || sig ? 1 : 0, now,
+        toolsLeft.slice(0, 1000), warrantyDays, warrantyUntil, row.id);
       db.prepare(`
         INSERT INTO tech_ticket_events (ticket_id, technician_id, event_type, note, lat, lng, client_event_id, metadata_json)
         VALUES (?, ?, 'completed', ?, ?, ?, ?, '{}')
@@ -8753,7 +8772,8 @@ router.post('/app/tech/speedtest/upload', requireTechApiAuth, techUpload.single(
 // dijalankan ulang; hasil tersimpan dikembalikan dengan duplicate:true.
 // Operasi error boleh dicoba lagi dengan clientOpId yang sama.
 // Batch besar/foto: kirim multipart dengan field operations (JSON) + berkas;
-// rujuk berkas lewat payload.beforePhotoField/afterPhotoField/signatureField/photoField.
+// rujuk berkas lewat payload.beforePhotoField/afterPhotoField/photoField
+// (signatureField hanya antrean aplikasi lama; tanda tangan tidak wajib).
 function syncCanonicalType(raw) {
   const t = String(raw || '').trim().toLowerCase();
   const aliases = {

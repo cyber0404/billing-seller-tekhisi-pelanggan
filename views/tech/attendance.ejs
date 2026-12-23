@@ -482,7 +482,7 @@
       second: '2-digit'
     });
     return [
-      '<%= settings.companyName %>'.toUpperCase(),
+      '<%= (typeof company !== 'undefined' && company) ? company : (settings.company_header || settings.company_name || 'GOBES NET') %>'.toUpperCase(),
       'TEKNISI PORTAL - ABSENSI',
       `Waktu: ${timestamp}`,
       `GPS: ${location.lat}, ${location.lng}`

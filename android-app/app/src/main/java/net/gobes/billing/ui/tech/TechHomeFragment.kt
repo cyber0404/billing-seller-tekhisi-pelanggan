@@ -383,7 +383,7 @@ class TechHomeFragment : Fragment() {
         // Tidak ada lagi selesai cepat tanpa laporan stok. Setiap
         // perbaikan/pemasangan wajib lewat formulir pengerjaan lengkap:
         // foto, checklist, laporan stok (bahan atau tidak pakai bahan),
-        // catatan, dan tanda tangan sebelum tiket bisa selesai.
+        // catatan, dan nama penerima + centang Pekerjaan diterima.
         AlertDialog.Builder(requireContext())
             .setTitle("🧰 Selesaikan Tiket #${task.id}")
             .setMessage(

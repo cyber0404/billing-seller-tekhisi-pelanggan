@@ -682,6 +682,18 @@
       #map{height:clamp(330px,46dvh,560px)}
     }
     @media(max-width:430px){.topo-actions button,.topo-actions label{flex:1 1 46%}}
+    /* AUDIT 093909 peta PPPoE: label nama tumpang tindih saat
+       zoom. Di zoom 17 klaster lepas dan semua label pelanggan
+       tampil sekaligus (lebar sampai 112px), jadi rumah berdekatan
+       saling menutupi. Perbaikan: label dipersempit di zoom 17,
+       disembunyikan selama animasi zoom, dan label yang bertabrakan
+       disembunyikan oleh declutterMarkerLabels() (pin tetap tampil,
+       nama penuh tetap di title/popup) — prioritas isolir > ODP >
+       pelanggan aktif. */
+    #map[data-zoom="17"] .onu-marker-name,#map[data-zoom="17"] .odp-marker-name{max-width:84px;font-size:10px}
+    #map.is-zooming .onu-marker-label,#map.is-zooming .odp-marker-label{opacity:0}
+    .onu-marker-label,.odp-marker-label{transition:opacity .12s ease}
+    #map .onu-marker-label.label-collided,#map .odp-marker-label.label-collided{display:none!important}
   </style>
 </head>
 <body>
@@ -777,8 +789,8 @@
         <button type="button" class="map-pill-btn" onclick="fitAllMarkers()" title="Pusatkan peta ke semua titik">
           <i class="bi bi-arrows-fullscreen"></i> Fit Peta
         </button>
-        <button type="button" class="map-pill-btn" id="btn-map-fullscreen" onclick="toggleMapFullscreen()" title="Peta layar penuh (Esc untuk keluar)" aria-pressed="false">
-          <i class="bi bi-fullscreen"></i> <span id="map-fullscreen-text">Layar Penuh</span>
+        <button type="button" class="map-pill-btn" id="btn-map-fullscreen" onclick="toggleMapFullscreen()" title="Peta layar penuh (Esc untuk keluar)" aria-label="Peta layar penuh (Esc untuk keluar)" aria-pressed="false">
+          <i class="bi bi-fullscreen" aria-hidden="true"></i> <span id="map-fullscreen-text">Layar Penuh</span>
         </button>
       </div>
     </div>
@@ -1706,11 +1718,61 @@
     refreshClusters();
   }
 
+  // AUDIT 093909: label PPPoE/ODP yang bertabrakan di zoom dekat
+  // disembunyikan satu (pin + popup tetap ada), bukan ditumpuk.
+  // Greedy per prioritas: pelanggan isolir, lalu ODP, lalu
+  // pelanggan aktif; yang di dalam viewport didahulukan.
+  let declutterTimer = null;
+  function declutterMarkerLabels() {
+    const mapEl = document.getElementById('map');
+    if (!mapEl) return;
+    mapEl.querySelectorAll('.label-collided')
+      .forEach(el => el.classList.remove('label-collided'));
+    const zoom = map.getZoom();
+    if (!showLabels || zoom < 16) return;
+    const view = mapEl.getBoundingClientRect();
+    const items = [];
+    clusterEntries.forEach(e => {
+      if (e.focusVisible === false || e.statusVisible === false) return;
+      if (e.type === 'customer' && zoom < 17) return;
+      if (e.type !== 'customer' && e.type !== 'odp') return;
+      const el = e.marker && e.marker.getElement && e.marker.getElement();
+      if (!el) return;
+      const label = el.querySelector(
+        e.type === 'odp' ? '.odp-marker-label' : '.onu-marker-label');
+      if (!label) return;
+      const r = label.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const suspended = e.type === 'customer' &&
+        Boolean(el.querySelector('.onu-marker-node.is-suspended'));
+      const inView = r.right > view.left && r.left < view.right &&
+        r.bottom > view.top && r.top < view.bottom;
+      items.push({ label, r, inView,
+        prio: suspended ? 0 : (e.type === 'odp' ? 1 : 2) });
+    });
+    items.sort((a, b) =>
+      (a.inView === b.inView ? 0 : a.inView ? -1 : 1) ||
+      a.prio - b.prio || a.r.top - b.r.top || a.r.left - b.r.left);
+    const kept = [];
+    items.forEach(it => {
+      const hit = kept.some(k =>
+        it.r.left < k.r.right + 2 && it.r.right > k.r.left - 2 &&
+        it.r.top < k.r.bottom + 2 && it.r.bottom > k.r.top - 2);
+      if (hit) it.label.classList.add('label-collided');
+      else kept.push(it);
+    });
+  }
+  function scheduleDeclutterLabels() {
+    clearTimeout(declutterTimer);
+    declutterTimer = setTimeout(declutterMarkerLabels, 60);
+  }
   function syncLabelVisibility() {
     const mapEl = document.getElementById('map');
     // Label hanya saat zoom cukup dekat supaya tidak tumpang tindih dan
     // tidak menutup marker ODP; tombol Label tetap bisa mematikan manual.
     const zoom = map.getZoom();
+    mapEl.dataset.zoom = String(zoom);
+    mapEl.classList.remove('is-zooming');
     mapEl.classList.toggle('hide-marker-labels', !showLabels);
     mapEl.classList.toggle('hide-odp-labels', !showLabels || zoom < 16);
     mapEl.classList.toggle('hide-customer-labels', !showLabels || zoom < 17);
@@ -1718,8 +1780,16 @@
     if (txt) txt.textContent = !showLabels ? 'Label: OFF' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: ON'));
     const pill = document.getElementById('pillLabels');
     if (pill) { pill.classList.toggle('active', showLabels); pill.setAttribute('aria-pressed', showLabels ? 'true' : 'false'); }
+    scheduleDeclutterLabels();
   }
   map.on('zoomend', syncLabelVisibility);
+  // Selama animasi zoom label disembunyikan (posisinya meluncur
+  // saling menutupi); sesudah geser, tabrakan dihitung ulang.
+  map.on('zoomstart', () => {
+    const mapEl = document.getElementById('map');
+    if (mapEl) mapEl.classList.add('is-zooming');
+  });
+  map.on('moveend', scheduleDeclutterLabels);
   function toggleMarkerLabels() {
     showLabels = !showLabels;
     const btn = document.getElementById('pillLabels');
@@ -1760,19 +1830,51 @@
     toast.textContent = msg; toast.classList.add('show');
     clearTimeout(mapFsToastTimer); mapFsToastTimer = setTimeout(() => toast.classList.remove('show'), 7000);
   }
+  function mapFsHideToast() {
+    clearTimeout(mapFsToastTimer);
+    const el = document.getElementById('map');
+    const toast = el && el.querySelector('.gobes-fs-toast');
+    if (toast) toast.classList.remove('show');
+  }
+  let mapFsWasActive = false;
   function syncMapFullscreen() {
     const active = Boolean(mapFsNativeEl()) || mapFsFallback;
+    const exited = mapFsWasActive && !active;
+    mapFsWasActive = active;
     const btn = document.getElementById('btn-map-fullscreen');
-    if (btn) btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    // AUDIT 093909: title/aria-label ikut teks tombol, bukan
+    // tetap "Peta layar penuh" saat tombol berbunyi "Keluar".
+    if (btn) {
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute('aria-label', active
+        ? 'Keluar Layar Penuh' : 'Peta layar penuh (Esc untuk keluar)');
+      btn.title = active
+        ? 'Keluar Layar Penuh' : 'Peta layar penuh (Esc untuk keluar)';
+    }
     const txt = document.getElementById('map-fullscreen-text');
     if (txt) txt.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
     [80,300,700].forEach(ms=>setTimeout(() => { map.invalidateSize({pan:false}); refreshClusters(); }, ms));
+    if (exited) {
+      // AUDIT 093909: keluar fullscreen zoom harus kembali fit.
+      // Dulu hanya invalidateSize, jadi zoom/pusat layar penuh
+      // dipertahankan di kotak peta yang lebih kecil dan area
+      // sekitar terpotong. Sesudah layout stabil, fit semua titik.
+      mapFsHideToast();
+      setTimeout(() => {
+        if (mapFsNativeEl() || mapFsFallback) return;
+        map.invalidateSize({pan:false});
+        if (typeof fitAllMarkers === 'function') fitAllMarkers();
+        refreshClusters();
+        if (typeof syncLabelVisibility === 'function') syncLabelVisibility();
+      }, 380);
+    }
   }
   function setMapFsFallback(on, reason) {
     const el = document.getElementById('map'); if (!el) return;
     mapFsFallback = on;
     el.classList.toggle('gobes-fs-fallback', on);
     document.body.classList.toggle('gobes-fs-lock', on);
+    if (!on) mapFsHideToast();
     syncMapFullscreen();
     if (on) mapFsToast('Layar penuh asli ' + (reason || 'ditolak browser/WebView ini') + ' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” di kanan atas peta untuk kembali.');
   }
@@ -1781,6 +1883,8 @@
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'gobes-fs-exit'; btn.id = 'btn-map-fullscreen-exit';
     btn.textContent = '✕ Keluar Layar Penuh';
+    btn.setAttribute('aria-label', 'Keluar Layar Penuh');
+    btn.title = 'Keluar Layar Penuh';
     ['mousedown','touchstart','dblclick'].forEach(ev => btn.addEventListener(ev, e => e.stopPropagation()));
     btn.addEventListener('click', e => { e.stopPropagation(); toggleMapFullscreen(); });
     el.appendChild(btn);

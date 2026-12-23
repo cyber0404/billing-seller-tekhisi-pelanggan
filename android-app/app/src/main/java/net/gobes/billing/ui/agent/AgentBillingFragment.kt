@@ -146,7 +146,8 @@ class AgentBillingFragment : Fragment() {
             val custPhone = clean("customer_phone").ifBlank { "-" }
             val pppoe = clean("pppoe_username").ifBlank { "-" }
             val pkgName = clean("package_name").ifBlank { "Paket belum terbaca" }
-            val period = "${inv.optInt("period_month", 1)}/${inv.optInt("period_year", 2026)}"
+            val period = if (inv.optInt("period_month") in 1..12 && inv.optInt("period_year") > 0)
+                "${inv.optInt("period_month")}/${inv.optInt("period_year")}" else "periode belum terbaca"
             val amount = inv.optLong("amount", 0)
             val status = inv.optString("status", "unpaid")
 
@@ -199,6 +200,11 @@ class AgentBillingFragment : Fragment() {
 
             if (!status.equals("paid", true)) {
                 val btnPay = Button(ctx, null, com.google.android.material.R.attr.materialButtonStyle).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (48 * ctx.resources.displayMetrics.density).toInt()
+                    ).apply { setMargins(0, 4, 0, 0) }
+                    textSize = 12.5f
                     text = "💳 Bayar Tagihan (Rp ${fmt.format(amount)})"
                     setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                     setBackgroundColor(ContextCompat.getColor(ctx, R.color.primary))

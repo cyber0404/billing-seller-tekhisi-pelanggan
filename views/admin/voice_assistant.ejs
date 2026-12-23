@@ -1055,7 +1055,9 @@
 
   function initSpeechRecognition() {
     if (!SpeechRecognition) {
-      updateStatus('error', 'Browser Anda belum mendukung input suara Web Speech API. Silakan gunakan Google Chrome atau Edge.');
+      statusText.innerText = 'Input suara belum didukung browser ini';
+      captionLabel.innerText = 'Input suara tidak tersedia';
+      captionText.innerText = 'Browser Anda belum mendukung input suara Web Speech API. Silakan gunakan Google Chrome atau Edge.';
       return;
     }
 

@@ -54,7 +54,8 @@ class AdminCollectorsFragment : Fragment() {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/collectors").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
             container.addView(TextView(ctx).apply { text = "🏍️ Daftar Kolektor"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
-            val arr = json?.optJSONArray("data") ?: JSONArray()
+            if (json == null) { container.addView(TextView(ctx).apply { text = "Daftar kolektor belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            val arr = json.optJSONArray("data") ?: JSONArray()
             if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kolektor"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
@@ -62,12 +63,14 @@ class AdminCollectorsFragment : Fragment() {
                 val inner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 16, 24, 16); gravity = Gravity.CENTER_VERTICAL }
                 inner.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(TextView(ctx).apply { text = item.optString("name", "-"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
-                    addView(TextView(ctx).apply { text = "@${item.optString("username", "-")} • ${item.optString("phone", "-")}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
-                    val area = item.optString("area", ""); if (area.isNotEmpty()) addView(TextView(ctx).apply { text = "📍 $area"; setTextColor(Color.parseColor("#38BDF8")); textSize = 11f })
+                    fun clean(k: String) = item.optString(k, "").trim()
+                        .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+                    addView(TextView(ctx).apply { text = clean("name").ifBlank { "Nama belum terbaca" }; setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
+                    addView(TextView(ctx).apply { text = "@${clean("username").ifBlank { "-" }} • ${clean("phone").ifBlank { "HP belum diisi" }}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
+                    val area = clean("area"); if (area.isNotEmpty()) addView(TextView(ctx).apply { text = "📍 $area"; setTextColor(Color.parseColor("#38BDF8")); textSize = 11f })
                 })
-                val active = item.optInt("is_active", 1) == 1
-                inner.addView(TextView(ctx).apply { text = if (active) "✅" else "❌"; textSize = 16f })
+                val active = if (item.has("is_active") && !item.isNull("is_active")) item.optInt("is_active") == 1 else null
+                inner.addView(TextView(ctx).apply { text = when (active) { true -> "✅ Aktif"; false -> "❌ Nonaktif"; null -> "Status belum terbaca" }; setTextColor(Color.parseColor(when (active) { true -> "#4ADE80"; false -> "#EF4444"; null -> "#94A3B8" })); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
             }
         }

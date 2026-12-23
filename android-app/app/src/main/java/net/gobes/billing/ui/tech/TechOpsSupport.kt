@@ -5,11 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
 import android.util.Base64
-import android.view.MotionEvent
-import android.view.View
 import net.gobes.billing.CustomerApplication
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -72,7 +69,7 @@ object TechOpsApi {
             .build()
     )
 
-    /** Multipart: field teks + berkas (foto/tanda tangan). Panggil dari IO. */
+    /** Multipart: field teks + berkas foto bukti. Panggil dari IO. */
     fun postMultipart(
         path: String,
         fields: Map<String, String>,
@@ -87,7 +84,7 @@ object TechOpsApi {
                 -1, null,
                 "Berkas bukti hilang/kosong di HP: " +
                     missing.joinToString(", ") { it.key } +
-                    ". Ambil ulang foto/tanda tangan lalu kirim lagi."
+                    ". Ambil ulang foto bukti lalu kirim lagi."
             )
         }
         val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -168,10 +165,11 @@ object TechOpsApi {
  *
  * Antrean v2: tiap entri = satu operasi sync server
  * (POST /api/customer/app/tech/sync, clientOpId unik) atau kiriman langsung
- * ber-clientRequestId (darurat massal). Foto/tanda tangan disimpan sebagai
+ * ber-clientRequestId (darurat massal). Foto bukti disimpan sebagai
  * berkas di filesDir, BUKAN base64 di SharedPreferences, lalu dikirim
- * multipart dengan rujukan payload.beforePhotoField/afterPhotoField/
- * signatureField sesuai kontrak server. Entri hanya dihapus bila server
+ * multipart dengan rujukan payload.beforePhotoField/afterPhotoField
+ * sesuai kontrak server (signatureField hanya antrean aplikasi lama).
+ * Entri hanya dihapus bila server
  * menyatakan ok (termasuk duplicate:true); gagal = tetap antre + lastError.
  */
 class TechOpsStore(context: Context) {
@@ -658,8 +656,16 @@ class TechOpsStore(context: Context) {
 
 /** Foto bukti: cap waktu + GPS + nama dibakar langsung ke piksel gambar. */
 object TechPhotoUtil {
+    /**
+     * Cap foto teks UTUH, tidak terpotong di tepi (keluhan Imam):
+     * baris panjang dibungkus (word-wrap) ke baris berikutnya dan
+     * tinggi pita hitam mengikuti jumlah baris hasil bungkus, bukan
+     * dipotong. Kata tunggal yang lebih lebar dari gambar dipecah
+     * per karakter agar tetap utuh terbaca.
+     */
     fun burnWatermark(original: Bitmap, lines: List<String>): Bitmap {
-        val scaled = scaleDown(original, 1280)
+        // 1920 (bukan 1280) agar screenshot RX/speed tetap terbaca.
+        val scaled = scaleDown(original, 1920)
         val mutable = scaled.copy(Bitmap.Config.ARGB_8888, true)
         // Lepaskan bitmap antara agar foto besar tidak menumpuk di RAM.
         if (scaled !== original && scaled !== mutable) {
@@ -671,18 +677,26 @@ object TechPhotoUtil {
         val fontSize = (width * 0.032f).coerceIn(16f, 44f)
         val padding = fontSize * 0.7f
         val lineGap = fontSize * 0.35f
-        val overlayHeight = (fontSize + lineGap) * lines.size + padding * 1.4f
-        canvas.drawRect(
-            0f, height - overlayHeight, width.toFloat(), height.toFloat(),
-            Paint().apply { color = Color.parseColor("#B3000000"); style = Paint.Style.FILL }
-        )
+        val maxTextWidth = (width - padding * 2).coerceAtLeast(1f)
         val textPaint = Paint().apply {
             isAntiAlias = true
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             color = Color.WHITE
         }
-        var y = height - overlayHeight + padding + fontSize
+        // Bungkus tiap baris menurut lebar gambar pada ukuran fontnya.
+        val wrapped = mutableListOf<Pair<String, Int>>()
         lines.forEachIndexed { index, line ->
+            textPaint.textSize = if (index == 0) fontSize * 1.05f else fontSize * 0.92f
+            wrapLine(line, textPaint, maxTextWidth).forEach { wrapped.add(it to index) }
+        }
+        val overlayHeight = ((fontSize + lineGap) * wrapped.size + padding * 1.4f)
+            .coerceAtMost(height.toFloat())
+        canvas.drawRect(
+            0f, height - overlayHeight, width.toFloat(), height.toFloat(),
+            Paint().apply { color = Color.parseColor("#B3000000"); style = Paint.Style.FILL }
+        )
+        var y = height - overlayHeight + padding + fontSize
+        wrapped.forEach { (line, index) ->
             textPaint.textSize = if (index == 0) fontSize * 1.05f else fontSize * 0.92f
             textPaint.color = when (index) {
                 0 -> Color.parseColor("#7DD3FC")
@@ -693,6 +707,34 @@ object TechPhotoUtil {
             y += fontSize + lineGap
         }
         return mutable
+    }
+
+    /** Pecah [line] menjadi baris-baris yang muat selebar [maxWidth]. */
+    private fun wrapLine(line: String, paint: Paint, maxWidth: Float): List<String> {
+        if (line.isEmpty()) return listOf("")
+        if (paint.measureText(line) <= maxWidth) return listOf(line)
+        val out = mutableListOf<String>()
+        var current = ""
+        for (word in line.split(" ")) {
+            var rest = word
+            // Kata tunggal kepanjangan: pecah per karakter, jangan dipotong.
+            while (paint.measureText(rest) > maxWidth && rest.length > 1) {
+                var cut = rest.length - 1
+                while (cut > 1 && paint.measureText(rest.substring(0, cut)) > maxWidth) cut--
+                if (current.isNotEmpty()) { out.add(current); current = "" }
+                out.add(rest.substring(0, cut))
+                rest = rest.substring(cut)
+            }
+            val candidate = if (current.isEmpty()) rest else "$current $rest"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) out.add(current)
+                current = rest
+            }
+        }
+        if (current.isNotEmpty()) out.add(current)
+        return out.ifEmpty { listOf(line) }
     }
 
     fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {
@@ -722,136 +764,4 @@ object TechPhotoUtil {
 
     fun nowText(): String =
         SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID")).format(Date())
-}
-
-/** Kanvas tanda tangan pelanggan: coret dengan jari, bisa dihapus, diekspor PNG. */
-class SignatureView(context: Context) : View(context) {
-    private val path = Path()
-    private var strokeLength = 0f
-    private var lastX = 0f
-    private var lastY = 0f
-    // Titik coretan disimpan agar tanda tangan selamat dari render
-    // ulang/rotasi/process death (dipulihkan lewat restoreStrokes).
-    private val strokes = mutableListOf<MutableList<Pair<Float, Float>>>()
-    private val paint = Paint().apply {
-        color = Color.parseColor("#0F172A")
-        style = Paint.Style.STROKE
-        strokeWidth = 6f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        isAntiAlias = true
-    }
-    var hasSignature: Boolean = false
-        private set
-    var onChanged: (() -> Unit)? = null
-
-    init {
-        setBackgroundColor(Color.WHITE)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawPath(path, paint)
-        if (!hasSignature) {
-            val hint = Paint().apply {
-                color = Color.parseColor("#94A3B8")
-                textSize = 34f
-                isAntiAlias = true
-            }
-            canvas.drawText("Tanda tangan pelanggan di sini", 28f, height / 2f, hint)
-        }
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                path.moveTo(event.x, event.y)
-                lastX = event.x; lastY = event.y
-                strokes.add(mutableListOf(event.x to event.y))
-                parent?.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                path.lineTo(event.x, event.y)
-                strokeLength += kotlin.math.hypot(event.x - lastX, event.y - lastY)
-                lastX = event.x; lastY = event.y
-                strokes.lastOrNull()?.add(event.x to event.y)
-                // Satu ketukan titik bukan tanda tangan.
-                hasSignature = strokeLength >= 40f
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                parent?.requestDisallowInterceptTouchEvent(false)
-                onChanged?.invoke()
-            }
-            else -> return false
-        }
-        invalidate()
-        return true
-    }
-
-    fun clear() {
-        path.reset()
-        strokes.clear()
-        strokeLength = 0f
-        hasSignature = false
-        invalidate()
-        onChanged?.invoke()
-    }
-
-    /** Serialisasi coretan (x,y;x,y|...) untuk draft persisten. */
-    fun exportStrokes(): String = strokes.joinToString("|") { stroke ->
-        stroke.joinToString(";") { (x, y) -> "$x,$y" }
-    }
-
-    fun restoreStrokes(raw: String) {
-        if (raw.isBlank() || strokes.isNotEmpty()) return
-        try {
-            path.reset(); strokes.clear(); strokeLength = 0f
-            raw.split("|").forEach { strokeRaw ->
-                val points = strokeRaw.split(";").mapNotNull { pair ->
-                    val parts = pair.split(",")
-                    val x = parts.getOrNull(0)?.toFloatOrNull()
-                    val y = parts.getOrNull(1)?.toFloatOrNull()
-                    if (x == null || y == null) null else x to y
-                }
-                if (points.isEmpty()) return@forEach
-                strokes.add(points.toMutableList())
-                path.moveTo(points.first().first, points.first().second)
-                var px = points.first().first; var py = points.first().second
-                points.drop(1).forEach { (x, y) ->
-                    path.lineTo(x, y)
-                    strokeLength += kotlin.math.hypot(x - px, y - py)
-                    px = x; py = y
-                }
-            }
-            hasSignature = strokeLength >= 40f
-            invalidate()
-        } catch (_: Exception) {
-            clear()
-        }
-    }
-
-    fun toPngBytes(): ByteArray {
-        val w = if (width > 0) width else 600
-        val h = if (height > 0) height else 300
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        canvas.drawPath(path, paint)
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        return stream.toByteArray()
-    }
-
-    fun toBase64DataUri(): String {
-        val w = if (width > 0) width else 600
-        val h = if (height > 0) height else 300
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        canvas.drawPath(path, paint)
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        return "data:image/png;base64," +
-            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-    }
 }

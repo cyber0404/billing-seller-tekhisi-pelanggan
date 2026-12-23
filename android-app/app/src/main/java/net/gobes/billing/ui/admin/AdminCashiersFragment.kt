@@ -59,7 +59,7 @@ class AdminCashiersFragment : Fragment() {
                 text = "📍 Buka Form Absensi Kasir (Selfie + GPS)"
                 setTextColor(Color.WHITE); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 110).apply { setMargins(0, 0, 0, 16) }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (48 * ctx.resources.displayMetrics.density).toInt()).apply { setMargins(0, 0, 0, 16) }
                 setOnClickListener {
                     parentFragmentManager.beginTransaction()
                         .replace(net.gobes.billing.R.id.fragment_container, CashierAttendanceFragment())
@@ -69,7 +69,8 @@ class AdminCashiersFragment : Fragment() {
             }
             container.addView(btnAttendance)
 
-            val arr = json?.optJSONArray("data") ?: JSONArray()
+            if (json == null) { container.addView(TextView(ctx).apply { text = "Daftar kasir belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            val arr = json.optJSONArray("data") ?: JSONArray()
             if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kasir terdaftar"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
@@ -77,11 +78,13 @@ class AdminCashiersFragment : Fragment() {
                 val inner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 16, 24, 16); gravity = Gravity.CENTER_VERTICAL }
                 inner.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(TextView(ctx).apply { text = item.optString("name", "-"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
-                    addView(TextView(ctx).apply { text = "@${item.optString("username", "-")} • ${item.optString("phone", "-")}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
+                    fun clean(k: String) = item.optString(k, "").trim()
+                        .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+                    addView(TextView(ctx).apply { text = clean("name").ifBlank { "Nama belum terbaca" }; setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
+                    addView(TextView(ctx).apply { text = "@${clean("username").ifBlank { "-" }} • ${clean("phone").ifBlank { "HP belum diisi" }}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
                 })
-                val active = item.optInt("is_active", 1) == 1
-                inner.addView(TextView(ctx).apply { text = if (active) "✅ Aktif" else "❌ Nonaktif"; setTextColor(if (active) Color.parseColor("#4ADE80") else Color.parseColor("#EF4444")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
+                val active = if (item.has("is_active") && !item.isNull("is_active")) item.optInt("is_active") == 1 else null
+                inner.addView(TextView(ctx).apply { text = when (active) { true -> "✅ Aktif"; false -> "❌ Nonaktif"; null -> "Status belum terbaca" }; setTextColor(Color.parseColor(when (active) { true -> "#4ADE80"; false -> "#EF4444"; null -> "#94A3B8" })); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
             }
         }

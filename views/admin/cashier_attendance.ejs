@@ -560,7 +560,7 @@
     });
 
     return [
-      '<%= settings.companyName %>'.toUpperCase(),
+      '<%= (typeof company !== 'undefined' && company) ? company : (settings.company_header || settings.company_name || 'GOBES NET') %>'.toUpperCase(),
       'KASIR PORTAL - ABSENSI',
       `WAKTU: ${timestamp}`,
       `KOORDINAT: ${location.lat.toFixed(6)}, ${location.lng.toFixed(6)}`

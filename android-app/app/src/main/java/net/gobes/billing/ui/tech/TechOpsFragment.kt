@@ -69,7 +69,7 @@ import kotlin.math.sqrt
 /**
  * Halaman Teknisi Lengkap (satu halaman): dashboard tugas, cari pelanggan,
  * ruang kerja kunjungan (jadwal, perjalanan, foto kamera wajib, checklist,
- * tanda tangan), cek teknis satu halaman (RX/redaman, PPPoE, modem, reboot,
+ * nama penerima + centang diterima), cek teknis satu halaman (RX, modem, reboot,
  * SSID/password, speed test), stok/bahan, ODP terdekat, darurat
  * massal, riwayat + penilaian, chat, SOP, laporan harian, garansi, alat
  * tertinggal, antrean offline, dan hemat baterai.
@@ -170,7 +170,13 @@ class TechOpsFragment : Fragment() {
     private var stockTransferClientId = ""
     private val stockTransferDecisionNote = mutableMapOf<String, String>()
     private var notesDraft = ""
-    private var signatureNameDraft = ""
+    // Penerimaan tanpa tanda tangan (kanvasnya force close, dihapus):
+    // nama penerima + centang "Pekerjaan diterima" + foto sesudah.
+    private var receiverNameDraft = ""
+    private var workAcceptedDraft = false
+    // Formulir pengerjaan: satu layar satu langkah.
+    private var formStep = 0
+    private val formStepNames = listOf("Foto", "Checklist", "Stok", "Selesai")
     private var toolsLeftDraft = "tidak ada"
     private var warrantyDaysDraft = "30"
     private var lastRxDbm: Double? = null
@@ -276,7 +282,7 @@ class TechOpsFragment : Fragment() {
                 BitmapFactory.decodeStream(it, null, bounds)
             }
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             requireContext().contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
@@ -610,7 +616,7 @@ class TechOpsFragment : Fragment() {
         // LANGKAH 2 — Kerjakan tugas terpilih
         val step2 = stepBox()
         step2.addView(sectionTitle("2️⃣ LANGKAH 2 — Kerjakan Tugas"))
-        step2.addView(stepHint("Ikuti dari atas ke bawah: berangkat \u2192 sampai \u2192 foto sebelum \u2192 kerjakan \u2192 foto sesudah + screenshot \u2192 checklist \u2192 laporan stok \u2192 selesai."))
+        step2.addView(stepHint("Formulir 4 langkah: Foto \u2192 Checklist \u2192 Stok \u2192 Selesai. Satu layar satu langkah, tombol Lanjut di bawah."))
         // Ruang kerja kunjungan terpilih
         step2.addView(sectionTitle("🛠️ Ruang Kerja Kunjungan"))
         workspaceBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -775,6 +781,30 @@ class TechOpsFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, 6, 0, 6) }
+            var lastClickAt = 0L
+            setOnClickListener {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastClickAt < 700L) return@setOnClickListener
+                lastClickAt = now
+                onClick()
+            }
+        }
+
+    /** Tombol navigasi formulir: ringkas rapi (48dp), bukan tombol raksasa. */
+    private fun btnCompact(text: String, bg: String, enabled: Boolean = true, onClick: () -> Unit): Button =
+        Button(requireContext()).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(bg))
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.45f
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+            setPadding(16, 10, 16, 10)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 4, 0, 4) }
             var lastClickAt = 0L
             setOnClickListener {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -998,13 +1028,12 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun renderGpsLine() {
-        val loc = lastLocation
+        // Simpel saja: terkunci / belum. Koordinat tetap dibakar ke cap
+        // foto dan dikirim ke server, tidak perlu memenuhi layar.
         tvGps.text = when {
-            loc == null -> "📡 GPS live: belum terkunci (admin belum bisa memantau; jarak & cap foto menunggu sinyal)"
-            store.batterySaver -> "📡 GPS hemat baterai: titik terakhir " +
-                String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)
-            else -> "🛰️ GPS live terkirim ke admin selama bertugas: " +
-                String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)
+            lastLocation == null -> "📡 GPS belum terkunci — tunggu sinyal"
+            store.batterySaver -> "📡 GPS terkunci (hemat baterai)"
+            else -> "📡 GPS terkunci"
         }
     }
 
@@ -1550,13 +1579,16 @@ class TechOpsFragment : Fragment() {
             rxScreenshotAt = 0L; speedtestScreenshotAt = 0L
             rxScreenshotLoc = null; speedtestScreenshotLoc = null
             notesDraft = store.draft(draftKey("notes", task.optInt("id", 0)))
-            signatureNameDraft = store.draft(draftKey("signer", task.optInt("id", 0)))
+            receiverNameDraft = store.draft(draftKey("receiver", task.optInt("id", 0)))
+                .ifEmpty { store.draft(draftKey("signer", task.optInt("id", 0))) }
                 .ifEmpty { str(task, "customer_name", "name") }
+            workAcceptedDraft =
+                store.draft(draftKey("accepted", task.optInt("id", 0))) == "1"
+            formStep = 0
             toolsLeftDraft = store.draft(draftKey("tools", task.optInt("id", 0))).ifEmpty { "tidak ada" }
             warrantyDaysDraft = store.draft(draftKey("warranty", task.optInt("id", 0))).ifEmpty { "30" }
             materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
             restoreChecklist(task.optInt("id", 0))
-            signatureView?.clear()
             restorePersistedPhotos()
         }
         renderTasks()
@@ -1582,10 +1614,11 @@ class TechOpsFragment : Fragment() {
             rxScreenshot = null; speedtestScreenshot = null
             rxScreenshotAt = 0L; speedtestScreenshotAt = 0L
             rxScreenshotLoc = null; speedtestScreenshotLoc = null
-            notesDraft = ""; signatureNameDraft = str(customer, "name", "customer_name")
+            notesDraft = ""; receiverNameDraft = str(customer, "name", "customer_name")
+            workAcceptedDraft = false; formStep = 0
             toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
             materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
-            checklistStates.fill(false); signatureView?.clear()
+            checklistStates.fill(false)
             restorePersistedPhotos()
         }
         renderWorkspace()
@@ -1814,7 +1847,6 @@ class TechOpsFragment : Fragment() {
     private var stockUsageDraft: String? = null // used|none, wajib dipilih
     private var stockReportClientId = ""
     private var noMaterialReasonDraft = ""
-    private var signatureView: SignatureView? = null
 
     private fun travelState(): JSONObject =
         store.travel(selectedTask?.optInt("id", 0) ?: 0)
@@ -1827,12 +1859,10 @@ class TechOpsFragment : Fragment() {
         val finished = travel.optLong("finishedAt", 0L)
         val now = System.currentTimeMillis()
         return when {
-            finished > 0 && workStart > 0 ->
-                "⏱️ Pengerjaan selesai dalam " + fmtDuration(finished - workStart)
-            workStart > 0 -> "⏱️ Timer pengerjaan: " + fmtDuration(now - workStart)
-            arrived > 0 -> "📍 Sudah sampai " + fmtTime(arrived) +
-                " (" + fmtDuration(now - arrived) + " lalu)"
-            departed > 0 -> "🚗 Dalam perjalanan: " + fmtDuration(now - departed)
+            finished > 0 && workStart > 0 -> "⏱️ Selesai dalam " + fmtDuration(finished - workStart)
+            workStart > 0 -> "⏱️ Pengerjaan " + fmtDuration(now - workStart)
+            arrived > 0 -> "📍 Sudah sampai (" + fmtDuration(now - arrived) + ")"
+            departed > 0 -> "🚗 Perjalanan " + fmtDuration(now - departed)
             else -> "⏱️ Timer belum berjalan"
         }
     }
@@ -1843,6 +1873,100 @@ class TechOpsFragment : Fragment() {
         scrollView?.post { scrollView?.scrollTo(0, y) }
     }
 
+    /** Kekurangan satu langkah formulir; kosong = boleh Lanjut. */
+    private fun formStepMissing(step: Int): List<String> = when (step) {
+        0 -> mutableListOf<String>().apply {
+            if (photoBefore == null) add("foto sebelum")
+            else if (photoBeforeLoc == null) add("foto sebelum tanpa GPS (ulangi)")
+            if (photoAfter == null) add("foto sesudah")
+            else if (photoAfterLoc == null) add("foto sesudah tanpa GPS (ulangi)")
+            if (rxScreenshot == null) add("screenshot RX/redaman")
+            else if (rxScreenshotLoc == null) add("screenshot RX tanpa GPS (ulangi)")
+            if (speedtestScreenshot == null) add("screenshot speed test")
+            else if (speedtestScreenshotLoc == null) add("screenshot speed test tanpa GPS (ulangi)")
+        }
+        1 -> checklistStates.count { !it }.let {
+            if (it > 0) listOf("$it checklist belum dicentang") else emptyList()
+        }
+        2 -> when {
+            stockUsageDraft == null -> listOf("pilih ada bahan terpakai / tidak pakai bahan")
+            stockUsageDraft == "used" &&
+                materialQty.values.none { (it.toIntOrNull() ?: 0) > 0 } ->
+                listOf("isi jumlah bahan terpakai")
+            stockUsageDraft == "none" && noMaterialReasonDraft.trim().length < 10 ->
+                listOf("alasan tidak pakai bahan minimal 10 karakter")
+            else -> emptyList()
+        }
+        else -> emptyList()
+    }
+
+    private fun goFormStep(step: Int) {
+        formStep = step.coerceIn(0, formStepNames.lastIndex)
+        renderWorkspace()
+        // Gulir ke awal ruang kerja agar langkah baru terlihat dari atas.
+        val sv = scrollView ?: return
+        sv.post {
+            if (!::workspaceBox.isInitialized) return@post
+            val loc = IntArray(2); workspaceBox.getLocationOnScreen(loc)
+            val svLoc = IntArray(2); sv.getLocationOnScreen(svLoc)
+            sv.smoothScrollTo(0, (sv.scrollY + loc[1] - svLoc[1]).coerceAtLeast(0))
+        }
+    }
+
+    /** Tab langkah formulir: Foto | Checklist | Stok | Selesai. */
+    private fun formStepTabs(): LinearLayout {
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 14, 0, 2)
+        }
+        formStepNames.forEachIndexed { index, name ->
+            val active = index == formStep
+            val done = index < formStep && formStepMissing(index).isEmpty()
+            row.addView(btnCompact(
+                (if (done) "✔ " else "${index + 1}. ") + name,
+                if (active) "#2563EB" else "#334155"
+            ) { goFormStep(index) }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { setMargins(3, 4, 3, 4) }
+                textSize = 13.5f
+            })
+        }
+        return row
+    }
+
+    /** Navigasi bawah formulir: Kembali + Lanjut ringkas, rapi. */
+    private fun formStepBottomNav(): LinearLayout {
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 14, 0, 2)
+        }
+        row.addView(btnCompact("‹ Kembali", "#334155", enabled = formStep > 0) {
+            goFormStep(formStep - 1)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { setMargins(3, 4, 3, 4) }
+        })
+        if (formStep < formStepNames.lastIndex) {
+            row.addView(btnCompact(
+                "Lanjut: ${formStepNames[formStep + 1]} ›", "#2563EB"
+            ) {
+                val missing = formStepMissing(formStep)
+                if (missing.isNotEmpty()) {
+                    toast("Belum lengkap: " + missing.joinToString(", "))
+                } else {
+                    goFormStep(formStep + 1)
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { setMargins(3, 4, 3, 4) }
+            })
+        }
+        return row
+    }
+
     private fun renderWorkspace() {
         if (!::workspaceBox.isInitialized || !isAdded) return
         workspaceBox.removeAllViews()
@@ -1851,7 +1975,7 @@ class TechOpsFragment : Fragment() {
             workspaceBox.addView(
                 tv(
                     "Belum ada tugas dipilih. Kembali ke Langkah 1, pilih tugasnya dulu. Jadwal, perjalanan, foto sebelum/sesudah, " +
-                        "checklist, bahan, catatan, dan tanda tangan akan muncul di sini.",
+                        "checklist, stok, catatan, dan penerimaan pekerjaan akan muncul di sini.",
                     12.5f, Color.parseColor("#94A3B8")
                 ).apply { setPadding(0, 4, 0, 8) }
             )
@@ -1961,6 +2085,11 @@ class TechOpsFragment : Fragment() {
             ) { markTravel("workStartAt", "start_work", "Pengerjaan dimulai") }
         )
 
+        // ─── Formulir pengerjaan: satu layar satu langkah ───
+        // Foto | Checklist | Stok | Selesai, Lanjut di bawah.
+        box.addView(formStepTabs())
+        when (formStep) {
+        0 -> {
         // Foto sebelum / sesudah: kamera langsung, bukan galeri
         box.addView(
             tv("📸 Foto Bukti (wajib kamera langsung, cap waktu + GPS + nama dibakar ke gambar)",
@@ -1976,7 +2105,8 @@ class TechOpsFragment : Fragment() {
         )
         box.addView(screenshotRow("RX / Redaman", rxScreenshot) { pickScreenshot(1) })
         box.addView(screenshotRow("Speed Test", speedtestScreenshot) { pickScreenshot(2) })
-
+        }
+        1 -> {
         // Checklist pasang/perbaikan
         box.addView(
             tv("✅ Checklist SOP Pasang / Perbaikan (semua wajib dicentang sebelum selesai)",
@@ -1993,11 +2123,15 @@ class TechOpsFragment : Fragment() {
                 setOnCheckedChangeListener { _, checked ->
                     checklistStates[index] = checked
                     saveChecklist()
-                    renderWorkspacePreservingScroll()
                 }
             })
         }
 
+        box.addView(btnCompact("💾 Simpan Checklist ke Server", "#334155") {
+            saveChecklistToServer()
+        })
+        }
+        2 -> {
         // Laporan stok WAJIB: teknisi harus menyatakan ada bahan terpakai
         // (pilih barang + jumlah) atau tidak pakai bahan. Foto sesudah
         // pekerjaan menjadi bukti; stok langsung berkurang di server dan
@@ -2032,7 +2166,7 @@ class TechOpsFragment : Fragment() {
         if (stockUsageDraft == null) {
             box.addView(
                 tv(
-                    "Pilih salah satu. Contoh bahan: router 1, dropcore 500, patchcore 10, ties 10.",
+                    "Pilih salah satu. Isi jumlah sesuai satuan di samping kotak angka. Contoh: router 1 unit, dropcore 500 meter, patchcore 10 pcs, ties 10 pcs.",
                     12f, Color.parseColor("#FDE68A")
                 )
             )
@@ -2120,18 +2254,21 @@ class TechOpsFragment : Fragment() {
             box.addView(
                 tv(
                     "Tercatat mengurangi stok saat selesai: " + recorded.joinToString(", ") { entry ->
-                        val nm = (0 until stockItems.length())
+                        val item = (0 until stockItems.length())
                             .mapNotNull { stockItems.optJSONObject(it) }
                             .firstOrNull { it.optInt("id", 0).toString() == entry.key }
-                            ?.let { str(it, "name") } ?: "Item ${entry.key}"
-                        "$nm x${entry.value}"
+                        val nm = item?.let { str(it, "name") } ?: "Item ${entry.key}"
+                        val unit = item?.let { str(it, "unit") }?.ifEmpty { "pcs" } ?: "pcs"
+                        "$nm: ${entry.value} $unit"
                     },
                     12f, Color.parseColor("#4ADE80")
                 )
             )
         }
 
-        // Catatan + tanda tangan
+        }
+        else -> {
+        // Catatan + penerimaan pekerjaan (tanpa tanda tangan)
         box.addView(
             tv("📝 Catatan Hasil Pekerjaan", 13f, Color.WHITE, bold = true)
                 .apply { setPadding(0, 14, 0, 4) }
@@ -2151,37 +2288,52 @@ class TechOpsFragment : Fragment() {
         box.addView(etNotes)
 
         box.addView(
-            tv("✍️ Tanda Tangan Pelanggan", 13f, Color.WHITE, bold = true)
+            tv("🤝 Penerimaan Pekerjaan", 13f, Color.WHITE, bold = true)
                 .apply { setPadding(0, 10, 0, 4) }
         )
-        val sig = signatureView ?: SignatureView(ctx).also { signatureView = it }
-        if (!sig.hasSignature && taskId > 0) {
-            sig.restoreStrokes(store.draft(draftKey("signature", taskId)))
-        }
-        sig.onChanged = {
-            if (taskId > 0) store.putDraft(draftKey("signature", taskId), sig.exportStrokes())
-            // Tombol selesai dievaluasi ulang tanpa render penuh yang
-            // menghilangkan posisi scroll/fokus.
-            renderWorkspacePreservingScroll()
-        }
-        (sig.parent as? ViewGroup)?.removeView(sig)
-        sig.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (150 * ctx.resources.displayMetrics.density).toInt()
+        box.addView(
+            tv(
+                "Tanpa tanda tangan. Bukti penerimaan: nama penerima + " +
+                    "centang di bawah + foto sesudah.",
+                12f, Color.parseColor("#94A3B8")
+            ).apply { setPadding(0, 0, 0, 6) }
         )
-        box.addView(sig)
-        box.addView(btn("🧹 Hapus Tanda Tangan", "#334155") { sig.clear() })
-        val etSigner = input("Nama penanda tangan pelanggan (wajib)")
-        etSigner.setText(signatureNameDraft)
-        etSigner.addTextChangedListener(object : TextWatcher {
+        val etReceiver = input("Nama penerima pekerjaan (wajib)")
+        etReceiver.setText(receiverNameDraft)
+        etReceiver.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
-                signatureNameDraft = s?.toString().orEmpty()
-                    (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
-                        ?.let { store.putDraft(draftKey("signer", it), signatureNameDraft) }
+                receiverNameDraft = s?.toString().orEmpty()
+                (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                    ?.let { store.putDraft(draftKey("receiver", it), receiverNameDraft) }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        box.addView(etSigner)
+        box.addView(etReceiver)
+        box.addView(CheckBox(ctx).apply {
+            text = "Pekerjaan diterima"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 15f
+            minHeight = (56 * resources.displayMetrics.density).toInt()
+            setPadding(8, 12, 8, 12)
+            isChecked = workAcceptedDraft
+            setOnCheckedChangeListener { _, checked ->
+                workAcceptedDraft = checked
+                (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                    ?.let { store.putDraft(draftKey("accepted", it), if (checked) "1" else "") }
+            }
+        })
+        // Foto sesudah sebagai bukti penerimaan, tampil di langkah ini.
+        if (photoAfter != null) {
+            box.addView(tv("Foto sesudah (bukti penerimaan):", 12f,
+                Color.parseColor("#94A3B8")).apply { setPadding(0, 6, 0, 4) })
+            box.addView(previewImage(photoAfter!!, 240))
+        } else {
+            box.addView(tv(
+                "Foto sesudah belum ada — kembali ke langkah Foto.",
+                12f, Color.parseColor("#FDE68A"), bold = true
+            ).apply { setPadding(0, 6, 0, 4) })
+        }
         val etTools = input("Alat tertinggal (wajib dinyatakan, cth: tidak ada)")
         etTools.setText(toolsLeftDraft)
         etTools.addTextChangedListener(object : TextWatcher {
@@ -2206,7 +2358,6 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         box.addView(etWarranty)
-        box.addView(btn("💾 Simpan Checklist ke Server", "#334155") { saveChecklistToServer() })
 
         // Tombol selesai terkunci sampai foto + checklist lengkap
         val missing = mutableListOf<String>()
@@ -2223,8 +2374,8 @@ class TechOpsFragment : Fragment() {
         val unchecked = checklistStates.count { !it }
         if (unchecked > 0) missing.add("$unchecked checklist belum dicentang")
         if (notesDraft.trim().length < 3) missing.add("catatan hasil")
-        if (signatureView?.hasSignature != true) missing.add("tanda tangan pelanggan")
-        if (signatureNameDraft.isBlank()) missing.add("nama penanda tangan")
+        if (receiverNameDraft.isBlank()) missing.add("nama penerima")
+        if (!workAcceptedDraft) missing.add("centang Pekerjaan diterima")
         if (toolsLeftDraft.isBlank()) missing.add("pernyataan alat tertinggal")
         if (stockUsageDraft == null) missing.add("laporan stok belum dipilih")
         else if (stockUsageDraft == "used" && materialQty.values.none { (it.toIntOrNull() ?: 0) > 0 })
@@ -2238,9 +2389,9 @@ class TechOpsFragment : Fragment() {
                     .apply { setPadding(0, 12, 0, 2) }
             )
         }
-        // Tombol hanya dikunci syarat yang memicu render ulang (foto/
-        // checklist/tiket); catatan & tanda tangan divalidasi saat ditekan
-        // agar mengetik tidak perlu render ulang yang menghilangkan fokus.
+        // Tombol hanya dikunci syarat langkah sebelumnya (foto/checklist/
+        // stok/tiket); catatan & penerimaan divalidasi saat ditekan agar
+        // mengetik tidak perlu render ulang yang menghilangkan fokus.
         val hardMissing = missing.filter {
             it.contains("foto") || it.contains("screenshot") || it.contains("checklist") || it.contains("tiket") || it.contains("laporan stok")
         }
@@ -2249,7 +2400,35 @@ class TechOpsFragment : Fragment() {
                 confirmComplete()
             }
         )
+        }
+        }
+        box.addView(formStepBottomNav())
         workspaceBox.addView(card)
+    }
+
+    /** Pratinjau gambar besar; ketuk untuk lihat penuh agar terbaca. */
+    private fun previewImage(bitmap: Bitmap, heightDp: Int): ImageView {
+        val ctx = requireContext()
+        return ImageView(ctx).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (heightDp * ctx.resources.displayMetrics.density).toInt()
+            )
+            setOnClickListener {
+                val big = ImageView(ctx).apply {
+                    setImageBitmap(bitmap)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    adjustViewBounds = true
+                }
+                AlertDialog.Builder(ctx)
+                    .setView(big)
+                    .setPositiveButton("Tutup", null)
+                    .show()
+            }
+        }
     }
 
     private fun photoRow(label: String, bitmap: Bitmap?, onCapture: () -> Unit): LinearLayout {
@@ -2259,15 +2438,9 @@ class TechOpsFragment : Fragment() {
             setPadding(0, 4, 0, 8)
         }
         if (bitmap != null) {
-            row.addView(ImageView(ctx).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    (190 * ctx.resources.displayMetrics.density).toInt()
-                )
-            })
+            row.addView(previewImage(bitmap, 240))
+            row.addView(tv("Ketuk gambar untuk perbesar", 11f,
+                Color.parseColor("#64748B")).apply { setPadding(0, 2, 0, 2) })
         } else {
             row.addView(
                 tv("Foto $label belum diambil", 12f, Color.parseColor("#94A3B8"))
@@ -2289,15 +2462,10 @@ class TechOpsFragment : Fragment() {
             setPadding(0, 4, 0, 8)
         }
         if (bitmap != null) {
-            row.addView(ImageView(ctx).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    (190 * ctx.resources.displayMetrics.density).toInt()
-                )
-            })
+            // Lebih besar dari foto biasa: angka RX/speed harus terbaca.
+            row.addView(previewImage(bitmap, 340))
+            row.addView(tv("Ketuk gambar untuk perbesar", 11f,
+                Color.parseColor("#64748B")).apply { setPadding(0, 2, 0, 2) })
         } else {
             row.addView(tv("Screenshot $label belum dipilih", 12f, Color.parseColor("#94A3B8")))
         }
@@ -2321,19 +2489,24 @@ class TechOpsFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(
-            tv(
-                name + if (available >= 0) " (stok $available $unit)" else " (stok tidak diketahui)",
-                12.5f, Color.parseColor("#E2E8F0")
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-        )
+        val labelBox = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 6, 8, 6) }
+        }
+        labelBox.addView(tv(name, 13f, Color.parseColor("#E2E8F0"), bold = true))
+        labelBox.addView(tv(
+            if (available >= 0) "Stok tersedia: $available $unit"
+            else "Stok tersedia: tidak diketahui (satuan: $unit)",
+            11.5f, Color.parseColor("#94A3B8")
+        ))
+        row.addView(labelBox)
         val qty = input("0", numeric = true)
         qty.layoutParams = LinearLayout.LayoutParams(
             (90 * resources.displayMetrics.density).toInt(),
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        qty.hint = "0"
         qty.setText(qtyMap[key] ?: "")
         qty.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2343,6 +2516,10 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         row.addView(qty)
+        // Satuan persis di samping kotak angka: isi jumlah dalam satuan ini.
+        row.addView(tv(unit, 13f, Color.parseColor("#7DD3FC"), bold = true).apply {
+            setPadding(6, 0, 2, 0)
+        })
         return row
     }
 
@@ -2637,8 +2814,8 @@ class TechOpsFragment : Fragment() {
         else if (speedtestScreenshotLoc == null) problems.add("screenshot speed test tanpa GPS")
         if (checklistStates.any { !it }) problems.add("checklist belum semua")
         if (notesDraft.trim().length < 3) problems.add("catatan hasil pekerjaan")
-        if (signatureView?.hasSignature != true) problems.add("tanda tangan pelanggan")
-        if (signatureNameDraft.isBlank()) problems.add("nama penanda tangan")
+        if (receiverNameDraft.isBlank()) problems.add("nama penerima")
+        if (!workAcceptedDraft) problems.add("centang Pekerjaan diterima")
         if (toolsLeftDraft.isBlank()) problems.add("pernyataan alat tertinggal")
         if (stockUsageDraft == null) problems.add("laporan stok belum dipilih")
         else if (stockUsageDraft == "used" && materialQty.values.none { (it.toIntOrNull() ?: 0) > 0 })
@@ -2679,7 +2856,8 @@ class TechOpsFragment : Fragment() {
             .setTitle("✅ Selesaikan Pekerjaan")
             .setMessage(
                 "Selesaikan tiket #$taskId untuk ${selectedName()}? Foto sebelum/sesudah " +
-                    "(kamera+GPS), screenshot RX + speed test, checklist, bahan, catatan, dan tanda tangan dikirim ke " +
+                    "(kamera+GPS), screenshot RX + speed test, checklist, bahan, catatan, dan penerimaan " +
+                    "pekerjaan ($receiverNameDraft) dikirim ke " +
                     "server (atau antre idempotent bila offline)."
             )
             .setPositiveButton("Selesaikan") { _, _ -> submitComplete() }
@@ -2710,8 +2888,8 @@ class TechOpsFragment : Fragment() {
         val after = photoAfter
         val rxShot = rxScreenshot
         val speedShot = speedtestScreenshot
-        val sig = signatureView
-        if (taskId == 0 || before == null || after == null || rxShot == null || speedShot == null || sig == null || !sig.hasSignature) {
+        if (taskId == 0 || before == null || after == null || rxShot == null || speedShot == null ||
+            receiverNameDraft.isBlank() || !workAcceptedDraft) {
             inFlight.remove("complete_$taskId")
             toast("Data penyelesaian belum lengkap")
             return
@@ -2742,7 +2920,8 @@ class TechOpsFragment : Fragment() {
             .put("notes", notesDraft.trim())
             .put("checklist", checklist)
             .put("toolsLeft", toolsLeftDraft.trim())
-            .put("signatureName", signatureNameDraft.trim())
+            .put("receiverName", receiverNameDraft.trim())
+            .put("workAccepted", true)
             .put("beforePhotoMeta", photoMeta(photoBeforeAt, photoBeforeLoc))
             .put("afterPhotoMeta", photoMeta(photoAfterAt, photoAfterLoc))
             .put("beforeClientPhotoId", newClientId())
@@ -2768,14 +2947,13 @@ class TechOpsFragment : Fragment() {
         lastSpeedUp?.let { payload.put("upMbps", it) }
         lastSpeedPing?.let { payload.put("pingMs", it) }
 
-        // Foto/tanda tangan sebagai berkas multipart lewat antrean sync:
+        // Foto bukti sebagai berkas multipart lewat antrean sync:
         // tidak menabrak batas JSON 1 MB dan tidak dobel saat kirim ulang.
         val files = mapOf(
             "beforePhoto" to TechPhotoUtil.toJpegBytes(before),
             "afterPhoto" to TechPhotoUtil.toJpegBytes(after),
             "rxScreenshot" to TechPhotoUtil.toJpegBytes(rxShot),
-            "speedtestScreenshot" to TechPhotoUtil.toJpegBytes(speedShot),
-            "signature" to sig.toPngBytes()
+            "speedtestScreenshot" to TechPhotoUtil.toJpegBytes(speedShot)
         )
         swipe.isRefreshing = true
         postSync("Selesai tiket #$taskId " + selectedName(), "ticket_complete", taskId, payload, files) { sent ->
@@ -2797,14 +2975,14 @@ class TechOpsFragment : Fragment() {
     private fun resetWorkspaceAfterComplete() {
         listOf(1, 2, 4, 5).forEach { clearPersistedPhoto(it) }
         (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }?.let { tid ->
-            listOf("notes", "signer", "tools", "warranty", "signature").forEach {
+            listOf("notes", "receiver", "accepted", "signer", "signature", "tools", "warranty").forEach {
                 store.clearDraft(draftKey(it, tid))
             }
         }
         photoBefore = null; photoAfter = null
         photoBeforeAt = 0L; photoAfterAt = 0L
         photoBeforeLoc = null; photoAfterLoc = null
-        notesDraft = ""; signatureNameDraft = ""
+        notesDraft = ""; receiverNameDraft = ""; workAcceptedDraft = false; formStep = 0
         toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
         checklistStates.fill(false)
         (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
@@ -2813,7 +2991,6 @@ class TechOpsFragment : Fragment() {
         stockUsageDraft = null
         stockReportClientId = ""
         noMaterialReasonDraft = ""
-        signatureView?.clear()
         selectedTask = null
         selectedCustomer = null
         renderWorkspace()
@@ -4350,7 +4527,7 @@ class TechOpsFragment : Fragment() {
             4. Periksa konektor, sambungan, splitter, dan ODP sebelum mengganti modem.
             5. Pastikan PPPoE online dan WiFi dites di HP pelanggan.
             6. Rapikan kabel, tutup ODP, foto SESUDAH.
-            7. Isi checklist, laporan stok wajib (barang+jumlah+foto cap waktu GPS, atau tidak pakai bahan+alasan), catatan, minta tanda tangan pelanggan.
+            7. Isi checklist, laporan stok wajib (barang+jumlah+foto cap waktu GPS, atau tidak pakai bahan+alasan), catatan, isi nama penerima dan centang Pekerjaan diterima.
             8. Jelaskan cara lapor gangguan dan masa garansi pekerjaan.
             9. Jangan meminta pembayaran di luar ketentuan perusahaan.
         """.trimIndent()

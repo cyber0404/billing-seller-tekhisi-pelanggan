@@ -1317,6 +1317,12 @@ try {
   addColumnIfMissing('tickets', 'customer_signature_path', "TEXT DEFAULT ''");
   addColumnIfMissing('tickets', 'signature_name', "TEXT DEFAULT ''");
   addColumnIfMissing('tickets', 'signed_at', 'DATETIME');
+  // Penerimaan pekerjaan tanpa tanda tangan (Imam 2026-12-23): nama
+  // penerima + centang "Pekerjaan diterima" + foto sesudah. Kolom tanda
+  // tangan lama dipertahankan untuk data/antrean aplikasi lama.
+  addColumnIfMissing('tickets', 'receiver_name', "TEXT DEFAULT ''");
+  addColumnIfMissing('tickets', 'work_accepted', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('tickets', 'work_accepted_at', 'DATETIME');
   addColumnIfMissing('tickets', 'warranty_days', 'INTEGER');
   addColumnIfMissing('tickets', 'warranty_until', 'DATETIME');
   addColumnIfMissing('tickets', 'rating_stars', 'INTEGER');

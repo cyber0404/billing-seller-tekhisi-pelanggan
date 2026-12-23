@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 36,
-    "versionName": "1.5.4",
+    "versionCode": 37,
+    "versionName": "1.5.5",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v154.apk",
-    "sha256": "3eed091b2984c28da73c8c3b0b88d6d042097c5d6ff1ca0acb9fee2f04dc653c",
+    "apkFileName": "GobesNet-Billing-v155.apk",
+    "sha256": "ea81ebb3708007c82a537653a68c8a15167d2ebd76ecd40096d49aa7c0102c73",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v154: monitoring teknisi tab/TV NOC web, update online dalam aplikasi. Created by Cyber 004."
+    "releaseNotes": "APK Billing v155: formulir teknisi tanpa tanda tangan langkah Foto|Checklist|Stok|Selesai, audit admin/seller/kasir. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v154: monitoring teknisi tab/TV NOC web, update online dalam aplikasi. Created by Cyber 004."
+  "releaseNotes": "APK Billing v155: formulir teknisi tanpa tanda tangan langkah Foto|Checklist|Stok|Selesai, audit admin/seller/kasir. Created by Cyber 004."
 }

@@ -63,7 +63,8 @@ class AdminAreasFragment : Fragment() {
             val ctx = context ?: return@launch
             val container = contentContainer
             container.addView(TextView(ctx).apply { text = "📍 Area Wilayah"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
-            val arr = json?.optJSONArray("data") ?: JSONArray()
+            if (json == null) { container.addView(TextView(ctx).apply { text = "Area belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            val arr = json.optJSONArray("data") ?: JSONArray()
             if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada area terdaftar"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
@@ -72,9 +73,9 @@ class AdminAreasFragment : Fragment() {
                 inner.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(ctx).apply { text = item.optString("name", "-"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
-                    val desc = item.optString("description", ""); if (desc.isNotEmpty()) addView(TextView(ctx).apply { text = desc; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
+                    val desc = item.optString("description", "").trim().takeUnless { it.equals("null", true) } ?: ""; if (desc.isNotEmpty()) addView(TextView(ctx).apply { text = desc; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
                 })
-                inner.addView(TextView(ctx).apply { text = "${item.optInt("customer_count", 0)} plg"; setTextColor(Color.parseColor("#38BDF8")); textSize = 13f; typeface = Typeface.DEFAULT_BOLD })
+                inner.addView(TextView(ctx).apply { text = if (item.has("customer_count") && !item.isNull("customer_count")) "${item.optInt("customer_count")} plg" else "— plg"; setTextColor(Color.parseColor("#38BDF8")); textSize = 13f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
             }
         }

@@ -343,6 +343,7 @@ const CASHIER_ADMIN_ONLY = [
   /^(GET|POST) \/(devices|bulk|onu-stickers)(\/|$)/,
   /^GET \/customers\/\d+\/sticker-onu$/,
   /^(GET|POST) \/api\/(devices|device|bulk|genieacs|security|health|metrics)(\/|$)/,
+  /^GET \/api\/mikrotik\/traffic-stream$/,
   /^POST \/api\/telegram\/sync$/,
   /^(GET|POST) \/backup(\/|$)/,
   /^(GET|POST) \/attendance(\/|$)/,

@@ -211,6 +211,11 @@ class CashierAttendanceFragment : Fragment() {
                         paintText.color = Color.parseColor("#4ADE80")
                     }
                 }
+                // Cap teks utuh: kecilkan font sampai muat, jangan terpotong.
+                while (paintText.measureText(lines[i]) > width - padding * 2 &&
+                    paintText.textSize > 10f) {
+                    paintText.textSize *= 0.92f
+                }
                 canvas.drawText(lines[i], padding, textY, paintText)
                 textY += fontSize + lineGap
             }

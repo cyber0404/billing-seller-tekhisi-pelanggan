@@ -130,7 +130,11 @@ class AdminHomeFragment : Fragment() {
             // Dashboard Kasir: hanya pembayaran + menu aman, tanpa laporan
             // omzet/laba, pengeluaran, approval, gangguan, jaringan,
             // monitoring, tim, server dan audit.
-            listOf(
+            // Header kategori yang semua tombolnya khusus Admin ikut
+            // disembunyikan; jangan tinggal judul kosong untuk Kasir.
+            listOf(binding.tvHeaderKeuangan, binding.tvHeaderTim, binding.tvHeaderServer)
+                .forEach { it.visibility = View.GONE }
+            val cashierHiddenButtons = listOf(
                 binding.btnMenuPackages, binding.btnMenuReports,
                 binding.btnMenuExpenses, binding.btnMenuCashin,
                 binding.btnMenuApproval,
@@ -142,7 +146,25 @@ class AdminHomeFragment : Fragment() {
                 binding.btnMenuInventory, binding.btnMenuMonitoring,
                 binding.btnMenuWhatsapp, binding.btnMenuSettings,
                 binding.btnMenuBackup, binding.btnMenuAudit
-            ).forEach { it.visibility = View.GONE }
+            )
+            cashierHiddenButtons.forEach { it.visibility = View.GONE }
+            // Baris yang dua tombolnya tersembunyi ikut hilang (tanpa
+            // celah kosong); baris sisa satu tombol diberi spacer agar
+            // tombol Kasir tetap setengah lebar, tidak melebar penuh.
+            cashierHiddenButtons.mapNotNull { it.parent as? LinearLayout }
+                .distinct().forEach { row ->
+                    val visible = (0 until row.childCount)
+                        .map { row.getChildAt(it) }
+                        .filter { it.visibility == View.VISIBLE }
+                    if (visible.isEmpty()) {
+                        row.visibility = View.GONE
+                    } else if (visible.size == 1 && row.childCount > 1) {
+                        val spacer = View(requireContext()).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                        }
+                        row.addView(spacer, row.indexOfChild(visible[0]) + 1)
+                    }
+                }
         }
 
         fetchDashboardData()

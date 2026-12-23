@@ -162,7 +162,7 @@ class CollectorHistoryFragment : Fragment() {
             val address = clean("customer_address")
             val amount = item.optDouble("amount", 0.0)
             val status = item.optString("status", "pending").lowercase()
-            val note = item.optString("note", "")
+            val note = clean("note")
             val decidedBy = clean("decided_by_name")
             val createdAt = clean("created_at").ifBlank { "waktu belum terbaca" }
             val period = if (item.optInt("period_month") in 1..12 && item.optInt("period_year") > 0)
