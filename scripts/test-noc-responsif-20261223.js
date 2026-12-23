@@ -10,4 +10,5 @@ ok(s.includes('@media (max-width:640px)')&&s.includes('grid-template-columns:1fr
 ok(s.includes('clamp(290px,19vw,365px)')&&s.includes('clamp(330px,21.5vw,410px)'),'panel kiri/kanan lebar proporsional');
 ok(s.includes('grid-template-columns:272px minmax(0,1fr) 322px'),'layar pendek 1366x543 kolom lebih lebar');
 ok(s.includes('.hardware-gauge-wrap{width:72px'),'gauge MikroTik lebih besar');
+ok(s.includes('.noc-main{align-items:stretch}')&&s.includes('.kpi-grid{align-items:stretch}'),'panel sejajar rata grid');
 console.log(n+' lulus');

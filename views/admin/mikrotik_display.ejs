@@ -3485,8 +3485,40 @@
       #pon-health-list .ont-alert-label{font-size:10.5px}
       #pon-health-list .ont-alert-value{font-size:9.5px}
     }
+    /* Imam: sejajarkan panel dengan yang atas agar rapih — tepi
+       atas/bawah kiri-tengah-kanan dan kartu KPI rata satu grid. */
+    .kpi-grid{align-items:stretch}
+    .kpi-card{height:100%;box-sizing:border-box}
+    .noc-main{align-items:stretch}
+    .noc-main>*{height:100%;min-height:0;box-sizing:border-box;align-self:stretch}
+    .center-section{display:grid;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.2fr);gap:10px}
+    .center-section>*{min-height:0;height:100%;box-sizing:border-box}
+    .col-card{height:100%}
+    @media (max-height:620px) and (min-width:981px){
+      .center-section{grid-template-rows:104px 158px minmax(0,1fr);gap:6px}
+    }
+    /* Saran NOC: teks kecil dikurangi, angka utama besar, status jelas,
+       ticker tidak menimpa Chat AI, speedometer seimbang sejajar. */
+    @media (min-width:981px){
+      .kpi-value{font-size:26px;line-height:1.05}
+      .kpi-head{font-size:11.5px}
+      .kpi-sub{font-size:11px}
+      .combined-value{font-size:17px}
+      .combined-label{font-size:11px}
+      .combined-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
+      .combined-grid>*{height:100%;box-sizing:border-box}
+      .noc-ticker-bar{margin-right:132px;padding-right:10px;font-size:11.5px}
+      .badge-pill{font-weight:800}
+    }
+    @media (max-height:620px) and (min-width:981px){
+      .kpi-value{font-size:19px}
+      .combined-value{font-size:13px}
+      .noc-ticker-bar{margin-right:118px;font-size:10px}
+    }
     @media (max-width:980px){
       .noc-main{grid-template-columns:1fr!important}
+      .center-section{display:flex;flex-direction:column}
+      .noc-main>*{height:auto}
       .card-title-bar{font-size:14px}
       .hardware-name{font-size:14px}
       .hardware-vital,.hardware-vital strong{font-size:12.5px}
