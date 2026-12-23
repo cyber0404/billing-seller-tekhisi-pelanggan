@@ -3128,6 +3128,22 @@
       }
       .top-panel-secret { display: none; }
     }
+    /* AUDIT 090929 NOC sempit: baris suhu/voltase KPI tidak
+       terpotong (voltase belum terbaca tampil —V, judul penuh
+       tetap di title). */
+    @media (max-width: 1280px) and (min-width: 981px) {
+      .kpi-card:last-child { min-width: 0; }
+      #kpi-temp-val, #kpi-volt-val {
+        font-size: 9.5px !important; letter-spacing: -.3px;
+        white-space: nowrap; overflow: visible;
+      }
+      .kpi-card:last-child .kpi-head span {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+    }
+    @media (max-width: 980px) {
+      #kpi-temp-val, #kpi-volt-val { white-space: nowrap; font-size: 11px !important; }
+    }
   </style>
 </head>
 <body>
@@ -5742,8 +5758,13 @@
         const voltText = (hw) => hw.connected && hw.voltage !== null && hw.voltage !== undefined
           ? `${fmtIdNumber(hw.voltage, 1)} V` : 'tidak terbaca';
         document.getElementById('kpi-hw-title').textContent = 'Suhu & Voltase 2 MikroTik';
-        const hwKpiText = (label, hw) =>
-          `${label} ${tempText(hw).replace(' °C', '°C')} · ${voltText(hw)}`;
+        const hwKpiText = (label, hw) => {
+          const t = hw.connected && hw.temperature !== null && hw.temperature !== undefined
+            ? `${fmtIdTrim(hw.temperature, 1)}°C` : '—°C';
+          const v = hw.connected && hw.voltage !== null && hw.voltage !== undefined
+            ? `${fmtIdNumber(hw.voltage, 1)}V` : '—V';
+          return `${label} ${t} · ${v}`;
+        };
         document.getElementById('kpi-temp-val').textContent =
           hwKpiText('PPPoE', hardwareByRole.pppoe);
         document.getElementById('kpi-temp-unit').style.display = 'none';
