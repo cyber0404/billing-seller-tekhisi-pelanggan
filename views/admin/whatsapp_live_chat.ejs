@@ -23,8 +23,8 @@
     .chat-user-item.active { background: var(--pdim) !important; border-left: 3px solid var(--primary); }
     .chat-user-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex-shrink: 0; }
     .chat-user-info { flex: 1; min-width: 0; }
-    .chat-user-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-    .chat-user-last { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .chat-user-name { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; color: var(--text); }
+    .chat-user-last { font-size: 11px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin-top: 2px; }
     .chat-user-time { font-size: 10px; color: var(--muted); flex-shrink: 0; }
 
     .chat-main { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
@@ -190,8 +190,10 @@ function renderUserList(list) {
   }
 
   container.innerHTML = list.map(c => {
-    const name = String(c.customer_name || c.phone || '').trim().replace(/^["'\u201c](.*)["'\u201d]$/, '$1');
-    const initial = name.charAt(0).toUpperCase();
+    const rawName = String(c.customer_name || '').trim().replace(/^["'\u201c](.*)["'\u201d]$/, '$1').trim();
+    const genericName = !rawName || /^(pelanggan|-|\.|null|undefined)$/i.test(rawName);
+    const name = genericName ? (String(c.phone || 'Nomor belum terbaca') + ' (nama belum dikenal)') : rawName;
+    const initial = (genericName ? '#' : name.charAt(0)).toUpperCase();
     const isActive = c.phone === activePhone ? 'active' : '';
     const dateStr = c.created_at ? new Date(String(c.created_at).replace(' ','T')).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
     
@@ -289,7 +291,7 @@ async function loadChatMessages(phone, showSpinner = false) {
       
       container.innerHTML = messages.map(m => {
         const isOutbound = m.direction === 'outbound';
-        const timeStr = m.created_at ? new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+        const timeStr = m.created_at ? new Date(String(m.created_at).replace(' ', 'T')).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB' : 'waktu belum terbaca';
         const gatewayBadge = m.gateway === 'meta' ? 'Meta API' : (m.gateway === 'fonnte' ? 'Fonnte' : 'Baileys');
         const statusIcon = m.status === 'read' ? '✓✓' : m.status === 'delivered' ? '✓✓' : '✓';
         

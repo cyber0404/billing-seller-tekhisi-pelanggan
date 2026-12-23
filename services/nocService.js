@@ -3110,10 +3110,10 @@ async function fetchNocData(effectiveRouterId) {
       if (iface.needsMonitorPrompt &&
           (iface.trafficMeasured || iface.recommendedUplink)) {
         warnings.push(iface.recommendedUplink
-          ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi terbukti jalur internet dari rute${iface.trafficMeasured ? ' dan ada traffic' : ''}. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
+          ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sebenarnya bukan kosong: terbukti jalur internet dari rute${iface.trafficMeasured ? ' dan ada traffic' : ''}. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
           : iface.trafficMeasured
-            ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`
-            : `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sekarang aktif (link menyala, traffic ${iface.rateKnown ? 'sedang 0/kecil' : 'belum terbaca'}). Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`);
+            ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sebenarnya bukan kosong: sekarang aktif dan ada traffic. Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`
+            : `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi sebenarnya bukan kosong: sekarang aktif (link menyala, traffic ${iface.rateKnown ? 'sedang 0/kecil' : 'belum terbaca'}). Buka Pengaturan → MikroTik lalu pencet Ya, Monitor bila memang dipakai`);
       }
     }
   }

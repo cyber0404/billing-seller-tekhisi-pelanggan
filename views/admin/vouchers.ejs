@@ -87,8 +87,8 @@
     <div class="stat-grid voucher-stats">
       <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label">Batch tercatat sesuai filter</div><div class="sc-val" id="stat-batches">—</div></div>
       <div class="sc s"><i class="bi bi-ticket sc-icon"></i><div class="sc-label">Voucher batch tercatat</div><div class="sc-val" id="stat-vouchers">—</div></div>
-      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label">Voucher batch terpakai</div><div class="sc-val" id="stat-used">—</div></div>
-      <div class="sc d"><i class="bi bi-shield-check sc-icon"></i><div class="sc-label">Voucher batch siap terverifikasi</div><div class="sc-val" id="stat-unused">—</div></div>
+      <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label">Voucher batch terpakai</div><div class="sc-val" id="stat-used">—</div><div class="sc-sub" id="stat-used-sub">dari batch tercatat Billing sesuai filter</div></div>
+      <div class="sc d"><i class="bi bi-shield-check sc-icon"></i><div class="sc-label">Voucher batch siap terverifikasi</div><div class="sc-val" id="stat-unused">—</div><div class="sc-sub" id="stat-unused-sub">stok MikroTik ada di kartu bawah</div></div>
     </div>
 
     <div class="card source-card">
@@ -1038,6 +1038,16 @@
     document.getElementById('stat-vouchers').innerText = totalV;
     document.getElementById('stat-used').innerText = used;
     document.getElementById('stat-unused').innerText = unused;
+    // Angka 0 wajib beralasan: batch lama/filter router bisa membuat
+    // terpakai/siap 0 padahal stok MikroTik (kartu bawah) ada.
+    const usedSub = document.getElementById('stat-used-sub');
+    if (usedSub) usedSub.innerText = used > 0
+      ? 'dari batch tercatat Billing sesuai filter'
+      : (totalV > 0 ? 'belum ada yang tercatat terpakai pada filter ini' : 'tidak ada batch tercatat pada filter ini');
+    const unusedSub = document.getElementById('stat-unused-sub');
+    if (unusedSub) unusedSub.innerText = unused > 0
+      ? 'terverifikasi di router tercatat'
+      : '0 bukan berarti stok kosong: batch lama tanpa router tercatat belum terverifikasi; stok MikroTik di kartu bawah';
   }
 
   async function openDetail(id) {

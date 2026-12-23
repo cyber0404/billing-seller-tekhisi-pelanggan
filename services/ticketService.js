@@ -53,11 +53,11 @@ function getAllTickets(status = null) {
   `;
   
   if (status && status !== 'all') {
-    query += ` WHERE t.status = ? ORDER BY t.created_at DESC`;
+    query += ` WHERE t.status = ? ORDER BY datetime(t.created_at) DESC, t.id DESC`;
     return cleanTicketRows(db.prepare(query).all(status));
   }
   
-  query += ` ORDER BY CASE WHEN t.status = 'open' THEN 1 WHEN t.status = 'in_progress' THEN 2 ELSE 3 END, t.created_at DESC`;
+  query += ` ORDER BY CASE WHEN t.status = 'open' THEN 1 WHEN t.status = 'in_progress' THEN 2 WHEN t.status = 'pending' THEN 3 ELSE 4 END, datetime(t.created_at) DESC, t.id DESC`;
   return cleanTicketRows(db.prepare(query).all());
 }
 
@@ -67,7 +67,7 @@ function getTicketsByCustomerId(customerId) {
     FROM tickets t
     LEFT JOIN technicians tech ON t.technician_id = tech.id
     WHERE t.customer_id = ?
-    ORDER BY t.created_at DESC
+    ORDER BY datetime(t.created_at) DESC, t.id DESC
   `).all(customerId));
 }
 

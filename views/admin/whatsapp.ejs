@@ -479,7 +479,12 @@
           const digits = String(status.phoneNumber || status.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '');
           if (digits.length >= 8) senderInput.value = digits;
         }
-        document.getElementById('wa-time').innerText = new Date(status.lastUpdate).toLocaleTimeString();
+        const _waAt = status.lastUpdate ? new Date(status.lastUpdate) : null;
+        const _waAgeMin = _waAt && !isNaN(_waAt) ? Math.floor((Date.now() - _waAt.getTime()) / 60000) : null;
+        document.getElementById('wa-time').innerText = _waAt && !isNaN(_waAt)
+          ? _waAt.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) + ' WIB'
+            + (_waAgeMin !== null && _waAgeMin >= 5 ? ' (data basi: ' + (_waAgeMin >= 60 ? Math.floor(_waAgeMin / 60) + ' jam ' + (_waAgeMin % 60) + ' menit' : _waAgeMin + ' menit') + ' lalu)' : '')
+          : 'belum terbaca';
       } else if (status.connection === 'qr' && (status.qr || status.qrImage)) {
         console.log('Generating QR Code Canvas...');
         icon.classList.add('status-qr');

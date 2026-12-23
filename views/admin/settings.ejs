@@ -897,6 +897,10 @@
                 <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit <%= settings.xendit_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
                 <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku <%= settings.duitku_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
               </select>
+              <% const _gwDefault = String(settings.default_gateway || ''); const _gwEnabled = { tripay: settings.tripay_enabled, midtrans: settings.midtrans_enabled, xendit: settings.xendit_enabled, duitku: settings.duitku_enabled }[_gwDefault]; %>
+              <% if (_gwDefault && _gwEnabled !== true) { %>
+              <div class="alert alert-d" role="alert" style="margin-top:8px;overflow-wrap:anywhere"><i class="bi bi-exclamation-triangle-fill"></i> <b>Peringatan:</b> gateway default terpilih <b><%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %></b> sedang <b>Nonaktif</b>, jadi gateway ini tidak ditawarkan ke pelanggan. Aktifkan <%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %> di bagian bawah atau pilih gateway default lain yang Aktif. Pengaturan ini tidak diubah otomatis.</div>
+              <% } %>
             </div>
           </div>
 
@@ -1423,7 +1427,7 @@ async function loadEwalletLogs() {
         <td class="ew-amount${ok === 'Y' ? ' ew-amount-ok' : ''}">${amountHtml}</td>
         <td>${okBadge}</td>
         <td class="ew-match">${matchHtml}</td>
-        <td class="ew-content">${content}</td>
+        <td class="ew-content">${content}${Number(r.duplicate_count || 1) > 1 ? ' <span class="badge bw" title="Notifikasi identik terkirim berulang; ditampilkan sekali, data asli tidak diubah">×' + Number(r.duplicate_count) + ' terkirim berulang</span>' : ''}</td>
         <td>
           <button type="button" class="btn btn-g btn-sm btn-copy-ew" data-raw="${rawEnc}" data-short="${rawShortEnc}" title="Salin isi pesan" aria-label="Salin isi pesan">
             <i class="bi bi-copy"></i>

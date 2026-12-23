@@ -95,11 +95,19 @@
           </thead>
           <tbody>
             <% if (!rows || rows.length === 0) { %>
-              <tr><td colspan="7" class="text-center text-muted" style="padding:24px">Tidak ada transaksi kasir pada filter ini. Coba longgarkan tanggal/kasir atau Reset.</td></tr>
+              <tr><td colspan="7" class="text-center text-muted" style="padding:24px">
+                <% if (!cashiers || cashiers.length === 0) { %>
+                  Belum ada akun kasir terdaftar, jadi belum ada transaksi kasir yang bisa dilaporkan. Buat akun kasir dulu di menu Kasir; pembayaran lewat admin/online tidak masuk laporan ini.
+                <% } else if (dateFrom || dateTo || cashierId) { %>
+                  Tidak ada transaksi kasir pada filter ini (<%= cashierId ? 'kasir terpilih' : 'semua kasir' %><%= (dateFrom || dateTo) ? ', ' + (dateFrom || '…') + ' s/d ' + (dateTo || '…') : '' %>). Coba longgarkan tanggal/kasir atau Reset.
+                <% } else { %>
+                  Belum ada transaksi yang dicatat akun kasir (tagihan dibayar kasir / deposit seller oleh kasir). Pembayaran lewat admin, portal, atau gateway tidak masuk laporan ini, jadi kosong di sini bukan berarti tidak ada pembayaran sama sekali.
+                <% } %>
+              </td></tr>
             <% } else { %>
               <% rows.forEach(r => { %>
                 <tr>
-                  <td style="font-size:11px;color:var(--muted)"><%= r.at ? new Date(r.at).toLocaleString((lang || 'id') === 'en' ? 'en-US' : 'id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
+                  <td style="font-size:11px;color:var(--muted)"><%= r.at ? new Date(r.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) + ' WIB' : 'belum terbaca' %></td>
                   <td class="fw6"><%= r.actor_name || '-' %></td>
                   <td>
                     <% if (r.kind === 'agent_topup') { %>

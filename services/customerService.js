@@ -83,6 +83,8 @@ function getAllCustomers(search = '', routerId = null, filterStatus = '', filter
            o.name as olt_name,
            odp.name as odp_name,
            (SELECT COUNT(*) FROM invoices WHERE customer_id=c.id AND status='unpaid') as unpaid_count,
+           (SELECT GROUP_CONCAT(period_month || '/' || period_year, ', ') FROM (SELECT period_month, period_year FROM invoices WHERE customer_id=c.id AND status='unpaid' ORDER BY period_year, period_month)) as unpaid_periods,
+           (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE customer_id=c.id AND status='unpaid') as unpaid_amount,
            u.bytes_in, u.bytes_out
     FROM customers c
     LEFT JOIN packages p ON c.package_id = p.id

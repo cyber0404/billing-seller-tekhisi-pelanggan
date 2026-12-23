@@ -383,7 +383,7 @@
     .cp-head { display: flex; align-items: center; gap: 10px; padding: 6px 0 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.35); }
     .cp-avatar { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; background: linear-gradient(135deg, rgba(59,130,246,0.18), rgba(6,182,212,0.18)); color: #0f172a; border: 1px solid rgba(148, 163, 184, 0.35); }
     .cp-title { min-width: 0; flex: 1; }
-    .cp-name { font-weight: 900; font-size: 14px; color: #0f172a; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cp-name { font-weight: 900; font-size: 14px; color: #0f172a; line-height: 1.25; overflow-wrap: anywhere; }
     .cp-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .cp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; font-weight: 800; font-size: 11px; line-height: 1; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(255,255,255,0.9); color: #0f172a; }
     .cp-chip i { font-size: 12px; opacity: 0.9; }
@@ -637,7 +637,7 @@
     .topo-panel{padding:0;margin-top:8px;overflow:hidden}
     .topo-panel-head{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;min-height:48px}
     .topo-panel-title{font-weight:900;font-size:14px;white-space:nowrap}
-    .topo-panel-hint{color:var(--muted);font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+    .topo-panel-hint{color:var(--muted);font-weight:700;font-size:12px;overflow-wrap:anywhere;flex:1;min-width:0}
     .topo-panel-toggle{min-height:44px;min-width:118px;font-weight:900;flex-shrink:0}
     .topo-panel-body{padding:0 8px 8px;max-height:min(38dvh,360px);overflow-y:auto;overscroll-behavior:contain}
     .topo-panel.is-collapsed .topo-panel-body{display:none}
@@ -805,7 +805,7 @@
           <i class="bi bi-x-circle-fill text-danger"></i> Isolir di Peta (<%= customers.filter(c => c.status !== 'active' && (c.lat!==null&&c.lat!==undefined&&String(c.lat).trim()!==''&&c.lng!==null&&c.lng!==undefined&&String(c.lng).trim()!==''&&isFinite(Number(c.lat))&&isFinite(Number(c.lng))&&Math.abs(Number(c.lat))<=90&&Math.abs(Number(c.lng))<=180&&!(Number(c.lat)===0&&Number(c.lng)===0))).length %> dari <%= customers.filter(c => c.status !== 'active').length %>)
         </button>
         <button type="button" class="map-pill-btn" id="pillOnline" onclick="applyStatusFilter('online')" title="Pelanggan sesi PPPoE online">
-          <i class="bi bi-wifi text-success"></i> <span id="pillOnlineText">Online di Peta (<%= customers.filter(c => c.pppoeOnline === true && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === true).length %>)</span>
+          <i class="bi bi-wifi text-success"></i> <span id="pillOnlineText">Online di Peta (<%= customers.filter(c => c.pppoeOnline === true && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === true).length %><%= customers.filter(c => c.pppoeOnline === true && c.status !== 'active').length ? ' • termasuk ' + customers.filter(c => c.pppoeOnline === true && c.status !== 'active').length + ' isolir sesi masih online' : '' %>)</span>
         </button>
         <button type="button" class="map-pill-btn" id="pillOffline" onclick="applyStatusFilter('offline')" title="Pelanggan sesi PPPoE offline">
           <i class="bi bi-wifi-off text-danger"></i> <span id="pillOfflineText">Offline di Peta (<%= customers.filter(c => c.pppoeOnline === false && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === false).length %><%= customers.some(c => c.pppoeOnline == null) ? ' • sebagian belum terbaca' : '' %>)</span>
@@ -825,7 +825,7 @@
     <div class="map-summary-strip" aria-label="Ringkasan status pelanggan di peta">
       <span>🟢 Aktif: <%= customers.filter(c => c.status === 'active').length %></span>
       <span>🟠 Offline (PPPoE tidak online): <%= customers.filter(c => c.pppoeOnline === false).length %><%= customers.some(c => c.pppoeOnline == null) ? ' • sebagian belum terbaca' : '' %></span>
-      <span>🔴 Isolir: <%= customers.filter(c => c.status !== 'active').length %></span>
+      <span>🔴 Isolir: <%= customers.filter(c => c.status !== 'active').length %><%= customers.filter(c => c.status !== 'active' && c.pppoeOnline === true).length ? ' (' + customers.filter(c => c.status !== 'active' && c.pppoeOnline === true).length + ' sesi PPPoE masih online)' : '' %></span>
       <span>📡 AP Voucher: <%= (typeof apItems!=='undefined'?apItems:[]).length %> (online <%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %>)</span>
     </div>
 
@@ -965,7 +965,7 @@
                       <% } else { %>
                         <span class="cp-chip cp-chip-suspended"><i class="bi bi-x-circle-fill"></i> Isolir</span>
                       <% } %>
-                      <span class="cp-chip cust-presence-chip <%= c.pppoeOnline === false ? 'cp-chip-suspended' : c.pppoeOnline === true ? 'cp-chip-active' : '' %>" data-cust-id="<%= c.id %>"><i class="bi bi-wifi"></i>PPPoE <%= c.pppoeOnline === true ? 'Online' : c.pppoeOnline === false ? 'Offline' : 'Belum terbaca' %></span>
+                      <span class="cp-chip cust-presence-chip <%= (c.pppoeOnline === false || (c.pppoeOnline === true && c.status !== 'active')) ? 'cp-chip-suspended' : c.pppoeOnline === true ? 'cp-chip-active' : '' %>" data-cust-id="<%= c.id %>"><i class="bi bi-wifi"></i>PPPoE <%= c.pppoeOnline === true ? (c.status === 'active' ? 'Online' : 'Sesi masih online (isolir)') : c.pppoeOnline === false ? 'Offline' : 'Belum terbaca' %></span>
                     </td>
                     <td>
                       <div style="font-weight: 700; font-size: 12px;"><%= c.package_name || '-' %></div>
@@ -1282,7 +1282,8 @@
 
   // Ikon marker satu sumber untuk render awal + auto-refresh status,
   // agar warna/kelas marker tidak beda sesudah refresh berkala.
-  function presenceLabelOf(cust){ return cust.pppoeOnline === true ? 'Online' : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
+  function presenceLabelOf(cust){ return cust.pppoeOnline === true ? (cust.status === 'active' ? 'Online' : 'Sesi masih online (isolir)') : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
+  function presenceChipClass(cust){ return cust.pppoeOnline === false || (cust.pppoeOnline === true && cust.status !== 'active') ? 'cp-chip-suspended' : cust.pppoeOnline === true ? 'cp-chip-active' : ''; }
   function customerMarkerIcon(cust){
     const is_active = cust.status === 'active';
     return L.divIcon({
@@ -1478,7 +1479,7 @@
       const lat = parseFloat(cust.lat);
       const lng = parseFloat(cust.lng);
       const is_active = cust.status === 'active';
-      const presenceLabel = cust.pppoeOnline === true ? 'Online' : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca';
+      const presenceLabel = presenceLabelOf(cust);
       const downMaxMbps = (cust.speed_down && Number(cust.speed_down) > 0) ? Math.max(1, Math.round(Number(cust.speed_down) / 1000)) : 10;
       const upMaxMbps = (cust.speed_up && Number(cust.speed_up) > 0) ? Math.max(1, Math.round(Number(cust.speed_up) / 1000)) : 10;
       const waLink = buildWaLink(cust.phone, cust.name);
@@ -1518,7 +1519,7 @@
               <div class="cp-name">${escapeHtml(cust.name)}</div>
               <div class="cp-badges">
                 <span class="cp-chip ${is_active ? 'cp-chip-active' : 'cp-chip-suspended'}"><i class="bi bi-shield-check"></i>${is_active ? I18N.statusActive : I18N.statusSuspended}</span>
-                <span class="cp-chip cust-popup-presence ${cust.pppoeOnline === false ? 'cp-chip-suspended' : cust.pppoeOnline === true ? 'cp-chip-active' : ''}" data-cust-id="${cust.id}"><i class="bi bi-wifi"></i>PPPoE ${presenceLabel}</span>
+                <span class="cp-chip cust-popup-presence ${presenceChipClass(cust)}" data-cust-id="${cust.id}"><i class="bi bi-wifi"></i>PPPoE ${presenceLabel}</span>
                 <span class="cp-chip"><i class="bi bi-box-seam"></i>${escapeHtml(cust.package_name || '-')}</span>
               </div>
             </div>
@@ -3071,8 +3072,8 @@
     }
     document.querySelectorAll('.cust-presence-chip[data-cust-id="' + cust.id + '"], .cust-popup-presence[data-cust-id="' + cust.id + '"]')
       .forEach(chip => {
-        chip.classList.toggle('cp-chip-active', cust.pppoeOnline === true);
-        chip.classList.toggle('cp-chip-suspended', cust.pppoeOnline === false);
+        chip.classList.toggle('cp-chip-active', cust.pppoeOnline === true && cust.status === 'active');
+        chip.classList.toggle('cp-chip-suspended', cust.pppoeOnline === false || (cust.pppoeOnline === true && cust.status !== 'active'));
         chip.innerHTML = '<i class="bi bi-wifi"></i>PPPoE ' + presenceLabelOf(cust);
       });
   }
@@ -3097,7 +3098,9 @@
     const offline = customers.filter(c => c.pppoeOnline === false);
     const unknown = customers.some(c => c.pppoeOnline == null);
     const pillOn = document.getElementById('pillOnlineText');
-    if (pillOn) pillOn.textContent = 'Online di Peta (' + online.filter(onMap).length + ' dari ' + online.length + ')';
+    const isolirOnline = online.filter(c => c.status !== 'active').length;
+    if (pillOn) pillOn.textContent = 'Online di Peta (' + online.filter(onMap).length + ' dari ' + online.length +
+      (isolirOnline ? ' • termasuk ' + isolirOnline + ' isolir sesi masih online' : '') + ')';
     const pillOff = document.getElementById('pillOfflineText');
     if (pillOff) pillOff.textContent = 'Offline di Peta (' + offline.filter(onMap).length + ' dari ' + offline.length +
       (unknown ? ' • sebagian belum terbaca' : '') + ')';

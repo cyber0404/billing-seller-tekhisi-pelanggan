@@ -41,6 +41,10 @@
     /* Badge status Monitoring: kontras cukup di tema Gelap/Redup/Terang.
        Warna pastel lama (#fde68a dsb.) nyaris tak terbaca di tema Terang. */
     .mon-badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    /* Audit 2026-12-23: teks monitoring membungkus utuh, tidak terpotong */
+    .card-hd h6, .issue-item, .warning-item, .dtbl td, .metric-card p { overflow-wrap: anywhere; }
+    .err-log-box div { overflow-wrap: anywhere; }
+    .mon-badge { white-space: normal; text-align: center; }
     .mon-sev-critical { background: rgba(248,81,73,.20); color: #ffb4ab; border: 1px solid rgba(248,81,73,.55); }
     .mon-sev-warning { background: rgba(210,153,34,.20); color: #ffd97a; border: 1px solid rgba(210,153,34,.55); }
     .mon-sev-info { background: rgba(56,189,248,.18); color: #9adcff; border: 1px solid rgba(56,189,248,.5); }
@@ -349,6 +353,7 @@
   const LABEL_TABEL = {
     acs_devices: 'Perangkat ACS lokal', acs_tasks: 'Tugas ACS',
     admin_notifications: 'Notifikasi Admin',
+    admin_notification_reads: 'Tanda Baca Notifikasi Admin',
     admin_notify_customer_state: 'Status Notifikasi Pelanggan',
     admin_notify_state: 'Status Notifikasi Admin',
     admin_notify_stock_state: 'Status Notifikasi Stok',

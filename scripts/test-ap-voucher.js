@@ -57,7 +57,10 @@ ok(warung.traffic.scope === 'total_jalur_ap' && /tidak dipisah/.test(warung.traf
 // VLAN voucher unik + server hotspot menunjuk interface VLAN = boleh dipetakan.
 {
   const unique = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
-    profiles: [{ secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung', vlan_voucher: 210 }],
+    profiles: [
+      { secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung', vlan_voucher: 210 },
+      { secret_name: 'AP-SEKOLAH', ap_mode: 'voucher', ssid_voucher: 'wifi-sekolah', vlan_voucher: 200 },
+      { secret_name: 'AP-MATI', ap_mode: 'voucher', ssid_voucher: 'wifi-mati', vlan_voucher: 220 }],
     voucherActive: [
       { user: 'v1', server: 'hotspot-warung' }, { user: 'v2', server: 'hotspot-warung' },
       { user: 'v3', server: 'hotspot-lain' }],
@@ -72,10 +75,24 @@ ok(warung.traffic.scope === 'total_jalur_ap' && /tidak dipisah/.test(warung.traf
   ok(shared.items.find(i => i.secretName === 'AP-WARUNG').voucherUsersOnline === null,
     'VLAN sama banyak AP tidak dikarang per AP');
   const called = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
-    profiles: [{ secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung' }],
+    profiles: [
+      { secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung' },
+      { secret_name: 'AP-SEKOLAH', ap_mode: 'voucher', ssid_voucher: 'wifi-sekolah' },
+      { secret_name: 'AP-MATI', ap_mode: 'voucher', ssid_voucher: 'wifi-mati' }],
     voucherActive: [{ user: 'v1', 'called-station-id': 'AA:BB:wifi-warung' }, { user: 'v2', 'called-station-id': 'AA:BB:lain' }] });
   ok(called.items.find(i => i.secretName === 'AP-WARUNG').voucherUsersOnline === 1,
     'user voucher dipetakan Called-Station-Id SSID unik');
+  // Regresi audit 2026-12-23 (AP IDIL): hanya satu AP berprofil
+  // SSID/VLAN voucher, AP lain belum berprofil. Itu BUKAN bukti
+  // unik: AP tersebut tidak boleh menampung total user hotspot.
+  const oneProfiled = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles: [{ secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'gobes.net.wifi.id', vlan_voucher: 200 }],
+    voucherActive: [
+      { user: 'v1', interface: 'vlan200', 'called-station-id': 'AA:BB:gobes.net.wifi.id' },
+      { user: 'v2', interface: 'vlan200', 'called-station-id': 'CC:DD:gobes.net.wifi.id' }],
+    voucherInterfaces: [{ name: 'vlan200', vlanId: 200 }] });
+  ok(oneProfiled.items.every(i => i.voucherUsersOnline === null),
+    'satu AP berprofil tidak menampung total hotspot (null semua)');
 }
 ok(warung.sales.monthAmount === 100000 && /seller/.test(warung.salesNote), 'penjualan berlabel berdasarkan seller AP');
 const stripped = ap.stripSales(summary);

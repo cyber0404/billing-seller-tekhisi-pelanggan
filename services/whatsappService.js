@@ -75,7 +75,7 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
     // Logging ke wa_chat_messages untuk Inbox / Live Chat
     try {
       const phone = metaWAService.normalizePhone(toPhone);
-      let custName = 'Pelanggan';
+      let custName = ''; // nama generik tidak disimpan; tampilan memakai nomor + label belum dikenal
       let custId = null;
       const cust = db.prepare('SELECT id, name FROM customers WHERE phone LIKE ? OR phone LIKE ?').get(`%${phone.slice(-8)}%`, `%${phone}%`);
       if (cust) {

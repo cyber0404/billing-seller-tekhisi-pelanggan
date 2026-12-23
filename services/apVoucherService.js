@@ -259,14 +259,37 @@ function classify(input = {}) {
   // SSID voucher unik + Called-Station-Id membawa SSID tersebut. VLAN/SSID
   // yang sama di banyak AP sengaja tidak dipetakan agar tidak mengarang.
   const voucherRows = Array.isArray(input.voucherActive) ? input.voucherActive : null;
-  const profileList = [...profileBySecret.values()];
+  // Penyebut keunikan = SEMUA AP voucher dari secret, bukan hanya
+  // profil yang sudah disimpan. Audit 2026-12-23: satu AP (IDIL)
+  // yang profilnya terisi SSID/VLAN voucher dianggap "unik" karena
+  // AP lain belum berprofil, lalu menampung seluruh user hotspot
+  // padahal SSID/VLAN yang sama dipakai semua AP. AP tanpa profil/
+  // kolom kosong = identitasnya belum diketahui, jadi belum ada
+  // bukti per AP dan hasilnya wajib null.
+  const voucherApProfiles = [];
+  {
+    const seenAp = new Set();
+    for (const secret of input.secrets || []) {
+      const svc = key(secret.service);
+      if (!(svc === 'pppoe' || svc === 'any' || svc === '')) continue;
+      const name = norm(secret.name);
+      if (!name || seenAp.has(key(name)) || billingByUser.has(key(name))) continue;
+      seenAp.add(key(name));
+      const pr = profileBySecret.get(key(name)) || {};
+      if (apMode(pr.ap_mode) !== 'pppoe') voucherApProfiles.push(pr);
+    }
+  }
   const countBy = (fn) => {
     const m = new Map();
-    for (const pr of profileList) { const k = fn(pr); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    for (const pr of voucherApProfiles) { const k = fn(pr); if (k) m.set(k, (m.get(k) || 0) + 1); }
     return m;
   };
   const vlanUse = countBy(pr => finiteOrNull(pr.vlan_voucher) ? String(Number(pr.vlan_voucher)) : '');
   const ssidUse = countBy(pr => key(pr.ssid_voucher));
+  const vlanComplete = voucherApProfiles.length > 0 &&
+    voucherApProfiles.every(pr => finiteOrNull(pr.vlan_voucher));
+  const ssidComplete = voucherApProfiles.length > 0 &&
+    voucherApProfiles.every(pr => key(pr.ssid_voucher));
   const ifaceVlan = new Map();
   for (const i of input.voucherInterfaces || []) {
     const vid = finiteOrNull(i.vlanId ?? i['vlan-id']) ||
@@ -279,10 +302,10 @@ function classify(input = {}) {
     if (!voucherRows) return { count: null, note: 'Belum bisa dipetakan per AP dari data hotspot.' };
     const vid = finiteOrNull(profile.vlan_voucher) ? String(Number(profile.vlan_voucher)) : '';
     const ssid = key(profile.ssid_voucher);
-    const uniqueVlan = vid && vlanUse.get(vid) === 1;
-    const uniqueSsid = ssid && ssidUse.get(ssid) === 1;
+    const uniqueVlan = vid && vlanComplete && vlanUse.get(vid) === 1;
+    const uniqueSsid = ssid && ssidComplete && ssidUse.get(ssid) === 1;
     if (!uniqueVlan && !uniqueSsid) {
-      return { count: null, note: 'Belum bisa dipetakan per AP: perlu VLAN voucher unik per AP atau Called-Station-Id berisi SSID unik. VLAN/SSID sama di banyak AP tidak dihitung per AP.' };
+      return { count: null, note: 'Belum bisa dipetakan per AP: perlu VLAN voucher unik per AP atau Called-Station-Id berisi SSID unik, dan identitas semua AP voucher terisi. VLAN/SSID sama di banyak AP atau profil AP lain belum lengkap tidak dihitung per AP; total user hotspot tampil di kartu atas.' };
     }
     const users = new Set();
     let identitySeen = false;

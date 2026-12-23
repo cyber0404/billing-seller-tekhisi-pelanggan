@@ -275,7 +275,7 @@
                 <% } %>
               </td>
               <% } %>
-              <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+              <td style="max-width:220px;overflow-wrap:anywhere">
                 <div><%= c.address || '-' %></div>
                 <% if (c.area) { %><div style="font-size:11px;color:#818cf8"><i class="bi bi-geo-alt"></i> <%= c.area %></div><% } %>
               </td>
@@ -294,6 +294,10 @@
               <td class="text-center">
                 <% if (c.unpaid_count > 0) { %>
                   <span class="badge bd"><%= c.unpaid_count %> <%= t('admin.customers.unpaid_suffix', 'tagihan') %></span>
+                  <% const _bln = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+                     const _periode = String(c.unpaid_periods || '').split(',').map(x => x.trim()).filter(Boolean)
+                       .map(x => { const [m, y] = x.split('/'); return (_bln[Number(m) - 1] || m) + ' ' + y; }); %>
+                  <div style="font-size:11px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere">Periode: <%= _periode.length ? _periode.join(', ') : 'belum terbaca' %><% if (Number(c.unpaid_amount) > 0) { %> • Rp <%= Number(c.unpaid_amount).toLocaleString('id-ID') %><% } %></div>
                 <% } else { %><span class="text-muted" style="font-size:12px"><%= t('admin.customers.paid_label', 'Lunas') %></span><% } %>
               </td>
               <td>

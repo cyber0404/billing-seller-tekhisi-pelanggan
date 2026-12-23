@@ -77,6 +77,36 @@ function dedupeEwalletTitle(content) {
   return text;
 }
 
+// Tampilan saja: notifikasi yang sama terkirim berulang (audit
+// 2026-12-23: dobel 3x) diruntuhkan jadi satu baris berlabel
+// duplicate_count. Data, ingest, dan matching tidak diubah.
+// Hanya baris identik (layanan+isi+nominal+hasil cocok) dalam
+// jendela 10 menit dari baris terbaru kelompoknya yang digabung;
+// transfer sama nominal di waktu lain tetap tampil sendiri.
+function dedupeEwalletRows(rows, windowMs = 10 * 60 * 1000) {
+  const out = [];
+  const groups = new Map();
+  for (const row of rows || []) {
+    const key = [
+      String(row.service || '').trim().toLowerCase(),
+      String(row.content || '').trim().replace(/\s+/g, ' ').toLowerCase(),
+      String(row.parsed_amount ?? ''),
+      MATCH_FIELDS.map((f) => Number(row[f] || 0)).join('/')
+    ].join('|');
+    const at = Date.parse(String(row.created_at || '').replace(' ', 'T'));
+    const group = groups.get(key);
+    if (group && Number.isFinite(at) && Number.isFinite(group.at) &&
+        Math.abs(group.at - at) <= windowMs) {
+      group.row.duplicate_count = Number(group.row.duplicate_count || 1) + 1;
+      continue;
+    }
+    const kept = { ...row, duplicate_count: 1 };
+    out.push(kept);
+    groups.set(key, { row: kept, at });
+  }
+  return out;
+}
+
 function decorateEwalletLog(row) {
   const cls = classifyEwalletLog(row);
   return {
@@ -103,5 +133,6 @@ module.exports = {
   classifyEwalletLog,
   redactEwalletContent,
   dedupeEwalletTitle,
+  dedupeEwalletRows,
   decorateEwalletLog
 };

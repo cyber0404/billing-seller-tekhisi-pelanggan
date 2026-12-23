@@ -7198,7 +7198,7 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     try { counts.semua = Number(db.prepare('SELECT COUNT(*) AS c FROM webhook_payment_notifs').get().c || 0); }
     catch (_) { counts.semua = null; }
     // Convert created_at to local timezone
-    const rowsWithLocalTime = rows.map(row => ewalletLog.decorateEwalletLog({
+    const rowsWithLocalTime = ewalletLog.dedupeEwalletRows(rows).map(row => ewalletLog.decorateEwalletLog({
       ...row,
       created_at: row.created_at ? formatDateLocal(row.created_at) : null,
       created_at_display: row.created_at ? formatDateWib(row.created_at) : '-'

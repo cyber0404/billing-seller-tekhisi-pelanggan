@@ -3414,9 +3414,9 @@
          puncak + sub puncak/bulan membungkus utuh di kotaknya. */
       .center-section { grid-template-rows: 104px 158px minmax(0, 1fr); }
       .speedometer svg { width: min(46px, 100%); }
-      .combined-label { font-size: 8px; line-height: 1.15; }
+      .combined-label { font-size: 9px; line-height: 1.2; }
       .combined-value { font-size: 11.5px; }
-      .combined-sub { font-size: 7.5px; }
+      .combined-sub { font-size: 9px; line-height: 1.25; overflow-wrap: anywhere; }
       #pppoe-detail, #voucher-detail { display: block; }
       /* Ringkasan: nama + akun membungkus utuh, bukan ellipsis. */
       .top-panel-row { padding: 1px 0; font-size: 9px; line-height: 1.2; }
@@ -5613,7 +5613,7 @@
           ? 'Kapasitas belum diisi — isi Mbps uplink di Pengaturan → MikroTik.'
           : capacity.status === 'unknown'
             ? `Kapasitas RX maks ${capacity.rxMbps ? fmtTrimLive(capacity.rxMbps) : '—'} • TX maks ${capacity.txMbps ? fmtTrimLive(capacity.txMbps) : '—'} Mbps, persen belum terbaca.`
-            : `Kapasitas ${capacity.status === 'critical' ? 'KRITIS' : capacity.status === 'warning' ? 'hampir penuh' : 'aman'} ${heavyDir} ${fmtPercentLive(capacityPercent)} dari ${heavyMax ? fmtTrimLive(heavyMax) : '—'} Mbps${capacity.peakPercent !== null && capacity.peakPercent !== undefined ? ` • puncak ${fmtPercentLive(capacity.peakPercent)}` : ''}${capacity.partial ? ` • baru ${capacity.rxMbps ? 'RX' : 'TX'} dinilai` : ''}`;
+            : `Kapasitas ${capacity.status === 'critical' ? 'KRITIS' : capacity.status === 'warning' ? 'hampir penuh' : 'aman'} ${heavyDir} ${fmtPercentLive(capacityPercent)} dari ${heavyMax ? fmtTrimLive(heavyMax) : '—'} Mbps per arah${capacity.peakPercent !== null && capacity.peakPercent !== undefined ? ` • puncak hari ini per arah ${fmtPercentLive(capacity.peakPercent)}` : ''}${capacity.partial ? ` • baru ${capacity.rxMbps ? 'RX' : 'TX'} dinilai` : ''}`;
       const capacityTextEl = document.getElementById('combined-capacity-text');
       if (capacityTextEl) {
         capacityTextEl.textContent = capacityShortText;
@@ -6261,7 +6261,7 @@
           byId('temp').title = connected && hw.temperature !== null && hw.temperature !== undefined
             ? 'Suhu Papan: ' + byId('temp').textContent : 'Suhu Papan tidak terbaca';
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
-            ? `${fmtIdNumber(hw.voltage, 1)} V` : '—';
+            ? `${fmtIdNumber(hw.voltage, 1)} V` : 'belum terbaca';
           byId('voltage').title = connected && hw.voltage !== null && hw.voltage !== undefined
             ? 'Voltase: ' + byId('voltage').textContent : 'Voltase tidak terbaca';
 
@@ -6342,9 +6342,9 @@
         document.getElementById('kpi-hw-title').textContent = 'Suhu & Voltase 2 MikroTik';
         const hwKpiText = (label, hw) => {
           const t = hw.connected && hw.temperature !== null && hw.temperature !== undefined
-            ? `${fmtIdTrim(hw.temperature, 1)}°C` : '—°C';
+            ? `${fmtIdTrim(hw.temperature, 1)}°C` : 'suhu belum terbaca';
           const v = hw.connected && hw.voltage !== null && hw.voltage !== undefined
-            ? `${fmtIdNumber(hw.voltage, 1)}V` : '—V';
+            ? `${fmtIdNumber(hw.voltage, 1)}V` : 'voltase belum terbaca';
           return `${label} ${t} · ${v}`;
         };
         document.getElementById('kpi-temp-val').textContent =
@@ -6478,8 +6478,10 @@
         document.getElementById('combined-peak').textContent = peakToday && peakTotalMbps > 0
           ? `${fmtIdTrim(peakTotalMbps)} Mbps total RX+TX`
           : 'Belum tercatat';
+        const peakAtText = peakToday && peakToday.at
+          ? new Date(peakToday.at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : '';
         const peakDetailText = peakToday
-          ? `${peakToday.hourLabel || peakToday.label || ''} • total RX+TX • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
+          ? `puncak sesaat hari ini${peakAtText ? ' pukul ' + peakAtText : ''} (jendela jam ${peakToday.hourLabel || peakToday.label || ''}) • total RX+TX • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps • kapasitas dinilai per arah, bukan dari total ini`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
@@ -6506,9 +6508,15 @@
         }
         if (Number(monthStats.resets || 0) > 0) monthNotes.push('counter router sempat reset');
         if (monthStats.partial) monthNotes.push('sebagian periode baru satu MikroTik yang terhitung');
+        const monthPeriodLabel = (() => {
+          const m = /^(\d{4})-(\d{2})$/.exec(String(monthStats.month || ''));
+          if (!m) return 'bulan berjalan';
+          const names = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+          return (names[Number(m[2]) - 1] || m[2]) + ' ' + m[1];
+        })();
         const monthDetailText = !trafficStats.available
           ? 'Pencatatan dimulai sesudah update'
-          : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
+          : `pemakaian gabungan 2 MikroTik periode ${monthPeriodLabel} • RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
         document.getElementById('combined-month-detail').textContent = monthDetailText;
         document.getElementById('combined-month-detail').title = monthDetailText;
         renderCapacityCard(capacity);

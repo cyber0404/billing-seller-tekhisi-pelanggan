@@ -29,7 +29,7 @@ function recordWaChat(direction, phone, text, status, metaId, pushName) {
     if (!phone || !text) return;
     if (metaId && db.prepare('SELECT id FROM wa_chat_messages WHERE meta_message_id=? LIMIT 1').get(metaId)) return;
     const cust = db.prepare('SELECT id,name FROM customers WHERE phone LIKE ? LIMIT 1').get('%'+String(phone).slice(-10)+'%');
-    db.prepare(`INSERT INTO wa_chat_messages (direction,gateway,sender_phone,recipient_phone,customer_id,customer_name,message_text,status,meta_message_id) VALUES (?,'baileys',?,?,?,?,?,?,?)`).run(direction, direction==='inbound'?phone:'baileys_bot', direction==='inbound'?'baileys_bot':phone, cust?.id||null, cust?.name||pushName||'Pelanggan', text, status, metaId||null);
+    db.prepare(`INSERT INTO wa_chat_messages (direction,gateway,sender_phone,recipient_phone,customer_id,customer_name,message_text,status,meta_message_id) VALUES (?,'baileys',?,?,?,?,?,?,?)`).run(direction, direction==='inbound'?phone:'baileys_bot', direction==='inbound'?'baileys_bot':phone, cust?.id||null, cust?.name||(/^(pelanggan|-|\.|null|undefined)$/i.test(String(pushName||'').trim())?'':String(pushName||'').trim()), text, status, metaId||null);
   } catch(e) { logger.error('recordWaChat: '+e.message); }
 }
 

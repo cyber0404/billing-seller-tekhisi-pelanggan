@@ -224,9 +224,9 @@
                                       const strCustName = (typeof d.customer_name === 'object' && d.customer_name !== null) ? String(d.customer_name.name || d.customer_name._value || '') : String(d.customer_name || '');
                                       const strPppoe = (typeof d.pppoe_user === 'object' && d.pppoe_user !== null) ? String(d.pppoe_user._value || '') : String(d.pppoe_user || '');
 
-                                      const safeSsid = (strSsid && strSsid !== '-' && strSsid !== '[object Object]') ? strSsid.replace(/'/g, "\\'") : '';
-                                      const safeCustName = (strCustName && strCustName !== '-' && strCustName !== '[object Object]') ? strCustName.replace(/'/g, "\\'") : '';
-                                      const safePppoe = (strPppoe && strPppoe !== '-' && strPppoe !== '[object Object]') ? strPppoe.replace(/'/g, "\\'") : '';
+                                      const safeSsid = (strSsid && strSsid !== '-' && strSsid !== '[object Object]') ? strSsid.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ') : '';
+                                      const safeCustName = (strCustName && strCustName !== '-' && strCustName !== '[object Object]') ? strCustName.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ') : '';
+                                      const safePppoe = (strPppoe && strPppoe !== '-' && strPppoe !== '[object Object]') ? strPppoe.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ') : '';
                                       const hasSsid = (strSsid && strSsid !== '-' && strSsid !== '[object Object]');
                                     %>
                                     <% if (hasSsid) { %>
@@ -281,7 +281,7 @@
                                     <% } %>
                                 </td>
                                 <td>
-                                    <span style="font-size:11px; color:var(--muted); white-space:nowrap;"><%= d.uptime || '-' %></span>
+                                    <span style="font-size:11px; color:var(--muted); white-space:nowrap;"><%= (d.uptime && d.uptime !== '-' && d.uptime !== '0d 00:00:00') ? d.uptime : 'belum terbaca' %></span>
                                 </td>
                                 <td style="text-align: center;">
                                     <span class="status-badge <%= d.isOnline ? 'status-up' : 'status-down' %>">

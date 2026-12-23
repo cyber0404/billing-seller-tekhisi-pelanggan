@@ -754,14 +754,14 @@ async function loadStats() {
     if (_warnSub) _warnSub.textContent = (d.warning === null || d.warning === undefined
         ? 'Redaman belum terbaca (sumber ACS/NOC)'
         : 'Lemah ' + (d.weak ?? 0) + ' (-27 < RX ≤ -25) • Kritis ' + (d.critical ?? 0) + ' (RX ≤ -27) segar')
-      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • RX terbaca ' + d.rxKnown + ' dari ' + (d.rxTotal ?? total) : '')
+      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • RX terbaca ' + d.rxKnown + ' dari ' + (d.rxTotal ?? total) + ' modem ACS' + (d.oltRxKnown !== null && d.oltRxKnown !== undefined ? ' • RX OLT terbaca ' + d.oltRxKnown + ' dari ' + (d.oltTotal ?? '-') + ' ONU PON' : '') : '')
       + (Number(d.staleWeak || 0) + Number(d.staleCritical || 0) > 0
           ? ' • data basi: lemah ' + (d.staleWeak || 0) + ', kritis ' + (d.staleCritical || 0) : '')
       + (Number(d.losCount || 0) > 0 ? ' • LOS ' + d.losCount : '');
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
       (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '') +
       ((d.acsTotal != null && d.oltTotal != null)
-        ? ' • Total OLT ' + d.oltTotal + ' vs ACS ' + d.acsTotal +
+        ? ' • OLT: ' + d.oltTotal + ' ONU di PON • ACS: ' + d.acsTotal + ' modem inform TR-069' + (d.rxKnown != null ? ' • RX terbaca (ACS): ' + d.rxKnown + ' dari ' + (d.rxTotal ?? d.acsTotal) : '') +
           (d.oltTotal !== d.acsTotal
             ? ' (selisih ' + Math.abs(d.oltTotal - d.acsTotal) + ' wajar: OLT menghitung semua ONU di PON, ACS hanya modem yang sudah inform TR-069)'
             : ' (cocok)')

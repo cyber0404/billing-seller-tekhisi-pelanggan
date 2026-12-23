@@ -196,7 +196,7 @@
 
     <% if (R.unmatched && R.unmatched.length) { %>
     <div class="card" style="margin-bottom:16px">
-      <div class="card-hd"><h6><i class="bi bi-question-circle"></i> Comment Belum Cocok / Belum Diketahui</h6>
+      <div class="card-hd"><h6><i class="bi bi-question-circle"></i> Comment Belum Cocok / Belum Diketahui — <%= periodLabel %></h6>
         <span class="badge bm"><%= num(R.unmatched.reduce((a,x)=>a+x.count,0)) %> transaksi • <%= rp(R.unmatched.reduce((a,x)=>a+x.amount,0)) %></span></div>
       <div class="tbl-wrap"><table class="dtbl">
         <thead><tr><th>Nama di Comment</th><th>Alasan</th><th class="num">Transaksi</th><th class="num">Omzet</th></tr></thead>
@@ -208,7 +208,7 @@
         </tbody>
       </table></div>
       <div class="card-bd text-muted" style="font-size:12px">
-        Nama ini tidak ditebak jadi seller mana pun. Bila memang seller, tambahkan/sesuaikan namanya di Seller Voucher agar comment berikutnya cocok.
+        Nama ini tidak ditebak jadi seller mana pun dan <b>tidak masuk rincian omzet per seller</b> di bawah; angkanya hanya tampil di kartu ini untuk periode <%= periodLabel %>. Bila memang seller, tambahkan/sesuaikan namanya di Seller Voucher agar comment berikutnya cocok.
         <% if (R.unmatched.length > 50) { %>Menampilkan 50 nama terbesar dari <%= num(R.unmatched.length) %> nama.<% } %>
       </div>
     </div>

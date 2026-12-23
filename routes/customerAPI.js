@@ -3648,7 +3648,7 @@ router.get('/app/admin/inventory', requireAdminApiAuth, requireAdminOnlyApiAuth,
     }
     res.json({
       success: true,
-      data: { items, lowStockCount: lowStock.length, technicians, holdingsByTechnician }
+      data: { items, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [] }
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -3679,6 +3679,69 @@ function adminStockHoldingTransfer(direction) {
     }
   };
 }
+// Tambah/edit/hapus barang + stok gudang dari APK admin utama.
+// Role lain (teknisi/kasir/seller) ditolak requireAdminOnlyApiAuth.
+function adminInventoryAction(fn, okMessage) {
+  return (req, res) => {
+    try {
+      const inventorySvc = require('../services/inventoryService');
+      const actor = req.admin?.name || req.admin?.username || 'Admin';
+      const data = fn(inventorySvc, req.body || {}, req.params, actor);
+      res.status(201).json({ success: true, data, message: okMessage(data) });
+    } catch (e) {
+      res.status(e.statusCode || 400).json({ success: false, message: e.message });
+    }
+  };
+}
+router.post('/app/admin/inventory/item', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body) => {
+    let categoryId = body.category_id || body.categoryId || null;
+    const catName = String(body.category_name || body.categoryName || '').trim();
+    if (!categoryId && catName) {
+      const existing = (svc.getAllCategories() || []).find(c =>
+        String(c.name || '').trim().toLowerCase() === catName.toLowerCase());
+      categoryId = existing ? existing.id : svc.createCategory({ name: catName }).lastInsertRowid;
+    }
+    const info = svc.createItem({ ...body, category_id: categoryId });
+    const itemId = Number(info.lastInsertRowid);
+    const qty = parseInt(body.initial_stock ?? body.initialStock ?? body.quantity, 10) || 0;
+    let stock = null;
+    if (qty > 0) stock = svc.addStock({
+      item_id: itemId, quantity: qty,
+      serial_number: body.serial_number || body.serialNumber || '',
+      location: body.location || 'Gudang Utama', note: body.note || 'Stok awal dari APK admin'
+    }, 'Admin');
+    return { item: svc.getItemById(itemId), stock };
+  }, d => `Barang ${d.item?.name || ''} tersimpan di gudang.`));
+router.post('/app/admin/inventory/item/:id/edit', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params) => {
+    svc.updateItem(params.id, body);
+    return { item: svc.getItemById(params.id) };
+  }, d => `Barang ${d.item?.name || ''} diperbarui.`));
+router.post('/app/admin/inventory/item/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params) => { svc.deleteItem(params.id); return { id: Number(params.id) }; },
+    () => 'Barang dihapus.'));
+router.post('/app/admin/inventory/stock/add', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params, actor) => svc.addStock({
+    ...body, item_id: body.item_id || body.itemId,
+    serial_number: body.serial_number || body.serialNumber || ''
+  }, actor), () => 'Stok gudang ditambah.'));
+router.post('/app/admin/inventory/stock/adjust', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params, actor) => svc.adjustStock({
+    ...body, item_id: body.item_id || body.itemId,
+    actual_quantity: body.actual_quantity ?? body.actualQuantity
+  }, actor), d => d.message || 'Stok disesuaikan.'));
+router.post('/app/admin/inventory/stock/out', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params, actor) => svc.issueStock({
+    ...body, item_id: body.item_id || body.itemId,
+    serial_number: body.serial_number || body.serialNumber || ''
+  }, actor), () => 'Stok gudang dikeluarkan.'));
+router.post('/app/admin/inventory/stock/return', requireAdminApiAuth, requireAdminOnlyApiAuth,
+  adminInventoryAction((svc, body, params, actor) => svc.returnStock({
+    ...body, item_id: body.item_id || body.itemId,
+    serial_number: body.serial_number || body.serialNumber || ''
+  }, actor), () => 'Stok kembali ke gudang.'));
+
 router.post('/app/admin/stock-holdings/issue', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('issue'));
 router.post('/app/admin/stock-holdings/return', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('return'));
 
