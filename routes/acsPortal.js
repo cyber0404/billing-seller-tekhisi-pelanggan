@@ -734,7 +734,8 @@ function extractPppoeUser(d) {
 }
 
 function formatUptime(seconds) {
-    if (!seconds || seconds === 'N/A' || seconds === '-') return seconds || '-';
+    // 0/kosong = belum terbaca dari modem, bukan baru menyala 0 hari.
+    if (!seconds || seconds === 'N/A' || seconds === '-' || String(seconds).trim() === '0') return 'belum terbaca';
     if (typeof seconds === 'string' && (seconds.includes('d') || seconds.includes(':')) && isNaN(seconds)) {
         return seconds;
     }
@@ -958,6 +959,7 @@ function extractUptime(d) {
             }
             const totalSecs = parseInt(val, 10);
             if (isNaN(totalSecs)) return val;
+            if (totalSecs <= 0) continue; // 0 = belum terbaca, coba jalur berikutnya
             const days = Math.floor(totalSecs / 86400);
             const rem = totalSecs % 86400;
             
@@ -974,7 +976,7 @@ function extractUptime(d) {
             return days + "d " + hrs + ":" + mins + ":" + secs;
         }
     }
-    return '-';
+    return 'belum terbaca';
 }
 
 // Middleware: Require Admin Session

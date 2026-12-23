@@ -976,3 +976,13 @@ input,select,textarea,.fc,.fs,.form-control,.form-select{background-color:var(--
 .gobes-schematic-node.kind-customer,.gobes-schematic-node.kind-ap{font-weight:600}
 .gobes-schematic-empty{color:var(--muted);padding:20px}
 @media print{.gobes-schematic{display:none!important}}
+
+/* Audit 2026-12-23: teks sidebar/tabel tidak terpotong ellipsis;
+   highlight menu aktif tidak menggeser isi (border kiri selalu 3px,
+   hanya warnanya berubah; ikon lebar tetap). */
+.sb-item{border-left:3px solid transparent}
+.sb-item.active{border-left:3px solid var(--gobes-accent)}
+.sb-item i{flex:0 0 18px}
+.sb-item span:not(.sb-locked-badge){white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3}
+.dtbl td{overflow-wrap:break-word}
+.card-hd h6,.sc-label,.sc-sub{overflow-wrap:anywhere}
