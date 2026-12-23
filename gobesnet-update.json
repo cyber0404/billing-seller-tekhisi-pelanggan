@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.103745",
-  "notes": "badge offline AP 004 NOC 1366x543 frekuensi suhu voltase kapasitas label akun PPPoE audit 102444",
+  "version": "2026.12.23.110609",
+  "notes": "WA laporan teknisi selesai admin pelanggan Telegram tetap anti-spam satu pintu",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -564,8 +564,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "b8417997840c1a0bdb214a8103c8f43d57346cd40bd327aeb8645d7eefcec29b",
-      "size": 480388
+      "sha256": "5aee12105eed94e9b0a1ce4bc2129b5a8de890227eaab6673815eaf0bc20edfd",
+      "size": 479802
     },
     {
       "path": "routes/agentPortal.js",
@@ -599,8 +599,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "1eb96c6239b43629aff9fa5f686693f00e075e9c4137d64293cf93e5c9b377df",
-      "size": 77650
+      "sha256": "86cc9d4a6661121ee357897a59bdf72fb29fb9e2ac1da0eea300bd5fb243542d",
+      "size": 76581
     },
     {
       "path": "routes/voucherPaymentAPI.js",
@@ -1219,8 +1219,8 @@
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "5dddba65729d9941ad756771bc3f97d6ff76d59839e0eeec6b22e3d91b75dd40",
-      "size": 26989
+      "sha256": "b674c6c58f3fc9d6fec2958921b4e1d8a6f22bf4c3e68e9e95707c6cef1f8c3a",
+      "size": 27476
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -1326,6 +1326,11 @@
       "path": "scripts/test-wa-spam-baseline-antrean.js",
       "sha256": "075fad4ef45028985b383f4b3eebf44a6d15b1dd028f1a67c5635ce64c4f5c3b",
       "size": 11987
+    },
+    {
+      "path": "scripts/test-wa-tiket-selesai-20261223.js",
+      "sha256": "fc1e515fcce24aaeffd11f4b68c259257e615757e4e1638491497cbaf4a42d81",
+      "size": 6631
     },
     {
       "path": "services/acsServerService.js",
@@ -1594,8 +1599,8 @@
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "9e3aa4962b5f2da5e28ee8eff9fe7dd8ec54a73ace9c63181b971f901d7507da",
-      "size": 33534
+      "sha256": "f62bd23d402cfa18ed073f24b5120cb32ab20aec27d85135259950364b0c27d9",
+      "size": 38536
     },
     {
       "path": "services/telegramAiService.js",
@@ -1619,8 +1624,8 @@
     },
     {
       "path": "services/ticketService.js",
-      "sha256": "96b31c0caf8945efd329f78a3daa7022cf2877c74b876aa49c5047221aa37d8e",
-      "size": 7738
+      "sha256": "e5f07e73fc3b7da83e03a7f53863f535d32c15736fda8a603125f08c19d73dfd",
+      "size": 8038
     },
     {
       "path": "services/topologyService.js",
@@ -1664,8 +1669,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "ed6c61b212b823c932a2b88f0a58328e47a51c97e4abceb4a6f6dc412a4a3efd",
-      "size": 188334
+      "sha256": "f03387f4c57ca92609e9d51359f1202ba4eca56c8062f7968bbdbb6a598b5f8d",
+      "size": 188662
     },
     {
       "path": "services/whatsappService.js",
@@ -1834,8 +1839,8 @@
     },
     {
       "path": "utils/telegramGuard.js",
-      "sha256": "5194aa6dc3c9bb6aa36eb7414085d9a44eaa87a66b74511808729e99e753d4d9",
-      "size": 17349
+      "sha256": "b10e8d647130140d5effb01ed08d50efab31185f651fc76d6b08a22456fd6609",
+      "size": 17375
     },
     {
       "path": "utils/ticketAgeReminder.js",
@@ -2114,8 +2119,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "3d8a949d7c5f3e1d310b2a0404bcf0b7dd8c60af03395e10ec10d556aeb194a8",
-      "size": 115449
+      "sha256": "7bc865346102e7ab75a2267b47773bc32e1f850f0e8406bf676356c9e88c0eaf",
+      "size": 115565
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -2169,8 +2174,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "ee15efdefd75cda918518443f8f51b363c10f9e3945c7a65f1ed170577593c47",
-      "size": 34893
+      "sha256": "e7e76d010c58ce98f5b24e644d93d851acd07d35c1d56e3e16bec4abf5ecb243",
+      "size": 34984
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
