@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.184958",
-  "notes": "APK v157 kamera teknisi HP kentang foto utuh tambah stok admin audit admin label jujur",
+  "version": "2026.12.23.195126",
+  "notes": "APK v158 stok sinkron web semua barang tampil anti-cache",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -435,6 +435,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v158.b64.01.txt",
+      "sha256": "93b033c1216ea399835b09dfc18abc0df6b1dced8cdb384b5f24c385a84607c1",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.02.txt",
+      "sha256": "9d508e736b1af56c71f1df9fcec5d3e9344131b74a84603a4f69cae2de64a713",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.03.txt",
+      "sha256": "c48b6d69bba5b6f7decc36faec31ee36ec56f5bc7b5f04a231ffe8e7814b6cf9",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.04.txt",
+      "sha256": "f30a0c3815e2c2097b8a805b9725d31be28949a5aac8981a68763989146112de",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.05.txt",
+      "sha256": "7407f10ff76e5e9192104609dbb971b3e3a396f13173cdd89c0823e51ede3634",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.06.txt",
+      "sha256": "e936d34e857059d1aaf2647bfdb04ccbef3c4d2c0139b896c600f3bb15da4900",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.07.txt",
+      "sha256": "8842657892d4e6dff21df3ff250f5a71f704defaf90d5e6a3418848cb6b2051e",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.08.txt",
+      "sha256": "28f0d3b9e2a6c4c2cc90ed295708dd5f7568b9f5d1d17f34d95ce65b1ef78b84",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.09.txt",
+      "sha256": "18b6cb210023a4132c72df7a8d7ea89612bec0d7f2e65809fdb46f827c64dbb9",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.b64.10.txt",
+      "sha256": "7dd55b2a22db33f915e87f7f5be38e9cde5a170cd282a4e30588f0e8b155ade8",
+      "size": 931336
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v158.json",
+      "sha256": "e9aa220a9b6dd06cf5c05ba8bfa0e03d4cff0c133b7e907b98e88952d5cb4995",
+      "size": 155
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -589,8 +644,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "466169663bb76f0fff728202eac766944aba6396efe657c642cb555de267c830",
-      "size": 736
+      "sha256": "178c0bf0ec8ff93934020a39613beae344f72b0d7b4f0570f46332508ca29524",
+      "size": 603
     },
     {
       "path": "public/css/admin.css",
@@ -729,8 +784,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "ba76c60cf44544e86c466c9bfea8eeba7cec034fe00512044fb3678f5c52cec7",
-      "size": 445601
+      "sha256": "4afca6fa55ab3f79c7063d694fde7df195d4e03c0ed77868e17f779912d54a86",
+      "size": 445705
     },
     {
       "path": "routes/customerPortal.js",
@@ -1361,6 +1416,11 @@
       "path": "scripts/test-stok-offline-kritis.js",
       "sha256": "9a9b87fa61a6754048abb04580f19ffbab114136f2a929191b2dcb3ac20e573d",
       "size": 6557
+    },
+    {
+      "path": "scripts/test-stok-sinkron-web-apk-20261223.js",
+      "sha256": "6a9477c1f3836e1b3a7afc14d7dd1cd14bbc308ec47b2cbf6c10ab304ae133bd",
+      "size": 1349
     },
     {
       "path": "scripts/test-subset-ap-interface-cert.js",
