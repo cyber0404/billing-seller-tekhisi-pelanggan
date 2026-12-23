@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.200448",
-  "notes": "NOC panel lebar sejajar angka besar ticker aman",
+  "version": "2026.12.23.200518",
+  "notes": "NOC panel lebar sejajar angka besar ticker tetap",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2319,8 +2319,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "fa96209d575d79a19d1056eb925c0963aef294955c523217f4065e5581ed7ebc",
-      "size": 358619
+      "sha256": "d1367ff52327e0c7fc936ea35e6e42ec95dae3f5d2a75c5adaa9004e102cec55",
+      "size": 358562
     },
     {
       "path": "views/admin/monitoring.ejs",
