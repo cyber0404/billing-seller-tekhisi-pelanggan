@@ -477,6 +477,12 @@ function applyPppoeOnlineToAcs(stats, activeNames) {
 const acsEndpointMemory = new Map(); // url ACS -> endpoint terbukti menjawab
 const ACS_CACHE_TTL_MS = 30000; // 30 detik: ACS eksternal tidak ditanya terus-menerus sampai tidak stabil
 const ACS_STALE_GRACE_MS = 120000; // satu fetch gagal tidak langsung mengosongkan panel (anti putus-nyambung)
+// Label "basi" harus menyala jauh sebelum masa tenggang habis: cache
+// normal berumur <= TTL + durasi fetch (<=8 dtk/endpoint), jadi umur
+// >45 detik berarti fetch terakhir gagal/lambat dan angka yang tampil
+// bukan bacaan sekarang. Dulu ambangnya 120 detik sehingga data umur
+// 95 detik tampil "1 mnt lalu" tanpa label basi (audit 2026-12-23).
+const ACS_STALE_LABEL_MS = 45000;
 const ONT_FRESH_MS = 15 * 60 * 1000; // last_inform segar <= 15 menit
 
 // ---------------------------------------------------------------------------
@@ -1722,7 +1728,7 @@ async function fetchMultiServerAcsStatsOnce() {
 }
 
 /** Salinan statistik ACS dengan umur data eksplisit; basi bila sukses
- *  terakhir melewati masa tenggang, walau flag stale belum disetel. */
+ *  terakhir melewati ambang label basi, walau flag stale belum disetel. */
 function withAcsAge(stats, now = Date.now()) {
   if (!stats || typeof stats !== 'object') return stats;
   const stamp = stats.lastSuccessAt || null;
@@ -1730,7 +1736,7 @@ function withAcsAge(stats, now = Date.now()) {
   const next = {
     ...stats,
     ageMs,
-    stale: Boolean(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_GRACE_MS)
+    stale: Boolean(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_LABEL_MS)
   };
   next.redamanOk = opticalOk(next);
   next.opticalOk = next.redamanOk;

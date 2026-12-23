@@ -96,6 +96,9 @@
     .reconnect-banner{margin:0 8px 8px}
     .ap-map-layout{margin-top:8px;margin-bottom:8px}
     #ap-map{height:clamp(400px,calc(100dvh - 330px),720px);min-height:0}
+    /* Layar penuh peta (audit 2026-12-23), sama dengan Peta PPPoE. */
+    #ap-map:fullscreen{height:100%!important;width:100%;border-radius:0}
+    #ap-map:-webkit-full-screen{height:100%!important;width:100%;border-radius:0}
     .ap-side{max-height:clamp(400px,calc(100dvh - 330px),720px);min-height:0}
     .ap-list-toggle{min-height:46px;width:100%;margin-top:0;font-size:15px;font-weight:800}
     .map-cluster{width:40px;height:40px;font-size:14px;border-width:2px}
@@ -182,7 +185,7 @@
        }; %>
     <div class="ap-grid">
       <div class="ap-stat"><small>Pelanggan Tagihan Aktif</small><b><%= cat.billingCustomers ? (cat.billingCustomers.active ?? '--') : '--' %></b><small>Terisolir <%= cat.billingCustomers ? (cat.billingCustomers.suspended ?? '--') : '--' %></small></div>
-      <div class="ap-stat"><small>AP Voucher Online</small><b><%= ap.online ?? '--' %> / <%= ap.enabled ?? '--' %> aktif</b><small>Offline <%= ap.offline ?? '--' %> • Nonaktif <%= ap.disabled ?? '--' %> • total AP <%= ap.total ?? '--' %></small></div>
+      <div class="ap-stat"><small>AP Voucher Online</small><b id="ap-online-count"><%= ap.online ?? '--' %> / <%= ap.enabled ?? '--' %> aktif</b><small id="ap-online-detail">Offline <%= ap.offline ?? '--' %> • Nonaktif <%= ap.disabled ?? '--' %><%= ap.disabledWithSession ? ' (' + ap.disabledWithSession + ' sesi masih hidup)' : '' %> • total AP <%= ap.total ?? '--' %></small><small id="ap-status-age">Status AP: memuat waktu data…</small></div>
       <div class="ap-stat"><small>User Voucher Online</small><b><%= cat.voucherUsersOnline ?? '--' %></b><small>Sesi <%= cat.voucherSessionsOnline ?? '--' %></small></div>
       <div class="ap-stat"><small>Secret PPPoE</small><b><%= cat.pppoeSecrets ? (cat.pppoeSecrets.online ?? '--') : '--' %> / <%= cat.pppoeSecrets ? (cat.pppoeSecrets.enabled ?? '--') : '--' %> aktif</b><small>Offline <%= cat.pppoeSecrets ? (cat.pppoeSecrets.offline ?? '--') : '--' %> • Nonaktif <%= cat.pppoeSecrets ? (cat.pppoeSecrets.disabled ?? '--') : '--' %> • total secret <%= cat.pppoeSecrets ? (cat.pppoeSecrets.total ?? '--') : '--' %> (pelanggan + AP voucher)</small></div>
     </div>
@@ -204,7 +207,7 @@
       <button type="button" class="btn btn-edit-cable-main" id="btn-edit-cable" style="min-height:56px;font-size:16px">✏️ Mode Edit Kabel</button><button type="button" class="btn btn-g" id="btn-connect-mode">🔌 Sambungkan Kabel</button>
       <button type="button" class="btn btn-g" id="btn-bulk-odp">Sambungkan Banyak ODP</button>
       <button type="button" class="btn btn-g" id="btn-undo-topology">↩ Undo Terakhir</button>
-      <button type="button" class="btn btn-g" id="btn-focus-mode">◎ Fokus Jalur</button><button type="button" class="btn btn-g" id="btn-fit-map">⛶ Fit Peta</button>
+      <button type="button" class="btn btn-g" id="btn-focus-mode">◎ Fokus Jalur</button><button type="button" class="btn btn-g" id="btn-fit-map">⛶ Fit Peta</button><button type="button" class="btn btn-g" id="btn-map-fullscreen" aria-pressed="false" title="Peta layar penuh (Esc untuk keluar)">⛶ <span id="map-fullscreen-text">Layar Penuh</span></button>
       <button type="button" class="btn btn-g" id="btn-all-mode" style="display:none">Tampil Semua</button>
       <label><input type="checkbox" id="toggle-flow" checked> Animasi Aliran</label>
       <label><input type="checkbox" id="toggle-odp" checked> Layer ODP (<%= (odps||[]).length %>)</label>
@@ -252,7 +255,7 @@
         <div class="ap-head">
           <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
           <div class="ap-secret">Secret: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div></div>
-          <span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : 'Nonaktif' %></span>
+          <span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : (item.hasActiveSession ? 'Nonaktif • sesi masih hidup' : 'Nonaktif') %></span>
         </div>
         <div class="ap-meta">
           <div><small>Mode AP</small><b><%= item.apModeLabel %></b></div>
@@ -1036,6 +1039,21 @@
       setTimeout(refreshClusters,350);
     }
     document.getElementById('btn-fit-map').addEventListener('click',fitMap);
+    // Layar penuh hanya petanya; Leaflet dihitung ulang sesudah
+    // masuk/keluar agar tile tidak abu-abu/terpotong.
+    var fsBtn=document.getElementById('btn-map-fullscreen');
+    if(fsBtn)fsBtn.addEventListener('click',function(){
+      var el=document.getElementById('ap-map'); if(!el)return;
+      if(document.fullscreenElement){ if(document.exitFullscreen)document.exitFullscreen().catch(function(){}); }
+      else if(el.requestFullscreen)el.requestFullscreen().catch(function(){});
+    });
+    document.addEventListener('fullscreenchange',function(){
+      var active=Boolean(document.fullscreenElement);
+      if(fsBtn)fsBtn.setAttribute('aria-pressed',active?'true':'false');
+      var txt=document.getElementById('map-fullscreen-text');
+      if(txt)txt.textContent=active?'Keluar Layar Penuh':'Layar Penuh';
+      setTimeout(function(){ if(map){map.invalidateSize({pan:false}); refreshClusters();} },80);
+    });
     function refreshMapSize(){ if(!map) return; map.invalidateSize({pan:false}); if(!fitted&&fitBounds.length){fitted=true; initialMapView(); refreshClusters();} }
     requestAnimationFrame(refreshMapSize); setTimeout(refreshMapSize,250); window.addEventListener('resize',function(){ if(map) map.invalidateSize({pan:false}); });
     document.getElementById('toggle-odp').addEventListener('change',function(e){
@@ -1170,6 +1188,47 @@
     });
   }
   apply(); applySide();
+  // Status AP bukan foto sekali muat (audit 2026-12-23): angka +
+  // badge kartu diperbarui dari API ringkasan yang sama tiap 30
+  // detik dan umur datanya disebut, agar "AP online" tidak
+  // meragukan sesudah halaman lama terbuka. Marker peta tetap
+  // dari muatan awal; muat ulang halaman untuk titik terbaru.
+  var apAgeEl=document.getElementById('ap-status-age');
+  function apStatusLabel(item){
+    return item.status==='online'?'Online':item.status==='offline'?'Offline'
+      :(item.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif');
+  }
+  function refreshApStatus(){
+    fetch('/admin/api/ap-voucher/summary',{headers:{'Accept':'application/json'}})
+      .then(function(r){return r.json();})
+      .then(function(j){
+        var ap=j&&j.data&&j.data.apVoucher; if(!ap)return;
+        var jam=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false});
+        if(apAgeEl)apAgeEl.textContent=ap.available
+          ? 'Status AP per '+jam+' WIB • diperbarui otomatis 30 dtk'
+          : 'Status AP belum terbaca per '+jam+' WIB • mencoba lagi 30 dtk';
+        var count=document.getElementById('ap-online-count');
+        var detail=document.getElementById('ap-online-detail');
+        if(count&&ap.available)count.textContent=(ap.online??'--')+' / '+(ap.enabled??'--')+' aktif';
+        if(detail&&ap.available)detail.textContent='Offline '+(ap.offline??'--')+' • Nonaktif '+(ap.disabled??'--')
+          +(ap.disabledWithSession?' ('+ap.disabledWithSession+' sesi masih hidup)':'')+' • total AP '+(ap.total??'--');
+        var bySecret={};
+        (ap.items||[]).forEach(function(i){bySecret[String(i.secretName||'').toLowerCase()]=i;});
+        document.querySelectorAll('.ap-card').forEach(function(card){
+          var item=bySecret[String(card.dataset.secret||'').toLowerCase()];
+          if(!item)return;
+          card.dataset.status=item.status;
+          var badge=card.querySelector('.ap-badge');
+          if(badge){badge.className='ap-badge ap-'+item.status;badge.textContent=apStatusLabel(item);}
+        });
+        apply(); applySide();
+      })
+      .catch(function(){
+        if(apAgeEl)apAgeEl.textContent='Status AP gagal diperbarui • angka terakhir dipertahankan, mencoba lagi 30 dtk';
+      });
+  }
+  refreshApStatus();
+  setInterval(refreshApStatus,30000);
   search.addEventListener('input',function(){apply();applySide();});
   filter.addEventListener('change',function(){apply();applySide();});
   document.querySelectorAll('.ap-mode').forEach(function(sel){

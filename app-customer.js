@@ -2231,10 +2231,25 @@ app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/
     path.join(__dirname, 'GobesNetCustomer.apk')
   ];
 
-  const targetPath = candidates.find(p => fs.existsSync(p));
+  // Pengaman update online: hanya sajikan APK yang sha256-nya sama
+  // persis public/app-version.json. Chunk/file lama (v153) tidak boleh
+  // terkirim saat app-version sudah v154 — penyebab gagal sha256 di HP.
+  let expectedSha = null;
+  try {
+    const av = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'app-version.json'), 'utf8'));
+    expectedSha = String((av.data && av.data.sha256) || av.sha256 || '').toLowerCase() || null;
+  } catch (_) {}
+  const crypto = require('crypto');
+  const targetPath = candidates.find(p => {
+    if (!fs.existsSync(p)) return false;
+    if (!expectedSha) return true;
+    try { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') === expectedSha; }
+    catch (_) { return false; }
+  });
 
   if (targetPath) {
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Cache-Control', 'no-store');
     return res.download(targetPath, 'gobesnet-billing.apk');
   }
 

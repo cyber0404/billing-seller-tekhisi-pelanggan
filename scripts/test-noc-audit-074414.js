@@ -53,7 +53,7 @@ ok(view.includes('.noc-ticker-bar { margin-right: 104px; }'), 'ticker reservasi 
 // Speedometer 0 padahal trafik ada
 ok(view.includes('fromCombined.rxBps === 0 && fromCombined.txBps === 0'),
   'sampel gabungan 0 tidak menimpa WAN bertrafik');
-ok(view.includes('Math.min(peak * 1.1, mbps * 3 + 20)'),
+ok(view.includes('Math.min(peak * 1.02, mbps * 2 + 10)') && view.includes('stableSpeedoScale'),
   'skala speedometer tidak digelembungkan puncak sesi');
 
 // Port kosong tapi aktif: peringatan hanya bila terbukti dipakai

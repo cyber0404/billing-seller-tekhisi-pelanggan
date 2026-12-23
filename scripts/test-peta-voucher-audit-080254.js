@@ -297,7 +297,9 @@ function runChrome(w, h, mode, shotName) {
   ok(r.panelCollapsed && r.listCollapsed && !r.helpOpen && r.sideDisplay === 'none',
     'desktop panel + daftar samping + Cara pakai default dilipat');
   ok(r.panel.height <= 115, 'desktop panel ringkas (' + r.panel.height + 'px <= 115)');
-  ok(r.help.height <= 62 && r.stats.height <= 92,
+  // Statistik <=100: kartu AP kini memuat baris umur status AP
+  // (audit 084814), peta tetap utuh di viewport (cek berikutnya).
+  ok(r.help.height <= 62 && r.stats.height <= 100,
     'desktop Cara pakai ' + r.help.height + 'px, statistik ' + r.stats.height + 'px ringkas');
   ok(r.map.top < 430 && r.map.bottom <= r.vh + 2 && r.map.height >= 380,
     'desktop peta terlihat utuh: top ' + r.map.top + ' bottom ' + r.map.bottom + ' tinggi ' + r.map.height);

@@ -136,7 +136,13 @@ has(ejs, `.ont-alert-value {
 has(ejs, '.top-panel-secret { display: block;', 'secret panel ringkasan baris sendiri');
 has(ejs, '.combined-label, .combined-value {', 'label speedometer membungkus');
 has(ejs, '@media (max-width: 640px)', 'aturan HP portrait ada');
-lacks(ejs.slice(ejs.indexOf('AUDIT TAMPILAN NOC')), 'text-overflow: ellipsis',
+// Blok 084814 sesudahnya memakai ellipsis hanya untuk label peran/
+// nama/versi/top-panel yang teks penuhnya ada di title/nama router
+// (wrap anywhere sebelumnya memecah label per huruf + tumpang
+// tindih di fullscreen 1366x768); blok audit tampilan ini tetap
+// tanpa ellipsis pemotong teks.
+lacks(ejs.slice(ejs.indexOf('AUDIT TAMPILAN NOC'),
+    ejs.indexOf('AUDIT 20261223-084814')), 'text-overflow: ellipsis',
   'blok audit akhir tanpa ellipsis pemotong teks');
 
 // --- Render EJS: opsi router bernama peran tidak dobel ---

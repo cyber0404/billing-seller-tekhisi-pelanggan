@@ -3059,6 +3059,75 @@
       .vital-val { font-size: 12px; }
       .hardware-vital strong { font-size: 10.5px; }
     }
+
+    /* ============================================================
+       AUDIT 20261223-084814 NOC (fixture Chromium data realistis
+       1366x543/768 + 1920x1080 + skala 1093x614/1024x600):
+       fullscreen 1366x768 panel hardware tumpang tindih — badge
+       uptime panjang memeras label peran sampai pecah per huruf
+       (overflow-wrap:anywhere lapisan lama) dan vitals panel atas
+       tumpah ke panel bawah; versi RouterOS/papan terpotong di
+       semua ukuran; 1280x720 nilai ringkasan kanan terperas 4px;
+       lebar <=1280 badge puncak KPI + nilai puncak/total bulan
+       terpotong. Blok final ini menang atas lapisan lama; isi
+       tidak dikurangi, teks panjang jadi ellipsis + title.
+       ============================================================ */
+    @media (min-width: 981px) {
+      .hardware-panel { overflow: hidden; min-height: 0; }
+      .hardware-head { flex: none; }
+      .hardware-name-wrap { flex: 1 1 auto; min-width: 0; }
+      .hardware-role, .hardware-name {
+        display: block; white-space: nowrap; overflow: hidden;
+        text-overflow: ellipsis; overflow-wrap: normal;
+      }
+      .hardware-head-badges { flex: none; max-width: 46%; }
+      .hardware-head-badges .badge-pill {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .hardware-vital strong {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        overflow-wrap: normal;
+      }
+      .hardware-gauges, .hardware-storage, .hardware-vitals { flex: none; }
+    }
+    @media (min-height: 621px) and (max-height: 899px) and (min-width: 981px) {
+      /* Panel hardware muat utuh di fullscreen laptop (768/720):
+         gauge + vitals dipadatkan, bukan tumpah ke panel bawah. */
+      .hardware-panel { justify-content: flex-start; gap: 4px; padding: 6px 8px; }
+      .hardware-gauge-wrap { width: 44px; height: 44px; }
+      .hardware-gauge-box { padding: 3px 2px; }
+      .hardware-storage { gap: 2px; }
+      .hardware-vitals { gap: 3px 8px; padding-top: 3px; }
+      .hardware-vital span { font-size: 7.5px; }
+      .hardware-vital strong { font-size: 9px; }
+      /* Kolom kanan: kaki dekoratif disembunyikan di tinggi ini
+         (info sama ada di ticker), ringkasan tidak terperas. */
+      .noc-main > .col-card:last-child { gap: 5px; }
+      .noc-main > .col-card:last-child > div:last-child { display: none; }
+      .stat-bar-box, .pon-health-box { padding: 5px 7px; }
+      .vital-item { min-height: 0; }
+    }
+    @media (max-height: 620px) and (min-width: 981px) {
+      /* Nama router sama dengan label peran di layar pendek:
+         sembunyikan agar peran tidak jadi "MIKROTI…" (nama penuh
+         tetap di title + selector router). */
+      .hardware-name { display: none; }
+    }
+    @media (max-width: 1280px) and (min-width: 981px) {
+      /* Skala Windows 125%/150%: badge puncak + nilai gabungan
+         tidak terpotong di lebar sempit. */
+      .kpi-sub .badge-pill { font-size: 7.5px; padding: 0 3px; }
+      .combined-value { font-size: 11.5px; }
+      .combined-sub { font-size: 7.5px; }
+      .capacity-line { font-size: 8px; }
+      /* Baris Ringkasan: nama ellipsis, secret di title baris,
+         nilai tidak menimpa teks nama/secret. */
+      .top-panel-name {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .top-panel-secret { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -3179,7 +3248,7 @@
       <!-- 1. Download -->
       <div class="kpi-card cyan tech-frame">
         <div class="kpi-head">
-          <span id="kpi-rx-label">Trafik Unduh (RX)</span>
+          <span id="kpi-rx-label">Download (RX) Gabungan 2 MikroTik</span>
           <i class="bi bi-arrow-down-circle"></i>
         </div>
         <div class="kpi-value-row">
@@ -3190,7 +3259,7 @@
           <div class="spark-fill cyan" id="rx-spark-fill"></div>
         </div>
         <div class="kpi-sub">
-          <span id="kpi-rx-interface"><i class="bi bi-hdd-network"></i> WAN: memuat…</span>
+          <span id="kpi-rx-interface"><i class="bi bi-hdd-network"></i> PPPoE + Voucher: memuat…</span>
           <span class="badge-pill" id="kpi-rx-peak">Puncak sesi: --</span>
         </div>
       </div>
@@ -3198,7 +3267,7 @@
       <!-- 2. Upload -->
       <div class="kpi-card emerald tech-frame">
         <div class="kpi-head">
-          <span id="kpi-tx-label">Trafik Unggah (TX)</span>
+          <span id="kpi-tx-label">Upload (TX) Gabungan 2 MikroTik</span>
           <i class="bi bi-arrow-up-circle"></i>
         </div>
         <div class="kpi-value-row">
@@ -3241,7 +3310,7 @@
         </div>
         <div class="kpi-value-row">
           <span class="kpi-value" id="kpi-hotspot-active">--</span>
-          <span class="kpi-unit" id="kpi-hotspot-total">/ -- pengguna terdaftar</span>
+          <span class="kpi-unit" id="kpi-hotspot-total">/ -- voucher terdaftar (sesi)</span>
         </div>
         <div class="kpi-sparkline">
           <div class="spark-fill purple" id="hotspot-spark-fill"></div>
@@ -3576,7 +3645,7 @@
             <span class="vital-val" id="voucher-stock-val" style="color:var(--purple)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-reception-1"></i> RX Terlemah</span>
+            <span class="vital-key"><i class="bi bi-reception-1"></i> Redaman RX Terlemah</span>
             <span class="vital-val" id="rx-weakest-val" style="color:var(--rose)">--</span>
           </div>
           <div class="vital-item">
@@ -5070,6 +5139,7 @@
     let lastLiveSpeedAt = 0;
     let lastGoodSpeed = null;
     let lastGoodRouterSpeed = { pppoe: null, voucher: null };
+    const speedoScaleState = { pppoe: null, voucher: null };
     function renderLiveSpeed(combined, timestamp, wanPppoe, wanVoucher) {
       // Poll penuh 2,5 detik tidak boleh menimpa sampel SSE 1 detik
       // yang lebih baru (penyebab angka terasa mundur/tidak real-time).
@@ -5118,10 +5188,25 @@
       const speedoScale = (mbps, peak) => {
         // Puncak sesi lama/artefak tidak boleh menggelembungkan skala
         // sampai jarum trafik sekarang tampak 0 di dasar.
-        const need = Math.max(10, mbps * 1.25,
-          Math.min(peak * 1.1, mbps * 3 + 20));
-        const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000];
+        const need = Math.max(10, mbps * 1.05,
+          Math.min(peak * 1.02, mbps * 2 + 10));
+        const steps = [10, 20, 50, 100, 200, 300, 500, 1000, 1500, 2000, 3000, 5000, 10000];
         return steps.find(x => x >= need) || Math.ceil(need / 1000) * 1000;
+      };
+      // Skala stabil per router (audit 2026-12-23): skala lama
+      // dihitung ulang tiap sampel 1 detik sehingga melompat
+      // 100<->200 mengikuti trafik sesaat dan jarum bergerak karena
+      // skala berubah, bukan karena trafik. Naik segera bila trafik
+      // melewati skala; turun hanya bila trafik jauh di bawah skala
+      // (<18%) agar tidak berosilasi.
+      const stableSpeedoScale = (role, mbps, peak) => {
+        const wanted = speedoScale(mbps, peak);
+        const current = speedoScaleState[role];
+        if (!current || wanted > current ||
+            (mbps > 0 && mbps < current * 0.18 && wanted < current)) {
+          speedoScaleState[role] = wanted;
+        }
+        return speedoScaleState[role];
       };
       // Puncak KPI tetap puncak GABUNGAN (kartu total), terpisah dari
       // puncak tiap speedometer router. Hanya sampel gabungan lengkap
@@ -5136,7 +5221,7 @@
         }
         const peak = speedoPeakMbps.combined[direction];
         setText(direction === 'download' ? 'kpi-rx-peak' : 'kpi-tx-peak', peak > 0
-          ? `Puncak sesi: ${peak.toFixed(1).replace('.', ',')} Mbps` : 'Puncak sesi: --');
+          ? `Puncak: ${peak.toFixed(1).replace('.', ',')} Mbps` : 'Puncak: --');
       };
       renderCombinedPeak(rxBps, 'download');
       renderCombinedPeak(txBps, 'upload');
@@ -5198,22 +5283,25 @@
           speedoPeakMbps[role].upload = uploadMbps;
         }
         const peak = speedoPeakMbps[role];
-        const scale = speedoScale(downloadMbps || 0, peak.download);
+        const scale = stableSpeedoScale(role, downloadMbps || 0, peak.download);
         const frac = downloadMbps === null ? 0 : Math.min(1, downloadMbps / scale);
         const needle = document.getElementById(`speedo-${role}-needle`);
         if (needle) needle.style.transform = `rotate(${-90 + frac * 180}deg)`;
         const arc = document.getElementById(`speedo-${role}-arc`);
         if (arc) arc.style.strokeDashoffset = String(251.3 * (1 - frac));
-        setText(`speedo-${role}-scale`, `${scale.toLocaleString('id-ID')} Mbps`);
+        setText(`speedo-${role}-scale`, `maks ${scale.toLocaleString('id-ID')} Mbps`);
         for (let i = 0; i < 5; i++) {
+          // Label tick persis di posisinya (skala 50: 0/12,5/25/
+          // 37,5/50), bukan dibulatkan jadi 13/38 yang salah baca.
+          const tick = scale * i / 4;
           setText(`speedo-${role}-tick-${i}`,
-            Math.round(scale * i / 4).toLocaleString('id-ID'));
+            tick.toLocaleString('id-ID', { maximumFractionDigits: 1 }));
         }
         setText(`${role}-download`, speedText(downloadBps));
         setText(`${role}-upload`, `Upload ${speedText(uploadBps)}`);
         setText(`speedo-${role}-peak`, peak.download > 0 || peak.upload > 0
-          ? `Puncak ↓ ${peak.download.toFixed(1).replace('.', ',')} • ↑ ${peak.upload.toFixed(1).replace('.', ',')} Mbps • skala ${scale.toLocaleString('id-ID')}`
-          : 'Puncak sesi: -- • skala dinamis');
+          ? `Puncak ↓${peak.download.toFixed(1).replace('.', ',')} ↑${peak.upload.toFixed(1).replace('.', ',')} • maks ${scale.toLocaleString('id-ID')} Mbps`
+          : 'Puncak sesi: --');
         const guessNote = source && ['name', 'port', 'first'].includes(source.wanSource)
           ? ' • perkiraan nama/port, pilih Jalur Internet di Pengaturan bila salah' : '';
         setText(`${role}-detail`, source
@@ -5423,7 +5511,7 @@
         return `<div class="top-panel-empty">${escapeHtml(emptyText)}</div>`;
       }
       return rows.map((r, idx) => `
-        <div class="top-panel-row">
+        <div class="top-panel-row" title="${escapeHtml(cleanNocName(r.label || r.secret) || '-')} (${escapeHtml(cleanNocName(r.secret))})">
           <span class="top-panel-name">${idx + 1}. ${escapeHtml(cleanNocName(r.label || r.secret) || '-')}
             <span class="top-panel-secret">${escapeHtml(cleanNocName(r.secret))}${r.category === 'ap' ? ' • AP Voucher' : ''}</span>
           </span>
@@ -5554,8 +5642,17 @@
           const status = byId('status');
           status.textContent = !configured ? 'BELUM DIATUR' : !connected ? 'TERPUTUS' : resourceKnown ? 'TERHUBUNG' : 'BELUM TERBACA';
           status.style.color = !configured || !connected ? 'var(--rose)' : resourceKnown ? 'var(--emerald)' : 'var(--amber)';
-          byId('uptime').textContent = 'Aktif: ' + (resourceKnown && hw.uptime
-            ? String(hw.uptime).replace(/(\d+)w/g,'$1 minggu ').replace(/(\d+)d/g,'$1 hari ').replace(/(\d+)h/g,'$1 jam ').replace(/(\d+)m/g,'$1 menit ').replace(/(\d+)s/g,'').trim() : '-');
+          // Uptime ringkas: bentuk panjang ("2 minggu 3 hari 4 jam
+          // 5 menit") memeras label peran panel sampai pecah per
+          // huruf di fullscreen 1366x768. Bentuk penuh di title.
+          const uptimeParts = { w: [' minggu ', 'mgg '], d: [' hari ', 'hr '],
+            h: [' jam ', 'j '], m: [' menit ', 'mnt '], s: ['', ''] };
+          const fmtUptime = (short) => String(hw.uptime)
+            .replace(/(\d+)([wdhms])/g, (_, n, u) => n + uptimeParts[u][short ? 1 : 0]).trim();
+          const uptimeFull = resourceKnown && hw.uptime ? fmtUptime(false) : '-';
+          byId('uptime').textContent = 'Aktif: ' +
+            (resourceKnown && hw.uptime ? fmtUptime(true) : '-');
+          byId('uptime').title = 'Aktif: ' + uptimeFull;
           byId('board').textContent = resourceKnown ? (hw.boardName || '-') : '-';
           byId('board').title = resourceKnown ? (hw.boardName || '') : '';
           byId('version').textContent = resourceKnown ? (hw.version || '-') : '-';
@@ -5765,11 +5862,13 @@
         document.getElementById('combined-peak').textContent = peakToday && peakTotalMbps > 0
           ? `${fmtIdTrim(peakTotalMbps)} Mbps`
           : 'Belum tercatat';
-        document.getElementById('combined-peak-detail').textContent = peakToday
+        const peakDetailText = peakToday
           ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
+        document.getElementById('combined-peak-detail').textContent = peakDetailText;
+        document.getElementById('combined-peak-detail').title = peakDetailText;
         const monthStats = trafficStats.month || {};
         const monthStat = document.getElementById('combined-month').closest('.combined-stat');
         if (monthStat) monthStat.classList.toggle('is-empty', !trafficStats.available);
@@ -5951,8 +6050,21 @@
         // Kartu atas SELALU total gabungan 2 MikroTik dari
         // renderLiveSpeed; pilihan grafik tidak boleh menimpanya
         // menjadi -- saat rate interface terpilih belum terbaca.
-        document.getElementById('kpi-rx-interface').innerHTML =
-          `<i class="bi bi-hdd-network"></i> ${escapeHtml(ifaceLabel)}${rateKnown ? '' : sourceExists ? ' • belum lengkap/terbaca' : ' • belum teridentifikasi'}`;
+        // Sub-labelnya wajib menyebut sumber gabungan itu juga
+        // (audit 2026-12-23): dulu menampilkan interface grafik
+        // terpilih ("WAN: ether1…") di bawah angka gabungan,
+        // sehingga 228 Mbps gabungan terbaca seolah WAN PPPoE saja
+        // dan label RX beda dengan speedometer/grafik.
+        const combinedSources = combined && Array.isArray(combined.sources)
+          ? combined.sources : [];
+        const sourceLabel = (role, fallback) => {
+          const s = combinedSources.find(x => x.role === role);
+          return s && s.interface ? `${fallback}: ${s.interface}` : fallback;
+        };
+        const kpiRxIface = document.getElementById('kpi-rx-interface');
+        kpiRxIface.innerHTML =
+          `<i class="bi bi-hdd-network"></i> ${escapeHtml(sourceLabel('pppoe', 'PPPoE'))} + ${escapeHtml(sourceLabel('voucher', 'Voucher'))}${combinedKnown ? '' : ' • belum lengkap'}`;
+        kpiRxIface.title = `Download (RX) gabungan ${pppoeRouterName} + ${voucherRouterName}. Grafik terpilih: ${ifaceLabel}`;
         // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher
         // kanan dari sampel yang sama, bukan interface terpilih grafik.
         if (tr.combined) renderLiveSpeed(tr.combined, tr.sampledAt || tr.combined.sampledAt || data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
@@ -6095,7 +6207,7 @@
         document.getElementById('kpi-pppoe-ratio').textContent = `${fmtPct(pppoe.activePercent)} Aktif`;
 
         document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
-        document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} pengguna terdaftar`;
+        document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} voucher terdaftar (sesi)`;
         document.getElementById('kpi-hotspot-router').textContent = `${fmtPct(hotspot.activePercent)} Aktif`;
         const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
         if (hotspotTitleEl) hotspotTitleEl.textContent = hotspot.routerName || 'MikroTik Voucher';
@@ -6290,8 +6402,14 @@
             ? 'Belum terbaca' : `${fmtIdTrim(billing.suspended, 0)} Pelanggan`;
         const apVoucher = cl.apVoucher || {};
         const categories = cl.categories || {};
-        document.getElementById('ap-voucher-val').textContent = apVoucher.available
-          ? `${fmtIdTrim(apVoucher.online, 0)}/${fmtIdTrim(apVoucher.enabled, 0)} online • ${fmtIdTrim(apVoucher.offline, 0)} putus` : 'Belum terbaca';
+        const apVoucherEl = document.getElementById('ap-voucher-val');
+        apVoucherEl.textContent = apVoucher.available
+          ? (apVoucher.disabledWithSession
+            ? `${fmtIdTrim(apVoucher.online, 0)}/${fmtIdTrim(apVoucher.enabled, 0)} online • ${fmtIdTrim(apVoucher.offline, 0)} putus • ${fmtIdTrim(apVoucher.disabledWithSession, 0)} nonaktif`
+            : `${fmtIdTrim(apVoucher.online, 0)}/${fmtIdTrim(apVoucher.enabled, 0)} online • ${fmtIdTrim(apVoucher.offline, 0)} putus`) : 'Belum terbaca';
+        apVoucherEl.title = apVoucher.available
+          ? `AP online = secret AP aktif dengan sesi PPPoE hidup di MikroTik PPPoE. Nonaktif: ${fmtIdTrim(apVoucher.disabled, 0)}${apVoucher.disabledWithSession ? `, ${fmtIdTrim(apVoucher.disabledWithSession, 0)} di antaranya sesinya masih hidup` : ''}. Total AP ${fmtIdTrim(apVoucher.total, 0)}.`
+          : 'Data AP belum terbaca dari MikroTik PPPoE.';
         document.getElementById('voucher-users-val').textContent =
           categories.voucherUsersOnline === null || categories.voucherUsersOnline === undefined
             ? 'Belum terbaca' : `${fmtIdTrim(categories.voucherUsersOnline, 0)} user`;

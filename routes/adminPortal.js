@@ -1007,16 +1007,18 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
   // Panel topologi sama persis dengan AP Voucher: AP diambil dari ringkasan
   // NOC yang sama (secret tidak diinput Billing = AP voucheran).
   let apSummary = { available: false, items: [] };
+  let apStatusAt = null;
   try {
     const nocService = require('../services/nocService');
     const data = await nocService.getNocData(null);
     apSummary = (data.clients && data.clients.apVoucher) || apSummary;
+    apStatusAt = data.timestamp || null;
   } catch (e) { logger.error('[MapTopology] ' + e.message); }
   const onuRows = await onuDistanceRows();
   const customers = topologySvc.matchOnuDistances(withoutPassword(customerSvc.getAllCustomers()), onuRows);
   const odps = odpSvc.getAllOdps();
   const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.locationName||i.secretName,
-    secret:i.secretName, status:i.status, lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
+    secret:i.secretName, status:i.status, hasActiveSession:Boolean(i.hasActiveSession), lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
     mode:i.apModeLabel, ssidPppoe:i.ssidPppoe, ssidVoucher:i.ssidVoucher, vlanPppoe:i.vlanPppoe,
     vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName }));
   res.render('admin/map', {
@@ -1026,6 +1028,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
     customers,
     odps,
     apItems,
+    apStatusAt,
     topology: topologySvc.buildLinks({odps,
       aps: topologySvc.matchOnuDistances((apSummary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows),
       customers, ...topologySlack()}),

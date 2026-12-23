@@ -346,6 +346,12 @@ function classify(input = {}) {
       disabled,
       status,
       online: status === 'online',
+      // Secret nonaktif tetapi sesinya masih hidup di MikroTik bukan
+      // "offline" dan bukan "online" penuh: label wajib menyebut
+      // keduanya agar angka AP online tidak meragukan (audit
+      // 2026-12-23). sessionCount >1 sah (only-one=no), AP tetap 1.
+      hasActiveSession: Boolean(active),
+      sessionCount: (sessionsByUser.get(key(name)) || []).length,
       address: active ? (active.address || null) : null,
       uptime: active ? (active.uptime || null) : null,
       callerId: active ? (active['caller-id'] || active.callerId || null) : null,
@@ -455,6 +461,7 @@ function classify(input = {}) {
     online: enabled.filter(a => a.online).length,
     offline: enabled.filter(a => a.status === 'offline').length,
     disabled: aps.filter(a => a.disabled).length,
+    disabledWithSession: aps.filter(a => a.disabled && a.hasActiveSession).length,
     modes: {
       voucher: aps.filter(a => a.apMode === 'voucher').length,
       mixed: aps.filter(a => a.apMode === 'mixed').length,
@@ -731,7 +738,8 @@ function publicSummary(summary) {
   return {
     available: Boolean(summary.available), total: summary.total ?? null,
     enabled: summary.enabled ?? null, online: summary.online ?? null,
-    offline: summary.offline ?? null, disabled: summary.disabled ?? null
+    offline: summary.offline ?? null, disabled: summary.disabled ?? null,
+    disabledWithSession: summary.disabledWithSession ?? null
   };
 }
 function stripSales(summary) {

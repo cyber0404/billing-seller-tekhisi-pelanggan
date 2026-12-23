@@ -638,6 +638,10 @@
     #btn-cancel-pick{margin:0 8px 8px}
     .reconnect-banner{margin:0 8px 8px}
     #map{height:clamp(400px,calc(100dvh - 330px),720px);min-height:0;margin-top:8px}
+    /* Layar penuh peta (audit 2026-12-23): peta memenuhi layar,
+       bukan tetap 438px di tengah halaman fullscreen. */
+    #map:fullscreen{height:100%!important;width:100%;margin:0;border-radius:0}
+    #map:-webkit-full-screen{height:100%!important;width:100%;margin:0;border-radius:0}
     .map-list-toggle{min-height:46px;margin-top:8px}
     .data-tabs-panel{margin-top:8px}
     .data-tabs-panel .table-wrap{max-height:min(320px,44dvh)}
@@ -759,6 +763,9 @@
         <button type="button" class="map-pill-btn" onclick="fitAllMarkers()" title="Pusatkan peta ke semua titik">
           <i class="bi bi-arrows-fullscreen"></i> Fit Peta
         </button>
+        <button type="button" class="map-pill-btn" id="btn-map-fullscreen" onclick="toggleMapFullscreen()" title="Peta layar penuh (Esc untuk keluar)" aria-pressed="false">
+          <i class="bi bi-fullscreen"></i> <span id="map-fullscreen-text">Layar Penuh</span>
+        </button>
       </div>
     </div>
 
@@ -766,7 +773,7 @@
     <div class="topo-panel is-collapsed" id="topo-panel" aria-label="Panel topologi Server OLT ODP AP">
       <div class="topo-panel-head">
         <span class="topo-panel-title">🧭 Topologi &amp; Layer</span>
-        <span class="topo-panel-hint">ODP <%= odps.length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> • ONU/Pelanggan <%= customers.length %> — buka untuk layer, kabel, dan ringkasan</span>
+        <span class="topo-panel-hint">ODP <%= odps.length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> (<%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %> online<%= (typeof apStatusAt!=='undefined'&&apStatusAt) ? ' per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB, muat ulang untuk terbaru' : '' %>) • ONU/Pelanggan <%= customers.length %> — buka untuk layer, kabel, dan ringkasan</span>
         <button type="button" class="btn btn-g topo-panel-toggle" id="btn-toggle-topo-panel" aria-expanded="false" aria-controls="topo-panel-body">⌄ Buka Panel</button>
       </div>
       <div class="topo-panel-body" id="topo-panel-body">
@@ -1719,6 +1726,27 @@
     else map.setView([officeCoords.lat, officeCoords.lng], 14);
   }
 
+  // Layar penuh hanya petanya (bukan seluruh halaman admin):
+  // ukuran Leaflet dihitung ulang sesudah masuk/keluar agar tile
+  // tidak abu-abu/terpotong dan klaster tetap di titiknya.
+  function toggleMapFullscreen() {
+    const el = document.getElementById('map');
+    if (!el) return;
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen().catch(()=>{});
+    }
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const active = Boolean(document.fullscreenElement);
+    const btn = document.getElementById('btn-map-fullscreen');
+    if (btn) btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const txt = document.getElementById('map-fullscreen-text');
+    if (txt) txt.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
+    setTimeout(() => { map.invalidateSize({pan:false}); refreshClusters(); }, 80);
+  });
+
   // ─── TABBED DATA PANEL LOGIC ──────────────────────────────────────────────
   function switchDataTab(tabId, btn) {
     document.querySelectorAll('.data-tabs-panel .tab-content').forEach(el => el.classList.remove('active'));
@@ -2415,7 +2443,7 @@
       const color=a.status==='online'?'#16a34a':a.status==='offline'?'#dc2626':'#6b7280';
       const marker=L.marker([a.lat,a.lng],{zIndexOffset:500,icon:L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],
         html:`<div class="topo-marker ${unc?'topo-unconnected':''}" style="width:34px;height:34px;border-radius:50%;background:${color};font-size:17px"><i class="bi bi-broadcast"></i></div>`})}).addTo(apLayer);
-      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status)}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller)+(a.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${a.profileId&&!a.odpId?`<br><button type="button" class="btn btn-p" data-nearest-child="ap:${a.profileId}" data-lat="${a.lat}" data-lng="${a.lng}" data-name="${escapeHtml(a.name)}" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>`:''}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
+      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status==='online'?'Online':a.status==='offline'?'Offline':(a.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif'))}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller)+(a.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${a.profileId&&!a.odpId?`<br><button type="button" class="btn btn-p" data-nearest-child="ap:${a.profileId}" data-lat="${a.lat}" data-lng="${a.lng}" data-name="${escapeHtml(a.name)}" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>`:''}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
       marker.on('click',()=>{ if(!a.profileId){ if(connectMode)alert('Tandai AP ini dulu di menu Peta Voucher supaya profilnya ada, baru sambungkan kabel.'); return; } handleConnectClick('ap',a.profileId,a.name); });
       registerCluster('ap',a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret,marker,a.lat,a.lng,apLayer);
       apMap[a.secret]=marker;
