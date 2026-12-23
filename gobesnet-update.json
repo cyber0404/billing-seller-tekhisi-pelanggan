@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.124736",
-  "notes": "gaya simpel maps peta skematik ODC menu dashboard warna password admin penuh",
+  "version": "2026.12.23.165402",
+  "notes": "APK Billing v156 NOC TV v110 suara pembayaran laporan jam",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "aa7e2c9a21f4ae57976e803d4aff4f900b55cbf43093306cb3c23cf4d8276783",
-      "size": 135448
+      "sha256": "d3f1a04fb11654c990532f86c9489bf06cf37790fa477b842b45cea34445eaf1",
+      "size": 137123
     },
     {
       "path": "config/customerTag.js",
@@ -325,6 +325,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v156.b64.01.txt",
+      "sha256": "f8500ef51b131c9905cd02d8ff548eaec2ab514d8c39c946f4716c93be095e58",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.02.txt",
+      "sha256": "92f3e953f73410b6f659ef210638308b948c531ae270d040d9e40991683a0537",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.03.txt",
+      "sha256": "2e528843e45aac863a4395822c14a37d197764176021bdf6926070b77db00c6d",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.04.txt",
+      "sha256": "76c6cf39693782381bef4f68b7c208b5e6810308d1529d5f18d5ab6fbae7af6d",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.05.txt",
+      "sha256": "b7105cb9b398c14f26849d9128ac5737fa65be3a8eb304cd67f5df0e3c25cba7",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.06.txt",
+      "sha256": "40e058612e23456611066d19040e3c35f0b53c7dbec632bb227f63e0119ecf81",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.07.txt",
+      "sha256": "880e1bd4e2f49dc3354b3108b75e682c066ce86ded036d66c49bc33f53918024",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.08.txt",
+      "sha256": "b15e7b84eda05ebb2fbafe445d611ce6ad89a72f4d44e58ef8a67a6dc38bd53f",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.09.txt",
+      "sha256": "c84d3459c20a6c6f1cc5a2e50fae64c15fbc08d3294ad4b85b4e9012d475c5f5",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.b64.10.txt",
+      "sha256": "3c12288a1551022ea292b55645b16d90974e8a91ba0e7760491be28d19096142",
+      "size": 313377
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v156.json",
+      "sha256": "9a9f42dbfabf10a8cc5e50490fa1066ceb2ca8201b3fe5a071358a2b2db4193f",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -363,6 +418,46 @@
       "path": "docs/apk/gobesnet-noc-tv-v109.json",
       "sha256": "6e6087f7ed09c31598785933fefaf0836dfba36f1fa159d8b0dacd5aa0031298",
       "size": 153
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.01.txt",
+      "sha256": "91d796eea9a304c7b094f0d5f4264a30c21221f8deac70617967883d4392dd17",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.02.txt",
+      "sha256": "013b947733e788df73d551d0b6de02349ff6f35e58626637b67b88f072476479",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.03.txt",
+      "sha256": "50fbd922871c6017ef892062bd575ce8990b2bb5e70261ceaebebbc68fafbd61",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.04.txt",
+      "sha256": "48c06178ed9fcc505831aa1ab5912d696d74ea52d674bedc8c8d5bf4c8744462",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.05.txt",
+      "sha256": "4ee0677dee55434b05832a008d3da1b5ff60690ae3beceda174a17284d727e29",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.06.txt",
+      "sha256": "1a044f5e9c1b485d51eb5dc3c7eb2944d30da4056d45aa2940c538945342ecdc",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.b64.07.txt",
+      "sha256": "06e1373017d047fbf56d96948819624c251c193bcbc90ff8ceb9daf4bdbf3800",
+      "size": 606293
+    },
+    {
+      "path": "docs/apk/gobesnet-noc-tv-v110.json",
+      "sha256": "c1ea400831322b0bea3f6f68d5118df77dddf9441fe709d08c1989131b33c0c3",
+      "size": 154
     },
     {
       "path": "docs/screenshots/dashboard-omzet.svg",
@@ -439,8 +534,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "12a05b6c27a39d4d0aa000646b62e3de46c08ca145bc1083b8a2460d5263519b",
-      "size": 644
+      "sha256": "bdecf164ebc4448756b6800b87b8de8d016b13df756d56bba5b099581b149747",
+      "size": 852
     },
     {
       "path": "public/css/admin.css",
@@ -529,8 +624,8 @@
     },
     {
       "path": "public/noc-app-version.json",
-      "sha256": "fd77cbcc250730aa1ee24d6c7f7c2ad1254afc708da51c994778425e46288112",
-      "size": 435
+      "sha256": "fe3c97522b2a0de25a047b6076c5f7d2f0948abf234dff0f4cf3892d135a1451",
+      "size": 589
     },
     {
       "path": "public/privacy-policy.html",
@@ -679,8 +774,8 @@
     },
     {
       "path": "scripts/test-apk-sederhana-langkah.js",
-      "sha256": "91274e631aeff71383e32472f303681e36fb26ead5bfdfd095e07952b4458e1e",
-      "size": 5727
+      "sha256": "bf255dcb9810208b06f2c653a1a0b9498d895abe55445c8bb27ad3d2b0c287f7",
+      "size": 5811
     },
     {
       "path": "scripts/test-apk-update-sha-20261223.js",
@@ -1083,9 +1178,19 @@
       "size": 5797
     },
     {
+      "path": "scripts/test-noc-tv-voice-20261223.js",
+      "sha256": "e4886047a11225b3a5102d8ba2d2ac7f67cb7fa6ee156a3dffafbfe82538c787",
+      "size": 3149
+    },
+    {
       "path": "scripts/test-noc-user-presence.js",
       "sha256": "cf9ae18b4d79165fcd1166ff5fe65a5d40c5cc9fe396dea1471ca0f4eabd5505",
       "size": 7178
+    },
+    {
+      "path": "scripts/test-noc-voice-data-20261223.js",
+      "sha256": "5d418c0e7ef203b355b5974123e1b4fed9cf724b68447461c5234151b72e5a6e",
+      "size": 10937
     },
     {
       "path": "scripts/test-noc-wallboard-format-label-layout.js",
@@ -1504,8 +1609,13 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "a3285a30f98bfbae815c9539a7d657e96927462fd663cfd6a4f4c37d5c771546",
-      "size": 190529
+      "sha256": "be753dc57ac4ade20a8d77282f08340c50c8d6e1e430e36cbe4a78afbeae4b0a",
+      "size": 191290
+    },
+    {
+      "path": "services/nocVoiceService.js",
+      "sha256": "f1a9baed0af899b58f2fe43d6e78e11116fa0252c559f27b3e194d3282db7fac",
+      "size": 18241
     },
     {
       "path": "services/odpService.js",
