@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('assert'),fs=require('fs'),path=require('path');
+const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
+let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log('ok -',m)};
+const web=read('routes/adminPortal.js'),api=read('routes/customerAPI.js'),apk=read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminInventoryFragment.kt');
+ok(web.includes('inventorySvc.getAllItems(req.query.q, selectedCat)'),'web baca inventoryService.getAllItems');
+ok(api.includes('const items = inventorySvc.getAllItems()'),'APK endpoint baca service yang sama tanpa filter');
+ok(api.includes('itemCount: items.length')&&api.includes('categories: inventorySvc.getAllCategories()'),'APK terima semua barang+kategori');
+ok(api.includes("res.set('Cache-Control', 'no-store')"),'endpoint stok anti-cache');
+ok(apk.includes('inventory?ts=')&&apk.includes('Cache-Control'),'APK refresh anti-cache');
+ok(!apk.includes('filtered.take(40)'),'APK tidak memotong daftar 40');
+ok(apk.includes('Menampilkan semua'),'APK tampil semua barang');
+ok(apk.includes('Data sama dengan web'),'APK label jumlah data web');
+ok(apk.includes('if (result.first) fetchData()'),'APK refresh sesudah tambah/edit');
+ok(apk.includes('Gudang:')&&apk.includes('Dibawa teknisi'),'label gudang/teknisi');
+console.log(n+' lulus');

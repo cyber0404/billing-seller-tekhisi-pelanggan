@@ -3646,9 +3646,10 @@ router.get('/app/admin/inventory', requireAdminApiAuth, requireAdminOnlyApiAuth,
         holdingsByTechnician = techStockHoldings.summaryByTechnician();
       } catch (_) { technicians = []; holdingsByTechnician = []; }
     }
+    res.set('Cache-Control', 'no-store');
     res.json({
       success: true,
-      data: { items, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [] }
+      data: { items, itemCount: items.length, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [], updatedAt: new Date().toISOString() }
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 39,
-    "versionName": "1.5.7",
+    "versionCode": 40,
+    "versionName": "1.5.8",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v157.apk",
-    "sha256": "f2dd81aa45a517e9b99bc386441b367ef361b7883ec3d8ce3b213cada290dcba",
+    "apkFileName": "GobesNet-Billing-v158.apk",
+    "sha256": "c6591386b75564a0f5e10fa0ce1fb6f7b164a99501ca8dec849306aca94ad827",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v157: kamera teknisi HP kentang tidak force close, foto utuh tidak terpotong cap di bawah, tambah stok alat/gudang admin, update hanya sesudah server. Created by Cyber 004."
+    "releaseNotes": "APK Billing v158: stok gudang sinkron web, semua barang tampil tanpa potong, refresh anti-cache. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v157: kamera teknisi HP kentang tidak force close, foto utuh tidak terpotong cap di bawah, tambah stok alat/gudang admin, update hanya sesudah server. Created by Cyber 004."
+  "releaseNotes": "APK Billing v158: stok gudang sinkron web, semua barang tampil tanpa potong, refresh anti-cache. Created by Cyber 004."
 }
