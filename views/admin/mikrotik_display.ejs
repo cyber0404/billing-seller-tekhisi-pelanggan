@@ -3447,6 +3447,50 @@
       .top-panels-grid,.main-grid,.kpi-grid,.panels-grid{grid-template-columns:1fr!important}
       .brand-name{font-size:16px}
     }
+    /* Imam 2026-12-23: panel MikroTik & ONT/PON terlalu kecil sempit.
+       Kolom kiri/kanan dilebarkan proporsional ke tengah, font panel
+       dinaikkan; tengah tetap minmax(0,1fr) seimbang. */
+    @media (min-width:981px){
+      .noc-main{grid-template-columns:clamp(290px,19vw,365px) minmax(0,1fr) clamp(330px,21.5vw,410px);gap:10px}
+      .card-title-bar{font-size:13px}
+      .hardware-role{font-size:11.5px}
+      .hardware-name{font-size:13px}
+      .hardware-gauge-wrap{width:72px;height:72px}
+      .hardware-gauge-num{font-size:16px}
+      .gauge-title{font-size:11px}
+      .gauge-detail{font-size:10.5px}
+      .hardware-storage .stat-bar-header>span:first-child,
+      .hardware-storage .stat-bar-header>span:last-child{font-size:11.5px}
+      .ratio-labels{font-size:10.5px}
+      .hardware-vital,.hardware-vital strong{font-size:11.5px}
+      .hardware-host{font-size:11px}
+      .badge-pill{font-size:10px}
+      .pon-health-box .ont-data-status{font-size:11px}
+      #pon-health-list .ont-alert-label{font-size:12px}
+      #pon-health-list .ont-alert-meta{font-size:10.5px}
+      #pon-health-list .ont-alert-value{font-size:11px}
+      .ont-alert-label{font-size:12px}
+      .ont-alert-meta{font-size:10.5px}
+      .ont-alert-value{font-size:11px}
+    }
+    /* Layar pendek 1366x543: tetap lebih lebar dari 245/300 lama,
+       tengah tidak terjepit, font panel tidak dikecilkan lagi. */
+    @media (max-height:620px) and (min-width:981px){
+      .noc-main{grid-template-columns:272px minmax(0,1fr) 322px;gap:7px}
+      .card-title-bar{font-size:11.5px}
+      .hardware-role{font-size:10px}
+      .hardware-name{font-size:11px}
+      .hardware-vital,.hardware-vital strong{font-size:10px}
+      .hardware-host{font-size:9.5px}
+      #pon-health-list .ont-alert-label{font-size:10.5px}
+      #pon-health-list .ont-alert-value{font-size:9.5px}
+    }
+    @media (max-width:980px){
+      .noc-main{grid-template-columns:1fr!important}
+      .card-title-bar{font-size:14px}
+      .hardware-name{font-size:14px}
+      .hardware-vital,.hardware-vital strong{font-size:12.5px}
+    }
   </style>
 </head>
 <body>

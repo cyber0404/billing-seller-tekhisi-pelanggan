@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.195758",
-  "notes": "APK v158 stok sinkron NOC responsif TV laptop HP lebar penuh",
+  "version": "2026.12.23.200406",
+  "notes": "NOC panel MikroTik ONT PON lebih lebar font besar responsif",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1274,8 +1274,8 @@
     },
     {
       "path": "scripts/test-noc-responsif-20261223.js",
-      "sha256": "89c2173d8f12f2f26e8cf4eefca7e521e99ca03a0f1681e8a37d8397c6dfe552",
-      "size": 724
+      "sha256": "60ea90b71f4e126f9535a77d25eee13bc8159b55d5ef198d78a3a8e4f66f4035",
+      "size": 1035
     },
     {
       "path": "scripts/test-noc-satu-layar-164750.js",
@@ -2319,8 +2319,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "cf876f7e470e6affb9855416ca0c2f2d768622bd422c0a559409a25509547f79",
-      "size": 354939
+      "sha256": "cebf27efec0df0e6716157056daa89b66d548f8cc096db0836291c6a66bad2ef",
+      "size": 357035
     },
     {
       "path": "views/admin/monitoring.ejs",

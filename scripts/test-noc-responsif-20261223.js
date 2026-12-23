@@ -7,4 +7,7 @@ ok(s.includes('@media (min-width:1600px)')&&s.includes('font-size:19px'),'TV fon
 ok(s.includes('@media (max-width:1024px)')&&s.includes('overflow:auto'),'HP/tablet scroll');
 ok(s.includes('min-height:48px'),'tombol HP besar');
 ok(s.includes('@media (max-width:640px)')&&s.includes('grid-template-columns:1fr!important'),'HP bertumpuk');
+ok(s.includes('clamp(290px,19vw,365px)')&&s.includes('clamp(330px,21.5vw,410px)'),'panel kiri/kanan lebar proporsional');
+ok(s.includes('grid-template-columns:272px minmax(0,1fr) 322px'),'layar pendek 1366x543 kolom lebih lebar');
+ok(s.includes('.hardware-gauge-wrap{width:72px'),'gauge MikroTik lebih besar');
 console.log(n+' lulus');
