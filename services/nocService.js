@@ -42,6 +42,49 @@ const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice, extractRxInfoFromDevice, isLosRxValue, classifyRx } = require('../utils/acsSources');
 const { liveDegradation } = require('../utils/networkHealthStatus');
 
+// Angka pelanggan + stok voucher NOC dari snapshot bersama
+// Dashboard/NOC/APK (satu timeout voucher, label sebagian sama).
+// Tanpa nominal keuangan: hanya custStats, stok, dan meta label.
+async function dashboardSnapshotForNoc() {
+  try {
+    return await require('./dashboardSnapshotService').getDashboardSnapshot();
+  } catch (_) { return null; }
+}
+function nocCustomerStats(snapshot) {
+  const c = snapshot && snapshot.custStats;
+  if (!c) return { total: 0, active: 0, suspended: 0, available: false };
+  return {
+    total: Number(c.total || 0), active: Number(c.active || 0),
+    suspended: Number(c.suspended || 0),
+    suspendedOnly: Number(c.suspendedOnly || 0),
+    isolated: Number(c.isolated || 0),
+    deferred: Number(c.deferred || 0),
+    ditangguhkan: Number(c.ditangguhkan || 0),
+    inactive: Number(c.inactive || 0), other: Number(c.other || 0),
+    available: c.available !== false
+  };
+}
+function nocSnapshotMeta(snapshot) {
+  return snapshot ? { id: snapshot.id, generatedAt: snapshot.generatedAt,
+    voucher: snapshot.voucher } : null;
+}
+function nocVoucherSource(snapshot) {
+  if (!snapshot) return null;
+  const source = snapshot.voucherSource;
+  return {
+    available: Boolean(source),
+    omzetReportAvailable: snapshot.voucher.reportAvailable,
+    fetchedAt: snapshot.voucher.fetchedAt,
+    stale: snapshot.voucher.stale,
+    timedOut: snapshot.voucher.timedOut,
+    partial: snapshot.voucher.partial,
+    partialLabel: snapshot.voucher.partialLabel,
+    stockPartial: snapshot.voucher.stockPartial,
+    stockPartialLabel: snapshot.voucher.stockPartialLabel,
+    stock: snapshot.voucherStock || null
+  };
+}
+
 // Label peran + nama router tanpa dobel untuk teks peringatan
 // wallboard: nama yang sudah memuat kata peran ("PPPoE",
 // "MikroTik PPPoE", "Hotspot Voucher") dipakai apa adanya, nama
@@ -368,6 +411,69 @@ let cachedAcsStats = {
 };
 let lastAcsFetchTime = 0;
 let isAcsFetching = false;
+// Nama sesi PPPoE aktif bacaan bundle NOC terakhir (tanpa query
+// MikroTik tambahan): definisi online ONT disamakan dengan Dashboard
+// (customerDevice.mapDeviceData: inform segar ATAU sesi PPPoE aktif).
+// Dulu NOC hanya inform <=15 menit, jadi ONT yang sesinya aktif tetapi
+// inform-nya basi terhitung offline di NOC dan online di Dashboard.
+let lastActivePppoeNames = { names: new Set(), at: 0 };
+function rememberActivePppoeNames(rows) {
+  const names = new Set((Array.isArray(rows) ? rows : [])
+    .map(r => String((r && (r.name || r.user)) || '').trim().toLowerCase())
+    .filter(Boolean));
+  lastActivePppoeNames = { names, at: Date.now() };
+  return names;
+}
+function freshActivePppoeNames(now = Date.now()) {
+  return now - lastActivePppoeNames.at <= 120000
+    ? lastActivePppoeNames.names : new Set();
+}
+/**
+ * Samakan hitungan online ONT dengan Dashboard: ONT ber-inform basi
+ * tetapi sesi PPPoE-nya aktif adalah online (modem terbukti hidup),
+ * bukan offline. Daftar offline terlama ikut disaring agar panel
+ * tidak menyebut ONT yang sama online sekaligus offline terlama.
+ */
+function applyPppoeOnlineToAcs(stats, activeNames) {
+  if (!stats || typeof stats !== 'object') return stats;
+  const names = activeNames instanceof Set ? activeNames : new Set(
+    (Array.isArray(activeNames) ? activeNames : [])
+      .map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+  const devices = Array.isArray(stats.devices) ? stats.devices : null;
+  if (!names.size || !devices || !devices.length) {
+    return { ...stats, onlineViaPppoe: 0 };
+  }
+  const viaPppoe = (d) => {
+    const user = String((d && (d.pppoeUsername || d.secretName ||
+      (d.identity && d.identity.pppoeUsername))) || '').trim().toLowerCase();
+    return Boolean(user && names.has(user));
+  };
+  let extra = 0;
+  const nextDevices = devices.map(d => {
+    if (d && !d.online && viaPppoe(d)) {
+      extra++;
+      return { ...d, online: true, onlineViaPppoe: true,
+        offlineMs: null, offlineMinutes: null };
+    }
+    return d;
+  });
+  if (!extra) return { ...stats, onlineViaPppoe: 0 };
+  const total = Number(stats.total) || devices.length;
+  const online = Math.min(total, (Number(stats.online) || 0) + extra);
+  const longestOffline = (Array.isArray(stats.longestOffline)
+    ? stats.longestOffline : []).filter(d => !(d && viaPppoe(d)));
+  return {
+    ...stats,
+    devices: nextDevices,
+    online,
+    onlineViaPppoe: extra,
+    onlinePercent: total > 0
+      ? Number(((online / total) * 100).toFixed(1)) : stats.onlinePercent,
+    longestOffline,
+    longestOfflineTotal: Math.max(longestOffline.length,
+      (Number(stats.longestOfflineTotal) || 0) - extra)
+  };
+}
 const acsEndpointMemory = new Map(); // url ACS -> endpoint terbukti menjawab
 const ACS_CACHE_TTL_MS = 30000; // 30 detik: ACS eksternal tidak ditanya terus-menerus sampai tidak stabil
 const ACS_STALE_GRACE_MS = 120000; // satu fetch gagal tidak langsung mengosongkan panel (anti putus-nyambung)
@@ -2511,16 +2617,8 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     if (match && match.name) routerName = String(match.name);
   } catch (_) {}
 
-  let customerStats = { total: 0, active: 0, suspended: 0, available: false };
-  try {
-    const cRows = db.prepare('SELECT status, COUNT(*) as c FROM customers GROUP BY status').all();
-    for (const r of cRows) {
-      customerStats.total += r.c;
-      if (r.status === 'active') customerStats.active += r.c;
-      if (r.status === 'suspended' || r.status === 'isolated') customerStats.suspended += r.c;
-    }
-    customerStats.available = true;
-  } catch (_) {}
+  const dashboardSnapshot = await dashboardSnapshotForNoc();
+  const customerStats = nocCustomerStats(dashboardSnapshot);
 
   let acsStats = withAcsAge(cachedAcsStats);
   try {
@@ -2534,7 +2632,9 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
   // pelanggan/AP+secret/kategori) seperti payload normal, supaya
   // panel kanan tidak jatuh ke label serial mentah hanya karena
   // MikroTik offline padahal ACS terbaca.
-  const enrichedOfflineAcs = enrichAcsOntIdentities(acsStats || {}, ontIdentityInput());
+  const enrichedOfflineAcs = applyPppoeOnlineToAcs(
+    enrichAcsOntIdentities(acsStats || {}, ontIdentityInput()),
+    freshActivePppoeNames(now));
   const { devices: _offlineOntDevices, ...acsPublicStats } = enrichedOfflineAcs || {};
   acsStats = {
     ...acsPublicStats,
@@ -2568,6 +2668,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     offline: true,
     warning: offlineWarning,
     alerts,
+    snapshot: nocSnapshotMeta(dashboardSnapshot),
     timestamp: now,
     routers: roles || { pppoe: null, voucher: null },
     hardware: {
@@ -2628,12 +2729,14 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       pppoe,
       hotspot,
       voucher: hotspot,
+      voucherSource: nocVoucherSource(dashboardSnapshot),
       billing: customerStats,
       apVoucher: { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] },
       categories: {
         billingCustomers: customerStats,
         apVoucher: { available: false, total: null, online: null, offline: null },
         voucherUsersOnline: hotspot.activeUsers,
+        voucherStock: dashboardSnapshot ? dashboardSnapshot.voucherStock : null,
         pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled }
       }
     },
@@ -2959,7 +3062,13 @@ async function fetchNocData(effectiveRouterId) {
   }
   for (const [label, ifaces] of [['PPPoE', pppoeIfaces], ['Voucher', voucherIfaces]]) {
     for (const iface of ifaces.formatted || []) {
-      if (iface.needsMonitorPrompt) {
+      // Port ditandai kosong yang link-nya menyala tetapi traffic-nya
+      // 0/belum terbaca dan bukan jalur internet terbukti tidak lagi
+      // diperingatkan tiap poll (kabel idle memang begitu); prompt
+      // luruskan tanda tetap ada di Pengaturan. Peringatan NOC hanya
+      // bila terbukti dipakai: ada traffic atau terbukti rute.
+      if (iface.needsMonitorPrompt &&
+          (iface.trafficMeasured || iface.recommendedUplink)) {
         warnings.push(iface.recommendedUplink
           ? `Port ${iface.name} MikroTik ${label} ditandai kosong, tetapi terbukti jalur internet dari rute${iface.trafficMeasured ? ' dan ada traffic' : ''}. Buka Pengaturan → MikroTik lalu pencet Pakai Jalur Ini agar tandanya selaras`
           : iface.trafficMeasured
@@ -3012,11 +3121,18 @@ async function fetchNocData(effectiveRouterId) {
   // agar identitas ONT tetap cocok walau ringkasan AP belum terbentuk.
   let identityApProfiles = [];
   try { identityApProfiles = apVoucherService.profiles(pppoeId); } catch (_) {}
-  const enrichedAcsStats = enrichAcsOntIdentities(rawAcsStats, {
-    customers: identityCustomers,
-    apProfiles: identityApProfiles,
-    secretNames
-  });
+  const activePppoeRows = pppoeBundle && pppoeBundle.results.pppActive &&
+    pppoeBundle.results.pppActive.ok
+    ? pppoeBundle.results.pppActive.data : null;
+  const activePppoeNames = activePppoeRows
+    ? rememberActivePppoeNames(activePppoeRows)
+    : freshActivePppoeNames(now);
+  const enrichedAcsStats = applyPppoeOnlineToAcs(
+    enrichAcsOntIdentities(rawAcsStats, {
+      customers: identityCustomers,
+      apProfiles: identityApProfiles,
+      secretNames
+    }), activePppoeNames);
   let ontOfflineEvents = ontOfflineTracker.recentEvents(now);
   if (enrichedAcsStats.available && !enrichedAcsStats.stale && Array.isArray(enrichedAcsStats.devices)) {
     const freshOntEvents = ontOfflineTracker.observe(enrichedAcsStats.devices, now);
@@ -3033,15 +3149,10 @@ async function fetchNocData(effectiveRouterId) {
     warnings.push('Sebagian server ACS TR-069 belum terhubung');
   }
 
-  let customerStats = { total: 0, active: 0, suspended: 0, available: false };
+  const dashboardSnapshot = await dashboardSnapshotForNoc();
+  const customerStats = nocCustomerStats(dashboardSnapshot);
   let securityStats = { blockedCount: cachedBlockedCount || 0, available: false };
   try {
-    const cRows = db.prepare('SELECT status, COUNT(*) as c FROM customers GROUP BY status').all();
-    for (const r of cRows) {
-      customerStats.total += r.c;
-      if (r.status === 'active') customerStats.active += r.c;
-      if (r.status === 'suspended' || r.status === 'isolated') customerStats.suspended += r.c;
-    }
     try {
       if (now - lastBlockedCountCheck > 30000) {
         const secRow = db.prepare("SELECT COUNT(*) as c FROM audit_trail WHERE action LIKE '%BLOCK%' OR action LIKE '%BRUTE%'").get();
@@ -3051,7 +3162,6 @@ async function fetchNocData(effectiveRouterId) {
       securityStats.blockedCount = cachedBlockedCount;
       securityStats.available = true;
     } catch (_) {}
-    customerStats.available = true;
   } catch (dbErr) {
     logger.debug(`[NOC Service] DB query error: ${dbErr.message}`);
   }
@@ -3092,13 +3202,11 @@ async function fetchNocData(effectiveRouterId) {
           ? (voucherBundle.results.hotspotServers.data || []) : []
       })
     : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
-  let voucherSource = null;
-  try {
-    voucherSource = await Promise.race([
-      require('./voucherOmzetService').getVoucherSourceSummary({ routerId: voucherId }),
-      new Promise(resolve => setTimeout(() => resolve(null), 4000))
-    ]);
-  } catch (_) {}
+  // Stok voucher dari snapshot bersama yang sama dengan
+  // Dashboard/APK (timeout + label sebagian identik), bukan race
+  // 4 detik sendiri yang membuat NOC "belum terbaca" lebih dulu.
+  const voucherSource = dashboardSnapshot
+    ? dashboardSnapshot.voucherSource : null;
   // Rekonsiliasi voucher online: stok voucher membaca /ip/hotspot/active
   // lewat jalur terpisah (cache sendiri). Bila bundle NOC sesaat hanya
   // mengembalikan segelintir sesi (mis. 4) sedangkan stok router yang
@@ -3165,6 +3273,7 @@ async function fetchNocData(effectiveRouterId) {
     offline: !(mainBundle && mainBundle.connected),
     warning: allWarnings.length ? allWarnings.join(' • ') : null,
     alerts,
+    snapshot: nocSnapshotMeta(dashboardSnapshot),
     timestamp: now,
     routers: roles,
     hardware,
@@ -3229,14 +3338,8 @@ async function fetchNocData(effectiveRouterId) {
       pppoe: pppoeClients,
       hotspot: hotspotClients,
       voucher: hotspotClients,
-      // Tanpa omzet: hanya stok + waktu bacaan untuk NOC.
-      voucherSource: voucherSource ? {
-        available: voucherSource.available,
-        omzetReportAvailable: Boolean(voucherSource.omzet && voucherSource.omzet.reportAvailable),
-        fetchedAt: voucherSource.fetchedAt || null,
-        stale: Boolean(voucherSource.stale),
-        stock: voucherSource.stock || null
-      } : null,
+      // Tanpa omzet: hanya stok + waktu bacaan + label sebagian.
+      voucherSource: nocVoucherSource(dashboardSnapshot),
       billing: customerStats,
       apVoucher,
       categories: {
@@ -3672,6 +3775,7 @@ function toPublicNocData(payload) {
     })),
     publicView: true,
     warning: d.warning ? 'Sebagian data jaringan belum terbaca.' : null,
+    snapshot: d.snapshot || null,
     timestamp: d.timestamp || Date.now(),
     routers: d.routers ? { pppoe: role(d.routers.pppoe), voucher: role(d.routers.voucher) } : { pppoe: null, voucher: null },
     hardware: {
@@ -3727,12 +3831,19 @@ function toPublicNocData(payload) {
           ? (clients.hotspot.onlineFetchedAt || null) : null,
         voucherStock: clients.voucherSource && clients.voucherSource.stock ? {
           available: !!clients.voucherSource.stock.available,
+          partial: Boolean(clients.voucherSource.stockPartial),
+          partialLabel: clients.voucherSource.stockPartialLabel || null,
           total: clients.voucherSource.stock.total ?? null,
           availableStock: clients.voucherSource.stock.availableStock ?? null,
           used: clients.voucherSource.stock.used ?? null,
           onlineUsers: clients.voucherSource.stock.onlineUsers ?? null,
           disabled: clients.voucherSource.stock.disabled ?? null
-        } : null,
+        } : (clients.voucherSource ? {
+          available: false, partial: true,
+          partialLabel: clients.voucherSource.stockPartialLabel || null,
+          total: null, availableStock: null, used: null,
+          onlineUsers: null, disabled: null
+        } : null),
         pppoeSecrets: clients.pppoe ? {
           total: clients.pppoe.total, enabled: clients.pppoe.enabled,
           online: clients.pppoe.active, offline: clients.pppoe.offline,
@@ -3742,6 +3853,7 @@ function toPublicNocData(payload) {
     },
     acs: {
       total: acs.total ?? null, online: acs.online ?? null,
+      onlineViaPppoe: acs.onlineViaPppoe ?? null,
       critical: acs.critical ?? null, staleCritical: acs.staleCritical ?? null,
       weak: acs.weak ?? acs.rxWeak ?? null, rxWeak: acs.rxWeak ?? acs.weak ?? null,
       staleWeak: acs.staleWeak ?? null,
@@ -3945,7 +4057,10 @@ module.exports = {
   getAcsStatsCachedEnriched: async () => {
     const stats = await getAggregatedAcsStats();
     const input = ontIdentityInput();
-    return enrichAcsOntIdentities(stats, input);
+    // Angka Dashboard = angka NOC: online termasuk ONT ber-inform
+    // basi yang sesi PPPoE-nya aktif (cache bundle NOC, <=2 menit).
+    return applyPppoeOnlineToAcs(
+      enrichAcsOntIdentities(stats, input), freshActivePppoeNames());
   },
   enrichOntAlerts,
   // Snapshot NOC terakhir dari cache saja (tanpa probe baru): dipakai
@@ -4008,6 +4123,9 @@ module.exports = {
     getLiveTrafficSample,
     ontOfflineTracker,
     enrichAcsOntIdentities,
+    applyPppoeOnlineToAcs,
+    rememberActivePppoeNames,
+    freshActivePppoeNames,
     enrichOntAlerts,
     withAcsAge,
     nocHealth,

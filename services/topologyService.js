@@ -114,8 +114,12 @@ function undoLast(){
 function getNodes(){
   ensureTables();
   return db.prepare(`SELECT n.*,o.name AS olt_name FROM topology_nodes n
-    LEFT JOIN olts o ON o.id=n.olt_id ORDER BY CASE n.node_type WHEN 'server' THEN 0 ELSE 1 END,n.name`).all()
-    .map(n=>({...n,lat:n.lat===null?null:Number(n.lat),lng:n.lng===null?null:Number(n.lng),path:parsePath(n.cable_path)}));
+    LEFT JOIN olts o ON o.id=n.olt_id`).all()
+    .map(n=>({...n,lat:n.lat===null?null:Number(n.lat),lng:n.lng===null?null:Number(n.lng),path:parsePath(n.cable_path)}))
+    // Server dulu, lalu urutan nama wajar: OLT 2 sebelum OLT 10.
+    .sort((a,b)=>(a.node_type==='server'?0:1)-(b.node_type==='server'?0:1)||
+      String(a.name||'').localeCompare(String(b.name||''),'id-ID',{numeric:true,sensitivity:'base'})||
+      Number(a.id)-Number(b.id));
 }
 function validateNode(input,existing){
   const type=String(input.nodeType||input.node_type||existing?.node_type||'').trim();

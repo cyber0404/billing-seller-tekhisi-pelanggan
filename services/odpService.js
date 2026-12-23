@@ -11,17 +11,41 @@ function tableExists(name) {
   try { return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)); }
   catch (_) { return false; }
 }
+// Urutan nama manusia Indonesia: "ODP 2" sebelum "ODP 10", huruf
+// besar/kecil tidak memisahkan urutan (ORDER BY SQLite biner salah
+// untuk itu). Dipakai daftar/dropdown/side-strip kedua peta.
+function compareName(a, b) {
+  return String(a || '').localeCompare(String(b || ''), 'id-ID',
+    { numeric: true, sensitivity: 'base' });
+}
 function enrichUsage(rows) {
   const hasAp = tableExists('ap_voucher_profiles');
   return (rows || []).map(o => {
-    let customerCount = 0, apCount = 0;
+    let customerCount = 0, apCount = 0, childOdpCount = 0;
     try { customerCount = Number(db.prepare('SELECT COUNT(*) AS c FROM customers WHERE odp_id=?').get(o.id).c || 0); } catch (_) {}
     if (hasAp) {
-      try { apCount = Number(db.prepare('SELECT COUNT(*) AS c FROM ap_voucher_profiles WHERE odp_id=?').get(o.id).c || 0); } catch (_) {}
+      try {
+        // Satu port fisik dihitung sekali:
+        // - profil AP basi yang secret-nya kini pelanggan tagihan
+        //   (sudah dihitung sebagai pelanggan) tidak dihitung lagi;
+        // - profil dobel secret sama (router_key berganti) satu AP.
+        apCount = Number(db.prepare(`SELECT COUNT(DISTINCT LOWER(TRIM(p.secret_name))) AS c
+          FROM ap_voucher_profiles p
+          WHERE p.odp_id=? AND TRIM(p.secret_name) <> ''
+            AND NOT EXISTS (SELECT 1 FROM customers c
+              WHERE TRIM(COALESCE(c.pppoe_username,'')) <> ''
+                AND LOWER(TRIM(c.pppoe_username)) = LOWER(TRIM(p.secret_name)))`).get(o.id).c || 0);
+      } catch (_) {}
     }
+    try {
+      // ODP anak (cascade) memakai satu port splitter ODP induknya.
+      childOdpCount = Number(db.prepare(
+        "SELECT COUNT(*) AS c FROM odps WHERE parent_type='odp' AND parent_id=?").get(o.id).c || 0);
+    } catch (_) {}
     const capacity = Math.max(1, Number(o.port_capacity || 16) || 16);
-    const usedCount = customerCount + apCount;
+    const usedCount = customerCount + apCount + childOdpCount;
     return { ...o, port_capacity: capacity, customer_count: customerCount, ap_count: apCount,
+      child_odp_count: childOdpCount,
       used_count: usedCount, remaining_ports: Math.max(0, capacity - usedCount) };
   });
 }
@@ -30,8 +54,7 @@ function getAllOdps() { ensurePhotoColumn();
     SELECT o.*, olt.name as olt_name
     FROM odps o
     LEFT JOIN olts olt ON o.olt_id = olt.id
-    ORDER BY o.name ASC
-  `).all());
+  `).all()).sort((a, b) => compareName(a.name, b.name) || Number(a.id) - Number(b.id));
 }
 
 function getOdpById(id) {
@@ -111,10 +134,11 @@ function getOdpPortUsage(odpId) {
   const capacity = Number(odp.port_capacity || 16) || 16;
   const usedCount = Number(odp.used_count || 0);
   const remaining = Math.max(0, capacity - usedCount);
-  return { odpId: Number(odpId), capacity, usedCount, customerCount: odp.customer_count, apCount: odp.ap_count, remaining, usedPorts };
+  return { odpId: Number(odpId), capacity, usedCount, customerCount: odp.customer_count, apCount: odp.ap_count, childOdpCount: odp.child_odp_count || 0, remaining, usedPorts };
 }
 
 module.exports = {
+  compareName,
   getAllOdps,
   getOdpById,
   createOdp,

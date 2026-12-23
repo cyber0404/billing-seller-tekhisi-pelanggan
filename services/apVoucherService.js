@@ -131,10 +131,17 @@ function profiles(routerKey) {
       WHERE p.router_key = ?`).all(String(routerKey ?? ''));
   } catch (_) { return []; }
 }
+function compareName(a, b) {
+  return String(a || '').localeCompare(String(b || ''), 'id-ID',
+    { numeric: true, sensitivity: 'base' });
+}
 function sellers() {
   try {
-    return db.prepare(`SELECT id, name, username, phone, is_active FROM agents
-      ORDER BY is_active DESC, name ASC`).all();
+    // Seller aktif dulu, lalu urutan nama wajar (bukan biner SQLite:
+    // "Seller 2" sebelum "Seller 10", kapital tidak memisah urutan).
+    return db.prepare(`SELECT id, name, username, phone, is_active FROM agents`).all()
+      .sort((a, b) => Number(b.is_active || 0) - Number(a.is_active || 0) ||
+        compareName(a.name, b.name) || Number(a.id) - Number(b.id));
   } catch (_) { return []; }
 }
 function salesBySeller() {
@@ -344,7 +351,12 @@ function classify(input = {}) {
       callerId: active ? (active['caller-id'] || active.callerId || null) : null,
       locationName: norm(profile.location_name) || null,
       sellerAgentId,
-      sellerName: norm(profile.agent_name || profile.seller_name) || null,
+      // Badge seller hanya dari seller yang benar-benar terpilih.
+      // seller_name lama tanpa seller_agent_id (seller dihapus/
+      // dilepas) adalah riwayat, bukan seller sekarang: dropdown
+      // menampilkan "Belum dipilih", badge tidak boleh beda.
+      sellerName: sellerAgentId
+        ? (norm(profile.agent_name || profile.seller_name) || null) : null,
       sellerActive: profile.agent_active === undefined || profile.agent_active === null
         ? null : boolVal(profile.agent_active),
       latitude: finiteOrNull(profile.latitude),
@@ -431,7 +443,8 @@ function classify(input = {}) {
   aps.sort((a, b) =>
     (a.status === 'offline' ? 0 : a.status === 'online' ? 1 : 2) -
     (b.status === 'offline' ? 0 : b.status === 'online' ? 1 : 2) ||
-    String(a.locationName || a.secretName).localeCompare(String(b.locationName || b.secretName)));
+    compareName(a.locationName || a.secretName, b.locationName || b.secretName) ||
+    compareName(a.secretName, b.secretName));
   const enabled = aps.filter(a => !a.disabled);
   return {
     available: input.available !== false,

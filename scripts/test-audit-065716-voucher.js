@@ -153,11 +153,11 @@ const eq = (a, b, msg) => { n++; assert.strictEqual(a, b, msg); };
   const api = read('routes/customerAPI.js');
   ok(api.includes("router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, async"),
     'laporan APK async membaca sumber bersama');
-  ok(api.includes('voucherSourceWithTimeout(false, 8000)')
+  ok(api.includes('adminDashboardSnapshot()')
     && api.includes('reconcileVoucherReportMonth')
     && api.includes('applyVoucherOmzetToMonthlyFinance(finance, reconciledVoucher)'),
-    'laporan APK getVoucherSourceSummary + reconcile seperti web');
-  ok(api.includes("reconciledVoucher.partialLabel = 'aktivasi Mikhmon belum terbaca'"),
+    'laporan APK snapshot bersama + reconcile seperti web');
+  ok(api.includes('dashboardSnapshotSvc.VOUCHER_PARTIAL_LABEL'),
     'sumber bulan ini belum terbaca tetap partialLabel di APK');
 
   // ── 3) Stok APK: MikroTik sumber bersama + DB berlabel ──
@@ -175,10 +175,10 @@ const eq = (a, b, msg) => { n++; assert.strictEqual(a, b, msg); };
   });
   eq(readStock.availableStock, 4900, 'stok MikroTik tersedia dari sumber bersama');
   eq(readStock.partial, false, 'stok terbaca tidak partial');
-  ok(api.includes('voucherSourceWithTimeout(true, 6000)')
+  ok(api.includes('snapshot.voucherSource')
     && api.includes('shapeMikrotikStockForApi(voucherSource)')
     && api.includes('mikrotikStock'),
-    'stok APK dari getVoucherSourceSummary stok bersama');
+    'stok APK dari snapshot stok bersama');
   ok(api.includes("label: 'Batch tercatat di Billing (database)'")
     && api.includes('recordedStock') && api.includes('dbStock'),
     'angka DB batch tercatat berlabel database, terpisah stok MikroTik');

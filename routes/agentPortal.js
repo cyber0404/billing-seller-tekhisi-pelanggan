@@ -14,6 +14,7 @@ const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { pickPrintPhone } = require('../utils/voucherSourceSummary');
 const mikrotikService = require('../services/mikrotikService');
 const { resolveHotspotHost, qrPayload } = require('../utils/hotspotLoginQr');
+const { logoutRoles } = require('../utils/roleSession');
 
 function isEnabledFlag(val) {
   if (val === true || val === 1) return true;
@@ -165,8 +166,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 });
 
 router.get('/logout', (req, res) => {
-  req.session.destroy();
-  res.redirect('/agent/login');
+  logoutRoles(req, res, ['agent'], '/agent/login');
 });
 
 router.get('/', requireAgentSession, async (req, res, next) => {
@@ -175,8 +175,8 @@ router.get('/', requireAgentSession, async (req, res, next) => {
     const agentId = req.session.agentId;
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
-      req.session.destroy();
-      return res.redirect('/agent/login');
+      // Akun seller hilang: cabut kunci seller saja, peran lain tetap.
+      return logoutRoles(req, res, ['agent'], '/agent/login');
     }
     const q = String(req.query.q || '').trim();
 

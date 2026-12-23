@@ -86,10 +86,9 @@ class MorningBriefingService {
     // Nominal hanya metrik internal; pesan briefing ke pegawai tetap
     // tanpa nominal keuangan, cukup jumlah transaksi dan stok.
     try {
-      const voucherSource = await Promise.race([
-        require('./voucherOmzetService').getVoucherSourceSummary(),
-        new Promise(resolve => setTimeout(() => resolve(null), 8000))
-      ]);
+      const snapshot = await require('./dashboardSnapshotService')
+        .getDashboardSnapshot();
+      const voucherSource = snapshot.voucherSource;
       if (voucherSource && voucherSource.omzet) {
         metrics.vouchers.today = {
           count: voucherSource.omzet.today.count,
@@ -103,10 +102,15 @@ class MorningBriefingService {
           count: voucherSource.omzet.month.count,
           total: voucherSource.omzet.month.amount
         };
-        metrics.vouchers.partial = !!voucherSource.omzet.partial;
-        metrics.vouchers.partialLabel = voucherSource.omzet.partialLabel || null;
+        metrics.vouchers.partial = snapshot.voucher.partial;
+        metrics.vouchers.partialLabel = snapshot.voucher.partialLabel;
         metrics.vouchers.source = voucherSource.omzet.source;
         metrics.vouchers.stock = voucherSource.stock;
+      } else {
+        // Timeout voucher: label sebagian yang sama dengan
+        // Dashboard/NOC/APK, bukan diam seolah lengkap.
+        metrics.vouchers.partial = true;
+        metrics.vouchers.partialLabel = snapshot.voucher.partialLabel;
       }
     } catch (_) {}
 

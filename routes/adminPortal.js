@@ -13,6 +13,7 @@ const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
 const voucherReportFinance = require('../utils/voucherReportFinance');
 const ewalletLog = require('../utils/ewalletLog');
+const { clearRoleKeys, logoutRoles } = require('../utils/roleSession');
 const anomalyHealthSvc = require('../services/anomalyHealthService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const mikrotikService = require('../services/mikrotikService');
@@ -807,6 +808,9 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   if (configuredAdminPassword && username === getSetting('admin_username', 'admin') && password === configuredAdminPassword) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'admin', username, ip, success: true });
     logAdminActivity(req, 'LOGIN', 'admin_login', username, { message: 'Login admin berhasil' });
+    // Admin/kasir identitas alternatif portal yang sama: login satu
+    // mengganti yang lain, peran portal lain tidak disentuh.
+    clearRoleKeys(req.session, ['cashier']);
     req.session.isAdmin = true;
     req.session.adminUser = username;
     return res.redirect('/admin');
@@ -816,6 +820,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   const cashier = adminSvc.authenticateCashier(username, password);
   if (cashier) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'cashier', username, ip, success: true });
+    clearRoleKeys(req.session, ['admin']);
     req.session.isCashier = true;
     req.session.cashierId = cashier.id;
     req.session.cashierName = cashier.name;
@@ -834,7 +839,9 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   res.render('admin/login', { title: 'Admin Login', company: company(), error: 'Username atau password salah' });
 });
 
-router.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/admin/login'); });
+// Logout hanya kunci admin/kasir; sesi cookie bersama dihancurkan
+// hanya bila tidak ada peran lain (seller/kolektor/teknisi/pelanggan).
+router.get('/logout', (req, res) => logoutRoles(req, res, ['admin', 'cashier'], '/admin/login'));
 
 // ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
 router.get('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
@@ -1009,7 +1016,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
   const customers = topologySvc.matchOnuDistances(withoutPassword(customerSvc.getAllCustomers()), onuRows);
   const odps = odpSvc.getAllOdps();
   const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.locationName||i.secretName,
-    secret:i.secretName, status:i.status, lat:i.latitude, lng:i.longitude, seller:i.sellerName,
+    secret:i.secretName, status:i.status, lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
     mode:i.apModeLabel, ssidPppoe:i.ssidPppoe, ssidVoucher:i.ssidVoucher, vlanPppoe:i.vlanPppoe,
     vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName }));
   res.render('admin/map', {
@@ -2346,24 +2353,19 @@ router.post('/api/agents/:id/prices/:priceId/delete', requireAdminForAgentApi, (
 // ─── DASHBOARD ─────────────────────────────────────────────────────────────
 router.get('/', requireAdminSession, requireSidebarMenuAccess('dashboard'), async (req, res) => {
   try {
-    const billing = billingSvc.getDashboardStats();
-    const custStats = customerSvc.getCustomerStats();
     const settings = getSettings(); // Get current settings
-    // Definisi sama persis dengan API APK: periodBill (tagihan
-    // periode ini lunas + voucher bulan ini) vs received (diterima
-    // menurut paid_at). Hanya baca hitung.
-    let dashboardFinance = null;
-    try {
-      const voucherSource = await Promise.race([
-        require('../services/voucherOmzetService').getVoucherSourceSummary({ includeStock: false }),
-        new Promise(resolve => setTimeout(() => resolve(null), 8000))
-      ]);
-      dashboardFinance = require('../utils/adminDashboardFinance')
-        .getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null);
-    } catch (_) {}
+    // Satu snapshot bersama Dashboard/NOC/APK (billing, pelanggan,
+    // keuangan, voucher): angka + label sebagian voucher sama
+    // persis antar permukaan, id/waktu snapshot ikut terkirim.
+    const snapshot = await require('../services/dashboardSnapshotService')
+      .getDashboardSnapshot();
+    const billing = snapshot.billing;
+    const custStats = snapshot.custStats;
+    const dashboardFinance = snapshot.finance;
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
-      activePage: 'dashboard', billing, custStats, settings, dashboardFinance
+      activePage: 'dashboard', billing, custStats, settings, dashboardFinance,
+      dashboardSnapshot: { id: snapshot.id, generatedAt: snapshot.generatedAt, voucher: snapshot.voucher }
     });
   } catch (e) {
     logger.error('Admin dashboard error:', e);
@@ -3498,7 +3500,8 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
           routerId: explicitAll ? null : effectiveRouterId,
           force: forceSync
         }),
-        new Promise(resolve => setTimeout(() => resolve(null), 6000))
+        new Promise(resolve => setTimeout(() => resolve(null),
+          require('../services/dashboardSnapshotService').VOUCHER_TIMEOUT_MS))
       ]);
     } catch (_) {}
     // Stok ditempel per router+profile dan profile MikroTik yang
@@ -4652,9 +4655,12 @@ router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
 
 async function currentVoucherOmzetForReport() {
   try {
-    const summary = await require('../services/voucherOmzetService')
-      .getVoucherSourceSummary({ includeStock: false });
-    return summary && summary.omzet ? summary.omzet : null;
+    // Snapshot bersama yang sama dengan Dashboard/NOC/APK: timeout
+    // dan label sebagian omzet voucher tidak beda antar laporan.
+    const snapshot = await require('../services/dashboardSnapshotService')
+      .getDashboardSnapshot();
+    return snapshot.voucherSource && snapshot.voucherSource.omzet
+      ? snapshot.voucherSource.omzet : null;
   } catch (_) { return null; }
 }
 function voucherOmzetForReportMonth(year, month, currentOmzet) {
@@ -7598,7 +7604,8 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       require('../services/voucherOmzetService').getVoucherSourceSummary({
         routerId: stockRouterId, force: String(req.query.sync || '') === '1'
       }),
-      new Promise(resolve => setTimeout(() => resolve(null), 6000))
+      new Promise(resolve => setTimeout(() => resolve(null),
+          require('../services/dashboardSnapshotService').VOUCHER_TIMEOUT_MS))
     ]);
   } catch (_) {}
   res.json({

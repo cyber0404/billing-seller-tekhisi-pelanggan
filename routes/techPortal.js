@@ -20,6 +20,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { logoutRoles } = require('../utils/roleSession');
 const genieacsApi = require('../config/genieacs');
 const rawAxios = require('axios');
 
@@ -205,8 +206,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 });
 
 router.get('/logout', (req, res) => {
-  req.session.destroy();
-  res.redirect('/tech/login');
+  logoutRoles(req, res, ['tech'], '/tech/login');
 });
 
 // --- DASHBOARD (My Tickets) ---

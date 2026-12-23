@@ -8,6 +8,7 @@ const paymentSvc = require('../services/paymentService');
 const customerSvc = require('../services/customerService');
 const mikrotikService = require('../services/mikrotikService');
 const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
+const { logoutRoles, preservedRoleData } = require('../utils/roleSession');
 const { parseMikhmonOnLogin, formatVoucherValidity, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
@@ -735,12 +736,14 @@ function maskPhonePublic(phone) {
   if (digits.length < 7) return digits ? '••••' : '';
   return digits.slice(0, 4) + '••••' + digits.slice(-3);
 }
-// Regenerasi ID sesi sesudah login (anti session fixation), bahasa dipertahankan.
+// Regenerasi ID sesi sesudah login pelanggan (anti session
+// fixation) TANPA menendang peran lain di cookie bersama yang
+// sama: kunci admin/kasir/seller/kolektor/teknisi + bahasa
+// dipertahankan, identitas pelanggan lama diganti data baru.
 function regenerateSession(req, data, cb) {
-  const lang = req.session && req.session.lang;
+  const preserved = preservedRoleData(req.session, ['customer']);
   const done = () => {
-    if (lang) req.session.lang = lang;
-    Object.assign(req.session, data || {});
+    Object.assign(req.session, preserved, data || {});
     cb();
   };
   if (req.session && typeof req.session.regenerate === 'function') {
@@ -2556,10 +2559,7 @@ router.post('/change-tag', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  req.session.destroy(() => {
-    res.clearCookie('customer.sid', { path: '/' });
-    res.redirect('/customer/login');
-  });
+  logoutRoles(req, res, ['customer'], '/customer/login');
 });
 
 router.get('/invoice/:id/pdf', async (req, res) => {

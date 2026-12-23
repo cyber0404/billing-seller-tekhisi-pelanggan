@@ -53,41 +53,20 @@ try { techWaNotify.start(); } catch (_) {}
 const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
-const { getAdminDashboardFinance, getMonthlyFinance,
+const { getMonthlyFinance,
   applyVoucherOmzetToMonthlyFinance } = require('../utils/adminDashboardFinance');
 const voucherReportFinance = require('../utils/voucherReportFinance');
-function withSellerRankAliases(finance) {
-  if (!finance) return null;
-  const ranking = finance.omzet?.sellerRankingMonth || {};
-  const rows = Array.isArray(ranking.rows) ? ranking.rows : [];
-  const sellerRank = rows.map(r => ({
-    ...r, sellerName: r.name, omzet: r.amount, total: r.amount,
-    sales: r.amount, qty: r.count, transactions: r.count
-  }));
-  const bySellerMonth = finance.voucherSource?.bySeller?.month;
-  const sellerRankTotal = Array.isArray(bySellerMonth)
-    ? bySellerMonth.reduce((sum, r) => sum + Number(r.amount || 0), 0)
-    : rows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-  return { ...finance, sellerRank, rankSeller: sellerRank, topSellers: sellerRank,
-    sellerRankTotal, sellerRankPartial: Boolean(ranking.partial) };
+// Angka Dashboard/NOC/APK satu snapshot sumber (billing, pelanggan,
+// keuangan, voucher stok+omzet) dengan satu timeout voucher dan
+// label sebagian yang sama di semua permukaan. Lihat
+// services/dashboardSnapshotService.js.
+const dashboardSnapshotSvc = require('../services/dashboardSnapshotService');
+async function adminDashboardSnapshot() {
+  return dashboardSnapshotSvc.getDashboardSnapshot();
 }
-// Sumber voucher bersama (cache hangat oleh warmer server):
-// race timeout permukaan tidak membatalkan fetch-nya, fetch tetap
-// menghangatkan cache untuk permintaan berikutnya. Timeout/gagal
-// = null, pemanggil wajib menandai angka tercatat sebagai sebagian
-// (partialLabel), bukan menampilkannya seolah lengkap/Rp0 final.
-async function voucherSourceWithTimeout(includeStock, timeoutMs) {
-  try {
-    return await Promise.race([
-      require('../services/voucherOmzetService')
-        .getVoucherSourceSummary({ includeStock: Boolean(includeStock) }),
-      new Promise(resolve => setTimeout(() => resolve(null), timeoutMs || 8000))
-    ]);
-  } catch (_) { return null; }
-}
-async function adminFinanceWithVoucherSource() {
-  const voucherSource = await voucherSourceWithTimeout(false, 8000);
-  return withSellerRankAliases(getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null));
+function snapshotMeta(snapshot) {
+  return snapshot ? { id: snapshot.id, generatedAt: snapshot.generatedAt,
+    voucher: snapshot.voucher } : null;
 }
 // Metadata voucher satu sumber: MikroTik bila sah, Paket Voucher
 // router+profile sama bila on-login kosong/parsial.
@@ -716,11 +695,10 @@ router.get('/app/version', (req, res) => {
 // Admin: Dashboard Statistik Lengkap
 router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
   try {
-    const billing = billingSvc.getDashboardStats();
-    const custStats = customerSvc.getCustomerStats();
-    
-    // Hitung pelanggan ditangguhkan
-    const deferredCount = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status = 'ditangguhkan' OR status = 'deferred'").get()?.c || 0;
+    const snapshot = await adminDashboardSnapshot();
+    const billing = snapshot.billing;
+    const custStats = snapshot.custStats;
+    const deferredCount = Number(custStats.deferred || 0);
     
     // Perangkat ONU dari sumber ACS yang sama dengan Dashboard/NOC/
     // Monitoring. Dulu total dari tabel lokal acs_devices dan online
@@ -736,11 +714,12 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
     const onuOnline = acsStats && Number.isFinite(Number(acsStats.online)) ? Number(acsStats.online) : null;
     
     const finance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? await adminFinanceWithVoucherSource() : null;
+      ? snapshot.finance : null;
 
     res.json({
       success: true,
       data: {
+        snapshot: snapshotMeta(snapshot),
         finance,
         billing: {
           // Legacy: thisMonth/todayRevenue = DITERIMA menurut paid_at.
@@ -776,9 +755,15 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
         custStats: {
           total: Number(custStats.total || 0),
           active: Number(custStats.active || 0),
+          // suspended = suspended+isolated, sama Dashboard/NOC.
           suspended: Number(custStats.suspended || 0),
+          suspendedOnly: Number(custStats.suspendedOnly || 0),
+          isolated: Number(custStats.isolated || 0),
           deferred: Number(deferredCount || 0),
-          inactive: Number(custStats.inactive || 0)
+          ditangguhkan: Number(custStats.ditangguhkan || 0),
+          inactive: Number(custStats.inactive || 0),
+          other: Number(custStats.other || 0),
+          available: custStats.available !== false
         },
         onuStats: {
           total: onuTotal,
@@ -807,10 +792,11 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
 // traffic multi-MikroTik, tiket, absen teknisi, stok menipis, backup, WA)
 router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) => {
   try {
-    const billing = billingSvc.getDashboardStats();
+    const snapshot = await adminDashboardSnapshot();
+    const billing = snapshot.billing;
     const isCashierDashboard = req.admin?.role === 'cashier';
     const dashboardFinance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? await adminFinanceWithVoucherSource() : null;
+      ? snapshot.finance : null;
     // techMonitoring gagal/unknown/0 mencurigakan -> fallback snapshot
     // NOC cache segar dengan label sumber+umur; belum terbaca = null,
     // bukan 0 palsu. Kegagalan monitoring tidak menggagalkan dashboard.
@@ -873,6 +859,8 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
       success: true,
       data: {
         serverTime: Date.now(),
+        snapshot: snapshotMeta(snapshot),
+        custStats: snapshot.custStats,
         finance: dashboardFinance ? {
           ...dashboardFinance,
           totalRevenue: Number(billing.totalRevenue || 0),
@@ -2090,9 +2078,11 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, a
       || (year === nowForReport.getFullYear()
         && month < nowForReport.getMonth() + 1);
     let currentOmzet = null;
+    let reportSnapshot = null;
     if (isCurrentMonth) {
-      const voucherSource = await voucherSourceWithTimeout(false, 8000);
-      currentOmzet = voucherSource ? voucherSource.omzet : null;
+      reportSnapshot = await adminDashboardSnapshot();
+      currentOmzet = reportSnapshot.voucherSource
+        ? reportSnapshot.voucherSource.omzet : null;
     }
     const reconciledVoucher = voucherReportFinance.reconcileVoucherReportMonth({
       recorded: voucherReportFinance.recordedVoucherMonth(db, year, month),
@@ -2100,7 +2090,8 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, a
     });
     if (isCurrentMonth && !currentOmzet) {
       reconciledVoucher.partial = true;
-      reconciledVoucher.partialLabel = 'aktivasi Mikhmon belum terbaca';
+      reconciledVoucher.partialLabel =
+        dashboardSnapshotSvc.VOUCHER_PARTIAL_LABEL;
       reconciledVoucher.source =
         'Penjualan Seller/publik tercatat; aktivasi Mikhmon belum terbaca';
     }
@@ -2140,6 +2131,7 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, a
               pppoeCount: finance.pppoeCount, voucherCount: finance.voucherCount,
               received: finance.received, periodBill: finance.periodBill,
               voucherOmzet: finance.voucherOmzet,
+              snapshot: snapshotMeta(reportSnapshot),
               partial: finance.partial, partialLabel: finance.partialLabel,
               unpaid: finance.unpaid,
               prevIncome: Number(prevIncome),
@@ -2292,7 +2284,8 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
     // voucher fisik hasil generate Mikhmon langsung tidak ada di DB
     // Billing, jadi totalVouchers/unsold DB tidak boleh dibaca
     // sebagai stok MikroTik. Belum terbaca = null + partialLabel.
-    const voucherSource = await voucherSourceWithTimeout(true, 6000);
+    const snapshot = await adminDashboardSnapshot();
+    const voucherSource = snapshot.voucherSource;
     const mikrotikStock = require('../services/voucherOmzetService')
       .shapeMikrotikStockForApi(voucherSource);
     const recordedStock = {
@@ -2314,16 +2307,17 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       recordedStock, dbStock: recordedStock,
       mikrotikStock,
       stock: mikrotikStock,
-      voucherSource: voucherSource ? {
-        routers: voucherSource.routers || [],
-        fetchedAt: voucherSource.fetchedAt || null,
-        stale: Boolean(voucherSource.stale),
-        cacheAgeMs: voucherSource.cacheAgeMs !== undefined
-          ? voucherSource.cacheAgeMs : null,
+      snapshot: snapshotMeta(snapshot),
+      voucherSource: {
+        routers: voucherSource ? (voucherSource.routers || []) : [],
+        fetchedAt: snapshot.voucher.fetchedAt,
+        stale: snapshot.voucher.stale,
+        cacheAgeMs: snapshot.voucher.cacheAgeMs,
+        timedOut: snapshot.voucher.timedOut,
         stock: mikrotikStock,
-        omzetPartial: Boolean(voucherSource.omzet?.partial),
-        omzetPartialLabel: voucherSource.omzet?.partialLabel || null
-      } : null,
+        omzetPartial: snapshot.voucher.partial,
+        omzetPartialLabel: snapshot.voucher.partialLabel
+      },
       partial: mikrotikStock.partial,
       partialLabel: mikrotikStock.partialLabel
     } });
@@ -3056,6 +3050,7 @@ router.get('/app/map', async (req, res) => {
         profileId: i.profileId, name: i.locationName || i.secretName, secret: i.secretName,
         status: i.status, mode: i.apModeLabel, ssidPppoe: i.ssidPppoe,
         ssidVoucher: i.ssidVoucher, vlanPppoe: i.vlanPppoe, vlanVoucher: i.vlanVoucher,
+        seller: i.sellerName, sellerActive: i.sellerActive,
         odpId: i.odpId, odpName: i.odpName
       })),
       topology,

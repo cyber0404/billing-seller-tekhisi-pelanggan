@@ -115,7 +115,7 @@ eq(roles.chooseUplink([
 'ether1', 'uplink manual aktif tetap menang');
 
 const api = read('routes/customerAPI.js');
-ok(api.includes('adminFinanceWithVoucherSource()'), 'API memakai omzet terpisah');
+ok(api.includes('adminDashboardSnapshot()') && api.includes('snapshot.finance'), 'API memakai omzet snapshot bersama');
 ok(api.includes("req.admin?.role === 'admin'"), 'nominal hanya Admin utama');
 ok(api.includes("position: 'Teknisi'"), 'teknisi ada jabatan');
 ok(api.includes('statusLabel'), 'status teknisi/backup manusia');

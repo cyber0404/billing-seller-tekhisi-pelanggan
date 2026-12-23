@@ -8,7 +8,13 @@
   .msc-icon{display:none!important}
   .msc,.ap-stat{padding:10px!important;min-width:0!important}
   #map,#ap-map{height:66dvh!important;min-height:420px!important}
-  .topo-summary,.topology-summary{grid-template-columns:repeat(3,1fr)!important;overflow:visible!important}
+  /* Strip ringkasan 5 kotak: 3 di atas + 2 lebar di bawah, label
+     tidak sempit/terpotong di layar HP APK. */
+  .topo-summary,.topology-summary{grid-template-columns:repeat(6,1fr)!important;overflow:visible!important}
+  .topo-summary>div,.topology-summary>div{grid-column:span 2;padding:8px 4px!important;min-width:0}
+  .topo-summary>div:nth-child(4),.topo-summary>div:nth-child(5),
+  .topology-summary>div:nth-child(4),.topology-summary>div:nth-child(5){grid-column:span 3}
+  .topo-summary small,.topology-summary small{display:block;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
   body.app-controls-closed .topo-panel,body.app-controls-closed .ap-map-actions{display:none!important}
   #appMapControlsBtn{position:sticky;top:8px;z-index:1200;display:block;width:100%;min-height:52px;margin:0 0 8px;border:0;border-radius:14px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:800}
 </style>

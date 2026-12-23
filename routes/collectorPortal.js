@@ -13,6 +13,7 @@ const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const whatsappService = require('../services/whatsappService');
 const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { logoutRoles } = require('../utils/roleSession');
 
 function requireCollectorSession(req, res, next) {
   if (req.session && req.session.isCollector && req.session.collectorId) return next();
@@ -70,8 +71,7 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 });
 
 router.get('/logout', (req, res) => {
-  req.session.destroy();
-  res.redirect('/collector/login');
+  logoutRoles(req, res, ['collector'], '/collector/login');
 });
 
 // ─── COLLECTOR ATTENDANCE ────────────────────────────────────────────────────
