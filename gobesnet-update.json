@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.195126",
-  "notes": "APK v158 stok sinkron web semua barang tampil anti-cache",
+  "version": "2026.12.23.195758",
+  "notes": "APK v158 stok sinkron NOC responsif TV laptop HP lebar penuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1273,6 +1273,11 @@
       "size": 2418
     },
     {
+      "path": "scripts/test-noc-responsif-20261223.js",
+      "sha256": "89c2173d8f12f2f26e8cf4eefca7e521e99ca03a0f1681e8a37d8397c6dfe552",
+      "size": 724
+    },
+    {
       "path": "scripts/test-noc-satu-layar-164750.js",
       "sha256": "3fe5660cedeffcfa9bb60c5d5f376530e81b57d7c0945b36f3721fe08c5b90a0",
       "size": 2673
@@ -2314,8 +2319,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "633b87470a5a4075f38596b322fe326dc9de6f0708344996aff85b27713d67a1",
-      "size": 354084
+      "sha256": "cf876f7e470e6affb9855416ca0c2f2d768622bd422c0a559409a25509547f79",
+      "size": 354939
     },
     {
       "path": "views/admin/monitoring.ejs",
