@@ -3314,6 +3314,124 @@
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
     }
+    /* ============================================================
+       AUDIT 20261223 TICKER SINKRON + TEKS MIKROTIK UTUH
+       (fixture Chromium 1366x543/768 + 1920x1080/959, uptime
+       12w6d23h59m, papan RB5009UG+S+IN, RouterOS long-term):
+       543 badge uptime + nama router + pill/detail gauge + label
+       sisa penyimpanan + Node.js DISEMBUNYIKAN lapisan lama;
+       768 nama + uptime ellipsis (badge maks 46% panel 238px)
+       dan nilai AP Voucher 2 baris terpotong; nilai puncak
+       gabungan nowrap terpotong + sub puncak/bulan clamp 1 baris
+       di 543; secret Ringkasan ellipsis 21px di 543. Sekarang
+       semua teks itu membungkus utuh (bukan ellipsis/sembunyi),
+       ruang diambil dari gauge/grafik yang dipadatkan, bukan
+       dari isi. Blok final ini menang atas lapisan lama.
+       ============================================================ */
+    @media (min-width: 981px) {
+      .hardware-role, .hardware-name {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.25;
+      }
+      .hardware-head-badges { max-width: 54%; }
+      .hardware-head-badges .badge-pill {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; text-align: center; line-height: 1.3;
+      }
+      .hardware-host > span {
+        min-width: 0; white-space: normal; overflow: visible;
+        text-overflow: clip; overflow-wrap: break-word;
+      }
+      .gauge-detail {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.2;
+      }
+      .combined-value {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.15;
+      }
+      .combined-sub {
+        display: block; -webkit-line-clamp: unset;
+        overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.2;
+      }
+      .vital-key, .vital-val {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.2;
+      }
+    }
+    @media (min-height: 621px) and (max-height: 899px) and (min-width: 981px) {
+      /* 1366x768: panel hardware scrollH 251 > clientH 246 dan
+         nilai AP Voucher membungkus 2 baris terpotong. Kepala
+         panel: peran+nama sebaris, badge status+uptime sebaris
+         di bawahnya (utuh, bukan kolom badge sempit ellipsis). */
+      .hardware-panel { gap: 2px; padding: 4px 8px; }
+      .hardware-head { flex-wrap: wrap; row-gap: 2px; }
+      .hardware-name-wrap {
+        flex: 1 1 auto; flex-direction: row; flex-wrap: wrap;
+        align-items: baseline; gap: 1px 5px;
+      }
+      .hardware-head-badges {
+        flex: 1 1 100%; max-width: none; flex-direction: row;
+        align-items: center; justify-content: space-between; gap: 4px;
+      }
+      .hardware-gauge-wrap { width: 36px; height: 36px; }
+      .hardware-vitals { gap: 2px 8px; }
+      .vital-item { padding: 2px 5px; }
+      .vital-val { font-size: 10px; }
+    }
+    @media (max-height: 620px) and (min-width: 981px) {
+      /* 1366x543: semua isi kartu MikroTik tampil utuh lagi. */
+      .hardware-stack { gap: 4px; }
+      .hardware-panel { gap: 1px; padding: 4px 7px; }
+      .hardware-head { flex-wrap: wrap; row-gap: 2px; }
+      .hardware-name-wrap {
+        flex: 1 1 auto; flex-direction: row; flex-wrap: wrap;
+        align-items: baseline; gap: 1px 5px;
+      }
+      .hardware-role { font-size: 9px; }
+      .hardware-name { display: block; font-size: 9.5px; }
+      .hardware-head-badges {
+        flex: 1 1 100%; max-width: none; flex-direction: row;
+        align-items: center; justify-content: space-between; gap: 4px;
+      }
+      .hardware-head-badges .badge-pill:last-child { display: block; }
+      .hardware-gauge-box { padding: 2px; }
+      .hardware-gauge-wrap { width: 28px; height: 28px; }
+      .gauge-status-pill { display: block; font-size: 6.5px; padding: 0 3px; }
+      .gauge-title { font-size: 8.5px; margin-top: 0; line-height: 1.15; }
+      .gauge-detail { display: block; font-size: 8px; margin-top: 0; }
+      .hardware-storage { gap: 1px; }
+      .hardware-storage .ratio-labels {
+        display: flex; font-size: 8px; line-height: 1.15;
+      }
+      .hardware-vitals { gap: 2px 8px; padding-top: 2px; }
+      .hardware-vital span { font-size: 7px; line-height: 1.1; }
+      .hardware-vital strong { font-size: 8.5px; line-height: 1.15; }
+      .hardware-host { padding: 3px 7px; font-size: 8px; gap: 2px 6px; }
+      .hardware-host > span:first-child { display: inline; }
+      /* Tengah: grafik 104 + speedometer 158 (total sama), nilai
+         puncak + sub puncak/bulan membungkus utuh di kotaknya. */
+      .center-section { grid-template-rows: 104px 158px minmax(0, 1fr); }
+      .speedometer svg { width: min(46px, 100%); }
+      .combined-label { font-size: 8px; line-height: 1.15; }
+      .combined-value { font-size: 11.5px; }
+      .combined-sub { font-size: 7.5px; }
+      #pppoe-detail, #voucher-detail { display: block; }
+      /* Ringkasan: nama + akun membungkus utuh, bukan ellipsis. */
+      .top-panel-row { padding: 1px 0; font-size: 9px; line-height: 1.2; }
+      .top-panel-name {
+        flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap;
+        gap: 0 4px; align-items: baseline;
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word;
+      }
+      .top-panel-secret {
+        flex: 0 1 auto; min-width: 0; font-size: 8px;
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: anywhere;
+      }
+    }
   </style>
 </head>
 <body>
@@ -5388,7 +5506,172 @@
     let lastGoodSpeed = null;
     let lastGoodRouterSpeed = { pppoe: null, voucher: null };
     const speedoScaleState = { pppoe: null, voucher: null };
-    function renderLiveSpeed(combined, timestamp, wanPppoe, wanVoucher) {
+    // Snapshot traffic live TERAKHIR yang dipakai speedometer/KPI:
+    // kartu kapasitas + ticker wajib membaca snapshot yang sama
+    // (audit 20261223: SSE 1 detik menggerakkan jarum, tetapi
+    // ticker/kartu hanya diisi poll penuh 2,5 detik sehingga persen
+    // kapasitas + RX/TX ticker tertinggal satu siklus/nilai lama,
+    // dan poll lama yang datang sesudah SSE menimpanya mundur).
+    let liveTrafficSnapshot = null;
+    let lastCapacitySeen = null;
+    let tickerBaseItems = null;
+    const fmtPercentLive = (v) => typeof fmtIdPercent === 'function'
+      ? fmtIdPercent(v)
+      : (v === null || v === undefined || !Number.isFinite(Number(v))
+        ? '--%' : `${Number(v).toLocaleString('id-ID',
+          { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+    const fmtTrimLive = (v) => typeof fmtIdTrim === 'function'
+      ? fmtIdTrim(v)
+      : Number(v).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+    // Server lama tanpa capacity di sampel SSE: hitung dari batas
+    // Mbps terakhir yang diketahui + combined siklus ini (rumus
+    // sama capacityStatus server), bukan persen lama.
+    function deriveLiveCapacity(combined, capacity) {
+      if (capacity && typeof capacity === 'object' &&
+          (capacity.status || capacity.percent !== undefined)) return capacity;
+      const base = lastCapacitySeen;
+      if (!base) return capacity || null;
+      const complete = Boolean(combined && combined.rateKnown &&
+        (combined.complete || Number(combined.knownSourceCount || 0) >= 2));
+      if (!complete) {
+        return { ...base, percent: null, rxPercent: null, txPercent: null,
+          heavierDirection: null,
+          status: base.configured ? 'unknown' : 'unconfigured' };
+      }
+      const pct = (bps, mbps) => mbps > 0 && bps !== null && bps !== undefined
+        ? Number(((Number(bps) / 1e6) / mbps * 100).toFixed(1)) : null;
+      const rxPercent = pct(combined.rxBps, base.rxMbps);
+      const txPercent = pct(combined.txBps, base.txMbps);
+      const percent = rxPercent === null && txPercent === null ? null
+        : Math.max(rxPercent || 0, txPercent || 0);
+      return { ...base, rxPercent, txPercent, percent,
+        heavierDirection: percent === null ? null
+          : (txPercent !== null && (rxPercent === null || txPercent > rxPercent))
+            ? 'tx' : 'rx',
+        status: !base.configured ? 'unconfigured'
+          : percent === null ? 'unknown'
+          : percent >= 95 ? 'critical' : percent >= 80 ? 'warning' : 'normal' };
+    }
+    // Kartu kapasitas satu pintu: poll penuh dan SSE memanggil
+    // fungsi ini dengan capacity dari snapshot siklusnya masing-
+    // masing, jadi persen kartu tidak pernah beda siklus dari jarum.
+    function renderCapacityCard(capacity) {
+      if (!capacity || typeof capacity !== 'object') return;
+      if (capacity.rxMbps || capacity.txMbps ||
+          capacity.status === 'unconfigured') lastCapacitySeen = capacity;
+      const box = document.getElementById('combined-traffic-box');
+      if (box && box.classList) {
+        box.classList.toggle('capacity-warning', capacity.status === 'warning');
+        box.classList.toggle('capacity-critical', capacity.status === 'critical');
+      }
+      const capacityPercent = capacity.percent === null ||
+        capacity.percent === undefined ? null : Number(capacity.percent);
+      const capacityFill = document.getElementById('combined-capacity-fill');
+      if (capacityFill) {
+        capacityFill.style.width = `${capacityPercent === null ? 0
+          : Math.min(100, Math.max(0, capacityPercent))}%`;
+        capacityFill.className = `capacity-fill${capacity.status === 'warning'
+          ? ' warning' : capacity.status === 'critical' ? ' critical' : ''}`;
+      }
+      const capacityPercentEl = document.getElementById('combined-capacity-percent');
+      if (capacityPercentEl) {
+        capacityPercentEl.textContent = capacity.status === 'unconfigured'
+          ? 'belum diisi'
+          : capacityPercent === null ? 'belum terbaca'
+          : `sekarang ${fmtPercentLive(capacityPercent)}`;
+        capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
+          : capacity.status === 'critical' ? 'is-critical' : '';
+      }
+      const capacityPartialNote = capacity.partial
+        ? ` Baru ${capacity.rxMbps ? 'download/RX' : 'upload/TX'} yang diisi; arah satunya belum diatur.`
+        : '';
+      // Persen kapasitas = arah terberat SEKARANG, bukan puncak
+      // hari ini; puncak total RX+TX tidak dibandingkan mentah
+      // dengan kapasitas satu arah — persen puncak per arah
+      // disebut terpisah agar tidak tampak melebihi kapasitas.
+      const capacityNowDetail = capacityPercent === null ? ''
+        : ` (RX ${capacity.rxPercent === null || capacity.rxPercent === undefined ? '--' : fmtPercentLive(capacity.rxPercent)} dari ${capacity.rxMbps ? fmtTrimLive(capacity.rxMbps) : '--'} Mbps • TX ${capacity.txPercent === null || capacity.txPercent === undefined ? '--' : fmtPercentLive(capacity.txPercent)} dari ${capacity.txMbps ? fmtTrimLive(capacity.txMbps) : '--'} Mbps)`;
+      const capacityPeakNote = capacity.peakPercent === null ||
+          capacity.peakPercent === undefined ? ''
+        : ` Puncak hari ini terberat ${fmtPercentLive(capacity.peakPercent)} dari kapasitas (RX ${capacity.peakRxPercent === null || capacity.peakRxPercent === undefined ? '--' : fmtPercentLive(capacity.peakRxPercent)} • TX ${capacity.peakTxPercent === null || capacity.peakTxPercent === undefined ? '--' : fmtPercentLive(capacity.peakTxPercent)}).`;
+      const capacityFullText =
+        capacity.status === 'unconfigured'
+          ? 'Kapasitas belum diisi — persen & peringatan 80%/95% belum aktif. Isi Mbps uplink di Pengaturan → MikroTik.'
+          : capacity.status === 'unknown'
+            ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps ? fmtTrimLive(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtTrimLive(capacity.txMbps) : 'belum diisi'} Mbps), tetapi persen belum bisa dihitung sekarang karena traffic gabungan belum lengkap/terbaca.${capacityPeakNote}${capacityPartialNote}`
+            : capacity.status === 'critical'
+              ? `PERINGATAN MERAH: kapasitas sekarang ${fmtPercentLive(capacityPercent)}${capacityNowDetail} (batas kritis 95%).${capacityPeakNote}${capacityPartialNote}`
+              : capacity.status === 'warning'
+                ? `Peringatan kapasitas sekarang ${fmtPercentLive(capacityPercent)}${capacityNowDetail} (mulai 80%).${capacityPeakNote}${capacityPartialNote}`
+                : `Kapasitas sekarang aman ${fmtPercentLive(capacityPercent)}${capacityNowDetail}.${capacityPeakNote}${capacityPartialNote}`;
+      // Layar pendek 1366x543: teks kapasitas pendek membungkus
+      // utuh, rincian RX/TX + puncak penuh di title (audit 102444).
+      const heavyDir = capacity.heavierDirection === 'tx' ? 'TX' : 'RX';
+      const heavyMax = heavyDir === 'TX' ? capacity.txMbps : capacity.rxMbps;
+      const capacityShortText =
+        capacity.status === 'unconfigured'
+          ? 'Kapasitas belum diisi — isi Mbps uplink di Pengaturan → MikroTik.'
+          : capacity.status === 'unknown'
+            ? `Kapasitas RX maks ${capacity.rxMbps ? fmtTrimLive(capacity.rxMbps) : '—'} • TX maks ${capacity.txMbps ? fmtTrimLive(capacity.txMbps) : '—'} Mbps, persen belum terbaca.`
+            : `Kapasitas ${capacity.status === 'critical' ? 'KRITIS' : capacity.status === 'warning' ? 'hampir penuh' : 'aman'} ${heavyDir} ${fmtPercentLive(capacityPercent)} dari ${heavyMax ? fmtTrimLive(heavyMax) : '—'} Mbps${capacity.peakPercent !== null && capacity.peakPercent !== undefined ? ` • puncak ${fmtPercentLive(capacity.peakPercent)}` : ''}${capacity.partial ? ` • baru ${capacity.rxMbps ? 'RX' : 'TX'} dinilai` : ''}`;
+      const capacityTextEl = document.getElementById('combined-capacity-text');
+      if (capacityTextEl) {
+        capacityTextEl.textContent = capacityShortText;
+        capacityTextEl.title = capacityFullText;
+      }
+    }
+    function capacityTickerHtml(capacity) {
+      if (!capacity || capacity.percent === null ||
+          capacity.percent === undefined ||
+          !['warning', 'critical'].includes(capacity.status)) return '';
+      return `<span class="ticker-live-capacity" style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${fmtPercentLive(capacity.percent)}</span>`;
+    }
+    function trafficTickerHtml(combined) {
+      const known = Boolean(combined && combined.rateKnown &&
+        (combined.complete || Number(combined.knownSourceCount || 0) >= 2));
+      if (!known) return '';
+      const tickRx = formatSpeed(combined.rxBps);
+      const tickTx = formatSpeed(combined.txBps);
+      return `<span class="ticker-live-traffic" style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓ ${tickRx.val} ${tickRx.unit} / ↑ ${tickTx.val} ${tickTx.unit}</span>`;
+    }
+    // Ticker dicat ulang dari item dasar poll terakhir, tetapi item
+    // kapasitas + RX/TX selalu diganti angka snapshot live terbaru
+    // (token __LIVE_*__), tanpa me-restart animasi marquee.
+    function paintTickerLive() {
+      if (!tickerBaseItems || !document.querySelectorAll) return;
+      const tickerMsg = document.getElementById('noc-ticker-msg');
+      if (!tickerMsg) return;
+      const snap = liveTrafficSnapshot || {};
+      const tickerHtml = tickerBaseItems.map(item =>
+        item === '__LIVE_CAPACITY__' ? capacityTickerHtml(snap.capacity)
+        : item === '__LIVE_TRAFFIC__' ? trafficTickerHtml(snap.combined)
+        : item).filter(Boolean).join(' &nbsp;•&nbsp; ');
+      if (!tickerHtml) return;
+      const tickerSignature = tickerHtml.replace(/\d+(?:[.,]\d+)?/g, '#');
+      const copies = tickerMsg.querySelectorAll('.ticker-copy');
+      if (copies.length >= 2) {
+        copies.forEach(copy => { copy.innerHTML = tickerHtml; });
+      } else {
+        tickerMsg.innerHTML =
+          `<span class="ticker-copy">${tickerHtml}</span>` +
+          `<span class="ticker-copy" aria-hidden="true">${tickerHtml}</span>`;
+      }
+      if (window.__nocTickerSignature !== tickerSignature) {
+        window.__nocTickerSignature = tickerSignature;
+        const plainLength = tickerHtml.replace(/<[^>]+>/g, '').length;
+        // Pelan dan terbaca: kira-kira 7 karakter per detik.
+        tickerMsg.style.animationDuration =
+          `${Math.max(45, Math.min(180, Math.round(plainLength / 7)))}s`;
+      }
+    }
+    function syncLiveCapacityTicker(combined, capacity, at) {
+      const effective = deriveLiveCapacity(combined, capacity);
+      liveTrafficSnapshot = { at: Number(at) || Date.now(), combined,
+        capacity: effective };
+      if (effective) renderCapacityCard(effective);
+      paintTickerLive();
+    }
+    function renderLiveSpeed(combined, timestamp, wanPppoe, wanVoucher, capacity) {
       // Poll penuh 2,5 detik tidak boleh menimpa sampel SSE 1 detik
       // yang lebih baru (penyebab angka terasa mundur/tidak real-time).
       if (timestamp && lastLiveSpeedAt && Number(timestamp) < lastLiveSpeedAt - 250) return;
@@ -5400,6 +5683,10 @@
         combined = lastGoodSpeed.combined;
       } else if (usable) {
         lastGoodSpeed = { combined, at: Date.now() };
+        // Siklus yang sama: kartu kapasitas + ticker memakai
+        // combined/capacity sampel ini, bukan nilai poll lama.
+        syncLiveCapacityTicker(combined, capacity,
+          Number(timestamp) || Date.now());
       }
       const known = Boolean(combined && combined.rateKnown &&
         (combined.complete || Number(combined.knownSourceCount || 0) >= 2));
@@ -5583,7 +5870,7 @@
         liveSpeedSource.onmessage = (ev) => {
           try {
             const sample = JSON.parse(ev.data);
-            renderLiveSpeed(sample.combined || null, sample.timestamp, sample.wanPppoe || null, sample.wanVoucher || null);
+            renderLiveSpeed(sample.combined || null, sample.timestamp, sample.wanPppoe || null, sample.wanVoucher || null, sample.capacity || null);
           } catch (_) {}
         };
         liveSpeedSource.onerror = () => {
@@ -6114,13 +6401,26 @@
         const selectedRouterName = latestInterfacesRouter.name || 'Router Terpilih';
 
         // Panel RX/TX gabungan dua MikroTik + puncak jam + total bulan.
-        const combined = tr.combined || null;
+        // Poll penuh yang sampelnya lebih tua dari SSE terakhir tidak
+        // boleh menimpa kartu kapasitas/ticker/speedometer mundur ke
+        // angka lama: ketiganya memakai snapshot live terbaru yang
+        // sama sampai poll berikutnya membawa sampel lebih baru.
         const trafficStats = tr.stats || {};
-        const capacity = trafficStats.capacity || {};
-        const combinedBox = document.getElementById('combined-traffic-box');
-        combinedBox.classList.toggle('capacity-warning', capacity.status === 'warning');
-        combinedBox.classList.toggle('capacity-critical', capacity.status === 'critical');
-        renderLiveSpeed(combined, tr.sampledAt || (combined && combined.sampledAt) || data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
+        const pollSampledAt = Number(tr.sampledAt ||
+          (tr.combined && tr.combined.sampledAt) || data.timestamp || 0);
+        const liveSnapshotNewer = Boolean(liveTrafficSnapshot &&
+          (!pollSampledAt || liveTrafficSnapshot.at > pollSampledAt + 250));
+        const combined = liveSnapshotNewer
+          ? liveTrafficSnapshot.combined : (tr.combined || null);
+        const capacity = liveSnapshotNewer && liveTrafficSnapshot.capacity
+          ? liveTrafficSnapshot.capacity : (trafficStats.capacity || {});
+        renderLiveSpeed(combined,
+          liveSnapshotNewer ? liveTrafficSnapshot.at : pollSampledAt,
+          tr.wanPppoe || null, tr.wanVoucher || null, capacity);
+        if (!liveSnapshotNewer) {
+          liveTrafficSnapshot = { at: pollSampledAt || Date.now(),
+            combined, capacity };
+        }
         const combinedKnown = Boolean(combined && combined.rateKnown && combined.complete);
         const combinedPartial = Boolean(combined && !combinedKnown &&
           (Number(combined.knownSourceCount || 0) > 0 || combined.rateKnown));
@@ -6211,53 +6511,7 @@
           : `RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
         document.getElementById('combined-month-detail').textContent = monthDetailText;
         document.getElementById('combined-month-detail').title = monthDetailText;
-        const capacityPercent = capacity.percent === null || capacity.percent === undefined
-          ? null : Number(capacity.percent);
-        const capacityFill = document.getElementById('combined-capacity-fill');
-        capacityFill.style.width = `${capacityPercent === null ? 0 : Math.min(100, Math.max(0, capacityPercent))}%`;
-        capacityFill.className = `capacity-fill${capacity.status === 'warning' ? ' warning' : capacity.status === 'critical' ? ' critical' : ''}`;
-        const capacityPercentEl = document.getElementById('combined-capacity-percent');
-        capacityPercentEl.textContent = capacity.status === 'unconfigured'
-          ? 'belum diisi'
-          : capacityPercent === null ? 'belum terbaca' : `sekarang ${fmtIdPercent(capacityPercent)}`;
-        capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
-          : capacity.status === 'critical' ? 'is-critical' : '';
-        const capacityPartialNote = capacity.partial
-          ? ` Baru ${capacity.rxMbps ? 'download/RX' : 'upload/TX'} yang diisi; arah satunya belum diatur.`
-          : '';
-        // Persen kapasitas = arah terberat SEKARANG, bukan puncak
-        // hari ini; puncak total RX+TX tidak dibandingkan mentah
-        // dengan kapasitas satu arah — persen puncak per arah
-        // disebut terpisah agar tidak tampak melebihi kapasitas.
-        const capacityNowDetail = capacityPercent === null ? ''
-          : ` (RX ${capacity.rxPercent === null || capacity.rxPercent === undefined ? '--' : fmtIdPercent(capacity.rxPercent)} dari ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '--'} Mbps • TX ${capacity.txPercent === null || capacity.txPercent === undefined ? '--' : fmtIdPercent(capacity.txPercent)} dari ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : '--'} Mbps)`;
-        const capacityPeakNote = capacity.peakPercent === null ||
-            capacity.peakPercent === undefined ? ''
-          : ` Puncak hari ini terberat ${fmtIdPercent(capacity.peakPercent)} dari kapasitas (RX ${capacity.peakRxPercent === null || capacity.peakRxPercent === undefined ? '--' : fmtIdPercent(capacity.peakRxPercent)} • TX ${capacity.peakTxPercent === null || capacity.peakTxPercent === undefined ? '--' : fmtIdPercent(capacity.peakTxPercent)}).`;
-        const capacityTextEl = document.getElementById('combined-capacity-text');
-        const capacityFullText =
-          capacity.status === 'unconfigured'
-            ? 'Kapasitas belum diisi — persen & peringatan 80%/95% belum aktif. Isi Mbps uplink di Pengaturan → MikroTik.'
-            : capacity.status === 'unknown'
-              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps), tetapi persen belum bisa dihitung sekarang karena traffic gabungan belum lengkap/terbaca.${capacityPeakNote}${capacityPartialNote}`
-              : capacity.status === 'critical'
-                ? `PERINGATAN MERAH: kapasitas sekarang ${fmtIdPercent(capacityPercent)}${capacityNowDetail} (batas kritis 95%).${capacityPeakNote}${capacityPartialNote}`
-                : capacity.status === 'warning'
-                  ? `Peringatan kapasitas sekarang ${fmtIdPercent(capacityPercent)}${capacityNowDetail} (mulai 80%).${capacityPeakNote}${capacityPartialNote}`
-                  : `Kapasitas sekarang aman ${fmtIdPercent(capacityPercent)}${capacityNowDetail}.${capacityPeakNote}${capacityPartialNote}`;
-        // Layar pendek 1366x543: baris kapasitas satu baris, teks
-        // panjang lama terpotong kanan (audit 102444). Tampil
-        // pendek saja, rincian RX/TX + puncak penuh di title.
-        const heavyDir = capacity.heavierDirection === 'tx' ? 'TX' : 'RX';
-        const heavyMax = heavyDir === 'TX' ? capacity.txMbps : capacity.rxMbps;
-        const capacityShortText =
-          capacity.status === 'unconfigured'
-            ? 'Kapasitas belum diisi — isi Mbps uplink di Pengaturan → MikroTik.'
-            : capacity.status === 'unknown'
-              ? `Kapasitas RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : '—'} Mbps, persen belum terbaca.`
-              : `Kapasitas ${capacity.status === 'critical' ? 'KRITIS' : capacity.status === 'warning' ? 'hampir penuh' : 'aman'} ${heavyDir} ${fmtIdPercent(capacityPercent)} dari ${heavyMax ? fmtIdTrim(heavyMax) : '—'} Mbps${capacity.peakPercent !== null && capacity.peakPercent !== undefined ? ` • puncak ${fmtIdPercent(capacity.peakPercent)}` : ''}${capacity.partial ? ` • baru ${capacity.rxMbps ? 'RX' : 'TX'} dinilai` : ''}`;
-        capacityTextEl.textContent = capacityShortText;
-        capacityTextEl.title = capacityFullText;
+        renderCapacityCard(capacity);
 
         // Grafik tidak boleh memblokir panel kanan/klien bila Chart.js
         // atau selector gagal render di TV/browser lama.
@@ -6406,7 +6660,9 @@
         kpiRxIface.title = `Download (RX) gabungan ${pppoeRouterName} + ${voucherRouterName}. Grafik terpilih: ${ifaceLabel}`;
         // KPI total speed = gabungan; speedometer = PPPoE kiri/Voucher
         // kanan dari sampel yang sama, bukan interface terpilih grafik.
-        if (tr.combined) renderLiveSpeed(tr.combined, tr.sampledAt || tr.combined.sampledAt || data.timestamp, tr.wanPppoe || null, tr.wanVoucher || null);
+        if (combined) renderLiveSpeed(combined,
+          liveSnapshotNewer ? liveTrafficSnapshot.at : pollSampledAt,
+          tr.wanPppoe || null, tr.wanVoucher || null, capacity);
 
         const currentRxMbps = rateKnown ? currentRxBps / 1e6 : null;
         const currentTxMbps = rateKnown ? currentTxBps / 1e6 : null;
@@ -6947,9 +7203,10 @@
               tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-cpu-fill"></i> CPU TINGGI ${escapeHtml(name)}: ${cpuByRole[key]}%</span>`);
             }
           });
-          if (capacity.status === 'critical' || capacity.status === 'warning') {
-            tickerItems.push(`<span style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${escapeHtml(fmtIdPercent(capacity.percent))}</span>`);
-          }
+          // Token live: paintTickerLive mengisinya dari snapshot
+          // SSE/poll terbaru yang sama dengan kartu + speedometer,
+          // jadi persen ticker tidak tertinggal nilai lama.
+          tickerItems.push('__LIVE_CAPACITY__');
           if (!nocAlerts) {
             // Payload lama saja: dengan alerts, warning/kritis/PON
             // sudah terwakili item alerts di atas (tidak dobel).
@@ -6967,11 +7224,7 @@
             });
           }
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'TERHUBUNG' : 'TERPUTUS'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'TERHUBUNG' : 'TERPUTUS'}</span>`);
-          if (combinedKnown) {
-            const tickRx = formatSpeed(combined.rxBps);
-            const tickTx = formatSpeed(combined.txBps);
-            tickerItems.push(`<span style="color:var(--cyan)"><i class="bi bi-speedometer"></i> RX/TX GABUNGAN 2 MIKROTIK: ↓ ${tickRx.val} ${tickRx.unit} / ↑ ${tickTx.val} ${tickTx.unit}</span>`);
-          }
+          tickerItems.push('__LIVE_TRAFFIC__');
           if (peakToday && peakTotalMbps > 0) {
             tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(fmtIdTrim(peakTotalMbps))} Mbps</span>`);
           }
@@ -6982,23 +7235,11 @@
           if (acs.available && (acs.total || 0) > 0) {
             tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-modem-fill"></i> ${acs.online || 0} / ${acs.total} ONT TR-069 Online</span>`);
           }
-          const tickerHtml = [...new Set(tickerItems)].join(' &nbsp;•&nbsp; ');
-          const tickerSignature = tickerHtml.replace(/\d+(?:[.,]\d+)?/g, '#');
-          if (window.__nocTickerSignature !== tickerSignature) {
-            window.__nocTickerSignature = tickerSignature;
-            tickerMsg.innerHTML =
-              `<span class="ticker-copy">${tickerHtml}</span>` +
-              `<span class="ticker-copy" aria-hidden="true">${tickerHtml}</span>`;
-            const plainLength = tickerMsg.textContent.length / 2;
-            // Pelan dan terbaca: kira-kira 7 karakter per detik.
-            tickerMsg.style.animationDuration =
-              `${Math.max(45, Math.min(180, Math.round(plainLength / 7)))}s`;
-          } else {
-            // Angka berubah tiap poll: perbarui isi tanpa me-restart animasi.
-            tickerMsg.querySelectorAll('.ticker-copy').forEach(copy => {
-              copy.innerHTML = tickerHtml;
-            });
-          }
+          // Item dasar dari poll ini; token kapasitas/RX-TX diisi
+          // paintTickerLive dari snapshot live terbaru (SSE yang
+          // lebih baru dari poll ini tetap menang, tidak mundur).
+          tickerBaseItems = [...new Set(tickerItems)];
+          paintTickerLive();
         }
         updateAutoSyncLabel();
 

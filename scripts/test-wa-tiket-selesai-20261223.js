@@ -36,14 +36,14 @@ guard._state.lastSentByChat.clear();
       'matriks ticket_completed_admin WA+Telegram+aplikasi');
     ok(guard.routeFor('ticket_completed_customer') === 'wa-pelanggan',
       'matriks ticket_completed_customer WA pelanggan');
-    ok(guard.routeFor('attendance_checkin') === 'telegram+aplikasi' &&
-       !guard.waInternalAllowed('attendance_checkin'),
-      'absen tetap Telegram saja, pengecualian sempit');
+    ok(guard.routeFor('attendance_checkin') === 'wa+telegram+aplikasi' &&
+       guard.waInternalAllowed('attendance_checkin'),
+      'absen WA admin + Telegram + aplikasi (Imam 23 Des)');
     for (const f of ['routes/techPortal.js', 'routes/adminPortal.js', 'services/whatsappBot.mjs']) {
       ok(read(f).includes('notifyTicketCompleted'), f + ' lewat notifyTicketCompleted satu pintu');
     }
     const svc = read('services/techWaNotifyService.js');
-    ok(svc.includes("recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket')") &&
+    ok(svc.includes("recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')") &&
        svc.includes("category: isPayment ? 'payment' : 'notification'"),
       'antrean admin_ticket diproses, kategori notification waGuard');
 

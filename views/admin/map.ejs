@@ -789,10 +789,10 @@
           <i class="bi bi-x-circle-fill text-danger"></i> Isolir di Peta (<%= customers.filter(c => c.status !== 'active' && (c.lat!==null&&c.lat!==undefined&&String(c.lat).trim()!==''&&c.lng!==null&&c.lng!==undefined&&String(c.lng).trim()!==''&&isFinite(Number(c.lat))&&isFinite(Number(c.lng))&&Math.abs(Number(c.lat))<=90&&Math.abs(Number(c.lng))<=180&&!(Number(c.lat)===0&&Number(c.lng)===0))).length %> dari <%= customers.filter(c => c.status !== 'active').length %>)
         </button>
         <button type="button" class="map-pill-btn" id="pillOnline" onclick="applyStatusFilter('online')" title="Pelanggan sesi PPPoE online">
-          <i class="bi bi-wifi text-success"></i> Online di Peta (<%= customers.filter(c => c.pppoeOnline === true && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === true).length %>)
+          <i class="bi bi-wifi text-success"></i> <span id="pillOnlineText">Online di Peta (<%= customers.filter(c => c.pppoeOnline === true && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === true).length %>)</span>
         </button>
         <button type="button" class="map-pill-btn" id="pillOffline" onclick="applyStatusFilter('offline')" title="Pelanggan sesi PPPoE offline">
-          <i class="bi bi-wifi-off text-danger"></i> Offline di Peta (<%= customers.filter(c => c.pppoeOnline === false && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === false).length %><%= customers.some(c => c.pppoeOnline == null) ? ' • sebagian belum terbaca' : '' %>)
+          <i class="bi bi-wifi-off text-danger"></i> <span id="pillOfflineText">Offline di Peta (<%= customers.filter(c => c.pppoeOnline === false && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === false).length %><%= customers.some(c => c.pppoeOnline == null) ? ' • sebagian belum terbaca' : '' %>)</span>
         </button>
         <button type="button" class="map-pill-btn active" id="pillLabels" onclick="toggleMarkerLabels()" aria-pressed="true" title="Sembunyikan/Tampilkan label nama di marker (label tampil saat zoom dekat)">
           <i class="bi bi-tag-fill text-primary"></i> <span id="labelToggleText">Label: zoom dekat</span>
@@ -810,7 +810,7 @@
     <div class="topo-panel is-collapsed" id="topo-panel" aria-label="Panel topologi Server OLT ODP AP">
       <div class="topo-panel-head">
         <span class="topo-panel-title">🧭 Topologi &amp; Layer</span>
-        <span class="topo-panel-hint">ODP <%= odps.length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> (<%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %> online<%= (typeof apStatusAt!=='undefined'&&apStatusAt) ? ' per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB, muat ulang untuk terbaru' : '' %>) • ONU/Pelanggan <%= customers.length %> — buka untuk layer, kabel, dan ringkasan</span>
+        <span class="topo-panel-hint">ODP <%= odps.length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> (<span id="map-ap-online-count"><%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %></span> online) • ONU/Pelanggan <%= customers.length %> — <span id="map-status-age">status diperbarui otomatis 30 dtk<%= (typeof apStatusAt!=='undefined'&&apStatusAt) ? ', data per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB' : '' %></span> — buka untuk layer, kabel, dan ringkasan</span>
         <button type="button" class="btn btn-g topo-panel-toggle" id="btn-toggle-topo-panel" aria-expanded="false" aria-controls="topo-panel-body">⌄ Buka Panel</button>
       </div>
       <div class="topo-panel-body" id="topo-panel-body">
@@ -928,6 +928,7 @@
                       <% } else { %>
                         <span class="cp-chip cp-chip-suspended"><i class="bi bi-x-circle-fill"></i> Isolir</span>
                       <% } %>
+                      <span class="cp-chip cust-presence-chip <%= c.pppoeOnline === false ? 'cp-chip-suspended' : c.pppoeOnline === true ? 'cp-chip-active' : '' %>" data-cust-id="<%= c.id %>"><i class="bi bi-wifi"></i>PPPoE <%= c.pppoeOnline === true ? 'Online' : c.pppoeOnline === false ? 'Offline' : 'Belum terbaca' %></span>
                     </td>
                     <td>
                       <div style="font-weight: 700; font-size: 12px;"><%= c.package_name || '-' %></div>
@@ -1212,6 +1213,39 @@
     return `<br><b>Jarak kabel otomatis</b><br>Total OLT→ONU: ${fmtM(e.totalOltOnuM)}<br>OLT→ODP: ${fmtM(e.trunkOltOdpM)}<br>Estimasi ODP→ONU: ${fmtM(e.estimateOdpOnuM)}<br>Estimasi + slack ${e.slackPercent}% + ${e.slackMeters} m: <b>${fmtM(e.estimateWithSlackM)}</b><br>Garis peta ODP→ONU: ${fmtM(e.mapOdpOnuM)}${e.warning?`<br><b style="color:#dc2626">⚠ ${escapeHtml(e.warningReason)}</b>`:''}<br><small>Estimasi dari jarak ONU ACS/OLT, bukan OTDR fisik.</small>`;
   }
 
+  // Ikon marker satu sumber untuk render awal + auto-refresh status,
+  // agar warna/kelas marker tidak beda sesudah refresh berkala.
+  function presenceLabelOf(cust){ return cust.pppoeOnline === true ? 'Online' : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
+  function customerMarkerIcon(cust){
+    const is_active = cust.status === 'active';
+    return L.divIcon({
+      className: 'custom-onu-icon',
+      html: `
+          <div class="onu-marker-node ${is_active ? 'is-active' : 'is-suspended'}${cust.pppoeOnline === false ? ' is-offline' : ''}" id="onu-node-${cust.id}">
+            <div class="onu-marker-pin" title="${escapeHtml(cust.name)} (${is_active ? 'Aktif' : 'Isolir'} • PPPoE ${presenceLabelOf(cust)})">
+              <i class="bi bi-router-fill"></i>
+            </div>
+            <div class="onu-marker-label">
+              <span class="onu-marker-name" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
+            </div>
+          </div>
+        `,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
+  }
+  function apStatusLabelOf(a){
+    return a.status==='online'?'Online':a.status==='offline'?'Offline'
+      :a.status==='disabled'?(a.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif')
+      :'Belum terbaca';
+  }
+  function apMarkerIcon(a){
+    const unc=!a.odpId||isUnconnected('ap',a.profileId||('secret:'+a.secret));
+    const color=a.status==='online'?'#16a34a':a.status==='offline'?'#dc2626':'#6b7280';
+    return L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],
+      html:`<div class="topo-marker ap-status-marker ${unc?'topo-unconnected':''}" data-ap-secret="${escapeHtml(a.secret)}" style="width:34px;height:34px;border-radius:50%;background:${color};font-size:17px"><i class="bi bi-broadcast"></i></div>`});
+  }
+
   let currentEditingPolyline = null;
   let currentEditingCustomer = null;
   let showLabels = true;
@@ -1324,8 +1358,8 @@
           <div><strong>${I18N.popupDescription}:</strong> ${escapeHtml(odp.description || '-')}</div><div>Port: ${odp.used_count||0}/${odp.port_capacity||16} terpakai • sisa ${odp.remaining_ports ?? Math.max(0,(odp.port_capacity||16)-(odp.used_count||0))}</div><div>${escapeHtml(odp.olt_name||'OLT belum dipilih')}${odp.pon_port?' • '+escapeHtml(odp.pon_port):''}</div>
           <div><strong>${I18N.popupLocation}:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
           <div>Pelanggan terkait: ${odp.customer_count??customers.filter(c=>Number(c.odp_id)===Number(odp.id)).length} • AP terkait: ${odp.ap_count??apItems.filter(a=>Number(a.odpId)===Number(odp.id)).length} • ODP anak: ${odp.child_odp_count||0}${(odp.remaining_ports??1)<=0?' • <b style="color:#dc2626">⚠ ODP PENUH</b>':((odp.port_capacity&&odp.used_count/odp.port_capacity>=.8)?' • <b style="color:#d97706">⚠ Hampir penuh</b>':'')}</div>
-          ${customers.filter(c=>Number(c.odp_id)===Number(odp.id)).slice(0,8).map(c=>`<div>👤 ${escapeHtml(c.name)} (${escapeHtml(c.status)})</div>`).join('')}
-          ${apItems.filter(a=>Number(a.odpId)===Number(odp.id)).slice(0,8).map(a=>`<div>📡 ${escapeHtml(a.name)} (${escapeHtml(a.status)})</div>`).join('')}
+          ${customers.filter(c=>Number(c.odp_id)===Number(odp.id)).slice(0,8).map(c=>`<div>👤 ${escapeHtml(c.name)} (${c.status==='active'?'Aktif':'Isolir'} • PPPoE ${c.pppoeOnline===true?'Online':c.pppoeOnline===false?'Offline':'belum terbaca'})</div>`).join('')}
+          ${apItems.filter(a=>Number(a.odpId)===Number(odp.id)).slice(0,8).map(a=>`<div>📡 ${escapeHtml(a.name)} (${a.status==='online'?'Online':a.status==='offline'?'Offline':a.status==='disabled'?(a.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif'):'belum terbaca'})</div>`).join('')}
           ${linkFor('odp',odp.id)&&linkFor('odp',odp.id).rootConnected?`<div>✓ Tersambung sampai ${escapeHtml(linkFor('odp',odp.id).rootName||'OLT')}${linkFor('odp',odp.id).serverConnected?' dan Server':' (OLT belum tersambung ke Server)'}<br>Trunk OLT→ODP: ${fmtM(linkFor('odp',odp.id).trunkOltOdpM)} • dari ${escapeHtml(linkFor('odp',odp.id).parentName)}</div>`:(linkFor('odp',odp.id)?`<div>🟨 Sudah menempel ke ${escapeHtml(linkFor('odp',odp.id).parentName)}, tetapi belum sampai Server/OLT. Sambungkan ODP induknya ke akar.</div>`:'<div>🟨 Belum tersambung kabel. Bila Server/OLT belum ada titik, tambah dulu.</div><button type="button" class="btn btn-p" data-add-server="1" style="min-height:52px;margin-top:8px">＋ Tambah Server/OLT</button>')}
           <div class="popup-actions" style="margin-top: 10px;">
             <button type="button" class="btn btn-sm btn-p" data-edit-odp="${odp.id}"><i class="bi bi-pencil me-1"></i>${I18N.popupEdit}</button>
@@ -1375,21 +1409,7 @@
       }
 
       // Customer Marker Icon with Clean Floating Name
-      const onuIcon = L.divIcon({
-        className: 'custom-onu-icon',
-        html: `
-          <div class="onu-marker-node ${is_active ? 'is-active' : 'is-suspended'}${cust.pppoeOnline === false ? ' is-offline' : ''}" id="onu-node-${cust.id}">
-            <div class="onu-marker-pin" title="${escapeHtml(cust.name)} (${is_active ? 'Aktif' : 'Isolir'} • PPPoE ${presenceLabel})">
-              <i class="bi bi-router-fill"></i>
-            </div>
-            <div class="onu-marker-label">
-              <span class="onu-marker-name" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
-            </div>
-          </div>
-        `,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13]
-      });
+      const onuIcon = customerMarkerIcon(cust);
 
       const marker = L.marker([lat, lng], { icon: onuIcon }).addTo(customerLayer); const clusterEntry=registerCluster('customer','customer:'+cust.id,marker,lat,lng,customerLayer); clusterEntry.polyline=polyline;
 
@@ -1401,7 +1421,7 @@
               <div class="cp-name">${escapeHtml(cust.name)}</div>
               <div class="cp-badges">
                 <span class="cp-chip ${is_active ? 'cp-chip-active' : 'cp-chip-suspended'}"><i class="bi bi-shield-check"></i>${is_active ? I18N.statusActive : I18N.statusSuspended}</span>
-                <span class="cp-chip ${cust.pppoeOnline === false ? 'cp-chip-suspended' : cust.pppoeOnline === true ? 'cp-chip-active' : ''}"><i class="bi bi-wifi"></i>PPPoE ${presenceLabel}</span>
+                <span class="cp-chip cust-popup-presence ${cust.pppoeOnline === false ? 'cp-chip-suspended' : cust.pppoeOnline === true ? 'cp-chip-active' : ''}" data-cust-id="${cust.id}"><i class="bi bi-wifi"></i>PPPoE ${presenceLabel}</span>
                 <span class="cp-chip"><i class="bi bi-box-seam"></i>${escapeHtml(cust.package_name || '-')}</span>
               </div>
             </div>
@@ -2628,10 +2648,8 @@
     apItems.forEach(a=>{
       if(!validCoord(a.lat,a.lng))return;
       const unc=!a.odpId||isUnconnected('ap',a.profileId||('secret:'+a.secret));
-      const color=a.status==='online'?'#16a34a':a.status==='offline'?'#dc2626':'#6b7280';
-      const marker=L.marker([a.lat,a.lng],{zIndexOffset:500,icon:L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],
-        html:`<div class="topo-marker ${unc?'topo-unconnected':''}" style="width:34px;height:34px;border-radius:50%;background:${color};font-size:17px"><i class="bi bi-broadcast"></i></div>`})}).addTo(apLayer);
-      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • ${escapeHtml(a.status==='online'?'Online':a.status==='offline'?'Offline':(a.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif'))}${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller)+(a.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${a.profileId&&!a.odpId?`<br><button type="button" class="btn btn-p" data-nearest-child="ap:${a.profileId}" data-lat="${a.lat}" data-lng="${a.lng}" data-name="${escapeHtml(a.name)}" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>`:''}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
+      const marker=L.marker([a.lat,a.lng],{zIndexOffset:500,icon:apMarkerIcon(a)}).addTo(apLayer);
+      marker.bindPopup(`<b>${escapeHtml(a.name)}</b><br>${escapeHtml(a.secret)} • <span class="ap-popup-status" data-ap-secret="${escapeHtml(a.secret)}">${escapeHtml(a.status==='online'?'Online':a.status==='offline'?'Offline':a.status==='disabled'?(a.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif'):'Belum terbaca')}</span>${unc?'<br>🟨 Belum tersambung kabel':''}${a.mode?'<br>Mode: '+escapeHtml(a.mode):''}${a.ssidPppoe?'<br>SSID PPPoE: '+escapeHtml(a.ssidPppoe)+(a.vlanPppoe?' • VLAN '+escapeHtml(a.vlanPppoe):''):''}${a.ssidVoucher?'<br>SSID Voucher: '+escapeHtml(a.ssidVoucher)+(a.vlanVoucher?' • VLAN '+escapeHtml(a.vlanVoucher):''):''}${a.seller?'<br>Seller: '+escapeHtml(a.seller)+(a.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih'}<br>ODP: ${escapeHtml(a.odpName||'Belum dikaitkan')}${a.profileId&&!a.odpId?`<br><button type="button" class="btn btn-p" data-nearest-child="ap:${a.profileId}" data-lat="${a.lat}" data-lng="${a.lng}" data-name="${escapeHtml(a.name)}" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>`:''}${estimateHtml(linkFor('ap',a.profileId))}`,popupOpts);
       marker.on('click',()=>{ if(!a.profileId){ if(connectMode)alert('Tandai AP ini dulu di menu Peta Voucher supaya profilnya ada, baru sambungkan kabel.'); return; } handleConnectClick('ap',a.profileId,a.name); });
       registerCluster('ap',a.profileId?'ap:'+a.profileId:'ap:secret:'+a.secret,marker,a.lat,a.lng,apLayer);
       apMap[a.secret]=marker;
@@ -2849,6 +2867,155 @@
   document.getElementById('toggle-ap').addEventListener('change',e=>{ if(e.target.checked)apLayer.addTo(map);else map.removeLayer(apLayer); syncCableVisibility(); refreshClusters(); });
   document.getElementById('toggle-odp').addEventListener('change',e=>{ if(e.target.checked)odpLayer.addTo(map);else map.removeLayer(odpLayer); });
   document.getElementById('toggle-customer').addEventListener('change',e=>{ if(e.target.checked)customerLayer.addTo(map);else map.removeLayer(customerLayer); syncCableVisibility(); refreshClusters(); });
+
+  // ─── AUTO-REFRESH STATUS (audit 2026-12-23) ─────────────────────────────
+  // Status pelanggan PPPoE + AP diperbarui berkala di tempat dari API
+  // ringkasan yang sama dengan render awal. Sengaja TANPA reload,
+  // fitBounds/setView, atau invalidateSize: zoom, posisi peta, panel
+  // topologi/daftar, filter, dan popup yang sedang terbuka tidak
+  // diganggu. Hanya marker/chip/angka yang berubah yang disentuh.
+  // Data belum terbaca (available false / fetch gagal) tidak pernah
+  // mengubah semua jadi offline: status terakhir dipertahankan dan
+  // umur datanya disebut jujur.
+  let mapStatusRefreshing = false;
+  function syncCustomerPresenceDom(cust){
+    const entry = customerMap[cust.id];
+    if (entry && entry.marker) {
+      if (entry.marker.isPopupOpen && entry.marker.isPopupOpen()) {
+        // Popup terbuka: ubah kelas node di tempat, jangan setIcon
+        // yang bisa mengganggu popup/traffic yang sedang tampil.
+        const node = document.getElementById('onu-node-' + cust.id);
+        if (node) node.classList.toggle('is-offline', cust.pppoeOnline === false);
+      } else {
+        entry.marker.setIcon(customerMarkerIcon(cust));
+      }
+    }
+    document.querySelectorAll('.cust-presence-chip[data-cust-id="' + cust.id + '"], .cust-popup-presence[data-cust-id="' + cust.id + '"]')
+      .forEach(chip => {
+        chip.classList.toggle('cp-chip-active', cust.pppoeOnline === true);
+        chip.classList.toggle('cp-chip-suspended', cust.pppoeOnline === false);
+        chip.innerHTML = '<i class="bi bi-wifi"></i>PPPoE ' + presenceLabelOf(cust);
+      });
+  }
+  function syncApStatusDom(a){
+    const marker = apMap[a.secret];
+    if (marker) {
+      if (marker.isPopupOpen && marker.isPopupOpen()) {
+        const el = marker.getElement && marker.getElement();
+        const pin = el && el.querySelector('.ap-status-marker');
+        if (pin) pin.style.background = a.status==='online'?'#16a34a':a.status==='offline'?'#dc2626':'#6b7280';
+      } else {
+        marker.setIcon(apMarkerIcon(a));
+      }
+    }
+    document.querySelectorAll('.ap-popup-status').forEach(span => {
+      if (span.dataset.apSecret === String(a.secret)) span.textContent = apStatusLabelOf(a);
+    });
+  }
+  function updateMapStatusCounts(){
+    const onMap = c => validCoord(c.lat, c.lng);
+    const online = customers.filter(c => c.pppoeOnline === true);
+    const offline = customers.filter(c => c.pppoeOnline === false);
+    const unknown = customers.some(c => c.pppoeOnline == null);
+    const pillOn = document.getElementById('pillOnlineText');
+    if (pillOn) pillOn.textContent = 'Online di Peta (' + online.filter(onMap).length + ' dari ' + online.length + ')';
+    const pillOff = document.getElementById('pillOfflineText');
+    if (pillOff) pillOff.textContent = 'Offline di Peta (' + offline.filter(onMap).length + ' dari ' + offline.length +
+      (unknown ? ' • sebagian belum terbaca' : '') + ')';
+    const apCount = document.getElementById('map-ap-online-count');
+    if (apCount) apCount.textContent = apItems.filter(a => a.status === 'online').length;
+  }
+  // Popup yang dibuka sesudah refresh harus menampilkan status
+  // terbaru, bukan teks saat halaman pertama dimuat.
+  map.on('popupopen', e => {
+    const el = e.popup && e.popup.getElement && e.popup.getElement();
+    if (!el) return;
+    el.querySelectorAll('.cust-popup-presence').forEach(chip => {
+      const cust = customers.find(c => String(c.id) === chip.dataset.custId);
+      if (cust) syncCustomerPresenceDom(cust);
+    });
+    el.querySelectorAll('.ap-popup-status').forEach(span => {
+      const a = apItems.find(x => String(x.secret) === span.dataset.apSecret);
+      if (a) span.textContent = apStatusLabelOf(a);
+    });
+  });
+  // Sesudah popup ditutup, ikon yang tadi hanya diubah kelasnya
+  // disamakan penuh (termasuk title) tanpa mengganggu apa pun.
+  map.on('popupclose', e => {
+    const src = e.popup && e.popup._source;
+    if (!src) return;
+    Object.values(customerMap).forEach(entry => {
+      if (entry.marker === src) entry.marker.setIcon(customerMarkerIcon(entry.data));
+    });
+    apItems.forEach(a => { if (apMap[a.secret] === src) src.setIcon(apMarkerIcon(a)); });
+  });
+  async function refreshMapStatus(){
+    if (mapStatusRefreshing || document.hidden) return;
+    mapStatusRefreshing = true;
+    const ageEl = document.getElementById('map-status-age');
+    try {
+      const r = await fetch('/admin/api/ap-voucher/summary', {
+        headers: { 'Accept': 'application/json' }, cache: 'no-store'
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const data = (j && j.data) || {};
+      const jam = new Date(data.timestamp || Date.now())
+        .toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
+      let changed = false;
+      const presence = data.customerPresence;
+      if (presence && presence.available && Array.isArray(presence.onlineUsernames)) {
+        const onlineSet = new Set(presence.onlineUsernames.map(u => String(u || '').trim().toLowerCase()));
+        customers.forEach(cust => {
+          const uname = String(cust.pppoe_username || '').trim().toLowerCase();
+          if (!uname) return;
+          const next = onlineSet.has(uname);
+          if (cust.pppoeOnline !== next) {
+            cust.pppoeOnline = next;
+            changed = true;
+            syncCustomerPresenceDom(cust);
+          }
+        });
+      }
+      const ap = data.apVoucher;
+      if (ap && ap.available && Array.isArray(ap.items)) {
+        const bySecret = {};
+        ap.items.forEach(i => { bySecret[String(i.secretName || '').toLowerCase()] = i; });
+        apItems.forEach(a => {
+          const item = bySecret[String(a.secret || '').toLowerCase()];
+          if (!item) return;
+          if (a.status !== item.status || Boolean(a.hasActiveSession) !== Boolean(item.hasActiveSession)) {
+            a.status = item.status;
+            a.hasActiveSession = Boolean(item.hasActiveSession);
+            changed = true;
+            syncApStatusDom(a);
+          }
+        });
+      }
+      updateMapStatusCounts();
+      // Klaster/filter hanya dihitung ulang bila filter online/offline
+      // sedang aktif dan memang ada yang berubah; selain itu peta
+      // tidak disentuh sama sekali.
+      if (changed && (currentFilter === 'online' || currentFilter === 'offline')) {
+        applyStatusFilter(currentFilter);
+      } else if (changed) {
+        scheduleDeclutterLabels();
+      }
+      const readable = (presence && presence.available) || (ap && ap.available);
+      if (ageEl) ageEl.textContent = readable
+        ? 'status per ' + jam + ' WIB, diperbarui otomatis 30 dtk'
+        : 'status belum terbaca per ' + jam + ' WIB, status terakhir dipertahankan, mencoba lagi 30 dtk';
+    } catch (e) {
+      if (ageEl) ageEl.textContent = 'status gagal diperbarui, status terakhir dipertahankan, mencoba lagi 30 dtk';
+    } finally {
+      mapStatusRefreshing = false;
+    }
+  }
+  window.__gobesMapRefreshStatus = refreshMapStatus;
+  setInterval(refreshMapStatus, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshMapStatus();
+  });
 
 </script>
 <%- include('partials/app_map_bridge') %>

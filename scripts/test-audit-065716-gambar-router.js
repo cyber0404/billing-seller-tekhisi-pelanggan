@@ -179,8 +179,13 @@ const sidebar = read('views/admin/partials/sidebar.ejs');
 ok(sidebar.includes('sidebarRouterAllOption'), 'sidebar bisa tanpa opsi Semua (MikroTik)');
 
 // ---------- weak ACS NOC ----------
-ok(admin.includes('warning: nocWeak'), 'warning dashboard diisi weak payload NOC');
-ok(admin.includes("'weak', 'warning', 'weakCount'"), 'weak dibaca defensif beberapa nama field');
+// warning dashboard dari snapshot ACS bersama (lemah+kritis segar),
+// bukan lagi bacaan defensif field weak payload per jalur.
+ok(admin.includes('getAcsSnapshot()') && admin.includes('acsRxFields()'),
+  'warning dashboard diisi snapshot ACS/NOC bersama');
+ok(read('services/dashboardSnapshotService.js')
+    .includes('warning: weak === null || critical === null ? null : weak + critical'),
+  'warning = lemah+kritis segar, null bila belum terbaca');
 ok(!admin.includes('warning: null,\n        critical: nocAcs.critical'),
   'cabang ACS NOC tidak lagi warning null permanen');
 

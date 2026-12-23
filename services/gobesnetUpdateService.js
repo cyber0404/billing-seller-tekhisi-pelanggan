@@ -191,6 +191,7 @@ const PERMANENT_FILES = [
   'scripts/test-wa-guard-anti-spam.js',
   'scripts/test-wa-spam-baseline-antrean.js',
   'scripts/test-telegram-routing-anti-spam.js',
+  'scripts/test-wa-absen-tiket-laporan-pendaftaran-monitoring-20261223.js',
   'utils/telegramGuard.js',
   'utils/waGuard.js',
   'scripts/test-apk-role-notifikasi-bruteforce.js',

@@ -41,6 +41,10 @@ const { createOntOfflineTracker, fmtDuration: fmtOntDuration } = require('../uti
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice, extractRxInfoFromDevice, isLosRxValue, classifyRx } = require('../utils/acsSources');
 const { liveDegradation } = require('../utils/networkHealthStatus');
+// Alert ACS/RX satu definisi dengan banner Dashboard (snapshot
+// bersama). dashboardSnapshotService tidak me-require modul ini di
+// level atas (lazy di dalam fungsi), jadi tidak ada siklus require.
+const { acsAlertsFromStats } = require('./dashboardSnapshotService');
 
 // Angka pelanggan + stok voucher NOC dari snapshot bersama
 // Dashboard/NOC/APK (satu timeout voucher, label sebagian sama).
@@ -65,8 +69,16 @@ function nocCustomerStats(snapshot) {
   };
 }
 function nocSnapshotMeta(snapshot) {
-  return snapshot ? { id: snapshot.id, generatedAt: snapshot.generatedAt,
-    voucher: snapshot.voucher } : null;
+  if (!snapshot) return null;
+  // Ringkasan ACS snapshot yang sama dengan Dashboard, tanpa daftar
+  // nama ONT/alert (meta ini ikut payload publik NOC).
+  let acs = null;
+  if (snapshot.acs) {
+    const { longestOffline, alerts, failedServers, ...summary } = snapshot.acs;
+    acs = summary;
+  }
+  return { id: snapshot.id, generatedAt: snapshot.generatedAt,
+    voucher: snapshot.voucher, acs };
 }
 function nocVoucherSource(snapshot) {
   if (!snapshot) return null;
@@ -1135,27 +1147,9 @@ function buildNocAlerts(input = {}) {
   }
 
   // --- Redaman RX / ACS ---
-  const acsStale = Boolean(acs.stale);
-  if (acs.configured && !acs.pending && acs.available === false) {
-    push('acs-offline', 'critical', 1, acsStale, 'ACS TR-069 belum terhubung');
-  } else if (acs.partial) {
-    push('acs-partial', 'warning', 1, acsStale,
-      'Sebagian server ACS TR-069 belum terhubung');
-  }
-  if (acsStale && acs.available) {
-    push('acs-stale', 'warning', 1, true,
-      'Data ACS basi, menampilkan data terakhir');
-  }
-  push('rx-critical', 'critical', acs.critical, acsStale,
-    `${Number(acs.critical) || 0} ONT redaman kritis (≤ -27 dBm)` +
-    (Number(acs.losFresh) > 0 ? `, termasuk ${acs.losFresh} LOS` : ''),
-    { losCount: Number(acs.losCount) || 0, losFresh: Number(acs.losFresh) || 0 });
-  push('rx-weak', 'warning', acs.weak ?? acs.rxWeak, acsStale,
-    `${Number(acs.weak ?? acs.rxWeak) || 0} ONT redaman lemah (-27 < RX ≤ -25 dBm)`);
-  push('rx-stale-critical', 'warning', acs.staleCritical, true,
-    `${Number(acs.staleCritical) || 0} ONT redaman kritis pada data basi`);
-  push('rx-unknown', 'warning', acs.rxUnknown, acsStale,
-    `${Number(acs.rxUnknown) || 0} ONT redaman belum terbaca`);
+  // Satu definisi dengan banner Dashboard (dashboardSnapshotService):
+  // type/severity/count/stale/message tidak boleh beda antar layar.
+  alerts.push(...acsAlertsFromStats(acs));
 
   const rank = { critical: 0, warning: 1, info: 2 };
   alerts.sort((a, b) => (rank[a.severity] - rank[b.severity]) ||
@@ -3546,7 +3540,12 @@ async function sampleCombinedTrafficOnce() {
   const sampledAt = sources.length
     ? Math.max(...sources.map(x => x.sampledAt || Date.now())) : Date.now();
   const combined = combinedTraffic(sources);
-  if (combined) recordCombinedTraffic(combined, settings, sampledAt);
+  // Kapasitas dari snapshot combined yang SAMA dengan speedometer/
+  // KPI sampel SSE ini: ticker + kartu kapasitas klien wajib memakai
+  // angka siklus ini, bukan persen poll penuh sebelumnya (audit
+  // 20261223: jarum 192 Mbps tetapi ticker/kartu masih 84%).
+  const liveTrafficStats = combined
+    ? recordCombinedTraffic(combined, settings, sampledAt) : null;
   // History grafik dari sampel live yang sama (1 detik), terpisah
   // PPPoE/Voucher, agar grafik kanan/kiri tetap jalan walau poll
   // penuh lambat. Kunci sama dengan fetchNocData.
@@ -3585,7 +3584,8 @@ async function sampleCombinedTrafficOnce() {
     timestamp: sampledAt,
     combined,
     wanPppoe: wanOf('pppoe'),
-    wanVoucher: wanOf('voucher')
+    wanVoucher: wanOf('voucher'),
+    capacity: liveTrafficStats ? liveTrafficStats.capacity || null : null
   };
 }
 

@@ -188,9 +188,10 @@ ok(nocSvc.includes('getCachedNocSnapshot') && nocSvc.includes('getAcsStatsCached
    nocSvc.includes('nocHealth') && nocSvc.includes('ageMs'),
   'NOC snapshot cache + enriched + health + umur data');
 const adminPortal = read('routes/adminPortal.js');
-ok(adminPortal.includes('getAcsStatsCachedEnriched') && adminPortal.includes('Belum cocok akun PPPoE') &&
-   adminPortal.includes('acsHealth'),
-  'Dashboard offline diperkaya + health ACS');
+ok(adminPortal.includes('getAcsSnapshot') && adminPortal.includes('Belum cocok akun PPPoE') &&
+   adminPortal.includes('acsHealth') &&
+   read('services/dashboardSnapshotService.js').includes('getAcsStatsCachedEnriched'),
+  'Dashboard offline diperkaya + health ACS (snapshot bersama)');
 const dashboard = read('views/admin/dashboard.ejs');
 ok(dashboard.includes('cleanName') && dashboard.includes('Belum cocok akun PPPoE'),
   'Dashboard view tidak menampilkan N/A/kosong sebagai nama');

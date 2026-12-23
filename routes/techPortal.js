@@ -325,6 +325,9 @@ router.post('/stock-usage', requireTechSession, upload.single('photo'), (req, re
 router.post('/tickets/:id/take', requireTechSession, (req, res) => {
   try {
     techSvc.takeTicket(req.params.id, req.session.techId);
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
+      fromStatus: 'open', toStatus: 'in_progress',
+      actorName: req.session.techName || 'Teknisi' }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Tiket berhasil diambil. Silakan mulai kerjakan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mengambil tiket: ' + e.message };
@@ -481,8 +484,9 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
 
     // Tiket selesai (Imam 23 Des): WA admin + WA pelanggan/user +
     // Telegram + aplikasi, satu pintu techWaNotify (dedupe+waGuard).
-    if (status === 'resolved' &&
-        !['resolved', 'closed'].includes(String(prevTicketStatus || '').toLowerCase())) {
+    if (['resolved', 'closed'].includes(status)) {
+      // Retry tiket sudah selesai juga mengantre WA lagi; dedupe
+      // per tiket+completed_at+nomor mencegah dobel.
       try {
         const ticketSvc = require('../services/ticketService');
         const ticket = ticketSvc.getTicketById(ticketId);
@@ -958,7 +962,7 @@ router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('
       const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?')
         .get(Number(result.lastInsertRowid));
       adminNotify.notifyAttendance(attendanceRow, 'in');
-      // Absen internal: Telegram detail (bukan WA), sama seperti APK.
+      // Absen teknisi (Imam 23 Des): WA admin + Telegram + aplikasi, sama seperti APK.
       techWaNotify.notifyAttendance({
         attendanceId: Number(result.lastInsertRowid), type: 'checkin',
         techName, time: attendanceRow?.check_in_time || '',

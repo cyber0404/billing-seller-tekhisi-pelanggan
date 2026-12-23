@@ -11,15 +11,21 @@
  * Dedupe lewat dedupe_key UNIQUE; baseline pertama tidak membanjiri event lama
  * (scanner hanya mengambil baris sesudah watermark yang disimpan).
  *
- * Routing Imam 22 Des: notifikasi internal Admin/Teknisi juga masuk
- * Telegram lewat telegramGuard (offline/pulih, tiket, darurat,
- * monitoring/alert), TIDAK WhatsApp. WA internal hanya brute-force +
- * briefing pagi 07.30; WA pelanggan tetap. Tipe yang sudah dikirim
- * detail lewat techWaNotifyService (absen, tiket selesai/terlambat,
- * darurat, laporan harian) dan brute-force (WA+Telegram watchdog)
- * memakai kunci Telegram yang sama agar tidak dobel. Imam 22 Des:
- * Telegram semua notifikasi harus ada; pembayaran apa pun juga
- * wajib WA admin (lunas/gagal/bukti QRIS), WA lain tidak ditambah.
+ * Routing Imam 22-23 Des: SEMUA notifikasi masuk Telegram lewat
+ * telegramGuard + aplikasi. WA admin + Telegram + aplikasi:
+ * absen teknisi, tiket selain laporan selesai, laporan harian
+ * teknisi, pendaftaran baru, laporan selesai, pembayaran apa
+ * pun; pelanggan/pendaftar ikut WA untuk tiket/pendaftaran
+ * mereka. Darurat/monitoring WA HANYA empat: tiket >1 hari
+ * (1x/tiket/hari), stok kritis (1x masuk kritis/habis +
+ * ringkasan harian) + laporan stok menunggu verifikasi
+ * (1x/laporan), brute-force (langsung, dedupe IP/kejadian),
+ * e-wallet belum cocok menumpuk >=5 (ringkasan 1x/hari/naik
+ * besar). Darurat gangguan massal (satu gabungan), offline/
+ * pulih, monitoring lain Telegram + aplikasi saja. Scanner
+ * di sini cadangan jalur langsung: WA hanya diantre bila
+ * notifikasi aplikasi baru dibuat scanner (dedupe yang sama),
+ * jadi tidak dobel dengan jalur langsung.
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,6 +38,38 @@ const techBattery = require('./techBatteryService');
 const techGpsAlert = require('./techGpsAlertService');
 const techGpsIntegrity = require('./techGpsIntegrityService');
 const { parseBooleanSetting } = require('../utils/backupSchedule');
+const ewalletLog = require('../utils/ewalletLog');
+
+// Tanggal WIB dari timestamp scan (dedupe ringkasan harian).
+function wibDate(now = Date.now()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date(now));
+  } catch (_) { return new Date(now).toISOString().slice(0, 10); }
+}
+/**
+ * Keputusan ringkasan e-wallet belum cocok (Imam 23 Des): hanya
+ * bila menumpuk >=5, 1x/hari, atau perubahan besar naik >=5 dari
+ * ringkasan terakhir. Membaca jumlah saja; matching/pembayaran
+ * tidak disentuh.
+ */
+function ewalletSummaryDecision({ count, date, last }) {
+  const c = Number(count) || 0;
+  if (c < 5) return { notify: false, reason: 'belum menumpuk (<5)' };
+  if (!last || last.date !== date) return { notify: true, reason: 'ringkasan harian' };
+  if (c - (Number(last.count) || 0) >= 5) return { notify: true, reason: 'naik besar >=5' };
+  return { notify: false, reason: 'sudah diringkas hari ini, kenaikan belum besar' };
+}
+function waAdmin(dedupeBase, type, title, body) {
+  try {
+    return require('./techWaNotifyService').enqueueWhatsAppAdmins({
+      dedupeBase, type, message: `${title}\n\n${body}` });
+  } catch (e) {
+    logger.warn('[AdminNotify] WA admin ' + type + ' gagal antre: ' + e.message);
+    return { whatsappQueued: 0 };
+  }
+}
 
 let tablesReady = false;
 function ensureTables() {
@@ -152,8 +190,8 @@ function attendanceClock(value, ts = Date.now()) {
  * Event absen dibuat LANGSUNG oleh route sesudah baris attendance
  * tersimpan, bukan menunggu scanner 60 detik. Scanner tetap menjadi
  * cadangan untuk jalur lama; dedupe_key yang sama memastikan notifikasi
- * aplikasi + suara NOC hanya sekali. Telegram absen detail lewat
- * techWaNotifyService (bukan WA lagi); di sini tidak dobel.
+ * aplikasi + suara NOC hanya sekali. Detail absen WA admin +
+ * Telegram lewat techWaNotifyService; di sini tidak dobel.
  */
 function notifyAttendance(row, action, ts = Date.now()) {
   if (!row || !row.id) return false;
@@ -272,7 +310,7 @@ async function scanOnce(now = Date.now()) {
           setState('wm_tickets', String(r.id), now);
           continue;
         }
-        push({
+        const createdTicketNew = notify({ ts: now,
           dedupeKey: `ticket_new:${r.id}`, type: 'ticket_new',
           severity: r.is_emergency ? 'critical' : 'warning',
           title: `${r.is_emergency ? '🚨 Tiket darurat' : '🎫 Tiket gangguan baru'} #${r.id}`,
@@ -280,12 +318,19 @@ async function scanOnce(now = Date.now()) {
           speech: `Tiket gangguan baru. Pelanggan ${r.customer_name || 'tanpa nama'}. ${r.subject || ''}`,
           payload: { ticketId: r.id }
         });
+        if (createdTicketNew) {
+          created.push('ticket_new');
+          // Cadangan WA tiket baru bila jalur langsung terlewat;
+          // darurat massal sudah dilewati di atas (Telegram saja).
+          try { require('./techWaNotifyService').notifyTicketNew({ ticketId: r.id, source: 'Scanner' }); } catch (_) {}
+        }
         setState('wm_tickets', String(r.id), now);
       }
     }
     // Selesai: dedupe per tiket+completed_at (watermark waktu tidak cukup).
     const done = db.prepare(`
-      SELECT t.id, t.completed_at, t.completion_notes, c.name AS customer_name, tech.name AS tech_name
+      SELECT t.id, t.completed_at, t.completion_notes, c.name AS customer_name,
+             c.phone AS customer_phone, tech.name AS tech_name
       FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
       LEFT JOIN technicians tech ON tech.id = t.technician_id
       WHERE t.status IN ('resolved','closed') AND t.completed_at IS NOT NULL
@@ -315,6 +360,32 @@ async function scanOnce(now = Date.now()) {
           speech: `Laporan pengerjaan selesai. Pelanggan ${r.customer_name || 'tanpa nama'}, oleh teknisi ${r.tech_name || ''}.`,
           payload: { ticketId: r.id }
         });
+        // Cadangan WA laporan selesai (admin + pelanggan): bila jalur
+        // penyelesaian tidak sempat mengantre WA (atau nomor admin
+        // baru diisi), scanner mengantre di sini. Hanya bila baris WA
+        // penerima yang seharusnya ada memang belum ada; baris
+        // pending/sent/failed yang sudah ada tidak dihidupkan scanner
+        // berulang (anti-spam), dedupe techWa menjaga tidak dobel.
+        try {
+          const techWa = require('./techWaNotifyService');
+          techWa.ensureTable();
+          const waCounts = db.prepare(`SELECT recipient_role, COUNT(*) c
+            FROM tech_wa_notifications
+            WHERE dedupe_key LIKE ? GROUP BY recipient_role`)
+            .all(`ticket-completed-%:${r.id}:%`);
+          const hasAdminWa = waCounts.some(x => x.recipient_role === 'admin_ticket');
+          const hasCustomerWa = waCounts.some(x => x.recipient_role === 'customer');
+          const adminMissing = !hasAdminWa && techWa.adminPhones({ includeLegacy: true }).length > 0;
+          const customerMissing = !hasCustomerWa &&
+            String(r.customer_phone || '').replace(/\D/g, '').length >= 9;
+          if (adminMissing || customerMissing) {
+            techWa.notifyTicketCompleted({
+              ticket: { id: r.id, completed_at: r.completed_at },
+              techName: r.tech_name || 'Teknisi', extra: {} });
+          }
+        } catch (e) {
+          logger.warn('[AdminNotify] WA laporan selesai cadangan #' + r.id + ': ' + e.message);
+        }
       }
     }
   } catch (e) { logger.warn('[AdminNotify] tiket: ' + e.message); }
@@ -405,7 +476,15 @@ async function scanOnce(now = Date.now()) {
       const rows = db.prepare(
         `SELECT * FROM attendance WHERE id > ? AND employee_type = 'technician' ORDER BY id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
-        if (notifyAttendance(r, 'in', now)) created.push('attendance_in');
+        if (notifyAttendance(r, 'in', now)) {
+          created.push('attendance_in');
+          try {
+            require('./techWaNotifyService').notifyAttendance({
+              attendanceId: r.id, type: 'checkin', techName: r.employee_name,
+              time: r.check_in_time, lat: r.check_in_lat, lng: r.check_in_lng,
+              note: r.check_in_note, photoPath: r.check_in_photo });
+          } catch (_) {}
+        }
         setState('wm_attendance', String(r.id), now);
       }
     }
@@ -419,7 +498,16 @@ async function scanOnce(now = Date.now()) {
       const baseline = new Set(getState('wm_attendance_out_baseline', '').replace(/^set:/, '').split(',').filter(Boolean));
       for (const r of outs) {
         if (baseline.has(`${r.id}:${r.check_out_time}`)) continue;
-        if (notifyAttendance(r, 'out', now)) created.push('attendance_out');
+        if (notifyAttendance(r, 'out', now)) {
+          created.push('attendance_out');
+          try {
+            require('./techWaNotifyService').notifyAttendance({
+              attendanceId: r.id, type: 'checkout', techName: r.employee_name,
+              time: r.check_out_time, lat: r.check_out_lat, lng: r.check_out_lng,
+              note: r.check_out_note, photoPath: r.check_out_photo,
+              durationMinutes: r.work_duration_minutes });
+          } catch (_) {}
+        }
       }
     }
   } catch (e) { logger.warn('[AdminNotify] absen: ' + e.message); }
@@ -436,13 +524,23 @@ async function scanOnce(now = Date.now()) {
         const dailyHash = require('crypto').createHash('sha256')
           .update(String(r.summary || '') + '|' + String(r.obstacles || '') + '|' + String(r.plan_tomorrow || ''))
           .digest('hex').slice(0, 12);
-        push({
+        const createdDaily = notify({ ts: now,
           dedupeKey: `daily_report:${r.id}`, type: 'daily_report', severity: 'info',
           telegramDedupeKey: `tech-notify:daily-report:${r.technician_id}:${r.report_date}:${dailyHash}`,
           title: `📋 Laporan harian: ${r.tech_name || 'Teknisi'}`,
           body: `${r.report_date}: ${String(r.summary || '').slice(0, 200)}`,
           speech: `Laporan kegiatan harian teknisi ${r.tech_name || ''} sudah masuk.`
         });
+        if (createdDaily) {
+          created.push('daily_report');
+          try {
+            require('./techWaNotifyService').notifyDailyReport({
+              techId: r.technician_id, techName: r.tech_name,
+              report: { id: r.id, report_date: r.report_date, summary: r.summary,
+                obstacles: r.obstacles, plan_tomorrow: r.plan_tomorrow },
+              stats: null });
+          } catch (_) {}
+        }
         setState('wm_daily_report', String(r.id), now);
       }
     }
@@ -453,15 +551,30 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_customers', maxIdOf('customers'), now);
     if (wm !== null) {
       const rows = db.prepare(
-        'SELECT id, name, area, pppoe_username FROM customers WHERE id > ? ORDER BY id ASC LIMIT 100').all(wm);
+        `SELECT c.id, c.name, c.area, c.pppoe_username, c.phone, c.address,
+                c.notes, c.status, p.name AS package_name
+         FROM customers c LEFT JOIN packages p ON p.id = c.package_id
+         WHERE c.id > ? ORDER BY c.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
-        push({
+        const createdCustomer = notify({ ts: now,
           dedupeKey: `customer_new:${r.id}`, type: 'customer_new', severity: 'info',
           title: `🆕 Pelanggan baru: ${r.name}`,
           body: `${r.name} (${r.pppoe_username || '-'}) area ${r.area || '-'}.`,
           speech: `Pelanggan baru terdaftar. ${r.name}.`,
           payload: { customerId: r.id }
         });
+        if (createdCustomer) {
+          created.push('customer_new');
+          // WA pendaftaran hanya pendaftar online (penanda notes
+          // rute /register), bukan pelanggan buatan admin/impor.
+          if (String(r.notes || '').includes('Pendaftar Baru via Online')) {
+            try {
+              require('./techWaNotifyService').notifyNewRegistration({
+                customerId: r.id, name: r.name, phone: r.phone,
+                address: r.address, packageName: r.package_name || '' });
+            } catch (_) {}
+          }
+        }
         setState('wm_customers', String(r.id), now);
       }
     }
@@ -576,7 +689,7 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_tech_stock_reports', maxIdOf('tech_stock_reports'), now);
     if (wm !== null) {
       const rows = db.prepare(`
-        SELECT r.id, r.usage_status, r.note, r.ticket_id,
+        SELECT r.id, r.usage_status, r.note, r.ticket_id, r.status,
                tech.name AS tech_name,
                (SELECT COUNT(*) FROM tech_stock_report_items ri WHERE ri.report_id = r.id) AS item_count,
                (SELECT COALESCE(SUM(ri.quantity), 0) FROM tech_stock_report_items ri WHERE ri.report_id = r.id) AS total_qty
@@ -585,17 +698,25 @@ async function scanOnce(now = Date.now()) {
         WHERE r.id > ? ORDER BY r.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
         const used = String(r.usage_status || 'used') !== 'none';
-        push({
+        const title = `🧰 Laporan stok teknisi #${r.id} menunggu verifikasi`;
+        const body = used
+          ? `${r.tech_name || 'Teknisi'} melaporkan pemakaian ${r.item_count} macam barang (total ${r.total_qty})${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Stok sudah berkurang; verifikasi foto & jumlah di Inventaris. ${r.note || ''}`.trim()
+          : `${r.tech_name || 'Teknisi'} menyatakan tidak memakai bahan${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Verifikasi di Inventaris.`;
+        const createdReport = notify({ ts: now,
           dedupeKey: `stock_report_new:${r.id}`, type: 'stock_report_new', severity: 'warning',
-          title: `🧰 Laporan stok teknisi #${r.id}`,
-          body: used
-            ? `${r.tech_name || 'Teknisi'} melaporkan pemakaian ${r.item_count} macam barang (total ${r.total_qty})${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Stok sudah berkurang; verifikasi foto & jumlah di Inventaris. ${r.note || ''}`.trim()
-            : `${r.tech_name || 'Teknisi'} menyatakan tidak memakai bahan${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Verifikasi di Inventaris.`,
+          title, body,
           speech: used
             ? `Laporan stok teknisi baru dari ${r.tech_name || 'teknisi'}. Mohon diverifikasi.`
             : `Teknisi ${r.tech_name || ''} menyatakan tidak memakai bahan.`,
           payload: { stockReportId: r.id, ticketId: r.ticket_id || null }
         });
+        if (createdReport) {
+          created.push('stock_report_new');
+          // WA admin 1x per laporan menunggu verifikasi (Imam 23 Des).
+          if (String(r.status || 'pending') === 'pending') {
+            waAdmin(`stock-report:${r.id}`, 'stock_report_new', title, body);
+          }
+        }
         setState('wm_tech_stock_reports', String(r.id), now);
       }
     }
@@ -636,10 +757,11 @@ async function scanOnce(now = Date.now()) {
   } catch (e) { logger.warn('[AdminNotify] stok bawaan teknisi: ' + e.message); }
 
   // ── Stok kritis: transisi melewati ambang minimum ──
-  // Baseline pertama diam (stok lama yang sudah kritis tidak membanjiri);
-  // sesudah itu bunyi sekali saat masuk kritis, sekali lagi saat habis (0),
-  // dan kabar pulih saat stok naik di atas ambang. Pemakaian berikutnya
-  // yang masih kritis tidak spam.
+  // Baseline pertama tidak membanjiri per barang; sesudah itu WA admin
+  // + Telegram + aplikasi sekali saat masuk kritis, sekali lagi saat
+  // habis (0), lalu ringkasan harian bila masih kritis. Kabar pulih
+  // Telegram + aplikasi saja. Pemakaian berikutnya yang masih kritis
+  // tidak spam.
   try {
     const rows = db.prepare(`
       SELECT i.id, i.name, i.unit, COALESCE(i.min_stock, 5) AS min_stock,
@@ -655,6 +777,8 @@ async function scanOnce(now = Date.now()) {
       ON CONFLICT(item_id) DO UPDATE SET available=excluded.available,
         min_stock=excluded.min_stock, is_critical=excluded.is_critical,
         updated_ts=excluded.updated_ts`);
+    const waStockEvents = [];
+    const criticalItems = [];
     const tx = db.transaction(() => {
       for (const r of rows) {
         const available = Number(r.available) || 0;
@@ -662,6 +786,7 @@ async function scanOnce(now = Date.now()) {
         const critical = available <= minStock;
         const before = prev.get(r.id);
         const unit = r.unit || 'pcs';
+        if (critical) criticalItems.push({ name: r.name, available, minStock, unit });
         if (!baseline && critical && (!before || !before.is_critical)) {
           push({
             dedupeKey: `stock_critical:${r.id}:${available}:${now}`, type: 'stock_critical',
@@ -673,6 +798,9 @@ async function scanOnce(now = Date.now()) {
               : `Stok ${r.name} kritis, sisa ${available} ${unit}.`,
             payload: { itemId: r.id, available, minStock }
           });
+          waStockEvents.push({ dedupeBase: `stock-critical:${r.id}:${now}`,
+            title: available <= 0 ? `🚨 Stok habis: ${r.name}` : `⚠️ Stok kritis: ${r.name}`,
+            body: `Sisa ${available} ${unit}, ambang minimum ${minStock} ${unit}. Segera pesan/isi ulang sebelum teknisi kehabisan di lapangan.` });
         } else if (!baseline && critical && before && before.is_critical &&
                    available <= 0 && Number(before.available) > 0) {
           push({
@@ -683,6 +811,9 @@ async function scanOnce(now = Date.now()) {
             speech: `Perhatian. Stok ${r.name} habis. Segera isi ulang.`,
             payload: { itemId: r.id, available: 0, minStock }
           });
+          waStockEvents.push({ dedupeBase: `stock-critical:${r.id}:0:${now}`,
+            title: `🚨 Stok habis: ${r.name}`,
+            body: `Sisa 0 ${unit} (ambang minimum ${minStock} ${unit}). Teknisi tidak bisa memakai barang ini sampai diisi ulang.` });
         } else if (!baseline && !critical && before && before.is_critical) {
           push({
             dedupeKey: `stock_recovered:${r.id}:${available}:${now}`, type: 'stock_recovered',
@@ -698,7 +829,55 @@ async function scanOnce(now = Date.now()) {
       if (baseline) setState('stock_critical_baseline', 'set', now);
     });
     tx();
+    for (const ev of waStockEvents) waAdmin(ev.dedupeBase, 'stock_critical', ev.title, ev.body);
+    // Ringkasan harian stok kritis: 1x/hari selama masih ada yang
+    // kritis (termasuk stok lama saat baseline), WA + Telegram + aplikasi.
+    if (criticalItems.length) {
+      const day = wibDate(now);
+      const list = criticalItems.slice(0, 20)
+        .map(i => `• ${i.name}: sisa ${i.available} ${i.unit} (minimum ${i.minStock} ${i.unit})`).join('\n');
+      const more = criticalItems.length > 20 ? `\n• …dan ${criticalItems.length - 20} barang lain` : '';
+      const title = `⚠️ Ringkasan stok kritis ${day}`;
+      const body = `${criticalItems.length} barang stok kritis/habis:\n${list}${more}\nPeriksa Inventaris dan isi ulang.`;
+      const createdSummary = notify({ ts: now,
+        dedupeKey: `stock_critical_summary:${day}`, type: 'stock_critical_summary',
+        severity: 'warning', title, body,
+        speech: `Ringkasan stok kritis. ${criticalItems.length} barang perlu diisi ulang.`,
+        payload: { date: day, count: criticalItems.length } });
+      if (createdSummary) {
+        created.push('stock_critical_summary');
+        waAdmin(`stock-critical-summary:${day}`, 'stock_critical_summary', title, body);
+      }
+    }
   } catch (e) { logger.warn('[AdminNotify] stok kritis: ' + e.message); }
+
+  // ── E-wallet belum cocok menumpuk: ringkasan jumlah saja ──
+  // Hanya membaca jumlah webhook_payment_notifs belum cocok;
+  // ingest/matching/pembayaran tidak disentuh.
+  try {
+    const row = db.prepare(
+      `SELECT COUNT(*) AS c FROM webhook_payment_notifs WHERE ${ewalletLog.STATUS_SQL.belum_cocok}`).get();
+    const count = Number(row?.c) || 0;
+    const day = wibDate(now);
+    let last = null;
+    try { last = JSON.parse(getState('ewallet_unmatched_last', '') || 'null'); } catch (_) {}
+    const decision = ewalletSummaryDecision({ count, date: day, last });
+    if (decision.notify) {
+      const title = '⚠️ E-wallet belum cocok menumpuk';
+      const body = `${count} notifikasi pembayaran e-wallet belum cocok (bisa transfer pribadi/ambigu). Periksa Log E-Wallet untuk mencocokkan manual.`;
+      const createdEwallet = notify({ ts: now,
+        dedupeKey: `ewallet_unmatched_summary:${day}:${count}`,
+        type: 'ewallet_unmatched_summary', severity: 'warning',
+        title, body,
+        speech: `E-wallet belum cocok menumpuk ${count} notifikasi. Mohon diperiksa.`,
+        payload: { date: day, count } });
+      if (createdEwallet) {
+        created.push('ewallet_unmatched_summary');
+        waAdmin(`ewallet-unmatched:${day}:${count}`, 'ewallet_unmatched_summary', title, body);
+      }
+      setState('ewallet_unmatched_last', JSON.stringify({ date: day, count }), now);
+    }
+  } catch (e) { logger.warn('[AdminNotify] e-wallet belum cocok: ' + e.message); }
 
   // ── Teknisi keluar area tugas (geofence GPS) ──
   // Radius 500 m dari titik tugas yang sudah tiba/mulai kerja, konfirmasi
@@ -858,5 +1037,5 @@ module.exports = {
   start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
   listNotifications, listNotificationHistory,
   latestNotificationId, getWhatsAppStatus, latestBackup,
-  _internals: { ensureTables, getState, setState }
+  _internals: { ensureTables, getState, setState, wibDate, ewalletSummaryDecision }
 };

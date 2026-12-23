@@ -1708,7 +1708,8 @@ router.post('/register', registerRateLimiter, async (req, res) => {
       notes: 'Pendaftar Baru via Online'
     });
 
-    // Pendaftaran baru internal: Telegram saja (bukan WA admin/teknisi).
+    // Pendaftaran baru (Imam 23 Des): WA admin + WA pendaftar +
+    // Telegram + aplikasi, satu pintu antrean + waGuard.
     try {
       const selectedPkg = packages.find(p => p.id.toString() === package_id.toString());
       const pkgName = selectedPkg ? selectedPkg.name : 'Tidak diketahui';
@@ -1729,6 +1730,11 @@ router.post('/register', registerRateLimiter, async (req, res) => {
         telegramText: `🔔 *PENDAFTARAN BARU - PERLU SURVEI*\n\nAda calon pelanggan baru yang mendaftar via web:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}${mapLine}\n\nSilakan cek di panel Admin, koordinasi jadwal survei teknisi.`,
         payload: { customerId: newCustomerId || null }
       });
+      try {
+        require('../services/techWaNotifyService').notifyNewRegistration({
+          customerId: newCustomerId || null, name, phone, address,
+          packageName: pkgName, lat: latStr, lng: lngStr });
+      } catch (_) {}
     } catch (_) {}
 
     res.render('register', { error: null, success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', settings, packages, selectedPackageId: package_id || null, form: {} });
@@ -2956,8 +2962,8 @@ router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('pho
     
     req.session._msg = { type: 'success', text: 'Keluhan berhasil dikirim. Tim teknisi akan segera mengeceknya.' };
 
-    // Tiket baru internal: Telegram saja (bukan WA admin/teknisi);
-    // notifikasi aplikasi tiket_new dari scanner adminNotify.
+    // Tiket baru (Imam 23 Des): WA admin + WA pelanggan +
+    // Telegram + aplikasi (ticket_new, dedupe scanner sama).
     try {
       const customer = customerSvc.getCustomerById(customerId);
       const photoCount = photoPaths.length;
@@ -2977,6 +2983,10 @@ router.post('/tickets/create', requireCustomerSession, uploadCustomer.array('pho
           `💬 *Pesan:* ${message}${photoText}\n\n` +
           `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`
       });
+      try {
+        require('../services/techWaNotifyService').notifyTicketNew({
+          ticketId: Number(ticketId), source: 'Portal pelanggan' });
+      } catch (_) {}
     } catch (tgErr) {
       logger.error(`[Ticket] Telegram notification error: ${tgErr.message}`);
     }

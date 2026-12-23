@@ -209,8 +209,14 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
   }
   const { notes, photos, photoMetadata } = extraData;
   
-  const updates = ['status = ?', 'updated_at = (NOW_LOCAL())'];
-  const params = [status];
+  // completed_at wajib stabil saat selesai: kunci dedupe WA laporan
+  // selesai + scanner cadangan memakainya. Dulu jalur ini tidak
+  // mengisinya sehingga dedupe memakai updated_at yang berubah tiap
+  // retry (WA bisa dobel / scanner tidak melihat tiket selesai).
+  const updates = ['status = ?', 'updated_at = (NOW_LOCAL())',
+    `completed_at = CASE WHEN ? IN ('resolved','closed')
+       THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END`];
+  const params = [status, status];
   
   if (techId) {
     updates.push('technician_id = COALESCE(technician_id, ?)');

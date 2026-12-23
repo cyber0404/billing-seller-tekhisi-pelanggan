@@ -103,9 +103,9 @@ function getAnomalies(now = new Date()) {
     SELECT i.id FROM inventory_items i
     LEFT JOIN inventory_stock s ON s.item_id = i.id AND s.status = 'available'
     GROUP BY i.id HAVING COALESCE(SUM(s.quantity), 0) <= COALESCE(i.min_stock, 5))`);
-  if (lowStock > 0) add('warning', 'Stok kritis', `${lowStock} barang stok tersedia di bawah/sama ambang minimum. Periksa Inventaris sebelum kehabisan.`, '/admin/inventory');
+  if (lowStock > 0) add('warning', 'Stok kritis', `${lowStock} barang stok tersedia di bawah/sama ambang minimum. WA admin 1x saat masuk kritis/habis + ringkasan harian bila masih kritis. Periksa Inventaris sebelum kehabisan.`, '/admin/inventory');
   const pendingStockReports = safeCount("SELECT COUNT(*) AS c FROM tech_stock_reports WHERE status = 'pending'");
-  if (pendingStockReports > 0) add('warning', 'Laporan stok teknisi menunggu verifikasi', `${pendingStockReports} laporan pengeluaran/penggunaan stok teknisi belum diverifikasi admin. Stok sudah berkurang; periksa foto dan jumlahnya.`, '/admin/inventory?tab=tech-stock');
+  if (pendingStockReports > 0) add('warning', 'Laporan stok teknisi menunggu verifikasi', `${pendingStockReports} laporan pengeluaran/penggunaan stok teknisi belum diverifikasi admin (WA admin 1x per laporan). Stok sudah berkurang; periksa foto dan jumlahnya.`, '/admin/inventory?tab=tech-stock');
 
   const rejectedStockNeedsCorrection = safeCount(`
     SELECT COUNT(DISTINCT t.id) AS c
@@ -137,10 +137,10 @@ function getAnomalies(now = new Date()) {
         CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
              THEN scheduled_at ELSE created_at END)) * 24 * 60 >= 1439.5`);
   if (staleTickets24h > 0) add('critical', 'Tiket belum selesai lebih dari 1 hari',
-    `${staleTickets24h} tiket sudah lebih dari 24 jam belum selesai${staleTickets > staleTickets24h ? ` (total ${staleTickets} tiket melewati 4 jam)` : ''}. Pengingat WA + aplikasi sudah dikirim ke admin dan teknisi penanggung jawab; mohon ditindaklanjuti.`,
+    `${staleTickets24h} tiket sudah lebih dari 24 jam belum selesai${staleTickets > staleTickets24h ? ` (total ${staleTickets} tiket melewati 4 jam)` : ''}. Tiket >1 hari masuk WA admin 1x per tiket per hari + Telegram + notifikasi aplikasi, teknisi penanggung jawab lewat aplikasi; darurat massal Telegram + aplikasi saja. Mohon ditindaklanjuti.`,
     '/admin/tickets');
   else if (staleTickets > 0) add('warning', 'Tiket belum selesai lebih dari 4 jam',
-    `${staleTickets} tiket sudah melewati 4 jam belum selesai. Pengingat dikirim ke admin dan teknisi penanggung jawab.`,
+    `${staleTickets} tiket sudah melewati 4 jam belum selesai. Pengingat 4/8 jam masuk Telegram + notifikasi aplikasi; WA admin hanya bila tiket melewati 1 hari (1x per tiket per hari). Darurat massal Telegram + aplikasi saja.`,
     '/admin/tickets');
 
   const loginFailed24h = safeCount("SELECT COUNT(*) AS c FROM audit_trail WHERE action = 'LOGIN_FAILED' AND datetime(created_at) >= datetime('now', '-24 hours')");
@@ -149,7 +149,7 @@ function getAnomalies(now = new Date()) {
   if (brute24h > 0) add('critical', 'Serangan tebak kata sandi 24 jam', `${brute24h} kejadian serangan tebak kata sandi (brute force) tercatat.`, '/admin/audit-logs');
 
   const ewalletUnmatched = safeCount(`SELECT COUNT(*) AS c FROM webhook_payment_notifs WHERE ${ewalletLog.STATUS_SQL.belum_cocok}`);
-  if (ewalletUnmatched >= 5) add('warning', 'E-wallet belum cocok menumpuk', `${ewalletUnmatched} notifikasi pembayaran belum cocok (bisa transfer pribadi/ambigu).`, '/admin/ewallet-logs');
+  if (ewalletUnmatched >= 5) add('warning', 'E-wallet belum cocok menumpuk', `${ewalletUnmatched} notifikasi pembayaran belum cocok (bisa transfer pribadi/ambigu). Ringkasan jumlah WA admin 1x/hari, atau bila naik besar (≥5).`, '/admin/ewallet-logs');
 
   const backup = latestBackup(now.getTime());
   const autoBackupOn = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);

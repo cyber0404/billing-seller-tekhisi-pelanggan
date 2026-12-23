@@ -24,7 +24,7 @@
     .ap-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
     .ap-name{font-size:18px;font-weight:800;overflow-wrap:anywhere}.ap-secret{color:var(--muted);overflow-wrap:anywhere}
     .ap-badge{display:inline-flex;align-items:center;border:1px solid currentColor;border-radius:999px;padding:5px 10px;font-weight:800;white-space:nowrap;flex:none}.ap-head>div{min-width:0}.ap-badge-row{margin-top:6px}
-    .ap-online{background:#dcfce7;color:#166534}.ap-offline{background:#fee2e2;color:#991b1b}.ap-disabled{background:#e5e7eb;color:#374151}
+    .ap-online{background:#dcfce7;color:#166534}.ap-offline{background:#fee2e2;color:#991b1b}.ap-disabled{background:#e5e7eb;color:#374151}.ap-unknown{background:#fef3c7;color:#92400e}
     .ap-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;font-size:14px}
     .ap-meta small{color:var(--muted);display:block}
     .ap-form{display:grid;gap:10px;margin-top:12px}.ap-form label{font-weight:700}
@@ -42,7 +42,7 @@
     .ap-modal{position:fixed;inset:0;background:rgba(2,6,23,.88);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:3000;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
     .ap-modal.open{display:flex}.ap-modal-box{background:var(--bg2);color:var(--text);width:min(680px,100%);border:1px solid var(--border);border-radius:16px;padding:18px;margin:auto;box-shadow:0 28px 80px rgba(0,0,0,.55)} .map-cluster{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer}.map-cluster-odp{background:#d97706}.map-cluster-ap{background:#16a34a}.map-cluster-customer{background:#2563eb}
     .ap-marker{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
-    .ap-marker-odp{background:#d97706;border-radius:9px}.ap-marker-server{background:#7c3aed;border-radius:9px;width:42px;height:42px;font-size:22px}.ap-marker-olt{background:#0891b2;border-radius:9px;width:38px;height:38px}.ap-unconnected{outline:4px solid #facc15}.ap-legend{display:flex;gap:14px;flex-wrap:wrap;font-weight:700;margin:8px 0}.ap-legend i{display:inline-block;width:34px;height:6px;border-radius:99px;vertical-align:middle;margin-right:6px}.ap-marker-online{background:#16a34a}.ap-marker-offline{background:#dc2626}.ap-marker-disabled{background:#6b7280}
+    .ap-marker-odp{background:#d97706;border-radius:9px}.ap-marker-server{background:#7c3aed;border-radius:9px;width:42px;height:42px;font-size:22px}.ap-marker-olt{background:#0891b2;border-radius:9px;width:38px;height:38px}.ap-unconnected{outline:4px solid #facc15}.ap-legend{display:flex;gap:14px;flex-wrap:wrap;font-weight:700;margin:8px 0}.ap-legend i{display:inline-block;width:34px;height:6px;border-radius:99px;vertical-align:middle;margin-right:6px}.ap-marker-online{background:#16a34a}.ap-marker-offline{background:#dc2626}.ap-marker-disabled{background:#6b7280}.ap-marker-unknown{background:#d97706}
     .ap-note{color:var(--muted);font-size:13px}
     @media(max-width:900px){.ap-map-layout{grid-template-columns:1fr}.ap-side{max-height:360px}}
     .ap-side-item.is-unconnected{border-left:6px solid #facc15}
@@ -171,13 +171,23 @@
       </div>
     </details>
     <% const ap = summary || {}; const cat = categories || {};
+       // Label traffic jujur (audit 2026-12-23): placeholder/scopeNote
+       // mentah tidak pernah tampil sebagai nilai, dan 0 Mbps hanya
+       // bila benar-benar terukur. Belum terukur disebut alasannya
+       // singkat. Logika sama persis dengan apTrafficLabelJs di
+       // refresh 30 detik agar label tidak berubah makna sesudahnya.
        const apTrafficLabel = function(item) {
          const tr = item && item.traffic;
-         if (!tr) return item && item.status === 'online'
-           ? 'Belum terbaca (interface sesi belum ditemukan)' : 'Belum terbaca';
+         const hasSession = item && (item.status === 'online' || item.hasActiveSession);
+         if (!tr) return hasSession
+           ? 'Belum terukur (interface sesi belum ditemukan)'
+           : 'Belum terukur (AP tidak online)';
          if (tr.downloadBps === null || tr.downloadBps === undefined ||
-             tr.uploadBps === null || tr.uploadBps === undefined) {
-           return tr.scopeNote || 'Belum terbaca';
+             tr.uploadBps === null || tr.uploadBps === undefined ||
+             !isFinite(Number(tr.downloadBps)) || !isFinite(Number(tr.uploadBps))) {
+           return tr.interface
+             ? 'Belum terukur (laju sesi belum terbaca)'
+             : 'Belum terukur (interface sesi belum ditemukan)';
          }
          const fmt = function(bps) {
            const n = Number(bps) || 0;
@@ -189,7 +199,10 @@
          const up = Number(tr.uploadBps) || 0;
          if (down === 0 && up === 0) {
            return item.status === 'online'
-             ? 'Online, belum ada trafik terukur saat ini' : '0 Mbps (AP tidak online)';
+             ? 'Online, belum ada trafik terukur saat ini'
+             : hasSession
+               ? 'Sesi masih hidup, belum ada trafik terukur saat ini'
+               : 'Belum terukur (AP tidak online)';
          }
          return '↓ ' + fmt(down) + ' / ↑ ' + fmt(up) +
            (tr.partial ? ' (baru sebagian sesi terukur)' : '');
@@ -262,12 +275,12 @@
     <div class="ap-note" id="ap-result-count" role="status" style="margin:8px 0;font-weight:800">Menampilkan <%= (ap.items||[]).length %> dari <%= (ap.items||[]).length %> kartu AP</div>
     <div class="ap-list" id="ap-list">
       <% (ap.items || []).forEach(function(item){ %>
-      <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
+      <article class="ap-card" data-status="<%= item.status %>" data-has-session="<%= item.hasActiveSession ? '1' : '0' %>" data-configured="<%= item.configured ? '1' : '0' %>"
         data-mode="<%= item.apMode %>" data-odp-state="<%= item.odpRemaining !== null && item.odpRemaining !== undefined && item.odpRemaining <= 0 ? 'odp_full' : (item.odpCapacity && item.odpUsed / item.odpCapacity >= 0.8 ? 'odp_near_full' : '') %>" data-profile-id="<%= item.profileId || '' %>" data-secret="<%= item.secretName %>" data-unconnected="<%= (!item.odpId || !(item.latitude!==null&&item.latitude!==undefined&&String(item.latitude).trim()!==''&&item.longitude!==null&&item.longitude!==undefined&&String(item.longitude).trim()!==''&&isFinite(Number(item.latitude))&&isFinite(Number(item.longitude))&&Math.abs(Number(item.latitude))<=90&&Math.abs(Number(item.longitude))<=180&&!(Number(item.latitude)===0&&Number(item.longitude)===0))) ? '1' : '0' %>" data-has-point="<%= (item.latitude!==null&&item.latitude!==undefined&&String(item.latitude).trim()!==''&&item.longitude!==null&&item.longitude!==undefined&&String(item.longitude).trim()!==''&&isFinite(Number(item.latitude))&&isFinite(Number(item.longitude))&&Math.abs(Number(item.latitude))<=90&&Math.abs(Number(item.longitude))<=180&&!(Number(item.latitude)===0&&Number(item.longitude)===0)) ? '1' : '0' %>" data-odp-id="<%= item.odpId || '' %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher,item.odpName].filter(Boolean).join(' ').toLowerCase() %>">
         <div class="ap-head">
           <div><div class="ap-name"><%= item.displayName || item.locationName || item.secretName %></div>
           <div class="ap-secret">Akun PPPoE: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div>
-          <div class="ap-badge-row"><span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : (item.hasActiveSession ? 'Nonaktif • sesi masih hidup' : 'Nonaktif') %></span></div></div>
+          <div class="ap-badge-row"><span class="ap-badge ap-<%= ['online','offline','disabled'].includes(item.status) ? item.status : 'unknown' %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : item.status === 'disabled' ? (item.hasActiveSession ? 'Nonaktif • sesi masih hidup' : 'Nonaktif') : 'Belum terbaca' %></span></div></div>
         </div>
         <div class="ap-meta">
           <div><small>Mode AP</small><b><%= item.apModeLabel %></b></div>
@@ -275,7 +288,7 @@
           <div><small>Seller</small><b><%= item.sellerName ? item.sellerName + (item.sellerActive === false ? ' (nonaktif)' : '') : 'Belum dipilih' %></b></div>
           <div><small>ODP</small><b><%= item.odpName || 'Belum dikaitkan' %><%= item.odpDistanceMeters !== null && item.odpDistanceMeters !== undefined ? ' • ±' + item.odpDistanceMeters + ' m' : '' %><%= item.odpCapacity ? ' • port ' + item.odpUsed + '/' + item.odpCapacity + (item.odpRemaining <= 0 ? ' ⚠ PENUH' : (item.odpUsed / item.odpCapacity >= 0.8 ? ' ⚠ hampir penuh, sisa ' + item.odpRemaining : ', sisa ' + item.odpRemaining)) : '' %></b></div>
           <div><small>Lama offline</small><b class="ap-offline-duration"><%= item.status === 'offline' ? (item.offlineDuration || 'baru terdeteksi') : item.status === 'online' ? 'Sedang online' : 'Nonaktif di MikroTik' %></b></div>
-          <div><small>Traffic total jalur AP</small><b><%= apTrafficLabel(item) %></b></div>
+          <div><small>Traffic total jalur AP</small><b class="ap-traffic-value"><%= apTrafficLabel(item) %></b></div>
           <div><small>User voucher di AP ini</small><b><%= item.voucherUsersOnline === null || item.voucherUsersOnline === undefined ? 'Belum bisa dipetakan' : item.voucherUsersOnline %></b></div>
           <% if (item.sales) { %>
           <div><small>Penjualan seller hari ini</small><b><%= item.sales.todayCount %> voucher • Rp<%= Number(item.sales.todayAmount||0).toLocaleString('id-ID') %></b></div>
@@ -433,7 +446,7 @@
 </div>
 <form id="odp-delete-form" method="POST" style="display:none"><input type="hidden" name="return_to" value="/admin/ap-voucher"></form>
 
-<script id="ap-items-data" type="application/json"><%- JSON.stringify((ap.items || []).map(function(i){return {profileId:i.profileId,name:i.displayName||i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,sellerActive:i.sellerActive,configured:i.configured?1:0,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters,odpCapacity:i.odpCapacity,odpUsed:i.odpUsed,odpRemaining:i.odpRemaining};})).replace(/</g,'\\u003c') %></script>
+<script id="ap-items-data" type="application/json"><%- JSON.stringify((ap.items || []).map(function(i){return {profileId:i.profileId,name:i.displayName||i.locationName||i.secretName,secret:i.secretName,status:i.status,hasActiveSession:Boolean(i.hasActiveSession),lat:i.latitude,lng:i.longitude,seller:i.sellerName,sellerActive:i.sellerActive,configured:i.configured?1:0,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters,odpCapacity:i.odpCapacity,odpUsed:i.odpUsed,odpRemaining:i.odpRemaining,trafficLabel:apTrafficLabel(i)};})).replace(/</g,'\\u003c') %></script>
 <script id="ap-odps-data" type="application/json"><%- JSON.stringify((odps || []).map(function(o){return {id:o.id,name:o.name,oltId:o.olt_id,oltName:o.olt_name,ponPort:o.pon_port,capacity:o.port_capacity,used:o.used_count,customerCount:o.customer_count,apCount:o.ap_count,childOdpCount:o.child_odp_count||0,remaining:o.remaining_ports,cableLengthM:o.cable_length_m,lat:o.lat,lng:o.lng,description:o.description,photoPath:o.photo_path};})).replace(/</g,'\\u003c') %></script>
 <script id="ap-topology-data" type="application/json"><%- JSON.stringify(typeof topology !== 'undefined' ? topology : {nodes:[],links:[],unconnected:[]}).replace(/</g,'\\u003c') %></script>
 <script id="ap-customers-data" type="application/json"><%- JSON.stringify(mapCustomers || []).replace(/</g,'\\u003c') %></script>
@@ -490,6 +503,66 @@
     });
   }
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  // Status AP satu definisi untuk kartu, daftar samping, marker,
+  // popup, dan refresh: status tak dikenal tidak pernah tampil
+  // sebagai Nonaktif/Offline karangan, badge selalu ada.
+  function apStatusKey(status){
+    return status==='online'||status==='offline'||status==='disabled' ? status : 'unknown';
+  }
+  function apStatusLabel(item){
+    if(!item) return 'Belum terbaca';
+    return item.status==='online'?'Online':item.status==='offline'?'Offline'
+      :item.status==='disabled'
+        ?(item.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif')
+        :'Belum terbaca';
+  }
+  // Sama persis dengan apTrafficLabel server: placeholder/scopeNote
+  // mentah tidak tampil, 0 Mbps hanya bila benar-benar terukur.
+  function apTrafficLabelJs(item){
+    var tr=item&&item.traffic;
+    var hasSession=item&&(item.status==='online'||item.hasActiveSession);
+    if(!tr) return hasSession
+      ? 'Belum terukur (interface sesi belum ditemukan)'
+      : 'Belum terukur (AP tidak online)';
+    if(tr.downloadBps===null||tr.downloadBps===undefined||
+       tr.uploadBps===null||tr.uploadBps===undefined||
+       !isFinite(Number(tr.downloadBps))||!isFinite(Number(tr.uploadBps))){
+      return tr.interface
+        ? 'Belum terukur (laju sesi belum terbaca)'
+        : 'Belum terukur (interface sesi belum ditemukan)';
+    }
+    function fmt(bps){
+      var n=Number(bps)||0;
+      if(n>=1000000) return (n/1000000).toFixed(2).replace('.',',')+' Mbps';
+      if(n>0) return Math.max(1,Math.round(n/1000))+' Kbps';
+      return '0 Mbps';
+    }
+    var down=Number(tr.downloadBps)||0, up=Number(tr.uploadBps)||0;
+    if(down===0&&up===0) return item.status==='online'
+      ? 'Online, belum ada trafik terukur saat ini'
+      : hasSession
+        ? 'Sesi masih hidup, belum ada trafik terukur saat ini'
+        : 'Belum terukur (AP tidak online)';
+    return '↓ '+fmt(down)+' / ↑ '+fmt(up)+
+      (tr.partial?' (baru sebagian sesi terukur)':'');
+  }
+  // Popup AP satu sumber render awal + refresh: status tidak pernah
+  // tampil mentah (online/offline) dan traffic memakai label jujur.
+  function apPopupHtml(i){
+    var apUnc=!i.odpId||isUnconnected('ap',i.profileId||('secret:'+i.secret));
+    return '<b>'+esc(i.name)+'</b><br>'+'Akun PPPoE '+esc(i.secret)+' • '+
+      '<span class="ap-badge ap-'+apStatusKey(i.status)+'" style="font-size:11px;padding:2px 8px">'+esc(apStatusLabel(i))+'</span>'+
+      (apUnc?'<br>🟨 Belum tersambung kabel':'')+
+      '<br>Traffic total jalur AP: <span class="ap-popup-traffic">'+esc(i.trafficLabel||'Belum terukur')+'</span>'+
+      (i.mode?'<br>Mode: '+esc(i.mode):'')+
+      (i.ssidPppoe?'<br>SSID PPPoE: '+esc(i.ssidPppoe)+(i.vlanPppoe?' • VLAN '+esc(i.vlanPppoe):''):'')+
+      (i.ssidVoucher?'<br>SSID Voucher: '+esc(i.ssidVoucher)+(i.vlanVoucher?' • VLAN '+esc(i.vlanVoucher):''):'')+
+      (i.seller?'<br>Seller: '+esc(i.seller)+(i.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih')+
+      '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • garis ±'+esc(i.odpDistanceMeters)+' m':'')+
+      (i.profileId&&!i.odpId?'<br><button type="button" class="btn btn-p" data-nearest-child="ap:'+i.profileId+'" data-lat="'+i.lat+'" data-lng="'+i.lng+'" data-name="'+esc(i.name)+'" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>':'')+
+      (!i.profileId?'<br>AP belum ditandai, kabel belum bisa diedit.<br><button type="button" class="btn btn-p" data-mark-ap="1" style="min-height:52px;margin-top:8px">📍 Tandai AP</button>':'')+
+      estimateHtml(linkFor('ap',i.profileId));
+  }
   function validCoord(lat,lng){ if(lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='') return false; lat=Number(lat); lng=Number(lng); return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&!(lat===0&&lng===0); }
   function distanceMeters(a,b,c,d){
     var rad=function(x){return x*Math.PI/180;}, dLat=rad(c-a), dLng=rad(d-b);
@@ -610,10 +683,10 @@
     b.dataset.kind=kind; b.dataset.search=(kind==='odp'
       ? [data.name,data.oltName,data.ponPort,data.description].join(' ')
       : [data.name,data.secret,data.seller,data.mode,data.ssidPppoe,data.ssidVoucher,data.vlanPppoe,data.vlanVoucher,data.odpName].join(' ')).toLowerCase();
-    b.dataset.id=kind==='odp'?data.id:(data.profileId||''); b.dataset.secret=data.secret||''; b.dataset.profileId=data.profileId||''; var unc=isUnconnected(kind,kind==='odp'?data.id:(data.profileId||('secret:'+data.secret)))||(kind==='ap'&&(!data.odpId||!validCoord(data.lat,data.lng))); b.dataset.unconnected=unc?'1':'0'; if(unc)b.classList.add('is-unconnected'); b.dataset.odpState=kind==='odp'?((data.capacity&&data.remaining<=0)?'odp_full':(data.capacity&&data.used/data.capacity>=0.8?'odp_near_full':'')):((data.odpCapacity&&data.odpRemaining!=null&&data.odpRemaining<=0)?'odp_full':(data.odpCapacity&&data.odpUsed/data.odpCapacity>=0.8?'odp_near_full':'')); b.dataset.status=kind==='odp'?b.dataset.odpState:(data.status||''); b.dataset.configured=kind==='ap'?String(data.configured==null?1:data.configured):'1'; b.dataset.mode=data.mode||'';
+    b.dataset.id=kind==='odp'?data.id:(data.profileId||''); b.dataset.secret=data.secret||''; b.dataset.profileId=data.profileId||''; var unc=isUnconnected(kind,kind==='odp'?data.id:(data.profileId||('secret:'+data.secret)))||(kind==='ap'&&(!data.odpId||!validCoord(data.lat,data.lng))); b.dataset.unconnected=unc?'1':'0'; if(unc)b.classList.add('is-unconnected'); b.dataset.odpState=kind==='odp'?((data.capacity&&data.remaining<=0)?'odp_full':(data.capacity&&data.used/data.capacity>=0.8?'odp_near_full':'')):((data.odpCapacity&&data.odpRemaining!=null&&data.odpRemaining<=0)?'odp_full':(data.odpCapacity&&data.odpUsed/data.odpCapacity>=0.8?'odp_near_full':'')); b.dataset.status=kind==='odp'?b.dataset.odpState:(data.status||''); b.dataset.hasSession=data.hasActiveSession?'1':'0'; b.dataset.configured=kind==='ap'?String(data.configured==null?1:data.configured):'1'; b.dataset.mode=data.mode||'';
     b.dataset.hasPoint=validCoord(data.lat,data.lng)?'1':'0'; b.dataset.odpId=data.odpId||'';
     b.innerHTML=(kind==='odp'?'🟧 <b>'+esc(data.name)+'</b><small>ODP'+(data.oltName?' • '+esc(data.oltName):'')+(data.ponPort?' • '+esc(data.ponPort):'')+' • port '+esc(data.used)+'/'+esc(data.capacity)+' • sisa '+esc(data.remaining)+' (pelanggan '+esc(data.customerCount||0)+' • AP '+esc(data.apCount||0)+' • ODP anak '+esc(data.childOdpCount||0)+')'+(data.remaining<=0?' • ⚠ PENUH':(data.capacity&&data.used/data.capacity>=0.8?' • ⚠ hampir penuh':''))+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+(isUnconnected('odp',data.id)?' • 🟨 belum tersambung':'')+'</small>'
-      :'📡 <b>'+esc(data.name)+'</b> <span class="ap-badge ap-'+esc(data.status)+'" style="font-size:11px;padding:2px 8px">'+esc(data.status==='online'?'Online':data.status==='offline'?'Offline':'Nonaktif')+'</span><small>AP • akun '+esc(data.secret)+(data.seller?' • Seller '+esc(data.seller)+(data.sellerActive===false?' (nonaktif)':''):' • Seller belum dipilih')+(data.odpName?' • ODP '+esc(data.odpName)+(data.odpCapacity?' port '+esc(data.odpUsed)+'/'+esc(data.odpCapacity)+(data.odpRemaining<=0?' ⚠ PENUH':(data.odpUsed/data.odpCapacity>=0.8?' ⚠ hampir penuh':'')):''):' • belum ODP')+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+((!data.odpId||!validCoord(data.lat,data.lng))?' • 🟨 belum tersambung':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.warning?' • ⚠ selisih jarak kabel':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM!==null?' • estimasi kabel '+fmtM(linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM):'')+'</small>');
+      :'📡 <b>'+esc(data.name)+'</b> <span class="ap-badge ap-'+apStatusKey(data.status)+'" style="font-size:11px;padding:2px 8px">'+esc(apStatusLabel(data))+'</span><small>AP • akun '+esc(data.secret)+(data.seller?' • Seller '+esc(data.seller)+(data.sellerActive===false?' (nonaktif)':''):' • Seller belum dipilih')+(data.odpName?' • ODP '+esc(data.odpName)+(data.odpCapacity?' port '+esc(data.odpUsed)+'/'+esc(data.odpCapacity)+(data.odpRemaining<=0?' ⚠ PENUH':(data.odpUsed/data.odpCapacity>=0.8?' ⚠ hampir penuh':'')):''):' • belum ODP')+(validCoord(data.lat,data.lng)?'':' • belum ada titik')+((!data.odpId||!validCoord(data.lat,data.lng))?' • 🟨 belum tersambung':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.warning?' • ⚠ selisih jarak kabel':'')+((linkFor('ap',data.profileId)||{}).cableEstimate&&linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM!==null?' • estimasi kabel '+fmtM(linkFor('ap',data.profileId).cableEstimate.estimateWithSlackM):'')+'</small>');
     b.addEventListener('click',function(){
       if(!validCoord(data.lat,data.lng)){ if(kind==='ap')document.getElementById('btn-mark-ap').click(); else document.getElementById('btn-add-odp').click(); return; }
       var layer=kind==='odp'?odpLayer:apLayer, toggle=document.getElementById(kind==='odp'?'toggle-odp':'toggle-ap');
@@ -1006,7 +1079,7 @@
         '<br>Port: '+esc(o.used)+'/'+esc(o.capacity)+' terpakai • sisa '+esc(o.remaining)+
         '<br>Pelanggan '+esc(o.customerCount)+' • AP '+esc(o.apCount)+' • ODP anak '+esc(o.childOdpCount||0)+(o.remaining<=0?'<br><b style="color:#dc2626">⚠ ODP PENUH</b>':(o.capacity&&o.used/o.capacity>=0.8?'<br><b style="color:#d97706">⚠ Hampir penuh</b>':''))+
         (o.photoPath?'<br><img src="'+esc(o.photoPath)+'" alt="Foto ODP" style="max-width:240px;width:100%;border-radius:10px;margin-top:8px">':'')+
-        '<br><b>Terkait:</b><br>'+([].concat(mapCustomers.filter(function(c){return Number(c.odpId)===Number(o.id);}).slice(0,10).map(function(c){return '👤 '+esc(c.name)+' ('+esc(({active:'Aktif',suspended:'Isolir',isolated:'Isolir'})[c.status]||c.status||'belum diketahui')+')';}),items.filter(function(a){return Number(a.odpId)===Number(o.id);}).slice(0,10).map(function(a){return '📡 '+esc(a.name)+' ('+esc(({online:'Online',offline:'Offline',disabled:'Nonaktif'})[a.status]||a.status||'belum diketahui')+')';})).join('<br>')||'Belum ada pelanggan/AP terkait')+
+        '<br><b>Terkait:</b><br>'+([].concat(mapCustomers.filter(function(c){return Number(c.odpId)===Number(o.id);}).slice(0,10).map(function(c){return '👤 '+esc(c.name)+' ('+esc(({active:'Aktif',suspended:'Isolir',isolated:'Isolir'})[c.status]||c.status||'belum diketahui')+')';}),items.filter(function(a){return Number(a.odpId)===Number(o.id);}).slice(0,10).map(function(a){return '📡 '+esc(a.name)+' ('+esc(apStatusLabel(a))+')';})).join('<br>')||'Belum ada pelanggan/AP terkait')+
          (linkFor('odp',o.id)&&linkFor('odp',o.id).rootConnected?'<br>✓ Tersambung sampai '+esc(linkFor('odp',o.id).rootName||'OLT')+(linkFor('odp',o.id).serverConnected?' dan Server':' (OLT belum tersambung ke Server)')+'<br>Trunk OLT→ODP: '+fmtM(linkFor('odp',o.id).trunkOltOdpM)+(o.cableLengthM!=null?' (segmen manual '+fmtM(o.cableLengthM)+')':' (hitung garis peta)'):(linkFor('odp',o.id)?'<br>🟨 Sudah menempel ke '+esc(linkFor('odp',o.id).parentName)+', tetapi belum sampai Server/OLT. Sambungkan ODP induknya ke akar.':'<br>🟨 Belum tersambung kabel. Bila Server/OLT belum ada titik, tambah dulu.<br><button type="button" class="btn btn-p" data-add-server="1" style="min-height:52px;margin-top:8px">＋ Tambah Server/OLT</button>'))+'<br>Koordinat: '+(validCoord(o.lat,o.lng)?Number(o.lat).toFixed(6)+', '+Number(o.lng).toFixed(6):'belum ada titik')+
         (o.description?'<br>'+esc(o.description):'')+
         '<br><button type="button" class="btn btn-p" data-edit-odp="'+o.id+'" style="min-height:48px;margin:8px 6px 0 0">Edit ODP</button>'+
@@ -1016,13 +1089,8 @@
     });
     items.forEach(function(i){
       if(!validCoord(i.lat,i.lng)) return;
-      var apUnc=!i.odpId||isUnconnected('ap',i.profileId||('secret:'+i.secret)); var marker=L.marker([i.lat,i.lng],{icon:markerIcon('ap',i.status,i.name,apUnc),zIndexOffset:500}).addTo(apLayer);
-      marker.bindPopup('<b>'+esc(i.name)+'</b><br>'+'Akun PPPoE '+esc(i.secret)+' • '+esc(i.status)+(apUnc?'<br>🟨 Belum tersambung kabel':'')+
-        (i.mode?'<br>Mode: '+esc(i.mode):'')+
-        (i.ssidPppoe?'<br>SSID PPPoE: '+esc(i.ssidPppoe)+(i.vlanPppoe?' • VLAN '+esc(i.vlanPppoe):''):'')+
-        (i.ssidVoucher?'<br>SSID Voucher: '+esc(i.ssidVoucher)+(i.vlanVoucher?' • VLAN '+esc(i.vlanVoucher):''):'')+
-        (i.seller?'<br>Seller: '+esc(i.seller)+(i.sellerActive===false?' (nonaktif)':''):'<br>Seller: belum dipilih')+
-         '<br>ODP: '+esc(i.odpName||'Belum dikaitkan')+(i.odpDistanceMeters!=null?' • garis ±'+esc(i.odpDistanceMeters)+' m':'')+(i.profileId&&!i.odpId?'<br><button type="button" class="btn btn-p" data-nearest-child="ap:'+i.profileId+'" data-lat="'+i.lat+'" data-lng="'+i.lng+'" data-name="'+esc(i.name)+'" style="min-height:52px;margin-top:8px">Saran ODP Terdekat</button>':'')+(!i.profileId?'<br>AP belum ditandai, kabel belum bisa diedit.<br><button type="button" class="btn btn-p" data-mark-ap="1" style="min-height:52px;margin-top:8px">📍 Tandai AP</button>':'')+estimateHtml(linkFor('ap',i.profileId)),popupOptions);
+      var apUnc=!i.odpId||isUnconnected('ap',i.profileId||('secret:'+i.secret)); var marker=L.marker([i.lat,i.lng],{icon:markerIcon('ap',apStatusKey(i.status),i.name,apUnc),zIndexOffset:500}).addTo(apLayer);
+      marker.bindPopup(apPopupHtml(i),popupOptions);
       marker.on('click',function(){ if(!i.profileId){if(connectMode)alert('Tandai AP ini dulu supaya profilnya ada, baru sambungkan kabel.');return;} handleConnectClick('ap',i.profileId,i.name); });
       apMarkers[i.secret]=marker; registerCluster('ap',i.profileId?'ap:'+i.profileId:'ap:secret:'+i.secret,marker,i.lat,i.lng,apLayer); bounds.push([i.lat,i.lng]);
     });
@@ -1256,82 +1324,150 @@
     });
   }
   apply(); applySide();
-  // Status AP bukan foto sekali muat (audit 2026-12-23): angka +
-  // badge kartu diperbarui dari API ringkasan yang sama tiap 30
-  // detik dan umur datanya disebut, agar "AP online" tidak
-  // meragukan sesudah halaman lama terbuka. Marker peta tetap
-  // dari muatan awal; muat ulang halaman untuk titik terbaru.
+  // Status AP bukan foto sekali muat (audit 2026-12-23): angka,
+  // badge kartu/daftar samping, warna marker, popup, dan traffic
+  // diperbarui dari API ringkasan yang sama tiap 30 detik dan umur
+  // datanya disebut. Badge wajib selalu tampil — termasuk AP nama
+  // numerik seperti 004 — jadi badge dibuat ulang bila hilang dari
+  // DOM, walau itemnya tidak ada di payload refresh atau data
+  // sedang belum terbaca (status terakhir dipertahankan, tidak
+  // dikarang jadi offline/nonaktif). Traffic placeholder awal ikut
+  // diganti label terukur/belum terukur yang jujur, bukan dibiarkan
+  // basi dan bukan 0 Mbps palsu. Tanpa reload: zoom/panel/popup
+  // yang terbuka tidak diganggu.
   var apAgeEl=document.getElementById('ap-status-age');
-  function apStatusLabel(item){
-    return item.status==='online'?'Online':item.status==='offline'?'Offline'
-      :(item.hasActiveSession?'Nonaktif • sesi masih hidup':'Nonaktif');
+  var apStatusRefreshing=false;
+  function ensureCardBadge(card,item){
+    var badge=card.querySelector('.ap-badge');
+    if(!badge){
+      badge=document.createElement('span');
+      var row=card.querySelector('.ap-badge-row');
+      if(!row){
+        row=document.createElement('div');
+        row.className='ap-badge-row';
+        var head=card.querySelector('.ap-head > div')||card;
+        head.appendChild(row);
+      }
+      row.appendChild(badge);
+    }
+    badge.className='ap-badge ap-'+apStatusKey(item&&item.status);
+    badge.textContent=apStatusLabel(item);
+    return badge;
+  }
+  function ensureSideBadge(el,item){
+    var badge=el.querySelector('.ap-badge');
+    if(!badge){
+      badge=document.createElement('span');
+      var small=el.querySelector('small');
+      if(small)el.insertBefore(badge,small);else el.appendChild(badge);
+    }
+    badge.className='ap-badge ap-'+apStatusKey(item&&item.status);
+    badge.style.fontSize='11px';badge.style.padding='2px 8px';
+    badge.textContent=apStatusLabel(item);
+    return badge;
+  }
+  function syncApMarker(item){
+    // Samakan data peta + warna marker + popup dengan status
+    // terbaru. Popup yang sedang terbuka hanya labelnya yang
+    // disentuh; yang tertutup di-bind ulang agar bukaan berikutnya
+    // tidak menampilkan status/traffic lama.
+    var local=null;
+    items.forEach(function(i){
+      if(String(i.secret||'').toLowerCase()===String(item.secretName||'').toLowerCase())local=i;
+    });
+    if(!local)return;
+    local.status=item.status;
+    local.hasActiveSession=Boolean(item.hasActiveSession);
+    local.trafficLabel=apTrafficLabelJs(item);
+    var marker=apMarkers[local.secret];
+    if(!marker)return;
+    var unc=!local.odpId||isUnconnected('ap',local.profileId||('secret:'+local.secret));
+    if(marker.isPopupOpen&&marker.isPopupOpen()){
+      var el=marker.getElement&&marker.getElement();
+      var pin=el&&el.querySelector('.ap-marker');
+      if(pin)pin.className='ap-marker ap-marker-'+apStatusKey(local.status)+(unc?' ap-unconnected':'');
+      var popupEl=marker.getPopup&&marker.getPopup()&&marker.getPopup().getElement&&marker.getPopup().getElement();
+      if(popupEl){
+        var b=popupEl.querySelector('.ap-badge');
+        if(b){b.className='ap-badge ap-'+apStatusKey(local.status);b.textContent=apStatusLabel(local);}
+        var t=popupEl.querySelector('.ap-popup-traffic');
+        if(t)t.textContent=local.trafficLabel;
+      }
+    }else{
+      marker.setIcon(markerIcon('ap',apStatusKey(local.status),local.name,unc));
+      marker.bindPopup(apPopupHtml(local),popupOptions);
+    }
   }
   function refreshApStatus(){
-    fetch('/admin/api/ap-voucher/summary',{headers:{'Accept':'application/json'}})
-      .then(function(r){return r.json();})
+    if(apStatusRefreshing||document.hidden)return Promise.resolve();
+    apStatusRefreshing=true;
+    return fetch('/admin/api/ap-voucher/summary',{headers:{'Accept':'application/json'},cache:'no-store'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
       .then(function(j){
-        var ap=j&&j.data&&j.data.apVoucher; if(!ap)return;
-        var jam=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false});
+        var ap=j&&j.data&&j.data.apVoucher; if(!ap)throw new Error('payload kosong');
+        var jam=new Date((j.data&&j.data.timestamp)||Date.now())
+          .toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false});
         if(apAgeEl)apAgeEl.textContent=ap.available
           ? 'Status AP per '+jam+' WIB • diperbarui otomatis 30 dtk'
-          : 'Status AP belum terbaca per '+jam+' WIB • mencoba lagi 30 dtk';
+          : 'Status AP belum terbaca per '+jam+' WIB • status terakhir dipertahankan, mencoba lagi 30 dtk';
         var count=document.getElementById('ap-online-count');
         var detail=document.getElementById('ap-online-detail');
         if(count&&ap.available)count.textContent=(ap.online??'--')+' / '+(ap.enabled??'--')+' aktif';
         if(detail&&ap.available)detail.textContent='Offline '+(ap.offline??'--')+' • Nonaktif '+(ap.disabled??'--')
           +(ap.disabledWithSession?' ('+ap.disabledWithSession+' sesi masih hidup)':'')+' • total AP '+(ap.total??'--');
         var bySecret={};
-        (ap.items||[]).forEach(function(i){bySecret[String(i.secretName||'').toLowerCase()]=i;});
+        if(ap.available)(ap.items||[]).forEach(function(i){bySecret[String(i.secretName||'').toLowerCase()]=i;});
         document.querySelectorAll('.ap-card').forEach(function(card){
           var item=bySecret[String(card.dataset.secret||'').toLowerCase()];
-          if(!item)return;
-          card.dataset.status=item.status;
-          // Badge wajib selalu ada (audit 102444: badge Offline
-          // AP 004 hilang) — buat ulang bila tidak ketemu.
-          var badge=card.querySelector('.ap-badge');
-          if(!badge){
-            badge=document.createElement('span');
-            var row=card.querySelector('.ap-badge-row');
-            if(!row){
-              row=document.createElement('div');
-              row.className='ap-badge-row';
-              var head=card.querySelector('.ap-head > div')||card;
-              head.appendChild(row);
-            }
-            row.appendChild(badge);
+          if(!item){
+            // Item tidak ada di payload / data belum terbaca: badge
+            // tetap wajib ada dengan status terakhir kartu ini.
+            ensureCardBadge(card,{status:card.dataset.status,hasActiveSession:card.dataset.hasSession==='1'});
+            return;
           }
-          badge.className='ap-badge ap-'+item.status;
-          badge.textContent=apStatusLabel(item);
+          card.dataset.status=item.status; card.dataset.hasSession=item.hasActiveSession?'1':'0';
+          ensureCardBadge(card,item);
           var dur=card.querySelector('.ap-offline-duration');
           if(dur)dur.textContent=item.status==='offline'
             ? (item.offlineDuration||'baru terdeteksi')
-            : item.status==='online'?'Sedang online':'Nonaktif di MikroTik';
+            : item.status==='online'?'Sedang online'
+            : item.status==='disabled'?'Nonaktif di MikroTik':'Belum terbaca';
+          var trafficEl=card.querySelector('.ap-traffic-value');
+          if(trafficEl)trafficEl.textContent=apTrafficLabelJs(item);
+          syncApMarker(item);
         });
         // Badge daftar samping peta ikut status terbaru yang sama.
         document.querySelectorAll('.ap-side-item').forEach(function(el){
           if(el.dataset.kind!=='ap')return;
           var item=bySecret[String(el.dataset.secret||'').toLowerCase()];
-          if(!item)return;
-          el.dataset.status=item.status;
-          var badge=el.querySelector('.ap-badge');
-          if(!badge){
-            badge=document.createElement('span');
-            badge.style.fontSize='11px';badge.style.padding='2px 8px';
-            var small=el.querySelector('small');
-            if(small)el.insertBefore(badge,small);else el.appendChild(badge);
+          if(!item){
+            ensureSideBadge(el,{status:el.dataset.status,hasActiveSession:el.dataset.hasSession==='1'});
+            return;
           }
-          badge.className='ap-badge ap-'+item.status;
-          badge.style.fontSize='11px';badge.style.padding='2px 8px';
-          badge.textContent=apStatusLabel(item);
+          el.dataset.status=item.status; el.dataset.hasSession=item.hasActiveSession?'1':'0';
+          ensureSideBadge(el,item);
         });
         apply(); applySide();
       })
       .catch(function(){
+        // Gagal refresh tidak boleh menghilangkan badge: pastikan
+        // semua kartu/daftar samping tetap berbadge status terakhir.
+        document.querySelectorAll('.ap-card').forEach(function(card){
+          ensureCardBadge(card,{status:card.dataset.status,hasActiveSession:card.dataset.hasSession==='1'});
+        });
+        document.querySelectorAll('.ap-side-item').forEach(function(el){
+          if(el.dataset.kind==='ap')ensureSideBadge(el,{status:el.dataset.status,hasActiveSession:el.dataset.hasSession==='1'});
+        });
         if(apAgeEl)apAgeEl.textContent='Status AP gagal diperbarui • angka terakhir dipertahankan, mencoba lagi 30 dtk';
-      });
+      })
+      .then(function(){apStatusRefreshing=false;},function(){apStatusRefreshing=false;});
   }
+  window.__gobesApRefreshStatus=refreshApStatus;
   refreshApStatus();
   setInterval(refreshApStatus,30000);
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden)refreshApStatus();
+  });
   search.addEventListener('input',function(){apply();applySide();});
   filter.addEventListener('change',function(){apply();applySide();});
   document.querySelectorAll('.ap-mode').forEach(function(sel){

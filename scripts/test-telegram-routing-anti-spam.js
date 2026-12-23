@@ -1,13 +1,14 @@
 'use strict';
 /**
- * Routing Imam 22 Des + anti-spam Telegram + Pause Darurat WA.
+ * Routing Imam 22-23 Des + anti-spam Telegram + Pause Darurat WA.
  * Tanpa kirim WA/Telegram asli: pengirim diganti fixture, chat uji.
- * - Telegram SEMUA notifikasi + aplikasi: WA bot putus/pulih, absen,
- *   tiket, darurat, laporan teknisi, pendaftaran baru, offline/pulih.
- * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) WA admin +
- *   Telegram + aplikasi, kecuali laporan voucher terjual seller
- *   Telegram + aplikasi saja (WA pembeli tetap). WA lain hanya brute-force, briefing pagi,
- *   BC tgl 28, isolir, OTP/balasan/manual.
+ * - Telegram SEMUA notifikasi + aplikasi, termasuk darurat gangguan
+ *   massal (satu gabungan, bukan WA) + offline/pulih.
+ * - WA admin + Telegram + aplikasi: absen teknisi, tiket selain
+ *   laporan selesai, laporan harian teknisi, pendaftaran baru,
+ *   laporan selesai, pembayaran apa pun (kecuali laporan voucher
+ *   terjual seller Telegram saja, WA pembeli tetap). WA lain hanya
+ *   brute-force, briefing pagi, BC tgl 28, isolir, OTP/balasan/manual.
  * - Telegram: antrean serial jeda >=1,1 dtk/chat, dedupe kunci,
  *   rate per chat/global ditunda, baseline restart pulih lama,
  *   massal >5 diringkas 1, tanpa jam tenang/stale yang membuang.
@@ -41,11 +42,15 @@ guard._state.sentGlobal.length = 0;
     // ── Matriks routing ──
     for (const t of ['ap_voucher_offline', 'ap_voucher_online', 'ont_offline',
       'user_offline', 'user_online', 'mass_offline', 'router_down',
-      'attendance_checkin', 'ticket_new',
-      'ticket_overdue', 'emergency', 'daily_report', 'tech_daily_admin_report',
-      'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down', 'wa_up', 'customer_new']) {
+      'emergency', 'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down', 'wa_up']) {
       ok(guard.routeFor(t) === 'telegram+aplikasi', `routing ${t} Telegram+aplikasi`);
-      ok(!guard.waInternalAllowed(t), `${t} bukan WA internal`);
+      ok(!guard.waInternalAllowed(t), `${t} bukan WA internal (darurat/offline Telegram saja)`);
+    }
+    for (const t of ['attendance_checkin', 'attendance_checkout', 'ticket_new',
+      'ticket_status', 'ticket_assigned', 'ticket_overdue', 'ticket_age_reminder',
+      'daily_report', 'tech_daily_admin_report', 'customer_new', 'registration_admin']) {
+      ok(guard.routeFor(t) === 'wa+telegram+aplikasi' && guard.waInternalAllowed(t),
+        `routing ${t} WA admin + Telegram + aplikasi (Imam 23 Des)`);
     }
     ok(guard.waInternalAllowed('brute_force') && guard.waInternalAllowed('briefing_pagi'),
       'WA internal brute-force + briefing pagi');
@@ -57,7 +62,8 @@ guard._state.sentGlobal.length = 0;
       'briefing pagi WA + Telegram + aplikasi');
     ok(!guard.waInternalAllowed('briefing_sore'), 'briefing sore bukan WA');
     for (const t of ['broadcast', 'isolir', 'bukti_bayar', 'otp', 'reply', 'manual',
-      'ticket_completed_customer']) {
+      'ticket_completed_customer', 'ticket_new_customer', 'ticket_status_customer',
+      'ticket_assigned_customer', 'registration_customer']) {
       ok(guard.routeFor(t) === 'wa-pelanggan', `pelanggan ${t} tetap WA`);
     }
     const briefing = require('../services/morningBriefingService');
@@ -114,7 +120,7 @@ guard._state.sentGlobal.length = 0;
        !whatsappUi.includes('pendaftaran baru, bukti bayar,'),
       'briefing pagi WA, sore Telegram; bukti bayar bukan Telegram-saja');
     ok(!settingsUi.includes('menerima notifikasi monitoring sistem') &&
-       settingsUi.includes('Monitoring/offline/pulih dan notifikasi internal lain masuk Telegram + aplikasi, bukan WA'),
+       settingsUi.includes('Monitoring/offline/pulih dan darurat gangguan massal (satu notifikasi gabungan, bukan per pelanggan) masuk Telegram + aplikasi, bukan WA'),
       'nomor admin WA bukan penerima monitoring');
     ok(broadcastUi.includes('Broadcast Tagihan Otomatis Tanggal 28') &&
        broadcastUi.includes('Bukan pengingat H-1 isolir') &&
@@ -261,7 +267,7 @@ guard._state.sentGlobal.length = 0;
       sent.push({ chatId, text, at: Date.now() }); return true;
     });
 
-    // ── techWaNotify: absen/tiket/darurat Telegram, pelanggan WA ──
+    // ── techWaNotify: absen/tiket WA+Telegram, darurat Telegram saja ──
     // Nomor admin fixture: tes tidak bergantung settings.json lokal.
     const smPath = require.resolve('../config/settingsManager');
     const realSm = require.cache[smPath] && require.cache[smPath].exports;
@@ -277,8 +283,8 @@ guard._state.sentGlobal.length = 0;
       attendanceId: 987000000 + (stamp % 100000), type: 'checkin',
       techName: 'Teknisi Uji ' + stamp, time: '07:00', lat: '', lng: '', note: '', photoPath: ''
     });
-    ok(att.telegramQueued === 1 && att.whatsappQueued === 0,
-      'absen teknisi Telegram, WA 0');
+    ok(att.telegramQueued === 1 && att.whatsappQueued === 1,
+      'absen teknisi WA admin + Telegram (Imam 23 Des)');
     const emerg = techWa.notifyEmergency({
       groupId: `uji-${stamp}`, title: 'Uji darurat ' + stamp, message: 'uji ' + stamp,
       created: 1, targetCustomers: 1, techName: 'Teknisi Uji'

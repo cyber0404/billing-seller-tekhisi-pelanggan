@@ -4,8 +4,9 @@
  *
  * Setiap hari sesudah jam yang diatur (bawaan 17.10 waktu server/WIB),
  * server membuat SATU rekap semua teknisi aktif lalu:
- * - mengantrekan Telegram admin saja (techWaNotifyService -> telegramGuard,
- *   anti-dobel + retry bila WA sempat putus), dan
+ * - mengantrekan WA admin (laporan harian teknisi, Imam 23 Des;
+ *   antrean persisten techWaNotify + waGuard jam tenang antre pagi)
+ *   + Telegram admin (telegramGuard, anti-dobel), dan
  * - membuat satu notifikasi APK admin (adminNotify, anti-dobel).
  *
  * Isi hanya data operasional nyata: absensi, tiket selesai/proses/terlambat,
@@ -390,7 +391,7 @@ function needsAttention(report) {
 
 /**
  * Buat + kirim rekap satu tanggal. Aman dipanggil berulang:
- * Telegram dan notifikasi APK sama-sama dedupe per tanggal.
+ * WA admin, Telegram, dan notifikasi APK dedupe per tanggal.
  */
 function sendDailyAdminReport(options = {}) {
   const date = validDate(options.date) || todayLocal();
@@ -402,6 +403,7 @@ function sendDailyAdminReport(options = {}) {
   const dedupeBase = `tech-daily-admin-report:${date}`;
 
   let wa = { recipients: 0, queued: 0, telegramQueued: 0, whatsappQueued: 0 };
+  let whatsapp = { recipients: 0, queued: 0, whatsappQueued: 0 };
   try {
     const techWaNotify = require('./techWaNotifyService');
     wa = techWaNotify.enqueueAdmins({
@@ -409,8 +411,13 @@ function sendDailyAdminReport(options = {}) {
       type: 'tech_daily_admin_report',
       message
     });
+    whatsapp = techWaNotify.enqueueWhatsAppAdmins({
+      dedupeBase,
+      type: 'tech_daily_admin_report',
+      message
+    });
   } catch (e) {
-    logger.warn('[TechDailyAdminReport] antre Telegram admin gagal: ' + e.message);
+    logger.warn('[TechDailyAdminReport] antre WA/Telegram admin gagal: ' + e.message);
   }
 
   let adminNotificationCreated = false;
@@ -438,20 +445,21 @@ function sendDailyAdminReport(options = {}) {
     logger.warn('[TechDailyAdminReport] notifikasi APK admin gagal: ' + e.message);
   }
 
-  const duplicate = wa.queued === 0 && !adminNotificationCreated;
-  if (wa.queued || adminNotificationCreated) {
+  const duplicate = wa.queued === 0 && !whatsapp.whatsappQueued && !adminNotificationCreated;
+  if (wa.queued || whatsapp.whatsappQueued || adminNotificationCreated) {
     logger.info(
-      `[TechDailyAdminReport] ${date}: Telegram admin antre ${wa.telegramQueued || 0}, ` +
-      `WA internal 0, notif APK admin ${adminNotificationCreated ? 'baru' : 'sudah ada'}.`);
+      `[TechDailyAdminReport] ${date}: WA admin antre ${whatsapp.whatsappQueued || 0}, ` +
+      `Telegram admin antre ${wa.telegramQueued || 0}, ` +
+      `notif APK admin ${adminNotificationCreated ? 'baru' : 'sudah ada'}.`);
   }
   return {
-    sent: Boolean(wa.queued || adminNotificationCreated),
+    sent: Boolean(wa.queued || whatsapp.whatsappQueued || adminNotificationCreated),
     duplicate,
     date,
     report,
     message,
     telegram: wa,
-    whatsapp: { recipients: 0, queued: 0 },
+    whatsapp,
     adminNotificationCreated
   };
 }

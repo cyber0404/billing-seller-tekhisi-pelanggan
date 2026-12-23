@@ -4,9 +4,15 @@
  * semua notifikasi harus ada, jangan hilang; spam Telegram aman).
  *
  * Routing tetap:
- * - Semua internal Admin/Teknisi (offline/pulih PPPoE/AP/ONT, WA bot
- *   putus/pulih, absen, tiket, darurat, laporan teknisi, pendaftaran
- *   baru, monitoring, briefing pagi/sore) -> Telegram + aplikasi.
+ * - Telegram + aplikasi untuk SEMUA notifikasi (tidak ada yang
+ *   dihilangkan), termasuk offline/pulih, darurat gangguan massal
+ *   (satu gabungan, bukan per pelanggan; bukan WA), monitoring,
+ *   briefing sore.
+ * - WA admin + Telegram + aplikasi (Imam 23 Des): absen teknisi,
+ *   tiket selain laporan selesai (baru/status/penugasan/
+ *   terlambat/pengingat >4 jam), laporan harian teknisi,
+ *   pendaftaran baru, laporan selesai; pelanggan/pendaftar ikut
+ *   WA untuk tiket/pendaftaran milik mereka.
  * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) -> WA admin +
  *   Telegram + aplikasi; WA pelanggan pembayaran tetap.
  * - WhatsApp lain hanya brute-force, briefing pagi, BC tgl 28,
@@ -128,10 +134,22 @@ function status() {
 }
 
 // ── Klasifikasi routing (matriks) ───────────────────────────────────
-const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin', 'ticket_completed_admin']);
+const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin', 'ticket_completed_admin',
+  // Imam 23 Des: absen, tiket selain selesai, laporan harian, pendaftaran.
+  'attendance_checkin', 'attendance_checkout', 'attendance_in', 'attendance_out',
+  'ticket_new', 'ticket_new_admin', 'ticket_status', 'ticket_status_admin',
+  'ticket_assigned', 'ticket_assigned_admin', 'ticket_overdue', 'ticket_age_reminder',
+  'daily_report', 'tech_daily_admin_report', 'customer_new', 'registration_admin',
+  // Darurat/monitoring WA hanya empat isi (Imam 23 Des): tiket >1 hari
+  // (ticket_age_reminder tier >=24), stok kritis + laporan stok
+  // menunggu verifikasi, brute-force, e-wallet belum cocok menumpuk.
+  'stock_critical', 'stock_critical_summary', 'stock_report_new',
+  'ewallet_unmatched_summary']);
 const CUSTOMER_WA = new Set([
   'broadcast', 'broadcast_tagihan', 'isolir', 'bukti_bayar',
-  'otp', 'reply', 'manual', 'ticket_completed_customer', 'birthday'
+  'otp', 'reply', 'manual', 'ticket_completed_customer', 'birthday',
+  'ticket_new_customer', 'ticket_status_customer',
+  'ticket_assigned_customer', 'registration_customer'
 ]);
 const TELEGRAM_INTERNAL = /^(ap_voucher|ont|user_offline|user_online|mass_|router_|pon_|monitoring|network_|attendance|ticket_|emergency|daily_report|tech_daily|tech_|stock_|wa_down|wa_up|backup_failed|customer_new|isolated|unisolated|chat_profanity|briefing_sore|outage|gps|battery|geofence|payment_proof)/i;
 function routeFor(type) {

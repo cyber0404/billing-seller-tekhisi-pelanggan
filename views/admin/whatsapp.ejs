@@ -68,11 +68,12 @@
     <div class="card mb16" style="padding:16px 20px;">
       <strong><i class="bi bi-signpost-split"></i> Routing Notifikasi</strong>
       <div style="font-size:12px; color:var(--muted); margin-top:4px;">
-        WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, dan <b>isolir</b>, serta <b>laporan teknisi selesai ke admin + pelanggan</b>.
-        Offline/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, absen teknisi, tiket (selain laporan selesai), darurat, laporan harian teknisi, pendaftaran baru,
-        monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + notifikasi aplikasi.
+        WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, <b>isolir</b>, <b>absen teknisi masuk/pulang</b>, <b>tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari)</b>, <b>laporan harian teknisi (manual + rekap otomatis)</b>, <b>pendaftaran baru</b>, dan <b>laporan teknisi selesai</b> — WA ke admin, dan pelanggan/pendaftar ikut menerima WA untuk tiket/pendaftaran milik mereka.
+        Offline/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, <b>darurat gangguan massal (satu notifikasi gabungan per kejadian, bukan per pelanggan dan bukan WhatsApp; tiket darurat tidak ikut WA tiket)</b>, monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + notifikasi aplikasi saja.
+        WA notifikasi otomatis lewat penjaga anti-spam satu pintu (anti dobel, jeda, batas per nomor); jam tenang 21.00–06.00 WIB antre pagi, Telegram tetap langsung.
+        <b>Darurat/monitoring yang masuk WA admin hanya empat:</b> (1) <b>tiket belum selesai &gt;1 hari</b> (1x per tiket per hari; pengingat 4/8 jam Telegram + aplikasi), (2) <b>stok kritis</b> (1x saat masuk kritis, 1x lagi bila habis, lalu ringkasan harian bila masih kritis) dan <b>laporan stok teknisi menunggu verifikasi</b> (1x per laporan), (3) <b>brute-force</b> (langsung lolos jam tenang, dedupe per IP/kejadian), (4) <b>e-wallet belum cocok menumpuk ≥5</b> (ringkasan jumlah 1x/hari, atau bila naik besar ≥5). Monitoring lain masuk Telegram + aplikasi saja.
         Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.
-        Semua notifikasi masuk Telegram + aplikasi. Kegagalan Telegram internal tidak dialihkan ke WhatsApp; pembayaran memang WA + Telegram + aplikasi.<br>
+        Semua notifikasi masuk Telegram + aplikasi; kategori WA di atas juga masuk WhatsApp, kategori Telegram-saja tidak dialihkan ke WhatsApp bila Telegram gagal.<br>
         <b>Status Telegram:</b> <%= (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) ? telegramNotifyStatus.label : 'belum terbaca' %>
         <% if (typeof telegramNotifyStatus !== 'undefined' && telegramNotifyStatus) { %>
           (<%= telegramNotifyStatus.chatCount %> chat admin, antrean <%= telegramNotifyStatus.pending %>)

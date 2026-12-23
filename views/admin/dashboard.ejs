@@ -32,6 +32,12 @@
     .tab-btn.active{background:var(--bg2);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.3)}
     .tab-btn i{margin-right:6px}
 
+    /* ── BANNER ACS BASI/TERPUTUS (sama dengan alert NOC) ── */
+    .onu-acs-alert{display:none;margin-bottom:12px;padding:12px 14px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.45}
+    .onu-acs-alert.show{display:block}
+    .onu-acs-alert.is-danger{background:rgba(248,81,73,.14);color:var(--danger);border:1px solid rgba(248,81,73,.45)}
+    .onu-acs-alert.is-warning{background:rgba(210,153,34,.14);color:var(--warning);border:1px solid rgba(210,153,34,.45)}
+
     /* ── DEVICE STATUS BADGE ── */
     .ds-on{background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3)}
     .ds-off{background:rgba(248,81,73,.15);color:#f85149;border:1px solid rgba(248,81,73,.3)}
@@ -139,6 +145,7 @@
       <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">
         <i class="bi bi-router"></i> <%= t('admin.dashboard.onu_status_title', 'Status ONU') %>
       </div>
+      <div id="onu-acs-alert" class="onu-acs-alert" role="alert"></div>
       <div class="stat-grid">
         <div class="sc p">
           <i class="bi bi-router sc-icon"></i>
@@ -162,7 +169,7 @@
           <i class="bi bi-exclamation-triangle sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.warning', 'Peringatan') %></div>
           <div class="sc-val" id="stat-warning"><span class="text-muted" style="font-size:16px">...</span></div>
-          <div class="sc-sub" id="onu-warning-sub">Sinyal lemah redaman terima (RX) &le; -25 dBm</div>
+          <div class="sc-sub" id="onu-warning-sub">Lemah + kritis segar redaman terima (RX) &le; -25 dBm (sumber ACS/NOC)</div>
         </div>
       </div>
       <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div><button type="button" id="onu-retry" class="btn btn-g btn-sm" style="display:none;margin-top:8px;min-height:44px" onclick="retryOnuStats()"><i class="bi bi-arrow-repeat"></i> Coba Lagi Data ONU</button>
@@ -672,10 +679,41 @@ function ageTextStats(sec) {
   if (sec < 3600) return Math.floor(sec / 60) + ' menit ' + (sec % 60) + ' detik lalu';
   return Math.floor(sec / 3600) + ' jam ' + Math.floor((sec % 3600) / 60) + ' menit lalu';
 }
+// Banner ACS basi/terputus: alert yang sama persis dengan NOC
+// (acsAlerts dari snapshot bersama), bukan teks kecil di baris
+// sumber. Mengembalikan true bila banner tampil.
+function renderAcsAlert(d) {
+  const el = document.getElementById('onu-acs-alert');
+  if (!el) return false;
+  let alerts = Array.isArray(d && d.acsAlerts) ? d.acsAlerts : [];
+  if (!alerts.length && d && d.acsHealth) {
+    // Payload lama tanpa acsAlerts: turunkan dari acsHealth.
+    const h = d.acsHealth;
+    if (h.configured && !h.available && !h.pending) alerts.push({ type: 'acs-offline', severity: 'critical', message: 'ACS TR-069 belum terhubung' });
+    else if (h.partial) alerts.push({ type: 'acs-partial', severity: 'warning', message: 'Sebagian server ACS TR-069 belum terhubung' });
+    if (h.stale && (h.available || Number(h.total) > 0)) alerts.push({ type: 'acs-stale', severity: 'warning', message: 'Data ACS basi, menampilkan data terakhir' });
+  }
+  const shown = alerts.filter(a => a && /^acs-/.test(a.type || ''));
+  if (!shown.length) {
+    el.className = 'onu-acs-alert';
+    el.textContent = '';
+    return false;
+  }
+  const ageMs = d && d.acsHealth ? d.acsHealth.ageMs : null;
+  el.textContent = '⚠ ' + shown.map(a => a.message).join(' • ') +
+    (ageMs !== null && ageMs !== undefined && !shown.some(a => /lalu\)/.test(a.message || ''))
+      ? ' (data ACS ' + ageTextStats(Math.round(ageMs / 1000)) + ')' : '');
+  el.className = 'onu-acs-alert show ' +
+    (shown.some(a => a.severity === 'critical') ? 'is-danger' : 'is-warning');
+  return true;
+}
 async function loadStats() {
   const srcEl = document.getElementById('onu-source');
   try {
     const { res, data: d } = await fetchJsonTimeout('/admin/api/stats', 30000);
+    // Banner ACS basi/terputus tampil juga saat /api/stats gagal
+    // total (502 membawa acsAlerts yang sama dengan NOC).
+    const acsAlertShown = renderAcsAlert(d);
     if (!res.ok || d.error || d.total === null || d.total === undefined) {
       throw new Error(d.error || 'Data ONU belum terbaca');
     }
@@ -691,7 +729,9 @@ async function loadStats() {
     document.getElementById('stat-total').textContent   = total;
     document.getElementById('stat-online').textContent  = online;
     document.getElementById('stat-offline').textContent = offline;
-    document.getElementById('stat-warning').textContent = (d.warning !== null && d.warning !== undefined) ? d.warning : ((d.critical !== null && d.critical !== undefined) ? d.critical : '—');
+    // warning = lemah segar + kritis segar dari snapshot ACS/NOC;
+    // belum terbaca = —, tidak diganti angka kritis saja.
+    document.getElementById('stat-warning').textContent = (d.warning !== null && d.warning !== undefined) ? d.warning : '—';
     document.getElementById('m-total').textContent  = total;
     document.getElementById('m-online').textContent = online;
     document.getElementById('m-offline').textContent= offline;
@@ -706,10 +746,12 @@ async function loadStats() {
     const _warnSub = document.getElementById('onu-warning-sub');
     if (_totalSub) _totalSub.textContent = d.source === 'OLT' ? 'Semua ONU di PON (OLT)' : 'Modem inform TR-069 (ACS)';
     if (_onlineSub) _onlineSub.textContent = d.source === 'OLT' ? 'Status PON online' : 'Inform <15 mnt / PPPoE aktif';
-    if (_warnSub) _warnSub.textContent = ((d.warning === null || d.warning === undefined) && d.critical !== null && d.critical !== undefined
-        ? 'Kritis redaman terima (RX) ≤ -27 dBm (sumber NOC)'
-        : 'Sinyal lemah redaman terima (RX) ≤ -25 dBm')
-      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • RX terbaca ' + d.rxKnown + ' dari ' + total : ' • RX belum terbaca')
+    if (_warnSub) _warnSub.textContent = (d.warning === null || d.warning === undefined
+        ? 'Redaman belum terbaca (sumber ACS/NOC)'
+        : 'Lemah ' + (d.weak ?? 0) + ' (-27 < RX ≤ -25) • Kritis ' + (d.critical ?? 0) + ' (RX ≤ -27) segar')
+      + (d.rxKnown !== null && d.rxKnown !== undefined ? ' • RX terbaca ' + d.rxKnown + ' dari ' + (d.rxTotal ?? total) : '')
+      + (Number(d.staleWeak || 0) + Number(d.staleCritical || 0) > 0
+          ? ' • data basi: lemah ' + (d.staleWeak || 0) + ', kritis ' + (d.staleCritical || 0) : '')
       + (Number(d.losCount || 0) > 0 ? ' • LOS ' + d.losCount : '');
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
       (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '') +
@@ -721,20 +763,21 @@ async function loadStats() {
         : (d.source === 'ACS' ? ' • pembanding OLT belum terbaca' : '')) +
       (d.oltCompareStatus === 'partial' ? ' • pembanding OLT sebagian (' + (d.oltCompareErrors || 0) + ' OLT belum terbaca)' : '') +
       (d.oltCachedAt ? ' • pembanding OLT data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.oltCachedAt).getTime()) / 1000))) + (d.oltStale ? ' (cache basi)' : '') : '') +
-      (d.acsPartial ? ' • sebagian sumber ACS tidak terjangkau (' + (d.acsFailedServers || []).join(', ') + '), angka dari ACS yang menjawab' : '') +
-      ((d.warning === null || d.warning === undefined) && (d.critical === null || d.critical === undefined) ? ' • Sinyal lemah belum terbaca (RX tidak tersedia)' : '') +
-      (d.acsHealth && d.acsHealth.configured && !d.acsHealth.available && !d.acsHealth.pending ? ' • ACS belum terhubung' : '') +
-      (d.acsHealth && d.acsHealth.partial ? ' • sebagian server ACS belum terhubung' : '') +
+      (d.acsPartial && (d.acsFailedServers || []).length ? ' • ACS tidak terjangkau: ' + d.acsFailedServers.join(', ') : '') +
+      (d.source === 'OLT' && d.oltWeak !== null && d.oltWeak !== undefined ? ' • pembanding OLT sinyal lemah (RX ≤ -25, semua ONU) ' + d.oltWeak : '') +
       (d.acsHealth && d.acsHealth.ageMs !== null && d.acsHealth.ageMs !== undefined ? ' • data ACS ' + ageTextStats(Math.round(d.acsHealth.ageMs / 1000)) + (d.acsHealth.stale ? ' (basi)' : '') : '') +
       (d.cached_at ? ' • data ' + ageTextStats(Math.max(0, Math.round((Date.now() - new Date(d.cached_at).getTime()) / 1000))) + (d.stale ? ' (cache basi, refresh latar berjalan)' : '') : '') +
       (Array.isArray(d.oltErrors) && d.oltErrors.length ? ' • ' + d.oltErrors.length + ' OLT belum terbaca' : '');
-    // Cache basi: muat ulang terbatas sampai refresh latar selesai,
-    // jangan biarkan angka basi tampil seolah segar.
-    if ((d.stale || d.oltStale) && staleStatsPollCount < 8) {
+    // Cache basi/ACS terputus: muat ulang terbatas sampai refresh
+    // latar selesai, jangan biarkan angka basi tampil seolah segar
+    // atau banner basi tidak pernah hilang sesudah ACS pulih.
+    const needsRefresh = d.stale || d.oltStale || acsAlertShown ||
+      (d.acsHealth && d.acsHealth.stale);
+    if (needsRefresh && staleStatsPollCount < 8) {
       staleStatsPollCount++;
       if (staleStatsPollTimer) clearTimeout(staleStatsPollTimer);
       staleStatsPollTimer = setTimeout(loadStats, 15000);
-    } else if (!d.stale && !d.oltStale) staleStatsPollCount = 0;
+    } else if (!needsRefresh) staleStatsPollCount = 0;
     try {
       const _luDate = d.cached_at ? new Date(d.cached_at) : (d.lastUpdate ? new Date(d.lastUpdate) : new Date());
       document.getElementById('last-update-time').textContent = I18N.updatePrefix + ' ' +
@@ -745,7 +788,7 @@ async function loadStats() {
     }
     updateDonut(online, offline);
     onuRetryCount = 0;
-    const retryBtn=document.getElementById('onu-retry'); if(retryBtn) retryBtn.style.display='none';
+    const retryBtn=document.getElementById('onu-retry'); if(retryBtn) retryBtn.style.display=acsAlertShown ? 'inline-flex' : 'none';
     try{localStorage.setItem('gobes-onu-last-known',JSON.stringify({total,online,offline,warning:document.getElementById('stat-warning').textContent,source:d.source||'ACS',at:Date.now()}));}catch(_){}
     if (Array.isArray(d.offlineDevices)) renderOfflineList(d.offlineDevices);
     else if (offline === 0) renderOfflineList([]);

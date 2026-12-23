@@ -1481,7 +1481,12 @@ router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, asyn
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, data: {
       apVoucher: data.clients ? data.clients.apVoucher : null,
-      categories: data.clients ? data.clients.categories : null
+      categories: data.clients ? data.clients.categories : null,
+      // Presence pelanggan yang sama persis dengan render awal Peta
+      // PPPoE, agar auto-refresh peta tidak menebak online/offline
+      // dari sumber lain. Belum terbaca = available false.
+      customerPresence: data.clients ? (data.clients.customerPresence || null) : null,
+      timestamp: data.timestamp || null
     }});
   } catch (e) {
     res.status(500).json({ success: false, message: 'Data AP voucher belum terbaca.' });
@@ -4537,8 +4542,8 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
     const ticketId = result.lastInsertRowid;
     req.session._msg = { type: 'success', text: 'Tiket/tugas baru berhasil dibuat!' };
 
-    // Tugas teknisi baru internal: Telegram saja (bukan WA teknisi);
-    // teknisi menerima lewat notifikasi aplikasi.
+    // Tugas/tiket baru (Imam 23 Des): WA admin + WA pelanggan
+    // (bila ada pelanggan) + Telegram + aplikasi.
     try {
       const cust = custId ? customerSvc.getCustomerById(custId) : null;
       const techSvc = require('../services/techService');
@@ -4560,6 +4565,10 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
           `💬 *Detail Pesan:* ${message}\n\n` +
           `Silakan cek di portal teknisi/admin untuk menindaklanjuti.`
       });
+      try {
+        require('../services/techWaNotifyService').notifyTicketNew({
+          ticketId: Number(ticketId), source: 'Admin' });
+      } catch (_) {}
     } catch (tgErr) {
       console.error(`[AdminPortal] Telegram ticket create notification error: ${tgErr.message}`);
     }
@@ -4590,7 +4599,8 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       ticketId: Number(ticketId), fromStatus: oldTicket?.status, toStatus: status, actorName: 'Admin' }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Status & penugasan keluhan berhasil diperbarui.' };
 
-    // Penugasan teknisi internal: Telegram saja (bukan WA teknisi).
+    // Penugasan teknisi (Imam 23 Des): WA admin + WA pelanggan +
+    // Telegram + aplikasi.
     if (techId && (!oldTicket || Number(oldTicket.technician_id) !== techId)) {
       try {
         const techSvc = require('../services/techService');
@@ -4616,6 +4626,10 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
               `📊 *Status:* ${status}\n\n` +
               `Silakan cek portal teknisi untuk memproses tugas ini.`
           });
+          try {
+            require('../services/techWaNotifyService').notifyTicketAssigned({
+              ticketId: Number(updatedTicket.id), technicianId: techId, techName: newTech.name });
+          } catch (_) {}
         }
       } catch (tgErr) {
         console.error(`[AdminPortal] Telegram assign notification error: ${tgErr.message}`);
@@ -4624,8 +4638,9 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
 
     // Tiket selesai (Imam 23 Des): WA admin + WA pelanggan/user +
     // Telegram + aplikasi, satu pintu techWaNotify (dedupe+waGuard).
-    if (status === 'resolved' && oldTicket &&
-        !['resolved', 'closed'].includes(String(oldTicket.status || '').toLowerCase())) {
+    if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket) {
+      // Retry tiket sudah selesai juga mengantre WA lagi; dedupe
+      // per tiket+completed_at+nomor mencegah dobel.
       try {
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
@@ -6413,6 +6428,29 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   // tidak ada ONU padahal sumbernya yang gagal.
   let acsError = null;
   let acsHealth = null;
+  let acsSnap = null;
+  // RX + alert ACS selalu dari snapshot bersama yang sama dengan
+  // NOC (dashboardSnapshotService.getAcsSnapshot), di jalur mana
+  // pun kartu total/online berasal. Jalur fallback tidak menghitung
+  // RX sendiri lagi: definisinya dulu beda (semua umur inform,
+  // kritis ikut lemah, onus_weak OLT) sehingga Dashboard != NOC.
+  const acsRxFields = () => ({
+    warning: acsSnap ? acsSnap.warning : null,
+    weak: acsSnap ? acsSnap.weak : null,
+    critical: acsSnap ? acsSnap.critical : null,
+    staleWeak: acsSnap ? acsSnap.staleWeak : null,
+    staleCritical: acsSnap ? acsSnap.staleCritical : null,
+    losCount: acsSnap ? acsSnap.losCount : null,
+    losFresh: acsSnap ? acsSnap.losFresh : null,
+    losStale: acsSnap ? acsSnap.losStale : null,
+    rxKnown: acsSnap ? acsSnap.rxKnown : null,
+    rxUnknown: acsSnap ? acsSnap.rxUnknown : null,
+    rxTotal: acsSnap ? acsSnap.total : null,
+    weakThresholdDbm: acsSnap ? acsSnap.weakThresholdDbm : -25,
+    criticalThresholdDbm: acsSnap ? acsSnap.criticalThresholdDbm : -27,
+    acsAlerts: acsSnap ? acsSnap.alerts : [],
+    acsHealth
+  });
   const cleanLabel = (v) => {
     const t = String(v ?? '').trim();
     return /^(?:-|n\/a|null|undefined)$/i.test(t) ? '' : t;
@@ -6436,38 +6474,17 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   // fallback OLT dingin melewati batas tunggu, kartu tampil belum terbaca
   // padahal NOC membaca 227 ONT dari ACS yang sama.
   try {
-    const nocService = require('../services/nocService');
-    const nocAcs = await Promise.race([
-      nocService.getAcsStatsCachedEnriched(),
-      new Promise((resolve) => setTimeout(() => resolve(null), 2500))
-    ]);
-    // Field sinyal lemah dari payload NOC (agen NOC): baca defensif
-    // beberapa nama yang mungkin, jangan mengarang bila tidak ada.
-    const nocWeak = (() => {
-      const pools = [nocAcs, nocAcs && nocAcs.acs, nocAcs && nocAcs.summary, nocAcs && nocAcs.stats];
-      for (const pool of pools) {
-        if (!pool || typeof pool !== 'object') continue;
-        for (const key of ['weak', 'warning', 'weakCount', 'rxWeak', 'onus_weak', 'weakRx', 'signalWeak']) {
-          const v = pool[key];
-          if (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0) {
-            return Number(v);
-          }
-        }
-      }
-      return null;
-    })();
+    acsSnap = await require('../services/dashboardSnapshotService')
+      .getAcsSnapshot();
+    const nocAcs = acsSnap;
     if (nocAcs) {
-      acsHealth = {
-        configured: Boolean(nocAcs.configured), available: Boolean(nocAcs.available),
-        partial: Boolean(nocAcs.partial), pending: Boolean(nocAcs.pending),
-        stale: Boolean(nocAcs.stale), ageMs: nocAcs.ageMs ?? null,
-        total: nocAcs.total ?? null, online: nocAcs.online ?? null,
-        rxKnown: nocAcs.rxKnown ?? null, rxUnknown: nocAcs.rxUnknown ?? null,
-        weak: nocWeak,
-        lastSuccessAt: nocAcs.lastSuccessAt || null
-      };
+      const { longestOffline, alerts, ...summary } = nocAcs;
+      acsHealth = summary;
     }
-    if (nocAcs && Number(nocAcs.total) > 0 && nocAcs.available !== false) {
+    // Total > 0 tampil juga saat ACS terputus tetapi data terakhir
+    // retained (available:false + stale): banner acs-offline +
+    // acs-stale menyebutnya, bukan jatuh ke fallback tanpa label.
+    if (nocAcs && Number(nocAcs.total) > 0) {
       let oltTotal = null, oltCachedAt = null, oltStale = false;
       let oltCompareStatus = 'unread', oltCompareErrors = 0;
       try {
@@ -6489,24 +6506,16 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         ok: true, source: 'ACS',
         sourceDetail: 'ACS yang sama dengan NOC/Monitoring',
         total, online, offline: Math.max(0, total - online),
-        // Sinyal lemah <=-25 dari field weak payload NOC bila tersedia;
-        // angka kritis <=-27 tidak dilabeli sinyal lemah. Bila payload
-        // belum menyediakan weak, warning jujur null (bukan 0/kritis).
-        warning: nocWeak,
-        weak: nocWeak,
-        critical: nocAcs.critical ?? null,
-        staleCritical: nocAcs.staleCritical ?? null,
-        weakThresholdDbm: -25, criticalThresholdDbm: -27,
-        rxKnown: nocAcs.rxKnown ?? null,
-        rxUnknown: nocAcs.rxUnknown ?? null,
-        losCount: null,
+        // warning = lemah segar + kritis segar (RX <=-25) dari
+        // snapshot yang sama dengan alert rx-weak/rx-critical NOC.
+        ...acsRxFields(),
         acsTotal: total, oltTotal,
-        acsPartial: Boolean(nocAcs.partial), acsFailedServers: [],
+        acsPartial: Boolean(nocAcs.partial),
+        acsFailedServers: nocAcs.failedServers || [],
         oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
         oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
         stale: Boolean(nocAcs.stale),
         ageMs: nocAcs.ageMs ?? null,
-        acsHealth,
         cached_at: nocAcs.lastSuccessAt || nocAcs.lastUpdated || null,
         offlineDevices: (Array.isArray(nocAcs.longestOffline) ? nocAcs.longestOffline : [])
           .slice(0, 5).map(shapeOffline),
@@ -6527,22 +6536,14 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       const mikrotikService = require('../services/mikrotikService');
       const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
       let online = 0, offline = 0;
-      // Sinyal Lemah (warning) = Rx <= -25 dBm, sama dengan halaman OLT;
-      // kritis alarm NOC = Rx <= -27 dBm. Rx tak terbaca tidak dihitung
-      // sehat: warning null bila tidak ada satu pun Rx yang terbaca.
-      let weak = 0, rxKnown = 0, losCount = 0;
+      // RX tidak dihitung di jalur ini (definisinya dulu beda dari
+      // NOC); kartu RX memakai snapshot ACS bersama via acsRxFields.
       const offlineDevices = [];
       result.devices.forEach(d => {
         const rawUser = customerDevice.extractPppoeUser(d);
         const pppoeUser = String(rawUser || '').trim();
         const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
         const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
-        if (String(mapped.rxPower || '').trim().toUpperCase() === 'LOS') losCount++;
-        const rx = parseFloat(mapped.rxPower);
-        if (Number.isFinite(rx) && rx > -50 && rx < 0) {
-          rxKnown++;
-          if (rx <= -25) weak++;
-        }
         if (String(mapped.status || 'offline').toLowerCase() === 'online') online++;
         else {
           offline++;
@@ -6580,14 +6581,13 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       return res.json({
         ok: true, source: 'ACS',
         total: result.devices.length, online, offline,
-        warning: rxKnown > 0 ? weak : null,
-        weakThresholdDbm: -25, criticalThresholdDbm: -27, rxKnown,
-        rxUnknown: Math.max(0, result.devices.length - rxKnown), losCount,
+        ...acsRxFields(),
         acsTotal: result.devices.length, oltTotal,
         acsPartial: !!result.partial, acsFailedServers: result.failedServers || [],
         oltCachedAt, oltStale, oltCompareStatus, oltCompareErrors,
         oltCacheAgeMs: oltCachedAt ? Math.max(0, Date.now() - new Date(oltCachedAt).getTime()) : null,
-        acsHealth,
+        stale: Boolean(acsSnap && acsSnap.stale),
+        ageMs: acsSnap ? acsSnap.ageMs : null,
         offlineDevices: (() => {
           try {
             const nocService = require('../services/nocService');
@@ -6641,18 +6641,20 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         total: Number(olt.onus_total) || 0,
         online: Number(olt.onus_online) || 0,
         offline: Number(olt.onus_offline) || 0,
-        warning: (olt.onus_weak === null || olt.onus_weak === undefined) ? null : Number(olt.onus_weak),
-        weakThresholdDbm: -25, criticalThresholdDbm: -27,
-        rxKnown: _onus.length ? _rxKnown : null,
-        rxUnknown: _onus.length ? Math.max(0, (Number(olt.onus_total) || _onus.length) - _rxKnown) : null,
-        losCount: _los,
-        acsTotal: null, oltTotal: Number(olt.onus_total) || 0,
+        // Kartu RX tetap snapshot ACS/NOC; angka OLT (onus_weak =
+        // semua RX <=-25 tanpa kesegaran inform) hanya info
+        // pembanding berlabel sendiri, tidak dicampur ke kartu.
+        ...acsRxFields(),
+        oltWeak: (olt.onus_weak === null || olt.onus_weak === undefined) ? null : Number(olt.onus_weak),
+        oltRxKnown: _onus.length ? _rxKnown : null,
+        oltLosCount: _los,
+        acsTotal: acsSnap ? acsSnap.total : null,
+        oltTotal: Number(olt.onus_total) || 0,
         offlineDevices,
         cached_at: olt.cached_at || null,
         cache_age_ms: olt.cache_age_ms ?? null,
         ageMs: olt.cache_age_ms ?? null,
-        stale: Boolean(olt.stale),
-        acsHealth,
+        stale: Boolean(olt.stale) || Boolean(acsSnap && acsSnap.stale),
         oltErrors: Array.isArray(olt.errors) ? olt.errors : [],
         acsError,
         lastUpdate: getNowLocalISO()
@@ -6665,9 +6667,9 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
 
   return res.status(502).json({
     ok: false, source: null,
-    total: null, online: null, offline: null, warning: null,
+    total: null, online: null, offline: null,
+    ...acsRxFields(),
     error: 'Data ONU belum terbaca dari ACS maupun OLT' + (acsError ? ' (' + acsError + ')' : ''),
-    acsHealth,
     lastUpdate: getNowLocalISO()
   });
 });

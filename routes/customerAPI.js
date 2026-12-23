@@ -46,7 +46,8 @@ const QRCode = require('qrcode');
 const multer = require('multer');
 // Upload teknisi (foto lapangan/absensi/speedtest): memori, maks 10 MB/berkas.
 const techUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 12 } });
-// Notifikasi teknisi (absen, pengerjaan, darurat, terlambat): internal Telegram, pelanggan WA.
+// Notifikasi teknisi (Imam 23 Des): absen/tiket/laporan harian WA
+// admin + Telegram + aplikasi; darurat Telegram + aplikasi saja.
 const techWaNotify = require('../services/techWaNotifyService');
 try { techWaNotify.start(); } catch (_) {}
 // Monitoring teknisi multi-MikroTik + event online/offline (aplikasi saja).
@@ -3745,11 +3746,18 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, requireAdmi
       }
     }
     const prevStatusRow = db.prepare('SELECT status FROM tickets WHERE id=?').get(Number(ticketId));
-    db.prepare('UPDATE tickets SET status = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(finalStatus, Number(ticketId));
+    // datetime("now",...) kutip ganda = nama kolom di SQLite (error
+    // 500 selalu); pakai NOW_LOCAL() + completed_at stabil dedupe WA.
+    db.prepare(`UPDATE tickets SET status = ?,
+        completed_at = CASE WHEN ? IN ('resolved','closed')
+          THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END,
+        updated_at = (NOW_LOCAL()) WHERE id = ?`).run(finalStatus, finalStatus, Number(ticketId));
     try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(ticketId),
       fromStatus: prevStatusRow?.status, toStatus: finalStatus, actorName: 'Admin' }); } catch (_) {}
-    if (finalStatus === 'resolved' && prevStatusRow &&
-        !['resolved','closed'].includes(String(prevStatusRow.status || '').toLowerCase())) {
+    if (['resolved','closed'].includes(finalStatus) && prevStatusRow) {
+      // Termasuk retry tiket yang sudah selesai: dedupe WA per
+      // tiket+completed_at+nomor mencegah dobel, tetapi WA yang
+      // hilang pada percobaan pertama diantre lagi.
       try { techWaNotify.notifyTicketCompleted({
         ticket: techTicketApi(getTechTicketRow(Number(ticketId))), techName: 'Admin', extra: {} }); } catch (_) {}
     }
@@ -4023,6 +4031,9 @@ router.post('/app/tech/tickets/take', requireTechApiAuth, (req, res) => {
     if (!ticketId) return res.status(400).json({ success: false, message: 'ID Tiket tidak valid' });
 
     techSvc.takeTicket(ticketId, techId);
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId,
+      fromStatus: 'open', toStatus: 'in_progress',
+      actorName: actor.tech?.name || 'Teknisi' }); } catch (_) {}
     res.json({ success: true, message: `Tiket #${ticketId} berhasil diambil! Silakan mulai pengerjaan.` });
   } catch (e) {
     res.status(400).json({ success: false, message: e.message || 'Gagal mengambil tiket' });
@@ -4053,7 +4064,7 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
 
     // Laporan pengerjaan via antrean WA anti-dobel (admin lengkap + konsumen ringkas),
     // hanya pada transisi pertama ke resolved agar tidak dobel.
-    if (status === 'resolved' && prevTicket && !['resolved', 'closed'].includes(String(prevTicket.status).toLowerCase())) {
+    if (['resolved', 'closed'].includes(status) && prevTicket) {
       try {
         const tech = techSvc.getTechById(techId);
         techWaNotify.notifyTicketCompleted({
@@ -4944,7 +4955,11 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   const adminUser = String(getSetting('admin_username', 'admin')).trim();
   const adminPass = String(getSetting('admin_password', '') || '').trim();
   if (adminPass && inputUser.toLowerCase() === adminUser.toLowerCase() && inputPass === adminPass) {
-    const adminObj = { id: 1, name: 'Administrator', username: adminUser, role: 'admin' };
+    // Nomor WA admin root = nomor perusahaan/admin di pengaturan server
+    // (sumber sama dengan /ping). Tanpa ini APK menampilkan
+    // "Nomor WA belum terbaca" karena user.phone tidak pernah dikirim.
+    const adminPhone = getResolvedAdminPhone(getSettingsWithCache());
+    const adminObj = { id: 1, name: 'Administrator', username: adminUser, role: 'admin', phone: adminPhone };
     const token = generateApiToken({ id: 1, adminId: 1, name: 'Administrator', username: adminUser, role: 'admin' });
     return res.json({
       success: true,
@@ -4959,7 +4974,7 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   try {
     const cashier = adminSvc.authenticateCashier(inputUser, inputPass);
     if (cashier) {
-      const cashierObj = { id: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier' };
+      const cashierObj = { id: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier', phone: cashier.phone || getResolvedAdminPhone(getSettingsWithCache()) };
       const token = generateApiToken({ id: cashier.id, cashierId: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier' });
       return res.json({
         success: true,
@@ -5484,7 +5499,7 @@ router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
       ticketId: ticketId
     });
 
-    // Tiket baru internal: Telegram saja (bukan WA admin/teknisi).
+    // Tiket baru (Imam 23 Des): WA admin + WA pelanggan + Telegram + aplikasi.
     try {
       require('../services/adminNotifyService').notify({
         dedupeKey: `ticket_new:${ticketId}`,
@@ -5500,6 +5515,7 @@ router.post('/tickets/create', requireCustomerApiAuth, async (req, res) => {
           `💬 *Pesan:* ${message}\n\n` +
           `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`
       });
+      try { techWaNotify.notifyTicketNew({ ticketId: Number(ticketId), source: 'Aplikasi pelanggan' }); } catch (_) {}
     } catch (tgErr) {
       logger.error(`[CustomerAPI] Ticket Telegram notification error: ${tgErr.message}`);
     }
@@ -5593,6 +5609,9 @@ router.post('/tech/tickets/:id/take', requireTechApiAuth, (req, res) => {
     const techSvc = require('../services/techService');
     const actor = resolveTechActor(req, { requireTechId: true });
     techSvc.takeTicket(req.params.id, actor.techId);
+    try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
+      fromStatus: 'open', toStatus: 'in_progress',
+      actorName: actor.tech?.name || 'Teknisi' }); } catch (_) {}
     res.json({ success: true, message: 'Tiket berhasil diambil.' });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -5619,8 +5638,7 @@ router.post('/tech/tickets/:id/update', requireTechApiAuth, express.json(), (req
     techSvc.updateTicketStatus(req.params.id, techId, finalStatus, { notes: notes || '' });
     try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
       fromStatus: prevLegacyStatus, toStatus: finalStatus, actorName: 'Teknisi' }); } catch (_) {}
-    if (finalStatus === 'resolved' &&
-        !['resolved','closed'].includes(String(prevLegacyStatus || '').toLowerCase())) {
+    if (['resolved','closed'].includes(finalStatus)) {
       try { techWaNotify.notifyTicketCompleted({
         ticket: techTicketApi(getTechTicketRow(Number(req.params.id))), techName: 'Teknisi', extra: {} }); } catch (_) {}
     }
@@ -7349,14 +7367,37 @@ function createTechTicketCore(actor, input) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'tech', ?, (NOW_LOCAL()), (NOW_LOCAL()))
   `).run(customerId, subject, message, assignToMe ? 'in_progress' : 'open', assignToMe ? actor.techId : null,
     priority, String(input.category || '').trim().slice(0, 100), scheduledAt, dueAt, clientTicketId);
-  return { ticket: techTicketApi(getTechTicketRow(info.lastInsertRowid)), duplicate: false };
+  const newTicketId = Number(info.lastInsertRowid);
+  try {
+    const custRow = db.prepare('SELECT name, phone, address FROM customers WHERE id = ?').get(customerId);
+    require('../services/adminNotifyService').notify({
+      dedupeKey: `ticket_new:${newTicketId}`, type: 'ticket_new',
+      severity: 'warning', immediate: true,
+      title: `🎫 Tiket gangguan baru #${newTicketId}`,
+      body: `${custRow?.name || 'Pelanggan'}: ${subject} ${message}`.trim(),
+      speech: `Tiket gangguan baru. Pelanggan ${custRow?.name || 'tanpa nama'}. ${subject}`,
+      payload: { ticketId: newTicketId },
+      telegramText: `🎫 *TIKET BARU DARI TEKNISI*\n\n👤 *Pelanggan:* ${custRow?.name || '-'}\n📞 *WhatsApp:* ${custRow?.phone || '-'}\n📍 *Alamat:* ${custRow?.address || '-'}\n📝 *Subjek:* ${subject}\n💬 *Pesan:* ${message}\n\nSilakan cek di panel Admin/Teknisi untuk menindaklanjuti.`
+    });
+    techWaNotify.notifyTicketNew({ ticketId: newTicketId, source: 'Teknisi' });
+  } catch (e) { logger.warn('[TechWA] tiket baru teknisi: ' + e.message); }
+  return { ticket: techTicketApi(getTechTicketRow(newTicketId)), duplicate: false };
 }
 function completeTicketCore(actor, ticketId, input, files) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
   if (['resolved', 'closed'].includes(String(row.status).toLowerCase())) {
+    // Tiket sudah selesai bukan berarti WA laporan pasti terkirim:
+    // percobaan pertama bisa selesai di DB tetapi WA hilang (antrean
+    // gagal/nomor baru diisi/WA baru pulih). Antre lagi di sini;
+    // dedupe per tiket+completed_at+nomor mencegah WA dobel.
+    let notification = null;
+    try {
+      notification = techWaNotify.notifyTicketCompleted({
+        ticket: techTicketApi(row), techName: actor.tech?.name, extra: {} });
+    } catch (e) { logger.warn('[TechWA] laporan pengerjaan (sudah selesai): ' + e.message); }
     return {
-      ticket: techTicketApi(row), alreadyCompleted: true,
+      ticket: techTicketApi(row), alreadyCompleted: true, notification,
       materials: ticketStockMaterials(row.id), stockReport: latestTicketStockReport(row.id)
     };
   }
@@ -8911,6 +8952,19 @@ router.post('/app/tech/sync', requireTechApiAuth, techUpload.any(), (req, res) =
       if (existing && existing.status === 'ok') {
         let stored = {};
         try { stored = JSON.parse(existing.result_json || '{}'); } catch (_) {}
+        if (canonicalType === 'ticket_complete') {
+          // Sync ulang APK sesudah offline: operasi memang duplicate,
+          // tetapi WA laporan selesai bisa hilang pada kiriman pertama.
+          // Antre lagi (dedupe WA mencegah dobel), jangan ditelan sync.
+          const doneTicketId = techInt(existing.ticket_id ?? op.ticketId ?? op.payload?.ticketId);
+          if (doneTicketId) {
+            try {
+              techWaNotify.notifyTicketCompleted({
+                ticket: techTicketApi(getTechTicketRow(doneTicketId)),
+                techName: actor.tech?.name, extra: {} });
+            } catch (e) { logger.warn('[TechWA] laporan pengerjaan (sync duplicate): ' + e.message); }
+          }
+        }
         results.push({ clientOpId, type: existing.op_type, status: 'ok', duplicate: true, result: stored });
         continue;
       }
