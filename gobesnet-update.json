@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.201241",
-  "notes": "NOC panel kiri kanan sejajar baris KPI paling atas",
+  "version": "2026.12.23.213558",
+  "notes": "APK v159 kamera CRUD admin dialog update",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -490,6 +490,61 @@
       "size": 155
     },
     {
+      "path": "docs/apk/gobesnet-billing-v159.b64.01.txt",
+      "sha256": "5a433f03705dcb7dc406f37846824c6d45d2e34eb039dc079b2fe8126957635a",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.02.txt",
+      "sha256": "f34a285c003d7c0e321ac6fd761649dd11d5aa6b6e6c113e7be3f113b4e9790a",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.03.txt",
+      "sha256": "fd3f5812742922b33c02870a6c005d63db5c1e5d1537b472b40fbef48205b654",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.04.txt",
+      "sha256": "0836438ce444977af948945fb2d3afa806f550eac2bf011555ab2e222277dfc2",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.05.txt",
+      "sha256": "a9acd1a30220b0fd054b3ec164c7ea2b15eac6bda559c7b58dd9a51dcf1e95d0",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.06.txt",
+      "sha256": "7a2bb028c338e8ac8576da605f0bd2ff0766b5d0f558fb6c84158c05e8928b1c",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.07.txt",
+      "sha256": "f8be411e2d74fb1388f08b574a6c2ac5f1916e5dee01a9f37943da17cea65591",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.08.txt",
+      "sha256": "9076c7c813d805c4ab2bc5e1edc48b84141d9139c52d9ceb5ee87aff50548031",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.09.txt",
+      "sha256": "9f77a5a0079a9540ab6b183366fdecae490cae9a5000b4fccf0d886b9066d27d",
+      "size": 933491
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.b64.10.txt",
+      "sha256": "92821491d7c2c1ff4df5de8a65d2c05a036490c9c27c62f1fc85e52603b62e47",
+      "size": 933489
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v159.json",
+      "sha256": "caf0bb94a8ad1d40555f4e2048d7f89118c386b2dc7a6c9745f4f59e3bf6d692",
+      "size": 155
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -644,8 +699,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "178c0bf0ec8ff93934020a39613beae344f72b0d7b4f0570f46332508ca29524",
-      "size": 603
+      "sha256": "614fba81008e1c5d71e943633236b06e28671d24bd18823c9c1650a80b438606",
+      "size": 749
     },
     {
       "path": "public/css/admin.css",
@@ -784,8 +839,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "4afca6fa55ab3f79c7063d694fde7df195d4e03c0ed77868e17f779912d54a86",
-      "size": 445705
+      "sha256": "62750a6d3fa2e54fa2983d2b32883754daadc90a7a52302205cfaf819c2cd16c",
+      "size": 452010
     },
     {
       "path": "routes/customerPortal.js",
@@ -1161,6 +1216,11 @@
       "path": "scripts/test-isolir-template-jeda-satu-sumber.js",
       "sha256": "bab20833307dccc85eed32b5064f092f012096b23dccd7071d2387929e791f20",
       "size": 10452
+    },
+    {
+      "path": "scripts/test-kamera-crud-update-20261223.js",
+      "sha256": "3db783dc22a583bc4990ef30354e205c8f01997b34c59fa47b92ced2f03ee1b6",
+      "size": 4175
     },
     {
       "path": "scripts/test-kata-kasar-chat.js",
