@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.090929",
-  "notes": "perbaikan update online APK v154 chunk sha256 NOC peta audit 084814",
+  "version": "2026.12.23.093014",
+  "notes": "perbaikan peta voucher fullscreen badge AP peta PPPoE label NOC suhu sempit audit 090929",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -656,6 +656,11 @@
       "path": "scripts/test-audit-065716-voucher.js",
       "sha256": "51a279ebd1d64ac4f819661c2457e24216d4846c1891b0a8257f9bd413750ae4",
       "size": 12657
+    },
+    {
+      "path": "scripts/test-audit-090929-peta-noc.js",
+      "sha256": "1c0e3e498095a41a9ffb03cdb8d4c0e176e6669990c22acf179a19f1629bf782",
+      "size": 1380
     },
     {
       "path": "scripts/test-audit-115308.js",
@@ -1829,8 +1834,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "e2e1d3dd47c3a698c1ffb1311c13092d84557a9a7f5b80dde450f53104bef284",
-      "size": 116148
+      "sha256": "de54cd5fa7f49d12e353b0813a499762ed6e508fa922e72847e5ea99e37bbbfd",
+      "size": 116421
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1924,8 +1929,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "52702e37f5622bf489c7cb6559a74f365c5e488c0b0576bdb8e522d6e45a256a",
-      "size": 152710
+      "sha256": "eb7a635c517802c07cf4c10ca07170644cbfa98ced0715cc7b526b8d21569f4a",
+      "size": 152825
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1939,8 +1944,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "2f1ded5c015d9cd3a8c1c73579538a3a8478df743c099809a5ef07ce1a544d07",
-      "size": 320263
+      "sha256": "41904150c92c638e87f53686fc16695a4e2bb3f419211fef07d05207b2c0d4e6",
+      "size": 321197
     },
     {
       "path": "views/admin/monitoring.ejs",
