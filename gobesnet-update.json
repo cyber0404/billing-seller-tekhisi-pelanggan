@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.23.071342",
+  "version": "2026.12.23.071614",
   "notes": "NOC rapi 1366x543 full screen 1920x1080 1366x768 audit 20261223",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -1119,8 +1119,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "fe65cd209b89e81da585d7ccece70bb207722ee1d6f9cf1f11064d23b9550c04",
-      "size": 66025
+      "sha256": "00e24b0cf37fd61601fc49eec177f1d6caa16aca53293730c5ace2bff2ae3fd9",
+      "size": 66110
     },
     {
       "path": "services/inventoryService.js",
