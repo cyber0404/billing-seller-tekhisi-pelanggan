@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.093014",
-  "notes": "perbaikan peta voucher fullscreen badge AP peta PPPoE label NOC suhu sempit audit 090929",
+  "version": "2026.12.23.093909",
+  "notes": "perbaikan fullscreen peta label header NOC 1920 peringkat nama voucher ONT puncak kapasitas dialog update hitungan file audit 093014",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -559,8 +559,8 @@
     },
     {
       "path": "scripts/generate-gobesnet-update-manifest.js",
-      "sha256": "d27a326bf0d527e0088cda4b4ab5233e2594d33ba32d82a402c15b289da8beb1",
-      "size": 15236
+      "sha256": "444706cf1e4199152da46635a1e10ef7aa5a6ed104b19464c866a36573631d84",
+      "size": 15402
     },
     {
       "path": "scripts/security-audit.sh",
@@ -838,14 +838,19 @@
       "size": 13289
     },
     {
+      "path": "scripts/test-fullscreen-peta-noc.js",
+      "sha256": "fddce7ec5d13ec4fd780038ec17f9ae97e2b26ed1bbaf27911ac2af0f2a293d7",
+      "size": 7138
+    },
+    {
       "path": "scripts/test-gobes-ui.js",
       "sha256": "a5fefd66c854b9b277844a569cbbef2f86f3d54d3aef7be18f72989f871bcf59",
       "size": 16678
     },
     {
       "path": "scripts/test-gobesnet-update.js",
-      "sha256": "56884b78ea1f336462cbf7e97b4246a067b3bc6f3c71f8481fbac36222f995ab",
-      "size": 63583
+      "sha256": "d66b1d2445c3feddfc9951a4e25ecc23e8ae04a2d39bffcd289e0362fcd3d0a4",
+      "size": 65212
     },
     {
       "path": "scripts/test-gps-palsu-teknisi.js",
@@ -941,6 +946,11 @@
       "path": "scripts/test-noc-audit-084814.js",
       "sha256": "ad9d1fe0e6f44068bbbe8a93a8192781467a8123cae5ea03543d3201279f179f",
       "size": 19926
+    },
+    {
+      "path": "scripts/test-noc-audit-1920x959.js",
+      "sha256": "484f52635c6c4c37fa9c97d3f59df9585aa7588d79bf8daf85b6d044b8709c2d",
+      "size": 19439
     },
     {
       "path": "scripts/test-noc-audit-20261223.js",
@@ -1164,8 +1174,8 @@
     },
     {
       "path": "scripts/test-traffic-label-jujur.js",
-      "sha256": "74cf600a20ed0b52aafa4f83b09d5f7a96b55b30327f72bc1c8da912a66e6881",
-      "size": 10587
+      "sha256": "7d773aad186aae15f1ed13821a80eb2fe873cf2c5d3d788ce263845d74140713",
+      "size": 10582
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
@@ -1339,13 +1349,13 @@
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
-      "sha256": "a11e4d4cf8267599416ee742a4682d819d1abac9d55ada58f41d0aa66c5ea692",
-      "size": 11632
+      "sha256": "7eb69d73d88338a5ff4a09aaca8f77b47d3888cbcf2b8be098f3a7b6d69c6ba4",
+      "size": 12022
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "651b4ac2c2a9ba88189452471832faa83cdead99a36f0522b1882f4a4db65ee0",
-      "size": 66362
+      "sha256": "eb68d4e46b635610624dc33f6be2db295883a92d7ac3bf0d1d790d6d383cdaad",
+      "size": 68177
     },
     {
       "path": "services/inventoryService.js",
@@ -1374,8 +1384,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "a8c175482517d236a4e200ec0bccdf03df9828a573fb5ed5b0730d2fb1353a96",
-      "size": 188336
+      "sha256": "30b25160aa3e30e840c5a714edfcfddd1c25467418903184cc3b4d74a88b3dcd",
+      "size": 188647
     },
     {
       "path": "services/odpService.js",
@@ -1699,8 +1709,8 @@
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "9d598235d32336039ffe9c5792694c35c3ead0f69e057d1eda8012429dcb7ae1",
-      "size": 13562
+      "sha256": "0d9f4052f5e7a2cca4963c88a7cbc7f55020bc30c758487dd934387c03064b7a",
+      "size": 14514
     },
     {
       "path": "utils/nocUserPresence.js",
@@ -1834,8 +1844,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "de54cd5fa7f49d12e353b0813a499762ed6e508fa922e72847e5ea99e37bbbfd",
-      "size": 116421
+      "sha256": "90b457dc616e7dd76ea762ecdadc1602357c50d4920b6578e54437e253d1ab89",
+      "size": 121911
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1929,13 +1939,13 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "eb7a635c517802c07cf4c10ca07170644cbfa98ced0715cc7b526b8d21569f4a",
-      "size": 152825
+      "sha256": "34faa6ff9420f5d54cd988232406c139c49af01a83c8f9aa3fbcd2fa0071b41f",
+      "size": 158044
     },
     {
       "path": "views/admin/map_mobile.ejs",
-      "sha256": "d522ff5056bcdc83701eb1a1be35b882bc8479b8b8f2b670a7573ae1c4cea410",
-      "size": 26898
+      "sha256": "4f6c6f2982d6648819874e790c4c8c5f82073215275989dcfa5e347f207fc1ef",
+      "size": 32989
     },
     {
       "path": "views/admin/mikrotik.ejs",
@@ -1944,8 +1954,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "41904150c92c638e87f53686fc16695a4e2bb3f419211fef07d05207b2c0d4e6",
-      "size": 321197
+      "sha256": "926f4afa06c5651d9af204afed6c3c28c289c25164142b273d69693961447948",
+      "size": 330394
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -2059,8 +2069,8 @@
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "c22126899c7ecccb6837b503201d55e5328c4908bd83682458a0856be72b96d4",
-      "size": 18475
+      "sha256": "5acc68008f7adf631c5f952878ec32f37f733f2052d05e5dda8ee5519a7d605b",
+      "size": 20432
     },
     {
       "path": "views/admin/voice_assistant.ejs",
