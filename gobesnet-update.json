@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.084814",
-  "notes": "audit NOC peta monitoring teknisi tab TV NOC web APK v154",
+  "version": "2026.12.23.090929",
+  "notes": "perbaikan update online APK v154 chunk sha256 NOC peta audit 084814",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "67027cc41578b972cd943d3e0454a578c12ba7a2e79acecf0805876f1f78612d",
-      "size": 134691
+      "sha256": "c983983292f8713ca5608caca0e2cbdbe0f533ca4c6e30d61891581eaa7d7954",
+      "size": 135443
     },
     {
       "path": "config/customerTag.js",
@@ -213,6 +213,61 @@
       "path": "docs/apk/gobesnet-billing-v153.json",
       "sha256": "7e4e373d8eb351f1309c8720b3569b91b66a71b106a5fd5c093f2cef6612776b",
       "size": 155
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.01.txt",
+      "sha256": "2df0974fe5a955ac0321fd3cc50ffd7be1b45498a26037fb5f7c0c6c01371c76",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.02.txt",
+      "sha256": "90c60c197db0a6424d8c24d7c7d44a783e1dd3e0076a8ec8bba051e48b6d5556",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.03.txt",
+      "sha256": "0b9999c077f2fd7ee113780420be56dee8e42666d4bf97bbd4b0b1a6ab94438e",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.04.txt",
+      "sha256": "91594308916ca89a39160831929aed730dbe8a799c8f9a4bf9da532d35b6b466",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.05.txt",
+      "sha256": "605070177545d60c3f26e60253a1873154567f847b6d5b2a3ce9f417d7a49e02",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.06.txt",
+      "sha256": "0836463a73fb74cd2f32d01166f63c45f107e1b9c4a4d3d73da1443bab76ccdd",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.07.txt",
+      "sha256": "e0ddadd5b09a23f059e92b25a675402763e3a3cdd8ab263fd0eddb7230fa357a",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.08.txt",
+      "sha256": "b964599fbba80266849a465d1acfe3f51d721c349dd4ffbaabfa11f9eff8f4fa",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.09.txt",
+      "sha256": "e0a7491717288d521400aaabf5e6cb982bde766169a25e390d7f7c05cd52049e",
+      "size": 1000001
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.b64.10.txt",
+      "sha256": "4aaa3bd4733ca96d6c6a1066207f0a7c532f640a4fed5e09d51e0d9779e94e0f",
+      "size": 282021
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v154.json",
+      "sha256": "2a5dd229462f1b688700527a4a035c31f267aba354abc4a278dd62fe17a4c019",
+      "size": 156
     },
     {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
@@ -454,8 +509,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "5f663ed2e139703345e1822d1e0443c6f3667d3b9f702cbd26c6e8010f8c193e",
-      "size": 480209
+      "sha256": "dd5554db8eb3b8a97d5c8ef8230060000887fcc1ea1f4fa164f8a2bbd5160276",
+      "size": 480337
     },
     {
       "path": "routes/agentPortal.js",
@@ -566,6 +621,11 @@
       "path": "scripts/test-apk-sederhana-langkah.js",
       "sha256": "91274e631aeff71383e32472f303681e36fb26ead5bfdfd095e07952b4458e1e",
       "size": 5727
+    },
+    {
+      "path": "scripts/test-apk-update-sha-20261223.js",
+      "sha256": "96484af43b1ce860a262e8a0b5eccd96c45015a6f32048c9db2ce09be2ba24bf",
+      "size": 1871
     },
     {
       "path": "scripts/test-arsip-chat-tiket.js",
@@ -864,13 +924,18 @@
     },
     {
       "path": "scripts/test-noc-audit-074414.js",
-      "sha256": "30bb97d612351f61c4dd0d880414814561de48dbf299ee0a2f4e044a1ef9c5ae",
-      "size": 6271
+      "sha256": "6114da6b2f010e4f248f952e138a4e73cbcd0e0ecebe2e60ad04205b751b4bde",
+      "size": 6310
     },
     {
       "path": "scripts/test-noc-audit-080254.js",
       "sha256": "63d8fc6bb1c9aef5b620193b629da4fa2c4f53538377ac274d11892a28336ed4",
       "size": 4754
+    },
+    {
+      "path": "scripts/test-noc-audit-084814.js",
+      "sha256": "ad9d1fe0e6f44068bbbe8a93a8192781467a8123cae5ea03543d3201279f179f",
+      "size": 19926
     },
     {
       "path": "scripts/test-noc-audit-20261223.js",
@@ -924,8 +989,8 @@
     },
     {
       "path": "scripts/test-noc-wallboard-format-label-layout.js",
-      "sha256": "d53db832034e4b9b3b6370a57f51f4c8b92ce1a675405c25851b185bcef15b97",
-      "size": 8807
+      "sha256": "4b59e2458d417842267ea30f3bee4ed8473aaeec39ce8729d3aaf83dd7373f83",
+      "size": 9146
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -954,8 +1019,8 @@
     },
     {
       "path": "scripts/test-peta-voucher-audit-080254.js",
-      "sha256": "af836d1389dd671c0d67748adb6cc2abaec8cd02fc4910ff9478cf9be02d8eee",
-      "size": 20176
+      "sha256": "54eb69fd48120240a7af452ab1acaf20c0ef80740464e6a4f35f4ef38e9cac5f",
+      "size": 20308
     },
     {
       "path": "scripts/test-piutang-voucher-batch.js",
@@ -1204,8 +1269,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "bf6bd54e67e17ea63a92d7a8873c03da4e7b3102899c828c9ece243bb89cae2b",
-      "size": 36738
+      "sha256": "87e9a6cc327405d3a592cbfc7f9c1fdf0aff6bdadf8aeb01168061008e5d02cb",
+      "size": 37257
     },
     {
       "path": "services/areaService.js",
@@ -1304,8 +1369,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "9f5727a1f83a44299eb3d321090d0c0db8188bfb7e1710c9a2bdb855f94f7f28",
-      "size": 187948
+      "sha256": "a8c175482517d236a4e200ec0bccdf03df9828a573fb5ed5b0730d2fb1353a96",
+      "size": 188336
     },
     {
       "path": "services/odpService.js",
@@ -1764,8 +1829,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "8806a80528d06587ce27c1ceec641d31d0e7d2c5b8ad30eb534dab5213fa03cf",
-      "size": 112212
+      "sha256": "e2e1d3dd47c3a698c1ffb1311c13092d84557a9a7f5b80dde450f53104bef284",
+      "size": 116148
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1859,8 +1924,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "35461aa8eb9625eca87b6a9ebc8dc2e02753369edfc44dfd23fa45260f256478",
-      "size": 150754
+      "sha256": "52702e37f5622bf489c7cb6559a74f365c5e488c0b0576bdb8e522d6e45a256a",
+      "size": 152710
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -1874,8 +1939,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "8ac624140bdf6051e994533fddd383cd3664f44108ecdf28956bf65410f38551",
-      "size": 313588
+      "sha256": "2f1ded5c015d9cd3a8c1c73579538a3a8478df743c099809a5ef07ce1a544d07",
+      "size": 320263
     },
     {
       "path": "views/admin/monitoring.ejs",
