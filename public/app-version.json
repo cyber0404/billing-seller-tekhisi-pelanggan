@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 37,
-    "versionName": "1.5.5",
+    "versionCode": 38,
+    "versionName": "1.5.6",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v155.apk",
-    "sha256": "ea81ebb3708007c82a537653a68c8a15167d2ebd76ecd40096d49aa7c0102c73",
+    "apkFileName": "GobesNet-Billing-v156.apk",
+    "sha256": "eb9f7fd4b822d9c9e4abc053ad4b08852cd8823245e5a4664b5929fb04f347aa",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v155: formulir teknisi tanpa tanda tangan langkah Foto|Checklist|Stok|Selesai, audit admin/seller/kasir. Created by Cyber 004."
+    "releaseNotes": "APK Billing v156: tema Gelap/Redup/Terang/Ikut HP + tulisan Besar, menu Utama/Monitoring/Administrasi, ikon header & nav kontras tema Terang, angka belum terbaca bukan nol palsu, tombol minimal 48dp, matriks popup peran. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v155: formulir teknisi tanpa tanda tangan langkah Foto|Checklist|Stok|Selesai, audit admin/seller/kasir. Created by Cyber 004."
+  "releaseNotes": "APK Billing v156: tema Gelap/Redup/Terang/Ikut HP + tulisan Besar, menu Utama/Monitoring/Administrasi, ikon header & nav kontras tema Terang, angka belum terbaca bukan nol palsu, tombol minimal 48dp, matriks popup peran. Created by Cyber 004."
 }

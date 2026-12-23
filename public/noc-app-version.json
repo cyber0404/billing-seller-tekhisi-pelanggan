@@ -1,11 +1,12 @@
 {
   "success": true,
   "data": {
-    "versionCode": 10,
-    "versionName": "1.0.9",
+    "versionCode": 11,
+    "versionName": "1.1.0",
     "downloadUrl": "https://www.gobes.my.id/downloads/noc-tv.apk",
-    "sha256": "d86f8e73c0db0f036cef1853bdd1f0bd130abb6172fd8ecb50576dd7ed1bce7a",
+    "apkFileName": "GobesNet-NOC-TV-v110.apk",
+    "sha256": "ccc4abe620c0d877e0fc460cadf663736b0eb4c375fcc5f131d971112b5d2e5b",
     "forceUpdate": false,
-    "releaseNotes": "GobesNet NOC TV v1.0.9: tampilan sama persis web desktop (lebar desain 1600, bukan layout HP), cek update otomatis tiap 6 jam. Created by Cyber 004."
+    "releaseNotes": "GobesNet NOC TV v1.1.0: remote OK muat ulang BACK keluar MUTE bisu, pembayaran PPPoE lunas bunyi+popup nama+nominal sekali, laporan suara per jam, banner data terakhir + pulih sendiri, menu aman overscan, update diverifikasi sha256. Created by Cyber 004."
   }
 }

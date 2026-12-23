@@ -32,17 +32,18 @@ const iKerja = homeXml.indexOf('@+id/btn_tech_ops');
 const iLain = homeXml.indexOf('Menu lain (jarang dipakai)');
 ok(iAbsen > 0 && iAbsen < iTugas && iTugas < iKerja && iKerja < iLain,
   'beranda berurutan: 1 Absensi, 2 Tugas Saya, 3 Kerjakan Tugas, baru menu lain');
-ok((homeXml.match(/android:layout_height="72dp"/g) || []).length >= 3,
-  'tiga tombol utama beranda setinggi 72dp');
+// v155+: tombol ringkas 54dp (tetap di atas standar sentuh 48dp).
+ok((homeXml.match(/android:layout_height="54dp"/g) || []).length >= 3,
+  'tiga tombol utama beranda setinggi 54dp (>=48dp)');
 ok(homeXml.includes('1️⃣  ABSENSI DULU') && homeXml.includes('2️⃣  LIHAT TUGAS SAYA') &&
    homeXml.includes('3️⃣  KERJAKAN TUGAS'),
   'tombol utama bernomor urut dan berbahasa sederhana');
 ok(homeKt.includes('binding.btnTechMyTasks.setOnClickListener') &&
    homeKt.includes('currentFilterMode = 0'),
   'tombol Tugas Saya tersambung ke daftar Tugas Saya');
-ok(!/android:layout_height="(?:[0-4]\d|5[0-5])dp"/.test(
+ok(!/android:layout_height="(?:[0-3]\d|4[0-7])dp"/.test(
      homeXml.replace(/android:layout_height="1dp"/g, '')),
-  'tidak ada tombol/input beranda di bawah 56dp');
+  'tidak ada tombol/input beranda di bawah 48dp');
 
 // ─── Kartu tugas: aksi utama paling besar ───
 ok(taskXml.includes('@+id/btn_task_action') && taskXml.includes('android:layout_height="68dp"'),
@@ -81,8 +82,8 @@ ok(ops.includes('textSize = 16f') && ops.includes('minHeight = (56 * resources.d
 ok(attendance.includes('(72 * resources.displayMetrics.density).toInt()') &&
    !attendance.includes('MATCH_PARENT, 110)'),
   'tombol absensi masuk/pulang 72dp, bukan 110px kecil');
-ok(monitor.includes('dp(60)') && !monitor.includes('dp(44)'),
-  'tombol monitoring 60dp');
+ok(monitor.includes('dp(48)') && !monitor.includes('dp(44)'),
+  'tombol monitoring minimal 48dp');
 
 // ─── Sapu layout teknisi: tidak ada Button/EditText kecil ───
 const layoutDir = path.join(root, 'android-app/app/src/main/res/layout');
@@ -93,10 +94,10 @@ for (const f of techLayouts) {
   const xml = fs.readFileSync(path.join(layoutDir, f), 'utf8');
   for (const m of xml.matchAll(/<(?:Button|EditText)\b[^>]*?\/>/gs)) {
     const h = m[0].match(/android:layout_height="(\d+)dp"/);
-    if (h && parseInt(h[1], 10) < 56) small.push(`${f}:${h[1]}dp`);
+    if (h && parseInt(h[1], 10) < 48) small.push(`${f}:${h[1]}dp`);
   }
 }
 ok(small.length === 0,
-  `semua Button/EditText layout teknisi >=56dp (${techLayouts.length} layout${small.length ? ', kecil: ' + small.join(',') : ''})`);
+  `semua Button/EditText layout teknisi >=48dp (${techLayouts.length} layout${small.length ? ', kecil: ' + small.join(',') : ''})`);
 
 console.log(`\n${n} pemeriksaan lulus: APK sederhana tombol besar langkah berurutan.`);

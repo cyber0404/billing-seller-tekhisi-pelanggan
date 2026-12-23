@@ -2750,6 +2750,40 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
   }
 });
 
+// Data suara NOC TV (baca-saja) untuk APK Android TV: pembayaran
+// PPPoE lunas terbaru (id anti-dobel) + ringkasan jam-an dari
+// payload NOC/snapshot yang sama dengan wallboard. Jam tenang
+// 21.00-06.00 WIB ditandai server (quietHours/speak); teks suara
+// tanpa IP/kode/simbol. Lihat services/nocVoiceService.js.
+// Kontrak: GET /api/noc/voice-data?afterId=<id pembayaran terakhir>&limit=1..20
+const nocVoiceService = require('./services/nocVoiceService');
+app.get(['/api/noc/voice-data', '/noc/voice-data'], async (req, res) => {
+  if (rejectLockedPremium(req, res, 'noc_wallboard', 'NOC Wallboard')) return;
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  // Nama+nominal pembayaran hanya staf login / TV LAN langsung;
+  // publik internet tidak menerima data keuangan.
+  const isStaff = Boolean(req.session?.isAdmin || req.session?.isCashier);
+  if (!isStaff && !nocService.isLanTvRequest(req.ip, req.headers)) {
+    return res.status(403).json({ ok: false, error: 'Suara NOC TV hanya untuk jaringan lokal.' });
+  }
+  try {
+    res.json(await nocVoiceService.getNocVoiceData({
+      afterId: req.query.afterId || req.query.after || null,
+      limit: req.query.limit
+    }));
+  } catch (err) {
+    // Sama seperti /api/noc/data: jawab anggun HTTP 200 berlabel
+    // belum terbaca, bukan 500 yang membuat APK TV macet polling.
+    logger.error(`[NOC] voice-data error: ${err.message}`);
+    res.json(nocVoiceService.buildNocVoicePayload({
+      nocData: null, paymentRows: [], paymentsLastHour: null,
+      paymentsAvailable: false
+    }));
+  }
+});
+
 // Mount NOC AI Chat/Voice Assistant & TTS (Public/Kiosk Safe)
 // Kontrak: POST /api/noc/ai-voice/ask {message, history?<=8, source?:"chat"|"voice"}
 //   -> {ok, text, speechText, source, answerSource:"ai"|"local-fallback"|"policy", blocked?, category?}
