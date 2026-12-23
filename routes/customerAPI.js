@@ -53,7 +53,9 @@ try { techWaNotify.start(); } catch (_) {}
 const techMonitoring = require('../services/techMonitoringService');
 try { techMonitoring.start(); } catch (_) {}
 const adminNotify = require('../services/adminNotifyService');
-const { getAdminDashboardFinance, getMonthlyFinance } = require('../utils/adminDashboardFinance');
+const { getAdminDashboardFinance, getMonthlyFinance,
+  applyVoucherOmzetToMonthlyFinance } = require('../utils/adminDashboardFinance');
+const voucherReportFinance = require('../utils/voucherReportFinance');
 function withSellerRankAliases(finance) {
   if (!finance) return null;
   const ranking = finance.omzet?.sellerRankingMonth || {};
@@ -69,14 +71,22 @@ function withSellerRankAliases(finance) {
   return { ...finance, sellerRank, rankSeller: sellerRank, topSellers: sellerRank,
     sellerRankTotal, sellerRankPartial: Boolean(ranking.partial) };
 }
-async function adminFinanceWithVoucherSource() {
-  let voucherSource = null;
+// Sumber voucher bersama (cache hangat oleh warmer server):
+// race timeout permukaan tidak membatalkan fetch-nya, fetch tetap
+// menghangatkan cache untuk permintaan berikutnya. Timeout/gagal
+// = null, pemanggil wajib menandai angka tercatat sebagai sebagian
+// (partialLabel), bukan menampilkannya seolah lengkap/Rp0 final.
+async function voucherSourceWithTimeout(includeStock, timeoutMs) {
   try {
-    voucherSource = await Promise.race([
-      require('../services/voucherOmzetService').getVoucherSourceSummary({ includeStock: false }),
-      new Promise(resolve => setTimeout(() => resolve(null), 8000))
+    return await Promise.race([
+      require('../services/voucherOmzetService')
+        .getVoucherSourceSummary({ includeStock: Boolean(includeStock) }),
+      new Promise(resolve => setTimeout(() => resolve(null), timeoutMs || 8000))
     ]);
-  } catch (_) {}
+  } catch (_) { return null; }
+}
+async function adminFinanceWithVoucherSource() {
+  const voucherSource = await voucherSourceWithTimeout(false, 8000);
   return withSellerRankAliases(getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null));
 }
 // Metadata voucher satu sumber: MikroTik bila sah, Paket Voucher
@@ -2036,9 +2046,10 @@ router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth
 });
 
 // ─── ADMIN NATIVE: LAPORAN KEUANGAN ──────────────────────────────────────────
-router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
-    const month = Number(req.query.month) || (new Date().getMonth() + 1);
+    const month = Math.min(12, Math.max(1,
+      Number(req.query.month) || (new Date().getMonth() + 1)));
     const year = Number(req.query.year) || new Date().getFullYear();
 
     // Dua definisi terpisah berlabel, sama dengan dashboard:
@@ -2046,6 +2057,35 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, (
     // voucher; periodBill = tagihan periode bulan terpilih lunas +
     // voucher penjualan bulan itu. Topup seller tidak dihitung dobel.
     const finance = getMonthlyFinance(db, month, year);
+    // Omzet voucher bulan berjalan satu sumber dengan Laporan web:
+    // getVoucherSourceSummary + reconcile (penjualan tercatat +
+    // aktivasi Mikhmon belum tercatat, anti dobel kode). Dulu APK
+    // hanya memakai penjualan tercatat DB sehingga voucher Laporan
+    // APK lebih kecil dari web/Dashboard. Bulan lampau berlabel
+    // sebagian historis seperti web; sumber bulan ini belum
+    // terbaca/timeout juga berlabel sebagian, bukan angka final.
+    const nowForReport = new Date();
+    const isCurrentMonth = year === nowForReport.getFullYear()
+      && month === nowForReport.getMonth() + 1;
+    const isPastMonth = year < nowForReport.getFullYear()
+      || (year === nowForReport.getFullYear()
+        && month < nowForReport.getMonth() + 1);
+    let currentOmzet = null;
+    if (isCurrentMonth) {
+      const voucherSource = await voucherSourceWithTimeout(false, 8000);
+      currentOmzet = voucherSource ? voucherSource.omzet : null;
+    }
+    const reconciledVoucher = voucherReportFinance.reconcileVoucherReportMonth({
+      recorded: voucherReportFinance.recordedVoucherMonth(db, year, month),
+      currentOmzet, isCurrentMonth, isPastMonth
+    });
+    if (isCurrentMonth && !currentOmzet) {
+      reconciledVoucher.partial = true;
+      reconciledVoucher.partialLabel = 'aktivasi Mikhmon belum terbaca';
+      reconciledVoucher.source =
+        'Penjualan Seller/publik tercatat; aktivasi Mikhmon belum terbaca';
+    }
+    applyVoucherOmzetToMonthlyFinance(finance, reconciledVoucher);
     const income = finance.income;
 
     const prevMonth = month === 1 ? 12 : month - 1;
@@ -2080,8 +2120,20 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, (
               pppoeIncome: finance.pppoeIncome, voucherIncome: finance.voucherIncome,
               pppoeCount: finance.pppoeCount, voucherCount: finance.voucherCount,
               received: finance.received, periodBill: finance.periodBill,
+              voucherOmzet: finance.voucherOmzet,
+              partial: finance.partial, partialLabel: finance.partialLabel,
               unpaid: finance.unpaid,
-              prevIncome: Number(prevIncome), expense: Number(totalExpense),
+              prevIncome: Number(prevIncome),
+              // Bulan pembanding lampau hanya penjualan tercatat;
+              // aktivasi Mikhmon historisnya belum terbaca.
+              prevPartial: prevYear < nowForReport.getFullYear()
+                || (prevYear === nowForReport.getFullYear()
+                  && prevMonth < nowForReport.getMonth() + 1),
+              prevPartialLabel: (prevYear < nowForReport.getFullYear()
+                || (prevYear === nowForReport.getFullYear()
+                  && prevMonth < nowForReport.getMonth() + 1))
+                ? 'aktivasi Mikhmon bulan historis belum terbaca' : null,
+              expense: Number(totalExpense),
               netProfit: Number(income) - Number(totalExpense),
               // paidCount/unpaidCount = tagihan PERIODE bulan terpilih.
               paidCount, unpaidCount,
@@ -2159,14 +2211,26 @@ function generateVoucherCode(len, charset) {
 }
 
 // ─── ADMIN NATIVE: VOUCHER HOTSPOT ───────────────────────────────────────────
-router.get('/app/admin/vouchers', requireAdminApiAuth, (req, res) => {
+router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
   try {
+    // Definisi batch tercatat sama persis Manajemen Voucher web:
+    // terpakai/terjual = used_at terisi atau status used; sisa siap
+    // (unsold) = batch ber-router, belum terpakai, status
+    // created/ready/seen; belum terverifikasi = missing/failed/
+    // pending. Status lama unused/new/active tidak dipakai lagi
+    // karena tidak pernah dihasilkan alur generate sekarang.
     const batchRows = db.prepare(`
       SELECT b.id as batch_id, b.id, b.router_id, r.name AS router_name,
              b.profile_name, b.price, b.validity,
              b.qty_total as total_count, b.qty_total, b.qty_created, b.qty_failed,
              b.prefix, b.code_length, b.charset, b.mode, b.status, b.created_by,
-             (SELECT COUNT(*) FROM vouchers WHERE batch_id = b.id AND (status = 'used' OR status = 'active')) as sold_count,
+             (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
+                AND (v.used_at IS NOT NULL OR v.status = 'used')) as sold_count,
+             (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
+                AND b.router_id IS NOT NULL AND v.used_at IS NULL
+                AND COALESCE(v.status, '') IN ('created','ready','seen')) as ready_count,
+             (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
+                AND COALESCE(v.status, '') IN ('missing','failed','pending')) as unverified_count,
              (SELECT v.comment FROM vouchers v WHERE v.batch_id = b.id
                 AND COALESCE(v.comment, '') <> '' ORDER BY v.id ASC LIMIT 1) AS comment,
              b.created_at, b.updated_at
@@ -2180,11 +2244,70 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, (req, res) => {
       comment: b.comment || null,
       seller: sellerNameFromVoucherComment(b.comment, b.created_by),
       sellerName: sellerNameFromVoucherComment(b.comment, b.created_by),
-      codeLength: b.code_length
+      codeLength: b.code_length,
+      used_count: b.sold_count,
+      unsold_count: b.ready_count
     }));
-    const totalVouchers = db.prepare(`SELECT COUNT(*) as c FROM vouchers`).get()?.c || 0;
-    const unsold = db.prepare(`SELECT COUNT(*) as c FROM vouchers WHERE status = 'unused' OR status IS NULL OR status = 'new' OR status = 'created'`).get()?.c || 0;
-    res.json({ success: true, data: { batches, totalVouchers, unsold } });
+    const recordedRow = db.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM vouchers) AS total_vouchers,
+        (SELECT COUNT(*) FROM voucher_batches) AS total_batches,
+        COALESCE(SUM(CASE WHEN v.used_at IS NOT NULL OR v.status = 'used'
+          THEN 1 ELSE 0 END), 0) AS sold,
+        COALESCE(SUM(CASE WHEN b.router_id IS NOT NULL
+          AND v.used_at IS NULL
+          AND COALESCE(v.status, '') IN ('created','ready','seen')
+          THEN 1 ELSE 0 END), 0) AS unsold,
+        COALESCE(SUM(CASE WHEN COALESCE(v.status, '')
+          IN ('missing','failed','pending') THEN 1 ELSE 0 END), 0) AS unverified,
+        COALESCE(SUM(CASE WHEN b.router_id IS NULL THEN 1 ELSE 0 END), 0) AS legacy
+      FROM vouchers v
+      JOIN voucher_batches b ON b.id = v.batch_id
+    `).get() || {};
+    const totalVouchers = Number(recordedRow.total_vouchers || 0);
+    const sold = Number(recordedRow.sold || 0);
+    const unsold = Number(recordedRow.unsold || 0);
+    const unverified = Number(recordedRow.unverified || 0);
+    // Stok MikroTik sumber bersama yang sama dengan web Paket/
+    // Manajemen/NOC, terpisah dari batch tercatat database di atas:
+    // voucher fisik hasil generate Mikhmon langsung tidak ada di DB
+    // Billing, jadi totalVouchers/unsold DB tidak boleh dibaca
+    // sebagai stok MikroTik. Belum terbaca = null + partialLabel.
+    const voucherSource = await voucherSourceWithTimeout(true, 6000);
+    const mikrotikStock = require('../services/voucherOmzetService')
+      .shapeMikrotikStockForApi(voucherSource);
+    const recordedStock = {
+      label: 'Batch tercatat di Billing (database)',
+      source: 'database Billing: voucher_batches + vouchers',
+      total: totalVouchers,
+      totalBatches: Number(recordedRow.total_batches || 0),
+      sold, used: sold,
+      unsold, ready: unsold,
+      unverified,
+      legacy: Number(recordedRow.legacy || 0)
+    };
+    res.json({ success: true, data: {
+      batches, totalVouchers, unsold, sold, used: sold,
+      ready: unsold, unverified,
+      totalVouchersLabel: recordedStock.label,
+      unsoldLabel: 'Sisa siap batch tercatat di Billing (database)',
+      soldLabel: 'Terpakai batch tercatat di Billing (database)',
+      recordedStock, dbStock: recordedStock,
+      mikrotikStock,
+      stock: mikrotikStock,
+      voucherSource: voucherSource ? {
+        routers: voucherSource.routers || [],
+        fetchedAt: voucherSource.fetchedAt || null,
+        stale: Boolean(voucherSource.stale),
+        cacheAgeMs: voucherSource.cacheAgeMs !== undefined
+          ? voucherSource.cacheAgeMs : null,
+        stock: mikrotikStock,
+        omzetPartial: Boolean(voucherSource.omzet?.partial),
+        omzetPartialLabel: voucherSource.omzet?.partialLabel || null
+      } : null,
+      partial: mikrotikStock.partial,
+      partialLabel: mikrotikStock.partialLabel
+    } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }

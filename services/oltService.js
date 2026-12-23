@@ -2319,9 +2319,11 @@ async function getOltStatsInternal(id, full = false) {
     temp:        'N/A',
     cpu:         'N/A',
     ram:         'N/A',
-    onus_total:  0,
-    onus_online: 0,
-    onus_offline: 0,
+    // null sampai benar-benar terbaca: OLT gagal/timeout tidak
+    // boleh tampil 0 ONU seolah memang tidak ada pelanggan.
+    onus_total:  null,
+    onus_online: null,
+    onus_offline: null,
     onus_weak:   null, // diisi hanya bila Rx benar-benar terbaca
     weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
     onus:        [],
@@ -2421,6 +2423,11 @@ async function getOltStatsInternal(id, full = false) {
               stats.onus_online = telnetData.filter(r => isOnlineStatus(r.status)).length;
               stats.onus_offline = stats.onus_total - stats.onus_online;
               stats.onus_weak = countWeakRx(telnetData.map(r => r.rxPower || r.rx));
+              // Jalur Telnet tidak punya profil SNMP: tipe PON dari
+              // deteksi identitas, bukan null (kapasitas PON NOC
+              // bergantung padanya).
+              stats.pon_type = stats.detected_pon_type || stats.pon_type || null;
+              if (!stats.profile_name) stats.profile_name = 'TELNET_CLI';
 
               if (full) {
                 stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
@@ -2464,6 +2471,11 @@ async function getOltStatsInternal(id, full = false) {
               stats.onus_online = telnetData.filter(r => isOnlineStatus(r.status)).length;
               stats.onus_offline = stats.onus_total - stats.onus_online;
               stats.onus_weak = countWeakRx(telnetData.map(r => r.rxPower || r.rx));
+              // Jalur Telnet tidak punya profil SNMP: tipe PON dari
+              // deteksi identitas, bukan null (kapasitas PON NOC
+              // bergantung padanya).
+              stats.pon_type = stats.detected_pon_type || stats.pon_type || null;
+              if (!stats.profile_name) stats.profile_name = 'TELNET_CLI';
 
               if (full) {
                 stats.onus = enrichOnusWithCustomerData(telnetRowsToOnus(telnetData, brandKey));
@@ -2716,6 +2728,8 @@ async function getOltStatsInternal(id, full = false) {
         
         const onus = [];
         const rxValues = [];
+        stats.onus_online = 0;
+        stats.onus_offline = 0;
 
         for (const idx of allIndices) {
           const record = buildOnuRecord({
@@ -3356,6 +3370,7 @@ async function configureOnuWanInternal(oltId, data) {
    let onus_offline = 0;
    let onus_weak = 0;
    let weakKnown = true;
+   let totalsComplete = true;
    let uplink_rx = null;
    let uplink_tx = null;
    const allOnus = [];
@@ -3376,12 +3391,15 @@ async function configureOnuWanInternal(oltId, data) {
      if (!s) {
        const message = 'Data OLT belum terbaca';
        errors.push({ id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, error: message });
+       totalsComplete = false;
        olts_summary.push({
          id: oltInfo.id, name: oltInfo.name, host: oltInfo.host, brand: oltInfo.brand,
          status: 'Offline', onus_total: null, onus_online: null, onus_offline: null,
          onus_weak: null, temp: null, cpu: null, ram: null, uptime: null,
          uplink_rx: null, uplink_tx: null, error: message,
-         cached_at: null, cache_age_ms: null, stale: false
+         cached_at: null, cache_age_ms: null, stale: false,
+         detected_brand: null, detected_pon_type: null,
+         detection_source: null, profile_name: null, pon_type: null
        });
        continue;
      }
@@ -3426,8 +3444,10 @@ async function configureOnuWanInternal(oltId, data) {
          cache_age_ms: s.cache_age_ms ?? null,
          stale: Boolean(s.stale),
          detected_brand: s.detected_brand || null,
+         detected_pon_type: s.detected_pon_type || null,
+         detection_source: s.detection_source || null,
          profile_name: s.profile_name || null,
-         pon_type: s.pon_type || null,
+         pon_type: s.pon_type || s.detected_pon_type || null,
          activeProfile: s.activeProfile || null,
          systemOids: s.systemOids || null,
          snmpConfig: s.snmpConfig || null
@@ -3477,9 +3497,10 @@ async function configureOnuWanInternal(oltId, data) {
 
    return {
      is_all: true,
-     onus_total,
-     onus_online,
-     onus_offline,
+     partial: !totalsComplete || errors.length > 0,
+     onus_total: totalsComplete ? onus_total : null,
+     onus_online: totalsComplete ? onus_online : null,
+     onus_offline: totalsComplete ? onus_offline : null,
      onus_weak: weakKnown ? onus_weak : null,
      weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
      critical_rx_threshold_dbm: CRITICAL_RX_THRESHOLD_DBM,

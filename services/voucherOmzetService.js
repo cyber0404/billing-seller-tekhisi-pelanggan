@@ -6,7 +6,10 @@
  * Kegagalan MikroTik tidak diganti angka karangan: komponen
  * aktivasi/stok ditandai belum terbaca/sebagian.
  */
-const db = require('../config/database');
+// DB dimuat malas: modul ini boleh di-require (mis. fixture tes /
+// warmer) tanpa membuka database; fetch asli tetap memakai koneksi
+// yang sama lewat cache require Node.
+function getDb() { return require('../config/database'); }
 const {
   mergeVoucherOmzet, buildVoucherSalesReport, summarizeHotspotStock,
   ownerForMonth, jakartaParts, shiftDay
@@ -23,6 +26,13 @@ const caches = new Map(); // key -> { ts, data }
 const pendings = new Map(); // key -> Promise
 const FRESH_MS = 60000;
 const STALE_MS = 30 * 60 * 1000;
+// Pemanasan berkala jauh di bawah batas stale 30 menit: permukaan
+// dengan race timeout pendek (Dashboard/APK 8 dtk, Paket/Manajemen
+// 6 dtk, NOC 4 dtk) hampir selalu menemukan cache hangat dan tidak
+// lagi menampilkan Rp0/stok belum terbaca hanya karena fetch dingin
+// MikroTik (laporan Mikhmon + ribuan hotspot user) lebih lama dari
+// timeout permukaannya.
+const WARM_INTERVAL_MS = 5 * 60 * 1000;
 
 function voucherRouters(routerId, opts) {
   // Stok/omzet dari MikroTik Voucher mana pun yang dipilih; kosong/
@@ -53,8 +63,7 @@ function isDegraded(data, includeStock) {
   return !(data.omzet && data.omzet.reportAvailable);
 }
 
-function startFetch(key, routerId, includeStock, routers) {
-  if (pendings.has(key)) return pendings.get(key);
+function rawFetch(key, routerId, includeStock, routers) {
   const promise = (async () => {
     const data = await fetchVoucherSourceSummary(routerId, includeStock, routers);
     const prev = caches.get(key);
@@ -74,6 +83,32 @@ function startFetch(key, routerId, includeStock, routers) {
     if (pendings.get(key) === promise) pendings.delete(key);
   });
   return promise;
+}
+
+function startFetch(key, routerId, includeStock, routers) {
+  if (pendings.has(key)) return pendings.get(key);
+  // Satu fetch bersama lintas jenis lingkup yang sama: permintaan
+  // omzet saja bergabung ke fetch lengkap (stok+omzet) yang sedang
+  // jalan (mis. warmer), dan permintaan stok menunggu fetch omzet
+  // yang sedang jalan selesai dulu sebelum fetch lengkapnya, agar
+  // MikroTik Voucher tidak ditanya dua kali bersamaan untuk laporan
+  // Mikhmon yang sama hanya karena Dashboard/APK dan Paket/NOC
+  // membuka halaman pada detik yang sama saat cache dingin.
+  const siblingKey = key.endsWith('|stock')
+    ? key.slice(0, -'|stock'.length) + '|omzet'
+    : key.slice(0, -'|omzet'.length) + '|stock';
+  const sibling = pendings.get(siblingKey);
+  if (sibling) {
+    if (!includeStock) return sibling;
+    const chained = sibling.catch(() => null)
+      .then(() => rawFetch(key, routerId, includeStock, routers));
+    pendings.set(key, chained);
+    chained.catch(() => {}).finally(() => {
+      if (pendings.get(key) === chained) pendings.delete(key);
+    });
+    return chained;
+  }
+  return rawFetch(key, routerId, includeStock, routers);
 }
 
 async function getVoucherSourceSummary(opts = {}) {
@@ -161,7 +196,7 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
         });
       }
     }
-    const omzet = mergeVoucherOmzet(db, reports, { routerId });
+    const omzet = mergeVoucherOmzet(getDb(), reports, { routerId });
     const stockOk = stocks.length > 0 && stocks.every(s => s.available);
     const sumStock = (field) => stockOk
       ? stocks.reduce((a, s) => a + Number(s[field] || 0), 0) : null;
@@ -234,7 +269,7 @@ async function getVoucherSalesReport(opts = {}) {
     reports.push({ routerId: null, routerName: null, ok: false, rows: null,
       error: 'Router Voucher belum terdeteksi' });
   }
-  const report = buildVoucherSalesReport(db, reports, {
+  const report = buildVoucherSalesReport(getDb(), reports, {
     ...opts, year, month,
     routerId: routers.length === 1 ? routers[0].id : null
   });
@@ -242,4 +277,96 @@ async function getVoucherSalesReport(opts = {}) {
     reportError: reports.find(r => !r.ok)?.error || null };
 }
 
-module.exports = { getVoucherSourceSummary, getVoucherSalesReport, voucherRouters };
+/**
+ * Bentuk stok MikroTik untuk API APK: sumber bersama yang sama
+ * dengan web Paket/Manajemen/NOC (getVoucherSourceSummary stok).
+ * Belum terbaca/timeout = available:false + angka null + label
+ * sebagian, tidak pernah diganti 0 atau angka batch database.
+ */
+function shapeMikrotikStockForApi(summary) {
+  const stock = summary && summary.stock ? summary.stock : null;
+  if (!stock || !stock.available) {
+    return {
+      available: false, partial: true,
+      partialLabel: 'stok MikroTik Voucher belum terbaca',
+      total: null, availableStock: null, used: null,
+      onlineUsers: null, onlineSessions: null,
+      disabled: null, unknown: null, byProfile: [],
+      routers: stock && Array.isArray(stock.routers) ? stock.routers : [],
+      source: (stock && stock.source) || 'Stok MikroTik Voucher belum terbaca',
+      fetchedAt: (summary && summary.fetchedAt) || null,
+      stale: Boolean(summary && summary.stale),
+      cacheAgeMs: summary && summary.cacheAgeMs !== undefined
+        ? summary.cacheAgeMs : null
+    };
+  }
+  return {
+    available: true, partial: false, partialLabel: null,
+    total: stock.total, availableStock: stock.availableStock,
+    used: stock.used, onlineUsers: stock.onlineUsers,
+    onlineSessions: stock.onlineSessions,
+    disabled: stock.disabled, unknown: stock.unknown,
+    byProfile: stock.byProfile || [],
+    routers: stock.routers || [],
+    source: stock.source || 'MikroTik Voucher: hotspot user + sesi aktif',
+    fetchedAt: summary.fetchedAt || null,
+    stale: Boolean(summary.stale),
+    cacheAgeMs: summary.cacheAgeMs !== undefined ? summary.cacheAgeMs : null
+  };
+}
+
+let warmerHandle = null;
+/**
+ * Pemanasan cache voucher: satu fetch lengkap (stok+omzet) saat
+ * server start lalu berkala tiap WARM_INTERVAL_MS (< batas stale
+ * 30 menit). Fetch-nya fetch bersama yang sama dengan semua
+ * permukaan (pendings), jadi warmer tidak pernah menambah query
+ * MikroTik kedua di samping permintaan halaman yang sedang jalan.
+ * Kegagalan warmer ditelan: cache lama berlabel stale / label
+ * sebagian di permukaan yang bicara, bukan crash server.
+ * opts.fetchSummary/intervalMs hanya untuk fixture tes.
+ */
+function startVoucherCacheWarmer(opts = {}) {
+  const injected = typeof opts.fetchSummary === 'function';
+  if (!injected && warmerHandle) return warmerHandle;
+  const fetchSummary = injected
+    ? opts.fetchSummary
+    : () => getVoucherSourceSummary({ includeStock: true });
+  const intervalMs = Math.max(1000,
+    Math.min(Number(opts.intervalMs) || WARM_INTERVAL_MS, STALE_MS - 60000));
+  let stopped = false;
+  let ticking = null;
+  const tick = () => {
+    if (stopped) return Promise.resolve(null);
+    if (ticking) return ticking;
+    try {
+      ticking = Promise.resolve(fetchSummary());
+    } catch (_) {
+      ticking = Promise.resolve(null);
+    }
+    ticking = ticking.catch(() => null)
+      .finally(() => { ticking = null; });
+    return ticking;
+  };
+  // Hangatkan segera saat start, jangan tunggu interval pertama.
+  tick();
+  const timer = setInterval(tick, intervalMs);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  const handle = {
+    intervalMs,
+    tick,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      if (warmerHandle === handle) warmerHandle = null;
+    }
+  };
+  if (!injected) warmerHandle = handle;
+  return handle;
+}
+
+module.exports = {
+  getVoucherSourceSummary, getVoucherSalesReport, voucherRouters,
+  startVoucherCacheWarmer, shapeMikrotikStockForApi,
+  WARM_INTERVAL_MS, STALE_MS
+};

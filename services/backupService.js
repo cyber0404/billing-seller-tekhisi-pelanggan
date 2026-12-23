@@ -4,9 +4,17 @@
  */
 const fs = require('fs');
 const path = require('path');
-const Database = require('better-sqlite3');
-const { logger } = require('../config/logger');
-const { getSetting, getCurrentDateInTimezone, getNowLocalISO } = require('../config/settingsManager');
+let Database = null;
+try { Database = require('better-sqlite3'); } catch (_) { Database = null; }
+let logger = console;
+try { logger = require('../config/logger').logger || console; } catch (_) {}
+let getSetting = (key, fallback) => fallback;
+let getCurrentDateInTimezone = () => new Date();
+let getNowLocalISO = () => new Date().toISOString();
+try {
+  ({ getSetting, getCurrentDateInTimezone, getNowLocalISO } =
+    require('../config/settingsManager'));
+} catch (_) {}
 const {
   DEFAULT_AUTO_BACKUP_SCHEDULE, parseBooleanSetting, validTimezone,
   isValidCronSchedule, describeCronSchedule, nextCronRun,
@@ -297,6 +305,151 @@ function restoreSettings(backupFileName) {
       success: false,
       error: e.message
     };
+  }
+}
+
+/**
+ * Pulihkan HANYA public/uploads dari arsip tar backup (mis. tar
+ * Telegram gobesnet-backup-*.tar.gz yang juga berisi database,
+ * settings, dan sesi WA — bagian itu TIDAK disentuh fungsi ini).
+ * Aman: member di luar public/uploads diabaikan, path traversal /
+ * absolut / backslash ditolak, symlink & file khusus membatalkan
+ * restore sebelum satu file pun disalin, file lama yang tidak ada
+ * di arsip tidak dihapus (gabung), dan folder pembayaran
+ * payment_proofs/ + qris/ TIDAK ditimpa (dilewati + dilaporkan)
+ * supaya bukti bayar/QRIS live tidak tertimpa arsip lama.
+ * options {backupDir, uploadsRoot} hanya untuk tes.
+ */
+function restoreUploadsFromTar(backupFileName, options = {}) {
+  const { execFileSync } = require('child_process');
+  const srcDir = path.resolve(options.backupDir || backupDir);
+  const uploadsRoot = path.resolve(
+    options.uploadsRoot || path.join(projectRoot, 'public', 'uploads'));
+  const safeName = path.basename(String(backupFileName || ''));
+  const archivePath = path.join(srcDir, safeName);
+  const lower = safeName.toLowerCase();
+  const gzipped = lower.endsWith('.tar.gz') || lower.endsWith('.tgz');
+  if (!safeName || !(gzipped || lower.endsWith('.tar'))) {
+    return { success: false, error: 'Arsip uploads harus file .tar, .tar.gz, atau .tgz.' };
+  }
+  if (!fs.existsSync(archivePath) || !fs.statSync(archivePath).isFile()) {
+    return { success: false, error: `File backup tidak ditemukan: ${safeName}` };
+  }
+  const tmpDir = path.join(srcDir,
+    `.restore-uploads-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    const listOut = execFileSync('tar',
+      [gzipped ? '-tzf' : '-tf', archivePath],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const members = [];
+    let dotPrefix = false;
+    for (const line of String(listOut).split('\n')) {
+      let name = line.trim();
+      if (!name) continue;
+      const hadDot = name.startsWith('./');
+      if (hadDot) name = name.slice(2);
+      if (name !== 'public/uploads' && !name.startsWith('public/uploads/')) continue;
+      if (name.includes('\\') || name.includes('\0') || path.isAbsolute(name) ||
+          name.split('/').some((seg) => seg === '..')) {
+        return { success: false, error: `Arsip ditolak: path tidak aman "${name}".` };
+      }
+      if (hadDot) dotPrefix = true;
+      members.push(name);
+    }
+    if (!members.length) {
+      return { success: false, error: 'Arsip tidak berisi public/uploads.' };
+    }
+    // Tolak symlink/hardlink/device/fifo di uploads SEBELUM ekstrak,
+    // supaya tidak ada penulisan lewat tautan keluar folder sementara.
+    const verboseOut = execFileSync('tar',
+      [gzipped ? '-tvzf' : '-tvf', archivePath],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    for (const line of String(verboseOut).split('\n')) {
+      if (!line.includes('public/uploads')) continue;
+      const type = line.charAt(0);
+      if (type !== '-' && type !== 'd') {
+        return { success: false, error: 'Arsip ditolak: uploads berisi tautan/file khusus.' };
+      }
+    }
+    fs.mkdirSync(tmpDir, { recursive: true });
+    // Satu pola folder teratas: menyebut tiap member anak sesudah
+    // foldernya membuat GNU tar gagal "Not found in archive".
+    execFileSync('tar',
+      [gzipped ? '-xzf' : '-xf', archivePath, '-C', tmpDir,
+        '--no-same-owner', '--no-same-permissions', '--',
+        dotPrefix ? './public/uploads' : 'public/uploads'],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+
+    const extractedRoot = path.join(tmpDir, 'public', 'uploads');
+    if (!fs.existsSync(extractedRoot)) {
+      return { success: false, error: 'Arsip tidak berisi public/uploads.' };
+    }
+    // Inventaris dulu, salin belakangan: satu symlink/file khusus
+    // membatalkan semuanya sebelum ada file live yang berubah.
+    const files = [];
+    let skippedProtected = 0;
+    let totalBytes = 0;
+    const walk = (dir, rel) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        const childRel = rel ? rel + '/' + entry.name : entry.name;
+        const st = fs.lstatSync(full);
+        if (st.isSymbolicLink() || (!st.isFile() && !st.isDirectory())) {
+          throw new Error(`Arsip ditolak: "${childRel}" bukan file/folder biasa.`);
+        }
+        if (st.isDirectory()) { walk(full, childRel); continue; }
+        const top = childRel.split('/')[0];
+        if (top === 'payment_proofs' || top === 'qris') { skippedProtected++; continue; }
+        if (st.size > 100 * 1024 * 1024) {
+          throw new Error(`Arsip ditolak: "${childRel}" melebihi 100 MB.`);
+        }
+        totalBytes += st.size;
+        files.push({ full, rel: childRel, size: st.size });
+      }
+    };
+    walk(extractedRoot, '');
+    if (files.length > 20000 || totalBytes > 1024 * 1024 * 1024) {
+      return { success: false, error: 'Arsip uploads terlalu besar untuk dipulihkan sekaligus.' };
+    }
+
+    let restored = 0;
+    let skippedUnsafe = 0;
+    let restoredBytes = 0;
+    for (const f of files) {
+      const dest = path.resolve(uploadsRoot, ...f.rel.split('/'));
+      if (!dest.startsWith(uploadsRoot + path.sep)) { skippedUnsafe++; continue; }
+      // Folder tujuan yang berupa symlink tidak diikuti.
+      let unsafe = false;
+      let cursor = uploadsRoot;
+      for (const seg of f.rel.split('/').slice(0, -1)) {
+        cursor = path.join(cursor, seg);
+        try {
+          if (fs.lstatSync(cursor).isSymbolicLink()) { unsafe = true; break; }
+        } catch (_) { break; }
+      }
+      try {
+        if (fs.lstatSync(dest).isSymbolicLink()) unsafe = true;
+      } catch (_) {}
+      if (unsafe) { skippedUnsafe++; continue; }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      const tmpDest = dest + `.restore-tmp-${process.pid}`;
+      fs.copyFileSync(f.full, tmpDest);
+      fs.renameSync(tmpDest, dest);
+      restored++;
+      restoredBytes += f.size;
+    }
+    logger.info(`[Backup] Uploads restored from tar: ${safeName} ` +
+      `(${restored} file, ${skippedProtected} payment/qris dilewati, ${skippedUnsafe} tidak aman dilewati)`);
+    return {
+      success: true, fileName: safeName, restored,
+      skippedProtected, skippedUnsafe, bytes: restoredBytes,
+      timestamp: getNowLocalISO()
+    };
+  } catch (e) {
+    logger.error(`[Backup] Failed to restore uploads from tar: ${e.message}`);
+    return { success: false, error: e.message };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
   }
 }
 
@@ -857,6 +1010,7 @@ module.exports = {
   backupAll,
   restoreDatabase,
   restoreSettings,
+  restoreUploadsFromTar,
   listBackups,
   classifyBackupFile,
   cleanupOldBackups,

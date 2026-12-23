@@ -134,6 +134,30 @@ function getPath(obj, path) {
  * positif (satuan daya mentah) dikonversi rumus Dashboard; 0/65535 = LOS
  * -> null (tidak terbaca, bukan 0 dBm sehat). Di luar -50..0 -> null.
  */
+const RX_WEAK_DBM = -25;     // lemah: -27 < rx <= -25 (segar)
+const RX_CRITICAL_DBM = -27; // kritis: rx <= -27 (segar)
+
+/** Nilai mentah LOS (kehilangan sinyal optik), bukan RX sehat 0 dBm. */
+function isLosRxValue(raw) {
+  const v = unwrap(raw);
+  if (v === null || v === undefined || v === '') return false;
+  if (typeof v === 'string' && /^\s*los\b/i.test(v)) return true;
+  const m = String(v).trim().match(/-?\d+(?:[.,]\d+)?/);
+  if (!m) return false;
+  const num = parseFloat(m[0].replace(',', '.'));
+  return Number.isFinite(num) && (num === 0 || num >= 65535 || num <= -65535);
+}
+
+/** Satu definisi kelas redaman NOC/briefing/AI: los|critical|weak|ok|unknown. */
+function classifyRx(rx, los = false) {
+  if (los || isLosRxValue(rx)) return 'los';
+  const n = typeof rx === 'number' ? rx : normalizeRxDbm(rx);
+  if (n === null || !Number.isFinite(n)) return 'unknown';
+  if (n <= RX_CRITICAL_DBM) return 'critical';
+  if (n <= RX_WEAK_DBM) return 'weak';
+  return 'ok';
+}
+
 function normalizeRxDbm(raw) {
   const v = unwrap(raw);
   if (v === null || v === undefined || v === '') return null;
@@ -157,31 +181,48 @@ function normalizeRxDbm(raw) {
 }
 
 /**
- * RX dari satu perangkat ACS bentuk apa pun: NBI bersarang
+ * RX + LOS dari satu perangkat ACS bentuk apa pun: NBI bersarang
  * (VirtualParameters/InternetGatewayDevice/Device), params datar ACS
  * bawaan (kunci jalur penuh atau kunci pendek), atau field rx langsung.
+ * Nilai RX sah di jalur mana pun menang atas penanda LOS jalur lain;
+ * LOS hanya dilaporkan bila tidak ada RX sah sama sekali, agar
+ * losCount tidak hilang menjadi "RX belum terbaca" biasa.
  */
-function extractRxFromDevice(device) {
-  if (!device || typeof device !== 'object') return null;
-  for (const p of RX_PATHS) {
-    const rx = normalizeRxDbm(getPath(device, p));
+function extractRxInfoFromDevice(device) {
+  if (!device || typeof device !== 'object') return { rx: null, los: false };
+  let losSeen = Boolean(device.los);
+  const consider = (raw) => {
+    const rx = normalizeRxDbm(raw);
     if (rx !== null) return rx;
+    if (isLosRxValue(raw)) losSeen = true;
+    return null;
+  };
+  for (const p of RX_PATHS) {
+    const rx = consider(getPath(device, p));
+    if (rx !== null) return { rx, los: false };
   }
   const params = device.params && typeof device.params === 'object' ? device.params : null;
   if (params) {
     for (const p of RX_PATHS) {
-      const rx = normalizeRxDbm(getPath(params, p));
-      if (rx !== null) return rx;
+      const rx = consider(getPath(params, p));
+      if (rx !== null) return { rx, los: false };
     }
     for (const k of ['RXPower', 'redaman', 'rx_power', 'RxPower', 'rxpower', 'optical_rx_power', 'rxPower', 'opticalRxPower', 'rx']) {
-      const rx = normalizeRxDbm(params[k]);
-      if (rx !== null) return rx;
+      const rx = consider(params[k]);
+      if (rx !== null) return { rx, los: false };
     }
   }
-  return normalizeRxDbm(device.rx);
+  const rx = consider(device.rx);
+  if (rx !== null) return { rx, los: false };
+  return { rx: null, los: losSeen };
+}
+function extractRxFromDevice(device) {
+  return extractRxInfoFromDevice(device).rx;
 }
 
 module.exports = {
   normalizeAcsUrl, isTruthySetting, resolveAcsSources,
-  RX_PATHS, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice
+  RX_PATHS, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice,
+  extractRxInfoFromDevice, isLosRxValue, classifyRx,
+  RX_WEAK_DBM, RX_CRITICAL_DBM
 };

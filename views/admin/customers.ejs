@@ -155,15 +155,15 @@
             <% } %>
           </select>
           <% if (typeof routers !== 'undefined' && routers && routers.length > 0) { %>
-          <select class="fs" style="width:160px;" onchange="window.location.href='/admin/set-active-router?router_id=' + this.value">
+          <select class="fs" name="router_id" style="width:160px;" aria-label="Filter Router" onchange="this.form.submit()">
             <option value="all" <%= (!selectedRouterId) ? 'selected' : '' %>>🌐 Semua Router</option>
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>" <%= (selectedRouterId === r.id) ? 'selected' : '' %>>🔌 <%= r.name %></option>
+              <option value="<%= r.id %>" <%= (String(selectedRouterId) === String(r.id)) ? 'selected' : '' %>>🔌 <%= r.name %></option>
             <% }) %>
           </select>
           <% } %>
           <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-search"></i> <%= t('common.search', 'Cari') %></button>
-          <% if (search || filterStatus || selectedRouterId) { %><a href="/admin/set-active-router?router_id=all" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Reset') %></a><% } %>
+          <% if (search || filterStatus || filterArea || selectedRouterId) { %><a href="/admin/customers" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Reset') %></a><% } %>
         </form>
         <div style="font-size:11px;color:var(--muted);margin-top:6px">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari</b>/Enter untuk mencari ke semua pelanggan.</div>
       </div>

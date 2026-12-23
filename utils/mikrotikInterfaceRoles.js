@@ -66,6 +66,33 @@ function setRole(settings, routerId, interfaceName, roleRaw) {
   return roles;
 }
 
+
+/**
+ * Kata kunci peran hanya cocok sebagai kata utuh (batas kata), bukan
+ * potongan kata lain: "plan" bukan LAN, "front/control" bukan ONT,
+ * "wanita" bukan WAN, "responsive" bukan PON. Akhiran angka tetap
+ * cocok (lan1, olt2, pon1, vlan200-pppoe) dan camelCase dipecah
+ * (hotspotVoucher -> hotspot voucher).
+ */
+function hasKeywordToken(text, keywords) {
+  const spaced = String(text || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase();
+  return (Array.isArray(keywords) ? keywords : [keywords]).some((kw) => {
+    const k = String(kw || '').toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!k) return false;
+    return new RegExp(`(^|[^a-z])${k}(?=$|[^a-z])`).test(spaced);
+  });
+}
+const SPECIAL_INTERFACE_KEYWORDS = ['payment', 'pembayaran', 'hotspot',
+  'voucher', 'olt', 'pon', 'onu', 'ont', 'lokal', 'local', 'management',
+  'mgmt', 'bridge', 'distribusi', 'pelanggan', 'klien', 'client', 'lan'];
+const UPLINK_INTERFACE_KEYWORDS = ['isp', 'wan', 'uplink', 'internet', 'gateway'];
+function isSpecialInterfaceText(text) {
+  return hasKeywordToken(text, SPECIAL_INTERFACE_KEYWORDS);
+}
+
 const LOGICAL_TYPES = new Set(['vlan', 'bridge', 'wireguard', 'ovpn-out',
   'ovpn-in', 'l2tp-out', 'l2tp-in', 'pptp-out', 'pptp-in', 'sstp-out',
   'sstp-in', 'eoip', 'gre', 'gre6', 'ipip', 'ipip6', 'vrrp', 'pppoe-out',
@@ -267,13 +294,12 @@ function recommendation(iface, evidence) {
   const tx = Math.max(0, Number(iface.txSpeedBps) || 0);
   const rate = rx + tx;
   const bytes = Math.max(0, Number(iface.bytesIn) || 0) + Math.max(0, Number(iface.bytesOut) || 0);
-  const special = /payment|pembayaran|hotspot|voucher|olt|pon|onu|ont|lokal|local|management|mgmt|bridge|distribusi|pelanggan|klien|client/.test(text) ||
-    /(^|[^a-z0-9])lan([^a-z0-9]|$)/.test(text);
+  const special = isSpecialInterfaceText(text);
 
   // Skor kandidat hanya pembanding, bukan rekomendasi pasti.
   let score = 0;
   const reasons = [];
-  if (/(^|[^a-z0-9])(isp|wan|uplink|internet|gateway)([^a-z0-9]|$)/.test(text)) {
+  if (hasKeywordToken(text, UPLINK_INTERFACE_KEYWORDS)) {
     score += 25; reasons.push('nama/komentar menunjukkan uplink');
   }
   if (/^ether1(?:$|[^0-9])/i.test(name) || /^sfp/i.test(name)) score += 8;
@@ -448,14 +474,11 @@ function chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName)
   const usable = list.filter(iface => iface && iface.name &&
     !isDynamic(iface) && !truthy(iface.disabled) && truthy(iface.running) &&
     roleFor(settings, routerId, iface.name) !== 'unused');
-  const special = (iface) => {
-    const text = `${iface.name || ''} ${iface.comment || ''}`.toLowerCase();
-    return /hotspot|voucher|olt|pon|onu|ont|payment|pembayaran|bridge|distribusi|pelanggan|klien|client|management|mgmt|lokal|local/.test(text) ||
-      /(^|[^a-z0-9])lan([^a-z0-9]|$)/.test(text);
-  };
+  const special = (iface) =>
+    isSpecialInterfaceText(`${iface.name || ''} ${iface.comment || ''}`);
   const byName = usable.find(iface => !special(iface) &&
-    /(^|[^a-z0-9])(isp|wan|uplink|internet|gateway)([^a-z0-9]|$)/i
-      .test(`${iface.name || ''} ${iface.comment || ''}`));
+    hasKeywordToken(`${iface.name || ''} ${iface.comment || ''}`,
+      UPLINK_INTERFACE_KEYWORDS));
   if (byName) return { name: byName.name, source: 'name' };
   const physical = usable.filter(iface => !special(iface) &&
     /^(ether|sfp)/i.test(String(iface.name || '')));
@@ -470,6 +493,71 @@ function chooseUplink(interfaces, settings, routerId, detectedWanName) {
   return chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName).name;
 }
 
+
+/**
+ * Satu alarm akar per rantai induk-anak: ether4 down membuat
+ * vlan100/vlan200 (vlanParent ether4) dan bridge yang semua
+ * anggotanya down ikut alarm; yang dilaporkan hanya akarnya
+ * (port fisik), anaknya dicatat sebagai suppressed agar ticker/
+ * suara tidak membunyikan satu kejadian berkali-kali. Status
+ * matrix anak tetap down/alarm apa adanya, hanya peringatan
+ * gabungan yang didedupe. Mengembalikan salinan beranotasi
+ * alarmRoot/alarmSuppressedBy + daftar roots/suppressed.
+ */
+function dedupeInterfaceAlarms(interfaces) {
+  const list = Array.isArray(interfaces) ? interfaces : [];
+  const byName = new Map(list.map(i => [String(i && i.name || ''), i]));
+  const parentsOf = (iface) => {
+    if (!iface) return [];
+    const out = [];
+    const direct = iface.vlanParent || iface.parentInterface || null;
+    if (direct && byName.has(String(direct))) out.push(byName.get(String(direct)));
+    if (String(iface.type || '').toLowerCase() === 'bridge') {
+      const members = list.filter(m => m && !truthy(m.disabled) &&
+        String(m.bridgePort || '') === String(iface.name || ''));
+      // Bridge hanya anak dari anggotanya bila tidak ada anggota
+      // yang masih link: bridge down padahal anggota up adalah
+      // masalah bridge sendiri, bukan akar di port fisik.
+      if (members.length && members.every(m => !truthy(m.running))) {
+        out.push(...members);
+      }
+    }
+    return out;
+  };
+  const rootOf = (iface, seen = new Set()) => {
+    if (!iface || seen.has(String(iface.name || ''))) return iface;
+    seen.add(String(iface.name || ''));
+    for (const parent of parentsOf(iface)) {
+      if (parent && parent.alarm && String(parent.name) !== String(iface.name)) {
+        return rootOf(parent, seen);
+      }
+    }
+    return iface;
+  };
+  const annotated = list.map((iface) => {
+    if (!iface || !iface.alarm) {
+      return { ...iface, alarmRoot: null, alarmSuppressedBy: null };
+    }
+    const root = rootOf(iface);
+    const rootName = root ? String(root.name || '') : null;
+    const suppressed = rootName && rootName !== String(iface.name || '');
+    return {
+      ...iface,
+      alarmRoot: rootName,
+      alarmSuppressedBy: suppressed ? rootName : null
+    };
+  });
+  const roots = annotated.filter(i => i.alarm && !i.alarmSuppressedBy);
+  const suppressed = annotated.filter(i => i.alarm && i.alarmSuppressedBy)
+    .map(i => ({ name: i.name, root: i.alarmSuppressedBy }));
+  // Anak yang disembunyikan menempel ke akarnya untuk pesan gabungan.
+  for (const root of roots) {
+    root.alarmSuppressed = suppressed
+      .filter(x => x.root === String(root.name || '')).map(x => x.name);
+  }
+  return { interfaces: annotated, roots, suppressed };
+}
+
 module.exports = {
   ROLES,
   ROLE_LABELS,
@@ -482,5 +570,10 @@ module.exports = {
   applyRoles,
   isLogicalInterface,
   chooseUplink,
-  chooseUplinkWithSource
+  chooseUplinkWithSource,
+  hasKeywordToken,
+  isSpecialInterfaceText,
+  SPECIAL_INTERFACE_KEYWORDS,
+  UPLINK_INTERFACE_KEYWORDS,
+  dedupeInterfaceAlarms
 };

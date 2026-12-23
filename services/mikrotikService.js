@@ -1447,7 +1447,7 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
       // sedikit dan cukup untuk omzet hari/kemarin/bulan.
       const targets = ownerList.length ? ownerList : [null];
       let lastQueryError = null;
-      let anyQueryOk = false;
+      let failedOwners = 0;
       for (const owner of targets) {
         const rememberedVariant = owner
           ? mikhmonOwnerVariantMemory.get(`${routerId}|${owner}`) : null;
@@ -1455,18 +1455,26 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
           ? [...new Set([rememberedVariant, owner,
               owner.charAt(0).toUpperCase() + owner.slice(1)].filter(Boolean))]
           : [null];
+        // Break varian kapital berlaku PER OWNER, bukan global:
+        // di pergantian bulan owner ada dua (bulan berjalan untuk
+        // hari ini + bulan kemarin untuk kemarin). Dulu baris owner
+        // pertama membuat loop varian owner kedua langsung break
+        // sebelum query, sehingga aktivasi kemarin hilang diam-diam.
+        const rowsBeforeOwner = rows.length;
+        let ownerQueryOk = false;
         for (const variant of variants) {
-          // Varian pertama sudah memberi baris: jangan pindai ulang
-          // varian kapital (ribuan script) membebani RB450Gx4 dan
-          // membuat query berikutnya timeout -> belum terbaca.
-          if (rows.length > 0) break;
+          // Varian pertama owner ini sudah memberi baris: jangan
+          // pindai ulang varian kapital owner yang sama (ribuan
+          // script) membebani RB450Gx4 dan membuat query berikutnya
+          // timeout -> belum terbaca.
+          if (rows.length > rowsBeforeOwner) break;
           const query = ['/system/script/print',
             '=.proplist=.id,name,owner,comment'];
           query.push(variant ? `?owner=${variant}` : '?comment=mikhmon');
           try {
             const found = await withTimeout(conn.api.send(query), 45000,
               'getMikhmonReportScripts');
-            anyQueryOk = true;
+            ownerQueryOk = true;
             if (owner && variant) {
               mikhmonOwnerVariantMemory.set(`${routerId}|${owner}`, variant);
             }
@@ -1476,12 +1484,17 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
             lastQueryError = queryErr;
             logger.warn(`[Mikhmon] Query owner ${variant || 'comment'} gagal (${queryErr.message}).`);
             // Timeout = router sedang berat; mengulang varian kapital
-            // lain hanya menambah beban dan memperpanjang belum terbaca.
+            // lain owner ini hanya menambah beban. Owner berikutnya
+            // tetap diquery agar dua bulan sama-sama dicoba.
             if (/timeout/i.test(queryErr.message || '')) break;
           }
         }
+        if (!ownerQueryOk) failedOwners++;
       }
-      if (lastQueryError && (!anyQueryOk || rows.length === 0)) throw lastQueryError;
+      // Satu owner gagal total = laporan tidak lengkap: lempar agar
+      // pemanggil menandai aktivasi belum terbaca/sebagian, bukan
+      // mengembalikan baris owner lain seolah dua bulan lengkap.
+      if (failedOwners > 0 && lastQueryError) throw lastQueryError;
       failureCache.delete(ck);
       mikhmonReportCache.set(ck, { ts: Date.now(), data: rows });
       return rows;

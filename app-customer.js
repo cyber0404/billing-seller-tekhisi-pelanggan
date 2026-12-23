@@ -3046,9 +3046,17 @@ function startServer(portToUse) {
             // Update global.appSettings.port dengan port yang berhasil digunakan
             global.appSettings.port = portToUse.toString();
             
-            // Voucher cache warmer dinonaktifkan — halaman voucher sekarang direct query ke MikroTik
-            // const voucherCacheWarmer = require('./services/voucherCacheWarmer');
-            // voucherCacheWarmer.startCacheWarming();
+            // Pemanasan cache voucher satu sumber: fetch lengkap
+            // (stok+omzet) saat start + berkala <30 menit, fetch
+            // bersama yang sama dengan Dashboard/Paket/Manajemen/
+            // NOC/APK agar race timeout mereka tidak lagi kalah
+            // dari fetch dingin MikroTik. Singleton + kegagalan
+            // ditelan di dalam warmer, server tidak ikut gagal.
+            try {
+                require('./services/voucherOmzetService').startVoucherCacheWarmer();
+            } catch (warmErr) {
+                logger.warn('[VoucherWarmer] gagal start: ' + warmErr.message);
+            }
         }).on('error', (err) => {
             if (err.code === 'EADDRINUSE') {
                 logger.warn(`PERINGATAN: Port ${portToUse} sudah digunakan, mencoba port alternatif...`);
@@ -3063,9 +3071,13 @@ function startServer(portToUse) {
                     // Update global.appSettings.port dengan port yang berhasil digunakan
                     global.appSettings.port = alternativePort.toString();
                     
-                    // Voucher cache warmer dinonaktifkan — halaman voucher sekarang direct query ke MikroTik
-                    // const voucherCacheWarmer = require('./services/voucherCacheWarmer');
-                    // voucherCacheWarmer.startCacheWarming();
+                    // Warmer voucher yang sama (singleton, lihat
+                    // jalur port utama): port alternatif pun hangat.
+                    try {
+                        require('./services/voucherOmzetService').startVoucherCacheWarmer();
+                    } catch (warmErr) {
+                        logger.warn('[VoucherWarmer] gagal start: ' + warmErr.message);
+                    }
                 }).on('error', (altErr) => {
                     logger.error(`ERROR: Gagal memulai server pada port alternatif ${alternativePort}:`, altErr.message);
                     process.exit(1);

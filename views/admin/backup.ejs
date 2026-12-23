@@ -139,11 +139,11 @@
       <div class="card">
         <div class="card-hd"><h6><i class="bi bi-upload"></i> Unggah & Pulihkan Backup</h6></div>
         <div class="card-bd">
-          <form action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data" onsubmit="return confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan aplikasi saat ini. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')">
+          <form action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data" onsubmit="return confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan/uploads aplikasi saat ini sesuai tipe file. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')">
             <div class="fg">
-              <label class="fl">Pilih File Backup (.db / .json)</label>
-              <input type="file" class="fc" name="backupFile" accept=".db,.sqlite,.json" required style="padding: 6px 10px;" aria-label="Pilih berkas">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">File .db (database) atau .json (pengaturan)</small>
+              <label class="fl">Pilih File Backup (.db / .json / .tar / .tar.gz)</label>
+              <input type="file" class="fc" name="backupFile" accept=".db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas">
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">File .db (database), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
             </div>
             <button type="submit" class="btn btn-s w-100">
               <i class="bi bi-cloud-arrow-up"></i> Unggah & Pulihkan

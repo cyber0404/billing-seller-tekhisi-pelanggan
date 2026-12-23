@@ -55,6 +55,7 @@ const qrisUtil = require('../utils/qrisUtil');
 const whatsappService = require('../services/whatsappService');
 const uniqueCodeService = require('../services/uniqueCodeService');
 const auditTrail = require('../services/auditTrailService');
+const { uploadExists } = require('../middleware/attendanceUpload');
 const { BinaryBitmap, HybridBinarizer, RGBLuminanceSource, MultiFormatReader, BarcodeFormat, DecodeHintType } = require('@zxing/library');
 
 // Pembayaran wajib WA admin + Telegram + aplikasi (Imam 22 Des).
@@ -2105,8 +2106,11 @@ router.get('/api/promo-slides', (req, res) => {
         AND (end_date IS NULL OR end_date >= ?)
       ORDER BY sort_order ASC, id ASC
     `).all(today, today);
-    
-    res.json(slides || []);
+
+    // Slide yang file gambarnya hilang di disk tidak dikirim ke
+    // pelanggan (carousel rusak); admin melihat badge File hilang.
+    res.json((slides || []).filter((slide) =>
+      slide.image_path && uploadExists(slide.image_path)));
   } catch (e) {
     res.json([]);
   }

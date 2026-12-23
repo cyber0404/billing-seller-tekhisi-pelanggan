@@ -53,7 +53,7 @@ class MorningBriefingService {
       timestamp: new Date(),
       invoices: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
-      network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], offlineOnt: [], offlineOntTotal: 0, criticalCount: 0, staleCritical: 0, rxUnknown: 0, acsConfigured: false, acsAvailable: false, acsPartial: false },
+      network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], offlineOnt: [], offlineOntTotal: 0, criticalCount: 0, staleCritical: 0, rxUnknown: 0, weakCount: 0, losCount: 0, losFresh: 0, redamanOk: false, nocAlerts: [], acsConfigured: false, acsAvailable: false, acsPartial: false },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
       tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
@@ -139,6 +139,10 @@ class MorningBriefingService {
         metrics.network.criticalCount = acs.critical || 0;
         metrics.network.staleCritical = acs.staleCritical || 0;
         metrics.network.rxUnknown = acs.rxUnknown || 0;
+        metrics.network.weakCount = acs.weak ?? acs.rxWeak ?? 0;
+        metrics.network.losCount = acs.losCount || 0;
+        metrics.network.losFresh = acs.losFresh || 0;
+        metrics.network.redamanOk = Boolean(acs.redamanOk);
       }
     } catch (err) {
       logger.warn(`[MorningBriefing] Gagal analisis perangkat ACS: ${err.message}`);
@@ -160,19 +164,37 @@ class MorningBriefingService {
           }));
         metrics.network.offlineOntTotal = noc.acs.longestOfflineTotal ??
           metrics.network.offlineOnt.length;
-        metrics.network.criticalOptical = (Array.isArray(noc.acs.worstRx)
-          ? noc.acs.worstRx : [])
-          .filter(d => d && (d.rx === 'LOS' || (Number.isFinite(Number(d.rx)) && Number(d.rx) <= -27)))
+        // Hanya kritis/LOS SEGAR yang jadi daftar briefing; yang
+        // basi disebut terpisah sebagai staleCritical, tidak
+        // menggelembungkan hitungan kritis (worstRxTotal lama
+        // mencampur segar+basi).
+        const freshWorst = Array.isArray(noc.acs.worstRxFresh)
+          ? noc.acs.worstRxFresh
+          : (Array.isArray(noc.acs.worstRx) ? noc.acs.worstRx : [])
+              .filter(d => d && d.fresh !== false);
+        metrics.network.criticalOptical = freshWorst
+          .filter(d => d && (d.los || d.rx === 'LOS' ||
+            (d.rx !== null && d.rx !== undefined &&
+             Number.isFinite(Number(d.rx)) && Number(d.rx) <= -27)))
           .map(d => ({
             ...d,
             displayLabel: d.displayLabel || d.customerName ||
               (d.locationName ? `AP ${d.locationName}` : '') ||
               d.secretName || 'Belum cocok secret',
-            rx: d.rx === 'LOS' || Number(d.rx) <= -40 ? 'LOS' : Number(d.rx)
+            rx: (d.los || d.rx === 'LOS') ? 'LOS' : Number(d.rx)
           }));
-        if (!metrics.network.criticalCount && metrics.network.criticalOptical.length) {
-          metrics.network.criticalCount = noc.acs.worstRxTotal ?? metrics.network.criticalOptical.length;
+        if (noc.acs.critical !== undefined && noc.acs.critical !== null) {
+          metrics.network.criticalCount = noc.acs.critical;
         }
+        metrics.network.weakCount = noc.acs.weak ?? noc.acs.rxWeak ??
+          metrics.network.weakCount;
+        metrics.network.losCount = noc.acs.losCount ?? metrics.network.losCount;
+        metrics.network.losFresh = noc.acs.losFresh ?? metrics.network.losFresh;
+        metrics.network.redamanOk = Boolean(noc.acs.redamanOk);
+        // Alert port/PON dari alerts[] server yang sama dengan NOC.
+        metrics.network.nocAlerts = (Array.isArray(noc.alerts) ? noc.alerts : [])
+          .filter(a => ['interface-down', 'pon-full', 'pon-near',
+            'pon-stale', 'pon-partial'].includes(a.type));
       }
       if (noc && noc.clients && noc.clients.categories) {
         metrics.network.categories = noc.clients.categories;
@@ -231,7 +253,11 @@ class MorningBriefingService {
       // all[0] selalu undefined sehingga baris ONU OLT tidak pernah tampil
       // di briefing dan selisih ACS vs OLT tidak bisa dijelaskan.
       const o = Array.isArray(all) ? all[0] : all;
-      if (o && Number(o.onus_total) > 0) { const pon={}; (o.onus||[]).forEach(u=>{const k=u.pon_port||u.port||'?'; pon[k]=(pon[k]||0)+(u.status==='online'||u.online?1:0)}); metrics.olt={total:o.onus_total,online:o.onus_online,offline:o.onus_offline,weak:o.onus_weak,pon}; }
+      if (o && Array.isArray(o.olts_summary) && o.olts_summary.length) {
+        const pon={}; (o.onus||[]).forEach(u=>{const k=u.pon_port||u.port||'?'; pon[k]=(pon[k]||0)+(u.status==='online'||u.online?1:0)});
+        // total null = belum terbaca (bukan 0 ONU).
+        metrics.olt={total:o.onus_total ?? null,online:o.onus_online ?? null,offline:o.onus_offline ?? null,weak:o.onus_weak,pon,partial:Boolean(o.partial),stale:Boolean(o.stale)};
+      }
     } catch (_) {}
     try {
       const os = require('os'); const fs = require('fs');
@@ -250,7 +276,7 @@ class MorningBriefingService {
     const now = new Date();
     const dateStr = now.toLocaleDateString('id-ID', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const timeStr = now.toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-    const problem = (m.network.acsConfigured && !m.network.acsAvailable) || (m.network.offlineAcs > 0) || ((m.network.criticalCount || m.network.criticalOptical.length) > 0) || (m.olt && m.olt.offline > 0);
+    const problem = (m.network.acsConfigured && !m.network.acsAvailable) || (m.network.offlineAcs > 0) || ((m.network.criticalCount || m.network.criticalOptical.length) > 0) || ((m.network.weakCount || 0) > 0) || ((m.network.nocAlerts || []).length > 0) || (m.olt && m.olt.offline > 0);
     const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
     let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
     const cat = m.network.categories || {};
@@ -289,9 +315,13 @@ class MorningBriefingService {
       const totalOffline = Number(m.network.offlineOntTotal || m.network.offlineAcs || 0);
       if (totalOffline > shown) msg += `  …dan ${totalOffline - shown} ONT offline lainnya\n`;
     }
-    if (m.olt) msg += `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*\n`;
-    if (m.network.acsAvailable && m.olt && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
-    msg += `• RX Kritis/LOS: *${m.network.criticalCount || m.network.criticalOptical.length}*${m.network.staleCritical ? ` (data basi: ${m.network.staleCritical})` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
+    if (m.olt) msg += m.olt.total === null || m.olt.total === undefined
+      ? `• ONU OLT: *belum terbaca*${m.olt.partial ? ' (sebagian OLT belum terbaca)' : ''}\n`
+      : `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*${m.olt.stale ? ' (data terakhir)' : ''}\n`;
+    if (m.network.acsAvailable && m.olt && m.olt.total !== null &&
+        m.olt.total !== undefined && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
+    (m.network.nocAlerts || []).forEach(a => { msg += `• ⚠️ ${a.message}\n`; });
+    msg += `• RX Kritis/LOS segar: *${m.network.criticalCount || 0}*${m.network.losFresh ? ` (LOS: ${m.network.losFresh})` : ''} | Lemah segar (-27 < RX ≤ -25): *${m.network.weakCount || 0}*${m.network.staleCritical ? ` | Kritis data basi: *${m.network.staleCritical}*` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
     m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok secret'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
     msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;

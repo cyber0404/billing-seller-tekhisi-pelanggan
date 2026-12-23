@@ -181,9 +181,10 @@ function getAdminDashboardFinance(db, voucherOmzet) {
         AND strftime('%Y-%m',t.created_at)=strftime('%Y-%m','now','localtime')
       GROUP BY t.agent_id, a.name, a.username`);
   const sellerRankingMonth = {
-    partial: !(voucherOmzet && voucherOmzet.reportAvailable),
+    partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
     partialLabel: voucherOmzet && voucherOmzet.reportAvailable
-      ? null : 'aktivasi Mikhmon belum terbaca',
+      ? (voucherOmzet.partialLabel || null)
+      : 'aktivasi Mikhmon belum terbaca',
     rows: sellerRankingRows.map(r => ({
       agentId: Number(r.agentId || r.agent_id) || null,
       name: String(r.name || r.username || 'Seller tidak tercatat'),
@@ -213,10 +214,24 @@ function getAdminDashboardFinance(db, voucherOmzet) {
         label: `Tagihan ${period.label} lunas`
       }
     },
-    voucher: { today: voucherToday, month: voucherMonth },
+    // Kartu voucher/total wajib berlabel sebagian saat aktivasi
+    // Mikhmon belum terbaca (termasuk race timeout fetch dingin yang
+    // menyerahkan voucherOmzet=null): angka tercatat saja tidak boleh
+    // tampil seolah omzet voucher lengkap, apalagi Rp0 tanpa label.
+    voucher: {
+      today: voucherToday, month: voucherMonth,
+      partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
+      partialLabel: voucherOmzet && voucherOmzet.reportAvailable
+        ? (voucherOmzet.partialLabel || null)
+        : 'aktivasi Mikhmon belum terbaca'
+    },
     totalMonth: {
       amount: period.paid.amount + voucherMonth.amount,
-      count: period.paid.count + voucherMonth.count
+      count: period.paid.count + voucherMonth.count,
+      partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
+      partialLabel: voucherOmzet && voucherOmzet.reportAvailable
+        ? (voucherOmzet.partialLabel || null)
+        : 'aktivasi Mikhmon belum terbaca'
     },
     sellerRankingMonth
   };
@@ -226,8 +241,9 @@ function getAdminDashboardFinance(db, voucherOmzet) {
     received,
     unpaid,
     voucherSource: voucherOmzet ? {
-      partial: !!voucherOmzet.partial,
-      partialLabel: voucherOmzet.partialLabel || null,
+      partial: !!voucherOmzet.partial || !voucherOmzet.reportAvailable,
+      partialLabel: voucherOmzet.partialLabel
+        || (voucherOmzet.reportAvailable ? null : 'aktivasi Mikhmon belum terbaca'),
       reportAvailable: !!voucherOmzet.reportAvailable,
       source: voucherOmzet.source || null,
       today: voucherOmzet.today || null,
@@ -235,7 +251,8 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       bySeller: voucherOmzet.bySeller || null,
       bySource: voucherOmzet.bySource || null
     } : {
-      partial: true, reportAvailable: false,
+      partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca',
+      reportAvailable: false,
       source: 'Penjualan seller/publik tercatat; aktivasi Mikhmon belum terbaca',
       today: null, month: null
     },
@@ -316,4 +333,55 @@ function getMonthlyFinance(db, month, year) {
   };
 }
 
-module.exports = { getAdminDashboardFinance, getMonthlyFinance };
+/**
+ * Terapkan omzet voucher hasil rekonsiliasi (sumber bersama +
+ * reconcileVoucherReportMonth, sama dengan Laporan web) ke laporan
+ * bulanan APK. Tanpa ini Laporan APK bulan berjalan hanya memakai
+ * penjualan tercatat DB, sedangkan web/Dashboard menambahkan
+ * aktivasi Mikhmon belum tercatat -> angka voucher beda antar
+ * permukaan. Semua turunan (income/received/periodBill) dihitung
+ * ulang dari komponen yang sama; partialLabel ikut dibawa agar
+ * angka sebagian tidak tampil seolah lengkap.
+ */
+function applyVoucherOmzetToMonthlyFinance(finance, reconciled) {
+  if (!finance || !reconciled) return finance;
+  const voucher = {
+    amount: Number(reconciled.amount || 0),
+    count: Number(reconciled.count || 0),
+    partial: !!reconciled.partial,
+    partialLabel: reconciled.partialLabel || null,
+    source: reconciled.source || null,
+    recorded: reconciled.recorded || null,
+    sellerRecorded: reconciled.sellerRecorded || null,
+    publicRecorded: reconciled.publicRecorded || null,
+    activationUnrecorded: reconciled.activationUnrecorded || null
+  };
+  finance.voucherIncome = voucher.amount;
+  finance.voucherCount = voucher.count;
+  finance.income = Number(finance.pppoeIncome || 0) + voucher.amount;
+  if (finance.received) {
+    finance.received.voucher = { ...voucher };
+    finance.received.total = {
+      amount: Number(finance.received.pppoe?.amount || 0) + voucher.amount,
+      count: Number(finance.received.pppoe?.count || 0) + voucher.count,
+      partial: voucher.partial, partialLabel: voucher.partialLabel
+    };
+  }
+  if (finance.periodBill) {
+    finance.periodBill.voucher = { ...voucher };
+    finance.periodBill.total = {
+      amount: Number(finance.periodBill.pppoe?.amount || 0) + voucher.amount,
+      count: Number(finance.periodBill.pppoe?.count || 0) + voucher.count,
+      partial: voucher.partial, partialLabel: voucher.partialLabel
+    };
+  }
+  finance.voucherOmzet = voucher;
+  finance.partial = voucher.partial;
+  finance.partialLabel = voucher.partialLabel;
+  return finance;
+}
+
+module.exports = {
+  getAdminDashboardFinance, getMonthlyFinance,
+  applyVoucherOmzetToMonthlyFinance
+};

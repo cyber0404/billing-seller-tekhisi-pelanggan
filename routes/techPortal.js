@@ -19,7 +19,7 @@ const inventorySvc = require('../services/inventoryService');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { uploadAttendance, removeAttendanceFile } = require('../middleware/attendanceUpload');
+const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
 const genieacsApi = require('../config/genieacs');
 const rawAxios = require('axios');
 
@@ -912,8 +912,8 @@ router.post('/api/device/:tag/reboot', requireTechSession, async (req, res) => {
 // Get attendance page
 router.get('/attendance', requireTechSession, (req, res) => {
   const techId = req.session.techId;
-  const todayAttendance = attendanceSvc.getTodayAttendance('technician', techId);
-  const history = attendanceSvc.getAttendanceHistory('technician', techId, 10);
+  const todayAttendance = annotateAttendancePhotos(attendanceSvc.getTodayAttendance('technician', techId));
+  const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('technician', techId, 10));
   
   // Get monthly summary
   const now = getCurrentDateInTimezone();
@@ -1046,7 +1046,7 @@ router.get('/api/attendance/history', requireTechSession, (req, res) => {
   try {
     const techId = req.session.techId;
     const limit = req.query.limit ? parseInt(req.query.limit) : 30;
-    const history = attendanceSvc.getAttendanceHistory('technician', techId, limit);
+    const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('technician', techId, limit));
     res.json({ success: true, data: history });
   } catch (e) {
     res.json({ success: false, message: e.message });

@@ -39,7 +39,7 @@ const apVoucherService = require('./apVoucherService');
 const { extractOntIdentity, buildOntIdentityIndex, enrichOntAlert } = require('../utils/nocOntIdentity');
 const { createOntOfflineTracker, fmtDuration: fmtOntDuration } = require('../utils/nocOntOfflineAlerts');
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
-const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice } = require('../utils/acsSources');
+const { resolveAcsSources, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice, extractRxInfoFromDevice, isLosRxValue, classifyRx } = require('../utils/acsSources');
 const { liveDegradation } = require('../utils/networkHealthStatus');
 
 // Label peran + nama router tanpa dobel untuk teks peringatan
@@ -64,6 +64,7 @@ function fmtIdPercentText(value) {
 // Cache per router terpilih: sampler latar (settings_json) tidak boleh
 // mengusir cache layar yang sedang memilih router lain, dan sebaliknya.
 const cachedByRouter = new Map(); // routerId -> { payload, time }
+const interfaceDownDebounceState = new Map(); // routerId|iface -> {firstSeenAt, observations}
 const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan)
 const lastGoodPppoeByRouter = new Map(); // routerId -> {clients, at}
 const CACHE_TTL_MS = 1000; // 1 second cache
@@ -160,10 +161,17 @@ function enrichAcsOntIdentities(acsStats, input = {}) {
   return {
     ...acsStats,
     worstRx: enrichList(acsStats.worstRx),
+    worstRxFresh: enrichList(acsStats.worstRxFresh),
+    worstRxStale: enrichList(acsStats.worstRxStale),
+    weakRx: enrichList(acsStats.weakRx),
     longestOffline: enrichList(acsStats.longestOffline),
     devices: enrichList(acsStats.devices),
     servers: (acsStats.servers || []).map(srv => ({
-      ...srv, worstRx: enrichList(srv.worstRx), longestOffline: enrichList(srv.longestOffline)
+      ...srv, worstRx: enrichList(srv.worstRx),
+      worstRxFresh: enrichList(srv.worstRxFresh),
+      worstRxStale: enrichList(srv.worstRxStale),
+      weakRx: enrichList(srv.weakRx),
+      longestOffline: enrichList(srv.longestOffline)
     }))
   };
 }
@@ -351,7 +359,9 @@ let lastClientActivityTime = 0;
 // dari "0 ONT" yang jujur.
 let cachedAcsStats = {
   total: 0, online: 0, critical: 0, staleCritical: 0,
-  rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [],
+  weak: 0, rxWeak: 0, staleWeak: 0, losCount: 0, losFresh: 0, losStale: 0,
+  rxKnown: 0, rxUnknown: 0, worstRx: [], worstRxFresh: [], worstRxStale: [],
+  weakRx: [], longestOffline: [], redamanOk: false, opticalOk: false,
   onlinePercent: null,
   configured: false, available: false, partial: false, pending: true, stale: false,
   servers: [], lastUpdated: null, lastSuccessAt: null
@@ -494,8 +504,10 @@ const ROLE_KEYWORDS = [
 ];
 
 function hasRoleKeyword(name, comment) {
-  const text = `${String(name || '')} ${String(comment || '')}`.toLowerCase();
-  return ROLE_KEYWORDS.some(k => text.includes(k));
+  // Batas kata: "plan/front/responsive/wanita" bukan peran
+  // LAN/ONT/PON/WAN; "ether2-LAN1", "olt2", "hotspotVoucher" cocok.
+  return interfaceRoles.hasKeywordToken(
+    `${String(name || '')} ${String(comment || '')}`, ROLE_KEYWORDS);
 }
 
 /**
@@ -727,10 +739,16 @@ function parseOpticalRx(v) {
  *  PON tanpa ONU tetap ditampilkan 1..4 untuk OLT 4 PON bila PON lain
  *  terbaca, agar kapasitas kosong terlihat. */
 function shapePonHealth(stats, now = Date.now()) {
+  const numOrNull = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
   const summaries = Array.isArray(stats && stats.olts_summary) ? stats.olts_summary : [];
   const onus = Array.isArray(stats && stats.onus) ? stats.onus : [];
   if (!summaries.length) {
     return { available: false, pending: false, configured: false, stale: false,
+      partial: false, unmatchedOnuCount: 0,
       total: null, online: null, offline: null, pons: [], fetchedAt: null,
       ageMs: null, error: 'OLT belum dikonfigurasi' };
   }
@@ -738,6 +756,8 @@ function shapePonHealth(stats, now = Date.now()) {
   const ensure = (sum, ponPort) => {
     const key = `${sum.id}|${ponPort}`;
     if (!byKey.has(key)) {
+      // pon_type ringkasan, jatuh ke detected_pon_type hasil deteksi
+      // identitas (jalur Telnet tidak punya profil SNMP).
       const ponType = String(sum.pon_type || sum.detected_pon_type || '').toLowerCase();
       const capacity = ponType.includes('gpon') ? 128 : ponType.includes('epon') ? 64 : null;
       byKey.set(key, {
@@ -748,10 +768,14 @@ function shapePonHealth(stats, now = Date.now()) {
     }
     return byKey.get(key);
   };
+  let unmatchedOnuCount = 0;
   for (const o of onus) {
     const pon = Number(o.pon_port);
-    if (!Number.isFinite(pon) || pon <= 0) continue;
-    const sum = summaries.find(x => String(x.id) === String(o.olt_id)) || summaries[0];
+    if (!Number.isFinite(pon) || pon <= 0) { unmatchedOnuCount++; continue; }
+    const sum = summaries.find(x => String(x.id) === String(o.olt_id));
+    // ONU dari OLT yang tidak ada di ringkasan TIDAK boleh menempel
+    // ke OLT pertama: hitungannya jadi partial, bukan PON karangan.
+    if (!sum) { unmatchedOnuCount++; continue; }
     const row = ensure(sum, pon);
     row.onuCount++;
     if (o.online) row.online++; else row.offline++;
@@ -766,25 +790,43 @@ function shapePonHealth(stats, now = Date.now()) {
   const pons = [...byKey.values()].map(r => {
     const free = r.capacity !== null ? Math.max(0, r.capacity - r.onuCount) : null;
     const usedPercent = r.capacity ? Math.round(r.onuCount / r.capacity * 1000) / 10 : null;
-    return { ...r, freePorts: free, usedPercent,
-      full: free === 0, nearFull: usedPercent !== null && usedPercent >= 85 };
+    const full = free === 0;
+    return { ...r, freePorts: free, usedPercent, full,
+      // Hampir penuh terpisah dari penuh agar alert/ticker tidak dobel.
+      nearFull: !full && usedPercent !== null && usedPercent >= 85 };
   }).sort((a, b) => String(a.oltName).localeCompare(String(b.oltName)) || a.ponPort - b.ponPort);
-  const fetchedAt = stats.cached_at ? new Date(stats.cached_at).getTime() : now;
+  const fetchedAtRaw = stats.cached_at ? new Date(stats.cached_at).getTime() : now;
+  const fetchedAt = Number.isFinite(fetchedAtRaw) ? fetchedAtRaw : now;
+  const ageMs = Math.max(0, now - fetchedAt);
   const anyError = summaries.some(x => x.error) || Boolean(stats.error);
+  const partial = Boolean(stats.partial) || anyError || unmatchedOnuCount > 0;
   return {
     available: pons.length > 0 || summaries.some(x => x.status === 'Online'),
-    pending: false, configured: true, stale: Boolean(stats.stale),
-    partial: anyError && pons.length > 0,
-    total: Number.isFinite(Number(stats.onus_total)) ? Number(stats.onus_total) : null,
-    online: Number.isFinite(Number(stats.onus_online)) ? Number(stats.onus_online) : null,
-    offline: Number.isFinite(Number(stats.onus_offline)) ? Number(stats.onus_offline) : null,
-    pons, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : now,
-    ageMs: Number.isFinite(fetchedAt) ? Math.max(0, now - fetchedAt) : null,
-    error: pons.length ? null : 'Data PON belum terbaca dari OLT'
+    pending: false, configured: true,
+    // Cache OLT 120 dtk + cache NOC 60 dtk: lewat 180 dtk data basi
+    // walau flag stale sumber belum menyala.
+    stale: Boolean(stats.stale) || summaries.some(x => x.stale) || ageMs > 180000,
+    partial, unmatchedOnuCount,
+    // null tetap null (Number(null) === 0 adalah akar total palsu).
+    total: numOrNull(stats.onus_total),
+    online: numOrNull(stats.onus_online),
+    offline: numOrNull(stats.onus_offline),
+    pons, fetchedAt, ageMs,
+    error: pons.length
+      ? (partial ? 'Sebagian data OLT belum terbaca' : null)
+      : 'Data PON belum terbaca dari OLT'
   };
 }
 let oltPonCache = { at: 0, data: null };
 let oltPonPromise = null;
+/** Salinan oltPon dengan umur dihitung ulang + stale jujur. */
+function withOltPonAge(data, now = Date.now()) {
+  if (!data || typeof data !== 'object') return data;
+  const ageMs = data.fetchedAt ? Math.max(0, now - data.fetchedAt) : null;
+  return { ...data, ageMs,
+    stale: Boolean(data.stale) || Boolean(data.refreshError) ||
+      (ageMs !== null && ageMs > 180000) };
+}
 function refreshOltPonHealth() {
   if (oltPonPromise) return oltPonPromise;
   oltPonPromise = (async () => {
@@ -794,23 +836,39 @@ function refreshOltPonHealth() {
       oltPonCache = { at: Date.now(), data: shapePonHealth(stats) };
     } catch (e) {
       logger.warn('[NOC PON] ' + e.message);
-      if (!oltPonCache.data) {
-        oltPonCache = { at: Date.now(), data: { available: false, pending: false,
-          configured: true, stale: false, total: null, online: null, offline: null,
-          pons: [], fetchedAt: null, ageMs: null, error: 'Data PON belum terbaca dari OLT' } };
+      const now = Date.now();
+      if (oltPonCache.data && oltPonCache.data.fetchedAt) {
+        // Refresh gagal: data terakhir tetap tampil TETAPI berflag
+        // stale + umur nyata + penanda gagal, bukan tampak segar.
+        // at dimajukan agar poll berikut tidak menghantam OLT terus;
+        // fetchedAt asal tidak diubah sehingga umur terus berjalan.
+        oltPonCache = { at: now, data: withOltPonAge({
+          ...oltPonCache.data, stale: true,
+          refreshError: 'Refresh data PON gagal, menampilkan data terakhir',
+          lastRefreshFailedAt: now
+        }, now) };
+      } else {
+        oltPonCache = { at: now, data: { available: false, pending: false,
+          configured: true, stale: false, partial: false, unmatchedOnuCount: 0,
+          total: null, online: null, offline: null,
+          pons: [], fetchedAt: null, ageMs: null,
+          refreshError: 'Refresh data PON gagal',
+          lastRefreshFailedAt: now,
+          error: 'Data PON belum terbaca dari OLT' } };
       }
     } finally { oltPonPromise = null; }
-    return oltPonCache.data;
+    return withOltPonAge(oltPonCache.data);
   })();
   return oltPonPromise;
 }
 async function getOltPonHealth() {
   const now = Date.now();
   if (oltPonCache.data && now - oltPonCache.at < 60000) {
-    return { ...oltPonCache.data, ageMs: oltPonCache.data.fetchedAt ? Math.max(0, now - oltPonCache.data.fetchedAt) : null };
+    return withOltPonAge(oltPonCache.data, now);
   }
   if (isFixtureProcess) {
     return { available: false, pending: true, configured: true, stale: false,
+      partial: false, unmatchedOnuCount: 0,
       total: null, online: null, offline: null, pons: [], fetchedAt: null, ageMs: null, error: null };
   }
   // Jangan menahan poll NOC 2,5 detik menunggu SNMP OLT: beri data
@@ -820,49 +878,250 @@ async function getOltPonHealth() {
     pending,
     new Promise(resolve => setTimeout(() => resolve(null), 700))
   ]);
-  if (raced) return raced;
-  if (oltPonCache.data) return { ...oltPonCache.data, stale: true };
+  if (raced) return withOltPonAge(raced);
+  if (oltPonCache.data) {
+    return withOltPonAge({ ...oltPonCache.data, stale: true });
+  }
   return { available: false, pending: true, configured: true, stale: false,
+    partial: false, unmatchedOnuCount: 0,
     total: null, online: null, offline: null, pons: [], fetchedAt: null, ageMs: null, error: null };
+}
+
+/**
+ * "Redaman OK" hanya bila benar-benar terbukti: ACS tersedia segar,
+ * tidak partial, ada ONT, dan weak/critical/staleCritical/LOS/
+ * rxUnknown semuanya 0. Payload saja yang memutuskan; view cukup
+ * membaca acs.redamanOk, tidak menebak dari sebagian angka.
+ */
+function opticalOk(acs) {
+  const a = acs && typeof acs === 'object' ? acs : {};
+  const zero = (v) => Number(v || 0) === 0;
+  return Boolean(a.available && !a.pending && !a.partial && !a.stale &&
+    Number(a.total) > 0 && zero(a.critical) && zero(a.staleCritical) &&
+    zero(a.weak ?? a.rxWeak) && zero(a.losCount) && zero(a.rxUnknown));
+}
+
+/**
+ * SATU daftar peringatan server, dibangun sesudah interface + ACS +
+ * oltPon semuanya diketahui. Warning, health.reasons, ticker, dan
+ * suara wajib membaca daftar ini agar tidak beda cerita antar panel.
+ * Bentuk tiap alert: { id, type, severity, count, stale, message,
+ * items? } — id = type (agregat per jenis, count = jumlah akar).
+ *
+ * interfaceGroups: [{ routerId, routerName, interfaces }] dari semua
+ * MikroTik (dedupe router yang sama oleh pemanggil). Alarm anak
+ * bridge/VLAN sudah disembunyikan ke akarnya di bundleInterfaces;
+ * di sini alarmSuppressedBy tetap dihormati bila ada.
+ *
+ * Debounce port: interface-down baru masuk alert sesudah terlihat
+ * down pada >=2 pembangunan payload DAN >=2,5 detik sejak pertama
+ * terlihat (flap satu poll tidak membunyikan alarm; down nyata
+ * hanya tertunda satu poll). State diserahkan pemanggil agar
+ * fungsi ini murni/teruji; tanpa state = tanpa debounce.
+ */
+const INTERFACE_DOWN_DEBOUNCE_MS = 2500;
+function buildNocAlerts(input = {}) {
+  const now = Number(input.now) || Date.now();
+  const acs = input.acs && typeof input.acs === 'object' ? input.acs : {};
+  const oltPon = input.oltPon && typeof input.oltPon === 'object' ? input.oltPon : {};
+  const groups = Array.isArray(input.interfaceGroups) ? input.interfaceGroups : [];
+  const alerts = [];
+  const push = (type, severity, count, stale, message, extra = {}) => {
+    if (!(Number(count) > 0)) return;
+    alerts.push({ id: type, type, severity, count: Number(count),
+      stale: Boolean(stale), message, ...extra });
+  };
+
+  // --- Port/interface down (akar saja, ter-debounce) ---
+  const downRoots = [];
+  const seenRouters = new Set();
+  for (const g of groups) {
+    // Router tidak terbaca (interface kosong) bukan bukti port
+    // pulih: jangan prune state debounce-nya.
+    if (!g || !Array.isArray(g.interfaces) || !g.interfaces.length) continue;
+    const rid = String(g.routerId);
+    if (seenRouters.has(rid)) continue;
+    seenRouters.add(rid);
+    const deduped = interfaceRoles.dedupeInterfaceAlarms(
+      Array.isArray(g.interfaces) ? g.interfaces : []);
+    for (const root of deduped.roots) {
+      downRoots.push({
+        routerId: g.routerId ?? null,
+        routerName: g.routerName || null,
+        name: root.name,
+        suppressed: root.alarmSuppressed || []
+      });
+    }
+  }
+  let confirmedRoots = downRoots;
+  const state = input.debounceState instanceof Map ? input.debounceState : null;
+  if (state) {
+    const currentKeys = new Set();
+    confirmedRoots = [];
+    for (const root of downRoots) {
+      const key = `${root.routerId}|${root.name}`;
+      currentKeys.add(key);
+      const prev = state.get(key);
+      if (!prev) {
+        state.set(key, { firstSeenAt: now, observations: 1 });
+      } else {
+        prev.observations++;
+        if (prev.observations >= 2 &&
+            now - prev.firstSeenAt >= INTERFACE_DOWN_DEBOUNCE_MS) {
+          confirmedRoots.push(root);
+        }
+      }
+    }
+    // Port yang sudah pulih (routernya terbaca, port tidak down
+    // lagi) dibuang dari state agar down berikutnya di-debounce
+    // dari awal; router yang tidak terbaca tidak menghapus state.
+    for (const key of [...state.keys()]) {
+      const rid = key.split('|')[0];
+      if (seenRouters.has(rid) && !currentKeys.has(key)) state.delete(key);
+    }
+  }
+  if (confirmedRoots.length) {
+    const names = confirmedRoots.map(r =>
+      `${r.routerName ? r.routerName + ': ' : ''}${r.name}` +
+      (r.suppressed.length ? ` (ikut putus: ${r.suppressed.join(', ')})` : ''));
+    const shown = names.slice(0, 5).join(', ') +
+      (names.length > 5 ? `, dan ${names.length - 5} jalur lainnya` : '');
+    push('interface-down', 'critical', confirmedRoots.length, false,
+      `Jalur putus: ${shown}`, { items: confirmedRoots });
+  }
+
+  // --- PON penuh / hampir penuh ---
+  const pons = Array.isArray(oltPon.pons) ? oltPon.pons : [];
+  const ponLabel = (r) => `PON ${r.ponPort}` +
+    (r.capacity !== null && r.capacity !== undefined
+      ? ` ${r.onuCount}/${r.capacity} ONU` : ` ${r.onuCount} ONU`);
+  const fullPons = pons.filter(r => r.full);
+  const nearPons = pons.filter(r => r.nearFull && !r.full);
+  push('pon-full', 'critical', fullPons.length, oltPon.stale,
+    `PON penuh: ${fullPons.map(ponLabel).join(', ')}${oltPon.stale ? ' (data terakhir)' : ''}`,
+    { items: fullPons.map(r => ({ oltId: r.oltId ?? null, oltName: r.oltName || null,
+      ponPort: r.ponPort, onuCount: r.onuCount, capacity: r.capacity ?? null })) });
+  push('pon-near', 'warning', nearPons.length, oltPon.stale,
+    `PON hampir penuh: ${nearPons.map(ponLabel).join(', ')}${oltPon.stale ? ' (data terakhir)' : ''}`,
+    { items: nearPons.map(r => ({ oltId: r.oltId ?? null, oltName: r.oltName || null,
+      ponPort: r.ponPort, onuCount: r.onuCount, capacity: r.capacity ?? null })) });
+  if (oltPon.configured !== false && !oltPon.pending && oltPon.stale) {
+    const ageMin = oltPon.ageMs !== null && oltPon.ageMs !== undefined
+      ? Math.max(1, Math.round(oltPon.ageMs / 60000)) : null;
+    push('pon-stale', 'warning', 1, true,
+      `Data PON basi${ageMin ? ` (${ageMin} menit lalu)` : ''}, menampilkan data terakhir`);
+  }
+  if (oltPon.configured !== false && !oltPon.pending && oltPon.partial) {
+    push('pon-partial', 'warning',
+      Math.max(1, Number(oltPon.unmatchedOnuCount) || 1), oltPon.stale,
+      'Sebagian data OLT/PON belum terbaca');
+  }
+
+  // --- Redaman RX / ACS ---
+  const acsStale = Boolean(acs.stale);
+  if (acs.configured && !acs.pending && acs.available === false) {
+    push('acs-offline', 'critical', 1, acsStale, 'ACS TR-069 belum terhubung');
+  } else if (acs.partial) {
+    push('acs-partial', 'warning', 1, acsStale,
+      'Sebagian server ACS TR-069 belum terhubung');
+  }
+  if (acsStale && acs.available) {
+    push('acs-stale', 'warning', 1, true,
+      'Data ACS basi, menampilkan data terakhir');
+  }
+  push('rx-critical', 'critical', acs.critical, acsStale,
+    `${Number(acs.critical) || 0} ONT redaman kritis (≤ -27 dBm)` +
+    (Number(acs.losFresh) > 0 ? `, termasuk ${acs.losFresh} LOS` : ''),
+    { losCount: Number(acs.losCount) || 0, losFresh: Number(acs.losFresh) || 0 });
+  push('rx-weak', 'warning', acs.weak ?? acs.rxWeak, acsStale,
+    `${Number(acs.weak ?? acs.rxWeak) || 0} ONT redaman lemah (-27 < RX ≤ -25 dBm)`);
+  push('rx-stale-critical', 'warning', acs.staleCritical, true,
+    `${Number(acs.staleCritical) || 0} ONT redaman kritis pada data basi`);
+  push('rx-unknown', 'warning', acs.rxUnknown, acsStale,
+    `${Number(acs.rxUnknown) || 0} ONT redaman belum terbaca`);
+
+  const rank = { critical: 0, warning: 1, info: 2 };
+  alerts.sort((a, b) => (rank[a.severity] - rank[b.severity]) ||
+    a.type.localeCompare(b.type));
+  return alerts;
+}
+
+/** Pesan alert yang masuk warning, tanpa dobel peringatan lama. */
+function alertWarningMessages(alerts, existingWarnings = []) {
+  const existing = (Array.isArray(existingWarnings) ? existingWarnings : [])
+    .join(' • ');
+  return (Array.isArray(alerts) ? alerts : [])
+    .filter(a => a && a.message)
+    .filter(a => !(a.type === 'acs-offline' && /ACS TR-069 belum terhubung/.test(existing)))
+    .filter(a => !(a.type === 'acs-partial' && /Sebagian server ACS/.test(existing)))
+    .map(a => a.message)
+    .filter(m => !existing.includes(m));
 }
 
 /** Kesehatan bersama NOC/publik: satu definisi DEGRADED. */
 function nocHealth(payload, now = Date.now()) {
   const reasons = liveDegradation(payload, now, 6 * 60 * 1000);
   const acs = (payload && payload.acs) || {};
-  if (acs.configured && !acs.pending && acs.available === false) reasons.push('acs-offline');
-  if (acs.partial) reasons.push('acs-partial');
-  if (acs.stale) reasons.push('acs-stale');
-  if (Number(acs.critical) > 0) reasons.push('rx-critical');
-  if (Number(acs.rxUnknown) > 0) reasons.push('rx-unknown');
+  // Alert terpadu adalah sumber alasan port/PON/RX; payload lama
+  // tanpa alerts tetap dinilai dari angka ACS/PON-nya langsung.
+  const alerts = payload && Array.isArray(payload.alerts) ? payload.alerts : null;
+  if (alerts) {
+    for (const a of alerts) if (a && a.type) reasons.push(a.type);
+  } else {
+    if (acs.configured && !acs.pending && acs.available === false) reasons.push('acs-offline');
+    if (acs.partial) reasons.push('acs-partial');
+    if (acs.stale) reasons.push('acs-stale');
+    if (Number(acs.critical) > 0) reasons.push('rx-critical');
+    if (Number(acs.weak ?? acs.rxWeak) > 0) reasons.push('rx-weak');
+    if (Number(acs.staleCritical) > 0) reasons.push('rx-stale-critical');
+    if (Number(acs.rxUnknown) > 0) reasons.push('rx-unknown');
+    const pons = payload && payload.oltPon && Array.isArray(payload.oltPon.pons)
+      ? payload.oltPon.pons : [];
+    if (pons.some(r => r.full)) reasons.push('pon-full');
+    if (pons.some(r => r.nearFull && !r.full)) reasons.push('pon-near');
+    const ifaces = payload && Array.isArray(payload.interfaces) ? payload.interfaces : [];
+    if (interfaceRoles.dedupeInterfaceAlarms(ifaces).roots.length) {
+      reasons.push('interface-down');
+    }
+  }
   const cap = payload && payload.traffic && payload.traffic.stats && payload.traffic.stats.capacity;
   if (cap && (cap.status === 'critical' || cap.status === 'warning')) reasons.push('capacity-' + cap.status);
   if (payload && payload.warning) reasons.push('noc-warning-internal');
   const offline = Boolean(payload && payload.offline);
+  const uniqueReasons = [...new Set(reasons)];
   return {
-    status: offline ? 'offline' : (reasons.length ? 'degraded' : 'operational'),
-    degraded: offline || reasons.length > 0,
-    reasons,
+    status: offline ? 'offline' : (uniqueReasons.length ? 'degraded' : 'operational'),
+    degraded: offline || uniqueReasons.length > 0,
+    reasons: uniqueReasons,
     timestamp: (payload && payload.timestamp) || now,
     ageMs: payload && payload.timestamp ? Math.max(0, now - payload.timestamp) : null
   };
 }
 
 /**
- * Alarm ONT kritis hanya bila RX terparse, <= -27 dBm, dan last_inform
- * segar <= 15 menit. Kritis basi -> staleCritical (tanpa ticker/suara).
+ * Kelas redaman satu ONT. Kritis/lemah/LOS hanya alarm bila
+ * last_inform segar <= 15 menit; yang basi masuk hitungan basi
+ * terpisah (tanpa ticker/suara segar). LOS segar = kritis.
+ * weak segar: -27 < rx <= -25. opts.los untuk penanda LOS yang
+ * sudah diekstrak (rx null).
  */
-function evaluateOnt(rxRaw, lastInform, now = Date.now()) {
-  const rx = parseOpticalRx(rxRaw);
+function evaluateOnt(rxRaw, lastInform, now = Date.now(), opts = {}) {
+  const los = Boolean(opts.los) || isLosRxValue(rxRaw);
+  const rx = los ? null : parseOpticalRx(rxRaw);
   const informMs = lastInform ? new Date(lastInform).getTime() : NaN;
   const fresh = Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS && (now - informMs) >= -5 * 60 * 1000;
-  const criticalRx = rx !== null && rx <= -27;
+  const cls = classifyRx(rx, los);
+  const criticalRx = cls === 'critical' || cls === 'los';
+  const weakRx = cls === 'weak';
   return {
     rx,
+    los,
     fresh,
     online: fresh,
     critical: criticalRx && fresh,
-    staleCritical: criticalRx && !fresh
+    staleCritical: criticalRx && !fresh,
+    weak: weakRx && fresh,
+    staleWeak: weakRx && !fresh
   };
 }
 
@@ -1061,11 +1320,14 @@ function ontInformMs(device) {
 
 function tallyOntDevices(devices, now = Date.now()) {
   let online = 0, critical = 0, staleCritical = 0, rxKnown = 0, rxUnknown = 0;
+  let weak = 0, staleWeak = 0, losCount = 0, losFresh = 0, losStale = 0;
   const worstRx = [];
+  const weakRx = [];
   const longestOffline = [];
   const allDevices = [];
   for (const d of devices) {
-    const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null, now);
+    const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null,
+      now, { los: Boolean(d.los) });
     // Satu definisi online: inform terakhir segar <=15 menit. Flag
     // online bawaan baris hanya dipakai bila waktu inform memang tidak
     // ada; bila ada, flag lama tidak boleh menimpa kesegaran inform
@@ -1074,8 +1336,15 @@ function tallyOntDevices(devices, now = Date.now()) {
     if (isOnline) online++;
     if (ev.critical) critical++;
     else if (ev.staleCritical) staleCritical++;
+    if (ev.weak) weak++;
+    else if (ev.staleWeak) staleWeak++;
+    if (ev.los) {
+      losCount++;
+      if (ev.fresh) losFresh++; else losStale++;
+    }
     // "0 kritis" hanya bermakna bila redaman memang terbaca.
-    if (ev.rx === null) rxUnknown++; else rxKnown++;
+    // LOS adalah keadaan terbaca, bukan RX belum terbaca.
+    if (ev.rx === null && !ev.los) rxUnknown++; else rxKnown++;
     const label = String(d.label || d.serial || d.id || 'ONT').trim() || 'ONT';
     // Inform dari masa depan (jam modem meleset) bukan "0 menit lalu":
     // umurnya belum terbaca, bukan offline 0 menit yang menyesatkan.
@@ -1088,27 +1357,39 @@ function tallyOntDevices(devices, now = Date.now()) {
       macAddress: identity.macAddress || null, tags: identity.tags || []
     };
     allDevices.push({
-      ...base, rx: ev.rx, online: isOnline, fresh: ev.fresh,
+      ...base, rx: ev.rx, los: ev.los, weak: ev.weak,
+      online: isOnline, fresh: ev.fresh,
       lastInformMs: d.lastInformMs || null, ageMs,
       offlineMs: isOnline ? null : ageMs,
       offlineMinutes: !isOnline && ageMs !== null ? Math.floor(ageMs / 60000) : null
     });
-    // RX terburuk: mulai -27 dBm, -28, -29, -30, dan lebih rendah lagi.
-    if (ev.rx !== null && ev.rx <= -27) {
+    // RX terburuk: LOS + kritis <= -27 dBm. Daftar segar dan basi
+    // dipisah agar yang basi tidak menutupi/menggeser yang segar;
+    // worstRx gabungan dipertahankan untuk konsumen lama.
+    if (ev.los || (ev.rx !== null && ev.rx <= -27)) {
       worstRx.push({
         ...base,
         rx: ev.rx,
+        los: ev.los,
         online: isOnline,
         fresh: ev.fresh,
         lastInformMs: d.lastInformMs || null,
         ageMs,
-        severity: ev.rx <= -30 ? 'critical' : 'warning'
+        severity: (ev.los || ev.rx <= -30) ? 'critical' : 'warning'
+      });
+    }
+    // Lemah segar -27 < rx <= -25: daftar sendiri, bukan kritis.
+    if (ev.weak) {
+      weakRx.push({
+        ...base, rx: ev.rx, los: false, online: isOnline, fresh: true,
+        lastInformMs: d.lastInformMs || null, ageMs, severity: 'warning'
       });
     }
     if (!isOnline) {
       longestOffline.push({
         ...base,
         rx: ev.rx,
+        los: ev.los,
         online: false,
         lastInformMs: d.lastInformMs || null,
         offlineMs: ageMs,
@@ -1116,7 +1397,13 @@ function tallyOntDevices(devices, now = Date.now()) {
       });
     }
   }
-  worstRx.sort((a, b) => a.rx - b.rx || (b.ageMs || 0) - (a.ageMs || 0));
+  const rxSort = (a, b) =>
+    ((a.los ? -Infinity : a.rx) - (b.los ? -Infinity : b.rx)) ||
+    ((b.ageMs || 0) - (a.ageMs || 0));
+  worstRx.sort(rxSort);
+  weakRx.sort(rxSort);
+  const worstRxFresh = worstRx.filter(x => x.fresh);
+  const worstRxStale = worstRx.filter(x => !x.fresh);
   longestOffline.sort((a, b) => {
     if (a.offlineMs === null && b.offlineMs === null) return 0;
     if (a.offlineMs === null) return 1;
@@ -1124,11 +1411,19 @@ function tallyOntDevices(devices, now = Date.now()) {
     return b.offlineMs - a.offlineMs;
   });
   return {
-    online, critical, staleCritical, rxKnown, rxUnknown,
+    online, critical, staleCritical,
+    weak, rxWeak: weak, staleWeak, losCount, losFresh, losStale,
+    rxKnown, rxUnknown,
     worstRx: worstRx.slice(0, 8),
+    worstRxFresh: worstRxFresh.slice(0, 8),
+    worstRxStale: worstRxStale.slice(0, 8),
+    weakRx: weakRx.slice(0, 8),
     longestOffline: longestOffline.slice(0, 8),
     devices: allDevices,
     worstRxTotal: worstRx.length,
+    worstRxFreshTotal: worstRxFresh.length,
+    worstRxStaleTotal: worstRxStale.length,
+    weakRxTotal: weakRx.length,
     longestOfflineTotal: longestOffline.length
   };
 }
@@ -1168,7 +1463,7 @@ async function fetchMultiServerAcsStatsOnce() {
 
   // Tally kosong dibuat baru tiap server: objek bersama membuat daftar
   // RX/offline antar-server berbagi referensi yang sama.
-  const emptyTally = () => ({ online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, worstRx: [], longestOffline: [], devices: [], worstRxTotal: 0, longestOfflineTotal: 0 });
+  const emptyTally = () => tallyOntDevices([], now);
   const serverStat = (name, source, total, tally, error) => ({
     name, source, configured: true, available: !error,
     total, ...tally,
@@ -1182,8 +1477,10 @@ async function fetchMultiServerAcsStatsOnce() {
     const unique = dedupeOntDevices(devices);
     return { devices: unique, tally: tallyOntDevices(unique, now) };
   };
-  const entryFrom = (label, identity, rx, informMs) => ({
-    label: String(label || 'ONT'), identity, rx,
+  const entryFrom = (label, identity, rxInfo, informMs) => ({
+    label: String(label || 'ONT'), identity,
+    rx: rxInfo && typeof rxInfo === 'object' ? rxInfo.rx : rxInfo,
+    los: Boolean(rxInfo && typeof rxInfo === 'object' && rxInfo.los),
     lastInformMs: Number.isFinite(informMs) ? informMs : null,
     online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
       (now - informMs) >= -5 * 60 * 1000
@@ -1198,7 +1495,7 @@ async function fetchMultiServerAcsStatsOnce() {
           try { params = JSON.parse(r.params || '{}'); } catch (_) {}
           return entryFrom(r.serial_number || r.id,
             extractOntIdentity({ id: r.id, serial: r.serial_number, params }),
-            extractRxFromDevice({ params }),
+            extractRxInfoFromDevice({ params }),
             r.last_inform ? new Date(r.last_inform).getTime() : NaN);
         });
         const ing = ingest(devices);
@@ -1240,7 +1537,7 @@ async function fetchMultiServerAcsStatsOnce() {
       const devices = rows.map((d) => {
         const identity = extractOntIdentity(d);
         return entryFrom(identity.serial || identity.deviceId || d._id,
-          identity, extractRxFromDevice(d), ontInformMs(d));
+          identity, extractRxInfoFromDevice(d), ontInformMs(d));
       });
       const ing = ingest(devices);
       return { stat: serverStat(src.name, src.source, ing.devices.length, ing.tally), devices: ing.devices };
@@ -1259,16 +1556,7 @@ async function fetchMultiServerAcsStatsOnce() {
   const anyError = serversStats.some(srv => !srv.available);
   const candidate = {
     total: uniqueDevices.length,
-    online: totals.online,
-    critical: totals.critical,
-    staleCritical: totals.staleCritical,
-    rxKnown: totals.rxKnown,
-    rxUnknown: totals.rxUnknown,
-    worstRx: totals.worstRx,
-    longestOffline: totals.longestOffline,
-    devices: totals.devices,
-    worstRxTotal: totals.worstRxTotal,
-    longestOfflineTotal: totals.longestOfflineTotal,
+    ...totals,
     onlinePercent: uniqueDevices.length > 0
       ? Number(((totals.online / uniqueDevices.length) * 100).toFixed(1)) : null,
     configured,
@@ -1281,6 +1569,8 @@ async function fetchMultiServerAcsStatsOnce() {
     lastSuccessAt: anyAvailable ? Date.now() : (cachedAcsStats.lastSuccessAt || null),
     ageMs: anyAvailable ? 0 : null
   };
+  candidate.redamanOk = opticalOk(candidate);
+  candidate.opticalOk = candidate.redamanOk;
   // Anti putus-nyambung: satu fetch ACS gagal (timeout/sesaat) tidak
   // boleh mengosongkan panel yang barusan sehat. Data terakhir tetap
   // tampil berlabel basi selama masa tenggang; sesudah itu jujur
@@ -1297,20 +1587,21 @@ async function fetchMultiServerAcsStatsOnce() {
     };
   } else if (configured && !anyAvailable && cachedAcsStats.total > 0 &&
       cachedAcsStats.lastSuccessAt) {
+    const retained = {};
+    for (const k of ['online', 'critical', 'staleCritical', 'weak', 'rxWeak',
+      'staleWeak', 'losCount', 'losFresh', 'losStale', 'rxKnown', 'rxUnknown',
+      'worstRx', 'worstRxFresh', 'worstRxStale', 'weakRx', 'longestOffline',
+      'worstRxTotal', 'worstRxFreshTotal', 'worstRxStaleTotal', 'weakRxTotal',
+      'longestOfflineTotal', 'onlinePercent']) {
+      retained[k] = cachedAcsStats[k];
+    }
     cachedAcsStats = {
       ...candidate,
+      ...retained,
       total: cachedAcsStats.total,
-      online: cachedAcsStats.online,
-      critical: cachedAcsStats.critical,
-      staleCritical: cachedAcsStats.staleCritical,
-      rxKnown: cachedAcsStats.rxKnown,
-      rxUnknown: cachedAcsStats.rxUnknown,
-      worstRx: cachedAcsStats.worstRx,
-      longestOffline: cachedAcsStats.longestOffline,
       devices: cachedAcsStats.devices || [],
-      worstRxTotal: cachedAcsStats.worstRxTotal,
-      longestOfflineTotal: cachedAcsStats.longestOfflineTotal,
-      onlinePercent: cachedAcsStats.onlinePercent,
+      redamanOk: false,
+      opticalOk: false,
       // Angka yang tampil adalah data terakhir, bukan bacaan sekarang:
       // tandai partial+basi agar semua label panel menyebutnya begitu,
       // bukan sebagian panel bilang offline dan sebagian tampak live.
@@ -1330,11 +1621,14 @@ function withAcsAge(stats, now = Date.now()) {
   if (!stats || typeof stats !== 'object') return stats;
   const stamp = stats.lastSuccessAt || null;
   const ageMs = stamp ? Math.max(0, now - stamp) : null;
-  return {
+  const next = {
     ...stats,
     ageMs,
     stale: Boolean(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_GRACE_MS)
   };
+  next.redamanOk = opticalOk(next);
+  next.opticalOk = next.redamanOk;
+  return next;
 }
 
 /** Input identitas ONT dari DB (pelanggan + profil AP), sama dengan NOC. */
@@ -2102,11 +2396,19 @@ function bundleInterfaces(bundle, now, settingsOverride) {
     try { settings = getSettings() || {}; } catch (_) { settings = {}; }
   }
   const snapshotAt = Number(ifaceRes.startedAt) || Number(ifaceRes.fetchedAt) || now;
+  const pppoeParents = new Map((okData('pppoeClients') || [])
+    .map(r => [String(r.name || ''), String(r.interface || '') || null]));
   const formattedRaw = formatInterfaces(raw, prev, snapshotAt, detectedWanName)
     .map(i => ({ ...i, snapshotAt,
       bridgePort: bridgePorts.has(i.name) ? bridgePorts.get(i.name) : null,
-      vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null }));
-  const formatted = interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence);
+      vlanParent: vlanParents.get(i.name) || null, vlanId: vlanIds.get(i.name) || null,
+      parentInterface: vlanParents.get(i.name) || pppoeParents.get(i.name) || null }));
+  // Dedupe alarm induk-anak SESUDAH peran manual diterapkan
+  // (alarm akhir ditentukan applyRoles): matrix tetap menampilkan
+  // anak down, peringatan gabungan hanya akar fisiknya.
+  const formatted = interfaceRoles.dedupeInterfaceAlarms(
+    interfaceRoles.applyRoles(formattedRaw, settings, bundle.routerId, evidence)
+  ).interfaces;
   const wanChoice = interfaceRoles.chooseUplinkWithSource(
     formatted, settings, bundle.routerId, detectedWanName);
   const wanName = wanChoice.name;
@@ -2256,11 +2558,16 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     routerName: roles && roles.voucher ? roles.voucher.name : null
   });
 
+  const oltPon = await getOltPonHealth();
+  const alerts = buildNocAlerts({ acs: acsStats, oltPon, now });
+  const offlineWarning = [warning, ...alertWarningMessages(alerts, [warning])]
+    .join(' • ');
   return {
     ok: false,
     success: false,
     offline: true,
-    warning,
+    warning: offlineWarning,
+    alerts,
     timestamp: now,
     routers: roles || { pppoe: null, voucher: null },
     hardware: {
@@ -2332,7 +2639,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     },
     operations: operationsSummary(),
     topPanels: { ...topPanelsTracker.panels(now), topSellers: topSellerSales(now) },
-    oltPon: await getOltPonHealth(),
+    oltPon,
     acs: acsStats,
     attendanceEvents: recentAttendanceEvents(),
     security: { blockedCount: cachedBlockedCount || 0, available: false },
@@ -2420,13 +2727,18 @@ async function fetchNocData(effectiveRouterId) {
     logger.error(`[NOC Service] Failed to fetch data: ${errMsg}`);
     const stale = cachedByRouter.get(cacheKey);
     if (stale && stale.payload && stale.payload.ok !== false) {
+      const staleAlerts = (Array.isArray(stale.payload.alerts)
+        ? stale.payload.alerts : []).map(a => ({ ...a, stale: true }));
       return {
         ...stale.payload,
         ok: false,
         offline: true,
         cached: true,
+        alerts: staleAlerts,
         warning: 'Koneksi MikroTik terputus (menampilkan data terakhir)',
-        health: { status: 'offline', degraded: true, reasons: ['noc-offline'],
+        health: { status: 'offline', degraded: true,
+          reasons: [...new Set(['noc-offline',
+            ...staleAlerts.map(a => a.type)])],
           timestamp: stale.payload.timestamp || null,
           ageMs: stale.payload.timestamp ? Math.max(0, Date.now() - stale.payload.timestamp) : null }
       };
@@ -2828,10 +3140,31 @@ async function fetchNocData(effectiveRouterId) {
     ...(pppoePartialDrop ? topPanelsTracker.panels(now) : feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now)),
     topSellers: topSellerSales(now)
   };
+  // Satu alerts[] sesudah interface + ACS + oltPon diketahui;
+  // warning dan health membaca daftar yang sama.
+  const oltPon = await getOltPonHealth();
+  const interfaceGroups = [];
+  const groupSeen = new Set();
+  for (const [rid, rname, ifaces] of [
+    [effectiveRouterId, mainRouterName || null, mainIfaces],
+    [pppoeId, roles.pppoe ? roles.pppoe.name : null, pppoeIfaces],
+    [voucherId, roles.voucher ? roles.voucher.name : null, voucherIfaces]
+  ]) {
+    if (rid === null || rid === undefined || groupSeen.has(String(rid))) continue;
+    groupSeen.add(String(rid));
+    interfaceGroups.push({ routerId: rid, routerName: rname,
+      interfaces: ifaces.formatted || [] });
+  }
+  const alerts = buildNocAlerts({
+    interfaceGroups, acs: acsStats, oltPon, now,
+    debounceState: interfaceDownDebounceState
+  });
+  const allWarnings = [...warnings, ...alertWarningMessages(alerts, warnings)];
   const payload = {
     ok: Boolean(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
-    warning: warnings.length ? warnings.join(' • ') : null,
+    warning: allWarnings.length ? allWarnings.join(' • ') : null,
+    alerts,
     timestamp: now,
     routers: roles,
     hardware,
@@ -2924,7 +3257,7 @@ async function fetchNocData(effectiveRouterId) {
       }
     },
     acs: acsStats,
-    oltPon: await getOltPonHealth(),
+    oltPon,
     operations: operationsSummary(),
     topPanels,
     attendanceEvents: recentAttendanceEvents(),
@@ -3197,7 +3530,9 @@ ensureBackgroundSampler();
 // jumlah terisolir, atau hitungan blokir keamanan.
 function publicInterfaces(list) {
   let sessionNo = 0;
-  return (Array.isArray(list) ? list : []).map((i) => {
+  const annotated = interfaceRoles.dedupeInterfaceAlarms(
+    Array.isArray(list) ? list : []).interfaces;
+  return annotated.map((i) => {
     const dynamic = Boolean(i && i.isDynamic);
     if (dynamic) sessionNo++;
     return {
@@ -3221,7 +3556,9 @@ function publicInterfaces(list) {
       roleLabel: dynamic ? null : ((i && i.roleLabel) || null),
       recommendedUplink: Boolean(i && i.recommendedUplink),
       candidateUplink: Boolean(i && i.candidateUplink),
-      needsMonitorPrompt: Boolean(i && i.needsMonitorPrompt)
+      needsMonitorPrompt: Boolean(i && i.needsMonitorPrompt),
+      alarmRoot: dynamic ? null : ((i && i.alarmRoot) || null),
+      alarmSuppressedBy: dynamic ? null : ((i && i.alarmSuppressedBy) || null)
     };
   });
 }
@@ -3264,6 +3601,7 @@ function publicOntAlerts(list) {
       speechLabel: 'satu ONT',
       matched: Boolean(x && x.matched), category: x && x.category ? x.category : 'unknown',
       rx: x && x.rx !== undefined ? x.rx : null,
+      los: Boolean(x && x.los),
       online: Boolean(x && x.online),
       fresh: Boolean(x && x.fresh),
       ageMs: x && x.ageMs !== undefined ? x.ageMs : null,
@@ -3323,9 +3661,15 @@ function toPublicNocData(payload) {
     cached: Boolean(d.cached),
     health: d.health && d.health.status
       ? { status: d.health.status, degraded: Boolean(d.health.degraded),
+          reasons: Array.isArray(d.health.reasons) ? d.health.reasons : [],
           timestamp: d.health.timestamp || d.timestamp || null,
           ageMs: d.health.ageMs ?? null }
       : nocHealth(d),
+    // Alert publik hanya kode/jumlah: tanpa nama port/pelanggan.
+    alerts: (Array.isArray(d.alerts) ? d.alerts : []).map(a => ({
+      id: a.id || a.type, type: a.type, severity: a.severity,
+      count: a.count ?? null, stale: Boolean(a.stale)
+    })),
     publicView: true,
     warning: d.warning ? 'Sebagian data jaringan belum terbaca.' : null,
     timestamp: d.timestamp || Date.now(),
@@ -3399,10 +3743,21 @@ function toPublicNocData(payload) {
     acs: {
       total: acs.total ?? null, online: acs.online ?? null,
       critical: acs.critical ?? null, staleCritical: acs.staleCritical ?? null,
+      weak: acs.weak ?? acs.rxWeak ?? null, rxWeak: acs.rxWeak ?? acs.weak ?? null,
+      staleWeak: acs.staleWeak ?? null,
+      losCount: acs.losCount ?? null, losFresh: acs.losFresh ?? null,
+      losStale: acs.losStale ?? null,
+      redamanOk: Boolean(acs.redamanOk), opticalOk: Boolean(acs.opticalOk),
       rxKnown: acs.rxKnown ?? null, rxUnknown: acs.rxUnknown ?? null,
       worstRx: publicOntAlerts(acs.worstRx),
+      worstRxFresh: publicOntAlerts(acs.worstRxFresh),
+      worstRxStale: publicOntAlerts(acs.worstRxStale),
+      weakRx: publicOntAlerts(acs.weakRx),
       longestOffline: publicOntAlerts(acs.longestOffline),
       worstRxTotal: acs.worstRxTotal ?? null,
+      worstRxFreshTotal: acs.worstRxFreshTotal ?? null,
+      worstRxStaleTotal: acs.worstRxStaleTotal ?? null,
+      weakRxTotal: acs.weakRxTotal ?? null,
       longestOfflineTotal: acs.longestOfflineTotal ?? null,
       ontOfflineEvents: (Array.isArray(acs.ontOfflineEvents) ? acs.ontOfflineEvents : []).map(e => ({
         id: e.id, type: e.type, label: 'ONT', speechLabel: 'satu ONT',
@@ -3427,7 +3782,10 @@ function toPublicNocData(payload) {
         capacity: r.capacity ?? null, freePorts: r.freePorts ?? null,
         usedPercent: r.usedPercent ?? null, full: Boolean(r.full), nearFull: Boolean(r.nearFull)
       })),
+      unmatchedOnuCount: d.oltPon.unmatchedOnuCount ?? null,
       fetchedAt: d.oltPon.fetchedAt || null, ageMs: d.oltPon.ageMs ?? null,
+      refreshError: d.oltPon.refreshError || null,
+      lastRefreshFailedAt: d.oltPon.lastRefreshFailedAt || null,
       error: d.oltPon.error || null
     } : null,
     // Nama + jam absen memang pengumuman wallboard; GPS/foto/catatan tidak ikut.
@@ -3498,6 +3856,8 @@ async function getMikrotikInterfaceSetup() {
         candidateUplink: i.candidateUplink,
         recommendationReason: i.recommendationReason,
         bridgePort: i.bridgePort || null, vlanParent: i.vlanParent || null, vlanId: i.vlanId || null,
+        parentInterface: i.parentInterface || null,
+        alarmRoot: i.alarmRoot || null, alarmSuppressedBy: i.alarmSuppressedBy || null,
         needsMonitorPrompt: i.needsMonitorPrompt,
         activeUnused: Boolean(i.activeUnused), isLogical: Boolean(i.isLogical),
         logicalUnusedIgnored: Boolean(i.logicalUnusedIgnored),
@@ -3655,6 +4015,16 @@ module.exports = {
     recentAttendanceEvents,
     roleRouterWarningLabel,
     fmtIdPercentText,
-    shapePonHealth
+    shapePonHealth,
+    buildNocAlerts,
+    alertWarningMessages,
+    opticalOk,
+    hasRoleKeyword,
+    withOltPonAge,
+    refreshOltPonHealth,
+    getOltPonHealth,
+    _setOltPonCacheForTest: (cache) => { oltPonCache = cache; },
+    _getOltPonCacheForTest: () => oltPonCache,
+    interfaceDownDebounceState
   }
 };

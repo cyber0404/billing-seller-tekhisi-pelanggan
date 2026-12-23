@@ -190,6 +190,22 @@ function pageRouterSelection(req, routers, role) {
     ? def : null;
   return { selectedRouterId, explicitAll: false };
 }
+/**
+ * Pilihan router halaman daftar (Pelanggan/Paket/Order/Stiker):
+ * HANYA query eksplisit halaman itu, default Semua Router (null).
+ * Pilihan halaman lain/sesi lama tidak boleh terbawa menyaring daftar.
+ */
+function explicitPageRouterId(req, routers) {
+  const raw = req && req.query ? req.query.router_id : undefined;
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim();
+  if (!text || text === 'all' || text === '0') return null;
+  const id = Number(text);
+  if (!(id > 0) || !Number.isInteger(id)) return null;
+  if (Array.isArray(routers) && routers.length &&
+      !routers.some(r => String(r.id) === String(id))) return null;
+  return id;
+}
 /** Nama router PPPoE & Voucher nyata untuk label sumber yang jujur. */
 function roleRouterLabels() {
   try {
@@ -249,7 +265,7 @@ const qrisUtil = require('../utils/qrisUtil');
 const { MultiFormatReader, BarcodeFormat, DecodeHintType, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } = require('@zxing/library');
 const QRCode = require('qrcode');
 const acsPortal = require('./acsPortal');
-const { uploadAttendance, removeAttendanceFile } = require('../middleware/attendanceUpload');
+const { uploadAttendance, removeAttendanceFile, uploadExists, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
 const telegramAi = require('../services/telegramAiService');
 const gobesnetUpdate = require('../services/gobesnetUpdateService');
 const voiceTts = require('../services/voiceTtsService');
@@ -395,28 +411,14 @@ function routerContextMiddleware(req, res, next) {
   try {
     const multiRouterMode = getSetting('multi_router_mode', 'disabled') === 'active';
     const activeRouters = mikrotikService.getAllRouters() || [];
-
-    if (req.query.router_id !== undefined) {
-      if (req.query.router_id === 'all' || req.query.router_id === '0' || req.query.router_id === '') {
-        req.session.selected_router_id = null;
-      } else {
-        const rid = parseInt(req.query.router_id, 10);
-        req.session.selected_router_id = isNaN(rid) ? null : rid;
-      }
-    }
-
-    let selectedRouterId = req.session.selected_router_id ?? null;
-    if (selectedRouterId && !activeRouters.some(r => r.id === selectedRouterId)) {
-      selectedRouterId = null;
-      req.session.selected_router_id = null;
-    }
-
+    // TIDAK ada filter router global di sesi: pilihan router hanya
+    // query eksplisit halaman yang sedang dibuka. Membuka Pelanggan
+    // sesudah memilih router di MikroTik/Voucher tidak boleh diam-diam
+    // menyaring daftar; default setiap halaman daftar = Semua Router.
+    const selectedRouterId = explicitPageRouterId(req, activeRouters);
     res.locals.multiRouterMode = multiRouterMode;
     res.locals.allActiveRouters = activeRouters;
     res.locals.selectedRouterId = selectedRouterId;
-    // Sidebar memakai pilihan global sesi. Variabel selectedRouterId
-    // halaman khusus (default PPPoE/Voucher) tidak boleh menimpa
-    // tampilan Semua Router di sidebar.
     res.locals.sidebarSelectedRouterId = selectedRouterId;
     req.selectedRouterId = selectedRouterId;
   } catch (e) {
@@ -432,16 +434,18 @@ function routerContextMiddleware(req, res, next) {
 router.use(routerContextMiddleware);
 router.use(cashierAdminOnlyGuard);
 
-// Kembali ke halaman asal tanpa router_id lama. Tanpa ini, memilih
-// Semua Router lalu redirect ke ?router_id=<PPPoE> membuat middleware
-// memasang lagi router lama (filter tampak auto-switch).
-function safeRouterRedirectPath(req) {
+// Kembali ke halaman asal DENGAN router_id pilihan baru menempel di
+// URL halaman itu (query lain dipertahankan), tanpa menyimpan sesi
+// global. Halaman lain yang dibuka sesudahnya tetap default sendiri.
+function safeRouterRedirectPath(req, routerId) {
   try {
     const referer = String(req.headers.referer || '');
+    if (!referer) return '/admin';
     const url = new URL(referer, 'http://' + (req.headers.host || 'localhost'));
     if (req.headers.host && url.host !== req.headers.host) return '/admin';
     if (!url.pathname.startsWith('/admin')) return '/admin';
-    url.searchParams.delete('router_id');
+    if (url.pathname === '/admin/set-active-router') return '/admin';
+    url.searchParams.set('router_id', routerId === null ? 'all' : String(routerId));
     const qs = url.searchParams.toString();
     return url.pathname + (qs ? '?' + qs : '');
   } catch (_) {
@@ -450,14 +454,10 @@ function safeRouterRedirectPath(req) {
 }
 
 router.get('/set-active-router', requireAdminSession, (req, res) => {
-  const routerId = req.query.router_id;
-  if (routerId === 'all' || routerId === '0' || !routerId) {
-    req.session.selected_router_id = null;
-  } else {
-    const parsed = parseInt(routerId, 10);
-    req.session.selected_router_id = isNaN(parsed) ? null : parsed;
-  }
-  return res.redirect(safeRouterRedirectPath(req));
+  let routers = [];
+  try { routers = mikrotikService.getAllRouters() || []; } catch (_) {}
+  const routerId = explicitPageRouterId(req, routers);
+  return res.redirect(safeRouterRedirectPath(req, routerId));
 });
 
 async function trySendWhatsappPayment(customerPhone, message) {
@@ -1661,8 +1661,8 @@ router.get('/cashiers/attendance', requireAdminSession, requireSidebarMenuAccess
       return res.redirect('/admin');
     }
 
-    const todayAttendance = attendanceSvc.getTodayAttendance('cashier', cashierId);
-    const history = attendanceSvc.getAttendanceHistory('cashier', cashierId, 10);
+    const todayAttendance = annotateAttendancePhotos(attendanceSvc.getTodayAttendance('cashier', cashierId));
+    const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('cashier', cashierId, 10));
     
     const now = getCurrentDateInTimezone();
     const summary = attendanceSvc.getMonthlyAttendanceSummary(
@@ -2389,11 +2389,11 @@ router.get('/onu-stickers', requireAdminSession, requireSidebarMenuAccess('onu_s
     const mode = req.query.mode === 'customers' ? 'customers' : 'blank';
     const count = Math.max(1, Math.min(100, Number(req.query.count || 10)));
     const searchQuery = String(req.query.q || '').trim();
-    const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
     const csPhone = req.query.cs_phone || settings.company_phone || settings.company_whatsapp || '08xxxxxxxxxx';
     const serverBaseUrl = `${req.protocol}://${req.get('host')}`;
 
     const routers = mikrotikService.getAllRouters();
+    const selectedRouterId = explicitPageRouterId(req, routers);
     let stickers = [];
 
     if (mode === 'blank') {
@@ -2441,6 +2441,8 @@ router.get('/onu-stickers', requireAdminSession, requireSidebarMenuAccess('onu_s
       count,
       searchQuery,
       selectedRouterId,
+      sidebarSelectedRouterId: selectedRouterId,
+      sidebarRouterPage: '/admin/onu-stickers',
       routers,
       stickers
     });
@@ -2506,17 +2508,17 @@ router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('
 });
 router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customers'), async (req, res) => {
   const { search = '', status: filterStatus = '', area: filterArea = '' } = req.query;
-  const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
-  const customers = withAdminPasswordDisplay(
-    customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea),
-    req, ['pppoe_password', 'hotspot_password']);
-  const stats = customerSvc.getCustomerStats();
-  const packages = customerSvc.getAllPackages(selectedRouterId);
   // Hanya field aman ke HTML: password router & community/password OLT
   // tidak pernah ditanam (routers-data JSON / dropdown).
   const routers = mikrotikService.getAllRouters().map((r) => ({
     id: r.id, name: r.name, host: r.host, is_active: r.is_active
   }));
+  const selectedRouterId = explicitPageRouterId(req, routers);
+  const customers = withAdminPasswordDisplay(
+    customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea),
+    req, ['pppoe_password', 'hotspot_password']);
+  const stats = customerSvc.getCustomerStats();
+  const packages = customerSvc.getAllPackages(selectedRouterId);
   const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
   const odps = odpSvc.getAllOdps();
   const collectors = withoutPassword(adminSvc.getAllCollectors());
@@ -2532,7 +2534,8 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
 
   res.render('admin/customers', {
     title: 'Data Pelanggan', company: company(), activePage: 'customers',
-    customers, stats, packages, routers, olts, odps, collectors, areas, masterAreas, activeSessionsMap, search, filterStatus, filterArea, selectedRouterId, msg: flashMsg(req),
+    customers, stats, packages, routers, olts, odps, collectors, areas, masterAreas, activeSessionsMap, search, filterStatus, filterArea, selectedRouterId,
+    sidebarSelectedRouterId: selectedRouterId, sidebarRouterPage: '/admin/customers', msg: flashMsg(req),
     settings: { radius_enabled: getSetting('radius_enabled', '0') }
   });
 });
@@ -3345,12 +3348,14 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
 
 // ─── PACKAGES ──────────────────────────────────────────────────────────────
 router.get('/packages', requireAdminSession, requireSidebarMenuAccess('packages'), (req, res) => {
-  const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
   const routers = withoutPassword(mikrotikService.getAllRouters());
+  const selectedRouterId = explicitPageRouterId(req, routers);
   const packages = customerSvc.getAllPackages(selectedRouterId);
   res.render('admin/packages', {
     title: 'Paket Internet', company: company(), activePage: 'packages',
-    packages, routers, selectedRouterId, msg: flashMsg(req)
+    packages, routers, selectedRouterId,
+    sidebarSelectedRouterId: selectedRouterId, sidebarRouterPage: '/admin/packages',
+    msg: flashMsg(req)
   });
 });
 
@@ -3614,14 +3619,16 @@ router.post('/api/vouchers/packages/:id/delete', requireAdminSession, (req, res)
 
 // ─── VOUCHER ONLINE TRANSACTIONS (PUBLIC VOUCHER ORDERS) ───────────────────
 router.get('/vouchers/orders', requireAdminSession, requireSidebarMenuAccess('voucher_orders'), (req, res) => {
-  const selectedRouterId = req.selectedRouterId || (req.query.router_id ? Number(req.query.router_id) : null);
   const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
+  const selectedRouterId = explicitPageRouterId(req, routers);
   res.render('admin/vouchers_orders', {
     title: 'Riwayat Transaksi Voucher Online',
     company: company(),
     activePage: 'voucher_orders',
     routers,
     selectedRouterId,
+    sidebarSelectedRouterId: selectedRouterId,
+    sidebarRouterPage: '/admin/vouchers/orders',
     msg: flashMsg(req)
   });
 });
@@ -3632,7 +3639,7 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
     const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 20));
     const offset = (page - 1) * limit;
     const status = String(req.query.status || '').trim();
-    const routerId = req.query.router_id ? Number(req.query.router_id) : null;
+    const routerId = explicitPageRouterId(req, null);
     const q = String(req.query.q || '').trim();
 
     const where = [];
@@ -5752,13 +5759,17 @@ router.post('/backup/restore', requireAdminSession, restrictToAdmin, requireSide
       result = await backupSvc.restoreDatabase(fileName);
     } else if (type === 'settings') {
       result = backupSvc.restoreSettings(fileName);
+    } else if (type === 'uploads') {
+      result = backupSvc.restoreUploadsFromTar(fileName);
     } else {
       req.session._msg = { type: 'error', text: 'Tipe restore tidak valid' };
       return res.redirect('/admin/backup');
     }
 
     if (result && result.success) {
-      const reloadInfo = result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2...' : ' Silakan restart aplikasi jika perlu.';
+      const reloadInfo = type === 'uploads'
+        ? ` ${result.restored || 0} file uploads dipulihkan; ${result.skippedProtected || 0} file payment/qris sengaja tidak ditimpa.`
+        : (result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2...' : ' Silakan restart aplikasi jika perlu.');
       req.session._msg = { type: 'success', text: `Restore berhasil dari: ${fileName}.${reloadInfo}` };
     } else {
       req.session._msg = { type: 'error', text: `Gagal restore: ${result?.error || 'Error tidak diketahui'}` };
@@ -5788,7 +5799,15 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
     let result;
     let savedFileName = '';
 
-    if (ext === '.db' || ext === '.sqlite' || originalName.includes('billing_db')) {
+    if (originalName.toLowerCase().endsWith('.tar.gz') ||
+        originalName.toLowerCase().endsWith('.tgz') || ext === '.tar') {
+      savedFileName = `uploaded_uploads_${timestamp}_${originalName}`;
+      const savePath = path.join(backupDir, savedFileName);
+      fs.writeFileSync(savePath, file.buffer);
+      // Hanya public/uploads yang dipulihkan dari tar; database,
+      // settings, sesi WA, payment_proofs, dan qris tidak disentuh.
+      result = backupSvc.restoreUploadsFromTar(savedFileName);
+    } else if (ext === '.db' || ext === '.sqlite' || originalName.includes('billing_db')) {
       savedFileName = `uploaded_db_${timestamp}_${originalName}`;
       const savePath = path.join(backupDir, savedFileName);
       fs.writeFileSync(savePath, file.buffer);
@@ -5808,14 +5827,16 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
 
       result = backupSvc.restoreSettings(savedFileName);
     } else {
-      throw new Error('Format file tidak didukung. Harap upload file .db (database) atau .json (settings).');
+      throw new Error('Format file tidak didukung. Harap upload file .db (database), .json (settings), atau .tar.gz (uploads).');
     }
 
     if (result && result.success) {
       const reloadInfo = result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2.' : '';
-      req.session._msg = { 
-        type: 'success', 
-        text: `File backup "${originalName}" berhasil di-upload dan di-restore! Backup keselamatan sebelum restore telah dibuat (${result.preRestoreBackup || '-'}).${reloadInfo}` 
+      req.session._msg = {
+        type: 'success',
+        text: result.restored !== undefined
+          ? `File backup "${originalName}" berhasil di-upload: ${result.restored} file uploads dipulihkan, ${result.skippedProtected || 0} file payment/qris sengaja tidak ditimpa. Database/settings tidak disentuh.`
+          : `File backup "${originalName}" berhasil di-upload dan di-restore! Backup keselamatan sebelum restore telah dibuat (${result.preRestoreBackup || '-'}).${reloadInfo}`
       };
     } else {
       req.session._msg = { type: 'error', text: `Gagal restore: ${result ? result.error : 'Error tidak diketahui'}` };
@@ -6413,6 +6434,21 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
       nocService.getAcsStatsCachedEnriched(),
       new Promise((resolve) => setTimeout(() => resolve(null), 2500))
     ]);
+    // Field sinyal lemah dari payload NOC (agen NOC): baca defensif
+    // beberapa nama yang mungkin, jangan mengarang bila tidak ada.
+    const nocWeak = (() => {
+      const pools = [nocAcs, nocAcs && nocAcs.acs, nocAcs && nocAcs.summary, nocAcs && nocAcs.stats];
+      for (const pool of pools) {
+        if (!pool || typeof pool !== 'object') continue;
+        for (const key of ['weak', 'warning', 'weakCount', 'rxWeak', 'onus_weak', 'weakRx', 'signalWeak']) {
+          const v = pool[key];
+          if (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0) {
+            return Number(v);
+          }
+        }
+      }
+      return null;
+    })();
     if (nocAcs) {
       acsHealth = {
         configured: Boolean(nocAcs.configured), available: Boolean(nocAcs.available),
@@ -6420,6 +6456,7 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         stale: Boolean(nocAcs.stale), ageMs: nocAcs.ageMs ?? null,
         total: nocAcs.total ?? null, online: nocAcs.online ?? null,
         rxKnown: nocAcs.rxKnown ?? null, rxUnknown: nocAcs.rxUnknown ?? null,
+        weak: nocWeak,
         lastSuccessAt: nocAcs.lastSuccessAt || null
       };
     }
@@ -6445,9 +6482,11 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
         ok: true, source: 'ACS',
         sourceDetail: 'ACS yang sama dengan NOC/Monitoring',
         total, online, offline: Math.max(0, total - online),
-        // NOC menghitung kritis <=-27, bukan sinyal lemah <=-25.
-        // Jangan melabeli angka kritis sebagai sinyal lemah.
-        warning: null,
+        // Sinyal lemah <=-25 dari field weak payload NOC bila tersedia;
+        // angka kritis <=-27 tidak dilabeli sinyal lemah. Bila payload
+        // belum menyediakan weak, warning jujur null (bukan 0/kritis).
+        warning: nocWeak,
+        weak: nocWeak,
         critical: nocAcs.critical ?? null,
         staleCritical: nocAcs.staleCritical ?? null,
         weakThresholdDbm: -25, criticalThresholdDbm: -27,
@@ -6917,6 +6956,12 @@ router.get('/mikrotik', requireAdminSession, requireSidebarMenuAccess('mikrotik'
     pppoeRouter: pppoeRouter ? { id: pppoeRouter.id, name: pppoeRouter.name || null } : null,
     pppoeRoleRouter: labels.pppoeRouter,
     voucherRouter: labels.voucherRouter,
+    // Sidebar = dropdown halaman ini persis (termasuk entri
+    // settings_json bila ada), bukan pilihan halaman lain/Semua.
+    allActiveRouters: routers,
+    sidebarSelectedRouterId: activeRouterId || null,
+    sidebarRouterPage: '/admin/mikrotik',
+    sidebarRouterAllOption: false,
     msg: flashMsg(req)
   });
 });
@@ -9097,7 +9142,10 @@ router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo
     const slides = db.prepare(`
       SELECT * FROM promo_slides 
       ORDER BY sort_order ASC, id ASC
-    `).all();
+    `).all().map((slide) => ({
+      ...slide,
+      image_exists: slide.image_path ? uploadExists(slide.image_path) : false
+    }));
     
     res.render('admin/promo_slides', {
       title: 'Manajemen Promo Slides',
@@ -9116,7 +9164,7 @@ router.get('/api/promo-slides/:id', requireAdminSession, requireSidebarMenuAcces
   try {
     const slide = db.prepare('SELECT * FROM promo_slides WHERE id = ?').get(Number(req.params.id));
     if (!slide) return res.status(404).json({ error: 'Slide tidak ditemukan' });
-    res.json(slide);
+    res.json({ ...slide, image_exists: slide.image_path ? uploadExists(slide.image_path) : false });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -9472,10 +9520,10 @@ router.get('/attendance', requireAdminSession, requireSidebarMenuAccess('attenda
     const _d = /^\d{4}-\d{2}-\d{2}$/.test(_rawDate) ? new Date(_rawDate + 'T00:00:00Z') : null;
     const date = (_d && !isNaN(_d.getTime()) && _d.toISOString().slice(0, 10) === _rawDate)
       ? _rawDate : getNowLocal().split(' ')[0];
-    const attendances = attendanceSvc.getAttendanceByDate(date);
+    const attendances = annotateAttendancePhotos(attendanceSvc.getAttendanceByDate(date));
     const stats = attendanceSvc.getAttendanceStats(date);
-    const lateCheckIns = attendanceSvc.getLateCheckIns(date);
-    const notCheckedOut = attendanceSvc.getNotCheckedOut(date);
+    const lateCheckIns = annotateAttendancePhotos(attendanceSvc.getLateCheckIns(date));
+    const notCheckedOut = annotateAttendancePhotos(attendanceSvc.getNotCheckedOut(date));
     
     res.render('admin/attendance', {
       title: 'Manajemen Absensi',
@@ -9504,7 +9552,7 @@ router.get('/api/attendance/range', requireAdminSession, (req, res) => {
       return res.json({ success: false, message: 'Start date dan end date wajib diisi' });
     }
     
-    const attendances = attendanceSvc.getAttendanceByDateRange(startDate, endDate);
+    const attendances = annotateAttendancePhotos(attendanceSvc.getAttendanceByDateRange(startDate, endDate));
     res.json({ success: true, data: attendances });
   } catch (e) {
     res.json({ success: false, message: e.message });
@@ -9516,7 +9564,7 @@ router.get('/api/attendance/employee/:type/:id', requireAdminSession, (req, res)
   try {
     const { type, id } = req.params;
     const limit = req.query.limit ? parseInt(req.query.limit) : 30;
-    const history = attendanceSvc.getAttendanceHistory(type, parseInt(id), limit);
+    const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory(type, parseInt(id), limit));
     res.json({ success: true, data: history });
   } catch (e) {
     res.json({ success: false, message: e.message });

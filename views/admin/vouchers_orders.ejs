@@ -98,9 +98,9 @@
           <!-- Router Filter -->
           <% if (typeof routers !== 'undefined' && routers && routers.length > 0) { %>
           <select id="filter-router" class="fs" style="width:150px;" onchange="loadOrders(1)">
-            <option value="">Semua Router</option>
+            <option value="" <%= (typeof selectedRouterId === 'undefined' || !selectedRouterId) ? 'selected' : '' %>>Semua Router</option>
             <% routers.forEach(r => { %>
-              <option value="<%= r.id %>"><%= r.name %></option>
+              <option value="<%= r.id %>" <%= (typeof selectedRouterId !== 'undefined' && String(selectedRouterId) === String(r.id)) ? 'selected' : '' %>><%= r.name %></option>
             <% }) %>
           </select>
           <% } %>

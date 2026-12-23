@@ -404,7 +404,9 @@ async function main() {
   eq(dataVoucher.acs.staleCritical, 1, 'ACS kritis basi');
   eq(dataVoucher.acs.rxUnknown, 1, 'ACS RX belum terbaca');
   eq(dataVoucher.acs.servers[0].name, 'ACS Eksternal (NBI)', 'label ACS eksternal netral, bukan klaim GenieACS');
-  eq(dataVoucher.warning, null, 'tanpa peringatan saat semua sumber terbaca');
+  ok(String(dataVoucher.warning || '').includes('redaman kritis') &&
+     String(dataVoucher.warning || '').includes('data basi'),
+    'warning memuat redaman kritis segar + kritis data basi dari alerts');
   eq(dataVoucher.hardware.pppoe.name, 'Router PPPoE', 'hardware PPPoE tetap tampil saat layar memilih Voucher');
   eq(dataVoucher.hardware.pppoe.boardName, 'RB5009', 'board hardware PPPoE dari router PPPoE');
   eq(dataVoucher.hardware.pppoe.cpuLoad, 12, 'CPU hardware PPPoE terpisah');

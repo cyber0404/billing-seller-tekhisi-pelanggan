@@ -33,7 +33,8 @@ const view = fs.readFileSync(path.join(root,'views/admin/mikrotik_display.ejs'),
 ok(!view.includes('RX Terburuk') && !view.includes('ont-longest-offline-list'), 'panel lama hilang dari view');
 ok(view.includes('Kesehatan PON / OLT') && view.includes('pon-health-list'), 'panel PON ada');
 ok(view.includes('HAMPIR PENUH') && view.includes('kapasitas belum diketahui'), 'label penuh/jujur ada');
-ok(src.includes('oltPon: await getOltPonHealth()'), 'payload NOC membawa oltPon');
+ok(src.includes('const oltPon = await getOltPonHealth()') &&
+   src.includes('buildNocAlerts'), 'payload NOC membawa oltPon + alerts sesudahnya');
 for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Secret PPPoE','Brute Force Block'])
   ok(view.includes(label), 'ringkasan lengkap: ' + label);
 ok(view.includes('grid-template-columns: 1fr 1fr') && view.includes('RINGKASAN KANAN RAPi TANPA SCROLL'),
@@ -62,4 +63,29 @@ ok(!view.includes('top-offline-list') && !view.includes('top-seller-list') &&
 ok((view.match(/class="vital-item"/g) || []).length === 11, 'ringkasan kanan tepat 11 isi');
 ok(view.includes('2 kartu sejajar sama ukuran') && view.includes('.top-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; }'),
   'Bandwidth+Sering Terputus sejajar sama ukuran tanpa scroll');
+
+// Audit 065716: total null bukan 0, ONU OLT tak cocok partial
+// (bukan menempel OLT pertama), detected_pon_type diteruskan,
+// penuh tidak ikut hampir penuh, data lama stale.
+const hNull = shapePonHealth({ onus_total: null, onus_online: null,
+  onus_offline: null, partial: true,
+  olts_summary: [{ id: 1, name: 'OLT', status: 'Offline', pon_type: null,
+    detected_pon_type: 'EPON', error: 'timeout' }], onus: [] });
+ok(hNull.total === null && hNull.online === null && hNull.offline === null,
+  'total PON null bukan 0 saat OLT gagal');
+ok(hNull.partial === true, 'OLT error partial');
+const hUnmatched = shapePonHealth({ onus_total: 65, onus_online: 65,
+  onus_offline: 0, cached_at: new Date().toISOString(),
+  olts_summary: [{ id: 1, name: 'OLT A', status: 'Online',
+    pon_type: null, detected_pon_type: 'epon' }],
+  onus: [...mk(1, 64, 64), { pon_port: 1, olt_id: 99, online: true }] });
+ok(hUnmatched.pons[0].onuCount === 64 && hUnmatched.pons[0].capacity === 64,
+  'detected_pon_type epon jadi kapasitas 64');
+ok(hUnmatched.unmatchedOnuCount === 1 && hUnmatched.partial === true,
+  'ONU olt tak cocok partial, bukan summaries[0]');
+ok(hUnmatched.pons[0].full && !hUnmatched.pons[0].nearFull,
+  'PON penuh tidak ikut hampir penuh');
+const hStale = shapePonHealth({ ...stats,
+  cached_at: new Date(Date.now() - 10 * 60000).toISOString() });
+ok(hStale.stale === true && hStale.ageMs >= 10 * 60000, 'PON lama stale + umur');
 console.log(`OK test-noc-pon-health: ${checks} checks`);

@@ -205,15 +205,19 @@
             <div style="padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: 8px;">
               <span style="color: rgba(255, 255, 255, 0.7); font-size: 12px;">Foto Absensi:</span>
               <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px;">
-                <% if (todayAttendance.check_in_photo) { %>
+                <% if (todayAttendance.check_in_photo && todayAttendance.check_in_photo_exists === false) { %>
+                  <span style="font-size:12px">Foto tidak tersedia</span>
+                <% } else if (todayAttendance.check_in_photo) { %>
                   <a href="<%= todayAttendance.check_in_photo %>" target="_blank" style="color: white; text-decoration: none; font-size: 12px;">
-                    <img src="<%= todayAttendance.check_in_photo %>" alt="Foto check-in" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
+                    <img src="<%= todayAttendance.check_in_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" alt="Foto check-in" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
                     Check-in
                   </a>
                 <% } %>
-                <% if (todayAttendance.check_out_photo) { %>
+                <% if (todayAttendance.check_out_photo && todayAttendance.check_out_photo_exists === false) { %>
+                  <span style="font-size:12px">Foto tidak tersedia</span>
+                <% } else if (todayAttendance.check_out_photo) { %>
                   <a href="<%= todayAttendance.check_out_photo %>" target="_blank" style="color: white; text-decoration: none; font-size: 12px;">
-                    <img src="<%= todayAttendance.check_out_photo %>" alt="Foto check-out" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
+                    <img src="<%= todayAttendance.check_out_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" alt="Foto check-out" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
                     Check-out
                   </a>
                 <% } %>

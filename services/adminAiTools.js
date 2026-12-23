@@ -10,6 +10,35 @@ const customerDevice = require('./customerDeviceService');
 const agentSvc = require('./agentService');
 const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const { classifyRx, normalizeRxDbm } = require('../utils/acsSources');
+
+/**
+ * Satu definisi redaman dengan NOC: LOS/kritis <= -27, lemah
+ * -27 < rx <= -25, sehat rx > -25. Mengembalikan {desc, cls}.
+ */
+function redamanDescription(rxPower) {
+  if (rxPower === null || rxPower === undefined || rxPower === '') {
+    return { desc: 'Redaman optiknya belum terbaca.', cls: 'unknown' };
+  }
+  const cls = classifyRx(rxPower);
+  const rx = normalizeRxDbm(rxPower);
+  if (cls === 'los') {
+    return { desc: 'Sinyal optiknya LOS (kehilangan sinyal), perlu diperiksa segera.', cls };
+  }
+  if (rx === null || cls === 'unknown') {
+    return { desc: `Kualitas daya sinyal tercatat ${rxPower}, belum bisa dinilai.`, cls: 'unknown' };
+  }
+  const mag = Math.abs(rx).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  if (cls === 'critical') {
+    return { desc: `Kualitas sinyal redaman optiknya kritis di minus ${mag} desibel (batas kritis minus 27), perlu ditindaklanjuti.`, cls };
+  }
+  if (cls === 'weak') {
+    return { desc: `Kualitas sinyal redaman optiknya lemah di minus ${mag} desibel (lemah pada minus 25 sampai minus 27), perlu diperhatikan.`, cls };
+  }
+  return { desc: rx > -23
+    ? `Kualitas sinyal redaman optiknya sangat bagus di minus ${mag} desibel.`
+    : `Kualitas sinyal redaman optiknya cukup baik di minus ${mag} desibel.`, cls };
+}
 
 /**
  * Deklarasi Tools (Function Calling) untuk Google Gemini API
@@ -435,7 +464,7 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
       case 'check_modem_status': {
         const { target } = args || {};
         if (!target || target.toLowerCase() === 'semua' || target.toLowerCase() === 'general') {
-          return 'Secara umum kondisi jaringan dan modem pelanggan yang aktif terpantau normal dan lancar. Jika Anda ingin mengecek kondisi modem pelanggan tertentu, silakan sebutkan nama pelanggannya.';
+          return 'Kondisi semua modem belum bisa saya pastikan dari pertanyaan umum ini. Sebutkan nama pelanggan tertentu agar redaman dan status PPPoE-nya saya cek dari data ACS/MikroTik.';
         }
 
         const cust = findCustomerHelper(target);
@@ -462,24 +491,13 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           return `Perangkat modem untuk pelanggan ${name} saat ini belum terdeteksi aktif di sistem GenieACS maupun router MikroTik. Pastikan modem telah menyala dan kabel fiber optik terhubung dengan baik.`;
         }
 
-        let redamanDesc = '';
-        if (onuData?.rxPower) {
-          const rx = parseFloat(onuData.rxPower);
-          if (!isNaN(rx)) {
-            if (rx > -23) {
-              redamanDesc = `Kualitas sinyal redaman optiknya sangat bagus di minus ${Math.abs(rx)} desibel.`;
-            } else if (rx >= -27) {
-              redamanDesc = `Kualitas sinyal redaman optiknya cukup baik di minus ${Math.abs(rx)} desibel.`;
-            } else {
-              redamanDesc = `Kualitas sinyal redaman optiknya agak lemah di minus ${Math.abs(rx)} desibel, perlu diperhatikan.`;
-            }
-          } else {
-            redamanDesc = `Kualitas daya sinyal tercatat ${onuData.rxPower}.`;
-          }
-        }
-
-        let pppoeDesc = pppoeSession ? 'Koneksi internet terpantau online lancar.' : 'Akun internet terpantau belum dial up ke router.';
-        return `Kondisi modem milik ${name} saat ini terpantau normal dan aktif. ${redamanDesc} ${pppoeDesc}`.trim();
+        const { desc: redamanDesc, cls: redamanCls } =
+          redamanDescription(onuData ? onuData.rxPower : null);
+        const pppoeDesc = pppoeSession ? 'Koneksi internet terpantau online lancar.' : 'Akun internet terpantau belum dial up ke router.';
+        const modemNormal = Boolean(pppoeSession) && redamanCls === 'ok';
+        return `Kondisi modem milik ${name} ${modemNormal
+          ? 'saat ini terpantau normal dan aktif.'
+          : 'perlu perhatian.'} ${redamanDesc} ${pppoeDesc}`.trim();
       }
 
       // 4. Reboot Modem ONU
@@ -1152,5 +1170,6 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
 
 module.exports = {
   adminToolDeclarations,
-  executeAdminTool
+  executeAdminTool,
+  _internals: { redamanDescription }
 };

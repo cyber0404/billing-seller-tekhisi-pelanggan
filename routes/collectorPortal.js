@@ -12,7 +12,7 @@ const receivablePeriod = require('../utils/receivablePeriod');
 const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const whatsappService = require('../services/whatsappService');
-const { uploadAttendance, removeAttendanceFile } = require('../middleware/attendanceUpload');
+const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
 
 function requireCollectorSession(req, res, next) {
   if (req.session && req.session.isCollector && req.session.collectorId) return next();
@@ -80,8 +80,8 @@ router.get('/attendance', requireCollectorSession, (req, res) => {
     const collectorId = req.session.collectorId;
     const collectorName = req.session.collectorName;
     
-    const todayAttendance = attendanceSvc.getTodayAttendance('collector', collectorId);
-    const history = attendanceSvc.getAttendanceHistory('collector', collectorId, 10);
+    const todayAttendance = annotateAttendancePhotos(attendanceSvc.getTodayAttendance('collector', collectorId));
+    const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('collector', collectorId, 10));
     
     const now = getCurrentDateInTimezone();
     const summary = attendanceSvc.getMonthlyAttendanceSummary(

@@ -5338,6 +5338,9 @@
 
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
+        // Label semua kode alasan health/alert server (satu peta untuk
+        // tooltip status + ticker publik tanpa message).
+        const reasonLabel = { 'acs-offline':'ACS belum terhubung', 'acs-partial':'Data ACS baru sebagian', 'acs-stale':'Data ACS basi', 'rx-critical':'Redaman kritis', 'capacity-warning':'Kapasitas hampir penuh', 'capacity-critical':'Kapasitas kritis', 'ap-voucher-offline':'AP Voucher terputus', 'interface-down':'Jalur putus', 'pon-full':'PON penuh', 'pon-near':'PON hampir penuh', 'rx-weak':'Redaman lemah', 'rx-stale-critical':'Redaman kritis (data basi)', 'rx-unknown':'Redaman belum terbaca', 'pon-stale':'Data PON basi', 'pon-partial':'Data PON sebagian belum terbaca', 'noc-warning-internal':'Peringatan internal NOC' };
         // Satu definisi kesehatan dengan status publik: health dari
         // server (warning NOC, ACS offline/sebagian/basi, RX tidak
         // terbaca, AP voucher offline). Fallback payload lama: warning.
@@ -5348,7 +5351,6 @@
           pulse.style.color = 'var(--rose)';
         } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'GANGGUAN SEBAGIAN';
-          const reasonLabel = { 'acs-offline':'ACS belum terhubung', 'acs-partial':'Data ACS baru sebagian', 'acs-stale':'Data ACS basi', 'rx-critical':'Redaman kritis', 'capacity-warning':'Kapasitas hampir penuh', 'ap-voucher-offline':'AP Voucher terputus' };
           pulseText.title = data.warning || ((data.health && data.health.reasons) || []).map(r => reasonLabel[r] || r).join(', ');
           pulse.style.color = 'var(--amber)';
         } else {
@@ -5929,6 +5931,9 @@
         // belum terbaca TIDAK ditampilkan sebagai "Fiber OK".
         const ontSummary = document.getElementById('kpi-ont-summary');
         const opticalAlert = document.getElementById('kpi-optical-alert');
+        // Lemah segar (-27 < RX <= -25, inform segar) dari server;
+        // rxWeak alias lama. Basi terpisah di staleWeak, bukan ini.
+        const acsWeak = Number(acs.weak ?? acs.rxWeak) || 0;
         if (acsPending) {
           ontSummary.innerHTML = '<i class="bi bi-modem"></i> ONT TR-069: memuat…';
           opticalAlert.textContent = 'Redaman: --';
@@ -5950,6 +5955,9 @@
           if ((acs.critical || 0) > 0) {
             opticalAlert.textContent = `${acs.critical} Kritis!`;
             opticalAlert.style.color = 'var(--rose)';
+          } else if (acsWeak > 0) {
+            opticalAlert.textContent = `${acsWeak} Lemah segar`;
+            opticalAlert.style.color = 'var(--amber)';
           } else if ((acs.staleCritical || 0) > 0) {
             opticalAlert.textContent = `${acs.staleCritical} Kritis (data basi)`;
             opticalAlert.style.color = 'var(--amber)';
@@ -5969,9 +5977,17 @@
             // masuk hitungan, jadi redaman belum bisa diklaim OK semua.
             opticalAlert.textContent = 'Redaman belum lengkap (ACS offline)';
             opticalAlert.style.color = 'var(--amber)';
-          } else {
+          } else if (acs.stale) {
+            opticalAlert.textContent = 'Redaman data basi';
+            opticalAlert.style.color = 'var(--amber)';
+          } else if (acs.redamanOk === true) {
+            // Satu-satunya jalan ke "Redaman OK": keputusan server
+            // (segar, lengkap, weak/kritis/LOS/unknown semua 0).
             opticalAlert.textContent = 'Redaman OK';
             opticalAlert.style.color = 'var(--emerald)';
+          } else {
+            opticalAlert.textContent = 'Redaman belum terbukti OK';
+            opticalAlert.style.color = 'var(--amber)';
           }
         }
         // Persen/bar mengikuti angka yang sama dengan label di bawahnya:
@@ -5993,18 +6009,25 @@
           ? 'Redaman kritis: memuat…'
           : acs.configured === false ? 'Redaman kritis: ACS belum diatur'
           : acs.available
-            ? `Kritis (≤ -27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+            ? `Kritis (≤ -27 dBm): ${acs.critical || 0}${acsWeak ? ` • Lemah segar: ${acsWeak}` : ''}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
             : acs.total
-              ? `Kritis data terakhir (≤ -27 dBm): ${acs.critical || 0}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
+              ? `Kritis data terakhir (≤ -27 dBm): ${acs.critical || 0}${acsWeak ? ` • Lemah segar: ${acsWeak}` : ''}${acs.staleCritical ? ` • Basi: ${acs.staleCritical}` : ''}${acs.rxUnknown ? ` • RX belum terbaca: ${acs.rxUnknown}` : ''}`
               : 'Redaman kritis: --';
         document.getElementById('ont-bar-critical').style.color =
           (acs.critical || 0) > 0 ? 'var(--rose)'
-          : ((acs.staleCritical || 0) > 0 || (acs.rxUnknown || 0) > 0) ? 'var(--amber)' : 'var(--text-dim)';
+          : (acsWeak > 0 || (acs.staleCritical || 0) > 0 || (acs.rxUnknown || 0) > 0) ? 'var(--amber)' : 'var(--text-dim)';
 
         // Kesehatan PON/OLT (pengganti panel peringatan ONT lama):
         // ONU online per PON dari OLT asli, penuh/hampir penuh jujur.
         const formatAge = formatOntAge;
         const worstRx = Array.isArray(acs.worstRx) ? acs.worstRx : [];
+        // Segar dan basi dipisah server: yang basi tidak boleh
+        // menutupi kritis/LOS segar. Payload lama tanpa daftar
+        // terpisah disaring dari worstRx gabungan menurut fresh.
+        const worstRxFresh = Array.isArray(acs.worstRxFresh)
+          ? acs.worstRxFresh : worstRx.filter(x => x && x.fresh !== false);
+        const worstRxStale = Array.isArray(acs.worstRxStale)
+          ? acs.worstRxStale : worstRx.filter(x => x && x.fresh === false);
         const longestOffline = Array.isArray(acs.longestOffline) ? acs.longestOffline : [];
         const oltPon = data.oltPon || {};
         const pons = Array.isArray(oltPon.pons) ? oltPon.pons : [];
@@ -6091,13 +6114,29 @@
           : acs.configured === false ? 'ACS belum diatur'
           : acs.available === false ? 'ACS terputus' : null;
         const acsRetainedSuffix = acs.available === false && acs.total ? ' (data terakhir)' : '';
-        const weakestRxItem = worstRx.length ? worstRx[0] : null;
+        // RX Terlemah: kritis/LOS segar dulu (worstRxFresh); hanya
+        // bila tidak ada yang segar, yang basi tampil berlabel basi.
+        const weakestFreshItem = worstRxFresh.length ? worstRxFresh[0] : null;
+        const weakestStaleItem = !weakestFreshItem && worstRxStale.length
+          ? worstRxStale[0] : null;
+        const weakestRxItem = weakestFreshItem || weakestStaleItem;
         const rxWeakestEl = document.getElementById('rx-weakest-val');
         if (rxWeakestEl) {
-          rxWeakestEl.textContent = weakestRxItem && weakestRxItem.rx !== null && weakestRxItem.rx !== undefined
-            ? `${cleanNocName(weakestRxItem.displayLabel || weakestRxItem.label) || 'ONT'} • ${fmtRxDbm(weakestRxItem.rx)}${weakestRxItem.fresh === false && !acsRetainedSuffix ? ' (data basi)' : acsRetainedSuffix}`
-            : (acsStatusText || (!(acs.total > 0) ? 'Belum ada ONT'
-              : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis'));
+          if (weakestRxItem) {
+            const weakestRxText = weakestRxItem.los
+              ? 'LOS' : fmtRxDbm(weakestRxItem.rx);
+            const weakestSuffix = weakestStaleItem && !acsRetainedSuffix
+              ? ' (data basi)' : acsRetainedSuffix;
+            rxWeakestEl.textContent =
+              `${cleanNocName(weakestRxItem.displayLabel || weakestRxItem.label) || 'ONT'} • ${weakestRxText}${weakestSuffix}`;
+            rxWeakestEl.style.color = weakestStaleItem
+              ? 'var(--amber)' : 'var(--rose)';
+          } else {
+            rxWeakestEl.textContent = acsStatusText || (!(acs.total > 0)
+              ? 'Belum ada ONT'
+              : !(acs.rxKnown > 0) ? 'RX belum terbaca' : 'Tidak ada RX kritis');
+            rxWeakestEl.style.color = 'var(--rose)';
+          }
           rxWeakestEl.title = rxWeakestEl.textContent;
         }
         const longestOffOnt = longestOffline.length ? longestOffline[0] : null;
@@ -6153,22 +6192,60 @@
         const tickerMsg = document.getElementById('noc-ticker-msg');
         if (tickerMsg) {
           const tickerItems = [];
-          const downByRouter = [];
-          const seenDown = new Set();
-          [
-            [selectedRouterName, ifaces],
-            [pppoeRouterName, data.pppoeInterfaces || []],
-            [voucherRouterName, data.voucherInterfaces || []]
-          ].forEach(([routerName, list]) => {
-            (Array.isArray(list) ? list : []).filter(i => i.alarm === true).forEach(i => {
-              const key = `${routerName}|${i.name}`;
-              if (seenDown.has(key)) return;
-              seenDown.add(key);
-              downByRouter.push(`${routerName}: ${i.name}`);
+          // Peringatan ticker SATU sumber: data.alerts server (akar
+          // saja, sudah ter-debounce). data.warning dibangun dari
+          // alerts yang sama, jadi tidak ditampilkan lagi di sini
+          // (dobel), begitu pula item kritis/PON/interface terpisah.
+          // Payload publik tanpa message: label+count dari type.
+          const nocAlerts = Array.isArray(data.alerts) ? data.alerts : null;
+          if (nocAlerts) {
+            const alertFallbackText = {
+              'interface-down': c => `Jalur putus: ${c} jalur`,
+              'pon-full': c => `PON penuh: ${c} PON`,
+              'pon-near': c => `PON hampir penuh: ${c} PON`,
+              'pon-stale': () => 'Data PON basi, menampilkan data terakhir',
+              'pon-partial': () => 'Sebagian data OLT/PON belum terbaca',
+              'acs-offline': () => 'ACS TR-069 belum terhubung',
+              'acs-partial': () => 'Sebagian server ACS TR-069 belum terhubung',
+              'acs-stale': () => 'Data ACS basi, menampilkan data terakhir',
+              'rx-critical': c => `${c} ONT redaman kritis (≤ -27 dBm)`,
+              'rx-weak': c => `${c} ONT redaman lemah (-27 < RX ≤ -25 dBm)`,
+              'rx-stale-critical': c => `${c} ONT redaman kritis pada data basi`,
+              'rx-unknown': c => `${c} ONT redaman belum terbaca`
+            };
+            nocAlerts.forEach(a => {
+              if (!a || !a.type) return;
+              let alertText = a.message || (alertFallbackText[a.type]
+                ? alertFallbackText[a.type](a.count || 0)
+                : `${reasonLabel[a.type] || a.type}${a.count ? `: ${a.count}` : ''}`);
+              if (a.stale && !/basi|terakhir/i.test(alertText)) {
+                alertText += ' (data basi)';
+              }
+              const alertCritical = a.severity === 'critical';
+              tickerItems.push(`<span style="color:${alertCritical ? 'var(--rose)' : 'var(--amber)'};font-weight:${alertCritical ? '900' : '700'}"><i class="bi ${alertCritical ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill'}"></i> ${escapeHtml(alertText)}</span>`);
             });
-          });
-          if (downByRouter.length > 0) {
-            tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-x-octagon-fill"></i> JALUR PUTUS MERAH: ${escapeHtml(downByRouter.join(', '))}</span>`);
+          } else {
+            // Payload lama tanpa alerts: jalur putus akar saja, anak
+            // bridge/VLAN (alarmSuppressedBy) disaring.
+            const downByRouter = [];
+            const seenDown = new Set();
+            [
+              [selectedRouterName, ifaces],
+              [pppoeRouterName, data.pppoeInterfaces || []],
+              [voucherRouterName, data.voucherInterfaces || []]
+            ].forEach(([routerName, list]) => {
+              (Array.isArray(list) ? list : [])
+                .filter(i => i.alarm === true && !i.alarmSuppressedBy)
+                .forEach(i => {
+                  const key = `${routerName}|${i.name}`;
+                  if (seenDown.has(key)) return;
+                  seenDown.add(key);
+                  downByRouter.push(`${routerName}: ${i.name}`);
+                });
+            });
+            if (downByRouter.length > 0) {
+              tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-x-octagon-fill"></i> JALUR PUTUS MERAH: ${escapeHtml(downByRouter.join(', '))}</span>`);
+            }
           }
           [['pppoe', pppoeRouterName], ['voucher', voucherRouterName]].forEach(([key, name]) => {
             const hw = hardwareByRole[key] || {};
@@ -6182,18 +6259,22 @@
           if (capacity.status === 'critical' || capacity.status === 'warning') {
             tickerItems.push(`<span style="color:${capacity.status === 'critical' ? 'var(--rose)' : 'var(--amber)'};font-weight:900"><i class="bi bi-speedometer2"></i> KAPASITAS GABUNGAN ${escapeHtml(fmtIdPercent(capacity.percent))}</span>`);
           }
-          if (data.warning) {
-            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-exclamation-triangle-fill"></i> PERINGATAN: ${escapeHtml(data.warning)}</span>`);
+          if (!nocAlerts) {
+            // Payload lama saja: dengan alerts, warning/kritis/PON
+            // sudah terwakili item alerts di atas (tidak dobel).
+            if (data.warning) {
+              tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-exclamation-triangle-fill"></i> PERINGATAN: ${escapeHtml(data.warning)}</span>`);
+            }
+            if (acs.available && (acs.critical || 0) > 0) {
+              tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤ -27 dBm)</span>`);
+            }
+            ponFull.forEach(r => {
+              tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-diagram-3-fill"></i> PON ${escapeHtml(String(r.ponPort))} PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
+            });
+            ponNear.forEach(r => {
+              tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-diagram-3"></i> PON ${escapeHtml(String(r.ponPort))} HAMPIR PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
+            });
           }
-          if (acs.available && (acs.critical || 0) > 0) {
-            tickerItems.push(`<span style="color:var(--rose)"><i class="bi bi-radioactive"></i> ALARM: ${acs.critical} ONT Redaman Kritis (≤ -27 dBm)</span>`);
-          }
-          ponFull.forEach(r => {
-            tickerItems.push(`<span style="color:var(--rose);font-weight:900"><i class="bi bi-diagram-3-fill"></i> PON ${escapeHtml(String(r.ponPort))} PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
-          });
-          ponNear.forEach(r => {
-            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-diagram-3"></i> PON ${escapeHtml(String(r.ponPort))} HAMPIR PENUH: ${fmtIdTrim(r.onuCount, 0)} / ${fmtIdTrim(r.capacity, 0)} ONU</span>`);
-          });
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'TERHUBUNG' : 'TERPUTUS'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'TERHUBUNG' : 'TERPUTUS'}</span>`);
           if (combinedKnown) {
             const tickRx = formatSpeed(combined.rxBps);
@@ -6234,10 +6315,16 @@
         consumeOntOfflineEvents(data.acs || {});
         consumeAttendanceEvents(data.attendanceEvents || []);
 
-        // Announcer suara: kunci alarm per router + interface.
+        // Announcer suara: kunci alarm per router + interface, akar
+        // saja — anak bridge/VLAN (alarmSuppressedBy) ikut putus
+        // karena akarnya, tidak dibacakan/dipulihkan terpisah.
         if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {
           ifaces.forEach(i => {
             const key = `${routerId}|${i.name}`;
+            if (i.alarmSuppressedBy) {
+              lastAnnouncerState.downIfaces.delete(key);
+              return;
+            }
             const wasDown = lastAnnouncerState.downIfaces.has(key);
             if (i.alarm === true && !wasDown) {
               lastAnnouncerState.downIfaces.add(key);

@@ -67,6 +67,10 @@ public/uploads/*
 !public/uploads/qris/.gitkeep
 !public/uploads/tickets/
 !public/uploads/tickets/.gitkeep
+!public/uploads/promo_slides/
+!public/uploads/promo_slides/.gitkeep
+!public/uploads/attendance/
+!public/uploads/attendance/.gitkeep
 *.apk
 *.aab
 # APK rilis GobesNet memang disimpan di repo agar bisa diunduh dari server;

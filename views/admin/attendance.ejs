@@ -347,16 +347,24 @@
                 <% if (_fotoOk(att.check_in_photo) || _fotoOk(att.check_out_photo)) { %>
                   <div class="photo-stack">
                     <% if (_fotoOk(att.check_in_photo)) { %>
+                      <% if (att.check_in_photo_exists === false) { %>
+                        <span class="photo-item text-muted">Foto tidak tersedia</span>
+                      <% } else { %>
                       <a href="<%= att.check_in_photo %>" target="_blank" class="photo-item">
-                        <img src="<%= att.check_in_photo %>" alt="Foto check-in" class="photo-thumb">
+                        <img src="<%= att.check_in_photo %>" alt="Foto check-in" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
                         In
                       </a>
+                      <% } %>
                     <% } %>
                     <% if (_fotoOk(att.check_out_photo)) { %>
+                      <% if (att.check_out_photo_exists === false) { %>
+                        <span class="photo-item text-muted">Foto tidak tersedia</span>
+                      <% } else { %>
                       <a href="<%= att.check_out_photo %>" target="_blank" class="photo-item">
-                        <img src="<%= att.check_out_photo %>" alt="Foto check-out" class="photo-thumb">
+                        <img src="<%= att.check_out_photo %>" alt="Foto check-out" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
                         Out
                       </a>
+                      <% } %>
                     <% } %>
                   </div>
                 <% } else { %>

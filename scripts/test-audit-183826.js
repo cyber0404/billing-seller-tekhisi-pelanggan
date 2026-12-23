@@ -15,7 +15,7 @@ ok(!ejs.includes("peakRxRate.toFixed(1)} Mbps`"),'Peak WAN tidak menimpa KPI gab
 ok(ejs.includes('padding-bottom: 58px'),'chat tidak menimpa panel kanan');
 ok(ejs.includes('@media (max-height: 700px)'),'layout pendek ruang bawah');
 const mt=fs.readFileSync('services/mikrotikService.js','utf8');
-ok(mt.includes('if (rows.length > 0) break'),'Mikhmon tidak pindai varian kapital dobel');
+ok(mt.includes('if (rows.length > rowsBeforeOwner) break'),'Mikhmon tidak pindai varian kapital dobel');
 ok(mt.includes('30 * 60 * 1000'),'cache Mikhmon bagus 30mnt');
 const vs=require('../utils/voucherSourceSummary');
 ok(vs.parseVoucherCommentSource('vc-batch-21.12.26-Sari')?.fisik===true,'comment fisik vc-batch-tanggal-seller');

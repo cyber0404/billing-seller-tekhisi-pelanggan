@@ -781,6 +781,39 @@ async function fetchOlt(now) {
   };
 }
 
+/**
+ * Hotspot/voucher hanya dari MikroTik Voucher. Dulu hotspotVerified
+ * cukup dari router mana pun: query hotspot MikroTik PPPoE yang
+ * berhasil kosong membuat voucherActive/voucherUsersOnline tampil 0
+ * terverifikasi padahal MikroTik Voucher-nya gagal dibaca. Sekarang
+ * router Voucher belum teridentifikasi atau satu saja gagal query
+ * hotspot = null + partial berlabel, bukan 0 dan bukan jumlah
+ * sebagian dari router Voucher lain yang kebetulan terbaca.
+ */
+function summarizeVoucherHotspot(routers, voucherRouterIds) {
+  const ids = new Set((voucherRouterIds || []).map(String));
+  const voucherRouters = (Array.isArray(routers) ? routers : [])
+    .filter(r => ids.has(String(r.id)));
+  const hotspotVerified = voucherRouters.length > 0
+    && voucherRouters.every(r => r.hotspotQueryOk);
+  return {
+    voucherRouterIds: [...ids],
+    voucherRouters,
+    hotspotVerified,
+    partial: !hotspotVerified,
+    partialLabel: hotspotVerified ? null
+      : 'user voucher MikroTik Voucher belum terbaca',
+    voucherActive: hotspotVerified
+      ? voucherRouters.reduce((a, r) => a + (r.hotspotActive || 0), 0)
+      : null,
+    voucherUsersOnline: hotspotVerified
+      ? new Set(voucherRouters.flatMap(r => (r.hotspotSessions || [])
+          .map(x => String(x.username || '').toLowerCase())
+          .filter(Boolean))).size
+      : null
+  };
+}
+
 // ─── Snapshot dashboard ──────────────────────────────────────────────────────
 let snapshotCache = { ts: 0, data: null };
 let snapshotInFlight = null;
@@ -847,10 +880,18 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       session: sess ? { address: sess.address, uptime: sess.uptime, routerName: sess.routerName } : null
     };
   });
-  // Query PPPoE/hotspot tidak ada yang berhasil = belum terbaca
-  // (null), bukan 0 online / semua offline dari presence basi.
+  // Query PPPoE tidak ada yang berhasil = belum terbaca (null),
+  // bukan 0 online / semua offline dari presence basi. Hotspot
+  // hanya terverifikasi dari MikroTik Voucher (lihat
+  // summarizeVoucherHotspot), bukan dari hotspot kosong PPPoE.
   const pppoeVerified = routers.some(r => r.pppoeQueryOk);
-  const hotspotVerified = routers.some(r => r.hotspotQueryOk);
+  let voucherRouterIds = [];
+  try {
+    voucherRouterIds = (mikrotikService.voucherRouterInfo().voucherRouters || [])
+      .map(r => r.id);
+  } catch (_) { voucherRouterIds = []; }
+  const hotspot = summarizeVoucherHotspot(routers, voucherRouterIds);
+  const hotspotVerified = hotspot.hotspotVerified;
   const counts = {
     total: users.length,
     online: pppoeVerified ? users.filter(u => u.state === 'online').length : null,
@@ -859,10 +900,19 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     unknown: users.filter(u => u.state === 'unknown').length,
     pppoeActive: pppoeVerified
       ? routers.filter(r => r.pppoeQueryOk).reduce((a, r) => a + (r.pppoeActive || 0), 0) : null,
-    voucherActive: hotspotVerified
-      ? routers.filter(r => r.hotspotQueryOk).reduce((a, r) => a + (r.hotspotActive || 0), 0) : null,
+    voucherActive: hotspot.voucherActive,
+    hotspotVerified,
+    hotspotPartial: hotspot.partial,
+    hotspotPartialLabel: hotspot.partialLabel,
+    voucherPartial: hotspot.partial,
+    voucherPartialLabel: hotspot.partialLabel,
+    voucherRouterIds: hotspot.voucherRouterIds,
     available: pppoeVerified || hotspotVerified,
-    partial: !(routers.length > 0 && routers.every(r => r.pppoeQueryOk && r.hotspotQueryOk)),
+    // Hotspot router non-Voucher tidak lagi membuat snapshot
+    // sebagian; yang menentukan PPPoE semua router + hotspot
+    // MikroTik Voucher.
+    partial: !(routers.length > 0
+      && routers.every(r => r.pppoeQueryOk) && hotspotVerified),
     source: 'techMonitoring',
     snapshotTs: now,
     ageMs: 0
@@ -887,10 +937,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     isolated: counts.isolated, online: counts.online, offline: counts.offline
   };
   counts.apVoucher = apVoucherService.publicSummary(apVoucher);
-  counts.voucherUsersOnline = hotspotVerified
-    ? new Set(routers.filter(r => r.hotspotQueryOk)
-      .flatMap(r => r.hotspotSessions.map(x => x.username.toLowerCase()))).size
-    : null;
+  counts.voucherUsersOnline = hotspot.voucherUsersOnline;
   counts.pppoeSecrets = apVoucher.available ? {
     total: apVoucher.secretTotal, enabled: apVoucher.secretEnabled,
     online: apVoucher.secretOnline, offline: apVoucher.secretOffline,
@@ -1100,6 +1147,7 @@ module.exports = {
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
+    summarizeVoucherHotspot,
     routerTransitionCandidates, mergeNocCacheFallback,
     resetBaselines: () => { presenceBaselineDone = false; routerBaselineDone = false; },
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD
