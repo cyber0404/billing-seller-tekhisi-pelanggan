@@ -31,7 +31,7 @@ function finiteNonNegative(value) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-function capacityStatus(rxBps, txBps, capacity) {
+function capacityStatus(rxBps, txBps, capacity, peak = null) {
   const rxMbps = finiteNonNegative(capacity && capacity.rxMbps);
   const txMbps = finiteNonNegative(capacity && capacity.txMbps);
   const configured = Boolean((rxMbps && rxMbps > 0) || (txMbps && txMbps > 0));
@@ -41,6 +41,14 @@ function capacityStatus(rxBps, txBps, capacity) {
     ? (Number(txBps) / 1e6) / txMbps * 100 : null;
   const percent = Math.max(rxPercent || 0, txPercent || 0);
   const hasPercent = rxPercent !== null || txPercent !== null;
+  // Puncak hari ini per arah terhadap kapasitas yang sama: angka
+  // puncak total (RX+TX) tidak boleh dibandingkan mentah dengan
+  // kapasitas satu arah, jadi UI menampilkan persen per arah ini.
+  const peakRxPercent = rxMbps > 0 && peak && finiteNonNegative(peak.rxBps) !== null
+    ? (Number(peak.rxBps) / 1e6) / rxMbps * 100 : null;
+  const peakTxPercent = txMbps > 0 && peak && finiteNonNegative(peak.txBps) !== null
+    ? (Number(peak.txBps) / 1e6) / txMbps * 100 : null;
+  const hasPeakPercent = peakRxPercent !== null || peakTxPercent !== null;
   return {
     configured,
     // Sebagian = baru satu arah diisi; UI wajib bilang begitu, bukan
@@ -51,6 +59,10 @@ function capacityStatus(rxBps, txBps, capacity) {
     rxPercent: rxPercent === null ? null : Number(rxPercent.toFixed(1)),
     txPercent: txPercent === null ? null : Number(txPercent.toFixed(1)),
     percent: hasPercent ? Number(percent.toFixed(1)) : null,
+    peakRxPercent: peakRxPercent === null ? null : Number(peakRxPercent.toFixed(1)),
+    peakTxPercent: peakTxPercent === null ? null : Number(peakTxPercent.toFixed(1)),
+    peakPercent: hasPeakPercent
+      ? Number(Math.max(peakRxPercent || 0, peakTxPercent || 0).toFixed(1)) : null,
     status: !configured ? 'unconfigured'
       : !hasPercent ? 'unknown'
       : percent >= 95 ? 'critical'
@@ -278,7 +290,8 @@ function createTrafficStatsStore(options = {}) {
         gapSeconds: sum(monthRows, 'gapSeconds'),
         resets: sum(monthRows, 'resets')
       },
-      capacity: capacityStatus(current.rxBps, current.txBps, capacity)
+      capacity: capacityStatus(current.rxBps, current.txBps, capacity,
+        peak ? { rxBps: Number(peak.peakRxBps || 0), txBps: Number(peak.peakTxBps || 0) } : null)
     };
   }
 

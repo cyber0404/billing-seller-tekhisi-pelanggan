@@ -231,6 +231,12 @@ async function main() {
   if (!configPath) throw new Error('helper-config.json tidak diberikan');
   const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const log = Array.isArray(cfg.log) ? cfg.log.slice() : [];
+  // Hitungan file dari service diteruskan apa adanya agar status akhir
+  // sama dengan dialog/log pasang (file kode berubah + manifest).
+  const counts = {};
+  for (const k of ['totalFiles', 'codeFiles', 'changedCount', 'installCount']) {
+    if (cfg[k] !== undefined && cfg[k] !== null && Number.isFinite(Number(cfg[k]))) counts[k] = Number(cfg[k]);
+  }
   try { claimLock(cfg); } catch (e) { log.push('Catat pid/heartbeat helper di kunci gagal: ' + e.message); }
   const heartbeatTimer = setInterval(() => heartbeatLock(cfg), 5000);
   if (heartbeatTimer.unref) heartbeatTimer.unref();
@@ -241,7 +247,7 @@ async function main() {
     if (cfg.restartMode === 'none') {
       writeResult(cfg.rootDir, {
         ok: true, status: 'installed-needs-restart', version: cfg.version,
-        changedFiles: cfg.changedFiles, at: new Date().toISOString(), log
+        changedFiles: cfg.changedFiles, ...counts, at: new Date().toISOString(), log
       });
       pruneBackups(cfg);
       return;
@@ -252,7 +258,7 @@ async function main() {
     if (healthy) {
       writeResult(cfg.rootDir, {
         ok: true, status: 'success', version: cfg.version,
-        changedFiles: cfg.changedFiles, at: new Date().toISOString(), log
+        changedFiles: cfg.changedFiles, ...counts, at: new Date().toISOString(), log
       });
       pruneBackups(cfg);
       return;
@@ -265,7 +271,7 @@ async function main() {
       await healthCheck(cfg, log, cfg.previousAppVersion || null);
     writeResult(cfg.rootDir, {
       ok: false, status: healthyBack ? 'rolled-back' : 'rollback-unhealthy',
-      version: cfg.version, changedFiles: cfg.changedFiles,
+      version: cfg.version, changedFiles: cfg.changedFiles, ...counts,
       error: healthyBack
         ? 'Update gagal health check, sudah dikembalikan ke versi lama dan server sehat lagi'
         : 'Update gagal dan rollback belum sehat, periksa log PM2',

@@ -70,6 +70,13 @@ async function main() {
   try {
     const check = await svc.checkForUpdate({ rootDir: root, rawBase });
     ok('cek menemukan 2 file berubah', check.needsUpdate && check.changedFiles.length === 2);
+    // Hitungan dialog konsisten manifest: total 3 = 2 kode + manifest,
+    // yang dipasang 2 berubah + manifest = 3.
+    ok('hitungan cek konsisten manifest (total/kode/berubah/dipasang)',
+      check.totalFiles === 3 && check.codeFiles === 2 &&
+      check.changedCount === 2 && check.unchangedCount === 0 &&
+      check.installCount === 3 &&
+      check.installCount === check.changedFiles.length + 1);
 
     const result = await svc.runUpdate({ rootDir: root, rawBase, restartMode: 'none' });
     ok('update terpasang', result.status === 'installed-needs-restart');
@@ -357,7 +364,8 @@ async function main() {
   }
   const els = {};
   ['gobesnetStatus', 'gobesnetLog', 'gobesnetCheckBtn', 'gobesnetRunBtn',
-   'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn', 'gobesnetRunText']
+   'gobesnetConfirm', 'gobesnetConfirmBtn', 'gobesnetCancelBtn', 'gobesnetRunText',
+   'gobesnetConfirmText', 'gobesnetRelogin']
     .forEach((id) => { els[id] = fakeEl(id); });
   els.gobesnetConfirm.style.display = 'none';
   let fetchCalls = [];
@@ -379,7 +387,7 @@ async function main() {
         }
         return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [], gobesnetToken: 'token-baru-2' });
       }
-      if (url.startsWith('/admin/update/gobesnet/check')) return jsonRes(200, { ok: true, needsUpdate: true, localVersion: 'fixture-lama', remoteVersion: 'fixture-baru', changedFiles: [], notes: '' });
+      if (url.startsWith('/admin/update/gobesnet/check')) return jsonRes(200, { ok: true, needsUpdate: true, manifestOnly: true, localVersion: 'fixture-lama', remoteVersion: 'fixture-baru', changedFiles: [], totalFiles: 3, codeFiles: 2, changedCount: 0, unchangedCount: 2, installCount: 1, notes: '' });
       return jsonRes(200, { ok: true, status: 'latest', version: 'fixture', log: [] });
     },
     URLSearchParams, setInterval, clearInterval, setTimeout, location: { reload() {} }, console
@@ -388,10 +396,17 @@ async function main() {
   ok('tombol Update nonaktif sebelum cek menemukan update', els.gobesnetRunBtn.disabled === true || els.gobesnetConfirm.style.display === 'none');
   await new Promise((resolve) => setTimeout(resolve, 350));
   ok('cek otomatis menemukan update dan mengaktifkan tombol', els.gobesnetRunBtn.disabled === false && fetchCalls.length === 1);
+  ok('status cek hitungan konsisten manifest, bukan 0 file berubah polos',
+    els.gobesnetStatus.textContent.includes(
+      '0 dari 2 file kode berubah + manifest = 1 file dipasang (manifest berisi 3 file)') &&
+    els.gobesnetLog.textContent.includes('gobesnet-update.json (manifest, dipasang terakhir)'));
   fetchCalls = [];
   await els.gobesnetRunBtn.click();
   ok('klik Update membuka konfirmasi dalam halaman, belum mengirim',
     els.gobesnetConfirm.style.display === 'block' && fetchCalls.length === 0);
+  ok('dialog konfirmasi menampilkan hitungan file yang sama dengan status',
+    els.gobesnetConfirmText.textContent.includes(
+      '0 dari 2 file kode berubah + manifest = 1 file dipasang (manifest berisi 3 file)'));
   await els.gobesnetCancelBtn.click();
   ok('klik Batal menutup konfirmasi, tidak mengirim',
     els.gobesnetConfirm.style.display === 'none' && fetchCalls.length === 0 &&
@@ -501,7 +516,15 @@ async function main() {
     const checkOnly = await svc.checkForUpdate({ rootDir: root2, rawBase: rawBase2 });
     ok('versi baru file sama = needsUpdate manifestOnly',
       checkOnly.needsUpdate && checkOnly.manifestOnly && checkOnly.changedFiles.length === 0);
+    // Manifest-saja bukan "0 file dipasang": 0 kode berubah + manifest = 1.
+    ok('hitungan manifest-saja konsisten (0 berubah, 1 dipasang)',
+      checkOnly.totalFiles === 2 && checkOnly.codeFiles === 1 &&
+      checkOnly.changedCount === 0 && checkOnly.unchangedCount === 1 &&
+      checkOnly.installCount === 1);
     const onlyResult = await svc.runUpdate({ rootDir: root2, rawBase: rawBase2, restartMode: 'none' });
+    ok('log pasang manifest-saja menyebut 1 file (0 kode + manifest)',
+      onlyResult.installCount === 1 && onlyResult.changedCount === 0 &&
+      onlyResult.log.includes('Terpasang: 1 file (0 file kode berubah + manifest)'));
     ok('manifest baru terpasang walau file sama',
       onlyResult.status === 'installed-needs-restart' &&
       JSON.parse(fs.readFileSync(path.join(root2, 'gobesnet-update.json'), 'utf8')).version === '2026.01.02.000000');

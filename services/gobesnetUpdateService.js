@@ -824,14 +824,41 @@ function readLocalManifest(root) {
   }
 }
 
+// Satu definisi hitungan untuk semua permukaan (dialog, status, log):
+// manifest.files SELALU memuat entri manifest itu sendiri
+// (gobesnet-update.json, tanpa hash), jadi totalFiles = codeFiles + 1.
+// changedFiles hanya file kode yang beda (manifest tidak pernah masuk
+// daftar itu), sedangkan yang benar-benar ditulis saat update adalah
+// changedFiles + manifest. Tanpa pemisahan ini dialog menulis
+// "0 file berubah" untuk update manifest-saja dan log "Terpasang: N
+// file" padahal N+1 file ditulis.
+function countManifestFiles(files, changedCount, needsUpdate) {
+  const list = Array.isArray(files) ? files : [];
+  const hasManifestEntry = list.some((e) => e && e.path === MANIFEST_NAME);
+  const totalFiles = list.length;
+  const codeFiles = totalFiles - (hasManifestEntry ? 1 : 0);
+  const changed = Math.max(0, Number(changedCount) || 0);
+  return {
+    totalFiles,
+    codeFiles,
+    changedCount: changed,
+    unchangedCount: Math.max(0, codeFiles - changed),
+    // Manifest selalu dipasang paling akhir bila update jalan, termasuk
+    // saat tidak ada file kode yang berubah (versi baru saja).
+    installCount: needsUpdate ? changed + 1 : 0
+  };
+}
+
 function getInstalledManifest(rootDir) {
   const root = path.resolve(rootDir || path.join(__dirname, '..'));
   const local = readLocalManifest(root);
   if (!local) return null;
+  const counts = countManifestFiles(local.files, 0, false);
   return {
     version: local.version,
     notes: local.notes || '',
-    totalFiles: Array.isArray(local.files) ? local.files.length : 0
+    totalFiles: counts.totalFiles,
+    codeFiles: counts.codeFiles
   };
 }
 
@@ -1023,7 +1050,7 @@ async function checkForUpdate(opts = {}) {
     needsUpdate,
     manifestOnly: needsUpdate && changed.length === 0,
     changedFiles: changed,
-    totalFiles: remote.files.length,
+    ...countManifestFiles(remote.files, changed.length, needsUpdate),
     rawBase,
     rawBases: [rawBase, ...bases.filter((b) => b !== rawBase)],
     packageWarning,
@@ -1397,7 +1424,9 @@ async function runUpdate(opts = {}) {
     const check = await checkForUpdate(opts);
     log.push('Versi server ' + check.localVersion + ' -> GitHub ' + check.remoteVersion);
     if (!check.needsUpdate) {
-      const result = { ok: true, status: 'latest', version: check.remoteVersion, changedFiles: [], at: new Date().toISOString(), log };
+      const result = { ok: true, status: 'latest', version: check.remoteVersion, changedFiles: [],
+        totalFiles: check.totalFiles, codeFiles: check.codeFiles,
+        changedCount: 0, installCount: 0, at: new Date().toISOString(), log };
       writeResult(root, result);
       pruneBackups(root, null);
       return result;
@@ -1464,8 +1493,10 @@ async function runUpdate(opts = {}) {
       fs.chmodSync(tmp, installMode(entry.path));
       fs.renameSync(tmp, target);
     }
-    log.push('Terpasang: ' + check.changedFiles.length + ' file' +
-      (check.manifestOnly ? ' + manifest' : ''));
+    // Hitungan sama dengan dialog: file kode berubah + manifest yang
+    // dipasang terakhir = installCount file yang benar-benar ditulis.
+    log.push('Terpasang: ' + check.installCount + ' file (' +
+      check.changedCount + ' file kode berubah + manifest)');
 
     // 4) Restart + health check versi + rollback oleh helper terpisah,
     //    karena restart PM2 akan mematikan proses ini juga. Helper yang
@@ -1495,6 +1526,8 @@ async function runUpdate(opts = {}) {
       lockDir: lockDirPath(root),
       version: check.remoteVersion,
       changedFiles: check.changedFiles,
+      totalFiles: check.totalFiles, codeFiles: check.codeFiles,
+      changedCount: check.changedCount, installCount: check.installCount,
       log
     };
     const configPath = path.join(backupDir, 'helper-config.json');
@@ -1503,6 +1536,8 @@ async function runUpdate(opts = {}) {
     const pending = {
       ok: true, status: restartMode === 'none' ? 'installed-needs-restart' : 'restarting',
       version: check.remoteVersion, changedFiles: check.changedFiles,
+      totalFiles: check.totalFiles, codeFiles: check.codeFiles,
+      changedCount: check.changedCount, installCount: check.installCount,
       backupDir: 'backups/gobesnet-update-' + stamp, at: new Date().toISOString(), log
     };
     writeResult(root, pending);
@@ -1594,6 +1629,7 @@ module.exports = {
   lockDirPath,
   readAppVersion,
   getInstalledManifest,
+  countManifestFiles,
   sha256,
   isTextPath,
   normalizeLineEndings,

@@ -644,6 +644,18 @@
        bukan tetap 438px di tengah halaman fullscreen. */
     #map:fullscreen{height:100%!important;width:100%;margin:0;border-radius:0}
     #map:-webkit-full-screen{height:100%!important;width:100%;margin:0;border-radius:0}
+    /* Fullscreen cadangan (browser/WebView/iframe menolak API asli):
+       peta tetap memenuhi layar, bukan diam tanpa efek. */
+    #map.gobes-fs-fallback{position:fixed!important;inset:0;height:100dvh!important;width:100vw!important;margin:0;border-radius:0;z-index:4000}
+    body.gobes-fs-lock{overflow:hidden!important}
+    .gobes-fs-exit{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));z-index:1100;display:none;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid #93c5fd;background:rgba(15,23,42,.92);color:#fff;font-weight:900;font-size:13px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+    #map:fullscreen .gobes-fs-exit,#map:-webkit-full-screen .gobes-fs-exit,#map.gobes-fs-fallback .gobes-fs-exit{display:block}
+    .gobes-fs-toast{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1100;display:none;max-width:min(92vw,560px);padding:10px 14px;border-radius:12px;background:rgba(15,23,42,.95);color:#fff;border:1px solid #facc15;font-size:13px;font-weight:700;line-height:1.45;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    .gobes-fs-toast.show{display:block}
+    /* Header panel topologi tidak meluber di HP sempit */
+    .topo-panel-head{flex-wrap:wrap}
+    .topo-panel-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    @media(max-width:640px){.topo-panel-toggle{flex:1 1 auto;min-width:0}}
     .map-list-toggle{min-height:46px;margin-top:8px}
     .data-tabs-panel{margin-top:8px}
     .data-tabs-panel .table-wrap{max-height:min(320px,44dvh)}
@@ -759,8 +771,8 @@
         <button type="button" class="map-pill-btn" id="pillSuspended" onclick="applyStatusFilter('suspended')" title="Hanya ONU isolir">
           <i class="bi bi-x-circle-fill text-danger"></i> Isolir di Peta (<%= customers.filter(c => c.status !== 'active' && (c.lat!==null&&c.lat!==undefined&&String(c.lat).trim()!==''&&c.lng!==null&&c.lng!==undefined&&String(c.lng).trim()!==''&&isFinite(Number(c.lat))&&isFinite(Number(c.lng))&&Math.abs(Number(c.lat))<=90&&Math.abs(Number(c.lng))<=180&&!(Number(c.lat)===0&&Number(c.lng)===0))).length %> dari <%= customers.filter(c => c.status !== 'active').length %>)
         </button>
-        <button type="button" class="map-pill-btn active" id="pillLabels" onclick="toggleMarkerLabels()" title="Sembunyikan/Tampilkan label nama di marker">
-          <i class="bi bi-tag-fill text-primary"></i> <span id="labelToggleText">Label: ON</span>
+        <button type="button" class="map-pill-btn active" id="pillLabels" onclick="toggleMarkerLabels()" aria-pressed="true" title="Sembunyikan/Tampilkan label nama di marker (label tampil saat zoom dekat)">
+          <i class="bi bi-tag-fill text-primary"></i> <span id="labelToggleText">Label: zoom dekat</span>
         </button>
         <button type="button" class="map-pill-btn" onclick="fitAllMarkers()" title="Pusatkan peta ke semua titik">
           <i class="bi bi-arrows-fullscreen"></i> Fit Peta
@@ -1273,7 +1285,7 @@
               <i class="bi bi-box-seam-fill"></i>
             </div>
             <div class="odp-marker-label">
-              <span class="odp-marker-name">${escapeHtml(odp.name)}</span>
+              <span class="odp-marker-name" title="${escapeHtml(odp.name)}">${escapeHtml(odp.name)}</span>
             </div>
           </div>
         `,
@@ -1347,7 +1359,7 @@
               <i class="bi bi-router-fill"></i>
             </div>
             <div class="onu-marker-label">
-              <span class="onu-marker-name">${escapeHtml(cust.name)}</span>
+              <span class="onu-marker-name" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
             </div>
           </div>
         `,
@@ -1704,6 +1716,8 @@
     mapEl.classList.toggle('hide-customer-labels', !showLabels || zoom < 17);
     const txt = document.getElementById('labelToggleText');
     if (txt) txt.textContent = !showLabels ? 'Label: OFF' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: ON'));
+    const pill = document.getElementById('pillLabels');
+    if (pill) { pill.classList.toggle('active', showLabels); pill.setAttribute('aria-pressed', showLabels ? 'true' : 'false'); }
   }
   map.on('zoomend', syncLabelVisibility);
   function toggleMarkerLabels() {
@@ -1731,23 +1745,74 @@
   // Layar penuh hanya petanya (bukan seluruh halaman admin):
   // ukuran Leaflet dihitung ulang sesudah masuk/keluar agar tile
   // tidak abu-abu/terpotong dan klaster tetap di titiknya.
-  function toggleMapFullscreen() {
-    const el = document.getElementById('map');
-    if (!el) return;
-    if (document.fullscreenElement) {
-      if (document.exitFullscreen) document.exitFullscreen().catch(()=>{});
-    } else if (el.requestFullscreen) {
-      el.requestFullscreen().catch(()=>{});
-    }
+  // Fullscreen tidak boleh diam tanpa efek: API asli dicoba dulu
+  // (termasuk prefix WebKit), bila browser/WebView/iframe menolak
+  // atau API tidak ada (mis. Safari iPhone), mode cadangan
+  // memenuhi layar + pesan terlihat. Tombol Keluar ada DI DALAM
+  // peta karena tombol toolbar di luar elemen fullscreen tidak
+  // terlihat saat layar penuh (di HP tidak ada tombol Esc).
+  let mapFsFallback = false, mapFsToastTimer = null;
+  const mapFsNativeEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  function mapFsToast(msg) {
+    const el = document.getElementById('map'); if (!el) return;
+    let toast = el.querySelector('.gobes-fs-toast');
+    if (!toast) { toast = document.createElement('div'); toast.className = 'gobes-fs-toast'; toast.setAttribute('role','status'); toast.setAttribute('aria-live','polite'); el.appendChild(toast); }
+    toast.textContent = msg; toast.classList.add('show');
+    clearTimeout(mapFsToastTimer); mapFsToastTimer = setTimeout(() => toast.classList.remove('show'), 7000);
   }
-  document.addEventListener('fullscreenchange', () => {
-    const active = Boolean(document.fullscreenElement);
+  function syncMapFullscreen() {
+    const active = Boolean(mapFsNativeEl()) || mapFsFallback;
     const btn = document.getElementById('btn-map-fullscreen');
     if (btn) btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     const txt = document.getElementById('map-fullscreen-text');
     if (txt) txt.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
     [80,300,700].forEach(ms=>setTimeout(() => { map.invalidateSize({pan:false}); refreshClusters(); }, ms));
-  });
+  }
+  function setMapFsFallback(on, reason) {
+    const el = document.getElementById('map'); if (!el) return;
+    mapFsFallback = on;
+    el.classList.toggle('gobes-fs-fallback', on);
+    document.body.classList.toggle('gobes-fs-lock', on);
+    syncMapFullscreen();
+    if (on) mapFsToast('Layar penuh asli ' + (reason || 'ditolak browser/WebView ini') + ' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” di kanan atas peta untuk kembali.');
+  }
+  function ensureMapFsExitBtn() {
+    const el = document.getElementById('map'); if (!el || el.querySelector('.gobes-fs-exit')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'gobes-fs-exit'; btn.id = 'btn-map-fullscreen-exit';
+    btn.textContent = '✕ Keluar Layar Penuh';
+    ['mousedown','touchstart','dblclick'].forEach(ev => btn.addEventListener(ev, e => e.stopPropagation()));
+    btn.addEventListener('click', e => { e.stopPropagation(); toggleMapFullscreen(); });
+    el.appendChild(btn);
+  }
+  ensureMapFsExitBtn();
+  function toggleMapFullscreen() {
+    const el = document.getElementById('map');
+    if (!el) return;
+    ensureMapFsExitBtn();
+    if (mapFsFallback) { setMapFsFallback(false); return; }
+    if (mapFsNativeEl()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) { const r = exit.call(document); if (r && r.catch) r.catch(() => mapFsToast('Gagal keluar layar penuh — pencet Esc atau tombol Keluar sekali lagi.')); }
+      return;
+    }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req || document.fullscreenEnabled === false) { setMapFsFallback(true, !req ? 'tidak tersedia di browser ini' : 'diblokir izin halaman ini (iframe/WebView)'); return; }
+    let settled = false;
+    const fail = () => { if (!settled && !mapFsNativeEl()) { settled = true; setMapFsFallback(true); } };
+    try {
+      const r = req.call(el);
+      if (r && r.then) r.then(() => { settled = true; }).catch(fail);
+    } catch (e) { fail(); return; }
+    // WebView lama bisa diam saja tanpa error/promise: jangan menggantung.
+    setTimeout(fail, 800);
+  }
+  ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+    if (mapFsNativeEl() && mapFsFallback) { mapFsFallback = false; document.getElementById('map').classList.remove('gobes-fs-fallback'); document.body.classList.remove('gobes-fs-lock'); }
+    syncMapFullscreen();
+  }));
+  document.addEventListener('fullscreenerror', () => { if (!mapFsNativeEl() && !mapFsFallback) setMapFsFallback(true); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && mapFsFallback) setMapFsFallback(false); });
 
   // ─── TABBED DATA PANEL LOGIC ──────────────────────────────────────────────
   function switchDataTab(tabId, btn) {

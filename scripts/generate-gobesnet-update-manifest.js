@@ -217,9 +217,12 @@ function generate(root, notes, opts = {}) {
   const tmp = target + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n');
   fs.renameSync(tmp, target);
+  // Hitungan sama dengan dialog update: total memuat manifest itu
+  // sendiri, sisanya file kode.
   console.log('gobesnet-update.json versi ' + version + ', ' +
-    manifest.files.length + ' file' +
-    (opts.legacyBootstrap ? ' bootstrap updater lama' : ' permanen'));
+    manifest.files.length + ' file di manifest (' +
+    (manifest.files.length - 1) + ' file kode + manifest)' +
+    (opts.legacyBootstrap ? ' bootstrap updater lama' : ''));
   return manifest;
 }
 

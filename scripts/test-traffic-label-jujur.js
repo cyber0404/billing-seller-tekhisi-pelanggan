@@ -154,7 +154,7 @@ const display = read('views/admin/mikrotik_display.ejs');
 for (const text of ['Baru sebagian', 'belum masuk gabungan',
   'Jalur Internet Voucher belum pasti', 'Pengaturan → MikroTik',
   'Angka di atas baru sebagian', 'belum termasuk celah pencatatan',
-  'Kapasitas belum diisi Imam', 'persen belum bisa dihitung',
+  'Kapasitas belum diisi', 'persen belum bisa dihitung',
   'baru satu MikroTik yang terhitung', 'Gabungan baru sebagian']) {
   ok(display.includes(text) || display.includes(text.replace('Voucher', '${label}')),
     `NOC display memuat: ${text}`);

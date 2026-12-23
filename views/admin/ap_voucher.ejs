@@ -99,6 +99,17 @@
     /* Layar penuh peta (audit 2026-12-23), sama dengan Peta PPPoE. */
     #ap-map:fullscreen{height:100%!important;width:100%;border-radius:0}
     #ap-map:-webkit-full-screen{height:100%!important;width:100%;border-radius:0}
+    /* Fullscreen cadangan bila API asli ditolak browser/WebView/iframe */
+    #ap-map.gobes-fs-fallback{position:fixed!important;inset:0;height:100dvh!important;width:100vw!important;margin:0;border-radius:0;z-index:4000}
+    body.gobes-fs-lock{overflow:hidden!important}
+    .gobes-fs-exit{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));z-index:1100;display:none;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid #93c5fd;background:rgba(15,23,42,.92);color:#fff;font-weight:900;font-size:13px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+    #ap-map:fullscreen .gobes-fs-exit,#ap-map:-webkit-full-screen .gobes-fs-exit,#ap-map.gobes-fs-fallback .gobes-fs-exit{display:block}
+    .gobes-fs-toast{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1100;display:none;max-width:min(92vw,560px);padding:10px 14px;border-radius:12px;background:rgba(15,23,42,.95);color:#fff;border:1px solid #facc15;font-size:13px;font-weight:700;line-height:1.45;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    .gobes-fs-toast.show{display:block}
+    /* Header panel: judul + 2 tombol tidak meluber/terpotong di HP */
+    .topo-panel-head{flex-wrap:wrap}
+    .topo-panel-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    @media(max-width:640px){.topo-panel-toggle{flex:1 1 auto;min-width:0}}
     .ap-side{max-height:clamp(400px,calc(100dvh - 330px),720px);min-height:0}
     .ap-list-toggle{min-height:46px;width:100%;margin-top:0;font-size:15px;font-weight:800}
     .map-cluster{width:40px;height:40px;font-size:14px;border-width:2px}
@@ -208,7 +219,7 @@
       <button type="button" class="btn btn-edit-cable-main" id="btn-edit-cable" style="min-height:56px;font-size:16px">✏️ Mode Edit Kabel</button><button type="button" class="btn btn-g" id="btn-connect-mode">🔌 Sambungkan Kabel</button>
       <button type="button" class="btn btn-g" id="btn-bulk-odp">Sambungkan Banyak ODP</button>
       <button type="button" class="btn btn-g" id="btn-undo-topology">↩ Undo Terakhir</button>
-      <button type="button" class="btn btn-g" id="btn-focus-mode">◎ Fokus Jalur</button><button type="button" class="btn btn-g" id="btn-fit-map">⛶ Fit Peta</button>
+      <button type="button" class="btn btn-g" id="btn-focus-mode">◎ Fokus Jalur</button><button type="button" class="btn btn-g" id="btn-fit-map">⛶ Fit Peta</button><button type="button" class="btn btn-g" id="btn-toggle-labels" aria-pressed="true" title="Sembunyikan/Tampilkan label nama (label tampil saat zoom dekat)">🏷 <span id="label-toggle-text">Label: zoom dekat</span></button>
       <button type="button" class="btn btn-g" id="btn-all-mode" style="display:none">Tampil Semua</button>
       <label><input type="checkbox" id="toggle-flow" checked> Animasi Aliran</label>
       <label><input type="checkbox" id="toggle-odp" checked> Layer ODP (<%= (odps||[]).length %>)</label>
@@ -485,19 +496,25 @@
     var h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLng/2)*Math.sin(dLng/2);
     return Math.round(6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)));
   }
+  var showLabels=true;
   function syncLabelVisibility(){
     if(!map)return;
     // Label hanya saat zoom cukup dekat supaya tidak tumpang tindih dan
-    // tidak menutup marker lain (sama seperti Peta PPPoE).
+    // tidak menutup marker lain (sama seperti Peta PPPoE); tombol Label
+    // bisa mematikan manual dan teksnya menjelaskan keadaan label.
     var zoom=map.getZoom(), el=document.getElementById('ap-map');
-    el.classList.toggle('hide-odp-labels',zoom<16);
-    el.classList.toggle('hide-ap-labels',zoom<17);
-    el.classList.toggle('hide-customer-labels',zoom<17);
+    el.classList.toggle('hide-odp-labels',!showLabels||zoom<16);
+    el.classList.toggle('hide-ap-labels',!showLabels||zoom<17);
+    el.classList.toggle('hide-customer-labels',!showLabels||zoom<17);
+    var txt=document.getElementById('label-toggle-text');
+    if(txt)txt.textContent=!showLabels?'Label: OFF':(zoom<16?'Label: zoom dekat':(zoom<17?'Label ODP saja':'Label: ON'));
+    var btn=document.getElementById('btn-toggle-labels');
+    if(btn)btn.setAttribute('aria-pressed',showLabels?'true':'false');
   }
   function markerIcon(kind,status,name,unconnected){
     return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
       html:'<div class="ap-marker-node"><div class="ap-marker '+(kind==='odp'?'ap-marker-odp':'ap-marker-'+esc(status||'offline'))+(unconnected?' ap-unconnected':'')+'"><i class="bi '+(kind==='odp'?'bi-box-seam-fill':'bi-broadcast')+'"></i></div>'+
-        '<div class="ap-marker-label ap-marker-label-'+kind+'"><span class="ap-marker-name">'+esc(name||'')+'</span></div></div>'});
+        '<div class="ap-marker-label ap-marker-label-'+kind+'"><span class="ap-marker-name" title="'+esc(name||'')+'">'+esc(name||'')+'</span></div></div>'});
   }
   function openModal(id){ document.getElementById(id).classList.add('open'); }
   function resetPick(){
@@ -1042,19 +1059,69 @@
     document.getElementById('btn-fit-map').addEventListener('click',fitMap);
     // Layar penuh hanya petanya; Leaflet dihitung ulang sesudah
     // masuk/keluar agar tile tidak abu-abu/terpotong.
+    // Fullscreen tidak boleh diam tanpa efek (sama seperti Peta PPPoE):
+    // API asli + prefix WebKit dicoba, penolakan/tidak ada API/WebView
+    // diam -> mode cadangan memenuhi layar + pesan terlihat. Tombol
+    // Keluar di DALAM peta (tombol header tak terlihat saat fullscreen).
     var fsBtn=document.getElementById('btn-map-fullscreen');
-    if(fsBtn)fsBtn.addEventListener('click',function(){
+    var fsFallback=false, fsToastTimer=null;
+    function fsNativeEl(){return document.fullscreenElement||document.webkitFullscreenElement||null;}
+    function fsToast(msg){
       var el=document.getElementById('ap-map'); if(!el)return;
-      if(document.fullscreenElement){ if(document.exitFullscreen)document.exitFullscreen().catch(function(){}); }
-      else if(el.requestFullscreen)el.requestFullscreen().catch(function(){});
-    });
-    document.addEventListener('fullscreenchange',function(){
-      var active=Boolean(document.fullscreenElement);
+      var toast=el.querySelector('.gobes-fs-toast');
+      if(!toast){toast=document.createElement('div');toast.className='gobes-fs-toast';toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');el.appendChild(toast);}
+      toast.textContent=msg;toast.classList.add('show');
+      clearTimeout(fsToastTimer);fsToastTimer=setTimeout(function(){toast.classList.remove('show');},7000);
+    }
+    function syncFullscreen(){
+      var active=Boolean(fsNativeEl())||fsFallback;
       if(fsBtn)fsBtn.setAttribute('aria-pressed',active?'true':'false');
       var txt=document.getElementById('map-fullscreen-text');
       if(txt)txt.textContent=active?'Keluar Layar Penuh':'Layar Penuh';
       [80,300,700].forEach(function(ms){setTimeout(function(){ if(map){map.invalidateSize({pan:false}); refreshClusters();} },ms);});
-    });
+    }
+    function setFsFallback(on,reason){
+      var el=document.getElementById('ap-map'); if(!el)return;
+      fsFallback=on;el.classList.toggle('gobes-fs-fallback',on);
+      document.body.classList.toggle('gobes-fs-lock',on);syncFullscreen();
+      if(on)fsToast('Layar penuh asli '+(reason||'ditolak browser/WebView ini')+' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” di kanan atas peta untuk kembali.');
+    }
+    function ensureFsExitBtn(){
+      var el=document.getElementById('ap-map'); if(!el||el.querySelector('.gobes-fs-exit'))return;
+      var btn=document.createElement('button');
+      btn.type='button';btn.className='gobes-fs-exit';btn.id='btn-map-fullscreen-exit';
+      btn.textContent='✕ Keluar Layar Penuh';
+      ['mousedown','touchstart','dblclick'].forEach(function(ev){btn.addEventListener(ev,function(e){e.stopPropagation();});});
+      btn.addEventListener('click',function(e){e.stopPropagation();toggleMapFullscreen();});
+      el.appendChild(btn);
+    }
+    function toggleMapFullscreen(){
+      var el=document.getElementById('ap-map'); if(!el)return;
+      ensureFsExitBtn();
+      if(fsFallback){setFsFallback(false);return;}
+      if(fsNativeEl()){
+        var exit=document.exitFullscreen||document.webkitExitFullscreen;
+        if(exit){var r=exit.call(document);if(r&&r.catch)r.catch(function(){fsToast('Gagal keluar layar penuh — pencet Esc atau tombol Keluar sekali lagi.');});}
+        return;
+      }
+      var req=el.requestFullscreen||el.webkitRequestFullscreen;
+      if(!req||document.fullscreenEnabled===false){setFsFallback(true,!req?'tidak tersedia di browser ini':'diblokir izin halaman ini (iframe/WebView)');return;}
+      var settled=false;
+      function fail(){if(!settled&&!fsNativeEl()){settled=true;setFsFallback(true);}}
+      try{var r2=req.call(el);if(r2&&r2.then)r2.then(function(){settled=true;}).catch(fail);}
+      catch(e){fail();return;}
+      setTimeout(fail,800);
+    }
+    ensureFsExitBtn();
+    if(fsBtn)fsBtn.addEventListener('click',toggleMapFullscreen);
+    ['fullscreenchange','webkitfullscreenchange'].forEach(function(ev){document.addEventListener(ev,function(){
+      if(fsNativeEl()&&fsFallback){fsFallback=false;document.getElementById('ap-map').classList.remove('gobes-fs-fallback');document.body.classList.remove('gobes-fs-lock');}
+      syncFullscreen();
+    });});
+    document.addEventListener('fullscreenerror',function(){if(!fsNativeEl()&&!fsFallback)setFsFallback(true);});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&fsFallback)setFsFallback(false);});
+    var labelBtn=document.getElementById('btn-toggle-labels');
+    if(labelBtn)labelBtn.addEventListener('click',function(){showLabels=!showLabels;syncLabelVisibility();});
     function refreshMapSize(){ if(!map) return; map.invalidateSize({pan:false}); if(!fitted&&fitBounds.length){fitted=true; initialMapView(); refreshClusters();} }
     requestAnimationFrame(refreshMapSize); setTimeout(refreshMapSize,250); window.addEventListener('resize',function(){ if(map) map.invalidateSize({pan:false}); });
     document.getElementById('toggle-odp').addEventListener('change',function(e){

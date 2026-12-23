@@ -144,6 +144,13 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* Fullscreen cadangan bila API asli ditolak browser/WebView/iframe:
+       NOC memenuhi viewport dinamis + pesan terlihat, tidak diam. */
+    html.gobes-fs-fallback, html.gobes-fs-fallback body { height: 100dvh; max-height: 100dvh; }
+    html.gobes-fs-fallback .noc-container { height: 100dvh; max-height: 100dvh; max-width: none; }
+    .gobes-fs-toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;display:none;max-width:min(92vw,620px);padding:10px 14px;border-radius:12px;background:rgba(15,23,42,.96);color:#fff;border:1px solid #facc15;font-size:13px;font-weight:700;line-height:1.45;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    .gobes-fs-toast.show{display:block}
+
     /* ZERO-SCROLL NOC VIEWPORT CONTAINER */
     .noc-container {
       height: 100vh;
@@ -3144,6 +3151,59 @@
     @media (max-width: 980px) {
       #kpi-temp-val, #kpi-volt-val { white-space: nowrap; font-size: 11px !important; }
     }
+    /* ============================================================
+       AUDIT 20261223 NOC 1920x959 (browser, bukan fullscreen):
+       peringkat Ringkasan terpotong + nama setengah. Akar: blok
+       min-height:900 dirancang 1080 — baris 13px padding 9px +
+       secret baris sendiri = ±50px/baris, 5 baris + judul ±289px,
+       padahal kotak Ringkasan di 959 hanya ±237px (grafik &
+       Ringkasan berbagi rata sisa sesudah speedometer 168px),
+       overflow:hidden memotong baris 4-5. Perbaikan: kolom tengah
+       grid dengan Ringkasan dapat jatah lebih besar dari grafik,
+       baris peringkat membagi tinggi panel (flex, bukan tinggi
+       tetap), nama+secret sebaris membungkus per kata (tanpa
+       ellipsis), speedometer dipadatkan di tinggi 900-1020.
+       Anggaran 959: main ±755 - speedometer ±235 - gap 16 =
+       ±504; Ringkasan 1,15/2,0 = ±290px untuk judul + 5 baris
+       ±24px = ±190px, sisa ruang dibagi rata antarbaris.
+       ============================================================ */
+    @media (min-height: 621px) and (min-width: 981px) {
+      .center-section {
+        display: grid;
+        grid-template-rows: minmax(0, 0.85fr) auto minmax(0, 1.15fr);
+      }
+      .chart-box, .interfaces-box { min-height: 0; overflow: hidden; }
+      .top-panels-grid { min-height: 0; }
+      .top-panel { min-height: 0; }
+      .top-panel > div:last-child { min-height: 0; }
+      .top-panel-row {
+        flex: 1 1 0; min-height: 0; align-items: center;
+        padding: 2px 0;
+      }
+      .top-panel-name {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.3;
+      }
+      .top-panel-secret { display: inline; overflow-wrap: anywhere; }
+    }
+    @media (min-height: 900px) and (min-width: 981px) {
+      .top-panel-title { font-size: 12px; margin-bottom: 4px; }
+      .top-panel-row { font-size: 12px; padding: 2px 0; }
+      .top-panel-secret { font-size: 10px; }
+    }
+    @media (min-height: 900px) and (max-height: 1020px) and (min-width: 981px) {
+      .speedometer svg { width: min(132px, 100%); }
+      .speedo-value { font-size: 21px; }
+      .speedo-upload { font-size: 13px; }
+    }
+    /* Status PON berisi penjelasan selisih ACS vs OLT: di layar
+       pendek membungkus, bukan nowrap terpotong (aturan lama). */
+    @media (max-height: 620px) and (min-width: 981px) {
+      .pon-health-box .ont-data-status {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        font-size: 8px; line-height: 1.25;
+      }
+    }
   </style>
 </head>
 <body>
@@ -3245,7 +3305,7 @@
         </a>
 
         <!-- Fullscreen Button -->
-        <button class="btn-noc" onclick="toggleFullscreen()" title="Masuk Mode Layar Penuh (F11)">
+        <button class="btn-noc" id="btn-fullscreen" onclick="toggleFullscreen()" aria-pressed="false" title="Masuk Mode Layar Penuh">
           <i class="bi bi-fullscreen" id="fs-icon"></i>
           <span id="fs-text">Layar Penuh</span>
         </button>
@@ -3326,7 +3386,7 @@
         </div>
         <div class="kpi-value-row">
           <span class="kpi-value" id="kpi-hotspot-active">--</span>
-          <span class="kpi-unit" id="kpi-hotspot-total">/ -- voucher terdaftar (sesi)</span>
+          <span class="kpi-unit" id="kpi-hotspot-total">/ -- voucher aktif</span>
         </div>
         <div class="kpi-sparkline">
           <div class="spark-fill purple" id="hotspot-spark-fill"></div>
@@ -5485,23 +5545,56 @@
 
     // Fullscreen Mode: ikon/label selalu sinkron, termasuk keluar
     // lewat Esc/tombol browser (fullscreenchange), bukan hanya klik.
+    // Tidak boleh diam tanpa efek: dulu penolakan hanya masuk console
+    // dan API yang tidak ada (Safari iPhone) melempar error senyap.
+    // Sekarang API asli + prefix WebKit dicoba; penolakan/tidak ada
+    // API/WebView diam -> mode cadangan + pesan terlihat di layar.
+    let nocFsFallback = false, nocFsToastTimer = null;
+    const nocFsNativeEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    function nocFsToast(msg) {
+      let toast = document.querySelector('.gobes-fs-toast');
+      if (!toast) { toast = document.createElement('div'); toast.className = 'gobes-fs-toast'; toast.setAttribute('role','status'); toast.setAttribute('aria-live','polite'); document.body.appendChild(toast); }
+      toast.textContent = msg; toast.classList.add('show');
+      clearTimeout(nocFsToastTimer); nocFsToastTimer = setTimeout(() => toast.classList.remove('show'), 7000);
+    }
     function syncFullscreenButton() {
       const icon = document.getElementById('fs-icon');
       const text = document.getElementById('fs-text');
+      const btn = document.getElementById('btn-fullscreen');
+      const active = Boolean(nocFsNativeEl()) || nocFsFallback;
+      if (btn) btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       if (!icon || !text) return;
-      const active = Boolean(document.fullscreenElement);
       icon.className = active ? 'bi bi-fullscreen-exit' : 'bi bi-fullscreen';
       text.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
     }
-    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    function setNocFsFallback(on, reason) {
+      nocFsFallback = on;
+      document.documentElement.classList.toggle('gobes-fs-fallback', on);
+      if (on) window.scrollTo(0, 0);
+      syncFullscreenButton();
+      if (on) nocFsToast('Layar penuh asli ' + (reason || 'ditolak browser/WebView ini') + ' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” untuk kembali. Untuk layar penuh asli, buka halaman ini langsung di browser (bukan di dalam aplikasi/iframe).');
+    }
+    ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+      if (nocFsNativeEl() && nocFsFallback) { nocFsFallback = false; document.documentElement.classList.remove('gobes-fs-fallback'); }
+      syncFullscreenButton();
+    }));
+    document.addEventListener('fullscreenerror', () => { if (!nocFsNativeEl() && !nocFsFallback) setNocFsFallback(true); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && nocFsFallback) setNocFsFallback(false); });
     function toggleFullscreen() {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen()
-          .then(syncFullscreenButton).catch(err => console.error(err));
-      } else {
-        document.exitFullscreen().then(syncFullscreenButton)
-          .catch(err => console.error(err));
+      if (nocFsFallback) { setNocFsFallback(false); return; }
+      if (nocFsNativeEl()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) { const r = exit.call(document); if (r && r.catch) r.catch(() => nocFsToast('Gagal keluar layar penuh — pencet Esc atau tombol Keluar sekali lagi.')); }
+        return;
       }
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!req || document.fullscreenEnabled === false) { setNocFsFallback(true, !req ? 'tidak tersedia di browser ini' : 'diblokir izin halaman ini (iframe/WebView)'); return; }
+      let settled = false;
+      const fail = () => { if (!settled && !nocFsNativeEl()) { settled = true; setNocFsFallback(true); } };
+      try { const r = req.call(el); if (r && r.then) r.then(() => { settled = true; syncFullscreenButton(); }).catch(fail); }
+      catch (e) { fail(); return; }
+      setTimeout(fail, 800);
     }
 
     // Switch Interface for Live Traffic Chart
@@ -5884,7 +5977,7 @@
           ? `${fmtIdTrim(peakTotalMbps)} Mbps`
           : 'Belum tercatat';
         const peakDetailText = peakToday
-          ? `${peakToday.hourLabel || peakToday.label || ''} • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
+          ? `${peakToday.hourLabel || peakToday.label || ''} • total RX+TX • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
@@ -5924,22 +6017,33 @@
         const capacityPercentEl = document.getElementById('combined-capacity-percent');
         capacityPercentEl.textContent = capacity.status === 'unconfigured'
           ? 'belum diisi'
-          : capacityPercent === null ? 'belum terbaca' : fmtIdPercent(capacityPercent);
+          : capacityPercent === null ? 'belum terbaca' : `sekarang ${fmtIdPercent(capacityPercent)}`;
         capacityPercentEl.className = capacity.status === 'warning' ? 'is-warning'
           : capacity.status === 'critical' ? 'is-critical' : '';
         const capacityPartialNote = capacity.partial
           ? ` Baru ${capacity.rxMbps ? 'download/RX' : 'upload/TX'} yang diisi; arah satunya belum diatur.`
           : '';
-        document.getElementById('combined-capacity-text').textContent =
+        // Persen kapasitas = arah terberat SEKARANG, bukan puncak
+        // hari ini; puncak total RX+TX tidak dibandingkan mentah
+        // dengan kapasitas satu arah — persen puncak per arah
+        // disebut terpisah agar tidak tampak melebihi kapasitas.
+        const capacityNowDetail = capacityPercent === null ? ''
+          : ` (RX ${capacity.rxPercent === null || capacity.rxPercent === undefined ? '--' : fmtIdPercent(capacity.rxPercent)} dari ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '--'} Mbps • TX ${capacity.txPercent === null || capacity.txPercent === undefined ? '--' : fmtIdPercent(capacity.txPercent)} dari ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : '--'} Mbps)`;
+        const capacityPeakNote = capacity.peakPercent === null ||
+            capacity.peakPercent === undefined ? ''
+          : ` Puncak hari ini terberat ${fmtIdPercent(capacity.peakPercent)} dari kapasitas (RX ${capacity.peakRxPercent === null || capacity.peakRxPercent === undefined ? '--' : fmtIdPercent(capacity.peakRxPercent)} • TX ${capacity.peakTxPercent === null || capacity.peakTxPercent === undefined ? '--' : fmtIdPercent(capacity.peakTxPercent)}).`;
+        const capacityTextEl = document.getElementById('combined-capacity-text');
+        capacityTextEl.textContent =
           capacity.status === 'unconfigured'
             ? 'Kapasitas belum diisi — persen & peringatan 80%/95% belum aktif. Isi Mbps uplink di Pengaturan → MikroTik.'
             : capacity.status === 'unknown'
-              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps), tetapi persen belum bisa dihitung karena traffic gabungan belum lengkap/terbaca.${capacityPartialNote}`
+              ? `Kapasitas sudah diisi (RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps), tetapi persen belum bisa dihitung sekarang karena traffic gabungan belum lengkap/terbaca.${capacityPeakNote}${capacityPartialNote}`
               : capacity.status === 'critical'
-                ? `PERINGATAN MERAH: kapasitas gabungan ${fmtIdPercent(capacityPercent)} (batas kritis 95%).${capacityPartialNote}`
+                ? `PERINGATAN MERAH: kapasitas sekarang ${fmtIdPercent(capacityPercent)}${capacityNowDetail} (batas kritis 95%).${capacityPeakNote}${capacityPartialNote}`
                 : capacity.status === 'warning'
-                  ? `Peringatan kapasitas gabungan ${fmtIdPercent(capacityPercent)} (mulai 80%).${capacityPartialNote}`
-                  : `Kapasitas aman. RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : 'belum diisi'} Mbps • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : 'belum diisi'} Mbps.${capacityPartialNote}`;
+                  ? `Peringatan kapasitas sekarang ${fmtIdPercent(capacityPercent)}${capacityNowDetail} (mulai 80%).${capacityPeakNote}${capacityPartialNote}`
+                  : `Kapasitas sekarang aman ${fmtIdPercent(capacityPercent)}${capacityNowDetail}.${capacityPeakNote}${capacityPartialNote}`;
+        capacityTextEl.title = capacityTextEl.textContent;
 
         // Grafik tidak boleh memblokir panel kanan/klien bila Chart.js
         // atau selector gagal render di TV/browser lama.
@@ -6227,8 +6331,15 @@
               : `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${fmtNum(pppoe.offline)} Offline${pppoe.disabled ? ` • ${pppoe.disabled} Nonaktif` : ''}${pppoe.orphanActive ? ` • ${pppoe.orphanActive} tanpa secret` : ''}`;
         document.getElementById('kpi-pppoe-ratio').textContent = `${fmtPct(pppoe.activePercent)} Aktif`;
 
-        document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeSessions);
-        document.getElementById('kpi-hotspot-total').textContent = `/ ${fmtNum(hotspot.total)} voucher terdaftar (sesi)`;
+        // Satu basis angka: user unik online / voucher tidak
+        // nonaktif = persen Aktif. Dulu pembilang sesi, penyebut
+        // total terdaftar (termasuk nonaktif), persen user/enabled
+        // — tiga basis dalam satu kartu, tidak bisa dicek silang.
+        // Sesi tetap tampil di sub-label, total di title.
+        document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeUsers);
+        const hotspotTotalEl = document.getElementById('kpi-hotspot-total');
+        hotspotTotalEl.textContent = `/ ${fmtNum(hotspot.enabled)} voucher aktif`;
+        hotspotTotalEl.title = `${fmtNum(hotspot.activeUsers)} user online dari ${fmtNum(hotspot.enabled)} voucher aktif (total ${fmtNum(hotspot.total)} terdaftar, ${fmtNum(hotspot.disabled)} nonaktif) • ${fmtNum(hotspot.activeSessions)} sesi aktif`;
         document.getElementById('kpi-hotspot-router').textContent = `${fmtPct(hotspot.activePercent)} Aktif`;
         const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
         if (hotspotTitleEl) hotspotTitleEl.textContent = hotspot.routerName || 'MikroTik Voucher';
@@ -6244,8 +6355,8 @@
                   const fetchedAt = hotspot.onlineFetchedAt || source.fetchedAt;
                   const jam = fetchedAt ? wibTimeLabel(new Date(fetchedAt)) + ' WIB' : 'waktu belum terbaca';
                   const sub = document.getElementById('kpi-hotspot-sub');
-                  if (sub) sub.title = `${fmtNum(hotspot.activeUsers)} online ${jam} • stok ${fmtNum(stock.availableStock)}`;
-                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeUsers)} online • stok ${fmtNum(stock.availableStock)}`;
+                  if (sub) sub.title = `${fmtNum(hotspot.activeUsers)} user online • ${fmtNum(hotspot.activeSessions)} sesi aktif ${jam} • stok ${fmtNum(stock.availableStock)}`;
+                  return `<i class="bi bi-people"></i> ${fmtNum(hotspot.activeSessions)} sesi aktif • stok ${fmtNum(stock.availableStock)}`;
                 })();
 
         // 4. ONT TR-069 / ACS: label sesuai sumber yang terkonfigurasi.
@@ -6273,8 +6384,8 @@
           opticalAlert.style.color = 'var(--rose)';
         } else {
           ontSummary.innerHTML =
-            `<i class="bi bi-modem"></i> ONT ${acs.online || 0}/${acs.total || 0}${acs.partial ? ' (sebagian)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
-          ontSummary.title = `ONT: ${acs.online || 0} / ${acs.total || 0} Online${acs.partial ? ' (sebagian ACS terputus)' : ''}`;
+            `<i class="bi bi-modem"></i> ONT ACS ${acs.online || 0}/${acs.total || 0} online${acs.partial ? ' (sebagian)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
+          ontSummary.title = `ONT ACS: ${acs.online || 0} / ${acs.total || 0} online (inform TR-069 ≤15 mnt atau sesi PPPoE aktif). Angka ONU di OLT bisa beda: OLT menghitung ONU terhubung di PON.${acs.partial ? ' Sebagian ACS terputus.' : ''}`;
           if ((acs.critical || 0) > 0) {
             opticalAlert.textContent = `${acs.critical} Kritis!`;
             opticalAlert.style.color = 'var(--rose)';
@@ -6368,18 +6479,31 @@
           ponCount.textContent = oltPon.pending ? 'Memuat'
             : oltPon.configured === false ? 'OLT belum diatur'
             : !oltPon.available ? 'OLT belum terbaca'
-            : ponFull.length ? `${ponFull.length} PON penuh`
-            : ponNear.length ? `${ponNear.length} PON hampir penuh`
+            : ponFull.length ? `${ponFull.length} PON penuh • ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} ONU`
+            : ponNear.length ? `${ponNear.length} PON hampir penuh • ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} ONU`
             : `${fmtIdTrim(oltPon.online, 0)} / ${fmtIdTrim(oltPon.total, 0)} ONU online`;
           ponCount.style.color = ponFull.length ? 'var(--rose)'
             : (ponNear.length || !oltPon.available) ? 'var(--amber)' : 'var(--emerald)';
         }
         const ponStatus = document.getElementById('pon-data-status');
         if (ponStatus) {
+          // Selisih ACS vs OLT dijelaskan di tempat, bukan dibiarkan
+          // tampak seperti dua angka bertentangan: ACS = inform
+          // TR-069 ≤15 mnt/sesi PPPoE, OLT = ONU terhubung di PON.
+          const ponMapped = pons.reduce((s, r) => s + (Number(r.onuCount) || 0), 0);
+          const ontDiffNote = oltPon.available && Number(acs.total) > 0 &&
+              (Number(acs.online) !== Number(oltPon.online) ||
+               Number(acs.total) !== Number(oltPon.total))
+            ? ` Beda dengan ONT ACS ${acs.online || 0}/${acs.total || 0} (inform TR-069 vs ONU di PON).`
+            : '';
+          const unmappedNote = oltPon.available && Number(oltPon.total) > ponMapped
+            ? ` ${fmtIdTrim(Number(oltPon.total) - ponMapped, 0)} ONU belum terpetakan ke PON.`
+            : '';
           ponStatus.textContent = oltPon.pending ? 'Memuat data OLT…'
             : oltPon.configured === false ? 'OLT belum dikonfigurasi.'
             : !oltPon.available ? 'Data PON belum terbaca dari OLT.'
-            : `ONU di OLT: ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} terhubung${oltPon.stale ? ' • data terakhir' : ''}${oltPon.partial ? ' • sebagian belum terbaca' : ''}`;
+            : `ONU di OLT: ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} terhubung${oltPon.stale ? ' • data terakhir' : ''}${oltPon.partial ? ' • sebagian belum terbaca' : ''}.${ontDiffNote}${unmappedNote}`;
+          ponStatus.title = ponStatus.textContent;
         }
         const ponList = document.getElementById('pon-health-list');
         if (ponList) {

@@ -51,7 +51,7 @@
         <div class="update-version">
           <strong>Versi terpasang:</strong>
           <% if (typeof gobesnetInstalled !== 'undefined' && gobesnetInstalled) { %>
-            <%= gobesnetInstalled.version %> <span class="text-muted">(manifest lokal terbaca, <%= gobesnetInstalled.totalFiles %> file permanen)</span>
+            <%= gobesnetInstalled.version %> <span class="text-muted">(manifest lokal terbaca, <%= gobesnetInstalled.totalFiles %> file di manifest: <%= (typeof gobesnetInstalled.codeFiles === 'number' ? gobesnetInstalled.codeFiles : gobesnetInstalled.totalFiles - 1) %> file kode + manifest)</span>
           <% } else { %>
             belum terbaca dari manifest lokal <span class="text-muted">(pencet Cek Update; jangan simpulkan belum pernah update)</span>
           <% } %>
@@ -104,6 +104,8 @@
     var checkBtn = document.getElementById('gobesnetCheckBtn');
     var runBtn = document.getElementById('gobesnetRunBtn');
     var confirmBox = document.getElementById('gobesnetConfirm');
+    var confirmTextEl = document.getElementById('gobesnetConfirmText');
+    var lastCheckSummary = '';
     var confirmBtn = document.getElementById('gobesnetConfirmBtn');
     var cancelBtn = document.getElementById('gobesnetCancelBtn');
     var reloginBox = document.getElementById('gobesnetRelogin');
@@ -180,16 +182,41 @@
       if (runText) runText.textContent = hasUpdate ? 'Update GobesNet Sekarang' : 'Sudah Versi Terbaru';
     }
 
+    // Satu kalimat hitungan untuk status + dialog konfirmasi, persis
+    // angka manifest dari server: totalFiles memuat manifest itu
+    // sendiri, changedFiles hanya file kode, yang dipasang =
+    // file kode berubah + manifest. Respons server lama tanpa field
+    // hitungan tetap dihitung dari changedFiles, tanpa menebak total.
+    function countText(d) {
+      var changed = (d.changedFiles || []).length;
+      if (typeof d.changedCount === 'number') changed = d.changedCount;
+      var install = typeof d.installCount === 'number'
+        ? d.installCount : (d.needsUpdate ? changed + 1 : 0);
+      var dari = typeof d.codeFiles === 'number'
+        ? ' dari ' + d.codeFiles + ' file kode' : ' file kode';
+      if (!d.needsUpdate) return changed + dari + ' berubah, tidak ada file dipasang';
+      return changed + dari + ' berubah + manifest = ' + install + ' file dipasang' +
+        (typeof d.totalFiles === 'number'
+          ? ' (manifest berisi ' + d.totalFiles + ' file)' : '');
+    }
+
     checkBtn.addEventListener('click', async function () {
       setBusy(true);
       statusEl.textContent = 'Mengecek GitHub GobesNet...';
       try {
         var d = await fetchJson('/admin/update/gobesnet/check?t=' + Date.now());
+        lastCheckSummary = d.needsUpdate
+          ? 'Update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + (d.remoteVersion || 'versi baru') + ': ' + countText(d) + '.'
+          : '';
         statusEl.textContent = d.needsUpdate
-          ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + (d.remoteVersion || 'versi baru') + ' (' + ((d.changedFiles||[]).length) + ' file berubah). ' + (d.notes || '')
-          : 'Sudah versi terbaru ' + (d.remoteVersion || '') + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ').';
+          ? 'Ada update ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'versi lokal belum terbaca') + ' -> ' + (d.remoteVersion || 'versi baru') + ' (' + countText(d) + '). ' + (d.notes || '')
+          : 'Sudah versi terbaru ' + (d.remoteVersion || '') + ' (terpasang ' + (d.localVersion && d.localVersion !== '-' ? d.localVersion : 'belum terbaca') + ', ' + countText(d) + ').';
         setHasUpdate(!!d.needsUpdate, d.remoteVersion);
-        showLog(d.changedFiles || []);
+        // Daftar = persis file yang dipasang: file kode berubah lalu
+        // manifest terakhir, jumlah barisnya = installCount.
+        showLog(d.needsUpdate
+          ? (d.changedFiles||[]).concat(['gobesnet-update.json (manifest, dipasang terakhir)'])
+          : (d.changedFiles || []));
       } catch (e) {
         setHasUpdate(false);
         if (runText) runText.textContent = 'Cek Update Dulu';
@@ -199,6 +226,10 @@
 
     runBtn.addEventListener('click', function () {
       if (busy || !hasUpdate) return;
+      if (confirmTextEl && lastCheckSummary) {
+        confirmTextEl.textContent = lastCheckSummary +
+          ' Server restart sebentar, data tidak disentuh, gagal otomatis kembali ke versi lama.';
+      }
       confirmBox.style.display = 'block';
       confirmBtn.focus();
     });

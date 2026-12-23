@@ -292,6 +292,17 @@
     .leaflet-popup-content{min-width:0;width:min(260px,calc(100vw - 72px));max-width:calc(100vw - 72px);max-height:52dvh;overflow-y:auto}
     .leaflet-popup-close-button{width:34px!important;height:34px!important;font-size:22px!important;line-height:32px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;z-index:30!important}
     @media(max-width:430px){.stat-chip .lbl{font-size:9px}}
+    /* Layar penuh peta mobile + cadangan bila API ditolak WebView/browser.
+       Tombol Keluar & pesan di DALAM peta agar terlihat saat fullscreen. */
+    #map:fullscreen{height:100%!important;width:100%}
+    #map:-webkit-full-screen{height:100%!important;width:100%}
+    #map.gobes-fs-fallback{position:fixed!important;inset:0;height:100dvh!important;width:100vw!important;z-index:2000}
+    .gobes-fs-exit{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));z-index:1100;display:none;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid #93c5fd;background:rgba(15,23,42,.92);color:#fff;font-weight:900;font-size:13px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+    #map:fullscreen .gobes-fs-exit,#map:-webkit-full-screen .gobes-fs-exit,#map.gobes-fs-fallback .gobes-fs-exit{display:block}
+    .gobes-fs-toast{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1100;display:none;max-width:min(92vw,560px);padding:10px 14px;border-radius:12px;background:rgba(15,23,42,.95);color:#fff;border:1px solid #facc15;font-size:13px;font-weight:700;line-height:1.45;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    .gobes-fs-toast.show{display:block}
+    /* Header: input 16px agar iOS tidak zoom otomatis saat fokus */
+    @media(max-width:640px){.search-input{font-size:16px}}
   </style>
 </head>
 <body>
@@ -329,7 +340,8 @@
       <button class="pill-btn" data-filter="active">🟢 Aktif (<%= customers.filter(c => c.status === 'active').length %>)</button>
       <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => c.status !== 'active').length %>)</button>
       <button class="pill-btn" data-filter="odp">🗃️ ODP Saja (<%= odps.length %>)</button>
-      <button class="pill-btn active" id="pillLabelsMobile" type="button" title="Sembunyikan/Tampilkan label nama">🏷️ <span id="labelToggleTextMobile">Label: zoom dekat</span></button>
+      <button class="pill-btn active" id="pillLabelsMobile" type="button" aria-pressed="true" title="Sembunyikan/Tampilkan label nama (label tampil saat zoom dekat)">🏷️ <span id="labelToggleTextMobile">Label: zoom dekat</span></button>
+      <button class="pill-btn" id="pillFullscreenMobile" type="button" aria-pressed="false" title="Peta layar penuh">⛶ <span id="fullscreenTextMobile">Layar Penuh</span></button>
     </div>
     </div>
   </div>
@@ -434,6 +446,8 @@
       mapEl.classList.toggle('hide-customer-labels', !showLabels || zoom < 17);
       const txt = document.getElementById('labelToggleTextMobile');
       if (txt) txt.textContent = !showLabels ? 'Label: OFF' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: ON'));
+      const pill = document.getElementById('pillLabelsMobile');
+      if (pill) { pill.classList.toggle('active', showLabels); pill.setAttribute('aria-pressed', showLabels ? 'true' : 'false'); }
     }
     map.on('zoomend moveend', () => { refreshClustersMobile(); syncLabelsMobile(); });
     const customerLayers = L.layerGroup().addTo(map);
@@ -451,7 +465,7 @@
           html: `
             <div class="marker-node">
               <div class="odp-marker"><i class="bi bi-box-seam-fill"></i></div>
-              <span class="marker-label-text odp-label">${escapeHtml(odp.name)}</span>
+              <span class="marker-label-text odp-label" title="${escapeHtml(odp.name)}">${escapeHtml(odp.name)}</span>
             </div>
           `,
           iconSize: [28, 28],
@@ -512,7 +526,7 @@
           html: `
             <div class="marker-node">
               <div class="${markerClass}"><i class="bi ${iconSymbol}"></i></div>
-              <span class="marker-label-text cust-label">${escapeHtml(cust.name)}</span>
+              <span class="marker-label-text cust-label" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
             </div>
           `,
           iconSize: [28, 28],
@@ -569,6 +583,65 @@
       this.classList.toggle('active', showLabels);
       syncLabelsMobile();
     });
+
+    // Layar penuh tidak boleh diam tanpa efek: API asli + prefix WebKit,
+    // penolakan/tidak ada API/WebView diam -> cadangan + pesan terlihat.
+    let fsFallbackMobile = false, fsToastTimerMobile = null;
+    const fsNativeElMobile = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    function fsToastMobile(msg) {
+      const el = document.getElementById('map'); if (!el) return;
+      let toast = el.querySelector('.gobes-fs-toast');
+      if (!toast) { toast = document.createElement('div'); toast.className = 'gobes-fs-toast'; toast.setAttribute('role','status'); toast.setAttribute('aria-live','polite'); el.appendChild(toast); }
+      toast.textContent = msg; toast.classList.add('show');
+      clearTimeout(fsToastTimerMobile); fsToastTimerMobile = setTimeout(() => toast.classList.remove('show'), 7000);
+    }
+    function syncFullscreenMobile() {
+      const active = Boolean(fsNativeElMobile()) || fsFallbackMobile;
+      const pill = document.getElementById('pillFullscreenMobile');
+      if (pill) { pill.classList.toggle('active', active); pill.setAttribute('aria-pressed', active ? 'true' : 'false'); }
+      const txt = document.getElementById('fullscreenTextMobile');
+      if (txt) txt.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
+      [80,300,700].forEach(ms => setTimeout(() => { map.invalidateSize({pan:false}); refreshClustersMobile(); }, ms));
+    }
+    function setFsFallbackMobile(on, reason) {
+      const el = document.getElementById('map'); if (!el) return;
+      fsFallbackMobile = on; el.classList.toggle('gobes-fs-fallback', on); syncFullscreenMobile();
+      if (on) fsToastMobile('Layar penuh asli ' + (reason || 'ditolak browser/WebView ini') + ' — mode layar penuh cadangan aktif. Pencet “Keluar Layar Penuh” di kanan atas peta untuk kembali.');
+    }
+    function ensureFsExitBtnMobile() {
+      const el = document.getElementById('map'); if (!el || el.querySelector('.gobes-fs-exit')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'gobes-fs-exit'; btn.id = 'btn-map-fullscreen-exit';
+      btn.textContent = '✕ Keluar Layar Penuh';
+      ['mousedown','touchstart','dblclick'].forEach(ev => btn.addEventListener(ev, e => e.stopPropagation()));
+      btn.addEventListener('click', e => { e.stopPropagation(); toggleFullscreenMobile(); });
+      el.appendChild(btn);
+    }
+    function toggleFullscreenMobile() {
+      const el = document.getElementById('map'); if (!el) return;
+      ensureFsExitBtnMobile();
+      if (fsFallbackMobile) { setFsFallbackMobile(false); return; }
+      if (fsNativeElMobile()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) { const r = exit.call(document); if (r && r.catch) r.catch(() => fsToastMobile('Gagal keluar layar penuh — pencet tombol Keluar sekali lagi.')); }
+        return;
+      }
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!req || document.fullscreenEnabled === false) { setFsFallbackMobile(true, !req ? 'tidak tersedia di browser ini' : 'diblokir izin halaman ini (iframe/WebView)'); return; }
+      let settled = false;
+      const fail = () => { if (!settled && !fsNativeElMobile()) { settled = true; setFsFallbackMobile(true); } };
+      try { const r = req.call(el); if (r && r.then) r.then(() => { settled = true; }).catch(fail); }
+      catch (e) { fail(); return; }
+      setTimeout(fail, 800);
+    }
+    ensureFsExitBtnMobile();
+    document.getElementById('pillFullscreenMobile').addEventListener('click', toggleFullscreenMobile);
+    ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+      if (fsNativeElMobile() && fsFallbackMobile) { fsFallbackMobile = false; document.getElementById('map').classList.remove('gobes-fs-fallback'); }
+      syncFullscreenMobile();
+    }));
+    document.addEventListener('fullscreenerror', () => { if (!fsNativeElMobile() && !fsFallbackMobile) setFsFallbackMobile(true); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && fsFallbackMobile) setFsFallbackMobile(false); });
 
     // Search and Filter Logic
     let activeFilter = 'all';

@@ -923,6 +923,10 @@ function shapePonHealth(stats, now = Date.now()) {
     total: numOrNull(stats.onus_total),
     online: numOrNull(stats.onus_online),
     offline: numOrNull(stats.onus_offline),
+    // Jumlah ONU yang benar-benar terpetakan ke baris PON; bila
+    // lebih kecil dari total, UI menyebut selisihnya (belum
+    // terpetakan), bukan membiarkan jumlah PON != total OLT.
+    ponOnuCount: pons.reduce((s, r) => s + (Number(r.onuCount) || 0), 0),
     pons, fetchedAt, ageMs,
     error: pons.length
       ? (partial ? 'Sebagian data OLT belum terbaca' : null)
@@ -3901,6 +3905,7 @@ function toPublicNocData(payload) {
         usedPercent: r.usedPercent ?? null, full: Boolean(r.full), nearFull: Boolean(r.nearFull)
       })),
       unmatchedOnuCount: d.oltPon.unmatchedOnuCount ?? null,
+      ponOnuCount: d.oltPon.ponOnuCount ?? null,
       fetchedAt: d.oltPon.fetchedAt || null, ageMs: d.oltPon.ageMs ?? null,
       refreshError: d.oltPon.refreshError || null,
       lastRefreshFailedAt: d.oltPon.lastRefreshFailedAt || null,
