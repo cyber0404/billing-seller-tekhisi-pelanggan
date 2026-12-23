@@ -335,10 +335,15 @@ function createTechStockReport(db, input = {}) {
     fail(400, 'Ada bahan terpakai wajib diisi minimal satu barang dan jumlahnya.');
   }
   const photoPath = cleanText(input.photoPath ?? input.photo_path, 1000);
-  if (!photoPath) {
+  // Konfirmasi barang tanpa kamera (Imam): requirePhoto=false berarti
+  // bukti checklist barang, foto/GPS kamera tidak diwajibkan.
+  const noPhoto = input.requirePhoto === false;
+  if (!photoPath && !noPhoto) {
     fail(400, 'Foto barang/pekerjaan wajib dikirim untuk laporan stok.');
   }
-  const photoMeta = normalizePhotoMeta(input);
+  const photoMeta = noPhoto && !photoPath
+    ? { source: 'konfirmasi_barang', isLiveCamera: 0, capturedAt: null, lat: null, lng: null, accuracy: null, watermarkText: '' }
+    : normalizePhotoMeta(input);
   const reason = usageStatus === 'none' ? noMaterialReason(input) : '';
   if (usageStatus === 'none' && reason.length < 10) {
     fail(400, 'Tidak pakai bahan wajib alasan jelas minimal 10 karakter (contoh: hanya setting ulang modem, tidak ada barang diganti).');
@@ -432,7 +437,7 @@ function createTechStockReport(db, input = {}) {
       photoPath, photoMeta.source, photoMeta.isLiveCamera, photoMeta.capturedAt,
       photoMeta.lat, photoMeta.lng, photoMeta.accuracy,
       photoMeta.watermarkText ||
-        `${technicianName} • ${customerName || 'Pekerjaan lapangan'} • ${photoMeta.capturedAt} • ${photoMeta.lat},${photoMeta.lng}`,
+        photoMeta.capturedAt ? `${technicianName} • ${customerName || 'Pekerjaan lapangan'} • ${photoMeta.capturedAt} • ${photoMeta.lat},${photoMeta.lng}` : 'Konfirmasi barang tanpa kamera',
       clientReportId);
     const reportId = Number(info.lastInsertRowid);
     const results = [];

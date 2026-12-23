@@ -3935,7 +3935,9 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, requireAdmi
       if (ticket.technician_id && !['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase()) && !hasStockReport) {
         return res.status(409).json({ success: false, message: 'Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).' });
       }
-      if (ticket.technician_id && !['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) {
+      if (ticket.technician_id && !hasStockReport && !['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) {
+        // Laporan stok/konfirmasi barang tanpa kamera yang valid sudah
+        // cukup; screenshot RX/speed tidak lagi mengunci penyelesaian.
         const missingEvidence = ticketEvidenceMissing(Number(ticketId));
         if (missingEvidence.length) {
           return res.status(409).json({ success: false, message: `Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.` });
@@ -7318,6 +7320,7 @@ function stockReportEvidenceComplete(report) {
     String(report.no_material_reason || '').trim().length >= 10;
 }
 function refreshStockReportEvidence(report, input, options, photoPath) {
+  if (options.requirePhoto === false) return report;
   if (stockReportEvidenceComplete(report) &&
       (!photoPath || report.photo_path === photoPath)) return report;
   const meta = techStockReports.normalizePhotoMeta({
@@ -7426,7 +7429,7 @@ function addMaterialsCore(actor, ticketId, input, options = {}) {
     photoPath,
     photoMeta: options.photoMeta || input.stockPhotoMeta || input.photoMeta ||
       (!options.photoPath ? existingAfterPhotoMeta(row.id) : null),
-    requirePhoto: true,
+    requirePhoto: !parseGoodsConfirmation(input).noPhoto,
     source: options.source || 'ticket_materials'
   });
   const materials = result.materials || [];
@@ -7473,7 +7476,7 @@ function createStandaloneStockReportCore(actor, input = {}, file = null) {
       accuracy: input.photoAccuracyM ?? input.accuracy ?? input.accuracyM,
       source: 'standalone',
       clientReportId: input.clientStockReportId || input.client_stock_report_id || input.clientReportId || null,
-      requirePhoto: true,
+      requirePhoto: !parseGoodsConfirmation(input).noPhoto,
       requireNote: true
     });
     if (savedPhotoPath && report.photo_path !== savedPhotoPath) removeUploadedFile(savedPhotoPath);
@@ -7523,7 +7526,7 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
       input.rxScreenshotMeta || input.rxPhotoMeta || input.screenshotMeta || input, input.rxClientPhotoId);
     if (speedInput) insertTicketPhoto(actor, row, 'speedtest', { base64: speedInput },
       input.speedtestScreenshotMeta || input.speedScreenshotMeta || input.screenshotMeta || input, input.speedtestClientPhotoId);
-    const missingEvidence = ticketEvidenceMissing(row.id);
+    const missingEvidence = parseGoodsConfirmation(input).noPhoto ? [] : ticketEvidenceMissing(row.id);
     if (missingEvidence.length) {
       throw techErr(400, `Tiket tidak bisa diselesaikan tanpa ${missingEvidence.join(' dan ')} sesudah pemasangan/perbaikan. Kirim screenshot hasil cek RX dan speed test dari aplikasi teknisi.`);
     }
@@ -7532,7 +7535,7 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
       photoPath: photoPath || existingAfterPhotoPath(row.id),
       photoMeta: input.stockPhotoMeta || input.photoMeta || input.afterPhotoMeta ||
         (!photoPath ? existingAfterPhotoMeta(row.id) : null),
-      requirePhoto: true,
+      requirePhoto: !parseGoodsConfirmation(input).noPhoto,
       source: 'legacy_ticket_update'
     }).report;
   } catch (e) {
@@ -7579,6 +7582,35 @@ function createTechTicketCore(actor, input) {
     techWaNotify.notifyTicketNew({ ticketId: newTicketId, source: 'Teknisi' });
   } catch (e) { logger.warn('[TechWA] tiket baru teknisi: ' + e.message); }
   return { ticket: techTicketApi(getTechTicketRow(newTicketId)), duplicate: false };
+}
+// Konfirmasi barang tanpa kamera (Imam 23 Des malam): teknisi tidak lagi
+// take foto. Bukti = checklist barang sederhana: nama barang, jumlah,
+// kondisi baik/rusak, centang diterima, nama penerima (receiverName).
+function parseGoodsConfirmation(input = {}) {
+  let raw = input.goodsConfirmation ?? input.goods_confirmation ??
+    input.konfirmasiBarang ?? input.barangDiterima ?? null;
+  if (typeof raw === 'string' && raw.trim()) {
+    try { raw = JSON.parse(raw); } catch (_) { throw techErr(400, 'Konfirmasi barang harus JSON valid.'); }
+  }
+  const noPhoto = techBool(input.noPhoto ?? input.no_photo) ||
+    String(input.confirmationMode || input.confirmation_mode || '').toLowerCase() === 'barang';
+  if (!Array.isArray(raw)) return { items: [], noPhoto };
+  if (raw.length > 50) throw techErr(400, 'Maksimal 50 barang per konfirmasi.');
+  const items = raw.map((g) => {
+    const name = String(g?.name || g?.nama || g?.itemName || '').trim().slice(0, 200);
+    const qty = Number(g?.qty ?? g?.quantity ?? g?.jumlah ?? 1);
+    const condRaw = String(g?.condition || g?.kondisi || 'baik').trim().toLowerCase();
+    const condition = ['rusak', 'broken', 'damaged'].includes(condRaw) ? 'rusak' : 'baik';
+    const received = techBool(g?.received ?? g?.diterima ?? g?.checked ?? true);
+    return { name, qty, condition, received };
+  }).filter(g => g.name);
+  for (const g of items) {
+    if (!Number.isFinite(g.qty) || g.qty < 1 || g.qty > 100000) {
+      throw techErr(400, `Jumlah barang "${g.name}" tidak valid.`);
+    }
+    if (!g.received) throw techErr(400, `Barang "${g.name}" belum dicentang diterima.`);
+  }
+  return { items, noPhoto: noPhoto || items.length > 0 };
 }
 function completeTicketCore(actor, ticketId, input, files) {
   const row = getTechTicketRow(ticketId);
@@ -7629,18 +7661,20 @@ function completeTicketCore(actor, ticketId, input, files) {
   if (!workAccepted && !sigBuffer) {
     throw techErr(400, 'Centang "Pekerjaan diterima" wajib diisi sebelum tiket selesai.');
   }
+  const goods = parseGoodsConfirmation(input);
+  const noPhoto = goods.noPhoto;
   // Foto sebelum/sesudah: dari kiriman ini atau yang sudah terunggah sebelumnya.
   const beforeInput = files?.before || (input.beforePhoto ? { base64: input.beforePhoto } : null);
   const afterInput = files?.after || (input.afterPhoto ? { base64: input.afterPhoto } : null);
   const beforeMeta = input.beforePhotoMeta || input.photoMeta || input;
   const afterMeta = input.afterPhotoMeta || input.photoMeta || input;
-  if (!beforeInput && Number(row.before_photo_count) < 1) throw techErr(400, 'Foto sebelum wajib ada (kamera langsung + GPS + waktu).');
-  if (!afterInput && Number(row.after_photo_count) < 1) throw techErr(400, 'Foto sesudah wajib ada (kamera langsung + GPS + waktu).');
+  if (!noPhoto && !beforeInput && Number(row.before_photo_count) < 1) throw techErr(400, 'Foto sebelum wajib ada (kamera langsung + GPS + waktu).');
+  if (!noPhoto && !afterInput && Number(row.after_photo_count) < 1) throw techErr(400, 'Foto sesudah wajib ada (kamera langsung + GPS + waktu).');
   // Screenshot RX + speed test sesudah pemasangan/perbaikan: WAJIB.
   const rxInput = files?.rx || (input.rxScreenshot || input.rx_screenshot ? { base64: input.rxScreenshot || input.rx_screenshot } : null);
   const speedInput = files?.speedtest || (input.speedtestScreenshot || input.speedtest_screenshot ? { base64: input.speedtestScreenshot || input.speedtest_screenshot } : null);
-  if (!rxInput && Number(row.rx_photo_count || 0) < 1) throw techErr(400, 'Screenshot RX/redaman wajib ada sesudah pemasangan/perbaikan (hasil cek modem/OLT, cap waktu + GPS).');
-  if (!speedInput && Number(row.speedtest_photo_count || 0) < 1) throw techErr(400, 'Screenshot speed test wajib ada sesudah pemasangan/perbaikan (hasil speed test, cap waktu + GPS).');
+  if (!noPhoto && !rxInput && Number(row.rx_photo_count || 0) < 1) throw techErr(400, 'Screenshot RX/redaman wajib ada sesudah pemasangan/perbaikan (hasil cek modem/OLT, cap waktu + GPS).');
+  if (!noPhoto && !speedInput && Number(row.speedtest_photo_count || 0) < 1) throw techErr(400, 'Screenshot speed test wajib ada sesudah pemasangan/perbaikan (hasil speed test, cap waktu + GPS).');
   const warrantyDays = input.warrantyDays === undefined || input.warrantyDays === null || input.warrantyDays === ''
     ? null : techInt(input.warrantyDays);
   if (warrantyDays !== null && (warrantyDays < 0 || warrantyDays > 3650)) throw techErr(400, 'warrantyDays harus 0..3650.');
@@ -7695,7 +7729,7 @@ function completeTicketCore(actor, ticketId, input, files) {
       }
       const stockResult = ensureTicketStockReport(actor, row, input, {
         photoPath: stockPhotoPath, photoMeta: stockPhotoMeta,
-        requirePhoto: true, source: 'ticket_complete'
+        requirePhoto: !noPhoto, source: 'ticket_complete'
       });
       // Tanda tangan hanya disimpan bila aplikasi lama masih mengirimnya.
       const sig = sigBuffer
@@ -7724,9 +7758,10 @@ function completeTicketCore(actor, ticketId, input, files) {
         toolsLeft.slice(0, 1000), warrantyDays, warrantyUntil, row.id);
       db.prepare(`
         INSERT INTO tech_ticket_events (ticket_id, technician_id, event_type, note, lat, lng, client_event_id, metadata_json)
-        VALUES (?, ?, 'completed', ?, ?, ?, ?, '{}')
+        VALUES (?, ?, 'completed', ?, ?, ?, ?, ?)
       `).run(row.id, actor.techId, notes.slice(0, 500), techNum(afterMeta.lat), techNum(afterMeta.lng),
-        input.clientEventId ? String(input.clientEventId) : null);
+        input.clientEventId ? String(input.clientEventId) : null,
+        JSON.stringify({ goodsConfirmation: goods.items, receiverName, noPhoto }));
       const materials = stockResult.materials || [];
       const stockReport = stockResult.report;
       let optical = null;
@@ -7736,7 +7771,7 @@ function completeTicketCore(actor, ticketId, input, files) {
       // Bintang dari APK teknisi lama sengaja diabaikan agar penyelesaian
       // tiket tidak gagal dan penilaian tidak bisa dimanipulasi teknisi.
       const rating = null;
-      return { materials, stockReport, optical, speed, rating, rxPhotoPath, speedtestPhotoPath };
+      return { materials, stockReport, optical, speed, rating, rxPhotoPath, speedtestPhotoPath, goodsConfirmation: goods.items, receiverName };
     });
     const extra = run();
     const doneTicket = techTicketApi(getTechTicketRow(row.id));
@@ -8344,7 +8379,7 @@ router.post('/app/tech/tickets/:id/complete', requireTechApiAuth, techCompleteUp
     const actor = resolveTechActor(req);
     const body = { ...(req.body || {}) };
     // Field multipart yang berisi JSON / metadata bersarang.
-    for (const key of ['checklist', 'materials', 'items', 'beforePhotoMeta', 'afterPhotoMeta', 'photoMeta', 'rxScreenshotMeta', 'speedtestScreenshotMeta', 'screenshotMeta']) {
+    for (const key of ['checklist', 'materials', 'items', 'goodsConfirmation', 'beforePhotoMeta', 'afterPhotoMeta', 'photoMeta', 'rxScreenshotMeta', 'speedtestScreenshotMeta', 'screenshotMeta']) {
       if (typeof body[key] === 'string' && body[key].trim().startsWith('[') || typeof body[key] === 'string' && body[key].trim().startsWith('{')) {
         try { body[key] = JSON.parse(body[key]); } catch (_) {}
       }

@@ -354,7 +354,11 @@ function __setTelegramSenderForTest(fn) {
 async function defaultSender(phone, message, imagePath, row = {}) {
   const { sendWhatsAppMessage } = require('./whatsappService');
   const isPayment = row.recipient_role === 'admin_payment' || row.recipient_role === 'payment_customer' || /^payment/i.test(String(row.event_type || ''));
-  const options = { spintax: false, category: isPayment ? 'payment' : 'notification' };
+  // Laporan teknisi selesai wajib sampai admin+pelanggan walau malam
+  // (Imam: selesai tugas tidak ada WA). Kategori alert lolos jam
+  // tenang, tetap kena dedupe/batas/jeda/pause waGuard anti-banned.
+  const isTicketDone = /^ticket_completed/.test(String(row.event_type || ''));
+  const options = { spintax: false, category: isPayment ? 'payment' : (isTicketDone ? 'alert' : 'notification') };
   if (imagePath) {
     try {
       const full = path.join(__dirname, '../public', String(imagePath).replace(/^\//, ''));
@@ -385,9 +389,14 @@ async function processQueue(limit = 20) {
       const waGuard = require('../utils/waGuard');
       const hold = waGuard.holdReason('notification');
       if (hold) {
-        const payPending = db.prepare(
-          "SELECT COUNT(*) c FROM tech_wa_notifications WHERE status='pending' AND recipient_role IN ('admin_payment','payment_customer')").get()?.c || 0;
-        if (!payPending) return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
+        const urgentPending = db.prepare(
+          `SELECT COUNT(*) c FROM tech_wa_notifications WHERE status='pending'
+             AND (recipient_role IN ('admin_payment','payment_customer')
+                  OR event_type LIKE 'ticket_completed%')`).get()?.c || 0;
+        // Pause darurat tetap menahan alert; jam tenang tidak.
+        if (!urgentPending || waGuard.holdReason('alert')) {
+          return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
+        }
       }
     } catch (_) {}
   }
@@ -600,7 +609,11 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
     ticket.tools_left ? `🔧 Alat tertinggal: ${ticket.tools_left}` : null,
     ticket.receiver_name ? `✍️ Penerima pekerjaan: ${ticket.receiver_name}${Number(ticket.work_accepted) ? ' (pekerjaan diterima)' : ''}` : (ticket.signature_name ? `✍️ Tanda tangan: ${ticket.signature_name}` : null),
     rating ? `⭐ Penilaian pelanggan: ${rating.stars}/5${rating.comment ? ' — ' + rating.comment : ''}` : '⭐ Penilaian: menunggu pelanggan',
-    photoUrl ? `📸 Foto sesudah: ${photoUrl}` : null
+    photoUrl ? `📸 Foto sesudah: ${photoUrl}` : null,
+    ...(Array.isArray(extra.goodsConfirmation) && extra.goodsConfirmation.length
+      ? ['📦 Konfirmasi barang:', ...extra.goodsConfirmation.map(g =>
+          `• ${g.name} x${g.qty} — kondisi ${g.condition}${g.received ? ', diterima ✔' : ''}`)]
+      : [])
   ].filter(Boolean);
 
   let queued = 0, telegramQueued = 0, whatsappQueued = 0;
@@ -632,6 +645,10 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
     ticket.completion_notes || ticket.technician_notes ? `📝 Catatan: ${ticket.completion_notes || ticket.technician_notes}` : null,
     `🛡️ ${warranty}`,
     ticket.receiver_name ? `✍️ Diterima oleh: ${ticket.receiver_name}` : null,
+    ...(Array.isArray(extra.goodsConfirmation) && extra.goodsConfirmation.length
+      ? ['📦 Barang diterima:', ...extra.goodsConfirmation.map(g =>
+          `• ${g.name} x${g.qty} — kondisi ${g.condition}`)]
+      : []),
     photoUrl ? `📸 Foto sesudah: ${photoUrl}` : null,
     '',
     'Bila masih ada kendala, balas pesan ini atau hubungi admin Gobes Net.',

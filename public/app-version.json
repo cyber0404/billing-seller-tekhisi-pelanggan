@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 41,
-    "versionName": "1.5.9",
+    "versionCode": 42,
+    "versionName": "1.6.0",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v159.apk",
-    "sha256": "0f834635b967ed7fef80c83f821ff12aa6da5313e8bda8a74077b6a0982741ce",
+    "apkFileName": "GobesNet-Billing-v160.apk",
+    "sha256": "a7b0de2e415bfaa09a5f93ba7e0f21f8fd6703a731cc29adf11ab9fda789a33f",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v159: kamera teknisi diperbaiki, cap foto kecil strip bawah, edit/hapus pengeluaran-pemasukan dan data admin, dialog update hanya dari server tidak berulang. Created by Cyber 004."
+    "releaseNotes": "APK Billing v160: teknisi tanpa take foto, konfirmasi barang simpel nama-jumlah-kondisi-diterima, loading ada batas waktu, WA laporan selesai admin+pelanggan lolos jam tenang anti-dobel. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v159: kamera teknisi diperbaiki, cap foto kecil strip bawah, edit/hapus pengeluaran-pemasukan dan data admin, dialog update hanya dari server tidak berulang. Created by Cyber 004."
+  "releaseNotes": "APK Billing v160: teknisi tanpa take foto, konfirmasi barang simpel nama-jumlah-kondisi-diterima, loading ada batas waktu, WA laporan selesai admin+pelanggan lolos jam tenang anti-dobel. Created by Cyber 004."
 }
