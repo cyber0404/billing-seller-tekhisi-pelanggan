@@ -479,31 +479,16 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
     
     req.session._msg = { type: 'success', text: 'Status keluhan berhasil diperbarui.' };
 
-    // Tiket selesai: admin Telegram saja, pelanggan tidak WA (di luar daftar WA Imam).
-    if (status === 'resolved') {
+    // Tiket selesai (Imam 23 Des): WA admin + WA pelanggan/user +
+    // Telegram + aplikasi, satu pintu techWaNotify (dedupe+waGuard).
+    if (status === 'resolved' &&
+        !['resolved', 'closed'].includes(String(prevTicketStatus || '').toLowerCase())) {
       try {
-        const { getSettingsWithCache } = require('../config/settingsManager');
-        const settings = getSettingsWithCache();
         const ticketSvc = require('../services/ticketService');
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
-          const photoCount = photoPaths.length;
-          const photoText = photoCount > 0 ? `\n📸 *Foto Pekerjaan:* ${photoCount} foto terlampir` : '';
-          const notesText = notes ? `\n💬 *Catatan:* ${notes}` : '';
-          require('../services/adminNotifyService').notify({
-            dedupeKey: `report_done:ticket:${ticket.id}:${ticket.completed_at || 'completed'}`,
-            telegramDedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
-            type: 'report_done', severity: 'info', immediate: true,
-            title: `✅ Laporan pengerjaan selesai #${ticket.id}`,
-            body: `${ticket.customer_name || 'Pelanggan'} oleh ${req.session.techName || 'teknisi'}: ${ticket.subject || ''}`,
-            speech: `Laporan pengerjaan selesai. Pelanggan ${ticket.customer_name || 'tanpa nama'}.`,
-            payload: { ticketId: ticket.id },
-            telegramText: `✅ *LAPORAN TIKET SELESAI*\n\n` +
-              `🎫 *ID Tiket:* #${ticket.id}\n` +
-              `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-              `🛠️ *Teknisi:* ${req.session.techName}\n` +
-              `📝 *Subjek:* ${ticket.subject}\n` +
-              `💬 *Pesan:* ${ticket.message}${notesText}${photoText}`
+          require('../services/techWaNotifyService').notifyTicketCompleted({
+            ticket, techName: req.session.techName || 'Teknisi', extra: {}
           });
         }
       } catch (tgErr) {

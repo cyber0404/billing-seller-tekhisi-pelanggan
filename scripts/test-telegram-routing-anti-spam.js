@@ -41,7 +41,7 @@ guard._state.sentGlobal.length = 0;
     // ── Matriks routing ──
     for (const t of ['ap_voucher_offline', 'ap_voucher_online', 'ont_offline',
       'user_offline', 'user_online', 'mass_offline', 'router_down',
-      'attendance_checkin', 'ticket_new', 'ticket_completed_admin',
+      'attendance_checkin', 'ticket_new',
       'ticket_overdue', 'emergency', 'daily_report', 'tech_daily_admin_report',
       'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down', 'wa_up', 'customer_new']) {
       ok(guard.routeFor(t) === 'telegram+aplikasi', `routing ${t} Telegram+aplikasi`);
@@ -291,11 +291,18 @@ guard._state.sentGlobal.length = 0;
         completion_notes: 'beres' },
       techName: 'Teknisi Uji'
     });
-    ok(ticketRes.telegramQueued === 1 && ticketRes.whatsappQueued === 0,
-      'tiket selesai admin Telegram, pelanggan tidak WA (di luar daftar Imam)');
+    ok(ticketRes.telegramQueued === 1 && ticketRes.whatsappQueued === 2,
+      'tiket selesai WA admin + pelanggan + Telegram (Imam 23 Des)');
+    const ticketWaRows = db.prepare(
+      "SELECT recipient_role, event_type, status FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
+      .all(`ticket-completed-%:${987000000 + (stamp % 100000)}:%`);
+    ok(ticketWaRows.length === 2 &&
+       ticketWaRows.some(r => r.recipient_role === 'admin_ticket' && r.event_type === 'ticket_completed_admin') &&
+       ticketWaRows.some(r => r.recipient_role === 'customer' && r.event_type === 'ticket_completed_customer'),
+      'antrean WA tiket selesai admin_ticket + customer');
     techWa.purgeStaleQueue();
     db.prepare("DELETE FROM tech_wa_notifications WHERE dedupe_key LIKE ?")
-      .run(`ticket:${987000000 + (stamp % 100000)}:%`);
+      .run(`%:${987000000 + (stamp % 100000)}:%`);
     await guard.processQueue();
 
     // Pending internal WA sisa lama dibuang purge

@@ -128,7 +128,7 @@ function status() {
 }
 
 // ── Klasifikasi routing (matriks) ───────────────────────────────────
-const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin']);
+const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin', 'ticket_completed_admin']);
 const CUSTOMER_WA = new Set([
   'broadcast', 'broadcast_tagihan', 'isolir', 'bukti_bayar',
   'otp', 'reply', 'manual', 'ticket_completed_customer', 'birthday'

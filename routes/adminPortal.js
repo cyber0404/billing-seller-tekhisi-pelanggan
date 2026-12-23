@@ -4616,24 +4616,15 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       }
     }
 
-    // Tiket selesai: admin Telegram saja, pelanggan tidak WA (di luar daftar WA Imam).
-    if (status === 'resolved') {
+    // Tiket selesai (Imam 23 Des): WA admin + WA pelanggan/user +
+    // Telegram + aplikasi, satu pintu techWaNotify (dedupe+waGuard).
+    if (status === 'resolved' && oldTicket &&
+        !['resolved', 'closed'].includes(String(oldTicket.status || '').toLowerCase())) {
       try {
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
-          require('../services/adminNotifyService').notify({
-            dedupeKey: `report_done:ticket:${ticket.id}:${ticket.completed_at || 'completed'}`,
-            telegramDedupeKey: `tech-notify:ticket:${ticket.id}:completed`,
-            type: 'report_done', severity: 'info', immediate: true,
-            title: `✅ Laporan pengerjaan selesai #${ticket.id}`,
-            body: `${ticket.customer_name || 'Pelanggan'}: ${ticket.subject || ''}`,
-            speech: `Laporan pengerjaan selesai. Pelanggan ${ticket.customer_name || 'tanpa nama'}.`,
-            payload: { ticketId: ticket.id },
-            telegramText: `✅ *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
-              `🎫 *ID Tiket:* #${ticket.id}\n` +
-              `👤 *Pelanggan:* ${ticket.customer_name}\n` +
-              `📝 *Subjek:* ${ticket.subject}\n` +
-              `💬 *Pesan:* ${ticket.message}`
+          require('../services/techWaNotifyService').notifyTicketCompleted({
+            ticket, techName: ticket.technician_name || 'Admin', extra: {}
           });
         }
       } catch (tgErr) {

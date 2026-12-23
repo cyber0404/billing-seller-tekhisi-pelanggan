@@ -121,15 +121,21 @@ function updateTicketStatus(id, status, technicianId = undefined) {
     const techId = (technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null;
     return db.prepare(`
       UPDATE tickets 
-      SET status = ?, technician_id = ?, updated_at = (NOW_LOCAL())
+      SET status = ?, technician_id = ?,
+          completed_at = CASE WHEN ? IN ('resolved','closed')
+            THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END,
+          updated_at = (NOW_LOCAL())
       WHERE id = ?
-    `).run(status, techId, id);
+    `).run(status, techId, status, id);
   } else {
     return db.prepare(`
       UPDATE tickets 
-      SET status = ?, updated_at = (NOW_LOCAL())
+      SET status = ?,
+          completed_at = CASE WHEN ? IN ('resolved','closed')
+            THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END,
+          updated_at = (NOW_LOCAL())
       WHERE id = ?
-    `).run(status, id);
+    `).run(status, status, id);
   }
 }
 

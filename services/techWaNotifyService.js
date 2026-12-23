@@ -1,16 +1,19 @@
 /**
  * Notifikasi Teknisi GobesNet — routing Imam 22 Des.
- * - INTERNAL Admin/Teknisi (absen masuk/pulang, laporan pengerjaan
- *   selesai untuk admin, darurat massal, tiket terlambat/>4 jam,
- *   laporan harian teknisi, offline/pulih) -> Telegram saja lewat
- *   telegramGuard + notifikasi aplikasi. TIDAK WhatsApp.
+ * - INTERNAL Admin/Teknisi (absen masuk/pulang, darurat massal,
+ *   tiket terlambat/>4 jam, laporan harian teknisi, offline/pulih)
+ *   -> Telegram saja lewat telegramGuard + notifikasi aplikasi.
+ * - PENGECUALIAN Imam 23 Des: laporan pengerjaan teknisi SELESAI
+ *   -> WA admin + WA pelanggan/user + Telegram + aplikasi, lewat
+ *   antrean persisten ini + waGuard satu pintu (kategori
+ *   notification: dedupe, jeda, batas, jam tenang, pause darurat).
  * - WhatsApp internal hanya brute-force + briefing pagi 07.30
  *   (jalur lain, bukan layanan ini).
  * - WhatsApp hanya daftar Imam: brute-force, briefing pagi, BC
  *   tagihan tgl 28 semua PPPoE aktif, SEMUA pembayaran (lunas,
  *   gagal/kedaluwarsa, bukti QRIS admin), isolir
- *   (+ respons OTP/balasan bot dan kirim manual eksplisit).
- *   Tiket selesai ke pelanggan tidak lagi WA.
+ *   (+ respons OTP/balasan bot dan kirim manual eksplisit),
+ *   dan laporan teknisi selesai ke admin + pelanggan.
  * Kegagalan Telegram tidak fallback ke WhatsApp.
  * Anti dobel: dedupe_key unik (Telegram + antrean WA pelanggan).
  * Antrean WA pending internal sisa versi lama dibuang saat purge,
@@ -83,12 +86,16 @@ function purgeStaleQueue() {
     internal = db.prepare(
       `UPDATE tech_wa_notifications
        SET status='failed', last_error='Routing internal kini Telegram saja, bukan WhatsApp'
-       WHERE status='pending' AND recipient_role NOT IN ('customer','admin_payment','payment_customer')`).run().changes;
+       WHERE status='pending' AND recipient_role NOT IN ('customer','admin_payment','payment_customer','admin_ticket')`).run().changes;
     // Pembayaran wajib WA (Imam): antrean admin_payment tidak dibuang
     // karena umur/reconnect; menunggu WA pulih, dedupe mencegah dobel.
+    // Laporan teknisi selesai juga tidak dibuang karena umur: bila
+    // selesai malam hari/jam tenang atau WA pause, antrean menunggu
+    // pagi/WA pulih, dedupe per tiket mencegah dobel/spam lama.
     stale = db.prepare(`UPDATE tech_wa_notifications
       SET status='failed', last_error='Kedaluwarsa >${STALE_QUEUE_MINUTES} menit, antrean lama dibuang (anti-spam)'
-      WHERE status='pending' AND recipient_role NOT IN ('admin_payment','payment_customer')
+      WHERE status='pending' AND recipient_role NOT IN ('admin_payment','payment_customer','admin_ticket')
+        AND event_type NOT IN ('ticket_completed_customer')
         AND created_at < datetime(NOW_LOCAL(), '-${STALE_QUEUE_MINUTES} minutes')`).run().changes;
   } catch (e) {
     logger.warn('[TechWA] purge antrean basi gagal: ' + e.message);
@@ -286,7 +293,7 @@ async function processQueue(limit = 20) {
   try {
     const rows = db.prepare(`
       SELECT * FROM tech_wa_notifications
-      WHERE status = 'pending' AND recipient_role IN ('customer','admin_payment','payment_customer')
+      WHERE status = 'pending' AND recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket')
         AND (next_retry_at IS NULL OR next_retry_at <= NOW_LOCAL())
       ORDER BY id ASC LIMIT ?
     `).all(Math.min(50, Math.max(1, limit)));
@@ -309,7 +316,7 @@ async function processQueue(limit = 20) {
         }
         const attempts = Number(row.attempts || 0) + 1;
         const delayMin = Math.min(60, [1, 5, 15, 30, 60][Math.min(attempts - 1, 4)] || 60);
-        const maxAttempts = ['admin_payment','payment_customer'].includes(row.recipient_role) ? 20 : 5;
+        const maxAttempts = ['admin_payment','payment_customer','admin_ticket'].includes(row.recipient_role) || row.event_type === 'ticket_completed_customer' ? 20 : 5;
         const status = attempts >= maxAttempts ? 'failed' : 'pending';
         db.prepare(`
           UPDATE tech_wa_notifications
@@ -360,8 +367,61 @@ function notifyAttendance({ attendanceId, type, techName, time, lat, lng, note, 
   });
 }
 
+
+/**
+ * WA laporan teknisi selesai (Imam 23 Des): admin + pelanggan/user.
+ * Antrean persisten per nomor, dedupe per tiket+completed_at+nomor,
+ * kategori notification lewat waGuard satu pintu (jeda/batas/jam
+ * tenang/pause). Telegram tetap dikirim terpisah oleh pemanggil.
+ */
+function enqueueTicketCompletedWhatsApp({ ticket, adminMessage, customerMessage, imagePath = '' }) {
+  ensureTable();
+  if (!ticket || !ticket.id) return { queued: 0, whatsappQueued: 0, adminQueued: 0, customerQueued: 0 };
+  const stamp = String(ticket.completed_at || ticket.updated_at || 'completed').replace(/\D/g, '') || 'completed';
+  let adminQueued = 0, customerQueued = 0;
+  const phones = adminPhones();
+  for (const phone of phones) {
+    const info = db.prepare(`
+      INSERT OR IGNORE INTO tech_wa_notifications
+        (dedupe_key, recipient_phone, recipient_role, event_type, message, image_path)
+      VALUES (?, ?, 'admin_ticket', 'ticket_completed_admin', ?, ?)
+    `).run(`ticket-completed-admin:${ticket.id}:${stamp}:wa:${phone}`, phone,
+      String(adminMessage || '').slice(0, 6000), String(imagePath || ''));
+    adminQueued += info.changes;
+  }
+  const customerPhone = normalizePhone(ticket.customer_phone);
+  if (customerPhone.length >= 10 && customerMessage) {
+    const info = db.prepare(`
+      INSERT OR IGNORE INTO tech_wa_notifications
+        (dedupe_key, recipient_phone, recipient_role, event_type, message, image_path)
+      VALUES (?, ?, 'customer', 'ticket_completed_customer', ?, ?)
+    `).run(`ticket-completed-customer:${ticket.id}:${stamp}:wa:${customerPhone}`, customerPhone,
+      String(customerMessage).slice(0, 6000), String(imagePath || ''));
+    customerQueued += info.changes;
+  }
+  const queued = adminQueued + customerQueued;
+  if (queued) kick();
+  return { queued, whatsappQueued: queued, adminQueued, customerQueued,
+    adminRecipients: phones.length, customerRecipient: customerPhone.length >= 10 ? 1 : 0,
+    duplicate: queued === 0 };
+}
+
 function notifyTicketCompleted({ ticket, techName, extra = {} }) {
   if (!ticket) return { queued: 0 };
+  // Lengkapi dari DB: sebagian jalur (web admin/teknisi, bot) hanya
+  // membawa id/subjek, nomor WA pelanggan bisa kosong di objek tiket.
+  try {
+    const row = db.prepare(`SELECT t.*, c.name AS customer_name, c.phone AS customer_phone,
+        c.address AS customer_address, c.area AS customer_area, c.odp_id AS customer_odp_id,
+        tech.name AS technician_name
+      FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id
+      LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.id=?`).get(ticket.id);
+    if (row) ticket = { ...row, ...Object.fromEntries(Object.entries(ticket).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== '-')) };
+    if (typeof ticket.checklist === 'string') { try { ticket.checklist = JSON.parse(ticket.checklist); } catch (_) { ticket.checklist = []; } }
+    if (!Array.isArray(ticket.checklist) && ticket.checklist_json) {
+      try { ticket.checklist = JSON.parse(ticket.checklist_json); } catch (_) { ticket.checklist = []; }
+    }
+  } catch (_) {}
   const afterPhoto = (() => {
     try {
       const row = db.prepare(
@@ -405,7 +465,7 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
       ? `🚀 Speed: unduh ${extra.speed.down_mbps} Mbps / unggah ${extra.speed.up_mbps} Mbps` : null,
     `🛡️ ${warranty}`,
     ticket.tools_left ? `🔧 Alat tertinggal: ${ticket.tools_left}` : null,
-    ticket.signature_name ? `✍️ Tanda tangan: ${ticket.signature_name}` : null,
+    ticket.receiver_name ? `✍️ Penerima pekerjaan: ${ticket.receiver_name}${Number(ticket.work_accepted) ? ' (pekerjaan diterima)' : ''}` : (ticket.signature_name ? `✍️ Tanda tangan: ${ticket.signature_name}` : null),
     rating ? `⭐ Penilaian pelanggan: ${rating.stars}/5${rating.comment ? ' — ' + rating.comment : ''}` : '⭐ Penilaian: menunggu pelanggan',
     photoUrl ? `📸 Foto sesudah: ${photoUrl}` : null
   ].filter(Boolean);
@@ -430,6 +490,30 @@ function notifyTicketCompleted({ ticket, techName, extra = {} }) {
       payload: { ticketId: ticket.id }
     });
   } catch (_) {}
+  // WA admin + pelanggan/user (Imam 23 Des), Telegram di atas tetap.
+  const customerLines = [
+    `Halo ${ticket.customer_name || 'Pelanggan'}, pekerjaan teknisi Gobes Net sudah selesai. ✅`,
+    `🎫 Tiket: #${ticket.id} — ${ticket.subject || '-'}`,
+    `🛠️ Teknisi: ${techName || ticket.technician_name || '-'}`,
+    `⏰ Selesai: ${ticket.completed_at || nowLocal()}`,
+    ticket.completion_notes || ticket.technician_notes ? `📝 Catatan: ${ticket.completion_notes || ticket.technician_notes}` : null,
+    `🛡️ ${warranty}`,
+    ticket.receiver_name ? `✍️ Diterima oleh: ${ticket.receiver_name}` : null,
+    photoUrl ? `📸 Foto sesudah: ${photoUrl}` : null,
+    '',
+    'Bila masih ada kendala, balas pesan ini atau hubungi admin Gobes Net.',
+    `Beri penilaian teknisi: ketik *nilai #${ticket.id} 5 komentar* (bintang 1-5).`
+  ].filter(x => x !== null);
+  try {
+    const waRes = enqueueTicketCompletedWhatsApp({
+      ticket, adminMessage: adminLines.join('\n'),
+      customerMessage: customerLines.join('\n'), imagePath: afterPhoto
+    });
+    whatsappQueued += waRes.whatsappQueued;
+    queued += waRes.whatsappQueued;
+  } catch (e) {
+    logger.warn('[TechWA] WA laporan teknisi selesai gagal antre: ' + e.message);
+  }
   return { queued, telegramQueued, whatsappQueued };
 }
 
@@ -683,6 +767,6 @@ module.exports = {
   enqueue, enqueueAdmins, enqueueAdminsAndTechnicians, enqueuePaymentAdmins, enqueuePaymentCustomer, adminPhones, technicianPhones, processQueue, scanOverdue,
   purgeStaleQueue, isAppOnlyEvent, STALE_QUEUE_MINUTES,
   scanTicketAgeReminders, start,
-  notifyAttendance, notifyTicketCompleted, notifyTicketStatusChanged, notifyEmergency, notifyDailyReport,
+  notifyAttendance, notifyTicketCompleted, enqueueTicketCompletedWhatsApp, notifyTicketStatusChanged, notifyEmergency, notifyDailyReport,
   __setSenderForTest, __setTelegramSenderForTest, telegramEnqueue
 };
