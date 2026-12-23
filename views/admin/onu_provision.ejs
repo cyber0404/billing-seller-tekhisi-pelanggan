@@ -183,7 +183,7 @@
             </div>
             <div class="fg">
               <label class="fl">Password</label>
-              <input type="text" autocomplete="off" class="fc" name="password" value="<%= oltConfig?.password || '' %>" placeholder="Password OLT">
+              <input type="text" autocomplete="off" class="fc" name="password" id="olt-password" value="<%= oltConfig?.password || '' %>" placeholder="Password OLT — kosong = tetap pakai tersimpan" aria-label="Password OLT tersimpan tampil penuh khusus admin">
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">

@@ -584,7 +584,8 @@ function withoutPassword(rows) {
 
 // Password operasional (seller/teknisi/kasir/kolektor/pelanggan)
 // tampil PENUH khusus admin login agar mudah identifikasi (Imam
-// 2026-12-22). Kasir/seller/publik/export tetap tanpa password:
+// 2026-12-22, ditegaskan lagi 2026-12-23: jangan sensor admin).
+// Kasir/seller/publik/export tetap tanpa password:
 // field display hanya ditambah bila sesi isAdmin, dan nilai
 // ter-hash tidak dikarang (tampil status reset).
 function withAdminPasswordDisplay(rows, req, fields = ['password']) {
@@ -1024,10 +1025,21 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
         : null,
       pppoeStatusAt: presence ? presence.at : null }));
   const odps = odpSvc.getAllOdps();
+  try { require('../services/apVoucherService').attachOutageHistory(apSummary); } catch (_) {}
   const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.displayName||i.locationName||i.secretName,
-    secret:i.secretName, status:i.status, hasActiveSession:Boolean(i.hasActiveSession), lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
+    secret:i.secretName, status:i.status, hasActiveSession:Boolean(i.hasActiveSession),
+    lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
     mode:i.apModeLabel, ssidPppoe:i.ssidPppoe, ssidVoucher:i.ssidVoucher, vlanPppoe:i.vlanPppoe,
-    vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName }));
+    vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName,
+    address:i.address || null, uptime:i.uptime || null,
+    voucherUsersOnline:(i.voucherUsersOnline === undefined ? null : i.voucherUsersOnline),
+    voucherUsersNote:i.voucherUsersNote || '',
+    offlineDuration:i.offlineDuration || null, offlineSinceTs:i.offlineSinceTs || null,
+    lastSeenTs:i.lastSeenTs || null, outageHistory:i.outageHistory || [],
+    trafficLabel: (() => { const tr=i.traffic;
+      if (!tr || tr.downloadBps == null || tr.uploadBps == null) return null;
+      const fmt=b=>{ const n=Number(b)||0; return n>=1e6 ? (n/1e6).toFixed(2).replace('.',',')+' Mbps' : n>0 ? Math.max(1,Math.round(n/1000))+' Kbps' : '0 Mbps'; };
+      return '↓ ' + fmt(tr.downloadBps) + ' / ↑ ' + fmt(tr.uploadBps); })() }));
   res.render('admin/map', {
     title: 'Peta PPPoE',
     company: company(),
@@ -1450,6 +1462,7 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   } catch (e) {
     logger.error('[APVoucher] ' + e.message);
   }
+  try { apVoucherService.attachOutageHistory(summary); } catch (_) {}
   const onuRows = await onuDistanceRows();
   const allCustomers = topologySvc.matchOnuDistances(customerSvc.getAllCustomers(), onuRows);
   res.render('admin/ap_voucher', {
@@ -1478,6 +1491,7 @@ router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, asyn
   try {
     const nocService = require('../services/nocService');
     const data = await nocService.getNocData(null);
+    try { require('../services/apVoucherService').attachOutageHistory(data.clients && data.clients.apVoucher); } catch (_) {}
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, data: {
       apVoucher: data.clients ? data.clients.apVoucher : null,
@@ -1499,9 +1513,9 @@ router.get('/ap-voucher/export.csv', requireAdminSession, restrictToAdmin, async
     const data = await nocService.getNocData(null);
     const ap = (data.clients && data.clients.apVoucher) || { items: [] };
     const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const rows = [['jenis','nama','secret/status','seller','mode','ssid_pppoe','vlan_pppoe','ssid_voucher','vlan_voucher','odp','olt','pon','kapasitas','terpakai','sisa','latitude','longitude']];
-    for (const o of odpSvc.getAllOdps()) rows.push(['ODP',o.name,'','','','','','','','',o.olt_name||'',o.pon_port||'',o.port_capacity,o.used_count,o.remaining_ports,o.lat,o.lng]);
-    for (const a of ap.items || []) rows.push(['AP',a.locationName||a.secretName,a.secretName+' / '+a.status,a.sellerName||'',a.apModeLabel,a.ssidPppoe||'',a.vlanPppoe||'',a.ssidVoucher||'',a.vlanVoucher||'',a.odpName||'','','','','','',a.latitude??'',a.longitude??'']);
+    const rows = [['jenis','nama','secret/status','seller','mode','ssid_pppoe','vlan_pppoe','ssid_voucher','vlan_voucher','odp','olt','pon','kapasitas','terpakai','sisa','latitude','longitude','induk_jenis','induk_id']];
+    for (const o of odpSvc.getAllOdps()) rows.push([(o.node_kind==='odc'?'ODC':'ODP'),o.name,'','','','','','','','',o.olt_name||'',o.pon_port||'',o.port_capacity,o.used_count,o.remaining_ports,o.lat,o.lng,o.parent_type||'',o.parent_id||'']);
+    for (const a of ap.items || []) rows.push(['AP',a.locationName||a.secretName,a.secretName+' / '+a.status,a.sellerName||'',a.apModeLabel,a.ssidPppoe||'',a.vlanPppoe||'',a.ssidVoucher||'',a.vlanVoucher||'',a.odpName||'','','','','','',a.latitude??'',a.longitude??'','odp',a.odpId||'']);
     res.setHeader('Content-Type','text/csv; charset=utf-8');
     res.setHeader('Content-Disposition','attachment; filename="odp-ap-voucher.csv"');
     res.send('\ufeff' + rows.map(r=>r.map(esc).join(',')).join('\n'));
@@ -1955,11 +1969,10 @@ router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (
   // Password seller tampil penuh khusus admin login (Imam
   // 2026-12-22); kasir tidak melihat kolomnya dan export tidak
   // membawa password. Salin tetap lewat endpoint teraudit.
-  const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req)
-    .map((safe) => {
-      safe.password_revealable = Boolean(safe.password_display);
-      return safe;
-    });
+  // Tampil PENUH khusus admin (Imam 2026-12-23): password_display
+  // hanya ada pada sesi isAdmin (helper di atas); kasir tidak
+  // menerima nilainya. Salin tetap lewat endpoint teraudit.
+  const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req);
   const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
     title: 'Manajemen Agent',
@@ -3141,82 +3154,61 @@ router.post('/customers/import', requireAdminSession, upload.single('file'), asy
     const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws);
-    logger.info(`[Import] Found ${rows.length} rows in Excel file.`);
-    
+    const { normalizeImportRow, mergeImportWithExisting, findExistingCustomer } =
+      require('../utils/customerImport');
     const packages = customerSvc.getAllPackages();
     const odps = odpSvc.getAllOdps();
     const routers = mikrotikService.getAllRouters();
-    let count = 0;
-
-    for (let row of rows) {
-      // Normalize row keys (trim whitespace)
+    let created = 0, updated = 0, skipped = 0;
+    const skipReasons = [];
+    for (const row of rows) {
       const cleanRow = {};
-      Object.keys(row).forEach(key => {
-        cleanRow[key.trim()] = row[key];
-      });
-
-      const name = cleanRow['Nama'] || cleanRow['name'] || cleanRow['Name'];
-      if (!name) {
-        logger.debug('[Import] Skipping row - Name is empty.');
-        continue; 
-      }
-
-      const pkgName = cleanRow['Paket'] || cleanRow['package'] || cleanRow['Package'];
-      const pkg = packages.find(p => p.name === pkgName);
-
-      const odpName = cleanRow['ODP'] || cleanRow['odp'] || cleanRow['ODP Name'];
-      const odp = odps.find(o => o.name === odpName);
-      
-      // ✅ Handle Router field
-      const routerName = cleanRow['Router'] || cleanRow['router'] || cleanRow['Router Name'];
-      const router = routers.find(r => r.name === routerName);
-      
-      // ✅ NEW: Handle Connection Type
-      const connType = String(cleanRow['Tipe Koneksi'] || cleanRow['connection_type'] || cleanRow['Connection Type'] || 'pppoe').trim().toLowerCase() || 'pppoe';
-      
-      const data = {
-        nik: cleanRow['NIK'] || cleanRow['nik'] || cleanRow['No KTP'] || cleanRow['No. KTP'] || '',
-        name: name,
-        phone: cleanRow['Telepon'] || cleanRow['phone'] || cleanRow['Phone'],
-        email: cleanRow['Email'] || cleanRow['email'] || cleanRow['email_address'],
-        address: cleanRow['Alamat'] || cleanRow['address'] || cleanRow['Address'],
-        area: cleanRow['Area'] || cleanRow['area'] || cleanRow['Wilayah'] || '',
-        package_id: pkg ? pkg.id : null,
-        router_id: router ? router.id : null,
-        odp_id: odp ? odp.id : null,
-        lat: cleanRow['Latitude'] || cleanRow['latitude'] || cleanRow['Lat'] || '',
-        lng: cleanRow['Longitude'] || cleanRow['longitude'] || cleanRow['Lng'] || '',
-        genieacs_tag: cleanRow['Tag ONU'] || cleanRow['genieacs_tag'],
-        pppoe_username: connType === 'pppoe' ? (cleanRow['PPPoE Username'] || cleanRow['pppoe_username'] || '') : '',
-        hotspot_username: connType === 'hotspot' ? (cleanRow['Hotspot Username'] || cleanRow['hotspot_username'] || '') : '',
-        static_ip: connType === 'static' ? (cleanRow['Static IP'] || cleanRow['static_ip'] || '') : '',
-        connection_type: connType,
-        isolir_profile: cleanRow['Isolir Profile'] || cleanRow['isolir_profile'] || 'isolir',
-        status: (cleanRow['Status'] || cleanRow['status'] || 'active').toLowerCase(),
-        install_date: cleanRow['Tanggal Pasang'] || cleanRow['install_date'],
-        auto_isolate: (cleanRow['Auto Isolir'] === 'TIDAK' || cleanRow['auto_isolate'] === 0) ? 0 : 1,
-        isolate_day: parseInt(cleanRow['Tgl Isolir'] || cleanRow['isolate_day']) || 2,
-        notes: cleanRow['Catatan'] || cleanRow['notes']
-      };
-      
-      const id = cleanRow['ID'] || cleanRow['id'];
-      if (id && !isNaN(id) && id !== '') {
-        logger.info(`[Import] Updating customer ID: ${id}`);
-        customerSvc.updateCustomer(id, data);
+      Object.keys(row).forEach(key => { cleanRow[key.trim()] = row[key]; });
+      const norm = normalizeImportRow(cleanRow, { packages, odps, routers });
+      if (!norm.ok) { skipped++; if (skipReasons.length < 5) skipReasons.push(norm.reason); continue; }
+      // Dedupe: ID lama, atau username PPPoE sama pada router sama.
+      // Data lama digabung agar kolom kosong (termasuk password)
+      // tidak mengosongkan nilai tersimpan.
+      const existingList = customerSvc.getAllCustomers();
+      const existing = findExistingCustomer(norm.id, norm.data, existingList);
+      if (existing) {
+        customerSvc.updateCustomer(existing.id, mergeImportWithExisting(norm.data, existing));
+        updated++;
       } else {
-        logger.info(`[Import] Creating new customer: ${name}`);
-        customerSvc.createCustomer(data);
+        customerSvc.createCustomer(norm.data);
+        created++;
       }
-      count++;
     }
-    
-    logger.info(`[Import] Finished. Total processed: ${count}`);
-    req.session._msg = { type: 'success', text: `Berhasil mengimpor ${count} data pelanggan.` };
+    req.session._msg = { type: skipped ? 'warning' : 'success',
+      text: `Impor pelanggan selesai: ${created} baru, ${updated} diperbarui, ${skipped} dilewati` +
+        (skipReasons.length ? ` (${skipReasons.join('; ')})` : '') +
+        '. Password lama tidak dikosongkan; ekspor tetap tanpa password.' };
   } catch (e) {
     logger.error('Import error:', e);
     req.session._msg = { type: 'error', text: 'Gagal impor: ' + e.message };
   }
   res.redirect('/admin/customers');
+});
+
+// Cek sinkron PPPoE BACA-SAJA: tidak mengubah MikroTik, tanpa password.
+router.get('/api/customers/pppoe-sync-check', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
+    const customers = customerSvc.getAllCustomers('', routerId);
+    let secrets = [], readable = true;
+    try {
+      secrets = await mikrotikService.getPppoeSecrets(routerId);
+      // getPppoeSecrets mengembalikan [] saat error; kosong padahal ada
+      // pelanggan PPPoE = belum terbaca, bukan "semua secret hilang".
+      if (!Array.isArray(secrets) || (!secrets.length &&
+          customers.some(c => c.pppoe_username))) readable = false;
+    } catch (_) { readable = false; }
+    const { checkPppoeSync } = require('../utils/pppoeSyncCheck');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: checkPppoeSync(customers, secrets || [], { readable, routerId }) });
+  } catch (e) {
+    res.status(500).json({ success: false, message: 'Cek sinkron PPPoE belum bisa dijalankan.' });
+  }
 });
 
 router.post('/customers/:id/isolate', requireAdminSession, async (req, res) => {
@@ -9931,8 +9923,9 @@ function getEffectiveOltConfig() {
 
 router.get('/onu-provision', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('onu_provision'), (req, res) => {
   const effective = getEffectiveOltConfig();
-  // Halaman restrictToAdmin: password OLT tampil penuh admin;
-  // form kosong tetap berarti password tersimpan tidak diubah.
+  // Password OLT tampil PENUH khusus admin (halaman ini
+  // restrictToAdmin, Imam 2026-12-23); form dikosongkan tetap
+  // berarti password tersimpan tidak diubah.
   const oltConfig = { ...effective, hasPassword: !!effective.password };
   
   res.render('admin/onu_provision', {

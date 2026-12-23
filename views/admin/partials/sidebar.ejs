@@ -174,20 +174,26 @@
       <button class="sb-close btn-g btn-sm" onclick="toggleSidebar()" aria-label="Tutup menu"><i class="bi bi-x-lg"></i></button>
     </div>
     <div class="sb-controls">
-      <div class="sb-control-row">
-        <a href="/lang/id" class="btn btn-g btn-sm sb-lang-btn">ID</a>
-        <a href="/lang/en" class="btn btn-g btn-sm sb-lang-btn">EN</a>
-        <button type="button" id="btnSidebarSoundbox" class="btn btn-g btn-sm" onclick="toggleAdminSoundbox()" title="Soundbox Kasir: Suara Pembayaran Otomatis">
-          <i class="bi bi-volume-up-fill" id="sidebarSoundboxIcon" style="color:#10b981"></i>
-        </button>
+      <!-- Ringkas: cari + tema + mode ikon selalu terlihat; sisanya lipatan. -->
+      <button type="button" class="btn btn-g gobes-search-btn" onclick="gobesOpenPalette()" title="Cari menu (Ctrl+K)" data-label="Cari menu (Ctrl+K)" aria-label="Cari menu (Ctrl+K)"><i class="bi bi-search"></i><span>Cari menu</span><kbd>Ctrl+K</kbd></button>
+      <div class="sb-control-row sb-control-main">
         <button type="button" class="btn btn-g btn-sm theme-toggle-btn" onclick="toggleAppTheme()" title="Ganti Tema Terang / Redup / Gelap" data-label="Ganti tema" aria-label="Ganti tema Terang / Redup / Gelap">
           <i class="bi bi-cloud-moon-fill theme-toggle-icon"></i> <span class="gobes-theme-label">Redup</span>
         </button>
+        <div class="gobes-tools">
+          <button type="button" class="btn btn-g btn-sm gobes-dock-btn" onclick="gobesToggleDock()" aria-pressed="false" aria-label="Mode ikon" title="Mode ikon"><i class="bi bi-layout-sidebar"></i><span class="gobes-dock-label">Mode ikon</span></button>
+        </div>
       </div>
-      <button type="button" class="btn btn-g gobes-search-btn" onclick="gobesOpenPalette()" title="Cari menu (Ctrl+K)" data-label="Cari menu (Ctrl+K)" aria-label="Cari menu (Ctrl+K)"><i class="bi bi-search"></i><span>Cari menu</span><kbd>Ctrl+K</kbd></button>
-      <div class="gobes-tools">
-        <button type="button" class="btn btn-g btn-sm gobes-dock-btn" onclick="gobesToggleDock()" aria-pressed="false" aria-label="Mode ikon" title="Mode ikon"><i class="bi bi-layout-sidebar"></i><span class="gobes-dock-label">Mode ikon</span></button>
-      </div>
+      <details class="sb-more">
+        <summary>Router, bahasa &amp; tampilan</summary>
+        <div class="sb-more-body">
+        <div class="sb-control-row">
+          <a href="/lang/id" class="btn btn-g btn-sm sb-lang-btn">ID</a>
+          <a href="/lang/en" class="btn btn-g btn-sm sb-lang-btn">EN</a>
+          <button type="button" id="btnSidebarSoundbox" class="btn btn-g btn-sm" onclick="toggleAdminSoundbox()" title="Soundbox Kasir: Suara Pembayaran Otomatis">
+            <i class="bi bi-volume-up-fill" id="sidebarSoundboxIcon" style="color:var(--success)"></i><span>Soundbox</span>
+          </button>
+        </div>
       <div class="gobes-swatches" aria-label="Palet warna GobesNet">
         <button type="button" class="gobes-swatch" data-palette="gobes" style="background:#38bdf8" title="Palet Gobes Biru" aria-label="Palet Gobes Biru" onclick="gobesSetPalette('gobes')"></button>
         <button type="button" class="gobes-swatch" data-palette="samudra" style="background:#2dd4bf" title="Palet Samudra" aria-label="Palet Samudra" onclick="gobesSetPalette('samudra')"></button>
@@ -211,6 +217,8 @@
           </select>
         </div>
       <% } %>
+        </div>
+      </details>
     </div>
   </div>
   <nav class="sb-nav">

@@ -946,7 +946,7 @@
                 <button class="btn btn-p btn-sm sync-btn" onclick="syncBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-repeat"></i> Sinkron</button>
                 <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
                 <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
-                <button class="btn btn-g btn-sm" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
+                <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label)"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
               </td>
             </tr>`;
         }).join('');
@@ -1110,12 +1110,12 @@
     }
   }
 
-  async function deleteBatch(id, status) {
+  async function deleteBatch(id, status, label) {
     if (String(status) === 'creating') {
       return alert(I18N.deleteCreatingWarn);
     }
     const ok = confirm(
-      `${I18N.deleteConfirmPrefix} #${id}?\n\n` +
+      `${I18N.deleteConfirmPrefix} #${id}${label ? ' “'+label+'”' : ''}?\n\n` +
       `${I18N.deleteConfirmLine1}\n` +
       `${I18N.deleteConfirmLine2}\n\n` +
       `${I18N.deleteConfirmContinue}`

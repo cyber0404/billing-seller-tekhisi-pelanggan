@@ -471,14 +471,14 @@
               <td><code><%= olt.host %></code></td>
               <td><span class="brand-badge brand-<%= olt.brand %>"><%= olt.brand %></span></td>
               <td><code><%= olt.snmp_community || 'belum diisi' %></code></td>
-              <td><code><%= olt.web_password || 'belum diisi' %></code></td>
-              <td><code><%= olt.enable_password || 'belum diisi' %></code></td>
+              <td><%- include('partials/password_full', { value: olt.web_password, label: 'password web OLT ' + olt.name }) %></td>
+              <td><%- include('partials/password_full', { value: olt.enable_password, label: 'password enable OLT ' + olt.name }) %></td>
               <td><span class="badge <%= olt.is_active ? 'bs' : 'bd' %>"><%= olt.is_active ? t('common.active', 'Aktif') : t('common.inactive', 'Nonaktif') %></span></td>
               <td>
                 <div class="d-flex gap-2">
-                  <button type="button" class="btn btn-g btn-icon btn-sm text-primary" title="Test Koneksi" onclick="testExistingOlt('<%= olt.id %>')"><i class="bi bi-broadcast"></i></button>
+                  <button type="button" class="btn btn-g btn-icon btn-sm text-primary" title="Test Koneksi" data-name="<%= olt.name %>" onclick="testExistingOlt('<%= olt.id %>', this.dataset.name)"><i class="bi bi-broadcast"></i></button>
                   <button class="btn btn-g btn-icon btn-sm" onclick="editOlt('<%= olt.id %>')"><i class="bi bi-pencil"></i></button>
-                  <form action="/admin/olts/<%= olt.id %>/delete" method="POST" onsubmit="return confirm(I18N.confirmDeleteOlt)">
+                  <form action="/admin/olts/<%= olt.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus OLT \u201c"+olt.name+"\u201d ("+(olt.host||"")+")?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                     <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                   </form>
                 </div>
@@ -1217,8 +1217,8 @@ async function readJsonSafe(res) {
   if (!ct.includes('application/json')) throw new Error(res.status === 401 || res.redirected ? 'Sesi admin berakhir, silakan login ulang.' : 'Server menjawab bukan JSON (HTTP ' + res.status + ').');
   return res.json();
 }
-async function testExistingOlt(id) {
-  if (!confirm('Uji koneksi SNMP & Telnet ke OLT ini?')) return;
+async function testExistingOlt(id,name) {
+  if (!confirm('Uji koneksi SNMP & Telnet ke OLT “'+(name||id)+'”?')) return;
   const overlay = document.getElementById('loading-overlay');
   if (overlay) overlay.style.display = 'flex';
   try {

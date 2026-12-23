@@ -385,7 +385,7 @@
             <td>${p.stock_available === null || p.stock_available === undefined ? '<span class="text-muted">Belum terbaca</span>' : `<b>${Number(p.stock_available).toLocaleString('id-ID')}</b> tersedia<div class="hint">terpakai ${Number(p.stock_used || 0).toLocaleString('id-ID')} • online ${Number(p.stock_online || 0).toLocaleString('id-ID')} • total ${Number(p.stock_total || 0).toLocaleString('id-ID')}</div>`}</td>
             <td>${statusBadge}</td>
             <td>${locked30 && p.not_in_package_table ? '<span class="text-muted">Nonaktif — sengaja dimatikan Imam</span>' : (p.not_in_package_table ? '<span class="text-muted">Sinkronkan / tambah paket</span>' : (canManagePackages ? `<button class="btn btn-g btn-sm" onclick="openEditModal(${idx})"><i class="bi bi-pencil"></i> Ubah</button>
-              <button class="btn btn-d btn-sm" onclick="deletePackage(${Number(p.id) || 0})"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>'))}
+              <button class="btn btn-d btn-sm" data-name="${esc(p.profile_name || '')}" onclick="deletePackage(${Number(p.id) || 0}, this.dataset.name)"><i class="bi bi-trash"></i> Hapus</button>` : '<span class="text-muted">Lihat saja</span>'))}
             </td>
           </tr>
         `;
@@ -715,8 +715,8 @@
   }
 
   // Hapus konfigurasi paket
-  async function deletePackage(id) {
-    if (!confirm('Apakah Anda yakin ingin menghapus konfigurasi paket ini? Pelanggan tidak akan bisa lagi membeli paket ini secara langsung.')) return;
+  async function deletePackage(id,name) {
+    if (!confirm('Hapus konfigurasi paket voucher “'+(name||id)+'”? Pelanggan tidak akan bisa lagi membeli paket ini secara langsung.')) return;
     
     try {
       const res = await fetch(`/admin/api/vouchers/packages/${id}/delete`, {

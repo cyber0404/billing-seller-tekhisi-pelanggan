@@ -280,3 +280,16 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 else initAll();
 window.gobesInitPagers=initAll;
 })();
+
+/* Password/kode operasional tampil PENUH khusus halaman admin
+   (Imam 2026-12-23). Server hanya mengirim nilai ke sesi admin;
+   non-admin tidak menerima field password. Token/API key/private/
+   QRIS payload/password login admin/OTP tidak memakai ini. */
+(function(){
+'use strict';
+window.gobesPasswordFullHtml=function(value){
+ var esc=function(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+ if(!value)return '<span class="text-muted">belum diisi</span>';
+ return '<span class="gobes-password"><code>'+esc(String(value))+'</code></span>';
+};
+})();

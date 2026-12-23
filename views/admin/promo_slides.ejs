@@ -124,7 +124,7 @@
                   <div style="font-weight:600;"><%= s.title || '(Tanpa Judul)' %></div>
                   <div style="font-size:12px; color:var(--muted); margin-top:4px;"><%= s.description || '-' %></div>
                   <% if (s.url) { %>
-                  <div style="font-size:11px; color:#6366f1; margin-top:4px; overflow-wrap:anywhere;"><i class="bi bi-link-45deg"></i> <%= s.url %></div>
+                  <div style="font-size:11px; color:var(--gobes-primary); margin-top:4px; overflow-wrap:anywhere;"><i class="bi bi-link-45deg"></i> <%= s.url %></div>
                   <% } %>
                 </td>
                 <td><strong><%= Number(s.sort_order || 0) %></strong></td>
@@ -144,7 +144,7 @@
                 </td>
                 <td>
                   <button type="button" class="btn btn-sm btn-g" onclick="editSlide(<%= s.id %>)"><i class="bi bi-pencil"></i></button>
-                  <form method="POST" action="/admin/promo-slides/<%= s.id %>/delete" style="display:inline;" onsubmit="return confirm('Hapus slide ini?');">
+                  <form method="POST" action="/admin/promo-slides/<%= s.id %>/delete" style="display:inline;" data-confirm-msg=<%- JSON.stringify("Hapus slide promo \u201c"+(s.title||"(Tanpa Judul)")+"\u201d?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                     <button type="submit" class="btn btn-sm btn-d"><i class="bi bi-trash"></i></button>
                   </form>
                 </td>
@@ -171,8 +171,8 @@
   .alert-d { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; }
   .badge { padding:4px 8px; border-radius:4px; font-size:11px; font-weight:600; }
   .btn { padding:8px 12px; border:none; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px; text-decoration:none; }
-  .btn-p { background:#6366f1; color:white; }
-  .btn-p:hover { background:#4f46e5; }
+  .btn-p { background:var(--gobes-primary); color:white; }
+  .btn-p:hover { background:var(--gobes-primary); }
   .btn-g { background:#64748b; color:white; }
   .btn-g:hover { background:#475569; }
   .btn-d { background:#ef4444; color:white; }
@@ -373,8 +373,8 @@
   
   .fc:focus {
     outline: none;
-    border-color: #6366f1;
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+    border-color: var(--gobes-primary);
+    box-shadow: 0 0 0 3px var(--gobes-primary-soft);
   }
   
   .hint {

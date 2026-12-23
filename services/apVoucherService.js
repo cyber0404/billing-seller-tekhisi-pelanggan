@@ -702,8 +702,12 @@ function saveProfile(input = {}) {
   const notes = norm(input.notes !== undefined ? input.notes : existing?.notes).slice(0, 500);
   const odpRaw = pick('odpId', 'odp_id', existing?.odp_id);
   const odpId = odpRaw ? Number(odpRaw) : null;
-  if (odpId && (!Number.isInteger(odpId) || !db.prepare('SELECT id FROM odps WHERE id=?').get(odpId))) {
-    throw new Error('ODP AP tidak ditemukan.');
+  if (odpId) {
+    let odpRow = null;
+    try { odpRow = db.prepare('SELECT id,name,node_kind FROM odps WHERE id=?').get(odpId); }
+    catch (_) { odpRow = db.prepare('SELECT id,name FROM odps WHERE id=?').get(odpId); }
+    if (!Number.isInteger(odpId) || !odpRow) throw new Error('ODP AP tidak ditemukan.');
+    if (odpRow.node_kind === 'odc') throw new Error('“' + odpRow.name + '” adalah ODC. AP harus disambungkan ke ODP.');
   }
   const mode = apMode(pick('apMode', 'ap_mode', existing?.ap_mode));
   const ssidPppoe = ssidOrEmpty(pick('ssidPppoe', 'ssid_pppoe', existing?.ssid_pppoe), 'SSID PPPoE');
@@ -738,6 +742,51 @@ function saveProfile(input = {}) {
     WHERE p.router_key=? AND p.secret_name=?`).get(routerKey, secretName);
 }
 
+/**
+ * Riwayat gangguan AP untuk popup peta: dibaca dari notifikasi
+ * admin yang sudah tercatat (offline >15 menit / pulih), bukan
+ * pengukuran baru dan tidak mengirim apa pun. AP yang belum pernah
+ * tercatat gangguan menjawab daftar kosong, bukan karangan.
+ * Kunci hasil = secret_name huruf kecil, maks 5 kejadian/AP.
+ */
+function outageHistory(limit = 300) {
+  const out = {};
+  try {
+    const rows = db.prepare(`SELECT type, title, body, payload_json, created_ts
+      FROM admin_notifications
+      WHERE type IN ('ap_voucher_offline','ap_voucher_online')
+      ORDER BY created_ts DESC LIMIT ?`).all(Math.min(1000, Math.max(1, Number(limit) || 300)));
+    for (const row of rows) {
+      let payload = {};
+      try { payload = JSON.parse(row.payload_json || '{}') || {}; } catch (_) {}
+      const names = Array.isArray(payload.secretNames) && payload.secretNames.length
+        ? payload.secretNames
+        : (payload.secretName ? [payload.secretName] : []);
+      for (const name of names) {
+        const k = key(name);
+        if (!k) continue;
+        if (!out[k]) out[k] = [];
+        if (out[k].length >= 5) continue;
+        out[k].push({
+          type: row.type,
+          label: row.type === 'ap_voucher_offline' ? 'Offline (gangguan)' : 'Pulih (online lagi)',
+          title: row.title || '',
+          at: Number(row.created_ts) || null
+        });
+      }
+    }
+  } catch (_) { /* tabel notifikasi belum ada: riwayat kosong jujur */ }
+  return out;
+}
+function attachOutageHistory(summary) {
+  if (!summary || !Array.isArray(summary.items)) return summary;
+  const history = outageHistory();
+  for (const item of summary.items) {
+    item.outageHistory = history[key(item.secretName)] || [];
+  }
+  return summary;
+}
+
 function publicSummary(summary) {
   if (!summary) return null;
   return {
@@ -758,6 +807,7 @@ function stripSales(summary) {
 module.exports = {
   ensureTables, classify, summarizeFromNoc, processPresence, dispatchEvents,
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
+  outageHistory, attachOutageHistory,
   OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
   _internals: { interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters,
     resetPresenceBaseline: () => baselineDoneRouters.clear() }

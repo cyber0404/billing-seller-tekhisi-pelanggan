@@ -75,7 +75,7 @@
                 <tr data-mode="<%= c.auto_approve ? 'direct' : 'approval' %>" data-status="<%= c.is_active ? 'active' : 'inactive' %>">
                   <td><strong><%= c.name %></strong></td>
                   <td><code><%= c.username %></code></td>
-                  <td><% if (c.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Edit</span><% } else { %><code><%= c.password_display || '-' %></code><% } %></td>
+                  <td><% if (c.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: c.password_display, label: 'password ' + c.name }) %><% } %></td>
                   <td><%= c.phone || '-' %></td>
                   <td><span class="badge" style="background:rgba(99,102,241,0.15);color:#818cf8"><%= c.area ? c.area : 'Semua Area (bebas)' %></span></td>
                   <td>
@@ -89,7 +89,7 @@
                   <td>
                     <div class="d-flex gap-2">
                       <button class="btn btn-g btn-icon btn-sm" onclick="editCollector(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(c)) %>')))"><i class="bi bi-pencil"></i></button>
-                      <form action="/admin/collectors/<%= c.id %>/delete" method="POST" onsubmit="return confirm('Hapus kolektor ini?')">
+                      <form action="/admin/collectors/<%= c.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus kolektor \u201c"+c.name+"\u201d ("+(c.username||"")+")?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                         <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                       </form>
                     </div>
@@ -155,7 +155,7 @@
       <div class="mbody">
         <div class="fg"><label class="fl">Nama Lengkap</label><input type="text" name="name" id="e-name" class="fc" required></div>
         <div class="fg"><label class="fl">Username Login</label><input type="text" name="username" id="e-username" class="fc" required></div>
-        <div class="fg"><label class="fl">Password Tersimpan</label><input type="text" id="e-password-display" class="fc" readonly></div>
+        <div class="fg"><label class="fl">Password Tersimpan</label><input type="text" id="e-password-display" class="fc" readonly aria-label="Password tersimpan tampil penuh khusus admin"></div>
         <div class="fg"><label class="fl">Password Baru/Reset</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
         <div class="fg"><label class="fl">No. HP</label><input type="text" name="phone" id="e-phone" class="fc"></div>
         <div class="fg">

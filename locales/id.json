@@ -186,7 +186,10 @@
         "service": "LAYANAN",
         "cashier": "KASIR",
         "user_management": "MANAJEMEN USER",
-        "system": "SISTEM"
+        "system": "SISTEM",
+        "utama": "UTAMA",
+        "administrasi": "ADMINISTRASI",
+        "monitoring": "MONITORING"
       },
       "tabs": {
         "pppoe_secrets": "PPPoE Secrets",
@@ -996,7 +999,10 @@
       "billing": "BILLING",
       "service": "LAYANAN",
       "user_management": "MANAJEMEN USER",
-      "system": "SISTEM"
+      "system": "SISTEM",
+      "utama": "UTAMA",
+      "administrasi": "ADMINISTRASI",
+      "monitoring": "MONITORING"
     },
     "nav": {
       "dashboard": "Dashboard",

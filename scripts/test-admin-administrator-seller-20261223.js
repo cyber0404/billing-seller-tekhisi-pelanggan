@@ -66,5 +66,11 @@ const menus = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/Adm
 ok(menus.includes('globalSearch') && menus.includes('Hasil Pelanggan / Seller'), 'cari menu/pelanggan/seller ketik langsung');
 ok(menus.includes('menu_favorites') && menus.includes('Sering Dipakai'), 'menu favorit/sering dipakai tersimpan di atas');
 
+const notify = read('android-app/app/src/main/java/net/gobes/billing/service/AdminNotifyPoller.kt');
+ok(policy.includes('sanitizeForRole') && policy.includes('PORTAL_AGENT'), 'matriks popup: teknisi tanpa nominal, seller miliknya');
+ok(notify.includes('dedupeKey') && notify.includes('collapseKey') && notify.includes('holdUntil') && notify.includes('deepLink'), 'kontrak popup show/sound/critical/holdUntil/dedupe/collapse/deepLink');
+ok(notify.includes('adminInfoSilent'), 'admin hanya kritis bunyi, info badge/riwayat');
+ok(policy.includes('recordHistory') && policy.includes('clearUnread'), 'badge + riwayat notifikasi');
+
 console.log(fail ? `\n${fail} FAIL` : '\nSEMUA LULUS');
 process.exit(fail ? 1 : 0);

@@ -247,7 +247,7 @@
 
 <script>
   function restoreBackup(fileName, type) {
-    if (!confirm('Apakah Anda yakin ingin memulihkan backup ini? Data saat ini akan ditimpa.')) {
+    if (!confirm('Pulihkan backup \u201c'+fileName+'\u201d? Data saat ini akan ditimpa.')) {
       return;
     }
 
@@ -263,7 +263,7 @@
   }
 
   function deleteBackup(fileName) {
-    if (!confirm('Apakah Anda yakin ingin menghapus backup ini?')) {
+    if (!confirm('Hapus backup \u201c'+fileName+'\u201d?')) {
       return;
     }
 

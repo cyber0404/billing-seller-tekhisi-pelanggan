@@ -908,3 +908,71 @@ input[type=file]::file-selector-button{margin-right:10px;padding:8px 12px;border
 
 .sb-section{position:static}
 .mo .mb{max-height:calc(100dvh - 32px);overflow-y:auto}
+
+/* ══ Satu token warna GobesNet: Terang / Redup / Gelap (semua halaman admin) ══
+   Halaman TIDAK membuat palet sendiri; pakai token ini. Cetak/QR/stiker
+   tetap putih kertas (pengecualian fisik, bukan tema layar). */
+:root{
+  --gobes-bg:var(--bg);--gobes-surface:var(--bg2);--gobes-surface-2:var(--bg3);
+  --gobes-text:var(--text);--gobes-muted:var(--muted);--gobes-border:var(--border);
+  --gobes-primary:var(--primary);--gobes-primary-soft:var(--pdim);
+  --gobes-success:var(--success);--gobes-warning:var(--warning);
+  --gobes-danger:var(--danger);--gobes-info:var(--info);
+  --surface:var(--bg2);--surface-2:var(--bg3);--panel:var(--bg2);--panel2:var(--bg3);
+  --card:var(--bg2);--card-bg:var(--bg2);--sub-bg:var(--bg3);--hover-bg:var(--bg3);
+  --sidebar-bg:var(--bg2);--card-border:var(--border);--brand:var(--primary);--accent:var(--primary);
+}
+html[data-theme="light"]{--bg:#f4f1e8;--bg2:#fffdf7;--bg3:#ede8da;--text:#1e293b;--muted:#52637a;--border:rgba(71,85,105,.2);color-scheme:light}
+html[data-theme="dim"]{--bg:#1c2739;--bg2:#24334d;--bg3:#2d405f;--text:#eef4fb;--muted:#b8c7da;--border:rgba(191,219,254,.18);color-scheme:dark}
+html[data-theme="dark"]{--bg:#0b1220;--bg2:#111a2e;--bg3:#1a2742;--text:#e8eef7;--muted:#a7b8cc;--border:rgba(148,197,255,.15);color-scheme:dark}
+/* Panel generik halaman lama yang menulis putih keras ikut token. */
+.card,.sc,.mb,.modal-content,.data-tabs-panel,.map-toolbar,.msc,.topo-panel{background-color:var(--bg2);color:var(--text);border-color:var(--border)}
+input,select,textarea,.fc,.fs,.form-control,.form-select{background-color:var(--bg3);color:var(--text);border-color:var(--border)}
+@media print{.card,.sc,.mb{background:#fff!important;color:#000!important}}
+
+/* Sidebar ringkas */
+.sb-brand{padding:12px 14px;gap:9px}.sb-controls{gap:7px}
+.sb-control-main{justify-content:space-between}.sb-control-main .theme-toggle-btn{margin-left:0;flex:1}
+.sb-more{border:1px solid var(--border);border-radius:10px;background:var(--bg3)}
+.sb-more>summary{cursor:pointer;list-style:none;min-height:40px;display:flex;align-items:center;padding:8px 10px;font-size:12px;font-weight:700;color:var(--muted)}
+.sb-more>summary::-webkit-details-marker{display:none}
+.sb-more>summary::after{content:'⌄';margin-left:auto;font-size:16px}
+.sb-more[open]>summary::after{content:'⌃'}
+.sb-more-body{display:grid;gap:8px;padding:0 10px 10px}
+.sb-item{min-height:42px;padding-top:8px;padding-bottom:8px}
+.sb-section{padding-top:12px}
+@media(min-width:993px){html.gobes-dock .sb-more{display:none!important}}
+@media(max-width:992px){.sb-item{min-height:46px}.sb-more>summary{min-height:44px}}
+
+/* Lipatan rincian dashboard: ringkasan sekali lihat, detail dibuka seperlunya */
+.dash-fold{border:1px solid var(--border);border-radius:16px;background:var(--bg2);margin:14px 0;overflow:hidden}
+.dash-fold>summary{cursor:pointer;list-style:none;min-height:52px;display:flex;align-items:center;gap:10px;padding:12px 16px;font-weight:800;color:var(--text)}
+.dash-fold>summary::-webkit-details-marker{display:none}
+.dash-fold>summary::after{content:'⌄ Buka rincian';margin-left:auto;color:var(--primary);font-size:12px;white-space:nowrap}
+.dash-fold[open]>summary::after{content:'⌃ Lipat'}
+.dash-fold-body{padding:0 12px 12px}
+.dash-fold .card{box-shadow:none}
+
+/* Password operasional tampil penuh khusus admin (non-admin tidak menerima nilai) */
+.gobes-password{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.gobes-password code{overflow-wrap:anywhere}
+
+/* Skematik pohon topologi (satu sumber topology.schematic) */
+.gobes-schematic{position:fixed;inset:0;z-index:3500;display:none;background:var(--bg);color:var(--text)}
+.gobes-schematic.open{display:flex;flex-direction:column}
+.gobes-schematic:fullscreen{width:100%;height:100%}
+.gobes-schematic-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;background:var(--bg2);border-bottom:1px solid var(--border)}
+.gobes-schematic-head strong{margin-right:auto}
+.gobes-schematic-head button{min-height:44px}
+.gobes-schematic-viewport{flex:1;overflow:auto;padding:16px;touch-action:pan-x pan-y}
+.gobes-schematic-tree{transform-origin:top left;width:max-content;min-width:min(100%,720px)}
+.gobes-schematic-tree ul{list-style:none;margin:0 0 0 22px;padding:0 0 0 18px;border-left:2px solid var(--border)}
+.gobes-schematic-tree>ul{margin-left:0;padding-left:0;border-left:0}
+.gobes-schematic-node{display:inline-flex;gap:8px;align-items:center;margin:5px 0;padding:8px 11px;border:1px solid var(--border);border-radius:11px;background:var(--bg2);font-weight:700;max-width:92vw;overflow-wrap:anywhere}
+.gobes-schematic-node small{color:var(--muted);font-weight:600}
+.gobes-schematic-node.kind-olt,.gobes-schematic-node.kind-server{border-color:var(--primary);background:var(--pdim)}
+.gobes-schematic-node.kind-odc{border-color:#a855f7;background:color-mix(in srgb,#a855f7 14%,var(--bg2))}
+.gobes-schematic-node.kind-odp{border-color:var(--warning)}
+.gobes-schematic-node.kind-customer,.gobes-schematic-node.kind-ap{font-weight:600}
+.gobes-schematic-empty{color:var(--muted);padding:20px}
+@media print{.gobes-schematic{display:none!important}}

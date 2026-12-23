@@ -69,7 +69,7 @@
                       <span class="text-muted" style="font-size:12px" title="Password lama ter-hash, reset di Ubah Seller Voucher">Ter-hash — reset di Ubah</span>
                     <% } else { %>
                       <span style="display:inline-flex;align-items:center;gap:6px">
-                        <code id="seller-pw-<%= a.id %>"><%= a.password_display || '-' %></code>
+                        <%- include('partials/password_full', { value: a.password_display, label: 'password seller ' + a.name }) %>
                         <button type="button" class="btn btn-g btn-sm" title="Salin password (khusus admin, tercatat audit)" onclick="copySellerPassword(<%= a.id %>, this)"><i class="bi bi-clipboard"></i></button>
                       </span>
                     <% } %>
@@ -88,7 +88,7 @@
                       <% if (typeof session !== 'undefined' && session.isAdmin) { %>
                         <button class="btn btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7" onclick="openPriceModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
                         <button class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Ubah Seller Voucher"><i class="bi bi-pencil"></i></button>
-                        <form action="/admin/agents/<%= a.id %>/delete" method="POST" onsubmit="return confirm(I18N.confirmDeleteAgent)" style="display:inline">
+                        <form action="/admin/agents/<%= a.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus seller \u201c"+a.name+"\u201d ("+(a.username||"")+")? Saldo/riwayat seller ini ikut terhapus dari daftar.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)" style="display:inline">
                           <button type="submit" class="btn btn-d btn-sm" title="Hapus Seller Voucher"><i class="bi bi-trash"></i></button>
                         </form>
                       <% } %>
@@ -156,7 +156,7 @@
         <div class="fg">
           <label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="text" id="ea-password-revealed" class="fc" readonly value="" aria-label="Password tersimpan" style="flex:1">
+            <input type="text" id="ea-password-revealed" class="fc" readonly value="" placeholder="belum diisi" aria-label="Password tersimpan tampil penuh khusus admin" style="flex:1">
             <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Password baru/reset saja — kosong = tetap pakai yang tersimpan" style="flex:1">
             <% if (typeof session !== 'undefined' && session.isAdmin) { %>
             <button type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
@@ -319,8 +319,6 @@ function openModal(id) { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { if (id === 'editAgentModal') clearEditSellerPasswordReveal(); document.getElementById(id).classList.remove('show'); }
 
 let editSellerId = null;
-const revealedSellerPasswords = {};
-const revealedSellerTimers = {};
 async function fetchSellerPassword(id, purpose) {
   const r = await fetch('/admin/agents/' + encodeURIComponent(id) + '/password/reveal', {
     method: 'POST',
@@ -342,7 +340,7 @@ async function copyText(text) {
   let ok = false;
   try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
   ta.remove();
-  if (!ok) throw new Error('Gagal menyalin ke clipboard. Pencet mata untuk melihat, lalu salin manual.');
+  if (!ok) throw new Error('Gagal menyalin ke clipboard. Salin manual dari kolom password yang tampil.');
   return true;
 }
 let sellerCopyToastTimer = null;
@@ -382,8 +380,8 @@ function flashButton(btn, icon, label) {
 async function copySellerPassword(id, btn) {
   if (btn) btn.disabled = true;
   try {
-    // Salin SELALU lewat endpoint teraudit, walau password sedang
-    // tampil dari reveal sebelumnya (cache tidak boleh bypass audit).
+    // Salin SELALU lewat endpoint teraudit, walau password tampil
+    // penuh di daftar (nilai tampil tidak boleh bypass audit).
     const pw = await fetchSellerPassword(id, 'copy');
     await copyText(pw);
     flashButton(btn, 'bi-check-lg', 'Tersalin');
@@ -398,8 +396,8 @@ async function copyEditSellerPassword(btn) {
   if (!reset || !editSellerId) return;
   if (btn) btn.disabled = true;
   try {
-    // Salin sesudah reveal pun WAJIB audit: selalu ambil lewat
-    // endpoint purpose modal-copy, jangan pakai nilai tampil/reset.
+    // Salin WAJIB audit walau password tampil penuh di modal:
+    // selalu ambil lewat endpoint purpose modal-copy.
     const pw = await fetchSellerPassword(editSellerId, 'modal-copy');
     await copyText(pw);
     flashButton(btn, 'bi-check-lg', 'Tersalin');
@@ -414,7 +412,7 @@ async function copyEditSellerPassword(btn) {
 }
 function clearEditSellerPasswordReveal() {
   const shown = document.getElementById('ea-password-revealed');
-  if (shown) { shown.value = ''; delete shown.dataset.revealed; }
+  if (shown) { shown.value = ''; }
   const reset = document.getElementById('ea-password');
   if (reset) { reset.value = ''; reset.type = 'password'; }
 }
@@ -425,8 +423,9 @@ function editAgent(a) {
   document.getElementById('ea-name').value = a.name || '';
   document.getElementById('ea-username').value = a.username || '';
   clearEditSellerPasswordReveal(); // reset kosong = tetap pakai tersimpan
-  document.getElementById('ea-password-revealed').value = a.password_hashed
-    ? 'Ter-hash — reset di kolom password baru' : (a.password_display || '-');
+  document.getElementById('ea-password-revealed').value = a.password_hashed ? '' : (a.password_display || '');
+  document.getElementById('ea-password-revealed').placeholder = a.password_hashed
+    ? 'Ter-hash — reset di kolom password baru' : 'belum diisi';
   document.getElementById('ea-password-note').textContent = a.password_hashed
     ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom reset lalu Simpan untuk reset; kosong tetap memakai yang lama.'
     : 'Password tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';

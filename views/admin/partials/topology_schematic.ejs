@@ -1,0 +1,79 @@
+<!-- Skematik pohon OLT-ODC-ODP-pelanggan: satu sumber topology.schematic -->
+<div class="gobes-schematic" id="gobes-schematic" role="dialog" aria-modal="true" aria-label="Skematik pohon OLT ODC ODP pelanggan">
+  <div class="gobes-schematic-head">
+    <strong>🌳 Skematik OLT → ODC → ODP → Pelanggan/AP</strong>
+    <span id="gobes-schematic-counts" style="color:var(--muted);font-weight:700"></span>
+    <button type="button" class="btn btn-g" id="gobes-schematic-zoom-out" aria-label="Perkecil skematik">−</button>
+    <button type="button" class="btn btn-g" id="gobes-schematic-zoom-reset">100%</button>
+    <button type="button" class="btn btn-g" id="gobes-schematic-zoom-in" aria-label="Perbesar skematik">＋</button>
+    <button type="button" class="btn btn-g" id="gobes-schematic-fullscreen">⛶ Layar Penuh</button>
+    <button type="button" class="btn btn-d" id="gobes-schematic-close">✕ Tutup</button>
+  </div>
+  <div class="gobes-schematic-viewport" id="gobes-schematic-viewport">
+    <div class="gobes-schematic-tree" id="gobes-schematic-tree"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var zoom=1,lastFocus=null;
+  function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function topologyData(){
+    if(window.__gobesTopology&&window.__gobesTopology.schematic)return window.__gobesTopology;
+    var ids=['topology-data','ap-topology-data'];
+    for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);if(el){try{return JSON.parse(el.textContent||'{}');}catch(e){}}}
+    return {};
+  }
+  function nodeHtml(n,seen){
+    seen=seen||{};var key=n.kind+':'+n.id;
+    if(seen[key])return '<li><span class="gobes-schematic-node kind-'+esc(n.kind)+'">↩ '+esc(n.name)+' <small>lingkaran, berhenti</small></span></li>';
+    seen[key]=1;
+    var icon={server:'🖥',olt:'📶',odc:'◆',odp:'▦',ap:'📡',customer:'👤'}[n.kind]||'•';
+    var html='<li><span class="gobes-schematic-node kind-'+esc(n.kind)+'">'+icon+' '+esc(n.name)+(n.meta?' <small>'+esc(n.meta)+'</small>':'')+'</span>';
+    if(n.children&&n.children.length)html+='<ul>'+n.children.map(function(c){return nodeHtml(c,Object.assign({},seen));}).join('')+'</ul>';
+    return html+'</li>';
+  }
+  function render(){
+    var topo=topologyData(),sch=topo.schematic||{roots:[],unconnected:[],counts:{}};
+    var tree=document.getElementById('gobes-schematic-tree');
+    var counts=sch.counts||{};
+    document.getElementById('gobes-schematic-counts').textContent=
+      'OLT '+(counts.olt||0)+' • ODC '+(counts.odc||0)+' • ODP '+(counts.odp||0)+
+      ' • AP '+(counts.ap||0)+' • Pelanggan '+(counts.customer||0);
+    var html='';
+    if(sch.roots&&sch.roots.length)html+='<ul>'+sch.roots.map(function(n){return nodeHtml(n);}).join('')+'</ul>';
+    if(sch.unconnected&&sch.unconnected.length)
+      html+='<h3 style="margin:18px 0 6px">🟨 Belum tersambung ke OLT/Server</h3><ul>'+sch.unconnected.map(function(n){return nodeHtml(n);}).join('')+'</ul>';
+    tree.innerHTML=html||'<div class="gobes-schematic-empty">Belum ada Server/OLT/ODC/ODP. Tambah titik Server/OLT dulu, lalu sambungkan ODC/ODP.</div>';
+    applyZoom();
+  }
+  function applyZoom(){
+    var tree=document.getElementById('gobes-schematic-tree');
+    tree.style.transform='scale('+zoom+')';
+    document.getElementById('gobes-schematic-zoom-reset').textContent=Math.round(zoom*100)+'%';
+  }
+  window.gobesOpenSchematic=function(){
+    lastFocus=document.activeElement;render();
+    var box=document.getElementById('gobes-schematic');box.classList.add('open');
+    document.body.style.overflow='hidden';
+    document.getElementById('gobes-schematic-close').focus();
+  };
+  function close(){
+    var box=document.getElementById('gobes-schematic');
+    if(document.fullscreenElement)document.exitFullscreen().catch(function(){});
+    box.classList.remove('open');document.body.style.overflow='';
+    if(lastFocus&&lastFocus.focus)lastFocus.focus();
+  }
+  document.getElementById('gobes-schematic-close').addEventListener('click',close);
+  document.getElementById('gobes-schematic-zoom-in').addEventListener('click',function(){zoom=Math.min(2.5,zoom+0.15);applyZoom();});
+  document.getElementById('gobes-schematic-zoom-out').addEventListener('click',function(){zoom=Math.max(0.45,zoom-0.15);applyZoom();});
+  document.getElementById('gobes-schematic-zoom-reset').addEventListener('click',function(){zoom=1;applyZoom();});
+  document.getElementById('gobes-schematic-fullscreen').addEventListener('click',function(){
+    var box=document.getElementById('gobes-schematic');
+    if(document.fullscreenElement){document.exitFullscreen().catch(function(){});return;}
+    if(box.requestFullscreen)box.requestFullscreen().catch(function(){});
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&document.getElementById('gobes-schematic').classList.contains('open')&&!document.fullscreenElement)close();
+  });
+})();
+</script>

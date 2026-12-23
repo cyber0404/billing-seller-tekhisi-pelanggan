@@ -163,7 +163,7 @@
                   <i class="bi bi-archive"></i>
                 </button>
                 <% } %>
-                <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.tickets.confirm.delete', 'Hapus keluhan ini?') %>')">
+                <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus tiket #"+ticket.id+" \u201c"+(ticket.subject||"")+"\u201d dari "+(ticket.customer_name||"-")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form>
               </td>

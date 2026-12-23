@@ -16,7 +16,7 @@
     .mtabs { display: flex; gap: 10px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
     .mtab { padding: 9px 16px; border-radius: 10px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; display: flex; align-items: center; gap: 8px; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%); color: white; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4); }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%); color: white; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4); }
 
     /* Router Grid Cards */
     .router-grid {
@@ -213,7 +213,7 @@
     }
 
     .btn-detail-live {
-      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%);
       color: white !important;
       border: none;
       border-radius: 10px;
@@ -265,9 +265,9 @@
       color: #f1f5f9;
     }
     .modal-tab-btn.active {
-      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%);
       color: white;
-      border-color: #6366f1;
+      border-color: var(--gobes-primary);
       box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
     }
   </style>
@@ -337,7 +337,7 @@
                   <h6 class="rc-name"><%= r.name %></h6>
                   <div class="rc-host"><%= r.host %>:<%= r.port %></div>
                   <div class="rc-host" title="Peran router ini: angka PPPoE/Hotspot di kartu ini hanya dari router ini"><i class="bi bi-diagram-3"></i> <%= r.roleLabel || ('Router — ' + r.name) %></div>
-                  <div class="rc-host"><i class="bi bi-person-fill"></i> <%= r.user || '-' %> &bull; <i class="bi bi-key-fill"></i> <code><%= r.password_display || 'belum diisi' %></code></div>
+                  <div class="rc-host"><i class="bi bi-person-fill"></i> <%= r.user || '-' %> &bull; <i class="bi bi-key-fill"></i> <%- include('partials/password_full', { value: r.password_display, label: 'password router ' + r.name, empty: (typeof session !== 'undefined' && session && session.isAdmin) ? 'belum diisi' : 'khusus admin' }) %></div>
                 </div>
               </div>
               <div>
@@ -402,7 +402,7 @@
             <button type="button" class="btn btn-g btn-sm" title="<%= t('common.edit', 'Edit') %>" onclick="editRouter(<%= i %>)">
               <i class="bi bi-pencil"></i>
             </button>
-            <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.routers.confirm.delete', 'Hapus router ini?') %>')">
+            <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
               <button class="btn btn-d btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
             </form>
           </div>
@@ -437,7 +437,7 @@
               <td><%= r.host %></td>
               <td><%= r.port %></td>
               <td><%= r.user %></td>
-              <td><code><%= r.password_display || '-' %></code></td>
+              <td><%- include('partials/password_full', { value: r.password_display, label: 'password router ' + r.name, empty: (typeof session !== 'undefined' && session && session.isAdmin) ? 'belum diisi' : 'khusus admin' }) %></td>
               <td>
                 <% if (r.is_active) { %><span class="badge bs"><%= t('common.active', 'Aktif') %></span><% } else { %><span class="badge bm"><%= t('common.inactive', 'Nonaktif') %></span><% } %>
               </td>
@@ -446,7 +446,7 @@
                 <button class="btn btn-g btn-icon btn-sm" title="<%= t('admin.routers.actions.test', 'Test Koneksi') %>" onclick="testConn(<%= r.id %>)"><i class="bi bi-plug"></i></button>
                 <button class="btn btn-g btn-icon btn-sm" title="Setup Firewall Isolir" onclick="setupFirewall(<%= r.id %>)"><i class="bi bi-shield-lock"></i></button>
                 <button class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Edit') %>" onclick="editRouter(<%= i %>)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.routers.confirm.delete', 'Hapus router ini?') %>')">
+                <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form>
               </td>

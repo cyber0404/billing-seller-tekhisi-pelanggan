@@ -6,7 +6,8 @@ const fs=require('fs'); const path=require('path');
  * Mengelola data Optical Distribution Point (ODP)
  */
 
-function ensurePhotoColumn(){ try{ const cols=db.prepare('PRAGMA table_info(odps)').all().map(r=>r.name); if(cols.length&&!cols.includes('photo_path')) db.exec("ALTER TABLE odps ADD COLUMN photo_path TEXT DEFAULT ''"); if(cols.length&&!cols.includes('cable_length_m')) db.exec('ALTER TABLE odps ADD COLUMN cable_length_m REAL'); }catch(_){} }
+function ensurePhotoColumn(){ try{ const cols=db.prepare('PRAGMA table_info(odps)').all().map(r=>r.name); if(cols.length&&!cols.includes('photo_path')) db.exec("ALTER TABLE odps ADD COLUMN photo_path TEXT DEFAULT ''"); if(cols.length&&!cols.includes('cable_length_m')) db.exec('ALTER TABLE odps ADD COLUMN cable_length_m REAL'); if(cols.length&&!cols.includes('node_kind')) db.exec("ALTER TABLE odps ADD COLUMN node_kind TEXT DEFAULT 'odp'"); }catch(_){} }
+function normalizeKind(v){ return String(v||'odp').trim().toLowerCase()==='odc' ? 'odc' : 'odp'; }
 function tableExists(name) {
   try { return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)); }
   catch (_) { return false; }
@@ -40,11 +41,11 @@ function enrichUsage(rows) {
     try {
       // ODP anak (cascade) memakai satu port splitter ODP induknya.
       childOdpCount = Number(db.prepare(
-        "SELECT COUNT(*) AS c FROM odps WHERE parent_type='odp' AND parent_id=?").get(o.id).c || 0);
+        "SELECT COUNT(*) AS c FROM odps WHERE parent_type IN ('odp','odc') AND parent_id=?").get(o.id).c || 0);
     } catch (_) {}
     const capacity = Math.max(1, Number(o.port_capacity || 16) || 16);
     const usedCount = customerCount + apCount + childOdpCount;
-    return { ...o, port_capacity: capacity, customer_count: customerCount, ap_count: apCount,
+    return { ...o, node_kind: normalizeKind(o.node_kind), port_capacity: capacity, customer_count: customerCount, ap_count: apCount,
       child_odp_count: childOdpCount,
       used_count: usedCount, remaining_ports: Math.max(0, capacity - usedCount) };
   });
@@ -63,7 +64,7 @@ function getOdpById(id) {
 }
 function validateOdp(data) {
   const name = String(data.name || '').trim();
-  if (!name) throw new Error('Nama ODP wajib diisi.');
+  const kind=normalizeKind(data.node_kind||data.kind); if (!name) throw new Error('Nama '+(kind==='odc'?'ODC':'ODP')+' wajib diisi.');
   if (String(data.lat ?? '').trim() === '' || String(data.lng ?? '').trim() === '') throw new Error('Koordinat ODP wajib diisi.');
   const lat = Number(data.lat), lng = Number(data.lng);
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) throw new Error('Koordinat ODP tidak valid.');
@@ -73,14 +74,14 @@ function validateOdp(data) {
   if (oltId && (!Number.isInteger(oltId) || !db.prepare('SELECT id FROM olts WHERE id=?').get(oltId))) throw new Error('OLT ODP tidak ditemukan.');
   const cableLengthM=data.cable_length_m===undefined||data.cable_length_m===null||String(data.cable_length_m).trim()===''?null:Number(data.cable_length_m);
   if(cableLengthM!==null&&(!Number.isFinite(cableLengthM)||cableLengthM<0||cableLengthM>200000))throw new Error('Jarak kabel OLT-ODP harus 0-200000 meter.');
-  return { cable_length_m:cableLengthM, name: name.slice(0,120), olt_id: oltId, pon_port: String(data.pon_port || '').trim().slice(0,40), port_capacity: capacity, lat: String(lat), lng: String(lng), description: String(data.description || '').trim().slice(0,500), photo_path: /^\/uploads\/odp\/[A-Za-z0-9._-]+$/.test(String(data.photo_path||'')) ? String(data.photo_path) : '' };
+  return { node_kind:kind, cable_length_m:cableLengthM, name: name.slice(0,120), olt_id: oltId, pon_port: String(data.pon_port || '').trim().slice(0,40), port_capacity: capacity, lat: String(lat), lng: String(lng), description: String(data.description || '').trim().slice(0,500), photo_path: /^\/uploads\/odp\/[A-Za-z0-9._-]+$/.test(String(data.photo_path||'')) ? String(data.photo_path) : '' };
 }
 
 function createOdp(raw) {
   const data = validateOdp(raw || {});
   const stmt = db.prepare(`
-    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description, photo_path, cable_length_m)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO odps (name, olt_id, pon_port, port_capacity, lat, lng, description, photo_path, cable_length_m, node_kind)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   return stmt.run(
     data.name,
@@ -89,16 +90,18 @@ function createOdp(raw) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || '', data.photo_path || '', data.cable_length_m
+    data.description || '', data.photo_path || '', data.cable_length_m, data.node_kind
   );
 }
 
 function updateOdp(id, raw) {
-  if (!getOdpById(id)) throw new Error('ODP tidak ditemukan.');
-  const data = validateOdp(raw || {});
+  const existing=getOdpById(id); if (!existing) throw new Error('ODP/ODC tidak ditemukan.');
+  const nextKind=normalizeKind((raw||{}).node_kind||(raw||{}).kind||existing.node_kind);
+  if(nextKind==='odc'&&existing.node_kind!=='odc'&&(existing.customer_count||existing.ap_count)) throw new Error(existing.name+' masih dipakai pelanggan/AP, tidak bisa diubah jadi ODC. Pindahkan dulu.');
+  const data = validateOdp({ ...(raw||{}), node_kind: nextKind });
   const stmt = db.prepare(`
     UPDATE odps 
-    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, cable_length_m = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END
+    SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, cable_length_m = ?, node_kind = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END
     WHERE id = ?
   `);
   return stmt.run(
@@ -108,7 +111,7 @@ function updateOdp(id, raw) {
     data.port_capacity !== undefined && data.port_capacity !== null ? parseInt(data.port_capacity) : 16,
     data.lat || '',
     data.lng || '',
-    data.description || '', data.cable_length_m, data.photo_path || '', data.photo_path || '',
+    data.description || '', data.cable_length_m, data.node_kind, data.photo_path || '', data.photo_path || '',
     id
   );
 }
@@ -116,8 +119,8 @@ function updateOdp(id, raw) {
 function deleteOdp(id) {
   const odp = getOdpById(id);
   if (!odp) throw new Error('ODP tidak ditemukan.');
-  const childCount = Number(db.prepare("SELECT COUNT(*) AS c FROM odps WHERE parent_type='odp' AND parent_id=?").get(id)?.c || 0);
-  if (childCount) throw new Error(`ODP ${odp.name} masih menjadi induk ${childCount} ODP lain. Pindahkan anaknya dulu.`);
+  const childCount = Number(db.prepare("SELECT COUNT(*) AS c FROM odps WHERE parent_type IN ('odp','odc') AND parent_id=?").get(id)?.c || 0);
+  if (childCount) throw new Error(`${odp.node_kind==='odc'?'ODC':'ODP'} ${odp.name} masih menjadi induk ${childCount} titik lain. Pindahkan anaknya dulu.`);
   if (odp.customer_count || odp.ap_count) {
     throw new Error(`ODP ${odp.name} masih dipakai ${odp.customer_count} pelanggan dan ${odp.ap_count} AP. Pindahkan dulu sebelum menghapus.`);
   }
@@ -138,6 +141,7 @@ function getOdpPortUsage(odpId) {
 }
 
 module.exports = {
+  normalizeKind,
   compareName,
   getAllOdps,
   getOdpById,

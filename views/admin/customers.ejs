@@ -131,6 +131,7 @@
           <% if (!_isCashierOnly) { %><a href="/admin/onu-stickers" class="btn btn-g btn-sm" title="Cetak Stiker Modem / ONU"><i class="bi bi-qr-code-scan"></i> Stiker ONU</a>
           <a href="/admin/customers/export" class="btn btn-g btn-sm"><i class="bi bi-file-earmark-excel"></i> <%= t('admin.customers.export_excel', 'Ekspor Excel') %></a>
           <button class="btn btn-g btn-sm" onclick="openModal('importModal')"><i class="bi bi-file-earmark-arrow-up"></i> <%= t('admin.customers.import_excel', 'Impor Excel') %></button>
+          <% if (typeof session !== 'undefined' && session && session.isAdmin) { %><button type="button" class="btn btn-g btn-sm" id="pppoe-sync-btn" onclick="checkPppoeSync()"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE</button><% } %>
           <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg"></i> <%= t('admin.customers.add', 'Tambah Pelanggan') %></button><% } %>
         </div>
       </div>
@@ -267,10 +268,10 @@
               <% if (!_isCashierOnly) { %>
               <td style="white-space:nowrap">
                 <% if (c.pppoe_username) { %><div style="font-size:11px;color:var(--muted)"><%= c.pppoe_username %></div><% } %>
-                <code><%= c.pppoe_password_display || (c.pppoe_password_hashed ? 'Ter-hash — reset di Edit' : 'belum diisi') %></code>
+                <% if (c.pppoe_password_hashed) { %><span class="text-muted">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: c.pppoe_password_display, label: 'password PPPoE ' + c.name }) %><% } %>
                 <% if (c.hotspot_username) { %>
                   <div style="font-size:11px;color:var(--muted);margin-top:3px">Hotspot: <%= c.hotspot_username %></div>
-                  <code><%= c.hotspot_password_display || (c.hotspot_password_hashed ? 'Ter-hash — reset di Edit' : 'belum diisi') %></code>
+                  <% if (c.hotspot_password_hashed) { %><span class="text-muted">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: c.hotspot_password_display, label: 'password hotspot ' + c.name }) %><% } %>
                 <% } %>
               </td>
               <% } %>
@@ -303,18 +304,18 @@
                 <button class="btn btn-g btn-icon btn-sm" title="Kelola / Top-Up Saldo Dompet" data-idx="<%= i %>" onclick="openTopupModal(+this.dataset.idx)" style="color:#10b981;"><i class="bi bi-wallet2"></i></button>
                 <% if (typeof session !== 'undefined' && session && !session.isCashier) { %>
                 <% if (c.package_id && (c.package_promo_cycles || 0) > 0) { %>
-                <form method="POST" action="/admin/customers/<%= c.id %>/billing/reset-promo-cycles" style="display:inline" onsubmit="return confirm('Reset counter siklus promo untuk pelanggan ini? Tagihan berikutnya akan memakai harga promo lagi sesuai pengaturan paket.')">
+                <form method="POST" action="/admin/customers/<%= c.id %>/billing/reset-promo-cycles" style="display:inline" data-confirm-msg=<%- JSON.stringify("Reset counter siklus promo pelanggan \u201c"+c.name+"\u201d? Tagihan berikutnya akan memakai harga promo lagi sesuai pengaturan paket.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button type="submit" class="btn btn-g btn-icon btn-sm" title="Reset siklus promo"><i class="bi bi-arrow-counterclockwise"></i></button>
                 </form>
                 <% } %>
                 <% if (c.package_id && c.install_date && c.package_prorate_first_invoice) { %>
-                <form method="POST" action="/admin/customers/<%= c.id %>/billing/install-prorata" style="display:inline" onsubmit="return confirm('Buat tagihan SUSULAN prorata untuk bulan tanggal pasang? Hanya jika belum ada tagihan periode itu. Dasar harga: reguler (bukan promo).')">
+                <form method="POST" action="/admin/customers/<%= c.id %>/billing/install-prorata" style="display:inline" data-confirm-msg=<%- JSON.stringify("Buat tagihan SUSULAN prorata untuk pelanggan \u201c"+c.name+"\u201d bulan tanggal pasang? Hanya jika belum ada tagihan periode itu. Dasar harga: reguler (bukan promo).").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button type="submit" class="btn btn-g btn-icon btn-sm" title="Susulan prorata bulan pasang"><i class="bi bi-calendar2-check"></i></button>
                 </form>
                 <% } %>
                 <% } %>
                 <% if (!_isCashierOnly) { %><button class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Edit') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify(t('admin.customers.confirm_delete', 'Hapus pelanggan ini?')).replace(/</g,'\\u003c') %> onsubmit="return confirm(this.dataset.confirmMsg)">
+                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify('Hapus pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Data tagihan pelanggan ini ikut terhapus.').replace(/</g,'\\u003c') %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form><% } %>
               </td>
@@ -569,7 +570,7 @@
               <select class="fs" name="odp_id">
                 <option value="">-- Tanpa ODP --</option>
                 <% if (typeof odps !== 'undefined') { %>
-                  <% odps.forEach(o => { %>
+                  <% odps.filter(o => o.node_kind !== 'odc').forEach(o => { %>
                     <option value="<%= o.id %>"><%= o.name %></option>
                   <% }) %>
                 <% } %>
@@ -605,6 +606,11 @@
   </div>
 </div>
 
+<div class="mo" id="pppoeSyncModal"><div class="mb" style="max-width:720px">
+  <div class="mh"><span class="mt"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE (baca-saja)</span><button class="mc" onclick="closeModal('pppoeSyncModal')">&times;</button></div>
+  <div class="mbody" id="pppoe-sync-body" style="max-height:75vh;overflow:auto">Memuat…</div>
+  <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('pppoeSyncModal')">Tutup</button></div>
+</div></div>
 <!-- Modal Import -->
 <div class="mo" id="importModal">
   <div class="mb" style="max-width:400px">
@@ -612,7 +618,7 @@
     <form method="POST" action="/admin/customers/import" enctype="multipart/form-data">
       <div class="mbody">
         <p style="font-size:13px;color:var(--muted);margin-bottom:16px">
-          Unggah file Excel (.xlsx). Pastikan format kolom sesuai dengan hasil Export.
+          Unggah file Excel (.xlsx). Format sama hasil Ekspor. Kolom PPPoE Password/Hotspot Password boleh ditambah manual; kosong berarti password lama dipertahankan. Ekspor tidak membawa password. Baris ber-ID lama atau username PPPoE sama di router sama diperbarui, tidak dibuat dobel.
           <br><br>
           <a href="/admin/customers/export" style="color:var(--primary);text-decoration:none"><i class="bi bi-download"></i> Unduh format excel</a>
         </p>
@@ -745,7 +751,7 @@
               </div>
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Password PPPoE / RADIUS *</label>
-                <input class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Password PPPoE tersimpan">
+                <input class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Password PPPoE tersimpan tampil penuh khusus admin">
                 <input class="fc" type="password" autocomplete="new-password" name="pppoe_password" id="e_pppoe_password" placeholder="Password baru/reset — kosong = tetap pakai yang tersimpan" style="margin-top:6px">
                 <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Password tersimpan tampil penuh khusus admin, tidak ikut terkirim. Isi kolom bawah hanya bila mengganti.</small>
               </div>
@@ -769,7 +775,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Hotspot Password</label>
-                <input class="fc" type="text" id="e_hotspot_password_display" readonly aria-label="Password hotspot tersimpan">
+                <input class="fc" type="text" id="e_hotspot_password_display" readonly aria-label="Password hotspot tersimpan tampil penuh khusus admin">
                 <input class="fc" type="password" autocomplete="new-password" name="hotspot_password" id="e_hotspot_password" placeholder="Password baru/reset — kosong = tetap" style="margin-top:6px">
               </div>
             </div>
@@ -859,7 +865,7 @@
               <select class="fs" name="odp_id" id="e_odp_id">
                 <option value="">-- Tanpa ODP --</option>
                 <% if (typeof odps !== 'undefined') { %>
-                  <% odps.forEach(o => { %>
+                  <% odps.filter(o => o.node_kind !== 'odc').forEach(o => { %>
                     <option value="<%= o.id %>"><%= o.name %></option>
                   <% }) %>
                 <% } %>
@@ -1043,13 +1049,15 @@
                 <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_username', 'Username')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
+            <% if (!_isCashierOnly) { %>
             <tr>
               <td style="color:var(--muted);padding:6px 0">Password PPPoE / Hotspot</td>
               <td style="padding:6px 0">
-                <code id="v_password" style="font-weight:700;color:#f472b6;font-size:13px">-</code>
+                <code id="v_password" data-value="" style="font-weight:700;color:var(--primary);font-size:13px">-</code>
                 <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_password', 'Password')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
+            <% } %>
             <tr>
               <td style="color:var(--muted);padding:6px 0">Alamat IP (Sesi / Statis)</td>
               <td style="padding:6px 0">
@@ -1161,7 +1169,7 @@
       </div>
     </div>
     <div class="mf d-flex justify-content-between align-items-center">
-      <form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm('Apakah Anda yakin ingin MEMUTUS koneksi aktif pelanggan ini dari MikroTik?')">
+      <form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm(this.dataset.confirmMsg || 'Putus koneksi pelanggan ini?')">
         <button type="submit" class="btn btn-d btn-sm fw-bold" style="background:#ef4444;color:#fff;border:none;padding:6px 14px">
           <i class="bi bi-power me-1"></i> Putus Sesi Aktif MikroTik
         </button>
@@ -1314,15 +1322,37 @@ function formatBytesVal(b) {
   return (num / Math.pow(k, i)).toFixed(2) + ' ' + sizes[i];
 }
 
+async function checkPppoeSync(){
+  const body=document.getElementById('pppoe-sync-body'); const btn=document.getElementById('pppoe-sync-btn');
+  openModal('pppoeSyncModal'); body.textContent='Membaca secret PPPoE MikroTik… (cek saja, tidak mengubah MikroTik)';
+  if(btn)btn.disabled=true;
+  try{
+    const q=new URLSearchParams(location.search); const rid=q.get('routerId')||q.get('router_id')||'';
+    const res=await fetch('/admin/api/customers/pppoe-sync-check'+(rid?('?routerId='+encodeURIComponent(rid)):''));
+    const j=await res.json(); if(!j.success)throw new Error(j.message||'Gagal cek');
+    const d=j.data,c=d.counts;
+    const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const list=(title,rows,fmt)=>rows.length?('<h6 style="margin:14px 0 6px">'+title+' ('+rows.length+')</h6><ul style="margin:0;padding-left:18px;font-size:13px">'+rows.slice(0,100).map(r=>'<li>'+fmt(r)+'</li>').join('')+(rows.length>100?'<li>…dan '+(rows.length-100)+' lainnya</li>':'')+'</ul>'):'';
+    body.innerHTML='<p style="font-size:13px;color:var(--muted)">'+esc(d.note)+'</p>'+
+      (d.readable?('<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px"><span class="badge bs">Cocok '+c.matched+'</span><span class="badge bd">Belum ada secret '+c.missing+'</span><span class="badge bw">Beda profil '+c.profileDiff+'</span><span class="badge bw">Beda disabled '+c.disabledDiff+'</span><span class="badge">Secret tanpa pelanggan tagihan '+c.extra+'</span><span class="badge bd">Duplikat '+c.duplicates+'</span></div>'+
+      list('Pelanggan belum ada secret di MikroTik',d.missing,r=>esc(r.name)+' ('+esc(r.username)+')')+
+      list('Beda profil',d.profileDiff,r=>esc(r.name)+' ('+esc(r.username)+'): Billing '+esc(r.billingProfile)+' vs MikroTik '+esc(r.mikrotikProfile))+
+      list('Beda disabled/status',d.disabledDiff,r=>esc(r.name)+' ('+esc(r.username)+'): status '+esc(r.status)+', MikroTik '+(r.mikrotikDisabled?'disabled':'enabled'))+
+      list('Duplikat username di MikroTik',d.duplicates,r=>esc(r.name)+' ('+esc(r.username)+') x'+r.count)+
+      list('Secret tanpa pelanggan tagihan (bisa AP voucher)',d.extra,r=>esc(r.username)+' — profil '+esc(r.profile||'-')))
+      :'<p><strong>Belum terbaca.</strong> Tidak disimpulkan ada yang hilang.</p>');
+  }catch(e){body.textContent='Cek belum bisa: '+e.message;}
+  finally{if(btn)btn.disabled=false;}
+}
 function copyToClipboard(elementId, label) {
   const el = document.getElementById(elementId);
-  const text = el ? (el.innerText || el.textContent || '').trim() : '';
+  const text = el ? ((el.dataset && el.dataset.value) || el.innerText || el.textContent || '').trim() : '';
   if (!text || text === '-') {
     alert('Tidak ada data ' + label + ' untuk disalin.');
     return;
   }
   navigator.clipboard.writeText(text).then(() => {
-    alert('📋 ' + label + ' berhasil disalin: ' + text);
+    alert('📋 ' + label + ' berhasil disalin.');
   }).catch(() => {
     const input = document.createElement('textarea');
     input.value = text;
@@ -1330,7 +1360,7 @@ function copyToClipboard(elementId, label) {
     input.select();
     document.execCommand('copy');
     document.body.removeChild(input);
-    alert('📋 ' + label + ' berhasil disalin: ' + text);
+    alert('📋 ' + label + ' berhasil disalin.');
   });
 }
 
@@ -1366,9 +1396,9 @@ function viewCustDetail(idx) {
     }
 
     if (document.getElementById('v_username')) document.getElementById('v_username').textContent = c.pppoe_username || c.hotspot_username || '-';
-    if (document.getElementById('v_password')) document.getElementById('v_password').textContent =
-      c.pppoe_password_display || c.hotspot_password_display ||
-      ((c.pppoe_password_hashed || c.hotspot_password_hashed) ? 'Ter-hash — reset di Edit' : '••••••');
+    if (document.getElementById('v_password')) { const _vp=document.getElementById('v_password');
+      _vp.dataset.value=c.pppoe_password_display || c.hotspot_password_display || '';
+      _vp.textContent=_vp.dataset.value || ((c.pppoe_password_hashed || c.hotspot_password_hashed) ? 'Ter-hash — reset di Edit' : 'belum diisi'); }
     if (document.getElementById('v_ip')) document.getElementById('v_ip').textContent = (session && session.ip) ? session.ip : (c.static_ip || '-');
     if (document.getElementById('v_mac')) document.getElementById('v_mac').textContent = (session && session.callerId) ? session.callerId : (c.mac_address || '-');
     
@@ -1413,7 +1443,9 @@ function viewCustDetail(idx) {
     if (document.getElementById('v_balance')) document.getElementById('v_balance').textContent = 'Rp ' + Number(c.balance || 0).toLocaleString('id-ID');
 
     if (document.getElementById('v_disconnect_form')) {
-      document.getElementById('v_disconnect_form').action = '/admin/customers/' + c.id + '/disconnect';
+      const _df=document.getElementById('v_disconnect_form');
+      _df.action = '/admin/customers/' + c.id + '/disconnect';
+      _df.dataset.confirmMsg = 'Putus (kick) koneksi aktif pelanggan \u201c' + c.name + '\u201d (' + (c.pppoe_username || c.hotspot_username || '-') + ') dari MikroTik?';
     }
 
     currentDetailIdx = idx;
@@ -2058,7 +2090,8 @@ document.getElementById('bulkCustDeleteBtn')?.addEventListener('click', function
   const selected = getSelectedCustomers();
   if (selected.length === 0) return alert('Pilih minimal 1 pelanggan untuk dihapus.');
   
-  const confirmMsg = `Yakin ingin menghapus ${selected.length} data pelanggan terpilih?\n\nCATATAN: Data user / secret PPPoE di MikroTik TIDAK akan dihapus (tetap aman).`;
+  const names = selected.slice(0,10).map(c=>c.name||('#'+c.id)).join(', ') + (selected.length>10 ? `, dan ${selected.length-10} lainnya` : '');
+  const confirmMsg = `Yakin ingin menghapus ${selected.length} pelanggan terpilih: ${names}?\n\nCATATAN: Data user / secret PPPoE di MikroTik TIDAK akan dihapus (tetap aman).`;
   if (!confirm(confirmMsg)) return;
 
   const form = document.getElementById('bulkDeleteCustForm');

@@ -165,7 +165,17 @@ function getCustomerById(id) {
   `).get(id);
 }
 
+function assertOdpDrop(odpId) {
+  if (!odpId) return;
+  try {
+    const row = db.prepare('SELECT name,node_kind FROM odps WHERE id=?').get(odpId);
+    if (row && row.node_kind === 'odc') {
+      throw new Error('“' + row.name + '” adalah ODC. Pelanggan harus disambungkan ke ODP.');
+    }
+  } catch (e) { if (/adalah ODC/.test(e.message)) throw e; }
+}
 function createCustomer(data) {
+  assertOdpDrop(data.odp_id);
   let expiredAt = data.expired_at || null;
   if (!expiredAt && data.package_id) {
     const pkg = db.prepare('SELECT billing_type, duration_days FROM packages WHERE id=?').get(data.package_id);
@@ -211,6 +221,7 @@ function createCustomer(data) {
 }
 
 function updateCustomer(id, data) {
+  assertOdpDrop(data.odp_id);
   const prev = db.prepare('SELECT package_id, expired_at, install_date, nik, birth_date, isolate_day, auto_isolate FROM customers WHERE id=?').get(id);
   const newPkgId = data.package_id ? parseInt(data.package_id, 10) : null;
   const pkgChanged = prev && Number(prev.package_id || 0) !== Number(newPkgId || 0);

@@ -58,10 +58,10 @@ ok('live chat bukan kunci whatsapp', !adminPortal.includes("'/whatsapp/live-chat
 ok('promo/ewallet bukan kunci settings', !adminPortal.includes("requireSidebarMenuAccess('settings'), (req, res) => {\n  try {\n    const slides") && adminPortal.includes("requireSidebarMenuAccess('ewallet_logs')"));
 ok('assetVersion dari manifest+mtime', menuSvc.includes('getAssetVersion') && menuSvc.includes('gobesnet-update.json') && menuSvc.includes('mtimeMs'));
 ok('menu Update GobesNet ada', menus.includes('/admin/update'));
-ok('Peta PPPoE tepat di atas Peta Voucher satu grup utama',
+ok('Peta PPPoE tepat di atas Peta Voucher satu grup Monitoring',
   menus.indexOf('/admin/map') + 1 === menus.indexOf('/admin/ap-voucher') &&
   menuSvc.includes("labelDefault: 'Peta PPPoE'") && menuSvc.includes("labelDefault: 'Peta Voucher'") && menuSvc.includes("labelKey: 'admin.nav.voucher_map'") &&
-  /key: 'ap_voucher', section: 'main'/.test(menuSvc));
+  /key: 'ap_voucher', section: 'monitoring'/.test(menuSvc));
 ok('nama Peta Jaringan lama hilang dari menu/locale/judul',
   !menuSvc.includes('Peta Jaringan') &&
   !read('locales/id.json').includes('Peta Jaringan') &&

@@ -117,8 +117,8 @@ const root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(roo
   }
   ok(/setMarkerVisible\(odpLayer/.test(ap)&&/keep\.has\('odp:'/.test(ap),'Fokus Jalur AP menyaring marker induk-anak');
   ok(/clearFocus\(\)/.test(map)&&/keep\.has\(l\.childType/.test(map),'Fokus Jalur PPPoE menyaring marker/garis induk-anak');
-  ok(/syncLabelVisibility/.test(map)&&/map\.getZoom\(\) < 16/.test(map)&&/zIndexOffset: 1000/.test(map),'label PPPoE hanya zoom dekat, ODP prioritas klik');
-  ok(/Aktif di Peta/.test(map)&&/tanpa GPS dari/.test(map)&&/Semua di Peta/.test(map),'hitungan Aktif/Semua dijelaskan tanpa GPS');
+  ok(/syncLabelVisibility/.test(map)&&/zoom < 16/.test(map)&&/zIndexOffset: 1000/.test(map),'label PPPoE hanya zoom dekat, ODP prioritas klik');
+  ok(/Aktif di Peta/.test(map)&&/tanpa titik koordinat/.test(map)&&/Semua di Peta/.test(map),'hitungan Aktif/Semua dijelaskan tanpa GPS');
   ok(/Sedang online/.test(ap)&&/belum ada trafik terukur/.test(ap)&&/preset gobes\.net\.wifi\.id/.test(ap)&&/preset 200/.test(ap),'kartu AP online/traffic 0/SSID-VLAN jujur tidak kontradiksi');
   ok(/ap-unconnected/.test(ap)&&/is-unconnected/.test(ap)&&/topo-unconnected/.test(map),'tanda kuning belum tersambung marker/daftar');
   ok(/calc\(100vw - 16px\)/.test(ap)&&/max-width:430px/.test(ap)&&/max-width:430px/.test(map),'HP 360-430 toolbar/dialog/popup tidak meluber');

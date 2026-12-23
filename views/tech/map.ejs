@@ -138,7 +138,7 @@
       
       marker.bindPopup(`
         <div class="popup-dark">
-          <h6>${odp.name}</h6>
+          <h6>${odp.node_kind==='odc'?'ODC':'ODP'} ${odp.name}</h6>
           <div style="font-size:11px">
             <b>OLT:</b> ${odp.olt_name || '-'}<br>
             <b>Port:</b> ${odp.pon_port || '-'}<br>

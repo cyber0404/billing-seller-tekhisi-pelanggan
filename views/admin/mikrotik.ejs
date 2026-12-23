@@ -826,6 +826,7 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
       .replace(/'/g, '&#39;');
   }
 
@@ -909,7 +910,7 @@
           <td>${escapeHtmlAttr(p.rateLimit || '-')}</td>
           <td>
             <button class="btn btn-g btn-icon btn-sm" onclick="editPppoeProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${escapeHtmlAttr(p.id || p.name || '')}')"><i class="bi bi-trash"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${escapeHtmlAttr(p.id || p.name || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `).join('');
@@ -945,7 +946,7 @@
           <td>${escapeHtmlAttr(p.session_timeout_label || p.sessionTimeout || '-')}</td>
           <td>
             <button class="btn btn-g btn-icon btn-sm" onclick="editHotspotProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${escapeHtmlAttr(p.id || '')}')"><i class="bi bi-trash"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${escapeHtmlAttr(p.id || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `;
@@ -1021,7 +1022,7 @@
         return `
           <tr>
             <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
-            <td><code>${escapeHtmlAttr(s.password || '-')}</code></td>
+            <td>${('password' in s) ? gobesPasswordFullHtml(s.password) : '<span class="text-muted">khusus admin</span>'}</td>
             <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
             <td>${escapeHtmlAttr(s.localAddress || s['local-address'] || '-')}</td>
             <td>${escapeHtmlAttr(s.remoteAddress || s['remote-address'] || (active ? active.address : '') || '-')}</td>
@@ -1029,7 +1030,7 @@
             <td>${statusHtml}</td>
             <td>
               <button class="btn btn-g btn-icon btn-sm" onclick="editSecret(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${escapeHtmlAttr(s.id || '')}')"><i class="bi bi-trash"></i></button>
+              <button class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${escapeHtmlAttr(s.id || '')}','${escapeHtmlAttr(s.name || '')}')"><i class="bi bi-trash"></i></button>
             </td>
           </tr>
         `;
@@ -1120,7 +1121,7 @@
             : '<span class="badge bw">' + I18N.statusOffline + '</span>');
         return `<tr>
             <td class="fw6">${cell(h.name)}</td>
-            <td><code>${cell(h.password)}</code></td>
+            <td>${('password' in h) ? gobesPasswordFullHtml(h.password) : '<span class="text-muted">khusus admin</span>'}</td>
             <td><span class="badge bm">${cell(h.profile)}</span></td>
             <td>${cell(active ? active.address : h.address)}</td>
             <td>${cell(h.limitUptime || h['limit-uptime'])}</td>
@@ -1129,7 +1130,7 @@
             <td>${statusHtml}</td>
             <td>
               <button class="btn btn-g btn-icon btn-sm" onclick="editHotspot(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${escapeHtmlAttr(h.id || '')}')"><i class="bi bi-trash"></i></button>
+              <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${escapeHtmlAttr(h.id || '')}','${escapeHtmlAttr(h.name || '')}')"><i class="bi bi-trash"></i></button>
             </td>
           </tr>`;
       }).join('');
@@ -1230,8 +1231,8 @@
     }
   };
 
-  async function deleteSecret(id) {
-    if(!confirm(I18N.deleteSecretConfirm)) return;
+  async function deleteSecret(id,name) {
+    if(!confirm('Hapus secret PPPoE \u201c'+(name||id)+'\u201d dari MikroTik? Pelanggan dengan username ini tidak bisa login lagi.')) return;
     const res = await fetch(`/admin/api/mikrotik/secrets/${id}/delete?routerId=${getRouterId()}`, { method: 'POST' });
     if(res.ok) loadSecrets(); else alert(I18N.deleteFailed);
   }
@@ -1296,8 +1297,8 @@
     }
   };
 
-  async function deleteHotspot(id) {
-    if(!confirm(I18N.deleteHotspotConfirm)) return;
+  async function deleteHotspot(id,name) {
+    if(!confirm('Hapus user hotspot \u201c'+(name||id)+'\u201d dari MikroTik?')) return;
     const res = await fetch(`/admin/api/mikrotik/hotspot-users/${id}/delete?routerId=`, { method: 'POST' });
     if(res.ok) loadHotspotUsers(); else alert(I18N.deleteFailed);
   }
@@ -1360,8 +1361,8 @@
       if (submitBtn) submitBtn.disabled = false;
     }
   };
-  async function deletePppoeProfile(id) {
-    if(!confirm(I18N.deleteProfileConfirm)) return;
+  async function deletePppoeProfile(id,name) {
+    if(!confirm('Hapus profil PPPoE \u201c'+(name||id)+'\u201d dari MikroTik?')) return;
     const res = await fetch(`/admin/api/mikrotik/pppoe-profiles/${id}/delete?routerId=${getRouterId()}`, { method: 'POST' });
     if(res.ok) { loadPppoeProfiles(); loadProfiles(); } else alert(I18N.deleteFailed);
   }
@@ -1488,8 +1489,8 @@
     }
     formEl.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
   }
-  async function deleteHotspotProfile(id) {
-    if(!confirm(I18N.deleteProfileConfirm)) return;
+  async function deleteHotspotProfile(id,name) {
+    if(!confirm('Hapus profil hotspot \u201c'+(name||id)+'\u201d dari MikroTik?')) return;
     const res = await fetch(`/admin/api/mikrotik/hotspot-user-profiles/${id}/delete?routerId=`, { method: 'POST' });
     if(res.ok) { loadHotspotUserProfiles(); loadProfiles(); } else alert(I18N.deleteFailed);
   }

@@ -237,7 +237,7 @@
                                                 <i class="bi bi-pencil-square text-primary" style="font-size:10px; margin-left:2px;" title="Ubah Wi-Fi"></i>
                                             </a>
                                         </div>
-                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><code><%= d.wlan_password %></code><% } else { %>belum terbaca dari modem<% } %></div>
+                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><%- include('partials/password_full', { value: d.wlan_password, label: 'sandi WiFi' }) %><% } else { %>belum terbaca dari modem<% } %></div>
                                         <% if (d.connected_clients !== null && d.connected_clients !== undefined) { %>
                                             <span style="font-size:10px; color:var(--muted);"><i class="bi bi-people me-1"></i><%= d.connected_clients %> klien</span>
                                         <% } %>
@@ -245,7 +245,7 @@
                                         <button type="button" class="btn btn-g btn-sm" style="padding:2px 6px; font-size:10px; font-weight:600;" onclick="openWifiModal('<%= d.id %>', '', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '') %>')" title="Atur SSID & Password">
                                             <i class="bi bi-wifi me-1"></i>Set Wi-Fi
                                         </button>
-                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><code><%= d.wlan_password %></code><% } else { %>belum terbaca dari modem<% } %></div>
+                                        <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><%- include('partials/password_full', { value: d.wlan_password, label: 'sandi WiFi' }) %><% } else { %>belum terbaca dari modem<% } %></div>
                                     <% } %>
                                 </td>
                                 <td>
@@ -347,7 +347,7 @@
                                             >
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <button class="btn-action danger" type="button" onclick="deleteServer('<%= s.id %>')" title="Hapus">
+                                            <button class="btn-action danger" type="button" data-name="<%= s.name %>" onclick="deleteServer('<%= s.id %>', this.dataset.name)" title="Hapus">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
@@ -780,8 +780,8 @@ async function saveServer(e) {
         ldr.style.display = 'none';
     }
 }
-async function deleteServer(id) {
-    if(!confirm('Hapus server ini?')) return;
+async function deleteServer(id,name) {
+    if(!confirm('Hapus server ACS “'+(name||id)+'”?')) return;
     const res = await fetch('/admin/acs/api/servers/' + id, { method: 'DELETE' });
     if((await res.json()).success) location.reload();
 }

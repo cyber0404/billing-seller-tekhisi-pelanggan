@@ -1,8 +1,9 @@
 'use strict';
-/* Imam 2026-12-22: password/kode operasional tampil PENUH khusus
-   admin login di semua halaman admin; kasir/seller/publik/export
-   tetap tanpa password; token/API key/QRIS/admin login/audit log
-   tetap tersamar. */
+/* Imam 2026-12-23 (koreksi paket simpel-maps): password/kode
+   operasional tampil PENUH khusus halaman admin — jangan sensor
+   admin, tanpa klik mata. Non-admin/publik/export tetap tersamar/
+   tidak menerima; token/API key/private/QRIS payload/password
+   login admin/OTP/audit log tetap tersamar. */
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -58,8 +59,15 @@ ok(read('utils/hotspotUserList.js').includes('password: str(r.password)'),
 
 for (const [file, needle, name] of [
   ['views/admin/agent_reports.ejs', 'tx.voucher_code', 'riwayat seller kode penuh'],
-  ['views/admin/agent_reports.ejs', 'tx.voucher_password', 'riwayat seller password penuh'],
-  ['views/admin/agents.ejs', 'a.password_display', 'daftar/modal seller penuh'],
+  ['views/admin/agent_reports.ejs', "partials/password_full', { value: tx.voucher_password", 'laporan voucher password penuh'],
+  ['views/admin/agents.ejs', "partials/password_full', { value: a.password_display", 'daftar seller penuh tanpa mata'],
+  ['views/admin/agents.ejs', 'id="ea-password-revealed"', 'modal seller kolom password tersimpan'],
+  ['views/admin/customers.ejs', 'id="e_pppoe_password_display"', 'modal pelanggan password PPPoE tersimpan'],
+  ['views/admin/mikrotik.ejs', 'gobesPasswordFullHtml(s.password)', 'secret PPPoE penuh'],
+  ['views/admin/mikrotik.ejs', 'gobesPasswordFullHtml(h.password)', 'hotspot penuh'],
+  ['views/admin/olts.ejs', "partials/password_full', { value: olt.web_password", 'OLT login penuh'],
+  ['views/admin/olts.ejs', "partials/password_full', { value: olt.enable_password", 'OLT enable penuh'],
+  ['views/admin/radius-settings.ejs', "partials/password_full', { value: nas.secret", 'RADIUS NAS penuh (partial)'],
   ['views/admin/technicians.ejs', 'tech.password_display', 'teknisi penuh'],
   ['views/admin/cashiers.ejs', 'c.password_display', 'kasir penuh'],
   ['views/admin/collectors.ejs', 'c.password_display', 'kolektor penuh'],
@@ -70,7 +78,7 @@ for (const [file, needle, name] of [
   ['views/admin/acs.ejs', 'd.wlan_password', 'ACS sandi WiFi penuh'],
   ['views/admin/acs_device.ejs', 'device.wlanPassword', 'detail ACS sandi WiFi penuh'],
   ['views/admin/radius-settings.ejs', 'nas.secret', 'RADIUS NAS penuh'],
-  ['views/admin/onu_provision.ejs', 'oltConfig?.password', 'ONU provision password OLT penuh'],
+  ['views/admin/onu_provision.ejs', 'value="<%= oltConfig?.password', 'ONU provision password OLT penuh'],
 ]) ok(read(file).includes(needle), name);
 ok(!read('views/admin/agent_reports.ejs').includes('disamarkan demi keamanan'),
   'tidak ada teks sensor di riwayat seller');
@@ -79,7 +87,7 @@ ok(!read('views/admin/customers.ejs').includes('tidak ditampilkan demi keamanan'
 
 // Export tetap tanpa password.
 const exportBlock = admin.slice(admin.indexOf("router.get('/customers/export'"),
-  admin.indexOf("router.get('/customers/export'") + 3000);
+  admin.indexOf("router.post('/customers/import'"));
 ok(exportBlock.length > 0 && !/password/i.test(exportBlock),
   'export pelanggan tanpa password');
 // Audit log tetap menyamarkan secret.
@@ -111,8 +119,8 @@ ok(radius.includes('function updateScriptSecret') && radius.includes("el.value.i
 const olts = read('views/admin/olts.ejs');
 ok(!olts.includes('oid-olt-select') && olts.includes('function currentOltCommunityText'),
   'OLT panel OID: community dari pemilih OLT utama');
-ok(olts.includes('<th>Community</th>') && olts.includes('olt.enable_password || \'belum diisi\''),
-  'OLT modal kelola: community/login/enable tampil, kosong jujur belum diisi');
+ok(olts.includes('<th>Community</th>') && olts.includes('value: olt.enable_password'),
+  'OLT modal kelola: community/login/enable tampil penuh, kosong jujur belum diisi');
 ok(!olts.includes('type="password" name="snmp_community"') &&
    !olts.includes('type="password" name="enable_password"'),
   'OLT modal tambah: community/enable teks penuh admin');
@@ -123,5 +131,78 @@ ok(customers.includes('<th>Password PPPoE</th>') &&
 const routers = read('views/admin/routers.ejs');
 ok((routers.match(/r\.password_display/g) || []).length >= 3,
   'router grid kartu + tabel + modal: password tampil');
+
+// --- Koreksi 2026-12-23: tidak ada lagi sensor admin ---
+const partialFull = read('views/admin/partials/password_full.ejs');
+ok(partialFull.includes('<%= String(value) %>') && !partialFull.includes('••••'),
+  'partial password_full merender nilai penuh tanpa sensor');
+ok(!fs.existsSync(path.join(root, 'views/admin/partials/password_masked.ejs')),
+  'partial password_masked sudah dihapus');
+const ui = read('public/js/gobes-ui.js');
+ok(ui.includes('gobesPasswordFullHtml') && !ui.includes('••••'),
+  'komponen JS password penuh tanpa sensor');
+const surfaces = ['agents', 'customers', 'technicians', 'cashiers', 'collectors',
+  'mikrotik', 'routers', 'olts', 'acs', 'acs_device', 'radius-settings',
+  'agent_reports', 'onu_provision'];
+for (const f of surfaces) {
+  const v = read('views/admin/' + f + '.ejs');
+  ok(!v.includes('password_masked') && !v.includes('data-gobes-password') &&
+     !v.includes('gobes-password-btn'),
+    f + ': tanpa partial/komponen mata tersamar');
+}
+ok(!admin.includes('delete safe.password_display'),
+  'seller: password_display tidak dihapus, tampil penuh khusus admin');
+const agentsView = read('views/admin/agents.ejs');
+ok(agentsView.includes('type="text" id="ea-password-revealed"') &&
+   agentsView.includes('a.password_display') &&
+   !agentsView.includes('toggleSellerPassword') &&
+   !agentsView.includes('toggleEditSellerPassword'),
+  'modal seller: password tersimpan teks penuh, tanpa mata');
+ok(agentsView.includes("fetchSellerPassword(id, 'copy')") &&
+   admin.includes("router.post('/agents/:id/password/reveal'"),
+  'salin seller tetap endpoint teraudit khusus admin');
+ok(customers.includes('type="text" id="e_pppoe_password_display"') &&
+   customers.includes('type="text" id="e_hotspot_password_display"') &&
+   !customers.includes('toggleCustomerDetailPassword'),
+  'pelanggan: modal edit + detail password teks penuh tanpa mata');
+ok(customers.includes('<% if (!_isCashierOnly) { %>\n            <tr>\n              <td style="color:var(--muted);padding:6px 0">Password PPPoE / Hotspot</td>'),
+  'detail pelanggan: baris password tidak untuk kasir');
+for (const f of ['technicians', 'cashiers', 'collectors']) {
+  ok(read('views/admin/' + f + '.ejs').includes('type="text" id="e-password-display"'),
+    f + ': modal edit password tersimpan teks penuh');
+}
+const mikrotik = read('views/admin/mikrotik.ejs');
+ok(mikrotik.includes('id="s_password" type="text"') &&
+   mikrotik.includes('id="h_password" type="text"') &&
+   mikrotik.includes('khusus admin'),
+  'MikroTik: modal secret/hotspot teks penuh, non-admin khusus admin');
+ok(read('views/admin/onu_provision.ejs').includes('type="text" autocomplete="off" class="fc" name="password" id="olt-password"') &&
+   admin.includes('const oltConfig = { ...effective, hasPassword: !!effective.password }') &&
+   admin.includes("router.get('/onu-provision', requireAdminSession, restrictToAdmin"),
+  'ONU provision: password OLT teks penuh hanya halaman restrictToAdmin');
+ok(routers.includes("empty: (typeof session !== 'undefined' && session && session.isAdmin) ? 'belum diisi' : 'khusus admin'"),
+  'router: non-admin jujur khusus admin, bukan belum diisi');
+
+// Token/API key/private/QRIS/admin login/OTP tetap tersamar.
+const settings = read('views/admin/settings.ejs');
+for (const name of ['telegram_bot_token', 'gemini_api_key', 'admin_password',
+  'admin_api_key', 'tripay_private_key', 'midtrans_server_key']) {
+  const line = settings.split('\n').find((l) => l.includes('name="' + name + '"')) || '';
+  ok(line.includes('type="password"') && line.includes('value=""'),
+    'tetap tersamar + tidak ditanam: ' + name);
+}
+ok(settings.includes('Payload tersimpan (••••••)') &&
+   !settings.includes('value="<%= settings.qris_static_payload'),
+  'payload QRIS tetap tidak ditampilkan');
+ok(read('views/admin/login.ejs').includes('type="password" name="password"'),
+  'login admin tetap type=password');
+ok(read('utils/ewalletLog.js').includes('redactEwalletContent') &&
+   read('routes/customerPortal.js').includes('maskPhoneForOtp'),
+  'OTP tetap disamarkan');
+// Export laporan seller tetap tanpa kolom password.
+const csvBlock = admin.slice(admin.indexOf("router.get('/agents/reports.csv'"),
+  admin.indexOf("router.get('/agents/reports.csv'") + 2500);
+ok(csvBlock.length > 0 && !/voucher_password|password_display/.test(csvBlock),
+  'export CSV laporan seller tanpa password');
 
 console.log(`\n${n} pemeriksaan password admin tampil penuh lulus`);

@@ -289,7 +289,7 @@
                           <i class="bi bi-pencil"></i>
                         </button>
                         <!-- 5. Hapus Barang -->
-                        <form action="/admin/inventory/item/delete/<%= item.id %>" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus barang ini?');" style="display:inline;">
+                        <form action="/admin/inventory/item/delete/<%= item.id %>" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus barang \u201c"+item.name+"\u201d? Riwayat stok barang ini ikut terhapus dari daftar.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)" style="display:inline;">
                           <button class="btn btn-g btn-icon text-muted" title="Hapus Barang"><i class="bi bi-trash"></i></button>
                         </form>
                       </div>
@@ -501,10 +501,10 @@
                     <label class="fl" for="stock-verify-note-<%= report.id %>">Catatan verifikasi / alasan penolakan</label>
                     <textarea class="fc" id="stock-verify-note-<%= report.id %>" name="note" rows="2" placeholder="Wajib diisi bila menolak"></textarea>
                     <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
-                      <button class="btn btn-sm" name="decision" value="verified" style="background:#16a34a;color:#fff;" onclick="return confirm('Verifikasi laporan stok ini? Stok yang sudah berkurang tetap tercatat terpakai.');">
+                      <button class="btn btn-sm" name="decision" value="verified" style="background:#16a34a;color:#fff;" data-confirm-msg=<%- JSON.stringify("Verifikasi laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok yang sudah berkurang tetap tercatat terpakai.").replace(/</g,"\\u003c") %> onclick="return confirm(this.dataset.confirmMsg)">
                         <i class="bi bi-check-circle"></i> Verifikasi
                       </button>
-                      <button class="btn btn-sm" name="decision" value="rejected" style="background:#dc2626;color:#fff;" onclick="return confirm('Tolak laporan ini? Stok akan dikembalikan dari alokasi asal.');">
+                      <button class="btn btn-sm" name="decision" value="rejected" style="background:#dc2626;color:#fff;" data-confirm-msg=<%- JSON.stringify("Tolak laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok akan dikembalikan dari alokasi asal.").replace(/</g,"\\u003c") %> onclick="return confirm(this.dataset.confirmMsg)">
                         <i class="bi bi-x-circle"></i> Tolak &amp; Kembalikan Stok
                       </button>
                     </div>
@@ -604,7 +604,7 @@
                   </div>
                 </div>
                 <% if (tr.status === 'pending') { %>
-                  <form method="POST" action="/admin/inventory/tech-stock-transfers/<%= tr.id %>/cancel" onsubmit="return confirm('Batalkan serah terima ini? Stok tetap bawaan pengirim.');">
+                  <form method="POST" action="/admin/inventory/tech-stock-transfers/<%= tr.id %>/cancel" data-confirm-msg=<%- JSON.stringify("Batalkan serah terima #"+tr.id+" "+(tr.from_technician_name||"Teknisi")+" ke "+(tr.to_technician_name||"Teknisi")+"? Stok tetap bawaan pengirim.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                     <button class="btn btn-g btn-sm text-danger" type="submit">Batalkan</button>
                   </form>
                 <% } %>
@@ -657,7 +657,7 @@
                           <button class="btn btn-g btn-icon" onclick="openEditCategoryById(<%= cat.id %>)" title="Ubah Kategori">
                             <i class="bi bi-pencil"></i>
                           </button>
-                          <form action="/admin/inventory/category/delete/<%= cat.id %>" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus kategori ini?');">
+                          <form action="/admin/inventory/category/delete/<%= cat.id %>" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus kategori barang \u201c"+cat.name+"\u201d?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                             <button class="btn btn-g btn-icon text-danger" title="Hapus Kategori"><i class="bi bi-trash"></i></button>
                           </form>
                         </div>

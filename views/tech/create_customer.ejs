@@ -144,7 +144,7 @@
         <label class="form-label text-secondary small">ODP</label>
         <select id="odp_id" name="odp_id" class="form-select rounded-4" onchange="onOdpChanged()">
           <option value="">-- Pilih ODP --</option>
-          <% odps.forEach(o => { %>
+          <% odps.filter(o => o.node_kind !== 'odc').forEach(o => { %>
             <option value="<%= o.id %>" data-lat="<%= o.lat || '' %>" data-lng="<%= o.lng || '' %>" data-pon="<%= o.pon_port || '' %>" data-cap="<%= o.port_capacity || 16 %>"><%= o.name %></option>
           <% }) %>
         </select>

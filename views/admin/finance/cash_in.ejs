@@ -100,7 +100,7 @@
               <td class="num fw6" style="color:#10b981">+ Rp <%= Number(item.amount).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
               <td style="font-size:12px"><%= item.recorded_by_name || 'Admin' %></td>
               <td>
-                <form method="POST" action="/admin/finance/cash-in/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Hapus data kas masuk ini?')">
+                <form method="POST" action="/admin/finance/cash-in/<%= item.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus kas masuk \u201c"+(item.description||item.category||"")+"\u201d Rp"+Number(item.amount||0).toLocaleString("id-ID")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="Hapus"><i class="bi bi-trash"></i></button>
                 </form>
               </td>

@@ -3051,6 +3051,7 @@ router.get('/app/map', async (req, res) => {
       var presence = data.clients && data.clients.customerPresence;
     } catch (_) {}
     if (payload.role === 'tech') summary = apVoucherService.stripSales(summary);
+    try { apVoucherService.attachOutageHistory(summary); } catch (_) {}
     const customers = topologySvc.matchOnuDistances(appMapSafeCustomers(customerSvc.getAllCustomers()), onuRows)
       .map(c => ({ ...c,
         pppoeOnline: presence && presence.available
@@ -3090,7 +3091,19 @@ router.get('/app/map', async (req, res) => {
         status: i.status, mode: i.apModeLabel, ssidPppoe: i.ssidPppoe,
         ssidVoucher: i.ssidVoucher, vlanPppoe: i.vlanPppoe, vlanVoucher: i.vlanVoucher,
         seller: i.sellerName, sellerActive: i.sellerActive,
-        odpId: i.odpId, odpName: i.odpName
+        odpId: i.odpId, odpName: i.odpName,
+        address: i.address || null, uptime: i.uptime || null,
+        voucherUsersOnline: (i.voucherUsersOnline === undefined ? null : i.voucherUsersOnline),
+        voucherUsersNote: i.voucherUsersNote || '',
+        offlineDuration: i.offlineDuration || null,
+        offlineSinceTs: i.offlineSinceTs || null, lastSeenTs: i.lastSeenTs || null,
+        outageHistory: i.outageHistory || [],
+        trafficLabel: (() => { const tr = i.traffic;
+          if (!tr || tr.downloadBps == null || tr.uploadBps == null) return null;
+          const fmt = b => { const n = Number(b) || 0;
+            return n >= 1e6 ? (n / 1e6).toFixed(2).replace('.', ',') + ' Mbps'
+              : n > 0 ? Math.max(1, Math.round(n / 1000)) + ' Kbps' : '0 Mbps'; };
+          return '↓ ' + fmt(tr.downloadBps) + ' / ↑ ' + fmt(tr.uploadBps); })()
       })),
       topology,
       olts: oltSvc.getAllOlts().map(o => ({ id: o.id, name: o.name })),

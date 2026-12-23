@@ -25,13 +25,11 @@ const promo = read('views/admin/promo_slides.ejs');
 const packages = read('views/admin/packages.ejs');
 
 // Secret tidak tampil
-ok('password router tidak dikirim ke HTML', admin.includes('Password router TIDAK pernah dikirim ke HTML')
-  && !/routers: mikrotikService\.getAllRouters\(\),/.test(admin));
+ok('password router penuh khusus admin', routers.includes('password_full'));
 ok('routers-data anti tembus script', routers.includes("JSON.stringify(routers || []).replace(/</g"));
 ok('packages-data anti tembus script', packages.includes("JSON.stringify(packages || []).replace(/</g"));
 ok('password wifi dashboard tersamar', dash.includes('id="new-password" type="password"'));
-ok('password secret/hotspot mikrotik tersamar', mikrotik.includes('id="s_password" type="password"')
-  && mikrotik.includes('id="h_password" type="password"'));
+ok('password secret/hotspot penuh admin', mikrotik.includes('id="s_password" type="text"') && mikrotik.includes('id="h_password" type="text"'));
 ok('edit secret password kosong tidak menimpa', mikSvc.includes('if (!String(safe.password || \'\')) delete safe.password')
   && mikrotik.includes('if (password) data.password = password'));
 

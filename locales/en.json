@@ -183,7 +183,10 @@
         "service": "SERVICE",
         "cashier": "CASHIER",
         "user_management": "USER MANAGEMENT",
-        "system": "SYSTEM"
+        "system": "SYSTEM",
+        "utama": "MAIN",
+        "administrasi": "ADMINISTRATION",
+        "monitoring": "MONITORING"
       },
       "tabs": {
         "pppoe_secrets": "PPPoE Secrets",
@@ -972,7 +975,10 @@
       "billing": "BILLING",
       "service": "SERVICE",
       "user_management": "USER MANAGEMENT",
-      "system": "SYSTEM"
+      "system": "SYSTEM",
+      "utama": "MAIN",
+      "administrasi": "ADMINISTRATION",
+      "monitoring": "MONITORING"
     },
     "nav": {
       "dashboard": "Dashboard",

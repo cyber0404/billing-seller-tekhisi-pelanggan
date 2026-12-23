@@ -35,7 +35,8 @@ function ensureTables(){
     );
   `);
   // Relasi induk + titik belok. Migrasi aman, data lama tidak dihapus.
-  addCol('odps','parent_type',"TEXT DEFAULT ''"); // node|odp|''
+  addCol('odps','parent_type',"TEXT DEFAULT ''"); // node|odc|odp|''
+  addCol('odps','node_kind',"TEXT DEFAULT 'odp'"); // odp lama tetap odp; odc = distribusi OLT->ODC->ODP
   addCol('odps','parent_id','INTEGER');
   addCol('odps','cable_path',"TEXT DEFAULT ''");
   addCol('odps','cable_length_m','REAL'); // jarak kabel segmen induk->ODP isi manual, kosong=hitung polyline
@@ -77,7 +78,7 @@ function snapshot(){
   ensureTables();
   return {
     nodes:db.prepare('SELECT * FROM topology_nodes ORDER BY id').all(),
-    odps:db.prepare('SELECT id,parent_type,parent_id,cable_path,cable_length_m,olt_id,pon_port FROM odps').all(),
+    odps:db.prepare('SELECT id,parent_type,parent_id,cable_path,cable_length_m,olt_id,pon_port,node_kind FROM odps').all(),
     aps:tableExists('ap_voucher_profiles')?db.prepare('SELECT id,odp_id,cable_path FROM ap_voucher_profiles').all():[],
     customers:db.prepare('SELECT id,odp_id,cable_path FROM customers').all()
   };
@@ -99,8 +100,8 @@ function undoLast(){
     // Parent dulu tidak wajib karena FK longgar, tetapi urutkan server dulu.
     for(const n of [...(s.nodes||[])].sort((a,b)=>(a.node_type==='server'?0:1)-(b.node_type==='server'?0:1)))
       ins.run(n.id,n.node_type,n.name,n.olt_id,n.parent_node_id,n.lat,n.lng,n.contents||'',n.notes||'',n.cable_path||'',n.created_at,n.updated_at);
-    const updOdp=db.prepare('UPDATE odps SET parent_type=?,parent_id=?,cable_path=?,cable_length_m=?,olt_id=?,pon_port=? WHERE id=?');
-    for(const o of s.odps||[])updOdp.run(o.parent_type||'',o.parent_id,o.cable_path||'',o.cable_length_m??null,o.olt_id,o.pon_port||'',o.id);
+    const updOdp=db.prepare('UPDATE odps SET parent_type=?,parent_id=?,cable_path=?,cable_length_m=?,olt_id=?,pon_port=?,node_kind=? WHERE id=?');
+    for(const o of s.odps||[])updOdp.run(o.parent_type||'',o.parent_id,o.cable_path||'',o.cable_length_m??null,o.olt_id,o.pon_port||'',o.node_kind||'odp',o.id);
     if(tableExists('ap_voucher_profiles')){
       const updAp=db.prepare('UPDATE ap_voucher_profiles SET odp_id=?,cable_path=? WHERE id=?');
       for(const a of s.aps||[])updAp.run(a.odp_id,a.cable_path||'',a.id);
@@ -185,7 +186,7 @@ function odpParentChainHas(startId,targetId){
   while(cur&&guard++<500){
     if(Number(cur)===Number(targetId))return true;
     const row=db.prepare('SELECT parent_type,parent_id FROM odps WHERE id=?').get(cur);
-    if(!row||row.parent_type!=='odp')return false;
+    if(!row||!['odp','odc'].includes(row.parent_type))return false;
     cur=row.parent_id;
   }
   return guard>=500;
@@ -212,7 +213,7 @@ function refreshOdpSubtreeOlt(rootId){
     const row=db.prepare('SELECT parent_type,parent_id FROM odps WHERE id=?').get(id);
     if(!row)continue;
     db.prepare('UPDATE odps SET olt_id=? WHERE id=?').run(deriveOltId(row.parent_type,row.parent_id),id);
-    for(const c of db.prepare("SELECT id FROM odps WHERE parent_type='odp' AND parent_id=?").all(id))queue.push(Number(c.id));
+    for(const c of db.prepare("SELECT id FROM odps WHERE parent_type IN ('odp','odc') AND parent_id=?").all(id))queue.push(Number(c.id));
   }
 }
 function refreshAllOdpOlt(){
@@ -228,15 +229,17 @@ function connect(child,parent,path){
   const ct=String(child?.type||''),cid=Number(child?.id);
   if(!['odp','ap','customer','node'].includes(ct)||!cid)throw new Error('Titik yang disambungkan tidak valid.');
   const pt=parent?String(parent.type||''):'';const pid=parent?Number(parent.id):null;
-  if(parent&&(!['node','odp'].includes(pt)||!pid))throw new Error('Tujuan sambungan tidak valid.');
+  if(parent&&(!['node','odp','odc'].includes(pt)||!pid))throw new Error('Tujuan sambungan tidak valid.');
   if(ct===pt&&cid===pid)throw new Error('Titik tidak boleh menyambung ke dirinya sendiri.');
-  if(pt==='odp'&&!db.prepare('SELECT id FROM odps WHERE id=?').get(pid))throw new Error('ODP tujuan tidak ditemukan.');
+  let parentRow=null; if(pt==='odp'||pt==='odc'){parentRow=db.prepare('SELECT id,node_kind FROM odps WHERE id=?').get(pid); if(!parentRow)throw new Error((pt==='odc'?'ODC':'ODP')+' tujuan tidak ditemukan.'); if((parentRow.node_kind||'odp')!==pt)throw new Error('Tujuan '+pt.toUpperCase()+' tidak cocok dengan jenis titiknya.');}
   if(pt==='node'&&!db.prepare('SELECT id FROM topology_nodes WHERE id=?').get(pid))throw new Error('Server/OLT tujuan tidak ditemukan.');
   const cable=path===undefined?undefined:cleanPath(path);
   // SEMUA validasi selesai dulu: operasi gagal tidak boleh menimpa Undo.
   if(ct==='odp'){
-    if(!db.prepare('SELECT id FROM odps WHERE id=?').get(cid))throw new Error('ODP tidak ditemukan.');
-    if(pt==='odp'&&odpParentChainHas(pid,cid))throw new Error('Sambungan ODP membentuk lingkaran.');
+    const childRow=db.prepare('SELECT id,node_kind FROM odps WHERE id=?').get(cid);
+    if(!childRow)throw new Error('ODP/ODC tidak ditemukan.');
+    if((childRow.node_kind||'odp')==='odc'&&pt==='odp')throw new Error('ODC harus menyambung ke OLT/Server atau ODC lain, bukan ke ODP.');
+    if((pt==='odp'||pt==='odc')&&odpParentChainHas(pid,cid))throw new Error('Sambungan membentuk lingkaran.');
   }else if(ct==='node'){
     if(!db.prepare('SELECT id FROM topology_nodes WHERE id=?').get(cid))throw new Error('Titik Server/OLT tidak ditemukan.');
     if(parent&&pt!=='node')throw new Error('Server/OLT hanya bisa menyambung ke titik Server/OLT lain.');
@@ -244,7 +247,7 @@ function connect(child,parent,path){
     while(cur&&guard++<100){if(Number(cur.id)===cid)throw new Error('Sambungan membentuk lingkaran.');cur=cur.parent_node_id?db.prepare('SELECT * FROM topology_nodes WHERE id=?').get(cur.parent_node_id):null;}
     if(guard>=100)throw new Error('Sambungan membentuk lingkaran.');
   }else{
-    if(parent&&pt!=='odp')throw new Error((ct==='ap'?'AP':'Pelanggan')+' harus disambungkan ke ODP.');
+    if(parent&&pt!=='odp')throw new Error((ct==='ap'?'AP':'Pelanggan')+' harus disambungkan ke ODP (bukan ODC).');
     if(ct==='ap'){
       if(!tableExists('ap_voucher_profiles')||!db.prepare('SELECT id FROM ap_voucher_profiles WHERE id=?').get(cid))throw new Error('Profil AP belum ada. Tandai AP dulu.');
     }else if(!db.prepare('SELECT id FROM customers WHERE id=?').get(cid))throw new Error('Pelanggan tidak ditemukan.');
@@ -285,12 +288,12 @@ function bulkConnectOdp(odpIds,parent){
   if(ids.length>500)throw new Error('Terlalu banyak ODP sekaligus.');
   const pt=parent?String(parent.type||''):'';const pid=parent?Number(parent.id):null;
   if(parent&&(!['node','odp'].includes(pt)||!pid))throw new Error('Tujuan sambungan tidak valid.');
-  if(pt==='odp'&&!db.prepare('SELECT id FROM odps WHERE id=?').get(pid))throw new Error('ODP tujuan tidak ditemukan.');
+  let parentRow=null; if(pt==='odp'||pt==='odc'){parentRow=db.prepare('SELECT id,node_kind FROM odps WHERE id=?').get(pid); if(!parentRow)throw new Error((pt==='odc'?'ODC':'ODP')+' tujuan tidak ditemukan.'); if((parentRow.node_kind||'odp')!==pt)throw new Error('Tujuan '+pt.toUpperCase()+' tidak cocok dengan jenis titiknya.');}
   if(pt==='node'&&!db.prepare('SELECT id FROM topology_nodes WHERE id=?').get(pid))throw new Error('Server/OLT tujuan tidak ditemukan.');
   // Validasi semua dulu supaya tidak setengah tersambung / Undo tertimpa.
   for(const id of ids){
-    if(!db.prepare('SELECT id FROM odps WHERE id=?').get(id))throw new Error('Ada ODP yang tidak ditemukan.');
-    if(pt==='odp'&&(pid===id||odpParentChainHas(pid,id)))throw new Error('Sambungan massal membentuk lingkaran.');
+    const row=db.prepare('SELECT node_kind FROM odps WHERE id=?').get(id); if(!row)throw new Error('Ada ODP yang tidak ditemukan.'); if((row.node_kind||'odp')==='odc')throw new Error('Sambungan massal hanya untuk ODP; ODC sambungkan satu per satu.');
+    if((pt==='odp'||pt==='odc')&&(pid===id||odpParentChainHas(pid,id)))throw new Error('Sambungan massal membentuk lingkaran.');
   }
   db.transaction(()=>{
     saveUndo('Sambungkan '+ids.length+' ODP sekaligus');
@@ -350,12 +353,42 @@ function matchOnuDistances(rows,onus){
     return found?{...r,onu_distance_m:byKey.get(found),onu_distance_source:'OLT'}:r;
   });
 }
+
+/** Skematik pohon dari data yang SAMA dengan peta: Server/OLT -> ODC -> ODP -> AP/Pelanggan.
+    ODP lama langsung ke OLT / ODP-ke-ODP tetap tampil (kompatibel mundur). */
+function buildSchematic({nodes=[],odps=[],aps=[],customers=[]}={}){
+  const kindOf=o=>String(o.node_kind||o.kind||'odp').toLowerCase()==='odc'?'odc':'odp';
+  const nodeMap=new Map(),distMap=new Map(),roots=[],unconnected=[];
+  for(const n of nodes){const item={kind:n.node_type||'olt',id:n.id,name:n.name||('#'+n.id),meta:n.node_type==='server'?'Server':'OLT',children:[]};nodeMap.set(Number(n.id),item);}
+  for(const n of nodes){const item=nodeMap.get(Number(n.id));const parent=n.parent_node_id?nodeMap.get(Number(n.parent_node_id)):null;
+    if(parent&&parent!==item)parent.children.push(item);else roots.push(item);}
+  for(const o of odps){const kind=kindOf(o);distMap.set(Number(o.id),{kind,id:o.id,name:o.name||('#'+o.id),
+    meta:(kind.toUpperCase())+(o.pon_port?' • '+o.pon_port:'')+(o.olt_name?' • '+o.olt_name:''),children:[]});}
+  const attached=new Set();
+  for(const o of odps){const item=distMap.get(Number(o.id));let parent=null;
+    if(o.parent_type==='node')parent=nodeMap.get(Number(o.parent_id));
+    else if(o.parent_type==='odp'||o.parent_type==='odc')parent=distMap.get(Number(o.parent_id));
+    if(parent&&parent!==item){parent.children.push(item);attached.add(Number(o.id));}}
+  for(const a of aps){const leaf={kind:'ap',id:a.id??a.profileId??a.secret_name,name:a.display_name||a.location_name||a.name||a.secret_name||'AP',meta:'AP'+(a.status?' • '+a.status:''),children:[]};
+    const parent=a.odp_id||a.odpId?distMap.get(Number(a.odp_id||a.odpId)):null;
+    if(parent&&parent.kind==='odp')parent.children.push(leaf);else unconnected.push(leaf);}
+  for(const c of customers){const leaf={kind:'customer',id:c.id,name:c.name||('#'+c.id),meta:'Pelanggan'+(c.status?' • '+c.status:''),children:[]};
+    const parent=c.odp_id||c.odpId?distMap.get(Number(c.odp_id||c.odpId)):null;
+    if(parent&&parent.kind==='odp')parent.children.push(leaf);else unconnected.push(leaf);}
+  for(const o of odps)if(!attached.has(Number(o.id)))unconnected.push(distMap.get(Number(o.id)));
+  const sortTree=list=>{list.sort((a,b)=>String(a.name).localeCompare(String(b.name),'id-ID',{numeric:true,sensitivity:'base'}));for(const x of list)sortTree(x.children);};
+  sortTree(roots);sortTree(unconnected);
+  return {roots,unconnected,counts:{olt:nodes.filter(n=>n.node_type==='olt').length,server:nodes.filter(n=>n.node_type==='server').length,
+    odc:odps.filter(o=>kindOf(o)==='odc').length,odp:odps.filter(o=>kindOf(o)==='odp').length,ap:aps.length,customer:customers.length}};
+}
+
 function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
   ensureTables();
   nodes=nodes||getNodes();
   odps=odps||db.prepare('SELECT o.*,olt.name olt_name FROM odps o LEFT JOIN olts olt ON olt.id=o.olt_id').all();
   aps=aps||(tableExists('ap_voucher_profiles')?db.prepare('SELECT * FROM ap_voucher_profiles').all():[]);
   customers=customers||db.prepare('SELECT id,name,status,lat,lng,odp_id,cable_path,pon_port FROM customers').all();
+  odps=odps.map(o=>({...o,node_kind:String(o.node_kind||'odp').toLowerCase()==='odc'?'odc':'odp'}));
   const nodeById=new Map(nodes.map(n=>[Number(n.id),n]));
   const odpById=new Map(odps.map(o=>[Number(o.id),o]));
   const oltNodeByOltId=new Map(nodes.filter(n=>n.node_type==='olt'&&n.olt_id).map(n=>[Number(n.olt_id),n]));
@@ -387,7 +420,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
     }
     if(type==='odp'){
       const o=odpById.get(Number(id));if(!o)return{connected:false,serverConnected:false,root:null,reason:'ODP hilang'};
-      if(o.parent_type&&o.parent_id)return rootInfo(o.parent_type==='odp'?'odp':'node',o.parent_id,seen);
+      if(o.parent_type&&o.parent_id)return rootInfo((o.parent_type==='odp'||o.parent_type==='odc')?'odp':'node',o.parent_id,seen);
       if(o.olt_id&&oltNodeByOltId.has(Number(o.olt_id)))
         return{connected:false,serverConnected:false,root:null,reason:'OLT terisi, kabel belum disambungkan'};
       return{connected:false,serverConnected:false,root:null,reason:'belum sampai Server/OLT'};
@@ -415,8 +448,8 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
     }
     const points=[b,...bends,a];
     const root=childType==='node'?nodeRoot.get(Number(child.id)):childType==='odp'?odpRoot.get(Number(child.id)):(parent?odpRoot.get(Number(parent.id)):null);
-    links.push({id:`${childType}:${child.id}`,childType,childId:child.id,childName:label,
-      parentType,parentId:parent.id,parentName:parent.name||('#'+parent.id),
+    links.push({id:`${childType}:${child.id}`,childType,childKind:child.node_kind||childType,childId:child.id,childName:label,
+      parentType,parentKind:parent.node_kind||parentType,parentId:parent.id,parentName:parent.name||('#'+parent.id),
       vlans,status:status||'unknown',oltName:child.olt_name||parent.olt_name||((parent.node_type==='olt')?parent.name:'')||'',
       rootConnected:!!root?.connected,serverConnected:!!root?.serverConnected,rootReason:root?.reason||'',rootName:root?.root?.name||'',
       ponPort:child.pon_port||'',points,bends,distanceMeters:distanceMeters(points),
@@ -431,7 +464,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
   for(const o of odps){
     let parent=null,pt='';
     if(o.parent_type==='node'){parent=nodeById.get(Number(o.parent_id));pt='node';}
-    else if(o.parent_type==='odp'){parent=odpById.get(Number(o.parent_id));pt='odp';}
+    else if(o.parent_type==='odp'||o.parent_type==='odc'){parent=odpById.get(Number(o.parent_id));pt=o.parent_type;}
     add('odp',{...o,_unconnectedReason:odpRoot.get(Number(o.id))?.reason},pt,parent,[100,200],'online');
   }
   for(const a of aps){
@@ -450,7 +483,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
   function trunkForOdp(odpId,seen=new Set()){
     if(!odpId||!odpRoot.get(Number(odpId))?.connected||seen.has(Number(odpId)))return null;seen.add(Number(odpId));
     const link=linkByChild.get('odp:'+odpId);if(!link)return null;
-    if(link.parentType==='odp'){
+    if(link.parentType==='odp'||link.parentType==='odc'){
       const up=trunkForOdp(link.parentId,seen);
       return up===null?null:up+link.segmentMeters;
     }
@@ -466,7 +499,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
     }
   }
   for(const o of odps)if(o.parent_type&&o.parent_id&&!odpRoot.get(Number(o.id))?.connected)
-    pushUnconnected('odp',o.id,o.name,'sudah menempel ODP, belum sampai Server/OLT');
+    pushUnconnected('odp',o.id,o.name,'sudah menempel '+(o.parent_type||'induk').toUpperCase()+', belum sampai Server/OLT');
   for(const a of aps)if(a.odp_id&&!odpRoot.get(Number(a.odp_id))?.connected)
     pushUnconnected('ap',a.id,a.location_name||a.secret_name||('#'+a.id),'ODP belum sampai Server/OLT');
   for(const c of customers)if(c.odp_id&&!odpRoot.get(Number(c.odp_id))?.connected)
@@ -474,7 +507,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
   let undoRow=null;
   try{undoRow=db.prepare('SELECT label FROM topology_undo WHERE id=1').get();}catch(_){}
   const cnt=t=>unconnected.filter(x=>x.type===t).length;
-  return {nodes,links,unconnected,hasUndo:!!undoRow,undoLabel:undoRow?undoRow.label:'',
+  return {nodes,links,unconnected,schematic:buildSchematic({nodes,odps,aps,customers}),hasUndo:!!undoRow,undoLabel:undoRow?undoRow.label:'',
     slack:{percent:Math.min(100,Math.max(0,numOrNull(slackPercent)??10)),meters:Math.min(1000,Math.max(0,numOrNull(slackMeters)??20))},
     counts:{nodes:nodes.length,links:links.length,unconnected:unconnected.length,
       // Angka utama "belum tersambung" = ODP+AP+OLT/Server, sesuai yang
@@ -484,6 +517,6 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
       customerUnconnected:cnt('customer'),
       server:nodes.filter(n=>n.node_type==='server').length,
       olt:nodes.filter(n=>n.node_type==='olt').length,
-      odp:odps.length,ap:aps.length,customer:customers.length,odpNoParent:odps.filter(o=>!o.parent_type||!o.parent_id).length,odpRootless:odps.filter(o=>o.parent_type&&o.parent_id&&!odpRoot.get(Number(o.id))?.connected).length,odpRootConnected:odps.filter(o=>odpRoot.get(Number(o.id))?.connected).length,apNoOdp:aps.filter(a=>!a.odp_id).length,customerNoOdp:customers.filter(c=>!c.odp_id).length},odpRootConnected:Object.fromEntries([...odpRoot].map(([id,r])=>[id,!!r.connected])),nodeRootConnected:Object.fromEntries([...nodeRoot].map(([id,r])=>[id,!!r.connected]))};
+      odp:odps.filter(o=>o.node_kind==='odp').length,odc:odps.filter(o=>o.node_kind==='odc').length,distribution:odps.length,ap:aps.length,customer:customers.length,odpNoParent:odps.filter(o=>!o.parent_type||!o.parent_id).length,odpRootless:odps.filter(o=>o.parent_type&&o.parent_id&&!odpRoot.get(Number(o.id))?.connected).length,odpRootConnected:odps.filter(o=>odpRoot.get(Number(o.id))?.connected).length,apNoOdp:aps.filter(a=>!a.odp_id).length,customerNoOdp:customers.filter(c=>!c.odp_id).length},odpRootConnected:Object.fromEntries([...odpRoot].map(([id,r])=>[id,!!r.connected])),nodeRootConnected:Object.fromEntries([...nodeRoot].map(([id,r])=>[id,!!r.connected]))};
 }
-module.exports={ensureTables,getNodes,saveNode,deleteNode,connect,setPath,bulkConnectOdp,undoLast,buildLinks,parsePath,cleanPath,distanceMeters,estimateCableDistance,matchOnuDistances,_internals:{coord,odpParentChainHas,deriveOltId,SERVER_CONTENTS}};
+module.exports={ensureTables,buildSchematic,getNodes,saveNode,deleteNode,connect,setPath,bulkConnectOdp,undoLast,buildLinks,parsePath,cleanPath,distanceMeters,estimateCableDistance,matchOnuDistances,_internals:{coord,odpParentChainHas,deriveOltId,SERVER_CONTENTS}};

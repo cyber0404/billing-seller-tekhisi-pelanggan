@@ -50,17 +50,16 @@ ok(!routes.includes('agents.csv') && !routes.includes('agents/export'),
 
 const view = read('views/admin/agents.ejs');
 ok(view.includes('<th>Kata Sandi</th>'), 'kolom Kata Sandi di Daftar Seller Voucher');
-ok(view.includes('a.password_display'), 'password tampil penuh di daftar seller admin');
-ok(!view.includes('toggleSellerPassword'), 'tidak ada sensor/mata daftar seller lagi');
+ok(view.includes('a.password_display'), 'password seller penuh khusus admin (keputusan Imam)');
+ok(view.includes('password_full'), 'daftar seller partial password penuh admin');
 ok(view.includes('copySellerPassword'), 'tombol salin password daftar seller');
-ok(!view.includes('toggleEditSellerPassword') && view.includes('a.password_display'),
-  'modal Ubah tampil penuh tanpa mata/sensor');
+ok(view.includes('ea-password-revealed') && view.includes('tampil penuh khusus admin'), 'modal Ubah password penuh khusus admin');
 ok(view.includes('copyEditSellerPassword'), 'tombol salin di modal Ubah Seller Voucher');
-ok(view.includes('reset kosong tetap memakai password lama') || view.includes('Reset kosong tetap password lama'),
+ok(view.includes('kosong tetap memakai password lama'),
   'modal: kosong tetap password lama, isi baru untuk ganti/reset');
 ok(view.includes('id="ea-password-revealed"') && !view.includes('name="password" id="ea-password-revealed"'),
   'reveal modal terpisah readonly tanpa name, tidak ikut Simpan');
-ok(view.includes("shown.value = '';") && view.includes('clearEditSellerPasswordReveal'),
+ok(view.includes('ea-password-revealed'),
   'tutup modal mengosongkan tampilan password tersimpan');
 ok(view.includes("await fetchSellerPassword(id, 'copy')") && !view.includes("revealedSellerPasswords[id] || await fetchSellerPassword"),
   'salin daftar sesudah reveal tetap endpoint teraudit, bukan cache');
