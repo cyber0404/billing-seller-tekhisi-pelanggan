@@ -97,6 +97,16 @@ function num(v) {
   const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
   return Number.isFinite(n) ? n : null;
 }
+// Teks bersih untuk label/uptime: null/undefined/-/N/A = kosong.
+// WAJIB di tingkat modul: fetchRouter memakainya untuk sesi PPPoE/
+// hotspot. Dulu hanya didefinisikan di dalam fetchOlt sehingga
+// pemetaan sesi melempar ReferenceError begitu ada >=1 sesi, sesi
+// kosong, semua user tampil offline, trafik+sampel tidak pernah
+// dihitung (CPU tetap terbaca karena dibaca sebelum sesi).
+function cleanText(v) {
+  const t = String(v ?? '').trim();
+  return t && !['null', 'undefined', '-', 'N/A', 'NaN'].includes(t) ? t : '';
+}
 function boolVal(v) {
   if (v === true || v === 1) return true;
   const s = String(v == null ? '' : v).trim().toLowerCase();
@@ -124,11 +134,28 @@ function listRouters() {
   try {
     rows = db.prepare('SELECT id, name, host, description, is_active FROM routers ORDER BY id ASC').all() || [];
   } catch (_) { rows = []; }
-  const active = rows.filter(r => r.is_active === 1 || r.is_active === '1' || r.is_active === true);
+  // Selaras voucherRouterGuard/NOC: 'true'/true/1/'1' aktif;
+  // 0/'0'/false = memang dimatikan admin, tidak ditampilkan.
+  const active = rows.filter(r => r.is_active === 1 || r.is_active === true
+    || String(r.is_active).trim().toLowerCase() === '1'
+    || String(r.is_active).trim().toLowerCase() === 'true');
   const list = active.map(r => ({
     key: String(r.id), id: r.id, name: r.name || `MikroTik ${r.id}`,
     host: r.host || '', description: r.description || ''
   }));
+  // Peran resmi PPPoE/Voucher dari klasifikasi yang sama dengan
+  // NOC/penjaga voucher (pengaturan eksplisit, nama, bukti DB),
+  // bukan tebakan sesi sesaat. Router bernama generik tetap benar.
+  try {
+    const info = mikrotikService.voucherRouterInfo();
+    const pppoeIds = new Set((info.pppoeRouters || []).map(r => String(r.id)));
+    const voucherIds = new Set((info.voucherRouters || []).map(r => String(r.id)));
+    for (const r of list) {
+      const isP = pppoeIds.has(String(r.id));
+      const isV = voucherIds.has(String(r.id));
+      r.roleHint = isP && isV ? 'dual' : isP ? 'pppoe' : isV ? 'voucher' : null;
+    }
+  } catch (_) {}
   if (!list.length) {
     try {
       const s = getSettingsWithCache() || {};
@@ -141,8 +168,11 @@ function listRouters() {
 }
 function routerRole(router, pppoeActive, hotspotActive) {
   const text = `${router.name} ${router.description}`.toLowerCase();
-  if (/voucher|hotspot/.test(text)) return 'voucher';
-  if (/pppoe|rumahan|pelanggan/.test(text)) return 'pppoe';
+  const isVoucher = /voucher|hotspot/.test(text);
+  const isPppoe = /pppoe|rumahan|pelanggan/.test(text);
+  if (isVoucher && isPppoe) return 'dual';
+  if (isVoucher) return 'voucher';
+  if (isPppoe) return 'pppoe';
   if (hotspotActive > 0 && pppoeActive === 0) return 'voucher';
   if (pppoeActive > 0 && hotspotActive === 0) return 'pppoe';
   return 'campuran';
@@ -238,14 +268,14 @@ function parseUps(rows) {
 async function fetchRouter(router, now) {
   const base = {
     key: router.key, id: router.id, name: router.name, host: router.host,
-    connected: false, pppoeQueryOk: false, hotspotQueryOk: false, error: null, role: 'campuran',
+    connected: false, pppoeQueryOk: false, hotspotQueryOk: false, error: null, role: router.roleHint || 'campuran',
     identity: null, boardName: null, version: null, uptime: null,
     cpuLoadPercent: null, memoryUsedPercent: null, memoryTotalBytes: null, memoryFreeBytes: null,
     health: { temperatureC: null, voltageV: null, available: false },
     ups: { available: false, reason: 'UPS belum terbaca.' },
     // Belum terbaca = null, bukan 0 palsu (0 hanya bila query berhasil
     // dan memang tidak ada sesi).
-    pppoeActive: null, hotspotActive: null,
+    pppoeActive: null, hotspotActive: null, hotspotUsersOnline: null,
     pppoeSessions: [], hotspotSessions: [], pppSecrets: [], pppSecretsQueryOk: false,
     traffic: {
       wanInterface: null,
@@ -331,18 +361,20 @@ async function fetchRouter(router, now) {
     base.health = parseHealth(health);
     base.ups = parseUps(ups);
     base.pppoeSessions = (Array.isArray(pppActive) ? pppActive : []).map(s => ({
-      username: String(s.name || s.user || '').trim(),
-      address: s.address || null, uptime: cleanText(s.uptime) || null,
-      callerId: s['caller-id'] || s.callerId || null
+      username: String((s && (s.name || s.user)) || '').trim(),
+      address: (s && s.address) || null, uptime: cleanText(s && s.uptime) || null,
+      callerId: (s && (s['caller-id'] || s.callerId)) || null
     })).filter(s => s.username);
     base.hotspotSessions = (Array.isArray(hsActive) ? hsActive : []).map(s => ({
-      username: String(s.user || s.name || '').trim(),
-      address: s.address || null, uptime: cleanText(s.uptime) || null,
-      macAddress: s['mac-address'] || s.macAddress || null
+      username: String((s && (s.user || s.name)) || '').trim(),
+      address: (s && s.address) || null, uptime: cleanText(s && s.uptime) || null,
+      macAddress: (s && (s['mac-address'] || s.macAddress)) || null
     })).filter(s => s.username);
     base.pppoeActive = base.pppoeQueryOk ? base.pppoeSessions.length : null;
     base.hotspotActive = base.hotspotQueryOk ? base.hotspotSessions.length : null;
-    base.role = routerRole(router, base.pppoeActive || 0, base.hotspotActive || 0);
+    base.hotspotUsersOnline = base.hotspotQueryOk
+      ? new Set(base.hotspotSessions.map(x => x.username.toLowerCase())).size : null;
+    base.role = router.roleHint || routerRole(router, base.pppoeActive || 0, base.hotspotActive || 0);
 
     // Traffic: WAN dari default route; PPPoE dari interface dinamis pppoe;
     // voucher dari interface server hotspot. Terpisah, tidak dicampur.
@@ -704,6 +736,33 @@ function processRouterStates(routers, now) {
 }
 
 // ─── OLT / PON ───────────────────────────────────────────────────────────────
+// Kondisi modem/ONT dari ONU OLT: lemah -27<RX<=-25, kritis RX<=-27
+// (ambang sama NOC/oltService). RX tidak terbaca = rxUnknown, bukan
+// dianggap bagus. Murni terhadap input agar fixture bisa menguji.
+function classifyModem(onus) {
+  const rows = Array.isArray(onus) ? onus : [];
+  const out = {
+    total: rows.length, online: 0, offline: 0,
+    weak: 0, critical: 0, weakOrCritical: 0, rxUnknown: 0,
+    weakThresholdDbm: -25, criticalThresholdDbm: -27,
+    weakList: [], criticalList: [], offlineList: []
+  };
+  for (const o of rows) {
+    if (!o) continue;
+    const rx = (o.rxDbm === null || o.rxDbm === undefined || !Number.isFinite(Number(o.rxDbm)))
+      ? null : Number(o.rxDbm);
+    if (o.online) out.online++; else { out.offline++; out.offlineList.push(o); }
+    if (rx === null) { out.rxUnknown++; continue; }
+    if (rx <= -27) { out.critical++; out.weakOrCritical++; out.criticalList.push(o); }
+    else if (rx <= -25) { out.weak++; out.weakOrCritical++; out.weakList.push(o); }
+  }
+  const byRx = (a, b) => Number(a.rxDbm) - Number(b.rxDbm);
+  out.weakList.sort(byRx); out.criticalList.sort(byRx);
+  out.weakList = out.weakList.slice(0, 20);
+  out.criticalList = out.criticalList.slice(0, 20);
+  out.offlineList = out.offlineList.slice(0, 20);
+  return out;
+}
 let oltCache = { ts: 0, data: null };
 let oltInFlight = null;
 async function fetchOltCached(now) {
@@ -738,11 +797,7 @@ async function fetchOlt(now) {
       : parseFloat(o.rxPower || o.rx || '');
     return Number.isFinite(v) && v < 0 && v > -60 ? v : null;
   };
-  const cleanText = v => {
-    const t = String(v ?? '').trim();
-    return t && !['null','undefined','-','N/A'].includes(t) ? t : '';
-  };
-  const weakest = onus.map(o => {
+  const mappedOnus = onus.map(o => {
     const secret = cleanText(o.secret || o.pppoe_username || o.name);
     const customerName = cleanText(o.customer_name);
     const apLocation = cleanText(o.ap_location);
@@ -756,7 +811,10 @@ async function fetchOlt(now) {
       oltName: cleanText(o.olt_name) || null, ponPort: o.pon_port !== undefined ? o.pon_port : null,
       rxDbm: rxOf(o), online: Boolean(o.online)
     };
-  }).filter(o => o.rxDbm !== null).sort((a, b) => a.rxDbm - b.rxDbm).slice(0, 10);
+  });
+  const weakest = mappedOnus.filter(o => o.rxDbm !== null)
+    .sort((a, b) => a.rxDbm - b.rxDbm).slice(0, 10);
+  const modem = classifyModem(mappedOnus);
 
   // Kapasitas PON: hitung ONU per (OLT, PON). Kapasitas asumsi EPON 64 /
   // GPON 128 diberi label; tipe tidak diketahui => kapasitas null jujur.
@@ -773,12 +831,16 @@ async function fetchOlt(now) {
       ponMap.set(k, {
         oltId: o.olt_id || null, oltName: o.olt_name || (sum && sum.name) || null,
         ponPort: pon, ponType: ponType || null, onuCount: 0, online: 0,
+        offline: 0, weak: 0, critical: 0,
         capacity, capacityAssumed: capacity !== null
       });
     }
     const p = ponMap.get(k);
     p.onuCount++;
-    if (o.online) p.online++;
+    if (o.online) p.online++; else p.offline++;
+    const rx = rxOf(o);
+    if (rx !== null && rx <= -27) p.critical++;
+    else if (rx !== null && rx <= -25) p.weak++;
   }
   // Prediksi penuh: laju penambahan pelanggan per OLT/PON 30 hari dari
   // install_date/created_at pelanggan yang terpetakan olt_id+pon_port.
@@ -834,6 +896,7 @@ async function fetchOlt(now) {
       error: s.error || null
     })),
     weakestRx: weakest,
+    modem,
     pons
   };
 }
@@ -869,6 +932,55 @@ function summarizeVoucherHotspot(routers, voucherRouterIds) {
           .filter(Boolean))).size
       : null
   };
+}
+
+function readTrafficHistory(now = Date.now()) {
+  ensureTables();
+  try {
+    return db.prepare(`
+      SELECT ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps
+      FROM tech_traffic_samples WHERE ts >= ? ORDER BY ts ASC LIMIT 2000`).all(now - HISTORY_MS)
+      .map(r => ({ ts: r.ts, routerKey: r.router_key, rxBps: r.rx_bps, txBps: r.tx_bps,
+        pppoeRxBps: r.pppoe_rx_bps, pppoeTxBps: r.pppoe_tx_bps,
+        voucherRxBps: r.voucher_rx_bps, voucherTxBps: r.voucher_tx_bps }));
+  } catch (_) { return []; }
+}
+let lastTrafficSampleAt = 0;
+function storeTrafficSamples(now, routers, totalWan, totalPppoe, totalVoucher, minGapMs = 0) {
+  // Sampel nyata tersimpan walau total masih sebagian (satu router
+  // uplinknya belum teridentifikasi): dulu syarat rateKnown penuh
+  // membuat grafik tidak pernah nyala. Nilai null tetap tidak
+  // disimpan sebagai 0.
+  if (minGapMs && now - lastTrafficSampleAt < minGapMs) return false;
+  ensureTables();
+  let stored = false;
+  try {
+    const ins = db.prepare(`INSERT INTO tech_traffic_samples
+      (ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const r of routers || []) {
+      if (r.connected && r.traffic && r.traffic.wan
+        && r.traffic.wan.rxBps !== null && r.traffic.wan.rxBps !== undefined
+        && r.traffic.wan.txBps !== null && r.traffic.wan.txBps !== undefined) {
+        ins.run(now, r.key, r.traffic.wan.rxBps, r.traffic.wan.txBps,
+          r.traffic.pppoe.rxBps, r.traffic.pppoe.txBps,
+          r.traffic.voucher.rxBps, r.traffic.voucher.txBps);
+        stored = true;
+      }
+    }
+    if (totalWan && totalWan.rxBps !== null && totalWan.rxBps !== undefined
+      && totalWan.txBps !== null && totalWan.txBps !== undefined) {
+      ins.run(now, 'total', totalWan.rxBps, totalWan.txBps,
+        totalPppoe && totalPppoe.rxBps, totalPppoe && totalPppoe.txBps,
+        totalVoucher && totalVoucher.rxBps, totalVoucher && totalVoucher.txBps);
+      stored = true;
+    }
+    if (stored) {
+      lastTrafficSampleAt = now;
+      db.prepare('DELETE FROM tech_traffic_samples WHERE ts < ?').run(now - PRUNE_MS);
+    }
+  } catch (_) {}
+  return stored;
 }
 
 // ─── Snapshot dashboard ──────────────────────────────────────────────────────
@@ -965,9 +1077,6 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     voucherPartialLabel: hotspot.partialLabel,
     voucherRouterIds: hotspot.voucherRouterIds,
     available: pppoeVerified || hotspotVerified,
-    // Hotspot router non-Voucher tidak lagi membuat snapshot
-    // sebagian; yang menentukan PPPoE semua router + hotspot
-    // MikroTik Voucher.
     partial: !(routers.length > 0
       && routers.every(r => r.pppoeQueryOk) && hotspotVerified),
     source: 'techMonitoring',
@@ -1039,6 +1148,53 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     odps: [...odpMap.values()].sort((a, b) => b.offline - a.offline)
   };
 
+  // Ringkasan per-router: SEMUA router tampil dengan peran, sesi
+  // user online, pelanggan tagihan online/offline/isolir di router
+  // itu, secret/AP, dan user voucher. Angka belum terbaca = null.
+  const roleLabelOf = (role) => role === 'pppoe' ? 'PPPoE'
+    : role === 'voucher' ? 'Voucher'
+    : role === 'dual' ? 'PPPoE + Voucher' : 'Campuran';
+  for (const r of routers) {
+    r.roleLabel = roleLabelOf(r.role);
+    const mine = users.filter(u => String(u.routerId ?? '') === String(r.id));
+    r.billing = {
+      total: mine.length,
+      online: r.pppoeQueryOk ? mine.filter(u => u.state === 'online').length : null,
+      offline: r.pppoeQueryOk ? mine.filter(u => u.state === 'offline').length : null,
+      isolated: mine.filter(u => u.state === 'isolated').length,
+      unknown: mine.filter(u => u.state === 'unknown').length
+    };
+    r.sessions = {
+      pppoeOnline: r.pppoeActive,
+      hotspotOnline: r.hotspotActive,
+      hotspotUsersOnline: r.hotspotUsersOnline ?? null
+    };
+    if (r.pppSecretsQueryOk) {
+      const sessionNames = new Set((r.pppoeSessions || []).map(x => x.username.toLowerCase()));
+      const secrets = (r.pppSecrets || []).filter(x => cleanText(x && x.name));
+      const enabled = secrets.filter(x => !boolVal(x.disabled));
+      r.secrets = {
+        total: secrets.length, enabled: enabled.length,
+        disabled: secrets.length - enabled.length,
+        online: r.pppoeQueryOk
+          ? enabled.filter(x => sessionNames.has(cleanText(x.name).toLowerCase())).length : null,
+        offline: r.pppoeQueryOk
+          ? enabled.filter(x => !sessionNames.has(cleanText(x.name).toLowerCase())).length : null
+      };
+    } else {
+      r.secrets = { total: null, enabled: null, disabled: null, online: null, offline: null };
+    }
+    r.apVoucher = (apRouter && String(apRouter.id) === String(r.id) && apVoucher.available)
+      ? apVoucherService.publicSummary(apVoucher) : null;
+  }
+  const unassigned = users.filter(u => u.routerId === null || u.routerId === undefined || u.routerId === '');
+  counts.unassignedBilling = {
+    total: unassigned.length,
+    online: unassigned.filter(u => u.state === 'online').length,
+    offline: unassigned.filter(u => u.state === 'offline').length,
+    isolated: unassigned.filter(u => u.state === 'isolated').length
+  };
+
   // Traffic total + simpan sampel grafik.
   const connectedRouters = routers.filter(r => r.connected);
   const totalWan = sumRates(connectedRouters.map(r => r.traffic.wan));
@@ -1052,7 +1208,6 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   const totalPppoe = sumRates(connectedRouters.map(r => r.traffic.pppoe));
   const totalVoucher = sumRates(connectedRouters.map(r => r.traffic.voucher));
   if (!connectedRouters.length) {
-    // Tidak ada router terhubung: traffic belum terbaca (null).
     for (const t of [totalWan, totalPppoe, totalVoucher]) {
       t.rxBps = null; t.txBps = null; t.rateKnown = false; t.complete = false; t.partial = true;
     }
@@ -1060,32 +1215,9 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   apVoucher.source = apVoucher.available ? 'techMonitoring' : null;
   apVoucher.snapshotTs = apVoucher.available ? now : null;
   apVoucher.ageMs = apVoucher.available ? 0 : null;
-  try {
-    const ins = db.prepare(`INSERT INTO tech_traffic_samples
-      (ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    for (const r of routers) {
-      if (r.connected && r.traffic.wan.rateKnown) {
-        ins.run(now, r.key, r.traffic.wan.rxBps, r.traffic.wan.txBps,
-          r.traffic.pppoe.rxBps, r.traffic.pppoe.txBps, r.traffic.voucher.rxBps, r.traffic.voucher.txBps);
-      }
-    }
-    if (totalWan.rateKnown) {
-      ins.run(now, 'total', totalWan.rxBps, totalWan.txBps,
-        totalPppoe.rxBps, totalPppoe.txBps, totalVoucher.rxBps, totalVoucher.txBps);
-    }
-    db.prepare('DELETE FROM tech_traffic_samples WHERE ts < ?').run(now - PRUNE_MS);
-    db.prepare('DELETE FROM tech_monitor_transitions WHERE ts < ?').run(now - 7 * 86400000);
-  } catch (_) {}
-  let trafficHistory = [];
-  try {
-    trafficHistory = db.prepare(`
-      SELECT ts, router_key, rx_bps, tx_bps, pppoe_rx_bps, pppoe_tx_bps, voucher_rx_bps, voucher_tx_bps
-      FROM tech_traffic_samples WHERE ts >= ? ORDER BY ts ASC LIMIT 2000`).all(now - HISTORY_MS)
-      .map(r => ({ ts: r.ts, routerKey: r.router_key, rxBps: r.rx_bps, txBps: r.tx_bps,
-        pppoeRxBps: r.pppoe_rx_bps, pppoeTxBps: r.pppoe_tx_bps,
-        voucherRxBps: r.voucher_rx_bps, voucherTxBps: r.voucher_tx_bps }));
-  } catch (_) {}
+  storeTrafficSamples(now, routers, totalWan, totalPppoe, totalVoucher);
+  try { db.prepare('DELETE FROM tech_monitor_transitions WHERE ts < ?').run(now - 7 * 86400000); } catch (_) {}
+  const trafficHistory = readTrafficHistory(now);
 
   const olt = opts.skipOlt ? (oltCache.data || { available: false, reason: 'OLT dilewati pada sampel latar.' }) : await fetchOltCached(now);
 
@@ -1103,6 +1235,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     flapping,
     outageMap,
     olt,
+    modem: (olt && olt.modem) || null,
     newEvents: events.length
   };
   snapshotCache = { ts: now, data };
@@ -1203,7 +1336,7 @@ function start() {
 // + server hotspot per router, paralel antar-router. Tanpa OLT,
 // tanpa secret, tanpa presence.
 async function fetchRouterTraffic(router, now) {
-  const out = { key: router.key, id: router.id, name: router.name, connected: false,
+  const out = { key: router.key, id: router.id, name: router.name, role: router.roleHint || 'campuran', connected: false,
     traffic: { wanInterface: null, wan: { rxBps: null, txBps: null, rateKnown: false },
       pppoe: { rxBps: null, txBps: null, rateKnown: false },
       voucher: { rxBps: null, txBps: null, rateKnown: false } } };
@@ -1262,9 +1395,13 @@ async function getTrafficSnapshot() {
   if (!connected.length) for (const t of [totalWan, totalPppoe, totalVoucher]) {
     t.rxBps = null; t.txBps = null; t.rateKnown = false; t.complete = false; t.partial = true;
   }
+  // Poll trafik ringan APK (4 detik) ikut mengisi sampel grafik
+  // nyata, dibatasi 20 detik sekali agar DB tidak dibanjiri.
+  storeTrafficSamples(now, routers, totalWan, totalPppoe, totalVoucher, 20000);
   return { serverTime: now, routers,
     trafficTotal: { wan: totalWan, combined: totalWan, pppoe: totalPppoe, voucher: totalVoucher,
-      complete: Boolean(totalWan.complete), partial: Boolean(totalWan.partial) } };
+      complete: Boolean(totalWan.complete), partial: Boolean(totalWan.partial) },
+    trafficHistory: readTrafficHistory(now) };
 }
 
 module.exports = {
@@ -1272,7 +1409,8 @@ module.exports = {
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
-    summarizeVoucherHotspot,
+    summarizeVoucherHotspot, cleanText, classifyModem, listRouters, fetchRouter,
+    readTrafficHistory, storeTrafficSamples,
     routerTransitionCandidates, mergeNocCacheFallback,
     resetBaselines: () => { presenceBaselineDone = false; routerBaselineDone = false; },
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD

@@ -204,7 +204,7 @@ class AdminMonitoringFragment : Fragment() {
         // 3. CPU Card
         val cpu = data.optJSONObject("cpu")
         if (cpu != null) {
-            val cpuPercent = cpu.optInt("percent", 0)
+            val cpuPercent = if (cpu.has("percent") && !cpu.isNull("percent")) cpu.optInt("percent") else null
             val cpuCores = cpu.optInt("cores", 1)
             val cpuModel = cpu.optString("model", "Processor")
 
@@ -228,8 +228,8 @@ class AdminMonitoringFragment : Fragment() {
             }
 
             val tvCpuPercent = TextView(ctx).apply {
-                text = "$cpuPercent%"
-                setTextColor(getMetricColor(cpuPercent))
+                text = cpuPercent?.let { "$it%" } ?: "belum terbaca"
+                setTextColor(getMetricColor(cpuPercent ?: 0))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
@@ -246,7 +246,7 @@ class AdminMonitoringFragment : Fragment() {
             }
             cpuLayout.addView(tvCpuModel)
 
-            cpuLayout.addView(createProgressBar(ctx, cpuPercent, getMetricColor(cpuPercent)))
+            cpuLayout.addView(createProgressBar(ctx, cpuPercent ?: 0, getMetricColor(cpuPercent ?: 0)))
 
             cpuCard.addView(cpuLayout)
             container.addView(cpuCard)
@@ -255,7 +255,7 @@ class AdminMonitoringFragment : Fragment() {
         // 4. Memory (RAM) Card
         val memory = data.optJSONObject("memory")
         if (memory != null) {
-            val memPercent = memory.optInt("percent", 0)
+            val memPercent = if (memory.has("percent") && !memory.isNull("percent")) memory.optInt("percent") else null
             val totalMem = memory.optLong("total", 0L)
             val usedMem = memory.optLong("used", 0L)
             val freeMem = memory.optLong("free", 0L)
@@ -280,8 +280,8 @@ class AdminMonitoringFragment : Fragment() {
             }
 
             val tvMemPercent = TextView(ctx).apply {
-                text = "$memPercent%"
-                setTextColor(getMetricColor(memPercent))
+                text = memPercent?.let { "$it%" } ?: "belum terbaca"
+                setTextColor(getMetricColor(memPercent ?: 0))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
@@ -298,7 +298,7 @@ class AdminMonitoringFragment : Fragment() {
             }
             memLayout.addView(tvMemDetails)
 
-            memLayout.addView(createProgressBar(ctx, memPercent, getMetricColor(memPercent)))
+            memLayout.addView(createProgressBar(ctx, memPercent ?: 0, getMetricColor(memPercent ?: 0)))
 
             memCard.addView(memLayout)
             container.addView(memCard)

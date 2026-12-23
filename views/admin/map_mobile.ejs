@@ -269,11 +269,42 @@
     }
     .btn-wa { background: #16A34A; color: #FFF; }
     .btn-dir { background: #2563EB; color: #FFF; }
+
+    /* Audit 080254: panel ringkas bisa dilipat, klaster/label tidak menutupi
+       kontrol, peta tetap terlihat. */
+    .top-controls{top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));padding:8px 10px;border-radius:14px}
+    .search-input{min-height:44px}
+    .btn-panel-toggle{flex:0 0 44px;width:44px;height:44px;border-radius:10px;background:#1E293B;border:1px solid #334155;color:#F8FAFC;font-size:20px;font-weight:900;cursor:pointer}
+    .panel-body{max-height:min(38dvh,320px);overflow-y:auto;overscroll-behavior:contain;margin-top:8px}
+    .top-controls.is-collapsed .panel-body{display:none}
+    .pill-btn{min-height:40px;padding:6px 12px}
+    .btn-gps{bottom:calc(84px + env(safe-area-inset-bottom));right:calc(14px + env(safe-area-inset-right));width:48px;height:48px;z-index:1001}
+    .leaflet-control-container .leaflet-top,.leaflet-control-container .leaflet-bottom{z-index:1000}
+    .leaflet-control-zoom a,.leaflet-control-layers-toggle{width:38px;height:38px;line-height:38px}
+    .leaflet-bottom.leaflet-left{bottom:calc(28px + env(safe-area-inset-bottom));left:calc(10px + env(safe-area-inset-left))}
+    .leaflet-control-attribution{font-size:9px;padding:0 4px}
+    .marker-node{position:relative;width:28px;height:28px}
+    .odp-marker,.onu-marker-active,.onu-marker-iso{width:28px;height:28px;margin:0 auto}
+    .marker-label-text{position:absolute;top:30px;left:50%;transform:translateX(-50%);max-width:104px;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+    #map.hide-customer-labels .cust-label,#map.hide-odp-labels .odp-label{display:none!important}
+    .map-cluster{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:14px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer}
+    .map-cluster-odp{background:#d97706}.map-cluster-customer{background:#2563eb}
+    .leaflet-popup-content{min-width:0;width:min(260px,calc(100vw - 72px));max-width:calc(100vw - 72px);max-height:52dvh;overflow-y:auto}
+    .leaflet-popup-close-button{width:34px!important;height:34px!important;font-size:22px!important;line-height:32px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;z-index:30!important}
+    @media(max-width:430px){.stat-chip .lbl{font-size:9px}}
   </style>
 </head>
 <body>
 
-  <div class="top-controls">
+  <div class="top-controls is-collapsed" id="topControls">
+    <div class="search-row">
+      <div class="search-wrap">
+        <i class="bi bi-search"></i>
+        <input type="text" id="searchInput" class="search-input" placeholder="Cari nama, PPPoE, ODP, atau alamat...">
+      </div>
+      <button type="button" class="btn-panel-toggle" id="btnPanelToggle" aria-expanded="false" aria-controls="panelBody" title="Buka ringkasan &amp; filter">⌄</button>
+    </div>
+    <div class="panel-body" id="panelBody">
     <div class="stats-bar">
       <div class="stat-chip sc-odp">
         <span class="val" id="cntOdp"><%= odps.length %></span>
@@ -293,18 +324,13 @@
       </div>
     </div>
 
-    <div class="search-row">
-      <div class="search-wrap">
-        <i class="bi bi-search"></i>
-        <input type="text" id="searchInput" class="search-input" placeholder="Cari nama, PPPoE, ODP, atau alamat...">
-      </div>
-    </div>
-
     <div class="filter-pills">
       <button class="pill-btn active" data-filter="all">Semua</button>
       <button class="pill-btn" data-filter="active">🟢 Aktif (<%= customers.filter(c => c.status === 'active').length %>)</button>
       <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => c.status !== 'active').length %>)</button>
       <button class="pill-btn" data-filter="odp">🗃️ ODP Saja (<%= odps.length %>)</button>
+      <button class="pill-btn active" id="pillLabelsMobile" type="button" title="Sembunyikan/Tampilkan label nama">🏷️ <span id="labelToggleTextMobile">Label: zoom dekat</span></button>
+    </div>
     </div>
   </div>
 
@@ -357,9 +383,59 @@
     L.control.layers({
       "🛰️ Satelit (Google)": googleHybrid,
       "🗺️ Jalan (Google)": osm
-    }, null, { position: 'topright' }).addTo(map);
+    }, null, { position: 'bottomleft' }).addTo(map);
 
     const odpLayers = L.layerGroup().addTo(map);
+    const clusterEntries = []; let clusterMarkers = []; let showLabels = true;
+    function registerCluster(type, marker, lat, lng, layer) {
+      const entry = { type, marker, lat, lng, layer, visible: true, polyline: null };
+      clusterEntries.push(entry); return entry;
+    }
+    function refreshClustersMobile() {
+      clusterMarkers.forEach(c => { if (c.layer.hasLayer(c.marker)) c.layer.removeLayer(c.marker); });
+      clusterMarkers = [];
+      const zoom = map.getZoom();
+      ['odp', 'customer'].forEach(type => {
+        const entries = clusterEntries.filter(e => e.type === type);
+        const showOne = e => {
+          if (!e.layer.hasLayer(e.marker)) e.layer.addLayer(e.marker);
+          if (e.polyline && !cableLayers.hasLayer(e.polyline)) cableLayers.addLayer(e.polyline);
+        };
+        const hideOne = e => {
+          if (e.layer.hasLayer(e.marker)) e.layer.removeLayer(e.marker);
+          if (e.polyline && cableLayers.hasLayer(e.polyline)) cableLayers.removeLayer(e.polyline);
+        };
+        entries.filter(e => !e.visible).forEach(hideOne);
+        const visible = entries.filter(e => e.visible);
+        if (zoom >= 17) { visible.forEach(showOne); return; }
+        const groups = {};
+        visible.forEach(e => {
+          const pt = map.project([e.lat, e.lng], zoom);
+          const cell = Math.floor(pt.x / 72) + ':' + Math.floor(pt.y / 72);
+          (groups[cell] = groups[cell] || []).push(e);
+        });
+        Object.values(groups).forEach(group => {
+          if (group.length === 1) { showOne(group[0]); return; }
+          group.forEach(hideOne);
+          const lat = group.reduce((a, e) => a + e.lat, 0) / group.length;
+          const lng = group.reduce((a, e) => a + e.lng, 0) / group.length;
+          const label = type === 'odp' ? 'ODP' : 'pelanggan';
+          const cm = L.marker([lat, lng], { zIndexOffset: 1500, icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
+            html: `<div class="map-cluster map-cluster-${type}" title="${group.length} ${label} — pencet untuk zoom">${group.length}</div>` }) }).addTo(group[0].layer);
+          cm.on('click', () => map.flyTo([lat, lng], Math.min(17, zoom + 2), { duration: .55 }));
+          clusterMarkers.push({ marker: cm, layer: group[0].layer });
+        });
+      });
+    }
+    function syncLabelsMobile() {
+      const zoom = map.getZoom();
+      const mapEl = document.getElementById('map');
+      mapEl.classList.toggle('hide-odp-labels', !showLabels || zoom < 16);
+      mapEl.classList.toggle('hide-customer-labels', !showLabels || zoom < 17);
+      const txt = document.getElementById('labelToggleTextMobile');
+      if (txt) txt.textContent = !showLabels ? 'Label: OFF' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: ON'));
+    }
+    map.on('zoomend moveend', () => { refreshClustersMobile(); syncLabelsMobile(); });
     const customerLayers = L.layerGroup().addTo(map);
     const cableLayers = L.layerGroup().addTo(map);
 
@@ -373,13 +449,13 @@
         const icon = L.divIcon({
           className: 'custom-div',
           html: `
-            <div style="text-align:center;">
+            <div class="marker-node">
               <div class="odp-marker"><i class="bi bi-box-seam-fill"></i></div>
-              <span class="marker-label-text">${escapeHtml(odp.name)}</span>
+              <span class="marker-label-text odp-label">${escapeHtml(odp.name)}</span>
             </div>
           `,
-          iconSize: [60, 44],
-          iconAnchor: [30, 22]
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
         });
 
         const marker = L.marker([lat, lng], { icon });
@@ -398,6 +474,7 @@
         `);
 
         odp.marker = marker;
+        odp._entry = registerCluster('odp', marker, lat, lng, odpLayers);
         odpLayers.addLayer(marker);
       }
     });
@@ -433,13 +510,13 @@
         const icon = L.divIcon({
           className: 'custom-div',
           html: `
-            <div style="text-align:center;">
+            <div class="marker-node">
               <div class="${markerClass}"><i class="bi ${iconSymbol}"></i></div>
-              <span class="marker-label-text">${escapeHtml(cust.name)}</span>
+              <span class="marker-label-text cust-label">${escapeHtml(cust.name)}</span>
             </div>
           `,
-          iconSize: [60, 42],
-          iconAnchor: [30, 21]
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
         });
 
         const marker = L.marker([lat, lng], { icon });
@@ -462,6 +539,8 @@
         `);
 
         cust.marker = marker;
+        cust._entry = registerCluster('customer', marker, lat, lng, customerLayers);
+        if (cust.cablePolyline) cust._entry.polyline = cust.cablePolyline;
         customerLayers.addLayer(marker);
       }
     });
@@ -471,8 +550,25 @@
     customers.forEach(c => { if (c.lat && c.lng) allCoords.push([parseFloat(c.lat), parseFloat(c.lng)]); });
     odps.forEach(o => { if (o.lat && o.lng) allCoords.push([parseFloat(o.lat), parseFloat(o.lng)]); });
     if (allCoords.length > 0) {
-      map.fitBounds(allCoords, { padding: [100, 40] });
+      map.fitBounds(allCoords, { paddingTopLeft: [28, 92], paddingBottomRight: [28, 116], maxZoom: 15 });
     }
+
+    refreshClustersMobile(); syncLabelsMobile();
+
+    // Panel ringkas bisa dilipat/dibuka; label bisa dimatikan manual.
+    document.getElementById('btnPanelToggle').addEventListener('click', function () {
+      const panel = document.getElementById('topControls');
+      panel.classList.toggle('is-collapsed');
+      const collapsed = panel.classList.contains('is-collapsed');
+      this.textContent = collapsed ? '⌄' : '⌃';
+      this.title = collapsed ? 'Buka ringkasan & filter' : 'Tutup ringkasan & filter';
+      this.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    });
+    document.getElementById('pillLabelsMobile').addEventListener('click', function () {
+      showLabels = !showLabels;
+      this.classList.toggle('active', showLabels);
+      syncLabelsMobile();
+    });
 
     // Search and Filter Logic
     let activeFilter = 'all';
@@ -490,12 +586,8 @@
         const matchesQuery = !q || (odp.name && odp.name.toLowerCase().includes(q)) || (odp.description && odp.description.toLowerCase().includes(q));
         const matchesFilter = activeFilter === 'all' || activeFilter === 'odp';
 
-        if (matchesQuery && matchesFilter) {
-          if (!odpLayers.hasLayer(odp.marker)) odpLayers.addLayer(odp.marker);
-          visibleOdpCount++;
-        } else {
-          if (odpLayers.hasLayer(odp.marker)) odpLayers.removeLayer(odp.marker);
-        }
+        odp._entry.visible = !!(matchesQuery && matchesFilter);
+        if (odp._entry.visible) visibleOdpCount++;
       });
 
       // Filter Customers
@@ -514,22 +606,17 @@
         else if (activeFilter === 'isolated' && !isActive) matchesFilter = true;
         else if (activeFilter === 'odp') matchesFilter = false;
 
-        if (matchesQuery && matchesFilter) {
-          if (!customerLayers.hasLayer(cust.marker)) customerLayers.addLayer(cust.marker);
-          if (cust.cablePolyline && !cableLayers.hasLayer(cust.cablePolyline)) cableLayers.addLayer(cust.cablePolyline);
-          visibleCustCount++;
-        } else {
-          if (customerLayers.hasLayer(cust.marker)) customerLayers.removeLayer(cust.marker);
-          if (cust.cablePolyline && cableLayers.hasLayer(cust.cablePolyline)) cableLayers.removeLayer(cust.cablePolyline);
-        }
+        cust._entry.visible = !!(matchesQuery && matchesFilter);
+        if (cust._entry.visible) visibleCustCount++;
       });
+      refreshClustersMobile();
     }
 
     searchInput.addEventListener('input', applyFilterAndSearch);
 
-    document.querySelectorAll('.pill-btn').forEach(btn => {
+    document.querySelectorAll('.pill-btn[data-filter]').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.pill-btn[data-filter]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         activeFilter = btn.getAttribute('data-filter');
         applyFilterAndSearch();

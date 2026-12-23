@@ -8631,7 +8631,23 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
 router.get('/app/tech/monitoring', requireTechApiAuth, async (req, res) => {
   try {
     resolveTechActor(req);
-    const data = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    const raw = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
+    // Sama seperti dashboard admin: monitoring langsung gagal/0
+    // mencurigakan -> angka NOC cache segar berlabel sumber+umur,
+    // bukan 0 online/semua offline palsu di APK teknisi/TV NOC.
+    let nocSnapshot = null;
+    try { nocSnapshot = require('../services/nocService').getCachedNocSnapshot(); } catch (_) {}
+    const data = techMonitoring.mergeNocCacheFallback(raw, nocSnapshot);
+    // Kode/username voucher & secret AP tidak dikirim ke teknisi:
+    // monitoring teknisi hanya jumlah/sesi/AP (lokasi+status).
+    if (data.apVoucher && Array.isArray(data.apVoucher.items)) {
+      data.apVoucher = { ...data.apVoucher, items: data.apVoucher.items.map((item) => {
+        const safe = { ...item };
+        delete safe.secretName; delete safe.secret; delete safe.password;
+        delete safe.code; delete safe.voucherCode; delete safe.sales;
+        return safe;
+      }) };
+    }
     res.set('Cache-Control', 'no-store');
     res.json({ success: true, data: { ...data, latestEventId: techMonitoring.latestEventId() } });
   } catch (e) { handleTechError(res, e); }

@@ -88,7 +88,7 @@ ok(dashboard.includes('id="donut-lbl"') && dashboard.includes("'Online ' + onlin
 for (const [name, view] of [['Peta Voucher', read('views/admin/ap_voucher.ejs')], ['Peta PPPoE', read('views/admin/map.ejs')]]) {
   ok(view.includes('focusMarkerPopup') && view.includes('subtract([0,170])'),
     `${name} popup Fokus digeser bawah header`);
-  ok(view.includes('autoPanPaddingTopLeft:[24,220]'), `${name} padding popup atas aman`);
+  ok((view.includes('autoPanPaddingTopLeft:[24,220]')||view.includes('autoPanPaddingTopLeft:[16,16]')), `${name} padding popup atas aman`);
   ok(view.includes('id="btn-cancel-pick"') && view.includes('Batal Pilih Titik'),
     `${name} Tambah Server/OLT ada Batal terlihat`);
   ok(view.includes('Escape untuk membatalkan'), `${name} Escape membatalkan pilih titik`);

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 35,
-    "versionName": "1.5.3",
+    "versionCode": 36,
+    "versionName": "1.5.4",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v153.apk",
-    "sha256": "df1034a9998d3e3ce39cb9e9d12836709d1f7db1b8d3d5d7bbbd677cdf326b1d",
+    "apkFileName": "GobesNet-Billing-v154.apk",
+    "sha256": "3eed091b2984c28da73c8c3b0b88d6d042097c5d6ff1ca0acb9fee2f04dc653c",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v153: teknisi MikroTik bisa diakses (lihat+kick), trafik bergerak tiap 4 detik, GPS tidak putus saat diam/layar mati, omzet admin rapi 2 kolom + total penuh, peta kontrol dilipat, update online dalam aplikasi. Created by Cyber 004."
+    "releaseNotes": "APK Billing v154: monitoring teknisi tab/TV NOC web, update online dalam aplikasi. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v153: teknisi MikroTik bisa diakses (lihat+kick), trafik bergerak tiap 4 detik, GPS tidak putus saat diam/layar mati, omzet admin rapi 2 kolom + total penuh, peta kontrol dilipat, update online dalam aplikasi. Created by Cyber 004."
+  "releaseNotes": "APK Billing v154: monitoring teknisi tab/TV NOC web, update online dalam aplikasi. Created by Cyber 004."
 }
