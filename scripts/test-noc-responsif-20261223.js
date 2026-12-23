@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('assert'),fs=require('fs'),path=require('path');
+const s=fs.readFileSync(path.join(__dirname,'../views/admin/mikrotik_display.ejs'),'utf8');
+let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log('ok -',m)};
+ok(s.includes('.noc-container{max-width:none!important;width:100vw'),'NOC lebar penuh tanpa kotak max-width');
+ok(s.includes('@media (min-width:1600px)')&&s.includes('font-size:19px'),'TV font besar');
+ok(s.includes('@media (max-width:1024px)')&&s.includes('overflow:auto'),'HP/tablet scroll');
+ok(s.includes('min-height:48px'),'tombol HP besar');
+ok(s.includes('@media (max-width:640px)')&&s.includes('grid-template-columns:1fr!important'),'HP bertumpuk');
+console.log(n+' lulus');
