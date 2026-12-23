@@ -253,6 +253,8 @@ const PERMANENT_FILES = [
   'scripts/test-noc-wallboard-format-label-layout.js',
   'scripts/test-noc-anti-tumpang-tindih-170216.js',
   'scripts/test-noc-rapi-171554.js',
+  'scripts/test-noc-audit-20261223.js',
+  'scripts/test-audit-putaran2-20261223.js',
   'scripts/test-cetak-voucher-mikhmon-mks.js',
   'scripts/test-qr-login-voucher-cetak.js',
   'scripts/test-voucher-panjang-default-8.js',
