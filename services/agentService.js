@@ -332,6 +332,9 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
         if (custom.is_active || includeInactive) {
           result.push({
             id: custom.id,
+            price_key: `custom:${custom.id}`,
+            price_id: `custom:${custom.id}`,
+            custom_id: custom.id,
             package_id: mp.id,
             agent_id: agentId,
             router_id: mp.router_id,
@@ -356,6 +359,9 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
 
         result.push({
           id: mp.id,
+          price_key: `pkg:${mp.id}`,
+          price_id: `pkg:${mp.id}`,
+          custom_id: null,
           package_id: mp.id,
           agent_id: agentId,
           router_id: mp.router_id,
@@ -378,7 +384,12 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
   }
 
   // Fallback jika voucher_packages masih kosong: kembalikan customPrices yang aktif
-  return (customPrices || []).filter(cp => cp && (includeInactive || cp.is_active)).map(cp => ({ ...cp, validity_label: formatVoucherValidity(cp.validity), duration_mismatch: voucherNameDurationMismatch(cp.profile_name, cp.validity), has_custom: true }));
+  return (customPrices || [])
+    .filter(cp => cp && (includeInactive || cp.is_active))
+    .filter(cp => !agent?.router_id || !cp.router_id || Number(cp.router_id) === Number(agent.router_id))
+    .map(cp => ({ ...cp, price_key: `custom:${cp.id}`, price_id: `custom:${cp.id}`, custom_id: cp.id,
+      validity_label: formatVoucherValidity(cp.validity),
+      duration_mismatch: voucherNameDurationMismatch(cp.profile_name, cp.validity), has_custom: true }));
 }
 
 function resetAgentHotspotPrices(agentId) {
@@ -520,7 +531,7 @@ function topupAgent(agentId, amount, note, actorName = 'Admin') {
 async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
   const inv = billingSvc.getInvoiceById(invoiceId);
   if (!inv) throw new Error('Tagihan tidak ditemukan');
-  if (inv.status === 'paid') throw new Error('Tagihan sudah lunas');
+  if (billingSvc.isPaidInvoiceStatus(inv.status)) throw new Error('Tagihan sudah lunas');
 
   const agent = getAgentById(agentId);
   if (!agent || !agent.is_active) throw new Error('Akun agent tidak aktif');
@@ -530,6 +541,9 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
   const safeNote = String(note || '').trim();
 
   const run = db.transaction(() => {
+    const freshInv = billingSvc.getInvoiceById(inv.id);
+    if (!freshInv) throw new Error('Tagihan tidak ditemukan');
+    if (billingSvc.isPaidInvoiceStatus(freshInv.status)) throw new Error('Tagihan sudah lunas');
     const fresh = getAgentById(agentId);
     const before = Number(fresh.balance || 0);
     if (before < cost) throw new Error('Saldo agent tidak cukup');
@@ -567,7 +581,8 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
     if (safeNote) notesParts.push(safeNote);
     const notes = notesParts.join(' | ');
 
-    billingSvc.markAsPaid(inv.id, paidByName, notes);
+    const paidRes = billingSvc.markAsPaid(inv.id, paidByName, notes);
+    if (!paidRes.changes) throw new Error('Tagihan sudah lunas');
 
     return { id: Number(ins.lastInsertRowid), before, after, cost, fee };
   });
@@ -604,40 +619,64 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   let price = null;
   let pkgMeta = null;
 
-  // 1. Coba cari di agent_hotspot_prices
-  price = db
-    .prepare(
-      `
+  // ID harga ber-namespace: custom:<agent_hotspot_prices.id> vs
+  // pkg:<voucher_packages.id>. ID numerik lama hanya diterima bila
+  // tidak ambigu di daftar harga seller ini; ambigu = minta muat ulang
+  // (jangan menebak sumber harga/router yang salah).
+  const rawPriceId = String(priceId ?? '').trim();
+  const nsMatch = rawPriceId.match(/^(custom|pkg|package):(\d+)$/i);
+  let source = nsMatch ? (nsMatch[1].toLowerCase() === 'custom' ? 'custom' : 'pkg') : null;
+  let numericPriceId = nsMatch ? Number(nsMatch[2]) : Number(rawPriceId);
+  if (!source && numericPriceId > 0) {
+    const listed = getAgentPrices(agentId).filter(r =>
+      Number(String(r.price_key || r.id).split(':').pop()) === numericPriceId);
+    const sources = [...new Set(listed.map(r => String(r.price_key || '').split(':')[0]))];
+    if (sources.length > 1) {
+      throw new Error('Daftar harga berubah/ambigu, muat ulang daftar harga voucher lalu pilih lagi.');
+    }
+    if (sources.length === 1) source = sources[0];
+  }
+  if (!numericPriceId || !source) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+
+  if (source === 'custom') {
+    price = db.prepare(`
       SELECT p.*, r.name AS router_name
       FROM agent_hotspot_prices p
       LEFT JOIN routers r ON r.id = p.router_id
       WHERE p.id = ? AND p.agent_id = ? AND p.is_active = 1
-    `
-    )
-    .get(priceId, agentId);
-
-  // 2. Jika tidak ditemukan di custom agent, cari di voucher_packages (/admin/vouchers/packages)
-  if (!price) {
-    const vp = db
-      .prepare(
-        `
-        SELECT vp.*, r.name AS router_name
-        FROM voucher_packages vp
-        LEFT JOIN routers r ON r.id = vp.router_id
-        WHERE vp.id = ? AND vp.is_active = 1
-      `
-      )
-      .get(priceId);
-
+    `).get(numericPriceId, agentId);
+    if (price) price = { ...price, price_key: `custom:${price.id}`, price_id: `custom:${price.id}`, custom_id: price.id };
+  } else {
+    const vp = db.prepare(`
+      SELECT vp.*, r.name AS router_name
+      FROM voucher_packages vp
+      LEFT JOIN routers r ON r.id = vp.router_id
+      WHERE vp.id = ? AND vp.is_active = 1
+    `).get(numericPriceId);
     if (vp) {
+      // Paket custom seller untuk router+profile ini menang atas harga
+      // paket umum, sama seperti daftar harga yang ditampilkan.
+      const custom = db.prepare(`
+        SELECT p.*, r.name AS router_name FROM agent_hotspot_prices p
+        LEFT JOIN routers r ON r.id = p.router_id
+        WHERE p.agent_id = ? AND p.router_id IS ? AND LOWER(TRIM(p.profile_name)) = LOWER(TRIM(?))
+      `).get(agentId, vp.router_id ?? null, vp.profile_name);
+      if (custom && !custom.is_active) {
+        throw new Error('Paket voucher ini dinonaktifkan untuk seller ini.');
+      }
       pkgMeta = vp;
-      const sellPrice = Math.max(0, Number(vp.price || 0));
+      const sellPrice = Math.max(0, Number(custom?.sell_price || vp.price || 0));
       const agentFee = Math.max(0, Number(agent.billing_fee || 0));
       const discount = agentFee > 0 && agentFee < sellPrice ? agentFee : Math.floor(sellPrice * 0.10);
-      const buyPrice = Math.max(500, sellPrice - discount);
-
+      const buyPrice = custom
+        ? Math.max(0, Number(custom.buy_price || 0))
+        : Math.max(500, sellPrice - discount);
       price = {
-        id: vp.id,
+        id: custom ? custom.id : vp.id,
+        price_key: custom ? `custom:${custom.id}` : `pkg:${vp.id}`,
+        price_id: custom ? `custom:${custom.id}` : `pkg:${vp.id}`,
+        custom_id: custom ? custom.id : null,
+        package_id: vp.id,
         agent_id: agentId,
         router_id: vp.router_id,
         profile_name: vp.profile_name,
@@ -658,6 +697,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     if (master && !master.is_active) throw new Error('Paket voucher ini nonaktif dan tidak bisa dijual.');
   }
   if (!price) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+  // Router seller terkunci: harga router lain tidak boleh dipakai,
+  // harga global (router kosong) mengikuti router seller.
+  if (agent.router_id && price.router_id &&
+      Number(price.router_id) !== Number(agent.router_id)) {
+    throw new Error('Paket voucher ini untuk router lain, bukan router seller ini.');
+  }
 
   const buyPrice = Math.max(0, Number(price.buy_price || 0) || 0);
   const sellPrice = Math.max(0, Number(price.sell_price || 0) || 0);
@@ -667,6 +712,9 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   // yang terlanjur menunjuk PPPoE ditolak sebelum saldo terpotong.
   const routerId = mikrotikSvc.lockedVoucherRouterId(
     price.router_id ?? agent.router_id ?? null);
+  // Cek saldo SEBELUM membuat user MikroTik: saldo kurang tidak boleh
+  // meninggalkan voucher yatim yang belum terbayar.
+  if (Number(agent.balance || 0) < buyPrice) throw new Error('Saldo agent tidak cukup');
   const profileName = String(price.profile_name || '').trim();
 
   let validity = String(price.validity || '').trim();
@@ -745,7 +793,20 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     return { id: Number(ins.lastInsertRowid), before, after };
   });
 
-  const tx = run();
+  let tx;
+  try {
+    tx = run();
+  } catch (dbErr) {
+    // DB gagal sesudah user MikroTik terbuat: hapus kembali user itu
+    // (hanya bila comment-nya cocok) agar tidak ada voucher gratis.
+    try {
+      const orphan = await mikrotikSvc.getHotspotUserByName(created.code, routerId);
+      if (orphan && String(orphan.comment || '') === created.comment) {
+        await mikrotikSvc.deleteHotspotUser(orphan.id || orphan['.id'], routerId);
+      }
+    } catch (_) { /* saldo tidak terpotong; error DB tetap dilaporkan */ }
+    throw dbErr;
+  }
 
   // Laporan voucher terjual seller: Telegram + aplikasi saja (Imam 22 Des 2026,
   // WA admin spam). WA pembeli tetap jalur biasa; transaksi/saldo tidak berubah.

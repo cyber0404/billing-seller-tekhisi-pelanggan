@@ -411,21 +411,33 @@ class ServerConfigActivity : AppCompatActivity() {
                 }
                 customerId = uri.getQueryParameter("cid")
             } else {
-                targetUrl = if (str.contains("://")) str else "http://$str"
+                Toast.makeText(this, "QR Code bukan alamat server billing. Pindai QR server dari admin.", Toast.LENGTH_LONG).show()
+                return
             }
         } catch (e: Exception) {
-            targetUrl = str
+            Toast.makeText(this, "QR Code tidak terbaca sebagai alamat server.", Toast.LENGTH_LONG).show()
+            return
         }
 
-        if (targetUrl.isNotBlank()) {
-            val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
+        val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
+        if (cleanUrl.isBlank()) {
+            Toast.makeText(this, "Alamat server pada QR tidak sah.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val current = CustomerApplication.sessionManager.getServerBaseUrl()
+        fun proceed() {
             binding.etServerUrl.setText(cleanUrl)
             updatePreviewUrl()
-            Toast.makeText(this, "QR Code terdeteksi. Menghubungkan ke $cleanUrl...", Toast.LENGTH_SHORT).show()
             testConnectionAndProceed(cleanUrl, customerId)
-        } else {
-            Toast.makeText(this, "QR Code tidak valid: $str", Toast.LENGTH_LONG).show()
         }
+        if (current.isNotBlank() && current != cleanUrl) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Ganti Server?")
+                .setMessage("QR menunjuk server:\n$cleanUrl\n\nServer sekarang:\n$current\n\nLanjutkan hanya bila QR berasal dari admin Anda.")
+                .setPositiveButton("Ya, Pakai Server QR") { _, _ -> proceed() }
+                .setNegativeButton("Batal", null)
+                .show()
+        } else proceed()
     }
 
 

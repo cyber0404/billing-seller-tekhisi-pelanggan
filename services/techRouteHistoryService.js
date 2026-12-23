@@ -97,6 +97,11 @@ function parseRecordedAt(value, nowMs = Date.now()) {
   const local = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (local) {
     const [, y, mo, d, h, mi, sec] = local;
+    const probe = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +(sec || 0)));
+    if (probe.getUTCFullYear() !== +y || probe.getUTCMonth() !== +mo - 1 ||
+        probe.getUTCDate() !== +d || +h > 23 || +mi > 59 || +(sec || 0) > 59) {
+      fail(400, 'Waktu titik GPS tidak valid.');
+    }
     // WIB = UTC+7 tetap (tanpa DST).
     return Date.UTC(+y, +mo - 1, +d, +h - 7, +mi, +(sec || 0));
   }
@@ -189,7 +194,9 @@ function pointsForDay(db, technicianId, date) {
   }
   const seen = new Set();
   return [...own, ...live]
-    .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))
+    .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at) ||
+      Number(a.id || 0) - Number(b.id || 0) ||
+      Number(a.lat) - Number(b.lat) || Number(a.lng) - Number(b.lng))
     .filter(point => {
       const key = `${point.recorded_at}|${Number(point.lat).toFixed(6)}|${Number(point.lng).toFixed(6)}`;
       if (seen.has(key)) return false;
@@ -230,16 +237,16 @@ function recordPoint(db, input = {}, options = {}) {
   const routeDate = wibDateOf(recordedMs);
   const recordedAt = formatWib(recordedMs);
   if (source === 'gps') {
+    // Titik offline out-of-order tetap masuk pada posisi waktunya;
+    // throttle hanya terhadap tetangga waktu terdekat (sebelum/sesudah).
     const merged = pointsForDay(db, technicianId, routeDate);
-    const last = merged.length ? merged[merged.length - 1] : null;
-    if (last) {
-      const lastMs = parseRecordedAt(last.recorded_at, nowMs);
-      const gapSec = (recordedMs - lastMs) / 1000;
-      const distM = haversineM({ lat: last.lat, lng: last.lng }, { lat, lng });
-      // Titik basi (lebih lama dari titik terakhir) atau terlalu rapat:
-      // jangan penuhi riwayat dengan titik yang tidak menambah info.
-      if (gapSec < 0 || (gapSec < 20 && distM < 15)) {
-        return { saved: false, duplicate: false, throttled: true, point: last };
+    for (const neighbor of merged) {
+      const nMs = parseRecordedAt(neighbor.recorded_at, nowMs);
+      const gapSec = Math.abs(recordedMs - nMs) / 1000;
+      if (gapSec >= 20) continue;
+      const distM = haversineM({ lat: neighbor.lat, lng: neighbor.lng }, { lat, lng });
+      if (distM < 15) {
+        return { saved: false, duplicate: false, throttled: true, point: neighbor };
       }
     }
   }
@@ -269,9 +276,14 @@ function recordPoints(db, technicianId, points, options = {}) {
     fail(400, 'Daftar titik GPS kosong.');
   }
   if (points.length > 500) fail(400, 'Terlalu banyak titik GPS sekaligus (maks 500).');
-  const sorted = [...points].sort((a, b) =>
-    parseRecordedAt(a?.recordedAt ?? a?.recorded_at ?? a?.timestamp, options.nowMs || Date.now()) -
-    parseRecordedAt(b?.recordedAt ?? b?.recorded_at ?? b?.timestamp, options.nowMs || Date.now()));
+  const sortKey = p => {
+    try {
+      return parseRecordedAt(
+        p?.recordedAt ?? p?.recorded_at ?? p?.capturedAt ?? p?.captured_at ?? p?.timestamp,
+        options.nowMs || Date.now());
+    } catch (_) { return Number.POSITIVE_INFINITY; }
+  };
+  const sorted = [...points].sort((a, b) => sortKey(a) - sortKey(b));
   let saved = 0; let duplicate = 0; let throttled = 0; let rejected = 0;
   const errors = [];
   for (const p of sorted) {

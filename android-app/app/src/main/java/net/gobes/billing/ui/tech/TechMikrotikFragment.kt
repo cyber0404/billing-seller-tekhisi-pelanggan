@@ -140,6 +140,7 @@ class TechMikrotikFragment : Fragment() {
                 val json = JSONObject(body)
 
                 withContext(Dispatchers.Main) {
+                    if (_binding == null) return@withContext
                     binding.swipeRefresh.isRefreshing = false
                     if (json.optBoolean("success")) {
                         val arr = json.optJSONArray("data") ?: JSONArray()
@@ -154,13 +155,14 @@ class TechMikrotikFragment : Fragment() {
                         filterList(binding.etSearchPppoe.text.toString())
                     } else {
                         binding.tvMikrotikSummary.text = json.optString("message", "Gagal memuat PPPoE")
-                        Toast.makeText(requireContext(), json.optString("message"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(requireContext(), json.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "Gagal memuat PPPoE", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (_binding == null) return@withContext
                     binding.swipeRefresh.isRefreshing = false
-                    binding.tvMikrotikSummary.text = "Error koneksi MikroTik: ${e.message}"
+                    binding.tvMikrotikSummary.text = "Koneksi MikroTik gagal. Periksa jaringan lalu tarik ke bawah."
                 }
             }
         }
@@ -195,7 +197,7 @@ class TechMikrotikFragment : Fragment() {
         val etUser = EditText(ctx).apply { hint = "Username PPPoE (cth: pelanggan_12)" }
         val etPass = EditText(ctx).apply { hint = "Password PPPoE"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val spProfile = Spinner(ctx).apply {
-            val list = if (profileList.isNotEmpty()) profileList else listOf("default")
+            val list = profileList.toList().ifEmpty { listOf("default") }
             val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, list)
             this.adapter = adapter
         }
@@ -223,14 +225,40 @@ class TechMikrotikFragment : Fragment() {
                     Toast.makeText(ctx, "Username dan Password wajib diisi", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
+                if (profileList.isEmpty()) {
+                    Toast.makeText(ctx, "Daftar profile belum termuat dari MikroTik. Tutup, tarik ke bawah untuk memuat ulang, lalu tambah lagi agar paket tidak salah.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
 
                 executeAddPppoe(username, password, profile, comment)
             }
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val username = etUser.text.toString().trim()
+                        val password = etPass.text.toString().trim()
+                        when {
+                            username.isEmpty() || password.isEmpty() ->
+                                Toast.makeText(ctx, "Username dan Password wajib diisi", Toast.LENGTH_SHORT).show()
+                            profileList.isEmpty() ->
+                                Toast.makeText(ctx, "Daftar profile belum termuat. Muat ulang dulu agar paket tidak salah.", Toast.LENGTH_LONG).show()
+                            else -> {
+                                dialog.dismiss()
+                                executeAddPppoe(username, password,
+                                    spProfile.selectedItem?.toString() ?: "default",
+                                    etComment.text.toString().trim())
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
+    private val inFlight = mutableSetOf<String>()
     private fun executeAddPppoe(user: String, pass: String, profile: String, comment: String) {
+        if (!inFlight.add("add_$user")) { Toast.makeText(requireContext(), "Secret sedang disimpan, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/mikrotik/secret/create"
@@ -248,13 +276,17 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
+                    inFlight.remove("add_$user")
+                    if (_binding == null) return@withContext
                     val ok = resp.isSuccessful && resJson.optBoolean("success", false)
                     Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Selesai" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
                     if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Periksa jaringan lalu coba lagi.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -280,11 +312,14 @@ class TechMikrotikFragment : Fragment() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val spProfile = Spinner(ctx).apply {
-            val list = if (profileList.isNotEmpty()) profileList else listOf(currentProfile, "default")
+            // Profile saat ini WAJIB ada di daftar: bila daftar profile
+            // belum termuat / profile dari router lain, pilihan tidak
+            // boleh jatuh ke "default" (paket pelanggan turun diam-diam).
+            val list = (listOf(currentProfile) + profileList.toList() + listOf("default"))
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, list)
             this.adapter = adapter
-            val idx = list.indexOf(currentProfile)
-            if (idx >= 0) setSelection(idx)
+            setSelection(list.indexOf(currentProfile).coerceAtLeast(0))
         }
 
         layout.addView(TextView(ctx).apply { text = "Password PPPoE:"; setTextColor(ContextCompat.getColor(ctx, R.color.text_muted)) })
@@ -307,6 +342,7 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun executeUpdatePppoe(username: String, pass: String, profile: String) {
+        if (!inFlight.add("upd_$username")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/mikrotik/secret/update"
@@ -323,13 +359,17 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
+                    inFlight.remove("upd_$username")
+                    if (_binding == null) return@withContext
                     val ok = resp.isSuccessful && resJson.optBoolean("success", false)
                     Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Berhasil" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
                     if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Periksa jaringan lalu coba lagi.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -348,6 +388,7 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun executeKick(username: String) {
+        if (!inFlight.add("kick_$username")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/mikrotik/secret/kick"
@@ -360,13 +401,17 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
+                    inFlight.remove("kick_$username")
+                    if (_binding == null) return@withContext
                     val ok = resp.isSuccessful && resJson.optBoolean("success", false)
                     Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Sesi diputus" else "Gagal memutus sesi (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
                     if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Periksa jaringan lalu coba lagi.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -389,6 +434,7 @@ class TechMikrotikFragment : Fragment() {
     }
 
     private fun executeDelete(username: String) {
+        if (!inFlight.add("del_$username")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/mikrotik/secret/delete"
@@ -401,13 +447,17 @@ class TechMikrotikFragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
+                    inFlight.remove("del_$username")
+                    if (_binding == null) return@withContext
                     val ok = resp.isSuccessful && resJson.optBoolean("success", false)
                     Toast.makeText(requireContext(), resJson.optString("message", if (ok) "Terhapus" else "Gagal (HTTP ${resp.code})"), Toast.LENGTH_SHORT).show()
                     if (ok) loadPppoeSecrets()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Periksa jaringan lalu coba lagi.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -446,12 +496,13 @@ class TechMikrotikFragment : Fragment() {
         inner class ViewHolder(private val binding: ItemTechPppoeBinding) : RecyclerView.ViewHolder(binding.root) {
             fun bind(item: JSONObject) {
                 val ctx = itemView.context
-                val username = item.optString("name")
+                val username = item.optString("name", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum terbaca"
                 val hasPassword = item.optBoolean("hasPassword", false)
-                val profile = item.optString("profile", "default")
+                val profile = item.optString("profile", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum terbaca"
                 val isActive = item.optBoolean("active")
-                val ip = listOf("activeIp", "ip", "address", "remote-address", "remoteAddress")
-                    .firstNotNullOfOrNull { key -> item.optString(key).trim().takeUnless { it.isBlank() || it == "-" || it.equals("null", true) } }
+                val ip = listOf("activeIp", "ip", "remoteAddress", "remote-address")
+                    .firstNotNullOfOrNull { key -> item.optString(key).trim()
+                        .takeIf { it.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) } }
                     ?: "belum terbaca"
                 val uptime = item.optString("activeUptime", "").trim().takeUnless { it.isBlank() || it == "-" || it.equals("null", true) } ?: "belum terbaca"
 

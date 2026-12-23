@@ -9,7 +9,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Looper
+import android.os.SystemClock
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
@@ -42,6 +45,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,11 +67,19 @@ class TechAttendanceFragment : Fragment() {
     private var btnCapturePhoto: Button? = null
     private var btnSubmitAttendance: Button? = null
     private var dynamicCompanyName: String = "GOBESNET"
+    private var gpsStatusText: TextView? = null
+    private var freshFixListener: LocationListener? = null
+    private var submitting = false
+    private var attendanceNoteDraft = ""
+    private var lastKnownStatus = "unknown"
 
     private val takePictureLauncher = registerForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
+            // Kecilkan dulu: foto kamera penuh + salinan watermark +
+            // base64 bisa OOM di HP RAM kecil.
+            val scaled = TechPhotoUtil.scaleDown(bitmap, 1024)
             val loc = getCurrentLocation()
             // GPS tidak tersedia ditulis jujur, tidak diganti koordinat karangan.
             val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
@@ -74,7 +87,7 @@ class TechAttendanceFragment : Fragment() {
             val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi Lapangan" }
 
             val watermarked = addGeotagWatermark(
-                original = bitmap,
+                original = scaled,
                 company = dynamicCompanyName,
                 roleTitle = "TEKNISI PORTAL - ABSENSI",
                 employeeName = techName,
@@ -83,6 +96,7 @@ class TechAttendanceFragment : Fragment() {
             )
 
             capturedSelfieBitmap = watermarked
+            persistSelfie(watermarked)
             tvPlaceholder?.visibility = View.GONE
             ivSelfiePreview?.apply {
                 setImageBitmap(watermarked)
@@ -93,15 +107,15 @@ class TechAttendanceFragment : Fragment() {
                 text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
             }
+            refreshSubmitEnabled()
             btnSubmitAttendance?.apply {
-                isEnabled = true
-                alpha = 1f
-                text = if (text.contains("Check-Out")) "🏁 Selesai Tugas / Check-Out"
-                    else "🟢 Masuk / Check-In Sekarang"
+                text = if (text.contains("Absen Pulang")) "🏁 Selesai Tugas / Absen Pulang"
+                    else "🟢 Absen Masuk Sekarang"
             }
-            Toast.makeText(context, "📸 Foto selfie berhasil diambil & ditampilkan!", Toast.LENGTH_SHORT).show()
+            refreshSubmitEnabled()
+            context?.let { Toast.makeText(it, if (btnSubmitAttendance?.isEnabled == true) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show() }
         } else {
-            Toast.makeText(context, "Batal mengambil foto selfie", Toast.LENGTH_SHORT).show()
+            context?.let { Toast.makeText(it, "Batal mengambil foto selfie", Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -111,18 +125,35 @@ class TechAttendanceFragment : Fragment() {
         if (isGranted) {
             takePictureLauncher.launch(null)
         } else {
-            Toast.makeText(context, "Izin kamera diperlukan untuk mengambil foto selfie absensi", Toast.LENGTH_SHORT).show()
+            context?.let { Toast.makeText(it, "Izin kamera ditolak. Aktifkan izin Kamera untuk GobesNet di Pengaturan HP, lalu coba lagi.", Toast.LENGTH_LONG).show() }
         }
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         swipeRefresh = SwipeRefreshLayout(requireContext()).apply { setBackgroundColor(Color.parseColor("#0F172A")) }
         val scroll = ScrollView(requireContext()).apply { isFillViewport = true }
-        contentContainer = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        val density = resources.displayMetrics.density
+        contentContainer = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            // Padding bawah besar: tombol absen tidak tertutup mic melayang.
+            setPadding(32, 32, 32, (170 * density).toInt())
+        }
+        if (capturedSelfieBitmap == null) capturedSelfieBitmap = restoreSelfie()
+        attendanceNoteDraft = savedInstanceState?.getString("attendance_note") ?: attendanceNoteDraft
         scroll.addView(contentContainer)
         swipeRefresh.addView(scroll)
         swipeRefresh.setOnRefreshListener { fetchAttendance() }
         return swipeRefresh
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("attendance_note", attendanceNoteDraft)
+    }
+
+    override fun onDestroyView() {
+        stopFreshFix()
+        super.onDestroyView()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -131,39 +162,139 @@ class TechAttendanceFragment : Fragment() {
         fetchAttendance()
     }
 
-    private fun checkPermissions() {
-        val ctx = context ?: return
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 101)
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) {
+            requestFreshFix()
+        } else {
+            lastGpsReason = "Izin lokasi ditolak. Aktifkan izin Lokasi untuk GobesNet di Pengaturan HP."
+            refreshSubmitEnabled()
+            context?.let { Toast.makeText(it, lastGpsReason, Toast.LENGTH_LONG).show() }
         }
     }
 
-    @Volatile private var lastLocationWasMock = false
+    private fun checkPermissions() {
+        val ctx = context ?: return
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            locationPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
+    }
 
-    private fun isMockLocation(location: Location): Boolean = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock
-        else @Suppress("DEPRECATION") location.isFromMockProvider
-    } catch (_: Exception) { false }
-
-    private fun getCurrentLocation(): Pair<Double, Double>? {
-        val ctx = context ?: return null
-        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        try {
-            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                val gpsLoc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                val netLoc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                val candidates = listOfNotNull(gpsLoc, netLoc)
-                // GPS palsu tidak boleh dipakai absen: pilih titik asli;
-                // bila hanya mock yang ada, absen ditolak dengan pesan jelas.
-                val best = candidates.firstOrNull { !isMockLocation(it) }
-                lastLocationWasMock = best == null && candidates.any { isMockLocation(it) }
-                if (best != null) {
-                    return Pair(best.latitude, best.longitude)
+    /**
+     * Minta titik GPS BARU (bukan hanya lastKnown yang bisa basi):
+     * dengarkan provider sampai titik sah tiba atau 30 detik lewat.
+     */
+    private fun requestFreshFix() {
+        val ctx = context ?: return
+        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!granted) { checkPermissions(); return }
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { try { lm.isProviderEnabled(it) } catch (_: Exception) { false } }
+        if (providers.isEmpty()) {
+            lastGpsReason = "GPS HP mati. Nyalakan Lokasi/GPS di pengaturan HP lalu tekan Periksa GPS Lagi."
+            refreshSubmitEnabled()
+            Toast.makeText(ctx, lastGpsReason, Toast.LENGTH_LONG).show()
+            return
+        }
+        stopFreshFix()
+        gpsStatusText?.text = "📡 Mencari titik GPS baru… tunggu di tempat terbuka."
+        val startedAt = SystemClock.elapsedRealtime()
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val result = net.gobes.billing.util.GpsGuard.validate(location)
+                if (result.ok) {
+                    lastGpsReason = ""
+                    stopFreshFix()
+                    refreshSubmitEnabled()
+                    context?.let { Toast.makeText(it, "📡 GPS sah terkunci.", Toast.LENGTH_SHORT).show() }
+                } else {
+                    lastGpsReason = result.reason
+                    refreshSubmitEnabled()
+                    if (SystemClock.elapsedRealtime() - startedAt > 30_000L) stopFreshFix()
                 }
             }
+            @Deprecated("Deprecated in Android API")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) {
+                lastGpsReason = "GPS HP dimatikan. Nyalakan Lokasi lalu tekan Periksa GPS Lagi."
+                refreshSubmitEnabled()
+            }
+        }
+        freshFixListener = listener
+        providers.forEach { provider ->
+            try {
+                lm.requestLocationUpdates(provider, 1_000L, 0f, listener, Looper.getMainLooper())
+            } catch (_: Exception) {}
+        }
+        // Berhenti sendiri sesudah 35 detik agar tidak menguras baterai.
+        gpsStatusText?.postDelayed({
+            if (freshFixListener === listener) {
+                stopFreshFix()
+                refreshSubmitEnabled()
+            }
+        }, 35_000L)
+    }
+
+    private fun stopFreshFix() {
+        val listener = freshFixListener ?: return
+        freshFixListener = null
+        try {
+            (context?.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)
+                ?.removeUpdates(listener)
         } catch (_: Exception) {}
-        return null
+    }
+
+    private fun selfieFile(): File? = context?.let { File(it.cacheDir, "tech_attendance_selfie.jpg") }
+
+    private fun persistSelfie(bitmap: Bitmap) {
+        try {
+            val file = selfieFile() ?: return
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreSelfie(): Bitmap? = try {
+        val file = selfieFile()
+        if (file != null && file.exists() && file.length() > 0 &&
+            System.currentTimeMillis() - file.lastModified() < 12 * 60 * 60_000L) {
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+        } else null
+    } catch (_: Exception) { null }
+
+    private fun clearPersistedSelfie() {
+        try { selfieFile()?.delete() } catch (_: Exception) {}
+    }
+
+    @Volatile private var lastGpsReason: String = ""
+
+    /** GPS sah saja (segar <=2 mnt, akurasi <=50 m, bukan mock). */
+    private fun getCurrentLocation(): Pair<Double, Double>? {
+        val ctx = context ?: return null
+        val result = net.gobes.billing.util.GpsGuard.current(ctx)
+        lastGpsReason = result.reason
+        val loc = result.location ?: return null
+        return Pair(loc.latitude, loc.longitude)
+    }
+
+    /** Submit hanya aktif bila foto ada DAN GPS sah saat ini. */
+    private fun refreshSubmitEnabled() {
+        val loc = getCurrentLocation()
+        gpsStatusText?.text = if (loc != null)
+            "📡 GPS sah terkunci (" + String.format(Locale.US, "%.5f, %.5f", loc.first, loc.second) + ")"
+        else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "tekan Periksa GPS Lagi." }
+        val btn = btnSubmitAttendance ?: return
+        btn.isEnabled = !submitting && capturedSelfieBitmap != null && loc != null &&
+            lastKnownStatus in setOf("none", "checked_in", "checked_out")
+        btn.alpha = if (btn.isEnabled) 1f else 0.5f
     }
 
     private fun addGeotagWatermark(
@@ -228,12 +359,14 @@ class TechAttendanceFragment : Fragment() {
             mutableBitmap
         } catch (_: Exception) {
             original
+        } catch (_: OutOfMemoryError) {
+            original
         }
     }
 
     private fun fetchAttendance() {
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/tech/attendance/today")
@@ -242,9 +375,9 @@ class TechAttendanceFragment : Fragment() {
                     if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null
                 } catch (_: Exception) { null }
             }
+            val ctx = context ?: return@launch
             swipeRefresh.isRefreshing = false
             contentContainer.removeAllViews()
-            val ctx = context ?: return@launch
             val today = json?.optJSONObject("data")
 
             contentContainer.addView(TextView(ctx).apply {
@@ -289,17 +422,23 @@ class TechAttendanceFragment : Fragment() {
                     typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16)
                 })
             }
-            val status = today?.optString("status", "none") ?: "none"
+            // Status tidak terbaca / tidak dikenal TIDAK dianggap
+            // "belum check-in": tombol dikunci + ada jalan coba lagi,
+            // bukan buntu dan bukan absen dobel.
+            val status = today?.optString("status", "")?.trim()?.lowercase()
+                ?.takeIf { it in setOf("none", "checked_in", "checked_out") } ?: "unknown"
+            lastKnownStatus = status
             val dailyReportSubmitted = today?.optBoolean("dailyReportSubmitted", false) ?: false
-            val checkInTime = today?.optString("check_in_time", "-") ?: "-"
-            val checkOutTime = today?.optString("check_out_time", "-") ?: "-"
+            val checkInTime = today?.optString("check_in_time", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum tercatat"
+            val checkOutTime = today?.optString("check_out_time", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum tercatat"
             dynamicCompanyName = today?.optString("companyName", dynamicCompanyName) ?: dynamicCompanyName
 
             // Status Badge
             val badgeText = when (status) {
-                "checked_in" -> "🟢 SEDANG BERTUGAS (CHECK-IN)"
-                "checked_out" -> "🏁 SUDAH PULANG (CHECK-OUT)"
-                else -> "⚪ BELUM CHECK-IN HARI INI"
+                "checked_in" -> "🟢 SEDANG BERTUGAS (SUDAH ABSEN MASUK)"
+                "checked_out" -> "🏁 SUDAH PULANG (SUDAH ABSEN PULANG)"
+                "none" -> "⚪ BELUM ABSEN MASUK HARI INI"
+                else -> "⚠️ STATUS ABSENSI BELUM TERBACA"
             }
             val badgeColor = when (status) {
                 "checked_in" -> Color.parseColor("#16A34A")
@@ -317,13 +456,40 @@ class TechAttendanceFragment : Fragment() {
                 setTextColor(Color.WHITE); textSize = 13.5f; setPadding(0, 4, 0, 8)
             })
 
-            // GPS indicator
+            // Indikator GPS + tombol evaluasi ulang (titik baru).
             val curLoc = getCurrentLocation()
-            inner.addView(TextView(ctx).apply {
-                text = if (curLoc != null) "📡 GPS: Terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})" else "📡 GPS: belum terkunci (cap foto akan menulis GPS tidak tersedia)"
-                setTextColor(if (curLoc != null) Color.parseColor("#4ADE80") else Color.parseColor("#94A3B8"))
-                textSize = 11.5f; setPadding(0, 0, 0, 12)
+            val gpsTv = TextView(ctx).apply {
+                text = if (curLoc != null) "📡 GPS sah terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})"
+                    else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "tekan Periksa GPS Lagi." }
+                setTextColor(if (curLoc != null) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
+                textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8)
+            }
+            gpsStatusText = gpsTv
+            inner.addView(gpsTv)
+            inner.addView(Button(ctx).apply {
+                text = "📡 Periksa GPS Lagi (titik baru)"
+                textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0F766E"))
+                minHeight = (56 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, 12) }
+                setOnClickListener { requestFreshFix() }
             })
+            if (status == "unknown") {
+                inner.addView(Button(ctx).apply {
+                    text = "🔄 Coba Muat Status Absensi Lagi"
+                    textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2563EB"))
+                    minHeight = (56 * resources.displayMetrics.density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, 0, 12) }
+                    setOnClickListener { fetchAttendance() }
+                })
+            }
 
             if (status == "checked_in") {
                 inner.addView(TextView(ctx).apply {
@@ -406,10 +572,14 @@ class TechAttendanceFragment : Fragment() {
                     setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
                     backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
                     setOnClickListener {
-                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            takePictureLauncher.launch(null)
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        try {
+                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                takePictureLauncher.launch(null)
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        } catch (_: Exception) {
+                            Toast.makeText(ctx, "Aplikasi kamera tidak ditemukan di HP ini. Pasang/aktifkan kamera lalu coba lagi.", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -417,6 +587,12 @@ class TechAttendanceFragment : Fragment() {
 
                 val etNote = EditText(ctx).apply {
                     hint = "Catatan kehadiran / tugas hari ini (opsional)..."
+                    setText(attendanceNoteDraft)
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { attendanceNoteDraft = s?.toString().orEmpty() }
+                        override fun afterTextChanged(s: android.text.Editable?) {}
+                    })
                     setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 16f
                     background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field); setPadding(24, 18, 24, 18)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 4, 0, 16) }
@@ -425,8 +601,11 @@ class TechAttendanceFragment : Fragment() {
 
                 if (status == "none" || status == "checked_out") {
                     val btnCheckin = Button(ctx).apply {
-                        text = if (capturedSelfieBitmap != null) "🟢 Masuk / Check-In Sekarang" else "🔒 Ambil Foto Kamera Dulu untuk Check-In"
-                        isEnabled = capturedSelfieBitmap != null
+                        btnSubmitAttendance = this
+                        isEnabled = false
+                        alpha = 0.5f
+                        text = if (capturedSelfieBitmap != null) "🟢 Absen Masuk Sekarang" else "🔒 Ambil Foto Kamera Dulu untuk Absen Masuk"
+                        isEnabled = capturedSelfieBitmap != null && getCurrentLocation() != null
                         alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
                         setBackgroundColor(Color.parseColor("#16A34A"))
                         setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
@@ -435,10 +614,14 @@ class TechAttendanceFragment : Fragment() {
                     }
                     btnSubmitAttendance = btnCheckin
                     inner.addView(btnCheckin)
+                    refreshSubmitEnabled()
                 } else {
                     val btnCheckout = Button(ctx).apply {
-                        text = if (capturedSelfieBitmap != null) "🏁 Selesai Tugas / Check-Out" else "🔒 Ambil Foto Kamera Dulu untuk Check-Out"
-                        isEnabled = capturedSelfieBitmap != null
+                        btnSubmitAttendance = this
+                        isEnabled = false
+                        alpha = 0.5f
+                        text = if (capturedSelfieBitmap != null) "🏁 Selesai Tugas / Absen Pulang" else "🔒 Ambil Foto Kamera Dulu untuk Absen Pulang"
+                        isEnabled = capturedSelfieBitmap != null && getCurrentLocation() != null
                         alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
                         setBackgroundColor(Color.parseColor("#DC2626"))
                         setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
@@ -447,6 +630,7 @@ class TechAttendanceFragment : Fragment() {
                     }
                     btnSubmitAttendance = btnCheckout
                     inner.addView(btnCheckout)
+                    refreshSubmitEnabled()
                 }
             }
 
@@ -457,36 +641,45 @@ class TechAttendanceFragment : Fragment() {
 
     private fun submitAttendance(type: String, note: String) {
         val ctx = context ?: return
+        if (submitting) { Toast.makeText(ctx, "Absensi sedang dikirim, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        if (lastKnownStatus == "unknown") {
+            Toast.makeText(ctx, "Status absensi belum terbaca. Muat ulang status dulu agar tidak absen dobel.", Toast.LENGTH_LONG).show()
+            fetchAttendance()
+            return
+        }
         if (capturedSelfieBitmap == null) {
             Toast.makeText(ctx, "Foto selfie dari kamera wajib sebelum absensi", Toast.LENGTH_LONG).show()
             return
         }
         val loc = getCurrentLocation()
         if (loc == null) {
-            Toast.makeText(
-                ctx,
-                if (lastLocationWasMock)
-                    "🚨 GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi."
-                else
-                    "📡 GPS belum terkunci. Aktifkan lokasi & izinkan akses lokasi, lalu coba lagi. Absensi wajib GPS.",
-                Toast.LENGTH_LONG
-            ).show()
-            checkPermissions()
+            Toast.makeText(ctx, "📍 " + lastGpsReason.ifBlank { "GPS belum sah, absensi tidak dikirim." }, Toast.LENGTH_LONG).show()
+            refreshSubmitEnabled()
             return
         }
 
-        var base64Photo = ""
-        capturedSelfieBitmap?.let { bmp ->
-            try {
-                val stream = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.JPEG, 75, stream)
-                val byteArray = stream.toByteArray()
-                base64Photo = "data:image/jpeg;base64," + Base64.encodeToString(byteArray, Base64.NO_WRAP)
-            } catch (_: Exception) {}
-        }
-
+        submitting = true
+        refreshSubmitEnabled()
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
+            // Kompresi + base64 di IO agar UI tidak macet/OOM di main.
+            val base64Photo = withContext(Dispatchers.IO) {
+                try {
+                    val bmp = capturedSelfieBitmap ?: return@withContext ""
+                    val small = TechPhotoUtil.scaleDown(bmp, 1024)
+                    val stream = ByteArrayOutputStream()
+                    small.compress(Bitmap.CompressFormat.JPEG, 72, stream)
+                    "data:image/jpeg;base64," +
+                        Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                } catch (_: Exception) { "" } catch (_: OutOfMemoryError) { "" }
+            }
+            if (base64Photo.isEmpty()) {
+                submitting = false
+                swipeRefresh.isRefreshing = false
+                Toast.makeText(ctx, "Foto selfie gagal diproses. Ambil ulang foto lalu coba lagi.", Toast.LENGTH_LONG).show()
+                refreshSubmitEnabled()
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 try {
                     val payload = JSONObject().apply {
@@ -508,17 +701,24 @@ class TechAttendanceFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            submitting = false
+            if (context == null) return@launch
             swipeRefresh.isRefreshing = false
             val success = result?.optBoolean("success") == true
-            val msg = result?.optString("message") ?: "Gagal memproses absensi"
+            val msg = result?.optString("message", "")?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                ?: if (success) "Absensi tercatat." else "Absensi gagal terkirim. Periksa koneksi lalu coba lagi."
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
             if (success) {
                 capturedSelfieBitmap = null
+                clearPersistedSelfie()
+                attendanceNoteDraft = ""
                 // Buka/kunci tugas di MainActivity.
                 (activity as? net.gobes.billing.ui.main.MainActivity)
                     ?.onTechAttendanceChanged(type == "checkin")
-                return@launch
             }
+            // Selalu muat ulang status dari server (bukan mengandalkan
+            // callback saja) agar layar tidak buntu di status lama.
             fetchAttendance()
         }
     }

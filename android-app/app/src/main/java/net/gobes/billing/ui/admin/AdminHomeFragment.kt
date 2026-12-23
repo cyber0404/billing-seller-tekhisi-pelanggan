@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import net.gobes.billing.CustomerApplication
+import net.gobes.billing.data.pref.SessionManager
 import net.gobes.billing.ui.tech.TechMonitorFragment
 import net.gobes.billing.databinding.FragmentAdminHomeBinding
 import kotlinx.coroutines.Dispatchers
@@ -145,8 +146,9 @@ class AdminHomeFragment : Fragment() {
     }
 
     private fun fetchDashboardData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -292,7 +294,8 @@ class AdminHomeFragment : Fragment() {
 
     /** Dashboard Admin lengkap v144: keuangan, jaringan, tiket, absen, stok, backup, WA. */
     private fun fetchFullDashboard() {
-        lifecycleScope.launch {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        viewLifecycleOwner.lifecycleScope.launch {
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder()
@@ -396,6 +399,46 @@ class AdminHomeFragment : Fragment() {
                     money.addView(aText("Periode ini: ${finMoney("periodUnpaidAmount")} • ${numText(intOrNull(fin, "periodUnpaidCount"))} tagihan • ${numText(intOrNull(fin, "periodUnpaidCustomers"))} pelanggan unik", 12f, "#FCA5A5"))
                     money.addView(aText("Periode depan (belum tertagih): ${finMoney("futureUnpaidAmount")} • ${numText(intOrNull(fin, "futureUnpaidCount"))} tagihan • ${numText(intOrNull(fin, "futureUnpaidCustomers"))} pelanggan unik", 12f, "#FBBF24"))
                     container.addView(money)
+
+                    // Rank Seller bulan ini: 5 teratas saja; bila server
+                    // mengirim lebih / menandai partial, label sebagian
+                    // jujur (bukan seolah daftar lengkap).
+                    // Payload asli: finance.omzet.sellerRankingMonth
+                    // {rows[{agentId,name,amount,count}], partial, partialLabel}
+                    val ranking = fin.optJSONObject("omzet")
+                        ?.optJSONObject("sellerRankingMonth")
+                    val rankArr = ranking?.optJSONArray("rows")
+                    val rankCard = aCard()
+                    rankCard.addView(aText("🏆 Rank Seller Bulan Ini", 15f, "#FBBF24", true))
+                    if (rankArr == null || rankArr.length() == 0) {
+                        rankCard.addView(aText("Rank seller belum terbaca dari server.", 12f, "#94A3B8"))
+                    } else {
+                        val shown = minOf(5, rankArr.length())
+                        val partial = ranking?.optBoolean("partial", false) == true
+                        for (i in 0 until shown) {
+                            val r = rankArr.optJSONObject(i) ?: continue
+                            val rName = SessionManager.cleanDisplayName(r.optString("name", r.optString("sellerName")))
+                                .ifBlank { "Seller belum terbaca" }
+                            val rAmt = listOf("amount", "omzet", "total", "sales")
+                                .firstNotNullOfOrNull { k ->
+                                    if (r.has(k) && !r.isNull(k))
+                                        r.optDouble(k, Double.NaN).takeIf { !it.isNaN() } else null
+                                }
+                            val rCount = intOrNull(r, "count") ?: intOrNull(r, "qty")
+                                ?: intOrNull(r, "transactions")
+                            rankCard.addView(aText(
+                                "${i + 1}. $rName — " +
+                                    (rAmt?.let { fmt.format(it) } ?: "omzet belum terbaca") +
+                                    (rCount?.let { " • $it voucher" } ?: ""),
+                                13f, "#E2E8F0", i == 0))
+                        }
+                        if (partial) rankCard.addView(aText(
+                            "⚠️ " + (ranking?.optString("partialLabel", "")?.trim()
+                                ?.takeUnless { it.equals("null", true) }?.ifBlank { null }
+                                ?: "Data ranking sebagian, ada sumber belum terbaca."),
+                            11f, "#FBBF24", true))
+                    }
+                    container.addView(rankCard)
                 }
 
                 val net = aCard()
@@ -471,7 +514,7 @@ class AdminHomeFragment : Fragment() {
                     val icon = when (t.optString("status")) {
                         "checked_in" -> "🟢"; "checked_out" -> "🏁"; else -> "⚪"
                     }
-                    val cleanName = t.optString("name", "Teknisi").trim().trim('"', '\'', '“', '”').ifBlank { "Teknisi" }
+                    val cleanName = SessionManager.cleanDisplayName(t.optString("name")).ifBlank { "Teknisi" }
                     val position = t.optString("position", "Teknisi").ifBlank { "Teknisi" }
                     val statusLabel = t.optString("statusLabel", when (t.optString("status")) {
                         "checked_in" -> "Sudah masuk"; "checked_out" -> "Sudah pulang"; else -> "Belum absen"

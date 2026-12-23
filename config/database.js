@@ -1554,7 +1554,8 @@ try {
     ['latitude', 'ALTER TABLE tech_emergency_groups ADD COLUMN latitude REAL'],
     ['longitude', 'ALTER TABLE tech_emergency_groups ADD COLUMN longitude REAL'],
     ['accuracy', 'ALTER TABLE tech_emergency_groups ADD COLUMN accuracy REAL'],
-    ['client_created_at', "ALTER TABLE tech_emergency_groups ADD COLUMN client_created_at TEXT DEFAULT ''"]
+    ['client_created_at', "ALTER TABLE tech_emergency_groups ADD COLUMN client_created_at TEXT DEFAULT ''"],
+    ['target_signature', "ALTER TABLE tech_emergency_groups ADD COLUMN target_signature TEXT DEFAULT ''"]
   ]) {
     if (!emergencyCols.includes(col)) db.exec(ddl);
   }

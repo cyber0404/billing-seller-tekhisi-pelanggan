@@ -37,6 +37,8 @@ class AgentBillingFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var foundInvoices = mutableListOf<JSONObject>()
+    private var searchSeq = 0
+    private var paying = false
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -63,25 +65,31 @@ class AgentBillingFragment : Fragment() {
         binding.swipeRefresh.setOnRefreshListener {
             searchCustomerBills(binding.etSearchCustomer.text.toString().trim())
         }
-
+        // Petunjuk sesuai aturan server: nama min. 5 huruf, nomor WA
+        // lengkap, atau username PPPoE persis.
+        binding.tvEmptyBilling.text =
+            "Ketik nama pelanggan (min. 5 huruf), nomor WA lengkap, atau username PPPoE persis, lalu tekan Cari."
+        binding.etSearchCustomer.setOnEditorActionListener { _, _, _ ->
+            searchCustomerBills(binding.etSearchCustomer.text.toString().trim()); true
+        }
         binding.btnSearchCustomer.setOnClickListener {
-            val query = binding.etSearchCustomer.text.toString().trim()
-            if (query.isEmpty()) {
-                Toast.makeText(context, "Ketik nama pelanggan, no. telepon, atau PPPoE", Toast.LENGTH_SHORT).show()
-            } else {
-                searchCustomerBills(query)
-            }
+            searchCustomerBills(binding.etSearchCustomer.text.toString().trim())
         }
     }
 
     private fun searchCustomerBills(query: String) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (query.isEmpty()) {
             binding.swipeRefresh.isRefreshing = false
+            binding.tvEmptyBilling.visibility = View.VISIBLE
+            binding.tvEmptyBilling.text =
+                "Ketik nama pelanggan (min. 5 huruf), nomor WA lengkap, atau username PPPoE persis, lalu tekan Cari."
             return
         }
+        val seq = ++searchSeq
 
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/search?q=${Uri.encode(query)}"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -93,6 +101,7 @@ class AgentBillingFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != searchSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
@@ -122,7 +131,7 @@ class AgentBillingFragment : Fragment() {
 
         if (foundInvoices.isEmpty()) {
             binding.tvEmptyBilling.visibility = View.VISIBLE
-            binding.tvEmptyBilling.text = "Tidak ditemukan tagihan tertunggak untuk pencarian tersebut"
+            binding.tvEmptyBilling.text = "Tidak ditemukan. Periksa ejaan nama (min. 5 huruf), nomor WA lengkap, atau username PPPoE persis."
             return
         }
 
@@ -131,10 +140,12 @@ class AgentBillingFragment : Fragment() {
 
         for (inv in foundInvoices) {
             val invId = inv.optInt("id", 0)
-            val custName = inv.optString("customer_name", "Pelanggan")
-            val custPhone = inv.optString("customer_phone", "-")
-            val pppoe = inv.optString("pppoe_username", "-")
-            val pkgName = inv.optString("package_name", "Paket Internet")
+            fun clean(k: String) = inv.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val custName = clean("customer_name").ifBlank { "Nama belum terbaca" }
+            val custPhone = clean("customer_phone").ifBlank { "-" }
+            val pppoe = clean("pppoe_username").ifBlank { "-" }
+            val pkgName = clean("package_name").ifBlank { "Paket belum terbaca" }
             val period = "${inv.optInt("period_month", 1)}/${inv.optInt("period_year", 2026)}"
             val amount = inv.optLong("amount", 0)
             val status = inv.optString("status", "unpaid")
@@ -228,7 +239,9 @@ class AgentBillingFragment : Fragment() {
     }
 
     private fun executePayInvoice(invId: Int, name: String, phone: String, period: String, amount: Long, pkgName: String, autoPrint: Boolean = false) {
-        val ctx = context ?: return
+        if (paying) return
+        paying = true
+        val ctx = context ?: run { paying = false; return }
         val progress = android.app.ProgressDialog(ctx).apply {
             setMessage("Memproses pelunasan tagihan...")
             setCancelable(false)
@@ -254,6 +267,8 @@ class AgentBillingFragment : Fragment() {
             }
 
             progress.dismiss()
+            paying = false
+            if (_binding == null) return@launch
 
             if (respStr != null) {
                 try {
@@ -355,13 +370,13 @@ class AgentBillingFragment : Fragment() {
         layout.addView(detailsCard)
 
         if (phone.isNotEmpty() && phone != "-") {
-            val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "💬 Kirim Struk via WhatsApp ($phone)"
-                setOnClickListener {
-                    openWhatsAppInvoiceReceipt(phone, invId, name, period, amount, pkgName)
-                }
-            }
-            layout.addView(btnWa)
+            // Bukti bayar dikirim server otomatis ke WA pelanggan;
+            // tombol manual dihapus agar tidak dobel.
+            layout.addView(TextView(ctx).apply {
+                text = "💬 Bukti bayar dikirim otomatis ke WhatsApp pelanggan ($phone) oleh server bila WA aktif."
+                setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                textSize = 12f; setPadding(0, 8, 0, 0)
+            })
         }
 
         AlertDialog.Builder(ctx)

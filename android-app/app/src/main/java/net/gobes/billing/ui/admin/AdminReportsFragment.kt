@@ -93,6 +93,7 @@ class AdminReportsFragment : Fragment() {
     }
 
     private fun loadReport() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 
@@ -110,7 +111,7 @@ class AdminReportsFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/reports?month=$selectedMonth&year=$selectedYear"
             val responseStr = withContext(Dispatchers.IO) {
                 try {

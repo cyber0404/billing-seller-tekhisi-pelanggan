@@ -266,7 +266,11 @@ function createService(db) {
   function decorate(row, nowMs = Date.now()) {
     if (!row || row.lat === null || row.lat === undefined) return null;
     const receivedAtMs = Number(row.received_at_ms || 0);
-    const ageMs = Math.max(0, nowMs - receivedAtMs);
+    // Status/umur dari waktu GPS direkam, bukan waktu server menerima:
+    // titik lama yang baru terkirim tidak boleh tampil online.
+    const recordedAtMs = Number(row.recorded_at_ms || 0) || receivedAtMs;
+    const ageMs = Math.max(0, nowMs - recordedAtMs);
+    const receivedAgeMs = Math.max(0, nowMs - receivedAtMs);
     const tracking = Number(row.is_tracking ?? 1) === 1;
     const status = !tracking ? 'stopped'
       : ageMs <= ONLINE_MS ? 'online'
@@ -300,6 +304,7 @@ function createService(db) {
       is_tracking: tracking,
       status,
       age_seconds: Math.round(ageMs / 1000),
+      received_age_seconds: Math.round(receivedAgeMs / 1000),
       recorded_at_ms: Number(row.recorded_at_ms || 0),
       received_at_ms: receivedAtMs,
       recorded_at: new Date(Number(row.recorded_at_ms || receivedAtMs)).toISOString(),

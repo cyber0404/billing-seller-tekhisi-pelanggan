@@ -24,6 +24,7 @@ import net.gobes.billing.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -44,7 +45,8 @@ class CustomerTopupFragment : Fragment() {
     private val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
 
     private var activeTopupId: Int = 0
-    private var isPolling = false
+    private var pollingJob: Job? = null
+    private var creating = false
     private lateinit var etCustomAmount: EditText
     private lateinit var qrisContainer: LinearLayout
     private lateinit var ivQris: ImageView
@@ -138,7 +140,9 @@ class CustomerTopupFragment : Fragment() {
     }
 
     private fun requestQris(amount: Int) {
-        val ctx = context ?: return
+        if (creating) return
+        creating = true
+        val ctx = context ?: run { creating = false; return }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -150,6 +154,8 @@ class CustomerTopupFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            creating = false
+            if (!isAdded) return@launch
             if (result?.optBoolean("success") == true) {
                 val data = result.optJSONObject("data") ?: return@launch
                 activeTopupId = data.optInt("topupId")
@@ -186,11 +192,14 @@ class CustomerTopupFragment : Fragment() {
     }
 
     private fun startPolling(topupId: Int) {
-        if (isPolling) return
-        isPolling = true
-
-        lifecycleScope.launch {
-            while (isActive && isPolling) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        // Topup baru menggantikan polling lama (dulu guard isPolling
+        // membuat QR kedua tidak pernah dicek).
+        pollingJob?.cancel()
+        pollingJob = viewLifecycleOwner.lifecycleScope.launch {
+            var tries = 0
+            while (isActive && tries < 100) {
+                tries++
                 delay(3000)
                 val statusJson = withContext(Dispatchers.IO) {
                     try {
@@ -201,20 +210,27 @@ class CustomerTopupFragment : Fragment() {
                     } catch (_: Exception) { null }
                 }
 
-                val st = statusJson?.optJSONObject("data")?.optString("status")
-                if (st == "paid") {
-                    isPolling = false
+                val st = statusJson?.optJSONObject("data")?.optString("status")?.lowercase()
+                if (st == "paid" || st == "success" || st == "settlement") {
                     tvQrisStatus.text = "✅ PEMBAYARAN BERHASIL! SALDO BERTAMBAH"
                     tvQrisStatus.setTextColor(Color.parseColor("#16A34A"))
                     Toast.makeText(context, "🎉 Top-Up saldo berhasil!", Toast.LENGTH_LONG).show()
                     break
                 }
+                if (st in setOf("expired", "failed", "cancelled", "canceled", "deny")) {
+                    tvQrisStatus.text = if (st == "expired")
+                        "❌ QRIS kedaluwarsa. Buat topup baru." else "❌ Topup gagal/dibatalkan. Buat topup baru."
+                    tvQrisStatus.setTextColor(Color.parseColor("#DC2626"))
+                    break
+                }
             }
+            if (tries >= 100 && isAdded)
+                tvQrisStatus.text = "⏳ Belum terkonfirmasi. Saldo bertambah otomatis bila pembayaran masuk; tarik muat ulang untuk cek lagi."
         }
     }
 
     override fun onDestroyView() {
+        pollingJob?.cancel()
         super.onDestroyView()
-        isPolling = false
     }
 }

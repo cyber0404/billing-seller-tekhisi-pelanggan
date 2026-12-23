@@ -74,8 +74,9 @@ class AdminWhatsAppFragment : Fragment() {
     }
 
     private fun loadStatus() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/whatsapp/status"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -87,20 +88,36 @@ class AdminWhatsAppFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
                     val data = json.optJSONObject("data") ?: JSONObject()
-                    val connected = data.optBoolean("connected", false) ||
+                    // WA nonaktif tidak boleh terlihat terhubung walau
+                    // sesi lama masih "open".
+                    val enabled = if (data.has("enabled")) data.optBoolean("enabled") else true
+                    val rawConnected = data.optBoolean("connected", false) ||
                             data.optString("status", "").equals("open", ignoreCase = true) ||
                             data.optString("status", "").equals("connected", ignoreCase = true)
-                    val statusText = data.optString("status", if (connected) "connected" else "disconnected")
-                    val number = data.optString("number", "-")
-                    val name = data.optString("name", "WhatsApp Server Bot")
+                    val connected = enabled && rawConnected
+                    val statusText = when {
+                        !enabled -> "WhatsApp dinonaktifkan di server"
+                        connected -> "Terhubung"
+                        else -> data.optString("status", "").trim()
+                            .takeUnless { it.equals("null", true) || it == "-" }
+                            ?.takeIf { it.isNotBlank() } ?: "Terputus"
+                    }
+                    fun clean(k: String) = data.optString(k, "").trim()
+                        .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+                    val number = clean("number")
+                    val name = clean("name")
 
-                    renderUI(connected, statusText, number, name)
+                    renderUI(connected, statusText, number, name, data)
                     return@launch
                 } catch (_: Exception) {}
             }
@@ -109,7 +126,7 @@ class AdminWhatsAppFragment : Fragment() {
         }
     }
 
-    private fun renderUI(connected: Boolean, status: String, number: String, name: String) {
+    private fun renderUI(connected: Boolean, status: String, number: String, name: String, data: JSONObject = JSONObject()) {
         val ctx = context ?: return
         val container = binding.contentContainer
         container.removeAllViews()
@@ -219,13 +236,60 @@ class AdminWhatsAppFragment : Fragment() {
             }
         }
 
-        detailsLayout.addView(createInfoRow("Nomor Bot Server", if (number.isNotEmpty() && number != "-") number else "Tidak diketahui", colorAccent))
-        detailsLayout.addView(createInfoRow("Nama Bot / Profil", if (name.isNotEmpty()) name else "WhatsApp Gateway", colorWhite))
-        detailsLayout.addView(createInfoRow("Status Koneksi Sesi", status.uppercase(), if (connected) colorGreen else colorYellow))
+        detailsLayout.addView(createInfoRow("Nomor Bot Server", number.ifBlank { "belum terbaca" }, colorAccent))
+        detailsLayout.addView(createInfoRow("Nama Bot / Profil", name.ifBlank { "belum terbaca" }, colorWhite))
+        detailsLayout.addView(createInfoRow("Status Koneksi Sesi", status, if (connected) colorGreen else colorYellow))
 
         statusLayout.addView(detailsLayout)
         statusCard.addView(statusLayout)
         container.addView(statusCard)
+
+        // Routing notifikasi: Telegram + aplikasi semua; WA dibatasi
+        // agar nomor tidak kena banned (anti-spam satu pintu di server).
+        val routing = data.optJSONObject("routing") ?: JSONObject()
+        val telegram = data.optJSONObject("telegram") ?: routing.optJSONObject("telegram")
+        val queue = data.optJSONObject("queue") ?: routing.optJSONObject("queue")
+        val paused = data.optBoolean("paused", routing.optBoolean("paused", false)) ||
+            queue?.optBoolean("paused", false) == true
+        val routeCard = CardView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 20) }
+            radius = 24f
+            setCardBackgroundColor(colorCard)
+        }
+        val routeLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 28, 32, 28)
+        }
+        routeLayout.addView(TextView(ctx).apply {
+            text = "🧭 Routing Notifikasi Telegram / WhatsApp"
+            setTextColor(colorWhite); textSize = 15f; setTypeface(null, Typeface.BOLD)
+        })
+        val tgStatus = when {
+            telegram == null -> "status Telegram belum terbaca dari server"
+            telegram.optBoolean("connected", telegram.optBoolean("enabled", false)) ->
+                "Telegram terhubung"
+            else -> "Telegram belum terhubung/nonaktif"
+        }
+        routeLayout.addView(TextView(ctx).apply {
+            text = "• ✈️ Telegram + aplikasi: SEMUA notifikasi (offline/pulih, gangguan, tiket, laporan). $tgStatus.\n" +
+                "• 💬 WhatsApp hanya: pembayaran (wajib WA admin + Telegram + aplikasi), " +
+                "brute-force, briefing pagi, broadcast tagihan, isolir, OTP, balasan bot yang diminta, kiriman manual admin.\n" +
+                "• 🚫 Offline/pulih TIDAK lewat WA (anti-spam, jaga nomor dari banned).\n" +
+                "• Status WA: " + if (connected) "terhubung" else "terputus" +
+                " • Antrean WA: " + (queue?.let {
+                    if (it.has("pending")) it.optInt("pending").toString() + " menunggu"
+                    else if (it.has("size")) it.optInt("size").toString() + " menunggu"
+                    else "belum terbaca"
+                } ?: "belum terbaca") +
+                " • Pause darurat: " + if (paused) "AKTIF (kiriman WA ditahan)" else "tidak aktif"
+            setTextColor(colorMuted); textSize = 12f; setPadding(0, 10, 0, 0)
+            setLineSpacing(6f, 1f)
+        })
+        routeCard.addView(routeLayout)
+        container.addView(routeCard)
 
         // 3. Test Send Action Card
         val actionCard = CardView(ctx).apply {
@@ -259,12 +323,17 @@ class AdminWhatsAppFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 110
             )
-            text = "✉️ Tes Kirim Pesan WhatsApp"
+            text = if (connected) "✉️ Tes Kirim Pesan WhatsApp"
+                else "✉️ Tes Kirim (WA belum terhubung)"
             textSize = 13f
             setBackgroundColor(colorBlue)
             setTextColor(colorWhite)
+            alpha = if (connected) 1f else 0.55f
             setOnClickListener {
-                showTestSendDialog()
+                if (!connected) Toast.makeText(ctx,
+                    "WhatsApp belum terhubung/nonaktif; tes kirim tidak dijalankan.",
+                    Toast.LENGTH_LONG).show()
+                else showTestSendDialog()
             }
         }
 
@@ -297,7 +366,7 @@ class AdminWhatsAppFragment : Fragment() {
             text = "• 📢 Pengingat Tagihan Bulanan (Billing Reminder)\n" +
                     "• 🔴 Pemberitahuan Terisolir Otomatis (Suspension Alert)\n" +
                     "• 🟢 Konfirmasi Pembayaran Tagihan Lunas\n" +
-                    "• 🎫 Notifikasi Tiket Gangguan Masuk untuk Teknisi & Admin\n" +
+                    "• 🎫 Tiket/gangguan/offline-pulih lewat Telegram + aplikasi (bukan WA)\n" +
                     "• 🎟️ Pengiriman Kode Voucher Hotspot Pembeli"
             setTextColor(colorMuted)
             textSize = 12f

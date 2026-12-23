@@ -44,6 +44,8 @@ class AdminBackupFragment : Fragment() {
     private val colorBlue = Color.parseColor("#3B82F6")
 
     private var backupList = mutableListOf<JSONObject>()
+    private var autoBackupInfo: JSONObject? = null
+    private var backupTotalSize: Double? = null
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -75,8 +77,9 @@ class AdminBackupFragment : Fragment() {
     }
 
     private fun loadBackups() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/backups"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -88,12 +91,30 @@ class AdminBackupFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val arr = json.optJSONArray("data") ?: JSONArray()
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
+                    // Payload server: data = array backup, metadata
+                    // (autoBackup/totalSize) di level atas. Bentuk lama
+                    // data{backups[],autoBackup,totalSize} tetap diterima.
+                    val dataObj = json.optJSONObject("data")
+                    val arr = dataObj?.optJSONArray("backups")
+                        ?: json.optJSONArray("data")
+                        ?: json.optJSONArray("backups") ?: JSONArray()
+                    autoBackupInfo = dataObj?.optJSONObject("autoBackup")
+                        ?: json.optJSONObject("autoBackup")
+                    val sizeSrc = when {
+                        dataObj?.has("totalSize") == true && !dataObj.isNull("totalSize") -> dataObj
+                        json.has("totalSize") && !json.isNull("totalSize") -> json
+                        else -> null
+                    }
+                    backupTotalSize = sizeSrc?.optDouble("totalSize")
                     backupList.clear()
                     for (i in 0 until arr.length()) {
                         backupList.add(arr.getJSONObject(i))
@@ -133,6 +154,40 @@ class AdminBackupFragment : Fragment() {
         }
     }
 
+    /** Tanggal backup -> teks WIB; tidak terbaca = jujur belum terbaca. */
+    private fun backupTimeText(backup: JSONObject): Pair<String, Long> {
+        val tsKeys = listOf("modifiedTs", "createdTs", "timestamp", "mtime")
+        for (k in tsKeys) {
+            if (backup.has(k) && !backup.isNull(k)) {
+                var ts = backup.optLong(k, 0L)
+                if (ts in 1..9_999_999_999L) ts *= 1000L
+                if (ts > 0) return formatWib(ts) to ts
+            }
+        }
+        val raw = listOf("date", "created_at", "createdAt", "modified")
+            .firstNotNullOfOrNull { k -> backup.optString(k).takeIf { it.isNotBlank() && it != "-" } }
+            ?: return "tanggal belum terbaca" to 0L
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"
+        )
+        for (pat in patterns) {
+            try {
+                val parser = java.text.SimpleDateFormat(pat, Locale.US)
+                if (pat.endsWith("'Z'")) parser.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                else parser.timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+                val date = parser.parse(raw) ?: continue
+                return formatWib(date.time) to date.time
+            } catch (_: Exception) {}
+        }
+        return "$raw (zona belum terbaca)" to 0L
+    }
+
+    private fun formatWib(ts: Long): String =
+        java.text.SimpleDateFormat("d MMM yyyy HH:mm", Locale("id", "ID"))
+            .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }
+            .format(java.util.Date(ts)) + " WIB"
+
     private fun renderUI() {
         val ctx = context ?: return
         val container = binding.contentContainer
@@ -158,7 +213,19 @@ class AdminBackupFragment : Fragment() {
             setTypeface(null, Typeface.BOLD)
         }
         val tvHeaderDesc = TextView(ctx).apply {
-            text = "Buat salinan data sistem billing, invoice, dan profil pelanggan untuk menjaga keutuhan data server."
+            text = "Buat salinan data sistem billing, invoice, dan profil pelanggan untuk menjaga keutuhan data server." +
+                (backupTotalSize?.let { "\nTotal ukuran backup: " + formatBytes(it) } ?: "") +
+                "\nBackup otomatis: " + (autoBackupInfo?.let { ab ->
+                    val en = if (ab.has("enabled")) ab.optBoolean("enabled")
+                        else if (ab.has("active")) ab.optBoolean("active") else null
+                    when (en) {
+                        true -> "aktif" + (ab.optString("schedule", "").trim()
+                            .takeUnless { it.equals("null", true) }
+                            ?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                        false -> "nonaktif"
+                        null -> "status belum terbaca"
+                    }
+                } ?: "status belum terbaca")
             setTextColor(colorMuted)
             textSize = 12f
             setPadding(0, 6, 0, 16)
@@ -185,9 +252,55 @@ class AdminBackupFragment : Fragment() {
         headerCard.addView(headerLayout)
         container.addView(headerCard)
 
+        // Ringkasan status backup (tanggal WIB).
+        val summaryCard = CardView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 20) }
+            radius = 24f
+            setCardBackgroundColor(colorCard)
+        }
+        val summaryLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 24)
+        }
+        // Folder "update" adalah rollback updater, bukan backup yang
+        // bisa dipulihkan; jangan dihitung sebagai backup terakhir.
+        val restorable = backupList.filter {
+            it.optString("type").lowercase() in setOf("database", "settings") ||
+                it.optBoolean("restorable", false)
+        }
+        val updateCount = backupList.size - restorable.size
+        val latest = restorable.maxByOrNull { backupTimeText(it).second }
+        val latestTs = latest?.let { backupTimeText(it).second } ?: 0L
+        val ageHours = if (latestTs > 0)
+            (System.currentTimeMillis() - latestTs) / 3_600_000.0 else -1.0
+        val statusText = when {
+            restorable.isEmpty() -> "🚨 Belum ada backup database/pengaturan. Buat backup sekarang."
+            latestTs <= 0L -> "⚠️ Ada ${restorable.size} berkas backup, tanggal terbaru belum terbaca."
+            ageHours > 36 -> "🚨 Backup terakhir sudah lama (${ageHours.toInt()} jam lalu), perlu backup baru."
+            else -> "✅ Backup terakhir masih aman."
+        }
+        summaryLayout.addView(TextView(ctx).apply {
+            text = "Ringkasan Status Backup"
+            setTextColor(colorWhite); textSize = 15f; setTypeface(null, Typeface.BOLD)
+        })
+        summaryLayout.addView(TextView(ctx).apply {
+            text = statusText + "\n" +
+                "Terbaru: " + (latest?.let { backupTimeText(it).first } ?: "belum ada") +
+                " • Berkas backup: ${restorable.size}" +
+                (if (updateCount > 0) " • Folder rollback update: $updateCount (bukan backup)" else "") +
+                if (backupList.size > 20) " • ditampilkan 20 terbaru (sebagian)" else ""
+            setTextColor(colorMuted); textSize = 12.5f; setPadding(0, 8, 0, 0)
+            setLineSpacing(5f, 1f)
+        })
+        summaryCard.addView(summaryLayout)
+        container.addView(summaryCard)
+
         // 2. Backups List Section
         val tvListTitle = TextView(ctx).apply {
-            text = "📦 Berkas Cadangan Tersimpan (${backupList.size})"
+            text = "📦 Berkas Cadangan Tersimpan (${minOf(backupList.size, 20)} dari ${backupList.size})"
             setTextColor(colorAccent)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
@@ -221,11 +334,11 @@ class AdminBackupFragment : Fragment() {
         }
 
         // List of Backup Cards
-        for (backup in backupList) {
+        for (backup in backupList.sortedByDescending { backupTimeText(it).second }.take(20)) {
             val name = backup.optString("name", "backup.sqlite")
             val sizeRaw = backup.opt("size")
             val sizeFormatted = formatFileSize(sizeRaw)
-            val date = backup.optString("date", "-")
+            val date = backupTimeText(backup).first
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -270,8 +383,14 @@ class AdminBackupFragment : Fragment() {
             cardLayout.addView(topRow)
 
             // Date Row
+            val typeLabel = when (backup.optString("type").lowercase()) {
+                "database" -> "🗄️ Database"
+                "settings" -> "⚙️ Pengaturan"
+                "update" -> "🔄 Rollback update (bukan backup)"
+                else -> backup.optString("type").takeIf { it.isNotBlank() } ?: "Jenis belum terbaca"
+            }
             val tvDate = TextView(ctx).apply {
-                text = "📅 Dibuat: $date"
+                text = "$typeLabel • 📅 Dibuat: $date"
                 setTextColor(colorMuted)
                 textSize = 11.5f
                 setPadding(36, 6, 0, 0)
@@ -302,24 +421,26 @@ class AdminBackupFragment : Fragment() {
 
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/backup/create"
-            val success = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 try {
                     val emptyBody = "{}".toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(emptyBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.isSuccessful
-                } catch (_: Exception) { false }
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.body?.string()?.let { JSONObject(it) }
+                    }
+                } catch (_: Exception) { null }
             }
-
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
-            if (success) {
+            if (result?.optBoolean("success") == true) {
                 Toast.makeText(ctx, "✅ Backup database berhasil dibuat!", Toast.LENGTH_LONG).show()
                 loadBackups()
             } else {
-                Toast.makeText(ctx, "Gagal membuat backup di server", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, result?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: "Gagal membuat backup di server", Toast.LENGTH_LONG).show()
             }
         }
     }

@@ -114,6 +114,7 @@ class TechTr069Fragment : Fragment() {
                 val json = JSONObject(body)
 
                 withContext(Dispatchers.Main) {
+                    if (_binding == null) return@withContext
                     binding.swipeRefresh.isRefreshing = false
                     if (json.optBoolean("success")) {
                         val arr = json.optJSONArray("data") ?: JSONArray()
@@ -132,8 +133,9 @@ class TechTr069Fragment : Fragment() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (_binding == null) return@withContext
                     binding.swipeRefresh.isRefreshing = false
-                    binding.tvTr069Summary.text = "Error koneksi TR-069: ${e.message}"
+                    binding.tvTr069Summary.text = "Koneksi TR-069 gagal. Periksa jaringan lalu tarik ke bawah."
                 }
             }
         }
@@ -189,10 +191,22 @@ class TechTr069Fragment : Fragment() {
                 executeChangeSsid(tag, newSsid)
             }
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val newSsid = etSsid.text.toString().trim()
+                        if (newSsid.isEmpty()) {
+                            Toast.makeText(ctx, "SSID tidak boleh kosong", Toast.LENGTH_SHORT).show()
+                        } else { dialog.dismiss(); executeChangeSsid(tag, newSsid) }
+                    }
+                }
+                dialog.show()
+            }
     }
 
+    private val inFlight = mutableSetOf<String>()
     private fun executeChangeSsid(tag: String, newSsid: String) {
+        if (!inFlight.add("ssid_$tag")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/tr069/device/ssid"
@@ -210,12 +224,16 @@ class TechTr069Fragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "SSID Diperbarui"), Toast.LENGTH_SHORT).show()
-                    if (resJson.optBoolean("success")) loadTr069Devices()
+                    inFlight.remove("ssid_$tag")
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), resJson.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: if (resp.isSuccessful && resJson.optBoolean("success", false)) "SSID diperbarui" else "SSID gagal diperbarui", Toast.LENGTH_LONG).show()
+                    if (resp.isSuccessful && resJson.optBoolean("success", false)) loadTr069Devices()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal ubah SSID: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. SSID belum tentu berubah.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -254,10 +272,21 @@ class TechTr069Fragment : Fragment() {
                 executeChangePassword(tag, newPass)
             }
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val newPass = etPass.text.toString()
+                        if (newPass.length < 8) {
+                            Toast.makeText(ctx, "Password minimal 8 karakter", Toast.LENGTH_SHORT).show()
+                        } else { dialog.dismiss(); executeChangePassword(tag, newPass) }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun executeChangePassword(tag: String, newPass: String) {
+        if (!inFlight.add("pass_$tag")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/tr069/device/password"
@@ -275,12 +304,16 @@ class TechTr069Fragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Password Diperbarui"), Toast.LENGTH_SHORT).show()
-                    if (resJson.optBoolean("success")) loadTr069Devices()
+                    inFlight.remove("pass_$tag")
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), resJson.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: if (resp.isSuccessful && resJson.optBoolean("success", false)) "Password diperbarui" else "Password gagal diperbarui", Toast.LENGTH_LONG).show()
+                    if (resp.isSuccessful && resJson.optBoolean("success", false)) loadTr069Devices()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal ubah Password: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Password belum tentu berubah.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -302,6 +335,7 @@ class TechTr069Fragment : Fragment() {
     }
 
     private fun executeReboot(tag: String) {
+        if (!inFlight.add("reboot_$tag")) { Toast.makeText(requireContext(), "Perintah sebelumnya masih berjalan", Toast.LENGTH_SHORT).show(); return }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "${getBaseUrl()}/api/customer/app/tech/tr069/device/reboot"
@@ -316,11 +350,15 @@ class TechTr069Fragment : Fragment() {
                 val resJson = JSONObject(resp.body?.string() ?: "")
 
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), resJson.optString("message", "Reboot Selesai"), Toast.LENGTH_SHORT).show()
+                    inFlight.remove("reboot_$tag")
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), resJson.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: if (resp.isSuccessful && resJson.optBoolean("success", false)) "Perintah reboot diterima server" else "Reboot gagal dikirim", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Gagal reboot: ${e.message}", Toast.LENGTH_SHORT).show()
+                    inFlight.clear()
+                    if (_binding == null) return@withContext
+                    Toast.makeText(requireContext(), "Gagal terhubung ke server. Reboot belum tentu terkirim.", Toast.LENGTH_SHORT).show()
                 }
             }
         }

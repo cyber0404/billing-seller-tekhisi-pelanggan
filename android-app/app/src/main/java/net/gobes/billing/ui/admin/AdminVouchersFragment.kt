@@ -74,6 +74,7 @@ class AdminVouchersFragment : Fragment() {
 
     // Options cache
     private var cachedRouters = JSONArray()
+    private var cachedSellers = JSONArray()
     private var cachedProfiles = JSONArray()
     private var cachedCompanyName = "ISP NETWORK"
     private var cachedCompanyPhone = ""
@@ -119,6 +120,7 @@ class AdminVouchersFragment : Fragment() {
     }
 
     private fun loadVouchers() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 
@@ -136,7 +138,7 @@ class AdminVouchersFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/vouchers"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -488,6 +490,39 @@ class AdminVouchersFragment : Fragment() {
                 }
 
                 cachedRouters = data.optJSONArray("routers") ?: JSONArray()
+                cachedSellers = data.optJSONArray("sellers")
+                    ?: data.optJSONArray("agents") ?: JSONArray()
+                if (cachedSellers.length() == 0) {
+                    // Options server tidak mengirim sellers; ambil dari
+                    // endpoint agents (seller aktif saja) agar spinner
+                    // tidak kosong selain "Tanpa seller".
+                    cachedSellers = withContext(Dispatchers.IO) {
+                        try {
+                            val req = Request.Builder()
+                                .url("${getBaseUrl()}/api/customer/app/admin/agents")
+                                .addHeader("Authorization", "Bearer ${getToken()}")
+                                .build()
+                            httpClient().newCall(req).execute().use { resp ->
+                                val body = resp.body?.string()
+                                if (!resp.isSuccessful || body.isNullOrBlank()) JSONArray()
+                                else {
+                                    val all = JSONObject(body).optJSONArray("data")
+                                        ?: JSONArray()
+                                    val active = JSONArray()
+                                    for (i in 0 until all.length()) {
+                                        val a = all.optJSONObject(i) ?: continue
+                                        val on = if (a.has("is_active"))
+                                            a.optInt("is_active", 1) != 0 &&
+                                                a.optBoolean("is_active", true)
+                                        else true
+                                        if (on) active.put(a)
+                                    }
+                                    active
+                                }
+                            }
+                        } catch (_: Exception) { JSONArray() }
+                    }
+                }
                 cachedProfiles = data.optJSONArray("profiles") ?: JSONArray()
                 cachedCompanyName = data.optString("companyName", "ISP NETWORK")
                 cachedCompanyPhone = data.optString("companyPhone", "")
@@ -621,7 +656,7 @@ class AdminVouchersFragment : Fragment() {
             val p = cachedProfiles.getJSONObject(i)
             val name = p.optString("name", "")
             val price = p.optDouble("price", 0.0)
-            val valText = p.optString("validity", "")
+            val valText = p.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p.optString("validity", "") } ?: p.optString("validity", "")
             val priceStr = if (price > 0) " - Rp " + NumberFormat.getNumberInstance(Locale("id", "ID")).format(price) else ""
             val durStr = if (valText.isNotEmpty()) " ($valText)" else ""
             profileNames.add("$name$priceStr$durStr")
@@ -633,6 +668,53 @@ class AdminVouchersFragment : Fragment() {
             adapter = createDarkSpinnerAdapter(ctx, profileNames)
         }
         layout.addView(spProfile)
+
+        // Router Tujuan: default MikroTik Voucher, TIDAK diam-diam PPPoE.
+        layout.addView(createFieldLabel(ctx, "Router Tujuan:"))
+        val routerNames = mutableListOf<String>()
+        var defaultRouterIdx = 0
+        for (i in 0 until cachedRouters.length()) {
+            val r = cachedRouters.optJSONObject(i) ?: continue
+            val rName = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
+                r.optString("name")).ifBlank { "Router ${r.optInt("id")}" }
+            val rRole = listOf("role", "type", "kind", "purpose")
+                .firstNotNullOfOrNull { k -> r.optString(k).takeIf { it.isNotBlank() } } ?: ""
+            routerNames.add(if (rRole.isNotBlank()) "$rName ($rRole)" else rName)
+            val hay = (rName + " " + rRole).lowercase()
+            if (hay.contains("voucher") || hay.contains("hotspot")) defaultRouterIdx = routerNames.lastIndex
+        }
+        if (routerNames.isEmpty()) routerNames.add("Router belum terbaca")
+        val spRouter = Spinner(ctx).apply {
+            background = createInputBackground()
+            setPadding(16, 16, 16, 16)
+            adapter = createDarkSpinnerAdapter(ctx, routerNames)
+            setSelection(defaultRouterIdx)
+        }
+        layout.addView(spRouter)
+        fun selectedRouterId(): Int =
+            cachedRouters.optJSONObject(spRouter.selectedItemPosition)?.optInt("id", 0) ?: 0
+
+        // Seller pemilik batch (omzet seller): kosong = admin sendiri.
+        layout.addView(createFieldLabel(ctx, "Seller:"))
+        val sellerNames = mutableListOf("Tanpa seller (admin)")
+        for (i in 0 until cachedSellers.length()) {
+            val a = cachedSellers.optJSONObject(i) ?: continue
+            sellerNames.add(
+                net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
+                    a.optString("name", a.optString("username")))
+                    .ifBlank { "Seller ${a.optInt("id")}" })
+        }
+        val spSeller = Spinner(ctx).apply {
+            background = createInputBackground()
+            setPadding(16, 16, 16, 16)
+            adapter = createDarkSpinnerAdapter(ctx, sellerNames)
+            setSelection(0)
+        }
+        layout.addView(spSeller)
+        fun selectedSellerId(): Int {
+            val idx = spSeller.selectedItemPosition - 1
+            return if (idx >= 0) cachedSellers.optJSONObject(idx)?.optInt("id", 0) ?: 0 else 0
+        }
 
         // Price & Validity inputs
         layout.addView(createFieldLabel(ctx, "Harga Jual (Rp):"))
@@ -680,7 +762,7 @@ class AdminVouchersFragment : Fragment() {
                 if (position in 0 until cachedProfiles.length()) {
                     val p = cachedProfiles.getJSONObject(position)
                     val pr = p.optDouble("price", 0.0)
-                    val valText = p.optString("validity", "")
+                    val valText = p.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p.optString("validity", "") } ?: p.optString("validity", "")
                     if (pr > 0) etPrice.setText(pr.toInt().toString())
                     if (valText.isNotEmpty()) etValidity.setText(valText)
                 }
@@ -848,7 +930,7 @@ class AdminVouchersFragment : Fragment() {
             background = createInputBackground()
             setPadding(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, listOf("4 Karakter", "5 Karakter", "6 Karakter", "7 Karakter", "8 Karakter"))
-            setSelection(2) // 6 karakter default
+            setSelection(4) // 8 karakter default
         }
         batchContainer.addView(tvCodeLenLabel)
         batchContainer.addView(spCodeLen)
@@ -879,7 +961,7 @@ class AdminVouchersFragment : Fragment() {
         if (cachedProfiles.length() > 0) {
             val p0 = cachedProfiles.getJSONObject(0)
             val pr = p0.optDouble("price", 0.0)
-            val vt = p0.optString("validity", "")
+            val vt = p0.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p0.optString("validity", "") } ?: p0.optString("validity", "")
             if (pr > 0) etPrice.setText(pr.toInt().toString())
             if (vt.isNotEmpty()) etValidity.setText(vt)
         }
@@ -917,7 +999,7 @@ class AdminVouchersFragment : Fragment() {
 
                     val commentVal = etComment.text.toString().trim()
                     dialog.dismiss()
-                    executeCreateSingleVoucher(selectedProfile, priceVal, validityVal, u, p, buyerPhone, commentVal)
+                    executeCreateSingleVoucher(selectedProfile, priceVal, validityVal, u, p, buyerPhone, commentVal, selectedRouterId(), selectedSellerId())
                 } else {
                     // Batch voucher creation
                     val qty = etQty.text.toString().trim().toIntOrNull() ?: 0
@@ -927,6 +1009,8 @@ class AdminVouchersFragment : Fragment() {
                     }
                     val prefix = etPrefix.text.toString().trim()
                     val len = spCodeLen.selectedItemPosition + 4 // 4 to 8
+                    // Label -> charset server: Angka=numbers,
+                    // Huruf Kecil=alphanumeric_lower, Besar=alphanumeric_upper.
                     val charset = when (spCharset.selectedItemPosition) {
                         1 -> "alphanumeric_lower"
                         2 -> "alphanumeric_upper"
@@ -936,7 +1020,7 @@ class AdminVouchersFragment : Fragment() {
                     val commentVal = etComment.text.toString().trim()
 
                     dialog.dismiss()
-                    executeCreateBatchVouchers(selectedProfile, qty, prefix, len, charset, mode, priceVal, validityVal, commentVal)
+                    executeCreateBatchVouchers(selectedProfile, qty, prefix, len, charset, mode, priceVal, validityVal, commentVal, selectedRouterId(), selectedSellerId())
                 }
             }
         }
@@ -951,7 +1035,9 @@ class AdminVouchersFragment : Fragment() {
         username: String,
         password: String,
         buyerPhone: String,
-        comment: String = ""
+        comment: String = "",
+        routerId: Int = 0,
+        sellerId: Int = 0
     ) {
         val ctx = context ?: return
         val progress = AlertDialog.Builder(ctx)
@@ -974,6 +1060,13 @@ class AdminVouchersFragment : Fragment() {
                 if (password.isNotEmpty()) put("password", password)
                 if (buyerPhone.isNotEmpty()) put("buyerPhone", buyerPhone)
                 if (comment.isNotEmpty()) put("comment", comment)
+                // Generate otomatis satuan: default 8 karakter angka saja.
+                if (username.isEmpty()) {
+                    put("codeLength", 8)
+                    put("charset", "numbers")
+                }
+                if (routerId > 0) put("routerId", routerId)
+                if (sellerId > 0) put("sellerId", sellerId)
             }
 
             val resultStr = withContext(Dispatchers.IO) {
@@ -1302,7 +1395,9 @@ class AdminVouchersFragment : Fragment() {
         mode: String,
         price: Double,
         validity: String,
-        comment: String = ""
+        comment: String = "",
+        routerId: Int = 0,
+        sellerId: Int = 0
     ) {
         val ctx = context ?: return
         val progress = AlertDialog.Builder(ctx)
@@ -1327,6 +1422,8 @@ class AdminVouchersFragment : Fragment() {
                 put("price", price)
                 put("validity", validity)
                 if (comment.isNotEmpty()) put("comment", comment)
+                if (routerId > 0) put("routerId", routerId)
+                if (sellerId > 0) put("sellerId", sellerId)
             }
 
             val resultStr = withContext(Dispatchers.IO) {
@@ -1655,7 +1752,7 @@ class AdminVouchersFragment : Fragment() {
                 hotspotDns = hotspotDns,
                 vouchers = vouchers,
                 onProgress = { cur, tot ->
-                    lifecycleScope.launch(Dispatchers.Main) {
+                    tvStatus.post {
                         tvStatus.text = "Mencetak voucher $cur dari $tot...\n(Jangan matikan printer)"
                     }
                 }

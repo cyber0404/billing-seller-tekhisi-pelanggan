@@ -874,17 +874,26 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
   }
 
   const isDeduct = actionType === 'deduct';
-  const delta = isDeduct ? -amt : amt;
-  const before = Number(customer.balance || 0);
-  const after = Math.max(0, before + delta);
+  const requestedDelta = isDeduct ? -amt : amt;
+  let before = Number(customer.balance || 0);
+  let after = Math.max(0, before + requestedDelta);
+  // Ledger/notifikasi wajib nominal AKTUAL sesudah clamp saldo >= 0,
+  // bukan nominal diminta (potong > saldo tidak boleh tercatat penuh).
+  let delta = after - before;
+  let actualAmt = Math.abs(delta);
 
   const manualOrderId = `MANUAL-${Date.now()}-${cid}`;
-  // Execute in SQLite transaction
+  // Execute in SQLite transaction; baca ulang saldo di dalam transaksi.
   db.transaction(() => {
+    const fresh = db.prepare('SELECT balance FROM customers WHERE id = ?').get(cid);
+    before = Number(fresh?.balance || 0);
+    after = Math.max(0, before + requestedDelta);
+    delta = after - before;
+    actualAmt = Math.abs(delta);
     db.prepare('UPDATE customers SET balance = ? WHERE id = ?').run(after, cid);
 
     const orderId = manualOrderId;
-    const desc = note ? note.trim() : (isDeduct ? `Penyesuaian/Pemotongan Saldo oleh ${actorName}` : `Deposit Manual oleh ${actorName}`);
+    const desc = note ? String(note).trim() : (isDeduct ? `Penyesuaian/Pemotongan Saldo oleh ${actorName}` : `Deposit Manual oleh ${actorName}`);
     
     try {
       db.prepare(`
@@ -897,7 +906,7 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
         'MANUAL_ADMIN',
         orderId,
         desc,
-        JSON.stringify({ actorName, actionType, note: desc, before, after, timestamp: new Date().toISOString() })
+        JSON.stringify({ actorName, actionType, note: desc, before, after, requestedAmount: amt, actualAmount: actualAmt, clamped: actualAmt !== amt, timestamp: new Date().toISOString() })
       );
     } catch (tblErr) {
       logger.warn('[topupCustomerBalance] customer_topup_requests insert error: ' + tblErr.message);
@@ -910,10 +919,10 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
       dedupeKey: `payment:customer-balance:${manualOrderId}`, type: 'payment',
       severity: isDeduct ? 'warning' : 'info',
       title: isDeduct ? `⚠️ Penyesuaian saldo pelanggan` : `💰 Deposit saldo pelanggan`,
-      body: `${customer.name} ${isDeduct ? '-' : '+'}Rp ${amt.toLocaleString('id-ID')} oleh ${actorName}. Saldo Rp ${after.toLocaleString('id-ID')}.`,
+      body: `${customer.name} ${isDeduct ? '-' : '+'}Rp ${actualAmt.toLocaleString('id-ID')} oleh ${actorName}. Saldo Rp ${after.toLocaleString('id-ID')}.`,
       speech: isDeduct ? `Penyesuaian saldo ${customer.name}.` : `Deposit saldo ${customer.name} berhasil.`,
-      payload: { customerId: cid, amount: amt, orderId: manualOrderId },
-      text: `${isDeduct ? '⚠️ *PENYESUAIAN SALDO PELANGGAN*' : '✅ *DEPOSIT SALDO PELANGGAN*'}\n\n👤 *Nama:* ${customer.name}\n💰 *Nominal:* ${isDeduct ? '-' : ''}Rp ${amt.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
+      payload: { customerId: cid, amount: actualAmt, requestedAmount: amt, orderId: manualOrderId },
+      text: `${isDeduct ? '⚠️ *PENYESUAIAN SALDO PELANGGAN*' : '✅ *DEPOSIT SALDO PELANGGAN*'}\n\n👤 *Nama:* ${customer.name}\n💰 *Nominal:* ${isDeduct ? '-' : ''}Rp ${actualAmt.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
     });
   } catch (_) {}
 
@@ -921,8 +930,8 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
   // (tidak hilang saat WA putus), kategori payment anti-spam.
   if (sendWhatsApp && customer.phone) {
     const waMsg = !isDeduct
-      ? `✅ *DEPOSIT SALDO BERHASIL*\n\nHalo *${customer.name}*,\nDeposit saldo dompet Anda telah berhasil ditambahkan oleh pihak admin/kasir.\n\n💰 *Nominal:* Rp ${amt.toLocaleString('id-ID')}\n💳 *Total Saldo Sekarang:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n👤 *Diterima oleh:* ${actorName}\n\nSaldo tercatat di akun pelanggan GobesNet. Terima kasih!`
-      : `⚠️ *PENYESUAIAN SALDO DOMPET*\n\nHalo *${customer.name}*,\nTerdapat penyesuaian/pemotongan saldo dompet Anda oleh pihak admin.\n\n🔻 *Nominal:* -Rp ${amt.toLocaleString('id-ID')}\n💳 *Sisa Saldo:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Penyesuaian Saldo'}\n👤 *Petugas:* ${actorName}`;
+      ? `✅ *DEPOSIT SALDO BERHASIL*\n\nHalo *${customer.name}*,\nDeposit saldo dompet Anda telah berhasil ditambahkan oleh pihak admin/kasir.\n\n💰 *Nominal:* Rp ${actualAmt.toLocaleString('id-ID')}\n💳 *Total Saldo Sekarang:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n👤 *Diterima oleh:* ${actorName}\n\nSaldo tercatat di akun pelanggan GobesNet. Terima kasih!`
+      : `⚠️ *PENYESUAIAN SALDO DOMPET*\n\nHalo *${customer.name}*,\nTerdapat penyesuaian/pemotongan saldo dompet Anda oleh pihak admin.\n\n🔻 *Nominal:* -Rp ${actualAmt.toLocaleString('id-ID')}\n💳 *Sisa Saldo:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Penyesuaian Saldo'}\n👤 *Petugas:* ${actorName}`;
     try {
       require('./techWaNotifyService').enqueuePaymentCustomer({
         dedupeBase: `customer-balance:${manualOrderId}`, phone: customer.phone,
@@ -940,6 +949,9 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
     before,
     after,
     delta,
+    requestedAmount: amt,
+    actualAmount: actualAmt,
+    clamped: actualAmt !== amt,
     actionType
   };
 }

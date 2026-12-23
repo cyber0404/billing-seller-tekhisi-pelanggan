@@ -385,7 +385,7 @@
             android:layout_marginTop="10dp"
             android:clipToPadding="false"
             android:nestedScrollingEnabled="true"
-            android:paddingBottom="112dp" />
+            android:paddingBottom="160dp" />
 
         <TextView
             android:id="@+id/tv_tech_version"

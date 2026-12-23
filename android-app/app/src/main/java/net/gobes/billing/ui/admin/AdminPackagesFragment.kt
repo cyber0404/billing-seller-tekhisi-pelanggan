@@ -80,6 +80,7 @@ class AdminPackagesFragment : Fragment() {
     }
 
     private fun loadPackages() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
@@ -98,7 +99,7 @@ class AdminPackagesFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/packages"
             val responseStr = withContext(Dispatchers.IO) {
                 try {

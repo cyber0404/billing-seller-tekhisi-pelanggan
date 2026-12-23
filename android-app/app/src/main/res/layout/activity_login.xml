@@ -13,6 +13,7 @@
         android:padding="24dp">
 
         <ImageView
+            android:id="@+id/iv_logo"
             android:layout_width="220dp"
             android:layout_height="73dp"
             android:layout_marginTop="20dp"
@@ -82,6 +83,16 @@
             android:textSize="14sp" />
 
         <Button
+            android:id="@+id/btn_toggle_password"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_gravity="end"
+            android:text="👁️ Tampilkan Password"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/btn_login"
             android:layout_width="match_parent"
             android:layout_height="52dp"
@@ -119,6 +130,7 @@
 
         <TextView
             android:id="@+id/tv_server_url"
+            android:visibility="gone"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
@@ -127,11 +139,13 @@
             android:textSize="12sp" />
 
         <LinearLayout
+            android:id="@+id/layout_server_tools"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <Button
                 android:id="@+id/btn_scan_qr_login"
@@ -158,6 +172,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:gravity="center"
+            android:id="@+id/tv_footer_version"
             android:text="GobesNet Billing • Created by Cyber 004"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />

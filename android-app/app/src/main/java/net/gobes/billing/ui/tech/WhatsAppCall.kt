@@ -77,6 +77,16 @@ object WhatsAppCall {
             return
         }
         pending = request
+        // Simpan pending agar selamat dari process death saat dialog
+        // izin sistem tampil (callback launcher fragment baru).
+        try {
+            fragment.requireContext()
+                .getSharedPreferences("tech_wa_call", Context.MODE_PRIVATE).edit()
+                .putString("phone", request.phone)
+                .putString("name", request.customerName)
+                .putString("message", request.chatMessage)
+                .apply()
+        } catch (_: Exception) {}
         AlertDialog.Builder(fragment.requireContext())
             .setTitle("Telepon WhatsApp satu klik")
             .setMessage(
@@ -90,15 +100,35 @@ object WhatsAppCall {
             }
             .setNegativeButton("Buka chat saja") { _, _ ->
                 pending = null
+                clearPersisted(fragment)
                 openChat(fragment, request)
             }
             .show()
     }
 
     /** Dipanggil launcher izin fragment sesudah pengguna menjawab. */
+    private fun clearPersisted(fragment: Fragment) {
+        try {
+            fragment.context?.getSharedPreferences("tech_wa_call", Context.MODE_PRIVATE)
+                ?.edit()?.clear()?.apply()
+        } catch (_: Exception) {}
+    }
+
     fun onPermissionResult(fragment: Fragment) {
-        val request = pending ?: return
+        val restored = pending ?: try {
+            val prefs = fragment.context
+                ?.getSharedPreferences("tech_wa_call", Context.MODE_PRIVATE)
+            val phone = prefs?.getString("phone", "") ?: ""
+            if (phone.isBlank()) null else Pending(
+                phone,
+                prefs?.getString("name", "") ?: "",
+                prefs?.getString("message", "") ?: ""
+            )
+        } catch (_: Exception) { null }
+        val request = restored ?: return
         pending = null
+        clearPersisted(fragment)
+        if (fragment.context == null) return
         val granted = permissions.all {
             ContextCompat.checkSelfPermission(fragment.requireContext(), it) ==
                 PackageManager.PERMISSION_GRANTED

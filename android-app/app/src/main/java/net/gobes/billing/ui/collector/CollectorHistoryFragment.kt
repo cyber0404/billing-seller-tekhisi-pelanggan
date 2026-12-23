@@ -73,11 +73,12 @@ class CollectorHistoryFragment : Fragment() {
     }
 
     private fun loadHistory() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/collector/history"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -122,6 +123,7 @@ class CollectorHistoryFragment : Fragment() {
                 } catch (_: Exception) {}
             }
 
+            binding.tvEmpty.text = "Gagal memuat riwayat setoran. Tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
@@ -153,15 +155,18 @@ class CollectorHistoryFragment : Fragment() {
         for (item in filtered) {
             val reqId = item.optInt("id")
             val invId = item.optInt("invoice_id")
-            val custName = item.optString("customer_name", "Pelanggan")
-            val phone = item.optString("customer_phone", "-")
-            val address = item.optString("customer_address", "-")
+            fun clean(k: String) = item.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val custName = clean("customer_name").ifBlank { "Nama belum terbaca" }
+            val phone = clean("customer_phone")
+            val address = clean("customer_address")
             val amount = item.optDouble("amount", 0.0)
             val status = item.optString("status", "pending").lowercase()
             val note = item.optString("note", "")
-            val decidedBy = item.optString("decided_by_name", "")
-            val createdAt = item.optString("created_at", "")
-            val period = "${item.optInt("period_month")}/${item.optInt("period_year")}"
+            val decidedBy = clean("decided_by_name")
+            val createdAt = clean("created_at").ifBlank { "waktu belum terbaca" }
+            val period = if (item.optInt("period_month") in 1..12 && item.optInt("period_year") > 0)
+                "${item.optInt("period_month")}/${item.optInt("period_year")}" else "periode belum terbaca"
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -233,8 +238,19 @@ class CollectorHistoryFragment : Fragment() {
             }
             cardContent.addView(tvDetails)
 
-            // Button Print Re-print Struk
+            // Struk LUNAS hanya bila setoran disetujui; menunggu/
+            // ditolak tidak boleh mencetak bukti lunas.
+            if (status != "approved") {
+                cardContent.addView(TextView(ctx).apply {
+                    text = if (status == "rejected")
+                        "Setoran ditolak; struk lunas tidak tersedia."
+                    else "Menunggu persetujuan kasir/admin; struk lunas dicetak sesudah disetujui."
+                    setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
+                    setPadding(0, 6, 0, 0)
+                })
+            }
             val btnPrint = Button(ctx).apply {
+                visibility = if (status == "approved") View.VISIBLE else View.GONE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     90

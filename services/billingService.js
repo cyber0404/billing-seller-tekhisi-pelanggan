@@ -7,6 +7,20 @@ const { getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
 const uniqueCodeService = require('./uniqueCodeService');
 
+function isPaidInvoiceStatus(status) {
+  return ['paid', 'lunas'].includes(String(status || '').trim().toLowerCase());
+}
+function getLatestInvoiceForCustomer(customerId) {
+  const cid = Number(customerId);
+  if (!cid) return null;
+  // Template WA pengingat/isolir butuh tagihan belum lunas terbaru;
+  // bila tidak ada, tagihan terbaru apa pun (template lunas).
+  return db.prepare(`
+    SELECT * FROM invoices WHERE customer_id = ?
+    ORDER BY CASE WHEN LOWER(COALESCE(status, 'unpaid')) IN ('paid', 'lunas') THEN 1 ELSE 0 END,
+      period_year DESC, period_month DESC, id DESC LIMIT 1
+  `).get(cid) || null;
+}
 function daysInMonth(year, month1to12) {
   return new Date(year, month1to12, 0).getDate();
 }
@@ -204,12 +218,13 @@ function payInvoiceForCustomerPeriod(customerId, month, year, paidByName, notes)
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
 
   const inv = db.prepare('SELECT id, status FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1').get(cid, m, y);
-  if (inv && inv.status === 'paid') {
+  if (inv && isPaidInvoiceStatus(inv.status)) {
     return { created: false, paid: false, alreadyPaid: true, invoiceId: inv.id, customerName: customer.name };
   }
 
   const ensure = generateInvoiceForCustomer(cid, m, y);
-  markAsPaid(ensure.invoiceId, paidByName, notes);
+  const paid = markAsPaid(ensure.invoiceId, paidByName, notes);
+  if (!paid.changes) return { created: ensure.created, paid: false, alreadyPaid: true, invoiceId: ensure.invoiceId, customerName: ensure.customerName };
   return { created: ensure.created, paid: true, alreadyPaid: false, invoiceId: ensure.invoiceId, customerName: ensure.customerName };
 }
 
@@ -233,13 +248,13 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
   const selectInv = db.prepare('SELECT id, status, amount FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1');
   const insertInv = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes) VALUES (?, ?, ?, ?, ?)');
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
-  const payInv = db.prepare(`UPDATE invoices SET status='paid', paid_at=NOW_LOCAL(), paid_by_name=?, notes=? WHERE id=?`);
+  const payInv = db.prepare(`UPDATE invoices SET status='paid', paid_at=NOW_LOCAL(), paid_by_name=?, notes=? WHERE id=? AND LOWER(COALESCE(status,'unpaid')) NOT IN ('paid','lunas')`);
 
   const summary = { customerName: customer.name, year: y, paidMonths: [], alreadyPaidMonths: [], createdMonths: [], totalAmount: 0, totalMonths: 0, paidInvoices: [] };
   const run = db.transaction(() => {
     for (const m of selectedMonths) {
       const inv = selectInv.get(cid, m, y);
-      if (inv && inv.status === 'paid') {
+      if (inv && isPaidInvoiceStatus(inv.status)) {
         summary.alreadyPaidMonths.push(m);
         continue;
       }
@@ -253,7 +268,8 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
         amount = computed;
         if (bump) bumpPromo.run(cid);
       }
-      payInv.run(paidByName || 'Admin', notes || '', invoiceId);
+      const paidRes = payInv.run(paidByName || 'Admin', notes || '', invoiceId);
+      if (!paidRes.changes) { summary.alreadyPaidMonths.push(m); continue; }
       summary.paidInvoices.push({ id: invoiceId, month: m, amount });
       summary.paidMonths.push(m);
       summary.totalAmount += (Number.isFinite(amount) ? amount : 0);
@@ -292,7 +308,7 @@ function getPaidMonthsForCustomerYear(customerId, year) {
   const rows = db.prepare(`
     SELECT period_month
     FROM invoices
-    WHERE customer_id=? AND period_year=? AND status='paid'
+    WHERE customer_id=? AND period_year=? AND LOWER(COALESCE(status,'')) IN ('paid','lunas')
     ORDER BY period_month ASC
   `).all(cid, y);
   return rows.map(r => r.period_month);
@@ -460,7 +476,7 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
 
   const existing = db.prepare('SELECT id, customer_id, period_month, period_year, amount, status, notes FROM invoices WHERE id=?').get(invId);
   if (!existing) return { changes: 0, error: 'Invoice tidak ditemukan' };
-  if (existing.status === 'paid') {
+  if (isPaidInvoiceStatus(existing.status)) {
     return { changes: 0, alreadyPaid: true, invoice: existing };
   }
 
@@ -471,9 +487,10 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
   }
 
   const result = db.prepare(`
-    UPDATE invoices SET status='paid', paid_at=NOW_LOCAL(), paid_by_name=?, notes=? WHERE id=? AND status != 'paid'
+    UPDATE invoices SET status='paid', paid_at=NOW_LOCAL(), paid_by_name=?, notes=? WHERE id=? AND LOWER(COALESCE(status,'unpaid')) NOT IN ('paid','lunas')
   `).run(paidByName || 'Admin', finalNotes, invId);
 
+  if (!result.changes) return { changes: 0, alreadyPaid: true, invoice: existing };
   if (result.changes > 0 && existing.customer_id) {
     renewCustomerPrepaidValidity(existing.customer_id, 1);
 
@@ -916,7 +933,7 @@ module.exports = {
   getUnpaidInvoicesByCustomerId,
   renewCustomerPrepaidValidity,
   generateMonthlyInvoices, generateInvoiceForCustomer, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
-  markAsPaid, markAsUnpaid, deleteInvoice,
+  markAsPaid, markAsUnpaid, deleteInvoice, isPaidInvoiceStatus, getLatestInvoiceForCustomer,
   getInvoiceSummary, getMonthlyRevenue,
   getDashboardStats, getRecentPayments, getTopUnpaid,
   getTodayRevenue,

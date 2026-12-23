@@ -36,8 +36,9 @@ data class TechApiResult(val code: Int, val json: JSONObject?, val error: String
     val ok: Boolean get() = code in 200..299 && json?.optBoolean("success", false) == true
     val notImplemented: Boolean get() = code == 404 || code == 501
     val message: String
-        get() = json?.optString("message")?.takeIf { it.isNotBlank() }
-            ?: error.takeIf { it.isNotBlank() }
+        get() = json?.optString("message")?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true) }
+            ?: error.takeIf { it.isNotBlank() && !it.equals("null", true) }
             ?: if (code == 0) "Tidak terhubung ke server" else "Server menjawab HTTP $code"
 }
 
@@ -77,13 +78,23 @@ object TechOpsApi {
         fields: Map<String, String>,
         files: Map<String, File>
     ): TechApiResult {
+        // Berkas yang dirujuk payload tetapi hilang/kosong di HP TIDAK
+        // boleh diam-diam dibuang: server bisa menyatakan sukses tanpa
+        // foto bukti. Gagal jujur (code -1) agar antrean tetap utuh.
+        val missing = files.entries.filter { !it.value.exists() || it.value.length() <= 0L }
+        if (missing.isNotEmpty()) {
+            return TechApiResult(
+                -1, null,
+                "Berkas bukti hilang/kosong di HP: " +
+                    missing.joinToString(", ") { it.key } +
+                    ". Ambil ulang foto/tanda tangan lalu kirim lagi."
+            )
+        }
         val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
         fields.forEach { (k, v) -> builder.addFormDataPart(k, v) }
         files.forEach { (field, file) ->
-            if (file.exists() && file.length() > 0) {
-                val type = if (file.name.endsWith(".png", true)) "image/png" else "image/jpeg"
-                builder.addFormDataPart(field, file.name, file.asRequestBody(type.toMediaType()))
-            }
+            val type = if (file.name.endsWith(".png", true)) "image/png" else "image/jpeg"
+            builder.addFormDataPart(field, file.name, file.asRequestBody(type.toMediaType()))
         }
         return execute(request(path).post(builder.build()).build())
     }
@@ -101,7 +112,7 @@ object TechOpsApi {
                 TechApiResult(resp.code, json, if (json == null && text.isNotBlank()) "Jawaban server bukan JSON" else "")
             }
         } catch (e: Exception) {
-            TechApiResult(0, null, e.message ?: "Koneksi gagal")
+            TechApiResult(0, null, "Koneksi ke server gagal. Periksa jaringan lalu coba lagi.")
         }
     }
 
@@ -167,27 +178,146 @@ class TechOpsStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("tech_ops", Context.MODE_PRIVATE)
     private val queueDir = File(appContext.filesDir, "tech_ops_queue").apply { mkdirs() }
-    private val syncing = AtomicBoolean(false)
+
+    companion object {
+        // Satu kunci untuk semua instance: enqueue/sync/hapus tidak
+        // saling menimpa antrean (race antar coroutine/fragment).
+        private val queueLock = java.util.concurrent.locks.ReentrantLock()
+        // Sync juga global: dua instance store tidak boleh mengirim
+        // antrean yang sama bersamaan (dobel kirim).
+        private val syncing = AtomicBoolean(false)
+    }
+
+    /** Antrean ter-scope akun+server+role; akun lain tidak mewarisi. */
+    private fun queueKey(): String =
+        "queue_" + CustomerApplication.sessionManager.accountScopeKey()
 
     var batterySaver: Boolean
         get() = prefs.getBoolean("battery_saver", false)
         set(value) = prefs.edit().putBoolean("battery_saver", value).apply()
 
-    fun cache(key: String): String = prefs.getString("cache_$key", "") ?: ""
+    // Cache ter-scope akun+server: akun lain di HP sama tidak membaca
+    // dashboard/stok akun sebelumnya.
+    private fun cacheKey(key: String): String =
+        "cache_" + CustomerApplication.sessionManager.accountScopeKey() + "_" + key
+    fun cache(key: String): String = prefs.getString(cacheKey(key), "") ?: ""
     fun putCache(key: String, value: String) {
-        prefs.edit().putString("cache_$key", value)
-            .putLong("cache_${key}_at", System.currentTimeMillis()).apply()
+        prefs.edit().putString(cacheKey(key), value)
+            .putLong(cacheKey(key) + "_at", System.currentTimeMillis()).apply()
     }
-    fun cacheTime(key: String): Long = prefs.getLong("cache_${key}_at", 0L)
+    fun cacheTime(key: String): Long = prefs.getLong(cacheKey(key) + "_at", 0L)
 
-    fun queue(): JSONArray = try {
-        JSONArray(prefs.getString("queue", "[]") ?: "[]")
-    } catch (_: Exception) {
-        JSONArray()
+    fun queue(): JSONArray {
+        queueLock.lock()
+        try {
+            migrateLegacyQueueLocked()
+            val raw = prefs.getString(queueKey(), "[]") ?: "[]"
+            return try {
+                JSONArray(raw)
+            } catch (_: Exception) {
+                // Antrean rusak jangan ditimpa kosong diam-diam: simpan
+                // salinan mentahnya sekali untuk pemulihan manual.
+                if (raw.isNotBlank() && raw != "[]") {
+                    prefs.edit().putString(queueKey() + "_corrupt_backup", raw).apply()
+                }
+                JSONArray()
+            }
+        } finally { queueLock.unlock() }
+    }
+
+    /**
+     * Antrean lama tanpa scope diadopsi SEKALI ke akun yang sedang login
+     * (perangkat yang sama, agar kiriman lapangan tidak hilang), sesudah
+     * itu selalu ter-scope. Kunci lama dihapus agar tidak diadopsi lagi
+     * oleh akun berikutnya.
+     */
+    private fun migrateLegacyQueueLocked() {
+        val legacy = prefs.getString("queue", null) ?: return
+        val editor = prefs.edit().remove("queue")
+        if (legacy.isNotBlank() && legacy != "[]") {
+            // Gabung (bukan buang) bila antrean akun sudah berisi:
+            // kiriman lapangan lama tidak boleh hilang.
+            try {
+                val merged = JSONArray(prefs.getString(queueKey(), "[]") ?: "[]")
+                val ids = (0 until merged.length())
+                    .mapNotNull { merged.optJSONObject(it)?.optString("clientOpId") }.toSet()
+                val old = JSONArray(legacy)
+                for (i in 0 until old.length()) {
+                    val item = old.optJSONObject(i) ?: continue
+                    if (item.optString("clientOpId") !in ids) merged.put(item)
+                }
+                editor.putString(queueKey(), merged.toString())
+            } catch (_: Exception) {
+                editor.putString(queueKey() + "_legacy_backup", legacy)
+            }
+        }
+        editor.apply()
     }
 
     private fun saveQueue(q: JSONArray) {
-        prefs.edit().putString("queue", q.toString()).apply()
+        prefs.edit().putString(queueKey(), q.toString()).commit()
+    }
+
+    /**
+     * Kunci anti-dobel: selesai tiket yang sama, darurat yang sama, dan
+     * chat dengan isi sama tidak masuk antrean dua kali (klik dobel /
+     * render ulang). ID klien & cap waktu diabaikan.
+     */
+    private fun dedupeKey(type: String, ticketId: Int, payload: JSONObject): String? {
+        // Normalisasi kanonis: kunci terurut rekursif, field volatil
+        // (id klien, waktu, GPS sesaat) dibuang agar klik dobel dengan
+        // cap waktu/GPS sedikit beda tetap terdeteksi satu kiriman.
+        fun norm(value: Any?): String = when (value) {
+            is JSONObject -> {
+                val skip = setOf(
+                    "clientOpId", "clientMessageId", "clientRequestId",
+                    "clientEventId", "clientReportId", "clientTicketId",
+                    "clientStockReportId", "clientTransferId", "clientRef",
+                    "createdAt", "clientCreatedAt", "timestamp", "at",
+                    "latitude", "longitude", "lat", "lng", "accuracy",
+                    "beforePhotoField", "afterPhotoField", "signatureField",
+                    "stockPhotoField", "beforeClientPhotoId",
+                    "afterClientPhotoId", "rxClientPhotoId",
+                    "speedtestClientPhotoId", "beforePhotoMeta",
+                    "afterPhotoMeta", "rxScreenshotMeta",
+                    "speedtestScreenshotMeta", "stockPhotoMeta"
+                )
+                val keys = mutableListOf<String>()
+                value.keys().forEach { if (it !in skip) keys.add(it) }
+                keys.sorted().joinToString(",", "{", "}") { k ->
+                    JSONObject.quote(k) + ":" + norm(value.opt(k))
+                }
+            }
+            is JSONArray -> (0 until value.length())
+                .joinToString(",", "[", "]") { norm(value.opt(it)) }
+            is String -> JSONObject.quote(value.trim())
+            else -> value?.toString() ?: "null"
+        }
+        return when {
+            // Selesai tiket sama: isi yang berubah (catatan/bahan/foto
+            // baru) adalah kiriman berbeda, bukan dobel; yang persis
+            // sama baru dianggap klik dobel.
+            type == "ticket_complete" -> "complete:$ticketId:" + norm(payload)
+            // Chat: id pesan klien adalah identitasnya. Pesan sama yang
+            // memang dikirim dua kali tidak boleh tertelan dedupe isi.
+            type == "chat_message" || type == "ticket_customer_chat" -> {
+                val mid = payload.optString("clientMessageId").trim()
+                if (mid.isNotEmpty()) "chat:$type:$ticketId:$mid"
+                else "chat:$type:$ticketId:" + payload.optString("message").trim().lowercase()
+            }
+            type == "direct" -> "direct:" + norm(payload)
+            else -> null
+        }
+    }
+
+    private fun existingQueuedId(key: String?): String? {
+        if (key == null) return null
+        val q = queue()
+        for (i in 0 until q.length()) {
+            val item = q.optJSONObject(i) ?: continue
+            if (item.optString("dedupeKey") == key) return item.optString("clientOpId")
+        }
+        return null
     }
 
     /**
@@ -203,6 +333,11 @@ class TechOpsStore(context: Context) {
         payload: JSONObject,
         files: Map<String, ByteArray> = emptyMap()
     ): String {
+        val dedupe = dedupeKey(type, ticketId, payload)
+        existingQueuedId(dedupe)?.let { return it }
+        queueLock.lock()
+        try {
+        existingQueuedId(dedupe)?.let { return it }
         val clientOpId = UUID.randomUUID().toString()
         val fileNames = JSONObject()
         files.forEach { (field, bytes) ->
@@ -225,13 +360,22 @@ class TechOpsStore(context: Context) {
                 .put("createdAt", System.currentTimeMillis())
                 .put("attempts", 0)
                 .put("lastError", "")
+                .put("dedupeKey", dedupe ?: "")
+                .put("accountScope", CustomerApplication.sessionManager.accountScopeKey())
         )
         saveQueue(q)
         return clientOpId
+        } finally { queueLock.unlock() }
     }
 
     /** Antrekan POST langsung yang idempotent lewat clientRequestId di body. */
     fun enqueueDirect(label: String, path: String, body: JSONObject): String {
+        // Darurat massal & POST langsung lain: isi sama = satu antrean.
+        val dedupe = "direct:$path:" + dedupeKey("direct", 0, body)
+        existingQueuedId(dedupe)?.let { return it }
+        queueLock.lock()
+        try {
+        existingQueuedId(dedupe)?.let { return it }
         val clientOpId = UUID.randomUUID().toString()
         if (!body.has("clientRequestId")) body.put("clientRequestId", clientOpId)
         val q = queue()
@@ -245,12 +389,17 @@ class TechOpsStore(context: Context) {
                 .put("createdAt", System.currentTimeMillis())
                 .put("attempts", 0)
                 .put("lastError", "")
+                .put("dedupeKey", dedupe)
+                .put("accountScope", CustomerApplication.sessionManager.accountScopeKey())
         )
         saveQueue(q)
         return clientOpId
+        } finally { queueLock.unlock() }
     }
 
     fun removeQueued(clientOpId: String) {
+        queueLock.lock()
+        try {
         val q = queue()
         val out = JSONArray()
         for (i in 0 until q.length()) {
@@ -259,6 +408,7 @@ class TechOpsStore(context: Context) {
             else out.put(item)
         }
         saveQueue(out)
+        } finally { queueLock.unlock() }
     }
 
     private fun deleteQueuedFiles(item: JSONObject) {
@@ -349,9 +499,15 @@ class TechOpsStore(context: Context) {
             var sent = 0
             val snapshot = queue()
             if (snapshot.length() == 0) return 0 to 0
+            val myScope = CustomerApplication.sessionManager.accountScopeKey()
             val remaining = JSONArray()
             for (i in 0 until snapshot.length()) {
                 var item = snapshot.optJSONObject(i) ?: continue
+                val itemScope = item.optString("accountScope")
+                if (itemScope.isNotEmpty() && itemScope != myScope) {
+                    // Milik akun lain: jangan kirim atas nama akun ini.
+                    remaining.put(item); continue
+                }
                 if (item.optString("type").isEmpty() && item.optString("path").isNotEmpty()) {
                     val translated = translateLegacy(item)
                     if (translated == null) {
@@ -412,31 +568,56 @@ class TechOpsStore(context: Context) {
                     item.put("attempts", item.optInt("attempts", 0) + 1)
                     item.put("lastError", opError)
                     remaining.put(item)
-                    // Offline total: berhenti, sisanya pasti gagal juga dan
-                    // urutan FIFO harus dijaga untuk percobaan berikutnya.
-                    if (result.code == 0) {
-                        for (j in i + 1 until snapshot.length()) {
-                            snapshot.optJSONObject(j)?.let { remaining.put(it) }
-                        }
-                        break
+                    // FIFO ketat: gagal apa pun (offline, server menolak,
+                    // berkas hilang) menghentikan antrean di titik ini.
+                    // Melompat ke operasi berikutnya bisa membalik urutan
+                    // (mis. selesai mendahului event sampai). Entri macet
+                    // bisa dihapus manual dari kartu Antrean Offline.
+                    for (j in i + 1 until snapshot.length()) {
+                        snapshot.optJSONObject(j)?.let { remaining.put(it) }
                     }
+                    break
                 }
             }
-            saveQueue(remaining)
-            return sent to remaining.length()
+            queueLock.lock()
+            try {
+                // Entri yang masuk SELAMA sync tidak boleh tertimpa.
+                val snapshotIds = (0 until snapshot.length())
+                    .mapNotNull { snapshot.optJSONObject(it)?.optString("clientOpId") }.toSet()
+                val now = queue()
+                val nowIds = (0 until now.length())
+                    .mapNotNull { now.optJSONObject(it)?.optString("clientOpId") }.toSet()
+                // Entri snapshot yang dihapus manual SELAMA sync tidak
+                // boleh hidup lagi dari daftar remaining.
+                val kept = JSONArray()
+                for (i in 0 until remaining.length()) {
+                    val item = remaining.optJSONObject(i) ?: continue
+                    val id = item.optString("clientOpId")
+                    if (id.isEmpty() || id in nowIds) kept.put(item)
+                }
+                for (i in 0 until now.length()) {
+                    val item = now.optJSONObject(i) ?: continue
+                    if (item.optString("clientOpId") !in snapshotIds) kept.put(item)
+                }
+                saveQueue(kept)
+                return sent to kept.length()
+            } finally { queueLock.unlock() }
         } finally {
             syncing.set(false)
         }
     }
 
+    private fun scopedKey(prefix: String, id: Int): String =
+        prefix + "_" + CustomerApplication.sessionManager.accountScopeKey() + "_" + id
+
     fun travel(ticketId: Int): JSONObject = try {
-        JSONObject(prefs.getString("travel_$ticketId", "{}") ?: "{}")
+        JSONObject(prefs.getString(scopedKey("travel", ticketId), "{}") ?: "{}")
     } catch (_: Exception) {
         JSONObject()
     }
 
     fun putTravel(ticketId: Int, value: JSONObject) {
-        prefs.edit().putString("travel_$ticketId", value.toString()).apply()
+        prefs.edit().putString(scopedKey("travel", ticketId), value.toString()).commit()
     }
 
     // Draft per akun + tiket: checklist/chat tidak hilang saat pindah
@@ -444,19 +625,25 @@ class TechOpsStore(context: Context) {
     // membersihkan awalan draft_/checklist_ dari berkas ini.
     fun draft(key: String): String = prefs.getString(key, "") ?: ""
     fun putDraft(key: String, value: String) {
-        if (value.isEmpty()) prefs.edit().remove(key).apply()
-        else prefs.edit().putString(key, value).apply()
+        if (value.isEmpty()) prefs.edit().remove(key).commit()
+        else prefs.edit().putString(key, value).commit()
     }
     fun clearDraft(key: String) { prefs.edit().remove(key).apply() }
 
-    fun schedule(ticketId: Int): Long = prefs.getLong("schedule_$ticketId", 0L)
+    fun schedule(ticketId: Int): Long = prefs.getLong(scopedKey("schedule", ticketId), 0L)
     fun putSchedule(ticketId: Int, atMillis: Long) {
-        prefs.edit().putLong("schedule_$ticketId", atMillis).apply()
+        prefs.edit().putLong(scopedKey("schedule", ticketId), atMillis).commit()
+    }
+    fun clearSchedule(ticketId: Int) {
+        prefs.edit().remove(scopedKey("schedule", ticketId)).commit()
     }
 
     /** Daftar lokal (klaim garansi/alat tertinggal) sebagai JSONArray string. */
+    private fun listKey(key: String): String =
+        "list_" + CustomerApplication.sessionManager.accountScopeKey() + "_" + key
+
     fun localList(key: String): JSONArray = try {
-        JSONArray(prefs.getString("list_$key", "[]") ?: "[]")
+        JSONArray(prefs.getString(listKey(key), "[]") ?: "[]")
     } catch (_: Exception) {
         JSONArray()
     }
@@ -465,7 +652,7 @@ class TechOpsStore(context: Context) {
         val list = localList(key)
         val out = JSONArray().put(item)
         for (i in 0 until minOf(list.length(), 49)) out.put(list.opt(i))
-        prefs.edit().putString("list_$key", out.toString()).apply()
+        prefs.edit().putString(listKey(key), out.toString()).commit()
     }
 }
 
@@ -474,6 +661,10 @@ object TechPhotoUtil {
     fun burnWatermark(original: Bitmap, lines: List<String>): Bitmap {
         val scaled = scaleDown(original, 1280)
         val mutable = scaled.copy(Bitmap.Config.ARGB_8888, true)
+        // Lepaskan bitmap antara agar foto besar tidak menumpuk di RAM.
+        if (scaled !== original && scaled !== mutable) {
+            try { scaled.recycle() } catch (_: Exception) {}
+        }
         val canvas = Canvas(mutable)
         val width = mutable.width
         val height = mutable.height
@@ -536,6 +727,12 @@ object TechPhotoUtil {
 /** Kanvas tanda tangan pelanggan: coret dengan jari, bisa dihapus, diekspor PNG. */
 class SignatureView(context: Context) : View(context) {
     private val path = Path()
+    private var strokeLength = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    // Titik coretan disimpan agar tanda tangan selamat dari render
+    // ulang/rotasi/process death (dipulihkan lewat restoreStrokes).
+    private val strokes = mutableListOf<MutableList<Pair<Float, Float>>>()
     private val paint = Paint().apply {
         color = Color.parseColor("#0F172A")
         style = Paint.Style.STROKE
@@ -569,10 +766,18 @@ class SignatureView(context: Context) : View(context) {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 path.moveTo(event.x, event.y)
-                hasSignature = true
+                lastX = event.x; lastY = event.y
+                strokes.add(mutableListOf(event.x to event.y))
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> path.lineTo(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> {
+                path.lineTo(event.x, event.y)
+                strokeLength += kotlin.math.hypot(event.x - lastX, event.y - lastY)
+                lastX = event.x; lastY = event.y
+                strokes.lastOrNull()?.add(event.x to event.y)
+                // Satu ketukan titik bukan tanda tangan.
+                hasSignature = strokeLength >= 40f
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 onChanged?.invoke()
@@ -585,9 +790,44 @@ class SignatureView(context: Context) : View(context) {
 
     fun clear() {
         path.reset()
+        strokes.clear()
+        strokeLength = 0f
         hasSignature = false
         invalidate()
         onChanged?.invoke()
+    }
+
+    /** Serialisasi coretan (x,y;x,y|...) untuk draft persisten. */
+    fun exportStrokes(): String = strokes.joinToString("|") { stroke ->
+        stroke.joinToString(";") { (x, y) -> "$x,$y" }
+    }
+
+    fun restoreStrokes(raw: String) {
+        if (raw.isBlank() || strokes.isNotEmpty()) return
+        try {
+            path.reset(); strokes.clear(); strokeLength = 0f
+            raw.split("|").forEach { strokeRaw ->
+                val points = strokeRaw.split(";").mapNotNull { pair ->
+                    val parts = pair.split(",")
+                    val x = parts.getOrNull(0)?.toFloatOrNull()
+                    val y = parts.getOrNull(1)?.toFloatOrNull()
+                    if (x == null || y == null) null else x to y
+                }
+                if (points.isEmpty()) return@forEach
+                strokes.add(points.toMutableList())
+                path.moveTo(points.first().first, points.first().second)
+                var px = points.first().first; var py = points.first().second
+                points.drop(1).forEach { (x, y) ->
+                    path.lineTo(x, y)
+                    strokeLength += kotlin.math.hypot(x - px, y - py)
+                    px = x; py = y
+                }
+            }
+            hasSignature = strokeLength >= 40f
+            invalidate()
+        } catch (_: Exception) {
+            clear()
+        }
     }
 
     fun toPngBytes(): ByteArray {

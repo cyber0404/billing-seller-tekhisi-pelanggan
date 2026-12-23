@@ -75,7 +75,7 @@ class TechProfileFragment : Fragment() {
     }
 
     private fun fetchProfileStats() {
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/tech/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -87,6 +87,7 @@ class TechProfileFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
@@ -94,7 +95,7 @@ class TechProfileFragment : Fragment() {
                     if (data != null) {
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = tech.optString("name", "Teknisi Lapangan").trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
+                            val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(tech.optString("name")).ifBlank { "Teknisi Lapangan" }
                             val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
                             binding.tvProfileName.text = name
                             binding.tvProfileArea.text = "📍 Area: $area"
@@ -102,8 +103,8 @@ class TechProfileFragment : Fragment() {
 
                         val stats = data.optJSONObject("stats")
                         if (stats != null) {
-                            binding.tvStatTotalDone.text = stats.optInt("resolved", 0).toString()
-                            binding.tvStatActive.text = stats.optInt("inProgress", 0).toString()
+                            binding.tvStatTotalDone.text = if (stats.has("resolved") && !stats.isNull("resolved")) stats.optInt("resolved").toString() else "—"
+                            binding.tvStatActive.text = if (stats.has("inProgress") && !stats.isNull("inProgress")) stats.optInt("inProgress").toString() else "—"
                         }
                     }
                 } catch (_: Exception) {}

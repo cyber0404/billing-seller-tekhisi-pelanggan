@@ -144,13 +144,16 @@ class AdminBillingFragment : Fragment() {
         binding.chipPaidHistory.alpha = if (activeFilter == "history") 1.0f else 0.6f
     }
 
+    private var loadSeq = 0
     private fun loadCustomers(search: String = "") {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++loadSeq
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/customers?search=${search}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val url = "${getBaseUrl()}/api/customer/app/admin/customers?search=${android.net.Uri.encode(search)}"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -161,12 +164,19 @@ class AdminBillingFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != loadSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
             binding.pbLoading.visibility = View.GONE
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        binding.tvEmpty.text = "Daftar pelanggan gagal dimuat: " +
+                            (json.optString("message").takeIf { it.isNotBlank() } ?: "server menolak.")
+                        binding.tvEmpty.visibility = View.VISIBLE
+                        return@launch
+                    }
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     allCustomers.clear()
                     for (i in 0 until arr.length()) {
@@ -177,17 +187,20 @@ class AdminBillingFragment : Fragment() {
                 } catch (_: Exception) {}
             }
 
+            binding.tvEmpty.text = "Gagal memuat daftar pelanggan. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
 
     private fun loadPaidInvoices(search: String = "") {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++loadSeq
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/paid-invoices?search=${search}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val url = "${getBaseUrl()}/api/customer/app/admin/paid-invoices?search=${android.net.Uri.encode(search)}"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -198,12 +211,19 @@ class AdminBillingFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != loadSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
             binding.pbLoading.visibility = View.GONE
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        binding.tvEmpty.text = "Riwayat lunas gagal dimuat: " +
+                            (json.optString("message").takeIf { it.isNotBlank() } ?: "server menolak.")
+                        binding.tvEmpty.visibility = View.VISIBLE
+                        return@launch
+                    }
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     paidInvoices.clear()
                     for (i in 0 until arr.length()) {
@@ -214,6 +234,7 @@ class AdminBillingFragment : Fragment() {
                 } catch (_: Exception) {}
             }
 
+            binding.tvEmpty.text = "Gagal memuat riwayat lunas. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
@@ -291,9 +312,9 @@ class AdminBillingFragment : Fragment() {
                 val pkgPrice = c.optDouble("package_price", 0.0)
                 val balance = c.optDouble("balance", 0.0)
                 val unpaidCount = c.optInt("unpaid_count", 0)
-                val unpaidInvId = c.optInt("latest_unpaid_invoice_id", 0)
-                val unpaidAmt = c.optDouble("latest_unpaid_amount", pkgPrice)
-                val unpaidPeriod = c.optString("latest_unpaid_period", "-")
+                val unpaidInvId = c.optInt("oldest_unpaid_invoice_id", 0).takeIf { it > 0 } ?: c.optInt("latest_unpaid_invoice_id", 0)
+                val unpaidAmt = if (c.has("oldest_unpaid_amount") && !c.isNull("oldest_unpaid_amount")) c.optDouble("oldest_unpaid_amount", pkgPrice) else c.optDouble("latest_unpaid_amount", pkgPrice)
+                val unpaidPeriod = c.optString("oldest_unpaid_period", "").trim().takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { c.optString("latest_unpaid_period", "-") } ?: c.optString("latest_unpaid_period", "-")
 
                 itemBinding.tvName.text = name
                 when (status) {

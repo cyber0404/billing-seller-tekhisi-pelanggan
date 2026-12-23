@@ -35,16 +35,21 @@ class InvoicesFragment : Fragment() {
         loadInvoices()
     }
 
+    private var firstResume = true
     override fun onResume() {
         super.onResume()
+        // onViewCreated sudah memuat; jangan dobel di resume pertama.
+        if (firstResume) { firstResume = false; return }
         loadInvoices()
     }
 
     private fun loadInvoices() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().getInvoices()
+                if (_binding == null) return@launch
                 binding.layoutInvoiceList.removeAllViews()
 
                 if (res.isSuccessful && res.body()?.success == true) {
@@ -84,12 +89,21 @@ class InvoicesFragment : Fragment() {
                             setPadding(0, 8, 0, 12)
                         }
 
-                        val isPaid = inv.status == "paid" || inv.status == "lunas"
+                        val statusLower = inv.status.trim().lowercase()
+                        val isPaid = statusLower == "paid" || statusLower == "lunas"
+                        val isCancelled = statusLower in setOf("cancelled", "canceled", "batal")
 
                         inner.addView(tvHeader)
                         inner.addView(tvAmt)
 
-                        if (!isPaid) {
+                        if (isCancelled) {
+                            inner.addView(TextView(ctx).apply {
+                                text = "Tagihan dibatalkan"
+                                setTextColor(ContextCompat.getColor(ctx, R.color.danger))
+                                textSize = 13f
+                                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            })
+                        } else if (!isPaid) {
                             val btnPay = Button(ctx).apply {
                                 text = " Bayar Tagihan (QRIS)"
                                 setBackgroundColor(ContextCompat.getColor(ctx, R.color.primary))
@@ -116,13 +130,16 @@ class InvoicesFragment : Fragment() {
                         binding.layoutInvoiceList.addView(card)
                     }
                 } else {
+                    binding.tvEmpty.text = "Daftar tagihan gagal dimuat dari server. Tarik untuk muat ulang."
                     binding.tvEmpty.visibility = View.VISIBLE
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "Error: " + e.message, Toast.LENGTH_SHORT).show()
-                binding.tvEmpty.visibility = View.VISIBLE
+                if (_binding != null) {
+                    binding.tvEmpty.text = "Daftar tagihan gagal dimuat (koneksi/server). Tarik untuk muat ulang."
+                    binding.tvEmpty.visibility = View.VISIBLE
+                }
             } finally {
-                binding.swipeRefresh.isRefreshing = false
+                if (_binding != null) binding.swipeRefresh.isRefreshing = false
             }
         }
     }

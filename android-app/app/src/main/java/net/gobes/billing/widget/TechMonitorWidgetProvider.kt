@@ -78,17 +78,30 @@ class TechMonitorWidgetProvider : AppWidgetProvider() {
                     if (result.ok) {
                         val d: JSONObject = result.json?.optJSONObject("data") ?: JSONObject()
                         val c = d.optJSONObject("counts") ?: JSONObject()
-                        countsText = "🟢 ${c.optInt("online")}  🔴 ${c.optInt("offline")}  ⛔ ${c.optInt("isolated")}"
-                        val wan = d.optJSONObject("trafficTotal")?.optJSONObject("wan")
+                        // Belum terbaca tampil —, bukan 0 karangan.
+                        fun n(key: String): String =
+                            if (c.has(key) && !c.isNull(key)) c.optInt(key).toString() else "—"
+                        countsText = "🟢 ${n("online")}  🔴 ${n("offline")}  ⛔ ${n("isolated")}"
+                        val total = d.optJSONObject("trafficTotal")
+                        val wan = total?.optJSONObject("combined") ?: total?.optJSONObject("wan")
                         val rx = if (wan == null || wan.isNull("rxBps")) null else wan.optDouble("rxBps")
                         val tx = if (wan == null || wan.isNull("txBps")) null else wan.optDouble("txBps")
-                        trafficText = "🌐 ↓ ${fmtBps(rx)}  ↑ ${fmtBps(tx)}  •  🎟️ ${c.optInt("voucherActive")}"
-                        updatedText = "Diperbarui " + SimpleDateFormat("HH:mm", Locale("id", "ID")).format(Date())
+                        trafficText = "🌐 ↓ ${fmtBps(rx)}  ↑ ${fmtBps(tx)}" +
+                            (if (wan?.optBoolean("rateKnown", false) != true) " (mengukur…)" else "") +
+                            "  •  🎟️ ${n("voucherActive")}"
+                        updatedText = "Diperbarui " + SimpleDateFormat("dd/MM HH:mm", Locale("id", "ID"))
+                            .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }
+                            .format(Date()) + " WIB"
                         prefs.edit().putString("counts", countsText)
                             .putString("traffic", trafficText)
                             .putString("updated", updatedText).apply()
                     } else if (result.code == 403) {
                         updatedText = "Absen masuk dulu untuk monitoring"
+                    } else {
+                        // Gagal muat: cache lama diberi label basi, bukan
+                        // seolah data sekarang.
+                        updatedText = "⚠️ Gagal diperbarui • data terakhir: " +
+                            (prefs.getString("updated", "belum ada") ?: "belum ada")
                     }
                 } else {
                     updatedText = "Login teknisi dulu"

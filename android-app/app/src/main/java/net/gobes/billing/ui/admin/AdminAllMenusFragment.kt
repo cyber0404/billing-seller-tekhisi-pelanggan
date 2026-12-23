@@ -47,6 +47,7 @@ class AdminAllMenusFragment : Fragment() {
 
         // Keuangan
         MenuItem("📈 Laporan Keuangan", "KEUANGAN", "#16A34A") { AdminReportsFragment() },
+        MenuItem("🎟️ Laporan Omzet Voucher", "KEUANGAN", "#059669") { AdminVoucherOmzetFragment() },
         MenuItem("💸 Pengeluaran Kas", "KEUANGAN", "#DC2626") { AdminExpensesFragment() },
         MenuItem("💵 Pemasukan Kas", "KEUANGAN", "#15803D") { AdminCashInFragment() },
         MenuItem("✅ Approval Kolektor", "KEUANGAN", "#D97706") { AdminCollectorPaymentsFragment() },

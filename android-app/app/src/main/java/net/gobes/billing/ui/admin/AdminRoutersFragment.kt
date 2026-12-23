@@ -80,6 +80,7 @@ class AdminRoutersFragment : Fragment() {
     }
 
     private fun loadRouters() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 
@@ -97,7 +98,7 @@ class AdminRoutersFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/routers"
             val responseStr = withContext(Dispatchers.IO) {
                 try {

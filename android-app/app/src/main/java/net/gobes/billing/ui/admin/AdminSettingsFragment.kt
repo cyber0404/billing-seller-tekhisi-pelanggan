@@ -50,6 +50,20 @@ class AdminSettingsFragment : Fragment() {
     private var etCompanyPhone: EditText? = null
     private var etCompanyAddress: EditText? = null
     private var spinnerTimezone: Spinner? = null
+    private var loadedValues: List<String>? = null
+
+    private fun currentValues(): List<String>? {
+        val h = etCompanyHeader?.text?.toString()?.trim() ?: return null
+        val p = etCompanyPhone?.text?.toString()?.trim() ?: return null
+        val a = etCompanyAddress?.text?.toString()?.trim() ?: return null
+        val tz = timezoneValues.getOrElse(spinnerTimezone?.selectedItemPosition ?: 0) { "Asia/Jakarta" }
+        return listOf(h, p, a, tz)
+    }
+    private fun isDirty(): Boolean {
+        val cur = currentValues() ?: return false
+        val loaded = loadedValues ?: return false
+        return cur != loaded
+    }
 
     private val timezoneOptions = listOf(
         "Asia/Jakarta (WIB - UTC+7)",
@@ -85,15 +99,22 @@ class AdminSettingsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.swipeRefresh.setOnRefreshListener {
-            loadSettings()
+            if (isDirty()) {
+                // Edit belum disimpan tidak boleh hilang oleh refresh.
+                binding.swipeRefresh.isRefreshing = false
+                Toast.makeText(context,
+                    "Ada perubahan belum disimpan; simpan dulu sebelum muat ulang.",
+                    Toast.LENGTH_LONG).show()
+            } else loadSettings()
         }
 
         loadSettings()
     }
 
     private fun loadSettings() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/settings"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -105,11 +126,16 @@ class AdminSettingsFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
+            if (isDirty()) return@launch
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
                     val data = json.optJSONObject("data") ?: JSONObject()
                     renderUI(data)
                     return@launch
@@ -125,10 +151,15 @@ class AdminSettingsFragment : Fragment() {
         val container = binding.contentContainer
         container.removeAllViews()
 
-        val companyHeader = data.optString("company_header", "GOBES NET")
-        val companyPhone = data.optString("company_phone", "")
-        val companyAddress = data.optString("company_address", "")
-        val curTimezone = data.optString("timezone", "Asia/Jakarta")
+        fun clean(k: String, dflt: String = "") = data.optString(k, dflt).trim()
+            .takeUnless { it.equals("null", true) || it == "-" } ?: dflt
+        val companyHeader = clean("company_header", "GOBES NET").ifBlank { "GOBES NET" }
+        val companyPhone = clean("company_phone")
+        val companyAddress = clean("company_address")
+        val curTimezone = clean("timezone", "Asia/Jakarta").ifBlank { "Asia/Jakarta" }
+        loadedValues = listOf(companyHeader.trim(), companyPhone.trim(),
+            companyAddress.trim(),
+            timezoneValues.firstOrNull { it.equals(curTimezone, true) } ?: "Asia/Jakarta")
 
         // 1. Header Card
         val headerCard = CardView(ctx).apply {
@@ -308,22 +339,27 @@ class AdminSettingsFragment : Fragment() {
                 put("timezone", timezone)
             }.toString()
 
-            val success = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.isSuccessful
-                } catch (_: Exception) { false }
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.body?.string()?.let { JSONObject(it) }
+                    }
+                } catch (_: Exception) { null }
             }
-
-            if (success) {
-                Toast.makeText(ctx, " Pengaturan berhasil disimpan!", Toast.LENGTH_LONG).show()
-                loadSettings()
+            if (!isAdded) return@launch
+            if (result?.optBoolean("success") == true) {
+                // Nilai tersimpan jadi acuan; tidak reload yang bisa
+                // menimpa edit berikutnya.
+                loadedValues = listOf(header, phone, address, timezone)
+                Toast.makeText(ctx, "✅ Pengaturan berhasil disimpan!", Toast.LENGTH_LONG).show()
             } else {
-                Toast.makeText(ctx, "Gagal menyimpan pengaturan ke server", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, result?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: "Gagal menyimpan pengaturan ke server; isian Anda tidak dihapus.",
+                    Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -400,7 +436,7 @@ class AdminSettingsFragment : Fragment() {
             val intent=android.content.Intent(ctx, net.gobes.billing.ui.main.MainActivity::class.java).apply{flags=android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP}
             val pending=android.app.PendingIntent.getActivity(ctx,9899,intent,android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
             net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx,pending)
-            net.gobes.billing.service.SoundboxSpeakerHelper.speak(ctx,"Tes suara kritis GobesNet. Peringatan keamanan akan terdengar seperti ini.",critical=true)
+            // Suara satu jalur dari CriticalAlertActivity.
         })
         card.addView(layout); return card
     }

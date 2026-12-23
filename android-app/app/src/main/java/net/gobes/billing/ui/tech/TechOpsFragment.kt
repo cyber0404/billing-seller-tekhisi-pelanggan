@@ -123,6 +123,7 @@ class TechOpsFragment : Fragment() {
     private var emergencyItems = JSONArray()
     private var emergencySending = false
     private var stockItems = JSONArray()
+    private var stockSearchQuery = ""
     private var stockCacheAt = 0L // >0 = daftar stok dari cache offline
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var syncRetryJob: Job? = null
@@ -177,6 +178,13 @@ class TechOpsFragment : Fragment() {
     private var lastSpeedUp: Double? = null
     private var lastSpeedPing: Long? = null
     private var searchJob: Job? = null
+    private var loadGen = 0
+    private var opsCheckGen = 0
+    private var chatGen = 0
+    private var customerChatGen = 0
+    private val inFlight = mutableSetOf<String>()
+    private var workspaceStockQuery = ""
+    private var stockShowAll = false
 
     private var lastLocation: Location? = null
     private var locationManager: LocationManager? = null
@@ -216,22 +224,26 @@ class TechOpsFragment : Fragment() {
                 gpsLine
             )
         )
+        val capturedAt = System.currentTimeMillis()
         when (pendingPhotoTarget) {
             1 -> {
                 photoBefore = burned
-                photoBeforeAt = System.currentTimeMillis()
+                photoBeforeAt = capturedAt
                 photoBeforeLoc = lastLocation
             }
             3 -> {
                 stockPhoto = burned
-                stockPhotoAt = System.currentTimeMillis()
+                stockPhotoAt = capturedAt
                 stockPhotoLoc = lastLocation
             }
             else -> {
                 photoAfter = burned
-                photoAfterAt = System.currentTimeMillis()
+                photoAfterAt = capturedAt
                 photoAfterLoc = lastLocation
             }
+        }
+        if (::store.isInitialized) {
+            persistPhoto(pendingPhotoTarget, burned, capturedAt, lastLocation)
         }
         toast(
             if (lastLocation != null) "Foto $label tersimpan dengan cap waktu & GPS"
@@ -257,10 +269,19 @@ class TechOpsFragment : Fragment() {
             return@registerForActivityResult
         }
         val bitmap = try {
+            // Decode bertahap: baca ukuran dulu, sampling agar gambar
+            // galeri raksasa tidak OOM.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             requireContext().contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it)
+                BitmapFactory.decodeStream(it, null, bounds)
             }
-        } catch (_: Exception) { null }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            requireContext().contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+        } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
         if (bitmap == null) {
             toast("Screenshot tidak terbaca, pilih gambar lain")
             return@registerForActivityResult
@@ -280,14 +301,18 @@ class TechOpsFragment : Fragment() {
                 gpsLine
             )
         )
+        val shotAt = System.currentTimeMillis()
         if (pendingScreenshotTarget == 1) {
             rxScreenshot = burned
-            rxScreenshotAt = System.currentTimeMillis()
+            rxScreenshotAt = shotAt
             rxScreenshotLoc = lastLocation
         } else {
             speedtestScreenshot = burned
-            speedtestScreenshotAt = System.currentTimeMillis()
+            speedtestScreenshotAt = shotAt
             speedtestScreenshotLoc = lastLocation
+        }
+        if (::store.isInitialized) {
+            persistPhoto(if (pendingScreenshotTarget == 1) 4 else 5, burned, shotAt, lastLocation)
         }
         toast(
             if (lastLocation != null) "$label tersimpan dengan cap waktu & GPS"
@@ -304,6 +329,65 @@ class TechOpsFragment : Fragment() {
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { WhatsAppCall.onPermissionResult(this) }
+
+    // Foto bukti disimpan sebagai berkas cache per target agar selamat
+    // dari process death/rotasi; metadata (waktu+GPS) di draft store.
+    private fun photoFile(target: Int): java.io.File =
+        java.io.File(requireContext().cacheDir, "tech_ops_photo_$target.jpg")
+
+    private fun persistPhoto(target: Int, bitmap: Bitmap, atMillis: Long, loc: Location?) {
+        try {
+            java.io.FileOutputStream(photoFile(target)).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            }
+            val meta = JSONObject()
+                .put("at", atMillis)
+                .put("ticketId", selectedTask?.optInt("id", 0) ?: 0)
+                .put("customerId", selectedCustomerId())
+            loc?.let { meta.put("lat", it.latitude).put("lng", it.longitude)
+                .put("accuracy", it.accuracy.toDouble()) }
+            store.putDraft("photo_meta_$target", meta.toString())
+        } catch (_: Exception) {}
+    }
+
+    private fun clearPersistedPhoto(target: Int) {
+        try { photoFile(target).delete() } catch (_: Exception) {}
+        try { store.clearDraft("photo_meta_$target") } catch (_: Exception) {}
+    }
+
+    private fun restorePersistedPhotos() {
+        // Hanya pulihkan bila tiket/pelanggan sama dengan saat foto diambil.
+        for (target in 1..5) {
+            try {
+                val metaRaw = store.draft("photo_meta_$target")
+                if (metaRaw.isBlank()) continue
+                val meta = JSONObject(metaRaw)
+                val sameTicket = meta.optInt("ticketId", 0) ==
+                    (selectedTask?.optInt("id", 0) ?: 0)
+                val sameCustomer = meta.optInt("customerId", 0) == selectedCustomerId()
+                if (!sameTicket && !sameCustomer) continue
+                val file = photoFile(target)
+                if (!file.exists() || file.length() <= 0) continue
+                if (System.currentTimeMillis() - file.lastModified() > 24 * 60 * 60_000L) continue
+                val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: continue
+                val at = meta.optLong("at", file.lastModified())
+                val loc = if (meta.has("lat") && meta.has("lng")) {
+                    Location("gps").apply {
+                        latitude = meta.optDouble("lat"); longitude = meta.optDouble("lng")
+                        accuracy = meta.optDouble("accuracy", 0.0).toFloat()
+                        time = at
+                    }
+                } else null
+                when (target) {
+                    1 -> if (photoBefore == null) { photoBefore = bmp; photoBeforeAt = at; photoBeforeLoc = loc }
+                    2 -> if (photoAfter == null) { photoAfter = bmp; photoAfterAt = at; photoAfterLoc = loc }
+                    3 -> if (stockPhoto == null) { stockPhoto = bmp; stockPhotoAt = at; stockPhotoLoc = loc }
+                    4 -> if (rxScreenshot == null) { rxScreenshot = bmp; rxScreenshotAt = at; rxScreenshotLoc = loc }
+                    5 -> if (speedtestScreenshot == null) { speedtestScreenshot = bmp; speedtestScreenshotAt = at; speedtestScreenshotLoc = loc }
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -330,6 +414,8 @@ class TechOpsFragment : Fragment() {
         pendingInitialTicketId = arguments?.getInt("initialTicketId", 0) ?: 0
         ensureLocationPermission()
         startLocationUpdates()
+        // View bisa dibuat ulang: jangan tumpuk timer/listener lama.
+        timerHandler.removeCallbacks(timerRunnable)
         timerHandler.post(timerRunnable)
         registerNetworkSync()
         startSyncRetryLoop()
@@ -343,6 +429,10 @@ class TechOpsFragment : Fragment() {
     private fun registerNetworkSync() {
         val cm = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE)
             as? ConnectivityManager ?: return
+        networkCallback?.let { old ->
+            try { cm.unregisterNetworkCallback(old) } catch (_: Exception) {}
+            networkCallback = null
+        }
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (!isAdded || store.queue().length() == 0) return
@@ -398,7 +488,10 @@ class TechOpsFragment : Fragment() {
         }
         networkCallback = null
         timerHandler.removeCallbacks(timerRunnable)
+        timerText = null
+        emergencySending = false
         searchJob?.cancel()
+        syncRetryJob = null
         stopLocationUpdates()
         super.onDestroyView()
     }
@@ -682,7 +775,13 @@ class TechOpsFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, 6, 0, 6) }
-            setOnClickListener { onClick() }
+            var lastClickAt = 0L
+            setOnClickListener {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastClickAt < 700L) return@setOnClickListener
+                lastClickAt = now
+                onClick()
+            }
         }
 
     private fun btnRow(vararg buttons: Button): LinearLayout {
@@ -720,7 +819,9 @@ class TechOpsFragment : Fragment() {
         if (obj == null) return ""
         for (key in keys) {
             val value = obj.optString(key, "").trim()
-            if (value.isNotEmpty() && value != "null" && value != "-") return value
+            if (value.isNotEmpty() && value != "-" &&
+                !value.equals("null", true) && !value.equals("undefined", true) &&
+                !value.equals("NaN", true) && !value.equals("N/A", true)) return value
         }
         return ""
     }
@@ -785,8 +886,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun selectedName(): String =
-        str(selectedCustomer, "name", "customer_name")
-            .ifEmpty { str(selectedTask, "customer_name", "name") }
+        net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
+            str(selectedCustomer, "name", "customer_name")
+                .ifEmpty { str(selectedTask, "customer_name", "name") }
+        )
 
     private fun selectedPhone(): String =
         str(selectedCustomer, "phone", "customer_phone")
@@ -853,6 +956,7 @@ class TechOpsFragment : Fragment() {
                 ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return
             refreshLastKnown()
+            try { lm.removeUpdates(locationListener) } catch (_: Exception) {}
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
                 try {
                     if (lm.isProviderEnabled(provider)) {
@@ -993,6 +1097,7 @@ class TechOpsFragment : Fragment() {
 
     private fun loadAll() {
         if (!::swipe.isInitialized) return
+        val gen = ++loadGen
         swipe.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -1018,6 +1123,15 @@ class TechOpsFragment : Fragment() {
                 var sop: String? = null
                 var sopNoteText: String? = null
                 var daily: JSONObject? = null
+                // Kegagalan sub-endpoint tidak mengosongkan data lama:
+                // nilai awal = data yang sedang tampil.
+                stock = stockItems
+                history = historyItems
+                historyRatingJson = historyRating
+                odps = odpItems
+                sop = sopText
+                sopNoteText = sopNote
+                daily = dailyReportJson
                 if (result.ok) {
                     val inv = TechOpsApi.get("/api/customer/app/tech/inventory?onlyAvailable=0")
                     if (inv.ok) {
@@ -1030,8 +1144,10 @@ class TechOpsFragment : Fragment() {
                         stockCacheAt = if (stock.length() > 0) store.cacheTime("stock_items") else 0L
                     }
                     val hist = TechOpsApi.get("/api/customer/app/tech/history?limit=50")
-                    history = dataArray(hist)
-                    historyRatingJson = hist.json?.optJSONObject("rating")
+                    if (hist.ok) {
+                        history = dataArray(hist)
+                        historyRatingJson = hist.json?.optJSONObject("rating")
+                    }
                     val sopResult = TechOpsApi.get("/api/customer/app/tech/sop")
                     if (sopResult.ok) {
                         sopNoteText = sopResult.json?.optString("note")?.takeIf { it.isNotBlank() && it != "null" }
@@ -1058,14 +1174,15 @@ class TechOpsFragment : Fragment() {
                         }
                     }
                     val dailyResult = TechOpsApi.get("/api/customer/app/tech/daily-report")
-                    if (dailyResult.ok) daily = dailyResult.json?.optJSONObject("data")
+                    if (dailyResult.ok) daily = dailyResult.json?.optJSONObject("data") ?: daily
                     val lat = lastLocation?.latitude
                     val lng = lastLocation?.longitude
                     val nearest = if (lat != null && lng != null) {
                         TechOpsApi.get("/api/customer/app/tech/odps/nearest?lat=$lat&lng=$lng&limit=10")
                     } else null
-                    odps = if (nearest != null && nearest.ok) dataArray(nearest)
-                    else dataArray(TechOpsApi.get("/api/customer/app/tech/odps"))
+                    val odpResult = if (nearest != null && nearest.ok) nearest
+                        else TechOpsApi.get("/api/customer/app/tech/odps")
+                    if (odpResult.ok) odps = dataArray(odpResult)
                 }
                 if (!result.ok) {
                     stock = cachedStockItems()
@@ -1074,7 +1191,7 @@ class TechOpsFragment : Fragment() {
                 LoadOutcome(sync, result, fromFull, stock, stockCacheAt, history, historyRatingJson, odps, sop, sopNoteText, daily)
             }
 
-            if (!isAdded) return@launch
+            if (!isAdded || gen != loadGen) return@launch
             swipe.isRefreshing = false
             if (outcome.sync.first > 0) {
                 toast("Antrean offline terkirim: ${outcome.sync.first}, sisa ${outcome.sync.second}")
@@ -1109,6 +1226,13 @@ class TechOpsFragment : Fragment() {
                     tasks = mutableListOf()
                     dataNote = "Data tugas tidak tersedia: ${outcome.result.message}. " +
                         "Tidak ada data karangan yang ditampilkan."
+                }
+            }
+            // Segarkan salinan tiket terpilih dari daftar baru (status/
+            // pemilik bisa berubah) tanpa mereset foto/draft workspace.
+            selectedTask?.optInt("id", 0)?.takeIf { it > 0 }?.let { selId ->
+                tasks.firstOrNull { it.optInt("id", 0) == selId }?.let { fresh ->
+                    selectedTask = fresh
                 }
             }
             renderAll()
@@ -1248,6 +1372,7 @@ class TechOpsFragment : Fragment() {
 
     private fun renderAll() {
         if (!isAdded) return
+        val savedScrollY = scrollView?.scrollY ?: 0
         renderBanner()
         renderCounts()
         renderGpsLine()
@@ -1255,6 +1380,7 @@ class TechOpsFragment : Fragment() {
         renderTasks()
         renderWorkspace()
         renderExtras()
+        if (savedScrollY > 0) scrollView?.post { scrollView?.scrollTo(0, savedScrollY) }
     }
 
     private fun renderBanner() {
@@ -1297,7 +1423,13 @@ class TechOpsFragment : Fragment() {
             val err = item.optString("lastError")
             box.addView(
                 tv(
-                    "• ${item.optString("label")} — ${fmtTime(item.optLong("createdAt"))}" +
+                    "• " + item.optString("label", "").trim()
+                        .takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                        ?.let { it }?.let { label ->
+                            label + " — " + item.optLong("createdAt", 0L)
+                                .takeIf { it > 0 }?.let { fmtTime(it) }
+                                .let { it ?: "waktu tidak tercatat" }
+                        }.let { it ?: "Kiriman antre — waktu tidak tercatat" } +
                         if (err.isNotBlank()) "\n  Terakhir gagal: $err" else "",
                     12f, Color.parseColor("#FDE68A")
                 )
@@ -1395,6 +1527,8 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun selectTask(task: JSONObject) {
+        val sameTask = selectedTask?.optInt("id", 0) == task.optInt("id", 0) &&
+            task.optInt("id", 0) > 0
         selectedTask = task
         selectedCustomer = JSONObject()
             .put("id", task.optInt("customer_id", 0))
@@ -1404,15 +1538,27 @@ class TechOpsFragment : Fragment() {
             .put("pppoeUsername", str(task, "pppoeUsername", "pppoe_username", "pppoe"))
         dbl(task, "lat", "latitude", "customer_lat")?.let { selectedCustomer?.put("lat", it) }
         dbl(task, "lng", "longitude", "customer_lng")?.let { selectedCustomer?.put("lng", it) }
-        photoBefore = null; photoAfter = null
-        photoBeforeAt = 0L; photoAfterAt = 0L
-        photoBeforeLoc = null; photoAfterLoc = null
-        rxScreenshot = null; speedtestScreenshot = null
-        rxScreenshotAt = 0L; speedtestScreenshotAt = 0L
-        rxScreenshotLoc = null; speedtestScreenshotLoc = null
-        notesDraft = ""; signatureNameDraft = str(task, "customer_name", "name")
-        toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
-        materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""; restoreChecklist(task.optInt("id", 0)); signatureView?.clear()
+        if (!sameTask) {
+            // Pelanggan/tiket berganti: nilai cek teknis pelanggan lama
+            // tidak boleh ikut terkirim untuk pelanggan baru.
+            lastRxDbm = null; lastSpeedDown = null; lastSpeedUp = null; lastSpeedPing = null
+            warrantyText = null
+            photoBefore = null; photoAfter = null
+            photoBeforeAt = 0L; photoAfterAt = 0L
+            photoBeforeLoc = null; photoAfterLoc = null
+            rxScreenshot = null; speedtestScreenshot = null
+            rxScreenshotAt = 0L; speedtestScreenshotAt = 0L
+            rxScreenshotLoc = null; speedtestScreenshotLoc = null
+            notesDraft = store.draft(draftKey("notes", task.optInt("id", 0)))
+            signatureNameDraft = store.draft(draftKey("signer", task.optInt("id", 0)))
+                .ifEmpty { str(task, "customer_name", "name") }
+            toolsLeftDraft = store.draft(draftKey("tools", task.optInt("id", 0))).ifEmpty { "tidak ada" }
+            warrantyDaysDraft = store.draft(draftKey("warranty", task.optInt("id", 0))).ifEmpty { "30" }
+            materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
+            restoreChecklist(task.optInt("id", 0))
+            signatureView?.clear()
+            restorePersistedPhotos()
+        }
         renderTasks()
         renderWorkspace()
         loadOpsCheck()
@@ -1423,14 +1569,25 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun selectCustomer(customer: JSONObject) {
+        val sameCustomer = selectedTask == null &&
+            selectedCustomerId() == customer.optInt("id", 0) && customer.optInt("id", 0) > 0
         selectedCustomer = customer
         selectedTask = null
-        photoBefore = null; photoAfter = null
-        photoBeforeAt = 0L; photoAfterAt = 0L
-        photoBeforeLoc = null; photoAfterLoc = null
-        notesDraft = ""; signatureNameDraft = str(customer, "name", "customer_name")
-        toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
-        materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""; checklistStates.fill(false); signatureView?.clear()
+        if (!sameCustomer) {
+            lastRxDbm = null; lastSpeedDown = null; lastSpeedUp = null; lastSpeedPing = null
+            warrantyText = null
+            photoBefore = null; photoAfter = null
+            photoBeforeAt = 0L; photoAfterAt = 0L
+            photoBeforeLoc = null; photoAfterLoc = null
+            rxScreenshot = null; speedtestScreenshot = null
+            rxScreenshotAt = 0L; speedtestScreenshotAt = 0L
+            rxScreenshotLoc = null; speedtestScreenshotLoc = null
+            notesDraft = ""; signatureNameDraft = str(customer, "name", "customer_name")
+            toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
+            materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
+            checklistStates.fill(false); signatureView?.clear()
+            restorePersistedPhotos()
+        }
         renderWorkspace()
         loadOpsCheck()
         loadChat()
@@ -1496,6 +1653,8 @@ class TechOpsFragment : Fragment() {
                 local to "Offline/server lama; hasil dari tugas & perangkat yang termuat di HP."
             }
             if (!isAdded) return@launch
+            // Hasil pencarian lama tidak menimpa ketikan terbaru.
+            if (::etSearch.isInitialized && etSearch.text.toString().trim() != query) return@launch
             searchBox.removeAllViews()
             if (found.second.isNotBlank()) {
                 searchBox.addView(tv(found.second, 11.5f, Color.parseColor("#FDE68A")))
@@ -1545,7 +1704,7 @@ class TechOpsFragment : Fragment() {
     private fun openMaps(obj: JSONObject) {
         val lat = dbl(obj, "lat", "latitude", "customer_lat", "customer_latitude")
         val lng = dbl(obj, "lng", "longitude", "customer_lng", "customer_longitude")
-        val name = str(obj, "customer_name", "name", "customerName")
+        val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(obj, "customer_name", "name", "customerName")).ifEmpty { "Pelanggan" }
         val uri = if (lat != null && lng != null) {
             Uri.parse("geo:$lat,$lng?q=$lat,$lng(${URLEncoder.encode(name, "UTF-8")})")
         } else {
@@ -1564,7 +1723,7 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun callWhatsApp(obj: JSONObject) {
-        val name = str(obj, "customer_name", "name", "customerName")
+        val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(obj, "customer_name", "name", "customerName")).ifEmpty { "Pelanggan" }
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
         WhatsAppCall.call(
             this,
@@ -1584,7 +1743,7 @@ class TechOpsFragment : Fragment() {
         }
         if (phone.startsWith("0")) phone = "62" + phone.substring(1)
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
-        val name = str(obj, "customer_name", "name", "customerName")
+        val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(obj, "customer_name", "name", "customerName")).ifEmpty { "Pelanggan" }
         val msg = "Halo Bapak/Ibu $name, saya $techName dari Tim Teknisi GobesNet. " +
             "Apakah saat ini dapat dikunjungi untuk pengecekan?"
         try {
@@ -1678,6 +1837,12 @@ class TechOpsFragment : Fragment() {
         }
     }
 
+    private fun renderWorkspacePreservingScroll() {
+        val y = scrollView?.scrollY ?: 0
+        renderWorkspace()
+        scrollView?.post { scrollView?.scrollTo(0, y) }
+    }
+
     private fun renderWorkspace() {
         if (!::workspaceBox.isInitialized || !isAdded) return
         workspaceBox.removeAllViews()
@@ -1755,6 +1920,22 @@ class TechOpsFragment : Fragment() {
             ).apply { setPadding(0, 10, 0, 2) }
         )
         box.addView(btn("🗓️ Atur Pengingat Jadwal di HP", "#7C3AED") { pickSchedule() })
+        if (scheduledAt > 0 && taskId > 0) {
+            box.addView(btn("🗑️ Hapus Pengingat Jadwal", "#475569") {
+                try {
+                    val pending = PendingIntent.getBroadcast(
+                        requireContext(), 7000 + taskId,
+                        Intent(requireContext(), TechReminderReceiver::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    (requireContext().getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+                        .cancel(pending)
+                } catch (_: Exception) {}
+                store.clearSchedule(taskId)
+                toast("Pengingat jadwal dihapus")
+                renderWorkspacePreservingScroll()
+            })
+        }
 
         // Perjalanan & timer
         val travel = travelState()
@@ -1766,7 +1947,8 @@ class TechOpsFragment : Fragment() {
                 btn("🚗 Mulai Perjalanan", "#D97706", travel.optLong("departedAt", 0L) == 0L) {
                     markTravel("departedAt", "start_travel", "Perjalanan dimulai")
                 },
-                btn("📍 Sampai", "#0D9488", travel.optLong("arrivedAt", 0L) == 0L) {
+                btn("📍 Sampai", "#0D9488",
+                    travel.optLong("departedAt", 0L) > 0L && travel.optLong("arrivedAt", 0L) == 0L) {
                     markTravel("arrivedAt", "arrived", "Sampai di lokasi pelanggan")
                 }
             )
@@ -1775,7 +1957,7 @@ class TechOpsFragment : Fragment() {
             btn(
                 "▶️ Mulai Pengerjaan (timer)",
                 "#2563EB",
-                travel.optLong("workStartAt", 0L) == 0L
+                travel.optLong("arrivedAt", 0L) > 0L && travel.optLong("workStartAt", 0L) == 0L
             ) { markTravel("workStartAt", "start_work", "Pengerjaan dimulai") }
         )
 
@@ -1811,7 +1993,7 @@ class TechOpsFragment : Fragment() {
                 setOnCheckedChangeListener { _, checked ->
                     checklistStates[index] = checked
                     saveChecklist()
-                    renderWorkspace()
+                    renderWorkspacePreservingScroll()
                 }
             })
         }
@@ -1835,7 +2017,7 @@ class TechOpsFragment : Fragment() {
                     if (stockUsageDraft == "used") "#16A34A" else "#334155"
                 ) {
                     stockUsageDraft = "used"
-                    renderWorkspace()
+                    renderWorkspacePreservingScroll()
                 },
                 btn(
                     if (stockUsageDraft == "none") "✔ Tidak Pakai Bahan" else "Tidak Pakai Bahan",
@@ -1843,7 +2025,7 @@ class TechOpsFragment : Fragment() {
                 ) {
                     stockUsageDraft = "none"
                     materialQty.clear()
-                    renderWorkspace()
+                    renderWorkspacePreservingScroll()
                 }
             )
         )
@@ -1886,12 +2068,46 @@ class TechOpsFragment : Fragment() {
                     )
                 )
             }
-            for (i in 0 until minOf(stockItems.length(), 40)) {
-                val item = stockItems.optJSONObject(i) ?: continue
+            if (stockItems.length() > 40) {
+                val etWsSearch = input("🔎 Cari bahan: nama / kategori…")
+                etWsSearch.setText(workspaceStockQuery)
+                etWsSearch.setSelection(workspaceStockQuery.length)
+                var wsJob: Job? = null
+                etWsSearch.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                        workspaceStockQuery = s?.toString().orEmpty()
+                        wsJob?.cancel()
+                        wsJob = viewLifecycleOwner.lifecycleScope.launch {
+                            delay(350)
+                            if (isAdded) renderWorkspacePreservingScroll()
+                        }
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+                box.addView(etWsSearch)
+            }
+            val wsAll = (0 until stockItems.length()).mapNotNull { stockItems.optJSONObject(it) }
+            val wsQ = workspaceStockQuery.trim().lowercase()
+            val wsFiltered = if (wsQ.isEmpty()) wsAll else wsAll.filter {
+                (str(it, "name", "item_name") + " " + str(it, "category_name"))
+                    .lowercase().contains(wsQ)
+            }
+            val wsShown = if (stockShowAll) wsFiltered else wsFiltered.take(40)
+            if (wsFiltered.size > wsShown.size) {
+                box.addView(tv(
+                    "Menampilkan ${wsShown.size} dari ${wsFiltered.size} bahan — cari di atas atau tampilkan semua.",
+                    12f, Color.parseColor("#FBBF24"), bold = true))
+                box.addView(btn("Tampilkan Semua Bahan (${wsFiltered.size})", "#334155") {
+                    stockShowAll = true
+                    renderWorkspacePreservingScroll()
+                })
+            }
+            for (item in wsShown) {
                 val itemId = item.optInt("id", 0)
                 if (itemId <= 0) continue
                 val mine = item.optInt("stock_mine", 0)
-                val name = str(item, "name", "item_name").ifEmpty { "Bahan ${i + 1}" } +
+                val name = str(item, "name", "item_name").ifEmpty { "Bahan" } +
                     if (mine > 0) " 🎒bawaan $mine" else ""
                 val gudang = item.optInt("stock_available", -1)
                 val available = if (gudang >= 0) gudang + mine else -1
@@ -1927,6 +2143,8 @@ class TechOpsFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                 notesDraft = s?.toString().orEmpty()
+                    (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                        ?.let { store.putDraft(draftKey("notes", it), notesDraft) }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1937,6 +2155,15 @@ class TechOpsFragment : Fragment() {
                 .apply { setPadding(0, 10, 0, 4) }
         )
         val sig = signatureView ?: SignatureView(ctx).also { signatureView = it }
+        if (!sig.hasSignature && taskId > 0) {
+            sig.restoreStrokes(store.draft(draftKey("signature", taskId)))
+        }
+        sig.onChanged = {
+            if (taskId > 0) store.putDraft(draftKey("signature", taskId), sig.exportStrokes())
+            // Tombol selesai dievaluasi ulang tanpa render penuh yang
+            // menghilangkan posisi scroll/fokus.
+            renderWorkspacePreservingScroll()
+        }
         (sig.parent as? ViewGroup)?.removeView(sig)
         sig.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, (150 * ctx.resources.displayMetrics.density).toInt()
@@ -1949,6 +2176,8 @@ class TechOpsFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                 signatureNameDraft = s?.toString().orEmpty()
+                    (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                        ?.let { store.putDraft(draftKey("signer", it), signatureNameDraft) }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1959,6 +2188,8 @@ class TechOpsFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                 toolsLeftDraft = s?.toString().orEmpty()
+                    (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                        ?.let { store.putDraft(draftKey("tools", it), toolsLeftDraft) }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1969,6 +2200,8 @@ class TechOpsFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                 warrantyDaysDraft = s?.toString()?.trim().orEmpty()
+                    (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                        ?.let { store.putDraft(draftKey("warranty", it), warrantyDaysDraft) }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -2128,6 +2361,10 @@ class TechOpsFragment : Fragment() {
     private fun pickSchedule() {
         val ctx = context ?: return
         val taskId = selectedTask?.optInt("id", 0) ?: 0
+        if (taskId <= 0) {
+            toast("Pengingat jadwal terikat tiket. Buat/pilih tiket kunjungan dulu.")
+            return
+        }
         val now = Calendar.getInstance()
         DatePickerDialog(
             ctx,
@@ -2178,11 +2415,18 @@ class TechOpsFragment : Fragment() {
             // Alarm tidak-exact: tidak butuh izin khusus, cukup untuk pengingat kunjungan.
             alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
         } catch (e: Exception) {
-            toast("Pengingat gagal dipasang: ${e.message}")
+            toast("Pengingat gagal dipasang di HP ini.")
         }
         // Server tidak punya endpoint ubah scheduled_at tiket lama;
         // pengingat ini jujur lokal di HP, jadwal server tampil apa adanya.
-        toast("Pengingat lokal tersimpan: " + fmtTime(atMillis))
+        val notifGranted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        toast(
+            if (notifGranted) "Pengingat lokal tersimpan: " + fmtTime(atMillis)
+            else "Pengingat tersimpan " + fmtTime(atMillis) +
+                ", TAPI izin notifikasi belum diberikan sehingga pengingat tidak akan berbunyi. Izinkan notifikasi GobesNet di Pengaturan HP."
+        )
         renderWorkspace()
     }
 
@@ -2201,14 +2445,27 @@ class TechOpsFragment : Fragment() {
             toast("GPS belum terkunci; server mewajibkan GPS untuk event perjalanan. Tunggu sinyal lalu coba lagi.")
             return
         }
+        if (System.currentTimeMillis() - loc.time > 5 * 60_000L) {
+            toast("Titik GPS sudah basi lebih dari 5 menit. Tunggu GPS mengunci posisi baru lalu coba lagi.")
+            refreshLastKnown()
+            return
+        }
         val travel = travelState()
+        if (travel.optLong(field, 0L) > 0L) {
+            toast("Tahap ini sudah tercatat: " + fmtTime(travel.optLong(field)))
+            return
+        }
+        // Urutan wajib nyata: tidak ada waktu berangkat/sampai karangan
+        // yang diisi otomatis menyamai waktu tahap berikutnya.
+        when (field) {
+            "arrivedAt" -> if (travel.optLong("departedAt", 0L) == 0L) {
+                toast("Catat Mulai Perjalanan dulu sebelum Sampai"); return
+            }
+            "workStartAt" -> if (travel.optLong("arrivedAt", 0L) == 0L) {
+                toast("Catat Sampai dulu sebelum Mulai Pengerjaan"); return
+            }
+        }
         travel.put(field, System.currentTimeMillis())
-        if (field == "arrivedAt" && travel.optLong("departedAt", 0L) == 0L) {
-            travel.put("departedAt", System.currentTimeMillis())
-        }
-        if (field == "workStartAt" && travel.optLong("arrivedAt", 0L) == 0L) {
-            travel.put("arrivedAt", System.currentTimeMillis())
-        }
         store.putTravel(taskId, travel)
         val type = when (action) {
             "start_travel" -> "trip_started"
@@ -2280,6 +2537,7 @@ class TechOpsFragment : Fragment() {
     private fun takeSelectedTicket() {
         val taskId = selectedTask?.optInt("id", 0) ?: 0
         if (taskId == 0) return
+        if (!inFlight.add("take_$taskId")) { toast("Tiket sedang diambil, tunggu sebentar"); return }
         swipe.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -2288,6 +2546,7 @@ class TechOpsFragment : Fragment() {
                     JSONObject().put("ticketId", taskId)
                 )
             }
+            inFlight.remove("take_$taskId")
             if (!isAdded) return@launch
             swipe.isRefreshing = false
             if (result.ok) {
@@ -2388,6 +2647,25 @@ class TechOpsFragment : Fragment() {
             problems.add("deklarasi stok bertentangan dengan jumlah bahan")
         else if (stockUsageDraft == "none" && noMaterialReasonDraft.trim().length < 10)
             problems.add("alasan tidak pakai bahan minimal 10 karakter")
+        if (stockUsageDraft == "used") {
+            val over = materialQty.entries.firstOrNull { entry ->
+                val qty = entry.value.toIntOrNull() ?: 0
+                val item = (0 until stockItems.length())
+                    .mapNotNull { stockItems.optJSONObject(it) }
+                    .firstOrNull { it.optInt("id", 0).toString() == entry.key }
+                val gudang = item?.optInt("stock_available", -1) ?: -1
+                val mine = item?.optInt("stock_mine", 0) ?: 0
+                qty > 0 && gudang >= 0 && qty > gudang + mine
+            }
+            if (over != null) problems.add("jumlah bahan melebihi stok tersedia")
+            if (materialQty.values.any { it.isNotBlank() && it.toIntOrNull() == null })
+                problems.add("jumlah bahan harus angka bulat")
+        }
+        warrantyDaysDraft.toIntOrNull()?.let {
+            if (it < 0 || it > 3650) problems.add("garansi hari tidak wajar (0-3650)")
+        } ?: run {
+            if (warrantyDaysDraft.isNotBlank()) problems.add("garansi harus angka hari")
+        }
         val travel = travelState()
         val serverArrived = str(selectedTask, "arrived_at", "work_started_at").isNotEmpty()
         if (travel.optLong("arrivedAt", 0L) == 0L && travel.optLong("workStartAt", 0L) == 0L && !serverArrived) {
@@ -2427,12 +2705,14 @@ class TechOpsFragment : Fragment() {
 
     private fun submitComplete() {
         val taskId = selectedTask?.optInt("id", 0) ?: 0
+        if (!inFlight.add("complete_$taskId")) { toast("Penyelesaian sedang dikirim, tunggu sebentar"); return }
         val before = photoBefore
         val after = photoAfter
         val rxShot = rxScreenshot
         val speedShot = speedtestScreenshot
         val sig = signatureView
         if (taskId == 0 || before == null || after == null || rxShot == null || speedShot == null || sig == null || !sig.hasSignature) {
+            inFlight.remove("complete_$taskId")
             toast("Data penyelesaian belum lengkap")
             return
         }
@@ -2499,6 +2779,7 @@ class TechOpsFragment : Fragment() {
         )
         swipe.isRefreshing = true
         postSync("Selesai tiket #$taskId " + selectedName(), "ticket_complete", taskId, payload, files) { sent ->
+            inFlight.remove("complete_$taskId")
             swipe.isRefreshing = false
             if (sent) {
                 resetWorkspaceAfterComplete()
@@ -2514,6 +2795,12 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun resetWorkspaceAfterComplete() {
+        listOf(1, 2, 4, 5).forEach { clearPersistedPhoto(it) }
+        (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }?.let { tid ->
+            listOf("notes", "signer", "tools", "warranty", "signature").forEach {
+                store.clearDraft(draftKey(it, tid))
+            }
+        }
         photoBefore = null; photoAfter = null
         photoBeforeAt = 0L; photoAfterAt = 0L
         photoBeforeLoc = null; photoAfterLoc = null
@@ -2555,7 +2842,9 @@ class TechOpsFragment : Fragment() {
         }
         opsBox.removeAllViews()
         opsBox.addView(tv("Memuat cek teknis…", 12.5f, Color.parseColor("#94A3B8")))
+        val gen = ++opsCheckGen
         val customerId = selectedCustomerId()
+        val taskIdAtStart = selectedTask?.optInt("id", 0) ?: 0
         val pppoe = selectedPppoe()
         viewLifecycleOwner.lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -2582,14 +2871,22 @@ class TechOpsFragment : Fragment() {
                     val devicesResult = TechOpsApi.get("/api/customer/app/tech/tr069/devices")
                     val devices = if (devicesResult.ok) dataArray(devicesResult) else JSONArray()
                     tr069Cache = devices
-                    val name = selectedName().lowercase()
-                    val phone = selectedPhone().replace(Regex("[^0-9]"), "")
+                    // Cocok KUAT saja untuk aksi modem (reboot/SSID/
+                    // password): customerId, PPPoE, atau SN. Nama/HP
+                    // TIDAK cukup (bisa kembar/berubah) — salah modem
+                    // berarti mengutak-atik pelanggan lain.
+                    val knownSn = listOf(
+                        str(selectedCustomer, "serial_number", "serialNumber", "sn", "ont_sn"),
+                        str(selectedTask, "serial_number", "serialNumber", "sn", "ont_sn"),
+                        str(modemObj, "serialNumber", "serial_number")
+                    ).firstOrNull { it.isNotBlank() } ?: ""
                     for (i in 0 until devices.length()) {
                         val device = devices.optJSONObject(i) ?: continue
                         val match = (customerId > 0 && device.optInt("customerId", 0) == customerId) ||
-                            (pppoe.isNotEmpty() && str(device, "pppoeUsername").equals(pppoe, ignoreCase = true)) ||
-                            (name.isNotEmpty() && str(device, "customerName").lowercase() == name) ||
-                            (phone.isNotEmpty() && str(device, "customerPhone").replace(Regex("[^0-9]"), "") == phone)
+                            (pppoe.isNotEmpty() && str(device, "pppoeUsername", "pppoe_username")
+                                .equals(pppoe, ignoreCase = true)) ||
+                            (knownSn.isNotEmpty() && str(device, "serialNumber", "serial_number", "sn")
+                                .equals(knownSn, ignoreCase = true))
                         if (match) {
                             if (tag.isEmpty()) tag = str(device, "tag", "id")
                             if (modemObj == null || !modemObj.optBoolean("available", false)) {
@@ -2615,7 +2912,11 @@ class TechOpsFragment : Fragment() {
                 data.put("_tag", tag)
                 OpsOutcome(data, note)
             }
-            if (!isAdded) return@launch
+            // Hasil pelanggan lama tidak boleh tampil/tercatat untuk
+            // pelanggan yang sekarang dipilih.
+            if (!isAdded || gen != opsCheckGen) return@launch
+            if (customerId != selectedCustomerId() ||
+                taskIdAtStart != (selectedTask?.optInt("id", 0) ?: 0)) return@launch
             renderOpsCheck(outcome.data, outcome.note)
         }
     }
@@ -2679,6 +2980,11 @@ class TechOpsFragment : Fragment() {
             ).apply { setPadding(0, 6, 0, 6) }
         )
         box.addView(btn("🔄 Muat Ulang Cek Teknis (redaman otomatis)", "#334155") { loadOpsCheck() })
+        if (tag.isEmpty()) {
+            box.addView(tv(
+                "⚠️ Modem belum cocok kuat (customerId/PPPoE/SN), aksi reboot/SSID/password dinonaktifkan agar tidak salah pelanggan.",
+                12f, Color.parseColor("#FBBF24")).apply { setPadding(0, 8, 0, 8) })
+        }
         box.addView(
             btnRow(
                 btn("♻️ Reboot Modem", "#DC2626") { confirmReboot(tag, sn) },
@@ -2730,13 +3036,17 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun modemAction(label: String, path: String, body: JSONObject) {
+        val guardKey = "modem_" + path + "_" + body.optString("tag")
+        if (!inFlight.add(guardKey)) { toast("Perintah modem sebelumnya masih berjalan, tunggu sebentar"); return }
         if (body.optString("tag").isBlank()) {
+            inFlight.remove(guardKey)
             toast("Tag modem tidak tersedia dari server, perintah tidak bisa dikirim")
             return
         }
         swipe.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { TechOpsApi.post(path, body) }
+            inFlight.remove(guardKey)
             if (!isAdded) return@launch
             swipe.isRefreshing = false
             if (result.ok) {
@@ -2773,17 +3083,23 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle("📶 Ubah SSID WiFi")
             .setView(input)
-            .setPositiveButton("Simpan") { _, _ ->
-                val ssid = input.text.toString().trim()
-                if (ssid.isEmpty()) toast("SSID tidak boleh kosong")
-                else modemAction(
-                    "Ubah SSID",
-                    "/api/customer/app/tech/tr069/device/ssid",
-                    JSONObject().put("tag", tag).put("ssid", ssid)
-                )
-            }
+            .setPositiveButton("Simpan", null)
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val ssid = input.text.toString().trim()
+                        if (ssid.isEmpty()) toast("SSID tidak boleh kosong")
+                        else {
+                            dialog.dismiss()
+                            modemAction("Ubah SSID",
+                                "/api/customer/app/tech/tr069/device/ssid",
+                                JSONObject().put("tag", tag).put("ssid", ssid))
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun dialogPassword(tag: String) {
@@ -2792,20 +3108,27 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle("🔑 Ubah Password WiFi")
             .setView(input)
-            .setPositiveButton("Simpan") { _, _ ->
-                val password = input.text.toString()
-                if (password.length < 8) toast("Password minimal 8 karakter")
-                else modemAction(
-                    "Ubah password WiFi",
-                    "/api/customer/app/tech/tr069/device/password",
-                    JSONObject().put("tag", tag).put("password", password)
-                )
-            }
+            .setPositiveButton("Simpan", null)
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val password = input.text.toString()
+                        if (password.length < 8) toast("Password minimal 8 karakter")
+                        else {
+                            dialog.dismiss()
+                            modemAction("Ubah password WiFi",
+                                "/api/customer/app/tech/tr069/device/password",
+                                JSONObject().put("tag", tag).put("password", password))
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun runSpeedTest(output: TextView) {
+        if (!inFlight.add("speedtest")) { toast("Speed test sedang berjalan, tunggu selesai"); return }
         output.text = "Speed test berjalan… jangan tutup halaman."
         val taskId = selectedTask?.optInt("id", 0) ?: 0
         val owned = selectedTaskOwned()
@@ -2843,6 +3166,7 @@ class TechOpsFragment : Fragment() {
                     "\nCatatan: hasil dari HP teknisi; kecepatan di rumah pelanggan " +
                     "tetap dites di perangkat pelanggan."
             }
+            inFlight.remove("speedtest")
             if (!isAdded) return@launch
             output.text = text
             if (taskId > 0 && owned && (lastSpeedDown != null || lastSpeedUp != null)) {
@@ -2950,6 +3274,25 @@ class TechOpsFragment : Fragment() {
         val prefillArea = str(selectedCustomer, "area", "customer_area")
             .ifEmpty { str(selectedTask, "customer_area", "area") }
         if (prefillArea.isNotEmpty()) etArea.setText(prefillArea)
+        // Pilihan area dari data nyata yang termuat (tugas + ODP):
+        // salah ketik nama area = nol tiket darurat dibuat server.
+        val knownAreas = (
+            tasks.map { str(it, "customer_area", "area") } +
+            (0 until odpItems.length()).mapNotNull { odpItems.optJSONObject(it) }
+                .map { str(it, "area") } +
+            listOf(prefillArea)
+        ).map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }.sorted()
+        if (knownAreas.isNotEmpty()) {
+            layout.addView(tv("Ketuk area sasaran (nama persis dari server):",
+                12f, Color.parseColor("#FCA5A5"), bold = true))
+            knownAreas.take(12).forEach { areaName ->
+                layout.addView(btn("📍 $areaName", "#7F1D1D") {
+                    etArea.setText(areaName)
+                    etArea.setSelection(areaName.length)
+                })
+            }
+        }
         val etDetail = input("Keterangan lokasi/kejadian (wajib, cth: kabel putus dekat balai dusun)")
         layout.addView(etArea)
         layout.addView(etDetail)
@@ -2965,18 +3308,32 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle("🚨 Darurat Gangguan Massal")
             .setView(layout)
-            .setPositiveButton("Lanjut Konfirmasi") { _, _ ->
-                val area = etArea.text.toString().trim()
-                val detail = etDetail.text.toString().trim()
-                if (area.isEmpty() || detail.isEmpty()) {
-                    toast("Area sasaran dan keterangan lokasi wajib diisi")
-                    showEmergencyMassForm(cause)
-                } else {
-                    confirmEmergencyMass(cause, area, detail)
-                }
-            }
+            .setPositiveButton("Lanjut Konfirmasi", null)
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val area = etArea.text.toString().trim()
+                        val detail = etDetail.text.toString().trim()
+                        when {
+                            area.isEmpty() || detail.isEmpty() ->
+                                toast("Area sasaran dan keterangan lokasi wajib diisi")
+                            detail.length < 10 ->
+                                toast("Keterangan lokasi minimal 10 karakter agar jelas titik gangguannya")
+                            knownAreas.isNotEmpty() &&
+                                knownAreas.none { it.equals(area, ignoreCase = true) } ->
+                                toast("Area \"$area\" tidak ada di daftar area server. Ketuk pilihan area di atas agar tiket darurat benar-benar dibuat.")
+                            else -> {
+                                dialog.dismiss()
+                                // Pakai ejaan persis server.
+                                val exact = knownAreas.firstOrNull { it.equals(area, ignoreCase = true) } ?: area
+                                confirmEmergencyMass(cause, exact, detail)
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun confirmEmergencyMass(cause: String, area: String, detail: String) {
@@ -3046,8 +3403,12 @@ class TechOpsFragment : Fragment() {
             // odps lama: hanya kapasitas, port kosong tidak diketahui.
             val freeKnown = odp.has("free_port_count")
             val free = if (freeKnown) odp.optInt("free_port_count", 0) else -1
-            val usedCount = odp.optJSONArray("used_ports")?.length()
-                ?: odp.optInt("assigned_customer_count", -1)
+            val usedCount = when {
+                odp.has("used_count") && !odp.isNull("used_count") -> odp.optInt("used_count", -1)
+                odp.optJSONArray("used_ports") != null -> odp.optJSONArray("used_ports")!!.length()
+                odp.has("used_ports") && !odp.isNull("used_ports") -> odp.optInt("used_ports", -1)
+                else -> odp.optInt("assigned_customer_count", -1)
+            }
             val card = card()
             val box = inner(card)
             box.addView(
@@ -3065,7 +3426,7 @@ class TechOpsFragment : Fragment() {
                 tv(
                     "📍 " + str(odp, "area", "address", "description").ifEmpty { "tidak tersedia" } +
                         "\nPort: " + (if (usedCount >= 0) "$usedCount terpakai" else "terpakai tidak diketahui") +
-                        " dari $capacity" +
+                        (if (capacity > 0) " dari $capacity" else " (kapasitas belum terbaca)") +
                         (odp.optJSONArray("free_ports")?.let { arr ->
                             if (arr.length() == 0) "" else "\nPort kosong: " +
                                 (0 until minOf(arr.length(), 16)).joinToString(", ") { arr.optInt(it).toString() }
@@ -3152,8 +3513,54 @@ class TechOpsFragment : Fragment() {
             tv("📦 Laporan Pemakaian & Serah Terima Bawaan", 13.5f, Color.WHITE, bold = true)
                 .apply { setPadding(0, 4, 0, 4) }
         )
-        for (i in 0 until minOf(stockItems.length(), 40)) {
-            val item = stockItems.optJSONObject(i) ?: continue
+        if (stockItems.length() > 40) {
+            val etStockSearch = input("🔎 Cari stok: nama / kategori / serial…")
+            etStockSearch.setText(stockSearchQuery)
+            etStockSearch.setSelection(stockSearchQuery.length)
+            var stockSearchJob: Job? = null
+            etStockSearch.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    stockSearchQuery = s?.toString().orEmpty()
+                    stockSearchJob?.cancel()
+                    stockSearchJob = viewLifecycleOwner.lifecycleScope.launch {
+                        kotlinx.coroutines.delay(350)
+                        if (isAdded) renderExtras()
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            box.addView(etStockSearch)
+            if (stockSearchQuery.isNotEmpty()) etStockSearch.post {
+                etStockSearch.requestFocus()
+                etStockSearch.setSelection(etStockSearch.text.length)
+            }
+        }
+        val allStock = (0 until stockItems.length())
+            .mapNotNull { stockItems.optJSONObject(it) }
+        val q = stockSearchQuery.trim().lowercase()
+        val filteredStock = if (q.isEmpty()) allStock else allStock.filter { item ->
+            val serialText = listOf("available_units", "my_units").joinToString(" ") { key ->
+                item.optJSONArray(key)?.let { units ->
+                    (0 until units.length()).joinToString(" ") {
+                        str(units.optJSONObject(it), "serial_number")
+                    }
+                } ?: ""
+            }
+            (str(item, "name", "item_name") + " " + str(item, "category_name") +
+                " " + serialText).lowercase().contains(q)
+        }
+        if (filteredStock.size > 40) {
+            box.addView(tv(
+                "Menampilkan 40 dari ${filteredStock.size} barang" +
+                    if (q.isEmpty()) " — ketik pencarian di atas untuk mempersempit."
+                    else " hasil pencarian (sebagian).",
+                12f, Color.parseColor("#FBBF24"), bold = true))
+        } else if (q.isNotEmpty()) {
+            box.addView(tv("${filteredStock.size} barang cocok pencarian.",
+                12f, Color.parseColor("#94A3B8")))
+        }
+        for (item in filteredStock.take(40)) {
             val itemId = item.optInt("id", 0)
             if (itemId <= 0) continue
             val gudang = item.optInt("stock_available", -1)
@@ -3260,7 +3667,7 @@ class TechOpsFragment : Fragment() {
         val balances = data.optJSONArray("balances") ?: JSONArray()
         val transfers = data.optJSONArray("transfers") ?: JSONArray()
         val technicians = data.optJSONArray("technicians") ?: JSONArray()
-        val myId = data.optInt("technician_id", 0)
+        val myId = data.optInt("technician_id", 0).takeIf { it > 0 } ?: myTechId()
         val pendingIncoming = data.optInt("pending_incoming", 0)
         if (pendingIncoming > 0) {
             box.addView(tv(
@@ -3350,7 +3757,7 @@ class TechOpsFragment : Fragment() {
                     "accepted" -> "✅ diterima"
                     "rejected" -> "↩️ ditolak"
                     "cancelled" -> "🚫 dibatalkan"
-                    else -> status
+                    else -> "status belum diketahui"
                 }
                 val itemsText = (tr.optJSONArray("items") ?: JSONArray()).let { arr ->
                     (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
@@ -3402,9 +3809,22 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun submitStockTransfer() {
+        if (!inFlight.add("stock_transfer")) { toast("Serah terima sedang dikirim, tunggu sebentar"); return }
         val entries = stockTransferQty.entries.filter { (it.value.toIntOrNull() ?: 0) > 0 }
-        if (stockTransferReceiverId <= 0) { toast("Pilih penerima dulu"); return }
-        if (entries.isEmpty()) { toast("Isi jumlah barang yang diserahkan dulu"); return }
+        val balances = stockTransferData?.optJSONArray("balances") ?: JSONArray()
+        val overTransfer = entries.firstOrNull { entry ->
+            val bal = (0 until balances.length()).mapNotNull { balances.optJSONObject(it) }
+                .firstOrNull { it.optInt("item_id", 0).toString() == entry.key }
+            val free = bal?.optInt("free_quantity", bal.optInt("quantity", 0)) ?: 0
+            (entry.value.toIntOrNull() ?: 0) > free
+        }
+        if (overTransfer != null) {
+            inFlight.remove("stock_transfer")
+            toast("Jumlah serah terima melebihi bawaan bebas Anda. Periksa lagi.")
+            return
+        }
+        if (stockTransferReceiverId <= 0) { inFlight.remove("stock_transfer"); toast("Pilih penerima dulu"); return }
+        if (entries.isEmpty()) { inFlight.remove("stock_transfer"); toast("Isi jumlah barang yang diserahkan dulu"); return }
         if (stockTransferClientId.isBlank()) stockTransferClientId = newClientId()
         val items = JSONArray()
         entries.forEach { entry ->
@@ -3418,6 +3838,7 @@ class TechOpsFragment : Fragment() {
             .put("note", stockTransferNoteDraft.trim())
             .put("clientTransferId", stockTransferClientId)
         postSync("Serah terima stok", "stock_transfer", 0, payload) { sent ->
+            inFlight.remove("stock_transfer")
             if (sent) {
                 stockTransferQty.clear()
                 stockTransferNoteDraft = ""
@@ -3430,11 +3851,13 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun decideStockTransfer(transferId: Int, decision: String, note: String) {
+        if (!inFlight.add("transfer_decide_$transferId")) { toast("Keputusan sedang dikirim, tunggu sebentar"); return }
         val payload = JSONObject()
             .put("transferId", transferId)
             .put("decision", decision)
             .put("note", note)
         postSync("Keputusan serah terima #$transferId", "stock_transfer_decide", 0, payload) { sent ->
+            inFlight.remove("transfer_decide_$transferId")
             if (sent) loadAll() else renderExtras()
         }
     }
@@ -3448,21 +3871,25 @@ class TechOpsFragment : Fragment() {
      */
     private fun submitStockHolding(item: JSONObject, take: Boolean) {
         val itemId = item.optInt("id", 0)
+        if (!inFlight.add("holding_${itemId}_$take")) { toast("Perubahan bawaan sedang dikirim, tunggu sebentar"); return }
         if (itemId <= 0) return
         val qty = holdingQty[itemId.toString()]?.toIntOrNull() ?: 0
         val name = str(item, "name", "item_name").ifEmpty { "Bahan" }
         if (qty <= 0) {
             toast("Isi jumlah bawaan $name dulu")
+            inFlight.remove("holding_${itemId}_$take")
             return
         }
         val gudang = item.optInt("stock_available", -1)
         val mine = item.optInt("stock_mine", 0)
         if (take && gudang >= 0 && qty > gudang) {
             toast("Stok gudang $name hanya $gudang")
+            inFlight.remove("holding_${itemId}_$take")
             return
         }
         if (!take && qty > mine) {
             toast("Bawaan Anda $name hanya $mine")
+            inFlight.remove("holding_${itemId}_$take")
             return
         }
         val payload = JSONObject()
@@ -3480,6 +3907,7 @@ class TechOpsFragment : Fragment() {
         if (serials.isNotEmpty() && qty > nonSerial) {
             if (qty != 1) {
                 toast("$name berserial: ambil/kembalikan 1 unit per serial")
+            inFlight.remove("holding_${itemId}_$take")
                 return
             }
             payload.put("serialNumber", serials.first())
@@ -3489,6 +3917,7 @@ class TechOpsFragment : Fragment() {
             if (take) "stock_holding_take" else "stock_holding_return",
             0, payload
         ) { sent ->
+            inFlight.remove("holding_${itemId}_$take")
             if (sent) {
                 holdingQty.remove(itemId.toString())
                 loadAll()
@@ -3499,19 +3928,35 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun submitStandaloneStockReport() {
+        if (!inFlight.add("stock_report")) { toast("Laporan stok sedang dikirim, tunggu sebentar"); return }
         val entries = standaloneStockQty.entries
             .filter { (it.value.toIntOrNull() ?: 0) > 0 }
+        val overEntry = entries.firstOrNull { entry ->
+            val item = (0 until stockItems.length()).mapNotNull { stockItems.optJSONObject(it) }
+                .firstOrNull { it.optInt("id", 0).toString() == entry.key }
+            val gudang = item?.optInt("stock_available", -1) ?: -1
+            val mine = item?.optInt("stock_mine", 0) ?: 0
+            gudang >= 0 && (entry.value.toIntOrNull() ?: 0) > gudang + mine
+        }
+        if (overEntry != null) {
+            inFlight.remove("stock_report")
+            toast("Jumlah bahan melebihi stok tersedia (gudang + bawaan). Periksa lagi.")
+            return
+        }
         if (entries.isEmpty()) {
             toast("Isi jumlah barang yang terpakai dulu")
+            inFlight.remove("stock_report")
             return
         }
         if (standaloneStockPurposeDraft.trim().length < 3) {
             toast("Keperluan penggunaan stok wajib diisi")
+            inFlight.remove("stock_report")
             return
         }
         val photo = stockPhoto
         if (photo == null || stockPhotoLoc == null) {
             toast("Foto bukti bahan kamera + GPS wajib ada")
+            inFlight.remove("stock_report")
             return
         }
         if (standaloneStockReportClientId.isBlank()) {
@@ -3522,6 +3967,7 @@ class TechOpsFragment : Fragment() {
             .any { it.optString("payload").contains(standaloneStockReportClientId) }
         if (alreadyQueued) {
             toast("📥 Laporan stok ini sudah antre, akan terkirim otomatis saat jaringan pulih")
+            inFlight.remove("stock_report")
             return
         }
         val materials = JSONArray()
@@ -3540,6 +3986,7 @@ class TechOpsFragment : Fragment() {
             .put("stockPhotoMeta", photoMeta(stockPhotoAt, stockPhotoLoc))
         val files = mapOf("stockPhoto" to TechPhotoUtil.toJpegBytes(photo))
         postSync("Laporan stok teknisi", "stock_usage", 0, payload, files) { sent ->
+            inFlight.remove("stock_report")
             if (sent) {
                 standaloneStockQty.clear()
                 standaloneStockPurposeDraft = ""
@@ -3547,6 +3994,7 @@ class TechOpsFragment : Fragment() {
                 stockPhoto = null
                 stockPhotoAt = 0L
                 stockPhotoLoc = null
+                clearPersistedPhoto(3)
                 loadAll()
             } else {
                 renderExtras()
@@ -3689,7 +4137,7 @@ class TechOpsFragment : Fragment() {
         for (i in 0 until customerChatItems.length()) {
             val item = customerChatItems.optJSONObject(i) ?: continue
             val role = str(item, "sender_role", "senderRole")
-            val from = str(item, "sender_name", "senderName").ifEmpty {
+            val from = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(item, "sender_name", "senderName")).ifEmpty {
                 when (role) { "admin" -> "Admin"; "customer" -> "Pelanggan"; else -> "Teknisi" }
             }
             val label = when (role) { "admin" -> "Admin"; "customer" -> "Pelanggan"; else -> "Teknisi" }
@@ -3706,6 +4154,7 @@ class TechOpsFragment : Fragment() {
 
     private fun loadCustomerChat() {
         val ticketId = selectedTask?.optInt("id", 0) ?: 0
+        val gen = ++customerChatGen
         if (ticketId <= 0) {
             customerChatItems = JSONArray()
             renderCustomerChatMessages()
@@ -3713,15 +4162,21 @@ class TechOpsFragment : Fragment() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                val res = TechOpsApi.get("/api/customer/app/tech/tickets/$ticketId/customer-chat?limit=100")
-                if (res.ok) {
+                TechOpsApi.get("/api/customer/app/tech/tickets/$ticketId/customer-chat?limit=100")
+            }
+            if (!isAdded || gen != customerChatGen) return@launch
+            if (ticketId != (selectedTask?.optInt("id", 0) ?: 0)) return@launch
+            if (result.ok) {
+                customerChatItems = dataArray(result)
+                renderCustomerChatMessages()
+                // Tandai terbaca hanya sesudah pesan benar-benar tampil
+                // untuk tiket yang masih dipilih.
+                withContext(Dispatchers.IO) {
                     TechOpsApi.post("/api/customer/app/tech/tickets/$ticketId/customer-chat/read", JSONObject())
                 }
-                res
+            } else {
+                renderCustomerChatMessages()
             }
-            if (!isAdded) return@launch
-            if (result.ok) customerChatItems = dataArray(result)
-            renderCustomerChatMessages()
         }
     }
 
@@ -3804,7 +4259,7 @@ class TechOpsFragment : Fragment() {
         }
         for (i in 0 until chatItems.length()) {
             val item = chatItems.optJSONObject(i) ?: continue
-            val from = str(item, "sender_name", "sender", "from").ifEmpty {
+            val from = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(item, "sender_name", "sender", "from")).ifEmpty {
                 if (str(item, "sender_role") == "admin") "Admin" else "Teknisi"
             }
             box.addView(
@@ -3863,20 +4318,24 @@ class TechOpsFragment : Fragment() {
 
     private fun loadChat() {
         val ticketId = selectedTask?.optInt("id", 0) ?: 0
+        val gen = ++chatGen
         viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 val path = if (ticketId > 0) "/api/customer/app/tech/chat?ticketId=$ticketId&limit=100"
                 else "/api/customer/app/tech/chat?limit=100"
-                val res = TechOpsApi.get(path)
-                if (res.ok) {
-                    // Tandai terbaca di server (best effort).
+                TechOpsApi.get(path)
+            }
+            if (!isAdded || gen != chatGen) return@launch
+            if (ticketId != (selectedTask?.optInt("id", 0) ?: 0)) return@launch
+            if (result.ok) {
+                chatItems = dataArray(result)
+                renderChatMessages()
+                withContext(Dispatchers.IO) {
                     TechOpsApi.post("/api/customer/app/tech/chat/read", JSONObject())
                 }
-                res
+            } else {
+                renderChatMessages()
             }
-            if (!isAdded) return@launch
-            if (result.ok) chatItems = dataArray(result)
-            renderChatMessages()
         }
     }
 
@@ -3946,7 +4405,23 @@ class TechOpsFragment : Fragment() {
             )
         }
         val etObstacles = input("Kendala hari ini (boleh kosong)")
+        etObstacles.setText(store.draft("daily_obstacles"))
+        etObstacles.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                store.putDraft("daily_obstacles", s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         val etPlan = input("Rencana besok (boleh kosong)")
+        etPlan.setText(store.draft("daily_plan"))
+        etPlan.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                store.putDraft("daily_plan", s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         box.addView(etObstacles)
         box.addView(etPlan)
         box.addView(btn("📨 Kirim Laporan ke Server", "#2563EB") {
@@ -4100,7 +4575,7 @@ class TechOpsFragment : Fragment() {
 
         extraBox.addView(
             tv(
-                "\nCreated by Cyber 004 • GobesNet Teknisi Lengkap v1.4.2",
+                "\nCreated by Cyber 004 • GobesNet Teknisi Lengkap v" + net.gobes.billing.BuildConfig.VERSION_NAME,
                 11f, Color.parseColor("#64748B")
             ).apply { gravity = Gravity.CENTER }
         )
@@ -4120,15 +4595,22 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle(title)
             .setView(layout)
-            .setPositiveButton("Simpan") { _, _ ->
-                val values = fields.map { it.text.toString().trim() }
-                if (values.any { it.isEmpty() }) {
-                    toast("Semua kolom wajib diisi")
-                } else {
-                    onSubmit(values)
-                }
-            }
+            .setPositiveButton("Simpan", null)
             .setNegativeButton("Batal", null)
-            .show()
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val values = fields.map { it.text.toString().trim() }
+                        if (values.any { it.isEmpty() }) {
+                            // Dialog tetap terbuka, isian tidak hilang.
+                            toast("Semua kolom wajib diisi")
+                        } else {
+                            dialog.dismiss()
+                            onSubmit(values)
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 }

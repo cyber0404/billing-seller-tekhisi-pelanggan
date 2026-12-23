@@ -66,7 +66,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Paket Internet Home"
+                    android:text="Paket belum terbaca"
                     android:textColor="@color/text_white"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -102,7 +102,7 @@
                         android:id="@+id/tv_base_amount"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Rp 150.000"
+                        android:text="Belum terbaca"
                         android:textColor="@color/text_white"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -125,7 +125,7 @@
                         android:id="@+id/tv_unique_code"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="+ Rp 123"
+                        android:text="Belum terbaca"
                         android:textColor="@color/success"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -151,7 +151,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Rp 150.123"
+                    android:text="Belum terbaca"
                     android:textColor="@color/warning"
                     android:textSize="28sp"
                     android:textStyle="bold" />
@@ -287,7 +287,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Pastikan nominal yang Anda transfer / scan PERSIS SAMA hingga 3 digit terakhir (Rp 150.123) agar otomatis terverifikasi LUNAS."
+                        android:text="Pastikan nominal yang Anda transfer / scan PERSIS SAMA hingga 3 digit terakhir (Belum terbaca) agar otomatis terverifikasi LUNAS."
                         android:textColor="#FDE68A"
                         android:textSize="12sp"
                         android:textStyle="bold" />

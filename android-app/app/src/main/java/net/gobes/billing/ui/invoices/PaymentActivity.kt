@@ -26,7 +26,9 @@ import net.gobes.billing.databinding.ActivityPaymentBinding
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -45,6 +47,8 @@ class PaymentActivity : AppCompatActivity() {
     private var currentQrPayload: String = ""
     private var isPollingActive: Boolean = false
     private var isPaymentCompleted: Boolean = false
+    private var pollingJob: Job? = null
+    private var successDialogShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +62,9 @@ class PaymentActivity : AppCompatActivity() {
 
         setupActions()
 
-        binding.pbQrisLoading.visibility = View.VISIBLE
+        // Belum terbaca: QR + tombol nominal disembunyikan, tidak ada
+        // nominal karangan yang bisa dibayar pelanggan.
+        showUnreadState()
         loadInvoiceAndQris()
     }
 
@@ -73,11 +79,34 @@ class PaymentActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         isPollingActive = false
+        pollingJob?.cancel()
     }
 
     override fun onDestroy() {
+        pollingJob?.cancel()
         super.onDestroy()
         isPollingActive = false
+    }
+
+    private fun showUnreadState() {
+        binding.tvBaseAmount.text = "Belum terbaca"
+        binding.tvUniqueCode.text = "Belum terbaca"
+        binding.tvTotalAmount.text = "Belum terbaca"
+        binding.tvPeriod.text = "Periode: belum terbaca"
+        binding.cardQrisWrapper.visibility = View.GONE
+        binding.btnSaveQrisGallery.visibility = View.GONE
+        binding.btnCopyNominal.visibility = View.GONE
+        binding.btnEnlargeQris.visibility = View.GONE
+        binding.btnConfirmPayment.visibility = View.GONE
+        binding.pbQrisLoading.visibility = View.VISIBLE
+    }
+
+    private fun showVerifiedAmounts() {
+        binding.cardQrisWrapper.visibility = View.VISIBLE
+        binding.btnSaveQrisGallery.visibility = View.VISIBLE
+        binding.btnCopyNominal.visibility = View.VISIBLE
+        binding.btnEnlargeQris.visibility = View.VISIBLE
+        binding.btnConfirmPayment.visibility = View.VISIBLE
     }
 
     private fun setupActions() {
@@ -101,6 +130,10 @@ class PaymentActivity : AppCompatActivity() {
             val phone = CustomerApplication.sessionManager.getFormattedAdminPhone()
             if (phone.isBlank()) {
                 Toast.makeText(this, "Nomor WhatsApp admin belum dikonfigurasi di server.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (totalAmountToPay <= 0.0) {
+                Toast.makeText(this, "Nominal belum terbaca dari server.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val custName = CustomerApplication.sessionManager.getCustomerName().ifBlank { "Pelanggan" }
@@ -168,6 +201,10 @@ class PaymentActivity : AppCompatActivity() {
     }
 
     private fun copyNominalToClipboard() {
+        if (totalAmountToPay <= 0.0) {
+            Toast.makeText(this, "Nominal belum terbaca dari server.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val nominalLong = totalAmountToPay.toLong()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = ClipData.newPlainText("Nominal Tagihan", nominalLong.toString())
@@ -178,8 +215,10 @@ class PaymentActivity : AppCompatActivity() {
     }
 
     private fun startAutoPolling() {
-        lifecycleScope.launch {
-            while (isPollingActive && !isPaymentCompleted) {
+        // Satu loop saja: resume berulang tidak menumpuk polling.
+        pollingJob?.cancel()
+        pollingJob = lifecycleScope.launch {
+            while (isActive && isPollingActive && !isPaymentCompleted) {
                 delay(3500)
                 if (!isPollingActive || isPaymentCompleted) break
                 val isPaid = checkPaymentStatusSilent()
@@ -275,10 +314,25 @@ class PaymentActivity : AppCompatActivity() {
                         if (adminPhone.isNotBlank()) {
                             CustomerApplication.sessionManager.saveAdminPhone(adminPhone)
                         }
-                        val baseAmt = data.optDouble("baseAmount", 150000.0)
-                        val uniqueCode = data.optInt("uniqueCode", 123)
-                        val totalAmt = data.optDouble("totalAmount", baseAmt + uniqueCode)
+                        fun numOrNull(key: String): Double? =
+                            if (data.has(key) && !data.isNull(key))
+                                data.optDouble(key, Double.NaN).takeIf { !it.isNaN() }
+                            else null
+                        val baseAmt = numOrNull("baseAmount")
+                        val uniqueCode = numOrNull("uniqueCode")
+                        val totalAmt = numOrNull("totalAmount")
+                            ?: if (baseAmt != null && uniqueCode != null) baseAmt + uniqueCode else null
+                        if (totalAmt == null || totalAmt <= 0.0) {
+                            // Nominal tidak terbaca: QR tetap disembunyi-
+                            // kan, pelanggan tidak membayar angka karangan.
+                            showUnreadState()
+                            binding.pbQrisLoading.visibility = View.GONE
+                            binding.tvQrisNotice.text =
+                                "Nominal tagihan belum terbaca dari server. QR disembunyikan; tarik muat ulang atau hubungi admin."
+                            return@launch
+                        }
                         totalAmountToPay = totalAmt
+                        showVerifiedAmounts()
 
                         val payload = data.optString("qrisPayload", "")
                         if (payload.isNotEmpty()) {
@@ -288,29 +342,47 @@ class PaymentActivity : AppCompatActivity() {
 
                         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
 
-                        binding.tvInvoiceNo.text = data.optString("invoiceNo", "#INV-$invoiceId")
-                        binding.tvPackageName.text = data.optString("packageName", "Paket Internet Home")
-                        binding.tvPeriod.text = "Periode: Bulan " + data.optInt("periodMonth", 8) + "/" + data.optInt("periodYear", 2026)
+                        binding.tvInvoiceNo.text = data.optString("invoiceNo").ifBlank { "#INV-$invoiceId" }
+                        binding.tvPackageName.text =
+                            net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
+                                data.optString("packageName")).ifBlank { "Paket belum terbaca" }
+                        val pm = if (data.has("periodMonth") && !data.isNull("periodMonth")) data.optInt("periodMonth") else 0
+                        val py = if (data.has("periodYear") && !data.isNull("periodYear")) data.optInt("periodYear") else 0
+                        binding.tvPeriod.text =
+                            if (pm in 1..12 && py > 0) "Periode: Bulan $pm/$py"
+                            else "Periode: belum terbaca"
 
-                        binding.tvBaseAmount.text = fmt.format(baseAmt)
-                        binding.tvUniqueCode.text = "+ " + fmt.format(uniqueCode)
+                        binding.tvBaseAmount.text = baseAmt?.let { fmt.format(it) } ?: "Belum terbaca"
+                        binding.tvUniqueCode.text = uniqueCode?.let { "+ " + fmt.format(it) } ?: "Belum terbaca"
                         binding.tvTotalAmount.text = fmt.format(totalAmt)
                         binding.tvQrisNotice.text = "Pastikan nominal transfer PERSIS SAMA hingga digit terakhir (" + fmt.format(totalAmt) + ") agar otomatis terverifikasi LUNAS."
 
-                        val status = data.optString("status", "unpaid")
+                        val status = data.optString("status", "unpaid").lowercase()
                         if (status == "paid" || status == "lunas") {
                             isPaymentCompleted = true
                             isPollingActive = false
+                            pollingJob?.cancel()
                             binding.tvTotalAmount.setTextColor(ContextCompat.getColor(this@PaymentActivity, R.color.success))
                             binding.tvTotalAmount.text = fmt.format(totalAmt) + " (LUNAS)"
                             binding.btnCheckStatus.text = "✅ Tagihan Ini Telah LUNAS"
                             binding.layoutPollingStatus.visibility = View.GONE
+                            // QR lunas tidak boleh dibayar lagi.
+                            binding.cardQrisWrapper.visibility = View.GONE
+                            binding.btnSaveQrisGallery.visibility = View.GONE
+                            binding.btnCopyNominal.visibility = View.GONE
+                            binding.btnEnlargeQris.visibility = View.GONE
+                            binding.btnConfirmPayment.visibility = View.GONE
+                            binding.tvQrisNotice.text = "Tagihan ini sudah lunas; QR pembayaran disembunyikan."
                         }
                     }
                 } catch (_: Exception) {}
             }
 
-            // 2. Fetch QR Image Bitmap from server as double verification
+            // 2. Gambar QR hanya bila nominal terbaca asli dan belum lunas.
+            if (totalAmountToPay <= 0.0 || isPaymentCompleted) {
+                binding.pbQrisLoading.visibility = View.GONE
+                return@launch
+            }
             val bitmap = withContext(Dispatchers.IO) {
                 try {
                     val client = getOkHttpClient()
@@ -378,6 +450,14 @@ class PaymentActivity : AppCompatActivity() {
     }
 
     private fun showPaymentSuccessDialog() {
+        if (successDialogShown) return
+        successDialogShown = true
+        pollingJob?.cancel()
+        binding.cardQrisWrapper.visibility = View.GONE
+        binding.btnSaveQrisGallery.visibility = View.GONE
+        binding.btnCopyNominal.visibility = View.GONE
+        binding.btnEnlargeQris.visibility = View.GONE
+        binding.btnConfirmPayment.visibility = View.GONE
         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
         binding.tvTotalAmount.setTextColor(ContextCompat.getColor(this@PaymentActivity, R.color.success))
         binding.tvTotalAmount.text = fmt.format(totalAmountToPay) + " (LUNAS)"

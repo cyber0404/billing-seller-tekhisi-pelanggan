@@ -66,6 +66,19 @@ class SessionManager(context: Context) {
             val authority = rest.substringBefore('/').substringBefore('?')
                 .substringBefore('#').trim().lowercase()
             if (authority.isEmpty()) return DEFAULT_SERVER_URL
+            // QR/URL sembarang: userinfo (user:pass@host) dan host bukan
+            // hostname/IP sah ditolak agar kredensial login tidak terkirim
+            // ke server jebakan.
+            if (authority.contains('@') || authority.contains(' ') ||
+                authority.contains('_')) return DEFAULT_SERVER_URL
+            val hostPart = authority.substringBefore(':')
+            val portPart = authority.substringAfter(':', "")
+            if (portPart.isNotEmpty() && (portPart.toIntOrNull() !in 1..65535))
+                return DEFAULT_SERVER_URL
+            if (!Regex("^[a-z0-9.-]+$").matches(hostPart) ||
+                hostPart.startsWith(".") || hostPart.startsWith("-") ||
+                !hostPart.contains(".") && hostPart != "localhost")
+                return DEFAULT_SERVER_URL
 
             val scheme = when (explicitScheme) {
                 "http", "https" -> explicitScheme
@@ -91,6 +104,44 @@ class SessionManager(context: Context) {
          * alternatifnya. Dipakai agar alamat yang skemanya ditebak salah
          * (mis. domain HTTP polos tanpa port) tetap bisa terhubung.
          */
+        /**
+         * Satu-satunya pembersih nama tampil (nama/watermark/WA/chat/
+         * profil/daftar): buang tanda kutip pembungkus, nilai null/false
+         * mentah, dan spasi berlebih. Kosong = belum terbaca, pemanggil
+         * yang menentukan label pengganti jujurnya.
+         */
+        fun cleanDisplayName(raw: String?): String {
+            var name = raw?.trim().orEmpty()
+            if (name.equals("null", true) || name.equals("false", true) ||
+                name.equals("undefined", true)) return ""
+            // Kutip pembungkus berlapis dari data lama: "\"Nama\"" -> Nama
+            while (name.length >= 2 &&
+                ((name.first() == '"' && name.last() == '"') ||
+                 (name.first() == '\'' && name.last() == '\'') ||
+                 (name.first() == '“' && name.last() == '”'))) {
+                name = name.substring(1, name.length - 1).trim()
+            }
+            name = name.replace(Regex("\\s+"), " ").trim()
+            return if (name.equals("null", true)) "" else name
+        }
+
+        /** Urutan alami PON: "PON 2" sebelum "PON 10", angka polos sama. */
+        fun naturalPonKey(raw: String?): List<Comparable<*>> =
+            Regex("\\d+|\\D+").findAll(raw.orEmpty().lowercase()).map { m ->
+                val t = m.value
+                if (t.first().isDigit()) t.padStart(10, '0') else t
+            }.toList()
+
+        val naturalPonComparator: Comparator<String> = Comparator { a, b ->
+            val ka = naturalPonKey(a); val kb = naturalPonKey(b)
+            var r = 0
+            for (i in 0 until minOf(ka.size, kb.size)) {
+                r = ka[i].toString().compareTo(kb[i].toString())
+                if (r != 0) break
+            }
+            if (r != 0) r else ka.size.compareTo(kb.size)
+        }
+
         fun candidateServerUrls(input: String): List<String> {
             val primary = normalizeServerUrl(input)
             if (primary.isEmpty()) return emptyList()
@@ -232,9 +283,9 @@ class SessionManager(context: Context) {
             .remove(KEY_GATEWAY_PACKAGES)
             .putBoolean(KEY_GATEWAY_ENABLED, false)
             .putBoolean(KEY_GATEWAY_MONITOR_ALL, false)
-            .remove(KEY_PRINTER_MAC)
-            .remove(KEY_PRINTER_NAME)
-            .remove(KEY_PRINTER_80MM)
+            // Printer Bluetooth = konfigurasi perangkat (kasir/seller),
+            // BUKAN rahasia akun: dipertahankan sesudah logout agar tidak
+            // perlu memilih printer lagi setiap login.
             .remove(KEY_SOUNDBOX_LAST_ID)
             .remove("key_ticket_last_id")
             .remove(KEY_SOUNDBOX_LAST_ID + "_" + scope)
@@ -345,20 +396,21 @@ class SessionManager(context: Context) {
     fun saveCustomerInfo(id: Int, name: String, phone: String) {
         prefs.edit()
             .putInt(KEY_CUSTOMER_ID, id)
-            .putString(KEY_CUSTOMER_NAME, name)
+            .putString(KEY_CUSTOMER_NAME, cleanDisplayName(name))
             .putString(KEY_CUSTOMER_PHONE, phone)
             .apply()
     }
 
     fun getCustomerId(): Int = prefs.getInt(KEY_CUSTOMER_ID, 0)
-    fun getCustomerName(): String = prefs.getString(KEY_CUSTOMER_NAME, "Pelanggan") ?: "Pelanggan"
+    fun getCustomerName(): String = cleanDisplayName(prefs.getString(KEY_CUSTOMER_NAME, ""))
     fun getCustomerPhone(): String = prefs.getString(KEY_CUSTOMER_PHONE, "") ?: ""
 
     fun isLoggedIn(): Boolean = !getAuthToken().isNullOrBlank()
 
     /**
      * Logout bersih: token, cookie web, token Voice AI, secret gateway,
-     * printer, portal, dan semua last-id dibersihkan. Alamat server dan
+     * portal, dan semua last-id dibersihkan (printer perangkat tetap).
+     * Alamat server dan
      * nama ISP dipertahankan (konfigurasi perangkat, bukan akun) agar
      * login ulang tidak perlu mengetik server lagi.
      */

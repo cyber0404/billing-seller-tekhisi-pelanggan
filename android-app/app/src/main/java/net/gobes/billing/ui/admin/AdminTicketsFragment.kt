@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.cardview.widget.CardView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -75,8 +76,9 @@ class AdminTicketsFragment : Fragment() {
     }
 
     private fun loadTickets() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/tickets"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -88,11 +90,15 @@ class AdminTicketsFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
                     val data = json.optJSONObject("data")
                     allTickets.clear()
 
@@ -200,18 +206,18 @@ class AdminTicketsFragment : Fragment() {
         }
 
         filterRow.addView(createFilterButton("Semua", "all"))
-        filterRow.addView(createFilterButton("Open", "open"))
-        filterRow.addView(createFilterButton("Resolved", "resolved"))
-        filterRow.addView(createFilterButton("Closed", "closed"))
+        filterRow.addView(createFilterButton("Baru/Diproses", "open"))
+        filterRow.addView(createFilterButton("Selesai", "resolved"))
+        filterRow.addView(createFilterButton("Ditutup/Batal", "closed"))
         container.addView(filterRow)
 
         // Filter List
         val filteredList = allTickets.filter { t ->
             val status = t.optString("status", "open").lowercase()
             when (activeFilter) {
-                "open" -> status == "open" || status == "in_progress" || status == "assigned"
+                "open" -> status in setOf("open", "pending", "in_progress", "assigned")
                 "resolved" -> status == "resolved"
-                "closed" -> status == "closed"
+                "closed" -> status in setOf("closed", "cancelled", "canceled")
                 else -> true
             }
         }
@@ -244,11 +250,13 @@ class AdminTicketsFragment : Fragment() {
         // 3. Ticket Cards
         for (ticket in filteredList) {
             val id = ticket.optInt("id")
-            val custName = ticket.optString("customer_name", "Pelanggan")
-            val subject = ticket.optString("subject", "Keluhan Gangguan")
-            val message = ticket.optString("message", "-")
-            val status = ticket.optString("status", "open").lowercase()
-            val createdAt = ticket.optString("created_at", "-")
+            fun clean(k: String) = ticket.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val custName = clean("customer_name").ifBlank { "Nama belum terbaca" }
+            val subject = clean("subject").ifBlank { "Keluhan belum terbaca" }
+            val message = clean("message").ifBlank { "Isi keluhan belum terbaca" }
+            val status = clean("status").lowercase()
+            val createdAt = clean("created_at").ifBlank { "waktu belum terbaca" }
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -283,8 +291,8 @@ class AdminTicketsFragment : Fragment() {
                 setPadding(16, 6, 16, 6)
 
                 when (status) {
-                    "open", "in_progress", "assigned" -> {
-                        text = " ⏳ OPEN "
+                    "open", "pending" -> {
+                        text = " ⏳ BARU/MENUNGGU "
                         setTextColor(colorYellow)
                         val bg = GradientDrawable().apply {
                             setColor(Color.parseColor("#372E15"))
@@ -293,8 +301,18 @@ class AdminTicketsFragment : Fragment() {
                         }
                         background = bg
                     }
+                    "in_progress", "assigned" -> {
+                        text = " 🛠️ DIPROSES "
+                        setTextColor(colorAccent)
+                        val bg = GradientDrawable().apply {
+                            setColor(Color.parseColor("#0C2D3D"))
+                            cornerRadius = 14f
+                            setStroke(2, colorAccent)
+                        }
+                        background = bg
+                    }
                     "resolved" -> {
-                        text = " ✅ RESOLVED "
+                        text = " ✅ SELESAI "
                         setTextColor(colorGreen)
                         val bg = GradientDrawable().apply {
                             setColor(Color.parseColor("#153728"))
@@ -303,8 +321,18 @@ class AdminTicketsFragment : Fragment() {
                         }
                         background = bg
                     }
+                    "cancelled", "canceled" -> {
+                        text = " 🚫 DIBATALKAN "
+                        setTextColor(colorMuted)
+                        val bg = GradientDrawable().apply {
+                            setColor(Color.parseColor("#27272A"))
+                            cornerRadius = 14f
+                            setStroke(2, colorMuted)
+                        }
+                        background = bg
+                    }
                     else -> {
-                        text = " 🔒 CLOSED "
+                        text = if (status == "closed") " 🔒 DITUTUP " else " ❔ STATUS BELUM TERBACA "
                         setTextColor(colorMuted)
                         val bg = GradientDrawable().apply {
                             setColor(Color.parseColor("#27272A"))
@@ -378,10 +406,20 @@ class AdminTicketsFragment : Fragment() {
             }
             for (i in 0 until arr.length()) {
                 val m = arr.optJSONObject(i) ?: continue
-                val role = m.optString("senderRole", m.optString("sender_role"))
-                val label = when (role) { "customer" -> "Pelanggan"; "admin" -> "Admin"; else -> "Teknisi" }
+                val role = m.optString("senderRole", m.optString("sender_role")).lowercase()
+                val label = when (role) {
+                    "customer" -> "Pelanggan"; "admin" -> "Admin"
+                    "tech", "technician", "teknisi" -> "Teknisi"
+                    else -> "Pengirim belum terbaca"
+                }
+                fun mc(k: String) = m.optString(k, "").trim()
+                    .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+                val sender = mc("senderName").ifBlank { mc("sender_name") }.ifBlank { label }
                 listBox.addView(TextView(ctx).apply {
-                    text = "${m.optString("senderName", label)} ($label): ${m.optString("message")}\n${m.optString("createdAt")}"
+                    text = "$sender ($label): " +
+                        mc("message").ifBlank { "pesan belum terbaca" } + "\n" +
+                        mc("createdAt").ifBlank { mc("created_at") }
+                            .ifBlank { "waktu belum terbaca" }
                     textSize = 13f
                     setPadding(18, 12, 18, 12)
                 })
@@ -389,49 +427,81 @@ class AdminTicketsFragment : Fragment() {
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         fun load() {
-            lifecycleScope.launch {
+            if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+            viewLifecycleOwner.lifecycleScope.launch {
                 val arr = withContext(Dispatchers.IO) {
                     try {
                         val req = Request.Builder()
                             .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat?limit=200")
                             .addHeader("Authorization", "Bearer ${getToken()}")
                             .build()
-                        val resp = httpClient().newCall(req).execute()
-                        val body = resp.body?.string()
-                        if (resp.isSuccessful && body != null) {
-                            JSONObject(body).optJSONArray("data") ?: JSONArray()
-                        } else JSONArray()
-                    } catch (_: Exception) { JSONArray() }
+                        httpClient().newCall(req).execute().use { resp ->
+                            val body = resp.body?.string()
+                            val json = body?.let { JSONObject(it) }
+                            if (resp.isSuccessful && json?.optBoolean("success", true) != false)
+                                json?.optJSONArray("data") ?: JSONArray()
+                            else null
+                        }
+                    } catch (_: Exception) { null }
                 }
-                if (isAdded) render(arr)
+                if (!isAdded) return@launch
+                if (arr == null) {
+                    listBox.removeAllViews()
+                    listBox.addView(TextView(ctx).apply {
+                        text = "⚠️ Chat gagal dimuat dari server (bukan berarti chat kosong). Tekan Muat Ulang."
+                        textSize = 13f
+                    })
+                } else render(arr)
             }
         }
-        androidx.appcompat.app.AlertDialog.Builder(ctx)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(ctx)
             .setTitle("💬 Chat Tiket #$ticketId — $custName")
             .setView(rootBox)
-            .setPositiveButton("Kirim sebagai Admin") { _, _ ->
-                val message = input.text.toString().trim()
-                if (message.isEmpty()) return@setPositiveButton
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val payload = JSONObject()
-                                .put("message", message)
-                                .put("clientMessageId", "admin-$ticketId-${System.currentTimeMillis()}")
-                            val req = Request.Builder()
-                                .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat")
-                                .addHeader("Authorization", "Bearer ${getToken()}")
-                                .post(payload.toString().toRequestBody(
-                                    "application/json".toMediaType()))
-                                .build()
-                            httpClient().newCall(req).execute().close()
-                        } catch (_: Exception) {}
+            .setPositiveButton("Kirim sebagai Admin", null)
+            .setNeutralButton("Muat Ulang", null)
+            .setNegativeButton("Tutup", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener { load() }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val message = input.text.toString().trim()
+                    if (message.isEmpty()) {
+                        Toast.makeText(ctx, "Pesan masih kosong.", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    lifecycleScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            try {
+                                val payload = JSONObject()
+                                    .put("message", message)
+                                    .put("clientMessageId", "admin-$ticketId-${System.currentTimeMillis()}")
+                                val req = Request.Builder()
+                                    .url("${getBaseUrl()}/api/customer/app/admin/tickets/$ticketId/chat")
+                                    .addHeader("Authorization", "Bearer ${getToken()}")
+                                    .post(payload.toString().toRequestBody(
+                                        "application/json".toMediaType()))
+                                    .build()
+                                httpClient().newCall(req).execute().use { resp ->
+                                    resp.body?.string()?.let { JSONObject(it) }
+                                }
+                            } catch (_: Exception) { null }
+                        }
+                        if (!isAdded) return@launch
+                        if (result?.optBoolean("success") == true) {
+                            input.text.clear()
+                            load()
+                        } else {
+                            Toast.makeText(ctx,
+                                result?.optString("message")?.takeIf { it.isNotBlank() }
+                                    ?: "Pesan gagal terkirim; teks tidak dihapus, coba lagi.",
+                                Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
-            }
-            .setNeutralButton("Muat Ulang") { _, _ -> load() }
-            .setNegativeButton("Tutup", null)
-            .show()
+        }
+        dialog.show()
         load()
     }
 

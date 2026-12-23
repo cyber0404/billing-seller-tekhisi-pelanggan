@@ -72,11 +72,14 @@ class TechOltFragment : Fragment() {
         fetchOlts()
     }
 
+    private var rebootSending = false
     private fun sendRebootCommand(target: String) {
+        if (rebootSending) return
+        rebootSending = true
         binding.btnSendReboot.isEnabled = false
         binding.btnSendReboot.text = "Mengirim Perintah Reboot..."
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/tech/tr069/device/reboot"
             val jsonBody = JSONObject().apply {
                 put("tag", target)
@@ -89,25 +92,34 @@ class TechOltFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(body).build()
                     val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    // Badan jawaban selalu dibaca; sukses ditentukan
+                    // field success server, bukan sekadar HTTP 200.
+                    resp.body?.string()
                 } catch (_: Exception) { null }
             }
 
+            rebootSending = false
+            if (_binding == null) return@launch
             binding.btnSendReboot.isEnabled = true
             binding.btnSendReboot.text = "Kirim Perintah Reboot"
 
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    val msg = json.optString("message", "Perintah Reboot berhasil dikirim!")
+                    val ok = json.optBoolean("success", false)
+                    val msg = json.optString("message", "").trim()
+                        .takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                        ?: if (ok) "Perintah reboot diterima server."
+                           else "Server menolak perintah reboot."
                     AlertDialog.Builder(requireContext())
-                        .setTitle("✅ Perintah Berhasil Dikirim")
+                        .setTitle(if (ok) "✅ Perintah Berhasil Dikirim" else "⚠️ Reboot Gagal")
                         .setMessage(msg)
                         .setPositiveButton("OK", null)
                         .show()
-                    binding.etRebootTarget.text.clear()
+                    if (ok) binding.etRebootTarget.text.clear()
                 } catch (_: Exception) {
-                    Toast.makeText(context, "Perintah reboot terkirim", Toast.LENGTH_SHORT).show()
+                    // Jawaban tidak terbaca BUKAN bukti terkirim.
+                    Toast.makeText(context, "Jawaban server tidak terbaca, reboot belum tentu terkirim. Periksa modem lalu coba lagi bila perlu.", Toast.LENGTH_LONG).show()
                 }
             } else {
                 Toast.makeText(context, "Gagal mengirim reboot. Pastikan perangkat online di TR-069.", Toast.LENGTH_LONG).show()
@@ -117,7 +129,7 @@ class TechOltFragment : Fragment() {
 
     private fun fetchOlts() {
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/olts"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -129,16 +141,37 @@ class TechOltFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val arr = json.optJSONArray("data") ?: JSONArray()
-                    renderOlts(arr)
-                } catch (_: Exception) {}
+                    if (!json.optBoolean("success", false)) {
+                        renderOltError(json.optString("message", "").trim()
+                            .takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                            ?: "Server menolak memuat daftar OLT.")
+                    } else {
+                        renderOlts(json.optJSONArray("data") ?: JSONArray())
+                    }
+                } catch (_: Exception) {
+                    renderOltError("Jawaban server OLT tidak terbaca.")
+                }
+            } else {
+                renderOltError("Daftar OLT gagal dimuat. Periksa koneksi lalu tarik ke bawah.")
             }
         }
+    }
+
+    private fun renderOltError(message: String) {
+        if (_binding == null) return
+        val container = binding.layoutOltList
+        container.removeAllViews()
+        container.addView(TextView(context).apply {
+            text = "⚠️ $message"
+            setTextColor(resources.getColor(R.color.text_muted, null))
+            setPadding(10, 10, 10, 10)
+        })
     }
 
     private fun renderOlts(arr: JSONArray) {
@@ -157,9 +190,9 @@ class TechOltFragment : Fragment() {
 
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
-            val name = obj.optString("name", "OLT")
+            val name = obj.optString("name", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "OLT (nama belum terbaca)"
             val brand = obj.optString("brand", "").uppercase().ifEmpty { "Merek tidak tersedia" }
-            val host = obj.optString("host", "-")
+            val host = obj.optString("host", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum terbaca"
             // API admin/olts tidak melaporkan jumlah PON/status live;
             // tampilkan apa adanya, jangan dikarang.
             val ponCount = obj.optInt("pon_count", 0)

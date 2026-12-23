@@ -98,9 +98,10 @@ class AdminInventoryFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val container = contentContainer
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/inventory").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             if (!isAdded) return@launch
             swipeRefresh.isRefreshing = false; container.removeAllViews()
@@ -196,34 +197,75 @@ class AdminInventoryFragment : Fragment() {
 
             // ── Daftar barang ──
             container.addView(title("📦 Daftar Barang & Stok Gudang"))
+            // Stok >40: pencarian nama/kategori, tampil maks 40 hasil.
+            var stockQuery = ""
+            val itemsBox = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            fun drawItems() {
+                itemsBox.removeAllViews()
+                val q = stockQuery.trim().lowercase()
+                val all = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                val filtered = if (q.isEmpty()) all else all.filter {
+                    (it.optString("name") + " " + it.optString("category_name"))
+                        .lowercase().contains(q)
+                }
+                if (filtered.size > 40) itemsBox.addView(note(
+                    "Menampilkan 40 dari ${filtered.size} barang (sebagian) — persempit pencarian.", "#FBBF24"))
+                else if (q.isNotEmpty()) itemsBox.addView(note("${filtered.size} barang cocok pencarian."))
+                for (item in filtered.take(40)) {
+                    val gudang = item.optInt("stock_available", 0)
+                    val dibawa = item.optInt("stock_with_technician", 0)
+                    val terpasang = item.optInt("stock_assigned", 0)
+                    val minStock = item.optInt("min_stock", 5)
+                    val isLow = gudang <= minStock
+                    val unit = item.optString("unit", "pcs")
+                    val box = cardBox(if (isLow) "#2D2418" else "#1E293B")
+                    // cardBox menambahkan ke container; pindahkan ke itemsBox
+                    container.removeView(box.parent as? View)
+                    itemsBox.addView(box.parent as View)
+                    box.addView(TextView(requireContext()).apply {
+                        text = item.optString("name", "-"); setTextColor(Color.WHITE)
+                        textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                    })
+                    box.addView(TextView(requireContext()).apply {
+                        text = "Kategori: ${item.optString("category_name", "-")} • Satuan: $unit • Min: $minStock"
+                        setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
+                    })
+                    box.addView(TextView(requireContext()).apply {
+                        text = "Gudang: $gudang $unit" +
+                            (if (dibawa > 0) " • 🎒 Dibawa teknisi: $dibawa $unit" else "") +
+                            (if (terpasang > 0) " • Terpasang: $terpasang $unit" else "")
+                        setTextColor(Color.parseColor(if (isLow) "#FACC15" else "#4ADE80"))
+                        textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+                    })
+                }
+                if (filtered.isEmpty() && items.length() > 0)
+                    itemsBox.addView(note("Tidak ada barang cocok pencarian."))
+            }
+            if (items.length() > 40) {
+                val etSearch = EditText(requireContext()).apply {
+                    hint = "🔎 Cari stok: nama / kategori…"
+                    setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
+                    setBackgroundColor(Color.parseColor("#1E293B")); setPadding(24, 20, 24, 20)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) }
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                            stockQuery = s?.toString().orEmpty(); drawItems()
+                        }
+                        override fun afterTextChanged(s: android.text.Editable?) {}
+                    })
+                }
+                container.addView(etSearch)
+            }
+            container.addView(itemsBox)
+            drawItems()
             if (items.length() == 0) {
                 container.addView(TextView(requireContext()).apply { text = "Belum ada item barang di inventaris"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 24, 0, 24) })
                 return@launch
-            }
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                val gudang = item.optInt("stock_available", 0)
-                val dibawa = item.optInt("stock_with_technician", 0)
-                val terpasang = item.optInt("stock_assigned", 0)
-                val minStock = item.optInt("min_stock", 5)
-                val isLow = gudang <= minStock
-                val unit = item.optString("unit", "pcs")
-                val box = cardBox(if (isLow) "#2D2418" else "#1E293B")
-                box.addView(TextView(requireContext()).apply {
-                    text = item.optString("name", "-"); setTextColor(Color.WHITE)
-                    textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-                })
-                box.addView(TextView(requireContext()).apply {
-                    text = "Kategori: ${item.optString("category_name", "-")} • Satuan: $unit • Min: $minStock"
-                    setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
-                })
-                box.addView(TextView(requireContext()).apply {
-                    text = "Gudang: $gudang $unit" +
-                        (if (dibawa > 0) " • 🎒 Dibawa teknisi: $dibawa $unit" else "") +
-                        (if (terpasang > 0) " • Terpasang: $terpasang $unit" else "")
-                    setTextColor(Color.parseColor(if (isLow) "#FACC15" else "#4ADE80"))
-                    textSize = 13f; typeface = Typeface.DEFAULT_BOLD
-                })
             }
         }
     }

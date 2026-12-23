@@ -67,6 +67,11 @@ class TechLocationService : Service(), LocationListener {
     @Volatile private var lastGpsWarningAtMs = 0L
     @Volatile private var gpsWarningActive = false
     @Volatile private var lastBatteryLevel: Int = 0
+    // Generasi berhenti: kiriman titik yang sedang terbang tidak boleh
+    // mendarat sesudah perintah stop/checkout (race stop).
+    @Volatile private var generation = 0
+    @Volatile private var stopping = false
+    @Volatile private var locationUpdatesActive = false
     @Volatile private var lastFakeGpsWarningAtMs = 0L
 
     private val client = OkHttpClient.Builder()
@@ -94,16 +99,42 @@ class TechLocationService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopTracking(sendStop = true)
-            stopSelf()
+            // Jangan stopSelf sebelum permintaan stop selesai: onDestroy
+            // membatalkan scope dan permintaan bisa hilang di tengah.
+            stopping = true
+            generation++
+            checkedIn = false
+            stopLocationUpdates()
+            attendanceJob?.cancel()
+            val base = CustomerApplication.sessionManager.getServerBaseUrl().trimEnd('/')
+            val token = CustomerApplication.sessionManager.getAuthToken()
+            Thread {
+                try {
+                    if (base.isNotBlank() && token.isNotBlank()) {
+                        val req = Request.Builder()
+                            .url("$base/api/customer/app/tech/location/stop")
+                            .addHeader("Authorization", "Bearer $token")
+                            .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                            .build()
+                        client.newCall(req).execute().use { }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    stopSelf(startId)
+                }
+            }.start()
             return START_NOT_STICKY
         }
+        stopping = false
+        if (attendanceJob?.isActive != true) startAttendanceLoop()
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        stopping = true
+        generation++
         stopLocationUpdates()
         scope.cancel()
         super.onDestroy()
@@ -118,7 +149,15 @@ class TechLocationService : Service(), LocationListener {
                     stopSelf()
                     break
                 }
-                val nowCheckedIn = fetchCheckedIn()
+                val fetched = fetchCheckedIn()
+                if (fetched == null) {
+                    // Error jaringan/server BUKAN bukti checkout: status
+                    // terakhir dipertahankan, layanan tidak dimatikan.
+                    if (checkedIn) checkGpsMandatory()
+                    delay(30_000)
+                    continue
+                }
+                val nowCheckedIn = fetched
                 if (!nowCheckedIn && !checkedIn) {
                     updateNotification("GPS menunggu absen masuk teknisi")
                 }
@@ -131,6 +170,7 @@ class TechLocationService : Service(), LocationListener {
                         sendLastKnownLocation()
                         checkGpsMandatory()
                     } else {
+                        generation++
                         updateNotification("GPS berhenti: belum absen masuk / sudah pulang")
                         stopLocationUpdates()
                         // Server menolak /location/stop sesudah checkout karena
@@ -141,6 +181,12 @@ class TechLocationService : Service(), LocationListener {
                     }
                 }
                 if (checkedIn) {
+                    // Izin/provider yang pulih di tengah tugas: daftarkan
+                    // ulang listener tanpa menunggu restart layanan.
+                    if (!locationUpdatesActive && hasLocationPermission() && isGpsProviderEnabled()) {
+                        startLocationUpdates()
+                        sendLastKnownLocation()
+                    }
                     checkGpsMandatory()
                     // Baterai dicek berkala juga: teknisi diam di satu titik
                     // (tidak ada titik GPS baru) tetap diperingatkan.
@@ -237,11 +283,12 @@ class TechLocationService : Service(), LocationListener {
         } catch (_: Exception) {}
     }
 
-    private fun fetchCheckedIn(): Boolean {
+    /** null = tidak diketahui (error); true/false hanya dari jawaban sah server. */
+    private fun fetchCheckedIn(): Boolean? {
         val session = CustomerApplication.sessionManager
         val base = session.getServerBaseUrl().trimEnd('/')
         val token = session.getAuthToken()
-        if (base.isBlank() || token.isBlank()) return false
+        if (base.isBlank() || token.isBlank()) return null
         return try {
             val req = Request.Builder()
                 .url("$base/api/customer/app/tech/attendance/today")
@@ -249,15 +296,16 @@ class TechLocationService : Service(), LocationListener {
                 .addHeader("Accept", "application/json")
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return false
+                if (!resp.isSuccessful) return null
                 val json = JSONObject(resp.body?.string() ?: "{}")
-                json.optJSONObject("data")?.optBoolean("checkedIn", false) ?: false
+                if (!json.optBoolean("success", false)) return null
+                val data = json.optJSONObject("data") ?: return null
+                if (!data.has("checkedIn") || data.isNull("checkedIn")) return null
+                data.optBoolean("checkedIn", false)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Cek absensi GPS gagal: ${e.message}")
-            // Jaringan sesaat putus bukan bukti checkout; pertahankan status
-            // terakhir. Server tetap menjadi gerbang pengiriman titik.
-            checkedIn
+            null
         }
     }
 
@@ -280,19 +328,33 @@ class TechLocationService : Service(), LocationListener {
         }
         val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         locationManager = lm
+        // Lepas dulu agar pendaftaran ulang tidak menumpuk listener.
+        try { lm.removeUpdates(this) } catch (_: Exception) {}
+        var registered = false
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             try {
                 if (lm.isProviderEnabled(provider)) {
                     lm.requestLocationUpdates(provider, 10_000L, 10f, this, Looper.getMainLooper())
+                    registered = true
                 }
+            } catch (e: SecurityException) {
+                // Izin dicabut di tengah jalan: peringatkan, jangan crash.
+                Log.w(TAG, "Izin lokasi dicabut: ${e.message}")
+                checkGpsMandatory()
             } catch (e: Exception) {
                 Log.w(TAG, "Provider lokasi $provider gagal: ${e.message}")
             }
         }
+        locationUpdatesActive = registered
     }
 
     private fun stopLocationUpdates() {
+        locationUpdatesActive = false
         try { locationManager?.removeUpdates(this) } catch (_: Exception) {}
+        // locationManager bisa belum terisi bila start gagal; coba langsung.
+        try {
+            (getSystemService(Context.LOCATION_SERVICE) as? LocationManager)?.removeUpdates(this)
+        } catch (_: Exception) {}
     }
 
     private fun sendLastKnownLocation() {
@@ -309,7 +371,7 @@ class TechLocationService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (!checkedIn) return
+        if (!checkedIn || stopping) return
         lastLocationAtMs = System.currentTimeMillis()
         if (gpsWarningActive) {
             gpsWarningActive = false
@@ -323,7 +385,8 @@ class TechLocationService : Service(), LocationListener {
         if (now - lastSentAtMs < 5_000L) return
         lastSentAtMs = now
         lastSentLocation = Location(location)
-        scope.launch { sendLocation(location) }
+        val gen = generation
+        scope.launch { sendLocation(location, gen) }
     }
 
     @Deprecated("Deprecated in Android API")
@@ -337,6 +400,7 @@ class TechLocationService : Service(), LocationListener {
     }
     override fun onProviderDisabled(provider: String) {
         // GPS dimatikan di tengah bertugas: langsung peringatkan teknisi.
+        if (!isGpsProviderEnabled()) locationUpdatesActive = false
         if (checkedIn) {
             lastGpsWarningAtMs = 0L
             checkGpsMandatory()
@@ -349,7 +413,8 @@ class TechLocationService : Service(), LocationListener {
         else @Suppress("DEPRECATION") location.isFromMockProvider
     } catch (_: Exception) { false }
 
-    private fun sendLocation(location: Location) {
+    private fun sendLocation(location: Location, gen: Int = generation) {
+        if (stopping || gen != generation || !checkedIn) return
         val session = CustomerApplication.sessionManager
         if (session.getPortalType() != SessionManager.PORTAL_TECH) return
         val base = session.getServerBaseUrl().trimEnd('/')
@@ -380,9 +445,12 @@ class TechLocationService : Service(), LocationListener {
                 .addHeader("Accept", "application/json")
                 .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
+            if (stopping || gen != generation) return
             client.newCall(req).execute().use { resp ->
+                if (stopping || gen != generation) return@use
                 if (resp.code == 403) {
                     // Belum absen / sudah pulang menurut server.
+                    generation++
                     checkedIn = false
                     stopLocationUpdates()
                     stopSelf()
@@ -718,6 +786,11 @@ class TechLocationService : Service(), LocationListener {
             val base = session.getServerBaseUrl().trimEnd('/')
             val token = session.getAuthToken()
             val appContext = context.applicationContext
+            // Hentikan layanan dulu (generation naik, titik terbang
+            // dibatalkan), baru beri tahu server; urutan terbalik bisa
+            // membuat titik terakhir mendarat sesudah stop.
+            try { appContext.stopService(Intent(appContext, TechLocationService::class.java)) }
+            catch (_: Exception) {}
             Thread {
                 if (base.isNotBlank() && token.isNotBlank()) {
                     try {
@@ -733,8 +806,6 @@ class TechLocationService : Service(), LocationListener {
                         client.newCall(req).execute().use { }
                     } catch (_: Exception) {}
                 }
-                try { appContext.stopService(Intent(appContext, TechLocationService::class.java)) }
-                catch (_: Exception) {}
             }.start()
         }
     }

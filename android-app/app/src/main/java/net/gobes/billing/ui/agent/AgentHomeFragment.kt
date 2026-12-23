@@ -23,6 +23,9 @@ import net.gobes.billing.R
 import net.gobes.billing.databinding.FragmentAgentHomeBinding
 import net.gobes.billing.util.BluetoothPrinterHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -40,6 +43,8 @@ class AgentHomeFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var agentBalance: Long = 0
+    private var topupPollJob: Job? = null
+    private var topupCreating = false
     private var agentName: String = "Agen Resmi"
     private var availablePrices = mutableListOf<JSONObject>()
 
@@ -105,8 +110,9 @@ class AgentHomeFragment : Fragment() {
     }
 
     private fun fetchAgentDashboard() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -172,7 +178,7 @@ class AgentHomeFragment : Fragment() {
             val view = inflater.inflate(R.layout.item_agent_voucher, container, false)
             val pId = priceObj.optInt("id", 0)
             val profile = priceObj.optString("profile_name", "Paket Hotspot")
-            val validity = priceObj.optString("validity", "24 Jam").ifEmpty { "24 Jam" }
+            val validity = priceObj.optString("validity_label", "").ifBlank { priceObj.optString("validity", "") }.ifBlank { "masa aktif belum terbaca" }
             val router = priceObj.optString("router_name", "Default Hotspot").ifEmpty { "Default Hotspot" }
             // Harga hanya dari server; tidak ada harga/profit karangan
             // (dulu sell 5000 dan buy 85% sell bila field hilang).
@@ -351,7 +357,7 @@ class AgentHomeFragment : Fragment() {
                         val code = data?.optString("voucherCode", "") ?: ""
                         val pass = data?.optString("voucherPass", code) ?: code
                         val prof = data?.optString("profile", profile) ?: profile
-                        val valStr = data?.optString("validity", validity) ?: validity
+                        val valStr = data?.optString("validity_label", "")?.ifBlank { data.optString("validity", validity) } ?: validity
                         val priceFmt = data?.optString("priceFormatted", formatRupiah(sellPrice)) ?: formatRupiah(sellPrice)
                         // Saldo baru hanya dari server; bila tidak dikirim,
                         // muat ulang dashboard, jangan hitung karangan 85%.
@@ -462,13 +468,14 @@ class AgentHomeFragment : Fragment() {
         layout.addView(btnCopy)
 
         if (buyerPhone.isNotEmpty()) {
-            val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "💬 Kirim via WhatsApp ($buyerPhone)"
-                setOnClickListener {
-                    openWhatsAppVoucher(buyerPhone, code, pass, profile, validity, priceFormatted)
-                }
-            }
-            layout.addView(btnWa)
+            // Server sudah mengirim voucher ke WA pembeli otomatis
+            // (buyer_phone). Tombol WA manual dihapus agar pembeli
+            // tidak menerima pesan dobel.
+            layout.addView(TextView(ctx).apply {
+                text = "💬 Voucher dikirim otomatis ke WhatsApp pembeli ($buyerPhone) oleh server."
+                setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                textSize = 12f; setPadding(0, 8, 0, 0)
+            })
         }
 
         AlertDialog.Builder(ctx)
@@ -621,7 +628,9 @@ class AgentHomeFragment : Fragment() {
     }
 
     private fun executeCreateTopup(amount: Long) {
-        val ctx = context ?: return
+        if (topupCreating) return
+        topupCreating = true
+        val ctx = context ?: run { topupCreating = false; return }
         val progress = android.app.ProgressDialog(ctx).apply {
             setMessage("Menghubungkan ke Payment Gateway...")
             setCancelable(false)
@@ -647,6 +656,8 @@ class AgentHomeFragment : Fragment() {
             }
 
             progress.dismiss()
+            topupCreating = false
+            if (_binding == null) return@launch
 
             if (respStr != null) {
                 try {
@@ -906,17 +917,74 @@ class AgentHomeFragment : Fragment() {
         }
         layout.addView(tvStatusPolling)
 
-        AlertDialog.Builder(ctx)
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle("💰 Instruksi Pembayaran Deposit")
             .setView(scroll)
-            .setPositiveButton("🔄 Cek Status Pembayaran") { _, _ ->
-                checkTopupStatus(reqId)
-            }
+            .setPositiveButton("🔄 Cek Status Pembayaran", null)
             .setNegativeButton("Tutup", null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            // Tombol cek tidak menutup sheet; polling otomatis jalan
+            // selama sheet terbuka dan berhenti saat ditutup.
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                checkTopupStatus(reqId, tvStatusPolling)
+            }
+            startTopupPolling(reqId, tvStatusPolling, dialog)
+        }
+        dialog.setOnDismissListener { topupPollJob?.cancel() }
+        dialog.show()
     }
 
-    private fun checkTopupStatus(reqId: Int) {
+    private fun startTopupPolling(reqId: Int, statusView: TextView, dialog: AlertDialog) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        topupPollJob?.cancel()
+        if (reqId <= 0) {
+            statusView.text = "⚠️ ID topup belum terbaca; cek status manual belum bisa."
+            return
+        }
+        topupPollJob = viewLifecycleOwner.lifecycleScope.launch {
+            var tries = 0
+            while (isActive && dialog.isShowing && tries < 100) {
+                delay(3000); tries++
+                val st = fetchTopupStatus(reqId) ?: continue
+                val status = st.optString("status", "pending").lowercase()
+                when (status) {
+                    "paid", "success", "settlement" -> {
+                        val curBal = st.optLong("currentBalance", agentBalance)
+                        agentBalance = curBal
+                        if (_binding != null) binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        statusView.text = "✅ Pembayaran diterima. Saldo sekarang ${formatRupiah(curBal)}."
+                        statusView.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
+                        Toast.makeText(context, "🎉 Top-up saldo berhasil!", Toast.LENGTH_LONG).show()
+                        break
+                    }
+                    "expired", "failed", "cancelled", "canceled", "deny" -> {
+                        statusView.text = "❌ Topup ${if (status == "expired") "kedaluwarsa" else "gagal/dibatalkan"}. Buat topup baru bila masih perlu."
+                        statusView.setTextColor(android.graphics.Color.parseColor("#F87171"))
+                        break
+                    }
+                }
+            }
+            if (tries >= 100 && dialog.isShowing)
+                statusView.text = "⏳ Belum terkonfirmasi. Tekan Cek Status atau tutup; saldo bertambah otomatis bila pembayaran masuk."
+        }
+    }
+
+    private suspend fun fetchTopupStatus(reqId: Int): JSONObject? =
+        withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("${getBaseUrl()}/api/customer/agent/topup/status/$reqId")
+                    .addHeader("Authorization", "Bearer ${getToken()}").build()
+                httpClient().newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null
+                    else resp.body?.string()?.let { JSONObject(it).optJSONObject("data") }
+                }
+            } catch (_: Exception) { null }
+        }
+
+    private fun checkTopupStatus(reqId: Int, statusView: TextView? = null) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
         val progress = android.app.ProgressDialog(ctx).apply {
             setMessage("Mengecek status pembayaran ke sistem...")
@@ -924,7 +992,7 @@ class AgentHomeFragment : Fragment() {
             show()
         }
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/topup/status/$reqId"
             val respStr = withContext(Dispatchers.IO) {
                 try {
@@ -947,7 +1015,10 @@ class AgentHomeFragment : Fragment() {
                     val totalAmt = data?.optLong("totalAmount", 0L) ?: 0L
                     val uniqueCode = data?.optInt("uniqueCode", 0) ?: 0
 
-                    if (status.equals("paid", true)) {
+                    if (status.equals("paid", true) || status.equals("success", true)) {
+                        topupPollJob?.cancel()
+                        statusView?.text = "✅ Pembayaran diterima. Saldo sekarang ${formatRupiah(curBal)}."
+
                         agentBalance = curBal
                         binding.tvAgentBalance.text = formatRupiah(agentBalance)
                         val msgBuilder = StringBuilder("Dana pembayaran telah diterima oleh sistem!\n")
@@ -1007,6 +1078,7 @@ class AgentHomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        topupPollJob?.cancel()
         super.onDestroyView()
         _binding = null
     }

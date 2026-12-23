@@ -88,6 +88,13 @@
             android:screenOrientation="landscape"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.tech.CriticalAlertActivity"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:exported="false" />
+
         <receiver
             android:name=".ui.tech.TechReminderReceiver"
             android:exported="false" />

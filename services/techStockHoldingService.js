@@ -148,6 +148,15 @@ function summaryByTechnician(db) {
     String(a.technician_name).localeCompare(String(b.technician_name), 'id-ID'));
 }
 
+function reservedQty(db, technicianId, itemId, stockId = null) {
+  if (!tableExists(db, 'tech_stock_transfers')) return 0;
+  const col = stockId ? 'ti.stock_id' : 'ti.item_id';
+  return Number(db.prepare(`
+    SELECT COALESCE(SUM(ti.quantity),0) AS s FROM tech_stock_transfers t
+    JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
+    WHERE t.from_technician_id = ? AND ${col} = ? AND t.status = 'pending'
+  `).get(technicianId, stockId || itemId)?.s || 0);
+}
 function technicianRow(db, technicianId) {
   const cols = columnsOf(db, 'technicians');
   const row = db.prepare('SELECT * FROM technicians WHERE id = ?').get(technicianId);
@@ -283,6 +292,16 @@ function transferHolding(db, input = {}, direction) {
       }
     };
 
+    if (!isIssue) {
+      const reserved = reservedQty(db, technicianId, itemId);
+      const holding = holdingStock(db, technicianId, itemId);
+      if (reserved > 0 && holding - reserved < qty) {
+        fail(409, `Bawaan bebas ${item.name} hanya ${Math.max(0, holding - reserved)} (${reserved} dicadangkan serah terima pending), tidak bisa dikembalikan ke gudang dulu.`);
+      }
+      if (stock && Number(stock.quantity) - reservedQty(db, technicianId, itemId, stock.id) < qty) {
+        fail(409, `Unit/batch ${item.name} ini sedang dicadangkan serah terima pending.`);
+      }
+    }
     if (stock) {
       if (stock.status !== sourceStatus ||
           (!isIssue && Number(stock.holder_technician_id || 0) !== technicianId)) {

@@ -58,8 +58,9 @@ class CollectorMapFragment : Fragment() {
     }
 
     private fun loadMapData(swipe: SwipeRefreshLayout) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         swipe.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/collector/customers/map")
@@ -69,10 +70,21 @@ class CollectorMapFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
             swipe.isRefreshing = false
+            if (!isAdded) return@launch
             contentContainer.removeAllViews()
             val ctx = context ?: return@launch
+            if (json == null || json.optBoolean("success", true) == false) {
+                contentContainer.addView(TextView(ctx).apply {
+                    text = "⚠️ Peta penagihan gagal dimuat: " +
+                        (json?.optString("message")?.takeIf { it.isNotBlank() }
+                            ?: "server tidak menjawab. Tarik untuk muat ulang.")
+                    setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f
+                    setPadding(0, 24, 0, 0); gravity = Gravity.CENTER
+                })
+                return@launch
+            }
 
-            val arr = json?.optJSONArray("data") ?: JSONArray()
+            val arr = json.optJSONArray("data") ?: JSONArray()
             allCustomers.clear()
             for (i in 0 until arr.length()) {
                 allCustomers.add(arr.getJSONObject(i))
@@ -157,14 +169,21 @@ class CollectorMapFragment : Fragment() {
         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
 
         for (c in list) {
-            val name = c.optString("name", "Pelanggan")
-            val address = c.optString("address", "-")
-            val phone = c.optString("phone", "-")
-            val lat = c.optString("lat", "").trim()
-            val lng = c.optString("lng", "").trim()
-            val amount = c.optDouble("invoice_amount", c.optDouble("package_price", 0.0))
-            val status = c.optString("status", "active")
-            val isolateDay = c.optInt("isolate_day", 2)
+            fun clean(k: String) = c.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val name = clean("name").ifBlank { "Nama belum terbaca" }
+            val address = clean("address").ifBlank { "alamat belum terbaca" }
+            val phone = clean("phone")
+            val lat = clean("lat")
+            val lng = clean("lng")
+            val amount = listOf("invoice_amount", "package_price")
+                .firstNotNullOfOrNull { k ->
+                    if (c.has(k) && !c.isNull(k))
+                        c.optDouble(k, Double.NaN).takeIf { !it.isNaN() } else null
+                }
+            val status = clean("status").lowercase()
+            val isolateDay = if (c.has("isolate_day") && !c.isNull("isolate_day"))
+                c.optInt("isolate_day") else 0
 
             val card = CardView(ctx).apply {
                 radius = 20f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 3f
@@ -188,7 +207,7 @@ class CollectorMapFragment : Fragment() {
 
             // Address & Bill Info
             layout.addView(TextView(ctx).apply {
-                text = "📍 $address\n💰 Tagihan: ${fmt.format(amount)} (Jatuh Tempo Tgl $isolateDay)"
+                text = "📍 $address\n💰 Tagihan: " + (amount?.let { fmt.format(it) } ?: "belum terbaca") + if (isolateDay in 1..31) " (Jatuh Tempo Tgl $isolateDay)" else ""
                 setTextColor(Color.parseColor("#CBD5E1")); textSize = 12f; setPadding(0, 6, 0, 10)
             })
 
@@ -206,7 +225,7 @@ class CollectorMapFragment : Fragment() {
             }
             btnRow.addView(btnMaps)
 
-            if (phone.isNotEmpty() && phone != "-") {
+            if (phone.any { it.isDigit() }) {
                 val btnWa = Button(ctx).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 84, 1f)
                     text = "💬 WhatsApp"

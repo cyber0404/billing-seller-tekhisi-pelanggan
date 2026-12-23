@@ -95,6 +95,16 @@ function reservedOf(db, technicianId, itemId, exceptTransferId = null) {
       AND (? IS NULL OR t.id != ?)
   `).get(technicianId, itemId, exceptTransferId, exceptTransferId)?.s || 0);
 }
+function reservedStockOf(db, technicianId, stockId, exceptTransferId = null) {
+  if (!stockId || !tableExists(db, 'tech_stock_transfers')) return 0;
+  return Number(db.prepare(`
+    SELECT COALESCE(SUM(ti.quantity),0) AS s
+    FROM tech_stock_transfers t
+    JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
+    WHERE t.from_technician_id = ? AND ti.stock_id = ? AND t.status = 'pending'
+      AND (? IS NULL OR t.id != ?)
+  `).get(technicianId, stockId, exceptTransferId, exceptTransferId)?.s || 0);
+}
 function warehouseAvailable(db, itemId) {
   return Number(db.prepare(
     "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'"
@@ -279,12 +289,34 @@ function createTransfer(db, input = {}) {
         itemId = stock.item_id;
       }
       const item = itemRow(db, itemId);
-      const free = holdingOf(db, fromId, itemId) - reservedOf(db, fromId, itemId);
-      if (free < quantity) {
-        fail(409, `Bawaan bebas ${from.name} untuk ${item.name} hanya ${Math.max(0, free)} ${item.unit || 'pcs'}, diminta serah ${quantity}. Minta bekal admin dulu atau kurangi jumlah.`);
+      if (stock) {
+        const stockFree = Number(stock.quantity) - reservedStockOf(db, fromId, stock.id);
+        if (stockFree < quantity) {
+          fail(409, `Unit/batch ${item.name} ini bebas hanya ${Math.max(0, stockFree)} (${reservedStockOf(db, fromId, stock.id)} dicadangkan serah terima pending).`);
+        }
       }
-      return { itemId, stockId: stock ? stock.id : null, quantity, unit: item.unit || 'pcs' };
+      return { itemId, stockId: stock ? stock.id : null, quantity, unit: item.unit || 'pcs', itemName: item.name };
     });
+    // Agregat per barang + per stock: beberapa baris barang sama tidak
+    // boleh masing-masing lolos padahal totalnya melebihi bawaan bebas.
+    const byItem = new Map(); const byStock = new Map();
+    for (const r of resolved) {
+      byItem.set(r.itemId, (byItem.get(r.itemId) || 0) + r.quantity);
+      if (r.stockId) byStock.set(r.stockId, (byStock.get(r.stockId) || 0) + r.quantity);
+    }
+    for (const r of resolved) {
+      const free = holdingOf(db, fromId, r.itemId) - reservedOf(db, fromId, r.itemId);
+      if (free < byItem.get(r.itemId)) {
+        fail(409, `Bawaan bebas ${from.name} untuk ${r.itemName} hanya ${Math.max(0, free)} ${r.unit}, total diminta serah ${byItem.get(r.itemId)}. Minta bekal admin dulu atau kurangi jumlah.`);
+      }
+      if (r.stockId) {
+        const stock = db.prepare('SELECT quantity FROM inventory_stock WHERE id = ?').get(r.stockId);
+        const stockFree = Number(stock?.quantity || 0) - reservedStockOf(db, fromId, r.stockId);
+        if (stockFree < byStock.get(r.stockId)) {
+          fail(409, `Unit/batch ${r.itemName} ini bebas hanya ${Math.max(0, stockFree)}, total diminta ${byStock.get(r.stockId)}.`);
+        }
+      }
+    }
     const info = db.prepare(`
       INSERT INTO tech_stock_transfers
         (from_technician_id, to_technician_id, status, note, client_transfer_id)
@@ -332,19 +364,25 @@ function decideTransfer(db, transferId, input = {}) {
     if (finalStatus === 'accepted') {
       const from = technicianRow(db, row.from_technician_id);
       const to = technicianRow(db, row.to_technician_id);
+      const needByItem = new Map(); const needByStock = new Map();
       for (const item of items) {
+        needByItem.set(item.item_id, (needByItem.get(item.item_id) || 0) + Number(item.quantity));
+        if (item.stock_id) needByStock.set(item.stock_id, (needByStock.get(item.stock_id) || 0) + Number(item.quantity));
+      }
+      for (const item of items) {
+        const free = holdingOf(db, row.from_technician_id, item.item_id) -
+          reservedOf(db, row.from_technician_id, item.item_id, id);
+        if (free < needByItem.get(item.item_id)) {
+          fail(409, `Bawaan bebas ${from.name} untuk ${item.item_name || 'barang'} tinggal ${Math.max(0, free)}; serah terima tidak bisa diterima.`);
+        }
         if (item.stock_id) {
           const stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(item.stock_id);
+          const stockFree = Number(stock?.quantity || 0) -
+            reservedStockOf(db, row.from_technician_id, item.stock_id, id);
           if (!stock || stock.status !== 'with_technician' ||
               Number(stock.holder_technician_id || 0) !== Number(row.from_technician_id) ||
-              Number(stock.quantity) < Number(item.quantity)) {
-            fail(409, `Unit ${item.item_name || 'barang'} sudah tidak dibawa ${from.name}; serah terima tidak bisa diterima.`);
-          }
-        } else {
-          const free = holdingOf(db, row.from_technician_id, item.item_id) -
-            reservedOf(db, row.from_technician_id, item.item_id, id);
-          if (free < Number(item.quantity)) {
-            fail(409, `Bawaan ${from.name} untuk ${item.item_name || 'barang'} tinggal ${Math.max(0, free)}; serah terima tidak bisa diterima.`);
+              stockFree < needByStock.get(item.stock_id)) {
+            fail(409, `Unit ${item.item_name || 'barang'} sudah tidak dibawa bebas oleh ${from.name}; serah terima tidak bisa diterima.`);
           }
         }
       }
@@ -408,6 +446,8 @@ module.exports = {
   createTransfer: input => createTransfer(getDefaultDb(), input),
   decideTransfer: (id, input) => decideTransfer(getDefaultDb(), id, input),
   listBalances: technicianId => listBalances(getDefaultDb(), technicianId),
+  reservedOf: (technicianId, itemId, exceptId) => reservedOf(getDefaultDb(), technicianId, itemId, exceptId),
+  reservedStockOf: (technicianId, stockId, exceptId) => reservedStockOf(getDefaultDb(), technicianId, stockId, exceptId),
   listTransfers: options => listTransfers(getDefaultDb(), options),
   getTransfer: id => getTransfer(getDefaultDb(), id),
   pendingIncomingCount: technicianId => pendingIncomingCount(getDefaultDb(), technicianId),

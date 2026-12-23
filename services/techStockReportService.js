@@ -136,15 +136,39 @@ function ensureTechStockReportSchema(db) {
 function parsePhotoDateTime(value) {
   const raw = cleanText(value, 80);
   if (!raw) return '';
-  const normalized = raw.replace('T', ' ').replace(/\.\d+/, '').replace(/Z$/, '').trim();
-  const m = normalized.match(/^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  // Selalu simpan WIB (Asia/Jakarta) apa pun TZ proses server.
+  // Offset/Z = instant sebenarnya; tanpa offset dianggap sudah WIB.
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,6})?(Z|[+-]\d{2}:?\d{2})?$/i);
   if (!m) return '';
-  const parts = m.slice(1).map((v, i) => Number(v || (i === 5 ? 0 : v)));
-  const d = new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]);
-  if (d.getFullYear() !== parts[0] || d.getMonth() !== parts[1] - 1 || d.getDate() !== parts[2] ||
-      d.getHours() !== parts[3] || d.getMinutes() !== parts[4] || d.getSeconds() !== parts[5]) return '';
-  const pad = n => String(n).padStart(2, '0');
-  return `${parts[0]}-${pad(parts[1])}-${pad(parts[2])} ${pad(parts[3])}:${pad(parts[4])}:${pad(parts[5])}`;
+  const y=+m[1], mo=+m[2], d=+m[3], h=+m[4], mi=+m[5], sec=+(m[6]||0), offset=m[7];
+  const probe = new Date(Date.UTC(y, mo-1, d, h, mi, sec));
+  if (probe.getUTCFullYear()!==y || probe.getUTCMonth()!==mo-1 || probe.getUTCDate()!==d ||
+      h>23 || mi>59 || sec>59) return '';
+  let ms;
+  if (!offset) ms = Date.UTC(y, mo-1, d, h-7, mi, sec);
+  else if (/^z$/i.test(offset)) ms = probe.getTime();
+  else {
+    const om = offset.match(/^([+-])(\d{2}):?(\d{2})$/);
+    if (!om || +om[2]>14 || +om[3]>59) return '';
+    ms = probe.getTime() - (om[1]==='-'?-1:1) * ((+om[2])*60 + (+om[3])) * 60000;
+  }
+  const wib = new Date(ms + 7*3600000);
+  const pad = n => String(n).padStart(2,'0');
+  return `${wib.getUTCFullYear()}-${pad(wib.getUTCMonth()+1)}-${pad(wib.getUTCDate())} ${pad(wib.getUTCHours())}:${pad(wib.getUTCMinutes())}:${pad(wib.getUTCSeconds())}`;
+}
+function wibTextToMs(text) {
+  const m = String(text||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+  return m ? Date.UTC(+m[1],+m[2]-1,+m[3],+m[4]-7,+m[5],+m[6]) : NaN;
+}
+function reservedQty(db, technicianId, itemId, stockId = null) {
+  if (!tableExists(db, 'tech_stock_transfers')) return 0;
+  const col = stockId ? 'ti.stock_id' : 'ti.item_id';
+  const val = stockId || itemId;
+  return Number(db.prepare(`
+    SELECT COALESCE(SUM(ti.quantity),0) AS s FROM tech_stock_transfers t
+    JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
+    WHERE t.from_technician_id = ? AND ${col} = ? AND t.status = 'pending'
+  `).get(technicianId, val)?.s || 0);
 }
 function photoNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -187,7 +211,7 @@ function normalizePhotoMeta(input = {}) {
     'photoCapturedAt', 'photo_captured_at', 'capturedAt', 'captured_at', 'takenAt', 'taken_at'
   ));
   if (!capturedAt) fail(400, 'Foto barang wajib cap waktu pengambilan (capturedAt).');
-  const capturedMs = new Date(capturedAt.replace(' ', 'T')).getTime();
+  const capturedMs = wibTextToMs(capturedAt);
   const now = new Date();
   // Jam perangkat offline boleh sedikit beda; foto lama tetap ditolak.
   if (capturedMs > now.getTime() + 10 * 60 * 1000) {
@@ -468,6 +492,14 @@ function createTechStockReport(db, input = {}) {
             ? `Unit stok ${item.name} sedang dibawa teknisi lain, tidak bisa dilaporkan teknisi ini.`
             : `Unit stok ${item.name} statusnya ${stock.status}, tidak tersedia.`);
         }
+        if (ownHolding) {
+          const reserved = Math.max(reservedQty(db, technicianId, itemId),
+            reservedQty(db, technicianId, itemId, stock.id));
+          if (holdingBefore - reserved < qty ||
+              Number(stock.quantity) - reservedQty(db, technicianId, itemId, stock.id) < qty) {
+            fail(409, `Stok bawaan bebas ${item.name} tidak cukup (${reserved} dicadangkan serah terima pending), tidak bisa dipakai dulu.`);
+          }
+        }
         if (stock.serial_number) {
           if (qty !== 1) fail(400, 'Barang berserial hanya bisa dipakai 1 unit per serial.');
           db.prepare(`
@@ -499,7 +531,10 @@ function createTechStockReport(db, input = {}) {
           ORDER BY CASE WHEN status = 'with_technician' THEN 0 ELSE 1 END,
                    created_at ASC, id ASC
         `).all(itemId, technicianId);
-        const fifoAvailable = batches.reduce((sum, b) => sum + Number(b.quantity || 0), 0);
+        const reservedHolding = reservedQty(db, technicianId, itemId);
+        const fifoAvailable = batches.reduce((sum, b) => sum +
+          (b.status === 'with_technician' ? 0 : Number(b.quantity || 0)), 0) +
+          Math.max(0, holdingBefore - reservedHolding);
         if (fifoAvailable < qty) {
           fail(409,
             `Stok ${item.name} tidak cukup: bawaan Anda ${holdingBefore}, ` +
@@ -507,9 +542,14 @@ function createTechStockReport(db, input = {}) {
             'Pilih serialNumber untuk unit berserial.');
         }
         let need = qty;
+        let holdingLeft = Math.max(0, holdingBefore - reservedHolding);
         for (const batch of batches) {
           if (need <= 0) break;
-          const take = Math.min(Number(batch.quantity || 0), need);
+          const batchFree = batch.status === 'with_technician'
+            ? Math.min(Number(batch.quantity || 0), holdingLeft)
+            : Number(batch.quantity || 0);
+          const take = Math.min(batchFree, need);
+          if (batch.status === 'with_technician') holdingLeft -= take;
           if (take <= 0) continue;
           if (!usedStockId) usedStockId = batch.id;
           debitBatch(batch, take);
@@ -559,7 +599,7 @@ function createTechStockReport(db, input = {}) {
         reference,
         itemNote || note || `Laporan stok teknisi #${reportId}: ${item.name}`,
         ticketId, technicianId,
-        clientItemId ? `tech-material:${technicianId}:${clientItemId}` : `tech-stock-report:${reportId}`,
+        clientItemId ? `tech-material:${technicianId}:${clientItemId}` : `tech-stock-report:${reportId}:item:${reportItemId}`,
         reportId
       );
       results.push({

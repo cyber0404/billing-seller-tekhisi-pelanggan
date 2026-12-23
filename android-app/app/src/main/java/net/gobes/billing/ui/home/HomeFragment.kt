@@ -55,7 +55,7 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.tvCustomerName.text = CustomerApplication.sessionManager.getCustomerName()
+        binding.tvCustomerName.text = CustomerApplication.sessionManager.getCustomerName().ifBlank { "Pelanggan" }
 
         binding.swipeRefresh.setOnRefreshListener {
             fetchDashboardData()
@@ -70,9 +70,30 @@ class HomeFragment : Fragment() {
             if (latestUnpaidInvoiceId <= 0) {
                 Toast.makeText(context, "Tagihan belum terbaca. Tarik untuk muat ulang dulu.", Toast.LENGTH_LONG).show()
             } else {
-                startActivity(Intent(context, PaymentActivity::class.java).apply {
-                    putExtra("invoice_id", latestUnpaidInvoiceId)
-                })
+                // Bayar cepat = tagihan tertua dulu (dashboard hanya
+                // memberi yang terbaru). Gagal ambil daftar = jangan
+                // diam-diam membayar yang terbaru.
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val oldestId = try {
+                        val res = ApiClient.getService().getInvoices()
+                        if (res.isSuccessful && res.body()?.success == true)
+                            res.body()?.data
+                                ?.filter { it.status.lowercase() !in setOf("paid", "lunas", "cancelled", "batal") }
+                                ?.minWithOrNull(compareBy({ it.periodYear }, { it.periodMonth }, { it.id }))
+                                ?.id
+                        else null
+                    } catch (_: Exception) { null }
+                    if (!isAdded) return@launch
+                    if (oldestId == null || oldestId <= 0) {
+                        Toast.makeText(context,
+                            "Daftar tagihan belum terbaca; buka menu Tagihan untuk memilih tagihan tertua.",
+                            Toast.LENGTH_LONG).show()
+                    } else {
+                        startActivity(Intent(context, PaymentActivity::class.java).apply {
+                            putExtra("invoice_id", oldestId)
+                        })
+                    }
+                }
             }
         }
         binding.btnQuickPay.setOnClickListener { openPayment() }
@@ -80,11 +101,19 @@ class HomeFragment : Fragment() {
 
         // Separate action 1: Change SSID Only
         binding.cardChangeSsid.setOnClickListener {
+            if (!isOntTr069Connected) {
+                Toast.makeText(context, "Modem belum terdeteksi aktif di TR-069; nama WiFi tidak bisa diubah sekarang.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             showChangeSsidDialog()
         }
 
         // Separate action 2: Change Password Only
         binding.cardChangePassword.setOnClickListener {
+            if (!isOntTr069Connected) {
+                Toast.makeText(context, "Modem belum terdeteksi aktif di TR-069; sandi WiFi tidak bisa diubah sekarang.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             showChangePasswordDialog()
         }
 
@@ -260,6 +289,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun showInteractiveSpeedtestDialog() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val context = context ?: return
 
         val container = LinearLayout(context).apply {
@@ -298,7 +328,7 @@ class HomeFragment : Fragment() {
             .setPositiveButton("Tutup", null)
             .show()
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val startPing = System.currentTimeMillis()
             val pingOk = withContext(Dispatchers.IO) {
                 try {
@@ -322,9 +352,10 @@ class HomeFragment : Fragment() {
     }
 
     private fun fetchDashboardData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().getDashboard()
                 if (res.isSuccessful && res.body()?.success == true) {
@@ -340,7 +371,7 @@ class HomeFragment : Fragment() {
                                 CustomerApplication.sessionManager.saveAdminPhone(phone)
                             }
                         }
-                        binding.tvCustomerName.text = cleanValue(data.profile.name) ?: "Nama belum terbaca"
+                        binding.tvCustomerName.text = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(data.profile.name).ifBlank { "Nama belum terbaca" }
                         val statusRaw = data.profile.status.trim().lowercase()
                         binding.tvAccountStatus.text = when (statusRaw) {
                             "active", "aktif" -> "🟢 Layanan Aktif"
@@ -449,7 +480,7 @@ class HomeFragment : Fragment() {
             } catch (e: Exception) {
                 fallbackDefaultValues()
             } finally {
-                binding.swipeRefresh.isRefreshing = false
+                if (_binding != null) binding.swipeRefresh.isRefreshing = false
             }
         }
     }

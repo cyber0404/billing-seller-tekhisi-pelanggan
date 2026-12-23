@@ -38,6 +38,8 @@ class CollectorHomeFragment : Fragment() {
 
     private var allCustomers = mutableListOf<JSONObject>()
     private var activeFilter = "all" // all, unpaid, today, isolir
+    private var loadSeq = 0
+    private var paying = false
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -74,26 +76,17 @@ class CollectorHomeFragment : Fragment() {
     }
 
     private fun setupChips() {
-        binding.chipAll.setOnClickListener {
-            activeFilter = "all"
+        fun pick(filter: String) {
+            if (activeFilter == filter) return
+            activeFilter = filter
             updateChipStyles()
-            renderList()
+            loadData(binding.etSearch.text.toString().trim())
         }
-        binding.chipUnpaid.setOnClickListener {
-            activeFilter = "unpaid"
-            updateChipStyles()
-            renderList()
-        }
-        binding.chipToday.setOnClickListener {
-            activeFilter = "today"
-            updateChipStyles()
-            renderList()
-        }
-        binding.chipIsolir.setOnClickListener {
-            activeFilter = "isolir"
-            updateChipStyles()
-            renderList()
-        }
+        binding.chipAll.setOnClickListener { pick("all") }
+        binding.chipUnpaid.setOnClickListener { pick("unpaid") }
+        binding.chipToday.setOnClickListener { pick("today") }
+        binding.chipIsolir.setOnClickListener { pick("isolir") }
+        updateChipStyles()
     }
 
     private fun updateChipStyles() {
@@ -104,12 +97,14 @@ class CollectorHomeFragment : Fragment() {
     }
 
     private fun loadData(search: String = "") {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++loadSeq
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/collector/dashboard?search=${search}&filter=${activeFilter}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val url = "${getBaseUrl()}/api/customer/app/collector/dashboard?search=${Uri.encode(search)}&filter=${Uri.encode(activeFilter)}"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -120,6 +115,7 @@ class CollectorHomeFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != loadSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
             binding.pbLoading.visibility = View.GONE
 
@@ -147,6 +143,7 @@ class CollectorHomeFragment : Fragment() {
                 } catch (_: Exception) {}
             }
 
+            binding.tvEmpty.text = "Gagal memuat daftar tagihan. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
@@ -285,18 +282,22 @@ class CollectorHomeFragment : Fragment() {
                 btnRow.addView(btnWa)
             }
 
-            val btnPrint = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 80, 0.9f)
-                text = "\uD83D\uDDA8 Struk"
-                textSize = 10.5f
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
-                setOnClickListener {
-                    if (invAmount == null) {
-                        Toast.makeText(ctx, "Nominal tagihan belum terbaca", Toast.LENGTH_SHORT).show()
-                    } else printReceipt(invId, name, invAmount, period)
+            // Struk LUNAS hanya untuk tagihan yang sudah lunas;
+            // belum bayar tidak boleh mencetak bukti lunas.
+            if (isPaid) {
+                val btnPrint = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 80, 0.9f)
+                    text = "\uD83D\uDDA8 Struk"
+                    textSize = 10.5f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
+                    setOnClickListener {
+                        if (invAmount == null) {
+                            Toast.makeText(ctx, "Nominal tagihan belum terbaca", Toast.LENGTH_SHORT).show()
+                        } else printReceipt(invId, name, invAmount, period)
+                    }
                 }
+                btnRow.addView(btnPrint)
             }
-            btnRow.addView(btnPrint)
 
             cardContent.addView(btnRow)
             card.addView(cardContent)
@@ -324,7 +325,9 @@ class CollectorHomeFragment : Fragment() {
     }
 
     private fun processCollectPayment(invId: Int, customerId: Int, customerName: String, amount: Double, period: String, shouldPrint: Boolean) {
-        val ctx = context ?: return
+        if (paying) return
+        paying = true
+        val ctx = context ?: run { paying = false; return }
         val session = CustomerApplication.sessionManager
         val mac = session.getPrinterMac()
         val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(amount)
@@ -339,18 +342,33 @@ class CollectorHomeFragment : Fragment() {
                 put("note", "Pembayaran Diterima Kolektor Lapangan")
             }.toString()
 
-            val success = withContext(Dispatchers.IO) {
+            val resultJson = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.isSuccessful
-                } catch (_: Exception) { false }
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.body?.string()?.let { JSONObject(it) }
+                    }
+                } catch (_: Exception) { null }
             }
+            paying = false
+            if (_binding == null) return@launch
+            val success = resultJson?.optBoolean("success") == true
+            val pendingApproval = resultJson?.optBoolean("pendingApproval") == true
 
-            if (success) {
+            if (success && pendingApproval) {
+                // Belum lunas: menunggu persetujuan kasir/admin.
+                // Struk LUNAS TIDAK dicetak dan WA lunas tidak diklaim.
+                AlertDialog.Builder(ctx)
+                    .setTitle("⏳ Menunggu Persetujuan")
+                    .setMessage(resultJson.optString("message",
+                        "Setoran tercatat dan menunggu verifikasi kasir/admin. Tagihan belum dinyatakan lunas."))
+                    .setPositiveButton("Selesai", null)
+                    .show()
+                loadData(binding.etSearch.text.toString().trim())
+            } else if (success) {
                 if (shouldPrint && mac.isNotEmpty()) {
                     BluetoothPrinterHelper.printInvoiceReceipt(
                         deviceAddress = mac,
@@ -374,7 +392,7 @@ class CollectorHomeFragment : Fragment() {
                         if (shouldPrint && mac.isNotEmpty())
                             "Pembayaran tagihan $customerName ($period) sebesar $fmt berhasil diterima dan LUNAS!\n\nStruk dicetak ke printer Bluetooth."
                         else
-                            "Pembayaran tagihan $customerName ($period) sebesar $fmt berhasil diterima dan LUNAS!\n\nBukti bayar dikirim ke WA pelanggan (Kertas thermal dihemat)."
+                            "Pembayaran tagihan $customerName ($period) sebesar $fmt berhasil diterima dan LUNAS!\n\nBukti bayar dikirim server ke WA pelanggan bila WA aktif (kertas thermal dihemat)."
                     )
                     .setPositiveButton("Selesai", null)
                     .setNeutralButton("🖨️ Cetak Struk (Jika Butuh)") { _, _ ->
@@ -384,7 +402,9 @@ class CollectorHomeFragment : Fragment() {
 
                 loadData(binding.etSearch.text.toString().trim())
             } else {
-                Toast.makeText(ctx, "Gagal memproses pembayaran kolektor", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, resultJson?.optString("message")
+                    ?.takeIf { it.isNotBlank() } ?: "Gagal memproses pembayaran kolektor",
+                    Toast.LENGTH_LONG).show()
             }
         }
     }

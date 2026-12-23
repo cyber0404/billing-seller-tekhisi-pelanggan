@@ -47,9 +47,10 @@ class AdminCashiersFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val container = contentContainer
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/cashiers").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
             container.addView(TextView(ctx).apply { text = "💰 Daftar Kasir"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })

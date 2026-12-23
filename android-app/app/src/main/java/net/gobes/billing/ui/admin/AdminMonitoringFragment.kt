@@ -77,6 +77,7 @@ class AdminMonitoringFragment : Fragment() {
     }
 
     private fun loadMonitoringData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 
@@ -94,7 +95,7 @@ class AdminMonitoringFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/monitoring"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -238,7 +239,7 @@ class AdminMonitoringFragment : Fragment() {
             cpuLayout.addView(cpuHeaderRow)
 
             val tvCpuModel = TextView(ctx).apply {
-                text = "$cpuModel ($cpuCores Core)"
+                text = (cpuModel.trim().takeUnless { it.equals("null", true) }?.ifBlank { "Model CPU belum terbaca" } ?: "Model CPU belum terbaca") + " ($cpuCores Core) • % = rata-rata sejak server menyala, bukan saat ini"
                 setTextColor(colorTextMuted)
                 textSize = 12f
                 setPadding(0, 4, 0, 8)
@@ -331,7 +332,7 @@ class AdminMonitoringFragment : Fragment() {
             }
 
             val tvDiskPercent = TextView(ctx).apply {
-                text = "$diskPercent%"
+                text = if (totalDisk > 0) "$diskPercent%" else "belum terbaca"
                 setTextColor(getMetricColor(diskPercent))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
@@ -342,7 +343,7 @@ class AdminMonitoringFragment : Fragment() {
             diskLayout.addView(diskHeaderRow)
 
             val tvDiskDetails = TextView(ctx).apply {
-                text = "Terpakai: ${formatBytes(usedDisk)} / ${formatBytes(totalDisk)} (Free: ${formatBytes(freeDisk)})"
+                text = if (totalDisk > 0) "Terpakai: ${formatBytes(usedDisk)} / ${formatBytes(totalDisk)} (Bebas: ${formatBytes(freeDisk)})" else "Ukuran disk belum terbaca dari server."
                 setTextColor(colorTextMuted)
                 textSize = 12f
                 setPadding(0, 4, 0, 8)
@@ -367,7 +368,7 @@ class AdminMonitoringFragment : Fragment() {
         uptimeLayout.addView(tvUptimeSec)
 
         val tvUptimeVal = TextView(ctx).apply {
-            text = formatUptime(uptimeSeconds)
+            text = if (uptimeSeconds > 0) formatUptime(uptimeSeconds) else "Uptime belum terbaca"
             setTextColor(colorGreen)
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
@@ -424,18 +425,20 @@ class AdminMonitoringFragment : Fragment() {
             textSize = 13.5f
         }
 
-        val isOk = status.equals("ok", ignoreCase = true) ||
-                status.equals("configured", ignoreCase = true) ||
-                status.equals("connected", ignoreCase = true) ||
-                status.equals("active", ignoreCase = true)
+        // "configured" = terdaftar di database, BUKAN bukti terhubung.
+        val isOk = status.equals("ok", true) || status.equals("connected", true) ||
+                status.equals("active", true)
 
         val badgeText = when {
             status.equals("connected", true) -> "● TERHUBUNG"
-            status.equals("configured", true) -> "● TERHUBUNG"
+            status.equals("configured", true) -> "● TERDAFTAR (belum bukti terhubung)"
+            status.equals("not_configured", true) -> "○ BELUM DIATUR"
+            status.equals("unknown", true) || status.isBlank() || status.equals("null", true) -> "○ BELUM TERBACA"
+            status.equals("error", true) -> "● GAGAL DIBACA"
             status.equals("ok", true) -> "● NORMAL"
             status.equals("disconnected", true) -> "● TERPUTUS"
             status.equals("not_available", true) -> "● NONAKTIF"
-            else -> "● ${status.uppercase(Locale.ROOT)}"
+            else -> "○ BELUM TERBACA"
         }
 
         val badgeColor = if (isOk) colorGreen else colorRed

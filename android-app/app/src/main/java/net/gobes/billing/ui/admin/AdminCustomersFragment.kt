@@ -53,6 +53,8 @@ class AdminCustomersFragment : Fragment() {
         val v = c.optString(key, "").trim()
         return if (v.equals("null", true) || v == "-") "" else v
     }
+    private fun cleanName(c: JSONObject, key: String = "name"): String =
+        net.gobes.billing.data.pref.SessionManager.cleanDisplayName(c.optString(key, ""))
     private fun isCashier(): Boolean =
         RoleGuard.isCashier()
 
@@ -146,7 +148,8 @@ class AdminCustomersFragment : Fragment() {
     }
 
     private fun loadPackages() {
-        lifecycleScope.launch {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/packages"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -172,12 +175,13 @@ class AdminCustomersFragment : Fragment() {
     }
 
     private fun loadCustomers(search: String = "") {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val seq = ++searchSeq
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/customers?search=" +
                 java.net.URLEncoder.encode(search, "UTF-8")
             val responseStr = withContext(Dispatchers.IO) {
@@ -247,7 +251,7 @@ class AdminCustomersFragment : Fragment() {
 
         for (c in filtered) {
             val cId = c.optInt("id")
-            val name = clean(c, "name").ifBlank { "Nama belum terbaca" }
+            val name = cleanName(c).ifBlank { "Nama belum terbaca" }
             val phone = clean(c, "phone")
             val address = clean(c, "address")
             val pppoe = clean(c, "pppoe_username")
@@ -516,7 +520,7 @@ class AdminCustomersFragment : Fragment() {
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val etIsolDay = EditText(ctx).apply {
-            hint = "Tgl Isolir Bulanan (wajib, 1-28)"
+            hint = "Tgl Isolir Bulanan (wajib, 1-31)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText("2")
         }
@@ -557,8 +561,8 @@ class AdminCustomersFragment : Fragment() {
                         Toast.makeText(ctx, "Username PPPoE wajib diisi, tidak diisi nomor HP otomatis.", Toast.LENGTH_LONG).show()
                     pass.length < 6 || pass == "123456" ->
                         Toast.makeText(ctx, "Password wajib min. 6 karakter dan bukan 123456.", Toast.LENGTH_LONG).show()
-                    isolDay == null || isolDay !in 1..28 ->
-                        Toast.makeText(ctx, "Tanggal isolir wajib 1-28.", Toast.LENGTH_LONG).show()
+                    isolDay == null || isolDay !in 1..31 ->
+                        Toast.makeText(ctx, "Tanggal isolir wajib 1-31.", Toast.LENGTH_LONG).show()
                     pkgId <= 0 ->
                         Toast.makeText(ctx, "Paket belum terbaca, muat ulang dulu.", Toast.LENGTH_LONG).show()
                     else -> processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay)
@@ -623,7 +627,7 @@ class AdminCustomersFragment : Fragment() {
             loadPackages()
             return
         }
-        val etName = EditText(ctx).apply { setText(clean(c, "name")) }
+        val etName = EditText(ctx).apply { setText(cleanName(c)) }
         val etPhone = EditText(ctx).apply { setText(clean(c, "phone")) }
         val etAddress = EditText(ctx).apply { setText(clean(c, "address")) }
         val etPppoe = EditText(ctx).apply { setText(clean(c, "pppoe_username")) }
@@ -634,10 +638,11 @@ class AdminCustomersFragment : Fragment() {
         }
         val etIsolDay = EditText(ctx).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            if (c.has("isolate_day") && !c.isNull("isolate_day")) {
-                setText(c.optInt("isolate_day").toString())
-            }
-            hint = "Tgl Isolir Bulanan (1-28)"
+            val curIsol = if (c.has("isolate_day") && !c.isNull("isolate_day"))
+                c.optInt("isolate_day") else 0
+            // Belum terbaca/tidak sah = default 2 (sama form baru).
+            setText(if (curIsol in 1..31) curIsol.toString() else "2")
+            hint = "Tgl Isolir Bulanan (1-31)"
         }
 
         val spinnerPkg = Spinner(ctx)
@@ -684,8 +689,8 @@ class AdminCustomersFragment : Fragment() {
                         Toast.makeText(ctx, "Nama, No. WhatsApp, dan Username PPPoE wajib diisi.", Toast.LENGTH_LONG).show()
                     pass.isNotEmpty() && (pass.length < 6 || pass == "123456") ->
                         Toast.makeText(ctx, "Password baru min. 6 karakter dan bukan 123456, atau kosongkan.", Toast.LENGTH_LONG).show()
-                    isolDay == null || isolDay !in 1..28 ->
-                        Toast.makeText(ctx, "Tanggal isolir wajib 1-28.", Toast.LENGTH_LONG).show()
+                    isolDay == null || isolDay !in 1..31 ->
+                        Toast.makeText(ctx, "Tanggal isolir wajib 1-31.", Toast.LENGTH_LONG).show()
                     pkgId <= 0 ->
                         Toast.makeText(ctx, "Paket belum terbaca, muat ulang dulu.", Toast.LENGTH_LONG).show()
                     else -> processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay)
@@ -786,7 +791,7 @@ class AdminCustomersFragment : Fragment() {
     private fun showSendWhatsAppDialog(c: JSONObject) {
         val ctx = context ?: return
         val cId = c.optInt("id")
-        val name = clean(c, "name").ifBlank { "Pelanggan" }
+        val name = cleanName(c).ifBlank { "Pelanggan" }
         val phone = clean(c, "phone")
         val status = clean(c, "status")
         val pkgName = clean(c, "package_name").ifBlank { "paket belum terbaca" }

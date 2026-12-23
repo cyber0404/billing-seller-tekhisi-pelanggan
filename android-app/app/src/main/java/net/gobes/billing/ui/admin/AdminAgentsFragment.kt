@@ -80,8 +80,9 @@ class AdminAgentsFragment : Fragment() {
     }
 
     private fun loadAgents() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/agents"
             val responseStr = withContext(Dispatchers.IO) {
                 try {

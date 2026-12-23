@@ -2878,16 +2878,95 @@ app.use('/collector', collectorPortal);
 // (telegramAi declared above)
 // (voiceTts declared above)
 
+function voiceApiSecret() {
+  const sec = String(getSettingsWithCache().session_secret || '').trim();
+  const insecure = new Set(['', 'change-this-to-random-secret-key',
+    'rahasia-portal-pelanggan-default-ganti-ini',
+    'rahasia-api-pelanggan-gobesnet-default', 'your-session-secret',
+    'secret', 'session-secret']);
+  if (!sec || insecure.has(sec)) {
+    if (!global.__runtimeSecureApiSecret) {
+      global.__runtimeSecureApiSecret = crypto.randomBytes(32).toString('hex');
+    }
+    return global.__runtimeSecureApiSecret;
+  }
+  return sec;
+}
+function verifyVoiceStaffToken(token) {
+  const raw = String(token || '').replace(/^Bearer\s+/i, '').trim();
+  const parts = raw.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expected = crypto.createHmac('sha256', voiceApiSecret())
+    .update(parts[0]).digest('base64')
+    .replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  if (expected.length !== parts[1].length ||
+      !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts[1]))) return null;
+  let payload;
+  try {
+    const b64 = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    payload = JSON.parse(Buffer.from(
+      b64 + '='.repeat((4 - (b64.length % 4)) % 4), 'base64').toString('utf8'));
+  } catch (_) { return null; }
+  if (!payload || !payload.exp || Date.now() > Number(payload.exp)) return null;
+  if (!['admin', 'root', 'cashier', 'tech'].includes(payload.role)) return null;
+  try {
+    if (payload.role === 'admin' || payload.role === 'root') {
+      const adminUser = String(getSetting('admin_username', 'admin') || '').trim();
+      if (!payload.username ||
+          String(payload.username).toLowerCase() !== adminUser.toLowerCase()) return null;
+    } else {
+      const table = payload.role === 'tech' ? 'technicians' : 'cashiers';
+      const id = payload.role === 'tech'
+        ? (payload.techId || payload.id) : (payload.cashierId || payload.id);
+      if (!id) return null;
+      const row = db.prepare(`SELECT id, name, is_active FROM ${table} WHERE id = ?`).get(id);
+      if (!row || !(row.is_active === 1 || row.is_active === '1' || row.is_active === true)) return null;
+      payload.name = payload.name || row.name;
+    }
+  } catch (_) { return null; }
+  return payload;
+}
 function requireVoiceApiAuth(req, res, next) {
-  // 1. Session admin web resmi
+  // 1. Session web resmi: admin = admin, kasir = bukan admin.
   if (req.session?.isAdmin) {
+    req.voiceRole = 'admin'; req.voiceIsAdmin = true;
+    req.voiceAiName = (typeof req.session.adminUser === 'string'
+      ? req.session.adminUser : req.session.adminUser?.name) || 'Admin';
     return next();
   }
-  // 2. Token terkonfigurasi di settings (bukan hardcoded dan BUKAN dari req.body.isAdmin)
+  if (req.session?.isCashier) {
+    req.voiceRole = 'cashier'; req.voiceIsAdmin = false;
+    req.voiceAiName = req.session.cashierName || req.session.cashierUser?.name ||
+      req.session.cashierUsername || 'Kasir';
+    return next();
+  }
+  // APK mengirim Bearer staf DAN x-api-token hasil sinkron settings.
+  // Token settings yang basi (sudah dirotasi server) tidak boleh
+  // menutupi Bearer staf yang masih sah: coba semua kandidat.
+  const candidates = [req.headers.authorization, req.headers['x-access-token'],
+    req.headers['x-api-token'], req.query?.token, req.body?.apiToken]
+    .filter(Boolean);
+  // 2. Token API staf: teknisi/kasir diterima sebagai role-nya sendiri,
+  // BUKAN dinaikkan menjadi admin. Hanya admin/root yang isAdmin.
+  let staff = null;
+  for (const candidate of candidates) {
+    staff = verifyVoiceStaffToken(candidate);
+    if (staff) break;
+  }
+  if (staff) {
+    req.voiceRole = staff.role;
+    req.voiceIsAdmin = staff.role === 'admin' || staff.role === 'root';
+    req.voiceAiName = staff.name || staff.username ||
+      (staff.role === 'tech' ? 'Teknisi' : staff.role === 'cashier' ? 'Kasir' : 'Admin');
+    req.voiceStaff = staff;
+    return next();
+  }
+  // 3. Token layanan terkonfigurasi di settings (bukan dari body.isAdmin).
   const configuredToken = (getSetting('voice_api_token', '') || '').trim();
-  const token = req.headers['x-api-token'] || req.query?.token || req.body?.apiToken || (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '') : null);
-  if (configuredToken && token && String(token).trim() === configuredToken) {
+  if (configuredToken && candidates.some(c =>
+      String(c).replace(/^Bearer\s+/i, '').trim() === configuredToken)) {
     req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
+    req.voiceRole = 'admin'; req.voiceIsAdmin = true;
     return next();
   }
   logger.warn(`[Security Alert] Unauthorized Voice AI API request from IP: ${req.ip}`);
@@ -2902,13 +2981,16 @@ app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], require
       return res.status(400).json({ ok: false, error: 'Pesan suara atau teks tidak boleh kosong.' });
     }
 
-    const senderName = (typeof req.session.adminUser === 'string' ? req.session.adminUser : req.session.adminUser?.name) || 'Admin';
+    const senderName = req.voiceAiName ||
+      (typeof req.session?.adminUser === 'string' ? req.session.adminUser : req.session?.adminUser?.name) || 'Admin';
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,
-      isAdmin: true,
+      // Teknisi/kasir tidak pernah dinaikkan menjadi admin di Voice AI.
+      isAdmin: Boolean(req.voiceIsAdmin),
       extraContext: {
-        phone: req.session.adminUser?.phone || '',
+        phone: req.voiceStaff?.phone || req.session?.adminUser?.phone || '',
+        role: req.voiceRole || 'admin',
         req
       }
     });

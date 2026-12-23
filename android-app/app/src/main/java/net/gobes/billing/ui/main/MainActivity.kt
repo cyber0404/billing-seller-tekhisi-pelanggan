@@ -61,9 +61,19 @@ class MainActivity : AppCompatActivity() {
     private var currentTabIsNative: Boolean = true
     // Absen harian wajib teknisi: menu tugas terkunci sebelum check-in.
     private var techCheckedIn: Boolean = false
+    // Tanggal WIB terakhir server menyatakan teknisi sudah check-in.
+    // Gagal jaringan sesaat sesudah itu tidak boleh membuang form/tugas
+    // yang sedang dibuka; server tetap otoritas akhir tiap API tugas.
+    private var techVerifiedDate: String = ""
+    private fun todayWib(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }
+        .format(java.util.Date())
     private var techGateChecking: Boolean = false
     private var pendingMonitorCustomerId: Int = 0
     private var pendingOpenMonitoring: Boolean = false
+    private var topBarSetupDone = false
+    private var currentTabIdx = -1
+    private var currentTabKey = ""
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -132,6 +142,10 @@ class MainActivity : AppCompatActivity() {
         val session = CustomerApplication.sessionManager
         binding.tvTopIspName.text = session.getIspName()
         binding.tvTopRoleBadge.text = session.getPortalDisplayName()
+        // Listener global/layout/fragment hanya dipasang SEKALI;
+        // onResume berikutnya cukup menyegarkan label di bawah.
+        val firstSetup = !topBarSetupDone
+        topBarSetupDone = true
 
         // Printer status
         if (session.getPrinterMac().isNotEmpty()) {
@@ -148,11 +162,39 @@ class MainActivity : AppCompatActivity() {
             if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
         }
 
+        // Ruang bawah konten agar tombol terakhir tidak tertutup mic.
+        binding.fragmentContainer.setPadding(0, 0, 0,
+            if (voiceAllowed) (72 * resources.displayMetrics.density).toInt() else 0)
+        if (!firstSetup) { fetchServerHeader(); return }
         setupDraggableVoiceMic()
+        // Form dengan keyboard terbuka: mic melayang disembunyikan agar
+        // tidak menutup kolom/tombol simpan.
+        binding.root.viewTreeObserver.addOnGlobalLayoutListener {
+            val rect = android.graphics.Rect()
+            binding.root.getWindowVisibleDisplayFrame(rect)
+            val keyboardOpen = binding.root.rootView.height - rect.bottom >
+                binding.root.rootView.height * 0.18
+            if (keyboardOpen) binding.fabVoiceAi.visibility = View.GONE
+            else if (voiceAllowed) {
+                val current = supportFragmentManager
+                    .findFragmentById(binding.fragmentContainer.id)
+                val hideMic = current is AdminVoiceAssistantFragment ||
+                    current is net.gobes.billing.ui.tech.TechOpsFragment ||
+                    current is TechAttendanceFragment ||
+                    current is net.gobes.billing.ui.map.NetworkMapFragment ||
+                    current is CollectorMapFragment
+                binding.fabVoiceAi.visibility = if (hideMic) View.GONE else View.VISIBLE
+            }
+        }
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager, f: Fragment) {
+                    tabIndexFor(f)?.let { highlightTab(it) }
+                    // Mic sembunyi di Teknisi Lengkap (ada chat+form),
+                    // chat Voice AI, form absensi, dan peta.
                     val hideMic = f is AdminVoiceAssistantFragment ||
+                        f is net.gobes.billing.ui.tech.TechOpsFragment ||
+                        f is TechAttendanceFragment ||
                         f is net.gobes.billing.ui.map.NetworkMapFragment ||
                         f is CollectorMapFragment
                     binding.fabVoiceAi.visibility =
@@ -456,11 +498,17 @@ class MainActivity : AppCompatActivity() {
 
     /** Notifikasi/widget monitoring: buka dashboard (tetap hormati gerbang absen). */
     private fun handleMonitorIntent(intent: Intent?) {
+        val role = CustomerApplication.sessionManager.getPortalType()
         if (intent?.getBooleanExtra("open_admin_dashboard", false) == true) {
-            showNativeFragment(0, AdminHomeFragment())
+            // Intent dashboard admin hanya untuk Admin/Kasir; role lain
+            // (pelanggan/seller/kolektor/teknisi) tidak boleh diarahkan.
+            if (role == SessionManager.PORTAL_ADMIN || role == SessionManager.PORTAL_CASHIER) {
+                showNativeFragment(0, AdminHomeFragment())
+            }
             return
         }
         if (intent == null || !intent.getBooleanExtra("open_monitoring", false)) return
+        if (role != SessionManager.PORTAL_TECH && role != SessionManager.PORTAL_ADMIN) return
         pendingOpenMonitoring = true
         pendingMonitorCustomerId = intent.getIntExtra("open_customer_id", 0)
         val session = CustomerApplication.sessionManager
@@ -487,6 +535,7 @@ class MainActivity : AppCompatActivity() {
     /** Dipanggil TechAttendanceFragment sesudah check-in/check-out berhasil. */
     fun onTechAttendanceChanged(checkedIn: Boolean) {
         techCheckedIn = checkedIn
+        techVerifiedDate = if (checkedIn) todayWib() else ""
         if (checkedIn) {
             Toast.makeText(this, "✅ Absen masuk tercatat. Tugas terbuka.", Toast.LENGTH_SHORT).show()
             if (pendingOpenMonitoring) openMonitoring()
@@ -532,7 +581,17 @@ class MainActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 techGateChecking = false
                 if (isFinishing || isDestroyed) return@withContext
+                if (!verified && techCheckedIn && techVerifiedDate == todayWib()) {
+                    // Sudah terverifikasi check-in hari ini, hanya gagal
+                    // jaringan sesaat: jangan ganti layar/form yang sedang
+                    // dibuka. API tugas tetap divalidasi server.
+                    Toast.makeText(this@MainActivity,
+                        "⚠️ Absensi belum bisa diverifikasi ulang (jaringan). Layar tidak diganti; coba lagi nanti.",
+                        Toast.LENGTH_LONG).show()
+                    return@withContext
+                }
                 techCheckedIn = verified && checkedIn
+                techVerifiedDate = if (techCheckedIn) todayWib() else ""
                 if (techCheckedIn && pendingOpenMonitoring) {
                     openMonitoring()
                 } else if (techCheckedIn && navigateHomeIfCheckedIn) {
@@ -548,9 +607,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun tabIndexFor(f: Fragment): Int? {
+        val portal = CustomerApplication.sessionManager.getPortalType()
+        return when (f) {
+            is AgentHomeFragment -> if (portal == SessionManager.PORTAL_AGENT) currentTabIdx.takeIf { it in 0..1 } ?: 0 else null
+            is AgentBillingFragment -> 2
+            is AgentHistoryFragment -> 3
+            is AdminHomeFragment -> 0
+            is AdminCustomersFragment -> 1
+            is AdminBillingFragment -> 2
+            is AdminPaidHistoryFragment -> 3
+            is AdminAllMenusFragment -> 4
+            is CollectorHomeFragment -> 0
+            is CollectorHistoryFragment -> 1
+            is CollectorMapFragment -> 2
+            is CollectorAttendanceFragment -> 3
+            is HomeFragment -> 0
+            is InvoicesFragment -> 1
+            is TicketsFragment -> 2
+            is ProfileFragment -> 4
+            else -> null
+        }
+    }
+
     private fun showNativeFragment(idx: Int, fragment: Fragment) {
+        // Ketuk tab yang sama: jangan buat ulang fragment (state/scroll
+        // hilang). AgentHome tab Saldo (open_topup) tetap dibuka.
+        val key = fragment.javaClass.name + ":" +
+            (fragment.arguments?.getBoolean("open_topup", false) == true)
+        val current = supportFragmentManager.findFragmentById(binding.fragmentContainer.id)
+        if (idx == currentTabIdx && key == currentTabKey && current != null &&
+            supportFragmentManager.backStackEntryCount == 0) {
+            highlightTab(idx); return
+        }
+        currentTabIdx = idx; currentTabKey = key
         currentTabIsNative = true
         highlightTab(idx)
+        // Ganti tab / check-out / ganti role: tumpukan layar lama
+        // dibersihkan agar Back tidak kembali ke layar role sebelumnya.
+        try {
+            supportFragmentManager.popBackStackImmediate(
+                null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        } catch (_: Exception) {}
         binding.fragmentContainer.visibility = View.VISIBLE
         binding.swipeRefresh.visibility = View.GONE
         supportFragmentManager.beginTransaction()

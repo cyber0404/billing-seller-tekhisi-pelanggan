@@ -55,9 +55,6 @@ interface ApiService {
     @POST("api/customer/wifi/reboot")
     suspend fun rebootModem(): Response<ApiResponse<Unit>>
 
-    @GET("api/customer/vouchers")
-    suspend fun getVouchers(): Response<ApiResponse<List<VoucherPackage>>>
-
     @GET("api/customer/tickets")
     suspend fun getTickets(): Response<ApiResponse<List<Ticket>>>
 

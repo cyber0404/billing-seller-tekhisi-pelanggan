@@ -55,6 +55,7 @@ object TechMonitorPoller {
     fun inQuietHours(context: Context, hour: Int = NotificationPolicy.wibHour()): Boolean =
         isQuietHoursEnabled(context) && (hour >= 22 || hour < 6)
 
+    @Synchronized
     fun start(context: Context) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
@@ -68,6 +69,7 @@ object TechMonitorPoller {
         }
     }
 
+    @Synchronized
     fun stop() {
         job?.cancel()
         job = null

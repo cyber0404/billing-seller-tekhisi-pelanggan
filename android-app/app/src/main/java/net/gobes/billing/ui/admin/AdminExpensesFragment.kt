@@ -93,6 +93,7 @@ class AdminExpensesFragment : Fragment() {
     }
 
     private fun loadExpenses() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
@@ -111,7 +112,7 @@ class AdminExpensesFragment : Fragment() {
         }
         container.addView(pb)
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/expenses"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -126,12 +127,19 @@ class AdminExpensesFragment : Fragment() {
                 }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
             container.removeView(pb)
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderEmptyState("Pengeluaran gagal dimuat: " +
+                            (json.optString("message").takeIf { it.isNotBlank() }
+                                ?: "server menolak permintaan."))
+                        return@launch
+                    }
                     val data = json.optJSONObject("data")
                     if (data != null) {
                         totalMonthAmount = data.optDouble("totalMonth", 0.0)
@@ -146,7 +154,9 @@ class AdminExpensesFragment : Fragment() {
                         categoriesList.clear()
                         if (catArr != null) {
                             for (i in 0 until catArr.length()) {
-                                categoriesList.add(catArr.optString(i))
+                                val c = catArr.optString(i).trim()
+                                if (c.isNotBlank() && !c.equals("null", true))
+                                    categoriesList.add(c)
                             }
                         }
 
@@ -251,12 +261,20 @@ class AdminExpensesFragment : Fragment() {
         // List of Expenses
         for (exp in expensesList) {
             val expId = exp.optInt("id", 0)
-            val date = exp.optString("date", "-")
-            val category = exp.optString("category", "Umum")
+            fun clean(k: String) = exp.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val date = clean("date").ifBlank { "tanggal belum terbaca" }
+            val category = clean("category").ifBlank { "kategori belum terbaca" }
             val amount = exp.optDouble("amount", 0.0)
-            val description = exp.optString("description", "")
-            val vendor = exp.optString("vendor", "")
-            val paymentMethod = exp.optString("payment_method", "")
+            val description = clean("description")
+            val vendor = clean("vendor")
+            val paymentMethod = when (clean("payment_method").lowercase()) {
+                "cash" -> "Tunai"
+                "transfer", "bank" -> "Transfer"
+                "qris" -> "QRIS"
+                "" -> ""
+                else -> clean("payment_method")
+            }
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -357,8 +375,15 @@ class AdminExpensesFragment : Fragment() {
             setPadding(50, 30, 50, 10)
         }
 
-        val defaultCats = listOf("Operasional", "Bandwidth", "Gaji & Komisi", "Listrik & Server", "Perangkat & Alat", "Perbaikan", "Lain-lain")
-        val combinedCats = (categoriesList + defaultCats).distinct().filter { it.isNotBlank() }
+        // Server memvalidasi kategori terhadap master-nya; daftar
+        // karangan APK bisa ditolak. Pakai kategori dari server saja.
+        val combinedCats = categoriesList.distinct().filter { it.isNotBlank() }
+        if (combinedCats.isEmpty()) {
+            Toast.makeText(ctx,
+                "Kategori pengeluaran belum terbaca dari server. Atur/isi kategori di web admin dulu, lalu muat ulang.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
 
         val tvLabelCat = TextView(ctx).apply {
             text = "Kategori Pengeluaran:"
@@ -400,7 +425,11 @@ class AdminExpensesFragment : Fragment() {
             .setTitle("💸 Catat Pengeluaran Baru")
             .setView(layout)
             .setPositiveButton("Simpan") { _, _ ->
-                val category = spinnerCat.selectedItem?.toString() ?: "Operasional"
+                val category = spinnerCat.selectedItem?.toString()?.trim().orEmpty()
+                if (category.isBlank()) {
+                    Toast.makeText(ctx, "Kategori belum dipilih/terbaca dari server.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 val amountStr = etAmount.text.toString().trim()
                 val dateStr = etDate.text.toString().trim().ifEmpty { todayStr }
                 val descStr = etDesc.text.toString().trim()
@@ -433,7 +462,7 @@ class AdminExpensesFragment : Fragment() {
                 put("payment_method", "cash")
             }
 
-            val success = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 try {
                     val mediaType = "application/json; charset=utf-8".toMediaType()
                     val reqBody = jsonBody.toString().toRequestBody(mediaType)
@@ -442,19 +471,19 @@ class AdminExpensesFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody)
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.isSuccessful
-                } catch (e: Exception) {
-                    false
-                }
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.body?.string()?.let { JSONObject(it) }
+                    }
+                } catch (e: Exception) { null }
             }
-
-            if (success) {
+            if (_binding == null) return@launch
+            if (result?.optBoolean("success") == true) {
                 Toast.makeText(ctx, "Pengeluaran berhasil dicatat!", Toast.LENGTH_SHORT).show()
                 loadExpenses()
             } else {
                 binding.swipeRefresh.isRefreshing = false
-                Toast.makeText(ctx, "Gagal mencatat pengeluaran", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, result?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: "Gagal mencatat pengeluaran", Toast.LENGTH_LONG).show()
             }
         }
     }

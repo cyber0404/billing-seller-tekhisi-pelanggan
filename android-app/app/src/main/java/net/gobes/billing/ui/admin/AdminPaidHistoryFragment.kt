@@ -79,13 +79,16 @@ class AdminPaidHistoryFragment : Fragment() {
         }
     }
 
+    private var loadSeq = 0
     private fun loadPaidHistory(search: String = "") {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++loadSeq
         binding.swipeRefresh.isRefreshing = true
         binding.pbLoading.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
 
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/paid-invoices?search=${search}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val url = "${getBaseUrl()}/api/customer/app/admin/paid-invoices?search=${android.net.Uri.encode(search)}"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
@@ -96,12 +99,19 @@ class AdminPaidHistoryFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != loadSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
             binding.pbLoading.visibility = View.GONE
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        binding.tvEmpty.text = "Riwayat lunas gagal dimuat: " +
+                            (json.optString("message").takeIf { it.isNotBlank() } ?: "server menolak.")
+                        binding.tvEmpty.visibility = View.VISIBLE
+                        return@launch
+                    }
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     paidInvoices.clear()
                     var sumTotal = 0.0
@@ -119,6 +129,7 @@ class AdminPaidHistoryFragment : Fragment() {
                 } catch (_: Exception) {}
             }
 
+            binding.tvEmpty.text = "Gagal memuat riwayat lunas. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
@@ -140,13 +151,16 @@ class AdminPaidHistoryFragment : Fragment() {
 
         for (inv in paidInvoices) {
             val invId = inv.optInt("id")
-            val cName = inv.optString("customer_name", "Pelanggan")
-            val phone = inv.optString("customer_phone", "-")
-            val pkgName = inv.optString("package_name", "Langganan Internet")
+            fun clean(k: String) = inv.optString(k, "").trim()
+                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val cName = clean("customer_name").ifBlank { "Nama belum terbaca" }
+            val phone = clean("customer_phone")
+            val pkgName = clean("package_name").ifBlank { "Paket belum terbaca" }
             val amount = inv.optDouble("amount", 0.0)
-            val period = "${inv.optInt("period_month")}/${inv.optInt("period_year")}"
-            val paidAt = inv.optString("paid_at", "Lunas")
-            val paidBy = inv.optString("paid_by_name", "Admin")
+            val period = if (inv.optInt("period_month") in 1..12 && inv.optInt("period_year") > 0)
+                "${inv.optInt("period_month")}/${inv.optInt("period_year")}" else "periode belum terbaca"
+            val paidAt = clean("paid_at").ifBlank { "waktu lunas belum terbaca" }
+            val paidBy = clean("paid_by_name").ifBlank { "belum terbaca" }
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(

@@ -152,39 +152,37 @@ function getResolvedTickets(techId) {
 }
 
 function takeTicket(ticketId, techId) {
-  let validTechId = Number(techId);
-  let tech = db.prepare('SELECT id, area FROM technicians WHERE id = ?').get(validTechId);
-  if (!tech) {
-    const fallback = db.prepare('SELECT id, area FROM technicians WHERE is_active = 1 ORDER BY id ASC LIMIT 1').get();
-    if (fallback) {
-      validTechId = fallback.id;
-      tech = fallback;
-    } else {
-      throw new Error('Teknisi tidak ditemukan.');
-    }
+  const validTechId = Number(techId);
+  // Tidak ada fallback ke teknisi pertama: tiket wajib diambil akun
+  // teknisi aktif yang sebenarnya (admin wajib menyebut technicianId).
+  const tech = validTechId
+    ? db.prepare('SELECT id, area, is_active FROM technicians WHERE id = ?').get(validTechId)
+    : null;
+  if (!tech || Number(tech.is_active) === 0) {
+    throw new Error('Teknisi tidak ditemukan atau tidak aktif.');
   }
-
   const ticket = db.prepare(`
-    SELECT t.id, t.customer_id, t.status, c.name as customer_name, c.area as customer_area 
+    SELECT t.id, t.customer_id, t.status, t.technician_id, c.name as customer_name, c.area as customer_area 
     FROM tickets t 
     LEFT JOIN customers c ON t.customer_id = c.id 
     WHERE t.id = ?
   `).get(ticketId);
-
-  if (!ticket) {
-    throw new Error('Tiket tidak ditemukan.');
-  }
-
-  if (ticket.status !== 'open') {
+  if (!ticket) throw new Error('Tiket tidak ditemukan.');
+  if (ticket.status !== 'open' || (ticket.technician_id && Number(ticket.technician_id) !== validTechId)) {
     throw new Error('Tiket sudah diambil oleh teknisi lain atau sudah selesai.');
   }
-
-  // Validasi area
   if (ticket.customer_id && !canTechAccessCustomer(tech, { area: ticket.customer_area })) {
     throw new Error(`Tiket ini berada di wilayah "${ticket.customer_area || 'Tanpa Area'}", di luar wilayah tugas Anda (${tech.area}).`);
   }
-
-  db.prepare("UPDATE tickets SET technician_id = ?, status = 'in_progress', updated_at = (NOW_LOCAL()) WHERE id = ?").run(validTechId, ticketId);
+  // Klaim atomik: hanya dari status open + belum pemilik lain.
+  const claimed = db.prepare(`
+    UPDATE tickets SET technician_id = ?, status = 'in_progress', updated_at = (NOW_LOCAL())
+    WHERE id = ? AND status = 'open'
+      AND (technician_id IS NULL OR technician_id = 0 OR technician_id = ?)
+  `).run(validTechId, ticketId, validTechId);
+  if (!claimed.changes) {
+    throw new Error('Tiket sudah diambil oleh teknisi lain atau sudah selesai.');
+  }
   return validTechId;
 }
 
@@ -194,6 +192,21 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
     throw new Error('Status tiket tidak valid.');
   }
   assertStockReportBeforeComplete(ticketId, status);
+  const ticketRow = db.prepare(`
+    SELECT t.id, t.technician_id, t.customer_id, c.area AS customer_area
+    FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id WHERE t.id = ?
+  `).get(ticketId);
+  if (!ticketRow) throw new Error('Tiket tidak ditemukan.');
+  if (techId) {
+    const tech = db.prepare('SELECT id, area, is_active FROM technicians WHERE id = ?').get(Number(techId));
+    if (!tech || Number(tech.is_active) === 0) throw new Error('Teknisi tidak ditemukan atau tidak aktif.');
+    if (ticketRow.technician_id && Number(ticketRow.technician_id) !== Number(techId)) {
+      throw new Error('Tiket milik teknisi lain.');
+    }
+    if (ticketRow.customer_id && !canTechAccessCustomer(tech, { area: ticketRow.customer_area })) {
+      throw new Error('Tiket berada di luar wilayah tugas Anda.');
+    }
+  }
   const { notes, photos, photoMetadata } = extraData;
   
   const updates = ['status = ?', 'updated_at = (NOW_LOCAL())'];
@@ -217,8 +230,13 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
   }
   
   params.push(ticketId);
-  const sql = `UPDATE tickets SET ${updates.join(', ')} WHERE id = ?`;
-  db.prepare(sql).run(...params);
+  let sql = `UPDATE tickets SET ${updates.join(', ')} WHERE id = ?`;
+  if (techId) {
+    sql += ' AND (technician_id IS NULL OR technician_id = 0 OR technician_id = ?)';
+    params.push(Number(techId));
+  }
+  const updated = db.prepare(sql).run(...params);
+  if (!updated.changes) throw new Error('Tiket milik teknisi lain.');
 }
 
 // Admin helper

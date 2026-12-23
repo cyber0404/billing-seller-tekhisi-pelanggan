@@ -119,8 +119,9 @@ class AgentHistoryFragment : Fragment() {
     }
 
     private fun loadTransactions() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/transactions"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -166,7 +167,7 @@ class AgentHistoryFragment : Fragment() {
     private fun showTransactionDetailDialog(tx: JSONObject) {
         val ctx = context ?: return
         val type = tx.optString("type", "voucher_sale")
-        val amount = tx.optLong("amount_sell", tx.optLong("amount_buy", 0))
+        val amount = txAmount(tx)
         val fee = tx.optLong("fee", 0)
         val note = tx.optString("note", "-")
         val date = tx.optString("created_at", "-")
@@ -261,8 +262,15 @@ class AgentHistoryFragment : Fragment() {
             detailsCard.addView(row)
         }
 
-        addRow("Waktu Transaksi", date, android.graphics.Color.parseColor("#CBD5E1"))
-        addRow("Nominal Total", "Rp " + fmt.format(amount), android.graphics.Color.parseColor("#4ADE80"), true, 16f)
+        addRow("Waktu Transaksi", cleanTx(date).ifBlank { "belum terbaca" }, android.graphics.Color.parseColor("#CBD5E1"))
+        addRow(if (type == "topup") "Saldo Masuk" else "Potong Saldo",
+            "Rp " + fmt.format(amount), android.graphics.Color.parseColor("#4ADE80"), true, 16f)
+        val sellAmt = tx.optLong("amount_sell", 0)
+        if (sellAmt > 0 && sellAmt != amount)
+            addRow(if (type == "invoice_payment") "Nominal Tagihan" else "Harga Jual",
+                "Rp " + fmt.format(sellAmt))
+        val profileName = cleanTx(tx.optString("profile_name", ""))
+        if (profileName.isNotBlank()) addRow("Paket Voucher", profileName)
         if (fee > 0) {
             addRow("Keuntungan / Fee", "Rp " + fmt.format(fee), android.graphics.Color.parseColor("#38BDF8"), true, 14f)
         }
@@ -363,6 +371,13 @@ class AgentHistoryFragment : Fragment() {
     }
 
     private fun reprintTransactionBluetooth(tx: JSONObject) {
+        val digiSt = tx.optString("digi_status", "").lowercase()
+        if (digiSt == "pending" || digiSt == "process" || digiSt == "failed") {
+            Toast.makeText(context,
+                "Transaksi masih ${if (digiSt == "failed") "gagal" else "menunggu"}; struk LUNAS tidak dicetak.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val session = CustomerApplication.sessionManager
         val mac = session.getPrinterMac()
         if (mac.isEmpty()) {
@@ -371,7 +386,7 @@ class AgentHistoryFragment : Fragment() {
         }
 
         val type = tx.optString("type", "voucher_sale")
-        val amount = tx.optLong("amount_sell", tx.optLong("amount_buy", 0))
+        val amount = txAmount(tx)
         val note = tx.optString("note", "-")
         val date = tx.optString("created_at", "-")
         val vCode = tx.optString("voucher_code", "")
@@ -414,13 +429,28 @@ class AgentHistoryFragment : Fragment() {
         Toast.makeText(context, "Mencetak ulang struk ke printer...", Toast.LENGTH_SHORT).show()
     }
 
+    /** Nominal riwayat = saldo yang benar-benar bergerak: amount_buy
+     * (potongan saldo seller; topup amount_buy = saldo masuk).
+     * amount_sell = harga jual/tagihan penuh, bukan potongan saldo. */
+    private fun txAmount(tx: JSONObject): Long {
+        val buy = if (tx.has("amount_buy") && !tx.isNull("amount_buy"))
+            tx.optLong("amount_buy") else 0L
+        if (buy != 0L) return buy
+        return tx.optLong("amount_sell", 0)
+    }
+
+    private fun cleanTx(v: String): String =
+        v.trim().takeUnless { it.equals("null", true) || it == "-" } ?: ""
+
     private fun formatTypeLabel(type: String): String {
-        return when (type) {
+        return when (type.lowercase()) {
             "voucher_sale" -> "VOUCHER HOTSPOT"
             "pulsa" -> "PRODUK DIGITAL (RIWAYAT)"
-            "invoice", "bill_payment" -> "BAYAR TAGIHAN"
+            "invoice", "bill_payment", "invoice_payment" -> "BAYAR TAGIHAN"
             "topup" -> "TOP UP SALDO"
-            else -> type.uppercase()
+            "adjustment", "balance_adjustment" -> "PENYESUAIAN SALDO"
+            "refund" -> "PENGEMBALIAN SALDO"
+            else -> "TRANSAKSI SALDO"
         }
     }
 
@@ -444,7 +474,7 @@ class AgentHistoryFragment : Fragment() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val tx = list[position]
             val type = tx.optString("type", "voucher_sale")
-            val amount = tx.optLong("amount_sell", tx.optLong("amount_buy", 0))
+            val amount = txAmount(tx)
             val date = tx.optString("created_at", "-")
             val note = tx.optString("note", "-")
             val balAfter = tx.optLong("balance_after", 0)
@@ -452,8 +482,12 @@ class AgentHistoryFragment : Fragment() {
             val fmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
             holder.b.tvTxBadge.text = formatTypeLabel(type)
-            holder.b.tvTxDate.text = date
-            holder.b.tvTxTitle.text = note
+            holder.b.tvTxDate.text = cleanTx(date).ifBlank { "waktu belum terbaca" }
+            holder.b.tvTxTitle.text = cleanTx(note).ifBlank {
+                cleanTx(tx.optString("profile_name", ""))
+                    .ifBlank { cleanTx(tx.optString("customer_name", ""))
+                        .ifBlank { formatTypeLabel(type) } }
+            }
             holder.b.tvTxSubtitle.text = "Sisa Saldo: Rp ${fmt.format(balAfter)}"
 
             if (type == "topup") {

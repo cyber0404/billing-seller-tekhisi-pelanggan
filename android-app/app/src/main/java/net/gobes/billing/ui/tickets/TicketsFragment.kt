@@ -46,8 +46,9 @@ class TicketsFragment : Fragment() {
     }
 
     private fun loadTickets() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val res = ApiClient.getService().getTickets()
                 binding.layoutTicketList.removeAllViews()
@@ -196,7 +197,8 @@ class TicketsFragment : Fragment() {
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         fun load() {
-            lifecycleScope.launch {
+            if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+            viewLifecycleOwner.lifecycleScope.launch {
                 try {
                     val res = ApiClient.getService().getTicketChat(ticketId)
                     if (res.isSuccessful && res.body()?.success == true) {

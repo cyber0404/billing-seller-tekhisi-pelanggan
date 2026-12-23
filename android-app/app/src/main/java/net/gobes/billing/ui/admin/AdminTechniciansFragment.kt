@@ -77,7 +77,7 @@ class AdminTechniciansFragment : Fragment() {
 
         loadTechnicians()
         liveRefreshJob?.cancel()
-        liveRefreshJob = lifecycleScope.launch {
+        liveRefreshJob = viewLifecycleOwner.lifecycleScope.launch {
             while (isActive) {
                 delay(15_000)
                 if (_binding != null) loadTechnicians(showRefresh = false)
@@ -86,8 +86,9 @@ class AdminTechniciansFragment : Fragment() {
     }
 
     private fun loadTechnicians(showRefresh: Boolean = true) {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (showRefresh) binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val responsePair = withContext(Dispatchers.IO) {
                 fun fetch(path: String): String? = try {
                     val req = Request.Builder().url("${getBaseUrl()}$path")

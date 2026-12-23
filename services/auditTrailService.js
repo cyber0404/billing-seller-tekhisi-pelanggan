@@ -298,30 +298,36 @@ function logAuditTrail(data) {
  * @param {number} filters.limit - Batas hasil
  * @param {number} filters.offset - Offset hasil
  */
+function auditTrailWhere(filters = {}) {
+  let where = ' WHERE 1=1';
+  const params = [];
+  for (const key of ['action', 'entity_type', 'actor_type', 'actor_id']) {
+    if (filters[key]) { where += ' AND ' + key + ' = ?'; params.push(filters[key]); }
+  }
+  const q = String(filters.q || filters.search || '').trim().slice(0, 120);
+  if (q) {
+    const like = '%' + q.replace(/[%_\\]/g, '') + '%';
+    where += ` AND (action LIKE ? OR entity_type LIKE ? OR entity_id LIKE ?
+      OR actor_type LIKE ? OR actor_name LIKE ? OR details LIKE ?)`;
+    params.push(like, like, like, like, like, like);
+  }
+  // Tanggal YYYY-MM-DD: date_to inklusif sampai akhir hari itu.
+  const dateFrom = String(filters.date_from || filters.dateFrom || '').trim();
+  const dateTo = String(filters.date_to || filters.dateTo || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
+    where += ' AND datetime(created_at) >= datetime(?)';
+    params.push(dateFrom);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+    where += " AND datetime(created_at) < datetime(?, '+1 day')";
+    params.push(dateTo);
+  }
+  return { where, params };
+}
 function getAuditTrail(filters = {}) {
   try {
-    let query = 'SELECT * FROM audit_trail WHERE 1=1';
-    const params = [];
-
-    if (filters.action) {
-      query += ' AND action = ?';
-      params.push(filters.action);
-    }
-
-    if (filters.entity_type) {
-      query += ' AND entity_type = ?';
-      params.push(filters.entity_type);
-    }
-
-    if (filters.actor_type) {
-      query += ' AND actor_type = ?';
-      params.push(filters.actor_type);
-    }
-
-    if (filters.actor_id) {
-      query += ' AND actor_id = ?';
-      params.push(filters.actor_id);
-    }
+    const { where, params } = auditTrailWhere(filters);
+    let query = 'SELECT * FROM audit_trail' + where;
 
     query += ' ORDER BY id DESC';
 
@@ -368,7 +374,12 @@ function getAuditTrail(filters = {}) {
 /**
  * Ambil statistik audit trail
  */
-function countAuditTrail(filters={}){try{let q='SELECT COUNT(*) c FROM audit_trail WHERE 1=1';const p=[];for(const k of ['action','entity_type','actor_type','actor_id'])if(filters[k]){q+=' AND '+k+' = ?';p.push(filters[k]);}return db.prepare(q).get(...p).c;}catch(e){return 0;}}
+function countAuditTrail(filters = {}) {
+  try {
+    const { where, params } = auditTrailWhere(filters);
+    return db.prepare('SELECT COUNT(*) c FROM audit_trail' + where).get(...params).c;
+  } catch (e) { return 0; }
+}
 function getAuditStats() {
   try {
     const stats = {

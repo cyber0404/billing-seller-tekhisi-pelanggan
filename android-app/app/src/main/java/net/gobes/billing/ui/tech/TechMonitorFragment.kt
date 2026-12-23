@@ -57,6 +57,8 @@ class TechMonitorFragment : Fragment() {
     private var userVisibleLimit = 20
     private var highlightCustomerId: Int = 0
     private var scrollView: ScrollView? = null
+    private var refreshGen = 0
+    private var refreshInFlight = false
     private var searchField: EditText? = null
 
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
@@ -87,7 +89,7 @@ class TechMonitorFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         buildShell()
         refresh(force = true)
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             while (isActive) {
                 delay(30_000)
                 if (isResumed) refresh(force = false)
@@ -98,7 +100,7 @@ class TechMonitorFragment : Fragment() {
     private fun clean(obj: JSONObject, key: String, fallback: String): String {
         if (obj.isNull(key)) return fallback
         val value = obj.optString(key, "").trim()
-        return if (value.isBlank() || value.equals("null", true) || value.equals("N/A", true) || value == "-") fallback else value
+        return if (value.isBlank() || value.equals("null", true) || value.equals("N/A", true) || value.equals("undefined", true) || value.equals("NaN", true) || value == "-") fallback else value
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -144,10 +146,10 @@ class TechMonitorFragment : Fragment() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
-        row.addView(button("🔄 Refresh", "#2563EB") { refresh(force = true) })
+        row.addView(button("🔄 Muat Ulang", "#2563EB") { refresh(force = true) })
         row.addView(button("📺 Mode TV NOC", "#7C3AED") {
             try { startActivity(Intent(requireContext(), TechTvActivity::class.java)) }
-            catch (e: Exception) { toast("Mode TV gagal dibuka: ${e.message}") }
+            catch (e: Exception) { toast("Mode TV gagal dibuka. Coba lagi.") }
         })
         row.addView(button("🔔 Riwayat", "#0891B2") { showHistory() })
         root.addView(row)
@@ -172,18 +174,24 @@ class TechMonitorFragment : Fragment() {
     }
 
     private fun refresh(force: Boolean) {
-        lifecycleScope.launch {
+        // Refresh tumpang tindih: hasil lama tidak boleh menimpa yang baru.
+        if (refreshInFlight && !force) return
+        val gen = ++refreshGen
+        refreshInFlight = true
+        viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 TechOpsApi.get("/api/customer/app/tech/monitoring" + if (force) "?force=1" else "")
             }
-            if (!isAdded) return@launch
+            if (gen == refreshGen) refreshInFlight = false
+            if (!isAdded || gen != refreshGen) return@launch
             if (result.ok) {
                 data = result.json?.optJSONObject("data")
                 render()
             } else {
                 statusText.text = "⚠️ ${result.message}"
-                if (data == null) {
+                if (data == null && root.findViewWithTag<View>("monitor_error") == null) {
                     root.addView(card().apply {
+                        tag = "monitor_error"
                         addView(text("Data monitoring belum bisa dimuat. ${result.message}", 13f, "#FCA5A5"))
                         addView(text("Pastikan server sudah diperbarui ke v144 dan Anda sudah absen masuk.", 12f, "#CBD5E1"))
                     })
@@ -241,8 +249,8 @@ class TechMonitorFragment : Fragment() {
             c.addView(text(label, 11f, "#E2E8F0", true).apply { gravity = Gravity.CENTER })
             row.addView(c)
         }
-        stat("🟢 Online", intOrNull(counts, "online"), "#4ADE80", "online")
-        stat("🔴 Offline", intOrNull(counts, "offline"), "#F87171", "offline")
+        stat("🟢 Daring", intOrNull(counts, "online"), "#4ADE80", "online")
+        stat("🔴 Luring", intOrNull(counts, "offline"), "#F87171", "offline")
         stat("⛔ Terisolir", intOrNull(counts, "isolated"), "#FBBF24", "isolated")
         stat("👥 Total", intOrNull(counts, "total"), "#38BDF8", "semua")
         root.addView(row)
@@ -305,7 +313,7 @@ class TechMonitorFragment : Fragment() {
             val c = card()
             val up = r.optBoolean("connected", false)
             c.addView(text(
-                "${if (up) "🟢" else "🚨"} ${r.optString("name")} (${r.optString("role")})" +
+                "${if (up) "🟢" else "🚨"} ${clean(r, "name", "MikroTik")} (${clean(r, "role", "peran belum terbaca")})" +
                     if (up) "" else " — MATI/tidak terjangkau",
                 15f, if (up) "#FFFFFF" else "#F87171", true
             ))
@@ -369,7 +377,10 @@ class TechMonitorFragment : Fragment() {
             if (pons.length() > 0) {
                 oCard.addView(text("Kapasitas PON", 13f, "#38BDF8", true).apply { setPadding(0, dp(8), 0, 0) })
                 val ponList = (0 until pons.length()).mapNotNull { pons.optJSONObject(it) }
-                    .sortedWith(compareBy<JSONObject>({ clean(it, "oltName", "") }, { clean(it, "ponPort", "999").toIntOrNull() ?: 999 }))
+                    .sortedWith(compareBy<JSONObject>(
+                        { clean(it, "oltName", "") },
+                        { net.gobes.billing.data.pref.SessionManager.naturalPonKey(clean(it, "ponPort", "")).joinToString("|") }
+                    ))
                 for (p in ponList) {
                     val cap = if (p.isNull("capacity")) "kapasitas belum diketahui" else
                         "${p.optInt("onuCount")}/${p.optInt("capacity")} (${p.optDouble("usedPercent")}%)" +
@@ -422,7 +433,7 @@ class TechMonitorFragment : Fragment() {
             val c = card()
             for (i in 0 until flapping.length()) {
                 val f = flapping.optJSONObject(i) ?: continue
-                c.addView(text("• ${f.optString("name")} (${f.optString("area", "-")}): ${f.optInt("transitions24h")}x berubah, sekarang ${f.optString("state")}", 13f, "#FBBF24"))
+                c.addView(text("• ${clean(f, "name", "Nama belum terbaca")} (${clean(f, "area", "area belum diatur")}): ${f.optInt("transitions24h")}x berubah, sekarang " + when (f.optString("state")) { "online" -> "daring"; "offline" -> "luring"; "isolated" -> "terisolir"; else -> "belum diketahui" }, 13f, "#FBBF24"))
             }
             root.addView(c)
         }
@@ -441,7 +452,7 @@ class TechMonitorFragment : Fragment() {
                 else -> "🟢"
             }
             val rowText = text(
-                "$icon ${a.optString("area")}: online ${a.optInt("online")} • offline ${a.optInt("offline")} • isolir ${a.optInt("isolated")} / ${a.optInt("total")}",
+                "$icon ${clean(a, "area", "Area belum terbaca")}: daring ${a.optInt("online")} • luring ${a.optInt("offline")} • isolir ${a.optInt("isolated")} / ${a.optInt("total")}",
                 13f, "#E2E8F0"
             )
             if (!a.isNull("lat") && !a.isNull("lng")) {
@@ -460,7 +471,7 @@ class TechMonitorFragment : Fragment() {
                     else -> "🟢"
                 }
                 val rowText = text(
-                    "$icon ${o.optString("name")}: online ${o.optInt("online")} • offline ${o.optInt("offline")} / ${o.optInt("total")}",
+                    "$icon ${clean(o, "name", "ODP")}: daring ${o.optInt("online")} • luring ${o.optInt("offline")} / ${o.optInt("total")}",
                     13f, "#E2E8F0"
                 )
                 if (!o.isNull("lat") && !o.isNull("lng")) {
@@ -475,7 +486,7 @@ class TechMonitorFragment : Fragment() {
         root.addView(sectionTitle("Daftar User"))
         val search = EditText(requireContext()).apply {
             searchField = this
-            hint = "Cari nama / PPPoE / area…"
+            hint = "Cari nama / PPPoE / IP / area…"
             setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
             setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(12), dp(10), dp(12), dp(10))
             if (searchQuery.isNotEmpty()) { setText(searchQuery); setSelection(searchQuery.length) }
@@ -491,7 +502,7 @@ class TechMonitorFragment : Fragment() {
         root.addView(search)
         val chips = HorizontalScrollView(requireContext()).apply { isHorizontalScrollBarEnabled = false }
         val chipRow = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((label, state) in listOf("Semua" to "semua", "🟢 Online" to "online", "🔴 Offline" to "offline", "⛔ Isolir" to "isolated")) {
+        for ((label, state) in listOf("Semua" to "semua", "🟢 Daring" to "online", "🔴 Luring" to "offline", "⛔ Isolir" to "isolated")) {
             chipRow.addView(Button(requireContext()).apply {
                 text = label; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
                 backgroundTintList = android.content.res.ColorStateList.valueOf(
@@ -548,7 +559,8 @@ class TechMonitorFragment : Fragment() {
             val u = users.optJSONObject(i) ?: continue
             if (filterState != "semua" && u.optString("state") != filterState) continue
             if (q.isNotEmpty()) {
-                val hay = "${u.optString("name")} ${u.optString("pppoeUsername")} ${u.optString("area")} ${u.optString("odpName")}".lowercase()
+                val ipText = sessionIp(u) ?: ""
+                val hay = "${u.optString("name")} ${u.optString("pppoeUsername")} $ipText ${u.optString("area")} ${u.optString("odpName")}".lowercase()
                 if (!hay.contains(q)) continue
             }
             filtered.add(u)
@@ -557,9 +569,9 @@ class TechMonitorFragment : Fragment() {
         listCard.addView(text("Menampilkan $shown dari ${filtered.size} user", 12.5f, "#38BDF8", true).apply { setPadding(0, dp(4), 0, dp(6)) })
         for (u in filtered.take(shown)) {
             val sub = when (u.optString("state")) {
-                "offline" -> "offline ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"
+                "offline" -> "luring ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"
                 "isolated" -> "isolir • ${clean(u, "area", "area belum diatur")}"
-                "online" -> "online • ${clean(u, "area", "area belum diatur")}"
+                "online" -> "daring • ${clean(u, "area", "area belum diatur")}"
                 else -> "belum diketahui • ${clean(u, "area", "area belum diatur")}"
             }
             listCard.addView(userRow(u, sub))
@@ -581,7 +593,9 @@ class TechMonitorFragment : Fragment() {
         val icon = when (u.optString("state")) {
             "online" -> "🟢"; "offline" -> "🔴"; "isolated" -> "⛔"; else -> "⚪"
         }
-        return text("$icon ${u.optString("name")} (${u.optString("pppoeUsername", "-")})\n   $subtitle", 13f, "#F8FAFC")
+        val ip = sessionIp(u)
+        return text("$icon ${net.gobes.billing.data.pref.SessionManager.cleanDisplayName(u.optString("name")).ifBlank { "Nama belum terbaca" }} (${clean(u, "pppoeUsername", "PPPoE belum terbaca")})" +
+            (ip?.let { " • IP $it" } ?: " • IP belum terbaca") + "\n   $subtitle", 13f, "#F8FAFC")
             .apply {
                 setPadding(0, dp(6), 0, dp(6))
                 setOnClickListener { showCustomerActions(u) }
@@ -591,17 +605,17 @@ class TechMonitorFragment : Fragment() {
     private fun showCustomerActions(u: JSONObject) {
         val ctx = context ?: return
         val stateLabel = when (u.optString("state")) {
-            "online" -> "🟢 Online"; "offline" -> "🔴 Offline ${u.optString("offlineDuration", "")}"
+            "online" -> "🟢 Daring"; "offline" -> "🔴 Offline ${u.optString("offlineDuration", "")}"
             "isolated" -> "⛔ Terisolir"; else -> "⚪ Belum diketahui"
         }
         val detail = StringBuilder()
         detail.append("$stateLabel\n")
-        detail.append("PPPoE: ${u.optString("pppoeUsername", "-")}\n")
-        detail.append("Area: ${u.optString("area", "-")} • ODP: ${u.optString("odpName", "-")} • PON: ${u.optString("ponPort", "-")}\n")
-        detail.append("Alamat: ${u.optString("address", "-")}\n")
-        detail.append("HP: ${u.optString("phone", "-")}")
+        detail.append("PPPoE: ${clean(u, "pppoeUsername", "belum terbaca")}\n")
+        detail.append("Area: ${clean(u, "area", "belum diatur")} • ODP: ${clean(u, "odpName", "belum terbaca")} • PON: ${clean(u, "ponPort", "belum terbaca")}\n")
+        detail.append("Alamat: ${clean(u, "address", "belum terbaca")}\n")
+        detail.append("HP: ${clean(u, "phone", "belum terbaca")}")
         u.optJSONObject("session")?.let {
-            detail.append("\nSesi: ${it.optString("address", "-")} • uptime ${it.optString("uptime", "-")} • ${it.optString("routerName", "")}")
+            detail.append("\nSesi: ${sessionIp(u) ?: "IP belum terbaca"} • uptime ${clean(it, "uptime", "belum terbaca")} • ${clean(it, "routerName", "")}")
         }
         val actions = mutableListOf<String>()
         if (u.optString("state") == "offline") actions.add("🎫 Buat tiket gangguan")
@@ -610,7 +624,7 @@ class TechMonitorFragment : Fragment() {
         actions.add("☎️ Telepon biasa pelanggan")
         actions.add("🗺️ Rute Maps")
         AlertDialog.Builder(ctx)
-            .setTitle(u.optString("name"))
+            .setTitle(net.gobes.billing.data.pref.SessionManager.cleanDisplayName(clean(u, "name", "Nama belum terbaca")))
             .setMessage(detail.toString())
             .setItems(actions.toTypedArray()) { _, which ->
                 when (actions[which]) {
@@ -624,7 +638,7 @@ class TechMonitorFragment : Fragment() {
                         } else if (!u.isNull("odpLat") && !u.isNull("odpLng")) {
                             openMaps(u.optDouble("odpLat"), u.optDouble("odpLng"), u.optString("odpName", "ODP"))
                         } else {
-                            val addr = u.optString("address", "")
+                            val addr = clean(u, "address", "")
                             if (addr.isBlank()) toast("Koordinat/alamat pelanggan belum tersedia")
                             else try {
                                 startActivity(Intent(Intent.ACTION_VIEW,
@@ -638,17 +652,22 @@ class TechMonitorFragment : Fragment() {
             .show()
     }
 
+    private var ticketCreating = false
     private fun createTicket(u: JSONObject) {
-        lifecycleScope.launch {
+        if (ticketCreating) { toast("Tiket sedang dibuat, tunggu sebentar"); return }
+        if (u.optInt("id") <= 0) { toast("ID pelanggan belum terbaca, muat ulang dulu"); return }
+        ticketCreating = true
+        viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 TechOpsApi.post("/api/customer/app/tech/monitoring/ticket", JSONObject().apply {
                     put("customerId", u.optInt("id"))
                 })
             }
+            ticketCreating = false
             if (!isAdded) return@launch
             if (result.ok) {
                 val ticket = result.json?.optJSONObject("data")
-                toast(result.json?.optString("message")?.takeIf { it.isNotBlank() }
+                toast(result.json?.optString("message")?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", true) }
                     ?: "🎫 Tiket #${ticket?.optInt("id", 0)} dibuat untuk ${u.optString("name")}")
             } else toast("Gagal buat tiket: ${result.message}")
         }
@@ -690,7 +709,8 @@ class TechMonitorFragment : Fragment() {
     }
 
     private fun showHistory() {
-        lifecycleScope.launch {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 TechOpsApi.get("/api/customer/app/tech/monitoring/events/history?limit=100")
             }
@@ -710,6 +730,15 @@ class TechMonitorFragment : Fragment() {
                 .setPositiveButton("Tutup", null)
                 .show()
         }
+    }
+
+    /** IP sesi hanya bila berbentuk IPv4; field address pelanggan
+     *  adalah alamat jalan, BUKAN IP, jadi tidak pernah dipakai. */
+    private fun sessionIp(u: JSONObject): String? {
+        val candidates = listOf("ip", "pppoeIp", "activeIp", "remoteAddress", "remote-address")
+            .map { clean(u, it, "") } +
+            listOfNotNull(u.optJSONObject("session")?.let { clean(it, "address", "") })
+        return candidates.firstOrNull { it.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) }
     }
 
     private fun toast(msg: String) {

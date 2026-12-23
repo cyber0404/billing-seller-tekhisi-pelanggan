@@ -203,6 +203,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:gravity="center"
+            android:id="@+id/tv_footer_version"
             android:text="GobesNet Billing • Created by Cyber 004"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />

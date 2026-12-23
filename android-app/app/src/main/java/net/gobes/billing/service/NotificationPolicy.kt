@@ -149,14 +149,34 @@ object NotificationPolicy {
 
     fun showTestCritical(context: Context, pending: PendingIntent) {
         ensureChannels(context)
-        val builder = NotificationCompat.Builder(context, channelFor(context, "security_alert", "critical"))
+        // Tes suara SATU jalur: layar kritis yang berbicara (jalur alarm).
+        // Notifikasi tes tidak membunyikan channel lagi agar tidak dobel.
+        val alertIntent = net.gobes.billing.ui.tech.CriticalAlertActivity.intent(
+            context,
+            "Tes Peringatan Kritis GobesNet",
+            "Ini tes manual dari Pengaturan Aplikasi. Bukan gangguan asli. " +
+                if (hasDndAccess(context)) "Bypass Jangan Ganggu aktif."
+                else "Izin Jangan Ganggu belum diberikan."
+        )
+        val alertPending = PendingIntent.getActivity(
+            context, 9898, alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_QUIET)
             .setSmallIcon(net.gobes.billing.R.mipmap.ic_launcher)
             .setContentTitle("Tes Peringatan Kritis GobesNet")
-            .setContentText(if (hasDndAccess(context)) "Tes kritis jalur alarm + bypass Jangan Ganggu." else "Tes kritis jalur alarm. Izin Jangan Ganggu belum diberikan.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Ini tes manual dari Pengaturan Aplikasi. Bukan gangguan asli."))
-            .setContentIntent(pending).setAutoCancel(true)
-        applyCritical(context, builder, pending)
+            .setContentText("Ketuk untuk membuka layar kritis.")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(alertPending).setAutoCancel(true)
+        if (canUseFullScreenIntent(context)) builder.setFullScreenIntent(alertPending, true)
         try { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(9899, builder.build()) } catch (_: SecurityException) {}
+        // Bila popup layar penuh tidak diizinkan, buka langsung saat tes
+        // manual dari dalam aplikasi (pengguna memang menekan tombol tes).
+        if (!canUseFullScreenIntent(context)) {
+            try { context.startActivity(alertIntent) } catch (_: Exception) {}
+        }
     }
 
     fun ensureChannels(context: Context) {

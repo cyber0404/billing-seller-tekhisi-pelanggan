@@ -55,7 +55,9 @@ class AdminWebhookGatewayFragment : Fragment() {
     // Secret hanya berasal dari server terkonfigurasi (endpoint settings
     // admin, sama di upstream Gobes Net maupun GobesNet) atau isian manual
     // admin. Tidak ada secret bawaan/hardcoded di APK.
-    private var serverWebhookSecret = ""
+    private var serverWebhookConfigured: Boolean? = null
+    private var draftUrl: String? = null
+    private var draftSecret: String? = null
 
     private data class EwalletOption(
         val name: String,
@@ -119,8 +121,9 @@ class AdminWebhookGatewayFragment : Fragment() {
     }
 
     private fun fetchServerSettings() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/settings")
@@ -129,19 +132,13 @@ class AdminWebhookGatewayFragment : Fragment() {
                     if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null
                 } catch (_: Exception) { null }
             }
+            if (!isAdded) return@launch
             val data = json?.optJSONObject("data")
-            val sec = data?.optString("webhook_secret", "")?.trim() ?: ""
-            // Sinkron otomatis hanya bila webhook menunjuk server yang
-            // sedang dikonfigurasi. URL custom = secret manual admin,
-            // tidak ditimpa secret server ini. Bila settings server
-            // kosong (mis. secret hanya di .env MY_WEBHOOK_SECRET),
-            // isian manual lokal dipertahankan, tidak dikosongkan.
-            if (CustomerApplication.sessionManager.getGatewayCustomUrl().isEmpty()) {
-                serverWebhookSecret = sec
-                if (sec.isNotEmpty()) {
-                    CustomerApplication.sessionManager.setGatewaySecret(sec)
-                }
-            }
+            // Server TIDAK pernah mengirim nilai secret ke APK; hanya
+            // status webhook_configured. Secret diisi manual sama
+            // persis dengan secret server (.env) dan disimpan lokal.
+            serverWebhookConfigured = if (data?.has("webhook_configured") == true)
+                data.optBoolean("webhook_configured") else null
             renderUI()
         }
     }
@@ -303,7 +300,7 @@ class AdminWebhookGatewayFragment : Fragment() {
 
         val defaultWebhookUrl = "${getBaseUrl()}/api/webhook/v1/payment-notif"
         val customUrl = session.getGatewayCustomUrl()
-        val currentWebhookUrl = if (customUrl.isNotEmpty()) customUrl else defaultWebhookUrl
+        val currentWebhookUrl = draftUrl ?: if (customUrl.isNotEmpty()) customUrl else defaultWebhookUrl
 
         cfgInner.addView(TextView(ctx).apply { text = "URL Webhook Server:"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPadding(0, 0, 0, 4) })
         val etWebhookUrl = EditText(ctx).apply {
@@ -315,16 +312,19 @@ class AdminWebhookGatewayFragment : Fragment() {
         }
         cfgInner.addView(etWebhookUrl)
 
-        val savedSecret = session.getGatewaySecret()
-        val currentSecret = if (savedSecret.isNotEmpty()) savedSecret else serverWebhookSecret
+        val currentSecret = draftSecret ?: session.getGatewaySecret()
 
         cfgInner.addView(TextView(ctx).apply { text = "Webhook Secret Key (Token Keamanan):"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPadding(0, 0, 0, 4) })
         cfgInner.addView(TextView(ctx).apply {
-            text = "Otomatis tersinkron dari server yang terhubung. Isi manual hanya bila secret diatur lewat .env server atau URL webhook custom; kosongkan lalu Simpan untuk mengambil ulang dari server."
+            text = when (serverWebhookConfigured) {
+                true -> "Server sudah punya secret webhook, tetapi nilainya tidak dikirim ke APK demi keamanan. Isi di bawah SAMA PERSIS dengan secret server (.env MY_WEBHOOK_SECRET); tersimpan lokal di HP ini saja, tidak disinkronkan ke server."
+                false -> "⚠️ Server belum mengatur secret webhook. Atur dulu secret di server (.env), lalu isi nilai yang sama persis di bawah (tersimpan lokal saja)."
+                null -> "Status secret server belum terbaca. Isi manual sama persis dengan secret server (.env); tersimpan lokal di HP ini saja, tidak disinkronkan ke server."
+            }
             setTextColor(Color.parseColor("#64748B")); textSize = 10.5f; setPadding(0, 0, 0, 6)
         })
         val etSecretKey = EditText(ctx).apply {
-            hint = "Otomatis dari server / isi manual bila perlu"
+            hint = "Isi manual sama persis dengan secret server"
             setHintTextColor(Color.parseColor("#64748B"))
             setText(currentSecret)
             setTextColor(Color.WHITE); textSize = 12f
@@ -342,63 +342,23 @@ class AdminWebhookGatewayFragment : Fragment() {
             setOnClickListener {
                 val newUrl = etWebhookUrl.text.toString().trim()
                 val enteredSecret = etSecretKey.text.toString().trim()
+                draftUrl = newUrl; draftSecret = enteredSecret
                 val isDefaultUrl = newUrl.isEmpty() || newUrl == defaultWebhookUrl
-                if (!isDefaultUrl && enteredSecret.isEmpty()) {
-                    Toast.makeText(ctx, "URL webhook custom wajib diisi secret manualnya", Toast.LENGTH_LONG).show()
+                if (enteredSecret.isEmpty()) {
+                    Toast.makeText(ctx,
+                        "Secret wajib diisi manual sama persis dengan secret server; server tidak mengirim nilainya ke APK.",
+                        Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                lifecycleScope.launch {
-                    // Kosong + URL server terkonfigurasi = ambil secret dari
-                    // server (sinkron), jangan pernah mengarang/menimpa
-                    // secret server dengan nilai bawaan APK.
-                    var resolvedSecret = enteredSecret
-                    var fromServer = false
-                    if (resolvedSecret.isEmpty()) {
-                        resolvedSecret = withContext(Dispatchers.IO) {
-                            try {
-                                val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/settings")
-                                    .addHeader("Authorization", "Bearer ${getToken()}").build()
-                                httpClient().newCall(req).execute().use { resp ->
-                                    if (!resp.isSuccessful) ""
-                                    else JSONObject(resp.body?.string() ?: "")
-                                        .optJSONObject("data")?.optString("webhook_secret", "")?.trim() ?: ""
-                                }
-                            } catch (_: Exception) { "" }
-                        }
-                        fromServer = resolvedSecret.isNotEmpty()
-                    }
-                    if (resolvedSecret.isEmpty()) {
-                        Toast.makeText(ctx, "Secret server kosong/belum tersinkron. Atur webhook_secret di server atau isi manual (mis. dari .env MY_WEBHOOK_SECRET).", Toast.LENGTH_LONG).show()
-                        return@launch
-                    }
-                    session.setGatewayCustomUrl(if (isDefaultUrl) "" else newUrl)
-                    session.setGatewaySecret(resolvedSecret)
-                    serverWebhookSecret = resolvedSecret
-
-                    if (isDefaultUrl && !fromServer) {
-                        // Isian manual untuk server terkonfigurasi: sinkronkan
-                        // ke settings server (endpoint sama di upstream
-                        // maupun GobesNet) dan laporkan hasil sebenarnya.
-                        val code = withContext(Dispatchers.IO) {
-                            try {
-                                val body = JSONObject().put("webhook_secret", resolvedSecret).toString().toRequestBody("application/json".toMediaType())
-                                val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/settings/update")
-                                    .addHeader("Authorization", "Bearer ${getToken()}").post(body).build()
-                                httpClient().newCall(req).execute().use { it.code }
-                            } catch (_: Exception) { 0 }
-                        }
-                        if (code in 200..299) {
-                            Toast.makeText(ctx, "✅ Pengaturan Webhook berhasil disimpan & disinkronkan ke server!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(ctx, "Tersimpan lokal, sinkron ke server gagal (HTTP $code). Cek login admin/koneksi.", Toast.LENGTH_LONG).show()
-                        }
-                    } else if (fromServer) {
-                        Toast.makeText(ctx, "✅ Secret webhook tersinkron dari server!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(ctx, "✅ Pengaturan Webhook custom tersimpan lokal!", Toast.LENGTH_SHORT).show()
-                    }
-                    renderUI()
-                }
+                // Simpan lokal saja: endpoint settings server mengabaikan
+                // webhook_secret, jadi tidak ada klaim sinkron ke server.
+                session.setGatewayCustomUrl(if (isDefaultUrl) "" else newUrl)
+                session.setGatewaySecret(enteredSecret)
+                draftUrl = null; draftSecret = null
+                Toast.makeText(ctx,
+                    "✅ Pengaturan webhook tersimpan lokal di HP ini. Pastikan secret sama persis dengan server.",
+                    Toast.LENGTH_LONG).show()
+                renderUI()
             }
         }
         cfgInner.addView(btnSaveWebhook)
@@ -411,10 +371,9 @@ class AdminWebhookGatewayFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 90)
             setOnClickListener {
                 val testSecret = etSecretKey.text.toString().trim()
-                    .ifEmpty { serverWebhookSecret }
                     .ifEmpty { session.getGatewaySecret() }
                 if (testSecret.isEmpty()) {
-                    Toast.makeText(ctx, "Secret belum tersinkron dari server / belum diisi manual", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, "Secret belum diisi manual (samakan dengan secret server)", Toast.LENGTH_LONG).show()
                 } else {
                     testWebhookSimulation(etWebhookUrl.text.toString().trim().ifEmpty { defaultWebhookUrl }, testSecret)
                 }
@@ -549,8 +508,9 @@ class AdminWebhookGatewayFragment : Fragment() {
     }
 
     private fun fetchServerWebhookLogs() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/webhook/logs")

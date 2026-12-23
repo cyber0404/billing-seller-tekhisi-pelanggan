@@ -36,11 +36,20 @@ class ProfileFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val session = CustomerApplication.sessionManager
 
-        binding.tvProfileSubtitle.text = "Profil " + session.getPortalDisplayName()
+        binding.tvProfileSubtitle.text = "Profil " + session.getPortalDisplayName() + " • v" + net.gobes.billing.BuildConfig.VERSION_NAME +
+            " (" + net.gobes.billing.BuildConfig.VERSION_CODE + ")"
         binding.tvCustomerName.text = session.getCustomerName()
             .ifBlank { session.getPortalDisplayName() }
         binding.tvCustomerPhone.text = session.getCustomerPhone()
-        binding.tvServerUrl.text = "Server: " + session.getServerBaseUrl()
+            .ifBlank { "Nomor WA belum terbaca" }
+        binding.tvServerUrl.text = "Server: " +
+            session.getServerBaseUrl().ifBlank { "belum dikonfigurasi" }
+        binding.btnWhatsappCs.text = "💬 Hubungi Admin via WhatsApp"
+        binding.btnChangeServer.text = "🔄 Ganti Server / Portal"
+        binding.btnLogout.text = "🚪 Keluar Akun"
+        binding.tvFooterVersion.text = "GobesNet Billing v" +
+            net.gobes.billing.BuildConfig.VERSION_NAME + " (" +
+            net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004"
 
         val staff = session.isAdmin() || session.isTech() || session.isCashier()
         binding.cardNotificationSound.visibility = if (staff) View.VISIBLE else View.GONE
@@ -59,11 +68,8 @@ class ProfileFragment : Fragment() {
                     }
                     val pending = android.app.PendingIntent.getActivity(ctx, 9899, intent,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                    // Suara satu jalur dari CriticalAlertActivity.
                     net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx, pending)
-                    net.gobes.billing.service.SoundboxSpeakerHelper.speak(
-                        ctx,
-                        "Tes suara kritis GobesNet. Peringatan keamanan akan terdengar seperti ini.",
-                        critical = true)
                     refreshNotificationStatus()
                 }
             }
@@ -98,7 +104,7 @@ class ProfileFragment : Fragment() {
             } else {
                 val act = activity ?: return@setOnClickListener
                 val base = session.getServerBaseUrl().removeSuffix("/")
-                lifecycleScope.launch(Dispatchers.IO) {
+                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     var livePhone = ""
                     try {
                         val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
@@ -130,11 +136,23 @@ class ProfileFragment : Fragment() {
         }
 
         binding.btnLogout.setOnClickListener {
-            session.logout()
-            val intent = Intent(context, LoginActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle("🚪 Konfirmasi Keluar")
+                .setMessage("Keluar dari akun " + session.getPortalDisplayName() +
+                    " (" + session.getCustomerName().ifBlank { "pengguna" } + ")? " +
+                    "Antrean offline akun ini tetap tersimpan di perangkat dan hanya " +
+                    "terkirim bila akun yang sama login lagi.")
+                .setPositiveButton("Ya, Keluar") { _, _ ->
+                    try { net.gobes.billing.service.TechLocationService.stop(requireContext()) } catch (_: Exception) {}
+                    session.logout()
+                    val intent = Intent(context, LoginActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    }
+                    startActivity(intent)
+                    activity?.finish()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
         }
     }
 

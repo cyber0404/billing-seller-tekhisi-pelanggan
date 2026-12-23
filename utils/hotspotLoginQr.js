@@ -84,5 +84,9 @@ function sanitizeVoucherPrefix(prefix, charset) {
   const p = String(prefix || '').trim();
   if (charset === 'numbers') return /^\d+$/.test(p) ? p : '';
   if (charset === 'letters') return /^[a-zA-Z]+$/.test(p) ? p : '';
+  // Charset APK: awalan ikut huruf kecil/besar + angka persis,
+  // awalan yang tidak cocok dibuang (sama pola numbers/letters).
+  if (charset === 'alphanumeric_lower') return /^[a-z0-9]+$/.test(p) ? p : '';
+  if (charset === 'alphanumeric_upper') return /^[A-Z0-9]+$/.test(p) ? p : '';
   return p;
 }

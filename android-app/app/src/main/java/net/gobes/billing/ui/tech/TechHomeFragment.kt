@@ -83,7 +83,7 @@ class TechHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
+        binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().ifBlank { "Teknisi Lapangan" }
 
         adapter = TechTasksAdapter(
             tasks = displayedTasks,
@@ -223,7 +223,7 @@ class TechHomeFragment : Fragment() {
 
     private fun fetchDashboardData() {
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
             // Tanpa id akun jangan pakai id teknisi lain (dulu 1);
             // server mengambil identitas dari token.
@@ -240,8 +240,11 @@ class TechHomeFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
-
+            if (responseStr == null) {
+                Toast.makeText(context, "Data tugas gagal dimuat. Tarik ke bawah untuk mencoba lagi.", Toast.LENGTH_LONG).show()
+            }
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
@@ -249,9 +252,9 @@ class TechHomeFragment : Fragment() {
                     if (data != null) {
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = tech.optString("name", "Teknisi Lapangan").trim().trim('"', '\'').ifBlank { "Teknisi Lapangan" }
+                            val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(tech.optString("name")).ifBlank { "Teknisi Lapangan" }
                             val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
-                            binding.tvTechName.text = "$name (Online)"
+                            binding.tvTechName.text = name
                             binding.tvTechArea.text = "📍 Area: $area"
                         }
 
@@ -342,7 +345,7 @@ class TechHomeFragment : Fragment() {
 
     private fun openMaps(task: TechTaskItem) {
         val addr = task.customerAddress
-        if (addr.isBlank() || addr == "-") {
+        if (addr.isBlank() || addr == "-" || addr == "Alamat belum terbaca") {
             Toast.makeText(context, "Alamat pelanggan belum tersedia", Toast.LENGTH_SHORT).show()
             return
         }
@@ -350,7 +353,7 @@ class TechHomeFragment : Fragment() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (_: Exception) {
-            Toast.makeText(context, "Membuka Google Maps...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Aplikasi Maps tidak ditemukan", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -400,8 +403,10 @@ class TechHomeFragment : Fragment() {
             .show()
     }
 
+    private val inFlight = mutableSetOf<String>()
     private fun takeTicket(ticketId: Int) {
-        lifecycleScope.launch {
+        if (!inFlight.add("take_$ticketId")) { Toast.makeText(context, "Tiket sedang diambil, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
             val url = "${getBaseUrl()}/api/customer/app/tech/tickets/take"
             val bodyJson = JSONObject().apply {
@@ -420,10 +425,13 @@ class TechHomeFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            inFlight.remove("take_$ticketId")
+            if (_binding == null) return@launch
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    val msg = json.optString("message", "Tiket #$ticketId berhasil diambil!")
+                    val msg = json.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                        ?: if (json.optBoolean("success", false)) "Tiket #$ticketId berhasil diambil" else "Tiket gagal diambil"
                     if (json.optBoolean("success", false)) {
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()
@@ -441,7 +449,8 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun updateTicketStatus(ticketId: Int, status: String, notes: String) {
-        lifecycleScope.launch {
+        if (!inFlight.add("status_$ticketId")) { Toast.makeText(context, "Status tiket sedang diperbarui, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
             val url = "${getBaseUrl()}/api/customer/app/tech/tickets/update"
             val bodyJson = JSONObject().apply {
@@ -462,10 +471,13 @@ class TechHomeFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            inFlight.remove("status_$ticketId")
+            if (_binding == null) return@launch
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    val msg = json.optString("message", "Status tiket berhasil diperbarui!")
+                    val msg = json.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                        ?: if (json.optBoolean("success", false)) "Status tiket berhasil diperbarui" else "Status tiket gagal diperbarui"
                     if (json.optBoolean("success", false)) {
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()

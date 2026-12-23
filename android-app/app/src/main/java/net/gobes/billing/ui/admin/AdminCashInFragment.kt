@@ -50,6 +50,7 @@ class AdminCashInFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (net.gobes.billing.util.RoleGuard.isCashier()) {
             contentContainer.removeAllViews()
             contentContainer.addView(net.gobes.billing.util.RoleGuard.cashierLockedView(requireContext(), "Pemasukan Kas"))
@@ -57,7 +58,7 @@ class AdminCashInFragment : Fragment() {
         }
         val container = contentContainer
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/cash-in").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
             val data = json?.optJSONObject("data")

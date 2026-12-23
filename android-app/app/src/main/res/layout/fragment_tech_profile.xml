@@ -166,8 +166,8 @@
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="16dp"
-            android:layout_marginBottom="24dp"
-            android:text="🚪 Keluar / Logout Akun Teknisi"
+            android:layout_marginBottom="160dp"
+            android:text="🚪 Keluar dari Akun Teknisi"
             android:textColor="@color/danger"
             android:textSize="14sp"
             android:textStyle="bold" />

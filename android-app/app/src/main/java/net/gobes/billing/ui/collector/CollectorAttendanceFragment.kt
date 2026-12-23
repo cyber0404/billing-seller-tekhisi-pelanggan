@@ -53,19 +53,21 @@ class CollectorAttendanceFragment : Fragment() {
     private lateinit var contentContainer: LinearLayout
 
     private var capturedSelfieBitmap: Bitmap? = null
+    private var btnSubmitAttendance: Button? = null
     private var cardSelfiePreview: CardView? = null
     private var ivSelfiePreview: ImageView? = null
     private var tvPlaceholder: TextView? = null
     private var btnCapturePhoto: Button? = null
     private var dynamicCompanyName: String = "GOBESNET"
+    private var submitting = false
 
     private val takePictureLauncher = registerForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
             val loc = getCurrentLocation()
-            val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "-6.252119"
-            val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "107.920527"
+            val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
+            val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "tidak tersedia"
             val colName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Kolektor Lapangan" }
 
             val watermarked = addGeotagWatermark(
@@ -88,7 +90,8 @@ class CollectorAttendanceFragment : Fragment() {
                 text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
             }
-            Toast.makeText(context, "📸 Foto selfie berhasil diambil & ditampilkan!", Toast.LENGTH_SHORT).show()
+            refreshSubmitEnabled()
+            Toast.makeText(context, if (btnSubmitAttendance?.isEnabled == true) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, "Batal mengambil foto selfie", Toast.LENGTH_SHORT).show()
         }
@@ -127,21 +130,24 @@ class CollectorAttendanceFragment : Fragment() {
         }
     }
 
+    @Volatile private var lastGpsReason: String = ""
+
+    /** GPS sah saja (segar <=2 mnt, akurasi <=50 m, bukan mock). */
     private fun getCurrentLocation(): Pair<Double, Double>? {
         val ctx = context ?: return null
-        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        try {
-            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                val gpsLoc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                val netLoc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                val best = gpsLoc ?: netLoc
-                if (best != null) {
-                    return Pair(best.latitude, best.longitude)
-                }
-            }
-        } catch (_: Exception) {}
-        return null
+        val result = net.gobes.billing.util.GpsGuard.current(ctx)
+        lastGpsReason = result.reason
+        val loc = result.location ?: return null
+        return Pair(loc.latitude, loc.longitude)
+    }
+
+    /** Tombol selalu bisa ditekan agar kekurangan (foto/GPS) dijelaskan;
+     * submitAttendance tetap menolak bila belum sah. Alpha = kesiapan. */
+    private fun refreshSubmitEnabled() {
+        val btn = btnSubmitAttendance ?: return
+        val ready = capturedSelfieBitmap != null && getCurrentLocation() != null
+        btn.isEnabled = true
+        btn.alpha = if (ready) 1f else 0.65f
     }
 
     private fun addGeotagWatermark(
@@ -210,8 +216,9 @@ class CollectorAttendanceFragment : Fragment() {
     }
 
     private fun fetchAttendance() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/collector/attendance/today")
@@ -223,7 +230,18 @@ class CollectorAttendanceFragment : Fragment() {
             swipeRefresh.isRefreshing = false
             contentContainer.removeAllViews()
             val ctx = context ?: return@launch
-            val data = json?.optJSONObject("data")
+            if (!isAdded) return@launch
+            if (json == null || json.optBoolean("success", true) == false) {
+                contentContainer.addView(TextView(ctx).apply {
+                    text = "⚠️ Absensi gagal dimuat: " +
+                        (json?.optString("message")?.takeIf { it.isNotBlank() }
+                            ?: "server tidak menjawab. Tarik untuk muat ulang; status absen belum terbaca.")
+                    setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f
+                    setPadding(0, 24, 0, 0); gravity = Gravity.CENTER
+                })
+                return@launch
+            }
+            val data = json.optJSONObject("data")
             val today = data?.optJSONObject("today")
             val history = data?.optJSONArray("history")
 
@@ -243,8 +261,8 @@ class CollectorAttendanceFragment : Fragment() {
             val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24) }
 
             val status = today?.optString("status", "none") ?: "none"
-            val checkInTime = today?.optString("check_in_time", "-") ?: "-"
-            val checkOutTime = today?.optString("check_out_time", "-") ?: "-"
+            val checkInTime = today?.optString("check_in_time", "")?.trim()?.takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { "belum tercatat" } ?: "belum tercatat"
+            val checkOutTime = today?.optString("check_out_time", "")?.trim()?.takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { "belum tercatat" } ?: "belum tercatat"
             dynamicCompanyName = data?.optString("companyName", dynamicCompanyName) ?: dynamicCompanyName
 
             // Status Badge
@@ -272,7 +290,7 @@ class CollectorAttendanceFragment : Fragment() {
             // GPS indicator
             val curLoc = getCurrentLocation()
             inner.addView(TextView(ctx).apply {
-                text = if (curLoc != null) "📡 GPS: Terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})" else "📡 GPS: Menggunakan titik koordinat kantor"
+                text = if (curLoc != null) "📡 GPS: Terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})" else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "menunggu sinyal lokasi" }
                 setTextColor(if (curLoc != null) Color.parseColor("#4ADE80") else Color.parseColor("#94A3B8"))
                 textSize = 11.5f; setPadding(0, 0, 0, 12)
             })
@@ -360,20 +378,28 @@ class CollectorAttendanceFragment : Fragment() {
 
                 if (status == "none") {
                     val btnCheckin = Button(ctx).apply {
+                        btnSubmitAttendance = this
+                        isEnabled = true
+                        alpha = 0.65f
                         text = "📍 Check-In Sekarang"
                         setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
                         backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#16A34A"))
                         setOnClickListener { submitAttendance("checkin", etNote.text.toString()) }
                     }
                     inner.addView(btnCheckin)
+                    refreshSubmitEnabled()
                 } else {
                     val btnCheckout = Button(ctx).apply {
+                        btnSubmitAttendance = this
+                        isEnabled = true
+                        alpha = 0.65f
                         text = "🏁 Selesai Tugas & Check-Out"
                         setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
                         backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2563EB"))
                         setOnClickListener { submitAttendance("checkout", etNote.text.toString()) }
                     }
                     inner.addView(btnCheckout)
+                    refreshSubmitEnabled()
                 }
             } else {
                 inner.addView(TextView(ctx).apply {
@@ -396,8 +422,8 @@ class CollectorAttendanceFragment : Fragment() {
                 for (i in 0 until history.length()) {
                     val h = history.optJSONObject(i) ?: continue
                     val date = h.optString("date", "-")
-                    val inTime = h.optString("check_in_time", "-")
-                    val outTime = h.optString("check_out_time", "-")
+                    val inTime = h.optString("check_in_time", "").trim().takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { "belum tercatat" } ?: "belum tercatat"
+                    val outTime = h.optString("check_out_time", "").trim().takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { "belum tercatat" } ?: "belum tercatat"
                     val hStatus = h.optString("status", "-")
 
                     val hCard = CardView(ctx).apply {
@@ -406,7 +432,7 @@ class CollectorAttendanceFragment : Fragment() {
                     }
                     val hLayout = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 14, 20, 14) }
                     hLayout.addView(TextView(ctx).apply {
-                        text = "📅 $date  ($hStatus)"
+                        text = "📅 " + date.trim().takeUnless { it.equals("null", true) || it == "-" }?.ifBlank { "tanggal belum terbaca" } + "  (" + when (hStatus.lowercase()) { "checked_in" -> "Sudah masuk"; "checked_out" -> "Sudah pulang"; else -> "belum terbaca" } + ")"
                         setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
                     })
                     hLayout.addView(TextView(ctx).apply {
@@ -426,8 +452,19 @@ class CollectorAttendanceFragment : Fragment() {
     }
 
     private fun submitAttendance(action: String, note: String) {
+        if (submitting) return
         val ctx = context ?: return
         val loc = getCurrentLocation()
+        if (loc == null) {
+            Toast.makeText(ctx, "📍 " + lastGpsReason.ifBlank { "GPS belum sah, absensi tidak dikirim." }, Toast.LENGTH_LONG).show()
+            refreshSubmitEnabled()
+            return
+        }
+        if (capturedSelfieBitmap == null) {
+            Toast.makeText(ctx, "📸 Foto selfie wajib diambil dulu sebelum absensi.", Toast.LENGTH_LONG).show()
+            refreshSubmitEnabled()
+            return
+        }
 
         var base64Photo = ""
         capturedSelfieBitmap?.let { bmp ->
@@ -439,6 +476,8 @@ class CollectorAttendanceFragment : Fragment() {
             } catch (_: Exception) {}
         }
 
+        submitting = true
+        btnSubmitAttendance?.isEnabled = false
         swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/collector/attendance/$action"
@@ -452,6 +491,7 @@ class CollectorAttendanceFragment : Fragment() {
                         if (loc != null) {
                             put("lat", loc.first.toString())
                             put("lng", loc.second.toString())
+                            put("isMock", false) // GpsGuard sudah menolak GPS palsu
                         }
                     }
                     val body = payload.toString().toRequestBody("application/json".toMediaType())
@@ -460,6 +500,7 @@ class CollectorAttendanceFragment : Fragment() {
                     resp.body?.string()?.let { JSONObject(it) }
                 } catch (_: Exception) { null }
             }
+            submitting = false
             swipeRefresh.isRefreshing = false
             val msg = result?.optString("message") ?: "Gagal memproses absensi"
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()

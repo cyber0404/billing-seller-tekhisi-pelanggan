@@ -85,7 +85,10 @@ object SoundboxPoller {
                     val role = session.getPortalType()
                     val cookie = session.getWebSessionCookie()
                     val base = session.getServerBaseUrl().trimEnd('/')
-                    if ((role == SessionManager.PORTAL_ADMIN || role == SessionManager.PORTAL_TECH) && base.isNotBlank()) {
+                    // Endpoint tiket admin-only: teknisi tidak boleh
+                    // polling ke sini (selalu 401). Notifikasi tiket
+                    // teknisi lewat AdminNotifyPoller.
+                    if (role == SessionManager.PORTAL_ADMIN && base.isNotBlank()) {
                         pollTickets(appContext, base)
                     }
                     if ((role == SessionManager.PORTAL_ADMIN) && cookie.isNotBlank() && base.isNotBlank()) {

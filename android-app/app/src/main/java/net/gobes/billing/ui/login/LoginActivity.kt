@@ -39,6 +39,33 @@ class LoginActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.tvServerUrl.text = "Server: " + CustomerApplication.sessionManager.getServerBaseUrl()
+        binding.tvFooterVersion.text = "GobesNet Billing v" +
+            net.gobes.billing.BuildConfig.VERSION_NAME + " (" +
+            net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004"
+        // URL server / Scan QR / Ganti Server tersembunyi dari pelanggan:
+        // hanya muncul sesudah tekan lama logo (untuk admin/teknisi).
+        binding.ivLogo.setOnLongClickListener {
+            val show = binding.layoutServerTools.visibility != View.VISIBLE
+            binding.layoutServerTools.visibility = if (show) View.VISIBLE else View.GONE
+            binding.tvServerUrl.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) Toast.makeText(this, "Pengaturan server ditampilkan.", Toast.LENGTH_SHORT).show()
+            true
+        }
+        // Tampilkan/sembunyikan password.
+        var passwordVisible = false
+        binding.btnTogglePassword.setOnClickListener {
+            passwordVisible = !passwordVisible
+            val sel = binding.etPassword.selectionEnd
+            binding.etPassword.inputType = if (passwordVisible)
+                android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            else
+                android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            binding.etPassword.setSelection(sel.coerceIn(0, binding.etPassword.text.length))
+            binding.btnTogglePassword.text =
+                if (passwordVisible) "🙈 Sembunyikan Password" else "👁️ Tampilkan Password"
+        }
 
         val prefillId = intent.getStringExtra("PREFILL_ID")
         if (!prefillId.isNullOrBlank()) {
@@ -166,82 +193,96 @@ class LoginActivity : AppCompatActivity() {
     private fun handleQrCodeResult(raw: String) {
         val str = raw.trim()
         if (str.isEmpty()) return
-
         var targetUrl = ""
         var customerId: String? = null
-
         try {
             if (str.startsWith("{") && str.endsWith("}")) {
                 val json = JSONObject(str)
                 targetUrl = json.optString("url", json.optString("server", ""))
-                customerId = if (json.has("cid")) json.optString("cid") else if (json.has("customerId")) json.optString("customerId") else null
-            } else if (str.startsWith("http://", ignoreCase = true) || str.startsWith("https://", ignoreCase = true)) {
+                customerId = if (json.has("cid")) json.optString("cid")
+                    else if (json.has("customerId")) json.optString("customerId") else null
+            } else if (str.startsWith("http://", true) || str.startsWith("https://", true)) {
                 val uri = Uri.parse(str)
-                val scheme = uri.scheme ?: "http"
                 val host = uri.host ?: ""
-                val port = uri.port
-                targetUrl = if (port != -1 && port != 80 && port != 443) {
-                    "$scheme://$host:$port"
-                } else {
-                    "$scheme://$host"
+                if (host.isBlank() || uri.userInfo != null) {
+                    Toast.makeText(this, "QR Code bukan alamat server billing yang sah.", Toast.LENGTH_LONG).show()
+                    return
                 }
+                targetUrl = str
                 customerId = uri.getQueryParameter("cid")
             } else {
-                targetUrl = if (str.contains("://")) str else "http://$str"
+                // Teks/WiFi/voucher sembarang bukan server: tolak,
+                // jangan jadikan alamat login.
+                Toast.makeText(this, "QR Code bukan alamat server billing. Pindai QR server dari admin.", Toast.LENGTH_LONG).show()
+                return
             }
-        } catch (e: Exception) {
-            targetUrl = str
+        } catch (_: Exception) {
+            Toast.makeText(this, "QR Code tidak terbaca sebagai alamat server.", Toast.LENGTH_LONG).show()
+            return
         }
+        val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
+        if (cleanUrl.isBlank()) {
+            Toast.makeText(this, "Alamat server pada QR tidak sah.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val current = CustomerApplication.sessionManager.getServerBaseUrl()
+        fun proceed() = verifyAndSaveQrServer(cleanUrl, customerId)
+        if (current.isNotBlank() && current != cleanUrl) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Ganti Server Login?")
+                .setMessage("QR menunjuk server:\n$cleanUrl\n\nServer sekarang:\n$current\n\nUsername/password yang Anda ketik akan dikirim ke server QR tersebut. Lanjutkan hanya bila QR berasal dari admin Anda.")
+                .setPositiveButton("Ya, Pakai Server QR") { _, _ -> proceed() }
+                .setNegativeButton("Batal", null)
+                .show()
+        } else proceed()
+    }
 
-        if (targetUrl.isNotBlank()) {
-            val cleanUrl = SessionManager.normalizeServerUrl(targetUrl)
-            CustomerApplication.sessionManager.saveServerBaseUrl(cleanUrl)
-            binding.tvServerUrl.text = "Server: $cleanUrl"
-
+    private fun verifyAndSaveQrServer(cleanUrl: String, customerId: String?) {
+        Toast.makeText(this, "Menguji server $cleanUrl...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            var verified: String? = null
+            var ispName = ""
+            var phone = ""
+            withContext(Dispatchers.IO) {
+                for (candidate in SessionManager.candidateServerUrls(cleanUrl)) {
+                    try {
+                        val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
+                        val req = Request.Builder().url("$candidate/api/customer/ping").build()
+                        client.newCall(req).execute().use { resp ->
+                            val body = resp.body?.string()
+                            if (resp.isSuccessful && !body.isNullOrBlank()) {
+                                val json = JSONObject(body)
+                                if (json.optBoolean("success", false)) {
+                                    verified = candidate
+                                    ispName = json.optString("companyHeader",
+                                        json.optString("ispName", ""))
+                                    phone = json.optString("companyPhone",
+                                        json.optString("adminPhone", ""))
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    if (verified != null) break
+                }
+            }
+            val okUrl = verified
+            if (okUrl == null) {
+                // Server lama tidak ditimpa QR yang belum terbukti.
+                Toast.makeText(this@LoginActivity,
+                    "Server QR tidak menjawab sebagai server billing; server lama tetap dipakai.",
+                    Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            CustomerApplication.sessionManager.saveServerBaseUrl(okUrl)
+            if (ispName.isNotBlank()) CustomerApplication.sessionManager.saveIspName(ispName)
+            if (phone.isNotBlank()) CustomerApplication.sessionManager.saveAdminPhone(phone)
+            binding.tvServerUrl.text = "Server: $okUrl"
             if (!customerId.isNullOrBlank()) {
                 binding.etLoginId.setText(customerId)
                 binding.etPassword.requestFocus()
             }
-
-            lifecycleScope.launch(Dispatchers.IO) {
-                // Coba base URL hasil normalisasi, lalu skema alternatifnya;
-                // simpan yang terbukti menjawab ping.
-                for (candidate in SessionManager.candidateServerUrls(cleanUrl)) {
-                try {
-                    val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
-                    val req = Request.Builder().url("$candidate/api/customer/ping").build()
-                    val resp = client.newCall(req).execute()
-                    if (resp.isSuccessful) {
-                        if (candidate != cleanUrl) {
-                            CustomerApplication.sessionManager.saveServerBaseUrl(candidate)
-                            withContext(Dispatchers.Main) {
-                                binding.tvServerUrl.text = "Server: $candidate"
-                            }
-                        }
-                        val body = resp.body?.string()
-                        if (!body.isNullOrBlank()) {
-                            val json = JSONObject(body)
-                            val name = json.optString("companyHeader", json.optString("ispName", ""))
-                            if (name.isNotBlank()) {
-                                CustomerApplication.sessionManager.saveIspName(name)
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(this@LoginActivity, "Terhubung ke $name!", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            val phone = json.optString("companyPhone", json.optString("adminPhone", ""))
-                            if (phone.isNotBlank()) {
-                                CustomerApplication.sessionManager.saveAdminPhone(phone)
-                            }
-                        }
-                        break
-                    }
-                } catch (_: Exception) {}
-                }
-            }
-
-            Toast.makeText(this, "Server berhasil diperbarui!", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "QR Code tidak valid", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@LoginActivity,
+                "Terhubung ke ${ispName.ifBlank { okUrl }}!", Toast.LENGTH_LONG).show()
         }
     }
 

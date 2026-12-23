@@ -55,13 +55,14 @@ class AdminCollectorPaymentsFragment : Fragment() {
     }
 
     private fun fetchData() {
+        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         if (net.gobes.billing.util.RoleGuard.isCashier()) {
             contentContainer.removeAllViews()
             contentContainer.addView(net.gobes.billing.util.RoleGuard.cashierLockedView(requireContext(), "Approval Kolektor"))
             return
         }
         swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/collector-payments")

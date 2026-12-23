@@ -32,8 +32,8 @@ data class OdpItem(
     val id: Int,
     val name: String,
     val area: String,
-    val capacity: Int,
-    val used: Int,
+    val capacity: Int, // -1 = belum terbaca
+    val used: Int, // -1 = belum terbaca
     val lat: String,
     val lng: String
 )
@@ -105,7 +105,7 @@ class TechOdpFragment : Fragment() {
 
     private fun fetchOdps() {
         binding.swipeRefresh.isRefreshing = true
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/tech/odps"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -117,8 +117,14 @@ class TechOdpFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
+            if (responseStr == null) {
+                binding.tvOdpSummary.text =
+                    if (allOdps.isEmpty()) "Data ODP gagal dimuat. Tarik ke bawah untuk mencoba lagi."
+                    else "Gagal memperbarui; menampilkan data terakhir (${allOdps.size} ODP)."
+            }
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
@@ -129,16 +135,39 @@ class TechOdpFragment : Fragment() {
 
                     for (i in 0 until arr.length()) {
                         val obj = arr.getJSONObject(i)
-                        val cap = obj.optInt("capacity", obj.optInt("port_capacity", 16))
-                        val used = obj.optInt("used_ports", obj.optInt("used", 0))
-                        totalCap += cap
-                        totalUsed += used
+                        // Server mengirim used_count + port_capacity.
+                        // used_ports bisa array (endpoint nearest) atau
+                        // angka; kapasitas hilang = belum terbaca,
+                        // BUKAN karangan 16.
+                        val cap = when {
+                            obj.has("port_capacity") && !obj.isNull("port_capacity") ->
+                                obj.optInt("port_capacity", -1)
+                            obj.has("capacity") && !obj.isNull("capacity") ->
+                                obj.optInt("capacity", -1)
+                            else -> -1
+                        }
+                        val used = when {
+                            obj.has("used_count") && !obj.isNull("used_count") ->
+                                obj.optInt("used_count", -1)
+                            obj.optJSONArray("used_ports") != null ->
+                                obj.optJSONArray("used_ports")!!.length()
+                            obj.has("used_ports") && !obj.isNull("used_ports") ->
+                                obj.optInt("used_ports", -1)
+                            obj.has("used") && !obj.isNull("used") -> obj.optInt("used", -1)
+                            obj.has("assigned_customer_count") ->
+                                obj.optInt("assigned_customer_count", -1)
+                            cap >= 0 && obj.has("remaining_ports") && !obj.isNull("remaining_ports") ->
+                                (cap - obj.optInt("remaining_ports", cap)).coerceAtLeast(0)
+                            else -> -1
+                        }
+                        if (cap >= 0) totalCap += cap
+                        if (used >= 0) totalUsed += used
 
                         allOdps.add(
                             OdpItem(
                                 id = obj.optInt("id", 0),
-                                name = obj.optString("name", "ODP"),
-                                area = obj.optString("area", obj.optString("address", "Area Lapangan")),
+                                name = obj.optString("name", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "ODP (nama belum terbaca)",
+                                area = listOf("area", "address", "description").firstNotNullOfOrNull { k -> obj.optString(k, "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } } ?: "Area belum terbaca",
                                 capacity = cap,
                                 used = used,
                                 lat = obj.optString("lat", obj.optString("latitude", "")),
@@ -147,9 +176,9 @@ class TechOdpFragment : Fragment() {
                         )
                     }
 
-                    binding.tvOdpSummary.text = "Total ${allOdps.size} ODP | $totalUsed / $totalCap Port Terpakai"
+                    binding.tvOdpSummary.text = "Total ${allOdps.size} ODP | $totalUsed / $totalCap Port Terpakai (yang terbaca)"
                     filterOdps(binding.etSearchOdp.text.toString())
-                } catch (_: Exception) {}
+                } catch (_: Exception) { binding.tvOdpSummary.text = "Jawaban server ODP tidak terbaca. Tarik ke bawah untuk mencoba lagi." }
             }
         }
     }
@@ -191,8 +220,10 @@ class OdpAdapter(
 
         b.tvOdpName.text = odp.name
         b.tvOdpArea.text = "📍 " + odp.area
-        val sisa = odp.capacity - odp.used
-        b.tvOdpPorts.text = "🔌 ${odp.used} / ${odp.capacity} Port Terpakai (Sisa $sisa Port)"
+        val sisa = if (odp.capacity >= 0 && odp.used >= 0) odp.capacity - odp.used else -1
+        b.tvOdpPorts.text = if (odp.capacity >= 0 && odp.used >= 0)
+            "🔌 ${odp.used} / ${odp.capacity} Port Terpakai (Sisa ${sisa.coerceAtLeast(0)} Port)"
+        else "🔌 Port terpakai belum terbaca dari server"
 
         if (odp.lat.isNotBlank() && odp.lng.isNotBlank()) {
             b.tvOdpCoords.text = "${odp.lat}, ${odp.lng}"
@@ -202,7 +233,10 @@ class OdpAdapter(
         }
 
         val ctx = holder.itemView.context
-        if (sisa <= 0) {
+        if (sisa < 0) {
+            b.tvOdpStatusBadge.text = "Belum terbaca"
+            b.tvOdpStatusBadge.setBackgroundColor(ContextCompat.getColor(ctx, R.color.danger))
+        } else if (sisa <= 0) {
             b.tvOdpStatusBadge.text = "Penuh"
             b.tvOdpStatusBadge.setBackgroundColor(ContextCompat.getColor(ctx, R.color.danger))
         } else {
