@@ -2827,6 +2827,97 @@
         font-size: 10px; padding: 0 10px;
       }
     }
+
+    /* ============================================================
+       AUDIT 20261223 NOC 1366x543 + FULL SCREEN (fixture Chromium
+       data realistis, ukur scrollWidth/Height + screenshot):
+       1366x543: KPI suhu 2 MikroTik bertumpuk/terpotong, isi
+       speedometer 124px di kotak 97px (puncak sesi hilang), meta
+       PON terpotong. Full screen 1920x1080: panel hardware &
+       ringkasan kanan berongga besar, frekuensi CPU terpotong,
+       Chat AI menimpa ticker. Blok final ini menang atas lapisan
+       audit lama; isi 11 ringkasan/PON/Ringkasan tidak dikurangi.
+       ============================================================ */
+    @media (min-width: 981px) {
+      /* Ringkasan 11: 3 kolom x 4 baris di semua tinggi desktop,
+         bukan 2 kolom berongga di layar tinggi. */
+      .noc-main > .col-card:last-child .vitals-list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(4, minmax(0, 1fr));
+      }
+      .hardware-vital strong { white-space: normal; overflow-wrap: anywhere; }
+      /* Chat AI tidak pernah menimpa ticker/panel kanan */
+      .noc-ticker-bar { margin-right: 118px; }
+      .noc-chat-fab { right: 10px; bottom: 6px; z-index: 6; }
+    }
+    @media (max-height: 620px) and (min-width: 981px) {
+      /* KPI suhu: satu baris, tidak bertumpuk di kartu 54px */
+      .kpi-card:last-child .kpi-value-row {
+        flex-wrap: nowrap; white-space: nowrap; overflow: hidden; gap: 3px;
+      }
+      #kpi-temp-val, #kpi-volt-val { font-size: 11px !important; white-space: nowrap; }
+      .kpi-card:last-child .kpi-head span {
+        white-space: nowrap; overflow: hidden; text-overflow: clip;
+      }
+      /* Tengah: grafik 104 + speedometer 158 + Ringkasan sisa.
+         Isi speedometer muat utuh termasuk puncak sesi. */
+      .center-section { grid-template-rows: 104px 158px minmax(0, 1fr); }
+      .speedometer svg { width: min(70px, 100%); }
+      .speedo-value { font-size: 14px; line-height: 1.1; }
+      .speedo-upload { font-size: 10px; line-height: 1.15; }
+      .combined-stat { padding: 3px 5px; }
+      .combined-label { font-size: 8px; }
+      .combined-sub { font-size: 7.5px; line-height: 1.15; }
+      /* PON: meta + badge utuh, tidak terpotong kanan */
+      #pon-health-list .ont-alert-label { font-size: 9px; }
+      #pon-health-list .ont-alert-meta { font-size: 7px; letter-spacing: -0.2px; }
+      #pon-health-list .ont-alert-value { font-size: 7px; padding: 1px 3px; }
+      .vital-key { font-size: 6.5px; }
+      .vital-val { font-size: 9px; }
+      .noc-ticker-bar { margin-right: 90px; }
+      .noc-chat-fab { right: 8px; bottom: 4px; }
+    }
+    /* Layar menengah 621-899px (1366x768): ringkasan 2 kolom,
+       header tidak terpotong kanan, baris Ringkasan muat 5. */
+    @media (min-height: 621px) and (max-height: 899px) and (min-width: 981px) {
+      .noc-main > .col-card:last-child .vitals-list {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: repeat(6, minmax(0, 1fr));
+      }
+      .vital-item { padding: 2px 6px; }
+      .vital-key { font-size: 7px; line-height: 1.1; }
+      .vital-val { font-size: 9px; line-height: 1.12; }
+      .controls-section > .ctrl-select-wrap:first-child,
+      .controls-section > a[download], #audio-toggle-btn { display: none; }
+      .kpi-sub { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+      .kpi-sub > span { min-width: 0; overflow: hidden; text-overflow: clip; }
+      .top-panel-row { font-size: 10px; padding: 1px 0; }
+      .combined-sub { white-space: normal; }
+      .hardware-panel { justify-content: space-evenly; }
+      .wan-chart-panel .chart-canvas-wrap { height: 84px; min-height: 84px; flex: none; }
+    }
+    /* Full screen / layar tinggi: isi membesar merata, tanpa rongga */
+    @media (min-height: 900px) and (min-width: 981px) {
+      .hardware-panel { justify-content: space-evenly; padding: 14px; gap: 10px; }
+      .hardware-gauge-wrap { width: 76px; height: 76px; }
+      .hardware-gauge-num { font-size: 15px; }
+      .gauge-title { font-size: 11px; }
+      .gauge-detail, .hardware-vital, .hardware-vital strong { font-size: 11px; }
+      .hardware-role { font-size: 13px; }
+      .speedometer svg { width: min(168px, 100%); }
+      .speedo-value { font-size: 24px; }
+      .speedo-upload { font-size: 14px; }
+      .combined-sub { white-space: normal; overflow: visible; font-size: 10.5px; }
+      .top-panel { justify-content: flex-start; }
+      .top-panel-title { font-size: 13px; margin-bottom: 8px; }
+      .top-panel-row { flex: none; font-size: 13px; padding: 9px 0; }
+      .top-panel-secret { font-size: 11px; }
+      .vital-key { font-size: 9.5px; }
+      .vital-val { font-size: 13px; }
+      .pon-row .ont-alert-label { font-size: 12px; }
+      .pon-row .ont-alert-meta { font-size: 10px; }
+      .noc-chat-fab { bottom: 8px; }
+    }
   </style>
 </head>
 <body>
@@ -5132,20 +5223,24 @@
       }
     }
 
-    // Fullscreen Mode
-    function toggleFullscreen() {
+    // Fullscreen Mode: ikon/label selalu sinkron, termasuk keluar
+    // lewat Esc/tombol browser (fullscreenchange), bukan hanya klik.
+    function syncFullscreenButton() {
       const icon = document.getElementById('fs-icon');
       const text = document.getElementById('fs-text');
+      if (!icon || !text) return;
+      const active = Boolean(document.fullscreenElement);
+      icon.className = active ? 'bi bi-fullscreen-exit' : 'bi bi-fullscreen';
+      text.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh';
+    }
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    function toggleFullscreen() {
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().then(() => {
-          icon.className = 'bi bi-fullscreen-exit';
-          text.textContent = 'Keluar Layar Penuh';
-        }).catch(err => console.error(err));
+        document.documentElement.requestFullscreen()
+          .then(syncFullscreenButton).catch(err => console.error(err));
       } else {
-        document.exitFullscreen().then(() => {
-          icon.className = 'bi bi-fullscreen';
-          text.textContent = 'Fullscreen';
-        });
+        document.exitFullscreen().then(syncFullscreenButton)
+          .catch(err => console.error(err));
       }
     }
 
