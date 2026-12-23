@@ -434,20 +434,33 @@ function requireAdminApiAuth(req, res, next) {
 
 function requireAdminOnlyApiAuth(req,res,next){ if(req.admin&&(req.admin.role==='admin'||req.admin.role==='root'))return next(); return res.status(403).json({success:false,message:'Hanya Admin utama.'}); }
 
-// Notifikasi staf: Admin & Teknisi semua, Kasir hanya pembayaran
-// (penyaringan type di adminNotifyService.listNotifications).
-// Teknisi tidak terkunci absensi untuk notifikasi keamanan/gangguan.
+// Notifikasi per role (matriks utils/notificationMatrix,
+// disaring di server): Admin semua (popup+bunyi hanya kritis
+// gangguan, info lain badge/riwayat), Teknisi tugas/tiket/
+// absen/darurat/gangguan tanpa nominal, Kasir pembayaran/
+// tagihan/setoran/top-up tanpa gangguan, Seller hanya data
+// miliknya. Teknisi tidak terkunci absensi untuk notifikasi
+// gangguan/darurat.
 function requireStaffNotifyAuth(req, res, next) {
   const payload = verifyApiToken(extractHeaderToken(req));
-  if (payload && payload.role === 'tech') {
+  if (payload && (payload.role === 'tech' || payload.role === 'agent')) {
     const err = validateStaffPayload(payload);
     if (err) return res.status(401).json({ success: false, message: err });
     req.admin = payload;
-    req.tech = payload;
+    if (payload.role === 'tech') req.tech = payload;
+    if (payload.role === 'agent') req.agent = payload;
     req.user = payload;
     return next();
   }
   return requireAdminApiAuth(req, res, next);
+}
+function notifyActor(req) {
+  const p = req.admin || {};
+  const role = p.role === 'agent' ? 'seller' : (p.role || '');
+  const actorId = p.role === 'tech' ? (p.techId || p.id)
+    : p.role === 'agent' ? (p.agentId || p.id)
+    : p.role === 'cashier' ? (p.cashierId || p.id) : 0;
+  return { role, actorId: Number(actorId) || 0 };
 }
 
 // 3. Middleware Autentikasi API Kolektor (Ketat)
@@ -957,20 +970,37 @@ router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) =>
 router.get('/app/admin/notifications', requireStaffNotifyAuth, (req, res) => {
   try {
     const afterId = Number(req.query.afterId) || 0;
+    const { role, actorId } = notifyActor(req);
+    const page = adminNotify.listNotificationsPage(
+      afterId, Number(req.query.limit) || 100, role, actorId);
     res.json({
       success: true,
-      data: adminNotify.listNotifications(afterId, Number(req.query.limit) || 100, req.admin?.role || ''),
-      latestNotificationId: adminNotify.latestNotificationId()
+      data: page.data,
+      cursor: page.cursor,
+      badge: page.badge,
+      lastReadId: adminNotify.lastReadId(role, actorId),
+      latestNotificationId: page.latestNotificationId
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 router.get('/app/admin/notifications/history', requireStaffNotifyAuth, (req, res) => {
   try {
+    const { role, actorId } = notifyActor(req);
     res.json({
       success: true,
-      data: adminNotify.listNotificationHistory(Number(req.query.limit) || 100, req.admin?.role || ''),
+      data: adminNotify.listNotificationHistory(Number(req.query.limit) || 100, role, actorId),
+      badge: adminNotify.badgeCount(role, actorId),
+      lastReadId: adminNotify.lastReadId(role, actorId),
       latestNotificationId: adminNotify.latestNotificationId()
     });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.post('/app/admin/notifications/read', requireStaffNotifyAuth, express.json(), (req, res) => {
+  try {
+    const { role, actorId } = notifyActor(req);
+    const result = adminNotify.markNotificationsRead(
+      role, actorId, Number(req.body?.upToId) || 0);
+    res.json({ success: true, ...result });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

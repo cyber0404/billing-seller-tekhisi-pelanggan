@@ -32,6 +32,7 @@ const db = require('../config/database');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const ticketAge = require('../utils/ticketAgeReminder');
+const matrix = require('../utils/notificationMatrix');
 
 let tableReady = false;
 function ensureTable() {
@@ -258,9 +259,17 @@ function upsertWaRow(dedupeKey, phone, role, type, message, imagePath = '') {
     WHERE dedupe_key=? AND status='failed'
   `).run(String(message || '').slice(0, 6000), String(imagePath || ''), dedupeKey).changes;
 }
-function enqueueWhatsAppAdmins({ dedupeBase, type, message, imagePath = '' }) {
+function enqueueWhatsAppAdmins({ dedupeBase, type, message, imagePath = '', tierHours = null }) {
   ensureTable();
   if (!dedupeBase || !message) return { queued: 0, whatsappQueued: 0, recipients: 0, duplicate: false };
+  // Pintu matriks WA: di luar daftar pilihan Imam ditolak di sini
+  // (tetap Telegram + aplikasi), agar monitoring/gangguan tidak
+  // pernah bocor ke WA dan membahayakan nomor (banned).
+  const wa = matrix.waAllowed(type, { tierHours });
+  if (!wa.allowed) {
+    logger.warn(`[TechWA] WA admin ditolak matriks (${type}): ${wa.reason}.`);
+    return { queued: 0, whatsappQueued: 0, recipients: 0, duplicate: false, rejected: true, reason: wa.reason };
+  }
   const phones = adminPhones({ includeLegacy: true });
   let queued = 0;
   for (const phone of phones) {
@@ -277,6 +286,11 @@ function enqueueWhatsAppAdmins({ dedupeBase, type, message, imagePath = '' }) {
 /** WA pelanggan/pendaftar untuk kejadian milik mereka sendiri. */
 function enqueueWhatsAppCustomer({ dedupeBase, phone, type, message, imagePath = '' }) {
   ensureTable();
+  const wa = matrix.waAllowed(type, { recipient: 'customer' });
+  if (!wa.allowed) {
+    logger.warn(`[TechWA] WA pelanggan ditolak matriks (${type}): ${wa.reason}.`);
+    return { queued: 0, whatsappQueued: 0, recipients: 0, rejected: true, reason: wa.reason };
+  }
   const to = normalizePhone(phone);
   if (!dedupeBase || to.length < 10 || !message) {
     if (message) logger.warn(`[TechWA] WA pelanggan (${type}): nomor kosong/tidak valid, WA pelanggan tidak diantre.`);
@@ -1010,7 +1024,7 @@ function scanTicketAgeReminders() {
       const dayWib = String(nowLocal()).slice(0, 10);
       whatsappQueued += enqueueWhatsAppAdmins({
         dedupeBase: `ticket-age-wa:${first.id}:${dayWib}`,
-        type: 'ticket_age_reminder', message }).whatsappQueued;
+        type: 'ticket_age_reminder', tierHours: Number(g.tierHours), message }).whatsappQueued;
     }
   }
   return { scanned: groups.length, queued, whatsappQueued };

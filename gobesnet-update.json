@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.115849",
-  "notes": "server satu sumber ACS RX ticker NOC peta AP WA absen tiket laporan pendaftaran darurat monitoring",
+  "version": "2026.12.23.120518",
+  "notes": "matriks notifikasi role popup badge riwayat WA daftar Imam",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -579,8 +579,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "69f2425bc0866a3bffe0fa887cf730ddc115febf13d1f4362ddd870e89492a73",
-      "size": 439671
+      "sha256": "997949c87ab7fd173ebd447fb8803ff19f1aba2ca5439dba5e930455338cdde1",
+      "size": 441019
     },
     {
       "path": "routes/customerPortal.js",
@@ -674,8 +674,8 @@
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
-      "sha256": "a2bfab9b441db6433388c4c0b62b54e89306f3ae2a6eabeea90361a9c882175b",
-      "size": 7464
+      "sha256": "488dd8b319074bec1f4f5341ffcfd4f3c8112eb1a9d4a28355220356d3cd7e39",
+      "size": 7686
     },
     {
       "path": "scripts/test-apk-sederhana-langkah.js",
@@ -971,6 +971,11 @@
       "path": "scripts/test-logo-gobesnet.js",
       "sha256": "4b228643a898b4da676b3d853e932fffce8069291c1d4499982f3fcf1e866ea4",
       "size": 8441
+    },
+    {
+      "path": "scripts/test-matriks-notifikasi-role-20261223.js",
+      "sha256": "418cf5f406a4ac2d74714e91a9aff0a467886831106b0082efe0dfaa271b3bb1",
+      "size": 15977
     },
     {
       "path": "scripts/test-menu-audit.js",
@@ -1369,8 +1374,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "5613754bdb844eaf6aee5c03d1c91bf7ba354255d38e63faba187f7f6709e68c",
-      "size": 51304
+      "sha256": "a7dc9bd58686978010af4f509ab2ced1b7ed0bbda0ae0c058f604dcdba41090c",
+      "size": 56026
     },
     {
       "path": "services/adminService.js",
@@ -1554,8 +1559,8 @@
     },
     {
       "path": "services/soundboxService.js",
-      "sha256": "3700385345f50666f40a508502568bda4949f4ccc380d471ff7172370c16f72d",
-      "size": 5020
+      "sha256": "24705403feaf752061625e1b4287e0a3b4a3d1ba4625f2552f578ac0897b4640",
+      "size": 5266
     },
     {
       "path": "services/sysadminService.js",
@@ -1624,8 +1629,8 @@
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "e00ed26b223a6b77a3df04bb9abf04f74dce514b3c8f28605f83131031fbc5b7",
-      "size": 54064
+      "sha256": "2cb8291d312b0daee90364e1950503124efff3c7fa2152489f45587265995396",
+      "size": 54894
     },
     {
       "path": "services/telegramAiService.js",
@@ -1821,6 +1826,11 @@
       "path": "utils/nocUserPresence.js",
       "sha256": "5ed434cd00ced2857d77dba3f6020942ccbf4ffc8e6c01b37606b4176103e4b1",
       "size": 9347
+    },
+    {
+      "path": "utils/notificationMatrix.js",
+      "sha256": "835cd2eba1e349df236b97287d3f8fa69841ad5013850a5ec41ce1a0ee31f4d7",
+      "size": 15183
     },
     {
       "path": "utils/qrisUtil.js",

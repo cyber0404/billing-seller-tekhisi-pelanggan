@@ -26,6 +26,13 @@
  * di sini cadangan jalur langsung: WA hanya diantre bila
  * notifikasi aplikasi baru dibuat scanner (dedupe yang sama),
  * jadi tidak dobel dengan jalur langsung.
+ *
+ * Matriks popup per role (utils/notificationMatrix, disaring di
+ * server saat list/badge/riwayat): Admin semua tetapi popup +
+ * bunyi hanya kritis gangguan (info lain badge/riwayat);
+ * Teknisi tugas/tiket/absen/darurat/gangguan tanpa nominal;
+ * Kasir pembayaran/tagihan/setoran/top-up tanpa gangguan;
+ * Seller hanya penjualan/saldo/top-up/PPPoE/stok miliknya.
  */
 const fs = require('fs');
 const path = require('path');
@@ -39,6 +46,7 @@ const techGpsAlert = require('./techGpsAlertService');
 const techGpsIntegrity = require('./techGpsIntegrityService');
 const { parseBooleanSetting } = require('../utils/backupSchedule');
 const ewalletLog = require('../utils/ewalletLog');
+const matrix = require('../utils/notificationMatrix');
 
 // Tanggal WIB dari timestamp scan (dedupe ringkasan harian).
 function wibDate(now = Date.now()) {
@@ -127,6 +135,13 @@ function ensureTables() {
       status TEXT NOT NULL DEFAULT '',
       updated_ts INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS admin_notification_reads (
+      role TEXT NOT NULL,
+      actor_id INTEGER NOT NULL DEFAULT 0,
+      last_read_id INTEGER NOT NULL DEFAULT 0,
+      updated_ts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (role, actor_id)
+    );
   `);
   tablesReady = true;
 }
@@ -150,12 +165,18 @@ function setState(key, value, now = Date.now()) {
 // salinan generik di sini tetap dikirim bila kunci detail tidak ada.
 function notify(ev) {
   ensureTables();
+  // Payload selalu membawa kategori + deep link halaman terkait
+  // agar ketuk popup/riwayat membuka halaman yang benar di
+  // web/APK; penyaringan role + popup kritis di presentForRole.
+  const payload = { ...(ev.payload || {}) };
+  if (!payload.deepLink) payload.deepLink = matrix.deepLinkFor(ev.type, payload, 'admin');
+  if (!payload.category) payload.category = matrix.categoryOf(ev.type, payload);
   const info = db.prepare(`
     INSERT OR IGNORE INTO admin_notifications
       (dedupe_key, type, title, body, speech, severity, payload_json, created_ts)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(ev.dedupeKey, ev.type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
-    ev.severity || 'info', JSON.stringify(ev.payload || {}), ev.ts || Date.now());
+    ev.severity || 'info', JSON.stringify(payload), ev.ts || Date.now());
   const created = info.changes > 0;
   if (created && ev.telegram !== false) {
     try {
@@ -981,35 +1002,127 @@ function latestBackup() {
   return best;
 }
 
-function listNotifications(afterId = 0, limit = 100, role = '') {
-  ensureTables();
-  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
-  // Kasir hanya notifikasi pembayaran; gangguan/geofence/stok untuk
-  // admin (dan teknisi lewat jalur teknisi), bukan kasir.
-  const cashierOnly = String(role || '').toLowerCase() === 'cashier';
-  return db.prepare(
-    `SELECT * FROM admin_notifications
-     WHERE id > ? AND created_ts > 0 ${cashierOnly ? "AND type = 'payment'" : ''}
-     ORDER BY id ASC LIMIT ?`
-  ).all(Number(afterId) || 0, lim).map(mapRow);
-}
-function listNotificationHistory(limit = 100, role = '') {
-  ensureTables();
-  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
-  const cashierOnly = String(role || '').toLowerCase() === 'cashier';
-  return db.prepare(
-    `SELECT * FROM admin_notifications
-     WHERE created_ts > 0 ${cashierOnly ? "AND type = 'payment'" : ''}
-     ORDER BY id DESC LIMIT ?`
-  ).all(lim).map(mapRow);
-}
-function mapRow(r) {
-  return {
+function mapRow(r, role = 'admin', actorId = null) {
+  const base = {
     id: r.id, type: r.type, title: r.title, body: r.body, speech: r.speech,
-    severity: r.severity,
+    severity: r.severity, dedupeKey: r.dedupe_key,
     payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
     createdTs: r.created_ts
   };
+  // Matriks per role: kategori, deep link ketuk popup, popup
+  // kritis/bunyi/jam tenang/dedupe, nominal teknisi dibersihkan.
+  return matrix.presentForRole(role || 'admin', base, actorId);
+}
+function visibleRow(r, role, actorId) {
+  let payload = {};
+  try { payload = JSON.parse(r.payload_json || '{}'); } catch (_) {}
+  return matrix.roleCanSee(role, r.type, payload, actorId);
+}
+/**
+ * Halaman notifikasi sesudah afterId, disaring matriks role di
+ * server (Admin semua; Teknisi tugas/tiket/absen/darurat/
+ * gangguan tanpa nominal; Kasir pembayaran/tagihan/setoran/
+ * top-up tanpa gangguan; Seller hanya miliknya). Baris yang
+ * tidak terlihat role ini dilewati tetapi cursor tetap maju
+ * agar polling tidak macet di baris yang memang bukan haknya.
+ */
+function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId = null) {
+  ensureTables();
+  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const r = matrix.normalizeRole(role) || 'admin';
+  let cursor = Number(afterId) || 0;
+  const data = [];
+  let scanned = 0;
+  while (data.length < lim && scanned < 5000) {
+    const rows = db.prepare(
+      `SELECT * FROM admin_notifications
+       WHERE id > ? AND created_ts > 0 ORDER BY id ASC LIMIT ?`
+    ).all(cursor, Math.min(500, lim * 2));
+    if (!rows.length) break;
+    for (const row of rows) {
+      cursor = row.id;
+      scanned++;
+      if (visibleRow(row, r, actorId)) {
+        data.push(mapRow(row, r, actorId));
+        if (data.length >= lim) break;
+      }
+    }
+    if (rows.length < Math.min(500, lim * 2)) break;
+  }
+  return { data, cursor, latestNotificationId: latestNotificationId(),
+    badge: badgeCount(r, actorId) };
+}
+function listNotifications(afterId = 0, limit = 100, role = 'admin', actorId = null) {
+  return listNotificationsPage(afterId, limit, role, actorId).data;
+}
+function listNotificationHistory(limit = 100, role = 'admin', actorId = null) {
+  ensureTables();
+  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const r = matrix.normalizeRole(role) || 'admin';
+  const data = [];
+  let cursor = null;
+  let scanned = 0;
+  while (data.length < lim && scanned < 5000) {
+    const rows = cursor === null
+      ? db.prepare(`SELECT * FROM admin_notifications
+          WHERE created_ts > 0 ORDER BY id DESC LIMIT 500`).all()
+      : db.prepare(`SELECT * FROM admin_notifications
+          WHERE created_ts > 0 AND id < ? ORDER BY id DESC LIMIT 500`).all(cursor);
+    if (!rows.length) break;
+    for (const row of rows) {
+      cursor = row.id;
+      scanned++;
+      if (visibleRow(row, r, actorId)) {
+        data.push(mapRow(row, r, actorId));
+        if (data.length >= lim) break;
+      }
+    }
+    if (rows.length < 500) break;
+  }
+  return data;
+}
+function lastReadId(role, actorId) {
+  ensureTables();
+  const r = matrix.normalizeRole(role) || 'admin';
+  const row = db.prepare(
+    'SELECT last_read_id FROM admin_notification_reads WHERE role = ? AND actor_id = ?'
+  ).get(r, Number(actorId) || 0);
+  return row ? Number(row.last_read_id) || 0 : 0;
+}
+function markNotificationsRead(role, actorId, upToId) {
+  ensureTables();
+  const r = matrix.normalizeRole(role) || 'admin';
+  const target = Math.min(Number(upToId) || latestNotificationId(), latestNotificationId());
+  const next = Math.max(lastReadId(r, actorId), target);
+  db.prepare(`INSERT INTO admin_notification_reads (role, actor_id, last_read_id, updated_ts)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(role, actor_id) DO UPDATE SET
+      last_read_id = excluded.last_read_id, updated_ts = excluded.updated_ts`)
+    .run(r, Number(actorId) || 0, next, Date.now());
+  return { lastReadId: next, badge: badgeCount(r, actorId) };
+}
+/** Badge = notifikasi terlihat role ini sesudah terakhir dibaca. */
+function badgeCount(role = 'admin', actorId = null, sinceId = null) {
+  ensureTables();
+  const r = matrix.normalizeRole(role) || 'admin';
+  const since = sinceId === null || sinceId === undefined
+    ? lastReadId(r, actorId) : Number(sinceId) || 0;
+  let cursor = since;
+  let count = 0;
+  let scanned = 0;
+  while (scanned < 5000) {
+    const rows = db.prepare(
+      `SELECT id, type, payload_json FROM admin_notifications
+       WHERE id > ? AND created_ts > 0 ORDER BY id ASC LIMIT 500`).all(cursor);
+    if (!rows.length) break;
+    for (const row of rows) {
+      cursor = row.id;
+      scanned++;
+      if (visibleRow(row, r, actorId)) count++;
+    }
+    if (rows.length < 500) break;
+  }
+  return count;
 }
 function latestNotificationId() {
   ensureTables();
@@ -1035,7 +1148,8 @@ function start() {
 
 module.exports = {
   start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
-  listNotifications, listNotificationHistory,
+  listNotifications, listNotificationsPage, listNotificationHistory,
+  badgeCount, lastReadId, markNotificationsRead,
   latestNotificationId, getWhatsAppStatus, latestBackup,
   _internals: { ensureTables, getState, setState, wibDate, ewalletSummaryDecision }
 };

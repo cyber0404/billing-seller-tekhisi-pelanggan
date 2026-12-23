@@ -70,7 +70,9 @@ ok('teknisi nonaktif ditolak notifikasi',
   api.includes("tech: ['technicians', payload.techId || payload.id, 'teknisi']") &&
   api.includes('`Akses ditolak: Akun ${label} tidak aktif.`') &&
   /function requireStaffNotifyAuth[\s\S]*?validateStaffPayload\(payload\)/.test(api));
-ok('server kasir payment saja', notifySvc.includes("cashierOnly ? \"AND type = 'payment'\" : ''"));
+ok('server matriks role (kasir pembayaran/tagihan/setoran/top-up, teknisi tanpa nominal, seller miliknya)',
+  notifySvc.includes("require('../utils/notificationMatrix')") &&
+  notifySvc.includes('matrix.roleCanSee(role, r.type, payload, actorId)'));
 ok('brute force jadi notifikasi kritis', watchdog.includes("type: 'login_failed', severity: 'critical'"));
 
 // WA broadcast brute force: semua admin + teknisi aktif, dedupe, nonaktif keluar
@@ -95,7 +97,8 @@ ok('watchdog dedupe mikrotik 6 jam', watchdog.includes("datetime('now', '-6 hour
 const soundboxJs = read('public/js/soundbox.js');
 const soundboxSvc = read('services/soundboxService.js');
 ok('toast soundbox escape XSS', soundboxJs.includes('escapeHtml(ev.customer_name'));
-ok('kasir web soundbox tanpa security', soundboxSvc.includes("type != 'security_alert'"));
+ok('kasir web soundbox hanya pembayaran (tanpa security/briefing/gangguan)',
+  soundboxSvc.includes("type IN ('payment','invoice','voucher','donation','topup'"));
 ok('login API watchdog', api.includes('apiLoginRateLimiter') && api.includes("recordApiLogin(req, 'api'"));
 ok('login API teknisi watchdog', api.includes("recordApiLogin(req, 'technician_api'"));
 ok('satu notifikasi insiden watchdog', watchdog.includes('_notifyAppCritical'));

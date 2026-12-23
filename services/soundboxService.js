@@ -101,7 +101,12 @@ function getLatestEvents(afterId = 0, limit = 10, role = '') {
   try {
     const after = Number(afterId || 0);
     const cashierOnly = String(role || '').toLowerCase() === 'cashier';
-    const filter = cashierOnly ? "AND type != 'security_alert'" : '';
+    // Matriks kasir: hanya pembayaran/tagihan/top-up. Briefing
+    // (omzet), security_alert, dan pemulihan jaringan/gangguan
+    // tidak bocor ke web kasir.
+    const filter = cashierOnly
+      ? "AND type IN ('payment','invoice','voucher','donation','topup','payment_failed','payment_proof_admin')"
+      : '';
     if (after > 0) {
       return db.prepare(`SELECT * FROM soundbox_events WHERE id > ? ${filter} ORDER BY id ASC LIMIT ?`).all(after, limit);
     } else {
