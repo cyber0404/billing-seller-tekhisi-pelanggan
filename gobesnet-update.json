@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.213558",
-  "notes": "APK v159 kamera CRUD admin dialog update",
+  "version": "2026.12.23.225317",
+  "notes": "APK v160 teknisi konfirmasi barang tanpa kamera WA selesai",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -545,6 +545,61 @@
       "size": 155
     },
     {
+      "path": "docs/apk/gobesnet-billing-v160.b64.01.txt",
+      "sha256": "eab69cdc061eb684e65c97b145235a22d9cda1ed1bbec83a1786e4fd2ad794ee",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.02.txt",
+      "sha256": "48e01568ffd806bff6e2483d209b0a9edacef0e656e825aa156c02de86fac47f",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.03.txt",
+      "sha256": "d2982014f041e8585defbc48b3e161c8f05e2a998b3efa46eae7304d0289b13f",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.04.txt",
+      "sha256": "d60878a5ad7b08fcff91a77b8897b21e783d2280c3ef93b65f2e81b680c4384e",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.05.txt",
+      "sha256": "77c2844a8da735ba95ac83d570cb39f3fe3d8d55da18507fa1714b27157cba28",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.06.txt",
+      "sha256": "5875d79ed93c08121513b50d6accd239130bdc099ff5632dfd3372d0b8df3bb1",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.07.txt",
+      "sha256": "1a052994e75cdd4f345eeac7f0f07adf0a3683a708a8389a4ca7c9258959f2a9",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.08.txt",
+      "sha256": "3312b3db0818c52633ac9f462ed221b52e9723a6b9352cddb3203da3c6b7dca3",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.09.txt",
+      "sha256": "2a4a3297f4249d68ad323eecead635bcb8980fd5ce463c2469a3ecd128d35db8",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.b64.10.txt",
+      "sha256": "06fcc578186daaf61f9660e1efd6b0c78d4dd240554633e2ad41a55e7b89c1e9",
+      "size": 933880
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v160.json",
+      "sha256": "8276eaa522779fa488218f9dc3bb21a91f4e229d034ef7108d09c47f0d3ec983",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -699,8 +754,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "614fba81008e1c5d71e943633236b06e28671d24bd18823c9c1650a80b438606",
-      "size": 749
+      "sha256": "d8070a73d372f46be65b3d25630372e9f9157b7f6d7e438ea05169bd253fa61b",
+      "size": 784
     },
     {
       "path": "public/css/admin.css",
@@ -839,8 +894,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "62750a6d3fa2e54fa2983d2b32883754daadc90a7a52302205cfaf819c2cd16c",
-      "size": 452010
+      "sha256": "482ee34c89fcf2b65fa4f74bb15f91c6fae6d913baf3769e57dadc70fab205a9",
+      "size": 454335
     },
     {
       "path": "routes/customerPortal.js",
@@ -1226,6 +1281,11 @@
       "path": "scripts/test-kata-kasar-chat.js",
       "sha256": "2cdcf34774563a0a54a170829d2da200140cdc15ebe04d6be065b364b988bf34",
       "size": 6487
+    },
+    {
+      "path": "scripts/test-konfirmasi-barang-wa-selesai.js",
+      "sha256": "8517ff55ec1962857074fecbb5c5727acda4258897585927d815e75ba3d846b8",
+      "size": 4780
     },
     {
       "path": "scripts/test-link-rusak.js",
@@ -1924,8 +1984,8 @@
     },
     {
       "path": "services/techStockReportService.js",
-      "sha256": "2a5d32e37316ac9408cf4c42d36fc116e37ee2dfc9e1c1c9cce8e57913b322fe",
-      "size": 43962
+      "sha256": "4af8f073441b74d08aca7130e8596295772d07b742d5ff031b3c8c91d962802d",
+      "size": 44372
     },
     {
       "path": "services/techStockTransferService.js",
@@ -1934,8 +1994,8 @@
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "2cb8291d312b0daee90364e1950503124efff3c7fa2152489f45587265995396",
-      "size": 54894
+      "sha256": "0d2c5167b4a04ad3e14fa4b8b16afe3c2210471a1b0b7e75e551a2e24585a3ba",
+      "size": 55897
     },
     {
       "path": "services/telegramAiService.js",
