@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.065716",
-  "notes": "APK Billing v152 1.5.2 audit putaran2 server dan aplikasi disamakan",
+  "version": "2026.12.23.071342",
+  "notes": "NOC rapi 1366x543 full screen 1920x1080 1366x768 audit 20261223",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -741,6 +741,11 @@
       "path": "scripts/test-noc-anti-tumpang-tindih-170216.js",
       "sha256": "a584afe2610fde0e4a54e93300c5dbddd311047078250d06190fe5e878503bdd",
       "size": 1741
+    },
+    {
+      "path": "scripts/test-noc-audit-20261223.js",
+      "sha256": "c2230725bf992523f69be769c4a990d403f400d5593bda4cfa53fe315e10ddc1",
+      "size": 1811
     },
     {
       "path": "scripts/test-noc-display.js",
@@ -1709,8 +1714,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "e1499c428a8b07c1de5995f546a4e1353e630e54e894c338d93d7427e007062d",
-      "size": 289548
+      "sha256": "9f9ab3e07b25257aa1bedb5ab3835ebae0c767d6b13e55d51657ed5c7ca9860a",
+      "size": 294763
     },
     {
       "path": "views/admin/monitoring.ejs",
