@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.200518",
-  "notes": "NOC panel lebar sejajar angka besar ticker tetap",
+  "version": "2026.12.23.201241",
+  "notes": "NOC panel kiri kanan sejajar baris KPI paling atas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1283,6 +1283,11 @@
       "size": 2673
     },
     {
+      "path": "scripts/test-noc-sejajar-atas.js",
+      "sha256": "a8da08ecd70d3ba517fc58b40ae8c800af528ef58a91cd592c6daddadf30d57d",
+      "size": 1982
+    },
+    {
       "path": "scripts/test-noc-speedometer-satu-counter.js",
       "sha256": "76bc586aafc49d079e350de4b8011f49e13df157499d647cc79654160b9effe6",
       "size": 11384
@@ -2319,8 +2324,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "d1367ff52327e0c7fc936ea35e6e42ec95dae3f5d2a75c5adaa9004e102cec55",
-      "size": 358562
+      "sha256": "6700787c3c3b9dc3e5736262f458ad8f2f9dfa77c7e930a19cda305a9e8a41b3",
+      "size": 359582
     },
     {
       "path": "views/admin/monitoring.ejs",
