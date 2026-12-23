@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.110609",
-  "notes": "WA laporan teknisi selesai admin pelanggan Telegram tetap anti-spam satu pintu",
+  "version": "2026.12.23.111037",
+  "notes": "satu sumber angka dashboard NOC peta AP 004 offline WA tiket selesai",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "c983983292f8713ca5608caca0e2cbdbe0f533ca4c6e30d61891581eaa7d7954",
-      "size": 135443
+      "sha256": "aa7e2c9a21f4ae57976e803d4aff4f900b55cbf43093306cb3c23cf4d8276783",
+      "size": 135448
     },
     {
       "path": "config/customerTag.js",
@@ -564,8 +564,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "5aee12105eed94e9b0a1ce4bc2129b5a8de890227eaab6673815eaf0bc20edfd",
-      "size": 479802
+      "sha256": "a7e7be670822f6d3104c65a1c30f59e545d03c0a40ee6069d6e1143a9d9ac9f5",
+      "size": 480164
     },
     {
       "path": "routes/agentPortal.js",
@@ -579,8 +579,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "2c71b8be21f13a4aeb4b6ad1c754bfa2e6739ce77959e65faa5a0177410647fa",
-      "size": 435686
+      "sha256": "0866a40e4f304744998e596d8bcca5d79515ee3ffdf9e086da34f9cc67b25b69",
+      "size": 436185
     },
     {
       "path": "routes/customerPortal.js",
@@ -1024,8 +1024,8 @@
     },
     {
       "path": "scripts/test-noc-audit-1920x959.js",
-      "sha256": "1520164e2c7ec8ae296e15c529adfca8e150b1dc814e3f0b661f5c10ae154194",
-      "size": 19504
+      "sha256": "9993d422751e241bf7ba7c875cb5430391bd38776a36c241987163aefeb02844",
+      "size": 19572
     },
     {
       "path": "scripts/test-noc-audit-20261223.js",
@@ -1146,6 +1146,11 @@
       "path": "scripts/test-router-radius-monitoring.js",
       "sha256": "c25054db723e11aaa31be1a668c33b022a00018adc8e42f69ff2c09775f393c5",
       "size": 10462
+    },
+    {
+      "path": "scripts/test-satu-sumber-angka-20261223.js",
+      "sha256": "51160287bdd3e8a6777b08be22f45a7235efa7a6ecb6b33a8ce95a52d3763a70",
+      "size": 2514
     },
     {
       "path": "scripts/test-screenshot-rx-speedtest.js",
@@ -1364,8 +1369,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "87e9a6cc327405d3a592cbfc7f9c1fdf0aff6bdadf8aeb01168061008e5d02cb",
-      "size": 37257
+      "sha256": "a60922e96e00f510333170ce72015919c92c1faa68ce58b23ccb3c3099ce6c2e",
+      "size": 37504
     },
     {
       "path": "services/areaService.js",
@@ -1464,8 +1469,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "5ef661524daaa7a3c4033fa54a8ec0027e01c6f18e43c83732e4efa9b231289c",
-      "size": 188667
+      "sha256": "4fd04aa29e5440696d70b51a7e663d3017a9acc4a1df166d6667f4c4124b0cc7",
+      "size": 190563
     },
     {
       "path": "services/odpService.js",
@@ -1629,8 +1634,8 @@
     },
     {
       "path": "services/topologyService.js",
-      "sha256": "0f0eb3773c8450a213f92ca2b0a58557eedabdc65a4d5a6c6c80a6325d92c07f",
-      "size": 29336
+      "sha256": "2f751ea6aa26ae0f423ef252ee26b460c3a5ce5725bb9d94ce73344b4c6b0c04",
+      "size": 29423
     },
     {
       "path": "services/uniqueCodeService.js",
@@ -1789,8 +1794,8 @@
     },
     {
       "path": "utils/nocTrafficStats.js",
-      "sha256": "0d9f4052f5e7a2cca4963c88a7cbc7f55020bc30c758487dd934387c03064b7a",
-      "size": 14514
+      "sha256": "875d4b0c80f752ed63bc6a9f8c0b7e2641304f7ab518c886a0def282bc01b3d8",
+      "size": 15189
     },
     {
       "path": "utils/nocUserPresence.js",
@@ -1924,8 +1929,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "dcc613f7c51bae3fa7e62acfa4a941574dfcca3dc062d482e403b2995d1ef114",
-      "size": 123722
+      "sha256": "bfec69c4c6690d20665b88f8d6a3ba42ade3161d23b632e1a0f316b9d423768a",
+      "size": 123862
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1989,8 +1994,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "6ecfff48178f0623b989503623b6248a17f0c47bc179b6171c6f8ca6533d9d62",
-      "size": 93337
+      "sha256": "3026237e01f79d9f0a53b89fc8c5359cf0423d31ac391247a49d9a8fe6a95294",
+      "size": 93370
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
@@ -2019,8 +2024,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "71d1833caf96f9e4bb7b24ce58a40c8f7aae84fdf9fc129de17bc5555c06076f",
-      "size": 162937
+      "sha256": "d692b843272ade895b3dd7d302763cb57918560b7bbfa2f808092317a8ec2579",
+      "size": 164864
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -2034,8 +2039,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "2728414be154529bbcd68c719c723d477b9492ce04d24a937a96b59fec5032ef",
-      "size": 341430
+      "sha256": "a3efc16dc5ea65d63cb085513d7add0122f82a52ddab343626b04746ba23051b",
+      "size": 341565
     },
     {
       "path": "views/admin/monitoring.ejs",
@@ -2114,13 +2119,13 @@
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "3e79ffbf76eabdadea0f454942d40f8e8af5b8349138f9b9b7fff530015982ba",
-      "size": 49469
+      "sha256": "d73f41a085d9a64988a0e81c8653ffa483081e3d5547a8175c393c56fcc266c5",
+      "size": 49709
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "7bc865346102e7ab75a2267b47773bc32e1f850f0e8406bf676356c9e88c0eaf",
-      "size": 115565
+      "sha256": "c98df3e677041c6bb41eafdc9b93c24535080da4be7767300415f804c776d272",
+      "size": 115633
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
