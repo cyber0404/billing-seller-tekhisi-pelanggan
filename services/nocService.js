@@ -400,6 +400,23 @@ function operationsSummary() {
   } catch (_) {}
   return { openTickets, staleTickets24h, lastBackup };
 }
+/**
+ * True hanya untuk TV yang mengakses server langsung dari LAN:
+ * IP privat/loopback DAN tanpa header proxy (Cloudflare/XFF).
+ * Akses publik lewat tunnel selalu membawa header itu, jadi
+ * nama+nominal pembayaran tidak bocor ke internet.
+ */
+function isLanTvRequest(ip, headers) {
+  const h = headers || {};
+  if (h['cf-connecting-ip'] || h['x-forwarded-for'] || h['x-real-ip']) return false;
+  const raw = String(ip || '').trim().toLowerCase().replace(/^::ffff:/, '');
+  if (raw === '::1' || raw === '127.0.0.1') return true;
+  const m = raw.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 let pendingTrafficPeak = null;
 let lastCombinedKnownSample = null;
 let suspectTrafficPeak = null;
@@ -4092,6 +4109,7 @@ module.exports = {
   // mengirim combined:null tiap detik (speedometer --).
   getLiveTrafficSample,
   toPublicNocData,
+  isLanTvRequest,
   // Statistik ACS dari sumber terkonfigurasi yang sama dengan NOC
   // (dipakai briefing WA; jangan hitung acs_devices lokal basi).
   getAcsStatsFresh: fetchMultiServerAcsStats,
