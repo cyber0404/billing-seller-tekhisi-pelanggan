@@ -73,6 +73,15 @@ class AdminCashInFragment : Fragment() {
             totInner.addView(TextView(ctx).apply { text = fmt.format(totalMonth); setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 4, 0, 0) })
             totCard.addView(totInner); container.addView(totCard)
 
+            container.addView(android.widget.Button(ctx).apply {
+                text = "+ Catat Pemasukan Baru"; setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#16A34A"))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (48 * ctx.resources.displayMetrics.density).toInt()).apply { setMargins(0, 0, 0, 16) }
+                setOnClickListener { AdminCrud.editDialog(this@AdminCashInFragment, "Catat Pemasukan Baru", "/api/customer/app/admin/cash-in/create", null,
+                    listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori (Modal Usaha/Penjualan Aset/Jasa Lainnya/Lain-lain)"),
+                        AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
+                        AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { fetchData() } }
+            })
             val arr = data?.optJSONArray("cashIn") ?: JSONArray()
             if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada transaksi pemasukan kas"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
 
@@ -85,6 +94,12 @@ class AdminCashInFragment : Fragment() {
                 row1.addView(TextView(ctx).apply { text = "+${fmt.format(item.optDouble("amount", 0.0))}"; setTextColor(Color.parseColor("#4ADE80")); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
                 inner.addView(row1)
                 inner.addView(TextView(ctx).apply { text = "${item.optString("date", "-")} • ${item.optString("description", "-")}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPadding(0, 4, 0, 0) })
+                inner.addView(AdminCrud.buttons(ctx,
+                    { AdminCrud.editDialog(this@AdminCashInFragment, "Edit Pemasukan", "/api/customer/app/admin/cash-in/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori"),
+                            AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
+                            AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { fetchData() } },
+                    { AdminCrud.deleteConfirm(this@AdminCashInFragment, "pemasukan ini", "/api/customer/app/admin/cash-in/${item.optInt("id")}/delete") { fetchData() } }))
                 card.addView(inner); container.addView(card)
             }
         }

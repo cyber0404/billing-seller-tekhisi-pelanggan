@@ -72,6 +72,10 @@ class AdminCollectorsFragment : Fragment() {
                 val active = if (item.has("is_active") && !item.isNull("is_active")) item.optInt("is_active") == 1 else null
                 inner.addView(TextView(ctx).apply { text = when (active) { true -> "✅ Aktif"; false -> "❌ Nonaktif"; null -> "Status belum terbaca" }; setTextColor(Color.parseColor(when (active) { true -> "#4ADE80"; false -> "#EF4444"; null -> "#94A3B8" })); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
+                container.addView(AdminCrud.buttons(ctx,
+                    { AdminCrud.editDialog(this@AdminCollectorsFragment, "Edit Data", "/api/customer/app/admin/entity/collectors/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"), AdminCrud.Field("area","Area"))) { fetchData() } },
+                    { AdminCrud.deleteConfirm(this@AdminCollectorsFragment, "kolektor ini", "/api/customer/app/admin/entity/collectors/${item.optInt("id")}/delete") { fetchData() } }))
             }
         }
     }

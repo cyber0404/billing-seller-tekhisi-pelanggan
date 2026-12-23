@@ -207,61 +207,106 @@ class TechOpsFragment : Fragment() {
         }
     }
 
-    // Foto WAJIB kamera langsung (TakePicturePreview), tidak ada jalur galeri.
+    // Foto WAJIB kamera langsung file penuh via FileProvider (bukan
+    // thumbnail TakePicturePreview yang kecil/terpotong), tanpa galeri.
+    private var pendingCameraFile: java.io.File? = null
+    private fun launchCamera() {
+        val ctx = context ?: return
+        try {
+            val f = TechPhotoUtil.newCameraFile(ctx, "tech_" + pendingPhotoTarget)
+            pendingCameraFile = f
+            if (::store.isInitialized) {
+                store.putDraft("pending_camera_path", f.absolutePath)
+                store.putDraft("pending_camera_target", pendingPhotoTarget.toString())
+            }
+            cameraLauncher.launch(TechPhotoUtil.cameraUri(ctx, f))
+        } catch (_: Exception) {
+            // Fallback: intent kamera gagal di HP ini -> pilih foto dari
+            // galeri, tetap dicap waktu+GPS. Jangan mati total.
+            toast("Kamera tidak bisa dibuka, pilih foto dari galeri")
+            try { photoGalleryLauncher.launch("image/*") }
+            catch (_: Exception) { toast("Kamera dan galeri tidak bisa dibuka di HP ini.") }
+        }
+    }
     private val cameraLauncher = registerForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile ?: if (::store.isInitialized) {
+            store.draft("pending_camera_path").takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+        } else null
+        if (::store.isInitialized && pendingPhotoTarget == 0) {
+            pendingPhotoTarget = store.draft("pending_camera_target").toIntOrNull() ?: 2
+        }
+        val bitmap = if (success && file != null) TechPhotoUtil.decodeSampledFile(file, 1280) else null
+        try { file?.delete() } catch (_: Exception) {}
+        pendingCameraFile = null
+        if (::store.isInitialized) { store.clearDraft("pending_camera_path"); store.clearDraft("pending_camera_target") }
         if (bitmap == null) {
             toast("Batal mengambil foto")
             return@registerForActivityResult
         }
-        val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
-        val customerName = selectedName().ifEmpty { "Pelanggan belum dipilih" }
-        val gpsLine = lastLocation?.let {
-            "GPS: " + String.format(Locale.US, "%.6f, %.6f", it.latitude, it.longitude)
-        } ?: "GPS: tidak tersedia saat foto diambil"
-        val label = when (pendingPhotoTarget) { 1 -> "SEBELUM"; 3 -> "BAHAN STOK"; else -> "SESUDAH" }
-        val burned = TechPhotoUtil.burnWatermark(
-            bitmap,
-            listOf(
-                "GobesNet • $label • $techName",
-                "Pelanggan: $customerName",
-                "Waktu: " + TechPhotoUtil.nowText(),
-                gpsLine
-            )
+        handlePhotoBitmap(bitmap)
+
+    }
+
+    private fun handlePhotoBitmap(bitmap: Bitmap) {
+    val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
+    val customerName = selectedName().ifEmpty { "Pelanggan belum dipilih" }
+    val gpsLine = lastLocation?.let {
+        "GPS: " + String.format(Locale.US, "%.6f, %.6f", it.latitude, it.longitude)
+    } ?: "GPS: tidak tersedia saat foto diambil"
+    val label = when (pendingPhotoTarget) { 1 -> "SEBELUM"; 3 -> "BAHAN STOK"; else -> "SESUDAH" }
+    val burned = TechPhotoUtil.burnWatermark(
+        bitmap,
+        listOf(
+            "GobesNet • $label • $techName",
+            "Pelanggan: $customerName",
+            "Waktu: " + TechPhotoUtil.nowText(),
+            gpsLine
         )
-        val capturedAt = System.currentTimeMillis()
-        when (pendingPhotoTarget) {
-            1 -> {
-                photoBefore = burned
-                photoBeforeAt = capturedAt
-                photoBeforeLoc = lastLocation
-            }
-            3 -> {
-                stockPhoto = burned
-                stockPhotoAt = capturedAt
-                stockPhotoLoc = lastLocation
-            }
-            else -> {
-                photoAfter = burned
-                photoAfterAt = capturedAt
-                photoAfterLoc = lastLocation
-            }
+    )
+    val capturedAt = System.currentTimeMillis()
+    when (pendingPhotoTarget) {
+        1 -> {
+            photoBefore = burned
+            photoBeforeAt = capturedAt
+            photoBeforeLoc = lastLocation
         }
-        if (::store.isInitialized) {
-            persistPhoto(pendingPhotoTarget, burned, capturedAt, lastLocation)
+        3 -> {
+            stockPhoto = burned
+            stockPhotoAt = capturedAt
+            stockPhotoLoc = lastLocation
         }
-        toast(
-            if (lastLocation != null) "Foto $label tersimpan dengan cap waktu & GPS"
-            else "Foto $label tersimpan, TAPI GPS belum terkunci: server menolak bukti tanpa GPS, ulangi foto sesudah GPS terkunci"
-        )
-        if (isAdded) { renderWorkspace(); renderExtras() }
+        else -> {
+            photoAfter = burned
+            photoAfterAt = capturedAt
+            photoAfterLoc = lastLocation
+        }
+    }
+    if (::store.isInitialized) {
+        persistPhoto(pendingPhotoTarget, burned, capturedAt, lastLocation)
+    }
+    toast(
+        if (lastLocation != null) "Foto $label tersimpan dengan cap waktu & GPS"
+        else "Foto $label tersimpan, TAPI GPS belum terkunci: server menolak bukti tanpa GPS, ulangi foto sesudah GPS terkunci"
+    )
+    if (isAdded) { renderWorkspace(); renderExtras() }
+    }
+
+    // Fallback galeri bila aplikasi kamera tidak bisa dibuka.
+    private val photoGalleryLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) { toast("Batal memilih foto"); return@registerForActivityResult }
+        val bitmap = context?.let { TechPhotoUtil.decodeSampledUri(it, uri, 1280) }
+        if (bitmap == null) toast("Foto tidak terbaca, pilih gambar lain")
+        else handlePhotoBitmap(bitmap)
     }
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) cameraLauncher.launch(null)
+        if (granted) launchCamera()
         else toast("Izin kamera wajib untuk foto bukti")
     }
 
@@ -274,20 +319,7 @@ class TechOpsFragment : Fragment() {
             toast("Batal memilih screenshot")
             return@registerForActivityResult
         }
-        val bitmap = try {
-            // Decode bertahap: baca ukuran dulu, sampling agar gambar
-            // galeri raksasa tidak OOM.
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            requireContext().contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            requireContext().contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            }
-        } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+        val bitmap = TechPhotoUtil.decodeSampledUri(requireContext(), uri, 1280)
         if (bitmap == null) {
             toast("Screenshot tidak terbaca, pilih gambar lain")
             return@registerForActivityResult
@@ -375,7 +407,7 @@ class TechOpsFragment : Fragment() {
                 val file = photoFile(target)
                 if (!file.exists() || file.length() <= 0) continue
                 if (System.currentTimeMillis() - file.lastModified() > 24 * 60 * 60_000L) continue
-                val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: continue
+                val bmp = TechPhotoUtil.decodeSampledFile(file, 1280) ?: continue
                 val at = meta.optLong("at", file.lastModified())
                 val loc = if (meta.has("lat") && meta.has("lng")) {
                     Location("gps").apply {
@@ -2413,9 +2445,11 @@ class TechOpsFragment : Fragment() {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
+            // Tinggi mengikuti rasio foto asli (utuh, tidak terpotong/
+            // kecil): lebar penuh, adjustViewBounds menjaga aspect ratio.
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                (heightDp * ctx.resources.displayMetrics.density).toInt()
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener {
                 val big = ImageView(ctx).apply {
@@ -2529,7 +2563,7 @@ class TechOpsFragment : Fragment() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
         ) {
-            cameraLauncher.launch(null)
+            launchCamera()
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }

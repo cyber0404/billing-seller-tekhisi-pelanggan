@@ -2234,6 +2234,96 @@ router.get('/app/admin/cash-in', requireAdminApiAuth, requireAdminOnlyApiAuth, (
   }
 });
 
+
+// CRUD admin APK sinkron web: edit/hapus pengeluaran & pemasukan,
+// edit/hapus teknisi/kasir/kolektor/seller/area/paket.
+router.post('/app/admin/expenses/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const categories = db.prepare('SELECT name FROM expense_categories').all().map(r => r.name);
+    const v = validateFinanceEntry(req.body, { today: getNowLocal().substring(0, 10), categories, label: 'pengeluaran' });
+    if (!v.ok) return res.status(400).json({ success: false, message: v.error });
+    const r = db.prepare('UPDATE expenses SET date=?, category=?, amount=?, description=?, vendor=?, payment_method=? WHERE id=?')
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description, v.value.vendor, v.value.payment_method, req.params.id);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Pengeluaran tidak ditemukan' });
+    res.json({ success: true, message: 'Pengeluaran diperbarui' });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.post('/app/admin/expenses/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const r = db.prepare('DELETE FROM expenses WHERE id=?').run(req.params.id);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Pengeluaran tidak ditemukan' });
+    res.json({ success: true, message: 'Pengeluaran dihapus' });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+const CASHIN_CATS = ['Modal Usaha', 'Penjualan Aset', 'Jasa Lainnya', 'Lain-lain'];
+router.post('/app/admin/cash-in/create', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const v = validateFinanceEntry({ ...req.body, date: req.body?.date || getNowLocal().substring(0, 10) },
+      { today: getNowLocal().substring(0, 10), categories: CASHIN_CATS, label: 'kas masuk' });
+    if (!v.ok) return res.status(400).json({ success: false, message: v.error });
+    db.prepare('INSERT INTO cash_in (date, category, amount, description, payment_method, receipt_number, recorded_by_name) VALUES (?,?,?,?,?,?,?)')
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description, v.value.payment_method, v.value.receipt_number,
+        req.admin?.name || req.admin?.username || 'Admin');
+    res.json({ success: true, message: 'Pemasukan kas dicatat' });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.post('/app/admin/cash-in/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const v = validateFinanceEntry(req.body, { today: getNowLocal().substring(0, 10), categories: CASHIN_CATS, label: 'kas masuk' });
+    if (!v.ok) return res.status(400).json({ success: false, message: v.error });
+    const r = db.prepare('UPDATE cash_in SET date=?, category=?, amount=?, description=?, payment_method=? WHERE id=?')
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description, v.value.payment_method, req.params.id);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Pemasukan tidak ditemukan' });
+    res.json({ success: true, message: 'Pemasukan diperbarui' });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+router.post('/app/admin/cash-in/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const r = db.prepare('DELETE FROM cash_in WHERE id=?').run(req.params.id);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Pemasukan tidak ditemukan' });
+    res.json({ success: true, message: 'Pemasukan dihapus' });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+// Entitas admin: field whitelist, hapus orang = nonaktif (riwayat aman).
+const ADMIN_ENTITIES = {
+  technicians: { table: 'technicians', fields: ['name', 'username', 'phone', 'area'], soft: true },
+  cashiers: { table: 'cashiers', fields: ['name', 'username', 'phone'], soft: true },
+  collectors: { table: 'collectors', fields: ['name', 'username', 'phone', 'area'], soft: true },
+  agents: { table: 'agents', fields: ['name', 'username', 'phone'], soft: true },
+  areas: { table: 'areas', fields: ['name'], soft: false },
+  packages: { table: 'packages', fields: ['name', 'price', 'speed'], soft: false },
+};
+router.post('/app/admin/entity/:kind/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const e = ADMIN_ENTITIES[req.params.kind];
+    if (!e) return res.status(404).json({ success: false, message: 'Jenis data tidak dikenal' });
+    const cols = db.prepare(`PRAGMA table_info(${e.table})`).all().map(c => c.name);
+    const sets = [], vals = [];
+    for (const f of e.fields) {
+      if (!cols.includes(f) || req.body?.[f] === undefined) continue;
+      sets.push(`${f}=?`); vals.push(String(req.body[f]).trim());
+    }
+    if (!sets.length) return res.status(400).json({ success: false, message: 'Tidak ada field yang diubah' });
+    if (req.body?.name !== undefined && !String(req.body.name).trim())
+      return res.status(400).json({ success: false, message: 'Nama wajib diisi' });
+    vals.push(req.params.id);
+    const r = db.prepare(`UPDATE ${e.table} SET ${sets.join(',')} WHERE id=?`).run(...vals);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Data tidak ditemukan' });
+    res.json({ success: true, message: 'Data diperbarui' });
+  } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+router.post('/app/admin/entity/:kind/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const e = ADMIN_ENTITIES[req.params.kind];
+    if (!e) return res.status(404).json({ success: false, message: 'Jenis data tidak dikenal' });
+    const r = e.soft
+      ? db.prepare(`UPDATE ${e.table} SET is_active=0 WHERE id=?`).run(req.params.id)
+      : db.prepare(`DELETE FROM ${e.table} WHERE id=?`).run(req.params.id);
+    if (!r.changes) return res.status(404).json({ success: false, message: 'Data tidak ditemukan' });
+    res.json({ success: true, message: e.soft ? 'Data dinonaktifkan' : 'Data dihapus' });
+  } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+
 function generateVoucherCode(len, charset) {
   // Panjang tepat seperti diminta pemanggil (prefix + inti =
   // codeLength); tidak ada lantai 3/6 yang membuat total meleset.

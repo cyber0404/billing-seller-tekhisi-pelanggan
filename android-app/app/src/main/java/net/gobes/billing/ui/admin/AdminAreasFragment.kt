@@ -77,6 +77,10 @@ class AdminAreasFragment : Fragment() {
                 })
                 inner.addView(TextView(ctx).apply { text = if (item.has("customer_count") && !item.isNull("customer_count")) "${item.optInt("customer_count")} plg" else "— plg"; setTextColor(Color.parseColor("#38BDF8")); textSize = 13f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
+                container.addView(AdminCrud.buttons(ctx,
+                    { AdminCrud.editDialog(this@AdminAreasFragment, "Edit Data", "/api/customer/app/admin/entity/areas/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("name","Nama Area"))) { fetchData() } },
+                    { AdminCrud.deleteConfirm(this@AdminAreasFragment, "area ini", "/api/customer/app/admin/entity/areas/${item.optInt("id")}/delete") { fetchData() } }))
             }
         }
     }

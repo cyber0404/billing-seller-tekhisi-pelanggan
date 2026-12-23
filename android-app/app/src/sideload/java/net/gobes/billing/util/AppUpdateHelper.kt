@@ -30,9 +30,12 @@ object AppUpdateHelper {
 
     fun checkForUpdate(activity: Activity, showToastIfLatest: Boolean = false) {
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
-        // Sumber utama rilis GitHub, cadangan server billing.
+        // HANYA server billing (sumber unduhan APK). GitHub TIDAK dicek:
+        // GitHub bisa lebih baru dari server sehingga APK menawarkan
+        // versi yang file unduhannya belum ada di server -> sha256
+        // tidak cocok (kejadian v156). Update ditawarkan sesudah
+        // server terupdate, urutan selalu server dulu baru APK.
         val urls = listOf(
-            "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/app-version.json",
             if (base.endsWith("/")) base + "api/customer/app/version" else "$base/api/customer/app/version"
         )
 
@@ -40,8 +43,7 @@ object AppUpdateHelper {
             val jsonStr = withContext(Dispatchers.IO) {
                 try {
                     val client = getOkHttpClient()
-                    // Kedua sumber dicek, versionCode tertinggi yang dipakai
-                    // (GitHub bisa lebih baru dari server, atau sebaliknya).
+                    // Satu sumber: server billing.
                     var best: String? = null
                     var bestCode = -1
                     for (u in urls) {
@@ -79,7 +81,15 @@ object AppUpdateHelper {
 
                         val forceUpdate = obj.optBoolean("forceUpdate", false)
 
-                        if (serverVersionCode > currentVersionCode && !activity.isFinishing && !activity.isDestroyed) {
+                        // Tidak berulang tiap buka/login: diam 24 jam
+                        // untuk versi yang sama sesudah ditampilkan.
+                        val prefs = activity.getSharedPreferences("update_dialog", Context.MODE_PRIVATE)
+                        val recentlyShown = !showToastIfLatest &&
+                            prefs.getInt("shown_code", -1) == serverVersionCode &&
+                            System.currentTimeMillis() - prefs.getLong("shown_at", 0L) < 24L * 60 * 60 * 1000
+                        if (serverVersionCode > currentVersionCode && !recentlyShown && !activity.isFinishing && !activity.isDestroyed) {
+                            prefs.edit().putInt("shown_code", serverVersionCode)
+                                .putLong("shown_at", System.currentTimeMillis()).apply()
                             val builder = AlertDialog.Builder(activity)
                                 .setTitle("🚀 Pembaruan Aplikasi Tersedia (v" + versionName + ")")
                                 .setMessage(releaseNotes + "\n\nApakah Anda ingin mengunduh dan memasang pembaruan sekarang?")

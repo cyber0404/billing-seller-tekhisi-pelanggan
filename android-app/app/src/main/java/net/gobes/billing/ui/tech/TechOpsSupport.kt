@@ -6,6 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.media.ExifInterface
 import android.util.Base64
 import net.gobes.billing.CustomerApplication
 import okhttp3.MediaType.Companion.toMediaType
@@ -663,39 +667,120 @@ object TechPhotoUtil {
      * dipotong. Kata tunggal yang lebih lebar dari gambar dipecah
      * per karakter agar tetap utuh terbaca.
      */
-    fun burnWatermark(original: Bitmap, lines: List<String>): Bitmap {
-        // 1920 (bukan 1280) agar screenshot RX/speed tetap terbaca.
-        val scaled = scaleDown(original, 1920)
-        val mutable = scaled.copy(Bitmap.Config.ARGB_8888, true)
-        // Lepaskan bitmap antara agar foto besar tidak menumpuk di RAM.
-        if (scaled !== original && scaled !== mutable) {
-            try { scaled.recycle() } catch (_: Exception) {}
+    /**
+     * Decode file kamera/galeri secara sampled: baca bounds dulu,
+     * inSampleSize pangkat-2 sampai sisi terpanjang <= [maxSide]*2,
+     * lalu scaleDown persis. Foto 50MP tidak pernah jadi bitmap penuh
+     * di RAM (akar force close HP kentang). Rotasi EXIF diterapkan
+     * agar hasil sesuai tangkapan (tidak miring/terpotong).
+     */
+    fun decodeSampledFile(file: File, maxSide: Int = 1280): Bitmap? {
+        return try {
+            if (!file.exists() || file.length() <= 0) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            val rotated = applyExifRotation(decoded, file)
+            val scaled = scaleDown(rotated, maxSide)
+            if (scaled !== rotated) try { rotated.recycle() } catch (_: Exception) {}
+            scaled
+        } catch (_: OutOfMemoryError) { null } catch (_: Exception) { null }
+    }
+
+    fun decodeSampledUri(context: Context, uri: Uri, maxSide: Int = 1280): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            } ?: return null
+            val rotated = try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    rotateByExif(decoded, ExifInterface(input).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
+                } ?: decoded
+            } catch (_: Exception) { decoded }
+            val scaled = scaleDown(rotated, maxSide)
+            if (scaled !== rotated) try { rotated.recycle() } catch (_: Exception) {}
+            scaled
+        } catch (_: OutOfMemoryError) { null } catch (_: Exception) { null }
+    }
+
+    private fun applyExifRotation(bitmap: Bitmap, file: File): Bitmap {
+        return try {
+            val orientation = ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            rotateByExif(bitmap, orientation)
+        } catch (_: Exception) { bitmap }
+    }
+
+    private fun rotateByExif(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
         }
-        val canvas = Canvas(mutable)
-        val width = mutable.width
-        val height = mutable.height
-        val fontSize = (width * 0.032f).coerceIn(16f, 44f)
-        val padding = fontSize * 0.7f
-        val lineGap = fontSize * 0.35f
+        return try {
+            val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (out !== bitmap) try { bitmap.recycle() } catch (_: Exception) {}
+            out
+        } catch (_: OutOfMemoryError) { bitmap } catch (_: Exception) { bitmap }
+    }
+
+    /**
+     * Cap foto sebagai STRIP DI BAWAH foto, bukan menimpa foto:
+     * gambar asli utuh sesuai tangkapan, tidak terpotong, cap tidak
+     * menutupi isi. Sisi terpanjang foto maks 1280 (HP kentang aman),
+     * aspect ratio dijaga persis.
+     */
+    fun burnWatermark(original: Bitmap, lines: List<String>, maxSide: Int = 1280): Bitmap {
+        val scaled = scaleDown(original, maxSide)
+        val width = scaled.width
+        val fontSize = (width * 0.021f).coerceIn(10f, 24f)
+        val padding = fontSize * 0.55f
+        val lineGap = fontSize * 0.25f
         val maxTextWidth = (width - padding * 2).coerceAtLeast(1f)
         val textPaint = Paint().apply {
             isAntiAlias = true
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             color = Color.WHITE
         }
-        // Bungkus tiap baris menurut lebar gambar pada ukuran fontnya.
         val wrapped = mutableListOf<Pair<String, Int>>()
         lines.forEachIndexed { index, line ->
             textPaint.textSize = if (index == 0) fontSize * 1.05f else fontSize * 0.92f
             wrapLine(line, textPaint, maxTextWidth).forEach { wrapped.add(it to index) }
         }
-        val overlayHeight = ((fontSize + lineGap) * wrapped.size + padding * 1.4f)
-            .coerceAtMost(height.toFloat())
+        val stripHeight = ((fontSize + lineGap) * wrapped.size + padding * 1.4f).toInt()
+            .coerceAtLeast(1)
+        val out = Bitmap.createBitmap(width, scaled.height + stripHeight, Bitmap.Config.RGB_565)
+        val canvas = Canvas(out)
+        canvas.drawBitmap(scaled, 0f, 0f, null)
+        if (scaled !== original) try { scaled.recycle() } catch (_: Exception) {}
         canvas.drawRect(
-            0f, height - overlayHeight, width.toFloat(), height.toFloat(),
-            Paint().apply { color = Color.parseColor("#B3000000"); style = Paint.Style.FILL }
+            0f, (out.height - stripHeight).toFloat(), width.toFloat(), out.height.toFloat(),
+            Paint().apply { color = Color.parseColor("#0B132B"); style = Paint.Style.FILL }
         )
-        var y = height - overlayHeight + padding + fontSize
+        var y = out.height - stripHeight + padding + fontSize
         wrapped.forEach { (line, index) ->
             textPaint.textSize = if (index == 0) fontSize * 1.05f else fontSize * 0.92f
             textPaint.color = when (index) {
@@ -706,7 +791,7 @@ object TechPhotoUtil {
             canvas.drawText(line, padding, y, textPaint)
             y += fontSize + lineGap
         }
-        return mutable
+        return out
     }
 
     /** Pecah [line] menjadi baris-baris yang muat selebar [maxWidth]. */
@@ -761,6 +846,16 @@ object TechPhotoUtil {
         bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
         return stream.toByteArray()
     }
+
+    /** Berkas tujuan kamera penuh (bukan thumbnail TakePicturePreview
+     * yang kecil/terpotong). URI FileProvider aman Android 7-14. */
+    fun newCameraFile(context: Context, prefix: String): File {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        return File(dir, prefix + "_" + System.currentTimeMillis() + ".jpg")
+    }
+    fun cameraUri(context: Context, file: File): Uri =
+        androidx.core.content.FileProvider.getUriForFile(
+            context, context.packageName + ".fileprovider", file)
 
     fun nowText(): String =
         SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID")).format(Date())

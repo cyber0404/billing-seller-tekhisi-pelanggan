@@ -49,6 +49,17 @@ class AdminAgentsFragment : Fragment() {
     private val colorBlue = Color.parseColor("#3B82F6")
 
     private var agentList = mutableListOf<JSONObject>()
+    private var searchQuery = ""
+    private var filterActive: Boolean? = null // null=semua, true=aktif, false=non-aktif
+    private var restoreSearchFocus = false
+
+    /** Rupiah tanpa ,00 bila utuh (sen tetap tampil bila ada). */
+    private fun fmtRupiah(): NumberFormat =
+        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 2
+        }
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -118,30 +129,30 @@ class AdminAgentsFragment : Fragment() {
         val container = binding.contentContainer
         container.removeAllViews()
 
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = fmtRupiah()
         val totalAgents = agentList.size
         var totalBalance = 0.0
         for (a in agentList) {
             totalBalance += a.optDouble("balance", 0.0)
         }
 
-        // 1. Header Summary Card
+        // 1. Header Summary Card + cari/filter seller
         val headerCard = CardView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMargins(0, 0, 0, dp(12)) }
+            radius = dp(14).toFloat()
             setCardBackgroundColor(colorCard)
         }
         val headerLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val tvHeaderTitle = TextView(ctx).apply {
             text = "Seller Voucher"
             setTextColor(colorWhite)
-            textSize = 18f
+            textSize = 16f
             setTypeface(null, Typeface.BOLD)
         }
         val tvHeaderDesc = TextView(ctx).apply {
@@ -155,6 +166,74 @@ class AdminAgentsFragment : Fragment() {
         headerLayout.addView(tvHeaderDesc)
         headerCard.addView(headerLayout)
         container.addView(headerCard)
+
+        val etSearch = EditText(ctx).apply {
+            hint = "Cari nama / username / nomor seller…"
+            setText(searchQuery)
+            setSelection(text.length)
+            setTextColor(colorWhite); setHintTextColor(colorMuted); textSize = 13f
+            background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(8)) }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    val q = e?.toString()?.trim().orEmpty()
+                    if (q != searchQuery) { searchQuery = q; restoreSearchFocus = true; renderUI() }
+                }
+            })
+        }
+        container.addView(etSearch)
+        if (restoreSearchFocus) {
+            restoreSearchFocus = false
+            etSearch.post {
+                etSearch.requestFocus()
+                etSearch.setSelection(etSearch.text.length)
+                try {
+                    (ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                        as? android.view.inputmethod.InputMethodManager)
+                        ?.showSoftInput(etSearch, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                } catch (_: Exception) {}
+            }
+        }
+        val filterRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(12)) }
+        }
+        fun filterChip(label: String, value: Boolean?) = Button(ctx).apply {
+            text = label; textSize = 12f; isAllCaps = false
+            minHeight = dp(40); minimumHeight = dp(40)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setTextColor(if (filterActive == value) colorWhite else colorMuted)
+            setBackgroundColor(if (filterActive == value) colorBlue else colorCard)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(6) }
+            setOnClickListener { filterActive = value; renderUI() }
+        }
+        filterRow.addView(filterChip("Semua", null))
+        filterRow.addView(filterChip("Aktif", true))
+        filterRow.addView(filterChip("Non-Aktif", false))
+        container.addView(filterRow)
+        val visibleAgents = agentList.filter { a ->
+            val active = a.optInt("is_active", 1) == 1
+            (filterActive == null || filterActive == active) &&
+            (searchQuery.isBlank() ||
+                a.optString("name").contains(searchQuery, true) ||
+                a.optString("username").contains(searchQuery, true) ||
+                a.optString("phone").contains(searchQuery, true))
+        }
+        if (visibleAgents.isEmpty() && agentList.isNotEmpty()) {
+            container.addView(TextView(ctx).apply {
+                text = "Tidak ada seller yang cocok dengan cari/filter ini."
+                setTextColor(colorMuted); textSize = 13f
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+        }
 
         if (agentList.isEmpty()) {
             val emptyCard = CardView(ctx).apply {
@@ -182,7 +261,7 @@ class AdminAgentsFragment : Fragment() {
         }
 
         // 2. Agent Cards
-        for (agent in agentList) {
+        for (agent in visibleAgents) {
             val agentId = agent.optInt("id")
             val name = agent.optString("name", "Seller Voucher")
             val username = agent.optString("username", "-")
@@ -194,14 +273,14 @@ class AdminAgentsFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, 18) }
-                radius = 24f
+                ).apply { setMargins(0, 0, 0, dp(10)) }
+                radius = dp(14).toFloat()
                 setCardBackgroundColor(colorCard)
             }
 
             val cardLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
             }
 
             // Top Row (Name + Active Badge)
@@ -265,12 +344,16 @@ class AdminAgentsFragment : Fragment() {
 
             // Topup Button
             val btnTopup = Button(ctx).apply {
+                // 48dp standar: tinggi lama 90px (~30dp) memotong teks vertikal.
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    90
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 )
+                minHeight = dp(48); minimumHeight = dp(48)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                isAllCaps = false
                 text = "➕ Top-Up Saldo Agen"
-                textSize = 12f
+                textSize = 13f
                 setBackgroundColor(colorBlue)
                 setTextColor(colorWhite)
                 setOnClickListener {
@@ -279,6 +362,10 @@ class AdminAgentsFragment : Fragment() {
             }
             cardLayout.addView(btnTopup)
 
+            cardLayout.addView(AdminCrud.buttons(ctx,
+                { AdminCrud.editDialog(this, "Edit Seller", "/api/customer/app/admin/entity/agents/$agentId/update", agent,
+                    listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"))) { loadAgents() } },
+                { AdminCrud.deleteConfirm(this, "seller ini (dinonaktifkan)", "/api/customer/app/admin/entity/agents/$agentId/delete") { loadAgents() } }))
             card.addView(cardLayout)
             container.addView(card)
         }
@@ -286,7 +373,7 @@ class AdminAgentsFragment : Fragment() {
 
     private fun showTopupDialog(agentId: Int, agentName: String, currentBalance: Double) {
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = fmtRupiah()
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -328,7 +415,8 @@ class AdminAgentsFragment : Fragment() {
 
         for (amt in quickAmounts.take(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                minHeight = dp(48); minimumHeight = dp(48); isAllCaps = false
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(colorAccent)
@@ -346,7 +434,8 @@ class AdminAgentsFragment : Fragment() {
         }
         for (amt in quickAmounts.drop(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                minHeight = dp(48); minimumHeight = dp(48); isAllCaps = false
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(colorAccent)
@@ -376,7 +465,7 @@ class AdminAgentsFragment : Fragment() {
 
     private fun processTopup(agentId: Int, amount: Double, agentName: String) {
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = fmtRupiah()
         Toast.makeText(ctx, "Memproses top-up...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch {

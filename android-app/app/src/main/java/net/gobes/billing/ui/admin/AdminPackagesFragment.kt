@@ -333,6 +333,10 @@ class AdminPackagesFragment : Fragment() {
             detailsLayout.addView(tvStatus)
 
             cardLayout.addView(detailsLayout)
+            cardLayout.addView(AdminCrud.buttons(ctx,
+                { AdminCrud.editDialog(this, "Edit Paket", "/api/customer/app/admin/entity/packages/$pkgId/update", pkg,
+                    listOf(AdminCrud.Field("name","Nama Paket"), AdminCrud.Field("price","Harga (Rp)", true), AdminCrud.Field("speed","Kecepatan"))) { loadPackages() } },
+                { AdminCrud.deleteConfirm(this, "paket ini", "/api/customer/app/admin/entity/packages/$pkgId/delete") { loadPackages() } }))
             card.addView(cardLayout)
             container.addView(card)
         }

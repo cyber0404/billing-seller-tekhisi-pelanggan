@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 40,
-    "versionName": "1.5.8",
+    "versionCode": 41,
+    "versionName": "1.5.9",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v158.apk",
-    "sha256": "c6591386b75564a0f5e10fa0ce1fb6f7b164a99501ca8dec849306aca94ad827",
+    "apkFileName": "GobesNet-Billing-v159.apk",
+    "sha256": "0f834635b967ed7fef80c83f821ff12aa6da5313e8bda8a74077b6a0982741ce",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v158: stok gudang sinkron web, semua barang tampil tanpa potong, refresh anti-cache. Created by Cyber 004."
+    "releaseNotes": "APK Billing v159: kamera teknisi diperbaiki, cap foto kecil strip bawah, edit/hapus pengeluaran-pemasukan dan data admin, dialog update hanya dari server tidak berulang. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v158: stok gudang sinkron web, semua barang tampil tanpa potong, refresh anti-cache. Created by Cyber 004."
+  "releaseNotes": "APK Billing v159: kamera teknisi diperbaiki, cap foto kecil strip bawah, edit/hapus pengeluaran-pemasukan dan data admin, dialog update hanya dari server tidak berulang. Created by Cyber 004."
 }

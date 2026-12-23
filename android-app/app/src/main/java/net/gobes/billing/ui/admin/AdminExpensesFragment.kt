@@ -362,6 +362,12 @@ class AdminExpensesFragment : Fragment() {
                 cardLayout.addView(tvExtras)
             }
 
+            cardLayout.addView(AdminCrud.buttons(ctx,
+                { AdminCrud.editDialog(this, "Edit Pengeluaran", "/api/customer/app/admin/expenses/$expId/update", exp,
+                    listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori"),
+                        AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
+                        AdminCrud.Field("vendor","Vendor"), AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { loadExpenses() } },
+                { AdminCrud.deleteConfirm(this, "pengeluaran ini", "/api/customer/app/admin/expenses/$expId/delete") { loadExpenses() } }))
             card.addView(cardLayout)
             container.addView(card)
         }

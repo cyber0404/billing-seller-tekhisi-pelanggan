@@ -68,46 +68,73 @@ class CashierAttendanceFragment : Fragment() {
     private var dynamicCompanyName: String = "GOBESNET"
     private var submitting = false
 
+    private var pendingCameraFile: java.io.File? = null
+    private fun launchCamera() {
+        val ctx = context ?: return
+        try {
+            val f = net.gobes.billing.ui.tech.TechPhotoUtil.newCameraFile(ctx, "absen")
+            pendingCameraFile = f
+            takePictureLauncher.launch(net.gobes.billing.ui.tech.TechPhotoUtil.cameraUri(ctx, f))
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Kamera tidak bisa dibuka, pilih foto dari galeri", Toast.LENGTH_LONG).show()
+            try { galleryLauncher.launch("image/*") }
+            catch (_: Exception) { Toast.makeText(ctx, "Kamera dan galeri tidak bisa dibuka di HP ini.", Toast.LENGTH_LONG).show() }
+        }
+    }
     private val takePictureLauncher = registerForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            val loc = getCurrentLocation()
-            val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
-            val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "tidak tersedia"
-
-            val watermarked = addGeotagWatermark(
-                original = bitmap,
-                company = dynamicCompanyName,
-                roleTitle = "KASIR PORTAL - ABSENSI",
-                employeeName = currentCashierName,
-                lat = latStr,
-                lng = lngStr
-            )
-
-            capturedSelfieBitmap = watermarked
-            tvPlaceholder?.visibility = View.GONE
-            ivSelfiePreview?.apply {
-                setImageBitmap(watermarked)
-                visibility = View.VISIBLE
-            }
-            cardSelfiePreview?.visibility = View.VISIBLE
-            btnCapturePhoto?.apply {
-                text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
-                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
-            }
-            refreshSubmitEnabled()
-            Toast.makeText(context, if (getCurrentLocation() != null) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show()
-        } else {
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val bitmap = if (success) pendingCameraFile?.let { net.gobes.billing.ui.tech.TechPhotoUtil.decodeSampledFile(it, 1280) } else null
+        try { pendingCameraFile?.delete() } catch (_: Exception) {}
+        pendingCameraFile = null
+        if (bitmap != null) { handleSelfieBitmap(bitmap) } else {
             Toast.makeText(context, "Batal mengambil foto selfie", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun handleSelfieBitmap(bitmap: Bitmap) {
+        val loc = getCurrentLocation()
+        val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
+        val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "tidak tersedia"
+
+        val watermarked = addGeotagWatermark(
+            original = bitmap,
+            company = dynamicCompanyName,
+            roleTitle = "KASIR PORTAL - ABSENSI",
+            employeeName = currentCashierName,
+            lat = latStr,
+            lng = lngStr
+        )
+
+        capturedSelfieBitmap = watermarked
+        tvPlaceholder?.visibility = View.GONE
+        ivSelfiePreview?.apply {
+            setImageBitmap(watermarked)
+            visibility = View.VISIBLE
+        }
+        cardSelfiePreview?.visibility = View.VISIBLE
+        btnCapturePhoto?.apply {
+            text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
+        }
+        refreshSubmitEnabled()
+        Toast.makeText(context, if (getCurrentLocation() != null) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show()
+    }
+
+    private val galleryLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val bitmap = context?.let { net.gobes.billing.ui.tech.TechPhotoUtil.decodeSampledUri(it, uri, 1280) }
+        if (bitmap != null) handleSelfieBitmap(bitmap)
+        else context?.let { Toast.makeText(it, "Foto tidak terbaca, pilih gambar lain", Toast.LENGTH_LONG).show() }
     }
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            takePictureLauncher.launch(null)
+            launchCamera()
         } else {
             Toast.makeText(context, "Izin kamera diperlukan untuk mengambil foto selfie kasir", Toast.LENGTH_SHORT).show()
         }
@@ -157,74 +184,13 @@ class CashierAttendanceFragment : Fragment() {
     }
 
     private fun addGeotagWatermark(
-        original: Bitmap,
-        company: String,
-        roleTitle: String,
-        employeeName: String,
-        lat: String,
-        lng: String
-    ): Bitmap {
-        return try {
-            val mutableBitmap = original.copy(Bitmap.Config.ARGB_8888, true)
-            val canvas = Canvas(mutableBitmap)
-            val width = mutableBitmap.width
-            val height = mutableBitmap.height
-
-            val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID"))
-            val timestamp = sdf.format(Date())
-
-            val lines = listOf(
-                "$company • $employeeName",
-                "Waktu: $timestamp",
-                "GPS: $lat, $lng"
-            )
-
-            val fontSize = (width * 0.030f).coerceIn(13f, 22f)
-            val padding = fontSize * 0.6f
-            val lineGap = fontSize * 0.22f
-            val overlayHeight = (fontSize + lineGap) * lines.size + padding * 1.5f
-
-            val paintOverlay = Paint().apply {
-                color = Color.parseColor("#99000000")
-                style = Paint.Style.FILL
-            }
-            canvas.drawRect(0f, height - overlayHeight, width.toFloat(), height.toFloat(), paintOverlay)
-
-            val paintText = Paint().apply {
-                isAntiAlias = true
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-
-            var textY = height - overlayHeight + padding + fontSize
-            for (i in lines.indices) {
-                when (i) {
-                    0 -> {
-                        paintText.textSize = fontSize * 1.05f
-                        paintText.color = Color.parseColor("#38BDF8")
-                    }
-                    1 -> {
-                        paintText.textSize = fontSize * 0.92f
-                        paintText.color = Color.WHITE
-                    }
-                    else -> {
-                        paintText.textSize = fontSize * 0.92f
-                        paintText.color = Color.parseColor("#4ADE80")
-                    }
-                }
-                // Cap teks utuh: kecilkan font sampai muat, jangan terpotong.
-                while (paintText.measureText(lines[i]) > width - padding * 2 &&
-                    paintText.textSize > 10f) {
-                    paintText.textSize *= 0.92f
-                }
-                canvas.drawText(lines[i], padding, textY, paintText)
-                textY += fontSize + lineGap
-            }
-
-            mutableBitmap
-        } catch (_: Exception) {
-            original
-        }
-    }
+        original: Bitmap, company: String, roleTitle: String,
+        employeeName: String, lat: String, lng: String
+    ): Bitmap = net.gobes.billing.ui.tech.TechPhotoUtil.burnWatermark(
+        original,
+        listOf("$company • $roleTitle • $employeeName",
+            "Waktu: " + net.gobes.billing.ui.tech.TechPhotoUtil.nowText(),
+            "GPS: $lat, $lng"), 1280)
 
     private fun fetchAttendance() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
@@ -402,7 +368,7 @@ class CashierAttendanceFragment : Fragment() {
                 inner.addView(cardSelfiePreview)
 
                 btnCapturePhoto = Button(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 100).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         setMargins(0, 0, 0, 12)
                     }
                     text = if (capturedSelfieBitmap != null) "🔄 Ganti Foto Selfie (Geo-Tagged)" else "📸 Buka Kamera & Ambil Foto Selfie (Geo-Tag)"
@@ -410,7 +376,7 @@ class CashierAttendanceFragment : Fragment() {
                     backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
                     setOnClickListener {
                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            takePictureLauncher.launch(null)
+                            launchCamera()
                         } else {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
@@ -434,7 +400,7 @@ class CashierAttendanceFragment : Fragment() {
                         text = "🟢 Masuk / Check-In Kasir"
                         setTextColor(Color.WHITE); textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
                         setBackgroundColor(Color.parseColor("#16A34A"))
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 110)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         setOnClickListener { submitAttendance("checkin", etNote.text.toString().trim()) }
                     }
                     inner.addView(btnCheckin)
@@ -447,7 +413,7 @@ class CashierAttendanceFragment : Fragment() {
                         text = "🏁 Selesai Tugas & Check-Out Kasir"
                         setTextColor(Color.WHITE); textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
                         setBackgroundColor(Color.parseColor("#DC2626"))
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 110)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         setOnClickListener { submitAttendance("checkout", etNote.text.toString().trim()) }
                     }
                     inner.addView(btnCheckout)

@@ -328,7 +328,7 @@ class AdminTechniciansFragment : Fragment() {
 
             if (phone.isNotEmpty() && phone != "-") {
                 val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f).apply { marginEnd = 8 }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 8 }
                     text = "💬 WhatsApp"
                     textSize = 11f
                     setTextColor(colorAccent)
@@ -339,7 +339,7 @@ class AdminTechniciansFragment : Fragment() {
                 actionsRow.addView(btnWa)
 
                 val btnCall = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text = "📞 Telepon"
                     textSize = 11f
                     setTextColor(colorGreen)
@@ -353,7 +353,7 @@ class AdminTechniciansFragment : Fragment() {
             val mapsUrl = location?.optString("maps_url", "") ?: ""
             if (mapsUrl.isNotBlank()) {
                 val btnMap = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f).apply { marginEnd = 8 }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 8 }
                     text = "🗺️ Posisi"
                     textSize = 11f
                     setTextColor(colorAccent)
@@ -364,7 +364,7 @@ class AdminTechniciansFragment : Fragment() {
             val routeUrl = live?.optString("route_maps_url", "") ?: ""
             if (routeUrl.isNotBlank()) {
                 val btnRoute = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 85, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text = "🧭 Rute Tugas"
                     textSize = 11f
                     setTextColor(colorGreen)
@@ -377,6 +377,10 @@ class AdminTechniciansFragment : Fragment() {
                 cardLayout.addView(actionsRow)
             }
 
+            cardLayout.addView(AdminCrud.buttons(ctx,
+                { AdminCrud.editDialog(this, "Edit Teknisi", "/api/customer/app/admin/entity/technicians/${tech.optInt("id")}/update", tech,
+                    listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"), AdminCrud.Field("area","Area"))) { loadTechnicians() } },
+                { AdminCrud.deleteConfirm(this, "teknisi ini (dinonaktifkan)", "/api/customer/app/admin/entity/technicians/${tech.optInt("id")}/delete") { loadTechnicians() } }))
             card.addView(cardLayout)
             container.addView(card)
         }
