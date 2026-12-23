@@ -45,7 +45,7 @@ class TechMikrotikFragment : Fragment() {
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private fun getBaseUrl(): String {
@@ -146,12 +146,19 @@ class TechMikrotikFragment : Fragment() {
                         val arr = json.optJSONArray("data") ?: JSONArray()
                         allSecrets.clear()
                         var activeCount = 0
+                        var unknownCount = 0
                         for (i in 0 until arr.length()) {
                             val obj = arr.getJSONObject(i)
                             allSecrets.add(obj)
-                            if (obj.optBoolean("active")) activeCount++
+                            if (obj.isNull("active")) unknownCount++
+                            else if (obj.optBoolean("active")) activeCount++
                         }
-                        binding.tvMikrotikSummary.text = "Total Secret: ${allSecrets.size} | 🟢 Online: $activeCount | ⚪ Offline: ${allSecrets.size - activeCount}"
+                        val routerName = json.optString("routerName", "").trim()
+                            .takeUnless { it.isBlank() || it.equals("null", true) }
+                        binding.tvMikrotikSummary.text =
+                            (routerName?.let { "$it • " } ?: "") +
+                            "Total Secret: ${allSecrets.size} | 🟢 Online: $activeCount | ⚪ Offline: ${allSecrets.size - activeCount - unknownCount}" +
+                            if (unknownCount > 0) " | ❔ Belum terbaca: $unknownCount" else ""
                         filterList(binding.etSearchPppoe.text.toString())
                     } else {
                         binding.tvMikrotikSummary.text = json.optString("message", "Gagal memuat PPPoE")
@@ -499,7 +506,8 @@ class TechMikrotikFragment : Fragment() {
                 val username = item.optString("name", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum terbaca"
                 val hasPassword = item.optBoolean("hasPassword", false)
                 val profile = item.optString("profile", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum terbaca"
-                val isActive = item.optBoolean("active")
+                val activeUnknown = item.isNull("active")
+                val isActive = !activeUnknown && item.optBoolean("active")
                 val ip = listOf("activeIp", "ip", "remoteAddress", "remote-address")
                     .firstNotNullOfOrNull { key -> item.optString(key).trim()
                         .takeIf { it.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) } }
@@ -524,10 +532,10 @@ class TechMikrotikFragment : Fragment() {
                     binding.tvPppoeSessionInfo.text = "🌐 IP sesi: $ip   |   ⏱️ $uptime"
                     binding.btnKickPppoe.visibility = View.VISIBLE
                 } else {
-                    binding.tvPppoeStatusBadge.text = if (disabled) "⛔ NONAKTIF" else "⚪ OFFLINE"
+                    binding.tvPppoeStatusBadge.text = if (disabled) "⛔ NONAKTIF" else if (activeUnknown) "❔ BELUM TERBACA" else "⚪ OFFLINE"
                     binding.tvPppoeStatusBadge.setTextColor(android.graphics.Color.WHITE)
                     binding.tvPppoeStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
-                    binding.tvPppoeSessionInfo.text = "🌐 IP sesi: — (offline)"
+                    binding.tvPppoeSessionInfo.text = if (activeUnknown) "🌐 Sesi belum terbaca dari MikroTik" else "🌐 IP sesi: — (offline)"
                     binding.btnKickPppoe.visibility = View.GONE
                 }
 

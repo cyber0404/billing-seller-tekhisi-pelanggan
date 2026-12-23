@@ -1,1 +1,11 @@
-{"data": {"downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-NOC-TV-v108.apk", "forceUpdate": false, "releaseNotes": "GobesNet NOC TV v1.0.8 untuk Android 6: WebView saja, buka langsung wallboard lokal lalu cadangan publik. Tanpa login dan tanpa input MikroTik. Menu sederhana Muat Ulang/Ganti Tema/Cek Update, tombol kontras terbaca TV, loading premium dan retry otomatis. Created by Cyber 004.", "versionCode": 9, "versionName": "1.0.8"}, "success": true}
+{
+  "success": true,
+  "data": {
+    "versionCode": 10,
+    "versionName": "1.0.9",
+    "downloadUrl": "https://www.gobes.my.id/downloads/noc-tv.apk",
+    "sha256": "d86f8e73c0db0f036cef1853bdd1f0bd130abb6172fd8ecb50576dd7ed1bce7a",
+    "forceUpdate": false,
+    "releaseNotes": "GobesNet NOC TV v1.0.9: tampilan sama persis web desktop (lebar desain 1600, bukan layout HP), cek update otomatis tiap 6 jam. Created by Cyber 004."
+  }
+}

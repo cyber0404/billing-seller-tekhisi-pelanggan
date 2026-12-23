@@ -95,6 +95,14 @@ class TechMonitorFragment : Fragment() {
                 if (isResumed) refresh(force = false)
             }
         }
+        // Trafik ringan tiap 4 detik: angka bergerak nyata, bukan
+        // menunggu snapshot penuh 30 detik.
+        viewLifecycleOwner.lifecycleScope.launch {
+            while (isActive) {
+                delay(4_000)
+                if (isResumed) refreshTraffic()
+            }
+        }
     }
 
     private fun clean(obj: JSONObject, key: String, fallback: String): String {
@@ -200,6 +208,45 @@ class TechMonitorFragment : Fragment() {
         }
     }
 
+    private var trafficInFlight = false
+    private fun refreshTraffic() {
+        if (trafficInFlight || data == null) return
+        trafficInFlight = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TechOpsApi.get("/api/customer/app/tech/monitoring/traffic")
+            }
+            trafficInFlight = false
+            if (!isAdded || !result.ok) return@launch
+            val d = result.json?.optJSONObject("data") ?: return@launch
+            val total = d.optJSONObject("trafficTotal")
+            fun setTag(tag: String, value: String) {
+                (root.findViewWithTag<TextView>(tag))?.text = value
+            }
+            setTag("traffic_total_wan", trafficLine("🌐 Gabungan Uplink", total?.optJSONObject("combined") ?: total?.optJSONObject("wan")))
+            setTag("traffic_total_pppoe", trafficLine("🏠 PPPoE", total?.optJSONObject("pppoe")))
+            setTag("traffic_total_voucher", trafficLine("🎟️ Voucher", total?.optJSONObject("voucher")))
+            val routers = d.optJSONArray("routers") ?: JSONArray()
+            for (i in 0 until routers.length()) {
+                val r = routers.optJSONObject(i) ?: continue
+                val traffic = r.optJSONObject("traffic")
+                val wanName = traffic?.let { if (it.isNull("wanInterface")) "" else it.optString("wanInterface", "") }
+                    ?.trim()?.takeUnless { it.equals("null", true) }?.ifBlank { "belum dipilih" } ?: "belum dipilih"
+                setTag("traffic_router_${r.optString("key")}_wan", trafficLine("🌐 Uplink $wanName", traffic?.optJSONObject("wan")))
+                // Baris PPPoE/Voucher per router mempertahankan jumlah sesi
+                // dari snapshot penuh: hanya angka trafik yang diganti.
+                for (kind in listOf("pppoe" to "🏠 PPPoE", "voucher" to "🎟️ Voucher")) {
+                    val view = root.findViewWithTag<TextView>("traffic_router_${r.optString("key")}_${kind.first}")
+                    if (view != null) {
+                        val sesi = view.text.toString().substringAfter(" • ", "")
+                        view.text = trafficLine(kind.second, traffic?.optJSONObject(kind.first)) +
+                            if (sesi.isNotBlank()) " • $sesi" else ""
+                    }
+                }
+            }
+        }
+    }
+
     private fun fmtBps(v: Double?): String {
         if (v == null || v.isNaN()) return "—"
         return when {
@@ -229,7 +276,7 @@ class TechMonitorFragment : Fragment() {
         while (root.childCount > 3) root.removeViewAt(3)
         val counts = d.optJSONObject("counts") ?: JSONObject()
         val time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }.format(Date(d.optLong("serverTime", System.currentTimeMillis()))) + " WIB"
-        statusText.text = "Terakhir diperbarui $time • ${d.optInt("routersConfigured", 0)} MikroTik • otomatis tiap 30 detik"
+        statusText.text = "Terakhir diperbarui $time • ${d.optInt("routersConfigured", 0)} MikroTik • trafik tiap 4 detik"
 
         // ── Ringkasan user ──
         root.addView(sectionTitle("Pelanggan Tagihan"))
@@ -274,9 +321,9 @@ class TechMonitorFragment : Fragment() {
         root.addView(sectionTitle("Traffic Semua Jaringan"))
         val total = d.optJSONObject("trafficTotal")
         val tCard = card()
-        tCard.addView(text(trafficLine("🌐 Gabungan Uplink", total?.optJSONObject("combined") ?: total?.optJSONObject("wan")), 15f, "#FFFFFF", true))
-        tCard.addView(text(trafficLine("🏠 PPPoE", total?.optJSONObject("pppoe")), 13f, "#E2E8F0"))
-        tCard.addView(text(trafficLine("🎟️ Voucher", total?.optJSONObject("voucher")), 13f, "#E2E8F0"))
+        tCard.addView(text(trafficLine("🌐 Gabungan Uplink", total?.optJSONObject("combined") ?: total?.optJSONObject("wan")), 15f, "#FFFFFF", true).apply { tag = "traffic_total_wan" })
+        tCard.addView(text(trafficLine("🏠 PPPoE", total?.optJSONObject("pppoe")), 13f, "#E2E8F0").apply { tag = "traffic_total_pppoe" })
+        tCard.addView(text(trafficLine("🎟️ Voucher", total?.optJSONObject("voucher")), 13f, "#E2E8F0").apply { tag = "traffic_total_voucher" })
         if (total?.optBoolean("partial", false) == true) {
             tCard.addView(text("⚠️ Traffic gabungan masih sebagian. Admin pilih Uplink Utama Voucher di Pengaturan → MikroTik.", 12f, "#FBBF24", true))
         }
@@ -321,11 +368,16 @@ class TechMonitorFragment : Fragment() {
                 c.addView(text(r.optString("error", "Tidak merespons"), 12f, "#FCA5A5"))
             } else {
                 val traffic = r.optJSONObject("traffic")
-                c.addView(text(trafficLine("🌐 Uplink ${traffic?.optString("wanInterface", "")?.ifBlank { "belum dipilih" } ?: "belum dipilih"}", traffic?.optJSONObject("wan")), 13f, "#E2E8F0"))
+                val wanName = traffic?.let { if (it.isNull("wanInterface")) "" else it.optString("wanInterface", "") }
+                    ?.trim()?.takeUnless { it.equals("null", true) }?.ifBlank { "belum dipilih" } ?: "belum dipilih"
+                c.addView(text(trafficLine("🌐 Uplink $wanName", traffic?.optJSONObject("wan")), 13f, "#E2E8F0")
+                    .apply { tag = "traffic_router_${r.optString("key")}_wan" })
                 c.addView(text(trafficLine("🏠 PPPoE", traffic?.optJSONObject("pppoe")) +
-                    " • ${numText(intOrNull(r, "pppoeActive"))} sesi", 13f, "#E2E8F0"))
+                    " • ${numText(intOrNull(r, "pppoeActive"))} sesi", 13f, "#E2E8F0")
+                    .apply { tag = "traffic_router_${r.optString("key")}_pppoe" })
                 c.addView(text(trafficLine("🎟️ Voucher", traffic?.optJSONObject("voucher")) +
-                    " • ${numText(intOrNull(r, "hotspotActive"))} sesi", 13f, "#E2E8F0"))
+                    " • ${numText(intOrNull(r, "hotspotActive"))} sesi", 13f, "#E2E8F0")
+                    .apply { tag = "traffic_router_${r.optString("key")}_voucher" })
                 val cpu = if (r.isNull("cpuLoadPercent")) "—" else "${r.optDouble("cpuLoadPercent").toInt()}%"
                 val ram = if (r.isNull("memoryUsedPercent")) "—" else "${r.optDouble("memoryUsedPercent")}%"
                 c.addView(text("CPU $cpu • RAM $ram • Uptime ${r.optString("uptime", "—")} • ${r.optString("boardName", "")} ${r.optString("version", "")}", 12f, "#CBD5E1"))

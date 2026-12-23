@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<html lang="<%= lang || 'id' %>">
+<html lang="<%= lang || 'id' %>" class="<%= (typeof tvMode !== 'undefined' && tvMode) ? 'tv-mode' : '' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#060813;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#060813;color-scheme:dark}    html.tv-mode body{padding:14px 20px}
+    html.tv-mode .chat-ai-fab,html.tv-mode #chatAiFab,html.tv-mode .ai-chat-fab{display:none!important}
+  </style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <% if (typeof tvMode !== 'undefined' && tvMode) { %><meta name="viewport" content="width=<%= tvWidth || 1600 %>"><% } else { %><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><% } %>
   <title><%= title %> | <%= company %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

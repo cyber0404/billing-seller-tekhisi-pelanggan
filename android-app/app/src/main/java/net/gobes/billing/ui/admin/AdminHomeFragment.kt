@@ -119,6 +119,10 @@ class AdminHomeFragment : Fragment() {
                 .show()
         }
 
+        // Omzet sudah tampil di kartu dinamis atas; kartu statis lama
+        // dobel (total + belum bayar tampil 2-3x) disembunyikan.
+        binding.tvBillingStatsHeader.visibility = View.GONE
+        binding.layoutBillingStats.visibility = View.GONE
         if (CustomerApplication.sessionManager.isCashier()) {
             binding.tvAdminTitle.text = "Kasir (Pembayaran)"
             // Kartu omzet khusus Admin: sembunyikan total dari Kasir.
@@ -171,7 +175,7 @@ class AdminHomeFragment : Fragment() {
                         val custStats = data.optJSONObject("custStats")
                         val onuStats = data.optJSONObject("onuStats")
 
-                        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+                        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
 
                         if (billing != null) {
                             fun intOrNull(o: JSONObject?, key: String): Int? =
@@ -317,7 +321,7 @@ class AdminHomeFragment : Fragment() {
             }
             try {
                 val d = JSONObject(responseStr).optJSONObject("data") ?: return@launch
-                val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+                val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
                 val fin = d.optJSONObject("finance") ?: JSONObject()
                 val counts = d.optJSONObject("counts") ?: JSONObject()
                 val tickets = d.optJSONObject("tickets") ?: JSONObject()
@@ -369,7 +373,7 @@ class AdminHomeFragment : Fragment() {
                                 setPadding(dp(4), 0, dp(4), 0)
                                 addView(aText(title, 12f, "#94A3B8", true))
                                 addView(aText(todayLabel, 11f, "#CBD5E1"))
-                                addView(aText(moneyText(today.first), 20f, "#F8FAFC", true))
+                                addView(aText(moneyText(today.first), 19f, "#F8FAFC", true).apply { maxLines = 1 })
                                 addView(aText("${countText(today.second)} transaksi", 11f, "#94A3B8"))
                                 addView(aText(monthLabel, 11f, "#CBD5E1"))
                                 addView(aText(moneyText(month.first), 13f, "#F8FAFC", true))
@@ -377,17 +381,18 @@ class AdminHomeFragment : Fragment() {
                             }
                         omzetColumns.addView(omzetColumn("OMZET PPPoE", "Hari ini diterima", rcTodayPppoe, "Bulan ini — tagihan periode lunas", rcMonthPppoe, "tagihan lunas"))
                         omzetColumns.addView(omzetColumn("OMZET VOUCHER", "Hari ini terjual", rcTodayVoucher, "Bulan ini terjual", rcMonthVoucher))
-                        omzetColumns.addView(LinearLayout(requireContext()).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            setPadding(dp(4), 0, dp(4), 0)
-                            addView(aText("TOTAL 1 BULAN", 12f, "#94A3B8", true))
-                            addView(aText("PPPoE + Voucher", 11f, "#CBD5E1"))
-                            addView(aText(moneyText(rcMonth.first), 26f, "#4ADE80", true))
-                            addView(aText("PPPoE ${moneyText(rcMonthPppoe.first)} + Voucher ${moneyText(rcMonthVoucher.first)}", 11f, "#E2E8F0"))
-                            addView(aText("${countText(rcMonth.second)} transaksi", 11f, "#94A3B8"))
-                        })
                         money.addView(omzetColumns)
+                        // TOTAL selebar penuh di bawah: angka besar tidak pecah.
+                        money.addView(LinearLayout(requireContext()).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(10) }
+                            setPadding(dp(4), 0, dp(4), 0)
+                            addView(aText("TOTAL 1 BULAN — PPPoE + Voucher", 12f, "#94A3B8", true))
+                            addView(aText(moneyText(rcMonth.first), 28f, "#4ADE80", true).apply { maxLines = 1 })
+                            addView(aText("PPPoE ${moneyText(rcMonthPppoe.first)} + Voucher ${moneyText(rcMonthVoucher.first)} • ${countText(rcMonth.second)} transaksi", 11f, "#E2E8F0"))
+                        })
                         money.addView(aText("PPPoE hari ini = uang masuk hari ini. PPPoE bulan ini = tagihan periode $periodLabel yang sudah lunas, kapan pun dibayarnya (${countText(intOrNull(pbPppoe, "count"))}/${countText(intOrNull(pbPppoe, "totalCount"))} tagihan). Voucher = penjualan hari/bulan ini.", 11f, "#94A3B8"))
                     } else {
                         money.addView(aText("💰 Server lama: diterima bulan ini (tgl bayar) ${moneyText(if (fin.has("thisMonth") && !fin.isNull("thisMonth")) fin.optDouble("thisMonth") else null)} — tagihan periode ini lunas belum terbaca, perbarui server.", 13f, "#FBBF24", true))

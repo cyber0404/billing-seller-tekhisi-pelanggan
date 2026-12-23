@@ -72,6 +72,8 @@ class TechLocationService : Service(), LocationListener {
     @Volatile private var generation = 0
     @Volatile private var stopping = false
     @Volatile private var locationUpdatesActive = false
+    @Volatile private var consecutive403 = 0
+    @Volatile private var pendingRetry: Location? = null
     @Volatile private var lastFakeGpsWarningAtMs = 0L
 
     private val client = OkHttpClient.Builder()
@@ -188,6 +190,19 @@ class TechLocationService : Service(), LocationListener {
                         sendLastKnownLocation()
                     }
                     checkGpsMandatory()
+                    // Heartbeat: diam di rumah pelanggan/ODP tidak boleh
+                    // terlihat offline. >45 detik tanpa kirim -> kirim
+                    // titik terakhir sebagai heartbeat (waktu sekarang).
+                    if (System.currentTimeMillis() - lastSentAtMs > 45_000L) {
+                        val last = lastSentLocation
+                        if (last != null) {
+                            lastSentAtMs = System.currentTimeMillis()
+                            val gen = generation
+                            scope.launch { sendLocation(Location(last), gen, heartbeat = true) }
+                        } else {
+                            sendLastKnownLocation()
+                        }
+                    }
                     // Baterai dicek berkala juga: teknisi diam di satu titik
                     // (tidak ada titik GPS baru) tetap diperingatkan.
                     val (pct, charging) = readBattery()
@@ -334,7 +349,7 @@ class TechLocationService : Service(), LocationListener {
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             try {
                 if (lm.isProviderEnabled(provider)) {
-                    lm.requestLocationUpdates(provider, 10_000L, 10f, this, Looper.getMainLooper())
+                    lm.requestLocationUpdates(provider, 10_000L, 0f, this, Looper.getMainLooper())
                     registered = true
                 }
             } catch (e: SecurityException) {
@@ -380,9 +395,7 @@ class TechLocationService : Service(), LocationListener {
         }
         val now = System.currentTimeMillis()
         val previous = lastSentLocation
-        val movedEnough = previous == null || previous.distanceTo(location) >= 10f
-        if (now - lastSentAtMs < 10_000L && !movedEnough) return
-        if (now - lastSentAtMs < 5_000L) return
+        if (now - lastSentAtMs < 10_000L) return
         lastSentAtMs = now
         lastSentLocation = Location(location)
         val gen = generation
@@ -413,7 +426,7 @@ class TechLocationService : Service(), LocationListener {
         else @Suppress("DEPRECATION") location.isFromMockProvider
     } catch (_: Exception) { false }
 
-    private fun sendLocation(location: Location, gen: Int = generation) {
+    private fun sendLocation(location: Location, gen: Int = generation, heartbeat: Boolean = false) {
         if (stopping || gen != generation || !checkedIn) return
         val session = CustomerApplication.sessionManager
         if (session.getPortalType() != SessionManager.PORTAL_TECH) return
@@ -437,7 +450,8 @@ class TechLocationService : Service(), LocationListener {
             .put("altitudeM", if (location.hasAltitude()) location.altitude else JSONObject.NULL)
             .put("batteryPercent", battery ?: JSONObject.NULL)
             .put("batteryCharging", batteryCharging ?: JSONObject.NULL)
-            .put("recordedAtMs", if (location.time > 0) location.time else System.currentTimeMillis())
+            .put("recordedAtMs", if (heartbeat) System.currentTimeMillis() else if (location.time > 0) location.time else System.currentTimeMillis())
+            .put("heartbeat", heartbeat)
         try {
             val req = Request.Builder()
                 .url("$base/api/customer/app/tech/location")
@@ -449,14 +463,22 @@ class TechLocationService : Service(), LocationListener {
             client.newCall(req).execute().use { resp ->
                 if (stopping || gen != generation) return@use
                 if (resp.code == 403) {
-                    // Belum absen / sudah pulang menurut server.
-                    generation++
-                    checkedIn = false
-                    stopLocationUpdates()
-                    stopSelf()
+                    // 403 sesaat (gerbang absensi berubah) jangan langsung
+                    // membunuh GPS permanen: berhenti hanya 2x berturut.
+                    consecutive403++
+                    Log.w(TAG, "Kirim GPS 403 ke-$consecutive403")
+                    if (consecutive403 >= 2) {
+                        generation++
+                        checkedIn = false
+                        stopLocationUpdates()
+                        stopSelf()
+                    }
                 } else if (!resp.isSuccessful) {
                     Log.w(TAG, "Kirim GPS HTTP ${resp.code}")
+                    scheduleRetry(location, gen)
                 } else {
+                    consecutive403 = 0
+                    pendingRetry = null
                     val json = JSONObject(resp.body?.string() ?: "{}")
                     val data = json.optJSONObject("data")
                     handleGpsIntegrity(data)
@@ -465,6 +487,21 @@ class TechLocationService : Service(), LocationListener {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Kirim GPS gagal: ${e.message}")
+            scheduleRetry(location, gen)
+        }
+    }
+
+    /** Titik gagal kirim diantre 1 dan dicoba lagi 15 detik kemudian. */
+    private fun scheduleRetry(location: Location, gen: Int) {
+        if (pendingRetry != null) return
+        pendingRetry = Location(location)
+        scope.launch {
+            delay(15_000)
+            val pending = pendingRetry
+            pendingRetry = null
+            if (pending != null && checkedIn && !stopping && gen == generation) {
+                sendLocation(pending, gen, heartbeat = true)
+            }
         }
     }
 

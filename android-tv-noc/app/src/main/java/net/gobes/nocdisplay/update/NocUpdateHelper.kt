@@ -63,7 +63,7 @@ object NocUpdateHelper {
         manual: Boolean,
         onStatus: ((String, Boolean) -> Unit)? = null
     ) {
-        if (!manual && !autoCheckedThisProcess.compareAndSet(false, true)) return
+        // Cek otomatis berkala (6 jam) diizinkan; dialog tidak dobel.
         if (!checking.compareAndSet(false, true)) {
             if (manual) onStatus?.invoke("Sedang memeriksa pembaruan...", false)
             return

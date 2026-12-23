@@ -40,17 +40,25 @@ object AppUpdateHelper {
             val jsonStr = withContext(Dispatchers.IO) {
                 try {
                     val client = getOkHttpClient()
-                    var found: String? = null
+                    // Kedua sumber dicek, versionCode tertinggi yang dipakai
+                    // (GitHub bisa lebih baru dari server, atau sebaliknya).
+                    var best: String? = null
+                    var bestCode = -1
                     for (u in urls) {
                         try {
                             val req = Request.Builder().url(u).build()
                             client.newCall(req).execute().use { resp ->
-                                if (resp.isSuccessful) found = resp.body?.string()
+                                if (resp.isSuccessful) {
+                                    val body = resp.body?.string()
+                                    val code = try {
+                                        JSONObject(body ?: "{}").optJSONObject("data")?.optInt("versionCode", -1) ?: -1
+                                    } catch (_: Exception) { -1 }
+                                    if (body != null && code > bestCode) { best = body; bestCode = code }
+                                }
                             }
                         } catch (_: Exception) {}
-                        if (found != null) break
                     }
-                    found
+                    best
                 } catch (_: Exception) { null }
             }
 
@@ -61,6 +69,7 @@ object AppUpdateHelper {
                         val serverVersionCode = obj.optInt("versionCode", 1)
                         val versionName = obj.optString("versionName", "1.0.0")
                         val downloadPath = obj.optString("downloadUrl", "/downloads/gobesnet-billing.apk")
+                        val expectedSha256 = obj.optString("sha256", "").trim().lowercase()
                         val releaseNotes = obj.optString("releaseNotes", "Pembaruan versi terbaru.")
 
                         val currentVersionCode = try {
@@ -76,7 +85,7 @@ object AppUpdateHelper {
                                 .setMessage(releaseNotes + "\n\nApakah Anda ingin mengunduh dan memasang pembaruan sekarang?")
                                 .setPositiveButton("⬇️ Update Sekarang") { _, _ ->
                                     val fullDownloadUrl = if (downloadPath.startsWith("http")) downloadPath else if (base.endsWith("/")) base + downloadPath.removePrefix("/") else "$base$downloadPath"
-                                    downloadAndInstallApk(activity, fullDownloadUrl)
+                                    downloadAndInstallApk(activity, fullDownloadUrl, expectedSha256)
                                 }
                                 .setCancelable(!forceUpdate)
 
@@ -85,7 +94,8 @@ object AppUpdateHelper {
                             }
                             try { if (!activity.isFinishing && !activity.isDestroyed) builder.show() } catch (_: Exception) {}
                         } else if (showToastIfLatest) {
-                            Toast.makeText(activity, "Aplikasi Anda sudah versi terbaru (v" + versionName + ")", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, "Aplikasi Anda sudah versi terbaru (v" +
+                                try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName } catch (_: Exception) { versionName } + ")", Toast.LENGTH_SHORT).show()
                         }
                     }
                 } catch (e: Exception) {
@@ -98,7 +108,7 @@ object AppUpdateHelper {
     }
 
     @Suppress("DEPRECATION")
-    fun downloadAndInstallApk(activity: Activity, downloadUrl: String) {
+    fun downloadAndInstallApk(activity: Activity, downloadUrl: String, expectedSha256: String = "") {
         val progressDialog = ProgressDialog(activity).apply {
             setTitle("Mengunduh Pembaruan APK")
             setMessage("Sedang mengunduh file versi terbaru dari server...")
@@ -152,6 +162,25 @@ object AppUpdateHelper {
             try { progressDialog.dismiss() } catch (_: Exception) {}
 
             if (apkFile != null && apkFile.exists()) {
+                // Verifikasi sha256 bila server mengirimnya: file rusak/
+                // tertukar tidak dipasang.
+                if (expectedSha256.isNotBlank()) {
+                    val actual = withContext(Dispatchers.IO) {
+                        try {
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                            apkFile.inputStream().use { input ->
+                                val buf = ByteArray(8192)
+                                while (true) { val n = input.read(buf); if (n <= 0) break; digest.update(buf, 0, n) }
+                            }
+                            digest.digest().joinToString("") { "%02x".format(it) }
+                        } catch (_: Exception) { "" }
+                    }
+                    if (actual != expectedSha256) {
+                        try { apkFile.delete() } catch (_: Exception) {}
+                        Toast.makeText(activity, "File update tidak cocok (sha256), dibatalkan. Coba lagi.", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                }
                 installApk(activity, apkFile)
             } else {
                 Toast.makeText(activity, "Gagal mengunduh file APK dari server", Toast.LENGTH_LONG).show()
@@ -161,6 +190,19 @@ object AppUpdateHelper {
 
     fun installApk(context: Context, apkFile: File) {
         try {
+            // Izin "pasang aplikasi tidak dikenal" belum diberikan:
+            // arahkan ke pengaturan, jangan gagal diam-diam.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                Toast.makeText(context, "Izinkan GobesNet memasang aplikasi, lalu pencet Update lagi.", Toast.LENGTH_LONG).show()
+                val settingsIntent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + context.packageName)
+                ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                context.startActivity(settingsIntent)
+                return
+            }
             val uri: Uri = FileProvider.getUriForFile(
                 context,
                 context.packageName + ".fileprovider",

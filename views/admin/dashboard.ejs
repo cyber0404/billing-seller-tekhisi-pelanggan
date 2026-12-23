@@ -51,7 +51,7 @@
     .omzet-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
     .omzet-grid.omzet-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
     .omzet-col{min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:14px}
-    a.omzet-col{display:block;color:inherit;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .15s,background .15s}
+    a.omzet-col{display:flex;flex-direction:column;color:inherit;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .15s,background .15s}
     a.omzet-col:hover,a.omzet-col:focus-visible{border-color:var(--primary);background:var(--bg2);outline:none}
     a.omzet-col:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 35%,transparent)}
     .omzet-more{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:11.5px;font-weight:700;color:var(--primary)}
@@ -72,20 +72,25 @@
     .omzet-rank-amount{text-align:right;white-space:nowrap}
     .omzet-rank-amount small{display:block;color:var(--muted);font-size:10.5px}
     .omzet-rank-empty,.omzet-rank-note{display:block;margin-top:8px;color:var(--muted);font-size:11px;line-height:1.4}
-    @media (max-width:1100px){
+    .omzet-col{display:flex;flex-direction:column}
+    .omzet-more{margin-top:auto;padding-top:10px}
+    .omzet-big,.omzet-total-big,.omzet-month,.omzet-rank-amount{font-variant-numeric:tabular-nums}
+    @media (max-width:1279px){
       .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr 1fr}
     }
     @media (max-width:640px){
-      .omzet-dash .card-bd{padding:10px}
+      .omzet-dash .card-bd{padding:10px;overflow:visible}
       .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr 1fr;gap:9px}
       .omzet-col{padding:11px}
-      .omzet-big{font-size:18px}
-      .omzet-total-big{font-size:20px}
-      .omzet-rank-row{grid-template-columns:24px minmax(0,1fr) auto;gap:6px;min-height:48px;padding:6px}
+      /* Total + Rank selebar penuh: angka/nama tidak terjepit */
+      .omzet-col-total,.omzet-col-rank{grid-column:1/-1}
+      .omzet-big{font-size:17px}
+      .omzet-total-big{font-size:24px}
+      .omzet-rank-row{grid-template-columns:24px minmax(0,1fr) auto;gap:6px;min-height:44px;padding:6px}
       .omzet-rank-amount{text-align:right}
       .omzet-rank-amount small{display:block;margin-left:0}
     }
-    @media (max-width:380px){
+    @media (max-width:340px){
       .omzet-grid,.omzet-grid.omzet-grid-3{grid-template-columns:1fr}
     }
   </style>
@@ -201,7 +206,7 @@
           <a class="omzet-col" href="<%= _voucherHref %>" title="Lihat detail laporan omzet voucher" aria-label="Lihat detail omzet voucher"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= _num(_om.voucher.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= _num(_om.voucher.month.count) %> transaksi)</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <a class="omzet-col omzet-col-total" href="<%= _totalHref %>" title="Lihat detail laporan keuangan bulan ini" aria-label="Lihat detail total omzet 1 bulan"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= _num(_om.totalMonth.count) %> transaksi</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <% if (!_isCashierOnly) { %>
-          <section class="omzet-col"><small class="omzet-lbl">RANK SELLER BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
+          <section class="omzet-col omzet-col-rank"><small class="omzet-lbl">RANK SELLER BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
             <% if (_rankRows.length) { %>
             <ol class="omzet-rank">
               <% _rankRows.forEach(function(_seller, _idx) { %>

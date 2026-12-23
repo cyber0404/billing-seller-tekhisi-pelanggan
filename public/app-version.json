@@ -1,11 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 32,
-    "versionName": "1.5.0",
-    "downloadUrl": "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/downloads/GobesNet-Billing-v150.apk",
+    "versionCode": 35,
+    "versionName": "1.5.3",
+    "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
+    "apkFileName": "GobesNet-Billing-v153.apk",
+    "sha256": "df1034a9998d3e3ce39cb9e9d12836709d1f7db1b8d3d5d7bbbd677cdf326b1d",
     "forceUpdate": false,
-    "releaseNotes": "APK Billing v150: omzet sama web — kiri PPPoE hari ini diterima dan bulan ini tagihan periode lunas, tengah Voucher hari/bulan, kanan Total 1 Bulan PPPoE bulan + Voucher bulan. Android 7 ke atas."
+    "releaseNotes": "APK Billing v153: teknisi MikroTik bisa diakses (lihat+kick), trafik bergerak tiap 4 detik, GPS tidak putus saat diam/layar mati, omzet admin rapi 2 kolom + total penuh, peta kontrol dilipat, update online dalam aplikasi. Created by Cyber 004."
   },
-  "releaseNotes": "APK Billing v150: omzet sama web — kiri PPPoE hari ini diterima dan bulan ini tagihan periode lunas, tengah Voucher hari/bulan, kanan Total 1 Bulan PPPoE bulan + Voucher bulan. Android 7 ke atas."
+  "releaseNotes": "APK Billing v153: teknisi MikroTik bisa diakses (lihat+kick), trafik bergerak tiap 4 detik, GPS tidak putus saat diam/layar mati, omzet admin rapi 2 kolom + total penuh, peta kontrol dilipat, update online dalam aplikasi. Created by Cyber 004."
 }

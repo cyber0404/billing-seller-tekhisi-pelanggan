@@ -9,8 +9,8 @@ import java.net.URI
  */
 object NocServerLogic {
 
-    const val LOCAL_URL = "http://192.168.4.53:3001/noc"
-    const val PUBLIC_URL = "https://www.gobes.my.id/noc"
+    const val LOCAL_URL = "http://192.168.4.53:3001/noc?tv=1"
+    const val PUBLIC_URL = "https://www.gobes.my.id/noc?tv=1"
 
     fun candidates(): List<String> = listOf(LOCAL_URL, PUBLIC_URL)
 
@@ -57,6 +57,7 @@ object NocServerLogic {
         val trimmed = serverUrl.trim().trimEnd('/')
         return when {
             trimmed.endsWith("/api/noc/data") -> trimmed
+            trimmed.contains("/noc?") -> trimmed.substringBefore("/noc?") + "/api/noc/data"
             trimmed.endsWith("/noc") -> trimmed.removeSuffix("/noc") + "/api/noc/data"
             else -> "$trimmed/api/noc/data"
         }

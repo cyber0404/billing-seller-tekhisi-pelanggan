@@ -150,15 +150,21 @@ function routerRole(router, pppoeActive, hotspotActive) {
 
 // ─── Traffic rate dari delta counter interface ───────────────────────────────
 const ifacePrev = new Map(); // routerKey|iface -> {rx,tx,ts}
+const uplinkEvidenceCache = new Map(); // routerKey -> {ts,data}
+const wanNameCache = new Map(); // routerKey -> {name,source,ts}
 function rateBps(routerKey, ifaceName, rxBytes, txBytes, now) {
   const k = `${routerKey}|${ifaceName}`;
   const prev = ifacePrev.get(k);
-  ifacePrev.set(k, { rx: rxBytes, tx: txBytes, ts: now });
   if (!prev || rxBytes === null || txBytes === null || prev.rx === null || prev.tx === null) {
+    ifacePrev.set(k, { rx: rxBytes, tx: txBytes, ts: now });
     return { rxBps: null, txBps: null, rateKnown: false };
   }
   const dt = (now - prev.ts) / 1000;
-  if (dt < 1 || dt > 3600) return { rxBps: null, txBps: null, rateKnown: false };
+  // Poll terlalu rapat: JANGAN timpa prev, delta berikutnya tetap
+  // terhitung dari sampel lama (dulu rate null "mengukur" berulang).
+  if (dt < 1) return { rxBps: null, txBps: null, rateKnown: false, tooSoon: true };
+  ifacePrev.set(k, { rx: rxBytes, tx: txBytes, ts: now });
+  if (dt > 3600) return { rxBps: null, txBps: null, rateKnown: false };
   let drx = rxBytes - prev.rx, dtx = txBytes - prev.tx;
   if (drx < 0 || dtx < 0) return { rxBps: null, txBps: null, rateKnown: false }; // counter reset
   return { rxBps: Math.round(drx * 8 / dt), txBps: Math.round(dtx * 8 / dt), rateKnown: true };
@@ -251,24 +257,58 @@ async function fetchRouter(router, now) {
   let conn = null;
   try {
     conn = await withTimeout(mikrotikService.getConnection(router.id), 8000, `koneksi ${router.name}`);
-    const menu = (path) => withTimeout(conn.client.menu(path).get(), 8000, `${router.name} ${path}`).catch(() => null);
-    // Berurutan dalam satu koneksi: RouterOS API tidak aman untuk banyak
-    // perintah bersamaan (sama seperti nocService).
+    // Proplist: hanya kolom yang dipakai. Tanpa ini /interface +
+    // /ppp/secret penuh (ratusan baris) membuat menu berikutnya
+    // timeout berurutan -> sesi/trafik null padahal CPU terbaca.
+    const PROPLISTS = {
+      '/interface': 'name,type,running,disabled,comment,rx-byte,tx-byte',
+      '/ppp/active': 'name,user,address,uptime,caller-id,service',
+      '/ip/hotspot/active': 'user,name,address,mac-address,uptime',
+      '/ip/hotspot': 'name,interface,disabled',
+      '/ppp/secret': 'name,profile,service,disabled,comment,caller-id,remote-address,last-logged-out',
+      '/ip/route': 'dst-address,gateway,active,distance,routing-table',
+      '/ip/address': 'address,interface,disabled',
+      '/ip/dhcp-client': 'interface,status,disabled',
+      '/interface/pppoe-client': 'name,interface,running,disabled',
+      '/ip/firewall/nat': 'chain,action,out-interface,disabled',
+      '/interface/list/member': 'list,interface,disabled'
+    };
+    const menu = (path) => {
+      const proplist = PROPLISTS[path];
+      const req = (proplist && conn.api && typeof conn.api.send === 'function')
+        ? conn.api.send([`${path}/print`, `=.proplist=${proplist}`])
+        : conn.client.menu(path).get();
+      return withTimeout(req, 8000, `${router.name} ${path}`).catch(() => null);
+    };
+    // Menu penting DULU (sesi + trafik), pelengkap belakangan.
     const identity = await menu('/system/identity');
     const resource = await menu('/system/resource');
-    const health = await menu('/system/health');
-    const ups = await menu('/system/ups');
     let ifaces = await menu('/interface');
-    const routes = await menu('/ip/route');
-    const ipAddresses = await menu('/ip/address');
-    const dhcpClients = await menu('/ip/dhcp-client');
-    const pppoeClients = await menu('/interface/pppoe-client');
-    const natRules = await menu('/ip/firewall/nat');
-    const interfaceListMembers = await menu('/interface/list/member');
     const pppActive = await menu('/ppp/active');
     const hsActive = await menu('/ip/hotspot/active');
     const hsServers = await menu('/ip/hotspot');
     const pppSecrets = await menu('/ppp/secret');
+    const health = await menu('/system/health');
+    const ups = await menu('/system/ups');
+    // Bukti uplink (route/NAT/dhcp) jarang berubah: cache 10 menit,
+    // tidak ditanya ulang tiap poll.
+    const evKey = String(router.key);
+    const evCached = uplinkEvidenceCache.get(evKey);
+    let routes = null, ipAddresses = null, dhcpClients = null,
+      pppoeClients = null, natRules = null, interfaceListMembers = null;
+    if (evCached && now - evCached.ts < 10 * 60 * 1000) {
+      ({ routes, ipAddresses, dhcpClients, pppoeClients, natRules, interfaceListMembers } = evCached.data);
+    } else {
+      routes = await menu('/ip/route');
+      ipAddresses = await menu('/ip/address');
+      dhcpClients = await menu('/ip/dhcp-client');
+      pppoeClients = await menu('/interface/pppoe-client');
+      natRules = await menu('/ip/firewall/nat');
+      interfaceListMembers = await menu('/interface/list/member');
+      if (routes || ipAddresses) {
+        uplinkEvidenceCache.set(evKey, { ts: now, data: { routes, ipAddresses, dhcpClients, pppoeClients, natRules, interfaceListMembers } });
+      }
+    }
     base.connected = Boolean((Array.isArray(identity) && identity[0]) || (Array.isArray(resource) && resource[0]));
     base.pppoeQueryOk = Array.isArray(pppActive);
     base.hotspotQueryOk = Array.isArray(hsActive);
@@ -339,6 +379,7 @@ async function fetchRouter(router, now) {
         evidence.definite ? evidence.name : null);
       const wanName = wanChoice.name;
       base.traffic.wanInterface = wanName;
+      if (wanName) wanNameCache.set(String(router.key), { name: wanName, source: wanChoice.source, ts: Date.now() });
       base.traffic.wanSource = wanChoice.source;
       base.traffic.wanEvidence = evidence.definite ? evidence.reason : null;
       if (wanName && byName.has(wanName.toLowerCase())) {
@@ -663,6 +704,22 @@ function processRouterStates(routers, now) {
 }
 
 // ─── OLT / PON ───────────────────────────────────────────────────────────────
+let oltCache = { ts: 0, data: null };
+let oltInFlight = null;
+async function fetchOltCached(now) {
+  // Segar <60 detik: pakai cache. Basi: kembalikan cache lama dan
+  // segarkan di latar (snapshot trafik/sesi tidak menunggu SNMP).
+  if (oltCache.data && now - oltCache.ts < 60000) return oltCache.data;
+  if (!oltInFlight) {
+    oltInFlight = fetchOlt(Date.now()).then(d => {
+      if (d && d.available !== false) oltCache = { ts: Date.now(), data: d };
+      else if (!oltCache.data) oltCache = { ts: Date.now(), data: d };
+      return oltCache.data;
+    }).catch(() => oltCache.data).finally(() => { oltInFlight = null; });
+  }
+  if (oltCache.data) return { ...oltCache.data, stale: true, ageMs: now - oltCache.ts };
+  return oltInFlight;
+}
 async function fetchOlt(now) {
   let oltService;
   try { oltService = require('./oltService'); } catch (_) { return { available: false, reason: 'Layanan OLT tidak tersedia.' }; }
@@ -1030,7 +1087,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
         voucherRxBps: r.voucher_rx_bps, voucherTxBps: r.voucher_tx_bps }));
   } catch (_) {}
 
-  const olt = opts.skipOlt ? { available: false, reason: 'OLT dilewati pada sampel latar.' } : await fetchOlt(now);
+  const olt = opts.skipOlt ? (oltCache.data || { available: false, reason: 'OLT dilewati pada sampel latar.' }) : await fetchOltCached(now);
 
   const data = {
     serverTime: now,
@@ -1142,8 +1199,76 @@ function start() {
   if (timer.unref) timer.unref();
 }
 
+// Trafik ringan untuk poll APK 3-5 detik: hanya /interface proplist
+// + server hotspot per router, paralel antar-router. Tanpa OLT,
+// tanpa secret, tanpa presence.
+async function fetchRouterTraffic(router, now) {
+  const out = { key: router.key, id: router.id, name: router.name, connected: false,
+    traffic: { wanInterface: null, wan: { rxBps: null, txBps: null, rateKnown: false },
+      pppoe: { rxBps: null, txBps: null, rateKnown: false },
+      voucher: { rxBps: null, txBps: null, rateKnown: false } } };
+  let conn = null;
+  try {
+    conn = await withTimeout(mikrotikService.getConnection(router.id), 5000, `koneksi ${router.name}`);
+    const send = (path, proplist) => withTimeout(
+      conn.api.send([`${path}/print`, `=.proplist=${proplist}`]), 5000, path).catch(() => null);
+    const ifaces = await send('/interface', 'name,type,running,disabled,comment,rx-byte,tx-byte');
+    if (!Array.isArray(ifaces)) return out;
+    out.connected = true;
+    const hsServers = await send('/ip/hotspot', 'name,interface,disabled');
+    const at = Date.now();
+    const byName = new Map();
+    for (const f of ifaces) {
+      const name = String(f.name || '').trim();
+      if (!name) continue;
+      byName.set(name.toLowerCase(), { name,
+        rx: num(f['rx-byte'] !== undefined ? f['rx-byte'] : f.rxByte),
+        tx: num(f['tx-byte'] !== undefined ? f['tx-byte'] : f.txByte),
+        type: String(f.type || '').toLowerCase() });
+    }
+    let settings = {};
+    try { settings = getSettingsWithCache() || {}; } catch (_) {}
+    const cachedWan = wanNameCache.get(String(router.key));
+    const wanChoice = interfaceRoles.chooseUplinkWithSource(
+      [...byName.values()], settings, router.id,
+      cachedWan && Date.now() - cachedWan.ts < 10 * 60 * 1000 ? cachedWan.name : null);
+    const wanName = wanChoice.name || (cachedWan ? cachedWan.name : null);
+    out.traffic.wanInterface = wanName;
+    out.traffic.wanSource = wanChoice.source;
+    if (wanName && byName.has(wanName.toLowerCase())) {
+      const f = byName.get(wanName.toLowerCase());
+      out.traffic.wan = rateBps(router.key, f.name, f.rx, f.tx, at);
+    }
+    const pppoeIfaces = [...byName.values()].filter(f => /^<?pppoe-/i.test(f.name) || f.type === 'pppoe-in');
+    out.traffic.pppoe = clientDirection(sumRates(pppoeIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, at))));
+    const hsNames = new Set((Array.isArray(hsServers) ? hsServers : [])
+      .map(x => String(x.interface || '').trim().toLowerCase()).filter(Boolean));
+    let voucherIfaces = [...byName.values()].filter(f =>
+      hsNames.has(f.name.toLowerCase()) && f.name.toLowerCase() !== String(wanName || '').toLowerCase());
+    const bridges = voucherIfaces.filter(f => /bridge/i.test(f.type || f.name));
+    if (bridges.length && bridges.length < voucherIfaces.length) voucherIfaces = bridges;
+    out.traffic.voucher = clientDirection(sumRates(voucherIfaces.map(f => rateBps(router.key, f.name, f.rx, f.tx, at))));
+    return out;
+  } catch (_) { return out; }
+  finally { if (conn && conn.api) { try { conn.api.close(); } catch (_) {} } }
+}
+async function getTrafficSnapshot() {
+  const now = Date.now();
+  const routers = await Promise.all(listRouters().map(r => fetchRouterTraffic(r, now)));
+  const connected = routers.filter(r => r.connected);
+  const totalWan = sumRates(connected.map(r => r.traffic.wan));
+  const totalPppoe = sumRates(connected.map(r => r.traffic.pppoe));
+  const totalVoucher = sumRates(connected.map(r => r.traffic.voucher));
+  if (!connected.length) for (const t of [totalWan, totalPppoe, totalVoucher]) {
+    t.rxBps = null; t.txBps = null; t.rateKnown = false; t.complete = false; t.partial = true;
+  }
+  return { serverTime: now, routers,
+    trafficTotal: { wan: totalWan, combined: totalWan, pppoe: totalPppoe, voucher: totalVoucher,
+      complete: Boolean(totalWan.complete), partial: Boolean(totalWan.partial) } };
+}
+
 module.exports = {
-  getSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
+  getSnapshot, getTrafficSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,

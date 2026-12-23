@@ -255,6 +255,7 @@ const PERMANENT_FILES = [
   'scripts/test-noc-rapi-171554.js',
   'scripts/test-noc-audit-20261223.js',
   'scripts/test-audit-putaran2-20261223.js',
+  'scripts/test-audit-20261223-teknisi-admin.js',
   'scripts/test-audit-065716-voucher.js',
   'scripts/test-audit-065716-gambar-router.js',
   'scripts/test-audit-065716-noc-alert.js',

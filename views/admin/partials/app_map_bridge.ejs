@@ -3,6 +3,14 @@
   .sidebar,.topbar{display:none!important}
   .mw{margin-left:0!important;width:100%!important}
   .page{padding:8px!important}
+  /* Peta di APK: peta dulu yang terlihat, kontrol dilipat */
+  .map-stats,.ap-grid{grid-template-columns:1fr 1fr!important;gap:8px!important;margin-bottom:8px!important}
+  .msc-icon{display:none!important}
+  .msc,.ap-stat{padding:10px!important;min-width:0!important}
+  #map,#ap-map{height:66dvh!important;min-height:420px!important}
+  .topo-summary,.topology-summary{grid-template-columns:repeat(3,1fr)!important;overflow:visible!important}
+  body.app-controls-closed .topo-panel,body.app-controls-closed .ap-map-actions{display:none!important}
+  #appMapControlsBtn{position:sticky;top:8px;z-index:1200;display:block;width:100%;min-height:52px;margin:0 0 8px;border:0;border-radius:14px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:800}
 </style>
 <script>
 (function(){
@@ -52,8 +60,34 @@
       document.querySelectorAll('form.ap-form,form[action*="/odps"],form[action*="ap-voucher/profile"]').forEach(function(el){ el.style.display = 'none'; });
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rewriteForms);
-  else rewriteForms();
+  function tidyAppMap(){
+    document.body.classList.add('app-controls-closed');
+    if (!document.getElementById('appMapControlsBtn')) {
+      var btn = document.createElement('button');
+      btn.id = 'appMapControlsBtn'; btn.type = 'button';
+      btn.textContent = '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)';
+      btn.addEventListener('click', function(){
+        var closed = document.body.classList.toggle('app-controls-closed');
+        btn.textContent = closed ? '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)' : '✕ Tutup Kontrol';
+        setTimeout(function(){ window.dispatchEvent(new Event('resize')); }, 60);
+      });
+      var page = document.querySelector('.page');
+      if (page) page.insertBefore(btn, page.firstChild);
+    }
+    // Kartu "Cara pakai" panjang: lipat jadi details tertutup.
+    document.querySelectorAll('.page > .card').forEach(function(card){
+      if (card.dataset.appFolded) return;
+      if ((card.textContent || '').indexOf('Cara pakai') >= 0) {
+        card.dataset.appFolded = '1';
+        var d = document.createElement('details');
+        var sum = document.createElement('summary');
+        sum.textContent = 'Cara pakai peta'; sum.style.cssText = 'font-weight:800;padding:10px;cursor:pointer';
+        card.parentNode.insertBefore(d, card); d.appendChild(sum); d.appendChild(card);
+      }
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ rewriteForms(); tidyAppMap(); });
+  else { rewriteForms(); tidyAppMap(); }
   new MutationObserver(rewriteForms).observe(document.documentElement, { childList:true, subtree:true });
 })();
 </script>

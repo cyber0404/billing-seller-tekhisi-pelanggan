@@ -187,7 +187,8 @@ class MainActivity : AppCompatActivity() {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 }
-                userAgentString = "GobesNetNocTV/1.0.8 (Android TV Leanback; Mobile Safari)"
+                userAgentString = "GobesNetNocTV/1.0.9 (Android TV Leanback)"
+                textZoom = 100
             }
             setBackgroundColor(Color.parseColor("#050B14"))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -392,11 +393,15 @@ class MainActivity : AppCompatActivity() {
         updateCheckScheduled = true
         lifecycleScope.launch {
             delay(20_000L)
-            if (!isFinishing && !isDestroyed && wallboardReady) {
-                NocUpdateHelper.checkForUpdate(this@MainActivity, manual = false)
-            } else {
-                updateCheckScheduled = false
+            // Wallboard menyala 24/7: cek ulang tiap 6 jam, bukan
+            // hanya sekali per proses.
+            while (!isFinishing && !isDestroyed) {
+                if (wallboardReady) {
+                    NocUpdateHelper.checkForUpdate(this@MainActivity, manual = false)
+                }
+                delay(6 * 60 * 60 * 1000L)
             }
+            updateCheckScheduled = false
         }
     }
 

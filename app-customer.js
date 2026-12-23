@@ -2168,6 +2168,48 @@ app.get(['/terms-of-service', '/terms', '/tos', '/syarat-ketentuan'], (req, res)
   });
 });
 
+
+// APK rilis dipecah base64 teks di docs/apk/ (upload biner GitHub
+// ditolak jalur snapshot). Server merakit kembali + verifikasi
+// sha256 sebelum menyajikan, agar update online dalam aplikasi
+// jalan tanpa Imam download/instal manual.
+function assembleApkFromChunks(metaName) {
+  try {
+    const metaPath = path.join(__dirname, 'docs', 'apk', metaName + '.json');
+    if (!fs.existsSync(metaPath)) return null;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    const outDir = path.join(__dirname, 'public', 'downloads');
+    const outPath = path.join(outDir, path.basename(meta.file));
+    const crypto = require('crypto');
+    if (fs.existsSync(outPath) &&
+        crypto.createHash('sha256').update(fs.readFileSync(outPath)).digest('hex') === meta.sha256) {
+      return outPath;
+    }
+    let b64 = '';
+    for (let i = 1; i <= meta.parts; i++) {
+      const part = path.join(__dirname, 'docs', 'apk',
+        `${metaName}.b64.${String(i).padStart(2, '0')}.txt`);
+      if (!fs.existsSync(part)) return null;
+      b64 += fs.readFileSync(part, 'utf8').trim();
+    }
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length !== meta.size) return null;
+    if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.sha256) return null;
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(outPath, buf);
+    return outPath;
+  } catch (_) { return null; }
+}
+function latestChunkMeta(prefix) {
+  try {
+    const dir = path.join(__dirname, 'docs', 'apk');
+    const metas = fs.readdirSync(dir)
+      .filter(f => f.startsWith(prefix) && f.endsWith('.json'))
+      .sort((a, b) => (parseInt(b.match(/v(\d+)/)[1], 10) - parseInt(a.match(/v(\d+)/)[1], 10)));
+    return metas.length ? metas[0].replace(/\.json$/, '') : null;
+  } catch (_) { return null; }
+}
+
 // Route download APK Android Pelanggan & Admin
 app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/download/gobesnet-billing.apk', '/downloads/GobesNetCustomer.apk', '/download/GobesNetCustomer.apk'], (req, res) => {
   const dlDir = path.join(__dirname, 'public', 'downloads');
@@ -2178,7 +2220,10 @@ app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/
       .sort((a, b) => parseInt(b.match(/v(\d+)/i)[1], 10) - parseInt(a.match(/v(\d+)/i)[1], 10))
       .map(f => path.join(dlDir, f));
   } catch (_) {}
+  const chunkMeta = latestChunkMeta('gobesnet-billing-v');
+  const assembled = chunkMeta ? assembleApkFromChunks(chunkMeta) : null;
   const candidates = [
+    ...(assembled ? [assembled] : []),
     ...versioned,
     path.join(dlDir, 'gobesnet-billing.apk'),
     path.join(__dirname, 'gobesnet-billing.apk'),
@@ -2202,7 +2247,19 @@ app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/
 // Route download APK Android TV / STB (NOC Display) — disebut di android-tv-noc/README.md.
 // Terpisah dari /download/app yang khusus APK Billing pelanggan & admin.
 app.get(['/download/noc-tv.apk', '/downloads/noc-tv.apk', '/download/gobesnet-noc-tv.apk', '/downloads/gobesnet-noc-tv.apk', '/download/gobesnet-noc-tv-v1.0.0.apk', '/gobesnet-noc-tv-v1.0.0.apk'], (req, res) => {
+  const dlDir = path.join(__dirname, 'public', 'downloads');
+  let versioned = [];
+  try {
+    versioned = fs.readdirSync(dlDir)
+      .filter(f => /^GobesNet-NOC-TV-v\d+\.apk$/i.test(f))
+      .sort((a, b) => parseInt(b.match(/v(\d+)/i)[1], 10) - parseInt(a.match(/v(\d+)/i)[1], 10))
+      .map(f => path.join(dlDir, f));
+  } catch (_) {}
+  const chunkMeta = latestChunkMeta('gobesnet-noc-tv-v');
+  const assembled = chunkMeta ? assembleApkFromChunks(chunkMeta) : null;
   const candidates = [
+    ...(assembled ? [assembled] : []),
+    ...versioned,
     path.join(__dirname, 'public', 'downloads', 'gobesnet-noc-tv.apk'),
     path.join(__dirname, 'public', 'downloads', 'noc-tv.apk'),
     path.join(__dirname, 'public', 'downloads', 'gobesnet-noc-tv-v1.0.0.apk'),
@@ -2597,7 +2654,13 @@ app.get(['/noc', '/display/noc'], (req, res) => {
     logger.error(`[NOC] getNocRouters error: ${e.message}`);
   }
   const companyName = settings.company_header || settings.company_name || 'GOBESNET';
+  // Mode TV: STB density tinggi membuat viewport CSS sempit (960px)
+  // sehingga layout HP yang terpilih. tvMode memaksa lebar desain
+  // 1600 seperti browser desktop (meta viewport di EJS).
+  const tvMode = req.query.tv === '1' || /GobesNetNocTV/i.test(String(req.headers['user-agent'] || ''));
+  const tvWidth = [1366, 1600, 1920].includes(Number(req.query.vw)) ? Number(req.query.vw) : 1600;
   res.render('admin/mikrotik_display', {
+    tvMode, tvWidth,
     title: 'NOC Live Wallboard',
     company: companyName,
     routers: (routers || []).map((r) => ({ id: r.id, name: r.name, role: r.role || null })),

@@ -676,18 +676,37 @@ router.get('/app/tech-summary', requireTechApiAuth, requireTechCheckedIn, (req, 
 
 // ─── 0.3 IN-APP AUTO UPDATE ENDPOINT ──────────────────────────────────────────
 router.get('/app/version', (req, res) => {
+  // Satu sumber: public/app-version.json (ikut update server).
+  // Settings lama hanya dipakai bila versionCode-nya lebih tinggi,
+  // agar endpoint tidak lagi menawarkan versi kuno (dulu default 7).
+  let fileData = null;
+  try {
+    const fs = require('fs'); const path = require('path');
+    const parsed = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'app-version.json'), 'utf8'));
+    fileData = parsed && parsed.data ? parsed.data : parsed;
+  } catch (_) {}
   const settings = getSettingsWithCache();
-  const vCode = Number(settings.app_version_code) || 7;
-  const vName = settings.app_version_name || "1.2.5";
-  const notes = settings.app_release_notes || "• Nomor WhatsApp admin dinamis otomatis dari server\n• Peningkatan kecepatan & stabilitas koneksi";
+  const sCode = Number(settings.app_version_code) || 0;
+  const fCode = Number(fileData && fileData.versionCode) || 0;
+  if (fileData && fCode >= sCode) {
+    return res.json({ success: true, data: {
+      versionCode: fCode,
+      versionName: fileData.versionName || '1.0.0',
+      downloadUrl: fileData.downloadUrl || '/downloads/gobesnet-billing.apk',
+      apkFileName: fileData.apkFileName || 'gobesnet-billing.apk',
+      sha256: fileData.sha256 || null,
+      releaseNotes: fileData.releaseNotes || 'Pembaruan versi terbaru.',
+      forceUpdate: Boolean(fileData.forceUpdate)
+    }});
+  }
   res.json({
     success: true,
     data: {
-      versionCode: vCode,
-      versionName: vName,
-      downloadUrl: "/downloads/gobesnet-billing.apk",
-      apkFileName: "gobesnet-billing.apk",
-      releaseNotes: notes,
+      versionCode: sCode || fCode || 1,
+      versionName: settings.app_version_name || (fileData && fileData.versionName) || '1.0.0',
+      downloadUrl: '/downloads/gobesnet-billing.apk',
+      apkFileName: 'gobesnet-billing.apk',
+      releaseNotes: settings.app_release_notes || 'Pembaruan versi terbaru.',
       forceUpdate: Boolean(settings.app_force_update)
     }
   });
@@ -4058,11 +4077,37 @@ router.get('/app/tech/odps', requireTechApiAuth, (req, res) => {
 });
 
 // ─── MIKROTIK PPPOE MANAGEMENT FOR TECHNICIAN ─────────────────────────
-router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, requireTechAdminOnly, async (req, res) => {
+// Router PPPoE yang benar untuk menu MikroTik teknisi/admin: bukan
+// router aktif id terkecil (bisa MikroTik Voucher). Pilihan eksplisit
+// routerId tetap dihormati.
+function techPppoeRouterId(requested) {
+  if (requested) return Number(requested);
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
-    const users = await mikrotikService.getPppoeUsers(routerId);
-    const activeMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
+    const info = mikrotikService.voucherRouterInfo();
+    if (info && info.pppoeRouter && info.pppoeRouter.id != null) return info.pppoeRouter.id;
+  } catch (_) {}
+  return null;
+}
+function techPppoeRouterName(routerId) {
+  try {
+    const info = mikrotikService.voucherRouterInfo();
+    const all = [].concat(info.pppoeRouters || [], info.voucherRouters || [], info.unknownRouters || []);
+    const hit = all.find(r => String(r.id) === String(routerId));
+    if (hit) return hit.name || null;
+    if (info.pppoeRouter) return info.pppoeRouter.name || null;
+  } catch (_) {}
+  return null;
+}
+
+router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, async (req, res) => {
+  try {
+    const routerId = techPppoeRouterId(req.query.routerId);
+    const [users, snapshot] = await Promise.all([
+      mikrotikService.getPppoeUsers(routerId),
+      mikrotikService.getVerifiedPppoeSessionsSnapshot().catch(() => null)
+    ]);
+    const activeMap = snapshot && snapshot.sessions ? snapshot.sessions : new Map();
+    const sessionsVerified = !!(snapshot && snapshot.complete);
 
     const result = (Array.isArray(users) ? users : []).map(u => {
       const uname = String(u.name || '').trim();
@@ -4079,14 +4124,15 @@ router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, requireTechAdminOnl
         disabled: u.disabled === 'true' || u.disabled === true,
         comment: u.comment || '',
         callerId: u['caller-id'] || '',
-        active: isActive,
+        // Query sesi gagal = belum terbaca (null), bukan offline palsu.
+        active: sessionsVerified ? isActive : (isActive ? true : null),
         activeIp: activeInfo?.ip || activeInfo?.address || activeInfo?.['remote-address'] || activeInfo?.remoteAddress || u['remote-address'] || u.remoteAddress || '',
         activeCallerId: activeInfo?.callerId || activeInfo?.['caller-id'] || u['caller-id'] || '',
         activeUptime: activeInfo?.uptime || '-'
       };
     });
 
-    res.json({ success: true, data: result, total: result.length });
+    res.json({ success: true, data: result, total: result.length, routerId, routerName: techPppoeRouterName(routerId), sessionsVerified });
   } catch (e) {
     res.status(503).json({ success: false, message: 'MikroTik belum terhubung: ' + e.message, data: [] });
   }
@@ -4094,7 +4140,7 @@ router.get('/app/tech/mikrotik/secrets', requireTechApiAuth, requireTechAdminOnl
 
 router.get('/app/tech/mikrotik/profiles', requireTechApiAuth, async (req, res) => {
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
+    const routerId = techPppoeRouterId(req.query.routerId);
     const profiles = await mikrotikService.getPppoeProfiles(routerId);
     res.json({ success: true, data: profiles || [] });
   } catch (e) {
@@ -4107,7 +4153,7 @@ router.post('/app/tech/mikrotik/secret/create', requireTechApiAuth, requireTechA
     const { username, password, profile, comment, routerId } = req.body;
     if (!username || !password) return res.status(400).json({ success: false, message: 'Username & Password PPPoE wajib diisi' });
 
-    await mikrotikService.addPppoeSecret(username.trim(), password.trim(), profile || 'default', routerId ? Number(routerId) : null, { comment });
+    await mikrotikService.createPppoeSecret({ username: username.trim(), password: password.trim(), profile: profile || 'default', routerId: techPppoeRouterId(routerId) });
     res.json({ success: true, message: `User PPPoE "${username}" berhasil dibuat di MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal membuat user PPPoE: ' + e.message });
@@ -4116,7 +4162,7 @@ router.post('/app/tech/mikrotik/secret/create', requireTechApiAuth, requireTechA
 
 router.post('/app/tech/mikrotik/secret/update', requireTechApiAuth, requireTechAdminOnly, async (req, res) => {
   try {
-    const { username, password, profile, disabled, routerId } = req.body;
+    const { username, password, profile, disabled, comment, routerId } = req.body;
     if (!username) return res.status(400).json({ success: false, message: 'Username PPPoE tidak valid' });
 
     const updateData = {};
@@ -4124,7 +4170,12 @@ router.post('/app/tech/mikrotik/secret/update', requireTechApiAuth, requireTechA
     if (profile) updateData.profile = profile;
     if (disabled !== undefined) updateData.disabled = disabled;
 
-    await mikrotikService.updatePppoeSecret(username.trim(), updateData, routerId ? Number(routerId) : null);
+    const ridU = techPppoeRouterId(routerId);
+    const usersU = await mikrotikService.getPppoeUsers(ridU);
+    const hitU = (usersU || []).find(u => String(u.name || '').trim().toLowerCase() === username.trim().toLowerCase());
+    if (!hitU) return res.status(404).json({ success: false, message: 'User PPPoE tidak ditemukan di MikroTik' });
+    if (comment !== undefined) updateData.comment = comment;
+    await mikrotikService.updatePppoeSecret(hitU['.id'] || hitU.id, updateData, ridU);
     res.json({ success: true, message: `User PPPoE "${username}" berhasil diperbarui di MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal update user PPPoE: ' + e.message });
@@ -4136,19 +4187,23 @@ router.post('/app/tech/mikrotik/secret/delete', requireTechApiAuth, requireTechA
     const { username, routerId } = req.body;
     if (!username) return res.status(400).json({ success: false, message: 'Username PPPoE tidak valid' });
 
-    await mikrotikService.deletePppoeSecret(username.trim(), routerId ? Number(routerId) : null);
+    const ridD = techPppoeRouterId(routerId);
+    const usersD = await mikrotikService.getPppoeUsers(ridD);
+    const hitD = (usersD || []).find(u => String(u.name || '').trim().toLowerCase() === username.trim().toLowerCase());
+    if (!hitD) return res.status(404).json({ success: false, message: 'User PPPoE tidak ditemukan di MikroTik' });
+    await mikrotikService.deletePppoeSecret(hitD['.id'] || hitD.id, ridD);
     res.json({ success: true, message: `User PPPoE "${username}" berhasil dihapus dari MikroTik!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal menghapus user PPPoE: ' + e.message });
   }
 });
 
-router.post('/app/tech/mikrotik/secret/kick', requireTechApiAuth, requireTechAdminOnly, async (req, res) => {
+router.post('/app/tech/mikrotik/secret/kick', requireTechApiAuth, async (req, res) => {
   try {
     const { username, routerId } = req.body;
     if (!username) return res.status(400).json({ success: false, message: 'Username PPPoE tidak valid' });
 
-    await mikrotikService.kickPppoeUser(username.trim(), routerId ? Number(routerId) : null);
+    await mikrotikService.kickPppoeUser(username.trim(), techPppoeRouterId(routerId));
     res.json({ success: true, message: `Sesi PPPoE "${username}" berhasil diputus (kicked)!` });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Gagal kick sesi PPPoE: ' + e.message });
@@ -8584,6 +8639,14 @@ router.get('/app/tech/monitoring', requireTechApiAuth, async (req, res) => {
     const data = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
     res.set('Cache-Control', 'no-store');
     res.json({ success: true, data: { ...data, latestEventId: techMonitoring.latestEventId() } });
+  } catch (e) { handleTechError(res, e); }
+});
+router.get('/app/tech/monitoring/traffic', requireTechApiAuth, async (req, res) => {
+  try {
+    resolveTechActor(req);
+    const data = await techMonitoring.getTrafficSnapshot();
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data });
   } catch (e) { handleTechError(res, e); }
 });
 router.get('/app/tech/monitoring/events', requireTechApiAuth, (req, res) => {

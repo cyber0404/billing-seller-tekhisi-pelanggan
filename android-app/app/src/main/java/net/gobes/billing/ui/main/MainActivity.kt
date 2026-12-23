@@ -135,6 +135,31 @@ class MainActivity : AppCompatActivity() {
                 )
             } catch (_: Exception) {}
         }
+        // Teknisi: izin lokasi "sepanjang waktu" + bebas optimasi
+        // baterai agar GPS tidak putus saat layar mati (OEM killer).
+        if (session.getPortalType() == SessionManager.PORTAL_TECH) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29 &&
+                    checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                    checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(
+                        arrayOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), 4403)
+                }
+                val pm = getSystemService(android.os.PowerManager::class.java)
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                    val prefs = getSharedPreferences("gps_battery_prompt", MODE_PRIVATE)
+                    if (!prefs.getBoolean("asked", false)) {
+                        prefs.edit().putBoolean("asked", true).apply()
+                        startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            android.net.Uri.parse("package:$packageName")))
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         handleMonitorIntent(intent)
     }
 
