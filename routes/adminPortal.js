@@ -6422,9 +6422,9 @@ router.get('/api/stats', requireAdmin, async (req, res) => {
   };
   const shapeOffline = (x) => ({
     // Nama wajib manusiawi: pelanggan/AP/secret, atau jujur
-    // "Belum cocok secret" — bukan N/A, kosong, atau serial mentah.
+    // "Belum cocok akun PPPoE" — bukan N/A, kosong, atau serial mentah.
     name: cleanLabel(x.displayLabel || x.label) || cleanLabel(x.customerName) ||
-      cleanLabel(x.secretName) || 'Belum cocok secret',
+      cleanLabel(x.secretName) || 'Belum cocok akun PPPoE',
     serialNumber: cleanLabel(x.serial || x.serialNumber) || '-',
     detail: x.detail || (x.offlineMinutes !== null && x.offlineMinutes !== undefined
       ? `Offline ${x.offlineMinutes} menit` : null),

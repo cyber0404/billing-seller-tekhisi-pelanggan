@@ -135,9 +135,9 @@ eq(enrichOntAlert({ label: 'SN1', pppoeUsername: 'budi01' }, idx).displayLabel,
 eq(enrichOntAlert({ label: 'SN2', pppoeUsername: 'secret-ap-07' }, idx).displayLabel,
   'secret-ap-07', 'belum cocok pelanggan tetap tampil nama secret');
 eq(enrichOntAlert({ label: 'N/A', pppoeUsername: 'N/A' }, idx).displayLabel,
-  'Belum cocok secret', 'N/A tampil Belum cocok secret');
+  'Belum cocok akun PPPoE', 'N/A tampil Belum cocok akun PPPoE');
 eq(enrichOntAlert({ label: '', pppoeUsername: '' }, idx).displayLabel,
-  'Belum cocok secret', 'nama kosong tampil Belum cocok secret');
+  'Belum cocok akun PPPoE', 'nama kosong tampil Belum cocok akun PPPoE');
 
 // ── 5. Diagnostik Monitoring: fallback endpoint + dedupe hitungan ─────────
 async function diagTests() {
@@ -188,11 +188,11 @@ ok(nocSvc.includes('getCachedNocSnapshot') && nocSvc.includes('getAcsStatsCached
    nocSvc.includes('nocHealth') && nocSvc.includes('ageMs'),
   'NOC snapshot cache + enriched + health + umur data');
 const adminPortal = read('routes/adminPortal.js');
-ok(adminPortal.includes('getAcsStatsCachedEnriched') && adminPortal.includes('Belum cocok secret') &&
+ok(adminPortal.includes('getAcsStatsCachedEnriched') && adminPortal.includes('Belum cocok akun PPPoE') &&
    adminPortal.includes('acsHealth'),
   'Dashboard offline diperkaya + health ACS');
 const dashboard = read('views/admin/dashboard.ejs');
-ok(dashboard.includes('cleanName') && dashboard.includes('Belum cocok secret'),
+ok(dashboard.includes('cleanName') && dashboard.includes('Belum cocok akun PPPoE'),
   'Dashboard view tidak menampilkan N/A/kosong sebagai nama');
 const display = read('views/admin/mikrotik_display.ejs');
 ok(display.includes('data.health') && display.includes('DEGRADED'),

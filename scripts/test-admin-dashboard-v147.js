@@ -174,7 +174,7 @@ ok(techOps.includes('(144 * resources.displayMetrics.density)'),'padding bawah t
 const custApi=read('routes/customerAPI.js');const techMonSvc=read('services/techMonitoringService.js');const techMt=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMikrotikFragment.kt');const techMon=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');
 ok(custApi.includes('activeInfo?.ip')&&custApi.includes("'remote-address'")&&techMt.includes('remoteAddress'),'IP PPPoE active mapping');
 ok(techMt.includes('tvPppoePassword.visibility')&&techMt.includes('belum terbaca'),'pass kosong/IP belum terbaca');
-ok(techMonSvc.includes('displayLabel')&&techMonSvc.includes('Belum cocok secret')&&techMon.includes('displayLabel'),'RX nama secret bukan null');
+ok(techMonSvc.includes('displayLabel')&&techMonSvc.includes('Belum cocok akun PPPoE')&&techMon.includes('displayLabel'),'RX nama secret bukan null');
 ok(techMonSvc.includes('Number(a.ponPort)')&&techMon.includes('ponList'),'PON urut 1-4');
 ok(techMon.includes('Belum terbaca')&&!techMon.includes('optString("customerName", w.optString("name"))'),'N/A/null RX bersih');
 const techHomeXml2=read('android-app/app/src/main/res/layout/fragment_tech_home.xml');const mainKt=read('android-app/app/src/main/java/net/gobes/billing/ui/main/MainActivity.kt');

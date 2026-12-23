@@ -430,9 +430,9 @@ async function main() {
   ok(!JSON.stringify(publicVoucher.traffic.combined).includes('ether1'),
     'nama interface gabungan tidak bocor publik');
   eq(dataVoucher.acs.worstRx[0].rx, -29, 'payload RX terburuk dari ACS');
-  eq(dataVoucher.acs.longestOffline[0].label, 'Belum cocok secret', 'payload offline tanpa identitas jujur belum cocok secret');
+  eq(dataVoucher.acs.longestOffline[0].label, 'Belum cocok akun PPPoE', 'payload offline tanpa identitas jujur belum cocok akun PPPoE');
   eq(dataVoucher.acs.longestOffline[0].deviceLabel, 'SN-C', 'device hanya detail teknis payload admin');
-  eq(publicVoucher.acs.worstRx[0].label, 'Belum cocok secret', 'label RX publik tanpa device/secret');
+  eq(publicVoucher.acs.worstRx[0].label, 'Belum cocok akun PPPoE', 'label RX publik tanpa device/secret');
   ok(!JSON.stringify(publicVoucher.acs).includes('"SN-C"'), 'serial ONT penuh tidak bocor publik');
 
   // Rate WAN nyata sesudah counter naik + cache 1 detik lewat.

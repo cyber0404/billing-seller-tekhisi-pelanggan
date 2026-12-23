@@ -246,7 +246,7 @@
           <div class="sc p"><div class="sc-label">Pelanggan Tagihan</div><div class="sc-val" id="cat-billing">--</div><div class="sc-sub" id="cat-billing-sub">Memuat…</div></div>
           <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/ap-voucher'"><div class="sc-label">AP Voucher Online</div><div class="sc-val" id="cat-ap">--</div><div class="sc-sub" id="cat-ap-sub">Memuat…</div></div>
           <div class="sc w"><div class="sc-label">User Voucher Online</div><div class="sc-val" id="cat-voucher">--</div><div class="sc-sub">Pengguna hotspot aktif</div></div>
-          <div class="sc"><div class="sc-label">Secret PPPoE</div><div class="sc-val" id="cat-secret">--</div><div class="sc-sub" id="cat-secret-sub">Pelanggan + AP voucher</div></div>
+          <div class="sc"><div class="sc-label">Akun PPPoE</div><div class="sc-val" id="cat-secret">--</div><div class="sc-sub" id="cat-secret-sub">Pelanggan + AP voucher</div></div>
         </div></div>
       </div>
       <script>
@@ -963,7 +963,7 @@ function renderOfflineList(offlineDevices) {
     // N/A dan nama kosong tidak pernah tampil sebagai nama.
     const label = cleanName(d.name) || cleanName(d.customerName) || cleanName(d.secretName) ||
       (Array.isArray(d.tags) ? d.tags.map(cleanName).filter(Boolean).join(', ') : '') ||
-      'Belum cocok secret';
+      'Belum cocok akun PPPoE';
     return `<div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
       <div>
         <div style="font-size:13px;font-weight:600">${escHtml(label)}</div>

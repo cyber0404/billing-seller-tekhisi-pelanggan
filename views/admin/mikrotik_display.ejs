@@ -3266,6 +3266,54 @@
       .hardware-panel { padding: 10px 12px; gap: 6px; }
       .hardware-gauge-wrap { width: 62px; height: 62px; }
     }
+    /* ============================================================
+       AUDIT 102444 NOC 1366x543: frekuensi/suhu/voltase/kapasitas
+       terpotong. Akar: vitals 3 kolom ±65px di panel 220px —
+       papan RB5009UG+S+IN + RouterOS 7.24.7 (long-term) jadi
+       ellipsis dan label FREKUENSI CPU mepet tepi panel; baris
+       kapasitas nowrap 183 huruf terpotong kanan. Sekarang
+       vitals 2 kolom ±100px membungkus utuh (sama layar lebar),
+       panel dipadatkan di tinggi pendek agar 3 baris vitals
+       muat, teks kapasitas pendek (rincian di title).
+       ============================================================ */
+    @media (min-width: 981px) and (max-width: 1599px) {
+      .hardware-vitals { grid-template-columns: 1fr 1fr; gap: 3px 10px; }
+      .hardware-vital span {
+        white-space: normal; overflow-wrap: break-word; line-height: 1.25;
+      }
+      .hardware-vital strong {
+        white-space: normal; overflow: visible; text-overflow: clip;
+        overflow-wrap: break-word; line-height: 1.25;
+      }
+      .hardware-vital:last-child { grid-column: span 2; }
+    }
+    @media (max-height: 620px) and (min-width: 981px) {
+      .hardware-panel { gap: 3px; padding: 5px 7px; }
+      .hardware-gauge-wrap { width: 38px; height: 38px; }
+      .hardware-gauge-box { padding: 2px; }
+      .gauge-detail { display: none; }
+      .hardware-storage { gap: 1px; }
+      .hardware-storage .ratio-labels { display: none; }
+      .hardware-vitals { padding-top: 2px; }
+      .capacity-line { white-space: normal; overflow: visible; }
+      .capacity-line > span {
+        overflow: visible; text-overflow: clip; overflow-wrap: break-word;
+      }
+      #kpi-temp-val, #kpi-volt-val {
+        font-size: 10px !important; letter-spacing: -.2px;
+      }
+      /* Nama + akun Ringkasan tidak menimpa nilai di kanan. */
+      .top-panel-name {
+        flex: 1 1 auto; min-width: 0; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+        display: flex; gap: 4px; align-items: baseline;
+      }
+      .top-panel-value { flex: none; }
+      .top-panel-secret {
+        flex: 0 1 auto; min-width: 0;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+    }
   </style>
 </head>
 <body>
@@ -3799,7 +3847,7 @@
             <span class="vital-val" id="last-backup-val" style="color:var(--emerald)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-key"></i> Secret PPPoE</span>
+            <span class="vital-key"><i class="bi bi-key"></i> Akun PPPoE (pelanggan+AP)</span>
             <span class="vital-val" id="pppoe-secret-val" style="color:var(--blue)">--</span>
           </div>
           <div class="vital-item">
@@ -4013,12 +4061,12 @@
       return `${Math.floor(hours / 24)} hari ${hours % 24} jam`;
     }
     function ontCategoryLabel(item) {
-      if (!item) return 'Belum cocok secret';
+      if (!item) return 'Belum cocok akun PPPoE';
       if (item.category === 'customer') return 'Pelanggan PPPoE';
       if (item.category === 'ap_voucher') return 'AP Voucher';
-      if (item.category === 'secret') return 'Secret PPPoE belum terdaftar';
-      if (item.category === 'ambiguous') return 'Data ganda, belum cocok secret';
-      return item.secretName ? 'Secret PPPoE' : 'Belum cocok secret';
+      if (item.category === 'secret') return 'Akun PPPoE belum terdaftar';
+      if (item.category === 'ambiguous') return 'Data ganda, belum cocok akun PPPoE';
+      return item.secretName ? 'Akun PPPoE' : 'Belum cocok akun PPPoE';
     }
     function ontAlertRowHtml(item, kind, opts) {
       const it = item || {};
@@ -4027,11 +4075,11 @@
       const name = cleanNocName(it.customerName) ||
         (it.category === 'ap_voucher'
           ? (it.locationName ? `AP ${cleanNocName(it.locationName)}` : 'AP Voucher') : '') ||
-        (unmatched && !it.secretName ? 'Belum cocok secret' : '') ||
-        cleanNocName(it.displayLabel || it.label) || 'Belum cocok secret';
+        (unmatched && !it.secretName ? 'Belum cocok akun PPPoE' : '') ||
+        cleanNocName(it.displayLabel || it.label) || 'Belum cocok akun PPPoE';
       const meta = [escapeHtml(ontCategoryLabel(it))];
       if (it.secretName) {
-        meta.push(`Secret: <span class="ont-alert-secret">${escapeHtml(cleanNocName(it.secretName))}</span>`);
+        meta.push(`Akun PPPoE: <span class="ont-alert-secret">${escapeHtml(cleanNocName(it.secretName))}</span>`);
       } else if (unmatched && it.deviceLabel &&
           !/^(ont|onu|modem|-)$/i.test(String(it.deviceLabel).trim())) {
         meta.push(`Perangkat: <span class="ont-alert-secret">${escapeHtml(cleanNocName(it.deviceLabel))}</span>`);
@@ -5765,7 +5813,7 @@
       return rows.map((r, idx) => `
         <div class="top-panel-row" title="${escapeHtml(cleanNocName(r.label || r.secret) || '-')} (${escapeHtml(cleanNocName(r.secret))})">
           <span class="top-panel-name">${idx + 1}. ${escapeHtml(cleanNocName(r.label || r.secret) || '-')}
-            <span class="top-panel-secret">${escapeHtml(cleanNocName(r.secret))}${r.category === 'ap' ? ' • AP Voucher' : ''}</span>
+            <span class="top-panel-secret">akun ${escapeHtml(cleanNocName(r.secret))}${r.category === 'ap' ? ' • AP Voucher' : ''}</span>
           </span>
           <span class="top-panel-value">${escapeHtml(valueFn(r))}</span>
         </div>`).join('');
@@ -5913,16 +5961,22 @@
           status.title = status.textContent;
           // Inti CPU sudah tampil di bawah gauge CPU; mengulanginya
           // di sini membuat detail menumpuk 3 baris.
+          // Belum terbaca tampil "—" pendek agar tidak terpotong
+          // di panel sempit 1366x543; keterangan penuh di title
+          // (audit 102444).
           byId('freq').textContent = resourceKnown && hw.cpuFrequency
-            ? `${hw.cpuFrequency} MHz` : 'tidak terbaca';
+            ? `${hw.cpuFrequency} MHz` : '—';
           byId('freq').title = resourceKnown && hw.cpuFrequency
-            ? `${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)` : '';
+            ? `Frekuensi CPU ${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)`
+            : 'Frekuensi CPU tidak terbaca';
           byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
-            ? `${fmtIdTrim(hw.temperature, 1)} °C` : 'tidak terbaca';
-          byId('temp').title = 'Suhu Papan: ' + byId('temp').textContent;
+            ? `${fmtIdTrim(hw.temperature, 1)} °C` : '—';
+          byId('temp').title = connected && hw.temperature !== null && hw.temperature !== undefined
+            ? 'Suhu Papan: ' + byId('temp').textContent : 'Suhu Papan tidak terbaca';
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
-            ? `${fmtIdNumber(hw.voltage, 1)} V` : 'tidak terbaca';
-          byId('voltage').title = 'Voltase: ' + byId('voltage').textContent;
+            ? `${fmtIdNumber(hw.voltage, 1)} V` : '—';
+          byId('voltage').title = connected && hw.voltage !== null && hw.voltage !== undefined
+            ? 'Voltase: ' + byId('voltage').textContent : 'Voltase tidak terbaca';
 
           const cpuVal = resourceKnown && hw.cpuLoad !== null && hw.cpuLoad !== undefined &&
             Number.isFinite(Number(hw.cpuLoad)) ? Math.round(Number(hw.cpuLoad)) : null;
@@ -6181,7 +6235,7 @@
             capacity.peakPercent === undefined ? ''
           : ` Puncak hari ini terberat ${fmtIdPercent(capacity.peakPercent)} dari kapasitas (RX ${capacity.peakRxPercent === null || capacity.peakRxPercent === undefined ? '--' : fmtIdPercent(capacity.peakRxPercent)} • TX ${capacity.peakTxPercent === null || capacity.peakTxPercent === undefined ? '--' : fmtIdPercent(capacity.peakTxPercent)}).`;
         const capacityTextEl = document.getElementById('combined-capacity-text');
-        capacityTextEl.textContent =
+        const capacityFullText =
           capacity.status === 'unconfigured'
             ? 'Kapasitas belum diisi — persen & peringatan 80%/95% belum aktif. Isi Mbps uplink di Pengaturan → MikroTik.'
             : capacity.status === 'unknown'
@@ -6191,7 +6245,21 @@
                 : capacity.status === 'warning'
                   ? `Peringatan kapasitas sekarang ${fmtIdPercent(capacityPercent)}${capacityNowDetail} (mulai 80%).${capacityPeakNote}${capacityPartialNote}`
                   : `Kapasitas sekarang aman ${fmtIdPercent(capacityPercent)}${capacityNowDetail}.${capacityPeakNote}${capacityPartialNote}`;
-        capacityTextEl.title = capacityTextEl.textContent;
+        // Layar pendek 1366x543: baris kapasitas satu baris, teks
+        // panjang lama terpotong kanan (audit 102444). Tampil
+        // pendek saja, rincian RX/TX + puncak penuh di title.
+        const capacityShortText =
+          capacity.status === 'unconfigured'
+            ? 'Kapasitas belum diisi — isi Mbps uplink di Pengaturan → MikroTik.'
+            : capacity.status === 'unknown'
+              ? `Kapasitas RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : '—'} Mbps, persen belum terbaca.`
+              : capacity.status === 'critical'
+                ? `Kapasitas KRITIS ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`
+                : capacity.status === 'warning'
+                  ? `Kapasitas hampir penuh ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`
+                  : `Kapasitas aman ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`;
+        capacityTextEl.textContent = capacityShortText;
+        capacityTextEl.title = capacityFullText;
 
         // Grafik tidak boleh memblokir panel kanan/klien bila Chart.js
         // atau selector gagal render di TV/browser lama.
@@ -6767,7 +6835,7 @@
           categories.pppoeSecrets.enabled !== undefined
             ? `${fmtIdTrim(categories.pppoeSecrets.online, 0)}/${fmtIdTrim(categories.pppoeSecrets.enabled, 0)} aktif • ${fmtIdTrim(categories.pppoeSecrets.offline, 0)} putus` : 'Belum terbaca';
         if (categories.pppoeSecrets) pppoeSecretEl.title =
-          `${fmtIdTrim(categories.pppoeSecrets.online, 0)} aktif dari ${fmtIdTrim(categories.pppoeSecrets.enabled, 0)} secret aktif, ` +
+          `${fmtIdTrim(categories.pppoeSecrets.online, 0)} akun PPPoE aktif dari ${fmtIdTrim(categories.pppoeSecrets.enabled, 0)} akun aktif (pelanggan + AP voucher), ` +
           `${fmtIdTrim(categories.pppoeSecrets.offline, 0)} terputus, ${fmtIdTrim(categories.pppoeSecrets.disabled, 0)} nonaktif, total ${fmtIdTrim(categories.pppoeSecrets.total, 0)}`;
         document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'

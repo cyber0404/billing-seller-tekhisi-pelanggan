@@ -149,7 +149,7 @@ function dispatchOntOfflineEvents(events) {
     const mass = String(ev.type || '').endsWith('-mass');
     const reminder = String(ev.type || '').includes('reminder');
     const online = String(ev.type || '').startsWith('ont-online');
-    const label = ev.label || 'Belum cocok secret';
+    const label = ev.label || 'Belum cocok akun PPPoE';
     const duration = fmtOntDuration(ev.offlineMs);
     const title = online
       ? (mass ? `🟢 ${ev.count} ONT pulih` : `🟢 ONT pulih: ${label}`)
@@ -160,7 +160,7 @@ function dispatchOntOfflineEvents(events) {
       ? (mass ? `${ev.count} ONT online kembali, antara lain ${label}.`
         : `${label} online kembali${ev.offlineMs ? ` sesudah offline ${duration}` : ''}.`)
       : (mass ? `${ev.count} ONT offline lebih dari 15 menit, antara lain ${label}. Offline terlama ${duration}. Mohon ditindaklanjuti.`
-        : `${label} offline ${duration}${ev.matched ? '' : ' dan belum cocok secret PPPoE'}. Mohon ditindaklanjuti.`);
+        : `${label} offline ${duration}${ev.matched ? '' : ' dan belum cocok akun PPPoE PPPoE'}. Mohon ditindaklanjuti.`);
     const speech = online
       ? (mass ? `Pemberitahuan. ${ev.count} ONT online kembali, antara lain ${ev.speechLabel || label}.`
         : `${ev.speechLabel || label} online kembali.`)
@@ -3709,8 +3709,8 @@ function publicHardware(h) {
 function publicOntAlerts(list) {
   return (Array.isArray(list) ? list : []).slice(0, 8).map((x) => {
     return {
-      label: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok secret',
-      displayLabel: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok secret',
+      label: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok akun PPPoE',
+      displayLabel: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok akun PPPoE',
       speechLabel: 'satu ONT',
       matched: Boolean(x && x.matched), category: x && x.category ? x.category : 'unknown',
       rx: x && x.rx !== undefined ? x.rx : null,
@@ -4063,7 +4063,7 @@ module.exports = {
   getAcsStatsFresh: fetchMultiServerAcsStats,
   getAcsStatsCached: getAggregatedAcsStats,
   // Statistik ACS cache yang sudah diperkaya identitas ONT (Dashboard):
-  // label offline = nama pelanggan/AP/secret atau "Belum cocok secret",
+  // label offline = nama pelanggan/AP/secret atau "Belum cocok akun PPPoE",
   // sama dengan NOC, bukan serial/N/A/kosong.
   getAcsStatsCachedEnriched: async () => {
     const stats = await getAggregatedAcsStats();

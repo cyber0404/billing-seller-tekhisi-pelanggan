@@ -97,7 +97,7 @@ function createOntOfflineTracker(options = {}) {
       const k = deviceKey(d);
       if (!k || seen.has(k)) continue;
       seen.add(k);
-      const label = clean(d.displayLabel || d.label) || 'Belum cocok secret';
+      const label = clean(d.displayLabel || d.label) || 'Belum cocok akun PPPoE';
       const speechLabel = clean(d.speechLabel) || label;
       const lastInformMs = Number.isFinite(d.lastInformMs) ? d.lastInformMs : null;
       const offlineMs = d.offlineMs !== undefined && d.offlineMs !== null

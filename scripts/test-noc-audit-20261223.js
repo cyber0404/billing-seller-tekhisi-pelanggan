@@ -15,7 +15,7 @@ ok(view.includes('@media (min-height: 900px) and (min-width: 981px)'), 'full scr
 ok(view.includes('@media (min-height: 621px) and (max-height: 899px) and (min-width: 981px)'), 'layar menengah 768');
 ok(view.includes("document.addEventListener('fullscreenchange', syncFullscreenButton)"), 'fullscreen sinkron Esc');
 ok(view.includes("text.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh'"), 'label layar penuh konsisten');
-for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Secret PPPoE','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer MikroTik','Chat AI']) {
+for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Akun PPPoE (pelanggan+AP)','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer MikroTik','Chat AI']) {
   ok(view.includes(label), 'isi tetap: ' + label);
 }
 console.log(`test-noc-audit-20261223: ${pass} lulus, ${fail} gagal`);

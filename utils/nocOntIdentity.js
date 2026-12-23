@@ -173,7 +173,7 @@ function ambiguousResult(id, matchedBy) {
     matched: false, category: 'ambiguous', matchedBy, ambiguous: true,
     customerId: null, customerName: null, secretName: clean(id.pppoeUsername) || null,
     locationName: null, sellerName: null,
-    displayLabel: 'Belum cocok secret (data ganda)',
+    displayLabel: 'Belum cocok akun PPPoE (data ganda)',
     speechLabel: 'satu ONT yang datanya ganda',
     identity: id
   };
@@ -224,8 +224,8 @@ function resolveOntIdentity(device, index) {
     matched: false, category: 'unknown', matchedBy: null,
     customerId: null, customerName: null, secretName: null,
     locationName: null, sellerName: null,
-    displayLabel: 'Belum cocok secret',
-    speechLabel: 'satu ONT yang belum cocok secret',
+    displayLabel: 'Belum cocok akun PPPoE',
+    speechLabel: 'satu ONT yang belum cocok akun PPPoE',
     identity: id
   };
 }

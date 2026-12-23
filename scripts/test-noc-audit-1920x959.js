@@ -287,7 +287,7 @@ if (!ejs || !chrome) {
         ontSummary: txt('kpi-ont-summary'), ponStatus: txt('pon-data-status'),
         ponCount: txt('pon-health-count'), peak: txt('combined-peak'),
         peakDetail: txt('combined-peak-detail'),
-        capacityText: txt('combined-capacity-text'),
+        capacityText: txt('combined-capacity-text') + ' | ' + (document.getElementById('combined-capacity-text').title || ''),
         capacityPct: txt('combined-capacity-percent')
       });
       document.body.appendChild(pre);
@@ -322,7 +322,7 @@ if (!ejs || !chrome) {
     ok(d.ponCount.includes('PON penuh') && d.ponCount.includes('229/229'),
       `${w}x${h}: badge PON penuh + total ONU`);
     ok(d.peakDetail.includes('total RX+TX'), `${w}x${h}: puncak dilabeli RX+TX`);
-    ok(d.capacityText.includes('Kapasitas sekarang aman 42,0%') &&
+    ok(d.capacityText.includes('Kapasitas aman 42,0%') &&
        d.capacityText.includes('Puncak hari ini terberat 90,0%'),
       `${w}x${h}: kapasitas sekarang vs puncak terpisah`);
     eq(d.capacityPct, 'sekarang 42,0%', `${w}x${h}: persen berlabel sekarang`);

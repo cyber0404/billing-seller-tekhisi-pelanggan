@@ -10,7 +10,7 @@ ok('absensi hari WIB',read('views/admin/attendance.ejs').includes("timeZone:'Asi
 ok('label omzet tidak dobel',!read('views/admin/agent_reports.ejs').includes('Total Isi Saldo (ISI SALDO)'));
 ok('payroll label Indonesia',read('views/admin/payroll.ejs').includes('draf</span>'));
 ok('NOC tanpa klaim tanpa gulir',!read('views/admin/mikrotik_display.ejs').includes('Tampilan NOC Tanpa Gulir'));
-ok('router secret PPPoE jelas',read('views/admin/routers.ejs').includes('Secret PPPoE Aktif'));
+ok('router secret PPPoE jelas',read('views/admin/routers.ejs').includes('Akun PPPoE Aktif'));
 ok('peta scroll halaman bebas',read('views/admin/map.ejs').includes('scrollWheelZoom: false')&&read('views/admin/ap_voucher.ejs').includes('scrollWheelZoom:false'));
 ok('teknisi GPS tanpa undefined',read('views/admin/technicians.ejs').includes('loc.speed_kmh != null'));
 ok('kasir modal tanpa null',read('views/admin/cashiers.ejs').includes("c.name || ''"));

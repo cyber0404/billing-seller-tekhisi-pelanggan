@@ -9,7 +9,7 @@ const headIdx=ap.indexOf('id="btn-map-fullscreen"'), bodyIdx=ap.indexOf('id="top
 ok('voucher fullscreen sebelum panel body',headIdx>0&&headIdx<bodyIdx);
 ok('voucher fullscreen satu tombol',(ap.match(/id="btn-map-fullscreen"/g)||[]).length===1);
 ok('voucher invalidate berulang',ap.includes('[80,300,700]'));
-ok('badge AP flex none',ap.includes('.ap-badge{border-radius:999px;padding:5px 10px;font-weight:700;white-space:nowrap;flex:none}'));
+ok('badge AP flex none + baris sendiri',ap.includes('flex:none') && ap.includes('ap-badge-row'));
 ok('side item badge status',ap.includes("ap-badge ap-'+esc(data.status)"));
 ok('pppoe fullscreen flex none',map.includes('#btn-map-fullscreen{flex:none;white-space:nowrap}'));
 ok('pppoe invalidate berulang',map.includes('[80,300,700]'));

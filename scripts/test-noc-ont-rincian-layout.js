@@ -76,7 +76,7 @@ let html = row({ category: 'customer', customerName: 'Budi Santoso', secretName:
   displayLabel: 'Budi Santoso • budi@pppoe', online: true, fresh: true, ageMs: 120000, rx: -28.5 }, 'rx');
 has(html, '>Budi Santoso<', 'nama pelanggan tampil sebagai judul baris');
 has(html, 'Pelanggan PPPoE', 'kategori pelanggan');
-has(html, 'Secret: <span class="ont-alert-secret">budi@pppoe</span>', 'secret eksplisit');
+has(html, 'Akun PPPoE: <span class="ont-alert-secret">budi@pppoe</span>', 'akun PPPoE eksplisit');
 has(html, 'Terhubung', 'status terhubung');
 has(html, 'terakhir melapor 2 menit lalu', 'inform terakhir');
 has(html, '-28,5 dBm', 'nilai RX di badge');
@@ -95,11 +95,11 @@ has(html, 'terakhir melapor 3 jam 5 menit lalu', 'inform terakhir offline');
 has(html, 'RX terakhir -24,0 dBm', 'RX terakhir offline');
 has(html, '>3 jam 5 menit<', 'durasi offline di badge');
 
-// Belum cocok secret: perangkat ditampilkan agar bisa ditelusur,
+// Belum cocok akun PPPoE: perangkat ditampilkan agar bisa ditelusur,
 // inform/RX belum terbaca ditulis jujur, badge tidak overflow.
 html = row({ category: 'unknown', deviceLabel: 'HWTC12345678', online: false,
   offlineMs: null, ageMs: null, rx: null }, 'offline', { retained: true });
-has(html, '>Belum cocok secret<', 'belum cocok secret jujur');
+has(html, '>Belum cocok akun PPPoE<', 'belum cocok akun PPPoE jujur');
 has(html, 'Perangkat:', 'perangkat ditampilkan untuk penelusuran');
 has(html, 'HWTC12345678', 'serial perangkat tampil');
 has(html, 'laporan belum terbaca', 'inform kosong tidak jadi "waktu belum terbaca lalu"');
@@ -110,7 +110,7 @@ has(html, 'data terakhir', 'penanda data terakhir saat ACS putus/basi');
 // Secret belum terdaftar + RX kritis + nama berbahaya ter-escape.
 html = row({ category: 'secret', secretName: 'x<script>', displayLabel: 'x<script>',
   online: true, fresh: false, ageMs: 60000, rx: -31 }, 'rx');
-has(html, 'Secret PPPoE belum terdaftar', 'kategori secret belum terdaftar');
+has(html, 'Akun PPPoE belum terdaftar', 'kategori secret belum terdaftar');
 lacks(html, '<script>', 'secret/nama ter-escape, tidak jadi HTML');
 has(html, 'data terakhir', 'RX basi dilabeli data terakhir');
 lacks(html, 'warning', 'RX -31 = kritis penuh, bukan warning');
@@ -152,7 +152,7 @@ enriched = enrichOntAlert({ identity: { pppoeUsername: 'ap-tanpa-profil', serial
 eq(enriched.category, 'ap_voucher', 'secret MikroTik tanpa Billing = AP voucher');
 enriched = enrichOntAlert({ identity: { pppoeUsername: '', serial: 'SN-ASING' }, label: 'SN-ASING' }, index);
 eq(enriched.category, 'unknown', 'tanpa bukti = belum cocok, tidak ditebak');
-eq(enriched.displayLabel, 'Belum cocok secret', 'label belum cocok');
+eq(enriched.displayLabel, 'Belum cocok akun PPPoE', 'label belum cocok');
 eq(enriched.deviceLabel, 'SN-ASING', 'deviceLabel untuk penelusuran baris');
 
 // Payload MikroTik offline tetap memperkaya identitas (bukan serial mentah).

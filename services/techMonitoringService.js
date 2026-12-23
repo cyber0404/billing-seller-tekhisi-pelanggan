@@ -803,7 +803,7 @@ async function fetchOlt(now) {
     const apLocation = cleanText(o.ap_location);
     const displayLabel = customerName && secret ? `${customerName} • ${secret}`
       : apLocation && secret ? `AP ${apLocation} • ${secret}`
-      : secret ? `AP Voucher • ${secret}` : 'Belum cocok secret';
+      : secret ? `AP Voucher • ${secret}` : 'Belum cocok akun PPPoE';
     return {
       name: displayLabel, displayLabel,
       customerId: o.customer_id || null, customerName: customerName || null,

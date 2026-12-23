@@ -164,7 +164,7 @@ class MorningBriefingService {
             ...d,
             displayLabel: d.displayLabel || d.customerName ||
               (d.locationName ? `AP ${d.locationName}` : '') ||
-              d.secretName || 'Belum cocok secret'
+              d.secretName || 'Belum cocok akun PPPoE'
           }));
         metrics.network.offlineOntTotal = noc.acs.longestOfflineTotal ??
           metrics.network.offlineOnt.length;
@@ -184,7 +184,7 @@ class MorningBriefingService {
             ...d,
             displayLabel: d.displayLabel || d.customerName ||
               (d.locationName ? `AP ${d.locationName}` : '') ||
-              d.secretName || 'Belum cocok secret',
+              d.secretName || 'Belum cocok akun PPPoE',
             rx: (d.los || d.rx === 'LOS') ? 'LOS' : Number(d.rx)
           }));
         if (noc.acs.critical !== undefined && noc.acs.critical !== null) {
@@ -312,7 +312,7 @@ class MorningBriefingService {
       };
       msg += `• ONT Offline Terlama: *${m.network.offlineOntTotal || m.network.offlineAcs} ONT*\n`;
       offlineList.slice(0, 10).forEach((d, i) => {
-        const label = d.displayLabel || d.label || 'Belum cocok secret';
+        const label = d.displayLabel || d.label || 'Belum cocok akun PPPoE';
         msg += `  ${i + 1}. ${label} — offline ${fmtOffline(d.offlineMs)}\n`;
       });
       const shown = Math.min(10, offlineList.length);
@@ -326,7 +326,7 @@ class MorningBriefingService {
         m.olt.total !== undefined && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
     (m.network.nocAlerts || []).forEach(a => { msg += `• ⚠️ ${a.message}\n`; });
     msg += `• RX Kritis/LOS segar: *${m.network.criticalCount || 0}*${m.network.losFresh ? ` (LOS: ${m.network.losFresh})` : ''} | Lemah segar (-27 < RX ≤ -25): *${m.network.weakCount || 0}*${m.network.staleCritical ? ` | Kritis data basi: *${m.network.staleCritical}*` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
-    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok secret'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
+    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok akun PPPoE'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
     msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
     const ticketStatusLabel = { open: 'Belum ditangani', in_progress: 'Sedang dikerjakan', pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup' };

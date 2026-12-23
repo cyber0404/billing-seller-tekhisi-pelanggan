@@ -53,8 +53,8 @@ const index = buildOntIdentityIndex({
   const byMac = enrichOntAlert({ label: 'DEVICE-Z', macAddress: 'aa-bb-cc-dd-ee-01' }, index);
   eq(byMac.displayLabel, 'Jajang • jajang123', 'MAC cocok pelanggan');
   const unknown = enrichOntAlert({ label: '64F85A-OMCI...', serial: '64F85A123' }, index);
-  eq(unknown.displayLabel, 'Belum cocok secret', 'tidak cocok jujur');
-  eq(unknown.speechLabel, 'satu ONT yang belum cocok secret', 'suara tidak baca device');
+  eq(unknown.displayLabel, 'Belum cocok akun PPPoE', 'tidak cocok jujur');
+  eq(unknown.speechLabel, 'satu ONT yang belum cocok akun PPPoE', 'suara tidak baca device');
   eq(unknown.matched, false, 'belum cocok ditandai');
 }
 
