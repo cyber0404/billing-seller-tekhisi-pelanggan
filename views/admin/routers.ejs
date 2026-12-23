@@ -686,13 +686,17 @@ async function loadRouterLiveSummary(r) {
       if (ramLbl) ramLbl.textContent = '—';
     }
     if (live.connected) {
-      const cpu = live.cpuLoad || 0;
-      if (cpuLbl) cpuLbl.textContent = cpu + '%';
+      const cpu = live.cpuLoad == null ? null : Number(live.cpuLoad);
+      if (cpuLbl) cpuLbl.textContent = cpu == null || !Number.isFinite(cpu) ? 'Belum terbaca' : cpu + '%';
       if (cpuBar) {
         cpuBar.style.width = Math.min(100, Math.max(0, Number(cpu) || 0)) + '%';
         cpuBar.className = 'rc-progress-bar ' + (cpu > 80 ? 'bg-red' : (cpu > 50 ? 'bg-yellow' : 'bg-green'));
       }
 
+      if (!(live.totalMemory > 0)) {
+        if (ramLbl) ramLbl.textContent = 'Belum terbaca';
+        if (ramBar) ramBar.style.width = '0%';
+      }
       if (live.totalMemory > 0) {
         const usedMem = live.totalMemory - live.freeMemory;
         const memPercent = Math.round((usedMem / live.totalMemory) * 100);

@@ -110,6 +110,7 @@ const cachedByRouter = new Map(); // routerId -> { payload, time }
 const interfaceDownDebounceState = new Map(); // routerId|iface -> {firstSeenAt, observations}
 const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan)
 const lastGoodPppoeByRouter = new Map(); // routerId -> {clients, at}
+const lastGoodHotspotByRouter = new Map(); // routerId -> {clients, at}
 const CACHE_TTL_MS = 1000; // 1 second cache
 
 const isFixtureProcess = /[\\/]scripts[\\/]test-[^\\/]+\.js$/.test(String(process.argv[1] || ''));
@@ -401,7 +402,7 @@ let lastClientActivityTime = 0;
 // configured/available membedakan "belum dikonfigurasi / tidak terjangkau"
 // dari "0 ONT" yang jujur.
 let cachedAcsStats = {
-  total: 0, online: 0, critical: 0, staleCritical: 0,
+  total: null, online: null, critical: 0, staleCritical: 0,
   weak: 0, rxWeak: 0, staleWeak: 0, losCount: 0, losFresh: 0, losStale: 0,
   rxKnown: 0, rxUnknown: 0, worstRx: [], worstRxFresh: [], worstRxStale: [],
   weakRx: [], longestOffline: [], redamanOk: false, opticalOk: false,
@@ -817,7 +818,7 @@ function summarizeHotspot(activeRes, usersRes, meta = {}) {
     base.activeSessions = rows.length;
     base.active = rows.length;
     base.activeUsers = new Set(
-      rows.map(r => String(r.user || r.name || '').trim()).filter(Boolean)
+      rows.map(r => String(r.user || r.name || '').trim().toLowerCase()).filter(Boolean)
     ).size;
   }
   if (usersRes && usersRes.ok) {
@@ -2822,9 +2823,9 @@ async function fetchNocData(effectiveRouterId) {
     if (!needsByRouter.has(k)) needsByRouter.set(k, { id, needs: new Set() });
     for (const key of keys) needsByRouter.get(k).needs.add(key);
   };
-  addNeeds(effectiveRouterId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
-  addNeeds(pppoeId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS, 'pppActive', 'pppSecrets']);
-  addNeeds(voucherId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS, 'hotspotActive', 'hotspotUsers', 'hotspotServers']);
+  addNeeds(effectiveRouterId, ['resource', 'health', ...INTERFACE_EVIDENCE_NEEDS]); // inti dulu
+  addNeeds(pppoeId, ['resource', 'pppActive', 'pppSecrets', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
+  addNeeds(voucherId, ['resource', 'hotspotActive', 'hotspotUsers', 'hotspotServers', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
 
   const bundles = new Map();
   await Promise.all([...needsByRouter.values()].map(async ({ id, needs }) => {
@@ -3028,6 +3029,24 @@ async function fetchNocData(effectiveRouterId) {
   // Waktu bacaan online voucher selalu menyertai angkanya, supaya
   // angka cache/rekonsiliasi tidak dikira bacaan detik ini.
   hotspotClients.onlineFetchedAt = new Date(now).toISOString();
+  // Penjaga data-bagus-terakhir hotspot, sama seperti PPPoE: bacaan
+  // jatuh 0/parsial <=2 menit menampilkan data terakhir berlabel
+  // stale, bukan 0 palsu yang membeku di dashboard.
+  if (hotspotClients.available && Number(hotspotClients.activeUsers) >= 20) {
+    lastGoodHotspotByRouter.set(String(voucherId), { clients: { ...hotspotClients }, at: now });
+  } else {
+    const lastGoodHs = lastGoodHotspotByRouter.get(String(voucherId));
+    const curHs = Number(hotspotClients.activeUsers);
+    if (lastGoodHs && now - lastGoodHs.at <= 120000 &&
+        (!hotspotClients.available || !Number.isFinite(curHs) ||
+         curHs < Number(lastGoodHs.clients.activeUsers) * 0.5)) {
+      Object.assign(hotspotClients, lastGoodHs.clients, {
+        available: true, stale: true, staleAgeMs: now - lastGoodHs.at,
+        source: 'data-terakhir'
+      });
+      warnings.push('Data user voucher sesaat belum terbaca, menampilkan data terakhir');
+    }
+  }
 
   // --- Traffic terpisah: WAN / PPPoE / Voucher (total = WAN, bukan
   // penjumlahan semua interface yang mencampur arah dan peran) ---
@@ -3254,6 +3273,12 @@ async function fetchNocData(effectiveRouterId) {
       }
     }
   }
+  // Persen voucher satu tempat sesudah rekonsiliasi stok: penyebut
+  // berubah tanpa penggantian online tidak boleh meninggalkan persen basi.
+  hotspotClients.activePercent = hotspotClients.activeUsers !== null &&
+      hotspotClients.activeUsers !== undefined && hotspotClients.enabled > 0
+    ? Math.min(100, Number(((hotspotClients.activeUsers / hotspotClients.enabled) * 100).toFixed(1)))
+    : null;
   const topPanels = {
     ...(pppoePartialDrop ? topPanelsTracker.panels(now) : feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now)),
     topSellers: topSellerSales(now)
@@ -3351,6 +3376,15 @@ async function fetchNocData(effectiveRouterId) {
       // Tanpa omzet: hanya stok + waktu bacaan + label sebagian.
       voucherSource: nocVoucherSource(dashboardSnapshot),
       billing: customerStats,
+      // Presence per pelanggan untuk Peta PPPoE: nama sesi aktif
+      // terverifikasi bundle; belum terbaca = available false,
+      // bukan semua pelanggan offline.
+      customerPresence: {
+        available: Boolean(activePppoeRows) ||
+          (lastActivePppoeNames.at > 0 && now - lastActivePppoeNames.at <= 120000),
+        at: lastActivePppoeNames.at || null,
+        onlineUsernames: [...activePppoeNames]
+      },
       apVoucher,
       categories: {
         billingCustomers: customerStats,

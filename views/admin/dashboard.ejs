@@ -251,7 +251,8 @@
       </div>
       <script>
       (function(){
-        fetch('/admin/api/ap-voucher/summary').then(function(r){return r.json();}).then(function(j){
+        var loadCats=function(){
+        fetch('/admin/api/ap-voucher/summary').then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(j){
           var c=(j.data&&j.data.categories)||{}, b=c.billingCustomers||{}, ap=c.apVoucher||{}, sec=c.pppoeSecrets||{};
           var set=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
           set('cat-billing',(b.active==null?'--':b.active)+' aktif');
@@ -261,9 +262,9 @@
           set('cat-voucher',c.voucherUsersOnline==null?'--':c.voucherUsersOnline);
           set('cat-secret',(sec.online==null?'--':sec.online)+' / '+(sec.enabled==null?'--':sec.enabled)+' aktif');
           set('cat-secret-sub','Offline '+(sec.offline==null?'--':sec.offline)+' • Nonaktif '+(sec.disabled==null?'--':sec.disabled)+' • total secret '+(sec.total==null?'--':sec.total)+' (pelanggan + AP voucher)');
-        }).catch(function(){
-          ['cat-billing','cat-ap','cat-voucher','cat-secret'].forEach(function(id){var e=document.getElementById(id);if(e)e.textContent='--';});
-        });
+        }).catch(function(){ /* pertahankan angka bagus terakhir, coba lagi berkala */ });
+        };
+        loadCats(); setInterval(loadCats,20000);
       })();
       </script>
       <% } %>

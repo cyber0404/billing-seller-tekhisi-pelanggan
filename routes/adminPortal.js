@@ -1014,11 +1014,17 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
     const data = await nocService.getNocData(null);
     apSummary = (data.clients && data.clients.apVoucher) || apSummary;
     apStatusAt = data.timestamp || null;
+    var presence = data.clients && data.clients.customerPresence;
   } catch (e) { logger.error('[MapTopology] ' + e.message); }
   const onuRows = await onuDistanceRows();
-  const customers = topologySvc.matchOnuDistances(withoutPassword(customerSvc.getAllCustomers()), onuRows);
+  const customers = topologySvc.matchOnuDistances(withoutPassword(customerSvc.getAllCustomers()), onuRows)
+    .map(c => ({ ...c,
+      pppoeOnline: presence && presence.available
+        ? (presence.onlineUsernames || []).includes(String(c.pppoe_username || '').trim().toLowerCase())
+        : null,
+      pppoeStatusAt: presence ? presence.at : null }));
   const odps = odpSvc.getAllOdps();
-  const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.locationName||i.secretName,
+  const apItems = (apSummary.items || []).map(i => ({ profileId:i.profileId, name:i.displayName||i.locationName||i.secretName,
     secret:i.secretName, status:i.status, hasActiveSession:Boolean(i.hasActiveSession), lat:i.latitude, lng:i.longitude, seller:i.sellerName, sellerActive:i.sellerActive,
     mode:i.apModeLabel, ssidPppoe:i.ssidPppoe, ssidVoucher:i.ssidVoucher, vlanPppoe:i.vlanPppoe,
     vlanVoucher:i.vlanVoucher, odpId:i.odpId, odpName:i.odpName }));
@@ -1031,7 +1037,7 @@ router.get('/map', requireAdminSession, requireSidebarMenuAccess('map'), async (
     apItems,
     apStatusAt,
     topology: topologySvc.buildLinks({odps,
-      aps: topologySvc.matchOnuDistances((apSummary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows),
+      aps: topologySvc.matchOnuDistances((apSummary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,display_name:i.displayName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows),
       customers, ...topologySlack()}),
     olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })),
     msg: flashMsg(req),
@@ -8098,7 +8104,7 @@ router.get('/api/mikrotik/monitoring-display-data', requireAdmin, async (req, re
         hotspot: { configured: false, connected: false, available: false, active: null, activeSessions: null, activeUsers: null, total: null, activePercent: null },
         billing: { total: 0, active: 0, suspended: 0, available: false }
       },
-      acs: { total: 0, online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: false, servers: [] },
+      acs: { total: null, online: null, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: true, servers: [] },
       security: { blockedCount: 0, available: false }
     });
   }

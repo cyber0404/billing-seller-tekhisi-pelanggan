@@ -436,7 +436,7 @@ function buildLinks({nodes,odps,aps,customers,slackPercent,slackMeters}={}){
   }
   for(const a of aps){
     const vlans=a.ap_mode==='mixed'?[100,200]:a.ap_mode==='pppoe'?[100]:[200];
-    add('ap',{...a,name:a.location_name||a.secret_name,lat:a.latitude,lng:a.longitude},'odp',a.odp_id?odpById.get(Number(a.odp_id)):null,vlans,a.status||'unknown');
+    add('ap',{...a,name:a.display_name||a.location_name||(/^ap(?:[\s_-]|$)/i.test(a.secret_name||'')?a.secret_name:'AP '+(a.secret_name||'')),lat:a.latitude,lng:a.longitude},'odp',a.odp_id?odpById.get(Number(a.odp_id)):null,vlans,a.status||'unknown');
   }
   for(const c of customers){
     if(!c.odp_id){pushUnconnected('customer',c.id,c.name||('#'+c.id),

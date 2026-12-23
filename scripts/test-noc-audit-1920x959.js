@@ -52,8 +52,8 @@ ok(!/\.top-panel-row \{[^}]*padding: 9px/.test(finalBlock),
 ok(!view.includes('voucher terdaftar (sesi)'),
   'label lama penyebut total+sesi hilang');
 ok(view.includes("fmtNum(hotspot.activeUsers)") &&
-   view.includes('voucher aktif`'),
-  'KPI voucher: user online / voucher aktif');
+   view.includes('akun voucher (stok+terpakai)`'),
+  'KPI voucher: user online / akun voucher stok+terpakai');
 ok(view.includes('sesi aktif • stok'),
   'sesi aktif tampil di sub-label, bukan pembilang');
 ok(view.includes('total ${fmtNum(hotspot.total)} terdaftar'),
@@ -312,8 +312,8 @@ if (!ejs || !chrome) {
     eq(d.namesClipped, 0, `${w}x${h}: nama peringkat tidak terpotong`);
     ok(d.scroll[0] <= w && d.scroll[1] <= h, `${w}x${h}: satu layar tanpa scroll`);
     eq(d.hotspotActive, '60', `${w}x${h}: KPI voucher pembilang user online`);
-    eq(d.hotspotTotal, '/ 100 voucher aktif', `${w}x${h}: penyebut voucher aktif`);
-    eq(d.hotspotPct, '60,0% Aktif', `${w}x${h}: persen cocok 60/100`);
+    eq(d.hotspotTotal, '/ 100 akun voucher (stok+terpakai)', `${w}x${h}: penyebut voucher jujur`);
+    eq(d.hotspotPct, '80 sesi', `${w}x${h}: badge sesi, bukan persen stok`);
     ok(d.hotspotSub.includes('80 sesi aktif'), `${w}x${h}: sesi di sub-label`);
     ok(d.ontSummary.includes('ONT ACS 227/229'), `${w}x${h}: KPI ONT ACS`);
     ok(d.ponStatus.includes('ONU di OLT: 229/229') &&
@@ -322,8 +322,9 @@ if (!ejs || !chrome) {
     ok(d.ponCount.includes('PON penuh') && d.ponCount.includes('229/229'),
       `${w}x${h}: badge PON penuh + total ONU`);
     ok(d.peakDetail.includes('total RX+TX'), `${w}x${h}: puncak dilabeli RX+TX`);
-    ok(d.capacityText.includes('Kapasitas aman 42,0%') &&
-       d.capacityText.includes('Puncak hari ini terberat 90,0%'),
+    ok(d.capacityText.includes('Kapasitas aman') &&
+       d.capacityText.includes('42,0%') &&
+       d.capacityText.includes('puncak 90,0%'),
       `${w}x${h}: kapasitas sekarang vs puncak terpisah`);
     eq(d.capacityPct, 'sekarang 42,0%', `${w}x${h}: persen berlabel sekarang`);
     execFileSync(chrome, ['--headless', '--disable-gpu', '--no-sandbox',

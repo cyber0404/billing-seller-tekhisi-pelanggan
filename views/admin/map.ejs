@@ -266,6 +266,11 @@
       background: linear-gradient(135deg, #ef4444, #dc2626);
       box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45), 0 2px 6px rgba(0,0,0,0.35);
     }
+    /* Aktif tagihan tetapi sesi PPPoE offline: oranye, beda isolir merah */
+    .onu-marker-node.is-offline .onu-marker-pin {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55), 0 2px 6px rgba(0,0,0,0.35);
+    }
     
     /* Clean text label below pin with strong text-shadow outline */
     .onu-marker-label {
@@ -783,6 +788,12 @@
         <button type="button" class="map-pill-btn" id="pillSuspended" onclick="applyStatusFilter('suspended')" title="Hanya ONU isolir">
           <i class="bi bi-x-circle-fill text-danger"></i> Isolir di Peta (<%= customers.filter(c => c.status !== 'active' && (c.lat!==null&&c.lat!==undefined&&String(c.lat).trim()!==''&&c.lng!==null&&c.lng!==undefined&&String(c.lng).trim()!==''&&isFinite(Number(c.lat))&&isFinite(Number(c.lng))&&Math.abs(Number(c.lat))<=90&&Math.abs(Number(c.lng))<=180&&!(Number(c.lat)===0&&Number(c.lng)===0))).length %> dari <%= customers.filter(c => c.status !== 'active').length %>)
         </button>
+        <button type="button" class="map-pill-btn" id="pillOnline" onclick="applyStatusFilter('online')" title="Pelanggan sesi PPPoE online">
+          <i class="bi bi-wifi text-success"></i> Online di Peta (<%= customers.filter(c => c.pppoeOnline === true && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === true).length %>)
+        </button>
+        <button type="button" class="map-pill-btn" id="pillOffline" onclick="applyStatusFilter('offline')" title="Pelanggan sesi PPPoE offline">
+          <i class="bi bi-wifi-off text-danger"></i> Offline di Peta (<%= customers.filter(c => c.pppoeOnline === false && c.lat && c.lng).length %> dari <%= customers.filter(c => c.pppoeOnline === false).length %><%= customers.some(c => c.pppoeOnline == null) ? ' • sebagian belum terbaca' : '' %>)
+        </button>
         <button type="button" class="map-pill-btn active" id="pillLabels" onclick="toggleMarkerLabels()" aria-pressed="true" title="Sembunyikan/Tampilkan label nama di marker (label tampil saat zoom dekat)">
           <i class="bi bi-tag-fill text-primary"></i> <span id="labelToggleText">Label: zoom dekat</span>
         </button>
@@ -1256,7 +1267,7 @@
       const visible=entries.filter(e=>e.focusVisible&&e.statusVisible);
       const showOne=e=>{ if(!e.layer.hasLayer(e.marker))e.layer.addLayer(e.marker);
         if(e.polyline&&!cableLayer.hasLayer(e.polyline))cableLayer.addLayer(e.polyline); };
-      if(zoom>=17||window.__gobesMapNoCluster){ visible.forEach(showOne); return; }
+      if(zoom>=17||window.__gobesMapNoCluster||((currentFilter==='online'||currentFilter==='offline')&&type==='customer')){ visible.forEach(showOne); return; }
       const groups={};
       visible.forEach(e=>{
         const pt=map.project([e.lat,e.lng],zoom);
@@ -1336,6 +1347,7 @@
       const lat = parseFloat(cust.lat);
       const lng = parseFloat(cust.lng);
       const is_active = cust.status === 'active';
+      const presenceLabel = cust.pppoeOnline === true ? 'Online' : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca';
       const downMaxMbps = (cust.speed_down && Number(cust.speed_down) > 0) ? Math.max(1, Math.round(Number(cust.speed_down) / 1000)) : 10;
       const upMaxMbps = (cust.speed_up && Number(cust.speed_up) > 0) ? Math.max(1, Math.round(Number(cust.speed_up) / 1000)) : 10;
       const waLink = buildWaLink(cust.phone, cust.name);
@@ -1366,8 +1378,8 @@
       const onuIcon = L.divIcon({
         className: 'custom-onu-icon',
         html: `
-          <div class="onu-marker-node ${is_active ? 'is-active' : 'is-suspended'}" id="onu-node-${cust.id}">
-            <div class="onu-marker-pin" title="${escapeHtml(cust.name)} (${is_active ? 'Aktif' : 'Isolir'})">
+          <div class="onu-marker-node ${is_active ? 'is-active' : 'is-suspended'}${cust.pppoeOnline === false ? ' is-offline' : ''}" id="onu-node-${cust.id}">
+            <div class="onu-marker-pin" title="${escapeHtml(cust.name)} (${is_active ? 'Aktif' : 'Isolir'} • PPPoE ${presenceLabel})">
               <i class="bi bi-router-fill"></i>
             </div>
             <div class="onu-marker-label">
@@ -1389,6 +1401,7 @@
               <div class="cp-name">${escapeHtml(cust.name)}</div>
               <div class="cp-badges">
                 <span class="cp-chip ${is_active ? 'cp-chip-active' : 'cp-chip-suspended'}"><i class="bi bi-shield-check"></i>${is_active ? I18N.statusActive : I18N.statusSuspended}</span>
+                <span class="cp-chip ${cust.pppoeOnline === false ? 'cp-chip-suspended' : cust.pppoeOnline === true ? 'cp-chip-active' : ''}"><i class="bi bi-wifi"></i>PPPoE ${presenceLabel}</span>
                 <span class="cp-chip"><i class="bi bi-box-seam"></i>${escapeHtml(cust.package_name || '-')}</span>
               </div>
             </div>
@@ -1704,6 +1717,8 @@
       if (b.id === 'pillAll' && status === 'all') b.classList.add('active');
       else if (b.id === 'pillActive' && status === 'active') b.classList.add('active');
       else if (b.id === 'pillSuspended' && status === 'suspended') b.classList.add('active');
+      else if (b.id === 'pillOnline' && status === 'online') b.classList.add('active');
+      else if (b.id === 'pillOffline' && status === 'offline') b.classList.add('active');
       else if (b.id.startsWith('pill') && b.id !== 'pillLabels') b.classList.remove('active');
     });
 
@@ -1713,6 +1728,8 @@
       let shouldShow = true;
       if (status === 'active' && !isActive) shouldShow = false;
       if (status === 'suspended' && isActive) shouldShow = false;
+      if (status === 'online' && data.pppoeOnline !== true) shouldShow = false;
+      if (status === 'offline' && data.pppoeOnline !== false) shouldShow = false;
       if(marker._clusterEntry)marker._clusterEntry.statusVisible=shouldShow;
     });
     refreshClusters();

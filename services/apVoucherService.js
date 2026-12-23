@@ -337,10 +337,15 @@ function classify(input = {}) {
     const status = disabled ? 'disabled' : active ? 'online' : 'offline';
     const offlineSince = status === 'offline'
       ? (Number(state.offline_since_ts) || null) : null;
+    const locationName = norm(profile.location_name) || null;
     aps.push({
       profileId: profile.id ? Number(profile.id) : null,
       cablePath: profile.cable_path || '',
       secretName: name,
+      // Nama tampilan satu sumber: secret angka telanjang "004"
+      // tampil "AP 004"; lokasi terisi tetap nama lokasi.
+      displayName: locationName ||
+        (/^ap(?:[\s_-]|$)/i.test(name) ? name : 'AP ' + name),
       profileName: norm(secret.profile) || null,
       comment: norm(secret.comment) || null,
       disabled,
@@ -355,7 +360,7 @@ function classify(input = {}) {
       address: active ? (active.address || null) : null,
       uptime: active ? (active.uptime || null) : null,
       callerId: active ? (active['caller-id'] || active.callerId || null) : null,
-      locationName: norm(profile.location_name) || null,
+      locationName,
       sellerAgentId,
       // Badge seller hanya dari seller yang benar-benar terpilih.
       // seller_name lama tanpa seller_agent_id (seller dihapus/

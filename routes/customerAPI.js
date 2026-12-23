@@ -3017,12 +3017,18 @@ router.get('/app/map', async (req, res) => {
       const data = await nocService.getNocData(null);
       summary = (data.clients && data.clients.apVoucher) || summary;
       categories = (data.clients && data.clients.categories) || {};
+      var presence = data.clients && data.clients.customerPresence;
     } catch (_) {}
     if (payload.role === 'tech') summary = apVoucherService.stripSales(summary);
-    const customers = topologySvc.matchOnuDistances(appMapSafeCustomers(customerSvc.getAllCustomers()), onuRows);
+    const customers = topologySvc.matchOnuDistances(appMapSafeCustomers(customerSvc.getAllCustomers()), onuRows)
+      .map(c => ({ ...c,
+        pppoeOnline: presence && presence.available
+          ? (presence.onlineUsernames || []).includes(String(c.pppoe_username || '').trim().toLowerCase())
+          : null,
+        pppoeStatusAt: presence ? presence.at : null }));
     const odps = odpSvc.getAllOdps();
     const aps = topologySvc.matchOnuDistances((summary.items || []).map(i => ({
-      id: i.profileId || ('secret:' + i.secretName), location_name: i.locationName,
+      id: i.profileId || ('secret:' + i.secretName), location_name: i.locationName, display_name: i.displayName,
       secret_name: i.secretName, latitude: i.latitude, longitude: i.longitude,
       odp_id: i.odpId, ap_mode: i.apMode, cable_path: i.cablePath, status: i.status
     })), onuRows);
@@ -3041,14 +3047,15 @@ router.get('/app/map', async (req, res) => {
       return res.render('admin/ap_voucher', {
         ...common, title: 'Peta Voucher', summary, categories, topology,
         sellers: apVoucherService.sellers(), odps,
-        mapCustomers: customers.map(c => ({ id: c.id, name: c.name, status: c.status, lat: c.lat, lng: c.lng, odpId: c.odp_id, odpName: c.odp_name, pppoeUsername: c.pppoe_username, rxPower: c.rx_power ?? c.rxPower ?? null, onuDistanceM: c.onu_distance_m ?? null })),
+        mapCustomers: customers.map(c => ({ id: c.id, name: c.name, status: c.status, pppoeOnline: c.pppoeOnline ?? null, lat: c.lat, lng: c.lng, odpId: c.odp_id, odpName: c.odp_name, pppoeUsername: c.pppoe_username, rxPower: c.rx_power ?? c.rxPower ?? null, onuDistanceM: c.onu_distance_m ?? null })),
         olts: oltSvc.getAllOlts().map(o => ({ id: o.id, name: o.name }))
       });
     }
     return res.render('admin/map', {
       ...common, title: 'Peta PPPoE', customers, odps,
       apItems: (summary.items || []).map(i => ({
-        profileId: i.profileId, name: i.locationName || i.secretName, secret: i.secretName,
+        profileId: i.profileId, name: i.displayName || i.locationName || i.secretName, secret: i.secretName,
+        lat: i.latitude, lng: i.longitude, hasActiveSession: Boolean(i.hasActiveSession),
         status: i.status, mode: i.apModeLabel, ssidPppoe: i.ssidPppoe,
         ssidVoucher: i.ssidVoucher, vlanPppoe: i.vlanPppoe, vlanVoucher: i.vlanVoucher,
         seller: i.sellerName, sellerActive: i.sellerActive,

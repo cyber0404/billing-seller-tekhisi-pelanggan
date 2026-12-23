@@ -265,7 +265,7 @@
       <article class="ap-card" data-status="<%= item.status %>" data-configured="<%= item.configured ? '1' : '0' %>"
         data-mode="<%= item.apMode %>" data-odp-state="<%= item.odpRemaining !== null && item.odpRemaining !== undefined && item.odpRemaining <= 0 ? 'odp_full' : (item.odpCapacity && item.odpUsed / item.odpCapacity >= 0.8 ? 'odp_near_full' : '') %>" data-profile-id="<%= item.profileId || '' %>" data-secret="<%= item.secretName %>" data-unconnected="<%= (!item.odpId || !(item.latitude!==null&&item.latitude!==undefined&&String(item.latitude).trim()!==''&&item.longitude!==null&&item.longitude!==undefined&&String(item.longitude).trim()!==''&&isFinite(Number(item.latitude))&&isFinite(Number(item.longitude))&&Math.abs(Number(item.latitude))<=90&&Math.abs(Number(item.longitude))<=180&&!(Number(item.latitude)===0&&Number(item.longitude)===0))) ? '1' : '0' %>" data-has-point="<%= (item.latitude!==null&&item.latitude!==undefined&&String(item.latitude).trim()!==''&&item.longitude!==null&&item.longitude!==undefined&&String(item.longitude).trim()!==''&&isFinite(Number(item.latitude))&&isFinite(Number(item.longitude))&&Math.abs(Number(item.latitude))<=90&&Math.abs(Number(item.longitude))<=180&&!(Number(item.latitude)===0&&Number(item.longitude)===0)) ? '1' : '0' %>" data-odp-id="<%= item.odpId || '' %>" data-search="<%= [item.locationName,item.secretName,item.sellerName,item.profileName,item.apModeLabel,item.ssidPppoe,item.ssidVoucher,item.vlanPppoe,item.vlanVoucher,item.odpName].filter(Boolean).join(' ').toLowerCase() %>">
         <div class="ap-head">
-          <div><div class="ap-name"><%= item.locationName || item.secretName %></div>
+          <div><div class="ap-name"><%= item.displayName || item.locationName || item.secretName %></div>
           <div class="ap-secret">Akun PPPoE: <%= item.secretName %><%= item.profileName ? ' • ' + item.profileName : '' %></div>
           <div class="ap-badge-row"><span class="ap-badge ap-<%= item.status %>"><%= item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : (item.hasActiveSession ? 'Nonaktif • sesi masih hidup' : 'Nonaktif') %></span></div></div>
         </div>
@@ -371,7 +371,7 @@
         <select id="mark-ap-select" required>
           <option value="">Pilih AP…</option>
           <% (ap.items || []).forEach(function(item){ %>
-            <option value="<%= item.secretName %>" data-location="<%= item.locationName || '' %>" data-seller="<%= item.sellerAgentId || '' %>" data-mode="<%= item.apMode %>" data-ssid-pppoe="<%= item.ssidPppoe || '' %>" data-ssid-voucher="<%= item.ssidVoucher || '' %>" data-vlan-pppoe="<%= item.vlanPppoe ?? '' %>" data-vlan-voucher="<%= item.vlanVoucher ?? '' %>" data-odp="<%= item.odpId || '' %>" data-lat="<%= item.latitude ?? '' %>" data-lng="<%= item.longitude ?? '' %>"><%= item.locationName || item.secretName %> — <%= item.secretName %><%= item.latitude === null ? ' • belum ada titik' : '' %></option>
+            <option value="<%= item.secretName %>" data-location="<%= item.locationName || '' %>" data-seller="<%= item.sellerAgentId || '' %>" data-mode="<%= item.apMode %>" data-ssid-pppoe="<%= item.ssidPppoe || '' %>" data-ssid-voucher="<%= item.ssidVoucher || '' %>" data-vlan-pppoe="<%= item.vlanPppoe ?? '' %>" data-vlan-voucher="<%= item.vlanVoucher ?? '' %>" data-odp="<%= item.odpId || '' %>" data-lat="<%= item.latitude ?? '' %>" data-lng="<%= item.longitude ?? '' %>"><%= item.displayName || item.locationName || item.secretName %><%= item.locationName && item.locationName !== item.secretName ? ' — ' + item.secretName : '' %><%= item.latitude === null ? ' • belum ada titik' : '' %></option>
           <% }) %>
         </select>
       </label>
@@ -433,7 +433,7 @@
 </div>
 <form id="odp-delete-form" method="POST" style="display:none"><input type="hidden" name="return_to" value="/admin/ap-voucher"></form>
 
-<script id="ap-items-data" type="application/json"><%- JSON.stringify((ap.items || []).map(function(i){return {profileId:i.profileId,name:i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,sellerActive:i.sellerActive,configured:i.configured?1:0,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters,odpCapacity:i.odpCapacity,odpUsed:i.odpUsed,odpRemaining:i.odpRemaining};})).replace(/</g,'\\u003c') %></script>
+<script id="ap-items-data" type="application/json"><%- JSON.stringify((ap.items || []).map(function(i){return {profileId:i.profileId,name:i.displayName||i.locationName||i.secretName,secret:i.secretName,status:i.status,lat:i.latitude,lng:i.longitude,seller:i.sellerName,sellerActive:i.sellerActive,configured:i.configured?1:0,mode:i.apModeLabel,ssidPppoe:i.ssidPppoe,ssidVoucher:i.ssidVoucher,vlanPppoe:i.vlanPppoe,vlanVoucher:i.vlanVoucher,odpId:i.odpId,odpName:i.odpName,odpDistanceMeters:i.odpDistanceMeters,odpCapacity:i.odpCapacity,odpUsed:i.odpUsed,odpRemaining:i.odpRemaining};})).replace(/</g,'\\u003c') %></script>
 <script id="ap-odps-data" type="application/json"><%- JSON.stringify((odps || []).map(function(o){return {id:o.id,name:o.name,oltId:o.olt_id,oltName:o.olt_name,ponPort:o.pon_port,capacity:o.port_capacity,used:o.used_count,customerCount:o.customer_count,apCount:o.ap_count,childOdpCount:o.child_odp_count||0,remaining:o.remaining_ports,cableLengthM:o.cable_length_m,lat:o.lat,lng:o.lng,description:o.description,photoPath:o.photo_path};})).replace(/</g,'\\u003c') %></script>
 <script id="ap-topology-data" type="application/json"><%- JSON.stringify(typeof topology !== 'undefined' ? topology : {nodes:[],links:[],unconnected:[]}).replace(/</g,'\\u003c') %></script>
 <script id="ap-customers-data" type="application/json"><%- JSON.stringify(mapCustomers || []).replace(/</g,'\\u003c') %></script>
@@ -1017,7 +1017,7 @@
     items.forEach(function(i){
       if(!validCoord(i.lat,i.lng)) return;
       var apUnc=!i.odpId||isUnconnected('ap',i.profileId||('secret:'+i.secret)); var marker=L.marker([i.lat,i.lng],{icon:markerIcon('ap',i.status,i.name,apUnc),zIndexOffset:500}).addTo(apLayer);
-      marker.bindPopup('<b>'+esc(i.name)+'</b><br>'+esc(i.secret)+' • '+esc(i.status)+(apUnc?'<br>🟨 Belum tersambung kabel':'')+
+      marker.bindPopup('<b>'+esc(i.name)+'</b><br>'+'Akun PPPoE '+esc(i.secret)+' • '+esc(i.status)+(apUnc?'<br>🟨 Belum tersambung kabel':'')+
         (i.mode?'<br>Mode: '+esc(i.mode):'')+
         (i.ssidPppoe?'<br>SSID PPPoE: '+esc(i.ssidPppoe)+(i.vlanPppoe?' • VLAN '+esc(i.vlanPppoe):''):'')+
         (i.ssidVoucher?'<br>SSID Voucher: '+esc(i.ssidVoucher)+(i.vlanVoucher?' • VLAN '+esc(i.vlanVoucher):''):'')+

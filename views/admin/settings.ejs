@@ -771,7 +771,7 @@
             <div class="fg">
               <label class="fl">Kapasitas Download Gabungan NOC (Mbps)</label>
               <input class="fc" type="number" name="noc_capacity_rx_mbps" value="<%= settings.noc_capacity_rx_mbps || '' %>" placeholder="Kosong = belum diatur" min="0" max="100000" step="1">
-              <div class="hint">Kapasitas download (RX) asli paket/uplink Imam untuk peringatan gabungan MikroTik PPPoE + Voucher: kuning mulai 80%, merah mulai 95%. Kosong = peringatan download belum aktif; jangan dikarang.</div>
+              <div class="hint">Kapasitas download (RX) untuk menilai traffic yang ditangani gabungan MikroTik PPPoE + Voucher (traffic voucher melewati PPPoE, jadi ini bukan utilisasi uplink unik): kuning mulai 80%, merah mulai 95%. Kosong = peringatan download belum aktif; jangan dikarang.</div>
             </div>
             <div class="fg">
               <label class="fl">Kapasitas Upload Gabungan NOC (Mbps)</label>

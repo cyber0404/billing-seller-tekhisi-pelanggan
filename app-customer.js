@@ -2744,7 +2744,7 @@ app.get(['/api/noc/data', '/noc/data'], async (req, res) => {
         hotspot: { configured: false, connected: false, available: false, active: null, activeSessions: null, activeUsers: null, total: null, activePercent: null },
         billing: { total: 0, active: 0, suspended: 0, available: false }
       },
-      acs: { total: 0, online: 0, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: false, servers: [] },
+      acs: { total: null, online: null, critical: 0, staleCritical: 0, rxKnown: 0, rxUnknown: 0, onlinePercent: null, configured: false, available: false, partial: false, pending: true, servers: [] },
       security: { blockedCount: 0, available: false }
     });
   }

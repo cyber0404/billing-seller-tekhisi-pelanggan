@@ -59,6 +59,8 @@ function capacityStatus(rxBps, txBps, capacity, peak = null) {
     rxPercent: rxPercent === null ? null : Number(rxPercent.toFixed(1)),
     txPercent: txPercent === null ? null : Number(txPercent.toFixed(1)),
     percent: hasPercent ? Number(percent.toFixed(1)) : null,
+    heavierDirection: !hasPercent ? null
+      : (txPercent !== null && (rxPercent === null || txPercent > rxPercent)) ? 'tx' : 'rx',
     peakRxPercent: peakRxPercent === null ? null : Number(peakRxPercent.toFixed(1)),
     peakTxPercent: peakTxPercent === null ? null : Number(peakTxPercent.toFixed(1)),
     peakPercent: hasPeakPercent
@@ -220,6 +222,14 @@ function createTrafficStatsStore(options = {}) {
         peakBucket.peakAt = peakAt;
         peakBucket.peakConfirmed = true;
       }
+      // Maksimum per arah terpisah: persen puncak terberat hari
+      // tidak boleh hanya dari sampel puncak total simultan.
+      if (peakRxBps > (peakBucket.peakRxMaxBps || 0)) {
+        peakBucket.peakRxMaxBps = peakRxBps; peakBucket.peakRxMaxAt = peakAt;
+      }
+      if (peakTxBps > (peakBucket.peakTxMaxBps || 0)) {
+        peakBucket.peakTxMaxBps = peakTxBps; peakBucket.peakTxMaxAt = peakAt;
+      }
     }
     state.lastRecordedAt = Math.max(state.lastRecordedAt || 0, at);
     prune(at);
@@ -291,7 +301,10 @@ function createTrafficStatsStore(options = {}) {
         resets: sum(monthRows, 'resets')
       },
       capacity: capacityStatus(current.rxBps, current.txBps, capacity,
-        peak ? { rxBps: Number(peak.peakRxBps || 0), txBps: Number(peak.peakTxBps || 0) } : null)
+        peak ? {
+          rxBps: Math.max(...todayRows.map(r => Number(r.peakRxMaxBps || r.peakRxBps || 0)), 0),
+          txBps: Math.max(...todayRows.map(r => Number(r.peakTxMaxBps || r.peakTxBps || 0)), 0)
+        } : null)
     };
   }
 

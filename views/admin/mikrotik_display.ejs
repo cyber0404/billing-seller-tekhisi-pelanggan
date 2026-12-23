@@ -6176,7 +6176,7 @@
         const peakStat = document.getElementById('combined-peak').closest('.combined-stat');
         if (peakStat) peakStat.classList.toggle('is-empty', !(peakToday && peakTotalMbps > 0));
         document.getElementById('combined-peak').textContent = peakToday && peakTotalMbps > 0
-          ? `${fmtIdTrim(peakTotalMbps)} Mbps`
+          ? `${fmtIdTrim(peakTotalMbps)} Mbps total RX+TX`
           : 'Belum tercatat';
         const peakDetailText = peakToday
           ? `${peakToday.hourLabel || peakToday.label || ''} • total RX+TX • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
@@ -6248,16 +6248,14 @@
         // Layar pendek 1366x543: baris kapasitas satu baris, teks
         // panjang lama terpotong kanan (audit 102444). Tampil
         // pendek saja, rincian RX/TX + puncak penuh di title.
+        const heavyDir = capacity.heavierDirection === 'tx' ? 'TX' : 'RX';
+        const heavyMax = heavyDir === 'TX' ? capacity.txMbps : capacity.rxMbps;
         const capacityShortText =
           capacity.status === 'unconfigured'
             ? 'Kapasitas belum diisi — isi Mbps uplink di Pengaturan → MikroTik.'
             : capacity.status === 'unknown'
               ? `Kapasitas RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} • TX maks ${capacity.txMbps ? fmtIdTrim(capacity.txMbps) : '—'} Mbps, persen belum terbaca.`
-              : capacity.status === 'critical'
-                ? `Kapasitas KRITIS ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`
-                : capacity.status === 'warning'
-                  ? `Kapasitas hampir penuh ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`
-                  : `Kapasitas aman ${fmtIdPercent(capacityPercent)} • RX maks ${capacity.rxMbps ? fmtIdTrim(capacity.rxMbps) : '—'} Mbps`;
+              : `Kapasitas ${capacity.status === 'critical' ? 'KRITIS' : capacity.status === 'warning' ? 'hampir penuh' : 'aman'} ${heavyDir} ${fmtIdPercent(capacityPercent)} dari ${heavyMax ? fmtIdTrim(heavyMax) : '—'} Mbps${capacity.peakPercent !== null && capacity.peakPercent !== undefined ? ` • puncak ${fmtIdPercent(capacity.peakPercent)}` : ''}${capacity.partial ? ` • baru ${capacity.rxMbps ? 'RX' : 'TX'} dinilai` : ''}`;
         capacityTextEl.textContent = capacityShortText;
         capacityTextEl.title = capacityFullText;
 
@@ -6554,9 +6552,9 @@
         // Sesi tetap tampil di sub-label, total di title.
         document.getElementById('kpi-hotspot-active').textContent = fmtNum(hotspot.activeUsers);
         const hotspotTotalEl = document.getElementById('kpi-hotspot-total');
-        hotspotTotalEl.textContent = `/ ${fmtNum(hotspot.enabled)} voucher aktif`;
+        hotspotTotalEl.textContent = `/ ${fmtNum(hotspot.enabled)} akun voucher (stok+terpakai)`;
         hotspotTotalEl.title = `${fmtNum(hotspot.activeUsers)} user online dari ${fmtNum(hotspot.enabled)} voucher aktif (total ${fmtNum(hotspot.total)} terdaftar, ${fmtNum(hotspot.disabled)} nonaktif) • ${fmtNum(hotspot.activeSessions)} sesi aktif`;
-        document.getElementById('kpi-hotspot-router').textContent = `${fmtPct(hotspot.activePercent)} Aktif`;
+        document.getElementById('kpi-hotspot-router').textContent = `${fmtNum(hotspot.activeSessions)} sesi`;
         const hotspotTitleEl = document.getElementById('kpi-hotspot-title');
         if (hotspotTitleEl) hotspotTitleEl.textContent = hotspot.routerName || 'MikroTik Voucher';
         document.getElementById('kpi-hotspot-sub').innerHTML = hotspot.configured === false
@@ -6567,7 +6565,7 @@
               ? '<i class="bi bi-exclamation-triangle"></i> Data voucher belum terbaca'
               : (() => {
                   const source = cl.voucherSource || {};
-                  const stock = source.stock || {};
+                  const stock = source.stock || (cl.categories && cl.categories.voucherStock) || {};
                   const fetchedAt = hotspot.onlineFetchedAt || source.fetchedAt;
                   const jam = fetchedAt ? wibTimeLabel(new Date(fetchedAt)) + ' WIB' : 'waktu belum terbaca';
                   const sub = document.getElementById('kpi-hotspot-sub');
