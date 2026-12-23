@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.080254",
-  "notes": "audit berulang NOC peta sesi peran angka sinkron ODP seller",
+  "version": "2026.12.23.084814",
+  "notes": "audit NOC peta monitoring teknisi tab TV NOC web APK v154",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -329,8 +329,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "4207489fb1eda78730408972294e954ef1b490c87921a277fec8df129853f37b",
-      "size": 853
+      "sha256": "ec9f9fd1c7112f8afc08c12b14a0819f6cbbcbfe7f533bb6d3d157a6291944ec",
+      "size": 576
     },
     {
       "path": "public/css/admin.css",
@@ -469,8 +469,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "af2ce71a5600420735bbec02fe4a89e7719fd8c7c8f4528f2364659be9080009",
-      "size": 433735
+      "sha256": "122aca83621a9ecb0f2dd1628e3e559c10e94e681c66d0992d01479a30e3b232",
+      "size": 434630
     },
     {
       "path": "routes/customerPortal.js",
@@ -599,13 +599,13 @@
     },
     {
       "path": "scripts/test-audit-115308.js",
-      "sha256": "f905a3a07ab18ebee29b27886c2ec36bd8173570cf4c0889ca3834bbd2c07d0f",
-      "size": 5905
+      "sha256": "6bb5d2906688335887890ed4a04123495258b13f229ac04c5b11036189113cb2",
+      "size": 5984
     },
     {
       "path": "scripts/test-audit-120257.js",
-      "sha256": "72bc20df0a14ed999677de828079e44ebc65ba3264ea2ea7e62d2b1a40f42bee",
-      "size": 7673
+      "sha256": "4e0f09a15b7afc6aebee2c5ccdc700376962fd2fd273ee988cfe1462d3c8f522",
+      "size": 7723
     },
     {
       "path": "scripts/test-audit-122303.js",
@@ -833,6 +833,11 @@
       "size": 9709
     },
     {
+      "path": "scripts/test-monitoring-teknisi-20261223.js",
+      "sha256": "1bb5d6e4e0b9e3c5b5a1a0ee3ac34f58edb5da8e803a0501f9f09dbe1f5588fe",
+      "size": 12408
+    },
+    {
       "path": "scripts/test-no-white-flash.js",
       "sha256": "b7f88bca94543ada493730e3a8b2a1e1dee8474a065bab3252b93e7640304a07",
       "size": 4396
@@ -861,6 +866,11 @@
       "path": "scripts/test-noc-audit-074414.js",
       "sha256": "30bb97d612351f61c4dd0d880414814561de48dbf299ee0a2f4e044a1ef9c5ae",
       "size": 6271
+    },
+    {
+      "path": "scripts/test-noc-audit-080254.js",
+      "sha256": "63d8fc6bb1c9aef5b620193b629da4fa2c4f53538377ac274d11892a28336ed4",
+      "size": 4754
     },
     {
       "path": "scripts/test-noc-audit-20261223.js",
@@ -933,9 +943,19 @@
       "size": 6860
     },
     {
+      "path": "scripts/test-peta-audit-080254.js",
+      "sha256": "3f907f0e95f97f694b9b214e02b57fcb834218b59a6aa39a555eed06468b84dd",
+      "size": 19574
+    },
+    {
       "path": "scripts/test-peta-strip-urutan-odp-seller.js",
       "sha256": "5edf49ce59387a5598a4771aec488d2fc614442a1970cd8b2c160626c4cd178c",
       "size": 7880
+    },
+    {
+      "path": "scripts/test-peta-voucher-audit-080254.js",
+      "sha256": "af836d1389dd671c0d67748adb6cc2abaec8cd02fc4910ff9478cf9be02d8eee",
+      "size": 20176
     },
     {
       "path": "scripts/test-piutang-voucher-batch.js",
@@ -1389,8 +1409,8 @@
     },
     {
       "path": "services/techMonitoringService.js",
-      "sha256": "0c2fbbc2b00bd6da10dfb04f4232748228fe48fc17f59e2572ca2ad4fb87158f",
-      "size": 62646
+      "sha256": "80dbe3deb9928bbe9101633801d923deae25f7c1e2ce26e24e2d3da064709d31",
+      "size": 69461
     },
     {
       "path": "services/techRouteHistoryService.js",
@@ -1744,8 +1764,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "81fe2f8b222a615cd9691bfa460a70514c942f9262cd985d9d19fdc9a59fb770",
-      "size": 105455
+      "sha256": "8806a80528d06587ce27c1ceec641d31d0e7d2c5b8ad30eb534dab5213fa03cf",
+      "size": 112212
     },
     {
       "path": "views/admin/areas.ejs",
@@ -1839,13 +1859,13 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "482eb6f525a60281d6bdaed0141bad6372a9c13192f4e1c01c17d49d9bda96be",
-      "size": 145898
+      "sha256": "35461aa8eb9625eca87b6a9ebc8dc2e02753369edfc44dfd23fa45260f256478",
+      "size": 150754
     },
     {
       "path": "views/admin/map_mobile.ejs",
-      "sha256": "cc6fa252b06b747213033c3b18c5cbaaaa12614ae9d909b193060bc3e1917a21",
-      "size": 20545
+      "sha256": "d522ff5056bcdc83701eb1a1be35b882bc8479b8b8f2b670a7573ae1c4cea410",
+      "size": 26898
     },
     {
       "path": "views/admin/mikrotik.ejs",
@@ -1854,8 +1874,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "88db52611f877bc335f4561b35bf646d189bc1b97db52d185caabb0ef26a4d14",
-      "size": 304325
+      "sha256": "8ac624140bdf6051e994533fddd383cd3664f44108ecdf28956bf65410f38551",
+      "size": 313588
     },
     {
       "path": "views/admin/monitoring.ejs",
