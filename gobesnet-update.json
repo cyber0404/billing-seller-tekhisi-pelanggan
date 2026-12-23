@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.22.184750",
-  "notes": "detail batch label WIB pratinjau Kartu Minimal QR tidak menutup teks alamat hotspot tampil",
+  "version": "2026.12.23.065716",
+  "notes": "APK Billing v152 1.5.2 audit putaran2 server dan aplikasi disamakan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "0818970ab49f95f8d98509220cbabcacd3ae7554f323eda5a35011d17e50976a",
-      "size": 127469
+      "sha256": "12959e62a1e577f8c12309ab6c11c199a15d9857309bf78e89913a1fa15cd06c",
+      "size": 131248
     },
     {
       "path": "config/customerTag.js",
@@ -91,8 +91,8 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "e12d9b7ed2baaa2c7ba188ceb0a8dc1c91caf49b5c5c9fa84a1e9f0db3148955",
-      "size": 68020
+      "sha256": "b5b249af4ea2204dafdd979391a83cb375b3035cd900b8c83fad631d3a0edd7a",
+      "size": 68127
     },
     {
       "path": "config/donationQris.js",
@@ -374,8 +374,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "458c3e284b19706126c39f7640f7073e8ecc2a7385072a88522a78e01e9d09aa",
-      "size": 389524
+      "sha256": "434b999c47f812577c8e38700969ee6d4204e5cff572adff55fe7a01edc80f6d",
+      "size": 424909
     },
     {
       "path": "routes/customerPortal.js",
@@ -581,6 +581,11 @@
       "path": "scripts/test-audit-olt-backup-secret.js",
       "sha256": "a3341735c401b894aba3ca3d34255ec98fa82ab90803ea99e6d852b6d88e7b13",
       "size": 8153
+    },
+    {
+      "path": "scripts/test-audit-putaran2-20261223.js",
+      "sha256": "a71a3ead10b624c015694a49bbfbfc5f9744e2ddc8702ec52348a8a362e1d1ef",
+      "size": 4273
     },
     {
       "path": "scripts/test-audit-round2.js",
@@ -1034,8 +1039,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "afb75148af2a3ef6de37fb8867efb0279544b2a47d61da2def403d0c74fe6c8f",
-      "size": 39434
+      "sha256": "e1a71c5e348ad06cf1137452809bcab6f2f41284bba379ee173eb66098090726",
+      "size": 43233
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -1059,8 +1064,8 @@
     },
     {
       "path": "services/auditTrailService.js",
-      "sha256": "7ca5913b10d0268c1a76ef0a1824ddddb9188b480141c798557f7c51429696a1",
-      "size": 22420
+      "sha256": "94869b9f0bf027aa9f103aa66fb8e899b862ae22c62b421040f5e6481a057fcd",
+      "size": 23071
     },
     {
       "path": "services/backupService.js",
@@ -1069,8 +1074,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "cd9c98f62f33637387e0989293c3dc842042f2cb5d083cfe1a91ba0a45b73894",
-      "size": 40657
+      "sha256": "adb6813a7f3280724e33609b00900a4f79924d1928fc03901d9989c6244abae5",
+      "size": 41829
     },
     {
       "path": "services/cronService.js",
@@ -1084,8 +1089,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "2b98f8a8723c76e16f000e1c66d8de4a06d3ce8baed911768d37ee8e3f85eada",
-      "size": 47932
+      "sha256": "2e9d49504ee90ab65f4863f3efc4c1c4e6dd38671c05774f535eabc78c5c8a92",
+      "size": 48651
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -1239,8 +1244,8 @@
     },
     {
       "path": "services/techLocationService.js",
-      "sha256": "3ce34e6c6b0732e4baa59c8e05659bbbf96f02b4bc9c44531854050aed1c96d1",
-      "size": 29959
+      "sha256": "61edac2f077c8285c6b5ebfb9490fcef81a56236cef0ea07f880b81d2c4efcd0",
+      "size": 30292
     },
     {
       "path": "services/techMonitoringService.js",
@@ -1249,28 +1254,28 @@
     },
     {
       "path": "services/techRouteHistoryService.js",
-      "sha256": "5a809be48a7c2b91111720e303a1a3f18cbb354a3cc95cdc07e46e97da4b5a0f",
-      "size": 16449
+      "sha256": "8b3151acc44e6f68778f30a94c7dab62a53458b8b2bc38fcec5e78a89804362b",
+      "size": 16909
     },
     {
       "path": "services/techService.js",
-      "sha256": "a865460e9460968fe362e60d0e3b1c698d74283cc436a1569cc4a8d31c0f0679",
-      "size": 9373
+      "sha256": "e5e2550811aaf4ce3cd112e73cd1ee4b85d51b46261106cfb4ef6e264d202d59",
+      "size": 10808
     },
     {
       "path": "services/techStockHoldingService.js",
-      "sha256": "5c489903034c1e37eb5bbe2527f50b23a14e6e44b0ebcbed0680e5737a0d42bb",
-      "size": 16913
+      "sha256": "9614902f1ebc2fe79e8ef075f8b241428a441974ff9864d213f9c788281d3112",
+      "size": 17973
     },
     {
       "path": "services/techStockReportService.js",
-      "sha256": "9e04d04e8466f910a031f35bde952932132050f1469e327b19680aafeb69e60c",
-      "size": 41932
+      "sha256": "2a5d32e37316ac9408cf4c42d36fc116e37ee2dfc9e1c1c9cce8e57913b322fe",
+      "size": 43962
     },
     {
       "path": "services/techStockTransferService.js",
-      "sha256": "5ce2b92082ff033d5bf0cfcdbf4c4dccfeba5476c1ae3c9c0a3bdcb08739a2c8",
-      "size": 20339
+      "sha256": "84b426a83ca1c98396b34deae999b0422508e2f23853f29fb9dff4752751ea1f",
+      "size": 22776
     },
     {
       "path": "services/techWaNotifyService.js",
@@ -1404,8 +1409,8 @@
     },
     {
       "path": "utils/hotspotLoginQr.js",
-      "sha256": "540dd0144a1845aaf6f690f7d1b503c227072fae875dfa874406da9cfc584fa0",
-      "size": 3990
+      "sha256": "70df7ad7e7ff19ea140f145ffb542d712f076a95a3ca1dae73d845e5cb5efd6e",
+      "size": 4278
     },
     {
       "path": "utils/hotspotUserList.js",
