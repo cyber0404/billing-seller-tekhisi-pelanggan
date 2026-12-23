@@ -3523,6 +3523,23 @@
       .hardware-name{font-size:14px}
       .hardware-vital,.hardware-vital strong{font-size:12.5px}
     }
+    /* Imam 2026-12-23: panel kiri/kanan sejajar persis dengan baris
+       paling atas (KPI), bukan mulai di bawahnya. Grid container:
+       header penuh, KPI di kolom tengah, panel kiri/kanan membentang
+       dari baris KPI sampai bawah, grafik/speedometer di bawah KPI. */
+    @media (min-width:981px){
+      .noc-container{display:grid;grid-template-columns:clamp(290px,19vw,365px) minmax(0,1fr) clamp(330px,21.5vw,410px);grid-template-rows:auto auto minmax(0,1fr) auto;align-items:stretch}
+      .noc-header{grid-column:1/-1;grid-row:1}
+      .kpi-grid{grid-column:2;grid-row:2;min-width:0}
+      .noc-main{display:contents}
+      .noc-main>.col-card:first-child{grid-column:1;grid-row:2/4}
+      .noc-main>.center-section{grid-column:2;grid-row:3;min-height:0}
+      .noc-main>.col-card:last-child{grid-column:3;grid-row:2/4}
+      .noc-ticker-bar{grid-column:1/-1;grid-row:4}
+    }
+    @media (max-height:620px) and (min-width:981px){
+      .noc-container{grid-template-columns:272px minmax(0,1fr) 322px}
+    }
   </style>
 </head>
 <body>
