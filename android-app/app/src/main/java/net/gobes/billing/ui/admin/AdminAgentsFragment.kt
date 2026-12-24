@@ -110,6 +110,9 @@ class AdminAgentsFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     agentList.clear()
                     for (i in 0 until arr.length()) {
@@ -166,6 +169,15 @@ class AdminAgentsFragment : Fragment() {
         headerLayout.addView(tvHeaderDesc)
         headerCard.addView(headerLayout)
         container.addView(headerCard)
+        container.addView(AdminCrud.addButton(ctx, "➕ Tambah Seller") {
+            AdminCrud.editDialog(this, "Tambah Seller",
+                "/api/customer/app/admin/entity/agents/create", null,
+                listOf(AdminCrud.Field("name", "Nama Seller", required = true),
+                    AdminCrud.Field("username", "Username (untuk login)", required = true),
+                    AdminCrud.Field("password", "Password", kind = AdminCrud.Kind.PASSWORD, required = true),
+                    AdminCrud.Field("phone", "No HP / WhatsApp"),
+                    AdminCrud.Field("is_active", "Seller Aktif", kind = AdminCrud.Kind.SWITCH))) { loadAgents() }
+        })
 
         val etSearch = EditText(ctx).apply {
             hint = "Cari nama / username / nomor seller…"
@@ -207,7 +219,7 @@ class AdminAgentsFragment : Fragment() {
         }
         fun filterChip(label: String, value: Boolean?) = Button(ctx).apply {
             text = label; textSize = 12f; isAllCaps = false
-            minHeight = dp(40); minimumHeight = dp(40)
+            minHeight = dp(48); minimumHeight = dp(48)
             setPadding(dp(8), dp(4), dp(8), dp(4))
             setTextColor(if (filterActive == value) colorWhite else colorMuted)
             setBackgroundColor(if (filterActive == value) colorBlue else colorCard)
@@ -263,9 +275,9 @@ class AdminAgentsFragment : Fragment() {
         // 2. Agent Cards
         for (agent in visibleAgents) {
             val agentId = agent.optInt("id")
-            val name = agent.optString("name", "Seller Voucher")
-            val username = agent.optString("username", "-")
-            val phone = agent.optString("phone", "-")
+            val name = AdminCrud.clean(agent, "name", "Seller Voucher")
+            val username = AdminCrud.clean(agent, "username", "-")
+            val phone = AdminCrud.clean(agent, "phone", "-")
             val balance = agent.optDouble("balance", 0.0)
             val isActive = agent.optInt("is_active", 1) == 1
 
@@ -364,7 +376,11 @@ class AdminAgentsFragment : Fragment() {
 
             cardLayout.addView(AdminCrud.buttons(ctx,
                 { AdminCrud.editDialog(this, "Edit Seller", "/api/customer/app/admin/entity/agents/$agentId/update", agent,
-                    listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"))) { loadAgents() } },
+                    listOf(AdminCrud.Field("name", "Nama Seller", required = true),
+                        AdminCrud.Field("username", "Username (untuk login)", required = true),
+                        AdminCrud.Field("password", "Password Baru (kosongkan bila tidak diganti)", kind = AdminCrud.Kind.PASSWORD),
+                        AdminCrud.Field("phone", "No HP / WhatsApp"),
+                        AdminCrud.Field("is_active", "Seller Aktif", kind = AdminCrud.Kind.SWITCH))) { loadAgents() } },
                 { AdminCrud.deleteConfirm(this, "seller ini (dinonaktifkan)", "/api/customer/app/admin/entity/agents/$agentId/delete") { loadAgents() } }))
             card.addView(cardLayout)
             container.addView(card)
@@ -521,6 +537,7 @@ class AdminAgentsFragment : Fragment() {
         }
         val btnRetry = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Coba Lagi"
+            minHeight = dp(48); minimumHeight = dp(48)
             setTextColor(colorAccent)
             setOnClickListener { loadAgents() }
         }

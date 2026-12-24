@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -22,7 +25,8 @@ import java.util.Calendar
  *   keras/jelas lewat jalur alarm dan menembus jam tenang aplikasi.
  *   Menembus mode Jangan Ganggu Android hanya bila pengguna memberi
  *   izin Akses Jangan Ganggu; tanpa izin itu Android yang memutuskan.
- * - Non-kritis hormat jam tenang 22.00-06.00: popup diam tanpa suara.
+ * - Non-kritis hormat jam tenang 22.00-06.00: popup DITUNDA sampai
+ *   pagi (06.00 WIB), bukan hilang/didiamkan di tray malam hari.
  */
 object NotificationPolicy {
     const val CHANNEL_CRITICAL = "gobes_critical_v2"
@@ -35,10 +39,92 @@ object NotificationPolicy {
         "emergency_mass", "wa_down", "backup_failed"
     )
 
-    fun roleAllowed(role: String, type: String): Boolean = when (role) {
-        SessionManager.PORTAL_CASHIER -> type == "payment"
-        SessionManager.PORTAL_ADMIN, SessionManager.PORTAL_TECH -> true
-        else -> false
+    /**
+     * Matriks popup per peran (pengaman sisi APK, server juga menyaring):
+     * - Admin: semua. Bunyi hanya kritis; info lain badge/riwayat diam.
+     * - Teknisi: tugas/tiket/absen/darurat/gangguan, TANPA nominal
+     *   (keuangan ditolak + teks dibersihkan dari Rp).
+     * - Kasir: pembayaran/tagihan/setoran/top-up, tanpa gangguan.
+     * - Seller: voucher/saldo/top-up/PPPoE ditangani/stok miliknya saja.
+     * - Kolektor: setoran/pembayarannya saja.
+     */
+    fun roleAllowed(role: String, type: String): Boolean {
+        val t = type.lowercase()
+        return when (role) {
+            SessionManager.PORTAL_ADMIN -> true
+            SessionManager.PORTAL_TECH -> t !in setOf(
+                "payment", "payment_failed", "invoice", "daily_report",
+                "report_done", "tech_daily_admin_report", "collector",
+                "cashier", "topup", "agent_topup", "customer_topup",
+                "voucher_sale", "balance", "expense", "cash_in"
+            )
+            SessionManager.PORTAL_CASHIER -> t in setOf(
+                "payment", "payment_failed", "invoice", "collector",
+                "topup", "agent_topup", "customer_topup", "balance",
+                "cashier", "cash_in"
+            )
+            SessionManager.PORTAL_AGENT -> t.startsWith("voucher") ||
+                t.startsWith("agent_") || t in setOf(
+                "topup", "balance", "saldo", "stock_critical", "stock",
+                "pppoe_handled", "pppoe", "payment")
+            SessionManager.PORTAL_COLLECTOR -> t in setOf(
+                "collector", "payment", "cash_in")
+            else -> false
+        }
+    }
+
+    /**
+     * Teknisi tidak boleh melihat nominal: hapus pola Rp/rupiah dari
+     * teks/suara. Artefak "$1"/"$2" dari teks server juga dibersihkan,
+     * tidak pernah tampil/dibacakan mentah.
+     */
+    fun sanitizeForRole(role: String, text: String): String {
+        val noArtifact = text.replace(Regex("\\$\\d+"), "").replace(Regex("\\s+"), " ").trim()
+        if (role != SessionManager.PORTAL_TECH) return noArtifact
+        return noArtifact
+            .replace(Regex("(?i)Rp\\.?\\s*[0-9][0-9.,]*"), "nominal disembunyikan")
+            .replace(Regex("(?i)[0-9][0-9.,]*\\s*rupiah"), "nominal disembunyikan")
+            .replace(Regex("(?i)sebesar\\s+[0-9][0-9.,]*"), "sebesar nominal disembunyikan")
+    }
+
+    /** Jam 06.00 WIB berikutnya (akhir jam tenang) dalam epoch millis. */
+    fun nextMorningMillis(now: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jakarta"))
+        cal.timeInMillis = now
+        cal.set(Calendar.HOUR_OF_DAY, 6); cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= now) cal.add(Calendar.DAY_OF_YEAR, 1)
+        return cal.timeInMillis
+    }
+
+    /** Badge belum dibaca + riwayat lokal 50 terakhir (semua peran). */
+    fun recordHistory(context: Context, role: String, title: String, body: String): Int {
+        val prefs = context.getSharedPreferences("notif_history_" + role, Context.MODE_PRIVATE)
+        val count = prefs.getInt("unread", 0) + 1
+        val old = prefs.getString("items", "") ?: ""
+        val item = System.currentTimeMillis().toString() + "\t" +
+            title.replace("\t", " ").replace("\n", " ") + "\t" +
+            body.replace("\t", " ").replace("\n", " ")
+        val items = (listOf(item) + old.split("\n").filter { it.isNotBlank() }).take(50)
+        prefs.edit().putInt("unread", count)
+            .putString("items", items.joinToString("\n")).apply()
+        return count
+    }
+    fun clearUnread(context: Context, role: String) {
+        context.getSharedPreferences("notif_history_" + role, Context.MODE_PRIVATE)
+            .edit().putInt("unread", 0).apply()
+    }
+    fun historyText(context: Context, role: String): String {
+        val prefs = context.getSharedPreferences("notif_history_" + role, Context.MODE_PRIVATE)
+        val items = (prefs.getString("items", "") ?: "").split("\n").filter { it.isNotBlank() }
+        if (items.isEmpty()) return "Belum ada riwayat notifikasi di HP ini."
+        val fmt = java.text.SimpleDateFormat("dd/MM HH.mm", java.util.Locale("id", "ID"))
+        return items.take(10).joinToString("\n") { line ->
+            val parts = line.split("\t")
+            val jam = parts.getOrNull(0)?.toLongOrNull()?.let { fmt.format(java.util.Date(it)) } ?: ""
+            "• " + jam + " " + (parts.getOrNull(1) ?: "") +
+                (parts.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { " — " + it } ?: "")
+        }
     }
 
     fun isCritical(type: String, severity: String = ""): Boolean =
@@ -107,11 +193,28 @@ object NotificationPolicy {
         return manager.getNotificationChannel(dndChannelId(context))?.canBypassDnd() == true
     }
 
+    /** Izin notifikasi Android 13+ (POST_NOTIFICATIONS) + saklar notifikasi aplikasi. */
+    fun hasNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED) return false
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun openNotificationSettings(context: Context): Boolean = try {
+        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (_: Exception) { false }
+
     fun statusText(context: Context): String {
+        val permWarn = if (hasNotificationPermission(context)) "" else
+            "Izin notifikasi BELUM diberikan: popup notifikasi Android ditahan, " +
+            "tetapi tes suara kritis tetap bunyi jalur alarm. Beri izin notifikasi GobesNet di Pengaturan HP.\n"
         val dnd = hasDndAccess(context)
         val bypass = dnd && dndChannelBypasses(context)
         val full = canUseFullScreenIntent(context)
-        return when {
+        return permWarn + when {
             bypass && full -> "Status: Akses Jangan Ganggu DIBERIKAN, channel kritis bypass DND aktif, popup layar penuh diizinkan. Peringatan kritis Admin/Teknisi memakai jalur alarm."
             bypass -> "Status: Akses Jangan Ganggu DIBERIKAN dan channel kritis bypass DND aktif. Popup layar penuh belum diizinkan Android, jadi tampil heads-up; beri izin popup di bawah bila tersedia."
             dnd -> "Status: Akses Jangan Ganggu DIBERIKAN, tetapi Android belum mengaktifkan bypass pada channel. Buka pengaturan izin, matikan lalu nyalakan lagi GobesNet, kemudian tes kritis."
@@ -123,8 +226,23 @@ object NotificationPolicy {
         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     } catch (_: Exception) { false }
 
+    /**
+     * Pesan jujur tombol popup layar penuh. Android <14: izin
+     * USE_FULL_SCREEN_INTENT otomatis dari manifest, tidak ada halaman
+     * pengaturan. Android 14+: hanya buka pengaturan bila belum diizinkan.
+     * Mengembalikan pesan untuk ditampilkan, atau "" bila pengaturan dibuka.
+     */
+    fun fullScreenButtonMessage(context: Context): String = when {
+        Build.VERSION.SDK_INT < 34 ->
+            "Popup layar penuh kritis otomatis diizinkan di Android versi ini (di bawah Android 14), tidak perlu pengaturan tambahan. Bila layar sedang terbuka, Android menampilkan heads-up."
+        canUseFullScreenIntent(context) ->
+            "Popup layar penuh kritis sudah DIIZINKAN. Tidak ada yang perlu diubah; saat layar terbuka Android menampilkan heads-up, saat terkunci tampil layar penuh."
+        openFullScreenSettings(context) -> ""
+        else -> "Pengaturan popup layar penuh tidak bisa dibuka di HP ini. Buka Pengaturan HP > Aplikasi > GobesNet > Notifikasi, lalu izinkan popup layar penuh."
+    }
+
     fun openFullScreenSettings(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 34) return false
+        if (Build.VERSION.SDK_INT < 34 || canUseFullScreenIntent(context)) return false
         return try {
             context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
         } catch (_: Exception) { false }
@@ -147,22 +265,36 @@ object NotificationPolicy {
         return manager.isNotificationPolicyAccessGranted
     }
 
-    fun showTestCritical(context: Context, pending: PendingIntent) {
+    /**
+     * Tes manual dari tombol di dalam aplikasi. Akar bug lama: notifikasi
+     * tes dipasang di channel jam-tenang (diam) dan hanya mengandalkan
+     * fullScreenIntent untuk membuka layar kritis. Saat HP menyala/terbuka
+     * Android menampilkan heads-up, BUKAN membuka layar itu, sehingga tes
+     * diam total justru bila popup layar penuh DIIZINKAN; bila izin
+     * notifikasi Android 13+ belum diberikan, notifikasi dibuang diam-diam.
+     * Perbaikan: tes manual selalu membuka layar kritis langsung (suara
+     * chime+TTS jalur alarm, tetap bunyi walau DND/izin notifikasi belum
+     * diberikan), notifikasi pendamping dipasang di channel kritis yang
+     * benar (bypass DND bila izin Jangan Ganggu ada) dan disenyapkan agar
+     * tidak dobel dengan suara layar kritis.
+     * Mengembalikan pesan jujur untuk toast pemanggil.
+     */
+    fun showTestCritical(context: Context, pending: PendingIntent): String {
         ensureChannels(context)
-        // Tes suara SATU jalur: layar kritis yang berbicara (jalur alarm).
-        // Notifikasi tes tidak membunyikan channel lagi agar tidak dobel.
+        val dnd = hasDndAccess(context)
         val alertIntent = net.gobes.billing.ui.tech.CriticalAlertActivity.intent(
             context,
             "Tes Peringatan Kritis GobesNet",
             "Ini tes manual dari Pengaturan Aplikasi. Bukan gangguan asli. " +
-                if (hasDndAccess(context)) "Bypass Jangan Ganggu aktif."
-                else "Izin Jangan Ganggu belum diberikan."
+                if (dnd) "Bypass Jangan Ganggu aktif."
+                else "Izin Jangan Ganggu belum diberikan, suara tes tetap bunyi jalur alarm."
         )
         val alertPending = PendingIntent.getActivity(
             context, 9898, alertIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(context, CHANNEL_QUIET)
+        val channel = if (dnd) dndChannelId(context) else CHANNEL_CRITICAL
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(net.gobes.billing.R.mipmap.ic_launcher)
             .setContentTitle("Tes Peringatan Kritis GobesNet")
             .setContentText("Ketuk untuk membuka layar kritis.")
@@ -170,12 +302,46 @@ object NotificationPolicy {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(alertPending).setAutoCancel(true)
+            // Satu jalur suara: layar kritis. Channel tetap channel kritis
+            // (bypass DND), notifikasi ini tidak membunyikan ringtone lagi.
+            .setSilent(true)
         if (canUseFullScreenIntent(context)) builder.setFullScreenIntent(alertPending, true)
-        try { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(9899, builder.build()) } catch (_: SecurityException) {}
-        // Bila popup layar penuh tidak diizinkan, buka langsung saat tes
-        // manual dari dalam aplikasi (pengguna memang menekan tombol tes).
-        if (!canUseFullScreenIntent(context)) {
-            try { context.startActivity(alertIntent) } catch (_: Exception) {}
+        var notified = false
+        if (hasNotificationPermission(context)) {
+            try {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .notify(9899, builder.build())
+                notified = true
+            } catch (_: SecurityException) {}
+        }
+        // Getar pola kritis (tes wajib terasa walau suara ditahan DND).
+        try {
+            val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            if (vib?.hasVibrator() == true) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    vib.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
+                else @Suppress("DEPRECATION") vib.vibrate(longArrayOf(0, 400, 200, 400, 200, 600), -1)
+            }
+        } catch (_: Exception) {}
+        // Buka langsung: pengguna menekan tombol tes di aplikasi yang terbuka.
+        var opened = false
+        try { context.startActivity(alertIntent); opened = true } catch (_: Exception) {}
+        if (!opened) {
+            // Cadangan terakhir: bunyikan langsung jalur alarm.
+            try {
+                SoundboxSpeakerHelper.speak(context,
+                    "Tes peringatan kritis GobesNet. Ini tes manual, bukan gangguan asli.",
+                    critical = true)
+            } catch (_: Exception) {}
+        }
+        return when {
+            !hasNotificationPermission(context) ->
+                "Suara kritis dibunyikan jalur alarm. Izin notifikasi belum diberikan, jadi popup notifikasi Android ditahan; beri izin notifikasi GobesNet di Pengaturan HP."
+            !notified ->
+                "Suara kritis dibunyikan jalur alarm, tetapi notifikasi tes ditolak Android. Periksa izin notifikasi GobesNet."
+            !dnd ->
+                "Tes kritis dibunyikan jalur alarm. Izin Jangan Ganggu belum diberikan, jadi mode Jangan Ganggu Android masih bisa menahan popup notifikasi asli."
+            else -> "Tes kritis dibunyikan jalur alarm, channel bypass Jangan Ganggu aktif."
         }
     }
 

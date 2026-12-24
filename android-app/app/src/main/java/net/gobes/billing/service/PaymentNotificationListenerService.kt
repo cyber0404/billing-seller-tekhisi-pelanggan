@@ -334,7 +334,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                         val respJson = JSONObject(respBody)
                         val amt = respJson.optInt("amount", 0)
                         if (amt > 0) {
-                            val formatted = amt.toString().replace(Regex("(\\d)(?=(\\d{3})+$)"), "$1.")
+                            val formatted = amt.toString()
+                                .replace(Regex("(\\d)(?=(\\d{3})+$)")) { it.groupValues[1] + "." }
                             spoken = "Pembayaran $service sebesar $formatted rupiah berhasil diterima."
                         }
                     } catch (_: Exception) {}

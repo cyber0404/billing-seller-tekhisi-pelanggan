@@ -49,6 +49,17 @@
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
     </div>
   </div>
+<%
+  // Label status sama bahasa halaman Keluhan; waktu tersimpan lokal
+  // (NOW_LOCAL) ditampilkan rapi WIB, bukan string mentah.
+  const _statusLabel = (st) => ({open:'Belum Ditangani',in_progress:'Sedang Dikerjakan',pending:'Menunggu',resolved:'Selesai',closed:'Ditutup'})[String(st||'').toLowerCase()] || 'Status tidak dikenal';
+  const _waktuWib = (v) => {
+    const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (!m) return v ? String(v) : '';
+    const bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'][Number(m[2])-1] || m[2];
+    return Number(m[3]) + ' ' + bulan + ' ' + m[1] + ' ' + m[4] + '.' + m[5] + ' WIB';
+  };
+%>
   <div class="page">
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='success'?'s':'d' %> mb16"><%= msg.text %></div>
@@ -69,9 +80,9 @@
               <b>#<%= c.ticket_id %> • <%= c.customer_name || 'Pelanggan' %></b>
               <% if (c.unread_admin > 0) { %> <span class="tc-unread"><%= c.unread_admin %></span><% } %>
               <% if (c.profanity_count > 0) { %> <span class="tc-profanity">⚠️ <%= c.profanity_count %> kata kasar</span><% } %>
-              <small>Teknisi: <%= c.technician_name || 'belum ditugaskan' %> • <%= c.status || 'open' %> • <%= c.subject || '' %></small>
+              <small>Teknisi: <%= c.technician_name || 'belum ditugaskan' %> • <%= _statusLabel(c.status) %> • <%= c.subject || '' %></small>
               <small><%= c.last_sender_name || '' %>: <%= c.last_message || 'Belum ada pesan' %></small>
-              <small><%= c.last_at || '' %></small>
+              <small><%= _waktuWib(c.last_at) %></small>
             </a>
           <% }); %>
         </div>
@@ -80,7 +91,7 @@
         <% if (selected) { %>
           <div class="tc-head">
             <span>Tiket #<%= selected.id %> — <%= selected.customerName %></span>
-            <span style="font-weight:600;color:var(--muted)">Teknisi: <%= selected.technicianName || 'belum ditugaskan' %> • <%= selected.status %></span>
+            <span style="font-weight:600;color:var(--muted)">Teknisi: <%= selected.technicianName || 'belum ditugaskan' %> • <%= _statusLabel(selected.status) %></span>
           </div>
           <div class="tc-messages" id="tcMessages">
             <% if (!messages.length) { %><div class="tc-empty">Belum ada pesan pada tiket ini.</div><% } %>
@@ -89,7 +100,7 @@
                 <b><%= m.senderName %></b> <span style="opacity:.85">(<%= m.senderRole === 'customer' ? 'Pelanggan' : m.senderRole === 'tech' ? 'Teknisi' : 'Admin' %>)</span>
                 <div><%= m.message %></div>
                 <% if (m.profanityFlagged) { %><div class="tc-meta" style="font-weight:800">⚠️ Kata kasar terdeteksi: <%= (m.profanityWords || []).join(', ') %> — admin telah diberi notifikasi</div><% } %>
-                <div class="tc-meta"><%= m.createdAt %></div>
+                <div class="tc-meta"><%= _waktuWib(m.createdAt) %></div>
               </div>
             <% }); %>
           </div>

@@ -304,11 +304,11 @@ class AdminBillingFragment : Fragment() {
                 val ctx = itemBinding.root.context
                 val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
                 val cId = c.optInt("id")
-                val name = c.optString("name", "Pelanggan")
-                val phone = c.optString("phone", "-")
-                val pppoe = c.optString("pppoe_username", "-")
+                val name = AdminCrud.clean(c, "name", "Pelanggan")
+                val phone = AdminCrud.clean(c, "phone", "-")
+                val pppoe = AdminCrud.clean(c, "pppoe_username", "-")
                 val status = c.optString("status", "active").lowercase()
-                val pkgName = c.optString("package_name", "Paket Internet")
+                val pkgName = AdminCrud.clean(c, "package_name", "Paket Internet")
                 val pkgPrice = c.optDouble("package_price", 0.0)
                 val balance = c.optDouble("balance", 0.0)
                 val unpaidCount = c.optInt("unpaid_count", 0)
@@ -378,13 +378,13 @@ class AdminBillingFragment : Fragment() {
             fun bind(inv: JSONObject) {
                 val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
                 val invId = inv.optInt("id")
-                val cName = inv.optString("customer_name", "Pelanggan")
-                val phone = inv.optString("customer_phone", "-")
-                val pkgName = inv.optString("package_name", "Langganan Internet")
+                val cName = AdminCrud.clean(inv, "customer_name", "Pelanggan")
+                val phone = AdminCrud.clean(inv, "customer_phone", "-")
+                val pkgName = AdminCrud.clean(inv, "package_name", "Langganan Internet")
                 val amount = inv.optDouble("amount", 0.0)
                 val period = "${inv.optInt("period_month")}/${inv.optInt("period_year")}"
-                val paidAt = inv.optString("paid_at", "Lunas")
-                val paidBy = inv.optString("paid_by_name", "Admin")
+                val paidAt = AdminCrud.clean(inv, "paid_at", "Lunas")
+                val paidBy = AdminCrud.clean(inv, "paid_by_name", "Admin")
 
                 itemBinding.tvTitle.text = "#INV-$invId • $cName"
                 itemBinding.tvBadge.text = "\u2705 LUNAS"
@@ -575,7 +575,7 @@ class AdminBillingFragment : Fragment() {
         val ctx = context ?: return
         AlertDialog.Builder(ctx)
             .setTitle(" Buka Isolir (Ditangguhkan)")
-            .setMessage("Buka isolir untuk \"$customerName\" dan ubah status menjadi DITANGGUHKAN?\n\n Catatan Logika: Pelanggan akan kembali ONLINE di MikroTik dan TIDAK AKAN di-isolir otomatis oleh cron penjadwalan harian walau tagihannya belum lunas.")
+            .setMessage("Buka isolir untuk \"$customerName\" dan ubah status menjadi DITANGGUHKAN?\n\n Catatan Logika: Pelanggan akan kembali TERHUBUNG di MikroTik dan TIDAK AKAN di-isolir otomatis oleh cron penjadwalan harian walau tagihannya belum lunas.")
             .setPositiveButton("Buka & Tangguhkan") { _, _ ->
                 processUnisolateAndDefer(customerId)
             }
@@ -683,7 +683,7 @@ class AdminBillingFragment : Fragment() {
         }
         for (amt in quickAmounts.take(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -699,7 +699,7 @@ class AdminBillingFragment : Fragment() {
         }
         for (amt in quickAmounts.drop(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))

@@ -69,9 +69,22 @@ class AdminCashiersFragment : Fragment() {
             }
             container.addView(btnAttendance)
 
-            if (json == null) { container.addView(TextView(ctx).apply { text = "Daftar kasir belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            container.addView(AdminCrud.addButton(ctx, "➕ Tambah Kasir") {
+                AdminCrud.editDialog(this@AdminCashiersFragment, "Tambah Kasir",
+                    "/api/customer/app/admin/entity/cashiers/create", null,
+                    listOf(AdminCrud.Field("name", "Nama Kasir", required = true),
+                        AdminCrud.Field("username", "Username (untuk login)", required = true),
+                        AdminCrud.Field("password", "Password", kind = AdminCrud.Kind.PASSWORD, required = true),
+                        AdminCrud.Field("phone", "No HP / WhatsApp"),
+                        AdminCrud.Field("is_active", "Kasir Aktif", kind = AdminCrud.Kind.SWITCH))) { fetchData() }
+            })
+            if (json == null || json.optBoolean("success", true) == false) {
+                container.addView(AdminCrud.errorView(ctx,
+                    "Daftar kasir gagal dimuat dari server. Ini bukan berarti kasir kosong.") { fetchData() })
+                return@launch
+            }
             val arr = json.optJSONArray("data") ?: JSONArray()
-            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kasir terdaftar"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kasir terdaftar. Tekan Tambah Kasir di atas."; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
                 val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
@@ -87,8 +100,12 @@ class AdminCashiersFragment : Fragment() {
                 inner.addView(TextView(ctx).apply { text = when (active) { true -> "✅ Aktif"; false -> "❌ Nonaktif"; null -> "Status belum terbaca" }; setTextColor(Color.parseColor(when (active) { true -> "#4ADE80"; false -> "#EF4444"; null -> "#94A3B8" })); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
                 container.addView(AdminCrud.buttons(ctx,
-                    { AdminCrud.editDialog(this@AdminCashiersFragment, "Edit Data", "/api/customer/app/admin/entity/cashiers/${item.optInt("id")}/update", item,
-                        listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"))) { fetchData() } },
+                    { AdminCrud.editDialog(this@AdminCashiersFragment, "Edit Kasir", "/api/customer/app/admin/entity/cashiers/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("name", "Nama Kasir", required = true),
+                            AdminCrud.Field("username", "Username (untuk login)", required = true),
+                            AdminCrud.Field("password", "Password Baru (kosongkan bila tidak diganti)", kind = AdminCrud.Kind.PASSWORD),
+                            AdminCrud.Field("phone", "No HP / WhatsApp"),
+                            AdminCrud.Field("is_active", "Kasir Aktif", kind = AdminCrud.Kind.SWITCH))) { fetchData() } },
                     { AdminCrud.deleteConfirm(this@AdminCashiersFragment, "kasir ini", "/api/customer/app/admin/entity/cashiers/${item.optInt("id")}/delete") { fetchData() } }))
             }
         }

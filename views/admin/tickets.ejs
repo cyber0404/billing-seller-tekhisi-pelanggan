@@ -164,9 +164,9 @@
                   <i class="bi bi-archive"></i>
                 </button>
                 <% } %>
-                <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus tiket #"+ticket.id+" \u201c"+(ticket.subject||"")+"\u201d dari "+(ticket.customer_name||"-")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
+                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus tiket #"+ticket.id+" \u201c"+(ticket.subject||"")+"\u201d dari "+(ticket.customer_name||"-")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
-                </form>
+                </form><% } %>
               </td>
             </tr>
           <% }) %>
@@ -236,11 +236,11 @@
 <!-- Modal Update -->
 <div class="mo" id="updateModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.tickets.modal.title', 'Ubah Status Keluhan') %></span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Keluhan</span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
     <form method="POST" id="updateForm">
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.tickets.table.customer', 'Pelanggan') %></label><input class="fc" id="upCustomer" readonly></div>
-        <div class="fg"><label class="fl"><%= t('admin.tickets.table.issue', 'Kendala') %></label><input class="fc" id="upSubject" readonly></div>
+        <div class="fg"><label class="fl"><%= t('admin.tickets.table.issue', 'Kendala') %> / Subjek</label><input class="fc" id="upSubject" name="subject" required maxlength="200"></div>
         <div class="fg">
           <label class="fl"><i class="bi bi-person-badge me-1"></i><%= t('admin.tickets.table.technician', 'Tugaskan ke Teknisi') %></label>
           <select class="fs" name="technician_id" id="upTechnicianId">
@@ -252,7 +252,8 @@
             <% } %>
           </select>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.tickets.modal.message', 'Detail Pesan') %></label><textarea class="fc" id="upMessage" rows="3" readonly></textarea></div>
+        <div class="fg"><label class="fl"><%= t('admin.tickets.modal.message', 'Detail Pesan') %></label><textarea class="fc" id="upMessage" name="message" rows="3" required maxlength="4000"></textarea></div>
+        <div class="fg"><label class="fl">Alasan mengubah subjek/pesan (wajib bila diubah)</label><input class="fc" id="upEditReason" name="edit_reason" maxlength="150" placeholder="Contoh: salah ketik subjek dari pelanggan"></div>
         <div class="fg" id="techNotesContainer" style="display:none;">
           <label class="fl"><i class="bi bi-pencil-square me-1"></i>Catatan Teknisi</label>
           <textarea class="fc" id="upNotes" rows="3" readonly style="background:#f8f9fa"></textarea>
@@ -336,6 +337,7 @@ document.addEventListener('click', function(e) {
   document.getElementById('upMessage').value = btn.dataset.message;
   document.getElementById('upSubject').value = btn.dataset.subject;
   document.getElementById('upCustomer').value = btn.dataset.customer;
+  document.getElementById('upEditReason').value = '';
   const upTechSelect = document.getElementById('upTechnicianId');
   if (upTechSelect) upTechSelect.value = btn.dataset.techId || '';
   

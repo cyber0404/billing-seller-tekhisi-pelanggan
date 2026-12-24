@@ -54,9 +54,23 @@ class AdminCollectorsFragment : Fragment() {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/collectors").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
             container.addView(TextView(ctx).apply { text = "🏍️ Daftar Kolektor"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
-            if (json == null) { container.addView(TextView(ctx).apply { text = "Daftar kolektor belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            container.addView(AdminCrud.addButton(ctx, "➕ Tambah Kolektor") {
+                AdminCrud.editDialog(this@AdminCollectorsFragment, "Tambah Kolektor",
+                    "/api/customer/app/admin/entity/collectors/create", null,
+                    listOf(AdminCrud.Field("name", "Nama Kolektor", required = true),
+                        AdminCrud.Field("username", "Username (untuk login)", required = true),
+                        AdminCrud.Field("password", "Password", kind = AdminCrud.Kind.PASSWORD, required = true),
+                        AdminCrud.Field("phone", "No HP / WhatsApp"),
+                        AdminCrud.Field("area", "Area Wilayah"),
+                        AdminCrud.Field("is_active", "Kolektor Aktif", kind = AdminCrud.Kind.SWITCH))) { fetchData() }
+            })
+            if (json == null || json.optBoolean("success", true) == false) {
+                container.addView(AdminCrud.errorView(ctx,
+                    "Daftar kolektor gagal dimuat dari server. Ini bukan berarti kolektor kosong.") { fetchData() })
+                return@launch
+            }
             val arr = json.optJSONArray("data") ?: JSONArray()
-            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kolektor"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada kolektor. Tekan Tambah Kolektor di atas."; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
                 val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
@@ -73,8 +87,13 @@ class AdminCollectorsFragment : Fragment() {
                 inner.addView(TextView(ctx).apply { text = when (active) { true -> "✅ Aktif"; false -> "❌ Nonaktif"; null -> "Status belum terbaca" }; setTextColor(Color.parseColor(when (active) { true -> "#4ADE80"; false -> "#EF4444"; null -> "#94A3B8" })); textSize = 11f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
                 container.addView(AdminCrud.buttons(ctx,
-                    { AdminCrud.editDialog(this@AdminCollectorsFragment, "Edit Data", "/api/customer/app/admin/entity/collectors/${item.optInt("id")}/update", item,
-                        listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"), AdminCrud.Field("area","Area"))) { fetchData() } },
+                    { AdminCrud.editDialog(this@AdminCollectorsFragment, "Edit Kolektor", "/api/customer/app/admin/entity/collectors/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("name", "Nama Kolektor", required = true),
+                            AdminCrud.Field("username", "Username (untuk login)", required = true),
+                            AdminCrud.Field("password", "Password Baru (kosongkan bila tidak diganti)", kind = AdminCrud.Kind.PASSWORD),
+                            AdminCrud.Field("phone", "No HP / WhatsApp"),
+                            AdminCrud.Field("area", "Area Wilayah"),
+                            AdminCrud.Field("is_active", "Kolektor Aktif", kind = AdminCrud.Kind.SWITCH))) { fetchData() } },
                     { AdminCrud.deleteConfirm(this@AdminCollectorsFragment, "kolektor ini", "/api/customer/app/admin/entity/collectors/${item.optInt("id")}/delete") { fetchData() } }))
             }
         }

@@ -186,10 +186,10 @@ object TechMonitorPoller {
         val payload = ev.optJSONObject("payload")
         val name = payload?.optString("name", "")?.takeIf { it.isNotBlank() }
         return when (type) {
-            "user_offline" -> "Perhatian. Pelanggan ${name ?: "tanpa nama"} offline lebih dari lima menit."
-            "user_online" -> "Pelanggan ${name ?: "tanpa nama"} online kembali."
-            "mass_offline" -> "Gangguan massal. ${payload?.optInt("count", 0) ?: 0} pelanggan offline bersamaan."
-            "mass_online" -> "${payload?.optInt("count", 0) ?: 0} pelanggan pulih online kembali."
+            "user_offline" -> "Perhatian. Pelanggan ${name ?: "tanpa nama"} terputus lebih dari lima menit."
+            "user_online" -> "Pelanggan ${name ?: "tanpa nama"} terhubung kembali."
+            "mass_offline" -> "Gangguan massal. ${payload?.optInt("count", 0) ?: 0} pelanggan terputus bersamaan."
+            "mass_online" -> "${payload?.optInt("count", 0) ?: 0} pelanggan pulih terhubung kembali."
             "router_down" -> "MikroTik ${name ?: ""} mati atau tidak terjangkau."
             "router_up" -> "MikroTik ${name ?: ""} pulih kembali."
             "pon_full" -> title.replace(Regex("[^\\p{L}\\p{N} ]"), "").trim()

@@ -475,12 +475,17 @@ object SoundboxSpeakerHelper {
     private fun cleanForSpeech(raw: String): String {
         return raw
             .replace(Regex("```[\\s\\S]*?```"), " ")
-            .replace(Regex("`([^`]+)`"), "$1")
-            .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
+            .replace(Regex("`([^`]+)`")) { it.groupValues[1] }
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)")) { it.groupValues[1] }
             .replace(Regex("<[^>]+>"), " ")
-            .replace(Regex("(?i)\\bRp\\.?\\s*([0-9.,]+)"), "$1 rupiah")
-            .replace(Regex("(?i)-(\\d+(?:\\.\\d+)?)\\s*(?:dBm)\\b"), "minus $1 desibel")
-            .replace(Regex("(?i)\\b(\\d+(?:\\.\\d+)?)\\s*(?:dBm)\\b"), "$1 desibel")
+            .replace(Regex("(?i)\\bRp\\.?\\s*([0-9.,]+)")) { it.groupValues[1] + " rupiah" }
+            .replace(Regex("(?i)-(\\d+(?:\\.\\d+)?)\\s*(?:dBm)\\b")) {
+                "minus " + it.groupValues[1] + " desibel"
+            }
+            .replace(Regex("(?i)\\b(\\d+(?:\\.\\d+)?)\\s*(?:dBm)\\b")) {
+                it.groupValues[1] + " desibel"
+            }
+            .replace(Regex("\\$\\d+"), " ")
             .replace(Regex("(?i)\\bRX\\s*Power\\b"), "daya sinyal")
             .replace(Regex("(?i)\\bTX\\s*Power\\b"), "daya kirim")
             .replace(Regex("(?i)\\bONU\\b|\\bONT\\b"), "modem")

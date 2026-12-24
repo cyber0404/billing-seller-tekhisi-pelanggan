@@ -208,7 +208,7 @@ class AdminAuditLogFragment : Fragment() {
             val inner = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16)
             }
-            val action = item.optString("action", "-")
+            val action = AdminCrud.clean(item, "action", "-")
             inner.addView(TextView(ctx).apply {
                 text = action; setTextColor(Color.WHITE); textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
@@ -228,7 +228,7 @@ class AdminAuditLogFragment : Fragment() {
                 text = "Oleh: $actor • $timeText • ${categoryOf(action)}"
                 setTextColor(Color.parseColor("#94A3B8")); textSize = 11f
             })
-            val details = item.optString("details", item.optString("description", ""))
+            val details = AdminCrud.clean(item, "details", AdminCrud.clean(item, "description"))
             if (details.isNotEmpty() && details != "null") inner.addView(TextView(ctx).apply {
                 text = details; setTextColor(Color.parseColor("#CBD5E1"))
                 textSize = 11.5f; setPadding(0, 4, 0, 0)

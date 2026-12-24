@@ -74,23 +74,28 @@ class AdminCollectorPaymentsFragment : Fragment() {
             swipeRefresh.isRefreshing = false
             contentContainer.removeAllViews()
             val ctx = context ?: return@launch
-            val data = json?.optJSONObject("data")
-            val pending = data?.optInt("pendingCount", 0) ?: 0
             contentContainer.addView(TextView(ctx).apply { text = "✅ Approval Pembayaran Kolektor"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4) })
+            val data = json?.optJSONObject("data")
+            if (json == null || json.optBoolean("success", true) == false || data == null) {
+                contentContainer.addView(AdminCrud.errorView(ctx,
+                    "Daftar approval gagal dimuat dari server. Ini bukan berarti tidak ada pembayaran menunggu.") { fetchData() })
+                return@launch
+            }
+            val pending = data.optInt("pendingCount", 0)
             if (pending > 0) contentContainer.addView(TextView(ctx).apply { text = "⏳ $pending pembayaran menunggu approval"; setTextColor(Color.parseColor("#FACC15")); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
             else contentContainer.addView(TextView(ctx).apply { text = "Tidak ada pembayaran pending"; setTextColor(Color.parseColor("#4ADE80")); textSize = 12f; setPadding(0, 0, 0, 16) })
 
-            val arr = data?.optJSONArray("payments") ?: JSONArray()
+            val arr = data.optJSONArray("payments") ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
                 val payId = item.optInt("id")
-                val status = item.optString("status", "pending")
+                val status = AdminCrud.clean(item, "status", "pending")
                 val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
                 val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 20) }
 
                 val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 top.addView(TextView(ctx).apply {
-                    text = item.optString("customer_name", "Pelanggan")
+                    text = AdminCrud.clean(item, "customer_name", "Pelanggan")
                     setTextColor(Color.WHITE); textSize = 14.5f; typeface = Typeface.DEFAULT_BOLD
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
@@ -102,7 +107,7 @@ class AdminCollectorPaymentsFragment : Fragment() {
                 inner.addView(top)
 
                 inner.addView(TextView(ctx).apply {
-                    text = "${fmt.format(item.optDouble("amount", 0.0))} • Kolektor: ${item.optString("collector_name", "-")}"
+                    text = "${fmt.format(item.optDouble("amount", 0.0))} • Kolektor: ${AdminCrud.clean(item, "collector_name", "belum terbaca")}"
                     setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 4, 0, 8)
                 })
 
@@ -111,7 +116,7 @@ class AdminCollectorPaymentsFragment : Fragment() {
                         text = "Setujui Pembayaran"
                         setBackgroundColor(Color.parseColor("#22C55E"))
                         setTextColor(Color.WHITE); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 96)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     }
                     approveBtn.setOnClickListener { approvePayment(payId) }
                     inner.addView(approveBtn)

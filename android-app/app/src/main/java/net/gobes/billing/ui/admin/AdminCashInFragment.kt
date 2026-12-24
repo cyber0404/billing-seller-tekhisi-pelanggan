@@ -61,10 +61,15 @@ class AdminCashInFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) { try { val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/admin/cash-in").addHeader("Authorization", "Bearer ${getToken()}").build(); val resp = httpClient().newCall(req).execute(); if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null } catch (_: Exception) { null } }
             swipeRefresh.isRefreshing = false; container.removeAllViews(); val ctx = context ?: return@launch
-            val data = json?.optJSONObject("data")
-            val totalMonth = data?.optDouble("totalMonth", 0.0) ?: 0.0
-
             container.addView(TextView(ctx).apply { text = "💵 Pemasukan Kas Non-Billing"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
+            // Gagal muat TIDAK ditampilkan sebagai Rp0 / belum ada transaksi.
+            val data = json?.optJSONObject("data")
+            if (json == null || json.optBoolean("success", true) == false || data == null) {
+                container.addView(AdminCrud.errorView(ctx,
+                    "Pemasukan kas gagal dimuat dari server. Angka bulan ini belum diketahui, bukan Rp0.") { fetchData() })
+                return@launch
+            }
+            val totalMonth = data.optDouble("totalMonth", 0.0)
 
             // Total Card
             val totCard = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#132742")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 16) } }
@@ -78,11 +83,17 @@ class AdminCashInFragment : Fragment() {
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#16A34A"))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (48 * ctx.resources.displayMetrics.density).toInt()).apply { setMargins(0, 0, 0, 16) }
                 setOnClickListener { AdminCrud.editDialog(this@AdminCashInFragment, "Catat Pemasukan Baru", "/api/customer/app/admin/cash-in/create", null,
-                    listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori (Modal Usaha/Penjualan Aset/Jasa Lainnya/Lain-lain)"),
-                        AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
-                        AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { fetchData() } }
+                    listOf(AdminCrud.Field("date", "Tanggal", kind = AdminCrud.Kind.DATE, required = true),
+                        AdminCrud.Field("category", "Kategori", kind = AdminCrud.Kind.CHOICE,
+                            required = true, options = AdminCrud.cashInCategoryOptions),
+                        AdminCrud.Field("amount", "Nominal (Rp)", numeric = true, required = true, minValue = 1.0),
+                        AdminCrud.Field("description", "Keterangan (minimal 3 huruf)", required = true),
+                        AdminCrud.Field("payment_method", "Metode", kind = AdminCrud.Kind.CHOICE,
+                            required = true, options = AdminCrud.methodOptions),
+                        AdminCrud.Field("confirm_small", "Nominal kecil di bawah Rp1.000 memang benar",
+                            kind = AdminCrud.Kind.SWITCH))) { fetchData() } }
             })
-            val arr = data?.optJSONArray("cashIn") ?: JSONArray()
+            val arr = data.optJSONArray("cashIn") ?: JSONArray()
             if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada transaksi pemasukan kas"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
 
             for (i in 0 until arr.length()) {
@@ -90,15 +101,21 @@ class AdminCashInFragment : Fragment() {
                 val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
                 val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16) }
                 val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row1.addView(TextView(ctx).apply { text = item.optString("source", item.optString("category", "Pemasukan")); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                row1.addView(TextView(ctx).apply { text = AdminCrud.clean(item, "category", AdminCrud.clean(item, "source", "Pemasukan")); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
                 row1.addView(TextView(ctx).apply { text = "+${fmt.format(item.optDouble("amount", 0.0))}"; setTextColor(Color.parseColor("#4ADE80")); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
                 inner.addView(row1)
-                inner.addView(TextView(ctx).apply { text = "${item.optString("date", "-")} • ${item.optString("description", "-")}"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPadding(0, 4, 0, 0) })
+                inner.addView(TextView(ctx).apply { text = AdminCrud.clean(item, "date", "tanggal belum terbaca") + " • " + AdminCrud.methodLabel(AdminCrud.clean(item, "payment_method")) + " • " + AdminCrud.clean(item, "description", "-"); setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPadding(0, 4, 0, 0) })
                 inner.addView(AdminCrud.buttons(ctx,
                     { AdminCrud.editDialog(this@AdminCashInFragment, "Edit Pemasukan", "/api/customer/app/admin/cash-in/${item.optInt("id")}/update", item,
-                        listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori"),
-                            AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
-                            AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { fetchData() } },
+                        listOf(AdminCrud.Field("date", "Tanggal", kind = AdminCrud.Kind.DATE, required = true),
+                        AdminCrud.Field("category", "Kategori", kind = AdminCrud.Kind.CHOICE,
+                            required = true, options = AdminCrud.cashInCategoryOptions),
+                        AdminCrud.Field("amount", "Nominal (Rp)", numeric = true, required = true, minValue = 1.0),
+                        AdminCrud.Field("description", "Keterangan (minimal 3 huruf)", required = true),
+                        AdminCrud.Field("payment_method", "Metode", kind = AdminCrud.Kind.CHOICE,
+                            required = true, options = AdminCrud.methodOptions),
+                        AdminCrud.Field("confirm_small", "Nominal kecil di bawah Rp1.000 memang benar",
+                            kind = AdminCrud.Kind.SWITCH))) { fetchData() } },
                     { AdminCrud.deleteConfirm(this@AdminCashInFragment, "pemasukan ini", "/api/customer/app/admin/cash-in/${item.optInt("id")}/delete") { fetchData() } }))
                 card.addView(inner); container.addView(card)
             }

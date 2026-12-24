@@ -47,7 +47,7 @@
     <span class="lbl">Aktif</span>
   </div>
   <div class="tsc tsc-d">
-    <span class="val"><%= customers.filter(c => c.status !== 'active').length %></span>
+    <span class="val"><%= customers.filter(c => ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length %></span>
     <span class="lbl">Isolir</span>
   </div>
 </div>
@@ -205,7 +205,7 @@
           <div style="font-size:11px">
             <b>Alamat:</b> ${cust.address}<br>
             <b>Paket:</b> ${cust.package_name || '-'}<br>
-            <b>Status:</b> ${cust.status}
+            <b>Status:</b> ${cust.status==='active'?'Aktif':['suspended','isolated'].includes(String(cust.status||'').toLowerCase())?'Isolir':['ditangguhkan','deferred'].includes(String(cust.status||'').toLowerCase())?'Ditangguhkan':cust.status==='inactive'?'Nonaktif':'Status lain'}
           </div>
           <div class="d-flex gap-1">
             <a href="https://wa.me/${cust.phone}" class="btn btn-wa flex-grow-1 text-center">

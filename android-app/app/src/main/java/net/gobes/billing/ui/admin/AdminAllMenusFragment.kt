@@ -28,52 +28,140 @@ class AdminAllMenusFragment : Fragment() {
 
     private val allMenus = listOf(
         // Operasional
-        MenuItem("👥 Pelanggan", "OPERASIONAL", "#2563EB", cashierAllowed = true) { AdminCustomersFragment() },
-        MenuItem("🧾 Billing & Kasir", "OPERASIONAL", "#3B82F6", cashierAllowed = true) { AdminBillingFragment() },
-        MenuItem("📊 Riwayat Bayar", "OPERASIONAL", "#1D4ED8", cashierAllowed = true) { AdminPaidHistoryFragment() },
-        MenuItem("📦 Paket Layanan", "OPERASIONAL", "#0284C7") { AdminPackagesFragment() },
-        MenuItem("🎫 Tiket Gangguan", "OPERASIONAL", "#0369A1") { AdminTicketsFragment() },
-        MenuItem("📍 Area Wilayah", "OPERASIONAL", "#1E40AF") { AdminAreasFragment() },
+        MenuItem("👥 Pelanggan", "UTAMA", "#2563EB", cashierAllowed = true) { AdminCustomersFragment() },
+        MenuItem("🧾 Billing & Kasir", "UTAMA", "#3B82F6", cashierAllowed = true) { AdminBillingFragment() },
+        MenuItem("📊 Riwayat Bayar", "UTAMA", "#1D4ED8", cashierAllowed = true) { AdminPaidHistoryFragment() },
+        MenuItem("📦 Paket Layanan", "UTAMA", "#0284C7") { AdminPackagesFragment() },
+        MenuItem("🎫 Tiket Gangguan", "UTAMA", "#0369A1") { AdminTicketsFragment() },
+        MenuItem("📍 Area Wilayah", "UTAMA", "#1E40AF") { AdminAreasFragment() },
 
         // Jaringan — dua peta selalu satu baris berdampingan
-        MenuItem("Peta PPPoE", "JARINGAN", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
-        MenuItem("Peta Voucher", "JARINGAN", "#059669", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
-        MenuItem("⚡ MikroTik Live", "JARINGAN", "#0D9488") { TechMikrotikFragment() },
-        MenuItem("Daftar Router", "JARINGAN", "#0891B2", iconRes = R.drawable.ic_menu_router) { AdminRoutersFragment() },
-        MenuItem("📡 OLT PON", "JARINGAN", "#0F766E") { TechOltFragment() },
-        MenuItem("🗃️ ODP Lapangan", "JARINGAN", "#155E75") { TechOdpFragment() },
-        MenuItem("📡 Remote TR-069", "JARINGAN", "#0284C7") { TechTr069Fragment() },
-        MenuItem("🎟️ Voucher Hotspot", "JARINGAN", "#059669", cashierAllowed = true) { AdminVouchersFragment() },
+        MenuItem("Peta PPPoE", "MONITORING", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
+        MenuItem("Peta Voucher", "MONITORING", "#059669", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
+        MenuItem("⚡ MikroTik Live", "MONITORING", "#0D9488") { TechMikrotikFragment() },
+        MenuItem("Daftar Router", "MONITORING", "#0891B2", iconRes = R.drawable.ic_menu_router) { AdminRoutersFragment() },
+        MenuItem("📡 OLT PON", "MONITORING", "#0F766E") { TechOltFragment() },
+        MenuItem("🗃️ ODP Lapangan", "MONITORING", "#155E75") { TechOdpFragment() },
+        MenuItem("📡 Remote TR-069", "MONITORING", "#0284C7") { TechTr069Fragment() },
+        MenuItem("🎟️ Voucher Hotspot", "UTAMA", "#059669", cashierAllowed = true) { AdminVouchersFragment() },
 
         // Keuangan
-        MenuItem("📈 Laporan Keuangan", "KEUANGAN", "#16A34A") { AdminReportsFragment() },
-        MenuItem("🎟️ Laporan Omzet Voucher", "KEUANGAN", "#059669") { AdminVoucherOmzetFragment() },
-        MenuItem("💸 Pengeluaran Kas", "KEUANGAN", "#DC2626") { AdminExpensesFragment() },
-        MenuItem("💵 Pemasukan Kas", "KEUANGAN", "#15803D") { AdminCashInFragment() },
-        MenuItem("✅ Approval Kolektor", "KEUANGAN", "#D97706") { AdminCollectorPaymentsFragment() },
+        MenuItem("📈 Laporan Keuangan", "ADMINISTRASI", "#16A34A") { AdminReportsFragment() },
+        MenuItem("🎟️ Laporan Omzet Voucher", "ADMINISTRASI", "#059669") { AdminVoucherOmzetFragment() },
+        MenuItem("💸 Pengeluaran Kas", "ADMINISTRASI", "#DC2626") { AdminExpensesFragment() },
+        MenuItem("💵 Pemasukan Kas", "ADMINISTRASI", "#15803D") { AdminCashInFragment() },
+        MenuItem("✅ Approval Kolektor", "ADMINISTRASI", "#D97706") { AdminCollectorPaymentsFragment() },
 
         // Tim & Mitra
-        MenuItem("🛠️ Daftar Teknisi", "TIM & SELLER", "#7C3AED") { AdminTechniciansFragment() },
-        MenuItem("Seller Voucher", "TIM & SELLER", "#9333EA", iconRes = R.drawable.ic_menu_seller) { AdminAgentsFragment() },
-        MenuItem("💰 Daftar Kasir", "TIM & SELLER", "#6366F1") { AdminCashiersFragment() },
-        MenuItem("📍 Absensi Kasir", "TIM & SELLER", "#0EA5E9", cashierAllowed = true) { CashierAttendanceFragment() },
-        MenuItem("🛵 Kolektor Lapangan", "TIM & SELLER", "#6D28D9") { AdminCollectorsFragment() },
-        MenuItem("📦 Gudang & Stok", "TIM & SELLER", "#475569") { AdminInventoryFragment() },
+        MenuItem("🛠️ Daftar Teknisi", "ADMINISTRASI", "#7C3AED") { AdminTechniciansFragment() },
+        MenuItem("Seller Voucher", "ADMINISTRASI", "#9333EA", iconRes = R.drawable.ic_menu_seller) { AdminAgentsFragment() },
+        MenuItem("💰 Daftar Kasir", "ADMINISTRASI", "#6366F1") { AdminCashiersFragment() },
+        MenuItem("📍 Absensi Kasir", "ADMINISTRASI", "#0EA5E9", cashierAllowed = true) { CashierAttendanceFragment() },
+        MenuItem("🛵 Kolektor Lapangan", "ADMINISTRASI", "#6D28D9") { AdminCollectorsFragment() },
+        MenuItem("📦 Gudang & Stok", "ADMINISTRASI", "#475569") { AdminInventoryFragment() },
 
         // Server
-        MenuItem("🖥️ Server Health", "SERVER & SISTEM", "#334155") { AdminMonitoringFragment() },
-        MenuItem("⚡ Auto-Payment Gateway", "SERVER & SISTEM", "#F59E0B") { AdminWebhookGatewayFragment() },
-        MenuItem("🎙️ Voice AI & Soundbox", "SERVER & SISTEM", "#8B5CF6") { AdminVoiceAssistantFragment() },
-        MenuItem("💬 WhatsApp Bot", "SERVER & SISTEM", "#15803D") { AdminWhatsAppFragment() },
-        MenuItem("⚙️ Pengaturan Aplikasi", "SERVER & SISTEM", "#0F766E", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
-        MenuItem("⚙️ Pengaturan ISP", "SERVER & SISTEM", "#475569") { AdminSettingsFragment() },
-        MenuItem("💾 Backup DB", "SERVER & SISTEM", "#2563EB") { AdminBackupFragment() },
-        MenuItem("⬆️ Cek Update Aplikasi", "SERVER & SISTEM", "#0EA5E9", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
-        MenuItem("📋 Audit Log", "SERVER & SISTEM", "#374151") { AdminAuditLogFragment() }
+        MenuItem("🖥️ Server Health", "MONITORING", "#334155") { AdminMonitoringFragment() },
+        MenuItem("⚡ Auto-Payment Gateway", "ADMINISTRASI", "#F59E0B") { AdminWebhookGatewayFragment() },
+        MenuItem("🎙️ Voice AI & Soundbox", "ADMINISTRASI", "#8B5CF6") { AdminVoiceAssistantFragment() },
+        MenuItem("💬 WhatsApp Bot", "ADMINISTRASI", "#15803D") { AdminWhatsAppFragment() },
+        MenuItem("⚙️ Pengaturan Aplikasi", "ADMINISTRASI", "#0F766E", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
+        MenuItem("⚙️ Pengaturan ISP", "ADMINISTRASI", "#475569") { AdminSettingsFragment() },
+        MenuItem("💾 Backup DB", "ADMINISTRASI", "#2563EB") { AdminBackupFragment() },
+        MenuItem("⬆️ Cek Update Aplikasi", "ADMINISTRASI", "#0EA5E9", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
+        MenuItem("📋 Audit Log", "ADMINISTRASI", "#374151") { AdminAuditLogFragment() }
     )
 
     private lateinit var contentContainer: LinearLayout
     private lateinit var gridContainer: LinearLayout
+    private var globalResults: LinearLayout? = null
+    private val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // Favorit + sering dipakai, tersimpan di HP.
+    private fun usagePrefs(ctx: android.content.Context) =
+        ctx.getSharedPreferences("menu_favorites", android.content.Context.MODE_PRIVATE)
+    private fun recordUse(ctx: android.content.Context, title: String) {
+        val prefs = usagePrefs(ctx)
+        prefs.edit().putInt("count_" + title, prefs.getInt("count_" + title, 0) + 1).apply()
+    }
+    private fun pinned(ctx: android.content.Context): Set<String> =
+        usagePrefs(ctx).getStringSet("pinned", emptySet()) ?: emptySet()
+    private fun togglePin(ctx: android.content.Context, title: String): Boolean {
+        val prefs = usagePrefs(ctx)
+        val set = pinned(ctx).toMutableSet()
+        val nowPinned = if (set.contains(title)) { set.remove(title); false } else { set.add(title); true }
+        prefs.edit().putStringSet("pinned", set).apply()
+        return nowPinned
+    }
+
+    /** Cari pelanggan/seller langsung (ketik di Semua Menu), tanpa nomor HP. */
+    private fun globalSearch(ctx: android.content.Context, q: String) {
+        val container = globalResults ?: return
+        val session = CustomerApplication.sessionManager
+        val base = session.getServerBaseUrl().removeSuffix("/")
+        if (base.isBlank()) return
+        Thread {
+            val rows = mutableListOf<Pair<String, () -> Fragment>>()
+            fun fetch(url: String): org.json.JSONArray? = try {
+                val client = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS).build()
+                val req = okhttp3.Request.Builder().url(url)
+                    .addHeader("Authorization", "Bearer " + session.getAuthToken()).build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string()
+                    if (resp.isSuccessful && !body.isNullOrBlank())
+                        org.json.JSONObject(body).optJSONArray("data") else null
+                }
+            } catch (_: Exception) { null }
+            fetch(base + "/api/customer/app/admin/customers?search=" +
+                android.net.Uri.encode(q))?.let { arr ->
+                for (i in 0 until minOf(arr.length(), 5)) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name").ifBlank { "Pelanggan" }
+                    val user = o.optString("pppoe_username", o.optString("username", ""))
+                    rows.add(("👥 Pelanggan: " + name + if (user.isNotBlank()) " (@$user)" else "") to { AdminCustomersFragment() })
+                }
+            }
+            if (!session.isCashier()) fetch(base + "/api/customer/app/admin/agents")?.let { arr ->
+                var shown = 0
+                for (i in 0 until arr.length()) {
+                    if (shown >= 5) break
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name")
+                    val user = o.optString("username", "")
+                    if (name.contains(q, true) || user.contains(q, true)) {
+                        rows.add(("🎟️ Seller: " + name + if (user.isNotBlank()) " (@$user)" else "") to { AdminAgentsFragment() })
+                        shown++
+                    }
+                }
+            }
+            activity?.runOnUiThread {
+                if (globalResults == null) return@runOnUiThread
+                container.removeAllViews()
+                if (rows.isEmpty()) return@runOnUiThread
+                container.addView(TextView(ctx).apply {
+                    text = "🔎 Hasil Pelanggan / Seller"
+                    setTextColor(Color.parseColor("#38BDF8")); textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD; setPadding(18, 10, 18, 10)
+                    setBackgroundColor(Color.parseColor("#1E293B"))
+                })
+                for ((label, provider) in rows) {
+                    container.addView(Button(ctx).apply {
+                        text = label; textSize = 13f; isAllCaps = false
+                        gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                        minHeight = (48 * resources.displayMetrics.density).toInt()
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(Color.parseColor("#1E293B"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { setMargins(0, 6, 0, 0) }
+                        setOnClickListener { openFragment(provider()) }
+                    })
+                }
+            }
+        }.start()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val scroll = ScrollView(requireContext()).apply {
@@ -104,8 +192,24 @@ class AdminAllMenusFragment : Fragment() {
             setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 0, 0, 16)
         })
 
+        // Pemilih tema Gelap/Redup/Terang/Ikut HP (pratinjau warna web).
+        contentContainer.addView(
+            net.gobes.billing.util.ThemeManager.buildPicker(ctx, { picked ->
+                net.gobes.billing.util.ThemeManager.setMode(ctx, picked)
+                activity?.recreate()
+            }, { scale ->
+                net.gobes.billing.util.ThemeManager.setFontScale(ctx, scale)
+                activity?.recreate()
+            }).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, (16 * resources.displayMetrics.density).toInt()) }
+            }
+        )
+
         val etSearch = EditText(ctx).apply {
-            hint = "🔍 Cari modul (cth: mikrotik, kas, wa, odp)..."
+            hint = "🔍 Cari menu, pelanggan, atau seller — ketik langsung..."
             setHintTextColor(Color.parseColor("#64748B"))
             setTextColor(Color.WHITE); textSize = 13.5f
             setBackgroundColor(Color.parseColor("#1E293B"))
@@ -114,13 +218,19 @@ class AdminAllMenusFragment : Fragment() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    renderMenuGrid(ctx, s.toString().trim())
+                    val q = s.toString().trim()
+                    renderMenuGrid(ctx, q)
+                    searchHandler.removeCallbacksAndMessages(null)
+                    if (q.length >= 2) searchHandler.postDelayed({ globalSearch(ctx, q) }, 350)
+                    else globalResults?.removeAllViews()
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
         contentContainer.addView(etSearch)
 
+        globalResults = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        contentContainer.addView(globalResults)
         gridContainer = LinearLayout(ctx).apply {
             id = View.generateViewId()
             orientation = LinearLayout.VERTICAL
@@ -142,7 +252,47 @@ class AdminAllMenusFragment : Fragment() {
             roleMenus.filter { it.title.lowercase().contains(lower) || it.category.lowercase().contains(lower) }
         }
 
-        val categories = listOf("OPERASIONAL", "JARINGAN", "KEUANGAN", "TIM & SELLER", "SERVER & SISTEM")
+        // Favorit (tekan lama menu untuk sematkan) + sering dipakai di atas.
+        if (q.isEmpty()) {
+            val prefs = usagePrefs(ctx)
+            val favTitles = (pinned(ctx).toList() + roleMenus
+                .sortedByDescending { prefs.getInt("count_" + it.title, 0) }
+                .filter { prefs.getInt("count_" + it.title, 0) > 0 }
+                .map { it.title }).distinct().take(4)
+            val favItems = favTitles.mapNotNull { t -> roleMenus.firstOrNull { it.title == t } }
+            if (favItems.isNotEmpty()) {
+                gridContainer.addView(TextView(ctx).apply {
+                    text = "⭐ Favorit & Sering Dipakai (tekan lama menu untuk sematkan/lepas)"
+                    setTextColor(Color.parseColor("#38BDF8")); textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setBackgroundColor(Color.parseColor("#1E293B"))
+                    setPadding(18, 10, 18, 10)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 12, 0, 10) }
+                })
+                var favRow: LinearLayout? = null
+                for (i in favItems.indices) {
+                    if (i % 2 == 0) {
+                        favRow = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 10) }
+                        }
+                        gridContainer.addView(favRow)
+                    }
+                    val item = favItems[i]
+                    favRow?.addView(menuButton(ctx, item, i % 2 == 0))
+                }
+                if (favItems.size % 2 != 0) favRow?.addView(View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 8 }
+                })
+            }
+        }
+
+        // Kategori diturunkan dari menu yang tampil, tanpa dobel:
+        // dulu daftar tetap berisi ADMINISTRASI 3x sehingga seluruh
+        // kategori itu tampil tiga kali berturut-turut.
+        val categoryOrder = listOf("UTAMA", "MONITORING", "ADMINISTRASI")
+        val categories = (categoryOrder + filtered.map { it.category }).distinct()
+            .filter { cat -> filtered.any { it.category == cat } }
 
         for (cat in categories) {
             val itemsInCat = filtered.filter { it.category == cat }
@@ -159,6 +309,13 @@ class AdminAllMenusFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 12, 0, 10) }
             })
 
+            if (cat == "MONITORING") {
+                gridContainer.addView(TextView(ctx).apply {
+                    text = "Skematik: Server → OLT → ODC → ODP → Pelanggan / AP Voucher"
+                    setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
+                    setPadding(18, 0, 18, 10)
+                })
+            }
             // 2 items per row
             var row: LinearLayout? = null
             for (i in itemsInCat.indices) {
@@ -171,40 +328,52 @@ class AdminAllMenusFragment : Fragment() {
                 }
 
                 val item = itemsInCat[i]
-                val btn = Button(ctx).apply {
-                    val h = (64 * resources.displayMetrics.density).toInt()
-                    layoutParams = LinearLayout.LayoutParams(0, h, 1f).apply {
-                        if (i % 2 == 0) marginEnd = 8 else marginStart = 8
-                    }
-                    text = item.title
-                    setTextColor(Color.WHITE)
-                    textSize = 12.5f
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    includeFontPadding = false
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(24, 12, 24, 12)
-                    if (item.iconRes != 0) {
-                        setCompoundDrawablesWithIntrinsicBounds(item.iconRes, 0, 0, 0)
-                        compoundDrawablePadding = 18
-                    }
-                    typeface = Typeface.DEFAULT_BOLD
-                    backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(item.colorHex))
-                    setOnClickListener {
-                        openFragment(item.fragmentProvider())
-                    }
-                }
+                val btn = menuButton(ctx, item, i % 2 == 0)
                 row?.addView(btn)
             }
 
             // If odd count, add invisible dummy
             if (itemsInCat.size % 2 != 0 && row != null) {
                 row.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, (64 * resources.displayMetrics.density).toInt(), 1f).apply { marginStart = 8 }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 8 }
                 })
             }
         }
     }
+
+    private fun menuButton(ctx: android.content.Context, item: MenuItem, left: Boolean): Button =
+        Button(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (left) marginEnd = 8 else marginStart = 8
+            }
+            minHeight = (56 * resources.displayMetrics.density).toInt()
+            text = item.title
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = android.view.Gravity.CENTER
+            setPadding(16, 12, 16, 12)
+            if (item.iconRes != 0) {
+                setCompoundDrawablesWithIntrinsicBounds(item.iconRes, 0, 0, 0)
+                compoundDrawablePadding = 18
+            }
+            typeface = Typeface.DEFAULT_BOLD
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(item.colorHex))
+            setOnClickListener {
+                recordUse(ctx, item.title)
+                openFragment(item.fragmentProvider())
+            }
+            setOnLongClickListener {
+                val nowPinned = togglePin(ctx, item.title)
+                android.widget.Toast.makeText(ctx,
+                    if (nowPinned) "⭐ Disematkan ke Favorit: " + item.title
+                    else "Favorit dilepas: " + item.title,
+                    android.widget.Toast.LENGTH_SHORT).show()
+                renderMenuGrid(ctx, "")
+                true
+            }
+        }
 
     private fun openFragment(fragment: Fragment) {
         parentFragmentManager.beginTransaction()

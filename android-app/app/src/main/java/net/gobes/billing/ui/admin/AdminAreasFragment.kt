@@ -63,23 +63,34 @@ class AdminAreasFragment : Fragment() {
             val ctx = context ?: return@launch
             val container = contentContainer
             container.addView(TextView(ctx).apply { text = "📍 Area Wilayah"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16) })
-            if (json == null) { container.addView(TextView(ctx).apply { text = "Area belum bisa dimuat dari server. Tarik untuk muat ulang."; setTextColor(Color.parseColor("#FCA5A5")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            container.addView(AdminCrud.addButton(ctx, "➕ Tambah Area") {
+                AdminCrud.editDialog(this@AdminAreasFragment, "Tambah Area",
+                    "/api/customer/app/admin/entity/areas/create", null,
+                    listOf(AdminCrud.Field("name", "Nama Area", required = true),
+                        AdminCrud.Field("description", "Keterangan (boleh kosong)"))) { fetchData() }
+            })
+            if (json == null || json.optBoolean("success", true) == false) {
+                container.addView(AdminCrud.errorView(ctx,
+                    "Daftar area gagal dimuat dari server. Ini bukan berarti area kosong.") { fetchData() })
+                return@launch
+            }
             val arr = json.optJSONArray("data") ?: JSONArray()
-            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada area terdaftar"; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
+            if (arr.length() == 0) { container.addView(TextView(ctx).apply { text = "Belum ada area terdaftar. Tekan Tambah Area di atas."; setTextColor(Color.parseColor("#94A3B8")); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, 40, 0, 40) }); return@launch }
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
                 val card = CardView(ctx).apply { radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 12) } }
                 val inner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 16, 24, 16); gravity = Gravity.CENTER_VERTICAL }
                 inner.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(TextView(ctx).apply { text = item.optString("name", "-"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
+                    addView(TextView(ctx).apply { text = AdminCrud.clean(item, "name", "Nama area belum terbaca"); setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
                     val desc = item.optString("description", "").trim().takeUnless { it.equals("null", true) } ?: ""; if (desc.isNotEmpty()) addView(TextView(ctx).apply { text = desc; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f })
                 })
                 inner.addView(TextView(ctx).apply { text = if (item.has("customer_count") && !item.isNull("customer_count")) "${item.optInt("customer_count")} plg" else "— plg"; setTextColor(Color.parseColor("#38BDF8")); textSize = 13f; typeface = Typeface.DEFAULT_BOLD })
                 card.addView(inner); container.addView(card)
                 container.addView(AdminCrud.buttons(ctx,
-                    { AdminCrud.editDialog(this@AdminAreasFragment, "Edit Data", "/api/customer/app/admin/entity/areas/${item.optInt("id")}/update", item,
-                        listOf(AdminCrud.Field("name","Nama Area"))) { fetchData() } },
+                    { AdminCrud.editDialog(this@AdminAreasFragment, "Edit Area", "/api/customer/app/admin/entity/areas/${item.optInt("id")}/update", item,
+                        listOf(AdminCrud.Field("name", "Nama Area", required = true),
+                            AdminCrud.Field("description", "Keterangan (boleh kosong)"))) { fetchData() } },
                     { AdminCrud.deleteConfirm(this@AdminAreasFragment, "area ini", "/api/customer/app/admin/entity/areas/${item.optInt("id")}/delete") { fetchData() } }))
             }
         }
