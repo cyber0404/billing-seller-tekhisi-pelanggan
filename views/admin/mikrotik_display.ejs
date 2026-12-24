@@ -3540,6 +3540,85 @@
     @media (max-height:620px) and (min-width:981px){
       .noc-container{grid-template-columns:272px minmax(0,1fr) 322px}
     }
+    /* AUDIT 20261224 NOC responsif: teks KPI tidak terpotong,
+       panel MikroTik muat di kotaknya, tablet/HP tidak terjepit.
+       Tepi atas kiri/KPI/kanan tetap sejajar satu garis (>=981px),
+       ticker/Chat AI tidak diubah (keputusan Imam). */
+    .noc-container{box-sizing:border-box}
+    .kpi-card{height:auto;min-height:0;justify-content:flex-start}
+    .kpi-head{align-items:flex-start;gap:6px}
+    .kpi-head>span{min-width:0;overflow-wrap:break-word;line-height:1.2;white-space:normal}
+    .kpi-head i{flex:none;margin-top:1px}
+    .kpi-value-row{flex-wrap:wrap;min-width:0}
+    .kpi-unit{white-space:normal;overflow-wrap:break-word}
+    .kpi-sub{flex-wrap:wrap;white-space:normal;overflow:visible;gap:2px 6px;line-height:1.25}
+    .kpi-sub>span{min-width:0;overflow:visible;white-space:normal;overflow-wrap:break-word}
+    .kpi-sub .badge-pill{flex:0 1 auto;max-width:100%;white-space:normal;text-align:right}
+    .hardware-stack{min-height:0}
+    .hardware-panel{min-height:0}
+    @media (max-height:620px) and (min-width:981px){
+      /* 1366x543: KPI membungkus utuh, panel kiri dipadatkan
+         secukupnya agar isi tidak melebihi kotak. */
+      .kpi-grid{height:auto}
+      .kpi-card{height:auto;min-height:0;padding:5px 8px;gap:2px}
+      .kpi-head{font-size:8.5px;letter-spacing:.2px}
+      .kpi-value{font-size:18px}
+      .kpi-sub{font-size:8.5px}
+      .kpi-sub .badge-pill{font-size:8px}
+      .hardware-column{gap:4px;padding:6px 8px}
+      .hardware-stack{gap:4px;flex:1 1 auto}
+      .hardware-panel{flex:1 1 0;gap:2px;padding:4px 7px;overflow:hidden}
+      .hardware-head{flex-wrap:wrap;row-gap:1px}
+      .hardware-gauge-wrap{width:26px;height:26px}
+      .hardware-gauge-box{padding:1px 2px}
+      .gauge-title{font-size:8px;line-height:1.1}
+      .gauge-detail{font-size:7.5px;line-height:1.1}
+      .hardware-storage{gap:1px}
+      .hardware-storage .stat-bar-header>span{font-size:8.5px}
+      .hardware-storage .ratio-labels{font-size:7.5px;line-height:1.1}
+      .hardware-vitals{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;padding-top:2px}
+      .hardware-vital:last-child{grid-column:auto}
+      .hardware-vital span{font-size:6.5px;line-height:1.1}
+      .hardware-vital,.hardware-vital strong{font-size:8.5px;line-height:1.15}
+      .hardware-host{padding:3px 7px;font-size:8.5px;flex-wrap:wrap;white-space:normal}
+    }
+    @media (min-width:981px) and (max-width:1240px){
+      /* Tablet/laptop sempit: kolom samping dipersempit agar KPI
+         tengah tidak terjepit; tepi atas tetap sejajar. */
+      .noc-container{grid-template-columns:224px minmax(0,1fr) 252px;gap:8px;padding:8px}
+      .hardware-gauge-wrap{width:44px;height:44px}
+      .hardware-vital,.hardware-vital strong{font-size:10px}
+      .card-title-bar{font-size:11.5px}
+    }
+    @media (min-width:981px) and (max-width:1180px){
+      /* KPI 3+2 (grid 6: 3 kartu span2, 2 kartu span3) */
+      .kpi-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+      .kpi-card{grid-column:span 2}
+      .kpi-card:nth-child(4),.kpi-card:nth-child(5){grid-column:span 3}
+      .kpi-head{font-size:9.5px}
+      .kpi-value{font-size:20px}
+      .kpi-sub{font-size:9.5px}
+    }
+    @media (max-width:980px){
+      .kpi-grid{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+      .kpi-card{grid-column:span 2;height:auto;min-height:72px}
+      .kpi-card:nth-child(4),.kpi-card:nth-child(5){grid-column:span 3}
+      .kpi-head{font-size:10px}
+      .kpi-value{font-size:21px}
+      .kpi-sub{font-size:10px}
+    }
+    @media (max-width:640px){
+      /* HP: 2 kartu per baris (kartu ke-5 selebar penuh), bukan
+         5 kartu bertumpuk sangat panjang. */
+      .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+      .kpi-card{grid-column:auto;min-height:76px;padding:8px 10px}
+      .kpi-card:nth-child(4){grid-column:auto}
+      .kpi-card:nth-child(5){grid-column:span 2}
+      .kpi-head{font-size:10px}
+      .kpi-value{font-size:22px}
+      .kpi-sub{font-size:10px}
+      .noc-container{padding:8px;gap:8px}
+    }
   </style>
 </head>
 <body>
@@ -6487,7 +6566,7 @@
           const earlyOps = data.operations || {};
           const setEarly = (id, value) => { const el = document.getElementById(id); if (el && value !== null && value !== undefined) el.textContent = value; };
           setEarly('cust-active-val', earlyBilling.active === null || earlyBilling.active === undefined ? null : `${fmtIdTrim(earlyBilling.active, 0)} Pelanggan`);
-          setEarly('cust-suspended-val', earlyBilling.suspended === null || earlyBilling.suspended === undefined ? null : `${fmtIdTrim(earlyBilling.suspended, 0)} Pelanggan`);
+          setEarly('cust-suspended-val', earlyBilling.suspended === null || earlyBilling.suspended === undefined ? null : `${fmtIdTrim(earlyBilling.suspended, 0)} Pelanggan${earlyBilling.isolatedOnline ? ` • ${fmtIdTrim(earlyBilling.isolatedOnline, 0)} sesi online` : ''}`);
           const earlyAp = earlyCl.apVoucher || {};
           setEarly('ap-voucher-val', earlyAp.available ? `${fmtIdTrim(earlyAp.online, 0)}/${fmtIdTrim(earlyAp.enabled, 0)} online • ${fmtIdTrim(earlyAp.offline, 0)} putus` : null);
           setEarly('voucher-users-val', earlyCats.voucherUsersOnline === null || earlyCats.voucherUsersOnline === undefined ? null : `${fmtIdTrim(earlyCats.voucherUsersOnline, 0)} Pengguna`);
@@ -6914,7 +6993,7 @@
             ? '<i class="bi bi-exclamation-triangle"></i> MikroTik PPPoE belum terhubung'
             : pppoe.available === false
               ? '<i class="bi bi-exclamation-triangle"></i> Data PPPoE belum terbaca'
-              : `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${fmtNum(pppoe.offline)} Offline${pppoe.disabled ? ` • ${pppoe.disabled} Nonaktif` : ''}${pppoe.orphanActive ? ` • ${pppoe.orphanActive} tanpa secret` : ''}`;
+              : `<i class="bi bi-circle-fill" style="color:${(pppoe.offline || 0) > 0 ? 'var(--rose)' : 'var(--text-dim)'};font-size:6px"></i> ${fmtNum(pppoe.offline)} Offline${pppoe.disabled ? ` • ${pppoe.disabled} Nonaktif` : ''}${pppoe.disabledActive ? ` (${pppoe.disabledActive} sesi masih hidup)` : ''}${pppoe.orphanActive ? ` • ${pppoe.orphanActive} tanpa secret` : ''}`;
         document.getElementById('kpi-pppoe-ratio').textContent = `${fmtPct(pppoe.activePercent)} Aktif`;
 
         // Satu basis angka: user unik online / voucher tidak
@@ -7128,9 +7207,17 @@
         document.getElementById('cust-active-val').textContent =
           billing.available === false || billing.active === null || billing.active === undefined
             ? 'Belum terbaca' : `${fmtIdTrim(billing.active, 0)} Pelanggan`;
-        document.getElementById('cust-suspended-val').textContent =
+        const custSuspendedEl = document.getElementById('cust-suspended-val');
+        custSuspendedEl.textContent =
           billing.available === false || billing.suspended === null || billing.suspended === undefined
-            ? 'Belum terbaca' : `${fmtIdTrim(billing.suspended, 0)} Pelanggan`;
+            ? 'Belum terbaca'
+            : `${fmtIdTrim(billing.suspended, 0)} Pelanggan${billing.isolatedOnline ? ` • ${fmtIdTrim(billing.isolatedOnline, 0)} sesi masih online` : ''}`;
+        custSuspendedEl.title = billing.available === false
+          ? 'Data pelanggan belum terbaca'
+          : `Terisolir (suspend/isolir) ${fmtIdTrim(billing.suspended, 0)} pelanggan` +
+            (billing.isolatedOnline ? `, ${fmtIdTrim(billing.isolatedOnline, 0)} di antaranya sesi PPPoE masih online (sama dengan Peta)` : ', tidak ada sesi isolir yang masih online') +
+            (billing.ditangguhkan ? `. Ditangguhkan ${fmtIdTrim(billing.ditangguhkan, 0)}${billing.deferredOnline ? ` (${fmtIdTrim(billing.deferredOnline, 0)} sesi online)` : ''}` : '') +
+            (billing.inactive ? `. Nonaktif ${fmtIdTrim(billing.inactive, 0)}${billing.inactiveOnline ? ` (${fmtIdTrim(billing.inactiveOnline, 0)} sesi online)` : ''}` : '');
         const apVoucher = cl.apVoucher || {};
         const categories = cl.categories || {};
         const apVoucherEl = document.getElementById('ap-voucher-val');
@@ -7206,7 +7293,9 @@
             ? `${fmtIdTrim(categories.pppoeSecrets.online, 0)}/${fmtIdTrim(categories.pppoeSecrets.enabled, 0)} aktif • ${fmtIdTrim(categories.pppoeSecrets.offline, 0)} putus` : 'Belum terbaca';
         if (categories.pppoeSecrets) pppoeSecretEl.title =
           `${fmtIdTrim(categories.pppoeSecrets.online, 0)} akun PPPoE aktif dari ${fmtIdTrim(categories.pppoeSecrets.enabled, 0)} akun aktif (pelanggan + AP voucher), ` +
-          `${fmtIdTrim(categories.pppoeSecrets.offline, 0)} terputus, ${fmtIdTrim(categories.pppoeSecrets.disabled, 0)} nonaktif, total ${fmtIdTrim(categories.pppoeSecrets.total, 0)}`;
+          `${fmtIdTrim(categories.pppoeSecrets.offline, 0)} terputus, ${fmtIdTrim(categories.pppoeSecrets.disabled, 0)} nonaktif` +
+          (categories.pppoeSecrets.disabledActive ? ` (${fmtIdTrim(categories.pppoeSecrets.disabledActive, 0)} sesi masih hidup, tidak masuk angka online)` : '') +
+          `, total ${fmtIdTrim(categories.pppoeSecrets.total, 0)}`;
         document.getElementById('right-ont-badge').textContent = acsPending
           ? 'Memuat ONT'
           : acs.configured === false

@@ -62,9 +62,12 @@
               <div class="cat-desc"><%= cat.description || 'Tidak ada deskripsi' %></div>
             </div>
           </div>
+          <div style="display:flex;gap:6px;flex:none">
+          <button type="button" class="btn btn-g btn-icon btn-sm" title="Ubah kategori" onclick="openEditModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(cat)) %>')))"><i class="bi bi-pencil"></i></button>
           <form method="POST" action="/admin/finance/expense-categories/<%= cat.id %>/delete" data-confirm-msg=<%- JSON.stringify("Hapus kategori pengeluaran \u201c"+cat.name+"\u201d? Pastikan tidak ada pengeluaran yang menggunakannya.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-            <button class="btn btn-d btn-icon btn-sm" style="opacity:0.7"><i class="bi bi-trash"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" title="Hapus kategori"><i class="bi bi-trash"></i></button>
           </form>
+          </div>
         </div>
       <% }) %>
       <% if(categories.length === 0) { %>
@@ -118,10 +121,49 @@
   </div>
 </div>
 
+<!-- Modal Ubah: form terisi data lama -->
+<div class="mo" id="editModal">
+  <div class="mb">
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Kategori</span><button type="button" class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <form method="POST" id="editForm">
+      <div class="mbody">
+        <div class="fg"><label class="fl">Nama Kategori <span class="text-danger">*</span></label>
+          <input type="text" class="fc" name="name" id="ed-name" required maxlength="80">
+          <div class="hint" style="font-size:12px;color:var(--muted);margin-top:4px">Ganti nama ikut menyinkronkan pengeluaran lama yang memakai kategori ini.</div></div>
+        <div class="fg"><label class="fl">Deskripsi</label>
+          <textarea class="fc" name="description" id="ed-description" maxlength="300"></textarea></div>
+        <div class="form-row mt-3">
+          <div class="fg"><label class="fl">Pilih Ikon</label>
+            <div class="icon-sel" id="ed-icons">
+              <% ['bi-tag','bi-tools','bi-router','bi-wallet2','bi-lightning-charge','bi-car-front','bi-briefcase','bi-cup-hot','bi-house','bi-megaphone'].forEach(icon => { %>
+                <label><input type="radio" name="icon" value="bi <%= icon %>"><div class="icon-box"><i class="bi <%= icon %>"></i></div></label>
+              <% }) %>
+            </div></div>
+          <div class="fg" style="max-width:120px"><label class="fl">Warna Label</label>
+            <input type="color" class="fc" name="color" id="ed-color" style="padding:4px;height:42px;cursor:pointer"></div>
+        </div>
+      </div>
+      <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Perubahan</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
 function openModal(id){document.getElementById(id).classList.add('show')}
 function closeModal(id){document.getElementById(id).classList.remove('show')}
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
+function openEditModal(cat){
+  document.getElementById('editForm').action = '/admin/finance/expense-categories/' + cat.id + '/edit';
+  document.getElementById('ed-name').value = cat.name || '';
+  document.getElementById('ed-description').value = cat.description || '';
+  document.getElementById('ed-color').value = /^#[0-9a-fA-F]{6}$/.test(cat.color || '') ? cat.color : '#3b82f6';
+  var radios = document.querySelectorAll('#ed-icons input[name="icon"]');
+  var found = false;
+  radios.forEach(r => { r.checked = (r.value === cat.icon); if (r.checked) found = true; });
+  if (!found && radios.length) radios[0].checked = true;
+  openModal('editModal');
+}
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
 </script>
 </body>

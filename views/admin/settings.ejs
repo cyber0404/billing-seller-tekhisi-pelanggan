@@ -130,13 +130,19 @@
     <% } %>
 
     <% if (!logsOnly) { %>
-    <form method="POST" action="/admin/settings">
+    <div class="card mb16" style="position:sticky;top:8px;z-index:5">
+      <div class="card-bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 16px">
+        <input type="search" class="fc" id="settingsSearch" placeholder="Cari pengaturan… contoh: QRIS, Telegram, logo" aria-label="Cari pengaturan" style="flex:1;min-width:min(260px,100%)">
+        <span class="hint" id="settingsSearchInfo" style="font-size:12px;color:var(--muted)">Ketik untuk menyaring kelompok pengaturan di bawah.</span>
+      </div>
+    </div>
+    <form method="POST" action="/admin/settings" id="settingsForm">
     <div class="alert alert-s" style="margin-bottom:16px"><i class="bi bi-shield-lock"></i>
       Token, API key, private key, payload QRIS, dan password login admin tidak ditampilkan lagi demi keamanan; password operasional perangkat tampil penuh khusus admin. Kolom secret yang dikosongkan berarti <b>tetap memakai nilai tersimpan</b>; isi hanya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya.
     </div>
 
         <div class="card mb16">
-          <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Telegram Bot (Backup + Notifikasi Internal)') %></h6></div>
+          <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Bot Telegram (Cadangan + Notifikasi Internal)') %></h6></div>
           <div class="card-bd">
             <div class="hint" style="margin-bottom:12px">
               <b>Routing notifikasi:</b> <b>Telegram semua notifikasi</b> + notifikasi aplikasi, tidak ada kategori yang dihilangkan.
@@ -271,7 +277,7 @@
         <!-- PENGATURAN MESIN AI (SHARED: TELEGRAM & WHATSAPP) -->
         <div class="card mb16">
           <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center">
-            <h6><i class="bi bi-robot"></i> Pengaturan Mesin AI (Artificial Intelligence Multi-Provider)</h6>
+            <h6><i class="bi bi-robot"></i> Pengaturan Mesin AI (Banyak Penyedia)</h6>
             <span class="badge" style="background:#0284c7;color:#fff;font-size:11px;padding:3px 8px;border-radius:4px">Telegram & WhatsApp</span>
           </div>
           <div class="card-bd">
@@ -397,7 +403,7 @@
         <!-- Kustomisasi Beranda & Portal Pelanggan -->
         <div class="card mb16">
           <div class="card-hd">
-            <h6 style="margin:0"><i class="bi bi-window-desktop"></i> Kustomisasi Beranda & Portal Pelanggan (/customer/login)</h6>
+            <h6 style="margin:0"><i class="bi bi-window-desktop"></i> Kustomisasi Beranda & Portal Pelanggan</h6>
           </div>
           <div class="card-bd settings-grid">
             <!-- Kolom 1: Banner Pengumuman & Status Jaringan -->
@@ -890,7 +896,7 @@
           
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
-              <label class="fl">Default Gateway</label><div style="font-size:10px;color:var(--muted);margin:4px 0">Gateway nonaktif tidak ditawarkan ke pelanggan walau dipilih sebagai default.</div>
+              <label class="fl">Gerbang Pembayaran Utama</label><div style="font-size:10px;color:var(--muted);margin:4px 0">Gerbang nonaktif tidak ditawarkan ke pelanggan walau dipilih sebagai default.</div>
               <select class="fs" name="default_gateway">
                 <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay <%= settings.tripay_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
                 <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans <%= settings.midtrans_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
@@ -899,7 +905,7 @@
               </select>
               <% const _gwDefault = String(settings.default_gateway || ''); const _gwEnabled = { tripay: settings.tripay_enabled, midtrans: settings.midtrans_enabled, xendit: settings.xendit_enabled, duitku: settings.duitku_enabled }[_gwDefault]; %>
               <% if (_gwDefault && _gwEnabled !== true) { %>
-              <div class="alert alert-d" role="alert" style="margin-top:8px;overflow-wrap:anywhere"><i class="bi bi-exclamation-triangle-fill"></i> <b>Peringatan:</b> gateway default terpilih <b><%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %></b> sedang <b>Nonaktif</b>, jadi gateway ini tidak ditawarkan ke pelanggan. Aktifkan <%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %> di bagian bawah atau pilih gateway default lain yang Aktif. Pengaturan ini tidak diubah otomatis.</div>
+              <div class="alert alert-d" role="alert" style="margin-top:8px;overflow-wrap:anywhere"><i class="bi bi-exclamation-triangle-fill"></i> <b>Peringatan:</b> gerbang utama terpilih <b><%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %></b> sedang <b>Nonaktif</b>, jadi gerbang ini tidak ditawarkan ke pelanggan. Aktifkan <%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %> di bagian bawah atau pilih gerbang utama lain yang Aktif. Pengaturan ini tidak diubah otomatis.</div>
               <% } %>
             </div>
           </div>
@@ -1060,7 +1066,7 @@
 
           <!-- Tripay Section -->
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-bottom: 15px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">Tripay Configuration</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">Pengaturan Tripay</h6>
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Tripay</label>
@@ -1095,7 +1101,7 @@
 
           <!-- Midtrans Section -->
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">Midtrans Configuration</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">Pengaturan Midtrans</h6>
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Midtrans</label>
@@ -1120,7 +1126,7 @@
 
           <!-- Xendit Section -->
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-top: 15px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">Xendit Configuration</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">Pengaturan Xendit</h6>
             <div class="form-row2">
               <div class="fg">
                 <label class="fl">Status Xendit</label>
@@ -1139,7 +1145,7 @@
 
           <!-- Duitku Section -->
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-top: 15px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">Duitku Configuration</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">Pengaturan Duitku</h6>
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Duitku</label>
@@ -1169,7 +1175,7 @@
           </div>
 
           <div class="fg" style="margin-top: 15px;">
-            <label class="fl">Link Webhook (Salin ke Dashboard Gateway)</label>
+            <label class="fl">Tautan Webhook (Salin ke Dasbor Gerbang Pembayaran)</label>
             <div style="display:flex;gap:8px">
               <input class="fc" id="webhook_url" readonly value="<%= (typeof paymentWebhookUrl !== 'undefined' && paymentWebhookUrl) ? paymentWebhookUrl : ('http://' + (settings.server_host || 'localhost') + ':' + (settings.server_port || 3001) + '/customer/payment/callback') %>">
               <button type="button" class="btn btn-g" onclick="copyWebhook()"><i class="bi bi-copy"></i></button>
@@ -1814,6 +1820,27 @@ bindEwalletFilters();
 setTimeout(loadEwalletLogs, 200);
 setTimeout(updateNotifHint, 250);
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
+</script>
+<script>
+(function(){
+  var input = document.getElementById('settingsSearch');
+  var form = document.getElementById('settingsForm');
+  if (!input || !form) return;
+  var cards = Array.prototype.slice.call(form.querySelectorAll(':scope > .card'));
+  var info = document.getElementById('settingsSearchInfo');
+  input.addEventListener('input', function(){
+    var q = input.value.trim().toLowerCase();
+    var shown = 0;
+    cards.forEach(function(card){
+      var cocok = !q || card.textContent.toLowerCase().indexOf(q) !== -1;
+      card.style.display = cocok ? '' : 'none';
+      if (cocok) shown++;
+    });
+    info.textContent = q
+      ? (shown ? shown + ' kelompok cocok. Kosongkan pencarian untuk menampilkan semua.' : 'Tidak ada kelompok yang cocok. Kosongkan pencarian untuk menampilkan semua.')
+      : 'Ketik untuk menyaring kelompok pengaturan di bawah.';
+  });
+})();
 </script>
 </body>
 </html>

@@ -156,6 +156,8 @@
     .ap-summary-strip span{background:var(--card);border:1px solid var(--border);border-radius:99px;padding:5px 10px;white-space:nowrap}
     @media(min-width:901px){#ap-map{height:clamp(380px,calc(100dvh - 372px),720px)}.ap-side{max-height:clamp(380px,calc(100dvh - 372px),720px)}}
     @media(max-width:640px){.map-legend{bottom:64px}.btn-my-location{bottom:64px}#ap-map{height:clamp(300px,42dvh,560px)}}
+    /* Klaster satu ukuran persis icon Leaflet 44x44 anchor 22,22 (sama Peta PPPoE) */
+    .map-cluster{width:44px;height:44px;box-sizing:border-box;margin:0;font-size:15px;border-width:3px;line-height:1}
   </style>
 </head>
 <body>
@@ -528,7 +530,7 @@
         var lat=group.reduce(function(a,e){return a+e.lat;},0)/group.length;
         var lng=group.reduce(function(a,e){return a+e.lng;},0)/group.length;
         var label=type==='odp'?'ODP':type==='ap'?'AP':'pelanggan';
-        var cm=L.marker([lat,lng],{zIndexOffset:1500,icon:L.divIcon({className:'',iconSize:[40,40],iconAnchor:[20,20],
+        var cm=L.marker([lat,lng],{zIndexOffset:1500,icon:L.divIcon({className:'',iconSize:[44,44],iconAnchor:[22,22],
           html:'<div class="map-cluster map-cluster-'+type+'" title="'+group.length+' '+label+' — pencet untuk zoom">'+group.length+'</div>'})}).addTo(group[0].layer);
         cm.on('click',function(){
           var targetZoom=Math.min(17,zoom+2);
@@ -1118,7 +1120,7 @@
       });
       // Titik belok bisa digeser langsung.
       (link.bends||[]).forEach(function(p,idx){
-        var bm=L.marker(p,{draggable:true,icon:L.divIcon({className:'',iconSize:[40,40],iconAnchor:[20,20],html:'<div class="bend-point">↔</div>'})}).addTo(cableLayer);
+        var bm=L.marker(p,{draggable:true,icon:L.divIcon({className:'',iconSize:[44,44],iconAnchor:[22,22],html:'<div class="bend-point">↔</div>'})}).addTo(cableLayer);
         bm._topoLink=link; bendMarkers.push(bm); bm.bindTooltip('Geser titik belok');
         bm.on('dragend',async function(){
           var bends=link.bends.slice();var ll=bm.getLatLng();bends[idx]=[ll.lat,ll.lng];
@@ -1331,8 +1333,8 @@
       });
       if(del) del.addEventListener('click',function(){
         var o=odps.find(function(x){return Number(x.id)===Number(del.dataset.deleteOdp);});
-        var msg=o&&(o.customerCount||o.apCount)
-          ? 'ODP '+o.name+' masih dipakai '+o.customerCount+' pelanggan dan '+o.apCount+' AP. Server akan menolak hapus sampai dipindahkan. Tetap coba?'
+        var msg=o&&(o.customerCount||o.apCount||o.childOdpCount)
+          ? 'ODP '+o.name+' masih dipakai '+(o.customerCount||0)+' pelanggan, '+(o.apCount||0)+' AP, dan '+(o.childOdpCount||0)+' ODP anak. Server akan menolak hapus sampai semuanya dipindahkan. Tetap coba?'
           : 'Hapus ODP '+(o?o.name:'ini')+'?';
         if(!confirm(msg)) return;
         var f=document.getElementById('odp-delete-form');

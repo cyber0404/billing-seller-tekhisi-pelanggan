@@ -27,7 +27,8 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
   let heldReason = null;
   const guardOpts = {
     to: toPhone, text: messageText, category: options.category,
-    allowDuplicate: options.allowDuplicate,
+    allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey,
+    eventType: options.eventType, recipientRole: options.recipientRole,
     onHeld: (reason) => { heldReason = reason; }
   };
   const throwIfHeld = (result) => {

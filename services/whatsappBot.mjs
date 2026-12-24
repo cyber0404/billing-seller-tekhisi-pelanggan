@@ -1392,7 +1392,7 @@ export async function simulateHumanTyping(sock, jid, text = '') {
 
 export async function sendWA(to, text, options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
+    return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
       () => sendWA(to, text, { ...options, __waGuarded: true }));
   }
   if (options && options.image) {
@@ -1474,7 +1474,7 @@ export async function sendWA(to, text, options = {}) {
 
 export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
+    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
       () => sendWAImage(to, imageBuffer, caption, { ...options, __waGuarded: true }));
   }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
@@ -1534,7 +1534,7 @@ export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
 
 export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate, onHeld: options.onHeld },
+    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
       () => sendWADocument(to, documentBuffer, filename, caption, mimetype, { ...options, __waGuarded: true }));
   }
   const gatewayType = getSetting('wa_gateway_type', 'baileys');

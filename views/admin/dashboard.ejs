@@ -215,7 +215,7 @@
           <a class="omzet-col" href="<%= _voucherHref %>" title="Lihat detail laporan omzet voucher" aria-label="Lihat detail omzet voucher"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= _num(_om.voucher.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= _num(_om.voucher.month.count) %> transaksi)</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <a class="omzet-col omzet-col-total" href="<%= _totalHref %>" title="Lihat detail laporan keuangan bulan ini" aria-label="Lihat detail total omzet 1 bulan"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= _num(_om.totalMonth.count) %> transaksi</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <% if (!_isCashierOnly) { %>
-          <section class="omzet-col omzet-col-rank"><small class="omzet-lbl">RANK SELLER BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
+          <section class="omzet-col omzet-col-rank"><small class="omzet-lbl">SELLER TERLARIS BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
             <% if (_rankRows.length) { %>
             <ol class="omzet-rank">
               <% _rankRows.forEach(function(_seller, _idx) { %>
@@ -266,12 +266,18 @@
           var c=(j.data&&j.data.categories)||{}, b=c.billingCustomers||{}, ap=c.apVoucher||{}, sec=c.pppoeSecrets||{};
           var set=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
           set('cat-billing',(b.active==null?'--':b.active)+' aktif');
-          set('cat-billing-sub','Terisolir '+(b.suspended==null?'--':b.suspended));
+          set('cat-billing-sub','Terisolir '+(b.suspended==null?'--':b.suspended)
+            +(b.isolatedOnline?' ('+b.isolatedOnline+' sesi masih online)':'')
+            +(b.ditangguhkan?' • Ditangguhkan '+b.ditangguhkan+(b.deferredOnline?' ('+b.deferredOnline+' sesi masih online)':''):'')
+            +(b.inactive?' • Nonaktif '+b.inactive+(b.inactiveOnline?' ('+b.inactiveOnline+' sesi masih online)':''):''));
           set('cat-ap',ap.available?(ap.online+' / '+ap.enabled+' aktif'):'Belum terbaca');
           set('cat-ap-sub',ap.available?('Offline '+ap.offline+' • Nonaktif '+(ap.disabled==null?'--':ap.disabled)+' • total AP '+ap.total):'MikroTik PPPoE belum terbaca');
           set('cat-voucher',c.voucherUsersOnline==null?'--':c.voucherUsersOnline);
           set('cat-secret',(sec.online==null?'--':sec.online)+' / '+(sec.enabled==null?'--':sec.enabled)+' aktif');
-          set('cat-secret-sub','Offline '+(sec.offline==null?'--':sec.offline)+' • Nonaktif '+(sec.disabled==null?'--':sec.disabled)+' • total secret '+(sec.total==null?'--':sec.total)+' (pelanggan + AP voucher)');
+          set('cat-secret-sub','Offline '+(sec.offline==null?'--':sec.offline)+' • Nonaktif '+(sec.disabled==null?'--':sec.disabled)
+            +(sec.disabledActive?' ('+sec.disabledActive+' sesi masih hidup, tidak masuk angka online)':'')
+            +(sec.orphanActive?' • '+sec.orphanActive+' sesi tanpa secret':'')
+            +' • total secret '+(sec.total==null?'--':sec.total)+' (pelanggan + AP voucher)');
         }).catch(function(){ /* pertahankan angka bagus terakhir, coba lagi berkala */ });
         };
         loadCats(); setInterval(loadCats,20000);

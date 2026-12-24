@@ -116,7 +116,7 @@
     </div>
     <div class="tb-right tb-actions">
       <button class="btn btn-p btn-sm" onclick="openAddItem()"><i class="bi bi-plus-lg"></i> Tambah Barang</button>
-      <button class="btn btn-sm" style="background:#10b981; color:#fff;" onclick="openAddStockModal()"><i class="bi bi-box-arrow-in-down"></i> Stok Masuk (IN)</button>
+      <button class="btn btn-sm" style="background:#10b981; color:#fff;" onclick="openAddStockModal()"><i class="bi bi-box-arrow-in-down"></i> Stok Masuk</button>
       <button class="btn btn-sm" style="background:#ef4444; color:#fff;" onclick="openIssueStockModal()"><i class="bi bi-box-arrow-up-right"></i> Stok Keluar (OUT)</button>
       <button class="btn btn-g btn-sm" onclick="openAdjustStockModal()"><i class="bi bi-sliders"></i> Opname / Sesuaikan</button>
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
@@ -277,7 +277,7 @@
                           <i class="bi bi-eye"></i>
                         </button>
                         <!-- 2. Stok Masuk Cepat -->
-                        <button class="btn btn-g btn-icon text-success" onclick="openAddStockFor(<%= item.id %>, this.getAttribute('data-name'), '<%= item.unit %>')" data-name="<%= item.name %>" title="Tambah Stok Masuk (IN)">
+                        <button class="btn btn-g btn-icon text-success" onclick="openAddStockFor(<%= item.id %>, this.getAttribute('data-name'), '<%= item.unit %>')" data-name="<%= item.name %>" title="Tambah Stok Masuk">
                           <i class="bi bi-box-arrow-in-down"></i>
                         </button>
                         <!-- 3. Pengeluaran Cepat -->
@@ -326,7 +326,7 @@
             <input type="hidden" name="tab" value="logs">
             <select class="fc fc-sm" name="log_type" onchange="this.form.submit()" style="width:140px;">
               <option value="">Semua Tipe</option>
-              <option value="in" <%= (query && query.log_type === 'in') ? 'selected' : '' %>>Stok Masuk (IN)</option>
+              <option value="in" <%= (query && query.log_type === 'in') ? 'selected' : '' %>>Stok Masuk</option>
               <option value="out" <%= (query && query.log_type === 'out') ? 'selected' : '' %>>Stok Keluar (OUT)</option>
               <option value="assigned" <%= (query && query.log_type === 'assigned') ? 'selected' : '' %>>Terpasang (Pelanggan)</option>
               <option value="adjust" <%= (query && query.log_type === 'adjust') ? 'selected' : '' %>>Opname (Penyesuaian)</option>
@@ -762,7 +762,7 @@
 <div class="mo" id="modal-stock-in">
   <div class="mb" style="max-width:540px;">
     <div class="mh" style="border-bottom:2px solid #10b981;">
-      <div class="mt" style="color:#059669;"><i class="bi bi-box-arrow-in-down"></i> Isi Stok Masuk (IN)</div>
+      <div class="mt" style="color:#059669;"><i class="bi bi-box-arrow-in-down"></i> Isi Stok Masuk</div>
       <button class="mc" onclick="closeModal('modal-stock-in')">&times;</button>
     </div>
     <form action="/admin/inventory/stock/add" method="POST">

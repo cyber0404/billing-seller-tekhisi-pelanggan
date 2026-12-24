@@ -373,7 +373,7 @@
               </td>
               <td>
                 <div style="display:flex;gap:6px">
-                  <button class="btn btn-g btn-sm" data-id="<%= att.id %>" onclick="editAttendance(this.dataset.id)">
+                  <button class="btn btn-g btn-icon btn-sm" title="Ubah absensi" onclick="openEditAttendance(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify({id:att.id,name:att.employee_name,check_in_time:att.check_in_time,check_out_time:att.check_out_time,check_in_note:att.check_in_note,check_out_note:att.check_out_note})) %>')))">
                     <i class="bi bi-pencil"></i>
                   </button>
                   <form method="POST" action="/admin/attendance/<%= att.id %>/delete" style="display:inline" 
@@ -401,7 +401,31 @@
   </div>
 </div>
 
+<!-- Modal Ubah Absensi: form terisi data lama, jam pulang/catatan tidak hilang -->
+<div class="mo" id="editAttendanceModal">
+  <div class="mb">
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Absensi</span><button type="button" class="mc" onclick="closeAttendanceModal()">&times;</button></div>
+    <form id="editAttendanceForm">
+      <div class="mbody">
+        <div class="fg"><label class="fl">Nama</label><input class="fc" id="ea-name" readonly></div>
+        <div class="form-row">
+          <div class="fg"><label class="fl">Waktu Masuk (Check-in) <span class="text-danger">*</span></label>
+            <input type="datetime-local" class="fc" id="ea-check-in" required></div>
+          <div class="fg"><label class="fl">Waktu Pulang (Check-out)</label>
+            <input type="datetime-local" class="fc" id="ea-check-out">
+            <div class="hint" style="font-size:12px;color:var(--muted);margin-top:4px">Kosongkan hanya bila memang belum pulang.</div></div>
+        </div>
+        <div class="fg"><label class="fl">Catatan Masuk</label><input class="fc" id="ea-check-in-note" maxlength="300"></div>
+        <div class="fg"><label class="fl">Catatan Pulang</label><input class="fc" id="ea-check-out-note" maxlength="300"></div>
+      </div>
+      <div class="mf"><button type="button" class="btn btn-g" onclick="closeAttendanceModal()">Batal</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Perubahan</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
+
   function filterByDate() {
     const date = document.getElementById('filterDate').value;
     if (date) {
@@ -421,40 +445,60 @@
     window.location.href = `/admin/attendance/export?startDate=${startDate}&endDate=${endDate}`;
   }
 
-  function editAttendance(id) {
-    const checkIn = prompt('Waktu Check-in (YYYY-MM-DD HH:MM:SS):');
-    if (!checkIn) return;
-    
-    const checkOut = prompt('Waktu Check-out (YYYY-MM-DD HH:MM:SS) - kosongkan jika belum:');
-    const checkInNote = prompt('Catatan Check-in:') || '';
-    const checkOutNote = prompt('Catatan Check-out:') || '';
-    
-    fetch(`/admin/attendance/${id}/update`, {
+  // Form ubah terisi data lama (bukan prompt kosong): jam pulang dan
+  // catatan lama tetap ada, tinggal diubah seperlunya.
+  var _editAttendanceId = null;
+  function _toLocalInput(v) {
+    var m = String(v || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return m ? m[1] + 'T' + m[2] : '';
+  }
+  function _fromLocalInput(v) {
+    return v ? v.replace('T', ' ') + ':00' : null;
+  }
+  function openEditAttendance(att) {
+    _editAttendanceId = att.id;
+    document.getElementById('ea-name').value = att.name || '-';
+    document.getElementById('ea-check-in').value = _toLocalInput(att.check_in_time);
+    document.getElementById('ea-check-out').value = _toLocalInput(att.check_out_time);
+    document.getElementById('ea-check-in-note').value = att.check_in_note || '';
+    document.getElementById('ea-check-out-note').value = att.check_out_note || '';
+    document.getElementById('editAttendanceModal').classList.add('show');
+  }
+  function closeAttendanceModal() {
+    document.getElementById('editAttendanceModal').classList.remove('show');
+  }
+  document.getElementById('editAttendanceModal').addEventListener('click', function(e) {
+    if (e.target === this) closeAttendanceModal();
+  });
+  document.getElementById('editAttendanceForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var checkIn = _fromLocalInput(document.getElementById('ea-check-in').value);
+    if (!checkIn) { alert('Waktu masuk wajib diisi.'); return; }
+    fetch('/admin/attendance/' + _editAttendanceId + '/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         check_in_time: checkIn,
-        check_out_time: checkOut || null,
-        check_in_note: checkInNote,
-        check_out_note: checkOutNote
+        check_out_time: _fromLocalInput(document.getElementById('ea-check-out').value),
+        check_in_note: document.getElementById('ea-check-in-note').value,
+        check_out_note: document.getElementById('ea-check-out-note').value
       })
     })
     .then(res => res.json())
     .then(data => {
-      if (data.success) {
-        alert('✓ ' + data.message);
-        window.location.reload();
-      } else {
-        alert('✗ ' + data.message);
-      }
+      if (data.success) { closeAttendanceModal(); window.location.reload(); }
+      else alert('Gagal: ' + data.message);
     })
-    .catch(err => {
-      alert('Gagal update: ' + err.message);
-    });
-  }
+    .catch(err => alert('Gagal update: ' + err.message));
+  });
 
-  // Auto-refresh every 5 minutes
-  setTimeout(() => {
+  // Muat ulang otomatis 5 menit HANYA bila tidak ada form/dialog
+  // terbuka dan pengguna tidak sedang mengetik/memilih tanggal.
+  setInterval(function() {
+    var dialogOpen = document.querySelector('.mo.show');
+    var el = document.activeElement;
+    var typing = el && /INPUT|TEXTAREA|SELECT/.test(el.tagName);
+    if (dialogOpen || typing || document.hidden) return;
     window.location.reload();
   }, 5 * 60 * 1000);
 </script>

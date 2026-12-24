@@ -303,7 +303,7 @@
     .odp-marker,.onu-marker-active,.onu-marker-iso{width:28px;height:28px;margin:0 auto}
     .marker-label-text{position:absolute;top:30px;left:50%;transform:translateX(-50%);max-width:104px;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
     #map.hide-customer-labels .cust-label,#map.hide-odp-labels .odp-label{display:none!important}
-    .map-cluster{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:14px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer}
+    .map-cluster{width:44px;height:44px;box-sizing:border-box;margin:0;line-height:1;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:14px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer}
     .map-cluster-odp{background:#d97706}.map-cluster-customer{background:#2563eb}
     .leaflet-popup-content{min-width:0;width:min(260px,calc(100vw - 72px));max-width:calc(100vw - 72px);max-height:52dvh;overflow-y:auto}
     .leaflet-popup-close-button{width:34px!important;height:34px!important;font-size:22px!important;line-height:32px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;z-index:30!important}
@@ -353,12 +353,12 @@
         <span class="lbl">Aktif</span>
       </div>
       <div class="stat-chip sc-iso">
-        <span class="val" id="cntIso"><%= customers.filter(c => c.status !== 'active').length %></span>
+        <span class="val" id="cntIso"><%= customers.filter(c => ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length %></span>
         <span class="lbl">Isolir</span>
       </div>
     </div>
     <div class="map-status-line">
-      <span class="ms-online">🟢 PPPoE Online <b id="cntPppoeOnline"><%= customers.filter(c => c.pppoeOnline === true).length %></b></span>
+      <span class="ms-online">🟢 PPPoE Online <b id="cntPppoeOnline"><%= customers.filter(c => c.pppoeOnline === true).length %></b><%= customers.filter(c => c.pppoeOnline === true && ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length ? ' (termasuk ' + customers.filter(c => c.pppoeOnline === true && ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length + ' isolir sesi masih online)' : '' %></span>
       <span class="ms-offline">🟠 Offline <b id="cntPppoeOffline"><%= customers.filter(c => c.pppoeOnline === false).length %></b></span>
       <span id="cntPppoeUnknownWrap"<%= customers.some(c => c.pppoeOnline == null) ? '' : ' style="display:none"' %>>Belum terbaca <b id="cntPppoeUnknown"><%= customers.filter(c => c.pppoeOnline == null).length %></b></span>
       <span id="map-mobile-status-age">status diperbarui otomatis 30 dtk</span>
@@ -367,7 +367,7 @@
     <div class="filter-pills">
       <button class="pill-btn active" data-filter="all">Semua</button>
       <button class="pill-btn" data-filter="active">🟢 Aktif (<%= customers.filter(c => c.status === 'active').length %>)</button>
-      <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => c.status !== 'active').length %>)</button>
+      <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length %>)</button>
       <button class="pill-btn" data-filter="odp">🗃️ ODP Saja (<%= odps.length %>)</button>
       <button class="pill-btn active" id="pillLabelsMobile" type="button" aria-pressed="true" title="Sembunyikan/Tampilkan label nama (label tampil saat zoom dekat)">🏷️ <span id="labelToggleTextMobile">Label: zoom dekat</span></button>
       <button class="pill-btn" id="pillFullscreenMobile" type="button" aria-pressed="false" title="Peta layar penuh">⛶ <span id="fullscreenTextMobile">Layar Penuh</span></button>
@@ -482,7 +482,7 @@
           const lat = group.reduce((a, e) => a + e.lat, 0) / group.length;
           const lng = group.reduce((a, e) => a + e.lng, 0) / group.length;
           const label = type === 'odp' ? 'ODP' : 'pelanggan';
-          const cm = L.marker([lat, lng], { zIndexOffset: 1500, icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
+          const cm = L.marker([lat, lng], { zIndexOffset: 1500, icon: L.divIcon({ className: '', iconSize: [44, 44], iconAnchor: [22, 22],
             html: `<div class="map-cluster map-cluster-${type}" title="${group.length} ${label} — pencet untuk zoom">${group.length}</div>` }) }).addTo(group[0].layer);
           cm.on('click', () => map.flyTo([lat, lng], Math.min(17, zoom + 2), { duration: .55 }));
           clusterMarkers.push({ marker: cm, layer: group[0].layer });
@@ -562,7 +562,16 @@
     // Ikon marker satu sumber untuk render awal + auto-refresh status,
     // agar warna/kelas marker tidak beda sesudah refresh berkala
     // (sama seperti peta desktop).
-    function presenceLabelOf(cust){ return cust.pppoeOnline === true ? 'Online' : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
+    function isIsolirStatus(st){ return ['suspended','isolated'].includes(String(st||'').toLowerCase()); }
+    function statusLabelOf(cust){
+      const st=String((cust&&cust.status)||'').toLowerCase();
+      if(st==='active')return 'Aktif';
+      if(isIsolirStatus(st))return 'Isolir';
+      if(st==='ditangguhkan'||st==='deferred')return 'Ditangguhkan';
+      if(st==='inactive')return 'Nonaktif';
+      return 'Status lain';
+    }
+    function presenceLabelOf(cust){ return cust.pppoeOnline === true ? (cust.status==='active' ? 'Online' : 'Sesi masih online ('+statusLabelOf(cust).toLowerCase()+')') : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
     function presenceBadgeClass(cust){ return cust.pppoeOnline === true ? 'presence-online' : cust.pppoeOnline === false ? 'presence-offline' : 'presence-unknown'; }
     function customerMarkerIcon(cust){
       const isActive = cust.status === 'active';
@@ -572,7 +581,7 @@
         className: 'custom-div',
         html: `
             <div class="marker-node" id="onu-node-${cust.id}">
-              <div class="${markerClass}${cust.pppoeOnline === false ? ' is-offline' : ''}" title="${escapeHtml(cust.name)} (${isActive ? 'Aktif' : 'Isolir'} • PPPoE ${presenceLabelOf(cust)})"><i class="bi ${iconSymbol}"></i></div>
+              <div class="${markerClass}${cust.pppoeOnline === false ? ' is-offline' : ''}" title="${escapeHtml(cust.name)} (${statusLabelOf(cust)} • PPPoE ${presenceLabelOf(cust)})"><i class="bi ${iconSymbol}"></i></div>
               <span class="marker-label-text cust-label" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
             </div>
           `,
@@ -613,7 +622,7 @@
 
         marker.bindPopup(`
           <div class="pop-title"><i class="bi bi-person-circle"></i> ${escapeHtml(cust.name)}</div>
-          <span class="pop-badge ${isActive ? 'active' : 'iso'}">${isActive ? '🟢 AKTIF' : '🔴 TERISOLIR'}</span>
+          <span class="pop-badge ${isActive ? 'active' : 'iso'}">${isActive ? '🟢 AKTIF' : '🔴 ' + statusLabelOf(cust).toUpperCase()}</span>
           <span class="pop-badge cust-popup-presence ${presenceBadgeClass(cust)}" data-cust-id="${cust.id}">PPPoE ${presenceLabelOf(cust)}</span>
           <div class="pop-row"><span class="lbl">PPPoE User:</span><span class="val">${escapeHtml(cust.pppoe_username || '-')}</span></div>
           <div class="pop-row"><span class="lbl">No. WA / HP:</span><span class="val">${escapeHtml(cust.phone || '-')}</span></div>
@@ -776,7 +785,7 @@
         let matchesFilter = false;
         if (activeFilter === 'all') matchesFilter = true;
         else if (activeFilter === 'active' && isActive) matchesFilter = true;
-        else if (activeFilter === 'isolated' && !isActive) matchesFilter = true;
+        else if (activeFilter === 'isolated' && isIsolirStatus(cust.status)) matchesFilter = true;
         else if (activeFilter === 'odp') matchesFilter = false;
 
         cust._entry.visible = !!(matchesQuery && matchesFilter);

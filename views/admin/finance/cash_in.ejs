@@ -49,6 +49,8 @@
       const _totalAll = Number(typeof totalAll !== 'undefined' ? totalAll : 0);
       const _totalCount = Number(typeof totalCount !== 'undefined' ? totalCount : cashIn.length);
     %>
+<% const _isAdmin = (typeof session !== 'undefined' && session && session.isAdmin); %>
+<% const _metode = (m) => ({cash:'Tunai',transfer:'Transfer Bank',ewallet:'E-Wallet',credit:'Kredit',qris:'QRIS'})[String(m||'').toLowerCase()] || (m ? String(m).charAt(0).toUpperCase()+String(m).slice(1) : 'Tidak tercatat'); %>
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px,1fr));gap:16px;margin-bottom:20px">
       <div class="val-box">
         <div class="val-icon" style="background:rgba(16, 185, 129, 0.1);color:#10b981"><i class="bi bi-graph-up-arrow"></i></div>
@@ -95,14 +97,15 @@
                 <% if(item.receipt_number){ %><div style="font-size:11px;color:var(--muted);margin-top:2px"><i class="bi bi-receipt"></i> <%= item.receipt_number %></div><% } %>
               </td>
               <td>
-                <span class="badge bm"><%= String(item.payment_method || 'Tidak tercatat').toUpperCase() %></span>
+                <span class="badge bm"><%= _metode(item.payment_method) %></span>
               </td>
               <td class="num fw6" style="color:#10b981">+ Rp <%= Number(item.amount).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
               <td style="font-size:12px"><%= item.recorded_by_name || 'Admin' %></td>
-              <td>
-                <form method="POST" action="/admin/finance/cash-in/<%= item.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus kas masuk \u201c"+(item.description||item.category||"")+"\u201d Rp"+Number(item.amount||0).toLocaleString("id-ID")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
+              <td style="white-space:nowrap">
+                <button type="button" class="btn btn-g btn-icon btn-sm" title="Ubah" onclick="openEditModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(item)) %>')))"><i class="bi bi-pencil"></i></button>
+                <% if (_isAdmin) { %><form method="POST" action="/admin/finance/cash-in/<%= item.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus kas masuk \u201c"+(item.description||item.category||"")+"\u201d Rp"+Number(item.amount||0).toLocaleString("id-ID")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
                   <button class="btn btn-d btn-icon btn-sm" title="Hapus"><i class="bi bi-trash"></i></button>
-                </form>
+                </form><% } %>
               </td>
             </tr>
           <% }) %>
@@ -171,15 +174,66 @@
   </div>
 </div>
 
+<!-- Modal Ubah: form terisi data lama -->
+<div class="mo" id="editModal">
+  <div class="mb">
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Kas Masuk Lain-lain</span><button type="button" class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <form method="POST" id="editForm">
+      <div class="mbody">
+        <div class="form-row">
+          <div class="fg"><label class="fl">Tanggal <span class="text-danger">*</span></label>
+            <input type="date" class="fc" name="date" id="ed-date" required max="<%= getNowLocal().substring(0,10) %>"></div>
+          <div class="fg"><label class="fl">Sumber / Kategori <span class="text-danger">*</span></label>
+            <select class="fc" name="category" id="ed-category" required>
+              <option value="Modal Usaha">Modal Usaha / Suntikan Dana</option>
+              <option value="Penjualan Aset">Penjualan Aset/Barang Bekas</option>
+              <option value="Jasa Lainnya">Pendapatan Jasa Lainnya</option>
+              <option value="Lain-lain">Lain-lain</option>
+            </select></div>
+        </div>
+        <div class="fg"><label class="fl">Jumlah / Nominal (Rp) <span class="text-danger">*</span></label>
+          <input type="text" class="fc" name="amount" id="ed-amount" required autocomplete="off" style="font-size:16px;font-weight:bold"></div>
+        <div class="fg"><label class="fl">Deskripsi / Keterangan <span class="text-danger">*</span></label>
+          <textarea class="fc" name="description" id="ed-description" required minlength="3" maxlength="500"></textarea></div>
+        <div class="fg"><label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer">
+          <input type="checkbox" name="confirm_small" value="1" style="width:20px;height:20px;flex:none">
+          <span>Nominal di bawah Rp1.000 memang benar (bukan maksud ribuan)</span></label></div>
+        <div class="form-row">
+          <div class="fg"><label class="fl">Metode Penerimaan</label>
+            <select class="fc" name="payment_method" id="ed-method">
+              <option value="cash">Tunai</option><option value="transfer">Transfer Bank</option>
+              <option value="ewallet">E-Wallet (OVO/Dana/Gopay)</option>
+            </select></div>
+          <div class="fg"><label class="fl">No. Referensi (Opsional)</label>
+            <input type="text" class="fc" name="receipt_number" id="ed-receipt"></div>
+        </div>
+      </div>
+      <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Perubahan</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
 function openModal(id){document.getElementById(id).classList.add('show')}
 function closeModal(id){document.getElementById(id).classList.remove('show')}
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
 setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
 
+function openEditModal(item){
+  document.getElementById('editForm').action = '/admin/finance/cash-in/' + item.id + '/edit';
+  document.getElementById('ed-date').value = String(item.date || '').slice(0,10);
+  document.getElementById('ed-category').value = item.category || 'Lain-lain';
+  document.getElementById('ed-amount').value = Number(item.amount || 0).toLocaleString('id-ID');
+  document.getElementById('ed-description').value = item.description || '';
+  document.getElementById('ed-method').value = item.payment_method || 'cash';
+  document.getElementById('ed-receipt').value = item.receipt_number || '';
+  openModal('editModal');
+}
 const amtInput = document.getElementById('amountInput');
-if(amtInput){
-  amtInput.addEventListener('keyup', function(e) {
+[amtInput, document.getElementById('ed-amount')].forEach(function(el){
+  if(!el) return;
+  el.addEventListener('keyup', function(e) {
     let val = this.value.replace(/[^0-9]/g, '');
     if(val){
       this.value = parseInt(val, 10).toLocaleString('id-ID');
@@ -187,7 +241,7 @@ if(amtInput){
       this.value = '';
     }
   });
-}
+});
 </script>
 </body>
 </html>

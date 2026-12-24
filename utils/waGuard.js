@@ -26,7 +26,18 @@
  * Kategori (options.category):
  *   reply | manual | payment  -> ringan, tidak kena jam tenang/pause
  *   alert                     -> kena dedupe/batas, lolos jam tenang
+ *   ticket_done               -> laporan teknisi selesai: antrean
+ *     PRIORITAS (melompati antrean lama), lolos jam tenang, kena
+ *     pause darurat + jeda + dedupe per tiket+nomor, TIDAK ditahan
+ *     batas alert 3/jam/nomor maupun batas global/pemutus arus
+ *     (laporan selesai sah tidak boleh hilang karena batas; tetap
+ *     dicatat ke hitungan per nomor agar kategori lain terjaga).
  *   broadcast | briefing | notification (bawaan) -> penuh dijaga
+ *
+ * Pengecualian Imam ditegakkan DI PINTU ini, bukan hanya pemanggil:
+ * laporan VOUCHER TERJUAL SELLER ke admin tidak pernah WA (Telegram
+ * + aplikasi saja); WA pembeli voucher (recipientRole customer)
+ * tetap jalan kategori payment.
  */
 const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -58,10 +69,13 @@ function normalizePhone(raw) {
 }
 
 const LIGHT = new Set(['reply', 'manual', 'payment']);
+const TICKET_DONE = 'ticket_done';
 const QUIET_BLOCKED = new Set(['broadcast', 'briefing', 'notification', 'isolir']);
 
 const state = {
-  chain: Promise.resolve(),
+  queue: [],               // pekerjaan menunggu {priority, seq, job, resolve, reject}
+  pumping: false,
+  seq: 0,
   lastSentAt: 0,
   dedupe: new Map(),       // phone|hash -> ts
   perPhone: new Map(),     // phone -> [ts,...] otomatis
@@ -173,6 +187,22 @@ function gapMsFor(cat) {
   return Math.max(4000, Number(setting('wa_guard_min_gap_ms', 4000)) || 4000);
 }
 
+/**
+ * Laporan voucher terjual seller ke ADMIN: dilarang WA di pintu
+ * (Imam: Telegram + aplikasi saja, WA pembeli tetap). Dikenali dari
+ * eventType eksplisit maupun teks laporan adminnya, agar pemanggil
+ * baru yang lupa whatsapp:false tidak membuat spam WA admin.
+ * Pembeli/seller sebagai penerima bukan sasaran larangan ini.
+ */
+function isSellerVoucherSaleToAdmin({ text, eventType, recipientRole } = {}) {
+  const role = String(recipientRole || '').toLowerCase();
+  if (['customer', 'buyer', 'pembeli', 'seller', 'agent'].includes(role)) return false;
+  const t = String(eventType || '').toLowerCase();
+  if (t === 'seller_voucher_sale' || t === 'voucher_sale' ||
+      t === 'agent_voucher_sale') return true;
+  return /VOUCHER TERJUAL SELLER/i.test(String(text || ''));
+}
+
 function hashText(text) {
   return crypto.createHash('sha256').update(String(text || '')).digest('hex').slice(0, 24);
 }
@@ -181,9 +211,18 @@ function hashText(text) {
  * Jalankan fn() (pengiriman asli) lewat penjaga.
  * Mengembalikan hasil fn(), atau false bila ditahan penjaga.
  */
-function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
+function run({ to, text, category, allowDuplicate, onHeld, dedupeKey: dedupeKeyOpt, eventType, recipientRole } = {}, fn) {
   if (insideGuard.getStore()) return Promise.resolve().then(fn);
   const cat = String(category || 'notification');
+  // Pintu pengecualian voucher seller: tahan SEBELUM antre, apa pun
+  // kategori/pemanggilnya. WA pembeli tidak kena (role customer).
+  if (isSellerVoucherSaleToAdmin({ text, eventType, recipientRole })) {
+    state.stats.held++;
+    const reason = 'voucher terjual seller ke admin hanya Telegram + aplikasi, bukan WA (pengecualian Imam di pintu waGuard)';
+    logger.warn(`[WA-Guard] Ditahan (${cat} -> ${normalizePhone(to)}): ${reason}`);
+    if (typeof onHeld === 'function') { try { onHeld(reason); } catch (_) {} }
+    return Promise.resolve(false);
+  }
   const enqueuedAt = Date.now();
   const enqueuedGeneration = state.generation;
   const phone = normalizePhone(to);
@@ -208,12 +247,12 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
     const now = Date.now();
     // Antrean lama/stale: kabar otomatis yang baru dapat giliran
     // sesudah WA reconnect, atau menunggu terlalu lama, dibuang.
-    if (!LIGHT.has(cat) && cat !== 'broadcast' &&
+    if (!LIGHT.has(cat) && cat !== 'broadcast' && cat !== TICKET_DONE &&
         enqueuedGeneration !== state.generation) {
       return held('antrean lama sebelum WA reconnect dibuang (anti-spam basi)');
     }
     const maxAge = (cat === 'broadcast' || cat === 'isolir') ? MAX_BROADCAST_QUEUE_AGE_MS
-      : LIGHT.has(cat) ? 0 : MAX_QUEUE_AGE_MS;
+      : (LIGHT.has(cat) || cat === TICKET_DONE) ? 0 : MAX_QUEUE_AGE_MS;
     if (maxAge && now - enqueuedAt > maxAge) {
       return held(`antrean basi >${Math.round(maxAge / 60000)} menit dibuang (anti-spam)`);
     }
@@ -226,7 +265,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
       : (LIGHT.has(cat) ? 0 : 10 * 60 * 1000);
     let dedupeKey = null;
     if (dedupeWindowMs && !allowDuplicate) {
-      dedupeKey = `${phone}|${hashText(text)}`;
+      dedupeKey = dedupeKeyOpt ? `${phone}|${String(dedupeKeyOpt)}` : `${phone}|${hashText(text)}`;
       const last = state.dedupe.get(dedupeKey) || 0;
       if (now - last < dedupeWindowMs || state.inFlight.has(dedupeKey)) {
         return held(`pesan identik sudah terkirim/sedang dikirim (dedupe ${Math.round(dedupeWindowMs / 1000)} detik)`);
@@ -246,7 +285,9 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         const mine = prune(state.perPhone.get(phone) || [], hourAgo);
         state.perPhone.set(phone, mine);
         const perPhoneCap = cat === 'alert' ? 3 : 6;
-        if (mine.length >= perPhoneCap) {
+        // Laporan selesai sah tidak ditahan batas per nomor (dedupe
+        // per tiket+nomor + jeda tetap menjaga anti-banned).
+        if (cat !== TICKET_DONE && mine.length >= perPhoneCap) {
           return held(`batas ${perPhoneCap} kiriman otomatis/jam ke nomor ini tercapai`);
         }
         // Ledakan notifikasi ke satu nomor (mis. puluhan AP pulih
@@ -261,7 +302,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         // Broadcast tgl 28 & isolir massal terjadwal sah dan sudah
         // berjeda >=15 detik + progres anti-dobel; batas global
         // 150/jam dulu menghentikan BC sebelum semua PPPoE menerima.
-        if (cat !== 'broadcast' && cat !== 'isolir' &&
+        if (cat !== 'broadcast' && cat !== 'isolir' && cat !== TICKET_DONE &&
             state.globalAuto.length >= 150) {
           return held('batas global 150 kiriman otomatis/jam tercapai');
         }
@@ -269,7 +310,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         // broadcast sah (150 pelanggan, jeda >=5 detik) memang >30/10
         // menit dan tidak boleh mematikan notifikasi lain, sebaliknya
         // ledakan notifikasi/alert/briefing = indikasi loop/spam.
-        if (cat !== 'broadcast' && cat !== 'isolir') {
+        if (cat !== 'broadcast' && cat !== 'isolir' && cat !== TICKET_DONE) {
           prune(state.burstAuto, now - 10 * 60 * 1000);
           if (state.burstAuto.length >= 30) {
             state.pausedUntil = now + 30 * 60 * 1000;
@@ -303,7 +344,7 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
         if (!LIGHT.has(cat)) {
           (state.perPhone.get(phone) || state.perPhone.set(phone, []).get(phone)).push(t);
           state.globalAuto.push(t);
-          if (cat !== 'broadcast' && cat !== 'isolir') state.burstAuto.push(t);
+          if (cat !== 'broadcast' && cat !== 'isolir' && cat !== TICKET_DONE) state.burstAuto.push(t);
         }
       }
       return result;
@@ -312,9 +353,38 @@ function run({ to, text, category, allowDuplicate, onHeld } = {}, fn) {
     }
   };
   const guardedJob = () => insideGuard.run(true, job);
-  const result = state.chain.then(guardedJob, guardedJob);
-  state.chain = result.then(() => { state.pending--; }, () => { state.pending--; });
-  return result;
+  // Antrean prioritas: laporan selesai melompati antrean lama
+  // (broadcast/notifikasi yang menunggu), sisanya FIFO seperti
+  // sebelumnya. Jeda antar kiriman tetap di dalam job (anti-banned
+  // tidak dilonggarkan oleh prioritas).
+  return new Promise((resolve, reject) => {
+    state.queue.push({
+      priority: cat === TICKET_DONE ? 0 : 1,
+      seq: state.seq++, job: guardedJob, resolve, reject
+    });
+    pumpQueue();
+  });
+}
+
+function pumpQueue() {
+  if (state.pumping) return;
+  state.pumping = true;
+  (async () => {
+    try {
+      while (state.queue.length) {
+        let best = 0;
+        for (let i = 1; i < state.queue.length; i++) {
+          const a = state.queue[i], b = state.queue[best];
+          if (a.priority < b.priority ||
+              (a.priority === b.priority && a.seq < b.seq)) best = i;
+        }
+        const item = state.queue.splice(best, 1)[0];
+        try { item.resolve(await item.job()); }
+        catch (e) { item.reject(e); }
+        finally { state.pending--; }
+      }
+    } finally { state.pumping = false; }
+  })();
 }
 
 function status() {
@@ -328,4 +398,4 @@ function status() {
   };
 }
 
-module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, heldError, isHeldError, gapMsFor, invalidatePendingAutomatic, MAX_QUEUE_AGE_MS, _state: state };
+module.exports = { run, holdReason, isPaused, isQuietHours, normalizePhone, status, heldError, isHeldError, gapMsFor, invalidatePendingAutomatic, isSellerVoucherSaleToAdmin, MAX_QUEUE_AGE_MS, _state: state };

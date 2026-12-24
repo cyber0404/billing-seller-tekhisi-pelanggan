@@ -53,8 +53,17 @@ function normalizeRole(role) {
 const GANGGUAN = /^(mass_offline|mass_online|router_down|router_up|emergency|emergency_mass|outage_mass|outage_recovery|outage|network_outage|network_recovery|ap_voucher_offline|ap_voucher_online|ont_|user_offline|user_online|pon_full|monitoring_|mikrotik_intrusion|acs_|olt_)/;
 const DARURAT = /^(emergency|emergency_mass|mass_offline|router_down|outage_mass|network_outage)$/;
 
+/** Penjualan voucher seller (termasuk baris lama bertipe payment). */
+function isSellerVoucherSaleNotif(type, payload = {}, dedupeKey = '') {
+  const t = String(type || '').toLowerCase();
+  if (t === 'seller_voucher_sale' || t === 'voucher_sale') return true;
+  if (payload && (payload.sellerVoucherSale === true || payload.voucherSale === true)) return true;
+  return /agent-voucher-sale/.test(String(dedupeKey || ''));
+}
+
 function categoryOf(type, payload = {}) {
   const t = String(type || '').toLowerCase();
+  if (isSellerVoucherSaleNotif(t, payload)) return 'voucher_sale';
   if (DARURAT.test(t)) return 'darurat';
   if (GANGGUAN.test(t)) return 'gangguan';
   if (/^attendance(_|$)|^absen/.test(t)) return 'absen';
@@ -103,7 +112,12 @@ function roleCanSee(role, type, payload = {}, actorId = null) {
     if (me && owner && owner !== me && (cat === 'absen' || cat === 'tugas')) return false;
     return true;
   }
-  if (r === 'cashier') return CASHIER_CATEGORIES.has(cat);
+  if (r === 'cashier') {
+    // Penjualan voucher seller + nominalnya bukan urusan kasir,
+    // termasuk baris lama bertipe payment.
+    if (cat === 'voucher_sale' || isSellerVoucherSaleNotif(type, payload)) return false;
+    return CASHIER_CATEGORIES.has(cat);
+  }
   if (r === 'seller') {
     const me = Number(actorId) || null;
     const owner = payloadOwnerId(payload);
@@ -214,8 +228,8 @@ const SECRET_KEYS = /^(password|voucherPassword|voucher_password|voucherCode|vou
 function scrubMoneyText(text) {
   return String(text || '')
     .replace(/Rp\.?\s?[\d.,]+/gi, 'Rp •••')
-    .replace(/\b\d{1,3}(?:\.\d{3})+(?:,\d+)?\s*(?:rupiah)?\b/gi, '•••')
-    .replace(/\b(?:nominal|omzet|saldo|harga|total(?:\s+tagihan)?)\s*[:=]?\s*[\d.,]+/gi, '$1 •••')
+    .replace(/\b\d{1,3}(?:\.\d{3})+(?:,\d+)?(?:\s*rupiah)?\b/gi, '•••')
+    .replace(/\b(nominal|omzet|saldo|harga|total(?:\s+tagihan)?)\s*[:=]?\s*[\d.,]+/gi, '$1 •••')
     .replace(/\b\d+\s*ribu\s*rupiah\b/gi, '••• rupiah');
 }
 function sanitizeForRole(role, notif) {
@@ -255,7 +269,14 @@ function waAllowed(type, context = {}) {
   }
   if (/^daily_report$|^tech_daily|^laporan/.test(t)) return { allowed: true, reason: 'laporan teknisi' };
   if (/^registration/.test(t)) return { allowed: true, reason: 'pendaftaran baru' };
-  if (/^payment|^seller_pppoe_payment$|^seller_topup$|^seller_voucher_sale$/.test(t)) {
+  if (t === 'seller_voucher_sale' || t === 'voucher_sale') {
+    // Pengecualian Imam di pintu matriks: laporan ke admin hanya
+    // Telegram + aplikasi; WA pembeli (recipient customer) tetap.
+    return context.recipient === 'customer'
+      ? { allowed: true, reason: 'WA pembeli voucher seller' }
+      : { allowed: false, reason: 'voucher terjual seller ke admin hanya Telegram + aplikasi, bukan WA' };
+  }
+  if (/^payment|^seller_pppoe_payment$|^seller_topup$/.test(t)) {
     return { allowed: true, reason: 'pembayaran apa pun' };
   }
   if (/^brute|^login_failed$|^security_alert$/.test(t)) return { allowed: true, reason: 'brute-force' };
@@ -277,9 +298,16 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
   const deepLink = deepLinkFor(clean.type, clean.payload, r);
   const critical = isCriticalPopup(r, clean.type, clean.severity);
   const quiet = isQuietHours(now);
-  const entity = clean.payload.ticketId || clean.payload.invoiceId ||
+  const entity = clean.payload.txId || clean.payload.ticketId || clean.payload.invoiceId ||
     clean.payload.customerId || clean.payload.agentId || clean.payload.sellerId ||
     clean.payload.itemId || clean.id || '';
+  const holdUntil = !critical && quiet ? quietHoldUntil(now) : null;
+  // Dedupe stabil per penjualan: satu tx voucher seller = satu
+  // popup walau barisnya dibuat jalur berbeda/tipe lama payment.
+  const stableDedupeKey = isSellerVoucherSaleNotif(clean.type, clean.payload, clean.dedupeKey) &&
+      clean.payload.txId
+    ? `seller-voucher-sale:${clean.payload.txId}`
+    : (clean.dedupeKey || `notif:${clean.id}`);
   return {
     ...clean,
     category,
@@ -290,14 +318,18 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
       critical,
       priority: critical ? 'critical' : 'normal',
       // Admin hanya popup kritis gangguan; info lain badge/riwayat.
-      show: r === 'admin' ? critical : true,
+      // Popup normal jam tenang DITUNDA (show=false, deferred),
+      // bukan hilang: server menahan cursor polling sampai pagi
+      // (listNotificationsPage), badge/riwayat tetap masuk.
+      show: (r === 'admin' ? critical : true) && !holdUntil,
       badgeOnly: r === 'admin' && !critical,
+      deferred: Boolean(holdUntil),
       // Bunyi/alarm hanya kritis; popup normal senyap.
       sound: critical,
       quietHours: quiet,
       // Popup normal ditunda jam tenang; kritis gangguan tembus.
-      holdUntil: !critical && quiet ? quietHoldUntil(now) : null,
-      dedupeKey: clean.dedupeKey || `notif:${clean.id}`,
+      holdUntil,
+      dedupeKey: stableDedupeKey,
       collapseKey: `${category}:${clean.type}:${entity}`
     }
   };
@@ -306,6 +338,6 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
 module.exports = {
   normalizeRole, categoryOf, roleCanSee, isCriticalPopup,
   isQuietHours, quietHoldUntil, deepLinkFor, scrubMoneyText,
-  sanitizeForRole, waAllowed, presentForRole,
+  sanitizeForRole, waAllowed, presentForRole, isSellerVoucherSaleNotif,
   TECH_CATEGORIES, CASHIER_CATEGORIES, SELLER_CATEGORIES
 };

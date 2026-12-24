@@ -366,10 +366,6 @@
     cashiers: 'Kasir', collector_payment_requests: 'Permintaan Bayar Kolektor',
     collectors: 'Kolektor', customer_topup_requests: 'Permintaan Top Up Pelanggan',
     customer_usage: 'Pemakaian Pelanggan', customers: 'Pelanggan',
-    digiflazz_products: 'Produk Digiflazz (historis)',
-    digiflazz_staff_transactions: 'Transaksi Staf Digiflazz (historis)',
-    digiflazz_sync_logs: 'Log Sinkron Digiflazz (historis)',
-    digiflazz_webhook_logs: 'Log Webhook Digiflazz (historis)',
     expense_categories: 'Kategori Pengeluaran', expenses: 'Pengeluaran',
     genieacs_servers: 'Server ACS', inventory_categories: 'Kategori Inventaris',
     inventory_items: 'Barang Inventaris', inventory_logs: 'Log Inventaris',
@@ -713,6 +709,7 @@
               <tbody>
                 <% if (healthStatus.metrics.database.tables && typeof healthStatus.metrics.database.tables === 'object' && healthStatus.metrics.database.tables !== null && Object.keys(healthStatus.metrics.database.tables).length) {
                    Object.keys(healthStatus.metrics.database.tables)
+                     .filter((n) => !n.startsWith('digiflazz_'))
                      .sort((a, b) => labelTabel(a).localeCompare(labelTabel(b), 'id-ID'))
                      .forEach(tableName => { const jumlah = Number(healthStatus.metrics.database.tables[tableName]); %>
                   <tr>

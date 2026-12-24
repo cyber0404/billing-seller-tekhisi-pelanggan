@@ -369,12 +369,18 @@ function buildSchematic({nodes=[],odps=[],aps=[],customers=[]}={}){
     if(o.parent_type==='node')parent=nodeMap.get(Number(o.parent_id));
     else if(o.parent_type==='odp'||o.parent_type==='odc')parent=distMap.get(Number(o.parent_id));
     if(parent&&parent!==item){parent.children.push(item);attached.add(Number(o.id));}}
+  // AP/pelanggan yang odp_id-nya menunjuk ODC (data lama): garis
+  // kabel di peta digambar ke ODC itu, jadi skematik wajib
+  // menampilkan di bawah ODC yang sama berlabel langsung-ke-ODC,
+  // bukan "belum tersambung" padahal kabelnya ada. Sambungan baru
+  // tetap wajib lewat ODP (connect() menolak tujuan ODC).
   for(const a of aps){const leaf={kind:'ap',id:a.id??a.profileId??a.secret_name,name:a.display_name||a.location_name||a.name||a.secret_name||'AP',meta:'AP'+(a.status?' • '+a.status:''),children:[]};
     const parent=a.odp_id||a.odpId?distMap.get(Number(a.odp_id||a.odpId)):null;
-    if(parent&&parent.kind==='odp')parent.children.push(leaf);else unconnected.push(leaf);}
-  for(const c of customers){const leaf={kind:'customer',id:c.id,name:c.name||('#'+c.id),meta:'Pelanggan'+(c.status?' • '+c.status:''),children:[]};
+    if(parent){if(parent.kind==='odc')leaf.meta+=' • langsung ke ODC (seharusnya lewat ODP)';parent.children.push(leaf);}else unconnected.push(leaf);}
+  const custStatusLabel=s=>({active:'Aktif',suspended:'Isolir',isolated:'Isolir',ditangguhkan:'Ditangguhkan',deferred:'Ditangguhkan',inactive:'Nonaktif'})[String(s||'').toLowerCase()]||'';
+  for(const c of customers){const leaf={kind:'customer',id:c.id,name:c.name||('#'+c.id),meta:'Pelanggan'+(custStatusLabel(c.status)?' • '+custStatusLabel(c.status):''),children:[]};
     const parent=c.odp_id||c.odpId?distMap.get(Number(c.odp_id||c.odpId)):null;
-    if(parent&&parent.kind==='odp')parent.children.push(leaf);else unconnected.push(leaf);}
+    if(parent){if(parent.kind==='odc')leaf.meta+=' • langsung ke ODC (seharusnya lewat ODP)';parent.children.push(leaf);}else unconnected.push(leaf);}
   for(const o of odps)if(!attached.has(Number(o.id)))unconnected.push(distMap.get(Number(o.id)));
   const sortTree=list=>{list.sort((a,b)=>String(a.name).localeCompare(String(b.name),'id-ID',{numeric:true,sensitivity:'base'}));for(const x of list)sortTree(x.children);};
   sortTree(roots);sortTree(unconnected);
