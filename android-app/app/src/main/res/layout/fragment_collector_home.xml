@@ -130,7 +130,7 @@
                 <EditText
                     android:id="@+id/et_search"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:background="@null"
@@ -145,7 +145,7 @@
                     android:id="@+id/btn_search"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:text="Cari"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -167,7 +167,7 @@
                     android:id="@+id/chip_all"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Semua"
                     android:textSize="11sp" />
@@ -176,7 +176,7 @@
                     android:id="@+id/chip_unpaid"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Belum Bayar"
                     android:textColor="@color/text_white"
@@ -186,7 +186,7 @@
                     android:id="@+id/chip_today"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Hari Ini"
                     android:textColor="@color/accent"
@@ -196,7 +196,7 @@
                     android:id="@+id/chip_isolir"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="48dp"
                     android:text=" Terisolir"
                     android:textColor="@color/danger"
                     android:textSize="11sp" />

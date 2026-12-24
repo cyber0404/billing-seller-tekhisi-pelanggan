@@ -42,10 +42,12 @@ object AppUpdateHelper {
                     Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            // Update wajib tidak didiamkan 24 jam; yang opsional boleh.
+            val forceUpdate = obj.optBoolean("forceUpdate", false)
             val prefs = activity.getSharedPreferences("update_dialog", Context.MODE_PRIVATE)
             val lastCode = prefs.getInt("shown_code", -1)
             val lastAt = prefs.getLong("shown_at", 0L)
-            if (!showToastIfLatest && lastCode == serverCode &&
+            if (!forceUpdate && !showToastIfLatest && lastCode == serverCode &&
                 System.currentTimeMillis() - lastAt < 24L * 60 * 60 * 1000) return@launch
             prefs.edit().putInt("shown_code", serverCode)
                 .putLong("shown_at", System.currentTimeMillis()).apply()
@@ -57,7 +59,8 @@ object AppUpdateHelper {
                     try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))) }
                     catch (_: Exception) { Toast.makeText(activity, "Gagal membuka unduhan update", Toast.LENGTH_LONG).show() }
                 }
-                .setNegativeButton("Nanti", null)
+                .apply { if (!forceUpdate) setNegativeButton("Nanti", null) }
+                .setCancelable(!forceUpdate)
                 .show()
         }
     }

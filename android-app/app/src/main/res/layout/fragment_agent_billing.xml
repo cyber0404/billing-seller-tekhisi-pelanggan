@@ -31,7 +31,7 @@
             <EditText
                 android:id="@+id/et_search_customer"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_input_field"
                 android:hint="Cari Nama / No. WA / User PPPoE..."
@@ -44,7 +44,7 @@
                 android:id="@+id/btn_search_customer"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:backgroundTint="@color/primary"
                 android:text="Cari"

@@ -81,10 +81,12 @@ object AppUpdateHelper {
 
                         val forceUpdate = obj.optBoolean("forceUpdate", false)
 
-                        // Tidak berulang tiap buka/login: diam 24 jam
-                        // untuk versi yang sama sesudah ditampilkan.
+                        // Update opsional: diam 24 jam untuk versi yang
+                        // sama sesudah ditampilkan. Update WAJIB
+                        // (forceUpdate) tidak boleh didiamkan: tampil
+                        // lagi setiap aplikasi dibuka sampai terpasang.
                         val prefs = activity.getSharedPreferences("update_dialog", Context.MODE_PRIVATE)
-                        val recentlyShown = !showToastIfLatest &&
+                        val recentlyShown = !forceUpdate && !showToastIfLatest &&
                             prefs.getInt("shown_code", -1) == serverVersionCode &&
                             System.currentTimeMillis() - prefs.getLong("shown_at", 0L) < 24L * 60 * 60 * 1000
                         if (serverVersionCode > currentVersionCode && !recentlyShown && !activity.isFinishing && !activity.isDestroyed) {

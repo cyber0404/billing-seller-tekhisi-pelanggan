@@ -57,7 +57,7 @@
             android:id="@+id/btn_reprint"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:maxLines="1"
             android:minHeight="40dp"
             android:paddingVertical="0dp"

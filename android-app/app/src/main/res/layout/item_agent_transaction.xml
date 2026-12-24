@@ -88,7 +88,7 @@
                 android:id="@+id/btn_tx_print"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="48dp"
                 android:layout_marginTop="4dp"
                 android:text="🖨️ Struk"
                 android:textSize="10sp" />
