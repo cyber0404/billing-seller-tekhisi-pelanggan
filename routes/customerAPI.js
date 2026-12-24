@@ -2286,31 +2286,111 @@ router.post('/app/admin/cash-in/:id/delete', requireAdminApiAuth, requireAdminOn
 });
 // Entitas admin: field whitelist, hapus orang = nonaktif (riwayat aman).
 const ADMIN_ENTITIES = {
-  technicians: { table: 'technicians', fields: ['name', 'username', 'phone', 'area'], soft: true },
-  cashiers: { table: 'cashiers', fields: ['name', 'username', 'phone'], soft: true },
-  collectors: { table: 'collectors', fields: ['name', 'username', 'phone', 'area'], soft: true },
-  agents: { table: 'agents', fields: ['name', 'username', 'phone'], soft: true },
-  areas: { table: 'areas', fields: ['name'], soft: false },
-  packages: { table: 'packages', fields: ['name', 'price', 'speed'], soft: false },
+  technicians: { table: 'technicians', fields: ['name', 'username', 'phone', 'area'], soft: true, people: true, label: 'Teknisi' },
+  cashiers: { table: 'cashiers', fields: ['name', 'username', 'phone'], soft: true, people: true, label: 'Kasir' },
+  collectors: { table: 'collectors', fields: ['name', 'username', 'phone', 'area'], soft: true, people: true, label: 'Kolektor' },
+  agents: { table: 'agents', fields: ['name', 'username', 'phone'], soft: true, people: true, label: 'Seller' },
+  areas: { table: 'areas', fields: ['name', 'description'], soft: false, label: 'Area' },
+  packages: { table: 'packages', fields: ['name', 'price', 'description'], soft: false, label: 'Paket' },
 };
+// Validasi entitas admin APK: angka salah ketik ditolak jelas, tidak
+// diam-diam jadi 0; username/nama area dobel ditolak dengan pesan ramah;
+// password kosong saat edit = tidak diganti; status aktif bisa diubah.
+function adminEntityValues(kind, e, body, isCreate, selfId) {
+  const cols = db.prepare(`PRAGMA table_info(${e.table})`).all().map(c => c.name);
+  const values = {};
+  const str = (k) => String(body?.[k] ?? '').trim();
+  if (isCreate || body?.name !== undefined) {
+    if (!str('name')) return { error: 'Nama wajib diisi' };
+    values.name = str('name').slice(0, 150);
+  }
+  if (e.people) {
+    if (isCreate || body?.username !== undefined) {
+      const username = str('username');
+      if (!/^[A-Za-z0-9._-]{3,40}$/.test(username))
+        return { error: 'Username wajib 3-40 karakter huruf/angka/titik/strip, tanpa spasi' };
+      const dup = db.prepare(`SELECT id FROM ${e.table} WHERE LOWER(username)=LOWER(?) AND id<>?`)
+        .get(username, selfId || 0);
+      if (dup) return { error: `Username "${username}" sudah dipakai ${e.label.toLowerCase()} lain` };
+      values.username = username;
+    }
+    const password = String(body?.password ?? '');
+    if (isCreate && password.length < 4)
+      return { error: 'Password wajib diisi minimal 4 karakter' };
+    if (password) {
+      if (password.length < 4) return { error: 'Password baru minimal 4 karakter, atau kosongkan bila tidak diganti' };
+      values.password = password;
+    }
+    if (body?.phone !== undefined) values.phone = str('phone').slice(0, 30);
+    if (e.fields.includes('area') && body?.area !== undefined) values.area = str('area').slice(0, 100);
+  }
+  if (kind === 'areas') {
+    if (body?.description !== undefined) values.description = str('description').slice(0, 300);
+    if (values.name) {
+      const dup = db.prepare('SELECT id FROM areas WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND id<>?')
+        .get(values.name, selfId || 0);
+      if (dup) return { error: `Area "${values.name}" sudah ada` };
+    }
+  }
+  if (kind === 'packages') {
+    if (isCreate || body?.price !== undefined) {
+      const raw = body?.price;
+      const price = typeof raw === 'number' ? raw
+        : (/^\d+$/.test(String(raw ?? '').trim()) ? Number(String(raw).trim()) : NaN);
+      if (!Number.isInteger(price) || price < 0)
+        return { error: 'Harga paket tidak terbaca. Tulis angka penuh, contoh 150000.' };
+      values.price = price;
+    }
+    if (body?.description !== undefined) values.description = str('description').slice(0, 300);
+    // Kecepatan dari APK dalam Mbps desimal; kolom server kbps.
+    for (const [field, col] of [['speed_down_mbps', 'speed_down'], ['speed_up_mbps', 'speed_up']]) {
+      if (body?.[field] === undefined || !cols.includes(col)) continue;
+      const mbps = Number(body[field]);
+      if (!Number.isFinite(mbps) || mbps < 0 || mbps > 10000)
+        return { error: 'Kecepatan tidak terbaca. Tulis Mbps, contoh 10 atau 10,5.' };
+      values[col] = Math.round(mbps * 1000);
+    }
+  }
+  if (body?.is_active !== undefined && cols.includes('is_active')) {
+    values.is_active = (body.is_active === true || body.is_active === 1 ||
+      body.is_active === '1' || body.is_active === 'true') ? 1 : 0;
+  }
+  for (const k of Object.keys(values)) if (!cols.includes(k)) delete values[k];
+  return { values };
+}
+// Tambah area/paket/teknisi/kasir/seller/kolektor dari APK.
+// Khusus admin utama (requireAdminOnlyApiAuth), sama edit/hapus.
+router.post('/app/admin/entity/:kind/create', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const e = ADMIN_ENTITIES[req.params.kind];
+    if (!e) return res.status(404).json({ success: false, message: 'Jenis data tidak dikenal' });
+    const v = adminEntityValues(req.params.kind, e, req.body, true, 0);
+    if (v.error) return res.status(400).json({ success: false, message: v.error });
+    const keys = Object.keys(v.values);
+    const r = db.prepare(`INSERT INTO ${e.table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
+      .run(...keys.map(k => v.values[k]));
+    res.json({ success: true, message: `${e.label} berhasil ditambah`, data: { id: Number(r.lastInsertRowid) } });
+  } catch (err) {
+    const msg = /UNIQUE/i.test(err.message || '') ? 'Data sudah ada (nama/username dobel)' : err.message;
+    res.status(400).json({ success: false, message: msg });
+  }
+});
 router.post('/app/admin/entity/:kind/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const e = ADMIN_ENTITIES[req.params.kind];
     if (!e) return res.status(404).json({ success: false, message: 'Jenis data tidak dikenal' });
-    const cols = db.prepare(`PRAGMA table_info(${e.table})`).all().map(c => c.name);
-    const sets = [], vals = [];
-    for (const f of e.fields) {
-      if (!cols.includes(f) || req.body?.[f] === undefined) continue;
-      sets.push(`${f}=?`); vals.push(String(req.body[f]).trim());
-    }
-    if (!sets.length) return res.status(400).json({ success: false, message: 'Tidak ada field yang diubah' });
-    if (req.body?.name !== undefined && !String(req.body.name).trim())
-      return res.status(400).json({ success: false, message: 'Nama wajib diisi' });
-    vals.push(req.params.id);
-    const r = db.prepare(`UPDATE ${e.table} SET ${sets.join(',')} WHERE id=?`).run(...vals);
+    const v = adminEntityValues(req.params.kind, e, req.body, false, Number(req.params.id) || 0);
+    if (v.error) return res.status(400).json({ success: false, message: v.error });
+    const keys = Object.keys(v.values);
+    if (!keys.length) return res.status(400).json({ success: false, message: 'Tidak ada field yang diubah' });
+    const r = db.prepare(`UPDATE ${e.table} SET ${keys.map(k => `${k}=?`).join(',')} WHERE id=?`)
+      .run(...keys.map(k => v.values[k]), req.params.id);
     if (!r.changes) return res.status(404).json({ success: false, message: 'Data tidak ditemukan' });
     res.json({ success: true, message: 'Data diperbarui' });
-  } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+  } catch (err) {
+    const msg = /UNIQUE/i.test(err.message || '') ? 'Data sudah ada (nama/username dobel)' : err.message;
+    res.status(400).json({ success: false, message: msg });
+  }
 });
 router.post('/app/admin/entity/:kind/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {

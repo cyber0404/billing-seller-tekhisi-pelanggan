@@ -7,8 +7,17 @@ const { getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
 const uniqueCodeService = require('./uniqueCodeService');
 
+// SATU definisi lunas tagihan untuk semua tampilan/laporan:
+// status 'paid' ATAU 'lunas' (data lama). Hanya definisi baca —
+// logika pembayaran/gateway/callback tidak diubah dari sini.
+const PAID_INVOICE_STATUSES = ['paid', 'lunas'];
 function isPaidInvoiceStatus(status) {
-  return ['paid', 'lunas'].includes(String(status || '').trim().toLowerCase());
+  return PAID_INVOICE_STATUSES.includes(String(status || '').trim().toLowerCase());
+}
+// Potongan SQL definisi yang sama, mis. paidInvoiceSql('i.status').
+function paidInvoiceSql(column) {
+  const col = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(column || '')) ? column : 'status';
+  return `LOWER(COALESCE(${col}, '')) IN ('paid', 'lunas')`;
 }
 function getLatestInvoiceForCustomer(customerId) {
   const cid = Number(customerId);
@@ -355,7 +364,8 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
   const params = [];
   if (month)  { q += ' AND i.period_month=?'; params.push(parseInt(month)); }
   if (year)   { q += ' AND i.period_year=?';  params.push(parseInt(year)); }
-  if (status && status !== 'all') { q += ' AND i.status=?'; params.push(status); }
+  if (status === 'paid') { q += ` AND ${paidInvoiceSql('i.status')}`; }
+  else if (status && status !== 'all') { q += ' AND i.status=?'; params.push(status); }
   if (search) {
     q += " AND (c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.genieacs_tag LIKE ? ESCAPE '\\')";
     const s = `%${String(search).replace(/[\\%_]/g, (ch) => '\\' + ch)}%`;
@@ -600,17 +610,17 @@ function getInvoiceSummary(month, year) {
   const where = hasMonth ? 'period_month=? AND period_year=?' : 'period_year=?';
   const args = hasMonth ? [Number(month), Number(year)] : [Number(year)];
   const row = db.prepare(`SELECT COUNT(*) as total_count, COALESCE(SUM(amount),0) as total_amount,
-      SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
-      COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END),0) as paid_amount,
+      SUM(CASE WHEN ${paidInvoiceSql('status')} THEN 1 ELSE 0 END) as paid_count,
+      COALESCE(SUM(CASE WHEN ${paidInvoiceSql('status')} THEN amount ELSE 0 END),0) as paid_amount,
       SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
       COALESCE(SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END),0) as unpaid_amount,
-      SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN 1 ELSE 0 END) as other_count,
-      COALESCE(SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','unpaid') THEN amount ELSE 0 END),0) as other_amount
+      SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+      COALESCE(SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END),0) as other_amount
     FROM invoices WHERE ${where}`).get(...args) || {};
   const total = { count: Number(row.total_count || 0), total: Number(row.total_amount || 0) };
   const paid = { count: Number(row.paid_count || 0), total: Number(row.paid_amount || 0) };
   const unpaid = { count: Number(row.unpaid_count || 0), total: Number(row.unpaid_amount || 0) };
-  // Status selain paid/unpaid (bila ada) tidak boleh hilang dari
+  // Status selain lunas/unpaid (bila ada) tidak boleh hilang dari
   // rekonsiliasi: total = paid + unpaid + other, nominal & jumlah.
   const other = { count: Number(row.other_count || 0), total: Number(row.other_amount || 0) };
   // Dalam cakupan filter yang sama: pisahkan belum bayar periode depan
@@ -633,9 +643,9 @@ function getInvoiceSummary(month, year) {
 function getMonthlyRevenue(year) {
   return db.prepare(`
     SELECT period_month as month,
-           SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) as revenue,
+           SUM(CASE WHEN ${paidInvoiceSql('status')} THEN amount ELSE 0 END) as revenue,
            COUNT(*) as total_invoices,
-           SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) as paid_count,
+           SUM(CASE WHEN ${paidInvoiceSql('status')} THEN 1 ELSE 0 END) as paid_count,
            SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count
     FROM invoices WHERE period_year=?
     GROUP BY period_month ORDER BY period_month
@@ -699,7 +709,7 @@ function getRecentPayments(limit = 8) {
   return db.prepare(`
     SELECT i.*, c.name as customer_name FROM invoices i
     JOIN customers c ON i.customer_id = c.id
-    WHERE i.status='paid' ORDER BY i.paid_at DESC LIMIT ?
+    WHERE ${paidInvoiceSql('i.status')} ORDER BY i.paid_at DESC LIMIT ?
   `).all(limit);
 }
 
@@ -828,7 +838,7 @@ function getTodayRevenue() {
   return db.prepare(`
     SELECT SUM(amount) as total, COUNT(*) as count 
     FROM invoices 
-    WHERE status='paid' AND date(paid_at) = date(NOW_LOCAL())
+    WHERE ${paidInvoiceSql('status')} AND date(paid_at) = date(NOW_LOCAL())
   `).get();
 }
 
@@ -933,7 +943,7 @@ module.exports = {
   getUnpaidInvoicesByCustomerId,
   renewCustomerPrepaidValidity,
   generateMonthlyInvoices, generateInvoiceForCustomer, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
-  markAsPaid, markAsUnpaid, deleteInvoice, isPaidInvoiceStatus, getLatestInvoiceForCustomer,
+  markAsPaid, markAsUnpaid, deleteInvoice, isPaidInvoiceStatus, PAID_INVOICE_STATUSES, paidInvoiceSql, getLatestInvoiceForCustomer,
   getInvoiceSummary, getMonthlyRevenue,
   getDashboardStats, getRecentPayments, getTopUnpaid,
   getTodayRevenue,

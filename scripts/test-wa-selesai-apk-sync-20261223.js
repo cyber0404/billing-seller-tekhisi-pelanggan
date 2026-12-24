@@ -7,8 +7,10 @@
  * Akar yang dijaga: retry/alreadyCompleted/sync-duplicate tidak boleh
  * menelan WA, status closed juga laporan selesai, completed_at stabil
  * untuk dedupe, whatsapp_enabled bentuk 1/'1' tidak mematikan antrean,
- * pause/jam tenang menahan tanpa membakar percobaan, WA putus tidak
- * membakar percobaan tiket, nomor admin legacy/app-setting terbaca.
+ * pause menahan tanpa membakar percobaan, laporan selesai tembus jam
+ * tenang tetapi tetap berjeda anti-banned (tes poll sampai terkirim,
+ * bukan menuntut seketika), WA putus tidak membakar percobaan tiket,
+ * nomor admin legacy/app-setting terbaca.
  */
 const fs = require('fs');
 const path = require('path');
@@ -90,9 +92,17 @@ function jpeg() {
   return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2048, 0x11), Buffer.from([0xff, 0xd9])]);
 }
 function nowText(offsetMin = 0) {
-  const d = new Date(Date.now() + offsetMin * 60000);
-  const p = x => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  // Teks waktu tanpa offset dianggap WIB oleh server (parseTechDateTime
+  // + NOW_LOCAL Asia/Jakarta), apa pun TZ proses yang menjalankan tes.
+  // Memakai jam lokal proses (mis. UTC di VM) membuat tanggal absen
+  // fixture beda hari dari NOW_LOCAL() -> ATTENDANCE_REQUIRED palsu.
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(Date.now() + offsetMin * 60000));
+  const p = {};
+  for (const part of parts) p[part.type] = part.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 function makeTicket({ customerId = custId, status = 'in_progress', prepared = false } = {}) {
   const info = db.prepare(`INSERT INTO tickets
@@ -128,15 +138,32 @@ function deleteWaRows(ticketId) {
   db.prepare('DELETE FROM tech_wa_notifications WHERE dedupe_key LIKE ?')
     .run(`ticket-completed-%:${ticketId}:%`);
 }
+function waSentCount(ticketId) {
+  return waSent.filter(m => m.message.includes('#' + ticketId)).length +
+    waServiceSent.filter(m => m.message.includes('#' + ticketId)).length;
+}
 async function waitWaSent(ticketId, count) {
-  for (let i = 0; i < 15; i++) {
-    const mine = waSent.filter(m => m.message.includes('#' + ticketId)).length +
-      waServiceSent.filter(m => m.message.includes('#' + ticketId)).length;
-    if (mine >= count) return mine;
+  // Antrean WA memang berjeda anti-banned (processQueue 1,5 dtk/baris
+  // di jalur defaultSender, waGuard 4-6 dtk/pesan di produksi) dan
+  // processQueue() yang dipanggil saat batch kick() masih jalan
+  // mengembalikan {skipped:true}. Jadi tes wajib POLL sampai
+  // terkirim dengan tenggat longgar, bukan menuntut terkirim
+  // seketika sesudah satu processQueue().
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (waSentCount(ticketId) >= count) break;
     await techWa.processQueue().catch(() => {});
     await new Promise(r => setTimeout(r, 200));
   }
-  return waSent.filter(m => m.message.includes('#' + ticketId)).length;
+  return waSentCount(ticketId);
+}
+async function waitRowsSent(ticketId) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline && waRows(ticketId).some(x => x.status === 'pending')) {
+    await techWa.processQueue().catch(() => {});
+    await new Promise(r => setTimeout(r, 200));
+  }
+  return waRows(ticketId);
 }
 function signToken(payload) {
   const b64 = s => Buffer.from(s).toString('base64url');
@@ -169,9 +196,12 @@ async function postJson(pathname, body, token) {
       .run('uji-wa-' + stamp).lastInsertRowid);
     custId = Number(db.prepare(`INSERT INTO customers (name, phone, address, area, status)
       VALUES ('Pelanggan Uji WA', '081200000199', 'Alamat fixture', '', 'active')`).run().lastInsertRowid);
+    // Absen hari ini menurut jam server sendiri (NOW_LOCAL Asia/
+    // Jakarta): nowText(-120) bisa jatuh kemarin bila tes jalan
+    // 00.00-02.00 WIB, dan gerbang absen memang menuntut hari ini.
     attendanceId = Number(db.prepare(`INSERT INTO attendance
       (employee_type, employee_id, employee_name, check_in_time, status)
-      VALUES ('technician', ?, 'Teknisi Uji WA', ?, 'checked_in')`).run(techId, nowText(-120)).lastInsertRowid);
+      VALUES ('technician', ?, 'Teknisi Uji WA', NOW_LOCAL(), 'checked_in')`).run(techId).lastInsertRowid);
     custNoPhoneId = Number(db.prepare(`INSERT INTO customers (name, phone, address, area, status)
       VALUES ('Pelanggan Tanpa WA', '', 'Alamat fixture', '', 'active')`).run().lastInsertRowid);
 
@@ -383,15 +413,16 @@ async function postJson(pathname, body, token) {
       const tx = makeTicket({ prepared: true });
       db.prepare(`UPDATE tickets SET status='resolved', completed_at=? WHERE id=?`).run(nowText(-1), tx);
       techWa.notifyTicketCompleted({ ticket: { id: tx }, techName: 'Teknisi Uji WA' });
-      // kick() async bisa sudah mengirim; tunggu lalu proses eksplisit.
-      for (let i = 0; i < 20 && waRows(tx).some(x => x.status === 'pending'); i++) {
-        await techWa.processQueue(); await new Promise(r2 => setTimeout(r2, 150));
-      }
+      // Poll sampai terkirim: jeda antar pesan anti-banned membuat
+      // 3 baris butuh beberapa detik, bukan seketika.
+      await waitRowsSent(tx);
       ok(waRows(tx).length === 3 && waRows(tx).every(x => x.status === 'sent'),
         `whatsapp_enabled=${JSON.stringify(enabledValue)} antrean terkirim`,
         waRows(tx).map(x => x.status));
-      ok(waServiceSent.filter(m => m.message.includes('#' + tx)).every(m => m.category === 'notification'),
-        `kategori WA tiket selesai=notification (${JSON.stringify(enabledValue)})`);
+      const txSent = waServiceSent.filter(m => m.message.includes('#' + tx));
+      ok(txSent.length === 3 && txSent.every(m => m.category === 'ticket_done'),
+        `kategori WA tiket selesai=ticket_done (${JSON.stringify(enabledValue)})`,
+        txSent.map(m => m.category));
     }
     fixtureSettings.whatsapp_enabled = true;
 
@@ -406,12 +437,15 @@ async function postJson(pathname, body, token) {
       'pause darurat: WA menunggu, attempts tidak dibakar',
       { pauseRes, rows: waRows(tp).map(x => [x.status, x.attempts]) });
     try { db.saveAppSetting('wa_guard_paused', 0); } catch (_) {}
-    for (let i = 0; i < 20 && waRows(tp).some(x => x.status === 'pending'); i++) {
-      await techWa.processQueue(); await new Promise(r2 => setTimeout(r2, 150));
-    }
+    await waitRowsSent(tp);
     ok(waRows(tp).every(x => x.status === 'sent'), 'pause dilepas: WA terkirim');
 
-    // Jam tenang: menahan tanpa membakar percobaan.
+    // Jam tenang: laporan selesai TEMBUS (pengecualian Imam) tetapi
+    // tetap berjeda anti-banned, jadi 3 pesan tidak terkirim
+    // seketika. Poll SELAGI jam tenang masih aktif sampai semua
+    // terkirim; menuntut sent sesudah 300ms + satu processQueue()
+    // (no-op saat batch kick() masih jalan) adalah tes usang yang
+    // menghasilkan sent=1 pending=2 padahal antrean sehat.
     const jakartaHour = Number(new Intl.DateTimeFormat('en-GB',
       { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }).format(new Date())) % 24;
     fixtureSettings.wa_guard_quiet_disabled = false;
@@ -419,16 +453,16 @@ async function postJson(pathname, body, token) {
     fixtureSettings.wa_guard_quiet_end = (jakartaHour + 1) % 24;
     const tq = makeTicket({ prepared: true });
     db.prepare(`UPDATE tickets SET status='resolved', completed_at=? WHERE id=?`).run(nowText(-1), tq);
+    const quietStartMs = Date.now();
     techWa.notifyTicketCompleted({ ticket: { id: tq }, techName: 'Teknisi Uji WA' });
-    await new Promise(r2 => setTimeout(r2, 300));
-    await techWa.processQueue();
-    ok(waRows(tq).length === 3 && waRows(tq).every(x => x.status === 'pending' && x.attempts === 0),
-      'jam tenang: WA menunggu pagi, attempts tidak dibakar',
-      waRows(tq).map(x => [x.status, x.attempts, x.last_error]));
+    await waitRowsSent(tq);
+    const quietElapsedMs = Date.now() - quietStartMs;
+    ok(waRows(tq).length === 3 && waRows(tq).every(x => x.status === 'sent') &&
+       quietElapsedMs >= 2500,
+      'jam tenang: laporan selesai tembus (pengecualian Imam), terkirim malam tetap berjeda',
+      { rows: waRows(tq).map(x => [x.status, x.attempts, x.last_error]), quietElapsedMs });
     fixtureSettings.wa_guard_quiet_disabled = true;
-    for (let i = 0; i < 20 && waRows(tq).some(x => x.status === 'pending'); i++) {
-      await techWa.processQueue(); await new Promise(r2 => setTimeout(r2, 150));
-    }
+    await waitRowsSent(tq);
     ok(waRows(tq).every(x => x.status === 'sent'), 'jam tenang lewat: WA terkirim');
 
     // WA putus: attempts tiket tidak dibakar sampai failed.
@@ -447,9 +481,7 @@ async function postJson(pathname, body, token) {
     waService.sendWhatsAppMessage = realPatch;
     db.prepare("UPDATE tech_wa_notifications SET next_retry_at=NULL WHERE dedupe_key LIKE ?")
       .run(`ticket-completed-%:${td}:%`);
-    for (let i = 0; i < 20 && waRows(td).some(x => x.status === 'pending'); i++) {
-      await techWa.processQueue(); await new Promise(r2 => setTimeout(r2, 150));
-    }
+    await waitRowsSent(td);
     ok(waRows(td).every(x => x.status === 'sent'), 'WA pulih: antrean tiket terkirim');
 
     // Baris failed dihidupkan lagi oleh notify ulang eksplisit.
@@ -461,9 +493,7 @@ async function postJson(pathname, body, token) {
     const revive = techWa.notifyTicketCompleted({ ticket: { id: tf }, techName: 'Teknisi Uji WA' });
     ok(revive.whatsappQueued === 3 && waRows(tf).every(x => x.status === 'pending' || x.status === 'sent'),
       'baris WA failed dihidupkan notify ulang', { revive, rows: waRows(tf).map(x => x.status) });
-    for (let i = 0; i < 20 && waRows(tf).some(x => x.status === 'pending'); i++) {
-      await techWa.processQueue(); await new Promise(r2 => setTimeout(r2, 150));
-    }
+    await waitRowsSent(tf);
     ok(waRows(tf).every(x => x.status === 'sent'), 'baris failed hidup lagi lalu terkirim');
 
     await guard.processQueue();

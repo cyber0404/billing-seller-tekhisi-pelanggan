@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const QRCode = require('qrcode');
 const { getSetting, getSettings, formatDateLocal, getNowLocal } = require('../config/settingsManager');
@@ -107,6 +108,69 @@ function popReceipt(req) {
   const r = req.session._agentReceipt;
   delete req.session._agentReceipt;
   return r || null;
+}
+
+
+// ── Anti klik-dobel seller web ──────────────────────────────────────
+// Token idempotency per render dashboard: klik dobel / submit ulang
+// form yang sama tidak memotong saldo dua kali. Transaksi baru yang
+// disengaja memakai token baru dari render berikutnya.
+const sellerIdempotency = new Map(); // agent:action:key -> entry
+function sellerIdemClaim(agentId, action, rawKey) {
+  const key = String(rawKey || '').trim().slice(0, 128);
+  if (!key) return { duplicate: false, finish() {} };
+  const now = Date.now();
+  for (const [k, v] of sellerIdempotency) {
+    if (now - v.ts > 15 * 60 * 1000) sellerIdempotency.delete(k);
+  }
+  const scoped = `${agentId}:${action}:${key}`;
+  const existing = sellerIdempotency.get(scoped);
+  if (existing) return { duplicate: true, wait: existing.wait, finish() {} };
+  let resolveWait;
+  const entry = { ts: now, wait: new Promise(r => { resolveWait = r; }) };
+  sellerIdempotency.set(scoped, entry);
+  return {
+    duplicate: false,
+    finish(receipt, msg) {
+      resolveWait({ receipt: receipt || null, msg: msg || null });
+      // Gagal = saldo tidak terpotong: token dilepas agar percobaan
+      // ulang form yang sama boleh jalan. Sukses ditahan 15 menit.
+      if (!msg || msg.type === 'error') sellerIdempotency.delete(scoped);
+    }
+  };
+}
+
+/**
+ * WA pembeli/pelanggan dari seller web: kategori payment sama
+ * seperti jalur APK seller (lolos jam tenang, tetap satu pintu
+ * waGuard). Status struk jujur dari hasil kirim sebenarnya.
+ */
+async function sendSellerBuyerWa({ phone, msg, eventType }) {
+  if (!getSetting('whatsapp_enabled', false) || !phone) {
+    return { waSent: false, waStatus: 'not_sent',
+      waStatusLabel: 'Tidak terkirim (WA nonaktif / nomor kosong)' };
+  }
+  let heldReason = '';
+  try {
+    const { sendWA } = await import('../services/whatsappBot.mjs');
+    const ok = await sendWA(phone, msg, {
+      category: 'payment', eventType, recipientRole: 'customer',
+      onHeld: (reason) => { heldReason = String(reason || ''); }
+    });
+    if (ok) return { waSent: true, waStatus: 'sent', waStatusLabel: 'Terkirim' };
+    if (/jam tenang/i.test(heldReason)) {
+      return { waSent: false, waStatus: 'queued_quiet',
+        waStatusLabel: 'Antre jam tenang (dikirim pagi)' };
+    }
+    if (heldReason) {
+      return { waSent: false, waStatus: 'queued',
+        waStatusLabel: 'Antre (ditahan penjaga anti-spam)' };
+    }
+    return { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
+  } catch (_) {
+    return { waSent: false, waStatus: 'failed',
+      waStatusLabel: 'Gagal terkirim (WA belum terhubung)' };
+  }
 }
 
 function company() {
@@ -276,6 +340,7 @@ router.get('/', requireAgentSession, async (req, res, next) => {
       paymentChannels,
       activeTopup,
       settings,
+      formToken: crypto.randomUUID(),
       msg: flashMsg(req),
       receipt: popReceipt(req)
     });
@@ -428,6 +493,13 @@ router.get('/topup/status/:id', requireAgentSession, (req, res) => {
 });
 
 router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: true }), async (req, res) => {
+  const claim = sellerIdemClaim(req.session.agentId, 'pay-invoice', req.body.idempotency_key);
+  if (claim.duplicate) {
+    const done = await claim.wait;
+    if (done && done.receipt) req.session._agentReceipt = done.receipt;
+    req.session._msg = { type: 'warning', text: 'Klik dobel ditahan: pembayaran ini sudah diproses, saldo tidak dipotong lagi.' };
+    return res.redirect('/agent');
+  }
   try {
     const invoiceId = Number(req.body.invoice_id || 0);
     if (!invoiceId) throw new Error('Invoice ID tidak valid');
@@ -435,13 +507,12 @@ router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: 
     const result = await agentSvc.payInvoiceAsAgent(req.session.agentId, invoiceId, note);
 
     const customer = customerSvc.getCustomerById(result.invoice.customer_id);
-    const settings = { whatsapp_enabled: getSetting('whatsapp_enabled', false) };
 
-    let waSent = false;
-    if (settings.whatsapp_enabled && customer && customer.phone) {
+    let waResult = { waSent: false, waStatus: 'not_sent',
+      waStatusLabel: 'Tidak terkirim (nomor pelanggan kosong)' };
+    if (customer && customer.phone) {
       try {
-        const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-        if (whatsappStatus.connection === 'open') {
+        {
           const allSettings = getSettings();
           const appUrl = (allSettings.public_base_url || '').replace(/\/$/, '');
           const portalUrl = appUrl ? `${appUrl}/customer` : '';
@@ -463,10 +534,12 @@ router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: 
             customTemplate: template
           });
 
-          await sendWA(customer.phone, msg);
-          waSent = true;
+          waResult = await sendSellerBuyerWa({
+            phone: customer.phone, msg, eventType: 'seller_pppoe_payment' });
         }
-      } catch (e) {}
+      } catch (e) {
+        waResult = { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
+      }
     }
 
     req.session._agentReceipt = {
@@ -480,28 +553,38 @@ router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: 
       amount: Number(result.invoice.amount || 0),
       cost: Number(result.tx.cost || 0),
       fee: Number(result.tx.fee || 0),
-      waSent
+      waSent: waResult.waSent,
+      waStatus: waResult.waStatus,
+      waStatusLabel: waResult.waStatusLabel
     };
 
     req.session._msg = { type: 'success', text: 'Pembayaran berhasil diproses.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
+  claim.finish(req.session._agentReceipt, req.session._msg);
   res.redirect('/agent');
 });
 
 router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended: true }), async (req, res) => {
+  const claim = sellerIdemClaim(req.session.agentId, 'sell-voucher', req.body.idempotency_key);
+  if (claim.duplicate) {
+    const done = await claim.wait;
+    if (done && done.receipt) req.session._agentReceipt = done.receipt;
+    req.session._msg = { type: 'warning', text: 'Klik dobel ditahan: voucher ini sudah dibuat, saldo tidak dipotong lagi.' };
+    return res.redirect('/agent');
+  }
   try {
     const priceId = Number(req.body.price_id || 0);
     if (!priceId) throw new Error('Harga voucher tidak valid');
     const buyerPhone = String(req.body.buyer_phone || '').trim();
     const result = await agentSvc.sellVoucherAsAgent(req.session.agentId, priceId, {});
 
-    let waSent = false;
-    if (getSetting('whatsapp_enabled', false) && buyerPhone) {
+    let waResult = { waSent: false, waStatus: 'not_sent',
+      waStatusLabel: 'Tidak terkirim (nomor pembeli kosong)' };
+    if (buyerPhone) {
       try {
-        const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-        if (whatsappStatus.connection === 'open') {
+        {
           const msg =
             `🎫 *VOUCHER HOTSPOT*\n\n` +
             `📦 *Paket:* ${result.receipt.profile}\n` +
@@ -510,10 +593,12 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
             `🔑 *Pass:* ${result.receipt.password}\n` +
             `💰 *Harga:* Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}\n\n` +
             `Simpan voucher ini.`;
-          await sendWA(buyerPhone, msg);
-          waSent = true;
+          waResult = await sendSellerBuyerWa({
+            phone: buyerPhone, msg, eventType: 'seller_voucher_buyer' });
         }
-      } catch (e) {}
+      } catch (e) {
+        waResult = { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
+      }
     }
 
     req.session._agentReceipt = {
@@ -527,7 +612,9 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
       password: result.receipt.password,
       sell_price: Number(result.receipt.sell_price || 0),
       buy_price: Number(result.price.buy_price || 0),
-      waSent,
+      waSent: waResult.waSent,
+      waStatus: waResult.waStatus,
+      waStatusLabel: waResult.waStatusLabel,
       buyer_phone: buyerPhone
     };
 
@@ -535,6 +622,7 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
+  claim.finish(req.session._agentReceipt, req.session._msg);
   res.redirect('/agent');
 });
 
@@ -601,4 +689,5 @@ router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
   }
 });
 
+router._internals = { sellerIdemClaim, sendSellerBuyerWa };
 module.exports = router;

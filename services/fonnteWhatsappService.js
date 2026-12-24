@@ -32,7 +32,8 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     let heldReason = null;
     const res = await waGuard.run(
       { to: toPhone, text: messageText, category: options.category,
-        allowDuplicate: options.allowDuplicate,
+        allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey,
+        eventType: options.eventType, recipientRole: options.recipientRole,
         onHeld: (r) => { heldReason = r; } },
       () => sendFonnteMessage(toPhone, messageText, { ...options, __waGuarded: true }));
     if (!res && heldReason) throw waGuard.heldError(heldReason);

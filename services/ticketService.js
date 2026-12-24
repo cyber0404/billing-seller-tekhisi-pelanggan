@@ -139,6 +139,20 @@ function updateTicketStatus(id, status, technicianId = undefined) {
   }
 }
 
+// Edit subjek/pesan tiket (admin). Validasi sama seperti buat tiket:
+// keduanya wajib terisi; status/penugasan tidak disentuh di sini.
+function updateTicketContent(id, { subject, message } = {}) {
+  const cleanSubject = String(subject || '').trim().slice(0, 200);
+  const cleanMessage = String(message || '').trim().slice(0, 4000);
+  if (!cleanSubject) throw new Error('Subjek keluhan wajib diisi.');
+  if (!cleanMessage) throw new Error('Detail pesan keluhan wajib diisi.');
+  const result = db.prepare(
+    'UPDATE tickets SET subject = ?, message = ?, updated_at = (NOW_LOCAL()) WHERE id = ?'
+  ).run(cleanSubject, cleanMessage, id);
+  if (!result.changes) throw new Error('Tiket tidak ditemukan.');
+  return result;
+}
+
 function deleteTicket(id) {
   return db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
 }
@@ -177,6 +191,7 @@ module.exports = {
   getTicketById,
   createTicket,
   updateTicketStatus,
+  updateTicketContent,
   deleteTicket,
   getTicketStats,
   ticketStatusLabel,

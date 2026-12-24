@@ -44,8 +44,8 @@ guard._state.lastSentByChat.clear();
     }
     const svc = read('services/techWaNotifyService.js');
     ok(svc.includes("recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')") &&
-       svc.includes("category: isPayment ? 'payment' : 'notification'"),
-      'antrean admin_ticket diproses, kategori notification waGuard');
+       svc.includes("'ticket_done'"),
+      'antrean admin_ticket diproses, kategori ticket_done waGuard (prioritas, lolos jam tenang)');
 
     const techWa = require('../services/techWaNotifyService');
     const waSent = [];

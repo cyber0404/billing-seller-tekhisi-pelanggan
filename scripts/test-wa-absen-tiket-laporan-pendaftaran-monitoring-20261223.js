@@ -322,8 +322,8 @@ const NOW = Date.parse('2026-12-23T03:00:00Z'); // 10.00 WIB
     'admin: penugasan WA');
   ok(read('services/whatsappBot.mjs').includes('notifyCustomer: false'),
     'bot WA: tiket baru WA admin tanpa dobel konfirmasi pelanggan');
-  ok(read('services/techWaNotifyService.js').includes("category: isPayment ? 'payment' : 'notification'"),
-    'kategori WA notification lewat waGuard (pembayaran tidak disentuh)');
+  ok(read('services/techWaNotifyService.js').includes("'ticket_done' : 'notification'"),
+    'kategori WA ticket_done/notification lewat waGuard (pembayaran tidak disentuh)');
 
   console.log(`test-wa-absen-tiket-laporan-pendaftaran-monitoring-20261223: ${n} pemeriksaan, ${process.exitCode ? 'ADA GAGAL' : 'semua lulus'}`);
   process.exit(process.exitCode || 0);

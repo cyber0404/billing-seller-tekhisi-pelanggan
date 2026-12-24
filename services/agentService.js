@@ -517,7 +517,7 @@ function topupAgent(agentId, amount, note, actorName = 'Admin') {
       title: `💰 Top-up deposit seller #${result.txId}`,
       body: `${agent.name} Rp ${delta.toLocaleString('id-ID')} oleh ${actorName}. Saldo Rp ${result.after.toLocaleString('id-ID')}.`,
       speech: `Top-up deposit seller ${agent.name} berhasil.`,
-      payload: { agentId, txId: result.txId, amount: delta },
+      payload: { agentId, txId: result.txId, amount: delta, balanceAfter: result.after },
       text: `✅ *TOP-UP DEPOSIT SELLER*\n\n👤 *Seller:* ${agent.name}\n💰 *Nominal:* Rp ${delta.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${result.after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
     });
     if (agent.phone) require('./techWaNotifyService').enqueuePaymentCustomer({
@@ -812,12 +812,15 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   // WA admin spam). WA pembeli tetap jalur biasa; transaksi/saldo tidak berubah.
   try {
     require('./paymentNotifyService').notifyPaymentAdmin({
-      dedupeKey: `payment:agent-voucher-sale:${tx.id}`, type: 'payment', whatsapp: false,
+      dedupeKey: `payment:agent-voucher-sale:${tx.id}`, type: 'seller_voucher_sale', whatsapp: false,
       title: `💰 Voucher terjual seller #${tx.id}`,
-      body: `${agent.name} menjual voucher ${profileName} Rp ${sellPrice.toLocaleString('id-ID')} (potong saldo Rp ${buyPrice.toLocaleString('id-ID')}).`,
+      // Label eksplisit, saldo tersisa angka nyata sesudah potong
+      // (tx.after), bukan tebakan dari harga jual/potong saldo.
+      body: `${agent.name} menjual voucher ${profileName}. Harga jual Rp ${sellPrice.toLocaleString('id-ID')}, potong saldo Rp ${buyPrice.toLocaleString('id-ID')}, saldo tersisa Rp ${Number(tx.after || 0).toLocaleString('id-ID')}.`,
       speech: `Voucher ${profileName} terjual oleh seller ${agent.name}.`,
-      payload: { agentId, txId: tx.id, amount: sellPrice, profile: profileName },
-      text: `✅ *VOUCHER TERJUAL SELLER*\n\n👤 *Seller:* ${agent.name}\n📦 *Paket:* ${profileName}\n💰 *Harga jual:* Rp ${sellPrice.toLocaleString('id-ID')}\n💳 *Potong saldo:* Rp ${buyPrice.toLocaleString('id-ID')}`
+      payload: { agentId, txId: tx.id, amount: sellPrice, sellPrice, buyPrice,
+        balanceAfter: Number(tx.after || 0), profile: profileName, sellerVoucherSale: true },
+      text: `✅ *VOUCHER TERJUAL SELLER*\n\n👤 *Seller:* ${agent.name}\n📦 *Paket:* ${profileName}\n💰 *Harga jual:* Rp ${sellPrice.toLocaleString('id-ID')}\n💳 *Potong saldo:* Rp ${buyPrice.toLocaleString('id-ID')}\n🏦 *Saldo tersisa:* Rp ${Number(tx.after || 0).toLocaleString('id-ID')}`
     });
   } catch (_) {}
 

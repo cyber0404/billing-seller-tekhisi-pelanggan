@@ -12,7 +12,7 @@ assert(stock.includes("input.requirePhoto === false"), 'laporan stok tanpa foto'
 assert(kt.includes('Konfirmasi Barang (tanpa foto)'), 'APK langkah barang');
 assert(!kt.includes('photoRow("Sebelum"') && !kt.includes('photoRow("Sesudah"') && !kt.includes('photoRow("Bahan Stok"'), 'APK tidak ada tombol take foto teknisi');
 assert(kt.includes('withTimeoutOrNull(30_000)') && kt.includes('withTimeoutOrNull(25_000)'), 'loading circle ada batas waktu');
-assert(wa.includes("isTicketDone ? 'alert'"), 'WA selesai lolos jam tenang kategori alert');
+assert(wa.includes("isTicketDone ? 'ticket_done'"), 'WA selesai lolos jam tenang kategori ticket_done');
 assert(wa.includes('Konfirmasi barang:'), 'WA admin berisi konfirmasi barang');
 assert(wa.includes('ticket_completed_customer'), 'WA pelanggan laporan selesai');
 // Antrean WA fixture di DB sementara bila better-sqlite3 tersedia

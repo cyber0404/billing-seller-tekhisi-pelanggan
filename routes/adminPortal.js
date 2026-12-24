@@ -1836,7 +1836,7 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
   const invWhere = [];
   const invParams = [];
-  invWhere.push(`i.status='paid'`);
+  invWhere.push(billingSvc.paidInvoiceSql('i.status')); // lunas = paid+lunas, definisi bersama
   invWhere.push(`i.paid_by_name LIKE 'Kasir %'`);
   if (paidByExact) {
     invWhere.push(`i.paid_by_name = ?`);
@@ -1975,7 +1975,7 @@ router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (
   const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req);
   const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
-    title: 'Manajemen Agent',
+    title: 'Seller Voucher',
     company: company(),
     activePage: 'agents',
     agents,
@@ -3877,7 +3877,7 @@ router.post('/billing/:id/send-pdf-wa', requireAdminSession, async (req, res) =>
     const periodStr = `${mns[(inv.period_month || 1) - 1]} ${inv.period_year}`;
     const safeName = (customer.name || 'Pelanggan').replace(/[^a-zA-Z0-9]/g, '_');
     const filename = `Invoice_${inv.id}_${safeName}.pdf`;
-    const statusText = inv.status === 'paid' ? 'LUNAS' : 'BELUM BAYAR';
+    const statusText = billingSvc.isPaidInvoiceStatus(inv.status) ? 'LUNAS' : 'BELUM BAYAR';
     
     const caption = `📄 *INVOICE PEMBAYARAN INTERNET*\n\nYth. *${customer.name}*,\nBerikut kami lampirkan dokumen resmi Invoice Pembayaran Internet untuk periode *${periodStr}*.\n\n💰 *Total Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n📌 *Status:* *${statusText}*\n\nTerima kasih telah menggunakan layanan *${settings.company_header || 'GOBESNET'}*!`;
 
@@ -4572,9 +4572,22 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
 
 router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    const { status, technician_id } = req.body;
+    const { status, technician_id, subject, message, edit_reason } = req.body;
     const ticketId = req.params.id;
     const oldTicket = ticketSvc.getTicketById(ticketId);
+    if (!oldTicket) {
+      req.session._msg = { type: 'error', text: 'Tiket tidak ditemukan.' };
+      return res.redirect('/admin/tickets');
+    }
+    // Edit subjek/pesan (form terisi data lama). Bila berubah, alasan
+    // wajib dan perubahan dicatat ke Log Aktivitas sesudah tersimpan.
+    const contentChanged = subject !== undefined && message !== undefined &&
+      (String(subject).trim() !== String(oldTicket.subject || '').trim() ||
+       String(message).trim() !== String(oldTicket.message || '').trim());
+    if (contentChanged && !String(edit_reason || '').trim()) {
+      req.session._msg = { type: 'error', text: 'Alasan mengubah subjek/pesan keluhan wajib diisi.' };
+      return res.redirect('back');
+    }
     
     const techId = (technician_id && parseInt(technician_id, 10) > 0) ? parseInt(technician_id, 10) : null;
     if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket &&
@@ -4586,10 +4599,16 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
         return res.redirect('/admin/tickets');
       }
     }
+    if (contentChanged) ticketSvc.updateTicketContent(ticketId, { subject, message });
     ticketSvc.updateTicketStatus(ticketId, status, techId);
+    if (contentChanged) {
+      logAdminActivity(req, 'UPDATE', 'tickets',
+        req.session.adminName || req.session.username || 'Admin',
+        { message: `Subjek/pesan tiket #${ticketId} diubah dari "${String(oldTicket.subject || '').slice(0, 80)}" menjadi "${String(subject).trim().slice(0, 80)}". Alasan: ${String(edit_reason).trim().slice(0, 150)}` });
+    }
     try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
       ticketId: Number(ticketId), fromStatus: oldTicket?.status, toStatus: status, actorName: 'Admin' }); } catch (_) {}
-    req.session._msg = { type: 'success', text: 'Status & penugasan keluhan berhasil diperbarui.' };
+    req.session._msg = { type: 'success', text: contentChanged ? 'Keluhan berhasil diperbarui (subjek/pesan, status & penugasan).' : 'Status & penugasan keluhan berhasil diperbarui.' };
 
     // Penugasan teknisi (Imam 23 Des): WA admin + WA pelanggan +
     // Telegram + aplikasi.
@@ -4720,8 +4739,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
         SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
         SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -4732,7 +4751,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     const dirPaid = db.prepare(`
       SELECT SUM(amount) as t 
       FROM invoices 
-      WHERE status='paid' 
+      WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') 
         AND strftime('%Y', paid_at) = ? 
         AND strftime('%m', paid_at) = ? 
         AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')
@@ -4921,8 +4940,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
         SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
         SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
         SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN COALESCE(status,'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
@@ -4931,7 +4950,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     const dirPaid = db.prepare(`
       SELECT SUM(amount) as t 
       FROM invoices 
-      WHERE status='paid' 
+      WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') 
         AND strftime('%Y', paid_at) = ? 
         AND strftime('%m', paid_at) = ? 
         AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')
@@ -5092,7 +5111,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   // Ringkasan 5 komponen Kas Masuk Riil (definisi sama dengan Laporan):
   const _sumYear = (sql) => Number(db.prepare(sql).get(periodLen, yStr)?.t || 0);
   const _comp = {
-    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND substr(paid_at, 1, ?) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
+    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') AND substr(paid_at, 1, ?) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
     agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND substr(created_at, 1, ?) = ?"),
     voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ?"),
     donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
@@ -8369,7 +8388,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
   const whatsappAiMode = getSetting('whatsapp_ai_enabled', 'admin_only');
 
   res.render('admin/whatsapp', {
-    title: 'Status WhatsApp',
+    title: 'Status WhatsApp', waTab: 'status',
     company: company(),
     activePage: 'whatsapp',
     msg: flashMsg(req),
@@ -8675,7 +8694,7 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
   };
 
   res.render('admin/whatsapp_templates', {
-    title: 'Template Pesan WhatsApp',
+    title: 'Templat WhatsApp', waTab: 'templates',
     company: comp,
     activePage: 'whatsapp_templates',
     msg: flashMsg(req),
@@ -8742,7 +8761,7 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
   const broadcastPaidMsg = whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
   res.render('admin/broadcast', {
-    title: 'Broadcast WhatsApp', company: comp, activePage: 'broadcast', msg: flashMsg(req),
+    title: 'Kirim Massal WhatsApp', waTab: 'broadcast', company: comp, activePage: 'broadcast', msg: flashMsg(req),
     broadcastStatus: global.broadcastStatus, getSetting, broadcastDelay: getBroadcastDelaySeconds(), autoBillingMsg, broadcastPaidMsg, waConnection: await whatsappConnectionSnapshot()
   });
 });
@@ -9528,7 +9547,7 @@ router.get('/attendance', requireAdminSession, requireSidebarMenuAccess('attenda
     const notCheckedOut = annotateAttendancePhotos(attendanceSvc.getNotCheckedOut(date));
     
     res.render('admin/attendance', {
-      title: 'Manajemen Absensi',
+      title: 'Absensi Karyawan',
       company: company(),
       activePage: 'attendance',
       session: req.session,

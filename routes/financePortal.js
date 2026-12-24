@@ -4,6 +4,23 @@ const db = require('../config/database');
 const { getSetting, getSettings, getNowLocal, formatDateLocal } = require('../config/settingsManager');
 const sidebarMenuSvc = require('../services/sidebarMenuService');
 const { validateFinanceEntry } = require('../utils/financeValidation');
+const auditSvc = require('../services/auditTrailService');
+
+// Catat perubahan keuangan ke Log Aktivitas (pola auditTrailService).
+// Hanya field aman: nama/nominal lama-baru, tanpa rahasia apa pun.
+function logFinanceEdit(req, entityType, entityId, message) {
+  try {
+    auditSvc.logAuditTrail({
+      action: 'UPDATE', entity_type: entityType, entity_id: String(entityId),
+      actor_type: req.session?.isCashier && !req.session?.isAdmin ? 'cashier' : 'admin',
+      actor_id: String(req.session?.cashierName || req.session?.username || 'admin').slice(0, 80),
+      actor_name: req.session?.cashierName ? `Kasir ${req.session.cashierName}` : 'Admin',
+      details: { message: String(message).slice(0, 300) },
+      ip_address: req.ip || null,
+      user_agent: String(req.get?.('user-agent') || '').slice(0, 300) || null
+    });
+  } catch (_) {}
+}
 
 // Helper untuk menampilkan notifikasi sukses/error
 function flashMsg(req) {
@@ -80,6 +97,33 @@ router.post('/expense-categories', restrictToAdmin, requireSidebarMenuAccess('ex
   res.redirect('/admin/finance/expense-categories');
 });
 
+router.post('/expense-categories/:id/edit', restrictToAdmin, requireSidebarMenuAccess('expense_categories'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const old = db.prepare('SELECT * FROM expense_categories WHERE id = ?').get(req.params.id);
+    if (!old) throw new Error('Kategori tidak ditemukan.');
+    const name = String(req.body.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('Nama kategori wajib diisi.');
+    const dup = db.prepare('SELECT id FROM expense_categories WHERE LOWER(name) = LOWER(?) AND id <> ?').get(name, req.params.id);
+    if (dup) throw new Error('Nama kategori sudah dipakai kategori lain.');
+    const description = String(req.body.description || '').trim().slice(0, 300);
+    const icon = /^bi bi-[a-z0-9-]+$/.test(String(req.body.icon || '')) ? req.body.icon : (old.icon || 'bi bi-tag');
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(req.body.color || '')) ? req.body.color : (old.color || '#6366f1');
+    // Pengeluaran menyimpan nama kategori (bukan id): ganti nama wajib
+    // menyinkronkan baris pengeluaran lama dalam satu transaksi.
+    db.transaction(() => {
+      db.prepare('UPDATE expense_categories SET name = ?, description = ?, icon = ?, color = ? WHERE id = ?')
+        .run(name, description, icon, color, req.params.id);
+      if (name !== old.name) db.prepare('UPDATE expenses SET category = ? WHERE category = ?').run(name, old.name);
+    })();
+    logFinanceEdit(req, 'expense_categories', req.params.id,
+      `Kategori pengeluaran diubah: "${old.name}" menjadi "${name}".`);
+    req.session._msg = { type: 'success', text: 'Kategori berhasil diubah' + (name !== old.name ? ' dan pengeluaran lama ikut tersinkron' : '') };
+  } catch(e) {
+    req.session._msg = { type: 'error', text: 'Gagal mengubah kategori: ' + e.message };
+  }
+  res.redirect('/admin/finance/expense-categories');
+});
+
 router.post('/expense-categories/:id/delete', restrictToAdmin, requireSidebarMenuAccess('expense_categories'), (req, res) => {
   try {
     db.prepare('DELETE FROM expense_categories WHERE id = ?').run(req.params.id);
@@ -140,6 +184,30 @@ router.post('/expenses', requireSidebarMenuAccess('expenses'), express.urlencode
   res.redirect('/admin/finance/expenses');
 });
 
+// Edit pengeluaran: hak sama dengan tambah (admin & kasir web yang
+// sudah boleh mencatat); hapus tetap khusus admin di server.
+router.post('/expenses/:id/edit', requireSidebarMenuAccess('expenses'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const old = db.prepare('SELECT * FROM expenses WHERE id = ?').get(req.params.id);
+    if (!old) throw new Error('Pengeluaran tidak ditemukan.');
+    const categories = db.prepare('SELECT name FROM expense_categories').all().map(r => r.name);
+    const v = validateFinanceEntry(req.body, {
+      today: getNowLocal().substring(0, 10), categories, label: 'pengeluaran',
+    });
+    if (!v.ok) throw new Error(v.error);
+    db.prepare(`UPDATE expenses SET date = ?, category = ?, amount = ?, description = ?,
+      payment_method = ?, receipt_number = ?, vendor = ? WHERE id = ?`)
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description,
+        v.value.payment_method, v.value.receipt_number, v.value.vendor, req.params.id);
+    logFinanceEdit(req, 'expenses', req.params.id,
+      `Pengeluaran diubah: "${old.description || old.category}" Rp${Number(old.amount || 0).toLocaleString('id-ID')} menjadi "${v.value.description}" Rp${Number(v.value.amount).toLocaleString('id-ID')}.`);
+    req.session._msg = { type: 'success', text: 'Pengeluaran berhasil diubah' };
+  } catch(e) {
+    req.session._msg = { type: 'error', text: 'Gagal mengubah pengeluaran: ' + e.message };
+  }
+  res.redirect('/admin/finance/expenses');
+});
+
 router.post('/expenses/:id/delete', restrictToAdmin, requireSidebarMenuAccess('expenses'), (req, res) => {
   try {
     db.prepare('DELETE FROM expenses WHERE id = ?').run(req.params.id);
@@ -188,6 +256,29 @@ router.post('/cash-in', requireSidebarMenuAccess('cash_in'), express.urlencoded(
     req.session._msg = { type: 'success', text: 'Kas Masuk Lain-lain (Non-Billing) berhasil dicatat' };
   } catch(e) {
     req.session._msg = { type: 'error', text: 'Gagal mencatat Kas Masuk Lain-lain: ' + e.message };
+  }
+  res.redirect('/admin/finance/cash-in');
+});
+
+router.post('/cash-in/:id/edit', requireSidebarMenuAccess('cash_in'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const old = db.prepare('SELECT * FROM cash_in WHERE id = ?').get(req.params.id);
+    if (!old) throw new Error('Kas masuk tidak ditemukan.');
+    const v = validateFinanceEntry(req.body, {
+      today: getNowLocal().substring(0, 10),
+      categories: ['Modal Usaha', 'Penjualan Aset', 'Jasa Lainnya', 'Lain-lain'],
+      label: 'kas masuk',
+    });
+    if (!v.ok) throw new Error(v.error);
+    db.prepare(`UPDATE cash_in SET date = ?, category = ?, amount = ?, description = ?,
+      payment_method = ?, receipt_number = ? WHERE id = ?`)
+      .run(v.value.date, v.value.category, v.value.amount, v.value.description,
+        v.value.payment_method, v.value.receipt_number, req.params.id);
+    logFinanceEdit(req, 'cash_in', req.params.id,
+      `Kas masuk diubah: "${old.description || old.category}" Rp${Number(old.amount || 0).toLocaleString('id-ID')} menjadi "${v.value.description}" Rp${Number(v.value.amount).toLocaleString('id-ID')}.`);
+    req.session._msg = { type: 'success', text: 'Kas Masuk berhasil diubah' };
+  } catch(e) {
+    req.session._msg = { type: 'error', text: 'Gagal mengubah Kas Masuk: ' + e.message };
   }
   res.redirect('/admin/finance/cash-in');
 });

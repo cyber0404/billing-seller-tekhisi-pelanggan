@@ -311,6 +311,15 @@ function enqueueWhatsAppCustomer({ dedupeBase, phone, type, message, imagePath =
 function enqueuePaymentAdmins({ dedupeBase, type = 'payment', message }) {
   ensureTable();
   if (!dedupeBase || !message) return { queued: 0, recipients: 0, duplicate: false };
+  // Pintu pengecualian Imam: laporan voucher terjual seller ke admin
+  // tidak pernah masuk antrean WA, siapa pun pemanggilnya (Telegram
+  // + aplikasi tetap; WA pembeli jalur payment_customer terpisah).
+  if (matrix.isSellerVoucherSaleNotif(type, {}, dedupeBase) ||
+      /VOUCHER TERJUAL SELLER/i.test(String(message))) {
+    logger.warn('[TechWA] WA admin voucher terjual seller ditolak di pintu antrean (Telegram + aplikasi saja).');
+    return { queued: 0, recipients: 0, whatsappQueued: 0, duplicate: false,
+      rejected: true, reason: 'voucher terjual seller ke admin hanya Telegram + aplikasi' };
+  }
   const phones = adminPhones();
   let queued = 0;
   for (const phone of phones) {
@@ -355,10 +364,17 @@ async function defaultSender(phone, message, imagePath, row = {}) {
   const { sendWhatsAppMessage } = require('./whatsappService');
   const isPayment = row.recipient_role === 'admin_payment' || row.recipient_role === 'payment_customer' || /^payment/i.test(String(row.event_type || ''));
   // Laporan teknisi selesai wajib sampai admin+pelanggan walau malam
-  // (Imam: selesai tugas tidak ada WA). Kategori alert lolos jam
-  // tenang, tetap kena dedupe/batas/jeda/pause waGuard anti-banned.
+  // (Imam: selesai tugas tidak ada WA). Kategori ticket_done:
+  // prioritas antrean + lolos jam tenang, tetap kena dedupe per
+  // tiket+nomor/jeda/pause, tidak ditahan batas alert 3/jam.
   const isTicketDone = /^ticket_completed/.test(String(row.event_type || ''));
-  const options = { spintax: false, category: isPayment ? 'payment' : (isTicketDone ? 'alert' : 'notification') };
+  const options = { spintax: false,
+    category: isPayment ? 'payment' : (isTicketDone ? 'ticket_done' : 'notification'),
+    // Anti-dobel laporan selesai per tiket+nomor (kunci antrean
+    // persisten), bukan sekadar teks identik.
+    dedupeKey: isTicketDone ? row.dedupe_key : undefined,
+    eventType: row.event_type,
+    recipientRole: row.recipient_role };
   if (imagePath) {
     try {
       const full = path.join(__dirname, '../public', String(imagePath).replace(/^\//, ''));
@@ -394,7 +410,7 @@ async function processQueue(limit = 20) {
              AND (recipient_role IN ('admin_payment','payment_customer')
                   OR event_type LIKE 'ticket_completed%')`).get()?.c || 0;
         // Pause darurat tetap menahan alert; jam tenang tidak.
-        if (!urgentPending || waGuard.holdReason('alert')) {
+        if (!urgentPending || waGuard.holdReason('ticket_done')) {
           return { skipped: true, reason: 'WA ditahan penjaga anti-spam: ' + hold };
         }
       }
@@ -407,7 +423,9 @@ async function processQueue(limit = 20) {
       SELECT * FROM tech_wa_notifications
       WHERE status = 'pending' AND recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')
         AND (next_retry_at IS NULL OR next_retry_at <= NOW_LOCAL())
-      ORDER BY id ASC LIMIT ?
+      ORDER BY CASE WHEN event_type LIKE 'ticket_completed%' THEN 0
+                    WHEN recipient_role IN ('admin_payment','payment_customer') THEN 1
+                    ELSE 2 END, id ASC LIMIT ?
     `).all(Math.min(50, Math.max(1, limit)));
     for (const row of rows) {
       try {

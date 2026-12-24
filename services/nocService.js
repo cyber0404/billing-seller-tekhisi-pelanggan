@@ -68,6 +68,23 @@ function nocCustomerStats(snapshot) {
     available: c.available !== false
   };
 }
+// Sesi isolir yang masih online (definisi sama Peta/Dashboard:
+// isolir=suspended+isolated) ditempel ke statistik pelanggan agar
+// tidak hilang dari angka NOC/Dashboard. Belum terverifikasi =
+// null jujur, bukan 0.
+function withBillingSessionOnline(stats, apVoucher) {
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const ok = Boolean(apVoucher && apVoucher.available !== false &&
+    apVoucher.billingSessionOnline);
+  return {
+    ...stats,
+    isolatedOnline: ok ? num(apVoucher.billingIsolatedOnline) : null,
+    deferredOnline: ok ? num(apVoucher.billingDeferredOnline) : null,
+    inactiveOnline: ok ? num(apVoucher.billingInactiveOnline) : null,
+    nonActiveOnline: ok ? num(apVoucher.billingNonActiveOnline) : null,
+    activeOnline: ok ? num(apVoucher.billingActiveOnline) : null
+  };
+}
 function nocSnapshotMeta(snapshot) {
   if (!snapshot) return null;
   // Ringkasan ACS snapshot yang sama dengan Dashboard, tanpa daftar
@@ -2752,14 +2769,14 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       hotspot,
       voucher: hotspot,
       voucherSource: nocVoucherSource(dashboardSnapshot),
-      billing: customerStats,
+      billing: withBillingSessionOnline(customerStats, null),
       apVoucher: { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] },
       categories: {
-        billingCustomers: customerStats,
+        billingCustomers: withBillingSessionOnline(customerStats, null),
         apVoucher: { available: false, total: null, online: null, offline: null },
         voucherUsersOnline: hotspot.activeUsers,
         voucherStock: dashboardSnapshot ? dashboardSnapshot.voucherStock : null,
-        pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled }
+        pppoeSecrets: { total: pppoe.total, enabled: pppoe.enabled, online: pppoe.active, offline: pppoe.offline, disabled: pppoe.disabled, disabledActive: pppoe.disabledActive ?? null, orphanActive: pppoe.orphanActive ?? null, activeUsers: pppoe.activeUsers ?? null }
       }
     },
     operations: operationsSummary(),
@@ -3242,6 +3259,7 @@ async function fetchNocData(effectiveRouterId) {
           ? (voucherBundle.results.hotspotServers.data || []) : []
       })
     : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
+  const customerStatsOnline = withBillingSessionOnline(customerStats, apVoucher);
   // Stok voucher dari snapshot bersama yang sama dengan
   // Dashboard/APK (timeout + label sebagian identik), bukan race
   // 4 detik sendiri yang membuat NOC "belum terbaca" lebih dulu.
@@ -3386,7 +3404,7 @@ async function fetchNocData(effectiveRouterId) {
       voucher: hotspotClients,
       // Tanpa omzet: hanya stok + waktu bacaan + label sebagian.
       voucherSource: nocVoucherSource(dashboardSnapshot),
-      billing: customerStats,
+      billing: customerStatsOnline,
       // Presence per pelanggan untuk Peta PPPoE: nama sesi aktif
       // terverifikasi bundle; belum terbaca = available false,
       // bukan semua pelanggan offline.
@@ -3398,7 +3416,7 @@ async function fetchNocData(effectiveRouterId) {
       },
       apVoucher,
       categories: {
-        billingCustomers: customerStats,
+        billingCustomers: customerStatsOnline,
         apVoucher: apVoucherService.publicSummary(apVoucher),
         voucherUsersOnline: hotspotClients.activeUsers,
         voucherSessionsOnline: hotspotClients.activeSessions,
@@ -3409,6 +3427,9 @@ async function fetchNocData(effectiveRouterId) {
           total: pppoeClients.total, enabled: pppoeClients.enabled,
           online: pppoeClients.active,
           offline: pppoeClients.offline, disabled: pppoeClients.disabled,
+          disabledActive: pppoeClients.disabledActive ?? null,
+          orphanActive: pppoeClients.orphanActive ?? null,
+          activeUsers: pppoeClients.activeUsers ?? null,
           billingSecretTotal: apVoucher.billingSecretTotal ?? null,
           billingSecretOnline: apVoucher.billingSecretOnline ?? null
         }
@@ -3882,10 +3903,10 @@ function toPublicNocData(payload) {
       } : null,
       hotspot: clients.hotspot || null,
       voucher: clients.voucher || clients.hotspot || null,
-      billing: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, available: billing.available !== false },
+      billing: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, ditangguhkan: billing.ditangguhkan ?? null, inactive: billing.inactive ?? null, isolatedOnline: billing.isolatedOnline ?? null, deferredOnline: billing.deferredOnline ?? null, inactiveOnline: billing.inactiveOnline ?? null, available: billing.available !== false },
       apVoucher: apVoucherService.publicSummary(clients.apVoucher),
       categories: {
-        billingCustomers: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, available: billing.available !== false },
+        billingCustomers: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, ditangguhkan: billing.ditangguhkan ?? null, inactive: billing.inactive ?? null, isolatedOnline: billing.isolatedOnline ?? null, deferredOnline: billing.deferredOnline ?? null, inactiveOnline: billing.inactiveOnline ?? null, available: billing.available !== false },
         apVoucher: apVoucherService.publicSummary(clients.apVoucher),
         voucherUsersOnline: clients.hotspot ? clients.hotspot.activeUsers : null,
         voucherOnlineFetchedAt: clients.hotspot
@@ -3908,7 +3929,10 @@ function toPublicNocData(payload) {
         pppoeSecrets: clients.pppoe ? {
           total: clients.pppoe.total, enabled: clients.pppoe.enabled,
           online: clients.pppoe.active, offline: clients.pppoe.offline,
-          disabled: clients.pppoe.disabled
+          disabled: clients.pppoe.disabled,
+          disabledActive: clients.pppoe.disabledActive ?? null,
+          orphanActive: clients.pppoe.orphanActive ?? null,
+          activeUsers: clients.pppoe.activeUsers ?? null
         } : null
       }
     },

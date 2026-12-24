@@ -133,7 +133,8 @@ async function sendMetaTextMessage(toPhone, messageText, options = {}) {
     let heldReason = null;
     const res = await waGuard.run(
       { to: toPhone, text: messageText, category: options.category,
-        allowDuplicate: options.allowDuplicate,
+        allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey,
+        eventType: options.eventType, recipientRole: options.recipientRole,
         onHeld: (r) => { heldReason = r; } },
       () => sendMetaTextMessage(toPhone, messageText, { ...options, __waGuarded: true }));
     if (!res && heldReason) throw waGuard.heldError(heldReason);
@@ -213,8 +214,8 @@ async function sendMetaTemplateMessage(toPhone, templateName, languageCode = 'id
     let heldReason = null;
     const res = await waGuard.run(
       { to: toPhone, text: `template:${templateName}:${(parameters || []).join('|')}`,
-        category: options.category, allowDuplicate: options.allowDuplicate,
-        onHeld: (r) => { heldReason = r; } },
+        category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey,
+        eventType: options.eventType, recipientRole: options.recipientRole, onHeld: (r) => { heldReason = r; } },
       () => sendMetaTemplateMessage(toPhone, templateName, languageCode, parameters,
         { ...options, __waGuarded: true }));
     if (!res && heldReason) throw waGuard.heldError(heldReason);

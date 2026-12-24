@@ -308,7 +308,12 @@ function classify(input = {}) {
       return { count: null, note: 'Belum bisa dipetakan per AP: perlu VLAN voucher unik per AP atau Called-Station-Id berisi SSID unik, dan identitas semua AP voucher terisi. VLAN/SSID sama di banyak AP atau profil AP lain belum lengkap tidak dihitung per AP; total user hotspot tampil di kartu atas.' };
     }
     const users = new Set();
-    let identitySeen = false;
+    // Identitas harus terlihat pada metode yang dipakai: baris yang
+    // hanya membawa Called-Station-Id tidak membuktikan pemetaan
+    // VLAN (dan sebaliknya), jadi 0 dari metode yang identitasnya
+    // tidak pernah terkirim adalah 0 palsu berlabel "dipetakan".
+    let vlanIdentitySeen = false;
+    let ssidIdentitySeen = false;
     for (const r of voucherRows) {
       const rowVlan = finiteOrNull(r.vlanId ?? r['vlan-id'] ?? r.vlan)
         ? String(Number(r.vlanId ?? r['vlan-id'] ?? r.vlan))
@@ -316,13 +321,30 @@ function classify(input = {}) {
           ifaceVlan.get(serverIface.get(key(r.server)) || '') || '';
       const called = norm(r['called-station-id'] || r.calledStationId);
       const calledSsid = ssid && key(called).endsWith(':' + ssid) ? ssid : '';
-      if (rowVlan || called) identitySeen = true;
+      if (rowVlan) vlanIdentitySeen = true;
+      // Called-Station-Id berisi SSID hanya bila ada bagian sesudah
+      // MAC (AA:BB:CC:DD:EE:FF:SSID) atau persis SSID-nya; MAC saja
+      // tidak membawa identitas AP.
+      if (calledSsid || key(called) === ssid ||
+          /^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}[:\-].+/i.test(called)) {
+        ssidIdentitySeen = true;
+      }
       if ((uniqueVlan && rowVlan === vid) || (uniqueSsid && calledSsid === ssid)) {
-        users.add(norm(r.user || r.name) || norm(r['mac-address'] || r.macAddress));
+        // Kapital diabaikan (user sama beda huruf bukan dua user)
+        // dan baris tanpa user+MAC bukan user hantu.
+        const identity = key(r.user || r.name) ||
+          key(r['mac-address'] || r.macAddress);
+        if (identity) users.add(identity);
       }
     }
-    if (!identitySeen) return { count: null, note: 'Belum bisa dipetakan per AP: hotspot tidak mengirim identitas AP/VLAN/Called-Station-Id.' };
-    return { count: users.size, note: uniqueVlan
+    const vlanMapped = Boolean(uniqueVlan && vlanIdentitySeen);
+    const ssidMapped = Boolean(uniqueSsid && ssidIdentitySeen);
+    if (!vlanMapped && !ssidMapped) {
+      return { count: null, note: 'Belum bisa dipetakan per AP: hotspot tidak mengirim identitas ' +
+        (uniqueVlan ? 'VLAN' : 'SSID (Called-Station-Id)') +
+        ' pada sesi aktif, jadi jumlah per AP belum terbaca (bukan 0).' };
+    }
+    return { count: users.size, note: vlanMapped
       ? `User voucher dipetakan dari VLAN voucher unik ${vid}.`
       : 'User voucher dipetakan dari Called-Station-Id SSID unik.' };
   }
@@ -480,6 +502,25 @@ function classify(input = {}) {
     compareName(a.locationName || a.secretName, b.locationName || b.secretName) ||
     compareName(a.secretName, b.secretName));
   const enabled = aps.filter(a => !a.disabled);
+  // Sesi pelanggan per status tagihan (satu bahasa Dashboard/NOC/
+  // Peta): isolir = suspended+isolated, ditangguhkan dan nonaktif
+  // terpisah. Sesi yang masih hidup walau secret nonaktif tetap
+  // dihitung di sini berlabel "sesi masih online", tidak hilang
+  // dari angka online dan tidak dicampur ke pelanggan aktif.
+  const billingSessionOnline = {
+    active: 0, isolated: 0, deferred: 0, inactive: 0, other: 0
+  };
+  for (const [username, customer] of billingByUser) {
+    if (!activeByUser.has(username)) continue;
+    const status = key(customer.status);
+    if (status === 'active') billingSessionOnline.active++;
+    else if (status === 'suspended' || status === 'isolated') {
+      billingSessionOnline.isolated++;
+    } else if (status === 'ditangguhkan' || status === 'deferred') {
+      billingSessionOnline.deferred++;
+    } else if (status === 'inactive') billingSessionOnline.inactive++;
+    else billingSessionOnline.other++;
+  }
   return {
     available: input.available !== false,
     routerKey: input.routerKey ?? null,
@@ -504,6 +545,14 @@ function classify(input = {}) {
     secretOffline: (seen.size - disabledTotal) - secretOnline,
     billingSecretTotal,
     billingSecretOnline,
+    billingSessionOnline,
+    billingActiveOnline: billingSessionOnline.active,
+    billingIsolatedOnline: billingSessionOnline.isolated,
+    billingDeferredOnline: billingSessionOnline.deferred,
+    billingInactiveOnline: billingSessionOnline.inactive,
+    billingNonActiveOnline: billingSessionOnline.isolated +
+      billingSessionOnline.deferred + billingSessionOnline.inactive +
+      billingSessionOnline.other,
     disabledSecretTotal: disabledTotal,
     items: aps
   };

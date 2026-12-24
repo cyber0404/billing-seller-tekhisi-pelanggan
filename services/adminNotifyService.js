@@ -169,20 +169,35 @@ function notify(ev) {
   // agar ketuk popup/riwayat membuka halaman yang benar di
   // web/APK; penyaringan role + popup kritis di presentForRole.
   const payload = { ...(ev.payload || {}) };
-  if (!payload.deepLink) payload.deepLink = matrix.deepLinkFor(ev.type, payload, 'admin');
-  if (!payload.category) payload.category = matrix.categoryOf(ev.type, payload);
+  // Satu penjualan voucher seller = satu baris popup: kunci kanonis
+  // per tx walau pemanggil memakai tipe/kunci berbeda (payment lama
+  // vs seller_voucher_sale), agar seller/admin tidak popup dobel.
+  let dedupeKey = ev.dedupeKey;
+  let type = ev.type;
+  if (matrix.isSellerVoucherSaleNotif(type, payload, dedupeKey)) {
+    const txId = Number(payload.txId) ||
+      Number(String(dedupeKey || '').match(/agent-voucher-sale:(\d+)/)?.[1]) || null;
+    if (txId) {
+      payload.txId = txId;
+      payload.sellerVoucherSale = true;
+      dedupeKey = `payment:agent-voucher-sale:${txId}`;
+      type = 'seller_voucher_sale';
+    }
+  }
+  if (!payload.deepLink) payload.deepLink = matrix.deepLinkFor(type, payload, 'admin');
+  if (!payload.category) payload.category = matrix.categoryOf(type, payload);
   const info = db.prepare(`
     INSERT OR IGNORE INTO admin_notifications
       (dedupe_key, type, title, body, speech, severity, payload_json, created_ts)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(ev.dedupeKey, ev.type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
+  `).run(dedupeKey, type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
     ev.severity || 'info', JSON.stringify(payload), ev.ts || Date.now());
   const created = info.changes > 0;
   if (created && ev.telegram !== false) {
     try {
       require('../utils/telegramGuard').enqueue({
-        dedupeKey: ev.telegramDedupeKey || ('admin-notify:' + ev.dedupeKey),
-        type: ev.type,
+        dedupeKey: ev.telegramDedupeKey || ('admin-notify:' + dedupeKey),
+        type,
         severity: ev.severity || 'info',
         title: ev.title || '',
         immediate: ev.immediate === true,
@@ -1002,7 +1017,7 @@ function latestBackup() {
   return best;
 }
 
-function mapRow(r, role = 'admin', actorId = null) {
+function mapRow(r, role = 'admin', actorId = null, now = Date.now()) {
   const base = {
     id: r.id, type: r.type, title: r.title, body: r.body, speech: r.speech,
     severity: r.severity, dedupeKey: r.dedupe_key,
@@ -1011,7 +1026,7 @@ function mapRow(r, role = 'admin', actorId = null) {
   };
   // Matriks per role: kategori, deep link ketuk popup, popup
   // kritis/bunyi/jam tenang/dedupe, nominal teknisi dibersihkan.
-  return matrix.presentForRole(role || 'admin', base, actorId);
+  return matrix.presentForRole(role || 'admin', base, actorId, now);
 }
 function visibleRow(r, role, actorId) {
   let payload = {};
@@ -1026,13 +1041,14 @@ function visibleRow(r, role, actorId) {
  * tidak terlihat role ini dilewati tetapi cursor tetap maju
  * agar polling tidak macet di baris yang memang bukan haknya.
  */
-function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId = null) {
+function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId = null, now = Date.now()) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
   const r = matrix.normalizeRole(role) || 'admin';
   let cursor = Number(afterId) || 0;
   const data = [];
   let scanned = 0;
+  let deferredFirstId = null;
   while (data.length < lim && scanned < 5000) {
     const rows = db.prepare(
       `SELECT * FROM admin_notifications
@@ -1043,12 +1059,24 @@ function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId
       cursor = row.id;
       scanned++;
       if (visibleRow(row, r, actorId)) {
-        data.push(mapRow(row, r, actorId));
-        if (data.length >= lim) break;
+        const mapped = mapRow(row, r, actorId, now);
+        // Popup normal jam tenang ditunda sampai pagi, bukan hilang:
+        // baris ditahan dari halaman polling ini dan cursor tidak
+        // melewatinya, jadi polling sesudah 06.00 mengirimnya.
+        // Kritis gangguan tetap tembus malam ini (dedupeKey sama
+        // bila terkirim ulang selama cursor tertahan). Admin info
+        // memang badge/riwayat saja, tidak ikut ditahan.
+        if (r !== 'admin' && mapped.popup.deferred && mapped.popup.holdUntil > now) {
+          if (deferredFirstId === null) deferredFirstId = row.id;
+        } else {
+          data.push(mapped);
+          if (data.length >= lim) break;
+        }
       }
     }
     if (rows.length < Math.min(500, lim * 2)) break;
   }
+  if (deferredFirstId !== null) cursor = Math.min(cursor, deferredFirstId - 1);
   return { data, cursor, latestNotificationId: latestNotificationId(),
     badge: badgeCount(r, actorId) };
 }
@@ -1073,6 +1101,7 @@ function listNotificationHistory(limit = 100, role = 'admin', actorId = null) {
       cursor = row.id;
       scanned++;
       if (visibleRow(row, r, actorId)) {
+        // Riwayat tetap menampilkan popup yang ditunda jam tenang.
         data.push(mapRow(row, r, actorId));
         if (data.length >= lim) break;
       }
