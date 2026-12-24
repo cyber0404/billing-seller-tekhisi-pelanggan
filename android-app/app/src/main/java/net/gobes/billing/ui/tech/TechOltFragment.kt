@@ -122,7 +122,7 @@ class TechOltFragment : Fragment() {
                     Toast.makeText(context, "Jawaban server tidak terbaca, reboot belum tentu terkirim. Periksa modem lalu coba lagi bila perlu.", Toast.LENGTH_LONG).show()
                 }
             } else {
-                Toast.makeText(context, "Gagal mengirim reboot. Pastikan perangkat online di TR-069.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Gagal mengirim reboot. Pastikan perangkat terhubung di TR-069.", Toast.LENGTH_LONG).show()
             }
         }
     }

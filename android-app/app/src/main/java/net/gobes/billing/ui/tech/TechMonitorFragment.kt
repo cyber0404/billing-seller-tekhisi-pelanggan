@@ -68,8 +68,8 @@ class TechMonitorFragment : Fragment() {
         "olt" to "📶 OLT/ONU", "peta" to "🗺️ Peta"
     )
     private val filterDefs = listOf(
-        "semua" to "Semua", "online" to "🟢 Daring",
-        "offline" to "🔴 Luring", "isolated" to "⛔ Isolir"
+        "semua" to "Semua", "online" to "🟢 Terhubung",
+        "offline" to "🔴 Terputus", "isolated" to "⛔ Isolir"
     )
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -114,6 +114,13 @@ class TechMonitorFragment : Fragment() {
                 if (isResumed) refreshTraffic()
             }
         }
+    }
+
+    /** Cocok dengan kata pencarian aktif (kosong = semua tampil). */
+    private fun matchesSearch(vararg parts: String): Boolean {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) return true
+        return parts.joinToString(" ").lowercase().contains(q)
     }
 
     private fun clean(obj: JSONObject, key: String, fallback: String): String {
@@ -215,11 +222,11 @@ class TechMonitorFragment : Fragment() {
         row.addView(button("🔔 Riwayat", "#0891B2") { showHistory() })
         root.addView(row)
 
-        // Cari nama user di ATAS, dekat judul: ketik langsung menyaring
-        // daftar di tab User tanpa scroll jauh ke bawah.
+        // Cari di ATAS, dekat judul: ketik langsung menyaring isi tab
+        // yang sedang dibuka (User/MikroTik/OLT/Peta), tidak lompat tab.
         val search = EditText(requireContext()).apply {
             searchField = this
-            hint = "🔎 Cari nama / PPPoE / IP / area…"
+            hint = "🔎 Cari di tab ini: nama / PPPoE / IP / area / ODP…"
             setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8"))
             setBackgroundColor(Color.parseColor("#1E293B")); setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
@@ -230,8 +237,8 @@ class TechMonitorFragment : Fragment() {
                     val q = s?.toString().orEmpty()
                     if (q != searchQuery) {
                         searchQuery = q; userVisibleLimit = 20
-                        if (activeTab != "user" || userSubTab != "pppoe") { activeTab = "user"; userSubTab = "pppoe"; updateTabColors(); render() }
-                        else renderUserListOnly()
+                        if (activeTab == "user" && userSubTab == "pppoe") renderUserListOnly()
+                        else render()
                     }
                 }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -247,7 +254,7 @@ class TechMonitorFragment : Fragment() {
                 tag = "filter_$state"
                 text = label; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)
                 ).apply { marginEnd = dp(6); topMargin = dp(8) }
                 setPadding(dp(14), 0, dp(14), 0); includeFontPadding = false; maxLines = 1
                 setOnClickListener {
@@ -480,8 +487,8 @@ class TechMonitorFragment : Fragment() {
             c.addView(text(label, 11f, "#E2E8F0", true).apply { gravity = Gravity.CENTER })
             row.addView(c)
         }
-        stat("🟢 Daring", intOrNull(counts, "online"), "#4ADE80", "online")
-        stat("🔴 Luring", intOrNull(counts, "offline"), "#F87171", "offline")
+        stat("🟢 Terhubung", intOrNull(counts, "online"), "#4ADE80", "online")
+        stat("🔴 Terputus", intOrNull(counts, "offline"), "#F87171", "offline")
         stat("⛔ Terisolir", intOrNull(counts, "isolated"), "#FBBF24", "isolated")
         stat("👥 Total", intOrNull(counts, "total"), "#38BDF8", "semua")
         root.addView(row)
@@ -495,13 +502,13 @@ class TechMonitorFragment : Fragment() {
         ).apply { setPadding(0, dp(6), 0, 0) })
         root.addView(text(
             if (ap?.optBoolean("available", false) == true && intOrNull(ap, "online") != null)
-                "📡 AP Voucher ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} online • 🔐 Secret ${numText(intOrNull(secret, "online"))}/${numText(intOrNull(secret, "total"))}"
+                "📡 AP Voucher ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} terhubung • 🔐 Secret ${numText(intOrNull(secret, "online"))}/${numText(intOrNull(secret, "total"))}"
             else "📡 AP Voucher belum terbaca",
             12f, "#7DD3FC", true
         ).apply { setPadding(0, dp(4), 0, 0) })
         if (modem != null) {
             root.addView(text(
-                "📶 Modem/ONT ${numText(intOrNull(modem, "online"))}/${numText(intOrNull(modem, "total"))} online • offline ${numText(intOrNull(modem, "offline"))} • lemah ${numText(intOrNull(modem, "weak"))} • kritis ${numText(intOrNull(modem, "critical"))}",
+                "📶 Modem/ONT ${numText(intOrNull(modem, "online"))}/${numText(intOrNull(modem, "total"))} terhubung • terputus ${numText(intOrNull(modem, "offline"))} • lemah ${numText(intOrNull(modem, "weak"))} • kritis ${numText(intOrNull(modem, "critical"))}",
                 12f, "#A5B4FC", true
             ).apply { setPadding(0, dp(4), 0, 0) })
         }
@@ -516,16 +523,16 @@ class TechMonitorFragment : Fragment() {
         // Offline terlama ringkas: 5 dulu, sisanya dilipat.
         val offlineLongest = d.optJSONArray("offlineLongest") ?: JSONArray()
         if (offlineLongest.length() > 0) {
-            section("🔴 Offline Terlama")
+            section("🔴 Terputus Terlama")
             val c = card()
             val showAll = expanded.contains("offline")
             val limit = if (showAll) offlineLongest.length() else minOf(5, offlineLongest.length())
             for (i in 0 until limit) {
                 val u = offlineLongest.optJSONObject(i) ?: continue
-                c.addView(userRow(u, "offline ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"))
+                c.addView(userRow(u, "terputus ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"))
             }
             root.addView(c)
-            if (offlineLongest.length() > 5) root.addView(toggleButton("offline terlama (${offlineLongest.length()})", "offline"))
+            if (offlineLongest.length() > 5) root.addView(toggleButton("terputus terlama (${offlineLongest.length()})", "offline"))
         }
         val flapping = d.optJSONArray("flapping") ?: JSONArray()
         if (flapping.length() > 0) {
@@ -544,7 +551,7 @@ class TechMonitorFragment : Fragment() {
     private fun renderVoucherSubTab(d: JSONObject, counts: JSONObject) {
         section("User Voucher (ringkasan)")
         val c = card()
-        c.addView(text("🎟️ ${numText(intOrNull(counts, "voucherUsersOnline"))} user online", 20f, "#38BDF8", true))
+        c.addView(text("🎟️ ${numText(intOrNull(counts, "voucherUsersOnline"))} user terhubung", 20f, "#38BDF8", true))
         c.addView(text("${numText(intOrNull(counts, "voucherActive"))} sesi hotspot aktif", 14f, "#E2E8F0"))
         val total = d.optJSONObject("trafficTotal")
         c.addView(text(trafficLine("🎟️ Traffic Voucher", total?.optJSONObject("voucher")), 14f, "#E2E8F0")
@@ -573,8 +580,8 @@ class TechMonitorFragment : Fragment() {
             c.addView(text("AP Voucher belum terbaca.", 13f, "#FBBF24"))
             root.addView(c); return
         }
-        c.addView(text("📡 ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} AP online", 20f, "#4ADE80", true))
-        c.addView(text("Offline ${numText(intOrNull(ap, "offline"))} • total ${numText(intOrNull(ap, "total"))} • nonaktif ${numText(intOrNull(ap, "disabled"))}", 13f, "#E2E8F0"))
+        c.addView(text("📡 ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} AP terhubung", 20f, "#4ADE80", true))
+        c.addView(text("Terputus ${numText(intOrNull(ap, "offline"))} • total ${numText(intOrNull(ap, "total"))} • nonaktif ${numText(intOrNull(ap, "disabled"))}", 13f, "#E2E8F0"))
         root.addView(c)
         val items = ap.optJSONArray("items") ?: JSONArray()
         if (items.length() > 0) {
@@ -587,7 +594,7 @@ class TechMonitorFragment : Fragment() {
                     clean(item, "status", "").equals("online", true)
                 // Hanya lokasi/status: secret AP & kode voucher tidak tampil.
                 list.addView(text(
-                    "${if (online) "🟢" else "🔴"} ${clean(item, "locationName", "AP Voucher")} — ${if (online) "online" else "offline"}",
+                    "${if (online) "🟢" else "🔴"} ${clean(item, "locationName", "AP Voucher")} — ${if (online) "terhubung" else "terputus"}",
                     13f, "#E2E8F0"
                 ).apply { setPadding(0, dp(4), 0, dp(4)) })
             }
@@ -630,8 +637,12 @@ class TechMonitorFragment : Fragment() {
                 addView(text("Belum ada MikroTik aktif terdaftar di server.", 13f, "#FBBF24"))
             })
         }
+        var routersShown = 0
         for (i in 0 until routers.length()) {
             val r = routers.optJSONObject(i) ?: continue
+            if (!matchesSearch(clean(r, "name", ""), clean(r, "roleLabel", ""),
+                    clean(r, "role", ""))) continue
+            routersShown++
             val c = card()
             val up = r.optBoolean("connected", false)
             val roleLabel = clean(r, "roleLabel", when (r.optString("role")) {
@@ -652,9 +663,9 @@ class TechMonitorFragment : Fragment() {
                 // Ringkasan user per-router selalu tampil, tidak dilipat.
                 c.addView(text(
                     when (r.optString("role")) {
-                        "voucher" -> "🎟️ User voucher ${numText(intOrNull(sessions, "hotspotUsersOnline"))} online • ${numText(intOrNull(sessions, "hotspotOnline"))} sesi hotspot"
-                        "dual" -> "👥 Pelanggan daring ${numText(intOrNull(billing, "online"))} • luring ${numText(intOrNull(billing, "offline"))} • isolir ${numText(intOrNull(billing, "isolated"))} • 🎟️ Voucher ${numText(intOrNull(sessions, "hotspotUsersOnline"))} user"
-                        else -> "👥 Pelanggan daring ${numText(intOrNull(billing, "online"))} • luring ${numText(intOrNull(billing, "offline"))} • isolir ${numText(intOrNull(billing, "isolated"))}" +
+                        "voucher" -> "🎟️ User voucher ${numText(intOrNull(sessions, "hotspotUsersOnline"))} terhubung • ${numText(intOrNull(sessions, "hotspotOnline"))} sesi hotspot"
+                        "dual" -> "👥 Pelanggan terhubung ${numText(intOrNull(billing, "online"))} • terputus ${numText(intOrNull(billing, "offline"))} • isolir ${numText(intOrNull(billing, "isolated"))} • 🎟️ Voucher ${numText(intOrNull(sessions, "hotspotUsersOnline"))} user"
+                        else -> "👥 Pelanggan terhubung ${numText(intOrNull(billing, "online"))} • terputus ${numText(intOrNull(billing, "offline"))} • isolir ${numText(intOrNull(billing, "isolated"))}" +
                             if (apR != null) " • 📡 AP ${numText(intOrNull(apR, "online"))}/${numText(intOrNull(apR, "enabled"))}" else ""
                     },
                     13f, "#7DD3FC", true
@@ -675,7 +686,7 @@ class TechMonitorFragment : Fragment() {
                 c.addView(text("CPU $cpu • RAM $ram • Uptime ${clean(r, "uptime", "—")}", 12f, "#CBD5E1"))
                 val detailKey = "router_${r.optString("key")}"
                 if (expanded.contains(detailKey)) {
-                    c.addView(text("${clean(r, "boardName", "")} ${clean(r, "version", "")} • Secret ${numText(intOrNull(secrets, "online"))}/${numText(intOrNull(secrets, "total"))} online", 12f, "#94A3B8"))
+                    c.addView(text("${clean(r, "boardName", "")} ${clean(r, "version", "")} • Secret ${numText(intOrNull(secrets, "online"))}/${numText(intOrNull(secrets, "total"))} terhubung", 12f, "#94A3B8"))
                     val health = r.optJSONObject("health")
                     if (health?.optBoolean("available", false) == true) {
                         val temp = if (health.isNull("temperatureC")) "—" else "${health.optDouble("temperatureC")}°C"
@@ -704,11 +715,16 @@ class TechMonitorFragment : Fragment() {
             root.addView(c)
         }
 
+        if (routersShown == 0 && routers.length() > 0) {
+            root.addView(card().apply {
+                addView(text("Tidak ada MikroTik cocok pencarian \"$searchQuery\".", 13f, "#FBBF24"))
+            })
+        }
         section("Notifikasi Aplikasi")
         val settings = card()
         val ctx = requireContext()
         settings.addView(CheckBox(ctx).apply {
-            text = "Suara menyebut nama user offline/pulih"
+            text = "Suara menyebut nama user terputus/pulih"
             setTextColor(Color.parseColor("#E2E8F0"))
             isChecked = TechMonitorPoller.isVoiceEnabled(ctx)
             setOnCheckedChangeListener { _, v -> TechMonitorPoller.setVoiceEnabled(ctx, v) }
@@ -719,7 +735,7 @@ class TechMonitorFragment : Fragment() {
             isChecked = TechMonitorPoller.isQuietHoursEnabled(ctx)
             setOnCheckedChangeListener { _, v -> TechMonitorPoller.setQuietHoursEnabled(ctx, v) }
         })
-        settings.addView(text("Offline lebih dari 5 menit baru dibunyikan. Widget: tahan layar utama → Widget → GobesNet Monitoring.", 11f, "#94A3B8"))
+        settings.addView(text("Terputus lebih dari 5 menit baru dibunyikan. Widget: tahan layar utama → Widget → GobesNet Monitoring.", 11f, "#94A3B8"))
         root.addView(settings)
     }
 
@@ -746,8 +762,8 @@ class TechMonitorFragment : Fragment() {
             c.addView(text(label, 10f, "#E2E8F0", true).apply { gravity = Gravity.CENTER })
             row.addView(c)
         }
-        stat("🟢 Online", intOrNull(modem, "online") ?: intOrNull(olt, "online"), "#4ADE80")
-        stat("🔴 Offline", intOrNull(modem, "offline") ?: intOrNull(olt, "offline"), "#F87171")
+        stat("🟢 Terhubung", intOrNull(modem, "online") ?: intOrNull(olt, "online"), "#4ADE80")
+        stat("🔴 Terputus", intOrNull(modem, "offline") ?: intOrNull(olt, "offline"), "#F87171")
         stat("🟡 Lemah", intOrNull(modem, "weak"), "#FBBF24")
         stat("🚨 Kritis", intOrNull(modem, "critical"), "#F87171")
         stat("👥 Total", intOrNull(modem, "total") ?: intOrNull(olt, "total"), "#38BDF8")
@@ -780,6 +796,7 @@ class TechMonitorFragment : Fragment() {
                     { net.gobes.billing.data.pref.SessionManager.naturalPonKey(clean(it, "ponPort", "")).joinToString("|") }
                 ))
             for (p in ponList) {
+                if (!matchesSearch("PON", clean(p, "ponPort", ""), clean(p, "oltName", ""))) continue
                 val cap = if (p.isNull("capacity")) "${p.optInt("onuCount")} ONU (kapasitas belum diketahui)" else
                     "${p.optInt("onuCount")}/${p.optInt("capacity")} (${p.optDouble("usedPercent")}%)"
                 val icon = when {
@@ -788,7 +805,7 @@ class TechMonitorFragment : Fragment() {
                     else -> "🟢"
                 }
                 val extra = buildString {
-                    if ((intOrNull(p, "offline") ?: 0) > 0) append(" • offline ${p.optInt("offline")}")
+                    if ((intOrNull(p, "offline") ?: 0) > 0) append(" • terputus ${p.optInt("offline")}")
                     if ((intOrNull(p, "weak") ?: 0) > 0) append(" • lemah ${p.optInt("weak")}")
                     if ((intOrNull(p, "critical") ?: 0) > 0) append(" • kritis ${p.optInt("critical")}")
                 }
@@ -800,24 +817,35 @@ class TechMonitorFragment : Fragment() {
 
         fun modemList(title: String, key: String, arr: JSONArray?, color: String) {
             if (arr == null || arr.length() == 0) return
+            val matched = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                .filter { w -> matchesSearch(clean(w, "displayLabel", ""),
+                    clean(w, "name", ""), clean(w, "ponPort", "")) }
             section(title)
+            if (matched.isEmpty()) {
+                root.addView(card().apply {
+                    addView(text("Tidak ada yang cocok pencarian \"$searchQuery\".", 12f, "#94A3B8"))
+                })
+                return
+            }
             val c = card()
-            val limit = if (expanded.contains(key)) arr.length() else minOf(5, arr.length())
+            val limit = if (expanded.contains(key) || searchQuery.isNotBlank())
+                matched.size else minOf(5, matched.size)
             for (i in 0 until limit) {
-                val w = arr.optJSONObject(i) ?: continue
+                val w = matched[i]
                 val rxDbm = if (w.isNull("rxDbm")) null else w.optDouble("rxDbm", Double.NaN).takeIf { !it.isNaN() }
                 c.addView(text(
                     "• ${clean(w, "displayLabel", clean(w, "name", "Belum cocok secret"))}: ${rxDbm?.let { "$it dBm" } ?: "RX belum terbaca"}" +
-                        " (PON ${clean(w, "ponPort", "belum terbaca")}${if (w.optBoolean("online", false)) "" else ", offline"})",
+                        " (PON ${clean(w, "ponPort", "belum terbaca")}${if (w.optBoolean("online", false)) "" else ", terputus"})",
                     12f, color
                 ).apply { setPadding(0, dp(3), 0, dp(3)) })
             }
             root.addView(c)
-            if (arr.length() > 5) root.addView(toggleButton("$title (${arr.length()})", key))
+            if (matched.size > 5 && searchQuery.isBlank())
+                root.addView(toggleButton("$title (${matched.size})", key))
         }
         modemList("🚨 RX Kritis", "rx_critical", modem?.optJSONArray("criticalList"), "#F87171")
         modemList("🟡 RX Lemah", "rx_weak", modem?.optJSONArray("weakList"), "#FBBF24")
-        modemList("🔴 Modem Offline", "modem_offline", modem?.optJSONArray("offlineList"), "#FCA5A5")
+        modemList("🔴 Modem Terputus", "modem_offline", modem?.optJSONArray("offlineList"), "#FCA5A5")
         if ((modem?.optJSONArray("criticalList")?.length() ?: 0) == 0 &&
             (modem?.optJSONArray("weakList")?.length() ?: 0) == 0) {
             modemList("RX Terlemah", "rx_weakest", olt.optJSONArray("weakestRx"), "#E2E8F0")
@@ -831,16 +859,21 @@ class TechMonitorFragment : Fragment() {
         val mapCard = card()
         val areas = outage?.optJSONArray("areas") ?: JSONArray()
         if (areas.length() == 0) mapCard.addView(text("Belum ada data area.", 12f, "#94A3B8"))
-        val areaLimit = if (expanded.contains("areas")) areas.length() else minOf(8, areas.length())
+        val areaMatched = (0 until areas.length()).mapNotNull { areas.optJSONObject(it) }
+            .filter { matchesSearch(clean(it, "area", "")) }
+        if (areaMatched.isEmpty() && areas.length() > 0)
+            mapCard.addView(text("Tidak ada area cocok pencarian \"$searchQuery\".", 12f, "#94A3B8"))
+        val areaLimit = if (expanded.contains("areas") || searchQuery.isNotBlank())
+            areaMatched.size else minOf(8, areaMatched.size)
         for (i in 0 until areaLimit) {
-            val a = areas.optJSONObject(i) ?: continue
+            val a = areaMatched[i]
             val icon = when {
                 a.optInt("offline") >= 5 -> "🚨"
                 a.optInt("offline") > 0 -> "⚠️"
                 else -> "🟢"
             }
             val rowText = text(
-                "$icon ${clean(a, "area", "Area belum terbaca")}: daring ${a.optInt("online")} • luring ${a.optInt("offline")} • isolir ${a.optInt("isolated")} / ${a.optInt("total")}",
+                "$icon ${clean(a, "area", "Area belum terbaca")}: terhubung ${a.optInt("online")} • terputus ${a.optInt("offline")} • isolir ${a.optInt("isolated")} / ${a.optInt("total")}",
                 13f, "#E2E8F0"
             ).apply { setPadding(0, dp(4), 0, dp(4)) }
             if (!a.isNull("lat") && !a.isNull("lng")) {
@@ -849,7 +882,8 @@ class TechMonitorFragment : Fragment() {
             mapCard.addView(rowText)
         }
         root.addView(mapCard)
-        if (areas.length() > 8) root.addView(toggleButton("semua area (${areas.length()})", "areas"))
+        if (areaMatched.size > 8 && searchQuery.isBlank())
+            root.addView(toggleButton("semua area (${areaMatched.size})", "areas"))
 
         val odps = outage?.optJSONArray("odps") ?: JSONArray()
         section("ODP (pencet untuk rute)")
@@ -857,16 +891,21 @@ class TechMonitorFragment : Fragment() {
             root.addView(card().apply { addView(text("Belum ada data ODP.", 12f, "#94A3B8")) })
         } else {
             val odpCard = card()
-            val odpLimit = if (expanded.contains("odps")) odps.length() else minOf(8, odps.length())
+            val odpMatched = (0 until odps.length()).mapNotNull { odps.optJSONObject(it) }
+                .filter { matchesSearch(clean(it, "name", "")) }
+            if (odpMatched.isEmpty())
+                odpCard.addView(text("Tidak ada ODP cocok pencarian \"$searchQuery\".", 12f, "#94A3B8"))
+            val odpLimit = if (expanded.contains("odps") || searchQuery.isNotBlank())
+                odpMatched.size else minOf(8, odpMatched.size)
             for (i in 0 until odpLimit) {
-                val o = odps.optJSONObject(i) ?: continue
+                val o = odpMatched[i]
                 val icon = when {
                     o.optInt("offline") >= 5 -> "🚨"
                     o.optInt("offline") > 0 -> "⚠️"
                     else -> "🟢"
                 }
                 val rowText = text(
-                    "$icon ${clean(o, "name", "ODP")}: daring ${o.optInt("online")} • luring ${o.optInt("offline")} / ${o.optInt("total")}",
+                    "$icon ${clean(o, "name", "ODP")}: terhubung ${o.optInt("online")} • terputus ${o.optInt("offline")} / ${o.optInt("total")}",
                     13f, "#E2E8F0"
                 ).apply { setPadding(0, dp(4), 0, dp(4)) }
                 if (!o.isNull("lat") && !o.isNull("lng")) {
@@ -875,7 +914,8 @@ class TechMonitorFragment : Fragment() {
                 odpCard.addView(rowText)
             }
             root.addView(odpCard)
-            if (odps.length() > 8) root.addView(toggleButton("semua ODP (${odps.length()})", "odps"))
+            if (odpMatched.size > 8 && searchQuery.isBlank())
+                root.addView(toggleButton("semua ODP (${odpMatched.size})", "odps"))
         }
     }
 
@@ -903,9 +943,9 @@ class TechMonitorFragment : Fragment() {
         listCard.addView(text("Menampilkan $shown dari ${filtered.size} user", 12.5f, "#38BDF8", true).apply { setPadding(0, dp(4), 0, dp(6)) })
         for (u in filtered.take(shown)) {
             val sub = when (u.optString("state")) {
-                "offline" -> "luring ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"
+                "offline" -> "terputus ${clean(u, "offlineDuration", "")} • ${clean(u, "area", "area belum diatur")}"
                 "isolated" -> "isolir • ${clean(u, "area", "area belum diatur")}"
-                "online" -> "daring • ${clean(u, "area", "area belum diatur")}"
+                "online" -> "terhubung • ${clean(u, "area", "area belum diatur")}"
                 else -> "belum diketahui • ${clean(u, "area", "area belum diatur")}"
             }
             listCard.addView(userRow(u, sub))
@@ -939,7 +979,7 @@ class TechMonitorFragment : Fragment() {
     private fun showCustomerActions(u: JSONObject) {
         val ctx = context ?: return
         val stateLabel = when (u.optString("state")) {
-            "online" -> "🟢 Daring"; "offline" -> "🔴 Offline ${u.optString("offlineDuration", "")}"
+            "online" -> "🟢 Terhubung"; "offline" -> "🔴 Terputus ${clean(u, "offlineDuration", "")}"
             "isolated" -> "⛔ Terisolir"; else -> "⚪ Belum diketahui"
         }
         val detail = StringBuilder()
@@ -1024,7 +1064,7 @@ class TechMonitorFragment : Fragment() {
             u.optString("phone", ""),
             u.optString("name"),
             "Halo Bapak/Ibu ${u.optString("name")}, kami dari GobesNet. " +
-                "Koneksi internet Anda terdeteksi offline, sedang kami cek. Mohon ditunggu ya."
+                "Koneksi internet Anda terdeteksi terputus, sedang kami cek. Mohon ditunggu ya."
         ) { permissions -> whatsAppCallPermissionLauncher.launch(permissions) }
     }
 

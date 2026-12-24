@@ -269,10 +269,12 @@ class AdminHomeFragment : Fragment() {
                         }
 
                         if (custStats != null) {
-                            binding.tvCustActive.text = custStats.optInt("active", 0).toString()
-                            binding.tvCustIsolated.text = custStats.optInt("suspended", 0).toString()
-                            binding.tvCustDeferred.text = custStats.optInt("deferred", 0).toString()
-                            binding.tvCustTotal.text = custStats.optInt("total", 0).toString()
+                            fun cs(k: String) = if (custStats.has(k) && !custStats.isNull(k))
+                                custStats.optInt(k).toString() else "—"
+                            binding.tvCustActive.text = cs("active")
+                            binding.tvCustIsolated.text = cs("suspended")
+                            binding.tvCustDeferred.text = cs("deferred")
+                            binding.tvCustTotal.text = cs("total")
                         }
 
                         if (onuStats != null) {
@@ -337,7 +339,7 @@ class AdminHomeFragment : Fragment() {
             container.removeAllViews()
             if (responseStr == null) {
                 container.addView(aCard().apply {
-                    addView(aText("⚠️ Dashboard lengkap belum bisa dimuat (server perlu v144).", 13f, "#FBBF24"))
+                    addView(aText("⚠️ Dashboard lengkap belum bisa dimuat — server belum menjawab. Angka di atas belum terbaca, bukan nol.", 13f, "#FBBF24"))
                 })
                 return@launch
             }
@@ -469,12 +471,12 @@ class AdminHomeFragment : Fragment() {
                 }
 
                 val net = aCard()
-                net.addView(aText("👥 Pelanggan Tagihan: 🟢 ${numText(intOrNull(counts, "online"))} online • 🔴 ${numText(intOrNull(counts, "offline"))} offline • ⛔ ${numText(intOrNull(counts, "isolated"))} terisolir", 14f, "#FFFFFF", true))
+                net.addView(aText("👥 Pelanggan Tagihan: 🟢 ${numText(intOrNull(counts, "online"))} terhubung • 🔴 ${numText(intOrNull(counts, "offline"))} terputus • ⛔ ${numText(intOrNull(counts, "isolated"))} terisolir", 14f, "#FFFFFF", true))
                 val ap = counts.optJSONObject("apVoucher") ?: d.optJSONObject("apVoucher")
                 net.addView(aText(
                     if (ap?.optBoolean("available", false) == true && intOrNull(ap, "online") != null)
-                        "📡 AP Voucher: ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} online • ${numText(intOrNull(ap, "offline"))} offline • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online"
-                    else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} online",
+                        "📡 AP Voucher: ${numText(intOrNull(ap, "online"))}/${numText(intOrNull(ap, "enabled"))} terhubung • ${numText(intOrNull(ap, "offline"))} terputus • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} terhubung"
+                    else "📡 AP Voucher belum terbaca • 🎟️ User voucher ${numText(intOrNull(counts, "voucherUsersOnline"))} terhubung",
                     13f, "#7DD3FC", true))
                 val meta = d.optJSONObject("monitoringMeta")
                 if (meta != null && meta.optBoolean("fallback", false)) {
@@ -524,9 +526,9 @@ class AdminHomeFragment : Fragment() {
                 }
                 val olt = d.optJSONObject("olt")
                 if (olt?.optBoolean("available", false) == true) {
-                    net.addView(aText("📶 OLT ONU ${numText(intOrNull(olt, "online"))}/${numText(intOrNull(olt, "total"))} online • sinyal lemah ${numText(intOrNull(olt, "weak"))}", 12f, "#CBD5E1"))
+                    net.addView(aText("📶 OLT ONU ${numText(intOrNull(olt, "online"))}/${numText(intOrNull(olt, "total"))} terhubung • sinyal lemah ${numText(intOrNull(olt, "weak"))}", 12f, "#CBD5E1"))
                 } else {
-                    net.addView(aText("📶 ${olt?.optString("reason", "OLT belum terbaca.")}", 12f, "#94A3B8"))
+                    net.addView(aText("📶 ${AdminCrud.clean(olt, "reason", "OLT belum terbaca.")}", 12f, "#94A3B8"))
                 }
                 net.setOnClickListener { openFragment(TechMonitorFragment()) }
                 container.addView(net)
@@ -542,7 +544,7 @@ class AdminHomeFragment : Fragment() {
                         "checked_in" -> "🟢"; "checked_out" -> "🏁"; else -> "⚪"
                     }
                     val cleanName = SessionManager.cleanDisplayName(t.optString("name")).ifBlank { "Teknisi" }
-                    val position = t.optString("position", "Teknisi").ifBlank { "Teknisi" }
+                    val position = AdminCrud.clean(t, "position", "Teknisi")
                     val statusLabel = t.optString("statusLabel", when (t.optString("status")) {
                         "checked_in" -> "Sudah masuk"; "checked_out" -> "Sudah pulang"; else -> "Belum absen"
                     })
@@ -559,7 +561,7 @@ class AdminHomeFragment : Fragment() {
                     sys.addView(aText("📦 Stok menipis (${low.length()})", 13f, "#FBBF24", true))
                     for (i in 0 until minOf(low.length(), 10)) {
                         val item = low.optJSONObject(i) ?: continue
-                        sys.addView(aText("  • ${item.optString("name")}: sisa ${item.optInt("stock")} ${item.optString("unit", "pcs")} (min ${item.optInt("min_stock")})", 12f, "#FCA5A5"))
+                        sys.addView(aText("  • ${AdminCrud.clean(item, "name", "Barang")}: sisa ${item.optInt("stock")} ${AdminCrud.clean(item, "unit", "pcs")} (min ${item.optInt("min_stock")})", 12f, "#FCA5A5"))
                     }
                 }
                 val backup = d.optJSONObject("backup")

@@ -190,7 +190,7 @@ class AdminWhatsAppFragment : Fragment() {
 
         // Status Label Pill Badge
         val tvStatusBadge = TextView(ctx).apply {
-            text = if (connected) "  TERHUBUNG (ONLINE)  " else "  TERPUTUS (OFFLINE)  "
+            text = if (connected) "  TERHUBUNG  " else "  TERPUTUS  "
             setTextColor(if (connected) colorGreen else colorRed)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
@@ -274,10 +274,10 @@ class AdminWhatsAppFragment : Fragment() {
             else -> "Telegram belum terhubung/nonaktif"
         }
         routeLayout.addView(TextView(ctx).apply {
-            text = "• ✈️ Telegram + aplikasi: SEMUA notifikasi (offline/pulih, gangguan, tiket, laporan). $tgStatus.\n" +
+            text = "• ✈️ Telegram + aplikasi: SEMUA notifikasi (terputus/pulih, gangguan, tiket, laporan). $tgStatus.\n" +
                 "• 💬 WhatsApp hanya: pembayaran (wajib WA admin + Telegram + aplikasi), " +
                 "brute-force, briefing pagi, broadcast tagihan, isolir, OTP, balasan bot yang diminta, kiriman manual admin.\n" +
-                "• 🚫 Offline/pulih TIDAK lewat WA (anti-spam, jaga nomor dari banned).\n" +
+                "• 🚫 Terputus/pulih TIDAK lewat WA (anti-spam, jaga nomor dari banned).\n" +
                 "• Status WA: " + if (connected) "terhubung" else "terputus" +
                 " • Antrean WA: " + (queue?.let {
                     if (it.has("pending")) it.optInt("pending").toString() + " menunggu"
@@ -366,7 +366,7 @@ class AdminWhatsAppFragment : Fragment() {
             text = "• 📢 Pengingat Tagihan Bulanan (Billing Reminder)\n" +
                     "• 🔴 Pemberitahuan Terisolir Otomatis (Suspension Alert)\n" +
                     "• 🟢 Konfirmasi Pembayaran Tagihan Lunas\n" +
-                    "• 🎫 Tiket/gangguan/offline-pulih lewat Telegram + aplikasi (bukan WA)\n" +
+                    "• 🎫 Tiket/gangguan/terputus-pulih lewat Telegram + aplikasi (bukan WA)\n" +
                     "• 🎟️ Pengiriman Kode Voucher Hotspot Pembeli"
             setTextColor(colorMuted)
             textSize = 12f

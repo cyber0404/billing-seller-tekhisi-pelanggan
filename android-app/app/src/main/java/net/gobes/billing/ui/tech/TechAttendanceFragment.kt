@@ -81,9 +81,9 @@ class TechAttendanceFragment : Fragment() {
             pendingCameraFile = f
             takePictureLauncher.launch(net.gobes.billing.ui.tech.TechPhotoUtil.cameraUri(ctx, f))
         } catch (_: Exception) {
-            Toast.makeText(ctx, "Kamera tidak bisa dibuka, pilih foto dari galeri", Toast.LENGTH_LONG).show()
-            try { galleryLauncher.launch("image/*") }
-            catch (_: Exception) { Toast.makeText(ctx, "Kamera dan galeri tidak bisa dibuka di HP ini.", Toast.LENGTH_LONG).show() }
+            // Absen selfie WAJIB kamera langsung; galeri ditolak agar
+            // foto lama tidak bisa dipakai ulang.
+            Toast.makeText(ctx, "Kamera tidak bisa dibuka. Absen wajib foto selfie kamera langsung, tidak bisa dari galeri. Periksa izin Kamera lalu coba lagi.", Toast.LENGTH_LONG).show()
         }
     }
     private val takePictureLauncher = registerForActivityResult(
@@ -137,14 +137,6 @@ class TechAttendanceFragment : Fragment() {
         context?.let { Toast.makeText(it, if (btnSubmitAttendance?.isEnabled == true) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show() }
     }
 
-    private val galleryLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val bitmap = context?.let { net.gobes.billing.ui.tech.TechPhotoUtil.decodeSampledUri(it, uri, 1280) }
-        if (bitmap != null) handleSelfieBitmap(bitmap)
-        else context?.let { Toast.makeText(it, "Foto tidak terbaca, pilih gambar lain", Toast.LENGTH_LONG).show() }
-    }
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()

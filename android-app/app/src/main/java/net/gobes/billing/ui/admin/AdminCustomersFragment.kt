@@ -202,7 +202,7 @@ class AdminCustomersFragment : Fragment() {
                 try {
                     val json = JSONObject(responseStr)
                     if (!json.optBoolean("success", false)) {
-                        binding.tvEmpty.text = json.optString("message", "Daftar pelanggan gagal dimuat")
+                        binding.tvEmpty.text = AdminCrud.clean(json, "message", "Daftar pelanggan gagal dimuat")
                         binding.tvEmpty.visibility = View.VISIBLE
                         return@launch
                     }
@@ -347,7 +347,7 @@ class AdminCustomersFragment : Fragment() {
             }
 
             val btnTopup = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 1.1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = 6 }
                 text = "💰 Saldo"
                 textSize = 10.5f
                 setTextColor(ContextCompat.getColor(ctx, R.color.success))
@@ -360,7 +360,7 @@ class AdminCustomersFragment : Fragment() {
             btnRow1.addView(btnTopup)
 
             val btnEdit = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 0.9f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = 6 }
                 text = "\u270F\uFE0F Edit"
                 textSize = 10.5f
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
@@ -372,7 +372,7 @@ class AdminCustomersFragment : Fragment() {
 
             if (phone.isNotEmpty()) {
                 val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 84, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text = "\uD83D\uDCAC WhatsApp"
                     textSize = 10.5f
                     setTextColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -391,7 +391,7 @@ class AdminCustomersFragment : Fragment() {
 
             val isSuspended = (status == "suspended" || status == "isolated")
             val btnIsolir = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
                 text = if (isSuspended) "🔓 Buka Isolir" else "🔒 Isolir"
                 textSize = 10.5f
                 setTextColor(ContextCompat.getColor(ctx, if (isSuspended) R.color.warning else R.color.danger))
@@ -402,7 +402,7 @@ class AdminCustomersFragment : Fragment() {
             btnRow2.addView(btnIsolir)
 
             val btnDelete = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 84, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 text = "\uD83D\uDDD1 Hapus"
                 textSize = 10.5f
                 setTextColor(ContextCompat.getColor(ctx, R.color.danger))
@@ -541,10 +541,16 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(etPass)
         layout.addView(etIsolDay)
 
-        AlertDialog.Builder(ctx)
-            .setTitle(" Tambah Pelanggan Baru")
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle("Tambah Pelanggan Baru")
             .setView(layout)
-            .setPositiveButton("Simpan") { _, _ ->
+            .setPositiveButton("Simpan", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            saveBtn.setOnClickListener {
                 val name = etName.text.toString().trim()
                 val phone = etPhone.text.toString().trim()
                 val addr = etAddress.text.toString().trim()
@@ -553,26 +559,34 @@ class AdminCustomersFragment : Fragment() {
                 val isolDay = etIsolDay.text.toString().toIntOrNull()
                 val pkgIdx = spinnerPkg.selectedItemPosition
                 val pkgId = availablePackages.getOrNull(pkgIdx)?.optInt("id", 0) ?: 0
-
-                when {
-                    name.isEmpty() || phone.isEmpty() ->
-                        Toast.makeText(ctx, "Nama dan No. WhatsApp wajib diisi!", Toast.LENGTH_SHORT).show()
-                    pppoe.isEmpty() ->
-                        Toast.makeText(ctx, "Username PPPoE wajib diisi, tidak diisi nomor HP otomatis.", Toast.LENGTH_LONG).show()
+                val error = when {
+                    name.isEmpty() || phone.isEmpty() -> "Nama dan No. WhatsApp wajib diisi!"
+                    pppoe.isEmpty() -> "Username PPPoE wajib diisi, tidak diisi nomor HP otomatis."
                     pass.length < 6 || pass == "123456" ->
-                        Toast.makeText(ctx, "Password wajib min. 6 karakter dan bukan 123456.", Toast.LENGTH_LONG).show()
-                    isolDay == null || isolDay !in 1..31 ->
-                        Toast.makeText(ctx, "Tanggal isolir wajib 1-31.", Toast.LENGTH_LONG).show()
-                    pkgId <= 0 ->
-                        Toast.makeText(ctx, "Paket belum terbaca, muat ulang dulu.", Toast.LENGTH_LONG).show()
-                    else -> processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay)
+                        "Password wajib min. 6 karakter dan bukan 123456."
+                    isolDay == null || isolDay !in 1..31 -> "Tanggal isolir wajib 1-31."
+                    pkgId <= 0 -> "Paket belum terbaca, muat ulang dulu."
+                    else -> null
+                }
+                if (error != null) {
+                    Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                saveBtn.text = "Menyimpan…"
+                processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay!!) { ok ->
+                    if (ok) dialog.dismiss()
+                    else {
+                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                        saveBtn.text = "Simpan"
+                    }
                 }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        dialog.show()
     }
 
-    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int) {
+    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int, onResult: (Boolean) -> Unit = {}) {
         val ctx = context ?: return
         lifecycleScope.launch {
             Toast.makeText(ctx, "Mendaftarkan pelanggan...", Toast.LENGTH_SHORT).show()
@@ -602,11 +616,12 @@ class AdminCustomersFragment : Fragment() {
             }
 
             if (success) {
-                Toast.makeText(ctx, message.ifBlank { "Pelanggan \"$name\" berhasil didaftarkan!" }, Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Pelanggan \"$name\" berhasil didaftarkan!" }, Toast.LENGTH_LONG).show()
                 loadCustomers(binding.etSearch.text.toString().trim())
             } else {
-                Toast.makeText(ctx, message.ifBlank { "Gagal mendaftarkan pelanggan" }, Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal mendaftarkan pelanggan" }, Toast.LENGTH_LONG).show()
             }
+            onResult(success)
         }
     }
 
@@ -672,10 +687,16 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(TextView(ctx).apply { text = "Tgl Isolir Bulanan:" })
         layout.addView(etIsolDay)
 
-        AlertDialog.Builder(ctx)
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle("✏️ Edit Pelanggan")
             .setView(layout)
-            .setPositiveButton("Perbarui") { _, _ ->
+            .setPositiveButton("Perbarui", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            saveBtn.setOnClickListener {
                 val name = etName.text.toString().trim()
                 val phone = etPhone.text.toString().trim()
                 val pppoe = etPppoe.text.toString().trim()
@@ -684,23 +705,34 @@ class AdminCustomersFragment : Fragment() {
                 val isolDay = etIsolDay.text.toString().toIntOrNull()
                 val pkgIdx = spinnerPkg.selectedItemPosition
                 val pkgId = availablePackages.getOrNull(pkgIdx)?.optInt("id", 0) ?: 0
-                when {
+                val error = when {
                     name.isEmpty() || phone.isEmpty() || pppoe.isEmpty() ->
-                        Toast.makeText(ctx, "Nama, No. WhatsApp, dan Username PPPoE wajib diisi.", Toast.LENGTH_LONG).show()
+                        "Nama, No. WhatsApp, dan Username PPPoE wajib diisi."
                     pass.isNotEmpty() && (pass.length < 6 || pass == "123456") ->
-                        Toast.makeText(ctx, "Password baru min. 6 karakter dan bukan 123456, atau kosongkan.", Toast.LENGTH_LONG).show()
-                    isolDay == null || isolDay !in 1..31 ->
-                        Toast.makeText(ctx, "Tanggal isolir wajib 1-31.", Toast.LENGTH_LONG).show()
-                    pkgId <= 0 ->
-                        Toast.makeText(ctx, "Paket belum terbaca, muat ulang dulu.", Toast.LENGTH_LONG).show()
-                    else -> processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay)
+                        "Password baru min. 6 karakter dan bukan 123456, atau kosongkan."
+                    isolDay == null || isolDay !in 1..31 -> "Tanggal isolir wajib 1-31."
+                    pkgId <= 0 -> "Paket belum terbaca, muat ulang dulu."
+                    else -> null
+                }
+                if (error != null) {
+                    Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                saveBtn.text = "Menyimpan…"
+                processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay!!) { ok ->
+                    if (ok) dialog.dismiss()
+                    else {
+                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                        saveBtn.text = "Perbarui"
+                    }
                 }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        dialog.show()
     }
 
-    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int, isolateDay: Int) {
+    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int, isolateDay: Int, onResult: (Boolean) -> Unit = {}) {
         val ctx = context ?: return
         lifecycleScope.launch {
             Toast.makeText(ctx, "Memperbarui data...", Toast.LENGTH_SHORT).show()
@@ -733,11 +765,12 @@ class AdminCustomersFragment : Fragment() {
             }
 
             if (success) {
-                Toast.makeText(ctx, message.ifBlank { "Data pelanggan berhasil diperbarui!" }, Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Data pelanggan berhasil diperbarui!" }, Toast.LENGTH_SHORT).show()
                 loadCustomers(binding.etSearch.text.toString().trim())
             } else {
-                Toast.makeText(ctx, message.ifBlank { "Gagal memperbarui data" }, Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal memperbarui data" }, Toast.LENGTH_LONG).show()
             }
+            onResult(success)
         }
     }
 
@@ -951,7 +984,7 @@ class AdminCustomersFragment : Fragment() {
             if (resStr != null) {
                 try {
                     val json = JSONObject(resStr)
-                    val msg = json.optString("message", "Pesan terkirim")
+                    val msg = AdminCrud.clean(json, "message", "Pesan terkirim")
                     if (json.optBoolean("success")) {
                         Toast.makeText(ctx, "✅ $msg", Toast.LENGTH_LONG).show()
                     } else {
@@ -1047,7 +1080,7 @@ class AdminCustomersFragment : Fragment() {
         }
         for (amt in quickAmounts.take(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -1063,7 +1096,7 @@ class AdminCustomersFragment : Fragment() {
         }
         for (amt in quickAmounts.drop(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 75, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))

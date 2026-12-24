@@ -55,6 +55,10 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(net.gobes.billing.util.ThemeManager.wrapFontScale(newBase))
+    }
+
     private lateinit var binding: ActivityMainBinding
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var lastLoadedUrl: String = ""
@@ -99,6 +103,18 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        net.gobes.billing.util.ThemeManager.applyToActivity(this)
+        // Layar yang dirender sesudah data datang ikut tema: pewarnaan ulang
+        // ter-throttle, hanya mengubah warna yang memang berbeda.
+        var lastThemeApply = 0L
+        binding.root.viewTreeObserver.addOnGlobalLayoutListener {
+            val now = System.currentTimeMillis()
+            if (now - lastThemeApply > 400) {
+                lastThemeApply = now
+                net.gobes.billing.util.ThemeManager.applyToViewTree(
+                    binding.root, net.gobes.billing.util.ThemeManager.palette(this))
+            }
+        }
 
         val session = CustomerApplication.sessionManager
         if (!session.isLoggedIn()) {
@@ -163,25 +179,54 @@ class MainActivity : AppCompatActivity() {
         handleMonitorIntent(intent)
     }
 
+    /** Keterangan jujur di header tiap halaman utama: jam diperbarui + online/offline. */
+    private fun refreshUpdatedLabel() {
+        try {
+            val session = CustomerApplication.sessionManager
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager
+            val online = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                val net = cm?.activeNetwork
+                val caps = if (net != null) cm?.getNetworkCapabilities(net) else null
+                caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            } else @Suppress("DEPRECATION") (cm?.activeNetworkInfo?.isConnected == true)
+            val jam = java.text.SimpleDateFormat("HH.mm", java.util.Locale("id", "ID"))
+                .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta") }
+                .format(java.util.Date())
+            binding.tvTopRoleBadge.maxLines = 1
+            binding.tvTopRoleBadge.ellipsize = android.text.TextUtils.TruncateAt.END
+            binding.tvTopRoleBadge.text = session.getPortalDisplayName() +
+                " • " + jam + " • " + if (online) "Terhubung" else "Terputus"
+        } catch (_: Exception) {}
+    }
+
     private fun setupTopBar() {
         val session = CustomerApplication.sessionManager
         binding.tvTopIspName.text = session.getIspName()
-        binding.tvTopRoleBadge.text = session.getPortalDisplayName()
+        refreshUpdatedLabel()
         // Listener global/layout/fragment hanya dipasang SEKALI;
         // onResume berikutnya cukup menyegarkan label di bawah.
         val firstSetup = !topBarSetupDone
         topBarSetupDone = true
 
+        // Ikon header ikut palet tema (putih lama hilang di Terang).
+        val pal = net.gobes.billing.util.ThemeManager.palette(this)
+        binding.btnServerSetting.setColorFilter(pal.text)
+        binding.btnTopLogout.setColorFilter(
+            Color.parseColor(if (pal.isLight) "#B91C1C" else "#F87171"))
         // Printer status
         if (session.getPrinterMac().isNotEmpty()) {
-            binding.btnPrinterStatus.setColorFilter(Color.parseColor("#10B981"))
+            binding.btnPrinterStatus.setColorFilter(
+                Color.parseColor(if (pal.isLight) "#15803D" else "#10B981"))
             binding.btnPrinterStatus.contentDescription = "Printer: " + session.getPrinterName()
         } else {
-            binding.btnPrinterStatus.setColorFilter(Color.parseColor("#94A3B8"))
+            binding.btnPrinterStatus.setColorFilter(pal.muted)
         }
 
         val voiceAllowed = session.isAdmin() || session.isTech()
-        binding.btnVoiceAssistant.visibility = if (voiceAllowed) View.VISIBLE else View.GONE
+        // Mic hanya satu: FAB melayang kecil. Ikon mic header dihilangkan
+        // agar tidak dobel membingungkan.
+        binding.btnVoiceAssistant.visibility = View.GONE
         binding.fabVoiceAi.visibility = if (voiceAllowed) View.VISIBLE else View.GONE
         binding.btnVoiceAssistant.setOnClickListener {
             if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
@@ -211,9 +256,41 @@ class MainActivity : AppCompatActivity() {
                 binding.fabVoiceAi.visibility = if (hideMic) View.GONE else View.VISIBLE
             }
         }
+        // Mic sembunyi selama konten digulir, muncul lagi sesudah berhenti
+        // sebentar: tidak menutupi kartu/tombol yang sedang dibaca.
+        val micHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var micShowRunnable: Runnable? = null
+        binding.root.viewTreeObserver.addOnScrollChangedListener {
+            if (!voiceAllowed) return@addOnScrollChangedListener
+            val current = supportFragmentManager.findFragmentById(binding.fragmentContainer.id)
+            val hideMic = current is AdminVoiceAssistantFragment ||
+                current is net.gobes.billing.ui.tech.TechOpsFragment ||
+                current is TechAttendanceFragment ||
+                current is net.gobes.billing.ui.map.NetworkMapFragment ||
+                current is CollectorMapFragment
+            if (hideMic) { binding.fabVoiceAi.visibility = View.GONE; return@addOnScrollChangedListener }
+            binding.fabVoiceAi.visibility = View.GONE
+            micShowRunnable?.let { micHandler.removeCallbacks(it) }
+            val show = Runnable {
+                val rect = android.graphics.Rect()
+                binding.root.getWindowVisibleDisplayFrame(rect)
+                val keyboardOpen = binding.root.rootView.height - rect.bottom >
+                    binding.root.rootView.height * 0.18
+                val cur = supportFragmentManager.findFragmentById(binding.fragmentContainer.id)
+                val stillHide = cur is AdminVoiceAssistantFragment ||
+                    cur is net.gobes.billing.ui.tech.TechOpsFragment ||
+                    cur is TechAttendanceFragment ||
+                    cur is net.gobes.billing.ui.map.NetworkMapFragment ||
+                    cur is CollectorMapFragment
+                if (!keyboardOpen && !stillHide) binding.fabVoiceAi.visibility = View.VISIBLE
+            }
+            micShowRunnable = show
+            micHandler.postDelayed(show, 900)
+        }
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager, f: Fragment) {
+                    refreshUpdatedLabel()
                     tabIndexFor(f)?.let { highlightTab(it) }
                     // Mic sembunyi di Teknisi Lengkap (ada chat+form),
                     // chat Voice AI, form absensi, dan peta.
@@ -263,13 +340,24 @@ class MainActivity : AppCompatActivity() {
     private fun setupDraggableVoiceMic() {
         val fab = binding.fabVoiceAi
         val prefs = getSharedPreferences("voice_mic_position", Context.MODE_PRIVATE)
+        fun micMoved(): Boolean =
+            kotlin.math.abs(fab.translationX) > 4f || kotlin.math.abs(fab.translationY) > 4f
+        fun refreshMicHint() {
+            val minimized = prefs.getBoolean("minimized", false)
+            fab.contentDescription = when {
+                minimized && micMoved() ->
+                    "Asisten Suara AI kecil. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk reset posisi ke pojok kanan bawah."
+                minimized ->
+                    "Asisten Suara AI kecil. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk membesarkan."
+                else ->
+                    "Asisten Suara AI. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk mengecilkan."
+            }
+        }
         fun applyMinimized(minimized: Boolean) {
             fab.scaleX = if (minimized) 0.86f else 1f
             fab.scaleY = if (minimized) 0.86f else 1f
             fab.alpha = if (minimized) 0.78f else 1f
-            fab.contentDescription = if (minimized)
-                "Asisten Suara AI kecil. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk membesarkan."
-            else "Asisten Suara AI. Ketuk untuk membuka, geser untuk pindah, tekan lama untuk mengecilkan."
+            refreshMicHint()
         }
         applyMinimized(prefs.getBoolean("minimized", false))
         fun clampMic(save: Boolean = false) {
@@ -298,7 +386,7 @@ class MainActivity : AppCompatActivity() {
         var startTx = 0f; var startTy = 0f; var downAt = 0L; var dragged = false
         fab.setOnLongClickListener {
             val wasMinimized = prefs.getBoolean("minimized", false)
-            val moved = kotlin.math.abs(fab.translationX) > 4f || kotlin.math.abs(fab.translationY) > 4f
+            val moved = micMoved()
             if (wasMinimized && moved) {
                 // Tekan lama ketiga: reset posisi ke pojok bawaan.
                 fab.translationX = 0f; fab.translationY = 0f
@@ -310,7 +398,11 @@ class MainActivity : AppCompatActivity() {
                 val minimized = !wasMinimized
                 prefs.edit().putBoolean("minimized", minimized).apply()
                 applyMinimized(minimized)
-                Toast.makeText(this, if (minimized) "Mic dikecilkan. Tekan lama lagi untuk reset posisi." else "Mic dibesarkan.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, when {
+                    minimized && moved -> "Mic dikecilkan. Tekan lama lagi untuk reset posisi ke pojok."
+                    minimized -> "Mic dikecilkan. Tekan lama lagi untuk membesarkan."
+                    else -> "Mic dibesarkan. Tekan lama lagi untuk mengecilkan."
+                }, Toast.LENGTH_SHORT).show()
             }
             true
         }
@@ -341,6 +433,7 @@ class MainActivity : AppCompatActivity() {
                     view.parent?.requestDisallowInterceptTouchEvent(false)
                     if (dragged) {
                         prefs.edit().putFloat("translation_x", view.translationX).putFloat("translation_y", view.translationY).apply()
+                        refreshMicHint()
                         true
                     } else if (event.actionMasked == MotionEvent.ACTION_UP && event.eventTime - downAt < 500) {
                         view.performClick(); true
@@ -372,6 +465,8 @@ class MainActivity : AppCompatActivity() {
                     if (!str.isNullOrBlank()) {
                         val json = JSONObject(str)
                         val name = json.optString("companyHeader", json.optString("ispName", json.optString("appName", "")))
+                        val adminPhone = json.optString("companyPhone", json.optString("adminPhone", ""))
+                        if (adminPhone.isNotBlank()) session.saveAdminPhone(adminPhone)
                         if (name.isNotBlank()) {
                             session.saveIspName(name)
                             withContext(Dispatchers.Main) {
@@ -388,7 +483,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Label bottom nav mengecil otomatis, tidak terpotong tulisan Besar. */
+    private fun fitBottomNavLabels() {
+        val labels = listOf(binding.navText1, binding.navText2, binding.navText3,
+            binding.navText4, binding.navText5)
+        for (label in labels) {
+            label.maxLines = 1
+            label.ellipsize = null
+            label.setAutoSizeTextTypeUniformWithConfiguration(
+                8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+    }
+
     private fun setupNavigationMode() {
+        fitBottomNavLabels()
         val session = CustomerApplication.sessionManager
 
         when (session.getPortalType()) {
@@ -524,6 +632,33 @@ class MainActivity : AppCompatActivity() {
     /** Notifikasi/widget monitoring: buka dashboard (tetap hormati gerbang absen). */
     private fun handleMonitorIntent(intent: Intent?) {
         val role = CustomerApplication.sessionManager.getPortalType()
+        val route = intent?.getStringExtra("deep_link_route")?.trim().orEmpty()
+        if (route.isNotBlank()) {
+            // payload.deepLink.route dari server: buka halaman tujuan ketukan notifikasi.
+            val isStaffAdmin = role == SessionManager.PORTAL_ADMIN || role == SessionManager.PORTAL_CASHIER
+            val frag: androidx.fragment.app.Fragment? = when {
+                role == SessionManager.PORTAL_AGENT ->
+                    net.gobes.billing.ui.agent.AgentHomeFragment()
+                role == SessionManager.PORTAL_TECH ->
+                    net.gobes.billing.ui.tech.TechHomeFragment()
+                !isStaffAdmin -> null
+                route.contains("ticket") -> net.gobes.billing.ui.admin.AdminTicketsFragment()
+                route.contains("voucher") && CustomerApplication.sessionManager.isAdmin() ->
+                    net.gobes.billing.ui.admin.AdminVouchersFragment()
+                route.contains("seller") || route.contains("agent") ->
+                    net.gobes.billing.ui.admin.AdminAgentsFragment()
+                route.contains("customer") || route.contains("pelanggan") ->
+                    net.gobes.billing.ui.admin.AdminCustomersFragment()
+                route.contains("billing") || route.contains("payment") || route.contains("tagihan") ->
+                    net.gobes.billing.ui.admin.AdminBillingFragment()
+                route.contains("monitor") || route.contains("noc") ->
+                    net.gobes.billing.ui.admin.AdminMonitoringFragment()
+                route.contains("profile") || route.contains("profil") ->
+                    net.gobes.billing.ui.profile.ProfileFragment()
+                else -> null
+            }
+            if (frag != null) { showNativeFragment(99, frag); return }
+        }
         if (intent?.getBooleanExtra("open_admin_dashboard", false) == true) {
             // Intent dashboard admin hanya untuk Admin/Kasir; role lain
             // (pelanggan/seller/kolektor/teknisi) tidak boleh diarahkan.
@@ -694,10 +829,10 @@ class MainActivity : AppCompatActivity() {
         val icons = listOf(binding.navIcon1, binding.navIcon2, binding.navIcon3, binding.navIcon4, binding.navIcon5)
         for (i in texts.indices) {
             val isSelected = i == selectedIdx
-            val color = androidx.core.content.ContextCompat.getColor(
-                this,
-                if (isSelected) net.gobes.billing.R.color.accent else net.gobes.billing.R.color.text_muted
-            )
+            val pal = net.gobes.billing.util.ThemeManager.palette(this)
+            val color = if (isSelected)
+                (if (pal.isLight) Color.parseColor("#0369A1") else pal.primary)
+                else pal.muted
             texts[i].setTextColor(color)
             texts[i].setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             icons[i].setColorFilter(color)

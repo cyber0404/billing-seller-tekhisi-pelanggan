@@ -112,8 +112,9 @@ class AdminInventoryFragment : Fragment() {
             val holdings = data?.optJSONArray("holdingsByTechnician") ?: JSONArray()
 
             container.addView(TextView(requireContext()).apply { text = "📦 Gudang & Inventaris"; setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4) })
-            if (json == null) {
-                container.addView(note("Data inventaris tidak bisa dimuat dari server. Tarik untuk memuat ulang.", "#FCA5A5"))
+            if (json == null || json.optBoolean("success", true) == false || data == null) {
+                container.addView(AdminCrud.errorView(requireContext(),
+                    "Data stok gagal dimuat dari server. Keadaan stok belum diketahui, bukan berarti semua aman.") { fetchData() })
                 return@launch
             }
             if (lowStock > 0) {
@@ -135,20 +136,30 @@ class AdminInventoryFragment : Fragment() {
                 val etQty = input("Stok awal gudang", number = true)
                 val etSerial = input("Serial number (bila berserial)")
                 listOf(etName, etCat, etUnit, etMin, etQty, etSerial).forEach { box.addView(it) }
-                box.addView(actionButton("💾 Simpan Barang + Stok", "#166534") {
+                val btnSaveItem = actionButton("💾 Simpan Barang + Stok", "#166534") {}
+                btnSaveItem.setOnClickListener {
                     val name = etName.text.toString().trim()
-                    if (name.isEmpty()) {
-                        Toast.makeText(requireContext(), "Isi nama barang dulu", Toast.LENGTH_LONG).show()
-                    } else {
-                        postJson("/api/customer/app/admin/inventory/item", JSONObject()
+                    val minStock = AdminCrud.parseRupiah(etMin.text.toString())
+                    val qty = if (etQty.text.toString().isBlank()) 0L
+                        else AdminCrud.parseRupiah(etQty.text.toString())
+                    when {
+                        name.isEmpty() ->
+                            Toast.makeText(requireContext(), "Isi nama barang dulu", Toast.LENGTH_LONG).show()
+                        minStock == null ->
+                            Toast.makeText(requireContext(), "Stok minimum tidak terbaca. Tulis angka penuh, belum disimpan.", Toast.LENGTH_LONG).show()
+                        qty == null ->
+                            Toast.makeText(requireContext(), "Stok awal tidak terbaca. Tulis angka penuh, belum disimpan.", Toast.LENGTH_LONG).show()
+                        else -> postJson("/api/customer/app/admin/inventory/item", JSONObject()
                             .put("name", name)
                             .put("category_name", etCat.text.toString().trim())
                             .put("unit", etUnit.text.toString().trim().ifEmpty { "pcs" })
-                            .put("min_stock", etMin.text.toString().trim().toIntOrNull() ?: 5)
-                            .put("initial_stock", etQty.text.toString().trim().toIntOrNull() ?: 0)
-                            .put("serial_number", etSerial.text.toString().trim()))
+                            .put("min_stock", minStock)
+                            .put("initial_stock", qty)
+                            .put("serial_number", etSerial.text.toString().trim()),
+                            listOf(btnSaveItem))
                     }
-                })
+                }
+                box.addView(btnSaveItem)
             }
 
             // ── Stok per teknisi ──
@@ -160,7 +171,7 @@ class AdminInventoryFragment : Fragment() {
                     val entry = holdings.optJSONObject(i) ?: continue
                     val box = cardBox("#292018")
                     box.addView(TextView(requireContext()).apply {
-                        text = "🎒 ${entry.optString("technician_name", "Teknisi")} • ${entry.optInt("item_kinds")} macam • total ${entry.optInt("total_quantity")}"
+                        text = "🎒 ${AdminCrud.clean(entry, "technician_name", "Teknisi")} • ${entry.optInt("item_kinds")} macam • total ${entry.optInt("total_quantity")}"
                         setTextColor(Color.parseColor("#FDE68A")); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
                     })
                     val held = entry.optJSONArray("items") ?: JSONArray()
@@ -170,7 +181,7 @@ class AdminInventoryFragment : Fragment() {
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }
                         } ?: emptyList()
                         box.addView(TextView(requireContext()).apply {
-                            text = "• ${h.optString("item_name", "Barang")}: ${h.optInt("quantity")} ${h.optString("unit", "pcs")}" +
+                            text = "• ${AdminCrud.clean(h, "item_name", "Barang")}: ${h.optInt("quantity")} ${AdminCrud.clean(h, "unit", "pcs")}" +
                                 if (serials.isNotEmpty()) " • SN ${serials.joinToString(", ")}" else ""
                             setTextColor(Color.parseColor("#E2E8F0")); textSize = 12.5f
                         })
@@ -184,11 +195,11 @@ class AdminInventoryFragment : Fragment() {
                 val box = cardBox()
                 box.addView(note("Pilih teknisi, barang, dan jumlah. Serahkan = gudang berkurang, bawaan teknisi bertambah. Kembalikan = sebaliknya. Laporan pemakaian teknisi memotong bawaannya dulu."))
                 val techLabels = (0 until technicians.length()).map {
-                    technicians.optJSONObject(it)?.optString("name", "Teknisi") ?: "Teknisi"
+                    AdminCrud.clean(technicians.optJSONObject(it), "name", "Teknisi")
                 }
                 val itemLabels = (0 until items.length()).map {
                     val item = items.optJSONObject(it)
-                    "${item?.optString("name", "Barang")} (gudang ${item?.optInt("stock_available", 0)}, dibawa ${item?.optInt("stock_with_technician", 0)} ${item?.optString("unit", "pcs")})"
+                    "${AdminCrud.clean(item, "name", "Barang")} (gudang ${item?.optInt("stock_available", 0)}, dibawa ${item?.optInt("stock_with_technician", 0)} ${AdminCrud.clean(item, "unit", "pcs")})"
                 }
                 val spTech = spinner(techLabels)
                 val spItem = spinner(itemLabels)
@@ -210,6 +221,7 @@ class AdminInventoryFragment : Fragment() {
                     setOnClickListener {
                         transfer(technicians, items, spTech, spItem, etQty, etSerial, issue = true)
                     }
+                    minHeight = (52 * resources.displayMetrics.density).toInt()
                 }
                 val btnReturn = Button(requireContext()).apply {
                     text = "📦 Kembalikan"; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
@@ -219,6 +231,7 @@ class AdminInventoryFragment : Fragment() {
                     setOnClickListener {
                         transfer(technicians, items, spTech, spItem, etQty, etSerial, issue = false)
                     }
+                    minHeight = (52 * resources.displayMetrics.density).toInt()
                 }
                 row.addView(btnIssue); row.addView(btnReturn)
                 box.addView(row)
@@ -246,17 +259,17 @@ class AdminInventoryFragment : Fragment() {
                     val terpasang = item.optInt("stock_assigned", 0)
                     val minStock = item.optInt("min_stock", 5)
                     val isLow = gudang <= minStock
-                    val unit = item.optString("unit", "pcs")
+                    val unit = AdminCrud.clean(item, "unit", "pcs")
                     val box = cardBox(if (isLow) "#2D2418" else "#1E293B")
                     // cardBox menambahkan ke container; pindahkan ke itemsBox
                     container.removeView(box.parent as? View)
                     itemsBox.addView(box.parent as View)
                     box.addView(TextView(requireContext()).apply {
-                        text = item.optString("name", "-"); setTextColor(Color.WHITE)
+                        text = AdminCrud.clean(item, "name", "Nama barang belum terbaca"); setTextColor(Color.WHITE)
                         textSize = 14f; typeface = Typeface.DEFAULT_BOLD
                     })
                     box.addView(TextView(requireContext()).apply {
-                        text = "Kategori: ${item.optString("category_name", "-")} • Satuan: $unit • Min: $minStock"
+                        text = "Kategori: ${AdminCrud.clean(item, "category_name", "belum diatur")} • Satuan: $unit • Min: $minStock"
                         setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
                     })
                     box.addView(TextView(requireContext()).apply {
@@ -269,41 +282,30 @@ class AdminInventoryFragment : Fragment() {
                     val itemId = item.optInt("id")
                     val rowBtn = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
                     rowBtn.addView(actionButton("➕ Stok", "#166534") {
-                        val et = input("Tambah berapa $unit?", number = true)
-                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                            .setTitle("Tambah stok ${item.optString("name")}")
-                            .setView(et)
-                            .setPositiveButton("Simpan") { _, _ ->
-                                val q = et.text.toString().trim().toIntOrNull() ?: 0
-                                if (q > 0) postJson("/api/customer/app/admin/inventory/stock/add",
-                                    JSONObject().put("item_id", itemId).put("quantity", q))
-                                else Toast.makeText(requireContext(), "Isi jumlah dulu", Toast.LENGTH_LONG).show()
-                            }
-                            .setNegativeButton("Batal", null).show()
+                        AdminCrud.editDialog(this@AdminInventoryFragment,
+                            "Tambah stok ${AdminCrud.clean(item, "name", "barang")}",
+                            "/api/customer/app/admin/inventory/stock/add", null,
+                            listOf(AdminCrud.Field("item_id", "ID Barang", numeric = true,
+                                    required = true, initial = itemId.toString(), hidden = true),
+                                AdminCrud.Field("quantity", "Tambah berapa $unit?",
+                                    numeric = true, required = true, minValue = 1.0))) { fetchData() }
                     })
                     rowBtn.addView(actionButton("✏️ Edit", "#0284C7") {
-                        val etName = input("Nama barang").apply { setText(item.optString("name")) }
-                        val etUnit = input("Satuan").apply { setText(unit) }
-                        val etMin = input("Stok minimum", number = true).apply { setText(minStock.toString()) }
-                        val formBox = LinearLayout(requireContext()).apply {
-                            orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 0)
-                            addView(etName); addView(etUnit); addView(etMin)
-                        }
-                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                            .setTitle("Edit barang").setView(formBox)
-                            .setPositiveButton("Simpan") { _, _ ->
-                                postJson("/api/customer/app/admin/inventory/item/$itemId/edit", JSONObject()
-                                    .put("name", etName.text.toString().trim())
-                                    .put("unit", etUnit.text.toString().trim().ifEmpty { "pcs" })
-                                    .put("min_stock", etMin.text.toString().trim().toIntOrNull() ?: 5)
-                                    .put("category_id", item.optInt("category_id").takeIf { it > 0 } ?: JSONObject.NULL))
-                            }
-                            .setNegativeButton("Batal", null).show()
+                        // category_id dipertahankan server bila tidak dikirim
+                        // field kategori; dialog hanya nama/satuan/minimum.
+                        AdminCrud.editDialog(this@AdminInventoryFragment, "Edit Barang",
+                            "/api/customer/app/admin/inventory/item/$itemId/edit", item,
+                            listOf(AdminCrud.Field("name", "Nama Barang", required = true),
+                                AdminCrud.Field("unit", "Satuan", required = true),
+                                AdminCrud.Field("min_stock", "Stok Minimum", numeric = true,
+                                    required = true, minValue = 0.0),
+                                AdminCrud.Field("category_id", "Kategori", numeric = true,
+                                    hidden = true))) { fetchData() }
                     })
                     rowBtn.addView(actionButton("🗑️ Hapus", "#B91C1C") {
                         androidx.appcompat.app.AlertDialog.Builder(requireContext())
                             .setTitle("Hapus barang?")
-                            .setMessage("${item.optString("name")} dihapus permanen. Barang yang masih ada data stoknya ditolak server.")
+                            .setMessage("${AdminCrud.clean(item, "name", "Barang ini")} dihapus permanen. Barang yang masih ada data stoknya ditolak server.")
                             .setPositiveButton("Hapus") { _, _ ->
                                 postJson("/api/customer/app/admin/inventory/item/$itemId/delete", JSONObject())
                             }
@@ -343,8 +345,10 @@ class AdminInventoryFragment : Fragment() {
 
     private fun input(hintText: String, number: Boolean = false): EditText =
         EditText(requireContext()).apply {
-            hint = hintText; setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
+            val pal = net.gobes.billing.util.ThemeManager.palette(requireContext())
+            hint = hintText; setTextColor(pal.text)
+            setHintTextColor(pal.muted)
+            minHeight = (52 * resources.displayMetrics.density).toInt()
             if (number) inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
 
@@ -352,12 +356,18 @@ class AdminInventoryFragment : Fragment() {
         Button(requireContext()).apply {
             this.text = text; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(color))
+            val h = (52 * resources.displayMetrics.density).toInt()
+            minHeight = h; minimumHeight = h
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(3, 8, 3, 4) }
             setOnClickListener { onClick() }
         }
 
-    private fun postJson(path: String, body: JSONObject) {
+    private var sending = false
+    private fun postJson(path: String, body: JSONObject, lockButtons: List<Button> = emptyList()) {
+        if (sending) return
+        sending = true
+        lockButtons.forEach { it.isEnabled = false }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -375,6 +385,8 @@ class AdminInventoryFragment : Fragment() {
                     false to ("Gagal menghubungi server: " + (e.message ?: "jaringan"))
                 }
             }
+            sending = false
+            lockButtons.forEach { it.isEnabled = true }
             if (!isAdded) return@launch
             Toast.makeText(requireContext(), result.second, Toast.LENGTH_LONG).show()
             if (result.first) fetchData()
@@ -406,6 +418,8 @@ class AdminInventoryFragment : Fragment() {
         if (serial.isNotEmpty()) body.put("serialNumber", serial)
         val path = if (issue) "/api/customer/app/admin/stock-holdings/issue"
             else "/api/customer/app/admin/stock-holdings/return"
+        if (sending) return
+        sending = true
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -424,6 +438,7 @@ class AdminInventoryFragment : Fragment() {
                     false to ("Gagal menghubungi server: " + (e.message ?: "jaringan"))
                 }
             }
+            sending = false
             if (!isAdded) return@launch
             Toast.makeText(requireContext(), result.second, Toast.LENGTH_LONG).show()
             if (result.first) fetchData()

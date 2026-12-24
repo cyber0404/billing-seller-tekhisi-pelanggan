@@ -228,6 +228,8 @@ class AdminExpensesFragment : Fragment() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             text = "+ Catat Pengeluaran Baru"
+            minHeight = (52 * ctx.resources.displayMetrics.density).toInt()
+            minimumHeight = (52 * ctx.resources.displayMetrics.density).toInt()
             setTextColor(colorAccent)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
@@ -268,13 +270,8 @@ class AdminExpensesFragment : Fragment() {
             val amount = exp.optDouble("amount", 0.0)
             val description = clean("description")
             val vendor = clean("vendor")
-            val paymentMethod = when (clean("payment_method").lowercase()) {
-                "cash" -> "Tunai"
-                "transfer", "bank" -> "Transfer"
-                "qris" -> "QRIS"
-                "" -> ""
-                else -> clean("payment_method")
-            }
+            val paymentMethod = if (clean("payment_method").isBlank()) ""
+                else AdminCrud.methodLabel(clean("payment_method"))
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -364,134 +361,39 @@ class AdminExpensesFragment : Fragment() {
 
             cardLayout.addView(AdminCrud.buttons(ctx,
                 { AdminCrud.editDialog(this, "Edit Pengeluaran", "/api/customer/app/admin/expenses/$expId/update", exp,
-                    listOf(AdminCrud.Field("date","Tanggal (YYYY-MM-DD)"), AdminCrud.Field("category","Kategori"),
-                        AdminCrud.Field("amount","Nominal (Rp)", true), AdminCrud.Field("description","Keterangan"),
-                        AdminCrud.Field("vendor","Vendor"), AdminCrud.Field("payment_method","Metode (cash/transfer/ewallet/credit)"))) { loadExpenses() } },
+                    expenseFields()) { loadExpenses() } },
                 { AdminCrud.deleteConfirm(this, "pengeluaran ini", "/api/customer/app/admin/expenses/$expId/delete") { loadExpenses() } }))
             card.addView(cardLayout)
             container.addView(card)
         }
     }
 
+    /** Kolom pengeluaran: picker tanggal/kategori/metode berlabel Indonesia. */
+    private fun expenseFields(): List<AdminCrud.Field> = listOf(
+        AdminCrud.Field("date", "Tanggal", kind = AdminCrud.Kind.DATE, required = true),
+        AdminCrud.Field("category", "Kategori", kind = AdminCrud.Kind.CHOICE, required = true,
+            options = categoriesList.distinct().filter { it.isNotBlank() }.map { it to it }),
+        AdminCrud.Field("amount", "Nominal (Rp)", numeric = true, required = true, minValue = 1.0),
+        AdminCrud.Field("description", "Keterangan / Keperluan (minimal 3 huruf)", required = true),
+        AdminCrud.Field("vendor", "Penerima / Vendor (boleh kosong)"),
+        AdminCrud.Field("payment_method", "Metode", kind = AdminCrud.Kind.CHOICE,
+            required = true, options = AdminCrud.methodOptions),
+        AdminCrud.Field("confirm_small", "Nominal kecil di bawah Rp1.000 memang benar",
+            kind = AdminCrud.Kind.SWITCH)
+    )
+
     private fun showAddExpenseDialog() {
         val ctx = context ?: return
-
-        val layout = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
-        }
-
         // Server memvalidasi kategori terhadap master-nya; daftar
         // karangan APK bisa ditolak. Pakai kategori dari server saja.
-        val combinedCats = categoriesList.distinct().filter { it.isNotBlank() }
-        if (combinedCats.isEmpty()) {
+        if (categoriesList.none { it.isNotBlank() }) {
             Toast.makeText(ctx,
                 "Kategori pengeluaran belum terbaca dari server. Atur/isi kategori di web admin dulu, lalu muat ulang.",
                 Toast.LENGTH_LONG).show()
             return
         }
-
-        val tvLabelCat = TextView(ctx).apply {
-            text = "Kategori Pengeluaran:"
-            setTextColor(colorTextMuted)
-            textSize = 12f
-            setPadding(0, 0, 0, 4)
-        }
-        val spinnerCat = Spinner(ctx)
-        val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, combinedCats)
-        spinnerCat.adapter = adapter
-
-        val etAmount = EditText(ctx).apply {
-            hint = "Nominal Biaya (Rp)"
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-        val etDate = EditText(ctx).apply {
-            hint = "Tanggal (YYYY-MM-DD)"
-            setText(todayStr)
-        }
-
-        val etDesc = EditText(ctx).apply {
-            hint = "Keterangan / Keperluan"
-        }
-
-        val etVendor = EditText(ctx).apply {
-            hint = "Penerima / Vendor (Opsional)"
-        }
-
-        layout.addView(tvLabelCat)
-        layout.addView(spinnerCat)
-        layout.addView(etAmount)
-        layout.addView(etDate)
-        layout.addView(etDesc)
-        layout.addView(etVendor)
-
-        AlertDialog.Builder(ctx)
-            .setTitle("💸 Catat Pengeluaran Baru")
-            .setView(layout)
-            .setPositiveButton("Simpan") { _, _ ->
-                val category = spinnerCat.selectedItem?.toString()?.trim().orEmpty()
-                if (category.isBlank()) {
-                    Toast.makeText(ctx, "Kategori belum dipilih/terbaca dari server.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                val amountStr = etAmount.text.toString().trim()
-                val dateStr = etDate.text.toString().trim().ifEmpty { todayStr }
-                val descStr = etDesc.text.toString().trim()
-                val vendorStr = etVendor.text.toString().trim()
-
-                val amount = amountStr.toDoubleOrNull()
-                if (amount == null || amount <= 0) {
-                    Toast.makeText(ctx, "Nominal pengeluaran tidak valid", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                saveExpense(dateStr, category, amount, descStr, vendorStr)
-            }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    private fun saveExpense(date: String, category: String, amount: Double, description: String, vendor: String) {
-        val ctx = context ?: return
-        binding.swipeRefresh.isRefreshing = true
-
-        lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/expenses/create"
-            val jsonBody = JSONObject().apply {
-                put("date", date)
-                put("category", category)
-                put("amount", amount)
-                put("description", description)
-                put("vendor", vendor)
-                put("payment_method", "cash")
-            }
-
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val reqBody = jsonBody.toString().toRequestBody(mediaType)
-                    val req = Request.Builder()
-                        .url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
-                        .post(reqBody)
-                        .build()
-                    httpClient().newCall(req).execute().use { resp ->
-                        resp.body?.string()?.let { JSONObject(it) }
-                    }
-                } catch (e: Exception) { null }
-            }
-            if (_binding == null) return@launch
-            if (result?.optBoolean("success") == true) {
-                Toast.makeText(ctx, "Pengeluaran berhasil dicatat!", Toast.LENGTH_SHORT).show()
-                loadExpenses()
-            } else {
-                binding.swipeRefresh.isRefreshing = false
-                Toast.makeText(ctx, result?.optString("message")?.takeIf { it.isNotBlank() }
-                    ?: "Gagal mencatat pengeluaran", Toast.LENGTH_LONG).show()
-            }
-        }
+        AdminCrud.editDialog(this, "Catat Pengeluaran Baru",
+            "/api/customer/app/admin/expenses/create", null, expenseFields()) { loadExpenses() }
     }
 
     private fun renderEmptyState(message: String) {

@@ -40,8 +40,11 @@ class ProfileFragment : Fragment() {
             " (" + net.gobes.billing.BuildConfig.VERSION_CODE + ")"
         binding.tvCustomerName.text = session.getCustomerName()
             .ifBlank { session.getPortalDisplayName() }
-        binding.tvCustomerPhone.text = session.getCustomerPhone()
-            .ifBlank { "Nomor WA belum terbaca" }
+        refreshPhoneLabel()
+        // Nomor WA admin root tidak ikut respons login server lama:
+        // ambil dari /api/customer/ping (companyPhone/adminPhone server).
+        if (session.getCustomerPhone().isBlank() && session.getAdminPhone().isBlank())
+            fetchAdminPhoneFromServer()
         binding.tvServerUrl.text = "Server: " +
             session.getServerBaseUrl().ifBlank { "belum dikonfigurasi" }
         binding.btnWhatsappCs.text = "💬 Hubungi Admin via WhatsApp"
@@ -50,6 +53,26 @@ class ProfileFragment : Fragment() {
         binding.tvFooterVersion.text = "GobesNet Billing v" +
             net.gobes.billing.BuildConfig.VERSION_NAME + " (" +
             net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004"
+
+        // Pemilih tema untuk semua peran (admin/teknisi/seller/kasir/pelanggan).
+        binding.themePickerContainer.removeAllViews()
+        binding.themePickerContainer.addView(
+            net.gobes.billing.util.ThemeManager.buildPicker(requireContext(), { picked ->
+                net.gobes.billing.util.ThemeManager.setMode(requireContext(), picked)
+                activity?.recreate()
+            }, { scale ->
+                net.gobes.billing.util.ThemeManager.setFontScale(requireContext(), scale)
+                activity?.recreate()
+            })
+        )
+
+        // Riwayat notifikasi lokal + badge dibersihkan saat halaman dibuka.
+        try {
+            val role = session.getPortalType()
+            binding.tvNotificationStatus.text =
+                net.gobes.billing.service.NotificationPolicy.historyText(requireContext(), role)
+            net.gobes.billing.service.NotificationPolicy.clearUnread(requireContext(), role)
+        } catch (_: Exception) {}
 
         val staff = session.isAdmin() || session.isTech() || session.isCashier()
         binding.cardNotificationSound.visibility = if (staff) View.VISIBLE else View.GONE
@@ -68,18 +91,34 @@ class ProfileFragment : Fragment() {
                     }
                     val pending = android.app.PendingIntent.getActivity(ctx, 9899, intent,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-                    // Suara satu jalur dari CriticalAlertActivity.
-                    net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx, pending)
+                    // Izin notifikasi Android 13+: minta bila belum ada,
+                    // tetapi tes suara tetap jalan jalur alarm.
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        !net.gobes.billing.service.NotificationPolicy.hasNotificationPermission(ctx)) {
+                        try {
+                            requestPermissions(
+                                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4405)
+                        } catch (_: Exception) {}
+                    }
+                    val msg = net.gobes.billing.service.NotificationPolicy.showTestCritical(ctx, pending)
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
                     refreshNotificationStatus()
                 }
             }
             binding.btnDndAccess.setOnClickListener {
+                val granted = net.gobes.billing.service.NotificationPolicy.hasDndAccess(requireContext())
                 if (!net.gobes.billing.service.NotificationPolicy.openDndSettings(requireContext()))
                     Toast.makeText(context, "Buka Pengaturan HP, lalu izinkan Akses Jangan Ganggu untuk GobesNet.", Toast.LENGTH_LONG).show()
+                else if (granted)
+                    Toast.makeText(context, "Akses Jangan Ganggu sudah DIBERIKAN. Halaman pengaturan dibuka hanya bila ingin mengubahnya.", Toast.LENGTH_LONG).show()
             }
             binding.btnFullScreenAccess.setOnClickListener {
-                if (!net.gobes.billing.service.NotificationPolicy.openFullScreenSettings(requireContext()))
-                    Toast.makeText(context, "Popup layar penuh tidak tersedia atau sudah diizinkan Android versi ini.", Toast.LENGTH_LONG).show()
+                // Jujur: sudah diizinkan / Android <14 otomatis = pesan
+                // jelas, bukan toast membingungkan; Android 14+ belum
+                // diizinkan = buka pengaturan USE_FULL_SCREEN_INTENT.
+                val msg = net.gobes.billing.service.NotificationPolicy.fullScreenButtonMessage(requireContext())
+                if (msg.isNotBlank())
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -128,7 +167,7 @@ class ProfileFragment : Fragment() {
                                 Toast.makeText(act, "Tidak dapat membuka aplikasi WhatsApp.", Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            Toast.makeText(act, "Nomor WhatsApp admin belum dikonfigurasi di server.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(act, "Nomor WA admin belum diisi di pengaturan server.", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -140,7 +179,7 @@ class ProfileFragment : Fragment() {
                 .setTitle("🚪 Konfirmasi Keluar")
                 .setMessage("Keluar dari akun " + session.getPortalDisplayName() +
                     " (" + session.getCustomerName().ifBlank { "pengguna" } + ")? " +
-                    "Antrean offline akun ini tetap tersimpan di perangkat dan hanya " +
+                    "Antrean saat terputus akun ini tetap tersimpan di perangkat dan hanya " +
                     "terkirim bila akun yang sama login lagi.")
                 .setPositiveButton("Ya, Keluar") { _, _ ->
                     try { net.gobes.billing.service.TechLocationService.stop(requireContext()) } catch (_: Exception) {}
@@ -158,7 +197,50 @@ class ProfileFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        if (_binding != null) refreshNotificationStatus()
+        if (_binding != null) {
+            // Kembali dari Pengaturan HP: status DND/popup/izin dan nomor
+            // WA harus langsung sinkron, bukan menunggu halaman dibuka ulang.
+            refreshPhoneLabel()
+            refreshNotificationStatus()
+            binding.root.post {
+                if (_binding != null) { refreshPhoneLabel(); refreshNotificationStatus() }
+            }
+        }
+    }
+
+    /** Nomor tampil: nomor akun; untuk admin root yang respons loginnya
+     *  tanpa phone, pakai nomor WA admin dari server (ping). Jujur bila kosong. */
+    private fun refreshPhoneLabel() {
+        if (_binding == null) return
+        val session = CustomerApplication.sessionManager
+        val phone = session.getCustomerPhone().trim()
+            .ifBlank { session.getAdminPhone().trim() }
+        binding.tvCustomerPhone.text = phone.ifBlank {
+            if (session.isAdmin()) "Nomor WA admin belum diisi di pengaturan server"
+            else "Nomor WA belum terbaca dari server"
+        }
+    }
+
+    private fun fetchAdminPhoneFromServer() {
+        val session = CustomerApplication.sessionManager
+        val base = session.getServerBaseUrl().removeSuffix("/")
+        if (base.isBlank()) return
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            var livePhone = ""
+            try {
+                val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
+                val req = Request.Builder().url("$base/api/customer/ping").build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string()
+                    if (resp.isSuccessful && !body.isNullOrBlank()) {
+                        val json = JSONObject(body)
+                        livePhone = json.optString("companyPhone", json.optString("adminPhone", ""))
+                    }
+                }
+            } catch (_: Exception) {}
+            if (livePhone.isNotBlank()) session.saveAdminPhone(livePhone)
+            withContext(Dispatchers.Main) { refreshPhoneLabel() }
+        }
     }
 
     private fun refreshNotificationStatus() {

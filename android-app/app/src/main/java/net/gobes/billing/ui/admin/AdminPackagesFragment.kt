@@ -132,7 +132,9 @@ class AdminPackagesFragment : Fragment() {
                 }
             }
 
-            renderEmptyState("Gagal memuat daftar paket atau server tidak merespon.")
+            binding.contentContainer.removeAllViews()
+            binding.contentContainer.addView(AdminCrud.errorView(ctx,
+                "Daftar paket gagal dimuat dari server. Ini bukan berarti paket kosong.") { loadPackages() })
             if (isAdded) {
                 Toast.makeText(ctx, "Gagal memuat daftar paket", Toast.LENGTH_SHORT).show()
             }
@@ -183,20 +185,45 @@ class AdminPackagesFragment : Fragment() {
         summaryContent.addView(tvSubHeader)
         summaryCard.addView(summaryContent)
         container.addView(summaryCard)
+        container.addView(AdminCrud.addButton(ctx, "➕ Tambah Paket") {
+            AdminCrud.editDialog(this, "Tambah Paket",
+                "/api/customer/app/admin/entity/packages/create", null,
+                listOf(AdminCrud.Field("name", "Nama Paket", required = true),
+                    AdminCrud.Field("price", "Harga (Rp)", numeric = true, required = true, minValue = 0.0),
+                    AdminCrud.Field("speed_down_mbps", "Kecepatan Unduh / Download (Mbps)",
+                        kind = AdminCrud.Kind.DECIMAL, minValue = 0.0, hint = "Contoh: 10 atau 10,5"),
+                    AdminCrud.Field("speed_up_mbps", "Kecepatan Unggah / Upload (Mbps)",
+                        kind = AdminCrud.Kind.DECIMAL, minValue = 0.0),
+                    AdminCrud.Field("description", "Keterangan (boleh kosong)"),
+                    AdminCrud.Field("is_active", "Paket Aktif Dijual", kind = AdminCrud.Kind.SWITCH))) { loadPackages() }
+        })
 
         if (packagesList.isEmpty()) {
-            renderEmptyState("Belum ada paket internet yang terdaftar.")
+            renderEmptyState("Belum ada paket internet yang terdaftar. Tekan Tambah Paket di atas.")
             return
         }
 
         for (pkg in packagesList) {
             val pkgId = pkg.optInt("id", 0)
-            val name = pkg.optString("name", "Paket Tanpa Nama")
+            val name = AdminCrud.clean(pkg, "name", "Paket Tanpa Nama")
             val price = pkg.optDouble("price", 0.0)
-            val speed = pkg.optString("speed", "-")
-            val billingType = pkg.optString("billing_type", "bulanan")
-            val profileMikrotik = pkg.optString("profile_mikrotik", "")
-            val description = pkg.optString("description", "")
+            val downKbps = if (pkg.isNull("speed_down")) 0 else pkg.optInt("speed_down", 0)
+            val upKbps = if (pkg.isNull("speed_up")) 0 else pkg.optInt("speed_up", 0)
+            fun mbpsText(kbps: Int): String {
+                val v = kbps / 1000.0
+                return if (v % 1.0 == 0.0) v.toInt().toString()
+                    else String.format(java.util.Locale("id", "ID"), "%.1f", v)
+            }
+            val speed = if (downKbps > 0 || upKbps > 0)
+                "Unduh ${mbpsText(downKbps)} Mbps • Unggah ${mbpsText(upKbps)} Mbps" else "-"
+            val downMbps = if (downKbps > 0) mbpsText(downKbps).replace(",", ".") else ""
+            val upMbps = if (upKbps > 0) mbpsText(upKbps).replace(",", ".") else ""
+            val billingType = when (AdminCrud.clean(pkg, "billing_type").lowercase()) {
+                "prepaid" -> "Prabayar"; "postpaid" -> "Pascabayar (bulanan)"
+                else -> AdminCrud.clean(pkg, "billing_type", "bulanan")
+            }
+            val profileMikrotik = AdminCrud.clean(pkg, "profile_mikrotik")
+            val description = AdminCrud.clean(pkg, "description")
             val isActive = pkg.optInt("is_active", 1) == 1
 
             val card = CardView(ctx).apply {
@@ -335,7 +362,14 @@ class AdminPackagesFragment : Fragment() {
             cardLayout.addView(detailsLayout)
             cardLayout.addView(AdminCrud.buttons(ctx,
                 { AdminCrud.editDialog(this, "Edit Paket", "/api/customer/app/admin/entity/packages/$pkgId/update", pkg,
-                    listOf(AdminCrud.Field("name","Nama Paket"), AdminCrud.Field("price","Harga (Rp)", true), AdminCrud.Field("speed","Kecepatan"))) { loadPackages() } },
+                    listOf(AdminCrud.Field("name", "Nama Paket", required = true),
+                        AdminCrud.Field("price", "Harga (Rp)", numeric = true, required = true, minValue = 0.0),
+                        AdminCrud.Field("speed_down_mbps", "Kecepatan Unduh / Download (Mbps)",
+                            kind = AdminCrud.Kind.DECIMAL, minValue = 0.0, initial = downMbps),
+                        AdminCrud.Field("speed_up_mbps", "Kecepatan Unggah / Upload (Mbps)",
+                            kind = AdminCrud.Kind.DECIMAL, minValue = 0.0, initial = upMbps),
+                        AdminCrud.Field("description", "Keterangan (boleh kosong)"),
+                        AdminCrud.Field("is_active", "Paket Aktif Dijual", kind = AdminCrud.Kind.SWITCH))) { loadPackages() } },
                 { AdminCrud.deleteConfirm(this, "paket ini", "/api/customer/app/admin/entity/packages/$pkgId/delete") { loadPackages() } }))
             card.addView(cardLayout)
             container.addView(card)

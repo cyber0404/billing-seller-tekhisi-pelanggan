@@ -119,6 +119,7 @@ class AdminRoutersFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) throw Exception("server menolak")
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     routersList.clear()
                     for (i in 0 until arr.length()) {
@@ -131,7 +132,9 @@ class AdminRoutersFragment : Fragment() {
                 }
             }
 
-            renderEmptyState("Gagal memuat daftar router MikroTik.")
+            container.removeAllViews()
+            container.addView(AdminCrud.errorView(ctx,
+                "Daftar router gagal dimuat dari server. Ini bukan berarti router kosong.") { loadRouters() })
             if (isAdded) {
                 Toast.makeText(ctx, "Gagal memuat daftar router", Toast.LENGTH_SHORT).show()
             }
@@ -200,11 +203,11 @@ class AdminRoutersFragment : Fragment() {
         // List Routers
         for (router in routersList) {
             val routerId = router.optInt("id", 0)
-            val name = router.optString("name", "Router MikroTik")
-            val host = router.optString("host", "127.0.0.1")
+            val name = AdminCrud.clean(router, "name", "Router MikroTik")
+            val host = AdminCrud.clean(router, "host", "host belum terbaca")
             val port = router.optInt("port", 8728)
             val isActive = router.optInt("is_active", 1) == 1
-            val createdAt = router.optString("created_at", "-")
+            val createdAt = AdminCrud.clean(router, "created_at", "-")
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(

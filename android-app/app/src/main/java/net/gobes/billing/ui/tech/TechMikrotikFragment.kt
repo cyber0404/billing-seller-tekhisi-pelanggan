@@ -157,7 +157,7 @@ class TechMikrotikFragment : Fragment() {
                             .takeUnless { it.isBlank() || it.equals("null", true) }
                         binding.tvMikrotikSummary.text =
                             (routerName?.let { "$it • " } ?: "") +
-                            "Total Secret: ${allSecrets.size} | 🟢 Online: $activeCount | ⚪ Offline: ${allSecrets.size - activeCount - unknownCount}" +
+                            "Total Secret: ${allSecrets.size} | 🟢 Terhubung: $activeCount | ⚪ Terputus: ${allSecrets.size - activeCount - unknownCount}" +
                             if (unknownCount > 0) " | ❔ Belum terbaca: $unknownCount" else ""
                         filterList(binding.etSearchPppoe.text.toString())
                     } else {
@@ -524,7 +524,7 @@ class TechMikrotikFragment : Fragment() {
                 val disabled = item.optBoolean("disabled", false)
                 binding.tvPppoeSessionInfo.visibility = View.VISIBLE
                 if (isActive) {
-                    binding.tvPppoeStatusBadge.text = "🟢 ONLINE"
+                    binding.tvPppoeStatusBadge.text = "🟢 TERHUBUNG"
                     binding.tvPppoeStatusBadge.setTextColor(android.graphics.Color.WHITE)
                     binding.tvPppoeStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
                     // IP hanya dari sesi aktif; offline tidak menampilkan
@@ -532,10 +532,10 @@ class TechMikrotikFragment : Fragment() {
                     binding.tvPppoeSessionInfo.text = "🌐 IP sesi: $ip   |   ⏱️ $uptime"
                     binding.btnKickPppoe.visibility = View.VISIBLE
                 } else {
-                    binding.tvPppoeStatusBadge.text = if (disabled) "⛔ NONAKTIF" else if (activeUnknown) "❔ BELUM TERBACA" else "⚪ OFFLINE"
+                    binding.tvPppoeStatusBadge.text = if (disabled) "⛔ NONAKTIF" else if (activeUnknown) "❔ BELUM TERBACA" else "⚪ TERPUTUS"
                     binding.tvPppoeStatusBadge.setTextColor(android.graphics.Color.WHITE)
                     binding.tvPppoeStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
-                    binding.tvPppoeSessionInfo.text = if (activeUnknown) "🌐 Sesi belum terbaca dari MikroTik" else "🌐 IP sesi: — (offline)"
+                    binding.tvPppoeSessionInfo.text = if (activeUnknown) "🌐 Sesi belum terbaca dari MikroTik" else "🌐 IP sesi: — (terputus)"
                     binding.btnKickPppoe.visibility = View.GONE
                 }
 

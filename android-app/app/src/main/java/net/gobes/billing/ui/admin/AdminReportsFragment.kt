@@ -132,6 +132,7 @@ class AdminReportsFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) throw Exception("server menolak")
                     val data = json.optJSONObject("data")
                     if (data != null) {
                         renderReport(data)
@@ -142,7 +143,9 @@ class AdminReportsFragment : Fragment() {
                 }
             }
 
-            renderEmptyState("Gagal memuat laporan keuangan periode ini.")
+            container.removeAllViews()
+            container.addView(AdminCrud.errorView(ctx,
+                "Laporan keuangan gagal dimuat dari server. Angka periode ini belum diketahui, bukan Rp0.") { loadReport() })
             if (isAdded) {
                 Toast.makeText(ctx, "Gagal memuat laporan keuangan", Toast.LENGTH_SHORT).show()
             }
@@ -195,7 +198,7 @@ class AdminReportsFragment : Fragment() {
             textSize = 14f
             setTextColor(colorAccent)
             setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(110, 110)
+            layoutParams = LinearLayout.LayoutParams((48*resources.displayMetrics.density).toInt(), (48*resources.displayMetrics.density).toInt())
             setOnClickListener {
                 if (selectedMonth == 1) {
                     selectedMonth = 12
@@ -222,7 +225,7 @@ class AdminReportsFragment : Fragment() {
             textSize = 14f
             setTextColor(colorAccent)
             setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(110, 110)
+            layoutParams = LinearLayout.LayoutParams((48*resources.displayMetrics.density).toInt(), (48*resources.displayMetrics.density).toInt())
             setOnClickListener {
                 if (selectedMonth == 12) {
                     selectedMonth = 1
@@ -491,10 +494,10 @@ class AdminReportsFragment : Fragment() {
         } else {
             for (i in 0 until recentPayments.length()) {
                 val item = recentPayments.optJSONObject(i) ?: continue
-                val cName = item.optString("customer_name", "Pelanggan")
-                val pName = item.optString("package_name", "Internet")
+                val cName = AdminCrud.clean(item, "customer_name", "Pelanggan")
+                val pName = AdminCrud.clean(item, "package_name", "Internet")
                 val amt = item.optDouble("amount", 0.0)
-                val paidAt = item.optString("paid_at", "-")
+                val paidAt = AdminCrud.clean(item, "paid_at", "-")
 
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL

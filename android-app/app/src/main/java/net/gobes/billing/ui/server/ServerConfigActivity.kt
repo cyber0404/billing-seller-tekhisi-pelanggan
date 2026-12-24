@@ -347,10 +347,10 @@ class ServerConfigActivity : AppCompatActivity() {
                 binding.etServerUrl.setText(result.baseUrl)
                 updatePreviewUrl()
                 val headerNote = if (result.ispName.isNotEmpty()) " [${result.ispName}]" else ""
-                binding.tvConnectionStatus.text = "Status:  ONLINE$headerNote (${result.baseUrl})"
+                binding.tvConnectionStatus.text = "Status:  TERHUBUNG$headerNote (${result.baseUrl})"
                 binding.tvConnectionStatus.setTextColor(Color.parseColor("#10B981"))
             } else {
-                binding.tvConnectionStatus.text = "Status:  OFFLINE / Menunggu Jaringan (Cek URL/Koneksi)"
+                binding.tvConnectionStatus.text = "Status:  TERPUTUS / Menunggu Jaringan (Cek URL/Koneksi)"
                 binding.tvConnectionStatus.setTextColor(Color.parseColor("#EF4444"))
             }
         }

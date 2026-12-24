@@ -31,6 +31,26 @@ class NetworkMapFragment : Fragment() {
     private var progressBar: ProgressBar? = null
     private var errorBox: LinearLayout? = null
     private var errorText: TextView? = null
+    private var topBar: LinearLayout? = null
+    private var mapFullscreen = false
+
+    /** Keluar layar penuh saja (peta tetap terbuka), status bar pulih. */
+    private fun setFullscreen(full: Boolean) {
+        mapFullscreen = full
+        topBar?.visibility = if (full) View.GONE else View.VISIBLE
+        try {
+            val act = activity ?: return
+            @Suppress("DEPRECATION")
+            act.window.decorView.systemUiVisibility = if (full)
+                (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+            else View.SYSTEM_UI_FLAG_VISIBLE
+            if (!full) {
+                // Pulihkan warna status bar sesuai tema aplikasi.
+                net.gobes.billing.util.ThemeManager.applyToActivity(act)
+            }
+        } catch (_: Exception) {}
+    }
 
     private fun showMapError(message: String) {
         progressBar?.visibility = View.GONE
@@ -68,6 +88,7 @@ class NetworkMapFragment : Fragment() {
 
         // 1. Top Bar
         val topBar = LinearLayout(ctx).apply {
+            this@NetworkMapFragment.topBar = this
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#1E293B"))
             setPadding(16, 16, 16, 16)
@@ -132,6 +153,24 @@ class NetworkMapFragment : Fragment() {
         }
         topBar.addView(btnRefresh)
 
+        // Fullscreen peta: sembunyikan bar atas + status/nav bar HP.
+        val btnFullscreen = ImageButton(ctx).apply {
+            minimumWidth = (48 * resources.displayMetrics.density).toInt()
+            minimumHeight = (48 * resources.displayMetrics.density).toInt()
+            setImageResource(android.R.drawable.ic_menu_crop)
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.parseColor("#38BDF8"))
+            setPadding(12, 12, 12, 12)
+            contentDescription = "Peta Layar Penuh"
+            setOnClickListener {
+                setFullscreen(!mapFullscreen)
+                if (mapFullscreen) Toast.makeText(ctx,
+                    "Layar penuh. Tekan Kembali untuk keluar dari layar penuh (peta tetap terbuka).",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        topBar.addView(btnFullscreen)
+
         rootLayout.addView(topBar)
 
         // 2. Progress Bar
@@ -184,6 +223,29 @@ class NetworkMapFragment : Fragment() {
         loadMapUrl()
 
         return rootLayout
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (mapFullscreen) {
+                        setFullscreen(false)
+                    } else {
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        )
+    }
+
+    override fun onPause() {
+        // Jangan tinggalkan status bar tersembunyi untuk layar lain.
+        if (mapFullscreen) setFullscreen(false)
+        super.onPause()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -260,9 +322,19 @@ class NetworkMapFragment : Fragment() {
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
-                    showMapError("⚠️ Peta gagal dimuat: " +
-                        (error?.description?.toString() ?: "server tidak menjawab") +
-                        ". Periksa koneksi/alamat server, lalu coba lagi.")
+                    val sebab = when (error?.errorCode) {
+                        WebViewClient.ERROR_HOST_LOOKUP ->
+                            "alamat server peta tidak ditemukan"
+                        WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT ->
+                            "server peta tidak menjawab"
+                        WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
+                            "koneksi aman (SSL) ke server peta gagal"
+                        WebViewClient.ERROR_FILE_NOT_FOUND ->
+                            "halaman peta tidak ditemukan di server"
+                        else -> "koneksi ke server peta terputus"
+                    }
+                    showMapError("⚠️ Peta gagal dimuat: $sebab. " +
+                        "Periksa koneksi internet dan alamat server, lalu coba lagi.")
                 }
             }
 
@@ -312,6 +384,7 @@ class NetworkMapFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        if (mapFullscreen) setFullscreen(false)
         webView?.apply {
             stopLoading()
             webChromeClient = null

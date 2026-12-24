@@ -52,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.R
 import org.json.JSONArray
@@ -171,12 +172,21 @@ class TechOpsFragment : Fragment() {
     private val stockTransferDecisionNote = mutableMapOf<String, String>()
     private var notesDraft = ""
     // Penerimaan tanpa tanda tangan (kanvasnya force close, dihapus):
-    // nama penerima + centang "Pekerjaan diterima" + foto sesudah.
+    // nama penerima + centang "Pekerjaan diterima".
+    // Konfirmasi barang tanpa kamera (Imam): nama, jumlah, kondisi
+    // baik/rusak, centang diterima. Tidak ada take foto teknisi lagi.
+    data class GoodsConfirm(val name: String, val qty: Int, val condition: String, val received: Boolean)
+    private val goodsConfirm = mutableListOf<GoodsConfirm>()
+    private var goodsNameDraft = ""
+    private var goodsQtyDraft = "1"
+    private var goodsConditionDraft = "baik"
+    private var goodsReceivedDraft = true
+    private var noGoodsDraft = false
     private var receiverNameDraft = ""
     private var workAcceptedDraft = false
     // Formulir pengerjaan: satu layar satu langkah.
     private var formStep = 0
-    private val formStepNames = listOf("Foto", "Checklist", "Stok", "Selesai")
+    private val formStepNames = listOf("Barang", "Checklist", "Stok", "Selesai")
     private var toolsLeftDraft = "tidak ada"
     private var warrantyDaysDraft = "30"
     private var lastRxDbm: Double? = null
@@ -478,7 +488,7 @@ class TechOpsFragment : Fragment() {
                     val sync = withContext(Dispatchers.IO) { store.syncQueue() }
                     if (!isAdded) return@launch
                     if (sync.first > 0) {
-                        toast("📥 Antrean offline terkirim: ${sync.first}, sisa ${sync.second}")
+                        toast("📥 Antrean saat terputus terkirim: ${sync.first}, sisa ${sync.second}")
                         loadAll()
                     } else {
                         renderQueue()
@@ -509,7 +519,7 @@ class TechOpsFragment : Fragment() {
                 val sync = withContext(Dispatchers.IO) { store.syncQueue() }
                 if (!isAdded) return@launch
                 if (sync.first > 0) {
-                    toast("📥 Antrean offline terkirim: ${sync.first}, sisa ${sync.second}")
+                    toast("📥 Antrean saat terputus terkirim: ${sync.first}, sisa ${sync.second}")
                     loadAll()
                 }
             }
@@ -564,7 +574,7 @@ class TechOpsFragment : Fragment() {
             tv(
                 "Fiber putus, ODP rusak, listrik padam area, atau banyak pelanggan mati bersamaan? " +
                     "Tekan tombol ini: tiket darurat dibuat per pelanggan aktif di area sasaran dan " +
-                    "admin + semua teknisi diberi tahu. Offline tetap antre dan terkirim otomatis.",
+                    "admin + semua teknisi diberi tahu. Saat terputus tetap antre dan terkirim otomatis.",
                 12.5f, Color.parseColor("#FECACA")
             ).apply { setPadding(0, 6, 0, 8) }
         )
@@ -648,7 +658,7 @@ class TechOpsFragment : Fragment() {
         // LANGKAH 2 — Kerjakan tugas terpilih
         val step2 = stepBox()
         step2.addView(sectionTitle("2️⃣ LANGKAH 2 — Kerjakan Tugas"))
-        step2.addView(stepHint("Formulir 4 langkah: Foto \u2192 Checklist \u2192 Stok \u2192 Selesai. Satu layar satu langkah, tombol Lanjut di bawah."))
+        step2.addView(stepHint("Formulir 4 langkah: Barang \u2192 Checklist \u2192 Stok \u2192 Selesai. Tanpa foto. Satu layar satu langkah, tombol Lanjut di bawah."))
         // Ruang kerja kunjungan terpilih
         step2.addView(sectionTitle("🛠️ Ruang Kerja Kunjungan"))
         workspaceBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -1161,7 +1171,7 @@ class TechOpsFragment : Fragment() {
         val gen = ++loadGen
         swipe.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withTimeoutOrNull(25_000) { withContext(Dispatchers.IO) {
                 // Antrean dulu: event/selesai offline harus masuk sebelum
                 // dashboard dibaca agar angka yang tampil sudah terbaru.
                 val sync = store.syncQueue()
@@ -1250,12 +1260,17 @@ class TechOpsFragment : Fragment() {
                     stockCacheAt = if (stock.length() > 0) store.cacheTime("stock_items") else 0L
                 }
                 LoadOutcome(sync, result, fromFull, stock, stockCacheAt, history, historyRatingJson, odps, sop, sopNoteText, daily)
+            } }
+            if (outcome == null) {
+                swipe.isRefreshing = false
+                if (isAdded) toast("⏳ Server lambat (>25 detik), data terakhir tetap tampil. Tarik untuk coba lagi.")
+                return@launch
             }
 
-            if (!isAdded || gen != loadGen) return@launch
             swipe.isRefreshing = false
+            if (!isAdded || gen != loadGen) return@launch
             if (outcome.sync.first > 0) {
-                toast("Antrean offline terkirim: ${outcome.sync.first}, sisa ${outcome.sync.second}")
+                toast("Antrean saat terputus terkirim: ${outcome.sync.first}, sisa ${outcome.sync.second}")
             }
             stockItems = outcome.stock
             stockCacheAt = outcome.stockCacheAt
@@ -1271,7 +1286,7 @@ class TechOpsFragment : Fragment() {
                 applyDashboard(outcome.result.json)
                 dataNote = if (outcome.fromFull) "" else
                     "Server belum diperbarui ke API teknisi lengkap; menampilkan dashboard lama. " +
-                        "Selesai pekerjaan berfoto menunggu server diperbarui."
+                        "Selesai pekerjaan menunggu server diperbarui."
             } else {
                 val cached = store.cache("dashboard")
                 if (cached.isNotBlank()) {
@@ -1280,7 +1295,7 @@ class TechOpsFragment : Fragment() {
                     } catch (_: Exception) {
                     }
                     val at = store.cacheTime("dashboard")
-                    dataNote = "Offline / server tidak menjawab (${outcome.result.message}). " +
+                    dataNote = "Terputus / server tidak menjawab (${outcome.result.message}). " +
                         "Menampilkan data terakhir" +
                         if (at > 0) " dari " + fmtTime(at) + "." else "."
                 } else {
@@ -1334,7 +1349,7 @@ class TechOpsFragment : Fragment() {
 
     private fun stockCacheNote(): String =
         if (stockCacheAt > 0) {
-            "📥 Offline: daftar stok data terakhir dari " + fmtTime(stockCacheAt) +
+            "📥 Terputus: daftar stok data terakhir dari " + fmtTime(stockCacheAt) +
                 ". Laporan tetap bisa dibuat dan masuk antrean; stok server " +
                 "berkurang saat tersinkron. Sisa stok bisa sudah berubah."
         } else ""
@@ -1448,7 +1463,7 @@ class TechOpsFragment : Fragment() {
         val queueCount = store.queue().length()
         val parts = mutableListOf<String>()
         if (dataNote.isNotBlank()) parts.add(dataNote)
-        if (queueCount > 0) parts.add("📥 $queueCount kiriman antre offline, akan dikirim saat server terhubung.")
+        if (queueCount > 0) parts.add("📥 $queueCount kiriman antre saat terputus, akan dikirim saat server terhubung.")
         if (parts.isEmpty()) {
             tvBanner.visibility = View.GONE
         } else {
@@ -1478,7 +1493,7 @@ class TechOpsFragment : Fragment() {
         if (queue.length() == 0) return
         val card = card("#451A03")
         val box = inner(card)
-        box.addView(tv("📥 Antrean Offline (${queue.length()})", 13.5f, Color.WHITE, bold = true))
+        box.addView(tv("📥 Antrean Saat Terputus (${queue.length()})", 13.5f, Color.WHITE, bold = true))
         for (i in 0 until minOf(queue.length(), 10)) {
             val item = queue.optJSONObject(i) ?: continue
             val err = item.optString("lastError")
@@ -1619,6 +1634,7 @@ class TechOpsFragment : Fragment() {
             formStep = 0
             toolsLeftDraft = store.draft(draftKey("tools", task.optInt("id", 0))).ifEmpty { "tidak ada" }
             warrantyDaysDraft = store.draft(draftKey("warranty", task.optInt("id", 0))).ifEmpty { "30" }
+            loadGoodsDraft(task.optInt("id", 0))
             materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
             restoreChecklist(task.optInt("id", 0))
             restorePersistedPhotos()
@@ -1715,7 +1731,7 @@ class TechOpsFragment : Fragment() {
                         )
                     }
                 }
-                local to "Offline/server lama; hasil dari tugas & perangkat yang termuat di HP."
+                local to "Terputus/server lama; hasil dari tugas & perangkat yang termuat di HP."
             }
             if (!isAdded) return@launch
             // Hasil pencarian lama tidak menimpa ketikan terbaru.
@@ -1828,7 +1844,7 @@ class TechOpsFragment : Fragment() {
     private val checklistItems = listOf(
         "Kabel dropcore & konektor diperiksa / diganti bila rusak",
         "Redaman RX dicek dan dalam batas wajar",
-        "Modem/ONU online, lampu PON/LOS normal",
+        "Modem/ONU terhubung, lampu PON/LOS normal",
         "PPPoE terhubung, IP didapat",
         "WiFi SSID & password sesuai permintaan pelanggan",
         "Internet dites di HP pelanggan (browsing / speed test)",
@@ -1905,17 +1921,33 @@ class TechOpsFragment : Fragment() {
         scrollView?.post { scrollView?.scrollTo(0, y) }
     }
 
+    private fun saveGoodsDraft() {
+        val tid = selectedTask?.optInt("id", 0) ?: 0
+        if (tid <= 0) return
+        val arr = JSONArray()
+        goodsConfirm.forEach { g -> arr.put(JSONObject().put("name", g.name).put("qty", g.qty)
+            .put("condition", g.condition).put("received", g.received)) }
+        store.putDraft(draftKey("goods", tid), arr.toString())
+        store.putDraft(draftKey("nogoods", tid), if (noGoodsDraft) "1" else "")
+    }
+    private fun loadGoodsDraft(taskId: Int) {
+        goodsConfirm.clear(); noGoodsDraft = store.draft(draftKey("nogoods", taskId)) == "1"
+        try {
+            val arr = JSONArray(store.draft(draftKey("goods", taskId)).ifEmpty { "[]" })
+            for (i in 0 until arr.length()) { val o = arr.optJSONObject(i) ?: continue
+                goodsConfirm.add(GoodsConfirm(o.optString("name"), o.optInt("qty", 1),
+                    o.optString("condition", "baik"), o.optBoolean("received", true))) }
+        } catch (_: Exception) {}
+    }
+
     /** Kekurangan satu langkah formulir; kosong = boleh Lanjut. */
     private fun formStepMissing(step: Int): List<String> = when (step) {
-        0 -> mutableListOf<String>().apply {
-            if (photoBefore == null) add("foto sebelum")
-            else if (photoBeforeLoc == null) add("foto sebelum tanpa GPS (ulangi)")
-            if (photoAfter == null) add("foto sesudah")
-            else if (photoAfterLoc == null) add("foto sesudah tanpa GPS (ulangi)")
-            if (rxScreenshot == null) add("screenshot RX/redaman")
-            else if (rxScreenshotLoc == null) add("screenshot RX tanpa GPS (ulangi)")
-            if (speedtestScreenshot == null) add("screenshot speed test")
-            else if (speedtestScreenshotLoc == null) add("screenshot speed test tanpa GPS (ulangi)")
+        0 -> when {
+            goodsConfirm.isEmpty() && !noGoodsDraft ->
+                listOf("isi konfirmasi barang atau centang tidak ada barang")
+            goodsConfirm.any { !it.received } -> listOf("centang barang diterima")
+            receiverNameDraft.isBlank() -> listOf("nama penerima barang")
+            else -> emptyList()
         }
         1 -> checklistStates.count { !it }.let {
             if (it > 0) listOf("$it checklist belum dicentang") else emptyList()
@@ -1933,7 +1965,24 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun goFormStep(step: Int) {
-        formStep = step.coerceIn(0, formStepNames.lastIndex)
+        val target = step.coerceIn(0, formStepNames.lastIndex)
+        // Tab tidak boleh melompat melewati validasi: maju hanya bila
+        // semua langkah sebelumnya lengkap; mundur selalu boleh.
+        if (target > formStep) {
+            for (s in formStep until target) {
+                val missing = formStepMissing(s)
+                if (missing.isNotEmpty()) {
+                    toast("Selesaikan langkah ${formStepNames[s]} dulu: " +
+                        missing.joinToString(", "))
+                    if (s != formStep) {
+                        formStep = s
+                        renderWorkspace()
+                    }
+                    return
+                }
+            }
+        }
+        formStep = target
         renderWorkspace()
         // Gulir ke awal ruang kerja agar langkah baru terlihat dari atas.
         val sv = scrollView ?: return
@@ -1945,7 +1994,7 @@ class TechOpsFragment : Fragment() {
         }
     }
 
-    /** Tab langkah formulir: Foto | Checklist | Stok | Selesai. */
+    /** Tab langkah formulir: Barang | Checklist | Stok | Selesai. */
     private fun formStepTabs(): LinearLayout {
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2006,7 +2055,7 @@ class TechOpsFragment : Fragment() {
         if (selectedTask == null && selectedCustomer == null) {
             workspaceBox.addView(
                 tv(
-                    "Belum ada tugas dipilih. Kembali ke Langkah 1, pilih tugasnya dulu. Jadwal, perjalanan, foto sebelum/sesudah, " +
+                    "Belum ada tugas dipilih. Kembali ke Langkah 1, pilih tugasnya dulu. Jadwal, perjalanan, konfirmasi barang, " +
                         "checklist, stok, catatan, dan penerimaan pekerjaan akan muncul di sini.",
                     12.5f, Color.parseColor("#94A3B8")
                 ).apply { setPadding(0, 4, 0, 8) }
@@ -2047,14 +2096,14 @@ class TechOpsFragment : Fragment() {
         // Server menolak event/foto/selesai untuk tiket bukan milik teknisi.
         if (taskId > 0 && !selectedTaskOwned() && !isResolved(selectedTask ?: JSONObject())) {
             box.addView(
-                tv("🎫 Tiket ini belum milik Anda. Ambil dulu sebelum berangkat/foto/selesai.",
+                tv("🎫 Tiket ini belum milik Anda. Ambil dulu sebelum berangkat/menyelesaikan tugas.",
                     12.5f, Color.parseColor("#FDE68A"), bold = true).apply { setPadding(0, 10, 0, 2) }
             )
             box.addView(btn("🎫 Ambil Tiket Ini", "#D97706") { takeSelectedTicket() })
         }
         if (taskId == 0 && selectedCustomerId() > 0) {
             box.addView(
-                tv("🎫 Belum ada tiket untuk pelanggan ini. Buat tiket kunjungan agar foto & penyelesaian tercatat di server.",
+                tv("🎫 Belum ada tiket untuk pelanggan ini. Buat tiket kunjungan agar pekerjaan & penyelesaian tercatat di server.",
                     12.5f, Color.parseColor("#FDE68A"), bold = true).apply { setPadding(0, 10, 0, 2) }
             )
             box.addView(btn("🎫 Buat Tiket Kunjungan", "#D97706") { createVisitTicket() })
@@ -2122,21 +2171,85 @@ class TechOpsFragment : Fragment() {
         box.addView(formStepTabs())
         when (formStep) {
         0 -> {
-        // Foto sebelum / sesudah: kamera langsung, bukan galeri
-        box.addView(
-            tv("📸 Foto Bukti (wajib kamera langsung, cap waktu + GPS + nama dibakar ke gambar)",
-                13f, Color.WHITE, bold = true).apply { setPadding(0, 14, 0, 4) }
-        )
-        box.addView(photoRow("Sebelum", photoBefore) { capturePhoto(1) })
-        box.addView(photoRow("Sesudah", photoAfter) { capturePhoto(2) })
-
-        // Screenshot RX + speed test WAJIB sesudah pemasangan/perbaikan
-        box.addView(
-            tv("📶 Screenshot Hasil Cek (wajib: RX/redaman + speed test, cap waktu + GPS)",
-                13f, Color.WHITE, bold = true).apply { setPadding(0, 14, 0, 4) }
-        )
-        box.addView(screenshotRow("RX / Redaman", rxScreenshot) { pickScreenshot(1) })
-        box.addView(screenshotRow("Speed Test", speedtestScreenshot) { pickScreenshot(2) })
+        // Konfirmasi barang simpel tanpa kamera.
+        box.addView(tv("📦 Konfirmasi Barang (tanpa foto)", 13f, Color.WHITE, bold = true)
+            .apply { setPadding(0, 14, 0, 4) })
+        box.addView(tv("Cek barang yang diserahkan/diterima: nama, jumlah, kondisi, lalu centang diterima.",
+            12f, Color.parseColor("#94A3B8")).apply { setPadding(0, 0, 0, 6) })
+        goodsConfirm.forEachIndexed { idx, g ->
+            box.addView(tv("✔ ${g.name} x${g.qty} — kondisi ${g.condition}${if (g.received) ", diterima" else ""}",
+                13f, Color.parseColor("#4ADE80"), bold = true).apply { setPadding(0, 6, 0, 2) })
+            box.addView(btnCompact("🗑️ Hapus ${g.name}", "#7F1D1D") {
+                goodsConfirm.removeAt(idx); saveGoodsDraft(); renderWorkspacePreservingScroll()
+            })
+        }
+        val etGoodsName = input("Nama barang, cth: Modem / Router / Kabel dropcore")
+        etGoodsName.setText(goodsNameDraft)
+        etGoodsName.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { goodsNameDraft = s?.toString().orEmpty() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        box.addView(etGoodsName)
+        val etGoodsQty = input("Jumlah", numeric = true)
+        etGoodsQty.setText(goodsQtyDraft)
+        etGoodsQty.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { goodsQtyDraft = s?.toString()?.trim().orEmpty() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        box.addView(etGoodsQty)
+        box.addView(btnRow(
+            btn(if (goodsConditionDraft == "baik") "✔ Kondisi Baik" else "Kondisi Baik",
+                if (goodsConditionDraft == "baik") "#16A34A" else "#334155") {
+                goodsConditionDraft = "baik"; renderWorkspacePreservingScroll()
+            },
+            btn(if (goodsConditionDraft == "rusak") "✔ Kondisi Rusak" else "Kondisi Rusak",
+                if (goodsConditionDraft == "rusak") "#DC2626" else "#334155") {
+                goodsConditionDraft = "rusak"; renderWorkspacePreservingScroll()
+            }
+        ))
+        box.addView(CheckBox(ctx).apply {
+            text = "Barang diterima"
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 15f
+            minHeight = (52 * resources.displayMetrics.density).toInt()
+            setPadding(8, 10, 8, 10); isChecked = goodsReceivedDraft
+            setOnCheckedChangeListener { _, checked -> goodsReceivedDraft = checked }
+        })
+        box.addView(btn("➕ Tambah Barang", "#2563EB") {
+            val nm = goodsNameDraft.trim(); val q = goodsQtyDraft.toIntOrNull() ?: 0
+            when {
+                nm.isEmpty() -> toast("Isi nama barang dulu")
+                q < 1 -> toast("Jumlah barang minimal 1")
+                !goodsReceivedDraft -> toast("Centang Barang diterima dulu")
+                else -> {
+                    goodsConfirm.add(GoodsConfirm(nm, q, goodsConditionDraft, true))
+                    goodsNameDraft = ""; goodsQtyDraft = "1"; goodsConditionDraft = "baik"
+                    noGoodsDraft = false; saveGoodsDraft(); renderWorkspacePreservingScroll()
+                }
+            }
+        })
+        box.addView(CheckBox(ctx).apply {
+            text = "Tidak ada barang yang diserahkan"
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 14f
+            minHeight = (52 * resources.displayMetrics.density).toInt()
+            setPadding(8, 10, 8, 10); isChecked = noGoodsDraft
+            setOnCheckedChangeListener { _, checked ->
+                noGoodsDraft = checked; if (checked) goodsConfirm.clear(); saveGoodsDraft()
+            }
+        })
+        val etReceiver0 = input("Nama penerima barang (wajib)")
+        etReceiver0.setText(receiverNameDraft)
+        etReceiver0.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                receiverNameDraft = s?.toString().orEmpty()
+                (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
+                    ?.let { store.putDraft(draftKey("receiver", it), receiverNameDraft) }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        box.addView(etReceiver0)
         }
         1 -> {
         // Checklist pasang/perbaikan
@@ -2164,10 +2277,10 @@ class TechOpsFragment : Fragment() {
         })
         }
         2 -> {
-        // Laporan stok WAJIB: teknisi harus menyatakan ada bahan terpakai
-        // (pilih barang + jumlah) atau tidak pakai bahan. Foto sesudah
-        // pekerjaan menjadi bukti; stok langsung berkurang di server dan
-        // laporan menunggu verifikasi admin.
+        // Laporan stok WAJIB: pilih dulu Ada Bahan Terpakai / Tidak
+        // Pakai Bahan. Daftar bahan baru tampil sesudah memilih Ada
+        // Bahan, agar tidak mengisi jumlah lalu ditolak Lanjut.
+        // Tanpa foto; stok berkurang di server, admin memverifikasi.
         if (stockCacheNote().isNotEmpty()) {
             box.addView(tv(stockCacheNote(), 12f, Color.parseColor("#FDE68A"))
                 .apply { setPadding(0, 10, 0, 0) })
@@ -2223,7 +2336,7 @@ class TechOpsFragment : Fragment() {
             })
             box.addView(etReason)
         }
-        if (stockUsageDraft != "none") {
+        if (stockUsageDraft == "used") {
             if (stockItems.length() == 0) {
                 box.addView(
                     tv(
@@ -2325,8 +2438,7 @@ class TechOpsFragment : Fragment() {
         )
         box.addView(
             tv(
-                "Tanpa tanda tangan. Bukti penerimaan: nama penerima + " +
-                    "centang di bawah + foto sesudah.",
+                "Tanpa tanda tangan dan tanpa foto. Bukti penerimaan: konfirmasi barang + nama penerima + centang di bawah.",
                 12f, Color.parseColor("#94A3B8")
             ).apply { setPadding(0, 0, 0, 6) }
         )
@@ -2355,16 +2467,13 @@ class TechOpsFragment : Fragment() {
                     ?.let { store.putDraft(draftKey("accepted", it), if (checked) "1" else "") }
             }
         })
-        // Foto sesudah sebagai bukti penerimaan, tampil di langkah ini.
-        if (photoAfter != null) {
-            box.addView(tv("Foto sesudah (bukti penerimaan):", 12f,
-                Color.parseColor("#94A3B8")).apply { setPadding(0, 6, 0, 4) })
-            box.addView(previewImage(photoAfter!!, 240))
-        } else {
-            box.addView(tv(
-                "Foto sesudah belum ada — kembali ke langkah Foto.",
-                12f, Color.parseColor("#FDE68A"), bold = true
-            ).apply { setPadding(0, 6, 0, 4) })
+        if (goodsConfirm.isNotEmpty()) {
+            box.addView(tv("📦 Barang: " + goodsConfirm.joinToString(", ") {
+                "${it.name} x${it.qty} (${it.condition})" }, 12.5f,
+                Color.parseColor("#4ADE80")).apply { setPadding(0, 6, 0, 4) })
+        } else if (!noGoodsDraft) {
+            box.addView(tv("Konfirmasi barang belum diisi, kembali ke langkah Barang.",
+                12f, Color.parseColor("#FDE68A"), bold = true).apply { setPadding(0, 6, 0, 4) })
         }
         val etTools = input("Alat tertinggal (wajib dinyatakan, cth: tidak ada)")
         etTools.setText(toolsLeftDraft)
@@ -2395,14 +2504,7 @@ class TechOpsFragment : Fragment() {
         val missing = mutableListOf<String>()
         if (taskId == 0) missing.add("tiket kunjungan belum dibuat")
         else if (!selectedTaskOwned()) missing.add("tiket belum diambil")
-        if (photoBefore == null) missing.add("foto sebelum")
-        else if (photoBeforeLoc == null) missing.add("foto sebelum tanpa GPS (ulangi)")
-        if (photoAfter == null) missing.add("foto sesudah")
-        else if (photoAfterLoc == null) missing.add("foto sesudah tanpa GPS (ulangi)")
-        if (rxScreenshot == null) missing.add("screenshot RX/redaman")
-        else if (rxScreenshotLoc == null) missing.add("screenshot RX tanpa GPS (ulangi)")
-        if (speedtestScreenshot == null) missing.add("screenshot speed test")
-        else if (speedtestScreenshotLoc == null) missing.add("screenshot speed test tanpa GPS (ulangi)")
+        if (goodsConfirm.isEmpty() && !noGoodsDraft) missing.add("konfirmasi barang")
         val unchecked = checklistStates.count { !it }
         if (unchecked > 0) missing.add("$unchecked checklist belum dicentang")
         if (notesDraft.trim().length < 3) missing.add("catatan hasil")
@@ -2425,7 +2527,7 @@ class TechOpsFragment : Fragment() {
         // stok/tiket); catatan & penerimaan divalidasi saat ditekan agar
         // mengetik tidak perlu render ulang yang menghilangkan fokus.
         val hardMissing = missing.filter {
-            it.contains("foto") || it.contains("screenshot") || it.contains("checklist") || it.contains("tiket") || it.contains("laporan stok")
+            it.contains("barang") || it.contains("checklist") || it.contains("tiket") || it.contains("laporan stok")
         }
         box.addView(
             btn("✅ Selesaikan Pekerjaan", "#16A34A", enabled = hardMissing.isEmpty()) {
@@ -2710,8 +2812,17 @@ class TechOpsFragment : Fragment() {
     ) {
         val opId = store.enqueueSync(label, type, ticketId, payload, files)
         viewLifecycleOwner.lifecycleScope.launch {
-            val sync = withContext(Dispatchers.IO) { store.syncQueue() }
-            if (!isAdded) return@launch
+            // Batas 30 detik: circle tidak muter terus; antrean tetap
+            // tersimpan dan terkirim otomatis, pesan jelas ke teknisi.
+            val sync = withTimeoutOrNull(30_000) {
+                withContext(Dispatchers.IO) { store.syncQueue() }
+            }
+            if (!isAdded) { swipe.isRefreshing = false; return@launch }
+            if (sync == null) {
+                swipe.isRefreshing = false
+                toast("⏳ $label masih antre (server lambat >30 detik), terkirim otomatis. Tidak perlu kirim ulang.")
+                onDone?.invoke(false); renderBanner(); renderQueue(); return@launch
+            }
             val stillQueued = (0 until store.queue().length())
                 .mapNotNull { store.queue().optJSONObject(it) }
                 .firstOrNull { it.optString("clientOpId") == opId }
@@ -2720,7 +2831,7 @@ class TechOpsFragment : Fragment() {
                 onDone?.invoke(true)
             } else {
                 val err = stillQueued.optString("lastError")
-                toast("📥 $label antre offline" + if (err.isNotBlank()) " ($err)" else "")
+                toast("📥 $label antre saat terputus" + if (err.isNotBlank()) " ($err)" else "")
                 onDone?.invoke(false)
             }
             renderBanner()
@@ -2738,7 +2849,7 @@ class TechOpsFragment : Fragment() {
                 .mapNotNull { store.queue().optJSONObject(it) }
                 .any { it.optString("clientOpId") == opId }
             if (!stillQueued) toast("✅ $label terkirim ke server")
-            else toast("📥 $label antre offline, akan terkirim otomatis")
+            else toast("📥 $label antre saat terputus, akan terkirim otomatis")
             onDone?.invoke(!stillQueued)
             renderBanner()
             renderQueue()
@@ -2809,7 +2920,7 @@ class TechOpsFragment : Fragment() {
                     postSync("Buat tiket kunjungan " + selectedName(), "ticket_create", 0, payload) {
                         loadAll()
                     }
-                    toast("📥 Offline: pembuatan tiket antre; pilih tiketnya sesudah tersinkron")
+                    toast("📥 Terputus: pembuatan tiket antre; pilih tiketnya sesudah tersinkron")
                 } else {
                     toast("⚠️ Gagal membuat tiket: ${result.message}")
                 }
@@ -2838,14 +2949,7 @@ class TechOpsFragment : Fragment() {
         val problems = mutableListOf<String>()
         if (taskId == 0) problems.add("tiket kunjungan belum dibuat")
         else if (!selectedTaskOwned()) problems.add("tiket belum diambil")
-        if (photoBefore == null) problems.add("foto sebelum")
-        else if (photoBeforeLoc == null) problems.add("foto sebelum tanpa GPS")
-        if (photoAfter == null) problems.add("foto sesudah")
-        else if (photoAfterLoc == null) problems.add("foto sesudah tanpa GPS")
-        if (rxScreenshot == null) problems.add("screenshot RX/redaman")
-        else if (rxScreenshotLoc == null) problems.add("screenshot RX tanpa GPS")
-        if (speedtestScreenshot == null) problems.add("screenshot speed test")
-        else if (speedtestScreenshotLoc == null) problems.add("screenshot speed test tanpa GPS")
+        if (goodsConfirm.isEmpty() && !noGoodsDraft) problems.add("konfirmasi barang")
         if (checklistStates.any { !it }) problems.add("checklist belum semua")
         if (notesDraft.trim().length < 3) problems.add("catatan hasil pekerjaan")
         if (receiverNameDraft.isBlank()) problems.add("nama penerima")
@@ -2889,10 +2993,10 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle("✅ Selesaikan Pekerjaan")
             .setMessage(
-                "Selesaikan tiket #$taskId untuk ${selectedName()}? Foto sebelum/sesudah " +
-                    "(kamera+GPS), screenshot RX + speed test, checklist, bahan, catatan, dan penerimaan " +
+                "Selesaikan tiket #$taskId untuk ${selectedName()}? Konfirmasi barang, " +
+                    "checklist, bahan, catatan, dan penerimaan " +
                     "pekerjaan ($receiverNameDraft) dikirim ke " +
-                    "server (atau antre idempotent bila offline)."
+                    "server (atau antre idempotent bila terputus)."
             )
             .setPositiveButton("Selesaikan") { _, _ -> submitComplete() }
             .setNegativeButton("Batal", null)
@@ -2918,11 +3022,7 @@ class TechOpsFragment : Fragment() {
     private fun submitComplete() {
         val taskId = selectedTask?.optInt("id", 0) ?: 0
         if (!inFlight.add("complete_$taskId")) { toast("Penyelesaian sedang dikirim, tunggu sebentar"); return }
-        val before = photoBefore
-        val after = photoAfter
-        val rxShot = rxScreenshot
-        val speedShot = speedtestScreenshot
-        if (taskId == 0 || before == null || after == null || rxShot == null || speedShot == null ||
+        if (taskId == 0 || (goodsConfirm.isEmpty() && !noGoodsDraft) ||
             receiverNameDraft.isBlank() || !workAcceptedDraft) {
             inFlight.remove("complete_$taskId")
             toast("Data penyelesaian belum lengkap")
@@ -2956,14 +3056,12 @@ class TechOpsFragment : Fragment() {
             .put("toolsLeft", toolsLeftDraft.trim())
             .put("receiverName", receiverNameDraft.trim())
             .put("workAccepted", true)
-            .put("beforePhotoMeta", photoMeta(photoBeforeAt, photoBeforeLoc))
-            .put("afterPhotoMeta", photoMeta(photoAfterAt, photoAfterLoc))
-            .put("beforeClientPhotoId", newClientId())
-            .put("afterClientPhotoId", newClientId())
-            .put("rxScreenshotMeta", screenshotMeta(rxScreenshotAt, rxScreenshotLoc))
-            .put("speedtestScreenshotMeta", screenshotMeta(speedtestScreenshotAt, speedtestScreenshotLoc))
-            .put("rxClientPhotoId", newClientId())
-            .put("speedtestClientPhotoId", newClientId())
+            .put("confirmationMode", "barang")
+            .put("noPhoto", true)
+            .put("goodsConfirmation", JSONArray().also { arr ->
+                goodsConfirm.forEach { g -> arr.put(JSONObject().put("name", g.name)
+                    .put("qty", g.qty).put("condition", g.condition).put("received", g.received)) }
+            })
             .put("clientEventId", newClientId())
         warrantyDaysDraft.toIntOrNull()?.let { payload.put("warrantyDays", it) }
         payload.put("stockUsage", stockUsageDraft ?: "none")
@@ -2971,9 +3069,7 @@ class TechOpsFragment : Fragment() {
         if (stockUsageDraft == "none") {
             payload.put("noMaterialReason", noMaterialReasonDraft.trim())
         }
-        // Foto sesudah adalah foto barang/pekerjaan: cap waktu + GPS-nya
-        // dikirim eksplisit sebagai bukti laporan stok, bukan hanya tiket.
-        payload.put("stockPhotoMeta", photoMeta(photoAfterAt, photoAfterLoc))
+        // Tanpa kamera: bukti stok = konfirmasi barang di atas.
         payload.put("clientStockReportId", stockReportClientId)
         if (materials.length() > 0) payload.put("materials", materials)
         lastRxDbm?.let { payload.put("rxDbm", it) }
@@ -2981,14 +3077,7 @@ class TechOpsFragment : Fragment() {
         lastSpeedUp?.let { payload.put("upMbps", it) }
         lastSpeedPing?.let { payload.put("pingMs", it) }
 
-        // Foto bukti sebagai berkas multipart lewat antrean sync:
-        // tidak menabrak batas JSON 1 MB dan tidak dobel saat kirim ulang.
-        val files = mapOf(
-            "beforePhoto" to TechPhotoUtil.toJpegBytes(before),
-            "afterPhoto" to TechPhotoUtil.toJpegBytes(after),
-            "rxScreenshot" to TechPhotoUtil.toJpegBytes(rxShot),
-            "speedtestScreenshot" to TechPhotoUtil.toJpegBytes(speedShot)
-        )
+        val files = emptyMap<String, ByteArray>()
         swipe.isRefreshing = true
         postSync("Selesai tiket #$taskId " + selectedName(), "ticket_complete", taskId, payload, files) { sent ->
             inFlight.remove("complete_$taskId")
@@ -3009,7 +3098,7 @@ class TechOpsFragment : Fragment() {
     private fun resetWorkspaceAfterComplete() {
         listOf(1, 2, 4, 5).forEach { clearPersistedPhoto(it) }
         (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }?.let { tid ->
-            listOf("notes", "receiver", "accepted", "signer", "signature", "tools", "warranty").forEach {
+            listOf("notes", "receiver", "accepted", "signer", "signature", "tools", "warranty", "goods", "nogoods").forEach {
                 store.clearDraft(draftKey(it, tid))
             }
         }
@@ -3017,6 +3106,7 @@ class TechOpsFragment : Fragment() {
         photoBeforeAt = 0L; photoAfterAt = 0L
         photoBeforeLoc = null; photoAfterLoc = null
         notesDraft = ""; receiverNameDraft = ""; workAcceptedDraft = false; formStep = 0
+        goodsConfirm.clear(); noGoodsDraft = false
         toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
         checklistStates.fill(false)
         (selectedTask?.optInt("id", 0) ?: 0).takeIf { it > 0 }
@@ -3166,7 +3256,7 @@ class TechOpsFragment : Fragment() {
         val pppoeActive = when {
             !pppoeObj.optBoolean("available", false) ->
                 "tidak bisa diperiksa (" + str(pppoeObj, "reason").ifEmpty { "data tidak tersedia" } + ")"
-            pppoeObj.optBoolean("active", false) -> "🟢 online"
+            pppoeObj.optBoolean("active", false) -> "🟢 terhubung"
             else -> "🔴 tidak ada sesi aktif"
         }
         box.addView(tv("📉 " + redamanLabel(rx), 13.5f, Color.WHITE, bold = true))
@@ -3462,7 +3552,7 @@ class TechOpsFragment : Fragment() {
             "ODP rusak/terbakar",
             "Listrik padam satu area",
             "OLT/MikroTik mati",
-            "Banyak pelanggan offline bersamaan",
+            "Banyak pelanggan terputus bersamaan",
             "Lainnya (jelaskan di keterangan)"
         )
         AlertDialog.Builder(requireContext())
@@ -3674,8 +3764,8 @@ class TechOpsFragment : Fragment() {
         box.addView(
             tv(
                 "Wajib dilaporkan setiap memakai barang di luar penyelesaian tiket. " +
-                    "Isi jumlah, keperluan, dan foto bukti. Online stok langsung " +
-                    "berkurang; offline laporan antre dan terkirim otomatis saat " +
+                    "Isi jumlah dan keperluan. Saat terhubung stok langsung " +
+                    "berkurang; saat terputus laporan antre dan terkirim otomatis saat " +
                     "jaringan pulih. Admin memverifikasi laporan.",
                 12.5f, Color.parseColor("#E2E8F0")
             ).apply { setPadding(0, 0, 0, 8) }
@@ -3847,15 +3937,8 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         box.addView(etPurpose)
-        box.addView(photoRow("Bahan Stok", stockPhoto) { capturePhoto(3) })
-        if (stockPhoto != null && stockPhotoLoc == null) {
-            box.addView(
-                tv(
-                    "Foto bahan tanpa GPS, ulangi sesudah GPS terkunci.",
-                    12f, Color.parseColor("#FDE68A")
-                )
-            )
-        }
+        box.addView(tv("Tanpa foto: cukup jumlah barang + keperluan, admin memverifikasi.",
+            12f, Color.parseColor("#94A3B8")).apply { setPadding(0, 6, 0, 4) })
         box.addView(btn("📦 Kirim Laporan Stok", "#D97706") { submitStandaloneStockReport() })
         extraBox.addView(card)
         renderStockTransfers()
@@ -3869,7 +3952,7 @@ class TechOpsFragment : Fragment() {
         val box = inner(card)
         if (data == null) {
             box.addView(tv(
-                "Data serah terima belum termuat (server lama/offline). Tarik untuk memuat ulang sesudah jaringan pulih.",
+                "Data serah terima belum termuat (server lama/terputus). Tarik untuk memuat ulang sesudah jaringan pulih.",
                 12f, Color.parseColor("#FDE68A")
             ))
             extraBox.addView(card)
@@ -3951,7 +4034,7 @@ class TechOpsFragment : Fragment() {
                 box.addView(etNote)
                 box.addView(btn("🤝 Ajukan Serah Terima", "#0D9488") { submitStockTransfer() })
                 box.addView(tv(
-                    "Barang hanya berpindah sesudah penerima menekan Terima di aplikasinya. Offline pengajuan antre dan terkirim otomatis.",
+                    "Barang hanya berpindah sesudah penerima menekan Terima di aplikasinya. Saat terputus pengajuan antre dan terkirim otomatis.",
                     11.5f, Color.parseColor("#94A3B8")
                 ))
             }
@@ -4164,12 +4247,7 @@ class TechOpsFragment : Fragment() {
             inFlight.remove("stock_report")
             return
         }
-        val photo = stockPhoto
-        if (photo == null || stockPhotoLoc == null) {
-            toast("Foto bukti bahan kamera + GPS wajib ada")
-            inFlight.remove("stock_report")
-            return
-        }
+
         if (standaloneStockReportClientId.isBlank()) {
             standaloneStockReportClientId = newClientId()
         }
@@ -4194,8 +4272,9 @@ class TechOpsFragment : Fragment() {
             .put("materials", materials)
             .put("purpose", standaloneStockPurposeDraft.trim())
             .put("clientStockReportId", standaloneStockReportClientId)
-            .put("stockPhotoMeta", photoMeta(stockPhotoAt, stockPhotoLoc))
-        val files = mapOf("stockPhoto" to TechPhotoUtil.toJpegBytes(photo))
+            .put("confirmationMode", "barang")
+            .put("noPhoto", true)
+        val files = emptyMap<String, ByteArray>()
         postSync("Laporan stok teknisi", "stock_usage", 0, payload, files) { sent ->
             inFlight.remove("stock_report")
             if (sent) {
@@ -4556,19 +4635,29 @@ class TechOpsFragment : Fragment() {
         val box = inner(card)
         val localSop = """
             1. Sapa pelanggan, sebut nama & dari GobesNet, minta izin masuk.
-            2. Foto kondisi SEBELUM dari kamera aplikasi.
+            2. Konfirmasi barang yang dibawa/diserahkan: nama barang, jumlah, kondisi, centang diterima, nama penerima.
             3. Cek redaman RX: bagus ≥ -20 dBm, cukup -20 s.d. -25, lemah -25 s.d. -28, kritis < -28.
             4. Periksa konektor, sambungan, splitter, dan ODP sebelum mengganti modem.
-            5. Pastikan PPPoE online dan WiFi dites di HP pelanggan.
-            6. Rapikan kabel, tutup ODP, foto SESUDAH.
-            7. Isi checklist, laporan stok wajib (barang+jumlah+foto cap waktu GPS, atau tidak pakai bahan+alasan), catatan, isi nama penerima dan centang Pekerjaan diterima.
+            5. Pastikan PPPoE terhubung dan WiFi dites di HP pelanggan.
+            6. Rapikan kabel dan tutup ODP kembali.
+            7. Isi checklist, laporan stok (ada bahan terpakai + jumlah, atau tidak pakai bahan + alasan), catatan hasil, nama penerima, centang Pekerjaan diterima.
             8. Jelaskan cara lapor gangguan dan masa garansi pekerjaan.
             9. Jangan meminta pembayaran di luar ketentuan perusahaan.
         """.trimIndent()
+        // SOP lama dari server bisa masih menyuruh foto sebelum/sesudah/
+        // stok; baris instruksi foto itu tidak ditampilkan lagi karena
+        // tombol foto teknisi sudah dihilangkan (absen selfie tetap).
+        fun tanpaInstruksiFoto(text: String): String = text.lines()
+            .filterNot { line ->
+                val l = line.lowercase()
+                "foto" in l && ("sebelum" in l || "sesudah" in l ||
+                    "stok" in l || "bahan" in l || "cap waktu" in l || "kondisi" in l)
+            }.joinToString("\n").trim()
         box.addView(
             tv(
-                sopText ?: ((sopNote?.let { "$it\n\n" } ?: "SOP dari server tidak tersedia.\n\n") +
-                    "SOP umum lokal:\n\n" + localSop),
+                sopText?.let { tanpaInstruksiFoto(it) }?.takeIf { it.isNotBlank() }
+                    ?: ((sopNote?.let { "$it\n\n" } ?: "SOP dari server tidak tersedia.\n\n") +
+                        "SOP umum lokal:\n\n" + localSop),
                 12.5f, Color.parseColor("#E2E8F0")
             )
         )
@@ -4592,7 +4681,7 @@ class TechOpsFragment : Fragment() {
         return "Laporan Harian Teknisi GobesNet\n" +
             "Teknisi: $techName\nTanggal: $today\n" +
             "Baru: $baru • Proses: $proses • Selesai: $selesai • Terlambat: $terlambat\n" +
-            "Antrean offline: ${store.queue().length()}\n" +
+            "Antrean saat terputus: ${store.queue().length()}\n" +
             "Pekerjaan selesai:\n$resolvedNames"
     }
 

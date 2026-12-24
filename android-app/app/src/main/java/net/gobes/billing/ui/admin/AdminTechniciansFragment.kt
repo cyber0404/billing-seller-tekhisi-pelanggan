@@ -120,6 +120,9 @@ class AdminTechniciansFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (json.optBoolean("success", true) == false) {
+                        renderErrorUI(); return@launch
+                    }
                     val arr = json.optJSONArray("data") ?: JSONArray()
                     technicianList.clear()
                     for (i in 0 until arr.length()) {
@@ -172,6 +175,16 @@ class AdminTechniciansFragment : Fragment() {
         headerLayout.addView(tvHeaderDesc)
         headerCard.addView(headerLayout)
         container.addView(headerCard)
+        container.addView(AdminCrud.addButton(ctx, "➕ Tambah Teknisi") {
+            AdminCrud.editDialog(this, "Tambah Teknisi",
+                "/api/customer/app/admin/entity/technicians/create", null,
+                listOf(AdminCrud.Field("name", "Nama Teknisi", required = true),
+                    AdminCrud.Field("username", "Username (untuk login)", required = true),
+                    AdminCrud.Field("password", "Password", kind = AdminCrud.Kind.PASSWORD, required = true),
+                    AdminCrud.Field("phone", "No HP / WhatsApp"),
+                    AdminCrud.Field("area", "Area Wilayah"),
+                    AdminCrud.Field("is_active", "Teknisi Aktif", kind = AdminCrud.Kind.SWITCH))) { loadTechnicians() }
+        })
 
         if (technicianList.isEmpty()) {
             val emptyCard = CardView(ctx).apply {
@@ -200,10 +213,10 @@ class AdminTechniciansFragment : Fragment() {
 
         // 2. Technicians Cards List
         for (tech in technicianList) {
-            val name = tech.optString("name", "Teknisi")
-            val username = tech.optString("username", "-")
-            val phone = tech.optString("phone", "-")
-            val area = tech.optString("area", "Semua Wilayah")
+            val name = AdminCrud.clean(tech, "name", "Teknisi")
+            val username = AdminCrud.clean(tech, "username", "-")
+            val phone = AdminCrud.clean(tech, "phone", "-")
+            val area = AdminCrud.clean(tech, "area", "Semua Wilayah")
             val isActive = tech.optInt("is_active", 1) == 1
 
             val card = CardView(ctx).apply {
@@ -265,9 +278,9 @@ class AdminTechniciansFragment : Fragment() {
             val checkedIn = live?.optBoolean("checked_in", false) ?: false
             val gpsLabel = when {
                 !checkedIn -> "Belum absen masuk / sudah pulang"
-                gpsStatus == "online" -> "GPS online"
+                gpsStatus == "online" -> "GPS terhubung"
                 gpsStatus == "stale" -> "GPS mulai basi"
-                gpsStatus == "offline" -> "GPS offline"
+                gpsStatus == "offline" -> "GPS terputus"
                 gpsStatus == "stopped" -> "GPS berhenti"
                 else -> "GPS belum terkirim"
             }
@@ -379,7 +392,12 @@ class AdminTechniciansFragment : Fragment() {
 
             cardLayout.addView(AdminCrud.buttons(ctx,
                 { AdminCrud.editDialog(this, "Edit Teknisi", "/api/customer/app/admin/entity/technicians/${tech.optInt("id")}/update", tech,
-                    listOf(AdminCrud.Field("name","Nama"), AdminCrud.Field("username","Username"), AdminCrud.Field("phone","No HP"), AdminCrud.Field("area","Area"))) { loadTechnicians() } },
+                    listOf(AdminCrud.Field("name", "Nama Teknisi", required = true),
+                        AdminCrud.Field("username", "Username (untuk login)", required = true),
+                        AdminCrud.Field("password", "Password Baru (kosongkan bila tidak diganti)", kind = AdminCrud.Kind.PASSWORD),
+                        AdminCrud.Field("phone", "No HP / WhatsApp"),
+                        AdminCrud.Field("area", "Area Wilayah"),
+                        AdminCrud.Field("is_active", "Teknisi Aktif", kind = AdminCrud.Kind.SWITCH))) { loadTechnicians() } },
                 { AdminCrud.deleteConfirm(this, "teknisi ini (dinonaktifkan)", "/api/customer/app/admin/entity/technicians/${tech.optInt("id")}/delete") { loadTechnicians() } }))
             card.addView(cardLayout)
             container.addView(card)

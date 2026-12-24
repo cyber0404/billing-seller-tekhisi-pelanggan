@@ -423,11 +423,11 @@ class HomeFragment : Fragment() {
 
                             if (isConnected) {
                                 if (data.ont.online) {
-                                    binding.tvOntStatusBadge.text = "🟢 TR-069 ONLINE"
+                                    binding.tvOntStatusBadge.text = "🟢 MODEM TERHUBUNG"
                                     binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
                                     binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
                                 } else {
-                                    binding.tvOntStatusBadge.text = "🔴 MODEM OFFLINE"
+                                    binding.tvOntStatusBadge.text = "🔴 MODEM TERPUTUS"
                                     binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
                                     binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
                                 }
@@ -444,7 +444,7 @@ class HomeFragment : Fragment() {
                                 binding.cardChangePassword.alpha = 1.0f
                                 binding.cardRestartModem.alpha = 1.0f
                             } else {
-                                binding.tvOntStatusBadge.text = "⚠️ TR-069 OFFLINE"
+                                binding.tvOntStatusBadge.text = "⚠️ MODEM BELUM TERHUBUNG"
                                 binding.tvOntStatusBadge.setTextColor(android.graphics.Color.WHITE)
                                 binding.tvOntStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#D97706"))
                                 binding.tvOntSsid.text = "Belum terbaca"

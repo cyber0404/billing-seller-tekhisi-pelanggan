@@ -125,7 +125,7 @@ class TechTr069Fragment : Fragment() {
                             allOnus.add(obj)
                             if (obj.optString("status").equals("online", ignoreCase = true)) onlineCount++
                         }
-                        binding.tvTr069Summary.text = "Total ONU TR-069: ${allOnus.size} | 🟢 Online: $onlineCount"
+                        binding.tvTr069Summary.text = "Total ONU TR-069: ${allOnus.size} | 🟢 Terhubung: $onlineCount"
                         filterList(binding.etSearchOnu.text.toString())
                     } else {
                         binding.tvTr069Summary.text = json.optString("message", "Gagal memuat perangkat TR-069")
@@ -423,12 +423,12 @@ class TechTr069Fragment : Fragment() {
 
                 when {
                     isOnline -> {
-                        binding.tvOnuStatusBadge.text = "🟢 ONLINE"
+                        binding.tvOnuStatusBadge.text = "🟢 TERHUBUNG"
                         binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
                         binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
                     }
                     status == "offline" -> {
-                        binding.tvOnuStatusBadge.text = "🔴 OFFLINE"
+                        binding.tvOnuStatusBadge.text = "🔴 TERPUTUS"
                         binding.tvOnuStatusBadge.setTextColor(android.graphics.Color.WHITE)
                         binding.tvOnuStatusBadge.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
                     }
