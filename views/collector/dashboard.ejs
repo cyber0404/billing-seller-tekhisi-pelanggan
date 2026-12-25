@@ -113,8 +113,8 @@
           <% } %>
         </select>
         <select class="form-control" name="year" style="max-width:120px">
-          <% const baseY = Number(year) || new Date().getFullYear(); %>
-          <% for (let y=baseY-2; y<=baseY+1; y++) { %>
+          <% const baseY = new Date().getFullYear(); %>
+          <% for (let y=baseY-2; y<=Math.max(2040,baseY+14); y++) { %>
             <option value="<%= y %>" <%= Number(year)===y ? 'selected' : '' %>><%= y %></option>
           <% } %>
         </select>
@@ -337,7 +337,8 @@
       }
     }
   </script>
-<script src="/js/web-notifications.js?v=20261225wn2"></script>
+<script src="/js/gobes-audio.js?v=20261225wn3"></script>
+<script src="/js/web-notifications.js?v=20261225wn3"></script>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>
 </html>

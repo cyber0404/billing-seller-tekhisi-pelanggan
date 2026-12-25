@@ -52,7 +52,7 @@
                     android:layout_height="wrap_content"
                     android:text=" Printer"
                     android:textColor="@color/text_muted"
-                    android:textSize="10.5sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/tv_printer_status"
@@ -95,6 +95,7 @@
                     android:layout_weight="1"
                     android:background="@null"
                     android:hint="Cari no. invoice, nama, no. HP..."
+                    android:contentDescription="Cari riwayat bayar: nomor invoice, nama, atau nomor HP"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:textColor="@color/text_white"
@@ -105,7 +106,8 @@
                     android:id="@+id/btn_search"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:text="Cari"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -144,7 +146,7 @@
                         android:layout_height="wrap_content"
                         android:text="Total Pembayaran Diterima"
                         android:textColor="@color/accent"
-                        android:textSize="10.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -152,7 +154,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Rp 0 (0 Transaksi)"
+                        android:text="—"
                         android:textColor="@color/text_white"
                         android:textSize="14sp"
                         android:textStyle="bold" />

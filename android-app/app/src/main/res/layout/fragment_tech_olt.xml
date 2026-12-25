@@ -51,7 +51,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔄 REBOOT REMOTE MODEM (TR-069)"
+                        android:text="🔄 MULAI ULANG MODEM JARAK JAUH (TR-069)"
                         android:textColor="@color/accent"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -60,7 +60,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Kirim sinyal restart langsung ke modem pelanggan dari lapangan"
+                        android:text="Kirim sinyal mulai ulang langsung ke modem pelanggan dari lapangan"
                         android:textColor="@color/text_muted"
                         android:textSize="11sp" />
 
@@ -70,7 +70,7 @@
                         android:layout_height="56dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_input_field"
-                        android:hint="PPPoE Username atau No. HP Pelanggan"
+                        android:hint="PPPoE Nama pengguna atau No. HP Pelanggan"
                         android:paddingHorizontal="14dp"
                         android:textColor="@color/text_white"
                         android:textColorHint="@color/text_muted"
@@ -80,10 +80,11 @@
                         android:id="@+id/btn_send_reboot"
                         style="@style/Widget.Material3.Button"
                         android:layout_width="match_parent"
-                        android:layout_height="56dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="56dp"
                         android:layout_marginTop="10dp"
                         android:backgroundTint="@color/primary"
-                        android:text="Kirim Perintah Reboot"
+                        android:text="Kirim Perintah Mulai ulang"
                         android:textColor="@color/text_white"
                         android:textSize="14sp"
                         android:textStyle="bold" />

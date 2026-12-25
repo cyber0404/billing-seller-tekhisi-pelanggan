@@ -25,7 +25,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="user_pelanggan"
+                android:text="Pengguna PPPoE belum terbaca"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -37,7 +37,7 @@
                 android:background="#16A34A"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:text="🟢 ONLINE"
+                android:text="⚪ Keadaan belum terbaca"
                 android:textColor="#FFFFFF"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -57,7 +57,7 @@
                 android:background="#1E3A8A"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:text="Profile: 20M_Home"
+                android:text="Profil: belum terbaca"
                 android:textColor="#38BDF8"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -67,7 +67,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:text="Pass: 123456"
+                android:text="Sandi: belum terbaca"
                 android:textColor="#E2E8F0"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -80,7 +80,7 @@
             android:layout_marginTop="8dp"
             android:background="#0F172A"
             android:padding="10dp"
-            android:text="IP: 10.10.10.45"
+            android:text="Alamat: belum terbaca"
             android:textColor="#38BDF8"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -94,12 +94,13 @@
             <Button
                 android:id="@+id/btn_edit_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#2563EB"
                 app:cornerRadius="10dp"
-                android:text="✏️ Edit"
+                android:text="✏️ Ubah"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -107,12 +108,13 @@
             <Button
                 android:id="@+id/btn_kick_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#D97706"
                 app:cornerRadius="10dp"
-                android:text="⚡ Kick"
+                android:text="⚡ Putuskan"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -120,7 +122,8 @@
             <Button
                 android:id="@+id/btn_delete_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#DC2626"

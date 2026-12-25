@@ -31,8 +31,9 @@
                 android:id="@+id/btn_agent_logout"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:text="🚪 Logout"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="🚪 Keluar"
                 android:textColor="@color/danger"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -80,8 +81,9 @@
                     android:id="@+id/btn_config_printer"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
-                    android:text="⚙️ Setup"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                    android:text="⚙️ Atur"
                     android:textSize="11sp" />
             </LinearLayout>
         </androidx.cardview.widget.CardView>

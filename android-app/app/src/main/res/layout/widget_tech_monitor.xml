@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="📡 GobesNet Monitoring"
+        android:text="📡 Pemantauan GobesNet"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:textStyle="bold" />
@@ -29,7 +29,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Traffic —"
+        android:text="Lalu lintas —"
         android:textColor="#CBD5E1"
         android:textSize="12sp" />
 

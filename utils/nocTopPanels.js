@@ -215,4 +215,47 @@ function createTopPanelsTracker(options = {}) {
   return { observe, panels };
 }
 
-module.exports = { createTopPanelsTracker, wibDayKey };
+/**
+ * Sering Terputus untuk APK teknisi: kosong hanya boleh dibaca
+ * "tidak ada" bila snapshot benar segar hari ini (WIB), panel
+ * tersedia, dan ada pelanggan terpantau. Snapshot basi/hari
+ * kemarin/belum pernah teramati = rows null (belum terbaca),
+ * bukan klaim tidak ada yang terputus.
+ */
+const FREQUENT_OFFLINE_MAX_AGE_MS = 15 * 60 * 1000;
+function frequentOfflineForTech(snap, now = Date.now()) {
+  const tp = snap && snap.payload && snap.payload.topPanels;
+  const fetchedAt = tp && tp.fetchedAt ? String(tp.fetchedAt) : null;
+  const fetchedMs = fetchedAt ? Date.parse(fetchedAt) : NaN;
+  const ageMs = Number.isFinite(fetchedMs)
+    ? Math.max(0, now - fetchedMs) : null;
+  const meta = {
+    available: Boolean(tp && tp.available),
+    fetchedAt,
+    day: tp && tp.day ? String(tp.day) : null,
+    ageMs,
+    tracked: tp && Number.isFinite(Number(tp.tracked))
+      ? Number(tp.tracked) : null,
+    stale: ageMs === null || ageMs > FREQUENT_OFFLINE_MAX_AGE_MS ||
+      !tp || tp.day !== wibDayKey(now)
+  };
+  if (!tp || !Array.isArray(tp.frequentOffline) ||
+      !meta.available || meta.stale || !meta.tracked) {
+    return { rows: null, meta };
+  }
+  return {
+    rows: tp.frequentOffline.slice(0, 5).map((r) => ({
+      nama: r.label || null,
+      secret: r.secret || null,
+      kaliTerputus: r.offlineCount ?? null,
+      online: r.online === true,
+      fetchedAt
+    })),
+    meta
+  };
+}
+
+module.exports = {
+  createTopPanelsTracker, wibDayKey,
+  frequentOfflineForTech, FREQUENT_OFFLINE_MAX_AGE_MS
+};

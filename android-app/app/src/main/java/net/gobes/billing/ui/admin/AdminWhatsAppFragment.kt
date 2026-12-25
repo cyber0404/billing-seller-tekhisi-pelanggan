@@ -29,6 +29,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminWhatsAppFragment : Fragment() {
     private var _binding: FragmentAdminWhatsappBinding? = null
@@ -65,6 +69,7 @@ class AdminWhatsAppFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setOnRefreshListener {
             loadStatus()
@@ -73,8 +78,10 @@ class AdminWhatsAppFragment : Fragment() {
         loadStatus()
     }
 
+    private var fetchSeq = 0
     private fun loadStatus() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++fetchSeq
         binding.swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/whatsapp/status"
@@ -83,37 +90,58 @@ class AdminWhatsAppFragment : Fragment() {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
 
             if (_binding == null) return@launch
+            if (seq != fetchSeq || view == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
-            if (responseStr != null) {
+            if (responseStr?.second != null) {
                 try {
-                    val json = JSONObject(responseStr)
-                    if (json.optBoolean("success", true) == false) {
+                    val json = JSONObject(responseStr.second!!)
+                    val ok = net.gobes.billing.util.JsonRows.httpSuccess(responseStr.first, json)
+                    if (!ok) {
                         renderErrorUI(); return@launch
                     }
-                    val data = json.optJSONObject("data") ?: JSONObject()
+                    val data = json.optJSONObject("data")
+                        ?: run { renderErrorUI(); return@launch }
                     // WA nonaktif tidak boleh terlihat terhubung walau
-                    // sesi lama masih "open".
-                    val enabled = if (data.has("enabled")) data.optBoolean("enabled") else true
-                    val rawConnected = data.optBoolean("connected", false) ||
-                            data.optString("status", "").equals("open", ignoreCase = true) ||
-                            data.optString("status", "").equals("connected", ignoreCase = true)
-                    val connected = enabled && rawConnected
-                    val statusText = when {
-                        !enabled -> "WhatsApp dinonaktifkan di server"
-                        connected -> "Terhubung"
-                        else -> data.optString("status", "").trim()
-                            .takeUnless { it.equals("null", true) || it == "-" }
-                            ?.takeIf { it.isNotBlank() } ?: "Terputus"
+                    // sesi lama masih "open". enabled/connected hilang
+                    // atau bukan Boolean = belum terbaca, bukan
+                    // ditebak aktif/terputus.
+                    val enabled = net.gobes.billing.util.JsonRows
+                        .strictBoolean(data, "enabled")
+                    val connFlag = net.gobes.billing.util.JsonRows
+                        .strictBoolean(data, "connected")
+                    val statusRaw = net.gobes.billing.util.JsonRows
+                        .clean(data, "status").lowercase()
+                    // Tri-state: true terhubung, false terputus/
+                    // nonaktif, null belum terbaca (bukan TERPUTUS).
+                    val connected: Boolean? = when {
+                        enabled == false -> false
+                        enabled == null -> null
+                        connFlag != null -> connFlag
+                        statusRaw in setOf("open", "connected") -> true
+                        statusRaw in setOf("close", "closed", "disconnected",
+                            "logged_out", "logout") -> false
+                        else -> null
                     }
-                    fun clean(k: String) = data.optString(k, "").trim()
-                        .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+                    val statusText = when {
+                        enabled == false -> "WhatsApp dinonaktifkan di server"
+                        connected == true -> "Terhubung"
+                        connected == false -> "Terputus"
+                        statusRaw.isNotBlank() ->
+                            net.gobes.billing.util.JsonRows
+                                .statusLabelId(statusRaw)
+                                .replaceFirstChar { it.uppercase() }
+                        else -> "Status WhatsApp belum terbaca dari server"
+                    }
+                    fun clean(k: String) =
+                        net.gobes.billing.util.JsonRows.clean(data, k)
                     val number = clean("number")
                     val name = clean("name")
 
@@ -126,7 +154,7 @@ class AdminWhatsAppFragment : Fragment() {
         }
     }
 
-    private fun renderUI(connected: Boolean, status: String, number: String, name: String, data: JSONObject = JSONObject()) {
+    private fun renderUI(connected: Boolean?, status: String, number: String, name: String, data: JSONObject = JSONObject()) {
         val ctx = context ?: return
         val container = binding.contentContainer
         container.removeAllViews()
@@ -136,16 +164,16 @@ class AdminWhatsAppFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val headerLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
         val tvHeaderTitle = TextView(ctx).apply {
-            text = "📱 WhatsApp Bot Gateway"
+            text = "📱 Gerbang Bot WhatsApp"
             setTextColor(colorWhite)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
@@ -154,7 +182,7 @@ class AdminWhatsAppFragment : Fragment() {
             text = "Pengiriman otomatis pengingat tagihan, notifikasi bayar lunas, peringatan isolir, dan pesan broadcast pelanggan."
             setTextColor(colorMuted)
             textSize = 12f
-            setPadding(0, 6, 0, 0)
+            setPaddingDp(0, 6, 0, 0)
         }
         headerLayout.addView(tvHeaderTitle)
         headerLayout.addView(tvHeaderDesc)
@@ -166,40 +194,45 @@ class AdminWhatsAppFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val statusLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(32, 36, 32, 36)
+            setPaddingDp(24, 32, 24, 32)
         }
 
         // Status Indicator Circle Icon
         val statusCircle = TextView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(90, 90).apply {
+            layoutParams = LinearLayout.LayoutParams(dpPx(56), dpPx(56)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                setMargins(0, 0, 0, 16)
+                setMarginsDp(0, 0, 0, 16)
             }
             gravity = Gravity.CENTER
             textSize = 36f
-            text = if (connected) "🟢" else "🔴"
+            text = when (connected) { true -> "🟢"; false -> "🔴"; null -> "⚪" }
         }
         statusLayout.addView(statusCircle)
 
         // Status Label Pill Badge
         val tvStatusBadge = TextView(ctx).apply {
-            text = if (connected) "  TERHUBUNG  " else "  TERPUTUS  "
-            setTextColor(if (connected) colorGreen else colorRed)
+            text = when (connected) {
+                true -> "  TERHUBUNG  "; false -> "  TERPUTUS  "
+                null -> "  BELUM TERBACA  " }
+            setTextColor(when (connected) {
+                true -> colorGreen; false -> colorRed; null -> colorMuted })
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(24, 10, 24, 10)
+            setPaddingDp(24, 10, 24, 10)
             val bg = GradientDrawable().apply {
-                setColor(if (connected) Color.parseColor("#153728") else Color.parseColor("#371515"))
-                cornerRadius = 20f
-                setStroke(2, if (connected) colorGreen else colorRed)
+                setColor(Color.parseColor(when (connected) {
+                    true -> "#153728"; false -> "#371515"; null -> "#1E293B" }))
+                cornerRadius = dpPxF(20f)
+                setStroke(dpPx(2), when (connected) {
+                    true -> colorGreen; false -> colorRed; null -> colorMuted })
             }
             background = bg
         }
@@ -208,7 +241,7 @@ class AdminWhatsAppFragment : Fragment() {
         // Bot Details Layout
         val detailsLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 28, 0, 0)
+            setPaddingDp(0, 28, 0, 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -218,7 +251,7 @@ class AdminWhatsAppFragment : Fragment() {
         fun createInfoRow(label: String, value: String, valueColor: Int = colorWhite): LinearLayout {
             return LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 10, 0, 10)
+                setPaddingDp(0, 10, 0, 10)
                 val tvLabel = TextView(ctx).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text = label
@@ -238,7 +271,8 @@ class AdminWhatsAppFragment : Fragment() {
 
         detailsLayout.addView(createInfoRow("Nomor Bot Server", number.ifBlank { "belum terbaca" }, colorAccent))
         detailsLayout.addView(createInfoRow("Nama Bot / Profil", name.ifBlank { "belum terbaca" }, colorWhite))
-        detailsLayout.addView(createInfoRow("Status Koneksi Sesi", status, if (connected) colorGreen else colorYellow))
+        detailsLayout.addView(createInfoRow("Status Koneksi Sesi", status,
+            when (connected) { true -> colorGreen; false -> colorYellow; null -> colorMuted }))
 
         statusLayout.addView(detailsLayout)
         statusCard.addView(statusLayout)
@@ -249,19 +283,26 @@ class AdminWhatsAppFragment : Fragment() {
         val routing = data.optJSONObject("routing") ?: JSONObject()
         val telegram = data.optJSONObject("telegram") ?: routing.optJSONObject("telegram")
         val queue = data.optJSONObject("queue") ?: routing.optJSONObject("queue")
-        val paused = data.optBoolean("paused", routing.optBoolean("paused", false)) ||
-            queue?.optBoolean("paused", false) == true
+        // Pause hilang di semua sumber = belum terbaca (null),
+        // bukan "tidak aktif" karangan.
+        val pausedFlags = listOf(data, routing, queue).mapNotNull {
+            net.gobes.billing.util.JsonRows.strictBoolean(it, "paused") }
+        val paused: Boolean? = when {
+            pausedFlags.any { it } -> true
+            pausedFlags.isNotEmpty() -> false
+            else -> null
+        }
         val routeCard = CardView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val routeLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
         routeLayout.addView(TextView(ctx).apply {
             text = "🧭 Routing Notifikasi Telegram / WhatsApp"
@@ -269,24 +310,33 @@ class AdminWhatsAppFragment : Fragment() {
         })
         val tgStatus = when {
             telegram == null -> "status Telegram belum terbaca dari server"
-            telegram.optBoolean("connected", telegram.optBoolean("enabled", false)) ->
+            net.gobes.billing.util.JsonRows.strictBoolean(telegram, "connected") == true ->
                 "Telegram terhubung"
-            else -> "Telegram belum terhubung/nonaktif"
+            net.gobes.billing.util.JsonRows.strictBoolean(telegram, "connected") == false ||
+                net.gobes.billing.util.JsonRows.strictBoolean(telegram, "enabled") == false ->
+                "Telegram belum terhubung/nonaktif"
+            else -> "status Telegram belum terbaca dari server"
         }
         routeLayout.addView(TextView(ctx).apply {
             text = "• ✈️ Telegram + aplikasi: SEMUA notifikasi (terputus/pulih, gangguan, tiket, laporan). $tgStatus.\n" +
                 "• 💬 WhatsApp hanya: pembayaran (wajib WA admin + Telegram + aplikasi), " +
                 "brute-force, briefing pagi, broadcast tagihan, isolir, OTP, balasan bot yang diminta, kiriman manual admin.\n" +
                 "• 🚫 Terputus/pulih TIDAK lewat WA (anti-spam, jaga nomor dari banned).\n" +
-                "• Status WA: " + if (connected) "terhubung" else "terputus" +
+                "• Status WA: " + when (connected) {
+                    true -> "terhubung"; false -> "terputus"
+                    null -> "belum terbaca" } +
                 " • Antrean WA: " + (queue?.let {
-                    if (it.has("pending")) it.optInt("pending").toString() + " menunggu"
-                    else if (it.has("size")) it.optInt("size").toString() + " menunggu"
-                    else "belum terbaca"
+                    (net.gobes.billing.util.JsonRows.strictCount(it, "pending")
+                        ?: net.gobes.billing.util.JsonRows.strictCount(it, "size"))
+                        ?.let { n -> "$n menunggu" } ?: "belum terbaca"
                 } ?: "belum terbaca") +
-                " • Pause darurat: " + if (paused) "AKTIF (kiriman WA ditahan)" else "tidak aktif"
-            setTextColor(colorMuted); textSize = 12f; setPadding(0, 10, 0, 0)
-            setLineSpacing(6f, 1f)
+                " • Pause darurat: " + when (paused) {
+                    true -> "AKTIF (kiriman WA ditahan)"
+                    false -> "tidak aktif"
+                    null -> "belum terbaca"
+                }
+            setTextColor(colorMuted); textSize = 12f; setPaddingDp(0, 10, 0, 0)
+            setLineSpacing(dpPxF(6f), 1f)
         })
         routeCard.addView(routeLayout)
         container.addView(routeCard)
@@ -296,13 +346,13 @@ class AdminWhatsAppFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val actionLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
 
         val tvActionTitle = TextView(ctx).apply {
@@ -315,22 +365,24 @@ class AdminWhatsAppFragment : Fragment() {
             text = "Kirim pesan uji coba langsung dari bot server ke nomor WhatsApp tertentu untuk memastikan gateway berfungsi normal."
             setTextColor(colorMuted)
             textSize = 12f
-            setPadding(0, 4, 0, 16)
+            setPaddingDp(0, 4, 0, 16)
         }
 
         val btnTestSend = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                110
+                dpPx(56)
             )
-            text = if (connected) "✉️ Tes Kirim Pesan WhatsApp"
-                else "✉️ Tes Kirim (WA belum terhubung)"
+            text = when (connected) {
+                true -> "✉️ Tes Kirim Pesan WhatsApp"
+                false -> "✉️ Tes Kirim (WA belum terhubung)"
+                null -> "✉️ Tes Kirim (status WA belum terbaca)" }
             textSize = 13f
             setBackgroundColor(colorBlue)
             setTextColor(colorWhite)
-            alpha = if (connected) 1f else 0.55f
+            alpha = 1f
             setOnClickListener {
-                if (!connected) Toast.makeText(ctx,
+                if (connected != true) Toast.makeText(ctx,
                     "WhatsApp belum terhubung/nonaktif; tes kirim tidak dijalankan.",
                     Toast.LENGTH_LONG).show()
                 else showTestSendDialog()
@@ -348,13 +400,13 @@ class AdminWhatsAppFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val infoLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
         val tvInfoTitle = TextView(ctx).apply {
             text = "⚡ Notifikasi Otomatis yang Terhubung"
@@ -370,8 +422,8 @@ class AdminWhatsAppFragment : Fragment() {
                     "• 🎟️ Pengiriman Kode Voucher Hotspot Pembeli"
             setTextColor(colorMuted)
             textSize = 12f
-            setPadding(0, 10, 0, 0)
-            setLineSpacing(6f, 1f)
+            setPaddingDp(0, 10, 0, 0)
+            setLineSpacing(dpPxF(6f), 1f)
         }
         infoLayout.addView(tvInfoTitle)
         infoLayout.addView(tvInfoContent)
@@ -389,13 +441,13 @@ class AdminWhatsAppFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            radius = 24f
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(32, 48, 32, 48)
+            setPaddingDp(24, 32, 24, 32)
         }
         val tvErr = TextView(ctx).apply {
             text = "⚠️ Gagal terhubung ke server WhatsApp.\nTarik ke bawah untuk memuat ulang."
@@ -418,7 +470,7 @@ class AdminWhatsAppFragment : Fragment() {
         val ctx = context ?: return
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
+            setPaddingDp(24, 30, 24, 10)
         }
 
         val tvLabelPhone = TextView(ctx).apply {
@@ -437,7 +489,7 @@ class AdminWhatsAppFragment : Fragment() {
             text = "Pesan Uji Coba:"
             setTextColor(colorWhite)
             textSize = 12f
-            setPadding(0, 16, 0, 0)
+            setPaddingDp(0, 16, 0, 0)
         }
         val etMessage = EditText(ctx).apply {
             hint = "Tulis pesan tes..."
@@ -453,7 +505,9 @@ class AdminWhatsAppFragment : Fragment() {
         layout.addView(tvLabelMsg)
         layout.addView(etMessage)
 
-        AlertDialog.Builder(ctx)
+        // Dialog custom WAJIB styleDialog: isi berwarna putih lama
+        // dipetakan palet tema (Terang = teks gelap terbaca).
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle("💬 Tes Kirim Pesan WhatsApp")
             .setView(layout)
             .setPositiveButton("🚀 Kirim") { _, _ ->
@@ -466,7 +520,11 @@ class AdminWhatsAppFragment : Fragment() {
                 }
             }
             .setNegativeButton("Batal", null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(dialog)
+        }
+        dialog.show()
     }
 
     private fun executeSendTest(phone: String, message: String) {
@@ -478,6 +536,10 @@ class AdminWhatsAppFragment : Fragment() {
             val bodyJson = JSONObject().apply {
                 put("phone", phone)
                 put("message", message)
+                // Teks bebas hanya Admin; kunci anti-dobel per klik
+                // agar retry jaringan tidak mengirim tes dobel.
+                put("idempotency_key",
+                    "apk-wa-test-" + java.util.UUID.randomUUID().toString())
             }.toString()
 
             val responseStr = withContext(Dispatchers.IO) {
@@ -486,16 +548,20 @@ class AdminWhatsAppFragment : Fragment() {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
 
-            if (responseStr != null) {
+            if (responseStr?.second != null) {
                 try {
-                    val json = JSONObject(responseStr)
-                    val msg = json.optString("message", "Pesan berhasil diproses")
-                    if (json.optBoolean("success")) {
+                    val json = JSONObject(responseStr.second!!)
+                    val ok = net.gobes.billing.util.JsonRows.httpSuccess(responseStr.first, json)
+                    val msg = net.gobes.billing.util.JsonRows.clean(json, "message")
+                        .ifBlank { if (ok)
+                            "Pesan berhasil diproses" else "Pesan gagal diproses" }
+                    if (ok) {
                         Toast.makeText(ctx, "✅ $msg", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(ctx, "⚠️ $msg", Toast.LENGTH_LONG).show()

@@ -36,7 +36,7 @@
                     android:paddingVertical="2dp"
                     android:text="VOUCHER"
                     android:textColor="@color/accent"
-                    android:textSize="9.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -44,9 +44,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="2026-08-25 10:00"
+                    android:text="Tanggal belum terbaca"
                     android:textColor="@color/text_muted"
-                    android:textSize="10.5sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <TextView
@@ -54,7 +54,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Voucher 1 Hari • 123456"
+                android:text="Voucher belum terbaca"
                 android:textColor="@color/text_white"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -64,9 +64,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Sisa Saldo: Rp 95.000"
+                android:text="Sisa Saldo: belum terbaca"
                 android:textColor="@color/text_muted"
-                android:textSize="10.5sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -79,7 +79,7 @@
                 android:id="@+id/tv_tx_amount"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="- Rp 4.000"
+                android:text="Nominal belum terbaca"
                 android:textColor="@color/danger"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
@@ -88,10 +88,11 @@
                 android:id="@+id/btn_tx_print"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginTop="4dp"
                 android:text="🖨️ Struk"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 </androidx.cardview.widget.CardView>

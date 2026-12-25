@@ -15,7 +15,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Remote Management TR-069"
+            android:text="Pengelolaan TR-069 Jarak Jauh"
             android:textColor="@color/text_muted"
             android:textSize="12sp" />
 
@@ -29,14 +29,16 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Monitoring ONU TR-069"
+                android:text="Pemantauan ONU TR-069"
                 android:textColor="@color/text_white"
                 android:textSize="17sp"
                 android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
-            <Button android:id="@+id/btn_open_onu_map" android:layout_width="0dp" android:layout_height="64dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:backgroundTint="#2563EB" android:drawableStart="@drawable/ic_menu_map_pppoe" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta PPPoE" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
-            <Button android:id="@+id/btn_open_voucher_map" android:layout_width="0dp" android:layout_height="64dp" android:layout_marginStart="4dp" android:layout_weight="1" android:backgroundTint="#059669" android:drawableStart="@drawable/ic_menu_map_voucher" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta Voucher" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
+            <Button android:id="@+id/btn_open_onu_map" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:backgroundTint="#2563EB" android:drawableStart="@drawable/ic_menu_map_pppoe" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta PPPoE" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
+            <Button android:id="@+id/btn_open_voucher_map" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:layout_marginStart="4dp" android:layout_weight="1" android:backgroundTint="#059669" android:drawableStart="@drawable/ic_menu_map_voucher" android:drawablePadding="8dp" android:includeFontPadding="false" android:text="Peta Voucher" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="12dp" />
         </LinearLayout>
 
         <EditText
@@ -48,6 +50,7 @@
             android:drawableStart="@android:drawable/ic_menu_search"
             android:drawablePadding="10dp"
             android:hint="Cari: Nama / PPPoE / SN / SSID..."
+                    android:contentDescription="Cari ONU: nama, PPPoE, SN, atau SSID"
             android:paddingHorizontal="14dp"
             android:textColor="@color/text_white"
             android:textColorHint="@color/text_muted"

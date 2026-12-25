@@ -9,6 +9,12 @@ let n = 0; const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.strictEqual(a, b, m); n++; };
 
 const raw = new DatabaseSync(':memory:');
+// NOW_LOCAL terdaftar di config/database.js pada DB asli; fixture wajib sama,
+// kalau tidak query keuangan gagal diam-diam (one() menelan error) jadi 0.
+raw.function('NOW_LOCAL', () => {
+  const d = new Date(); const p = x => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+});
 const db = { exec: sql => raw.exec(sql), prepare: sql => raw.prepare(sql), close: () => raw.close() };
 db.exec(`
 CREATE TABLE invoices(customer_id INTEGER,amount INTEGER,status TEXT,paid_at TEXT,period_month INTEGER,period_year INTEGER);
@@ -115,7 +121,7 @@ eq(roles.chooseUplink([
 'ether1', 'uplink manual aktif tetap menang');
 
 const api = read('routes/customerAPI.js');
-ok(api.includes('adminDashboardSnapshot()') && api.includes('snapshot.finance'), 'API memakai omzet snapshot bersama');
+ok(api.includes('adminDashboardSnapshot()') && api.includes('contract.finance'), 'API memakai omzet snapshot bersama');
 ok(api.includes("req.admin?.role === 'admin'"), 'nominal hanya Admin utama');
 ok(api.includes("position: 'Teknisi'"), 'teknisi ada jabatan');
 ok(api.includes('statusLabel'), 'status teknisi/backup manusia');
@@ -131,15 +137,15 @@ for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TO
   'PPPoE hari ini diterima', 'Voucher hari ini', 'Hari ini diterima', 'Bulan ini — tagihan periode lunas', 'kapan pun dibayarnya',
   'Belum bayar tertagih s.d. bulan ini', 'Periode depan (belum tertagih)',
   'fun moneyText(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"',
-  'Traffic PPPoE', 'Traffic Voucher', 'snapshot NOC cache',
+  'Lalu lintas PPPoE', 'Lalu lintas Voucher', 'snapshot NOC cache',
   'cleanName', 'Cadangan terakhir: $whenText', 'Nominal khusus Admin']) {
   ok(apk.includes(text), `APK ${text}`);
 }
 ok(!apk.includes('backup.optString("fileName")'), 'APK tidak tampil nama file backup');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('paddingBottom="192dp"'), 'padding bawah dashboard cukup, stok tidak tertutup mic');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('Total Omzet 1 Bulan'), 'label kartu total omzet APK');
-ok(read('android-app/app/build.gradle.kts').includes('versionCode = 32'), 'versionCode 32');
-ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.5.0"'), 'versionName 1.5.0');
+ok(read('android-app/app/build.gradle.kts').includes('versionCode = 49'), 'versionCode 49');
+ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.6.7"'), 'versionName 1.6.7');
 const updater = read('services/gobesnetUpdateService.js');
 ok(updater.includes("'utils/adminDashboardFinance.js'"), 'util permanen updater');
 ok(updater.includes("'utils/nocCacheFallback.js'"), 'util fallback permanen updater');
@@ -164,23 +170,23 @@ const techTr069=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/Te
 const techTr069Xml=read('android-app/app/src/main/res/layout/fragment_tech_tr069.xml');
 const techHome=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechHomeFragment.kt');
 ok(techTr069Xml.includes('Peta PPPoE')&&techTr069Xml.includes('Peta Voucher')&&!techTr069Xml.includes('Peta ONU')&&techTr069.includes('btnOpenVoucherMap'),'teknisi TR069 dua peta');
-ok(techHome.includes('trim().trim')&&techHome.includes('belum diatur'),'nama teknisi bersih area belum diatur');
+ok(techHome.includes('cleanDisplayName')&&techHome.includes('Nama teknisi belum terbaca'),'nama teknisi bersih area belum diatur');
 const techOps=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechOpsFragment.kt');
 const techHomeXml=read('android-app/app/src/main/res/layout/fragment_tech_home.xml');
 ok(!techOps.includes('Scan QR Kamera')&&!techOps.includes('qrLauncher'),'scan QR teknisi hilang');
 ok(techOps.includes('"in_progress", "proses" -> "Sedang Dikerjakan"'),'status in_progress manusia');
-ok(((techHomeXml.match(/android:layout_height="54dp"/g)||[]).length>=3 || (techHomeXml.match(/android:layout_height="72dp"/g)||[]).length>=3),'tiga tombol utama teknisi proporsional');
+ok(((techHomeXml.match(/android:minHeight="54dp"/g)||[]).length>=3 || (techHomeXml.match(/android:minHeight="72dp"/g)||[]).length>=3),'tiga tombol utama teknisi proporsional');
 ok(techOps.includes('(144 * resources.displayMetrics.density)'),'padding bawah teknisi anti mic');
 const custApi=read('routes/customerAPI.js');const techMonSvc=read('services/techMonitoringService.js');const techMt=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMikrotikFragment.kt');const techMon=read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');
 ok(custApi.includes('activeInfo?.ip')&&custApi.includes("'remote-address'")&&techMt.includes('remoteAddress'),'IP PPPoE active mapping');
 ok(techMt.includes('tvPppoePassword.visibility')&&techMt.includes('belum terbaca'),'pass kosong/IP belum terbaca');
 ok(techMonSvc.includes('displayLabel')&&techMonSvc.includes('Belum cocok akun PPPoE')&&techMon.includes('displayLabel'),'RX nama secret bukan null');
 ok(techMonSvc.includes('Number(a.ponPort)')&&techMon.includes('ponList'),'PON urut 1-4');
-ok(techMon.includes('Belum terbaca')&&!techMon.includes('optString("customerName", w.optString("name"))'),'N/A/null RX bersih');
+ok(techMon.includes('belum terbaca')&&!techMon.includes('optString("customerName", w.optString("name"))'),'N/A/null RX bersih');
 const techHomeXml2=read('android-app/app/src/main/res/layout/fragment_tech_home.xml');const mainKt=read('android-app/app/src/main/java/net/gobes/billing/ui/main/MainActivity.kt');
 ok(techMon.includes('userVisibleLimit = 20')&&techMon.includes('Tampilkan Berikutnya')&&techMon.includes('Menampilkan $shown dari'),'daftar user 20 berikutnya hitungan');
-ok(!techHomeXml2.includes('Pasang Baru')&&!mainKt.includes('Pasang Baru')&&mainKt.includes('navText2.text = "Monitoring"'),'pasang baru teknisi hilang');
-ok(techHomeXml2.includes('hsv_tech_task_tabs')&&techHomeXml2.includes('paddingBottom="192dp"')&&techHomeXml2.includes('220dp'),'tab tugas scroll padding mic');
+ok(!techHomeXml2.includes('Pasang Baru')&&!mainKt.includes('Pasang Baru')&&mainKt.includes('navText2.text = "Pemantauan"'),'pasang baru teknisi hilang');
+ok(techHomeXml2.includes('hsv_tech_task_tabs')&&techHomeXml2.includes('paddingBottom="96dp"')&&techHomeXml2.includes('220dp'),'tab tugas scroll padding mic');
 // Blocker server 2026-12-21: laporan satu definisi, pagination
 // pelanggan, secret tanpa password, token peta tanpa query.
 ok(api.includes('getMonthlyFinance(db, month, year)')&&api.includes('pppoeIncome: finance.pppoeIncome')&&api.includes('voucherIncome: finance.voucherIncome'),'endpoint laporan kirim pppoeIncome+voucherIncome getMonthlyFinance');
@@ -188,7 +194,7 @@ ok(api.includes("Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) 
 ok(api.includes('hasPassword: !!String(u.password')&&!api.includes('password: u.password'),'secret Teknisi tanpa password, hanya hasPassword');
 const bridge=read('views/admin/partials/app_map_bridge.ejs');
 ok(!bridge.includes('?token=')&&!bridge.includes('appToken')&&bridge.includes("credentials: 'same-origin'"),'bridge peta POST cookie, token tidak di query/HTML');
-ok(api.includes("cookieToken(req, 'gobes_app_map')")&&api.includes('appMapRedirect')&&!api.includes('appToken: token'),'token header peta ditukar cookie HttpOnly, redirect tanpa token');
+ok(api.includes("cookieToken(req, appMapCookie.APP_MAP_COOKIE)")&&api.includes('appMapRedirect')&&!api.includes('appToken: token'),'token header peta ditukar cookie HttpOnly, redirect tanpa token');
 const techPortal=read('routes/techPortal.js');const adminPortal=read('routes/adminPortal.js');
 ok(techPortal.includes('filterTechAvailablePppoeSecrets(')&&adminPortal.includes("if (!req.session?.isAdmin) delete safe.password"),'pppoe-users Teknisi allowlist secret bebas tanpa password (audit 24); Admin penuh hanya sesi admin');
 // ── Fallback NOC cache: counts 0 palsu -> snapshot NOC segar ──
@@ -283,21 +289,21 @@ eq(healthyMerged.counts.online, 140, 'monitoring sehat dipertahankan');
 // Sumber API/web/APK memakai definisi & fallback yang sama.
 ok(api.includes('mergeNocCacheFallback(monitoringRaw, nocSnapshot)'), 'dashboard/full fallback NOC cache');
 ok(api.includes('getCachedNocSnapshot()'), 'dashboard/full ambil snapshot NOC cache');
-ok(api.includes('unpaidCustomers: Number(dashboardFinance.unpaid.due.customers)'), 'unpaidCustomers = pelanggan unik due');
+ok(read('services/dashboardSnapshotService.js').includes('unpaidCustomers: Number(finance.unpaid.due.customers)'), 'unpaidCustomers = pelanggan unik due');
 ok(!api.includes('unpaidCustomers: Number(unpaid.customers'), 'unpaidCustomers bukan semua periode');
 const webDash = read('views/admin/dashboard.ejs');
-ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.indexOf('TOTAL 1 BULAN') < webDash.indexOf('RANK SELLER BULAN INI') && webDash.includes('_om.pppoe.today') && webDash.includes('_om.pppoe.month') && webDash.includes('_om.voucher.month') && webDash.includes('_om.totalMonth') && webDash.includes('_om.sellerRankingMonth') && webDash.includes('Hari ini diterima') && webDash.includes('Hari ini terjual') && webDash.includes('tagihan <%= _pb.periodLabel %> lunas'), 'web omzet 4 kotak PPPoE Voucher Total Rank Seller');
+ok(webDash.indexOf('OMZET PPPoE') < webDash.indexOf('OMZET VOUCHER') && webDash.indexOf('OMZET VOUCHER') < webDash.indexOf('TOTAL 1 BULAN') && webDash.indexOf('TOTAL 1 BULAN') < webDash.indexOf('SELLER TERLARIS BULAN INI') && webDash.includes('_om.pppoe.today') && webDash.includes('_om.pppoe.month') && webDash.includes('_om.voucher.month') && webDash.includes('_om.totalMonth') && webDash.includes('_om.sellerRankingMonth') && webDash.includes('Hari ini diterima') && webDash.includes('Hari ini terjual') && webDash.includes('tagihan <%= _pb.periodLabel %> lunas'), 'web omzet 4 kotak PPPoE Voucher Total Rank Seller');
 ok(!webDash.includes('PPPoE hari ini = uang masuk hari ini') && !webDash.includes('Topup saldo seller tidak dihitung lagi agar tidak dobel'), 'catatan kaki omzet lama dihapus');
-ok(webDash.includes('grid-template-columns:repeat(4,minmax(0,1fr))') && webDash.includes('@media (max-width:1100px)') && webDash.includes('@media (max-width:640px)'), 'omzet 4 kotak desktop tablet HP rapi');
+ok(webDash.includes('grid-template-columns:repeat(4,minmax(0,1fr))') && webDash.includes('@media (max-width:1279px)') && webDash.includes('@media (max-width:640px)'), 'omzet 4 kotak desktop tablet HP rapi');
 ok(webDash.includes('/admin/agents/reports/seller/') && webDash.includes('transaksi</small>'), 'rank seller tautan laporan + jumlah transaksi');
 ok(webDash.includes('<a class="omzet-col" href="<%= _pppoeHref %>"') && webDash.includes("'/admin/billing?status=paid&month='") && webDash.includes('<a class="omzet-col" href="<%= _voucherHref %>"') && webDash.includes("'/admin/agents/reports?month='") && webDash.includes('<a class="omzet-col omzet-col-total" href="<%= _totalHref %>"') && webDash.includes("'/admin/reports?month='") && (webDash.match(/Lihat detail/g) || []).length >= 3, 'kotak PPPoE Voucher Total klik detail periode sama');
-ok(webDash.includes('<a class="omzet-rank-row" href="/admin/agents/reports/seller/') && webDash.includes('min-height:44px') && webDash.includes('min-height:48px') && !webDash.includes('<a class="omzet-rank-name"'), 'rank seller seluruh baris klik target HP besar');
-ok(webDash.includes("const _rp = v => 'Rp\\u00a0'") && !/Rp(?!&nbsp;|\\u00a0)/.test(webDash.replace(/Rupiah/g,'')), 'format Rp dashboard konsisten spasi non-breaking');
-ok(read('routes/adminPortal.js').includes('getAdminDashboardFinance(db, voucherSource ? voucherSource.omzet : null)'), 'web dashboard finance sama API');
+ok(webDash.includes('<a class="omzet-rank-row" href="/admin/agents/reports/seller/') && webDash.includes('min-height:44px') && webDash.includes('min-height:44px') && !webDash.includes('<a class="omzet-rank-name"'), 'rank seller seluruh baris klik target HP besar');
+ok(webDash.includes("'Rp\\u00a0'") && !/Rp(?!&nbsp;|\\u00a0|\()/.test(webDash.replace(/Rupiah/g,'')), 'format Rp dashboard konsisten spasi non-breaking');
+ok(read('services/dashboardSnapshotService.js').includes('getAdminDashboardFinance(db, omzet || null)'), 'web dashboard finance sama API');
 const reportsApk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminReportsFragment.kt');
 ok(reportsApk.includes('Diterima Bulan Terpilih (Tgl Bayar)') && reportsApk.includes('periodBill'), 'laporan APK label diterima vs periode');
 ok(tech.includes('pppoeActive: null, hotspotActive: null'), 'query gagal sesi null bukan 0');
-ok(tech.includes('counts.voucherUsersOnline = hotspotVerified'), 'user voucher null bila belum terbaca');
+ok(tech.includes('counts.voucherUsersOnline = hotspot.voucherUsersOnline') && tech.includes('voucherUsersOnline: hotspotVerified'), 'user voucher null bila belum terbaca');
 
 console.log(`test-admin-dashboard-v147: ${n} lulus`);
 

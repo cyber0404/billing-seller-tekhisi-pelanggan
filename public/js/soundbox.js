@@ -1,131 +1,57 @@
 /**
  * Soundbox Kasir Otomatis - Real-time Voice Speaker untuk Admin Portal
  * Mengumumkan setiap transaksi QRIS, Voucher, Tagihan, dan Donasi secara otomatis
+ *
+ * Suara lewat inti bersama gobes-audio.js (patokan AliJaya tetap:
+ * bel kasir + suara ucapan nama/nominal, sirine keamanan, toggle,
+ * tombol tes, live feed Voice Assistant). Perbaikan GobesNet:
+ * AudioContext hanya dari gestur pengguna + tombol Aktifkan Suara
+ * bila autoplay diblokir (dulu konteks dibuat saat polling lalu
+ * ditolak browser diam-diam), klaim tepat-sekali antar tab/refresh
+ * dan antar jalur notifikasi web, jam tenang 21.00-06.00 WIB
+ * (keamanan/kritis tembus; pembayaran malam ditahan jalur
+ * notifikasi web dan dilepas pagi senyap + ringkasan).
  */
 (function() {
   'use strict';
 
   // State
   let isEnabled = localStorage.getItem('admin_soundbox_enabled') !== 'false'; // Default TRUE
-  let lastSeenId = 0;
-  let isInitialized = false;
+  const CURSOR_KEY = 'gobes_soundbox_cursor_v1';
+  /* Refresh: lanjut dari cursor tersimpan agar pembayaran segar
+     yang terlewat tetap bunyi tepat sekali (klaim bersama menolak
+     yang sudah bunyi). Pertama kali: baseline, data lama diam. */
+  let lastSeenId = storedCursor() || 0;
+  let isInitialized = storedCursor() !== null;
   let audioQueue = [];
   let isPlayingAudio = false;
-  let audioCtx = null;
-  const recentToastKeys = new Map(); // anti-spam toast identik
-
-  // Inisialisasi Audio Context (Web Audio API untuk bell chime)
-  function getAudioContext() {
-    if (!audioCtx) {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioContextClass) {
-        audioCtx = new AudioContextClass();
-      }
-    }
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-    return audioCtx;
+  function audio() { return window.GobesAudio || null; }
+  function saveCursor() {
+    try { localStorage.setItem(CURSOR_KEY, String(lastSeenId)); } catch (e) {}
+  }
+  function storedCursor() {
+    try {
+      const v = Number(localStorage.getItem(CURSOR_KEY));
+      return Number.isSafeInteger(v) && v >= 0 ? v : null;
+    } catch (e) { return null; }
   }
 
   /**
-   * Bunyikan Bel Kasir Elegan (Chime 2 Nada: 880Hz -> 1320Hz)
+   * Bunyi satu pintu gobes-audio: bel kasir/sirine + ucapan.
+   * Mengembalikan 'played'|'queued'|'duplicate'|'unavailable'.
+   * 'queued' = autoplay belum dibuka pengguna; bunyi ditahan
+   * maks 10 menit dan tombol Aktifkan Suara tampil jelas.
    */
-  function playCashierChime() {
-    return new Promise((resolve) => {
-      try {
-        const ctx = getAudioContext();
-        if (!ctx) return resolve();
-
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.type = 'sine';
-        // Nada 1 (A5: 880Hz) lalu Nada 2 (E6: 1318Hz)
-        osc.frequency.setValueAtTime(880, now);
-        osc.frequency.exponentialRampToValueAtTime(1318.5, now + 0.12);
-
-        gain.gain.setValueAtTime(0.01, now);
-        gain.gain.linearRampToValueAtTime(0.3, now + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(now);
-        osc.stop(now + 0.6);
-        setTimeout(resolve, 550);
-      } catch (e) {
-        resolve();
-      }
-    });
-  }
-
-  /**
-   * Bunyikan Sirine Peringatan Keamanan Darurat (Web Audio API)
-   */
-  function playSecuritySiren() {
-    return new Promise((resolve) => {
-      try {
-        const ctx = getAudioContext();
-        if (!ctx) return resolve();
-
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.type = 'sawtooth';
-        // Urgent dual-tone alarm
-        osc.frequency.setValueAtTime(850, now);
-        osc.frequency.setValueAtTime(600, now + 0.15);
-        osc.frequency.setValueAtTime(850, now + 0.3);
-        osc.frequency.setValueAtTime(600, now + 0.45);
-
-        gain.gain.setValueAtTime(0.01, now);
-        gain.gain.linearRampToValueAtTime(0.25, now + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(now);
-        osc.stop(now + 0.7);
-        setTimeout(resolve, 650);
-      } catch (e) {
-        resolve();
-      }
-    });
-  }
-
-  /**
-   * Mainkan Suara Google TTS Bahasa Indonesia dari Server
-   */
-  function playTtsAudio(speechText) {
-    return new Promise((resolve) => {
-      try {
-        const encoded = encodeURIComponent(speechText);
-        const url = `/admin/api/voice-assistant/tts?text=${encoded}`;
-        const audio = new Audio(url);
-        audio.preload = 'auto';
-
-        audio.onended = () => resolve();
-        audio.onerror = (e) => {
-          console.warn('[Soundbox] Audio playback error:', e);
-          resolve();
-        };
-
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise.catch((err) => {
-            console.warn('[Soundbox] Autoplay blocked, but context will resume on user action:', err);
-            resolve();
-          });
-        }
-      } catch (err) {
-        console.warn('[Soundbox] Audio init error:', err);
-        resolve();
-      }
+  function announceSoundbox(item, force) {
+    const ga = audio();
+    if (!ga) return 'unavailable';
+    return ga.announce({
+      kind: item.type === 'security_alert' ? 'critical'
+        : item.type === 'network_recovery' || item.type === 'morning_briefing'
+          ? 'normal' : 'payment',
+      speech: item.speech_text || '',
+      keys: ga.keysForSoundboxEvent(item),
+      force: Boolean(force)
     });
   }
 
@@ -138,28 +64,17 @@
       audioQueue = [];
       return;
     }
-
     isPlayingAudio = true;
     const item = audioQueue.shift();
-
     try {
-      // 1. Tampilkan Toast UI
+      // 1. Toast UI (klaim popup bersama: tab/jalur lain yang
+      //    sudah menampilkan kejadian ini tidak didobel)
       showSoundboxToast(item);
-
-      // 2. Notifikasi ke halaman Voice Assistant jika sedang dibuka
+      // 2. Live feed halaman Voice Assistant bila sedang dibuka
       window.dispatchEvent(new CustomEvent('soundbox:event', { detail: item }));
-
-      // 3. Mainkan Bel Chime atau Sirine Alarm
-      if (item.type === 'security_alert') {
-        await playSecuritySiren();
-      } else {
-        await playCashierChime();
-      }
-
-      // 4. Mainkan Suara Ucapan
-      if (item.speech_text) {
-        await playTtsAudio(item.speech_text);
-      }
+      // 3. Bel/sirine + ucapan lewat inti audio bersama.
+      //    Tes eksplisit pengguna selalu bunyi (gestur + force).
+      announceSoundbox(item, item.type === 'test');
     } catch (e) {
       console.warn('[Soundbox] Queue process error:', e);
     } finally {
@@ -177,10 +92,9 @@
     }[c]));
   }
   function showSoundboxToast(ev) {
-    const dedupeKey = [ev.type || '', ev.title || '', ev.customer_name || '', ev.amount || ''].join('|');
-    const nowTs = Date.now();
-    if (nowTs - (recentToastKeys.get(dedupeKey) || 0) < 60000) return;
-    recentToastKeys.set(dedupeKey, nowTs);
+    const ga = audio();
+    if (ga && ev.type !== 'test' &&
+        !ga.claimPopup(ga.keysForSoundboxEvent(ev))) return;
     let container = document.getElementById('soundboxToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -299,29 +213,47 @@
         if (latestId !== null && lastSeenId > latestId) {
           lastSeenId = latestId;
           isInitialized = true;
+          saveCursor();
           return;
         }
         if (!isInitialized) {
-          // Inisialisasi awal: catat ID terbaru agar tidak membunyikan data lama
+          // Pertama kali: catat ID terbaru agar tidak membunyikan data lama
           if (latestId !== null) {
             lastSeenId = latestId;
           } else if (data.events.length > 0) {
             lastSeenId = Math.max(...data.events.map(e => e.id));
           }
           isInitialized = true;
+          saveCursor();
           return;
         }
 
-        // Jika sudah aktif dan ada transaksi baru
+        const ga = audio();
+        const quiet = ga ? ga.isQuietHours(Date.now()) : false;
         for (const ev of data.events) {
           if (ev.id > lastSeenId) {
             lastSeenId = ev.id;
-            if (isEnabled) {
-              audioQueue.push(ev);
-              processAudioQueue();
-            }
+            if (!isEnabled) continue;
+            /* Jam tenang 21.00-06.00: pembayaran/briefing/pulih
+               tidak bunyi+popup malam; jalur notifikasi web
+               menahannya dan melepas pagi senyap+ringkasan.
+               Keamanan/kritis dan tes eksplisit tembus. */
+            if (quiet && ev.type !== 'security_alert' &&
+                ev.type !== 'test') continue;
+            /* Terlewat lama saat halaman tertutup: jangan
+               rentetan bunyi; badge+riwayat notifikasi web saja. */
+            const createdMs = ev.created_at
+              ? Date.parse(String(ev.created_at).replace(' ', 'T') +
+                  (/[+Z]/.test(String(ev.created_at).slice(10)) ? '' : '+07:00'))
+              : NaN;
+            if (Number.isFinite(createdMs) &&
+                Date.now() - createdMs > 30 * 60 * 1000 &&
+                ev.type !== 'test') continue;
+            audioQueue.push(ev);
+            processAudioQueue();
           }
         }
+        saveCursor();
       }
     } catch (e) {
       // Silent error polling
@@ -372,10 +304,16 @@
     localStorage.setItem('admin_soundbox_enabled', isEnabled ? 'true' : 'false');
     updateSoundboxUI();
 
-    if (isEnabled) {
-      getAudioContext();
-      playCashierChime().then(() => {
-        playTtsAudio('Speaker kasir soundbox aktif.');
+    if (isEnabled && audio()) {
+      /* Klik toggle = gestur pengguna: buka konteks audio di sini,
+         lalu bel + ucapan pembuka sebagai bukti suara hidup. */
+      audio().unlock().then(() => {
+        audio().announce({
+          kind: 'payment',
+          speech: 'Speaker kasir soundbox aktif.',
+          keys: [],
+          force: true
+        });
       });
     }
   };
@@ -385,7 +323,7 @@
    */
   window.testSoundboxVoice = async function() {
     try {
-      getAudioContext();
+      if (audio()) await audio().unlock();
       const res = await fetch('/admin/api/soundbox/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -403,16 +341,9 @@
   // Jalankan saat DOM siap
   document.addEventListener('DOMContentLoaded', () => {
     updateSoundboxUI();
-    // Buka audio context pada klik pertama di manapun di halaman
-    const unlockAudio = () => {
-      getAudioContext();
-      document.removeEventListener('click', unlockAudio);
-      document.removeEventListener('touchstart', unlockAudio);
-    };
-    document.addEventListener('click', unlockAudio);
-    document.addEventListener('touchstart', unlockAudio);
-
-    // Mulai polling
+    /* Pembuka audio dari gestur + tombol Aktifkan Suara ditangani
+       gobes-audio.js; polling di sini tidak pernah membuat
+       AudioContext (autoplay pasti diblokir browser). */
     pollSoundboxEvents();
   });
 

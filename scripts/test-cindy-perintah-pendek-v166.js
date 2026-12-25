@@ -23,6 +23,10 @@ const snapshot = {
   acs: { available: true, total: 230, online: 210, offline: 20,
     onlineViaPppoe: 143, weak: 5, critical: 2, rxKnown: 220, rxUnknown: 10 },
   olt: { total: 230, online: 225, offline: 5 },
+  routers: { available: true,
+    pppoe: [{ id: 1, name: 'Router PPPoE Fiktif' }],
+    voucher: [{ id: 2, name: 'Router Voucher Fiktif' }],
+    unknown: [] },
   finance: { todayRevenue: 1500000, thisMonth: 20000000,
     voucherIncome: 3000000,
     received: { total: { today: { amount: 1500000 },
@@ -38,12 +42,16 @@ const fakeDb = {
           { status: 'in_progress', subject: 'Redaman jelek', customer_name: 'Warga Fiktif' }];
         if (sql.includes('inventory_items')) return [
           { name: 'ONT Fiktif', unit: 'pcs', min_stock: 5, qty: 2 },
-          { name: 'Kabel Fiktif', unit: 'meter', min_stock: 10, qty: 100 }];
+          { name: 'Kabel Fiktif', unit: 'meter', min_stock: 10, qty: 3 }];
         if (sql.includes('FROM attendance')) return [
           { employee_type: 'technician', employee_name: 'Teknisi Fiktif', status: 'checked_in' }];
         return [];
       },
       get(...params) {
+        // COUNT terpisah: total jauh di atas LIMIT contoh.
+        if (sql.includes('FROM tickets')) return { total: 25, waiting: 20, progress: 5 };
+        if (sql.includes('inventory_items')) return { total: 40, low: 9 };
+        if (sql.includes('FROM attendance')) return { total: 12, still: 8 };
         if (sql.includes("status,''))) = 'unpaid'")) return { count: 9, customers: 8, amount: 1350000 };
         if (sql.includes("IN ('paid','lunas')")) return { count: 4, amount: 600000 };
         if (sql.includes('FROM agents WHERE id')) {
@@ -72,7 +80,14 @@ const deps = { db: fakeDb, now: () => NOW,
       ['mikrotik', 'mikrotik'], ['tiket', 'tiket'], ['stok', 'stok'],
       ['absen', 'absen'], ['omzet', 'omzet'], ['tagihan', 'tagihan'],
       ['voucher', 'voucher'], ['seller', 'seller'], ['kasir', 'kasir'],
-      ['online', 'online']]) {
+      ['online', 'online'],
+      ['cek dong', 'cek'], ['tolong cek server', 'server'],
+      ['cek system', 'server'], ['cek sistem', 'server'],
+      ['cek jaringan', 'cek'], ['saldo saya', 'seller'],
+      ['voucher saya', 'voucher'], ['tiket aktif', 'tiket'],
+      ['cek olt', 'olt'], ['cek pppoe', 'pppoe'], ['cek acs', 'acs'],
+      ['cek wifi', 'wifi'], ['stok barang', 'stok'],
+      ['halo cindy tolong cek server dong', 'server']]) {
     check(`"${q}" -> ${want}`, () =>
       assert.strictEqual(cindy.parseShortCommand(q), want));
   }
@@ -85,7 +100,8 @@ const deps = { db: fakeDb, now: () => NOW,
   console.log('Admin full:');
   for (const q of ['cek', 'cek server', 'server', 'mikrotik', 'offline',
       'online', 'modem', 'rx', 'tiket', 'stok', 'absen', 'omzet',
-      'tagihan', 'voucher', 'seller', 'kasir']) {
+      'tagihan', 'voucher', 'seller', 'kasir', 'olt', 'pppoe',
+      'acs', 'wifi']) {
     await checkAsync(`admin "${q}" dijawab`, async () => {
       const r = await cindy.handleShortCommand(q, { role: 'admin' }, deps);
       assert.ok(r && r.handled && !r.denied && r.reply.length > 10, JSON.stringify(r));
@@ -103,7 +119,10 @@ const deps = { db: fakeDb, now: () => NOW,
 
   console.log('Teknisi jaringan semua area tanpa nominal:');
   for (const q of ['cek', 'cek offline', 'offline', 'online', 'mikrotik',
-      'modem', 'rx', 'tiket', 'stok', 'absen']) {
+      'modem', 'rx', 'tiket', 'stok', 'absen', 'server', 'cek server',
+      'cek system', 'cek sistem', 'cek jaringan', 'cek olt',
+      'cek pppoe', 'cek acs', 'cek wifi', 'tiket aktif',
+      'stok barang']) {
     await checkAsync(`teknisi "${q}" dijawab tanpa Rp`, async () => {
       const r = await cindy.handleShortCommand(q,
         { role: 'tech', senderName: 'Teknisi Fiktif' }, deps);
@@ -118,12 +137,42 @@ const deps = { db: fakeDb, now: () => NOW,
     assert.ok(/Modem offline 20 dari 230/.test(r.reply), r.reply);
     assert.ok(!r.reply.includes('Teknisi Fiktif'), r.reply);
   });
-  for (const q of ['server', 'omzet', 'tagihan', 'voucher', 'seller', 'kasir']) {
+  for (const q of ['omzet', 'tagihan', 'voucher', 'seller', 'kasir']) {
     await checkAsync(`teknisi "${q}" ditolak sopan`, async () => {
       const r = await cindy.handleShortCommand(q, { role: 'tech' }, deps);
       assert.ok(r.handled && r.denied, JSON.stringify(r));
     });
   }
+
+  await checkAsync('hitungan tidak terpotong LIMIT (COUNT terpisah)', async () => {
+    const t = await cindy.handleShortCommand('tiket', { role: 'admin' }, deps);
+    assert.ok(/Tiket aktif 25/.test(t.reply), t.reply);
+    const st = await cindy.handleShortCommand('stok', { role: 'admin' }, deps);
+    assert.ok(/40 jenis/.test(st.reply) && /stok menipis 9 jenis/.test(st.reply), st.reply);
+    const ab = await cindy.handleShortCommand('absen', { role: 'tech' }, deps);
+    assert.ok(/Absen teknisi masuk hari ini 12/.test(ab.reply), ab.reply);
+  });
+  await checkAsync('mikrotik menyebut router PPPoE+Voucher snapshot', async () => {
+    const r = await cindy.handleShortCommand('mikrotik', { role: 'tech' }, deps);
+    assert.ok(/Router PPPoE Fiktif/.test(r.reply), r.reply);
+    assert.ok(/Router Voucher Fiktif/.test(r.reply), r.reply);
+  });
+  await checkAsync('mikrotik snapshot kosong jujur belum terbaca', async () => {
+    const d = { ...deps, getSnapshot: async () => ({ ...snapshot,
+      routers: { available: false, pppoe: [], voucher: [], unknown: [] } }) };
+    const r = await cindy.handleShortCommand('mikrotik', { role: 'tech' }, d);
+    assert.ok(/belum terbaca/.test(r.reply), r.reply);
+  });
+  await checkAsync('cek server ambang berat tidak selalu normal', async () => {
+    const d = { ...deps, cpuCount: 2,
+      os: { totalmem: () => 100, freemem: () => 5, uptime: () => 60,
+        loadavg: () => [9] },
+      statfs: () => ({ blocks: 100, bavail: 5 }) };
+    const r = await cindy.handleShortCommand('cek server', { role: 'tech' }, d);
+    assert.ok(/perlu perhatian/.test(r.reply), r.reply);
+    assert.ok(!/berjalan normal/.test(r.reply), r.reply);
+    assert.ok(!/Rp\s/.test(r.reply), r.reply);
+  });
 
   console.log('Kasir pembayaran:');
   for (const q of ['tagihan', 'kasir']) {
@@ -211,9 +260,13 @@ const deps = { db: fakeDb, now: () => NOW,
     assert.ok(portal.includes("['admin', 'tech', 'cashier', 'seller']"));
   });
   check('tombol contoh perintah per peran di APK', () => {
-    for (const w of ['"Cek" to "cek"', '"Offline" to "offline"',
+    for (const w of ['"Cek" to "cek"', '"Terputus" to "offline"',
+        '"Terhubung" to "online"',
         '"Server" to "server"', '"Tagihan" to "tagihan"',
         '"Saldo Seller" to "seller"']) assert.ok(frag.includes(w), w);
+    // Chip Server juga untuk teknisi (blok chip teknisi).
+    const techChips = frag.slice(frag.indexOf('val chips = when'));
+    assert.ok(techChips.includes('"Server" to "server"'));
   });
   check('wake word Halo Cindy ada', () =>
     assert.ok(frag.includes('Halo Cindy')));

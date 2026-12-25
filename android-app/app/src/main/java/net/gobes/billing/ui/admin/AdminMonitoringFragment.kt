@@ -26,6 +26,10 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminMonitoringFragment : Fragment() {
 
@@ -65,6 +69,7 @@ class AdminMonitoringFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setColorSchemeColors(colorAccent, colorBlue, colorGreen)
         binding.swipeRefresh.setProgressBackgroundColorSchemeColor(colorCardDark)
@@ -76,8 +81,10 @@ class AdminMonitoringFragment : Fragment() {
         loadMonitoringData()
     }
 
+    private var fetchSeq = 0
     private fun loadMonitoringData() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++fetchSeq
         val ctx = context ?: return
         binding.swipeRefresh.isRefreshing = true
 
@@ -90,7 +97,7 @@ class AdminMonitoringFragment : Fragment() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                setMargins(0, 80, 0, 80)
+                setMarginsDp(0, 80, 0, 80)
             }
         }
         container.addView(pb)
@@ -110,13 +117,15 @@ class AdminMonitoringFragment : Fragment() {
                 }
             }
 
+            if (seq != fetchSeq || view == null) return@launch
             binding.swipeRefresh.isRefreshing = false
             container.removeView(pb)
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val data = json.optJSONObject("data")
+                    val data = if (net.gobes.billing.util.JsonRows.successTrue(json))
+                        json.optJSONObject("data") else null
                     if (data != null) {
                         renderMonitoring(data)
                         return@launch
@@ -144,32 +153,34 @@ class AdminMonitoringFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 0, 0, 20)
+                setMarginsDp(0, 0, 0, 20)
             }
-            radius = 24f
-            cardElevation = 4f
+            radius = dpPxF(24f)
+            cardElevation = dpPxF(4f)
             setCardBackgroundColor(colorCardDark)
         }
 
         val headerLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
 
         val tvTitle = TextView(ctx).apply {
-            text = "📊 Monitoring Server & Node"
+            text = "📊 Pemantauan Server & Node"
             setTextColor(colorTextWhite)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
         }
 
         val tvSub = TextView(ctx).apply {
-            val platform = data.optString("platform", "Linux")
-            val nodeVer = data.optString("nodeVersion", "-")
+            val platform = net.gobes.billing.util.JsonRows.clean(data, "platform")
+                .ifBlank { "belum terbaca" }
+            val nodeVer = net.gobes.billing.util.JsonRows.clean(data, "nodeVersion")
+                .ifBlank { "belum terbaca" }
             text = "Platform: $platform • Node: $nodeVer"
             setTextColor(colorTextMuted)
             textSize = 12f
-            setPadding(0, 6, 0, 0)
+            setPaddingDp(0, 6, 0, 0)
         }
 
         headerLayout.addView(tvTitle)
@@ -183,35 +194,46 @@ class AdminMonitoringFragment : Fragment() {
             val servicesCard = createCard(ctx)
             val servicesLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             val tvSecServices = createSectionTitle(ctx, "⚙️ Status Layanan Utama")
             servicesLayout.addView(tvSecServices)
 
-            val mikrotikStatus = services.optString("mikrotik", "unknown")
-            val whatsappStatus = services.optString("whatsapp", "unknown")
-            val databaseStatus = services.optString("database", "unknown")
+            val mikrotikStatus = net.gobes.billing.util.JsonRows.clean(services, "mikrotik")
+                .ifBlank { "unknown" }
+            val whatsappStatus = net.gobes.billing.util.JsonRows.clean(services, "whatsapp")
+                .ifBlank { "unknown" }
+            val databaseStatus = net.gobes.billing.util.JsonRows.clean(services, "database")
+                .ifBlank { "unknown" }
 
             servicesLayout.addView(createServiceRow(ctx, "MikroTik Gateway", mikrotikStatus))
-            servicesLayout.addView(createServiceRow(ctx, "WhatsApp Bot Daemon", whatsappStatus))
-            servicesLayout.addView(createServiceRow(ctx, "Database SQLite/Engine", databaseStatus))
+            servicesLayout.addView(createServiceRow(ctx, "Layanan Bot WhatsApp", whatsappStatus))
+            servicesLayout.addView(createServiceRow(ctx, "Basis data SQLite/Engine", databaseStatus))
 
             servicesCard.addView(servicesLayout)
             container.addView(servicesCard)
+        } else {
+            container.addView(createCard(ctx).apply {
+                addView(TextView(ctx).apply {
+                    text = "⚙️ Status layanan belum terbaca dari server."
+                    setTextColor(colorYellow); textSize = 13f
+                    setPaddingDp(24, 20, 24, 20)
+                })
+            })
         }
 
         // 3. CPU Card
         val cpu = data.optJSONObject("cpu")
         if (cpu != null) {
-            val cpuPercent = if (cpu.has("percent") && !cpu.isNull("percent")) cpu.optInt("percent") else null
-            val cpuCores = cpu.optInt("cores", 1)
-            val cpuModel = cpu.optString("model", "Processor")
+            val cpuPercent = net.gobes.billing.util.JsonRows.strictPercent(cpu, "percent")?.toInt()
+            val cpuCores = net.gobes.billing.util.JsonRows.strictCountInt(cpu, "cores")?.takeIf { it > 0 }
+            val cpuModel = net.gobes.billing.util.JsonRows.clean(cpu, "model")
 
             val cpuCard = createCard(ctx)
             val cpuLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             val cpuHeaderRow = LinearLayout(ctx).apply {
@@ -229,7 +251,7 @@ class AdminMonitoringFragment : Fragment() {
 
             val tvCpuPercent = TextView(ctx).apply {
                 text = cpuPercent?.let { "$it%" } ?: "belum terbaca"
-                setTextColor(getMetricColor(cpuPercent ?: 0))
+                setTextColor(getMetricColor(cpuPercent))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
@@ -239,31 +261,33 @@ class AdminMonitoringFragment : Fragment() {
             cpuLayout.addView(cpuHeaderRow)
 
             val tvCpuModel = TextView(ctx).apply {
-                text = (cpuModel.trim().takeUnless { it.equals("null", true) }?.ifBlank { "Model CPU belum terbaca" } ?: "Model CPU belum terbaca") + " ($cpuCores Core) • % = rata-rata sejak server menyala, bukan saat ini"
+                text = cpuModel.ifBlank { "Model CPU belum terbaca" } +
+                    " (" + (cpuCores?.toString() ?: "jumlah core belum terbaca") +
+                    " Core) • % = rata-rata sejak server menyala, bukan saat ini"
                 setTextColor(colorTextMuted)
                 textSize = 12f
-                setPadding(0, 4, 0, 8)
+                setPaddingDp(0, 4, 0, 8)
             }
             cpuLayout.addView(tvCpuModel)
 
-            cpuLayout.addView(createProgressBar(ctx, cpuPercent ?: 0, getMetricColor(cpuPercent ?: 0)))
+            cpuLayout.addView(createProgressBar(ctx, cpuPercent))
 
             cpuCard.addView(cpuLayout)
             container.addView(cpuCard)
-        }
+        } else container.addView(missingCard(ctx, "🖥️ CPU belum terbaca dari server."))
 
         // 4. Memory (RAM) Card
         val memory = data.optJSONObject("memory")
         if (memory != null) {
-            val memPercent = if (memory.has("percent") && !memory.isNull("percent")) memory.optInt("percent") else null
-            val totalMem = memory.optLong("total", 0L)
-            val usedMem = memory.optLong("used", 0L)
-            val freeMem = memory.optLong("free", 0L)
+            val memPercent = net.gobes.billing.util.JsonRows.strictPercent(memory, "percent")?.toInt()
+            val totalMem = net.gobes.billing.util.JsonRows.strictCount(memory, "total")
+            val usedMem = net.gobes.billing.util.JsonRows.strictCount(memory, "used")
+            val freeMem = net.gobes.billing.util.JsonRows.strictCount(memory, "free")
 
             val memCard = createCard(ctx)
             val memLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             val memHeaderRow = LinearLayout(ctx).apply {
@@ -281,7 +305,7 @@ class AdminMonitoringFragment : Fragment() {
 
             val tvMemPercent = TextView(ctx).apply {
                 text = memPercent?.let { "$it%" } ?: "belum terbaca"
-                setTextColor(getMetricColor(memPercent ?: 0))
+                setTextColor(getMetricColor(memPercent))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
@@ -291,31 +315,33 @@ class AdminMonitoringFragment : Fragment() {
             memLayout.addView(memHeaderRow)
 
             val tvMemDetails = TextView(ctx).apply {
-                text = "Terpakai: ${formatBytes(usedMem)} / ${formatBytes(totalMem)} (Tersedia: ${formatBytes(freeMem)})"
+                text = "Terpakai: " + (usedMem?.let { formatBytes(it) } ?: "belum terbaca") +
+                    " / " + (totalMem?.let { formatBytes(it) } ?: "belum terbaca") +
+                    " (Tersedia: " + (freeMem?.let { formatBytes(it) } ?: "belum terbaca") + ")"
                 setTextColor(colorTextMuted)
                 textSize = 12f
-                setPadding(0, 4, 0, 8)
+                setPaddingDp(0, 4, 0, 8)
             }
             memLayout.addView(tvMemDetails)
 
-            memLayout.addView(createProgressBar(ctx, memPercent ?: 0, getMetricColor(memPercent ?: 0)))
+            memLayout.addView(createProgressBar(ctx, memPercent))
 
             memCard.addView(memLayout)
             container.addView(memCard)
-        }
+        } else container.addView(missingCard(ctx, "💾 RAM belum terbaca dari server."))
 
         // 5. Disk Storage Card
         val disk = data.optJSONObject("disk")
         if (disk != null) {
-            val diskPercent = disk.optInt("percent", 0)
-            val totalDisk = disk.optLong("total", 0L)
-            val usedDisk = disk.optLong("used", 0L)
-            val freeDisk = disk.optLong("free", 0L)
+            val diskPercent = net.gobes.billing.util.JsonRows.strictPercent(disk, "percent")?.toInt()
+            val totalDisk = net.gobes.billing.util.JsonRows.strictCount(disk, "total")
+            val usedDisk = net.gobes.billing.util.JsonRows.strictCount(disk, "used")
+            val freeDisk = net.gobes.billing.util.JsonRows.strictCount(disk, "free")
 
             val diskCard = createCard(ctx)
             val diskLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             val diskHeaderRow = LinearLayout(ctx).apply {
@@ -332,7 +358,7 @@ class AdminMonitoringFragment : Fragment() {
             }
 
             val tvDiskPercent = TextView(ctx).apply {
-                text = if (totalDisk > 0) "$diskPercent%" else "belum terbaca"
+                text = if (totalDisk != null && totalDisk > 0 && diskPercent != null) "$diskPercent%" else "belum terbaca"
                 setTextColor(getMetricColor(diskPercent))
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
@@ -343,41 +369,48 @@ class AdminMonitoringFragment : Fragment() {
             diskLayout.addView(diskHeaderRow)
 
             val tvDiskDetails = TextView(ctx).apply {
-                text = if (totalDisk > 0) "Terpakai: ${formatBytes(usedDisk)} / ${formatBytes(totalDisk)} (Bebas: ${formatBytes(freeDisk)})" else "Ukuran disk belum terbaca dari server."
+                text = if (totalDisk != null && totalDisk > 0)
+                    "Terpakai: " + (usedDisk?.let { formatBytes(it) } ?: "belum terbaca") +
+                    " / " + formatBytes(totalDisk) +
+                    " (Bebas: " + (freeDisk?.let { formatBytes(it) } ?: "belum terbaca") + ")"
+                    else "Ukuran disk belum terbaca dari server."
                 setTextColor(colorTextMuted)
                 textSize = 12f
-                setPadding(0, 4, 0, 8)
+                setPaddingDp(0, 4, 0, 8)
             }
             diskLayout.addView(tvDiskDetails)
 
-            diskLayout.addView(createProgressBar(ctx, diskPercent, getMetricColor(diskPercent)))
+            diskLayout.addView(createProgressBar(ctx,
+                if (totalDisk != null && totalDisk > 0) diskPercent else null))
 
             diskCard.addView(diskLayout)
             container.addView(diskCard)
-        }
+        } else container.addView(missingCard(ctx, "💽 Disk belum terbaca dari server."))
 
         // 6. Uptime & Node Version Card
-        val uptimeSeconds = data.optLong("uptime", 0L)
+        val uptimeSeconds = net.gobes.billing.util.JsonRows.strictCount(data, "uptime")
         val uptimeCard = createCard(ctx)
         val uptimeLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
 
-        val tvUptimeSec = createSectionTitle(ctx, "⏱️ Server Uptime & Lingkungan")
+        val tvUptimeSec = createSectionTitle(ctx, "⏱️ Server Waktu aktif & Lingkungan")
         uptimeLayout.addView(tvUptimeSec)
 
         val tvUptimeVal = TextView(ctx).apply {
-            text = if (uptimeSeconds > 0) formatUptime(uptimeSeconds) else "Uptime belum terbaca"
-            setTextColor(colorGreen)
+            text = if (uptimeSeconds != null && uptimeSeconds > 0)
+                formatUptime(uptimeSeconds) else "Waktu aktif belum terbaca"
+            setTextColor(if (uptimeSeconds != null && uptimeSeconds > 0)
+                colorGreen else colorTextMuted)
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 4, 0, 6)
+            setPaddingDp(0, 4, 0, 6)
         }
         uptimeLayout.addView(tvUptimeVal)
 
         val tvUptimeDesc = TextView(ctx).apply {
-            text = "Waktu nyala server sejak booting terakhir tanpa restart."
+            text = "Waktu nyala server sejak booting terakhir tanpa mulai ulang."
             setTextColor(colorTextMuted)
             textSize = 11.5f
         }
@@ -393,10 +426,10 @@ class AdminMonitoringFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 0, 0, 20)
+                setMarginsDp(0, 0, 0, 20)
             }
-            radius = 24f
-            cardElevation = 3f
+            radius = dpPxF(24f)
+            cardElevation = dpPxF(3f)
             setCardBackgroundColor(colorCardDark)
         }
     }
@@ -407,7 +440,7 @@ class AdminMonitoringFragment : Fragment() {
             setTextColor(colorTextWhite)
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, 10)
+            setPaddingDp(0, 0, 0, 10)
         }
     }
 
@@ -415,7 +448,7 @@ class AdminMonitoringFragment : Fragment() {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 8, 0, 8)
+            setPaddingDp(0, 8, 0, 8)
         }
 
         val tvName = TextView(ctx).apply {
@@ -441,12 +474,16 @@ class AdminMonitoringFragment : Fragment() {
             else -> "○ BELUM TERBACA"
         }
 
-        val badgeColor = if (isOk) colorGreen else colorRed
-        val badgeBg = if (isOk) Color.parseColor("#224ADE80") else Color.parseColor("#22EF4444")
+        val isBad = status.equals("error", true) ||
+            status.equals("disconnected", true)
+        val badgeColor = when {
+            isOk -> colorGreen; isBad -> colorRed; else -> colorTextMuted }
+        val badgeBg = Color.parseColor(when {
+            isOk -> "#224ADE80"; isBad -> "#22EF4444"; else -> "#2294A3B8" })
 
         val badgeDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14f
+            cornerRadius = dpPxF(14f)
             setColor(badgeBg)
         }
 
@@ -455,7 +492,7 @@ class AdminMonitoringFragment : Fragment() {
             setTextColor(badgeColor)
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
-            setPadding(16, 6, 16, 6)
+            setPaddingDp(16, 6, 16, 6)
             background = badgeDrawable
         }
 
@@ -464,31 +501,44 @@ class AdminMonitoringFragment : Fragment() {
         return row
     }
 
-    private fun createProgressBar(context: Context, percent: Int, progressColor: Int): View {
-        val safePercent = percent.coerceIn(0, 100)
+    private fun missingCard(ctx: Context, text: String): CardView =
+        createCard(ctx).apply {
+            addView(TextView(ctx).apply {
+                this.text = text; setTextColor(colorYellow); textSize = 13f
+                setPaddingDp(24, 20, 24, 20)
+            })
+        }
+
+    private fun createProgressBar(context: Context, percent: Int?): View {
+        // Persen hilang = rel netral TANPA isian (bukan penuh,
+        // bukan hijau 0%); label teks di atasnya "belum terbaca".
+        val safePercent = percent?.coerceIn(0, 100) ?: 0
+        val progressColor = getMetricColor(percent)
         val bg = LinearLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                18
+                dpPx(9)
             ).apply {
-                setMargins(0, 10, 0, 10)
+                setMarginsDp(0, 10, 0, 10)
             }
             val bgDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 9f
+                cornerRadius = dpPxF(9f)
                 setColor(Color.parseColor("#334155"))
             }
             background = bgDrawable
             orientation = LinearLayout.HORIZONTAL
             weightSum = 100f
+            contentDescription = percent?.let { "$it persen" }
+                ?: "Persentase belum terbaca"
         }
 
         val fill = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, safePercent.toFloat())
             val fillDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 9f
-                setColor(progressColor)
+                cornerRadius = dpPxF(9f)
+                setColor(if (percent == null) Color.parseColor("#475569") else progressColor)
             }
             background = fillDrawable
         }
@@ -502,8 +552,9 @@ class AdminMonitoringFragment : Fragment() {
         return bg
     }
 
-    private fun getMetricColor(percent: Int): Int {
+    private fun getMetricColor(percent: Int?): Int {
         return when {
+            percent == null -> colorTextMuted
             percent >= 85 -> colorRed
             percent >= 60 -> colorYellow
             else -> colorGreen
@@ -516,7 +567,7 @@ class AdminMonitoringFragment : Fragment() {
         val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
         val groupIndex = digitGroups.coerceIn(0, units.size - 1)
         val value = bytes / Math.pow(1024.0, groupIndex.toDouble())
-        return String.format(Locale.US, "%.1f %s", value, units[groupIndex])
+        return String.format(java.util.Locale("id", "ID"), "%.1f %s", value, units[groupIndex])
     }
 
     private fun formatUptime(seconds: Long): String {
@@ -542,16 +593,16 @@ class AdminMonitoringFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 40, 0, 0)
+                setMarginsDp(0, 40, 0, 0)
             }
-            radius = 24f
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCardDark)
         }
 
         val emptyLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(40, 60, 40, 60)
+            setPaddingDp(24, 32, 24, 32)
         }
 
         val tvIcon = TextView(ctx).apply {
@@ -565,7 +616,7 @@ class AdminMonitoringFragment : Fragment() {
             setTextColor(colorTextMuted)
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 0)
+            setPaddingDp(0, 16, 0, 0)
         }
 
         emptyLayout.addView(tvIcon)

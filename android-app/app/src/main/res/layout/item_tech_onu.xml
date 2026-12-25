@@ -30,7 +30,7 @@
                     android:id="@+id/tv_onu_cust_name"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Nama Pelanggan"
+                    android:text="Nama pelanggan belum terbaca"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -40,7 +40,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="PPPoE: user_123 - Telp: 08123456789"
+                    android:text="PPPoE dan telepon belum terbaca"
                     android:textColor="#38BDF8"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -53,7 +53,7 @@
                 android:background="#16A34A"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:text="🟢 ONLINE"
+                android:text="⚪ Keadaan belum terbaca"
                 android:textColor="#FFFFFF"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -78,7 +78,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Model: ZTE F609 / Huawei"
+                    android:text="Model: belum terbaca"
                     android:textColor="#FFFFFF"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -87,7 +87,7 @@
                     android:id="@+id/tv_onu_sn"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="SN: ZTEGC1234567"
+                    android:text="SN: belum terbaca"
                     android:textColor="#CBD5E1"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -103,7 +103,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="📉 Redaman: -19.4 dBm"
+                    android:text="📉 Redaman: belum terbaca"
                     android:textColor="#4ADE80"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -112,7 +112,7 @@
                     android:id="@+id/tv_onu_ssid"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="WiFi: GobesNet_WiFi"
+                    android:text="WiFi: belum terbaca"
                     android:textColor="#38BDF8"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -123,7 +123,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="🌐 IP: 10.10.10.22 - Uptime: 4d 8h"
+                android:text="🌐 Alamat dan waktu aktif belum terbaca"
                 android:textColor="#E2E8F0"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -138,7 +138,8 @@
             <Button
                 android:id="@+id/btn_change_ssid"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#2563EB"
@@ -151,7 +152,8 @@
             <Button
                 android:id="@+id/btn_change_password"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#16A34A"
@@ -164,12 +166,13 @@
             <Button
                 android:id="@+id/btn_reboot_onu"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#D97706"
                 app:cornerRadius="10dp"
-                android:text="🔄 Reboot"
+                android:text="🔄 Mulai ulang"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />

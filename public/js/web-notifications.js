@@ -1,8 +1,12 @@
 /* Notifikasi web GobesNet: lonceng + badge + popup + suara.
  * Sumber sama persis APK: adminNotifyService + matriks per peran
  * di server (admin semua; teknisi tanpa nominal; kasir pembayaran;
- * seller miliknya; kolektor miliknya). Web dulu hanya polling
- * soundbox pembayaran, notifikasi umum tidak pernah tampil. */
+ * seller miliknya; kolektor miliknya). Khusus web/NOC pembayaran
+ * admin popup+bunyi nama+nominal seperti APK (adjustWebPresented
+ * di server). Suara lewat inti bersama gobes-audio.js: konteks
+ * audio hanya dari gestur pengguna, tombol Aktifkan Suara jelas
+ * bila autoplay diblokir, klaim tepat-sekali antar refresh/tab
+ * dan antar jalur soundbox, jam tenang 21.00-06.00 WIB. */
 (function () {
   'use strict';
   if (window.__gobesWebNotif) return;
@@ -12,8 +16,25 @@
   var badge = 0;
   var history = [];
   var seenToast = {};
-  var audioCtx = null;
   var polling = false;
+  var myRole = '';
+  var CURSOR_KEY = 'gobes_webnotif_cursor_v1';
+  var HELD_KEY = 'gobes_webnotif_held_v1';
+  /* Popup+bunyi hanya kejadian segar; yang terlewat lama saat
+     halaman tertutup cukup badge+riwayat, bukan rentetan bunyi. */
+  var FRESH_MS = 30 * 60 * 1000;
+  function storedCursor() {
+    try {
+      var v = Number(localStorage.getItem(CURSOR_KEY));
+      return Number.isSafeInteger(v) && v >= 0 ? v : null;
+    } catch (e) { return null; }
+  }
+  function saveCursor() {
+    try {
+      if (cursor !== null) localStorage.setItem(CURSOR_KEY, String(cursor));
+    } catch (e) {}
+  }
+  function audio() { return window.GobesAudio || null; }
 
   var style = document.createElement('style');
   style.textContent =
@@ -115,6 +136,16 @@
       }).format(new Date(Number(ts) || Date.now())) + ' WIB';
     } catch (e) { return ''; }
   }
+  /* deepLink server berbentuk objek {route, webPath, params}
+     (sama APK); bentuk string lama tetap diterima. Hanya path
+     internal satu garis miring yang boleh dibuka. */
+  function webPathOf(n) {
+    var raw = n && n.deepLink;
+    var path = typeof raw === 'string' ? raw
+      : (raw && typeof raw.webPath === 'string' ? raw.webPath : '');
+    return /^\/[a-z]/.test(path) && path.indexOf('//') !== 0
+      ? path : '';
+  }
   function renderBadge() {
     var el = document.getElementById('gobesNotifBadge');
     if (!el) return;
@@ -132,51 +163,125 @@
       return;
     }
     panel.innerHTML = head + history.map(function (n) {
-      var link = n.deepLink && /^\/[a-z]/.test(n.deepLink) ? n.deepLink : '#';
+      var link = webPathOf(n) || '#';
       return '<a class="gobes-notif-item" href="' + esc(link) + '">' +
         '<b>' + esc(n.title || 'Notifikasi') + '</b>' +
         (n.body ? '<span>' + esc(n.body) + '</span>' : '') +
         '<time>' + esc(waktu(n.createdTs)) + '</time></a>';
     }).join('');
   }
-  function chime(kritis) {
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
-      var now = audioCtx.currentTime;
-      [0, 0.18].forEach(function (off, i) {
-        var osc = audioCtx.createOscillator();
-        var gain = audioCtx.createGain();
-        osc.type = kritis ? 'square' : 'sine';
-        osc.frequency.value = kritis ? (i ? 660 : 880) : (i ? 1318 : 880);
-        gain.gain.setValueAtTime(0.001, now + off);
-        gain.gain.linearRampToValueAtTime(kritis ? 0.16 : 0.22, now + off + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.4);
-        osc.connect(gain); gain.connect(audioCtx.destination);
-        osc.start(now + off); osc.stop(now + off + 0.45);
-      });
-    } catch (e) {}
+  function soundKind(n) {
+    if (n.popup && n.popup.critical) return 'critical';
+    if (/failed|gagal/i.test(String(n.type || ''))) return 'failed';
+    if (['pembayaran', 'pembayaran_pppoe', 'voucher_sale', 'topup',
+         'setoran'].indexOf(n.category) >= 0) return 'payment';
+    return 'normal';
   }
-  function toast(n) {
-    var key = (n.popup && n.popup.dedupeKey) || ('id:' + n.id);
-    if (seenToast[key]) return;
-    seenToast[key] = 1;
+  function maybeSound(n, keys) {
+    if (!n.popup || !n.popup.sound) return;
+    var ga = audio();
+    if (!ga) return;
+    /* Jam tenang dicek ulang di klien (WIB): popup normal tidak
+       bunyi malam; kritis + laporan selesai teknisi tembus. */
+    if (ga.isQuietHours(Date.now()) && !n.popup.critical &&
+        !n.popup.quietExempt) return;
+    /* Saklar Soundbox Kasir admin/kasir dimatikan pengguna:
+       pembayaran popup saja, tidak dibunyikan jalur lain. */
+    if (soundKind(n) === 'payment' &&
+        (myRole === 'admin' || myRole === 'cashier')) {
+      try {
+        if (localStorage.getItem('admin_soundbox_enabled') === 'false') return;
+      } catch (e) {}
+    }
+    ga.announce({ kind: soundKind(n), keys: keys });
+  }
+  function toastBody(n) {
+    var body = String(n.body || '');
+    var amount = Number(n.payload && n.payload.amount) || 0;
+    /* Popup pembayaran admin/kasir/seller wajib nominal angka;
+       teknisi tidak pernah menerima payload nominal dari server. */
+    if (amount > 0 && myRole !== 'tech' && !/Rp\s?[\d.]/.test(body)) {
+      body = (body ? body + ' ' : '') + '(Rp ' +
+        Math.round(amount).toLocaleString('id-ID') + ')';
+    }
+    return body;
+  }
+  function toast(n, opts) {
+    opts = opts || {};
+    var ga = audio();
+    var keys = ga ? ga.keysForNotification(n)
+      : ['notif:' + n.id];
+    var localKey = keys[0] || ('id:' + n.id);
+    if (seenToast[localKey]) return false;
+    seenToast[localKey] = 1;
+    /* Tepat sekali antar tab/jalur: tab atau soundbox yang sudah
+       menampilkan popup kejadian ini menang; tab ini diam. Bunyi
+       tetap dicoba lewat klaim bunyi terpisah (mungkin popup
+       tampil di tab yang suaranya terkunci). */
+    var popupMine = ga ? ga.claimPopup(keys) : true;
+    if (!opts.silent) maybeSound(n, keys);
+    if (!popupMine) return false;
     var el = document.createElement('div');
     var kritis = Boolean(n.popup && n.popup.critical);
     el.className = 'gobes-notif-toast' + (kritis ? ' kritis' : '');
     el.setAttribute('role', 'alert');
     el.innerHTML = '<b>' + esc(n.title || 'Notifikasi') + '</b>' +
-      (n.body ? '<span>' + esc(n.body) + '</span>' : '');
+      (toastBody(n) ? '<span>' + esc(toastBody(n)) + '</span>' : '');
     el.addEventListener('click', function () {
-      if (n.deepLink && /^\/[a-z]/.test(n.deepLink)) location.href = n.deepLink;
+      var target = webPathOf(n);
+      if (target) location.href = target;
       el.remove();
     });
     toasts.appendChild(el);
     while (toasts.children.length > 3) toasts.firstChild.remove();
     setTimeout(function () { el.remove(); }, kritis ? 30000 : 12000);
-    if (n.popup && n.popup.sound) chime(kritis);
+    return true;
+  }
+  /* ── Antrean jam tenang: popup normal yang lahir 21.00-06.00
+   * ditahan persisten, dilepas pagi sebagai popup senyap + satu
+   * bunyi ringkasan (sama APK), bukan rentetan bunyi jam 06.00. */
+  function readHeld() {
+    try {
+      var v = JSON.parse(localStorage.getItem(HELD_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  }
+  function writeHeld(list) {
+    try { localStorage.setItem(HELD_KEY, JSON.stringify(list.slice(-50))); }
+    catch (e) {}
+  }
+  function holdNotification(n) {
+    var held = readHeld();
+    if (held.some(function (h) { return h.id === n.id; })) return;
+    held.push({
+      id: n.id, type: n.type, category: n.category, title: n.title,
+      body: n.body, deepLink: n.deepLink, createdTs: n.createdTs,
+      payload: n.payload || {}, popup: n.popup || {},
+      heldUntil: (n.popup && n.popup.holdUntil) || n.heldUntil || 0
+    });
+    writeHeld(held);
+  }
+  function releaseHeld() {
+    var ga = audio();
+    if (ga && ga.isQuietHours(Date.now())) return;
+    var held = readHeld();
+    if (!held.length) return;
+    var now = Date.now();
+    var due = held.filter(function (h) { return !(h.heldUntil > now); });
+    if (!due.length) return;
+    writeHeld(held.filter(function (h) { return h.heldUntil > now; }));
+    var shown = 0;
+    due.forEach(function (h) {
+      if (toast(h, { silent: true })) shown++;
+    });
+    if (shown > 0 && ga) {
+      var d = new Date(now);
+      ga.announce({
+        kind: 'normal',
+        keys: ['morning-summary:' + d.getFullYear() + '-' +
+          (d.getMonth() + 1) + '-' + d.getDate() + ':' + myRole]
+      });
+    }
   }
   function markRead() {
     if (cursor === null) return;
@@ -216,6 +321,7 @@
     if (refocus) bell.focus();
   }
   bell.addEventListener('click', function () {
+    if (audio()) audio().unlock();
     var open = panel.style.display !== 'block';
     if (!open) { closePanel(false); return; }
     panel.style.display = 'block';
@@ -240,53 +346,124 @@
     if (panel.style.display === 'block') placePanel();
   });
 
-  function poll() {
-    if (polling) return;
-    polling = true;
-    var url = cursor === null
-      ? '/api/web-notifications'
-      : '/api/web-notifications?afterId=' + encodeURIComponent(cursor);
-    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+  function processData(data) {
+    var known = {};
+    history.forEach(function (n) { known['id:' + n.id] = 1; });
+    var ga = audio();
+    var now = Date.now();
+    (Array.isArray(data) ? data : []).forEach(function (n) {
+      if (known['id:' + n.id]) return;
+      known['id:' + n.id] = 1;
+      history.unshift(n);
+      var held = n.historyOnly ||
+        (n.popup && n.popup.holdUntil && n.popup.holdUntil > now) ||
+        n.deferredQuiet;
+      if (held && !(n.popup && n.popup.critical)) {
+        /* Jam tenang: tahan persisten, lepas pagi senyap. */
+        holdNotification(n);
+        return;
+      }
+      if (!n.popup || !n.popup.show) return;
+      /* Lahir di jam tenang tetapi baru sampai pagi (halaman baru
+         dibuka): popup senyap, bunyi hanya ringkasan pagi sekali. */
+      var bornQuiet = ga && n.createdTs &&
+        ga.isQuietHours(Number(n.createdTs)) && !ga.isQuietHours(now) &&
+        !n.popup.critical && !n.popup.quietExempt &&
+        now - Number(n.createdTs) > FRESH_MS;
+      if (bornQuiet) { toast(n, { silent: true }); return; }
+      /* Terlewat lama (halaman tertutup): badge+riwayat saja. */
+      if (n.createdTs && now - Number(n.createdTs) > FRESH_MS &&
+          !n.popup.critical) return;
+      toast(n);
+    });
+    history = history.slice(0, 50);
+    if (panel.style.display === 'block') renderPanel();
+  }
+  function fetchPage(afterId) {
+    return fetch('/api/web-notifications?afterId=' +
+        encodeURIComponent(afterId),
+        { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) {
         if (r.status === 401) { bell.style.display = 'none'; return null; }
         return r.json();
-      })
+      });
+  }
+  function poll() {
+    if (polling) return;
+    polling = true;
+    var done = function () {
+      polling = false;
+      releaseHeld();
+      /* Layar terlihat: 5 detik agar pembayaran cepat bunyi;
+         tab tersembunyi 30 detik (klaim antar tab menjaga
+         tepat-sekali walau beberapa tab polling). */
+      setTimeout(poll, document.hidden ? 30000 : 5000);
+    };
+    if (cursor === null) {
+      fetch('/api/web-notifications',
+          { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (r) {
+          if (r.status === 401) { bell.style.display = 'none'; return null; }
+          return r.json();
+        })
+        .then(function (j) {
+          if (!j || !j.success) return null;
+          myRole = j.role || myRole;
+          badge = Number(j.badge) || 0;
+          renderBadge();
+          var seenBase = {};
+          history = (Array.isArray(j.history) ? j.history : [])
+            .filter(function (n) {
+              var k = 'id:' + n.id;
+              if (seenBase[k]) return false;
+              seenBase[k] = 1;
+              return true;
+            });
+          var latest = Number(j.latestNotificationId) || 0;
+          var resume = storedCursor();
+          renderPanel();
+          if (resume === null || resume >= latest) {
+            /* Pertama kali / tidak ada yang terlewat: baseline,
+               notifikasi lama tidak dibunyikan ulang. */
+            cursor = latest;
+            saveCursor();
+            return null;
+          }
+          /* Refresh: lanjut dari cursor tersimpan agar kejadian
+             segar yang terlewat tetap popup+bunyi tepat sekali
+             (klaim bersama menolak yang sudah bunyi di tab lain). */
+          cursor = resume;
+          return fetchPage(resume).then(function (page) {
+            if (!page || !page.success) { cursor = latest; saveCursor(); return; }
+            myRole = page.role || myRole;
+            badge = Number(page.badge) || 0;
+            renderBadge();
+            processData(page.data);
+            if (typeof page.cursor === 'number') {
+              cursor = Math.max(cursor, page.cursor);
+            }
+            saveCursor();
+          });
+        })
+        .catch(function () {})
+        .then(done);
+      return;
+    }
+    fetchPage(cursor)
       .then(function (j) {
         if (!j || !j.success) return;
+        myRole = j.role || myRole;
         badge = Number(j.badge) || 0;
         renderBadge();
-        if (cursor === null) {
-          // Baseline: riwayat + badge saja, notifikasi lama
-          // tidak dibunyikan/dipopup ulang saat halaman dibuka.
-          var seenBase = {};
-          history = (Array.isArray(j.history) ? j.history : []).filter(function (n) {
-            var k = 'id:' + n.id;
-            if (seenBase[k]) return false;
-            seenBase[k] = 1;
-            return true;
-          });
-          cursor = Number(j.latestNotificationId) || 0;
-          renderPanel();
-          return;
-        }
-        var data = Array.isArray(j.data) ? j.data : [];
-        var known = {};
-        history.forEach(function (n) { known['id:' + n.id] = 1; });
-        data.forEach(function (n) {
-          if (known['id:' + n.id]) return;
-          known['id:' + n.id] = 1;
-          history.unshift(n);
-          if (n.popup && n.popup.show && !n.historyOnly) toast(n);
-        });
-        history = history.slice(0, 50);
+        processData(j.data);
         if (typeof j.cursor === 'number') cursor = Math.max(cursor, j.cursor);
-        if (panel.style.display === 'block') renderPanel();
+        saveCursor();
       })
       .catch(function () {})
-      .then(function () { polling = false; });
+      .then(done);
   }
   poll();
-  setInterval(poll, 15000);
+  setInterval(releaseHeld, 30000);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) poll();
   });

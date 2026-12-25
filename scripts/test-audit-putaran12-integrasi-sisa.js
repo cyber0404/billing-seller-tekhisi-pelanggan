@@ -140,6 +140,16 @@ function ok(cond, msg) { assert(cond, msg); n++; console.log('ok -', msg); }
   com[0] = 0xff; com[1] = 0xfe; com.writeUInt16BE(1502, 2);
   const jpeg = Buffer.concat(
     [jpegCore.subarray(0, 2), com, jpegCore.subarray(2)]);
+  // Dimensi SOF dibuat ukuran selfie sah (320x240): gambar
+  // 1x1 sekarang ditolak server sebagai terlalu kecil untuk
+  // memeriksa wajah (audit48), fixture mengikuti kontrak.
+  for (let i = 2; i + 9 < jpeg.length; i++) {
+    if (jpeg[i] === 0xff && jpeg[i + 1] === 0xc0) {
+      jpeg.writeUInt16BE(240, i + 5);
+      jpeg.writeUInt16BE(320, i + 7);
+      break;
+    }
+  }
   fs.writeFileSync(real, jpeg);
   const file = { path: real, filename: 'attendance-y.png', mimetype: 'image/png' };
   verifyAttendanceImageFile(file);
@@ -186,10 +196,15 @@ function ok(cond, msg) { assert(cond, msg); n++; console.log('ok -', msg); }
   const { validateAttendanceGps, validateAttendanceGpsMeta } =
     require('../utils/attendanceRules');
   const base = { lat: -7.7, lng: 110.3 };
-  ok(validateAttendanceGps({ ...base, gpsAgeMs: 0, accuracy: 50 }).lat === -7.7,
-    'GPS umur 0 + akurasi 50m lolos');
-  ok(validateAttendanceGps({ ...base }).lng === 110.3,
-    'client lama tanpa gpsAgeMs/accuracy tidak dihukum');
+  // Kontrak audit48: meta GPS wajib semua klien; umur 0 =
+  // sentinel belum terbaca, tanpa meta ditolak.
+  assert.throws(() => validateAttendanceGps(
+    { ...base, gpsAgeMs: 0, accuracy: 50 }));
+  n++; console.log('ok - GPS umur 0 ditolak belum terbaca');
+  assert.throws(() => validateAttendanceGps({ ...base }));
+  n++; console.log('ok - klien tanpa gpsAgeMs/accuracy ditolak');
+  ok(validateAttendanceGps({ ...base, gpsAgeMs: 1000, accuracy: 50 }).lat === -7.7,
+    'GPS umur sah + akurasi 50m lolos');
   for (const [body, label] of [
     [{ ...base, gpsAgeMs: -1 }, 'umur GPS negatif ditolak'],
     [{ ...base, gpsAgeMs: 120001 }, 'umur GPS >120 detik ditolak'],

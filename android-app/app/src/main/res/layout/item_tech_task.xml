@@ -26,7 +26,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="#T-8821"
+                android:text="Nomor tugas belum terbaca"
                 android:textColor="#38BDF8"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -38,7 +38,7 @@
                 android:background="#2563EB"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="5dp"
-                android:text="DIPROSES"
+                android:text="Keadaan belum terbaca"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -50,7 +50,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Nama Pelanggan"
+            android:text="Nama pelanggan belum terbaca"
             android:textColor="#FFFFFF"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -60,7 +60,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="08123456789"
+            android:text="Nomor belum terbaca"
             android:textColor="#38BDF8"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -71,7 +71,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="📍 Alamat Pelanggan..."
+            android:text="📍 Alamat belum terbaca"
             android:textColor="#CBD5E1"
             android:textSize="14sp" />
 
@@ -88,7 +88,7 @@
                 android:id="@+id/tv_task_subject"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Subjek / Kendala: Internet Lambat / Putus"
+                android:text="Kendala belum terbaca"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -98,7 +98,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="Pesan keluhan pelanggan..."
+                android:text="Isi keluhan belum terbaca"
                 android:textColor="#94A3B8"
                 android:textSize="14sp" />
 
@@ -107,7 +107,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Catatan Teknisi: -"
+                android:text="Catatan teknisi belum terbaca"
                 android:textColor="#4ADE80"
                 android:textSize="11.5sp"
                 android:textStyle="bold"
@@ -120,7 +120,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Dibuat: 2026-08-24 14:00"
+            android:text="Dibuat: tanggal belum terbaca"
             android:textColor="#94A3B8"
             android:textSize="14sp" />
 
@@ -141,12 +141,13 @@
             <Button
                 android:id="@+id/btn_task_whatsapp"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#15803D"
                 android:padding="0dp"
-                android:text="💬 Chat WA"
+                android:text="💬 Obrolan WA"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -155,7 +156,8 @@
             <Button
                 android:id="@+id/btn_task_whatsapp_call"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
@@ -170,7 +172,8 @@
             <Button
                 android:id="@+id/btn_task_maps"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:layout_marginStart="4dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
@@ -187,7 +190,8 @@
             <Button
                 android:id="@+id/btn_task_action"
                 android:layout_width="match_parent"
-                android:layout_height="68dp"
+                android:layout_height="wrap_content"
+                android:minHeight="68dp"
                 android:layout_marginTop="8dp"
                 android:backgroundTint="#2563EB"
                 android:padding="0dp"

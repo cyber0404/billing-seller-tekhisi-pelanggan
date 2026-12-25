@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 48,
-    "versionName": "1.6.6",
+    "versionCode": 49,
+    "versionName": "1.6.7",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v166.apk",
-    "sha256": "184eabb2b7a405c1ac395d8261b77cb647e40f771a1065ecde0446daebce4696",
+    "apkFileName": "GobesNet-Billing-v167.apk",
+    "sha256": "1f4284db82be56436b300aa5e89108062c67666af64a0cdc85db7069570fe205",
     "forceUpdate": false,
-    "releaseNotes": "Snapshot 30 detik + tombol Refresh + label terakhir diperbarui. Cindy perintah pendek per peran: admin full, teknisi jaringan, kasir pembayaran, seller voucher sendiri. Created by Cyber 004."
+    "releaseNotes": "Perbaikan audit APK: Cindy, tema, kasir, absen, tugas. Suara web/NOC sesuai matriks peran. Pilihan tahun sampai 2040. Created by Cyber 004."
   },
-  "releaseNotes": "Snapshot 30 detik + tombol Refresh + label terakhir diperbarui. Cindy perintah pendek per peran: admin full, teknisi jaringan, kasir pembayaran, seller voucher sendiri. Created by Cyber 004."
+  "releaseNotes": "Perbaikan audit APK: Cindy, tema, kasir, absen, tugas. Suara web/NOC sesuai matriks peran. Pilihan tahun sampai 2040. Created by Cyber 004."
 }

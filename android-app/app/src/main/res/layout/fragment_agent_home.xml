@@ -69,7 +69,8 @@
                             android:id="@+id/btn_topup_saldo"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="48dp"
                             android:text="+ Top Up"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
@@ -107,7 +108,7 @@
                             android:id="@+id/btn_test_print"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="⚙️ Tes Print"
+                            android:text="⚙️ Tes Cetak"
                             android:textColor="@color/accent"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -180,7 +181,8 @@
                         android:id="@+id/btn_goto_billing"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="48dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:text="🧾 Bayar Tagihan"

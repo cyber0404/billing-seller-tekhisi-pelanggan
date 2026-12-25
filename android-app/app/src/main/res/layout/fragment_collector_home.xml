@@ -55,7 +55,7 @@
                         android:layout_height="wrap_content"
                         android:text="Total Tunggakan"
                         android:textColor="@color/text_muted"
-                        android:textSize="10sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -63,7 +63,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="0 Pelanggan"
+                        android:text="—"
                         android:textColor="@color/warning"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -89,7 +89,7 @@
                         android:layout_height="wrap_content"
                         android:text="Jatuh Tempo Hari Ini"
                         android:textColor="@color/text_muted"
-                        android:textSize="10sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -97,7 +97,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="0 Pelanggan"
+                        android:text="—"
                         android:textColor="@color/accent"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -135,6 +135,7 @@
                     android:layout_weight="1"
                     android:background="@null"
                     android:hint="Cari nama, no. WA, atau wilayah..."
+                    android:contentDescription="Cari tagihan: nama, nomor WA, atau wilayah"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:textColor="@color/text_white"
@@ -145,7 +146,8 @@
                     android:id="@+id/btn_search"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:text="Cari"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -167,7 +169,8 @@
                     android:id="@+id/chip_all"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Semua"
                     android:textSize="11sp" />
@@ -176,7 +179,8 @@
                     android:id="@+id/chip_unpaid"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Belum Bayar"
                     android:textColor="@color/text_white"
@@ -186,7 +190,8 @@
                     android:id="@+id/chip_today"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_marginEnd="6dp"
                     android:text="Hari Ini"
                     android:textColor="@color/accent"
@@ -196,7 +201,8 @@
                     android:id="@+id/chip_isolir"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:text=" Terisolir"
                     android:textColor="@color/danger"
                     android:textSize="11sp" />

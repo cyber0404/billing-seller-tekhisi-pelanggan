@@ -4,7 +4,11 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
-    android:padding="16dp">
+    android:clipToPadding="false"
+    android:paddingStart="16dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="96dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -91,7 +95,7 @@
                         android:id="@+id/tv_stat_total_done"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0"
+                        android:text="—"
                         android:textColor="@color/success"
                         android:textSize="20sp"
                         android:textStyle="bold" />
@@ -124,7 +128,7 @@
                         android:id="@+id/tv_stat_active"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0"
+                        android:text="—"
                         android:textColor="@color/warning"
                         android:textSize="20sp"
                         android:textStyle="bold" />
@@ -153,7 +157,8 @@
             android:id="@+id/btn_printer_config"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
+                android:minHeight="56dp"
             android:layout_marginTop="8dp"
             android:text="🖨️ Pengaturan Printer Bluetooth &amp; Server"
             android:textColor="@color/text_white"
@@ -164,7 +169,8 @@
             android:id="@+id/btn_tech_logout"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
+                android:minHeight="56dp"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="160dp"
             android:text="🚪 Keluar dari Akun Teknisi"

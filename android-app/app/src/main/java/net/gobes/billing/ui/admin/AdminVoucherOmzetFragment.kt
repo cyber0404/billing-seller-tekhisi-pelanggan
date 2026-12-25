@@ -31,6 +31,9 @@ import java.net.URLEncoder
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 /**
  * Laporan Omzet Voucher per seller (sama web): dropdown seller -> detail,
@@ -52,7 +55,10 @@ class AdminVoucherOmzetFragment : Fragment() {
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var container: LinearLayout
     private var sellers = JSONArray()
+    private var sellerRows: List<JSONObject> = emptyList()
     private var selectedSellerId = 0
+    private var selectedMonth = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
+    private var selectedYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
     private var searchCode = ""
     private var lastData: JSONObject? = null
 
@@ -65,7 +71,7 @@ class AdminVoucherOmzetFragment : Fragment() {
         val scroll = ScrollView(requireContext()).apply { isFillViewport = true }
         container = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 160)
+            setPaddingDp(24, 32, 24, 32)
         }
         scroll.addView(container)
         swipeRefresh.addView(scroll)
@@ -75,6 +81,7 @@ class AdminVoucherOmzetFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
         renderShell()
         load()
     }
@@ -83,33 +90,31 @@ class AdminVoucherOmzetFragment : Fragment() {
         TextView(requireContext()).apply {
             text = s; textSize = size; setTextColor(Color.parseColor(color))
             if (bold) typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 3, 0, 3)
+            setPaddingDp(0, 3, 0, 3)
         }
 
     private fun card(): LinearLayout {
         val c = CardView(requireContext()).apply {
-            radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f
+            radius = dpPxF(24f); setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = dpPxF(4f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 14) }
+            ).apply { setMarginsDp(0, 0, 0, 14) }
         }
         val inner = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16)
+            orientation = LinearLayout.VERTICAL; setPaddingDp(24, 16, 24, 16)
         }
         c.addView(inner); container.addView(c)
         return inner
     }
 
     private fun moneyValue(v: Double): String =
-        NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(v)
+        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(v)
 
     private fun money(o: JSONObject?, vararg keys: String): String {
         if (o == null) return "belum terbaca"
         for (k in keys) {
-            if (o.has(k) && !o.isNull(k)) {
-                val v = o.optDouble(k, Double.NaN)
-                if (!v.isNaN()) return NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(v)
-            }
+            val v = net.gobes.billing.util.JsonRows.strictLong(o, k)
+            if (v != null) return NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(v)
         }
         return "belum terbaca"
     }
@@ -124,19 +129,29 @@ class AdminVoucherOmzetFragment : Fragment() {
 
         val box = card()
         box.addView(tv("Seller:", 12f, "#38BDF8", true))
+        // Baris seller valid SEJAJAR dengan nama spinner: non-objek
+        // / id hilang tidak menggeser indeks pilihan ke seller lain.
+        val (allRows, skipped) = AdminCrud.objects(sellers)
+        sellerRows = allRows.filter {
+                net.gobes.billing.util.JsonRows.strictId(it, "id") != null }
+            .distinctBy { net.gobes.billing.util.JsonRows.strictId(it, "id") }
+        val sellerSkipped = skipped + (allRows.size - sellerRows.size)
+        if (sellerSkipped > 0) box.addView(tv(
+            "⚠️ $sellerSkipped baris seller belum terbaca dan tidak bisa dipilih.",
+            12f, "#FBBF24", true))
         val names = mutableListOf("Semua Seller")
-        for (i in 0 until sellers.length()) {
-            val a = sellers.optJSONObject(i) ?: continue
+        for (a in sellerRows) {
             names.add(SessionManager.cleanDisplayName(
-                a.optString("name", a.optString("sellerName", a.optString("username")))
-            ).ifBlank { "Seller ${a.optInt("id")}" })
+                cleanStr(a, "name").ifBlank { cleanStr(a, "sellerName") }
+                    .ifBlank { cleanStr(a, "username") }
+            ).ifBlank { "Nama seller belum terbaca" })
         }
         val sp = Spinner(requireContext()).apply {
+            contentDescription = "Filter seller omzet voucher"
             adapter = ArrayAdapter(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, names)
-            val idx = (0 until sellers.length())
-                .firstOrNull { sellers.optJSONObject(it)?.optInt("id") == selectedSellerId }
-            setSelection(if (idx == null) 0 else idx + 1)
+            val idx = sellerRows.indexOfFirst { net.gobes.billing.util.JsonRows.strictId(it, "id") == selectedSellerId }
+            setSelection(if (idx < 0) 0 else idx + 1)
         }
         box.addView(sp)
         box.addView(Button(requireContext()).apply {
@@ -147,17 +162,49 @@ class AdminVoucherOmzetFragment : Fragment() {
             setOnClickListener {
                 val pos = sp.selectedItemPosition - 1
                 selectedSellerId = if (pos >= 0)
-                    sellers.optJSONObject(pos)?.optInt("id", 0) ?: 0 else 0
+                    sellerRows.getOrNull(pos)?.let {
+                        net.gobes.billing.util.JsonRows.strictId(it, "id") } ?: 0 else 0
                 load()
             }
         })
 
+        box.addView(tv("Bulan Omzet:", 12f, "#38BDF8", true))
+        val monthNames = listOf("Januari","Februari","Maret","April","Mei","Juni",
+            "Juli","Agustus","September","Oktober","November","Desember")
+        val spMonth = Spinner(requireContext()).apply {
+            contentDescription = "Filter bulan omzet voucher"
+            adapter = ArrayAdapter(requireContext(),
+                android.R.layout.simple_spinner_dropdown_item, monthNames)
+            setSelection((selectedMonth - 1).coerceIn(0, 11))
+        }
+        box.addView(spMonth)
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val years = (maxOf(2040, currentYear + 14) downTo currentYear - 4).toList()
+        val spYear = Spinner(requireContext()).apply {
+            contentDescription = "Filter tahun omzet voucher"
+            adapter = ArrayAdapter(requireContext(),
+                android.R.layout.simple_spinner_dropdown_item, years.map { it.toString() })
+            setSelection(years.indexOf(selectedYear).takeIf { it >= 0 } ?: 0)
+        }
+        box.addView(spYear)
+        box.addView(Button(requireContext()).apply {
+            text = "Lihat Omzet Bulan Terpilih"
+            setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#7C3AED"))
+            setOnClickListener {
+                selectedMonth = spMonth.selectedItemPosition + 1
+                selectedYear = years.getOrNull(spYear.selectedItemPosition) ?: currentYear
+                load()
+            }
+        })
         box.addView(tv("Cari Kode Voucher:", 12f, "#38BDF8", true))
         val etCode = EditText(requireContext()).apply {
             hint = "Ketik kode voucher…"
+            contentDescription = "Cari kode voucher"
             setText(searchCode)
             setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
-            setBackgroundColor(Color.parseColor("#0F172A")); setPadding(24, 20, 24, 20)
+            setBackgroundColor(Color.parseColor("#0F172A")); setPaddingDp(24, 20, 24, 20)
         }
         box.addView(etCode)
         box.addView(Button(requireContext()).apply {
@@ -196,23 +243,41 @@ class AdminVoucherOmzetFragment : Fragment() {
     }
 
     private fun cleanStr(o: JSONObject, key: String): String =
-        o.optString(key, "").trim().takeUnless { it.equals("null", true) || it == "-" } ?: ""
+        net.gobes.billing.util.JsonRows.clean(o, key)
 
     private fun renderData(data: JSONObject) {
         // Payload asli: report{total,filteredTotal,rows,partial,
         // partialLabel,unmatched[]}, txs, txSummary.
         val report = data.optJSONObject("report") ?: JSONObject()
-        val rows = report.optJSONArray("rows") ?: JSONArray()
-        val total = if (report.has("filteredTotal") && !report.isNull("filteredTotal"))
-            report.optDouble("filteredTotal")
-        else if (report.has("total") && !report.isNull("total")) report.optDouble("total")
-        else Double.NaN
+        val rows = report.optJSONArray("rows")
+        val total = net.gobes.billing.util.JsonRows.strictLong(report, "filteredTotal")
+            ?: net.gobes.billing.util.JsonRows.strictLong(report, "total")
         val sumBox = card()
         sumBox.addView(tv("Ringkasan", 15f, "#4ADE80", true))
         sumBox.addView(tv("Omzet voucher (filter ini): " +
-            if (total.isNaN()) "belum terbaca" else moneyValue(total)))
-        sumBox.addView(tv("Transaksi tampil: ${rows.length()}"))
-        if (report.optBoolean("partial", false))
+            if (total == null) "belum terbaca" else moneyValue(total.toDouble())))
+        // rows hilang != 0 transaksi (dulu rows.length() crash).
+        val reportMeta = net.gobes.billing.util.JsonRows.pageMeta(
+            data, report.optJSONObject("pagination")?.let {
+                JSONObject().put("pagination", it) })
+        val filteredCount = net.gobes.billing.util.JsonRows
+            .strictCount(report, "filteredCount")
+            ?: reportMeta?.total
+        // Partial dari respons server: partial=true, laporan tidak
+        // tersedia, atau total filter melebihi baris yang termuat.
+        // Dideklarasikan sebelum dipakai label ringkasan di bawah,
+        // termasuk saat rows kosong (bukan "belum ada transaksi").
+        val reportPartial = net.gobes.billing.util.JsonRows
+            .strictBoolean(report, "partial") == true ||
+            net.gobes.billing.util.JsonRows
+                .strictBoolean(report, "reportAvailable") == false ||
+            (filteredCount != null && rows != null &&
+                filteredCount > rows.length())
+        sumBox.addView(tv("Transaksi tampil: " +
+            (rows?.length()?.toString() ?: "belum terbaca") +
+            (filteredCount?.let { " dari $it" } ?: "") +
+            (if (reportPartial) " (sebagian)" else "")))
+        if (reportPartial)
             sumBox.addView(tv("⚠️ " + cleanStr(report, "partialLabel")
                 .ifBlank { "Data sebagian: ada sumber belum terbaca." }, 12f, "#FBBF24"))
         val unmatched = report.optJSONArray("unmatched")
@@ -220,86 +285,127 @@ class AdminVoucherOmzetFragment : Fragment() {
             sumBox.addView(tv("${unmatched.length()} voucher belum cocok ke seller " +
                 "(tidak dihitung ke seller mana pun).", 12f, "#FBBF24"))
         val txSummary = data.optJSONObject("txSummary")
-        if (txSummary != null && txSummary.has("balanceTotal"))
+        if (txSummary != null)
             sumBox.addView(tv("Saldo seller periode ini: " +
-                moneyValue(txSummary.optDouble("balanceTotal"))))
+                (net.gobes.billing.util.JsonRows.strictLong(txSummary, "balanceTotal")
+                    ?.let { moneyValue(it.toDouble()) } ?: "belum terbaca")))
 
         if (searchCode.isNotEmpty()) {
             val fBox = card()
             fBox.addView(tv("Hasil Cari Kode \"$searchCode\"", 15f, "#38BDF8", true))
-            fBox.addView(tv(if (rows.length() > 0)
-                "${rows.length()} baris cocok pada periode/filter ini (di bawah)."
-            else "Tidak ditemukan pada periode/filter ini. Periksa kode, bulan, dan seller.",
-                13f, if (rows.length() > 0) "#4ADE80" else "#FCA5A5"))
+            fBox.addView(tv(when {
+                rows == null -> "Hasil cari belum terbaca dari server."
+                rows.length() > 0 -> "${rows.length()} baris cocok pada periode/filter ini (di bawah)."
+                reportPartial -> "Belum bisa dipastikan tidak ditemukan: data omzet sebagian/sumber belum terbaca, jadi kode ini mungkin ada di bagian yang belum termuat. Periksa kode, bulan, dan seller, lalu muat ulang."
+                else -> "Tidak ditemukan pada periode/filter ini. Periksa kode, bulan, dan seller."
+            }, 13f, if ((rows?.length() ?: 0) > 0) "#4ADE80" else "#FCA5A5"))
         }
 
         val rBox = card()
-        rBox.addView(tv("Report Transaksi", 15f, "#FFFFFF", true))
-        if (rows.length() == 0) {
-            rBox.addView(tv("Belum ada transaksi pada pilihan ini.", 13f, "#94A3B8"))
+        rBox.addView(tv("Laporan Transaksi", 15f, "#FFFFFF", true))
+        if (reportPartial) rBox.addView(tv(
+            "⚠️ Data sebagian" +
+                (filteredCount?.let { ": menampilkan ${rows?.length() ?: 0} dari $it transaksi" } ?: "") +
+                "; yang lain belum ikut daftar ini.", 12f, "#FBBF24", true))
+        if (rows == null) {
+            rBox.addView(tv("Laporan transaksi belum terbaca dari server. Ini bukan berarti belum ada transaksi.", 13f, "#FCA5A5"))
+        } else if (rows.length() == 0) {
+            rBox.addView(tv(
+                if (reportPartial)
+                    "Tidak ada baris yang termuat, tetapi data sebagian/sumber belum terbaca — ini BUKAN berarti belum ada transaksi. Muat ulang."
+                else "Belum ada transaksi pada pilihan ini.",
+                13f, if (reportPartial) "#FCA5A5" else "#94A3B8"))
         } else {
-            val shown = minOf(rows.length(), 50)
-            for (i in 0 until shown) {
-                val r = rows.optJSONObject(i) ?: continue
-                val amountText = if (r.optBoolean("amountKnown", true) && !r.isNull("amount"))
-                    moneyValue(r.optDouble("amount")) else "nominal belum terbaca"
+            val (rowObjects, rowSkipped) = AdminCrud.objects(rows)
+            if (rowSkipped > 0) rBox.addView(tv(
+                "⚠️ $rowSkipped baris transaksi belum terbaca dan tidak ditampilkan.", 12f, "#FBBF24", true))
+            if (rowObjects.isEmpty() && rowSkipped > 0) rBox.addView(tv(
+                "Semua baris transaksi belum terbaca; ini bukan berarti belum ada transaksi.",
+                13f, "#FCA5A5"))
+            val shown = minOf(rowObjects.size, 50)
+            for (r in rowObjects.take(shown)) {
+                val amt = net.gobes.billing.util.JsonRows.strictBalance(r, "amount")
+                val amountText = if (
+                    net.gobes.billing.util.JsonRows.strictBoolean(r, "amountKnown") == true &&
+                    amt != null) moneyValue(amt.toDouble()) else "nominal belum terbaca"
                 val seller = SessionManager.cleanDisplayName(cleanStr(r, "agentName"))
                 rBox.addView(tv("• " + cleanStr(r, "username").ifBlank { "kode belum terbaca" } +
                     (if (seller.isNotBlank()) " • $seller" else " • seller belum cocok") +
                     " • " + amountText +
-                    " • " + listOf(cleanStr(r, "date"), cleanStr(r, "time"))
-                        .filter { it.isNotBlank() }.joinToString(" ")
-                        .ifBlank { "waktu belum terbaca" } +
+                    " • " + net.gobes.billing.util.formatTanggalId(
+                        listOf(cleanStr(r, "date"), cleanStr(r, "time"))
+                            .filter { it.isNotBlank() }.joinToString(" ")
+                            .ifBlank { cleanStr(r, "created_at") }) +
                     (cleanStr(r, "profile").takeIf { it.isNotBlank() }
                         ?.let { "\n   Paket: $it" } ?: ""),
                     12.5f))
             }
-            if (rows.length() > shown) rBox.addView(tv(
-                "Menampilkan $shown dari ${rows.length()} transaksi (sebagian).",
+            if (rowObjects.size > shown) rBox.addView(tv(
+                "Menampilkan $shown dari ${rowObjects.size} transaksi yang dimuat (sebagian).",
                 12f, "#FBBF24", true))
         }
 
-        val txs = data.optJSONArray("txs") ?: JSONArray()
+        val txs = data.optJSONArray("txs")
         val hBox = card()
         hBox.addView(tv("Riwayat Saldo", 15f, "#FFFFFF", true))
         if (selectedSellerId <= 0) {
             hBox.addView(tv("Pilih satu seller di atas untuk melihat riwayat saldonya.", 13f, "#94A3B8"))
+        } else if (txs == null) {
+            hBox.addView(tv("Riwayat saldo belum terbaca dari server. Ini bukan berarti belum ada transaksi.", 13f, "#FCA5A5"))
         } else if (txs.length() == 0) {
             hBox.addView(tv("Belum ada transaksi saldo pada filter ini.", 13f, "#94A3B8"))
         } else {
-            val shown = minOf(txs.length(), 50)
-            for (i in 0 until shown) {
-                val t = txs.optJSONObject(i) ?: continue
-                val buy = t.optDouble("amount_buy", 0.0)
-                val sell = t.optDouble("amount_sell", 0.0)
-                val move = if (buy != 0.0) buy else sell
+            val (txObjects, txSkipped) = AdminCrud.objects(txs)
+            if (txSkipped > 0) hBox.addView(tv(
+                "⚠️ $txSkipped baris riwayat saldo belum terbaca dan tidak ditampilkan.", 12f, "#FBBF24", true))
+            if (txObjects.isEmpty() && txSkipped > 0) hBox.addView(tv(
+                "Semua baris riwayat saldo belum terbaca; ini bukan berarti belum ada transaksi.",
+                13f, "#FCA5A5"))
+            val shown = minOf(txObjects.size, 50)
+            for (t in txObjects.take(shown)) {
+                val buy = AdminCrud.moneyOrNull(t, "amount_buy")
+                val sell = AdminCrud.moneyOrNull(t, "amount_sell")
+                val move = when {
+                    buy != null && buy != 0.0 -> buy
+                    sell != null -> sell
+                    else -> null
+                }
                 val label = when (cleanStr(t, "type").lowercase()) {
                     "voucher_sale" -> "Jual voucher"
                     "invoice_payment" -> "Bayar tagihan pelanggan"
                     "topup" -> "Topup saldo"
                     "adjustment" -> "Penyesuaian saldo"
                     "refund" -> "Pengembalian saldo"
-                    else -> "Transaksi saldo"
+                    else -> "jenis transaksi belum terbaca"
                 }
-                hBox.addView(tv("• " + cleanStr(t, "created_at").ifBlank { "waktu belum terbaca" } +
-                    " • " + label + " • " + moneyValue(move) +
-                    (if (sell != 0.0 && sell != move)
+                hBox.addView(tv("• " + net.gobes.billing.util
+                    .formatTanggalId(cleanStr(t, "created_at")) +
+                    " • " + label + " • " +
+                    (if (move != null) moneyValue(move) else "nominal belum terbaca") +
+                    (if (sell != null && sell != 0.0 && sell != move)
                         " (tagihan/harga jual " + moneyValue(sell) + ")" else "") +
                     (cleanStr(t, "voucher_code").takeIf { it.isNotBlank() }
                         ?.let { "\n   Kode: $it" } ?: ""),
                     12.5f))
             }
-            if (txs.length() > shown) hBox.addView(tv(
-                "Menampilkan $shown dari ${txs.length()} riwayat (sebagian).",
+            if (txs.length() >= 1000) hBox.addView(tv(
+                "⚠️ Server membatasi riwayat saldo 1000 baris terbaru (sebagian); riwayat yang lebih lama tidak ikut daftar ini.",
+                12f, "#FBBF24", true))
+            if (txObjects.size > shown) hBox.addView(tv(
+                "Menampilkan $shown dari ${txObjects.size} riwayat yang dimuat (sebagian).",
                 12f, "#FBBF24", true))
         }
     }
 
+    private var fetchSeq = 0
     private fun load() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++fetchSeq
         swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val params = mutableListOf<String>()
+            val params = mutableListOf<String>(
+                "month=$selectedMonth", "year=$selectedYear",
+                "page=1", "pageSize=50")
             if (selectedSellerId > 0) params.add("sellerId=$selectedSellerId")
             if (searchCode.isNotEmpty())
                 params.add("q=" + URLEncoder.encode(searchCode, "UTF-8"))
@@ -311,25 +417,36 @@ class AdminVoucherOmzetFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}").build()
                     httpClient().newCall(req).execute().use { resp ->
                         val body = resp.body?.string()
-                        if (!body.isNullOrBlank()) JSONObject(body) else null
+                        val parsed = if (!body.isNullOrBlank()) {
+                            try { JSONObject(body) } catch (_: Exception) { null } } else null
+                        if (resp.isSuccessful) parsed else
+                            JSONObject().put("success", false).put("message",
+                                net.gobes.billing.util.JsonRows.clean(parsed, "message")
+                                    .ifBlank { "Server menjawab HTTP ${resp.code}" })
                     }
                 } catch (_: Exception) { null }
             }
             if (!isAdded) return@launch
+            if (seq != fetchSeq || view == null) return@launch
             swipeRefresh.isRefreshing = false
-            val data = json?.optJSONObject("data") ?: json
-            if (data == null || json?.optBoolean("success", true) == false) {
+            val data = json?.optJSONObject("data")
+            if (data == null || !net.gobes.billing.util.JsonRows.successTrue(json)) {
                 container.removeAllViews()
                 container.addView(tv("🎟️ Laporan Omzet Voucher", 19f, "#FFFFFF", true))
                 container.addView(tv(
                     "Laporan belum bisa dimuat: " +
-                        (json?.optString("message")?.takeIf { it.isNotBlank() }
+                        (net.gobes.billing.util.JsonRows.clean(json, "message")
+                            .takeIf { it.isNotBlank() }
                             ?: "server tidak menjawab / endpoint belum tersedia. Tarik untuk muat ulang."),
                     13f, "#FCA5A5"))
                 return@launch
             }
-            val sellerArr = arrOf(data, "sellers", "agents", "sellerList")
-            if (sellerArr.length() > 0) sellers = sellerArr
+            // Daftar seller kosong dari server mengganti daftar lama
+            // (seller terhapus tidak tetap bisa dipilih); array
+            // hilang = pertahankan + tandai lewat render apa adanya.
+            val sellerArr = listOf("sellers", "agents", "sellerList")
+                .firstNotNullOfOrNull { data.optJSONArray(it) }
+            if (sellerArr != null) sellers = sellerArr
             lastData = data
             renderShell()
         }

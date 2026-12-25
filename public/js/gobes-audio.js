@@ -1,0 +1,415 @@
+/* Inti suara notifikasi web + NOC GobesNet (satu pintu).
+ *
+ * Akar masalah lama: web-notifications.js dan soundbox.js masing-
+ * masing membuat AudioContext saat POLLING (bukan gestur pengguna).
+ * Browser memblokir autoplay: konteks lahir "suspended", resume()
+ * ditolak, dan kegagalan ditelan diam-diam — pembayaran lunas di
+ * web/NOC tidak bunyi walau APK bunyi, tanpa tanda apa pun di layar.
+ *
+ * Perbaikan di sini:
+ * 1. AudioContext HANYA dibuat/dibangunkan dari gestur pengguna
+ *    (klik/sentuh/tombol keyboard pertama di halaman, atau tombol
+ *    "Aktifkan Suara" yang jelas terlihat selama suara belum aktif).
+ * 2. Bunyi yang datang sebelum suara aktif TIDAK hilang diam-diam:
+ *    ditahan maks 10 menit, tombol menunjukkan jumlahnya, dan
+ *    dibunyikan tepat sekali begitu pengguna mengaktifkan suara.
+ * 3. Tepat sekali antar refresh/tab dan antar jalur (notifikasi
+ *    web vs soundbox pembayaran): klaim bersama di localStorage.
+ *    Kunci persis berlaku 48 jam; kunci alias antar-jalur
+ *    (alias:payment-invoice:<id> dsb) 20 menit agar pembayaran
+ *    ulang invoice yang sama sesudah rollback tetap bisa bunyi.
+ * 4. Jam tenang 21.00-06.00 WIB satu definisi untuk semua jalur
+ *    (kritis + laporan selesai teknisi tembus, diputuskan pemanggil
+ *    dari flag server; di sini hanya jamnya).
+ */
+(function () {
+  'use strict';
+  if (typeof window !== 'undefined' && window.__gobesAudio) return;
+  if (typeof window !== 'undefined') window.__gobesAudio = true;
+
+  var CLAIM_KEY = 'gobes_audio_claims_v1';
+  var ALIAS_TTL_MS = 20 * 60 * 1000;
+  var CLAIM_TTL_MS = 48 * 60 * 60 * 1000;
+  var PENDING_TTL_MS = 10 * 60 * 1000;
+  var MAX_FLUSH_SOUNDS = 3;
+
+  /* ── Jam tenang WIB ─────────────────────────────────────────── */
+  function jakartaHour(ts) {
+    try {
+      return Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta', hour: '2-digit', hourCycle: 'h23'
+      }).format(new Date(ts))) % 24;
+    } catch (e) {
+      return new Date(ts).getHours();
+    }
+  }
+  function isQuietHours(ts) {
+    var h = jakartaHour(typeof ts === 'number' ? ts : Date.now());
+    return h >= 21 || h < 6;
+  }
+
+  /* ── Klaim tepat-sekali (localStorage, sinkron = atomik antar tab
+   *    untuk baca-cek-tulis dalam satu blok sinkron) ───────────── */
+  function readClaims(storage) {
+    try {
+      var raw = storage && storage.getItem(CLAIM_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch (e) { return {}; }
+  }
+  function ttlFor(key) {
+    return key.indexOf('alias:') >= 0 ? ALIAS_TTL_MS : CLAIM_TTL_MS;
+  }
+  function isClaimed(storage, namespace, keys, now) {
+    var claims = readClaims(storage);
+    return (keys || []).some(function (k) {
+      if (!k) return false;
+      var at = claims[namespace + ':' + k];
+      return typeof at === 'number' && now - at < ttlFor(k);
+    });
+  }
+  /* Klaim semua kunci bila belum ada yang terklaim. Mengembalikan
+   * true bila pemanggil ini yang menang (boleh bunyi/popup). */
+  function claim(storage, namespace, keys, now) {
+    var list = (keys || []).filter(Boolean);
+    if (!list.length) return true;
+    if (isClaimed(storage, namespace, list, now)) return false;
+    var claims = readClaims(storage);
+    Object.keys(claims).forEach(function (k) {
+      if (now - claims[k] >= CLAIM_TTL_MS) delete claims[k];
+    });
+    list.forEach(function (k) { claims[namespace + ':' + k] = now; });
+    try { if (storage) storage.setItem(CLAIM_KEY, JSON.stringify(claims)); }
+    catch (e) { /* storage penuh/diblokir: klaim sesi ini tetap jalan
+                  lewat memori pemanggil; antar tab tidak terjamin */ }
+    return true;
+  }
+
+  /* ── Kunci alias antar-jalur: kejadian yang sama dari notifikasi
+   *    web dan soundbox harus menghasilkan alias yang sama. ────── */
+  function aliasFromDedupeKey(dedupeKey) {
+    var dk = String(dedupeKey || '');
+    var m = dk.match(/^payment:(invoice|voucher|donation|topup):(\d+)/);
+    if (m) return ['alias:payment-' + m[1] + ':' + m[2]];
+    m = dk.match(/^payment:soundbox:(\d+)/);
+    if (m) return ['alias:soundbox:' + m[1]];
+    m = dk.match(/^payment:agent-voucher-sale:(\d+)/);
+    if (m) return ['alias:agent-voucher-sale:' + m[1]];
+    return [];
+  }
+  function keysForNotification(n) {
+    if (!n) return [];
+    var keys = [];
+    var dk = (n.popup && n.popup.dedupeKey) || n.dedupeKey || '';
+    if (dk) keys.push(String(dk));
+    if (n.id != null) keys.push('notif:' + n.id);
+    keys = keys.concat(aliasFromDedupeKey(dk));
+    var p = n.payload || {};
+    if (p.soundboxId) keys.push('alias:soundbox:' + p.soundboxId);
+    if (p.invoiceId && /payment|pembayaran|tagihan/i.test(String(n.type || '') + ' ' + String(n.category || ''))) {
+      keys.push('alias:payment-invoice:' + p.invoiceId);
+    }
+    return keys;
+  }
+  function keysForSoundboxEvent(ev) {
+    if (!ev) return [];
+    var keys = ['soundbox:' + ev.id, 'alias:soundbox:' + ev.id];
+    var m = String(ev.title || '').match(/#(\d+)/);
+    var type = String(ev.type || '').toLowerCase();
+    if (m && ['invoice', 'voucher', 'donation', 'topup'].indexOf(type) >= 0) {
+      keys.push('alias:payment-' + type + ':' + m[1]);
+    }
+    return keys;
+  }
+
+  var pure = {
+    jakartaHour: jakartaHour,
+    isQuietHours: isQuietHours,
+    claim: claim,
+    isClaimed: isClaimed,
+    keysForNotification: keysForNotification,
+    keysForSoundboxEvent: keysForSoundboxEvent,
+    CLAIM_KEY: CLAIM_KEY
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = pure;
+  }
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  /* ── Keadaan browser ────────────────────────────────────────── */
+  var storage = null;
+  try { storage = window.localStorage; } catch (e) {}
+  var audioCtx = null;
+  var unlocked = false;
+  var pending = []; // {kind, speech, keys, expiresAt}
+  var button = null;
+  var buttonLabel = null;
+  var buttonSub = null;
+  var unlockWaiters = [];
+
+  function nowMs() { return Date.now(); }
+
+  function ensureButton() {
+    if (button || !document.body) return;
+    var style = document.createElement('style');
+    style.textContent =
+      '#gobesEnableSound{position:fixed;left:14px;' +
+      'bottom:calc(86px + env(safe-area-inset-bottom));z-index:2147482002;' +
+      'display:flex;flex-direction:column;align-items:flex-start;gap:1px;' +
+      'padding:11px 16px;border-radius:14px;border:1px solid rgba(56,189,248,.65);' +
+      'background:#0c4a6e;color:#f0f9ff;cursor:pointer;text-align:left;' +
+      'box-shadow:0 16px 40px rgba(2,6,23,.55);font-family:inherit}' +
+      '#gobesEnableSound b{font-size:15px;line-height:1.25}' +
+      '#gobesEnableSound span{font-size:12px;opacity:.88;line-height:1.35}' +
+      '#gobesEnableSound:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}' +
+      '@media print{#gobesEnableSound{display:none!important}}';
+    document.head.appendChild(style);
+    button = document.createElement('button');
+    button.id = 'gobesEnableSound';
+    button.type = 'button';
+    button.setAttribute('aria-label',
+      'Aktifkan suara notifikasi dan pembayaran');
+    buttonLabel = document.createElement('b');
+    buttonLabel.textContent = '🔊 Aktifkan Suara';
+    buttonSub = document.createElement('span');
+    button.appendChild(buttonLabel);
+    button.appendChild(buttonSub);
+    button.addEventListener('click', function () { unlock(); });
+    document.body.appendChild(button);
+    renderButton();
+  }
+  function renderButton() {
+    if (!button) return;
+    if (unlocked) {
+      button.style.display = 'none';
+      return;
+    }
+    button.style.display = 'flex';
+    var fresh = pending.filter(function (p) { return p.expiresAt > nowMs(); });
+    buttonSub.textContent = fresh.length
+      ? fresh.length + ' bunyi menunggu — ketuk sekali agar terdengar'
+      : 'Ketuk sekali agar bunyi notifikasi & pembayaran terdengar';
+  }
+  function mountButton() {
+    if (document.body) ensureButton();
+    else document.addEventListener('DOMContentLoaded', ensureButton);
+  }
+
+  function tones(kind) {
+    if (!audioCtx) return;
+    var t = audioCtx.currentTime;
+    var seq = kind === 'critical'
+      ? [[880, 0, 'square', 0.14], [660, 0.18, 'square', 0.14],
+         [880, 0.36, 'square', 0.14], [660, 0.54, 'square', 0.14]]
+      : kind === 'payment'
+        ? [[880, 0, 'sine', 0.22], [1318, 0.16, 'sine', 0.22]]
+        : kind === 'failed'
+          ? [[520, 0, 'sine', 0.18], [392, 0.18, 'sine', 0.18]]
+          : [[880, 0, 'sine', 0.16], [1175, 0.16, 'sine', 0.16]];
+    seq.forEach(function (s) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = s[2];
+      osc.frequency.value = s[0];
+      gain.gain.setValueAtTime(0.001, t + s[1]);
+      gain.gain.linearRampToValueAtTime(s[3], t + s[1] + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + s[1] + 0.42);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t + s[1]);
+      osc.stop(t + s[1] + 0.46);
+    });
+  }
+
+  function speakNow(text) {
+    return new Promise(function (resolve) {
+      try {
+        var audio = new Audio('/admin/api/voice-assistant/tts?text=' +
+          encodeURIComponent(text));
+        audio.preload = 'auto';
+        var done = false;
+        var timer = setTimeout(function () { finish(true); }, 30000);
+        var finish = function (ok) {
+          if (!done) { done = true; clearTimeout(timer); resolve(ok); }
+        };
+        audio.onended = function () { finish(true); };
+        audio.onerror = function () { finish(false); };
+        var p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {
+            /* Autoplay ditolak walau konteks jalan: tampilkan lagi
+               tombolnya, jangan diam. Bunyi bel sudah terdengar. */
+            unlocked = false;
+            renderButton();
+            finish(false);
+          });
+        }
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function playItem(item) {
+    tones(item.kind || 'normal');
+    if (item.speech) {
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          speakNow(item.speech).then(resolve);
+        }, item.kind === 'critical' ? 850 : 600);
+      });
+    }
+    return Promise.resolve(true);
+  }
+
+  function flushPending() {
+    if (!unlocked || !pending.length) { renderButton(); return; }
+    var now = nowMs();
+    var fresh = pending.filter(function (p) { return p.expiresAt > now; });
+    pending = [];
+    /* Kritis didahulukan, sisanya urutan datang. Maks 3 bunyi agar
+       tidak jadi rentetan; yang tidak dibunyikan tetap diklaim
+       supaya jalur/tab lain tidak mengulanginya. */
+    fresh.sort(function (a, b) {
+      return (b.kind === 'critical') - (a.kind === 'critical');
+    });
+    var toPlay = [];
+    fresh.forEach(function (item) {
+      if (!claim(storage, 'sound', item.keys, now)) return;
+      if (toPlay.length < MAX_FLUSH_SOUNDS) toPlay.push(item);
+    });
+    renderButton();
+    var chain = Promise.resolve();
+    toPlay.forEach(function (item) {
+      chain = chain.then(function () { return playItem(item); })
+        .then(function () {
+          return new Promise(function (r) { setTimeout(r, 350); });
+        });
+    });
+  }
+
+  /* HANYA dari gestur pengguna (klik/sentuh/keyboard/tombol). */
+  function unlock() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) {
+      if (buttonLabel) buttonLabel.textContent = '🔇 Suara tidak didukung browser ini';
+      if (buttonSub) buttonSub.textContent = 'Notifikasi tetap tampil sebagai popup.';
+      return Promise.resolve(false);
+    }
+    try {
+      if (!audioCtx) {
+        audioCtx = new AC();
+        audioCtx.onstatechange = function () {
+          if (audioCtx.state === 'running' && !unlocked) {
+            unlocked = true;
+            renderButton();
+            flushPending();
+          } else if (audioCtx.state !== 'running' && unlocked) {
+            unlocked = false;
+            renderButton();
+          }
+        };
+      }
+    } catch (e) {
+      renderButton();
+      return Promise.resolve(false);
+    }
+    var resumed = audioCtx.state === 'running'
+      ? Promise.resolve()
+      : audioCtx.resume().catch(function () {});
+    return resumed.then(function () {
+      if (audioCtx.state === 'running') {
+        unlocked = true;
+        /* Bel pembuka sangat pelan: membuktikan jalur audio hidup
+           tanpa mengagetkan; bunyi menunggu menyusul. */
+        try {
+          var osc = audioCtx.createOscillator();
+          var gain = audioCtx.createGain();
+          gain.gain.value = 0.0001;
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+        } catch (e) {}
+        renderButton();
+        flushPending();
+        unlockWaiters.splice(0).forEach(function (fn) { fn(true); });
+        return true;
+      }
+      unlocked = false;
+      renderButton();
+      return false;
+    });
+  }
+
+  /* Gestur pertama di mana pun di halaman membuka suara; sesudah
+   * terbuka listener dilepas. Bila konteks tertidur lagi (tab lama),
+   * gestur berikut membangunkannya. */
+  function onGesture() {
+    if (unlocked && audioCtx && audioCtx.state === 'running') return;
+    unlock();
+  }
+  document.addEventListener('pointerdown', onGesture, true);
+  document.addEventListener('keydown', onGesture, true);
+  document.addEventListener('touchend', onGesture, true);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && audioCtx && audioCtx.state !== 'running') {
+      unlocked = false;
+      renderButton();
+    }
+  });
+
+  /* Satu pintu bunyi: {kind, speech, keys, force}.
+   * Mengembalikan 'played' | 'queued' | 'duplicate'. */
+  function announce(item) {
+    item = item || {};
+    var keys = item.keys || [];
+    var now = nowMs();
+    if (!item.force && isClaimed(storage, 'sound', keys, now)) {
+      return 'duplicate';
+    }
+    var entry = {
+      kind: item.kind || 'normal',
+      speech: item.speech || '',
+      keys: keys,
+      expiresAt: now + (item.ttlMs || PENDING_TTL_MS)
+    };
+    if (!unlocked || !audioCtx || audioCtx.state !== 'running') {
+      var sig = keys.join('|');
+      var exists = pending.some(function (p) {
+        return p.keys.join('|') === sig && p.expiresAt > now;
+      });
+      if (!exists && sig) pending.push(entry);
+      else if (!sig) pending.push(entry);
+      mountButton();
+      renderButton();
+      return 'queued';
+    }
+    if (!item.force && !claim(storage, 'sound', keys, now)) {
+      return 'duplicate';
+    }
+    playItem(entry);
+    return 'played';
+  }
+
+  function claimPopup(keys) {
+    return claim(storage, 'popup', keys || [], nowMs());
+  }
+  function popupClaimed(keys) {
+    return isClaimed(storage, 'popup', keys || [], nowMs());
+  }
+
+  mountButton();
+
+  window.GobesAudio = {
+    unlock: unlock,
+    isUnlocked: function () {
+      return Boolean(unlocked && audioCtx && audioCtx.state === 'running');
+    },
+    announce: announce,
+    claimPopup: claimPopup,
+    popupClaimed: popupClaimed,
+    isQuietHours: isQuietHours,
+    jakartaHour: jakartaHour,
+    keysForNotification: keysForNotification,
+    keysForSoundboxEvent: keysForSoundboxEvent,
+    pendingCount: function () { return pending.length; },
+    _pure: pure
+  };
+})();

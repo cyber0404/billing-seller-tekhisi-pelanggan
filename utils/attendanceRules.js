@@ -74,6 +74,19 @@ function assertNotMockGps(body) {
     throw attendanceError('GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi.');
   }
 }
+/**
+ * Jalur API/APK: penanda mock WAJIB dikirim eksplisit (true/false).
+ * Hilang = belum terbaca, ditolak — klien lama yang tidak mengirim
+ * meta tidak bisa lagi menyelinap sebagai GPS asli. Browser web
+ * tidak punya API mock, jadi jalur web memakai assertNotMockGps
+ * (mock terdeteksi ditolak; tidak terdeteksi tidak diklaim asli).
+ */
+function assertMockFlagPresent(body) {
+  if (parseMockFlag(body || {}) === null) {
+    throw attendanceError('Status GPS palsu (mock) wajib dikirim aplikasi. Perbarui aplikasi, nyalakan GPS asli, lalu absen lagi.');
+  }
+  assertNotMockGps(body);
+}
 
 const GPS_MAX_AGE_MS = 120 * 1000; // titik GPS maks 2 menit (sama GpsGuard APK)
 const GPS_MAX_ACCURACY_M = 50; // akurasi maks 50 meter (sama GpsGuard APK)
@@ -87,51 +100,42 @@ function firstPresent(body, keys) {
 }
 
 /**
- * Validasi umur + akurasi GPS yang dikirim client BILA dikirim:
- * umur negatif (titik masa depan / sentinel belum terbaca) atau
- * >120 detik ditolak, akurasi >50 m ditolak. Nilai bukan angka
- * ditolak, bukan diabaikan diam-diam. Client lama yang tidak
- * mengirim field ini tidak dihukum (lat/lng+mock tetap wajib).
+ * Validasi umur + akurasi GPS WAJIB untuk semua klien (APK lama
+ * tanpa penanda versi, APK baru, dan web): umur hilang/negatif/0
+ * (sentinel belum terbaca) atau >120 detik ditolak, akurasi
+ * hilang/<=0 atau >50 m ditolak. Nilai bukan angka ditolak,
+ * bukan diabaikan diam-diam. Semua klien resmi (APK + web)
+ * sudah mengirim keduanya; yang tidak mengirim bukan klien sah.
  */
 function validateAttendanceGpsMeta(body = {}) {
-  // Audit 13 #25: client baru menandai attendanceClientVersion>=2;
-  // untuk client itu meta GPS WAJIB ada dan tidak boleh 0 (0 bukan
-  // "sempurna", melainkan belum terbaca). Client lama tanpa penanda
-  // tidak dihukum karena tidak bisa dibedakan.
   const versionRaw = firstPresent(body, ['attendanceClientVersion', 'attendance_client_version']);
-  // Kontrak: tanpa marker = client lama sah (tidak dihukum);
-  // marker ADA tetapi rusak = tolak, bukan dianggap lama.
+  // Marker ADA tetapi rusak = tolak, bukan dianggap klien lama.
   const clientVersion = versionRaw === undefined ? 0 : strictNumber(versionRaw);
   if (versionRaw !== undefined &&
       (clientVersion === null || !Number.isInteger(clientVersion) || clientVersion < 0)) {
     throw attendanceError('Versi aplikasi absensi belum terbaca. Perbarui aplikasi lalu absen lagi.');
   }
-  const isNewClient = clientVersion >= 2;
   const ageRaw = firstPresent(body, ['gpsAgeMs', 'gps_age_ms', 'locationAgeMs', 'gpsAge']);
-  if (isNewClient && ageRaw === undefined) {
-    throw attendanceError('Umur titik GPS wajib dikirim aplikasi versi baru. Tunggu GPS mengunci posisi baru lalu absen lagi.');
+  if (ageRaw === undefined) {
+    throw attendanceError('Umur titik GPS wajib dikirim. Tunggu GPS mengunci posisi baru lalu absen lagi.');
   }
-  if (ageRaw !== undefined) {
-    const age = strictNumber(ageRaw);
-    if (age === null || age < 0 || (isNewClient && age === 0)) {
-      throw attendanceError('Umur titik GPS tidak wajar (negatif/belum terbaca). Tunggu GPS mengunci posisi baru lalu absen lagi.');
-    }
-    if (age > GPS_MAX_AGE_MS) {
-      throw attendanceError('Titik GPS sudah basi (lebih dari 120 detik). Tunggu GPS mengunci posisi baru lalu absen lagi.');
-    }
+  const age = strictNumber(ageRaw);
+  if (age === null || age <= 0) {
+    throw attendanceError('Umur titik GPS tidak wajar (negatif/belum terbaca). Tunggu GPS mengunci posisi baru lalu absen lagi.');
   }
-  const accRaw = firstPresent(body, ['accuracy', 'gpsAccuracyM', 'accuracyM', 'accuracy_m', 'gps_accuracy']);
-  if (isNewClient && accRaw === undefined) {
-    throw attendanceError('Akurasi GPS wajib dikirim aplikasi versi baru. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
+  if (age > GPS_MAX_AGE_MS) {
+    throw attendanceError('Titik GPS sudah basi (lebih dari 120 detik). Tunggu GPS mengunci posisi baru lalu absen lagi.');
   }
-  if (accRaw !== undefined) {
-    const acc = strictNumber(accRaw);
-    if (acc === null || acc <= 0) {
-      throw attendanceError('Akurasi GPS belum terbaca. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
-    }
-    if (acc > GPS_MAX_ACCURACY_M) {
-      throw attendanceError('Akurasi GPS melebihi batas 50 m. Pindah ke tempat terbuka lalu absen lagi.');
-    }
+  const accRaw = firstPresent(body, ['accuracy', 'gpsAccuracyM', 'accuracyM', 'accuracy_m', 'gps_accuracy', 'gpsAccuracy']);
+  if (accRaw === undefined) {
+    throw attendanceError('Akurasi GPS wajib dikirim. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
+  }
+  const acc = strictNumber(accRaw);
+  if (acc === null || acc <= 0) {
+    throw attendanceError('Akurasi GPS belum terbaca. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
+  }
+  if (acc > GPS_MAX_ACCURACY_M) {
+    throw attendanceError('Akurasi GPS melebihi batas 50 m. Pindah ke tempat terbuka lalu absen lagi.');
   }
   return true;
 }
@@ -355,6 +359,75 @@ function sanitizeImageBuffer(buffer) {
   return { buffer: clean, kind };
 }
 
+/** Dimensi gambar dari header (JPEG SOF / PNG IHDR / WebP), null bila rusak. */
+function imageDimensions(buffer) {
+  const kind = detectImageKind(buffer);
+  if (!kind) return null;
+  try {
+    if (kind.ext === 'png') {
+      return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+    }
+    if (kind.ext === 'webp') {
+      let offset = 12;
+      while (offset + 8 <= buffer.length) {
+        const type = buffer.toString('ascii', offset, offset + 4);
+        const len = buffer.readUInt32LE(offset + 4);
+        const d = buffer.subarray(offset + 8, offset + 8 + len);
+        if (type === 'VP8 ' && len >= 10) {
+          return { width: d.readUInt16LE(6) & 0x3fff, height: d.readUInt16LE(8) & 0x3fff };
+        }
+        if (type === 'VP8L' && len >= 5) {
+          const bits = buffer.readUInt32LE(offset + 9);
+          return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+        }
+        if (type === 'VP8X' && len >= 10) {
+          return { width: d.readUIntLE(4, 3) + 1, height: d.readUIntLE(7, 3) + 1 };
+        }
+        offset += 8 + len + (len % 2);
+      }
+      return null;
+    }
+    let offset = 2;
+    while (offset + 4 <= buffer.length) {
+      if (buffer[offset] !== 0xff) return null;
+      let marker = buffer[offset + 1];
+      while (marker === 0xff) { offset++; marker = buffer[offset + 1]; }
+      if (marker === undefined || marker === 0xd9 || marker === 0xda) return null;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { offset += 2; continue; }
+      const len = buffer.readUInt16BE(offset + 2);
+      if (len < 2 || offset + 2 + len > buffer.length) return null;
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 &&
+          marker !== 0xc8 && marker !== 0xcc) {
+        return { height: buffer.readUInt16BE(offset + 5),
+          width: buffer.readUInt16BE(offset + 7) };
+      }
+      offset += 2 + len;
+    }
+    return null;
+  } catch (_) { return null; }
+}
+
+/**
+ * Server TIDAK bisa membuktikan wajah tanpa library deteksi
+ * wajah (tidak ada di dependensi server; deteksi tepat-satu-wajah
+ * dikerjakan APK FaceGuard). Yang bisa ditolak jujur di server:
+ * gambar terlalu kecil untuk selfie dan gambar polos/kosong
+ * (rasio byte per piksel sangat rendah = bidang satu warna,
+ * bukan foto wajah). Foto wajah asli (termasuk berkerudung /
+ * cahaya redup) tidak ditolak heuristik ini.
+ */
+function assertSelfieLooksLikePhoto(buffer) {
+  const dim = imageDimensions(buffer);
+  if (!dim || dim.width < 160 || dim.height < 160) {
+    throw attendanceError('Foto selfie terlalu kecil untuk memeriksa wajah. Ambil selfie lebih dekat lalu coba lagi.');
+  }
+  const pixels = dim.width * dim.height;
+  if (pixels >= 160 * 160 && buffer.length / pixels < 0.008) {
+    throw attendanceError('Foto terlihat polos/kosong, bukan selfie wajah. Hadapkan wajah ke kamera lalu foto ulang.');
+  }
+  return dim;
+}
+
 /**
  * Isi foto selfie wajib gambar asli. Mengembalikan jenis gambar
  * terdeteksi agar ekstensi berkas bisa disamakan dengan isinya.
@@ -367,6 +440,7 @@ function assertSelfieImageContent(buffer) {
   if (buffer.length < MIN_SELFIE_BYTES) {
     throw attendanceError('Gambar terlalu kecil/tidak terbaca, ambil ulang foto.');
   }
+  assertSelfieLooksLikePhoto(buffer);
   return kind;
 }
 
@@ -413,7 +487,8 @@ module.exports = {
   GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_M,
   detectImageKind, assertSelfieImageContent, sanitizeImageBuffer, crc32,
   isMockFlag, parseMockFlag, parseMockValue, assertMockFlagKnown,
-  assertNotMockGps, MOCK_ALIASES,
+  assertNotMockGps, assertMockFlagPresent, MOCK_ALIASES,
+  imageDimensions, assertSelfieLooksLikePhoto,
   MIN_SELFIE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS,
   attendanceDurationMinutes, formatAttendanceDuration
 };

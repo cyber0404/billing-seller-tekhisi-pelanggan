@@ -30,7 +30,7 @@
                     android:id="@+id/tv_voucher_profile"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Paket 1 Hari"
+                    android:text="Paket belum terbaca"
                     android:textColor="@color/text_white"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -40,7 +40,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Default Hotspot Router"
+                    android:text="Router voucher belum terbaca"
                     android:textColor="@color/text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -55,7 +55,7 @@
                     android:id="@+id/tv_voucher_sell_price"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Rp 5.000"
+                    android:text="Harga belum terbaca"
                     android:textColor="@color/accent"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -65,7 +65,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Potong: Rp 4.000"
+                    android:text="Potong: belum terbaca"
                     android:textColor="@color/text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -85,7 +85,7 @@
                 android:background="@drawable/bg_input_field"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="4dp"
-                android:text="⏱️ 24 Jam"
+                android:text="⏱️ Masa aktif belum terbaca"
                 android:textColor="@color/text_white"
                 android:textSize="11sp" />
 
@@ -97,7 +97,7 @@
                 android:background="@drawable/bg_input_field"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="4dp"
-                android:text="💰 Untung Rp 1.000"
+                android:text="💰 Untung belum terbaca"
                 android:textColor="@color/success"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -111,7 +111,8 @@
                 android:id="@+id/btn_sell_voucher"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:backgroundTint="@color/primary"
                 android:text="🎫 Jual Voucher"
                 android:textColor="@color/text_white"

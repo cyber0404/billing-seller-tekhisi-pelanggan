@@ -34,7 +34,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="User dan Secret PPPoE"
+                    android:text="Pengguna dan Akun PPPoE"
                     android:textColor="@color/text_white"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -44,10 +44,11 @@
                 android:id="@+id/btn_add_pppoe"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
                 android:backgroundTint="@color/primary"
                 android:paddingHorizontal="12dp"
-                android:text="+ Tambah User"
+                android:text="+ Tambah Pengguna"
                 android:textColor="@color/text_white"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -61,7 +62,8 @@
             android:background="@drawable/bg_input_field"
             android:drawableStart="@android:drawable/ic_menu_search"
             android:drawablePadding="10dp"
-            android:hint="Cari username PPPoE / profile..."
+            android:hint="Cari nama pengguna PPPoE / profil..."
+                    android:contentDescription="Cari pengguna PPPoE: nama atau profil"
             android:paddingHorizontal="14dp"
             android:textColor="@color/text_white"
             android:textColorHint="@color/text_muted"

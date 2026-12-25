@@ -213,7 +213,8 @@
         <Button
             android:id="@+id/btn_tech_attendance"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="wrap_content"
+                android:minHeight="54dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#0891B2"
             android:text="1️⃣  ABSENSI DULU"
@@ -224,7 +225,8 @@
         <Button
             android:id="@+id/btn_tech_my_tasks"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="wrap_content"
+                android:minHeight="54dp"
             android:layout_marginTop="6dp"
             android:backgroundTint="#2563EB"
             android:text="2️⃣  LIHAT TUGAS SAYA"
@@ -235,7 +237,8 @@
         <Button
             android:id="@+id/btn_tech_ops"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="wrap_content"
+                android:minHeight="54dp"
             android:layout_marginTop="6dp"
             android:backgroundTint="#16A34A"
             android:text="3️⃣  KERJAKAN TUGAS"
@@ -261,7 +264,8 @@
             <Button
                 android:id="@+id/btn_tech_map_pppoe"
                 android:layout_width="0dp"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="64dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
                 android:backgroundTint="#2563EB"
@@ -277,7 +281,8 @@
             <Button
                 android:id="@+id/btn_tech_map_voucher"
                 android:layout_width="0dp"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="64dp"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
                 android:backgroundTint="#059669"
@@ -295,10 +300,11 @@
         <Button
             android:id="@+id/btn_tech_monitor"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
+                android:minHeight="56dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#334155"
-            android:text="📡 Monitoring Jaringan"
+            android:text="📡 Pemantauan Jaringan"
             android:textColor="#FFFFFF"
             android:textSize="14.5sp"
             android:textStyle="bold" />
@@ -333,7 +339,8 @@
                 <Button
                     android:id="@+id/btn_filter_assigned"
                     android:layout_width="wrap_content"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#2563EB"
                     android:paddingHorizontal="18dp"
@@ -345,7 +352,8 @@
                 <Button
                     android:id="@+id/btn_filter_open"
                     android:layout_width="wrap_content"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#334155"
                     android:paddingHorizontal="18dp"
@@ -357,7 +365,8 @@
                 <Button
                     android:id="@+id/btn_filter_all"
                     android:layout_width="wrap_content"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#334155"
                     android:paddingHorizontal="18dp"
@@ -369,7 +378,8 @@
                 <Button
                     android:id="@+id/btn_filter_resolved"
                     android:layout_width="wrap_content"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:backgroundTint="#334155"
                     android:paddingHorizontal="18dp"
                     android:text="Riwayat Selesai"

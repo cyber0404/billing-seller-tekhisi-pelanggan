@@ -216,7 +216,22 @@ object AppUpdateHelper {
                         val inputStream = body.byteStream()
 
                         val downloadDir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.filesDir
-                        val targetFile = File(downloadDir, "gobesnet-billing_Update.apk")
+                        // Nama berkas berversi sama server:
+                        // GobesNet-Billing-vNNN.apk (dari URL unduhan,
+                        // atau dari versionName 1.6.7 -> v167).
+                        val urlName = downloadUrl.substringBefore('?')
+                            .substringAfterLast('/')
+                        val apkName = if (urlName.matches(
+                                Regex("^GobesNet-Billing-v\\d+\\.apk$")))
+                            urlName
+                        else {
+                            val digits = expectedVersionName
+                                .filter { it.isDigit() }
+                            if (digits.isNotEmpty())
+                                "GobesNet-Billing-v$digits.apk"
+                            else "GobesNet-Billing.apk"
+                        }
+                        val targetFile = File(downloadDir, apkName)
                         if (targetFile.exists()) targetFile.delete()
 
                         val outputStream = FileOutputStream(targetFile)

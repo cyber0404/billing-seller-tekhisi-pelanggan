@@ -14,12 +14,19 @@ import net.gobes.billing.util.CrashLog
 
 @SuppressLint("CustomSplashScreen")
 class SplashActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(net.gobes.billing.util.ThemeManager.wrapFontScale(newBase))
+    }
+
     private lateinit var binding: ActivitySplashBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Tema pilihan sebelum frame pertama (tidak berkilat gelap).
+        setTheme(net.gobes.billing.util.ThemeManager.windowStyleRes(this))
         super.onCreate(savedInstanceState)
         binding = ActivitySplashBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        net.gobes.billing.util.ThemeManager.install(this)
 
         binding.tvIspName.text = CustomerApplication.sessionManager.getIspName()
         binding.tvVersion.text = "Versi " + BuildConfig.VERSION_NAME + " \u2022 GobesNet \u2022 Created by Cyber 004"
@@ -39,14 +46,14 @@ class SplashActivity : AppCompatActivity() {
                     val str = resp.body?.string()
                     if (!str.isNullOrBlank()) {
                         val json = org.json.JSONObject(str)
-                        val name = json.optString("companyHeader", json.optString("ispName", json.optString("appName", "")))
+                        val name = net.gobes.billing.util.JsonRows.clean(json, "companyHeader").ifBlank { net.gobes.billing.util.JsonRows.clean(json, "ispName") }.ifBlank { net.gobes.billing.util.JsonRows.clean(json, "appName") }
                         if (name.isNotBlank()) {
                             session.saveIspName(name)
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed) binding.tvIspName.text = name
                             }
                         }
-                        val phone = json.optString("companyPhone", json.optString("adminPhone", ""))
+                        val phone = net.gobes.billing.util.JsonRows.clean(json, "companyPhone").ifBlank { net.gobes.billing.util.JsonRows.clean(json, "adminPhone") }
                         if (phone.isNotBlank()) {
                             session.saveAdminPhone(phone)
                         }
@@ -59,11 +66,12 @@ class SplashActivity : AppCompatActivity() {
         if (crash != null) {
             CrashLog.clear(this)
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Catatan Error Terakhir")
+                .setTitle("Catatan Galat Terakhir")
                 .setMessage(crash)
                 .setPositiveButton("Lanjut") { _, _ -> lanjut() }
                 .setCancelable(false)
                 .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
             return
         }
         lanjut()
