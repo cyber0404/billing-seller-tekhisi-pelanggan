@@ -36,7 +36,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.R
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,8 +53,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class TechAttendanceFragment : Fragment() {
+    companion object {
+        // Audit 17 #4: submit absen berjalan di scope APLIKASI,
+        // bukan viewLifecycleOwner: meninggalkan layar tidak
+        // membatalkan kiriman/antrean di tengah jalan. Guard
+        // statis mencegah submit ganda antar instance fragment.
+        private val submitAppScope =
+            CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        private val submitInFlight =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     private fun httpClient() = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private fun getBaseUrl(): String { val b = CustomerApplication.sessionManager.getServerBaseUrl(); return if (b.endsWith("/")) b.dropLast(1) else b }
     private fun getToken(): String = CustomerApplication.sessionManager.getAuthToken()
@@ -61,6 +76,8 @@ class TechAttendanceFragment : Fragment() {
     private lateinit var contentContainer: LinearLayout
 
     private var capturedSelfieBitmap: Bitmap? = null
+    private var capturedSelfieAtMs: Long = 0L
+    private var capturedSelfieAccountId: Int = 0
     private var cardSelfiePreview: CardView? = null
     private var ivSelfiePreview: ImageView? = null
     private var tvPlaceholder: TextView? = null
@@ -70,12 +87,95 @@ class TechAttendanceFragment : Fragment() {
     private var gpsStatusText: TextView? = null
     private var freshFixListener: LocationListener? = null
     private var submitting = false
+    // Generasi selfie: hasil watermark foto lama tidak menimpa
+    // foto baru / foto yang sedang dikirim.
+    private var selfieSeq = 0
     private var attendanceNoteDraft = ""
     private var lastKnownStatus = "unknown"
+    private var statusFromCache = false
+    private var statusOfflineUnknown = false
+    private var dailyReportSubmitted: Boolean? = null
+    // Tanggal sesi aktif dari server (bisa kemarin bila lewat
+    // tengah malam); dibawa payload checkout agar rantai antrean
+    // offline menyatu dengan checkin/laporan tanggal sesi.
+    private var lastKnownSessionDate: String = ""
+    private var selfieExpiryNotifiedAt = 0L
+    private var fetchSeq = 0
+    private var scrollViewRef: ScrollView? = null
+    private val gpsHandler = android.os.Handler(Looper.getMainLooper())
+    private val gpsTicker = object : Runnable {
+        override fun run() {
+            if (view == null) return
+            // Label GPS dievaluasi ulang berkala agar tidak tetap
+            // "sah terkunci" sesudah titiknya basi (>2 menit).
+            refreshSubmitEnabled()
+            gpsHandler.postDelayed(this, 15_000L)
+        }
+    }
 
     private var pendingCameraFile: java.io.File? = null
+    private var pendingCaptureAtMs: Long = 0L
+    private var pendingCaptureScope: String = ""
+    private var pendingCaptureOwner: Int = 0
+    private var pendingCaptureLat: String = "tidak tersedia"
+    private var pendingCaptureLng: String = "tidak tersedia"
+    private var lastRestoreKey: String = ""
+    private var lastRestoreAtMs: Long = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Proses bisa dibunuh saat kamera terbuka (HP kentang):
+        // path file kamera dipulihkan dari saved-state.
+        savedInstanceState?.getString("tech_pending_camera_file")?.takeIf { it.isNotBlank() }?.let {
+            pendingCameraFile = java.io.File(it)
+        }
+        pendingCaptureAtMs = savedInstanceState?.getLong("pending_capture_at", 0L) ?: 0L
+        pendingCaptureScope = savedInstanceState?.getString("pending_capture_scope") ?: ""
+        pendingCaptureOwner = savedInstanceState?.getInt("pending_capture_owner", 0) ?: 0
+        pendingCaptureLat = savedInstanceState?.getString("pending_capture_lat") ?: "tidak tersedia"
+        pendingCaptureLng = savedInstanceState?.getString("pending_capture_lng") ?: "tidak tersedia"
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingCameraFile?.absolutePath?.let { outState.putString("tech_pending_camera_file", it) }
+        outState.putLong("pending_capture_at", pendingCaptureAtMs)
+        outState.putString("pending_capture_scope", pendingCaptureScope)
+        outState.putInt("pending_capture_owner", pendingCaptureOwner)
+        outState.putString("pending_capture_lat", pendingCaptureLat)
+        outState.putString("pending_capture_lng", pendingCaptureLng)
+        outState.putString("attendance_note", attendanceNoteDraft)
+    }
+
     private fun launchCamera() {
+        // Absen pulang: laporan harian dulu, baru selfie, agar foto
+        // tidak kedaluwarsa (15 menit) selama mengisi laporan.
+        if (lastKnownStatus == "checked_in" && dailyReportSubmitted != true) {
+            context?.let { Toast.makeText(it,
+                if (dailyReportSubmitted == false)
+                    "Kirim laporan kegiatan hari ini dulu di SPK Tugas, baru ambil selfie absen pulang."
+                else "Status laporan harian belum terbaca. Muat ulang status dulu, baru ambil selfie.",
+                Toast.LENGTH_LONG).show() }
+            return
+        }
+        if (submitting) {
+            context?.let { Toast.makeText(it,
+                "Absensi sedang dikirim. Tunggu selesai sebelum ganti foto selfie.",
+                Toast.LENGTH_LONG).show() }
+            return
+        }
         val ctx = context ?: return
+        // Snapshot akun/GPS saat kamera dibuka; waktu selfie
+        // final ditetapkan saat hasil kamera diterima (audit 17
+        // #10), nilai ini hanya cadangan proses mati.
+        pendingCaptureAtMs = System.currentTimeMillis()
+        pendingCaptureScope = CustomerApplication.sessionManager.accountScopeKey()
+        pendingCaptureOwner = CustomerApplication.sessionManager.getCustomerId()
+        val captureLoc = getCurrentLocation()
+        pendingCaptureLat = captureLoc?.let {
+            String.format(Locale.US, "%.6f", it.first) } ?: "tidak tersedia"
+        pendingCaptureLng = captureLoc?.let {
+            String.format(Locale.US, "%.6f", it.second) } ?: "tidak tersedia"
         try {
             val f = net.gobes.billing.ui.tech.TechPhotoUtil.newCameraFile(ctx, "absen")
             pendingCameraFile = f
@@ -89,35 +189,138 @@ class TechAttendanceFragment : Fragment() {
     private val takePictureLauncher = registerForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
-        val bitmap = if (success) pendingCameraFile?.let { net.gobes.billing.ui.tech.TechPhotoUtil.decodeSampledFile(it, 1280) } else null
-        try { pendingCameraFile?.delete() } catch (_: Exception) {}
+        val file = pendingCameraFile
         pendingCameraFile = null
-        if (bitmap != null) { handleSelfieBitmap(bitmap) } else {
+        if (!success) {
+            try { file?.delete() } catch (_: Exception) {}
             context?.let { Toast.makeText(it, "Batal mengambil foto selfie", Toast.LENGTH_SHORT).show() }
+            return@registerForActivityResult
+        }
+        // Audit 17 #10: waktu selfie = saat HASIL kamera diterima
+        // (mtime berkas kamera), bukan saat kamera dibuka. Teknisi
+        // yang lama di layar kamera tidak lagi selfie-nya basi/
+        // cap waktunya mundur. Mtime tidak masuk akal -> sekarang.
+        if (success && file != null && file.exists()) {
+            val nowMs = System.currentTimeMillis()
+            val mtime = file.lastModified()
+            pendingCaptureAtMs =
+                if (mtime in (nowMs - 15 * 60_000L)..(nowMs + 120_000L)) mtime
+                else nowMs
+        }
+        if (file == null || !file.exists() || file.length() <= 0L) {
+            context?.let {
+                Toast.makeText(it,
+                    "Foto tidak tersimpan di HP. Ini bukan pembatalan; ambil ulang foto selfie.",
+                    Toast.LENGTH_LONG).show()
+            }
+            return@registerForActivityResult
+        }
+        // Decode di IO dengan batas kecil: main thread + bitmap
+        // besar adalah pemicu force close HP RAM kecil.
+        lifecycleScope.launch {
+            val bitmap = try {
+                withContext(Dispatchers.IO) {
+                    net.gobes.billing.ui.tech.TechPhotoUtil.decodeSampledFile(file, 960)
+                }
+            } catch (_: OutOfMemoryError) {
+                null
+            } catch (_: Exception) {
+                null
+            }
+            try { file.delete() } catch (_: Exception) {}
+            if (bitmap != null) {
+                handleSelfieBitmap(bitmap)
+            } else {
+                context?.let {
+                    Toast.makeText(it,
+                        "Foto gagal diproses, kemungkinan memori HP penuh. Tutup aplikasi lain lalu ambil ulang foto selfie.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
     private fun handleSelfieBitmap(bitmap: Bitmap) {
-        // Kecilkan dulu: foto kamera penuh + salinan watermark +
-        // base64 bisa OOM di HP RAM kecil.
-        val scaled = TechPhotoUtil.scaleDown(bitmap, 1280)
-        val loc = getCurrentLocation()
-        // GPS tidak tersedia ditulis jujur, tidak diganti koordinat karangan.
-        val latStr = if (loc != null) String.format(Locale.US, "%.6f", loc.first) else "tidak tersedia"
-        val lngStr = if (loc != null) String.format(Locale.US, "%.6f", loc.second) else "tidak tersedia"
+        if (submitting) {
+            try { bitmap.recycle() } catch (_: Exception) {}
+            context?.let { Toast.makeText(it,
+                "Absensi sedang dikirim, foto baru tidak dipakai. Tunggu selesai lalu ambil ulang bila perlu.",
+                Toast.LENGTH_LONG).show() }
+            return
+        }
+        // Metadata capture WAJIB (audit 15): tanpa scope/owner/waktu
+        // terbukti, foto ditolak, bukan diisi akun/waktu kini.
+        if (pendingCaptureAtMs <= 0 || pendingCaptureScope.isBlank() ||
+            pendingCaptureOwner <= 0 ||
+            pendingCaptureScope != CustomerApplication.sessionManager.accountScopeKey() ||
+            System.currentTimeMillis() - pendingCaptureAtMs !in -120_000L..(15 * 60_000L)) {
+            try { bitmap.recycle() } catch (_: Exception) {}
+            context?.let { Toast.makeText(it,
+                "Metadata foto selfie tidak terbukti/basi. Ambil ulang foto selfie.",
+                Toast.LENGTH_LONG).show() }
+            return
+        }
+        val mySeq = ++selfieSeq
+        val takenAtMs = pendingCaptureAtMs
+        val captureScope = pendingCaptureScope
+        val captureOwner = pendingCaptureOwner
+        val latStr = pendingCaptureLat
+        val lngStr = pendingCaptureLng
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi Lapangan" }
 
-        val watermarked = addGeotagWatermark(
-            original = scaled,
-            company = dynamicCompanyName,
-            roleTitle = "TEKNISI PORTAL - ABSENSI",
-            employeeName = techName,
-            lat = latStr,
-            lng = lngStr
-        )
-
-        capturedSelfieBitmap = watermarked
-        persistSelfie(watermarked)
+        val companySnapshot = dynamicCompanyName
+        lifecycleScope.launch {
+            // Wajah wajib terdeteksi tepat satu, bukan foto sembarangan.
+            val faceCheck = withContext(Dispatchers.IO) {
+                net.gobes.billing.util.FaceGuard.check(bitmap) }
+            if (!faceCheck.ok) {
+                try { bitmap.recycle() } catch (_: Exception) {}
+                context?.let { Toast.makeText(it,
+                    "🚫 " + faceCheck.reason, Toast.LENGTH_LONG).show() }
+                return@launch
+            }
+            val watermarked = try {
+                withContext(Dispatchers.IO) {
+                    addGeotagWatermark(
+                        original = bitmap,
+                        company = companySnapshot,
+                        roleTitle = "TEKNISI PORTAL - ABSENSI",
+                        employeeName = techName,
+                        takenAtMs = takenAtMs,
+                        lat = latStr,
+                        lng = lngStr
+                    )
+                }
+            } catch (_: OutOfMemoryError) { null }
+            if (watermarked == null) {
+                try { bitmap.recycle() } catch (_: Exception) {}
+                context?.let {
+                    Toast.makeText(it,
+                        "Foto gagal diproses, kemungkinan memori HP penuh. Tutup aplikasi lain lalu ambil ulang foto selfie.",
+                        Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
+            if (mySeq != selfieSeq || submitting) {
+                // Foto lebih baru sudah diambil / submit berjalan:
+                // hasil lama dibuang, tidak menimpa preview/selfie.
+                if (watermarked !== bitmap) {
+                    try { watermarked.recycle() } catch (_: Exception) {}
+                }
+                try { bitmap.recycle() } catch (_: Exception) {}
+                return@launch
+            }
+            if (watermarked !== bitmap) {
+                try { bitmap.recycle() } catch (_: Exception) {}
+            }
+            val oldSelfie = capturedSelfieBitmap
+            capturedSelfieBitmap = watermarked
+            capturedSelfieAtMs = takenAtMs
+            capturedSelfieAccountId = captureOwner
+            withContext(Dispatchers.IO) {
+                if (mySeq == selfieSeq) persistSelfie(
+                    watermarked, captureOwner, takenAtMs, captureScope, mySeq)
+            }
         tvPlaceholder?.visibility = View.GONE
         ivSelfiePreview?.apply {
             setImageBitmap(watermarked)
@@ -135,6 +338,10 @@ class TechAttendanceFragment : Fragment() {
         }
         refreshSubmitEnabled()
         context?.let { Toast.makeText(it, if (btnSubmitAttendance?.isEnabled == true) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show() }
+            if (oldSelfie != null && oldSelfie !== watermarked) {
+                try { oldSelfie.recycle() } catch (_: Exception) {}
+            }
+        }
     }
 
 
@@ -149,15 +356,16 @@ class TechAttendanceFragment : Fragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        swipeRefresh = SwipeRefreshLayout(requireContext()).apply { setBackgroundColor(Color.parseColor("#0F172A")) }
+        swipeRefresh = SwipeRefreshLayout(requireContext()).apply { setBackgroundColor(net.gobes.billing.util.ThemeManager.palette(requireContext()).bg) }
         val scroll = ScrollView(requireContext()).apply { isFillViewport = true }
+        scrollViewRef = scroll
         val density = resources.displayMetrics.density
         contentContainer = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             // Padding bawah besar: tombol absen tidak tertutup mic melayang.
-            setPadding(32, 32, 32, (170 * density).toInt())
+            setPadding(net.gobes.billing.util.dpPx(16), net.gobes.billing.util.dpPx(16), net.gobes.billing.util.dpPx(16), (170 * density).toInt())
         }
-        if (capturedSelfieBitmap == null) capturedSelfieBitmap = restoreSelfie()
+        // Restore selfie async di onViewCreated (decode IO).
         attendanceNoteDraft = savedInstanceState?.getString("attendance_note") ?: attendanceNoteDraft
         scroll.addView(contentContainer)
         swipeRefresh.addView(scroll)
@@ -165,20 +373,22 @@ class TechAttendanceFragment : Fragment() {
         return swipeRefresh
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString("attendance_note", attendanceNoteDraft)
-    }
-
     override fun onDestroyView() {
         stopFreshFix()
+        gpsHandler.removeCallbacks(gpsTicker)
         super.onDestroyView()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // Absensi ikut tema terpilih (gelap/redup/terang/HP).
+        net.gobes.billing.util.ThemeManager.applyToViewTree(
+            view, net.gobes.billing.util.ThemeManager.palette(requireContext()))
         checkPermissions()
+        restoreSelfieAsync()
         fetchAttendance()
+        gpsHandler.removeCallbacks(gpsTicker)
+        gpsHandler.postDelayed(gpsTicker, 15_000L)
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
@@ -186,6 +396,7 @@ class TechAttendanceFragment : Fragment() {
     ) { grants ->
         if (grants.values.any { it }) {
             requestFreshFix()
+            fetchAttendance()
         } else {
             lastGpsReason = "Izin lokasi ditolak. Aktifkan izin Lokasi untuk GobesNet di Pengaturan HP."
             refreshSubmitEnabled()
@@ -195,8 +406,7 @@ class TechAttendanceFragment : Fragment() {
 
     private fun checkPermissions() {
         val ctx = context ?: return
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             locationPermissionLauncher.launch(
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
@@ -270,30 +480,211 @@ class TechAttendanceFragment : Fragment() {
         } catch (_: Exception) {}
     }
 
-    private fun selfieFile(): File? = context?.let { File(it.cacheDir, "tech_attendance_selfie.jpg") }
-
-    private fun persistSelfie(bitmap: Bitmap) {
-        try {
-            val file = selfieFile() ?: return
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+    // Selfie terikat akun + waktu ambil: cache akun lain tidak pernah
+    // dipulihkan, dan selfie basi (>15 menit) wajib diambil ulang.
+    // Server memeriksa ulang waktu + akun + keunikan berkas.
+    private fun selfieAccountId(): Int =
+        CustomerApplication.sessionManager.getCustomerId()
+    private fun selfieSlotKey(ownerId: Int,
+        scope: String = CustomerApplication.sessionManager.accountScopeKey()): String =
+        scope + "_" + ownerId
+    private fun selfieFile(ownerId: Int = selfieAccountId(),
+        scope: String = CustomerApplication.sessionManager.accountScopeKey(),
+        baseContext: Context? = context): File? = baseContext?.let {
+        File(it.filesDir, "tech_attendance_selfie_" + selfieSlotKey(ownerId, scope) + ".jpg")
+    }
+    private fun selfieMetaFile(ownerId: Int = selfieAccountId(),
+        scope: String = CustomerApplication.sessionManager.accountScopeKey(),
+        baseContext: Context? = context): File? = baseContext?.let {
+        File(it.filesDir, "tech_attendance_selfie_" + selfieSlotKey(ownerId, scope) + ".meta")
+    }
+    private val selfieFileLock = Any()
+    private fun atomicWriteSelfie(target: File, write: (FileOutputStream) -> Unit): Boolean {
+        val tmp = File(target.parentFile, target.name + ".tmp." +
+            System.nanoTime())
+        return try {
+            FileOutputStream(tmp).use { out -> write(out); out.flush(); out.fd.sync() }
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) { tmp.delete(); return false }
             }
-        } catch (_: Exception) {}
+            true
+        } catch (_: Exception) { try { tmp.delete() } catch (_: Exception) {}; false }
     }
 
-    private fun restoreSelfie(): Bitmap? = try {
-        val file = selfieFile()
-        if (file != null && file.exists() && file.length() > 0 &&
-            System.currentTimeMillis() - file.lastModified() < 12 * 60 * 60_000L) {
-            TechPhotoUtil.decodeSampledFile(file, 1280)
-        } else null
-    } catch (_: Exception) { null }
+    private fun persistSelfie(bitmap: Bitmap, accountId: Int, takenAtMs: Long,
+        scope: String = CustomerApplication.sessionManager.accountScopeKey(),
+        generation: Int = selfieSeq) {
+        if (accountId <= 0) return
+        synchronized(selfieFileLock) {
+            try {
+                val meta = selfieMetaFile(accountId, scope) ?: return
+                val dir = meta.parentFile ?: return
+                // Cleanup tmp lama tertinggal proses mati.
+                dir.listFiles()?.filter {
+                    it.name.contains(".tmp.") &&
+                        System.currentTimeMillis() - it.lastModified() > 60_000L
+                }?.forEach { try { it.delete() } catch (_: Exception) {} }
+                val bytes = ByteArrayOutputStream().also {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it)
+                }.toByteArray()
+                if (bytes.isEmpty()) return
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(bytes).joinToString("") { "%02x".format(it) }
+                // Foto versi hash dulu (fsync), meta = commit point
+                // terakhir: pasangan tidak pernah setengah tertulis.
+                val versionName = meta.name.removeSuffix(".meta") +
+                    "." + hash.take(16) + ".jpg"
+                val versionFile = File(dir, versionName)
+                if (!atomicWriteSelfie(versionFile) { it.write(bytes) }) return
+                val committed = atomicWriteSelfie(meta) {
+                    it.write("$accountId|$takenAtMs|$hash|${bytes.size}|$generation|$scope|$versionName"
+                        .toByteArray(Charsets.UTF_8))
+                }
+                if (committed) {
+                    // Bersihkan versi lama slot ini sesudah commit.
+                    val prefix = meta.name.removeSuffix(".meta") + "."
+                    dir.listFiles()?.filter {
+                        it.name.startsWith(prefix) && it.name.endsWith(".jpg") &&
+                            it.name != versionName
+                    }?.forEach { try { it.delete() } catch (_: Exception) {} }
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
-    private fun clearPersistedSelfie() {
-        try { selfieFile()?.delete() } catch (_: Exception) {}
+    private var selfieRestoring = false
+    /** Pulihkan selfie decode di IO + placeholder, bukan UI thread. */
+    private fun restoreSelfieAsync() {
+        if (capturedSelfieBitmap != null || selfieRestoring || submitting) return
+        val owner = selfieAccountId()
+        if (owner <= 0) return
+        // Audit 16 #20: snapshot scope+owner di awal; validasi IO
+        // terhadap snapshot, cek ulang sesudah IO sebelum tampil.
+        val restoreScope = CustomerApplication.sessionManager.accountScopeKey()
+        val restoreKey = restoreScope + "_" + owner
+        val nowMs = System.currentTimeMillis()
+        if (restoreKey == lastRestoreKey && nowMs - lastRestoreAtMs < 30_000L) return
+        lastRestoreKey = restoreKey; lastRestoreAtMs = nowMs
+        val restoreSeq = selfieSeq
+        selfieRestoring = true
+        tvPlaceholder?.apply {
+            text = "📷 Memulihkan foto selfie tersimpan..."
+            visibility = View.VISIBLE
+        }
+        lifecycleScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                try {
+                    val metaFile = selfieMetaFile(owner, restoreScope)
+                    // Cleanup tmp lama.
+                    metaFile?.parentFile?.listFiles()?.filter {
+                        it.name.contains(".tmp.") &&
+                            System.currentTimeMillis() - it.lastModified() > 60_000L
+                    }?.forEach { try { it.delete() } catch (_: Exception) {} }
+                    val meta = metaFile?.takeIf { it.exists() }
+                        ?.readText()?.trim().orEmpty()
+                    val parts = meta.split("|")
+                    val ownerId = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    val takenAt = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                    val ageMs = System.currentTimeMillis() - takenAt
+                    // Jam mundur toleransi kecil: jangan hapus foto (#24).
+                    val fresh = takenAt > 0 && ageMs in -120_000L..(15 * 60_000L)
+                    val expectedHash = parts.getOrNull(2).orEmpty()
+                    val expectedSize = parts.getOrNull(3)?.toLongOrNull()
+                    val metaScope = parts.getOrNull(5).orEmpty()
+                    val versionName = parts.getOrNull(6).orEmpty()
+                    val file = if (versionName.isNotEmpty() &&
+                        !versionName.contains("/") && !versionName.contains("\\") &&
+                        metaFile?.parentFile != null) {
+                        File(metaFile.parentFile, versionName)
+                    } else selfieFile(owner, restoreScope)
+                    // Meta tanpa hash/scope cocok DITOLAK restore.
+                    val scopeOk = metaScope.isNotEmpty() &&
+                        metaScope == restoreScope
+                    val hashOk = if (expectedHash.isEmpty() || file == null || !scopeOk) {
+                        false
+                    } else {
+                        val bytes = file.readBytes()
+                        (expectedSize == null || bytes.size.toLong() == expectedSize) &&
+                            java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(bytes).joinToString("") { "%02x".format(it) } ==
+                                expectedHash
+                    }
+                    if (file != null && file.exists() && file.length() > 0 &&
+                        ownerId == owner && ownerId > 0 && fresh && hashOk) {
+                        val bmp = TechPhotoUtil.decodeSampledFile(file, 960)
+                        if (bmp != null && net.gobes.billing.util.FaceGuard.check(bmp).ok) Triple(bmp, ownerId, takenAt) else null
+                    } else {
+                        // Mismatch/hash/jam mundur: pertahankan untuk
+                        // retry; hanya basi >15mnt milik owner dibuang.
+                        if (ownerId == owner && takenAt > 0 && ageMs > 15 * 60_000L &&
+                            CustomerApplication.sessionManager.accountScopeKey() == restoreScope)
+                            clearPersistedSelfie(owner)
+                        null
+                    }
+                } catch (_: Exception) { null }
+            }
+            selfieRestoring = false
+            val scopeStillSame =
+                CustomerApplication.sessionManager.accountScopeKey() == restoreScope &&
+                    selfieAccountId() == owner
+            if (restored != null && (restoreSeq != selfieSeq || !scopeStillSame)) {
+                try { restored.first.recycle() } catch (_: Exception) {}
+            } else if (restored != null && capturedSelfieBitmap == null && !submitting) {
+                capturedSelfieBitmap = restored.first
+                capturedSelfieAccountId = restored.second
+                capturedSelfieAtMs = restored.third
+                tvPlaceholder?.visibility = View.GONE
+                ivSelfiePreview?.apply {
+                    setImageBitmap(restored.first); visibility = View.VISIBLE
+                }
+                cardSelfiePreview?.visibility = View.VISIBLE
+                btnCapturePhoto?.text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
+                refreshSubmitEnabled()
+            } else if (capturedSelfieBitmap == null) {
+                tvPlaceholder?.text =
+                    "📷 Belum ada foto selfie\nTekan tombol di bawah untuk membuka kamera"
+            }
+        }
+    }
+
+    private fun clearPersistedSelfie(ownerId: Int = capturedSelfieAccountId
+        .takeIf { it > 0 } ?: selfieAccountId(),
+        scope: String = CustomerApplication.sessionManager.accountScopeKey(),
+        baseContext: Context? = context) {
+        synchronized(selfieFileLock) {
+            try { selfieFile(ownerId, scope, baseContext)?.delete() } catch (_: Exception) {}
+            val meta = selfieMetaFile(ownerId, scope, baseContext)
+            try { meta?.delete() } catch (_: Exception) {}
+            val prefix = meta?.name?.removeSuffix(".meta")?.plus(".")
+            if (prefix != null) {
+                meta.parentFile?.listFiles()?.filter {
+                    it.name.startsWith(prefix) && it.name.endsWith(".jpg")
+                }?.forEach { try { it.delete() } catch (_: Exception) {} }
+            }
+        }
+        if (capturedSelfieAccountId == ownerId) {
+            capturedSelfieAtMs = 0L
+            capturedSelfieAccountId = 0
+        }
+    }
+
+    private fun selfieStillValid(): Boolean {
+        if (capturedSelfieBitmap == null) return false
+        if (capturedSelfieAccountId <= 0 ||
+            capturedSelfieAccountId != selfieAccountId()) return false
+        return capturedSelfieAtMs > 0 &&
+            System.currentTimeMillis() - capturedSelfieAtMs in -120_000L..(15 * 60_000L)
     }
 
     @Volatile private var lastGpsReason: String = ""
+    @Volatile private var lastGpsAgeMs: Long = -1L
+    @Volatile private var lastGpsAccuracyM: Double = -1.0
+    private data class GpsSnapshot(
+        val lat: Double, val lng: Double, val ageMs: Long,
+        val accuracyM: Double, val elapsedMs: Long,
+        val isMock: Boolean = false, val recordedAtMs: Long = 0L)
+    @Volatile private var lastGpsSnapshot: GpsSnapshot? = null
 
     /** GPS sah saja (segar <=2 mnt, akurasi <=50 m, bukan mock). */
     private fun getCurrentLocation(): Pair<Double, Double>? {
@@ -301,34 +692,141 @@ class TechAttendanceFragment : Fragment() {
         val result = net.gobes.billing.util.GpsGuard.current(ctx)
         lastGpsReason = result.reason
         val loc = result.location ?: return null
+        val age = net.gobes.billing.util.GpsGuard.ageMs(loc)
+        val acc = if (loc.hasAccuracy()) loc.accuracy.toDouble() else -1.0
+        if (age < -5_000L || acc <= 0.0 || !acc.isFinite()) {
+            lastGpsReason = "GPS belum sah: umur/akurasi titik belum terbaca."
+            lastGpsSnapshot = null
+            return null
+        }
+        // Audit 16 #20: titik lebih lama tidak menimpa snapshot
+        // titik lebih baru yang sudah sah.
+        val prevSnap = lastGpsSnapshot
+        if (prevSnap != null && prevSnap.recordedAtMs > loc.time &&
+            SystemClock.elapsedRealtime() - prevSnap.elapsedMs <= 120_000L) {
+            return Pair(prevSnap.lat, prevSnap.lng)
+        }
+        lastGpsAgeMs = age.coerceAtLeast(1L)
+        lastGpsAccuracyM = acc
+        lastGpsSnapshot = GpsSnapshot(loc.latitude, loc.longitude,
+            lastGpsAgeMs, acc, SystemClock.elapsedRealtime(),
+            net.gobes.billing.util.GpsGuard.isMock(loc), loc.time)
         return Pair(loc.latitude, loc.longitude)
     }
 
     /** Submit hanya aktif bila foto ada DAN GPS sah saat ini. */
     private fun refreshSubmitEnabled() {
         val loc = getCurrentLocation()
-        gpsStatusText?.text = if (loc != null)
-            "📡 GPS sah terkunci (" + String.format(Locale.US, "%.5f, %.5f", loc.first, loc.second) + ")"
-        else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "tekan Periksa GPS Lagi." }
+        gpsStatusText?.apply {
+            if (freshFixListener == null || loc != null) {
+                text = if (loc != null)
+                    "📡 GPS terkunci"
+                else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "tekan Periksa GPS Lagi." }
+                setTextColor(Color.parseColor(if (loc != null) "#4ADE80" else "#FBBF24"))
+            }
+        }
+        // Selfie kedaluwarsa dibersihkan + diberi tahu, tombol
+        // submit tidak mengandalkan foto basi.
+        if (capturedSelfieBitmap != null && !selfieStillValid()) {
+            capturedSelfieBitmap = null
+            clearPersistedSelfie()
+            ivSelfiePreview?.visibility = View.GONE
+            tvPlaceholder?.apply {
+                text = "📷 Foto selfie sudah kedaluwarsa (lebih 15 menit). Ambil foto baru."
+                visibility = View.VISIBLE
+            }
+            btnCapturePhoto?.text = "📸 Buka Kamera & Ambil Foto Selfie (Geo-Tag)"
+            if (System.currentTimeMillis() - selfieExpiryNotifiedAt > 60_000L) {
+                selfieExpiryNotifiedAt = System.currentTimeMillis()
+                context?.let { Toast.makeText(it,
+                    "Foto selfie kedaluwarsa. Ambil foto baru lalu absen.",
+                    Toast.LENGTH_LONG).show() }
+            }
+        }
+        btnCapturePhoto?.isEnabled = !submitting &&
+            !(lastKnownStatus == "checked_in" && dailyReportSubmitted != true)
         val btn = btnSubmitAttendance ?: return
         btn.isEnabled = !submitting && capturedSelfieBitmap != null && loc != null &&
-            lastKnownStatus in setOf("none", "checked_in", "checked_out")
-        btn.alpha = if (btn.isEnabled) 1f else 0.5f
+            (lastKnownStatus in setOf("none", "checked_in", "checked_out") ||
+                (lastKnownStatus == "unknown" && statusOfflineUnknown))
+        btn.alpha = 1f
     }
 
     private fun addGeotagWatermark(
         original: Bitmap, company: String, roleTitle: String,
-        employeeName: String, lat: String, lng: String
-    ): Bitmap = net.gobes.billing.ui.tech.TechPhotoUtil.burnWatermark(
+        employeeName: String, lat: String, lng: String,
+        takenAtMs: Long = System.currentTimeMillis()
+    ): Bitmap? = net.gobes.billing.ui.tech.TechPhotoUtil.burnWatermarkSafe(
         original,
         listOf("$company • $roleTitle • $employeeName",
-            "Waktu: " + net.gobes.billing.ui.tech.TechPhotoUtil.nowText(),
-            "GPS: $lat, $lng"), 1280)
+            "Waktu: " + net.gobes.billing.ui.tech.TechPhotoUtil.wibText(takenAtMs),
+            "GPS: $lat, $lng"), 960)
+
+    /** Antrean absensi offline milik scope aktif (audit 16 #10). */
+    private fun queuedAttendanceItems(): List<JSONObject> {
+        val ctx = context ?: return emptyList()
+        return try {
+            val q = TechOpsStore(ctx).queue()
+            (0 until q.length()).mapNotNull { q.optJSONObject(it) }
+                .filter { (it.opt("type") as? String) in
+                    setOf("attendance_checkin", "attendance_checkout") }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun wibDateKey(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+        }.format(Date())
+
+    private fun cacheAttendanceStatus(status: String, daily: Boolean?) {
+        val ctx = context ?: return
+        try {
+            val key = CustomerApplication.sessionManager.accountScopeKey() +
+                "_" + wibDateKey()
+            ctx.getSharedPreferences("tech_attendance_status", Context.MODE_PRIVATE)
+                .edit().putString(key, status + "|" +
+                    (daily?.toString() ?: "") + "|" +
+                    System.currentTimeMillis()).commit()
+        } catch (_: Exception) {}
+    }
+
+    private fun cachedAttendanceStatus(): Pair<String, Boolean?>? {
+        val ctx = context ?: return null
+        return try {
+            val key = CustomerApplication.sessionManager.accountScopeKey() +
+                "_" + wibDateKey()
+            val raw = ctx.getSharedPreferences(
+                "tech_attendance_status", Context.MODE_PRIVATE)
+                .getString(key, "") ?: ""
+            val parts = raw.split("|")
+            val status = parts.getOrNull(0).orEmpty()
+            if (status !in setOf("none", "checked_in", "checked_out")) null
+            else status to parts.getOrNull(1)?.toBooleanStrictOrNull()
+        } catch (_: Exception) { null }
+    }
 
     private fun fetchAttendance() {
+        if (view == null) return
+        // Hanya respons permintaan terakhir yang ditampilkan;
+        // posisi scroll dipertahankan sesudah muat ulang.
+        val seq = ++fetchSeq
+        val fetchCtx = context?.applicationContext ?: return
+        fun ctx0(): Context = fetchCtx
+        val savedScrollY = scrollViewRef?.scrollY ?: 0
         swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
+                // Audit 16 #10: antrean absensi dicoba sinkron dulu;
+                // status server sesudahnya yang membuktikan.
+                try {
+                    val store = TechOpsStore(ctx0())
+                    val q = store.queue()
+                    val hasAttendance = (0 until q.length())
+                        .mapNotNull { q.optJSONObject(it) }
+                        .any { (it.opt("type") as? String) in
+                            setOf("attendance_checkin", "attendance_checkout") }
+                    if (hasAttendance) store.syncQueue()
+                } catch (_: Exception) {}
                 try {
                     val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/tech/attendance/today")
                         .addHeader("Authorization", "Bearer ${getToken()}").build()
@@ -336,19 +834,23 @@ class TechAttendanceFragment : Fragment() {
                     if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null
                 } catch (_: Exception) { null }
             }
+            if (seq != fetchSeq || view == null) return@launch
             val ctx = context ?: return@launch
             swipeRefresh.isRefreshing = false
             contentContainer.removeAllViews()
+            if (savedScrollY > 0) scrollViewRef?.post {
+                scrollViewRef?.scrollTo(0, savedScrollY)
+            }
             val today = json?.optJSONObject("data")
 
             contentContainer.addView(TextView(ctx).apply {
                 text = "📍 Absensi Teknisi Lapangan"
-                setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 4)
+                setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 4)
             })
             contentContainer.addView(TextView(ctx).apply {
                 text = "🔒 Absen masuk WAJIB (foto kamera + GPS) sebelum membuka tugas & laporan kegiatan. " +
                     "Absen pulang wajib sesudah laporan harian terkirim ke server.";
-                setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 0, 0, 16)
+                setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPaddingDp(0, 0, 0, 16)
             })
             // Teknisi wajib bisa membuka Pengaturan Aplikasi (izin Jangan
             // Ganggu, popup kritis, update, logout) tanpa menunggu absen.
@@ -360,7 +862,7 @@ class TechAttendanceFragment : Fragment() {
                 minHeight = (56 * resources.displayMetrics.density).toInt()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, 16) }
+                ).apply { setMarginsDp(0, 0, 0, 16) }
                 setOnClickListener {
                     parentFragmentManager.beginTransaction()
                         .replace(net.gobes.billing.R.id.fragment_container,
@@ -370,29 +872,77 @@ class TechAttendanceFragment : Fragment() {
             })
 
             val card = CardView(ctx).apply {
-                radius = 24f; setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = 4f
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 16) }
+                radius = dpPxF(24f); setCardBackgroundColor(Color.parseColor("#1E293B")); cardElevation = dpPxF(4f)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMarginsDp(0, 0, 0, 16) }
             }
-            val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+            val inner = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPaddingDp(24, 24, 24, 24) }
 
             if (today == null) {
                 contentContainer.addView(TextView(ctx).apply {
                     text = "⚠️ Status absensi belum bisa diverifikasi ke server. Tugas tetap terkunci. " +
                         "Periksa koneksi lalu tarik layar ke bawah untuk mencoba lagi."
                     setTextColor(Color.parseColor("#FBBF24")); textSize = 12.5f
-                    typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 16)
+                    typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 16)
                 })
             }
             // Status tidak terbaca / tidak dikenal TIDAK dianggap
             // "belum check-in": tombol dikunci + ada jalan coba lagi,
             // bukan buntu dan bukan absen dobel.
-            val status = today?.optString("status", "")?.trim()?.lowercase()
+            var status = net.gobes.billing.util.JsonRows.clean(today, "status").lowercase()
                 ?.takeIf { it in setOf("none", "checked_in", "checked_out") } ?: "unknown"
+            var dailyReportSubmitted = net.gobes.billing.util.JsonRows.strictBoolean(today, "dailyReportSubmitted")
+            statusFromCache = false
+            statusOfflineUnknown = false
+            if (status != "unknown") {
+                cacheAttendanceStatus(status, dailyReportSubmitted)
+            } else {
+                // Offline: cache HARI INI per scope saja; tanpa cache
+                // jalur antre absen masuk berpenanda belum
+                // terverifikasi (server validasi final).
+                val cachedStatus = cachedAttendanceStatus()
+                if (cachedStatus != null) {
+                    status = cachedStatus.first
+                    dailyReportSubmitted = cachedStatus.second
+                    statusFromCache = true
+                } else {
+                    statusOfflineUnknown = true
+                }
+            }
             lastKnownStatus = status
-            val dailyReportSubmitted = today?.optBoolean("dailyReportSubmitted", false) ?: false
-            val checkInTime = today?.optString("check_in_time", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum tercatat"
-            val checkOutTime = today?.optString("check_out_time", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "belum tercatat"
-            dynamicCompanyName = today?.optString("companyName", dynamicCompanyName) ?: dynamicCompanyName
+            this@TechAttendanceFragment.dailyReportSubmitted = dailyReportSubmitted
+            lastKnownSessionDate =
+                net.gobes.billing.util.JsonRows.clean(today, "sessionDate")
+                    .takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+                    .orEmpty()
+            val queuedAtt = queuedAttendanceItems()
+            if (queuedAtt.isNotEmpty()) {
+                val lastErr = queuedAtt.mapNotNull {
+                    (it.opt("lastError") as? String)?.takeIf { e -> e.isNotBlank() }
+                }.lastOrNull()
+                val anyBlocked = queuedAtt.any {
+                    net.gobes.billing.util.JsonRows.strictBoolean(it, "blocked") == true }
+                contentContainer.addView(TextView(ctx).apply {
+                    text = "📥 Absensi antre, belum terverifikasi server" +
+                        (if (anyBlocked) " (ada yang ditolak, periksa antrean)" else "") +
+                        ". Tugas tetap terkunci sampai server menerima absen masuk." +
+                        (lastErr?.let { " Terakhir: $it" } ?: "")
+                    setTextColor(Color.parseColor("#FBBF24")); textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 16)
+                })
+            }
+            if (statusFromCache) {
+                contentContainer.addView(TextView(ctx).apply {
+                    text = "📥 Status server belum terbaca; menampilkan status terakhir hari ini dari HP. " +
+                        "Absensi yang dikirim antre dan belum terverifikasi sampai server menerima."
+                    setTextColor(Color.parseColor("#FBBF24")); textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 16)
+                })
+            }
+            val checkInTime = attendanceTimeLabel(
+                net.gobes.billing.util.JsonRows.clean(today, "check_in_time"))
+            val checkOutTime = attendanceTimeLabel(
+                net.gobes.billing.util.JsonRows.clean(today, "check_out_time"))
+            dynamicCompanyName = net.gobes.billing.util.JsonRows.clean(today, "companyName").ifBlank { dynamicCompanyName }
 
             // Status Badge
             val badgeText = when (status) {
@@ -409,21 +959,21 @@ class TechAttendanceFragment : Fragment() {
 
             inner.addView(TextView(ctx).apply {
                 text = badgeText; setTextColor(Color.WHITE); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
-                setBackgroundColor(badgeColor); setPadding(18, 8, 18, 8); gravity = Gravity.CENTER
+                setBackgroundColor(badgeColor); setPaddingDp(18, 8, 18, 8); gravity = Gravity.CENTER
             })
 
             inner.addView(TextView(ctx).apply {
                 text = "\n⏰ Jam Masuk: $checkInTime\n🏁 Jam Pulang: $checkOutTime"
-                setTextColor(Color.WHITE); textSize = 13.5f; setPadding(0, 4, 0, 8)
+                setTextColor(Color.WHITE); textSize = 13.5f; setPaddingDp(0, 4, 0, 8)
             })
 
             // Indikator GPS + tombol evaluasi ulang (titik baru).
             val curLoc = getCurrentLocation()
             val gpsTv = TextView(ctx).apply {
-                text = if (curLoc != null) "📡 GPS sah terkunci (${String.format(Locale.US, "%.5f, %.5f", curLoc.first, curLoc.second)})"
+                text = if (curLoc != null) "📡 GPS terkunci"
                     else "📡 GPS belum sah: " + lastGpsReason.ifBlank { "tekan Periksa GPS Lagi." }
                 setTextColor(if (curLoc != null) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
-                textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8)
+                textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 8)
             }
             gpsStatusText = gpsTv
             inner.addView(gpsTv)
@@ -435,7 +985,7 @@ class TechAttendanceFragment : Fragment() {
                 minHeight = (56 * resources.displayMetrics.density).toInt()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, 12) }
+                ).apply { setMarginsDp(0, 0, 0, 12) }
                 setOnClickListener { requestFreshFix() }
             })
             if (status == "unknown") {
@@ -447,44 +997,46 @@ class TechAttendanceFragment : Fragment() {
                     minHeight = (56 * resources.displayMetrics.density).toInt()
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, 0, 0, 12) }
+                    ).apply { setMarginsDp(0, 0, 0, 12) }
                     setOnClickListener { fetchAttendance() }
                 })
             }
 
             if (status == "checked_in") {
                 inner.addView(TextView(ctx).apply {
-                    text = if (dailyReportSubmitted)
-                        "📋 Laporan kegiatan hari ini sudah terkirim. Absen pulang bisa dilakukan."
-                    else
-                        "📋 Laporan kegiatan hari ini BELUM terkirim. Kirim dulu di SPK Tugas → Laporan Harian, baru absen pulang."
-                    setTextColor(if (dailyReportSubmitted) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
-                    textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 12)
+                    text = when (dailyReportSubmitted) {
+                        true -> "📋 Laporan kegiatan hari ini sudah terkirim. Absen pulang bisa dilakukan."
+                        false -> "📋 Laporan kegiatan hari ini BELUM terkirim. Kirim dulu di SPK Tugas → Laporan Harian, baru absen pulang."
+                        null -> "📋 Status laporan kegiatan hari ini belum terbaca dari server."
+                    }
+                    setTextColor(if (dailyReportSubmitted == true) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
+                    textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 12)
                 })
             }
             if (status == "checked_out") {
                 inner.addView(TextView(ctx).apply {
                     text = "🏁 Sudah absen pulang. Tugas terkunci. Bila masih ada tugas, absen masuk lagi di bawah."
                     setTextColor(Color.parseColor("#7DD3FC")); textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 12)
+                    typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 12)
                 })
             }
 
             // Selfie Photo Section with Geo-tagging
-            if (status == "none" || status == "checked_in" || status == "checked_out") {
+            if (status == "none" || status == "checked_in" || status == "checked_out" ||
+                (status == "unknown" && statusOfflineUnknown)) {
                 inner.addView(TextView(ctx).apply {
                     text = "📸 Foto Selfie WAJIB Kamera Langsung + Geo-Tagging (bukan galeri)"
-                    setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 4, 0, 6)
+                    setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 4, 0, 6)
                 })
 
                 // Preview Card with FrameLayout Container
                 val dpHeight = (360 * ctx.resources.displayMetrics.density).toInt()
                 cardSelfiePreview = CardView(ctx).apply {
-                    radius = 20f
+                    radius = dpPxF(20f)
                     setCardBackgroundColor(Color.parseColor("#0F172A"))
-                    cardElevation = 3f
+                    cardElevation = dpPxF(3f)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpHeight).apply {
-                        setMargins(0, 8, 0, 14)
+                        setMarginsDp(0, 8, 0, 14)
                     }
                 }
 
@@ -527,7 +1079,7 @@ class TechAttendanceFragment : Fragment() {
                 // Capture Button
                 btnCapturePhoto = Button(ctx).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (64 * resources.displayMetrics.density).toInt()).apply {
-                        setMargins(0, 0, 0, 12)
+                        setMarginsDp(0, 0, 0, 12)
                     }
                     text = if (capturedSelfieBitmap != null) "🔄 Ganti Foto Selfie (Geo-Tagged)" else "📸 Buka Kamera & Ambil Foto Selfie (Geo-Tag)"
                     setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
@@ -555,19 +1107,22 @@ class TechAttendanceFragment : Fragment() {
                         override fun afterTextChanged(s: android.text.Editable?) {}
                     })
                     setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); textSize = 16f
-                    background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field); setPadding(24, 18, 24, 18)
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 4, 0, 16) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = net.gobes.billing.util.dpPx(12).toFloat()
+                        setColor(net.gobes.billing.util.ThemeManager.palette(ctx).bg3)
+                    }; setPaddingDp(24, 18, 24, 18)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMarginsDp(0, 4, 0, 16) }
                 }
                 inner.addView(etNote)
 
-                if (status == "none" || status == "checked_out") {
+                if (status == "none" || status == "checked_out" || status == "unknown") {
                     val btnCheckin = Button(ctx).apply {
                         btnSubmitAttendance = this
                         isEnabled = false
-                        alpha = 0.5f
+                        alpha = 1f
                         text = if (capturedSelfieBitmap != null) "🟢 Absen Masuk Sekarang" else "🔒 Ambil Foto Kamera Dulu untuk Absen Masuk"
                         isEnabled = capturedSelfieBitmap != null && getCurrentLocation() != null
-                        alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
+                        alpha = 1f
                         setBackgroundColor(Color.parseColor("#16A34A"))
                         setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (72 * resources.displayMetrics.density).toInt())
@@ -580,10 +1135,10 @@ class TechAttendanceFragment : Fragment() {
                     val btnCheckout = Button(ctx).apply {
                         btnSubmitAttendance = this
                         isEnabled = false
-                        alpha = 0.5f
+                        alpha = 1f
                         text = if (capturedSelfieBitmap != null) "🏁 Selesai Tugas / Absen Pulang" else "🔒 Ambil Foto Kamera Dulu untuk Absen Pulang"
                         isEnabled = capturedSelfieBitmap != null && getCurrentLocation() != null
-                        alpha = if (capturedSelfieBitmap != null) 1f else 0.45f
+                        alpha = 1f
                         setBackgroundColor(Color.parseColor("#DC2626"))
                         setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (72 * resources.displayMetrics.density).toInt())
@@ -600,16 +1155,60 @@ class TechAttendanceFragment : Fragment() {
         }
     }
 
+    private fun attendanceTimeLabel(raw: String): String {
+        val value = raw.trim()
+        if (value.isEmpty()) return "belum tercatat"
+        Regex("^([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?$").matchEntire(value)?.let { m ->
+            val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+            val sec = m.groupValues[3].toIntOrNull() ?: 0
+            return if (h in 0..23 && mi in 0..59 && sec in 0..59) value
+                else "tanggal belum terbaca"
+        }
+        val formatted = net.gobes.billing.util.formatTanggalId(value)
+        return if (formatted.contains("belum terbaca")) "tanggal belum terbaca"
+            else formatted
+    }
+
+    /** Bukti status dari server bila echo submit tidak ada (server lama). */
+    private suspend fun fetchStatusProof(
+        expected: String, baseSnapshot: String, tokenSnapshot: String
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                // Snapshot base/token submit (audit 17 #4): bukti
+                // status tidak memakai akun/server yang berganti
+                // di tengah submit.
+                val req = Request.Builder()
+                    .url("$baseSnapshot/api/customer/app/tech/attendance/today")
+                    .addHeader("Authorization", "Bearer $tokenSnapshot").build()
+                httpClient().newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val json = resp.body?.string()?.let { JSONObject(it) }
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json)) return@use false
+                    net.gobes.billing.util.JsonRows.clean(
+                        json?.optJSONObject("data"), "status").lowercase() == expected
+                }
+            } catch (_: Exception) { false }
+        }
+
     private fun submitAttendance(type: String, note: String) {
         val ctx = context ?: return
         if (submitting) { Toast.makeText(ctx, "Absensi sedang dikirim, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
-        if (lastKnownStatus == "unknown") {
+        if (lastKnownStatus == "unknown" &&
+            !(statusOfflineUnknown && type == "checkin")) {
             Toast.makeText(ctx, "Status absensi belum terbaca. Muat ulang status dulu agar tidak absen dobel.", Toast.LENGTH_LONG).show()
             fetchAttendance()
             return
         }
         if (capturedSelfieBitmap == null) {
             Toast.makeText(ctx, "Foto selfie dari kamera wajib sebelum absensi", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!selfieStillValid()) {
+            capturedSelfieBitmap = null
+            clearPersistedSelfie()
+            Toast.makeText(ctx, "Foto selfie sudah basi atau milik akun lain. Ambil selfie baru lalu absen lagi.", Toast.LENGTH_LONG).show()
+            fetchAttendance()
             return
         }
         val loc = getCurrentLocation()
@@ -619,68 +1218,285 @@ class TechAttendanceFragment : Fragment() {
             return
         }
 
+        // Snapshot foto+metadata: ganti selfie selama submit
+        // dikunci, payload tidak campur foto lama metadata baru.
+        val selfieSnapshot = capturedSelfieBitmap ?: return
+        val submitScope = CustomerApplication.sessionManager.accountScopeKey()
+        val submitBase = getBaseUrl()
+        val submitToken = getToken()
+        val selfieAtSnapshot = capturedSelfieAtMs
+        val selfieAccountSnapshot = capturedSelfieAccountId
+        val gpsSnapshot = lastGpsSnapshot
+        // Audit 21 #7: tanggal sesi payload. Checkin = tanggal
+        // selfie WIB; checkout = tanggal sesi aktif server bila
+        // terbaca (kemarin bila lewat tengah malam), kosong bila
+        // belum terbaca (rantai antrean meremap dini hari
+        // bila checkin+laporan kemarin masih antre).
+        val sessionDateSnapshot = run {
+            val selfieDay = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .apply { timeZone =
+                    java.util.TimeZone.getTimeZone("Asia/Jakarta") }
+                .format(Date(capturedSelfieAtMs))
+            // Checkout tanpa tanggal sesi terbaca: sessionDate
+            // dikosongkan (null) agar rantai antrean meremap
+            // dini hari ke sesi kemarin, bukan dikunci hari ini.
+            if (type == "checkout")
+                lastKnownSessionDate.takeIf {
+                    it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+            else selfieDay
+        }
+        if (gpsSnapshot != null) {
+            val ageNow = gpsSnapshot.ageMs +
+                (SystemClock.elapsedRealtime() - gpsSnapshot.elapsedMs)
+                    .coerceAtLeast(0L)
+            if (ageNow > 120_000L || gpsSnapshot.accuracyM > 50.0 ||
+                gpsSnapshot.isMock) {
+                Toast.makeText(ctx,
+                    "Titik GPS sudah basi/kurang akurat. Tunggu GPS mengunci posisi baru lalu absen lagi.",
+                    Toast.LENGTH_LONG).show()
+                refreshSubmitEnabled()
+                return
+            }
+        }
+        // Audit 17 #4: guard ganda statis + instance; reset HANYA
+        // di finally sesudah bukti server / antrean durable /
+        // penolakan pasti diputuskan (dulu submitting=false tepat
+        // sesudah HTTP kembali, sebelum proof+enqueue: klik kedua
+        // bisa submit dobel).
+        if (!submitInFlight.compareAndSet(false, true)) {
+            Toast.makeText(ctx, "Absensi sedang dikirim, tunggu sebentar",
+                Toast.LENGTH_SHORT).show()
+            return
+        }
         submitting = true
         refreshSubmitEnabled()
         swipeRefresh.isRefreshing = true
-        viewLifecycleOwner.lifecycleScope.launch {
-            // Kompresi + base64 di IO agar UI tidak macet/OOM di main.
-            val base64Photo = withContext(Dispatchers.IO) {
+        val appCtx = ctx.applicationContext
+        fun scopeStillSame() =
+            CustomerApplication.sessionManager.accountScopeKey() == submitScope
+        fun uiToast(msg: String) {
+            if (scopeStillSame()) Toast.makeText(appCtx, msg,
+                Toast.LENGTH_LONG).show()
+        }
+        submitAppScope.launch {
+            try {
+            // Audit 16 #10/#20: byte JPEG disiapkan SEKALI di IO.
+            // Utamakan berkas selfie persisten yang meta owner/
+            // scope/waktu/hash cocok; byte yang sama dipakai
+            // submit langsung DAN antrean offline, retry tidak
+            // recompress (hash server tetap sama).
+            val jpegBytes = withContext(Dispatchers.IO) {
                 try {
-                    val bmp = capturedSelfieBitmap ?: return@withContext ""
-                    val small = TechPhotoUtil.scaleDown(bmp, 1024)
-                    val stream = ByteArrayOutputStream()
-                    small.compress(Bitmap.CompressFormat.JPEG, 72, stream)
-                    "data:image/jpeg;base64," +
-                        Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-                } catch (_: Exception) { "" } catch (_: OutOfMemoryError) { "" }
+                    var persisted: ByteArray? = null
+                    try {
+                        val metaFile = selfieMetaFile(
+                            selfieAccountSnapshot, submitScope, appCtx)
+                        val parts = metaFile?.takeIf { it.exists() }
+                            ?.readText()?.trim()?.split("|").orEmpty()
+                        val versionName = parts.getOrNull(6).orEmpty()
+                        if (parts.getOrNull(0)?.toIntOrNull() == selfieAccountSnapshot &&
+                            parts.getOrNull(1)?.toLongOrNull() == selfieAtSnapshot &&
+                            parts.getOrNull(5) == submitScope &&
+                            versionName.isNotEmpty() &&
+                            !versionName.contains("/") &&
+                            !versionName.contains("\\") &&
+                            metaFile?.parentFile != null) {
+                            val f = File(metaFile.parentFile, versionName)
+                            if (f.exists() && f.length() in 1..(10 * 1024 * 1024)) {
+                                val bytes = f.readBytes()
+                                val hash = java.security.MessageDigest
+                                    .getInstance("SHA-256").digest(bytes)
+                                    .joinToString("") { "%02x".format(it) }
+                                if (hash == parts.getOrNull(2) &&
+                                    bytes.size.toLong() ==
+                                        (parts.getOrNull(3)?.toLongOrNull() ?: -1L))
+                                    persisted = bytes
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    persisted ?: run {
+                        val small = TechPhotoUtil.scaleDown(selfieSnapshot, 1024)
+                        val stream = ByteArrayOutputStream()
+                        small.compress(Bitmap.CompressFormat.JPEG, 72, stream)
+                        stream.toByteArray()
+                    }
+                } catch (_: Exception) { ByteArray(0) }
+                catch (_: OutOfMemoryError) { ByteArray(0) }
             }
-            if (base64Photo.isEmpty()) {
-                submitting = false
-                swipeRefresh.isRefreshing = false
-                Toast.makeText(ctx, "Foto selfie gagal diproses. Ambil ulang foto lalu coba lagi.", Toast.LENGTH_LONG).show()
-                refreshSubmitEnabled()
+            if (jpegBytes.isEmpty()) {
+                uiToast("Foto selfie gagal diproses. Ambil ulang foto lalu coba lagi.")
                 return@launch
             }
-            val result = withContext(Dispatchers.IO) {
+            val hash = java.security.MessageDigest
+                .getInstance("SHA-256").digest(jpegBytes)
+                .joinToString("") { "%02x".format(it) }
+            val clientRequestId = "att-" + java.security.MessageDigest
+                .getInstance("SHA-256").digest(
+                    (submitScope + "|" + type + "|" +
+                        selfieAtSnapshot + "|" + hash)
+                        .toByteArray(Charsets.UTF_8))
+                .take(16).joinToString("") { "%02x".format(it) }
+            fun gpsAgeNow(): Long = if (gpsSnapshot != null)
+                (gpsSnapshot.ageMs +
+                    (SystemClock.elapsedRealtime() -
+                        gpsSnapshot.elapsedMs).coerceAtLeast(0L))
+                    .coerceAtLeast(1L) else 0L
+            fun fillGps(payload: JSONObject) {
+                if (gpsSnapshot != null) {
+                    val ageNow = gpsAgeNow()
+                    payload.put("lat", gpsSnapshot.lat.toString())
+                        .put("lng", gpsSnapshot.lng.toString())
+                        .put("isMock", gpsSnapshot.isMock)
+                        .put("attendanceClientVersion", 2)
+                        .put("gpsAgeMs", ageNow)
+                        .put("locationAgeMs", ageNow)
+                        .put("gpsAccuracyM", gpsSnapshot.accuracyM)
+                        .put("accuracy", gpsSnapshot.accuracyM)
+                }
+            }
+            // Audit 17 #4: antre DURABLE dulu (scope snapshot),
+            // baru kirim langsung. Tinggal layar/proses mati di
+            // tengah kirim tidak menghilangkan absen; sukses
+            // terbukti menghapus antrean, sync latar yang menang
+            // balapan idempotent di server (hash+waktu+akun sama).
+            var queuedOpId: String? = null
+            var enqueueFailed = false
+            withContext(Dispatchers.IO) {
+                try {
+                    // Audit 23 #1 FATAL: metadata selfie SELALU masuk
+                    // antrean. Dulu rantai .put menempel pada if
+                    // sessionDate: checkout tanpa tanggal sesi terbaca
+                    // (null) kehilangan photoCapturedAt/photoAccountId/
+                    // clientRequestId, antrean offline macet ditolak
+                    // server. sessionDate hanya bila ada.
+                    val queuePayload = JSONObject()
+                        .put("note", note)
+                        .put("photoCapturedAt", selfieAtSnapshot)
+                        .put("photoAccountId", selfieAccountSnapshot)
+                        .put("photoField", "photo")
+                        .put("clientRequestId", clientRequestId)
+                        .put("attendanceClientVersion", 2)
+                    if (sessionDateSnapshot != null)
+                        queuePayload.put("sessionDate", sessionDateSnapshot)
+                    fillGps(queuePayload)
+                    queuedOpId = TechOpsStore(appCtx).enqueueSync(
+                        if (type == "checkin") "Absen masuk (antre terputus)"
+                        else "Absen pulang (antre terputus)",
+                        if (type == "checkin") "attendance_checkin"
+                        else "attendance_checkout",
+                        0, queuePayload, mapOf("photo" to jpegBytes),
+                        accountScope = submitScope)
+                } catch (_: Exception) { enqueueFailed = true }
+            }
+            val base64Photo = "data:image/jpeg;base64," +
+                Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+            val (resultCode, result) = withContext(Dispatchers.IO) {
                 try {
                     val payload = JSONObject().apply {
+                        if (sessionDateSnapshot != null)
+                            put("sessionDate", sessionDateSnapshot)
                         put("note", note)
-                        if (base64Photo.isNotEmpty()) {
-                            put("photo", base64Photo)
-                        }
-                        if (loc != null) {
-                            put("lat", loc.first.toString())
-                            put("lng", loc.second.toString())
-                            put("isMock", false)
-                        }
+                        put("photoCapturedAt", selfieAtSnapshot)
+                        put("photoAccountId", selfieAccountSnapshot)
+                        put("photo", base64Photo)
+                        put("clientRequestId", clientRequestId)
                     }
+                    fillGps(payload)
                     val body = payload.toString().toRequestBody("application/json".toMediaType())
-                    val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/tech/attendance/$type")
-                        .addHeader("Authorization", "Bearer ${getToken()}").post(body).build()
+                    val req = Request.Builder().url("$submitBase/api/customer/app/tech/attendance/$type")
+                        .addHeader("Authorization", "Bearer $submitToken").post(body).build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()?.let { JSONObject(it) }
-                } catch (_: Exception) { null }
+                    val parsed = resp.body?.string()?.take(256 * 1024)?.let {
+                        try { JSONObject(it) } catch (_: Exception) { null } }
+                    resp.code to (if (resp.isSuccessful) parsed else
+                        JSONObject().put("success", false).put("message",
+                            net.gobes.billing.util.JsonRows.clean(parsed, "message")
+                                .ifBlank {
+                                // Audit34 #12: 413 = foto terlalu
+                                // besar, sebut jujur bukan HTTP mentah.
+                                if (resp.code == 413)
+                                    "Foto absensi terlalu besar untuk server. Ambil ulang foto selfie lalu absen lagi."
+                                else "Server menjawab HTTP ${resp.code}"
+                            }))
+                } catch (_: Exception) { 0 to null }
             }
-
-            submitting = false
-            if (context == null) return@launch
-            swipeRefresh.isRefreshing = false
-            val success = result?.optBoolean("success") == true
-            val msg = result?.optString("message", "")?.trim()
-                ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
-                ?: if (success) "Absensi tercatat." else "Absensi gagal terkirim. Periksa koneksi lalu coba lagi."
-            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            val echoStatus = net.gobes.billing.util.JsonRows.clean(result, "status")
+                .ifBlank { net.gobes.billing.util.JsonRows.clean(
+                    result?.optJSONObject("data"), "status") }.lowercase()
+            val expectedStatus = if (type == "checkin") "checked_in" else "checked_out"
+            val echoId = net.gobes.billing.util.JsonRows.strictId(result, "id")
+                ?: net.gobes.billing.util.JsonRows.strictId(
+                    result?.optJSONObject("data"), "id")
+            val echoObj = result?.optJSONObject("data") ?: result
+            val echoEmployeeId = net.gobes.billing.util.JsonRows
+                .strictId(echoObj, "employeeId")
+            val echoEmployeeType = net.gobes.billing.util.JsonRows
+                .clean(echoObj, "employeeType").lowercase()
+            val echoTime = net.gobes.billing.util.JsonRows.clean(echoObj,
+                if (expectedStatus == "checked_in") "checkInTime" else "checkOutTime")
+            val hasEmployeeEcho = echoObj?.has("employeeId") == true ||
+                echoObj?.has("employeeType") == true
+            val echoOk = echoStatus == expectedStatus && echoId != null &&
+                echoTime.isNotBlank() &&
+                (!hasEmployeeEcho || (echoEmployeeId == selfieAccountSnapshot &&
+                    echoEmployeeType == "technician"))
+            val success = net.gobes.billing.util.JsonRows.successTrue(result) &&
+                (echoOk || (echoStatus.isBlank() && fetchStatusProof(expectedStatus, submitBase, submitToken)))
+            // Penolakan 4xx pasti (selain 408/429 dan 401/403):
+            // antrean durable dihapus agar tidak dikirim ulang
+            // selamanya. 401/403 BISA PULIH sesudah login ulang/
+            // absen diperbaiki (audit 20): antrean TIDAK dihapus.
+            val authRecoverable = !success && resultCode in setOf(401, 403)
+            val definitiveReject = !success && resultCode in 400..499 &&
+                resultCode != 408 && resultCode != 429 && !authRecoverable
+            if (success || definitiveReject) {
+                val opId = queuedOpId
+                if (opId != null) withContext(Dispatchers.IO) {
+                    try {
+                        TechOpsStore(appCtx).removeQueued(opId, submitScope)
+                    } catch (_: Exception) {}
+                }
+            }
             if (success) {
-                capturedSelfieBitmap = null
-                clearPersistedSelfie()
-                attendanceNoteDraft = ""
-                // Buka/kunci tugas di MainActivity.
-                (activity as? net.gobes.billing.ui.main.MainActivity)
-                    ?.onTechAttendanceChanged(type == "checkin")
+                if (scopeStillSame()) {
+                    if (capturedSelfieBitmap === selfieSnapshot) {
+                        capturedSelfieBitmap = null
+                    }
+                    attendanceNoteDraft = ""
+                    (activity as? net.gobes.billing.ui.main.MainActivity)
+                        ?.onTechAttendanceChanged(type == "checkin")
+                }
+                clearPersistedSelfie(selfieAccountSnapshot, submitScope, appCtx)
+                uiToast(net.gobes.billing.util.JsonRows.clean(result, "message")
+                    .ifBlank { "Absensi tercatat." })
+            } else if (definitiveReject) {
+                uiToast(net.gobes.billing.util.JsonRows.clean(result, "message")
+                    .ifBlank { "Absensi ditolak server." })
+            } else if (authRecoverable) {
+                uiToast("Sesi ditolak server (HTTP $resultCode). " +
+                    "Absensi tetap antre di HP dan tidak dihapus; " +
+                    "masuk ulang lalu sinkron lagi.")
+            } else if (queuedOpId != null) {
+                // Hasil belum terbukti (jaringan/timeout/5xx/echo
+                // tidak cocok): antrean durable tetap ada, status
+                // jujur belum terverifikasi, tugas tidak dibuka.
+                uiToast("📥 Absensi antre, belum terverifikasi server. " +
+                    "Tugas tetap terkunci sampai server menerima absen masuk.")
+            } else {
+                uiToast("Absensi gagal terkirim dan gagal diantrekan di HP" +
+                    (if (enqueueFailed) " (penyimpanan antrean gagal)" else "") +
+                    ". Periksa koneksi/penyimpanan lalu coba lagi.")
             }
-            // Selalu muat ulang status dari server (bukan mengandalkan
-            // callback saja) agar layar tidak buntu di status lama.
-            fetchAttendance()
+            if (scopeStillSame() && view != null) fetchAttendance()
+            } finally {
+                // Reset sesudah proof/enqueue/penolakan selesai.
+                submitInFlight.set(false)
+                submitting = false
+                if (view != null) {
+                    swipeRefresh.isRefreshing = false
+                    refreshSubmitEnabled()
+                }
+            }
         }
     }
 }

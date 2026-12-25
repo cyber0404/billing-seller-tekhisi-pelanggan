@@ -33,6 +33,10 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 class ServerConfigActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(net.gobes.billing.util.ThemeManager.wrapFontScale(newBase))
+    }
+
     private lateinit var binding: ActivityServerConfigBinding
     private var pairedPrinters: List<BluetoothPrinterHelper.PairedPrinter> = emptyList()
 
@@ -60,9 +64,12 @@ class ServerConfigActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Audit45 integrasi kilatan: latar tema sebelum frame pertama
+        setTheme(net.gobes.billing.util.ThemeManager.windowStyleRes(this))
         super.onCreate(savedInstanceState)
         binding = ActivityServerConfigBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        net.gobes.billing.util.ThemeManager.install(this)
 
         val session = CustomerApplication.sessionManager
 
@@ -73,6 +80,9 @@ class ServerConfigActivity : AppCompatActivity() {
             SessionManager.PORTAL_AGENT -> binding.rbAgent.isChecked = true
             SessionManager.PORTAL_TECH -> binding.rbTech.isChecked = true
             SessionManager.PORTAL_ADMIN -> binding.rbAdmin.isChecked = true
+            // Kasir punya pilihan sendiri: membuka Pengaturan Server
+            // lalu Simpan tidak lagi mengubah peran & memaksa logout.
+            SessionManager.PORTAL_CASHIER -> binding.rbCashier.isChecked = true
             SessionManager.PORTAL_COLLECTOR -> binding.rbCollector.isChecked = true
             else -> binding.rbCustomer.isChecked = true
         }
@@ -83,7 +93,10 @@ class ServerConfigActivity : AppCompatActivity() {
             binding.rb58mm.isChecked = true
         }
 
-        checkAndRequestBtPermissions()
+        // Izin Bluetooth TIDAK diminta saat layar dibuka (mengganggu
+        // kasir tiap masuk); hanya dimuat bila sudah diizinkan, dan
+        // diminta sekali saat tombol Pindai Printer ditekan.
+        if (hasBtPermissions()) loadBluetoothPrinters()
         updatePreviewUrl()
 
         // Radio button changes
@@ -104,7 +117,7 @@ class ServerConfigActivity : AppCompatActivity() {
         }
 
         binding.btnPresetLocal.setOnClickListener {
-            binding.etServerUrl.setText("http://192.168.4.53:3001")
+            binding.etServerUrl.setText("http://10.243.72.248:3001")
             updatePreviewUrl()
             testConnection()
         }
@@ -157,7 +170,7 @@ class ServerConfigActivity : AppCompatActivity() {
                     if (res.isSuccess) {
                         Toast.makeText(this@ServerConfigActivity, "Berhasil mencetak ke ${p.name}", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(this@ServerConfigActivity, "Gagal: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@ServerConfigActivity, "Gagal mencetak. Periksa printer Bluetooth lalu coba lagi.", Toast.LENGTH_LONG).show()
                     }
                 }
             } else {
@@ -177,6 +190,7 @@ class ServerConfigActivity : AppCompatActivity() {
                 binding.rbAgent.id -> SessionManager.PORTAL_AGENT
                 binding.rbTech.id -> SessionManager.PORTAL_TECH
                 binding.rbAdmin.id -> SessionManager.PORTAL_ADMIN
+                binding.rbCashier.id -> SessionManager.PORTAL_CASHIER
                 binding.rbCollector.id -> SessionManager.PORTAL_COLLECTOR
                 else -> SessionManager.PORTAL_CUSTOMER
             }
@@ -188,59 +202,115 @@ class ServerConfigActivity : AppCompatActivity() {
                 session.setPrinter(p.address, p.name, binding.rb80mm.isChecked)
             }
 
-            // Clear old session cookies when changing server or portal
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-
-            session.saveConfig(url, selectedPortal)
-            Toast.makeText(this, "Pengaturan berhasil disimpan!", Toast.LENGTH_SHORT).show()
-
-            val targetClass = if (!session.isLoggedIn()) {
-                LoginActivity::class.java
-            } else {
-                MainActivity::class.java
+            val newBase = SessionManager.normalizeServerUrl(url)
+            val oldBase = SessionManager.normalizeServerUrl(session.getServerBaseUrl())
+            val configChanged = newBase != oldBase ||
+                selectedPortal != session.getPortalType()
+            fun doSave() {
+                if (configChanged) {
+                    // Cookie sesi lama hanya dibuang bila server/peran
+                    // benar-benar berganti (sudah dikonfirmasi pengguna).
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                }
+                session.saveConfig(url, selectedPortal)
+                Toast.makeText(this, "Pengaturan berhasil disimpan!", Toast.LENGTH_SHORT).show()
+                if (!configChanged && session.isLoggedIn()) {
+                    // Tidak ada yang berubah: kembali saja, sesi kasir/
+                    // peran lain tetap login, tidak dilempar ulang.
+                    finish()
+                    return
+                }
+                val targetClass = if (!session.isLoggedIn()) {
+                    LoginActivity::class.java
+                } else {
+                    MainActivity::class.java
+                }
+                val intent = Intent(this, targetClass).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                startActivity(intent)
+                finish()
             }
-
-            val intent = Intent(this, targetClass).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
-            finish()
+            if (configChanged && session.isLoggedIn()) {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Ganti Server / Peran?")
+                    .setMessage("Server atau peran berubah, jadi Anda akan keluar dari akun " +
+                        session.getPortalDisplayName() + " dan harus masuk ulang. Lanjutkan?")
+                    .setPositiveButton("Ya, Ganti & Keluar") { _, _ -> doSave() }
+                    .setNegativeButton("Batal", null)
+                    .show()
+                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+            } else doSave()
         }
 
-        // Reset Button
+        // Reset wajib konfirmasi: menghapus sesi login + alamat server.
         binding.btnReset.setOnClickListener {
-            session.resetToDefault()
-            binding.etServerUrl.setText(SessionManager.DEFAULT_SERVER_URL)
-            binding.rbCustomer.isChecked = true
-            updatePreviewUrl()
-            Toast.makeText(this, "Server dikosongkan, silakan isi alamat server Anda", Toast.LENGTH_SHORT).show()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Reset Pengaturan Server?")
+                .setMessage("Alamat server dikosongkan dan sesi masuk di HP ini dihapus. " +
+                    "Anda harus mengisi server dan masuk ulang. Data di server tidak terhapus.")
+                .setPositiveButton("Ya, Reset") { _, _ ->
+                    session.resetToDefault()
+                    binding.etServerUrl.setText(SessionManager.DEFAULT_SERVER_URL)
+                    binding.rbCustomer.isChecked = true
+                    updatePreviewUrl()
+                    Toast.makeText(this, "Server dikosongkan, silakan isi alamat server Anda", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
         }
     }
 
-    private fun checkAndRequestBtPermissions(force: Boolean = false) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val connectGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val scanGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-            if (!connectGranted || !scanGranted) {
-                requestBtPermissionLauncher.launch(arrayOf(
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                    Manifest.permission.BLUETOOTH_SCAN
-                ))
-                return
-            }
-        } else {
-            val locGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if (!locGranted) {
-                requestBtPermissionLauncher.launch(arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ))
-                return
-            }
+    private fun btPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN
+        ) else arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+
+    private fun hasBtPermissions(): Boolean =
+        btPermissions().all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
 
-        loadBluetoothPrinters()
+    private fun checkAndRequestBtPermissions(force: Boolean = false) {
+        if (hasBtPermissions()) {
+            loadBluetoothPrinters()
+            return
+        }
+        if (!force) return
+        val prefs = getSharedPreferences("bt_permission", MODE_PRIVATE)
+        val askedBefore = prefs.getBoolean("asked", false)
+        val canAskAgain = btPermissions().any {
+            androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(this, it)
+        }
+        if (askedBefore && !canAskAgain) {
+            // Ditolak permanen: jangan minta berulang (dialog sistem
+            // tidak akan muncul); arahkan sekali ke Pengaturan HP.
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Izin Bluetooth Dimatikan")
+                .setMessage("Izin Bluetooth untuk printer pernah ditolak permanen. " +
+                    "Aktifkan di Pengaturan HP > Aplikasi > GobesNet Billing > Izin, lalu kembali dan tekan Pindai Printer.")
+                .setPositiveButton("Buka Pengaturan HP") { _, _ ->
+                    try {
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "Buka Pengaturan HP > Aplikasi > GobesNet Billing > Izin", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Nanti Saja", null)
+                .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+            return
+        }
+        prefs.edit().putBoolean("asked", true).apply()
+        requestBtPermissionLauncher.launch(btPermissions())
     }
 
     private fun loadBluetoothPrinters() {
@@ -248,12 +318,36 @@ class ServerConfigActivity : AppCompatActivity() {
         val session = CustomerApplication.sessionManager
 
         val items = if (pairedPrinters.isEmpty()) {
-            listOf("Tidak ada printer Bluetooth terhubung (Tekan )")
+            listOf("Tidak ada printer Bluetooth terhubung (tekan Pindai untuk mencari)")
         } else {
             pairedPrinters.map { "${it.name} (${it.address})" }
         }
 
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items)
+        // Nama printer + alamat tidak terpotong: teks membungkus
+        // sampai 2 baris di tampilan tertutup maupun daftar pilihan.
+        val adapter = object : ArrayAdapter<String>(
+            this, android.R.layout.simple_spinner_item, items) {
+            private fun wrap(v: android.view.View): android.view.View {
+                (v as? android.widget.TextView)?.apply {
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    minHeight = net.gobes.billing.util.dpPx(48)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setTextColor(
+                        net.gobes.billing.util.ThemeManager.palette(context).text)
+                }
+                return v
+            }
+            override fun getView(position: Int, convertView: android.view.View?,
+                parent: android.view.ViewGroup): android.view.View =
+                wrap(super.getView(position, convertView, parent))
+            override fun getDropDownView(position: Int,
+                convertView: android.view.View?,
+                parent: android.view.ViewGroup): android.view.View =
+                wrap(super.getDropDownView(position, convertView, parent))
+        }.apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
         binding.spPrinters.adapter = adapter
 
         // Select previously saved printer
@@ -271,11 +365,12 @@ class ServerConfigActivity : AppCompatActivity() {
         OkHttpClient.Builder()
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
 
-    private data class ProbeResult(val baseUrl: String, val ispName: String)
+    private data class ProbeResult(val baseUrl: String, val ispName: String, val adminPhone: String = "")
 
     /**
      * Uji kandidat base URL (hasil normalisasi + skema alternatif) ke endpoint
@@ -293,35 +388,23 @@ class ServerConfigActivity : AppCompatActivity() {
                 if (response.isSuccessful && !body.isNullOrBlank()) {
                     try {
                         val json = org.json.JSONObject(body)
-                        if (json.optBoolean("success", false)) {
-                            val isp = json.optString(
-                                "companyHeader",
-                                json.optString("ispName", json.optString("appName", ""))
-                            )
-                            if (isp.isNotBlank()) {
-                                CustomerApplication.sessionManager.saveIspName(isp)
-                            }
-                            val phone = json.optString(
-                                "companyPhone", json.optString("adminPhone", "")
-                            )
-                            if (phone.isNotBlank()) {
-                                CustomerApplication.sessionManager.saveAdminPhone(phone)
-                            }
-                            return ProbeResult(candidate, isp)
+                        if (net.gobes.billing.util.JsonRows.successTrue(json)) {
+                            val isp = net.gobes.billing.util.JsonRows.clean(json, "companyHeader")
+                                .ifBlank { net.gobes.billing.util.JsonRows.clean(json, "ispName") }
+                                .ifBlank { net.gobes.billing.util.JsonRows.clean(json, "appName") }
+                            val phone = net.gobes.billing.util.JsonRows.clean(json, "companyPhone")
+                                .ifBlank { net.gobes.billing.util.JsonRows.clean(json, "adminPhone") }
+                            // Identitas probe tidak disimpan sebelum
+                            // konfigurasi benar-benar diterima pengguna.
+                            return ProbeResult(candidate, isp, phone)
                         }
                     } catch (_: Exception) {}
                 }
             } catch (_: Exception) {}
         }
-        // Server lama tanpa endpoint ping: halaman root yang menjawab < 500
-        // tetap dianggap terhubung, dengan base URL hasil normalisasi.
-        val primary = SessionManager.normalizeServerUrl(rawUrl)
-        return try {
-            val rootResp = client.newCall(Request.Builder().url(primary).build()).execute()
-            if (rootResp.isSuccessful || rootResp.code < 500) ProbeResult(primary, "") else null
-        } catch (_: Exception) {
-            null
-        }
+        // Tanpa ping billing yang terbukti, server tidak dianggap
+        // terhubung (404 dari server sembarang bukan bukti).
+        return null
     }
 
     private fun testConnection() {
@@ -367,7 +450,7 @@ class ServerConfigActivity : AppCompatActivity() {
         val path = when (binding.rgPortalType.checkedRadioButtonId) {
             binding.rbAgent.id -> "/agent/login"
             binding.rbTech.id -> "/tech/login"
-            binding.rbAdmin.id -> "/admin/login"
+            binding.rbAdmin.id, binding.rbCashier.id -> "/admin/login"
             binding.rbCollector.id -> "/collector/login"
             else -> "/customer/login"
         }
@@ -397,8 +480,14 @@ class ServerConfigActivity : AppCompatActivity() {
         try {
             if (str.startsWith("{") && str.endsWith("}")) {
                 val json = JSONObject(str)
-                targetUrl = json.optString("url", json.optString("server", ""))
-                customerId = json.optString("cid", json.optString("customerId", null))
+                targetUrl = listOf("url", "server")
+                    .firstNotNullOfOrNull { k -> json.opt(k) as? String } ?: ""
+                val rawCid = json.opt("cid") ?: json.opt("customerId")
+                customerId = when (rawCid) {
+                    is String -> rawCid.takeIf { it.matches(Regex("^[A-Za-z0-9._-]{1,64}$")) }
+                    is Number -> rawCid.toString().takeIf { it.matches(Regex("^\\d{1,12}$")) }
+                    else -> null
+                }
             } else if (str.startsWith("http://", ignoreCase = true) || str.startsWith("https://", ignoreCase = true)) {
                 val uri = Uri.parse(str)
                 val scheme = uri.scheme ?: "http"
@@ -409,7 +498,7 @@ class ServerConfigActivity : AppCompatActivity() {
                 } else {
                     "$scheme://$host"
                 }
-                customerId = uri.getQueryParameter("cid")
+                customerId = uri.getQueryParameter("cid")?.takeIf { it.matches(Regex("^[A-Za-z0-9._-]{1,64}$")) }
             } else {
                 Toast.makeText(this, "QR Code bukan alamat server billing. Pindai QR server dari admin.", Toast.LENGTH_LONG).show()
                 return
@@ -430,14 +519,21 @@ class ServerConfigActivity : AppCompatActivity() {
             updatePreviewUrl()
             testConnectionAndProceed(cleanUrl, customerId)
         }
-        if (current.isNotBlank() && current != cleanUrl) {
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Ganti Server?")
-                .setMessage("QR menunjuk server:\n$cleanUrl\n\nServer sekarang:\n$current\n\nLanjutkan hanya bila QR berasal dari admin Anda.")
-                .setPositiveButton("Ya, Pakai Server QR") { _, _ -> proceed() }
-                .setNegativeButton("Batal", null)
-                .show()
-        } else proceed()
+        // QR pertama pun wajib konfirmasi host: QR sembarang tidak
+        // boleh diam-diam menjadi server billing + tujuan login.
+        val host = Uri.parse(cleanUrl).host ?: cleanUrl
+        val firstTime = current.isBlank()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (firstTime) "⚠️ Periksa Server dari QR" else "Ganti Server?")
+            .setMessage("QR menunjuk server:\n$cleanUrl\nHost: $host\n\n" +
+                (if (firstTime)
+                    "Ini server pertama untuk aplikasi ini. Lanjutkan HANYA bila QR berasal dari admin/operator Anda. Server palsu bisa mencuri nama pengguna dan kata sandi masuk Anda."
+                else
+                    "Server sekarang:\n$current\n\nLanjutkan hanya bila QR berasal dari admin Anda. Anda akan keluar dan masuk ulang."))
+            .setPositiveButton("Ya, Saya Kenal Server Ini") { _, _ -> proceed() }
+            .setNegativeButton("Batal", null)
+            .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
 
@@ -458,6 +554,9 @@ class ServerConfigActivity : AppCompatActivity() {
                 session.saveServerBaseUrl(result.baseUrl)
                 if (result.ispName.isNotBlank()) {
                     session.saveIspName(result.ispName)
+                }
+                if (result.adminPhone.isNotBlank()) {
+                    session.saveAdminPhone(result.adminPhone)
                 }
                 session.setFirstTimeSetup(false)
 

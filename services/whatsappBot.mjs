@@ -403,11 +403,22 @@ function waAutoWrap(text) {
   return waWrap('', t);
 }
 
+function unwrapWaMessage(msg) {
+  let cur = msg;
+  for (let i = 0; i < 5 && cur && typeof cur === 'object'; i++) {
+    const inner = cur.ephemeralMessage?.message ||
+      cur.viewOnceMessage?.message || cur.viewOnceMessageV2?.message ||
+      cur.deviceSentMessage?.message || cur.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    cur = inner;
+  }
+  return cur || {};
+}
 function getMessageText(m) {
-  const msg = m.message;
-  if (!msg) return '';
+  const msg = unwrapWaMessage(m.message);
   if (msg.conversation) return msg.conversation;
   if (msg.extendedTextMessage?.text) return msg.extendedTextMessage.text;
+  if (msg.imageMessage?.caption) return msg.imageMessage.caption;
   return '';
 }
 
@@ -835,6 +846,10 @@ export function parseCommand(text, isAdmin, role = '') {
      String(aiMode || '').trim().toLowerCase() === 'all');
   const isAdminAiAllowed = !isAiCompletelyOff;
 
+  // Dua kata wajar pelanggan: "cek terhubung" / "cek status".
+  if (!isStaff && /^cek[\s_-]+terhubung[.!?]*$/i.test(t)) return { cmd: 'cekterhubung', rest: '' };
+  if (!isStaff && /^cek[\s_-]+status[.!?]*$/i.test(t)) return { cmd: 'info', rest: '' };
+  if (!isStaff && /^cek[\s_-]+tagihan[.!?]*$/i.test(t)) return { cmd: 'cektagihan_qris', rest: '' };
   if (['menu', 'bantuan', 'help'].includes(cmd)) return { cmd: 'menu', rest: '' };
   if (/^(ya|iya|lanjut)[.!]?$/i.test(t)) return { cmd: 'wa_confirm', rest: '' };
   if (/^(batal|cancel)[.!]?$/i.test(t)) return { cmd: 'wa_cancel', rest: '' };
@@ -1239,9 +1254,12 @@ ${sep}
 📋 *Perintah Tersedia:*
 
 🧾 \`menu\` — Tampilkan bantuan ini
-📡 \`info\` / \`cekstatus\` — Status ONU Anda
+📡 \`info\` / \`cekstatus\` / \`cek status\` — Status ONU Anda
 💳 \`cektagihan\` — Lihat status tagihan
-👥 \`cekterhubung\` — Daftar host terhubung
+👥 \`cekterhubung\` / \`cek terhubung\` — Daftar host terhubung
+📦 \`cekpaket\` — Paket Anda
+🛠️ \`lapor\` _keluhan_ — Lapor gangguan
+🧾 \`riwayatbayar\` — Riwayat pembayaran
 📶 \`ganti ssid\` / \`gantissid\` _nama_ — Ubah nama WiFi
 🔑 \`ganti sandi\` / \`gantisandi\` _sandi_ — Ubah password (min 8)
 🔄 \`reboot\` — Restart ONU

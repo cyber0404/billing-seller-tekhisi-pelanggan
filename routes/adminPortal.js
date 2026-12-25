@@ -523,7 +523,9 @@ const CASHIER_ADMIN_ONLY = [
   // Audit27: pola /whatsapp di atas tidak menjangkau
   // /api/whatsapp/send-direct (teks bebas nomor bebas),
   // riwayat live-chat, dan kendali broadcast.
-  /^(GET|POST|PUT|PATCH|DELETE) \/api\/whatsapp\/(send-direct|conversations|messages|broadcast-status|broadcast-pause|broadcast-resume|broadcast-stop)$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/whatsapp\/(send-direct|conversations|messages|broadcast-status|broadcast-pause|broadcast-resume|broadcast-stop|status)$/i,
+  /^GET \/api\/stats$/i,
+  /^GET \/api\/mikrotik\/hotspot-user-profiles(\/|$)/i,
   // Audit28: skrip RouterOS portal isolir (firewall/dstnat siap
   // paste + IP LAN billing) Admin saja; pola /routers dan
   // /api/mikrotik di atas tidak menjangkau rute ini, dan
@@ -3201,6 +3203,14 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
     const exact = customerSvc.getCustomerById(exactCustomerId);
     customers = exact ? withAdminPasswordDisplay([exact], req, ['pppoe_password', 'hotspot_password']) : [];
   }
+  // Kasir: buang NIK/tanggal lahir/MAC/host router dari data
+  // yang dikirim ke browser (bukan hanya sembunyi UI).
+  const cashierView = Boolean(req.session?.isCashier && !req.session?.isAdmin);
+  if (cashierView) {
+    customers = customers.map((c) => { const x = { ...c };
+      delete x.nik; delete x.birth_date; delete x.date_of_birth;
+      delete x.mac_address; delete x.mac; return x; });
+  }
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages(selectedRouterId);
   const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
@@ -3218,7 +3228,7 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
 
   res.render('admin/customers', {
     title: 'Data Pelanggan', company: company(), activePage: 'customers',
-    customers, stats, packages, routers, olts, odps, collectors, areas, masterAreas, activeSessionsMap, search, filterStatus, filterArea, selectedRouterId,
+    customers, stats, packages, routers: cashierView ? routers.map((r) => ({ id: r.id, name: r.name, is_active: r.is_active })) : routers, olts, odps, collectors: cashierView ? [] : collectors, areas, masterAreas, activeSessionsMap, search, filterStatus, filterArea, selectedRouterId,
     sidebarSelectedRouterId: selectedRouterId, sidebarRouterPage: '/admin/customers', msg: flashMsg(req),
     settings: { radius_enabled: getSetting('radius_enabled', '0') }
   });
@@ -10951,9 +10961,12 @@ function requireAdminOrVoiceToken(req, res, next) {
   return res.redirect('/admin/login');
 }
 function requireVoiceMenuAccess(req, res, next) {
-  // Token aplikasi terbukti (teknisi/admin/kasir) memakai permukaan
-  // aplikasi, bukan sidebar web; sesi web tetap lewat guard menu.
-  if (req.voiceRole && !req.session?.isAdmin && !req.session?.isCashier) return next();
+  // Identitas Cindy terbukti (admin/teknisi/kasir dari sesi atau
+  // token aplikasi) tidak boleh ditolak hanya karena menu sidebar
+  // web disembunyikan/terkunci tampilannya. Matriks tool per peran
+  // tetap ditegakkan adminAiTools (kasir/teknisi terbatas, admin
+  // penuh). Token layanan bersama tetap lewat guard menu.
+  if (['admin', 'tech', 'cashier'].includes(req.voiceRole)) return next();
   return requireSidebarMenuAccess('voice_assistant')(req, res, next);
 }
 

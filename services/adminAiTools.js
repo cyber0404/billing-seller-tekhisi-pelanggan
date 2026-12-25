@@ -81,11 +81,11 @@ const adminToolDeclarations = [
   },
   {
     name: 'check_modem_status',
-    description: 'Mengecek kondisi modem ONU, daya redaman optik sinyal (RX Power), status PPPoE, dan uptime pelanggan via GenieACS dan MikroTik',
+    description: 'Mengecek modem pelanggan tertentu bila nama pelanggan disebut; tanpa nama pelanggan = ringkasan jaringan MikroTik/gangguan. Jangan isi target dengan nama teknisi/admin pemanggil.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        target: { type: 'STRING', description: 'Nama pelanggan, nomor telepon, akun PPPoE, atau tag modem ONU yang ingin dicek' }
+        target: { type: 'STRING', description: 'Hanya nama pelanggan/nomor/PPPoE yang disebut pengguna; kosongkan bila pengguna hanya bilang cek modem/mikrotik/jaringan tanpa nama pelanggan' }
       }
     }
   },
@@ -558,9 +558,8 @@ function technicianAreaFilter(extraContext = {}) {
   if (!row || inactive) return { isRestricted: true, areas: [], techId };
   // Audit43 integrasi: wilayah Cindy sama definisi teknisi
   // ('Semua Area' bebas, spasi ganda sama).
-  const areas = require('./techService').techAreasOf(row);
-  if (!areas.length) return { isRestricted: false, areas: [], techId };
-  return { isRestricted: true, areas, techId };
+  // Keputusan Imam 25 Des 2026: teknisi semua area.
+  return { isRestricted: false, areas: [], techId };
 }
 
 const CONFIRM_TTL_MS = 5 * 60 * 1000;
@@ -1122,6 +1121,12 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
       !TECHNICIAN_READ_TOOLS.has(toolName)) {
     return 'Teknisi hanya bisa memakai AI untuk cek status modem dan gangguan jaringan. Aksi lain minta Owner/NOC/admin.';
   }
+  // Kasir/seller/kolektor/pelanggan: Cindy hanya menjawab dari
+  // konteks peran mereka, tidak menjalankan tool admin/jaringan.
+  if (['cashier', 'kasir', 'seller', 'agent', 'collector', 'kolektor',
+       'customer', 'pelanggan'].includes(actorRole)) {
+    return 'Peran ini tidak memakai tool Cindy. Tanyakan seputar tagihan/pembayaran sesuai menu peran Anda, atau minta Admin untuk aksi jaringan.';
+  }
   if (ADMIN_ONLY_READ_TOOLS.has(toolName) && !isRealAdminActor(extraContext)) {
     logger.warn(`[Admin AI Tool] Tool baca sensitif "${toolName}" ditolak untuk non-admin/token layanan.`);
     return 'Data itu khusus admin asli (Owner/NOC/admin), tidak bisa dibuka lewat token layanan, teknisi, atau kasir.';
@@ -1251,8 +1256,11 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
       // 3. Cek Status Modem & Redaman
       case 'check_modem_status': {
         const { target } = args || {};
-        if (!target || target.toLowerCase() === 'semua' || target.toLowerCase() === 'general') {
-          return 'Kondisi semua modem belum bisa saya pastikan dari pertanyaan umum ini. Sebutkan nama pelanggan tertentu agar redaman dan status PPPoE-nya saya cek dari data ACS/MikroTik.';
+        const targetNorm = String(target || '').trim().toLowerCase();
+        if (!targetNorm || ['semua','general','mikrotik','jaringan','modem','router','pppoe','voucher'].includes(targetNorm)) {
+          // Tanpa nama pelanggan = ringkasan jaringan, bukan
+          // menebak nama teknisi/pemanggil sebagai pelanggan.
+          return await require('./outageWatchdogService').getOutageStatusReport({});
         }
 
         // Audit 25 #2: kandidat ambigu + pelanggan hasil

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 45,
-    "versionName": "1.6.3",
+    "versionCode": 46,
+    "versionName": "1.6.4",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v163.apk",
-    "sha256": "900c87b08e082654caf77c5a9d3927509199d9e0464eac23e0c1331c01096da2",
+    "apkFileName": "GobesNet-Billing-v164.apk",
+    "sha256": "390b1782012818698cea4300484c35f6b96fe9e50cfb19b3a13c14c69fb24de3",
     "forceUpdate": false,
-    "releaseNotes": "Dasbor Admin: sebab gagal tampil jujur (sesi berakhir/timeout/HTTP), alamat lokal gagal otomatis coba www.gobes.my.id, batas 30 detik + coba ulang sekali. Created by Cyber 004."
+    "releaseNotes": "Update tampilan, perbaikan bug, dan peningkatan performa. Created by Cyber 004."
   },
-  "releaseNotes": "Dasbor Admin: sebab gagal tampil jujur (sesi berakhir/timeout/HTTP), alamat lokal gagal otomatis coba www.gobes.my.id, batas 30 detik + coba ulang sekali. Created by Cyber 004."
+  "releaseNotes": "Update tampilan, perbaikan bug, dan peningkatan performa. Created by Cyber 004."
 }

@@ -3231,6 +3231,13 @@ function premiumMenuVisible(menuKey) {
 }
 function rejectLockedPremium(req, res, menuKey, label) {
   if (premiumMenuVisible(menuKey)) return false;
+  // Staf terbukti di instalasi lama / sudah aktivasi: menu yang
+  // disembunyikan dari sidebar tidak mengunci Cindy di aplikasi.
+  try {
+    if (['admin', 'tech', 'cashier'].includes(req.voiceRole) &&
+        (sidebarMenuSvc.getInstallProfile() === 'existing' ||
+         sidebarMenuSvc.isPremiumActivated())) return false;
+  } catch (_) {}
   const info = sidebarMenuSvc.getPremiumLockInfo();
   const message = `Menu premium "${label}" terkunci. Aktivasi lifetime Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp ${sidebarMenuSvc.getFeatureContactPhone()} dengan ID instalasi ${info.installId}. Kode sekali pakai khusus device ini.`;
   if (String(req.path || '').startsWith('/api/') || String(req.path || '').endsWith('/data')) {

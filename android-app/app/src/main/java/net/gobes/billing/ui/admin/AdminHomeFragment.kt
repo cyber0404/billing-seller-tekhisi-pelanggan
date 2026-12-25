@@ -317,7 +317,7 @@ class AdminHomeFragment : Fragment() {
                 binding.btnMenuTickets, binding.btnMenuAreas,
                 binding.btnActionMikrotik, binding.btnMenuRouters,
                 binding.btnMenuOlt, binding.btnMenuOdp, binding.btnActionTr069,
-                binding.btnMenuMapPppoe, binding.btnMenuMapVoucher, binding.btnMenuTech, binding.btnMenuAgent,
+                binding.btnMenuMapPppoe, binding.btnMenuMapVoucher, binding.btnMenuVouchers, binding.btnMenuTech, binding.btnMenuAgent,
                 binding.btnMenuCashier, binding.btnMenuCollector,
                 binding.btnMenuInventory, binding.btnMenuMonitoring,
                 binding.btnMenuWhatsapp, binding.btnMenuSettings,

@@ -3346,7 +3346,7 @@ router.post('/tickets/:id/chat', requireCustomerSession, (req, res) => {
           title: `💬 Chat tiket #${result.ticket.id} dari pelanggan`,
           body: `${result.message.senderName}: ${String(result.message.message || '').slice(0, 300)}`,
           speech: `Pesan chat baru pada tiket ${result.ticket.id} dari pelanggan ${result.message.senderName}.`,
-          payload: { ticketId: result.ticket.id, messageId: result.message.id, senderRole: 'customer' }
+          payload: { ticketId: result.ticket.id, messageId: result.message.id, senderRole: 'customer', technicianId: Number(result.ticket.technician_id) || null, ticketPool: !(Number(result.ticket.technician_id) > 0) }
         });
       } catch (e) { logger.warn('[TicketChat] notifikasi portal: ' + e.message); }
     }

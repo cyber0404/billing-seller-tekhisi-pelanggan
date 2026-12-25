@@ -170,7 +170,7 @@ function categoryOf(type, payload = {}) {
   return 'sistem';
 }
 
-const TECH_CATEGORIES = new Set(['tugas', 'tiket', 'absen', 'darurat', 'gangguan', 'briefing', 'hourly_report', 'stok_teknisi']);
+const TECH_CATEGORIES = new Set(['tugas', 'tiket', 'absen', 'darurat', 'gangguan', 'briefing', 'hourly_report', 'stok_teknisi', 'laporan', 'stok', 'pendaftaran']);
 const CASHIER_CATEGORIES = new Set(['pembayaran', 'pembayaran_pppoe', 'tagihan', 'setoran', 'topup', 'absen']);
 const SELLER_CATEGORIES = new Set(['voucher_sale', 'saldo', 'topup', 'pembayaran_pppoe', 'stok_seller', 'briefing']);
 const COLLECTOR_CATEGORIES = new Set(['setoran', 'pembayaran', 'absen']);
@@ -284,6 +284,11 @@ function roleCanSee(role, type, payload = {}, actorId = null) {
   }
   if (r === 'tech') {
     if (!TECH_CATEGORIES.has(cat)) return false;
+    if (normalizeNotificationType(type) === 'tech_daily_admin_report') return false;
+    if (cat === 'laporan') {
+      const owner = firstValidId(payload, ['technicianId','technician_id','techId','tech_id','employeeId','employee_id']);
+      return Boolean(owner && intId(actorId) && owner === intId(actorId));
+    }
     const me = intId(actorId);
     const t = normalizeNotificationType(type);
     // Audit39 #2: stock_transfer hanya pengirim + penerima

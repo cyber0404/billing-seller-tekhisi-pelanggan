@@ -37,7 +37,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Dashboard SPK &amp; Tugas"
+                    android:text="Dasbor SPK &amp; Tugas"
                     android:textColor="@color/text_muted"
                     android:textSize="12sp" />
 
@@ -45,7 +45,7 @@
                     android:id="@+id/tv_tech_name"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Teknisi Lapangan (Online)"
+                    android:text="Teknisi Lapangan (Terhubung)"
                     android:textColor="@color/text_white"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -92,10 +92,15 @@
                         android:id="@+id/tv_count_assigned"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0"
+                        android:text="—"
                         android:textColor="#38BDF8"
                         android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -129,16 +134,21 @@
                         android:id="@+id/tv_count_open"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0"
+                        android:text="—"
                         android:textColor="#FBBF24"
                         android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Pool Baru"
+                        android:text="Antrean Baru"
                         android:textColor="#F8FAFC"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -166,10 +176,15 @@
                         android:id="@+id/tv_count_resolved"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0"
+                        android:text="—"
                         android:textColor="#4ADE80"
                         android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -287,6 +302,17 @@
             android:textSize="14.5sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/tv_sering_terputus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="#1E293B"
+            android:padding="12dp"
+            android:text="🔁 Sering Terputus Hari Ini: memuat…"
+            android:textColor="#FDE68A"
+            android:textSize="13sp" />
+
         <!-- Filter Tabs / Buttons -->
         <HorizontalScrollView
             android:id="@+id/hsv_tech_task_tabs"
@@ -322,7 +348,7 @@
                     android:layout_marginEnd="6dp"
                     android:backgroundTint="#334155"
                     android:paddingHorizontal="18dp"
-                    android:text="Pool Tiket Baru"
+                    android:text="Antrean Tiket Baru"
                     android:textColor="#E2E8F0"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -381,11 +407,11 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rv_tech_tasks"
             android:layout_width="match_parent"
-            android:layout_height="520dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:clipToPadding="false"
-            android:nestedScrollingEnabled="true"
-            android:paddingBottom="160dp" />
+            android:nestedScrollingEnabled="false"
+            android:paddingBottom="16dp" />
 
         <TextView
             android:id="@+id/tv_tech_version"

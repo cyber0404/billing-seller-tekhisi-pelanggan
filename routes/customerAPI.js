@@ -2175,6 +2175,13 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
       WHERE (LOWER(TRIM(COALESCE(i.status,''))) = 'paid' OR LOWER(TRIM(COALESCE(i.status,''))) = 'lunas')
     `;
     const params = [];
+    // Kasir hanya riwayat pembayaran yang ia catat sendiri.
+    const cashierPaid = isCashierApi(req);
+    if (cashierPaid) {
+      q += ` AND LOWER(TRIM(COALESCE(i.paid_by_name,''))) IN (?, ?)`;
+      params.push(String(req.admin?.name || '').trim().toLowerCase(),
+        String(req.admin?.username || '').trim().toLowerCase());
+    }
     if (search) {
       q += ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR i.id LIKE ?)`;
       const s = `%${search}%`;
@@ -2185,6 +2192,7 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
     const totalPaid = Number(db.prepare(
       `SELECT COUNT(*) AS c FROM invoices i JOIN customers c ON c.id = i.customer_id
        WHERE (LOWER(TRIM(COALESCE(i.status,''))) = 'paid' OR LOWER(TRIM(COALESCE(i.status,''))) = 'lunas')` +
+      (cashierPaid ? ` AND LOWER(TRIM(COALESCE(i.paid_by_name,''))) IN (?, ?)` : '') +
       (search ? ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR i.id LIKE ?)` : '')
     ).get(...params)?.c || 0);
     res.json({ success: true, data: list,
@@ -4017,7 +4025,7 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
   }
 });
 
-router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) => {
+router.get('/app/admin/vouchers/options', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     // Tujuan bisa MikroTik Voucher mana pun; kosong = Voucher utama.
     // PPPoE/belum teridentifikasi hanya dengan konfirmasi jelas.
@@ -4100,7 +4108,7 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, async (req, res) 
   }
 });
 
-router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, express.json(), async (req, res) => {
+router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdminOnlyApiAuth, express.json(), async (req, res) => {
   const idemKey = requireIdemKey(req, res);
   if (!idemKey) return;
   const idemScope = idemKey ? 'api-voucher-single:' + apiRole(req) + ':' + (req.admin?.id || '') + ':' + idemKey : '';
@@ -4634,7 +4642,7 @@ router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, requir
 });
 
 // Send Voucher directly via active WhatsApp Gateway (Baileys / Fonnte / Meta)
-router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, async (req, res) => {
+router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     let { phone, code, customerId, customer_id, batchId, batch_id, routerId, router_id } = req.body || {};
     if (typeof code !== 'string' || !code.trim()) {
@@ -7030,7 +7038,18 @@ router.get(['/app/tech/dashboard', '/app/tech/dasbor'], requireTechApiAuth, (req
         openTickets: openTickets || [],
         resolvedTickets: resolvedTickets || [],
         // Ringkasan API teknisi lengkap; rincian di GET /app/tech/dashboard/full
-        summary: (() => { try { const d = techDashboardData(techId); return { counts: d.counts, definitions: d.definitions, terlambat: d.terlambat, jadwalHariIni: d.jadwalHariIni }; } catch (_) { return null; } })()
+        summary: (() => { try { const d = techDashboardData(techId); return { counts: d.counts, definitions: d.definitions, terlambat: d.terlambat, jadwalHariIni: d.jadwalHariIni }; } catch (_) { return null; } })(),
+        // Sering Terputus Hari Ini (sumber sama panel NOC).
+        seringTerputus: (() => { try {
+          const snap = require('../services/nocService').getCachedNocSnapshot();
+          const rows = snap?.payload?.topPanels?.frequentOffline;
+          if (!Array.isArray(rows)) return null;
+          return rows.slice(0, 5).map(r => ({
+            nama: r.label || null, secret: r.secret || null,
+            kaliTerputus: r.offlineCount ?? null,
+            online: r.online === true,
+            fetchedAt: snap.payload.topPanels.fetchedAt || null }));
+        } catch (_) { return null; } })()
       }
     });
   } catch (e) {

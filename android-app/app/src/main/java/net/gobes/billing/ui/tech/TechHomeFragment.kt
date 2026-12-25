@@ -410,6 +410,31 @@ class TechHomeFragment : Fragment() {
                             if (openArr == null) "—" else allOpenTasks.size.toString()
                         binding.tvCountResolved.text =
                             if (resolvedArr == null) "—" else allResolvedTasks.size.toString()
+                        // Sering Terputus Hari Ini (sumber sama NOC).
+                        val stArr = data.optJSONArray("seringTerputus")
+                        binding.tvSeringTerputus.text = when {
+                            stArr == null ->
+                                "🔁 Sering Terputus Hari Ini: belum terbaca dari server."
+                            stArr.length() == 0 ->
+                                "🔁 Sering Terputus Hari Ini: tidak ada pelanggan terputus hari ini."
+                            else -> buildString {
+                                append("🔁 Sering Terputus Hari Ini\n")
+                                for (i in 0 until stArr.length()) {
+                                    val o = stArr.optJSONObject(i) ?: continue
+                                    val nama = net.gobes.billing.util.JsonRows.clean(o, "nama")
+                                        .ifBlank { "Nama belum terbaca" }
+                                    val secret = net.gobes.billing.util.JsonRows.clean(o, "secret")
+                                    val kali = net.gobes.billing.util.JsonRows
+                                        .strictCountInt(o, "kaliTerputus")
+                                    append("${i + 1}. $nama")
+                                    if (secret.isNotBlank() && secret != nama) append(" ($secret)")
+                                    append(" — " + (kali?.let { "$it kali terputus" }
+                                        ?: "jumlah terputus belum terbaca"))
+                                    append(if (o.optBoolean("online")) " • sekarang terhubung" else " • sekarang terputus")
+                                    if (i < stArr.length() - 1) append("\n")
+                                }
+                            }
+                        }
                         updateFilterButtonStyles()
                         applyFilter()
                     }

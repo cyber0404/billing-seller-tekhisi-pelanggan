@@ -591,7 +591,7 @@ async function scanOnce(now = Date.now()) {
           title: `${emergency45(r) ? '🚨 Tiket darurat' : '🎫 Tiket gangguan baru'} #${r.id}`,
           body: `${r.customer_name || 'Pelanggan'}: ${r.subject || ''} ${r.message || ''}`.trim(),
           speech: `Tiket gangguan baru. Pelanggan ${r.customer_name || 'tanpa nama'}. ${r.subject || ''}`,
-          payload: { ticketId: r.id, technicianId: r.technician_id }
+          payload: { ticketId: r.id, technicianId: Number(r.technician_id) || null, ticketPool: !(Number(r.technician_id) > 0) }
         });
         if (createdTicketNew) {
           created.push('ticket_new');
@@ -640,7 +640,7 @@ async function scanOnce(now = Date.now()) {
           title: `✅ Laporan pengerjaan selesai #${r.id}`,
           body: `${r.customer_name || 'Pelanggan'} oleh ${r.tech_name || 'teknisi'}: ${r.completion_notes || ''}`.trim(),
           speech: `Laporan pengerjaan selesai. Pelanggan ${r.customer_name || 'tanpa nama'}, oleh teknisi ${r.tech_name || ''}.`,
-          payload: { ticketId: r.id, technicianId: r.technician_id }
+          payload: { ticketId: r.id, technicianId: Number(r.technician_id) || null, ticketPool: !(Number(r.technician_id) > 0) }
         });
         // Cadangan WA laporan selesai (admin + pelanggan): bila jalur
         // penyelesaian tidak sempat mengantre WA (atau nomor admin
@@ -968,7 +968,8 @@ async function scanOnce(now = Date.now()) {
           telegramDedupeKey: `tech-notify:daily-report:${r.technician_id}:${r.report_date}:${dailyHash}`,
           title: `📋 Laporan harian: ${r.tech_name || 'Teknisi'}`,
           body: `${r.report_date}: ${String(r.summary || '').slice(0, 200)}`,
-          speech: `Laporan kegiatan harian teknisi ${r.tech_name || ''} sudah masuk.`
+          speech: `Laporan kegiatan harian teknisi ${r.tech_name || ''} sudah masuk.`,
+          payload: { technicianId: Number(r.technician_id) || null, reportId: r.id }
         });
         if (createdDaily) {
           created.push('daily_report');

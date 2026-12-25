@@ -143,15 +143,30 @@ function parseBruteAlertTargets(text) {
 function extractQuotedAlert(input) {
   if (!input) return { quotedId: '', quotedText: '' };
   if (typeof input === 'string') return { quotedId: '', quotedText: input };
-  const msg = input.message || input;
+  let msg = input.message || input;
+  for (let i = 0; i < 5 && msg && typeof msg === 'object'; i++) {
+    const inner = msg.ephemeralMessage?.message ||
+      msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message ||
+      msg.deviceSentMessage?.message || msg.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    msg = inner;
+  }
   const ctx = msg?.extendedTextMessage?.contextInfo ||
     msg?.imageMessage?.contextInfo || msg?.contextInfo ||
     input.contextInfo || {};
   const q = ctx.quotedMessage || input.quotedMessage || {};
+  let qq = q;
+  for (let i = 0; i < 5 && qq && typeof qq === 'object'; i++) {
+    const inner = qq.ephemeralMessage?.message ||
+      qq.viewOnceMessage?.message || qq.viewOnceMessageV2?.message ||
+      qq.deviceSentMessage?.message;
+    if (!inner) break;
+    qq = inner;
+  }
   const quotedText = String(
-    input.quotedText || q.conversation ||
-    q.extendedTextMessage?.text || q.imageMessage?.caption ||
-    q.text || '').trim();
+    input.quotedText || qq.conversation ||
+    qq.extendedTextMessage?.text || qq.imageMessage?.caption ||
+    qq.text || '').trim();
   const quotedId = String(
     input.quotedId || ctx.stanzaId || ctx.quotedMessageId || '').trim();
   return { quotedId, quotedText };
