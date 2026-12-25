@@ -53,5 +53,14 @@ ok(noc.includes('const acsPromise = getAggregatedAcsStats()') &&
 ok(noc.includes("reject(new Error('Timeout koneksi MikroTik'))"),
   'koneksi MikroTik dibatasi 6 detik');
 
+ok(view.includes('abort 15 detik mencakup res.json()'),
+  'abort frontend mencakup body JSON');
+ok(view.includes("'MEMUAT — DATA LAMBAT'"),
+  'watchdog tidak memalsukan TIDAK TERHUBUNG');
+ok(view.includes('loadRetryDelayMs = Math.min(10000'),
+  'retry frontend backoff');
+ok(view.includes('x && x.role === role'),
+  'entri null sources tidak memutus render');
+
 console.log(`noc-data-cepat: ${pass} lulus, ${fail} gagal`);
 process.exit(fail ? 1 : 0);

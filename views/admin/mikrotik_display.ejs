@@ -5156,8 +5156,8 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         hideLoadingOverlay();
         const pulseText = document.getElementById('header-pulse-text');
         const pulse = document.getElementById('header-pulse');
-        if (pulseText) pulseText.textContent = 'TIDAK TERHUBUNG';
-        if (pulse) pulse.style.color = 'var(--rose)';
+        if (pulseText) pulseText.textContent = 'MEMUAT — DATA LAMBAT';
+        if (pulse) pulse.style.color = 'var(--amber)';
       }, 10000);
     }
     function hideLoadingOverlay() {
@@ -5277,7 +5277,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     function consumePresenceEvents(pppoeClients) {
       const list = pppoeClients && Array.isArray(pppoeClients.presenceEvents)
         ? pppoeClients.presenceEvents : [];
-      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e && e.id) || 0), 0);
       if (lastPresenceEventId === null) {
         // Poll pertama: tandai semua event yang sudah ada sebagai
         // terlewat, jangan bunyikan riwayat lama.
@@ -5338,7 +5338,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     }
     function consumeOntOfflineEvents(acs) {
       const list = acs && Array.isArray(acs.ontOfflineEvents) ? acs.ontOfflineEvents : [];
-      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e && e.id) || 0), 0);
       const now = Date.now();
       if (lastOntOfflineEventId === null) {
         lastOntOfflineEventId = Math.max(ontSpokenId(), 0);
@@ -5405,7 +5405,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     }
     function consumeAttendanceEvents(events) {
       const list = Array.isArray(events) ? events : [];
-      const maxId = list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+      const maxId = list.reduce((m, e) => Math.max(m, Number(e && e.id) || 0), 0);
       const now = Date.now();
       if (lastAttendanceEventId === null) {
         lastAttendanceEventId = Math.max(attendanceSpokenId(), 0);
@@ -6697,7 +6697,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
             rateKnown: Boolean(x.rateKnown), wanSource: x.wanSource || null };
         };
         const fromCombined = clean(combined && Array.isArray(combined.sources)
-          ? combined.sources.find(x => x.role === role) : null);
+          ? combined.sources.find(x => x && x.role === role) : null);
         const fromWan = clean(wan);
         // Sampel gabungan 0 (re-baseline/idle sesaat) tidak boleh
         // menimpa cadangan WAN router yang sama yang sedang ada
@@ -6881,6 +6881,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
 
     // Router Selector & Switcher
     function switchRouter() {
+     try {
       resetChartSeries();
       selectorKey = '';
       latestInterfacesData = [];
@@ -6908,6 +6909,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         if (pulse) pulse.style.color = 'var(--amber)';
         hideLoadingOverlay();
       }
+     } catch (e) { console.error('switchRouter:', e); }
       loadData(true);
     }
 
@@ -6918,8 +6920,8 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
       const text = document.getElementById('cycle-btn-text');
       if (btn) btn.setAttribute('aria-pressed', isAutoCycleEnabled ? 'true' : 'false');
       if (isAutoCycleEnabled) {
-        btn.classList.add('active');
-        text.textContent = 'Rotasi: Aktif';
+        if (btn) btn.classList.add('active');
+        if (text) text.textContent = 'Rotasi: Aktif';
         cycleTimer = setInterval(() => {
           const select = document.getElementById('router-select');
           let nextIndex = select.selectedIndex + 1;
@@ -6928,8 +6930,8 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           switchRouter();
         }, 20000);
       } else {
-        btn.classList.remove('active');
-        text.textContent = 'Rotasi';
+        if (btn) btn.classList.remove('active');
+        if (text) text.textContent = 'Rotasi';
         if (cycleTimer) clearInterval(cycleTimer);
       }
     }
@@ -7089,8 +7091,11 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     }
 
     // Main Data Fetcher
+    let loadAbortCtrl = null;
+    let loadRetryDelayMs = 1000;
     async function loadData(force) {
       if (loadInFlight && !force) return;
+      if (force && loadAbortCtrl) { try { loadAbortCtrl.abort(); } catch (_) {} }
       const seq = ++loadSeq;
       const routerId = document.getElementById('router-select').value;
       const now = Date.now();
@@ -7099,18 +7104,24 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
 
       try {
         const url = `${NOC_API_URL}?routerId=${encodeURIComponent(routerId)}&_t=${now}`;
-        // Fetch menggantung tidak boleh membekukan wallboard selamanya:
-        // batalkan sesudah 15 detik agar poll berikutnya jalan lagi.
+        // Fetch+body menggantung tidak boleh membekukan wallboard:
+        // abort 15 detik mencakup res.json(), bukan hanya header.
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
-        let res;
+        loadAbortCtrl = ctrl;
+        const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+        let data;
         try {
-          res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+          const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          data = await res.json();
         } finally {
           if (abortTimer) clearTimeout(abortTimer);
+          if (loadAbortCtrl === ctrl) loadAbortCtrl = null;
         }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          throw new Error('Data NOC belum terbaca');
+        }
+        loadRetryDelayMs = 1000;
         // Respons lama (router sudah diganti / poll lebih baru jalan)
         // tidak boleh menimpa tampilan router yang sekarang dipilih.
         if (seq !== loadSeq) return;
@@ -7145,7 +7156,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           pulse.style.color = 'var(--amber)';
         } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'GANGGUAN SEBAGIAN';
-          pulseText.title = data.warning || ((data.health && data.health.reasons) || []).map(r => reasonLabel[r] || 'alasan belum terbaca').join(', ');
+          pulseText.title = data.warning || (Array.isArray(data.health && data.health.reasons) ? data.health.reasons : []).map(r => reasonLabel[r] || 'alasan belum terbaca').join(', ');
           pulse.style.color = 'var(--amber)';
         } else if (healthStatus === 'operational') {
           pulseText.textContent = 'NORMAL';
@@ -7403,7 +7414,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         };
         const sourceDetail = (role, direction) => {
           const source = combined && Array.isArray(combined.sources)
-            ? combined.sources.find(x => x.role === role) : null;
+            ? combined.sources.find(x => x && x.role === role) : null;
           const routerLabel = role === 'pppoe' ? pppoeRouterName : voucherRouterName;
           if (!source) return `${routerLabel}: belum masuk gabungan (${missingReason(role)})`;
           if (!source.rateKnown) {
@@ -7911,8 +7922,8 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         const pons = Array.isArray(oltPon.pons) ? oltPon.pons : [];
         const ponBox = document.getElementById('pon-health-box');
         const ponCount = document.getElementById('pon-health-count');
-        const ponFull = pons.filter(r => r.full);
-        const ponNear = pons.filter(r => r.nearFull && !r.full);
+        const ponFull = pons.filter(r => r && r.full);
+        const ponNear = pons.filter(r => r && r.nearFull && !r.full);
         if (ponBox) {
           ponBox.classList.toggle('is-empty', pons.length === 0);
           ponBox.classList.toggle('is-full', ponFull.length > 0);
@@ -7972,7 +7983,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         const ontServersBox = document.getElementById('ont-servers-breakdown');
         if (ontServersBox) {
           if (Array.isArray(acs.servers) && acs.servers.length > 0) {
-            ontServersBox.innerHTML = acs.servers.map(s => {
+            ontServersBox.innerHTML = acs.servers.filter(Boolean).map(s => {
               const label = escapeHtml(s.name || 'ACS');
               const value = s.available === false ? 'tidak terhubung' : `${s.online}/${s.total}`;
               return `<span class="ont-server-chip" title="${label}: ${escapeHtml(value)}"><i class="bi bi-hdd-network" style="color:${s.available === false ? 'var(--rose)' : 'var(--cyan)'};font-size:8px"></i> ${label}: <b>${escapeHtml(value)}</b></span>`;
@@ -8310,7 +8321,17 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           'pppoe-secret-val','sec-blocked-val']) {
           setIfPlaceholder(id, 'Belum terbaca');
         }
-        for (const id of ['pon-health-list']) {
+        for (const id of ['combined-source-badge','top-panels-badge',
+          'pon-data-status','hw-pppoe-name','hw-voucher-name',
+          'hw-pppoe-status','hw-voucher-status']) {
+          setIfPlaceholder(id, 'Belum terbaca');
+        }
+        try { renderTopPanels(null); } catch (_) {}
+        const tickerFail = document.getElementById('noc-ticker-msg');
+        if (tickerFail && /Memuat data NOC/.test(tickerFail.textContent)) {
+          tickerFail.innerHTML = '<span class="ticker-copy">Data NOC belum terbaca, mencoba lagi…</span>';
+        }
+        for (const id of ['pon-health-list','top-bandwidth-list','top-frequent-list']) {
           const el = document.getElementById(id);
           if (el && /Memuat data/.test(el.textContent)) {
             el.innerHTML = '<div class="ont-alert-empty">Data belum terbaca, mencoba lagi…</div>';
@@ -8321,13 +8342,16 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         // poll berikut mengisi lagi. DISCONNECTED hanya bila belum
         // pernah ada data sama sekali.
         const pollAge = lastPollOkAt ? Date.now() - lastPollOkAt : Infinity;
-        if (!hasLoadedData || pollAge > 15000) {
+        const headerNow = document.getElementById('header-pulse-text').textContent;
+        if (!hasLoadedData || pollAge > 15000 || /^MEMUAT/.test(headerNow)) {
           document.getElementById('header-pulse-text').textContent =
             hasLoadedData ? 'DATA BASI' : 'TIDAK TERHUBUNG';
           document.getElementById('header-pulse').style.color = 'var(--rose)';
         }
-        // Satu poll gagal sesaat bukan DATA BASI: coba lagi cepat.
-        setTimeout(() => { if (!loadInFlight) loadData(); }, 1000);
+        // Retry backoff: gagal berulang tidak menghantam API lambat.
+        const retryMs = loadRetryDelayMs;
+        loadRetryDelayMs = Math.min(10000, loadRetryDelayMs * 2);
+        setTimeout(() => { if (!loadInFlight) loadData(); }, retryMs);
         hideLoadingOverlay();
       } finally {
         if (seq === loadSeq) loadInFlight = false;
