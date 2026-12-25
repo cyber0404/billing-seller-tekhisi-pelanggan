@@ -427,6 +427,8 @@ function normalizeKey(key) {
   if (!key) return {};
   return {
     remoteJid: key.remoteJid,
+    remoteJidAlt: key.remoteJidAlt || null,
+    participantAlt: key.participantAlt || null,
     senderPn: key.senderPn || null,
     senderLid: key.senderLid || null
   };
@@ -791,12 +793,8 @@ function isWhatsappAdminKey(key, adminSet, sock, lidStore) {
   const nk = normalizeKey(key);
   
   // 1. Cek JID nomor HP langsung
-  const pnJid =
-    nk.senderPn && nk.senderPn.endsWith('@s.whatsapp.net')
-      ? nk.senderPn
-      : nk.remoteJid && nk.remoteJid.endsWith('@s.whatsapp.net')
-        ? nk.remoteJid
-        : null;
+  const pnJid = [nk.senderPn, nk.remoteJidAlt, nk.participantAlt, nk.remoteJid]
+    .find((j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net')) || null;
 
   let digits = null;
   if (pnJid) {
@@ -4597,9 +4595,20 @@ export async function startWhatsAppBot() {
     });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return;
+      // Baileys: pesan dari perangkat sendiri (fromMe, Imam
+      // balas BUKA dari HP akun bot) dan pesan masuk saat bot
+      // offline/reconnect datang sebagai 'append', bukan
+      // 'notify' — dulu dibuang total, BUKA tidak merespons
+      // (25 Des 20.10). Append hanya yang segar (<=15 menit)
+      // agar riwayat lama tidak diproses ulang; dedupe ID
+      // pesan di bawah menjaga tepat sekali.
+      if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
+          if (type === 'append') {
+            const ts = Number(m.messageTimestamp || 0) * 1000;
+            if (!ts || Date.now() - ts > 15 * 60 * 1000) continue;
+          }
           if (m.key && m.message) {
             cacheSentMessage(m.key, m.message);
           }
@@ -4640,7 +4649,10 @@ export async function startWhatsAppBot() {
               }
             } catch (_) {}
           }
-          const targetJid = (phone && phone.length >= 8) ? `${phone}@s.whatsapp.net` : remote;
+          // Balas ke JID chat asal persis (termasuk @lid): mengubah
+          // ke JID nomor membuat balasan masuk utas lain/tidak
+          // terlihat di chat yang Imam buka.
+          const targetJid = remote;
 
           // Pengiriman balasan langsung tanpa quote untuk mencegah isu "Menunggu pesan ini"
           const reply = async (msg, options = {}) => {

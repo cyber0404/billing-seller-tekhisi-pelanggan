@@ -111,3 +111,15 @@ const ok = (name, fn) => Promise.resolve().then(fn)
   });
   console.log(passed + '/7 lulus');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+/* Regresi 25 Des 20.10: BUKA tetap diam sesudah live.
+ * Jalur masuk: append segar diterima, remoteJidAlt (LID)
+ * tidak dibuang, balasan ke JID chat asal. */
+(async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'whatsappBot.mjs'), 'utf8');
+  assert.ok(src.includes("type !== 'notify' && type !== 'append'"), 'append diterima');
+  assert.ok(src.includes('15 * 60 * 1000'), 'append hanya segar');
+  assert.ok(src.includes('remoteJidAlt: key.remoteJidAlt'), 'remoteJidAlt dipertahankan');
+  assert.ok(src.includes('const targetJid = remote;'), 'balas ke JID asal');
+  console.log('ok - jalur masuk append/LID/JID asal');
+})().catch((e) => { console.error(e); process.exit(1); });
