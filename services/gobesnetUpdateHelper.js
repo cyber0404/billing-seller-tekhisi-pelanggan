@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const KEEP_BACKUPS = 5;
+const KEEP_BACKUPS = 2; // disk STB kecil: rollback cukup 2 terbaru
 
 function writeResult(root, result) {
   try {
@@ -32,7 +32,9 @@ function writeResult(root, result) {
     const lines = ['[' + (result.at || new Date().toISOString()) + '] ' + result.status +
       ' versi ' + (result.version || '-') + (result.error ? ' — ' + result.error : '')]
       .concat((result.log || []).map((l) => '  ' + l));
-    fs.appendFileSync(path.join(root, 'backups', 'gobesnet-update.log'), lines.join('\n') + '\n');
+    const logPath = path.join(root, 'backups', 'gobesnet-update.log');
+    try { if (fs.statSync(logPath).size > 1024 * 1024) fs.writeFileSync(logPath, fs.readFileSync(logPath, 'utf8').slice(-256 * 1024)); } catch (_) {}
+    fs.appendFileSync(logPath, lines.join('\n') + '\n');
   } catch (_) {}
 }
 

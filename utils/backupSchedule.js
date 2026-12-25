@@ -4,7 +4,10 @@
  * Backup lokal dan kirim Telegram adalah dua hal terpisah: Telegram
  * hanya "ready" bila bot aktif DAN token + admin ID terkonfigurasi.
  */
-const DEFAULT_AUTO_BACKUP_SCHEDULE = '0 2 * * *';
+const DEFAULT_AUTO_BACKUP_SCHEDULE = '0 0 * * *'; // Imam 2026-12-25: backup cukup Telegram, lokal rotasi ketat
+const LEGACY_AUTO_BACKUP_SCHEDULE = '0 2 * * *';
+const LOCAL_BACKUP_KEEP_PAIRS = 3;
+const LOCAL_BACKUP_MAX_MB = 100;
 
 function parseBooleanSetting(value, defaultValue = false) {
   // Audit43 #6: satu definisi token boolean (moneyStatus).
@@ -130,9 +133,9 @@ function telegramBackupState(settings = {}) {
   const configured = Boolean(String(settings.telegram_bot_token || '').trim() &&
     String(settings.telegram_admin_id || settings.telegram_admin_chat_id || settings.telegram_chat_id || '').trim());
   if (!enabled) return { state: 'disabled', enabled, configured,
-    reason: 'Bot Telegram nonaktif — backup lokal tetap jalan dan tidak dikirim ke Telegram.' };
+    reason: 'Bot Telegram nonaktif — backup lokal singkat tetap jalan (3 pasang), tidak dikirim ke Telegram. Aktifkan Telegram agar backup utama tersimpan di sana.' };
   if (!configured) return { state: 'not_configured', enabled, configured,
-    reason: 'Bot Telegram aktif tetapi token/admin ID belum lengkap — backup lokal tetap jalan, kirim Telegram dilewati.' };
+    reason: 'Bot Telegram aktif tetapi token/admin ID belum lengkap — backup lokal singkat tetap jalan (3 pasang), kirim Telegram dilewati.' };
   return { state: 'ready', enabled, configured,
     reason: 'Bot Telegram aktif dan terkonfigurasi — arsip backup dikirim sesudah backup lokal berhasil.' };
 }
@@ -156,6 +159,9 @@ function backupHealthStatus({ enabled, scheduled, ageHours }) {
 
 module.exports = {
   DEFAULT_AUTO_BACKUP_SCHEDULE,
+  LEGACY_AUTO_BACKUP_SCHEDULE,
+  LOCAL_BACKUP_KEEP_PAIRS,
+  LOCAL_BACKUP_MAX_MB,
   parseBooleanSetting,
   validTimezone,
   parseCronSchedule,

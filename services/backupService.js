@@ -17,7 +17,9 @@ try {
     require('../config/settingsManager'));
 } catch (_) {}
 const {
-  DEFAULT_AUTO_BACKUP_SCHEDULE, parseBooleanSetting, validTimezone,
+  DEFAULT_AUTO_BACKUP_SCHEDULE, LEGACY_AUTO_BACKUP_SCHEDULE,
+  LOCAL_BACKUP_KEEP_PAIRS, LOCAL_BACKUP_MAX_MB,
+  parseBooleanSetting, validTimezone,
   isValidCronSchedule, describeCronSchedule, nextCronRun,
   telegramBackupState: telegramBackupStateFromSettings, backupHealthStatus
 } = require('../utils/backupSchedule');
@@ -173,6 +175,13 @@ async function backupAll() {
   const settingsResult = backupSettings();
 
   const success = Boolean(dbResult.success && settingsResult.success);
+  // Imam 2026-12-25: backup utama di Telegram; lokal jangan menumpuk.
+  // Rotasi sesudah pasangan baru jadi, lindungi pasangan baru itu.
+  let rotation = null;
+  if (success) {
+    try { rotation = rotateLocalBackups({ protect: [dbResult.fileName, settingsResult.fileName] }); }
+    catch (e) { logger.warn('[Backup] Rotasi lokal gagal: ' + e.message); }
+  }
   const fileNames = [dbResult.fileName, settingsResult.fileName].filter(Boolean).join(', ');
 
   return {
@@ -181,6 +190,7 @@ async function backupAll() {
     settings: settingsResult,
     fileName: fileNames,
     timestamp: getNowLocalISO(),
+    rotation,
     error: (!success) ? [dbResult.error, settingsResult.error].filter(Boolean).join('; ') : null
   };
 }
@@ -920,113 +930,140 @@ function listBackups() {
 }
 
 /**
- * Hapus backup lama berdasarkan retention policy
+ * Rotasi ketat backup lokal (keputusan Imam 2026-12-25):
+ * backup utama tersimpan di Telegram admin; disk STB hanya menyimpan
+ * 3 pasang terbaru (database+pengaturan), total maks 100 MB.
+ * Pasangan terbaru tidak pernah dihapus rotasi. Arsip tar/part kendaraan
+ * kirim Telegram dan file restore-test basi ikut dibersihkan.
+ * Folder rollback updater dipangkas updater sendiri (2 terbaru).
  */
-function cleanupOldBackups(retentionDays = 30) {
-  retentionDays = Math.max(1, Math.min(365, parseInt(retentionDays, 10) || 30));
+function rotateLocalBackups(options = {}) {
+  const keepPairs = Math.max(1, Math.min(LOCAL_BACKUP_KEEP_PAIRS,
+    parseInt(options.keepPairs, 10) || LOCAL_BACKUP_KEEP_PAIRS));
+  const maxBytes = Math.max(1, Number(options.maxMB) || LOCAL_BACKUP_MAX_MB) * 1024 * 1024;
+  const protect = new Set((options.protect || []).filter(Boolean).map(x => path.basename(String(x))));
+  const result = listBackups();
+  if (!result.success) return result;
+  const restorable = (result.backups || []).filter(b => b.type === 'database' || b.type === 'settings');
+  const keep = new Set(protect);
+  for (const type of ['database', 'settings']) {
+    restorable.filter(b => b.type === type).slice(0, keepPairs)
+      .forEach(b => keep.add(b.fileName));
+  }
+  // Pasangan terbaru selalu selamat walau ukurannya sendiri > batas.
+  for (const type of ['database', 'settings']) {
+    const newest = restorable.find(b => b.type === type);
+    if (newest) keep.add(newest.fileName);
+  }
+  let totalBytes = restorable.filter(b => keep.has(b.fileName))
+    .reduce((sum, b) => sum + (b.size || 0), 0);
+  if (totalBytes > maxBytes) {
+    // Buang yang tertua di antara yang disimpan, kecuali pasangan terbaru/protect.
+    const newestNames = new Set(['database', 'settings']
+      .map(t => (restorable.find(b => b.type === t) || {}).fileName).filter(Boolean));
+    const droppable = restorable.filter(b => keep.has(b.fileName) &&
+      !protect.has(b.fileName) && !newestNames.has(b.fileName))
+      .sort((a, b) => new Date(a.createdDate || a.modified) - new Date(b.createdDate || b.modified));
+    for (const b of droppable) {
+      if (totalBytes <= maxBytes) break;
+      keep.delete(b.fileName); totalBytes -= (b.size || 0);
+    }
+  }
+  const deletedFiles = [];
+  for (const b of restorable) {
+    if (keep.has(b.fileName)) continue;
+    const fp = path.join(backupDir, path.basename(b.fileName));
+    try {
+      if (fs.existsSync(fp) && fs.lstatSync(fp).isFile()) {
+        fs.unlinkSync(fp); deletedFiles.push(b.fileName);
+        logger.info(`[Backup] Rotasi ketat menghapus backup lokal lama: ${b.fileName}`);
+      }
+    } catch (e) { logger.warn(`[Backup] Rotasi gagal menghapus ${b.fileName}: ${e.message}`); }
+  }
+  // Arsip kirim Telegram bukan backup lokal: sisa tar/part dari proses
+  // yang mati di tengah kirim tidak boleh menumpuk. Yang sedang dikirim
+  // dilindungi pemanggil lewat options.protect.
+  let staleArchives = 0;
+  try {
+    for (const f of fs.readdirSync(backupDir)) {
+      const isTar = /^gobesnet-backup-.+\.tar\.gz(\.part-\d+)?$/.test(f);
+      const isRestoreTmp = /^\.restore-test-.+\.db(-wal|-shm)?$/.test(f);
+      const isUploadedTar = /^uploaded_uploads_\d+_.+\.(tar|tar\.gz|tgz)$/i.test(f);
+      if ((!isTar && !isRestoreTmp && !isUploadedTar) || protect.has(f)) continue;
+      const fp = path.join(backupDir, f);
+      try {
+        const st = fs.lstatSync(fp);
+        if (!st.isFile()) continue;
+        if (isRestoreTmp && Date.now() - st.mtimeMs < 3600000) continue;
+        fs.unlinkSync(fp); staleArchives++;
+      } catch (_) {}
+    }
+  } catch (_) {}
+  const kept = restorable.filter(b => keep.has(b.fileName));
+  return {
+    success: true, deletedCount: deletedFiles.length, deletedFiles,
+    staleArchives, keepPairs, maxMB: maxBytes / (1024 * 1024),
+    keptCount: kept.length,
+    totalSizeMB: Number((kept.reduce((sum, b) => sum + (b.size || 0), 0) / 1048576).toFixed(2))
+  };
+}
+
+/**
+ * Hapus backup lama berdasarkan retention policy.
+ * Retensi manual dibatasi maks 7 hari dan tetap tunduk rotasi ketat
+ * 3 pasang/100 MB; pasangan terbaru tidak dihapus.
+ */
+function cleanupOldBackups(retentionDays = 3) {
+  retentionDays = Math.max(1, Math.min(7, parseInt(retentionDays, 10) || 3));
   try {
     const result = listBackups();
-    if (!result.success) {
-      return result;
-    }
-
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
-
+    if (!result.success) return result;
+    const cutoffDate = new Date(Date.now() - retentionDays * 86400000);
+    const restorable = (result.backups || []).filter(b => b.type === 'database' || b.type === 'settings');
+    const newestNames = new Set(['database', 'settings']
+      .map(t => (restorable.find(b => b.type === t) || {}).fileName).filter(Boolean));
     let deletedCount = 0;
     const deletedFiles = [];
-
-    for (const backup of result.backups) {
-      if (backup.type === 'update' || backup.restorable === false) continue;
+    for (const backup of restorable) {
+      if (newestNames.has(backup.fileName)) continue;
       const fileDate = backup.createdDate || backup.created;
       if (fileDate < cutoffDate) {
-        const filePath = path.join(backupDir, backup.fileName);
+        const filePath = path.join(backupDir, path.basename(backup.fileName));
         if (fs.existsSync(filePath)) {
           fs.unlinkSync(filePath);
-          deletedCount++;
-          deletedFiles.push(backup.fileName);
+          deletedCount++; deletedFiles.push(backup.fileName);
           logger.info(`[Backup] Deleted old backup: ${backup.fileName}`);
         }
       }
     }
-
+    const rotation = rotateLocalBackups();
     return {
       success: true,
-      deletedCount,
-      deletedFiles,
-      retentionDays
+      deletedCount: deletedCount + (rotation.deletedCount || 0),
+      deletedFiles: deletedFiles.concat(rotation.deletedFiles || []),
+      retentionDays, rotation
     };
   } catch (e) {
     logger.error(`[Backup] Failed to cleanup old backups: ${e.message}`);
-    return {
-      success: false,
-      error: e.message
-    };
+    return { success: false, error: e.message };
   }
 }
 
-/**
- * Cek kapasitas backup dan hapus jika perlu (jaga di bawah maxSizeMB)
- */
-function checkBackupCapacity(maxSizeMB = 500) {
-  try {
-    const result = listBackups();
-    if (!result.success) {
-      return result;
-    }
-
-    const restorable = result.backups.filter(b => b.type !== 'update' && b.restorable !== false);
-    const totalSize = restorable.reduce((sum, backup) => sum + backup.size, 0);
-    let totalSizeMB = totalSize / (1024 * 1024);
-
-    if (totalSizeMB > maxSizeMB) {
-      logger.warn(`[Backup] Backup size (${totalSizeMB.toFixed(2)} MB) exceeds limit (${maxSizeMB} MB)`);
-      
-      // Hapus backup paling lama sampai kapasitas aman
-      const sortedBackups = [...restorable].sort((a, b) => {
-        const ta = (a.createdDate ? a.createdDate.getTime() : 0);
-        const tb = (b.createdDate ? b.createdDate.getTime() : 0);
-        return ta - tb;
-      });
-      let deletedCount = 0;
-      
-      for (const backup of sortedBackups) {
-        if (totalSizeMB <= maxSizeMB * 0.8) { // Hapus sampai 80% dari limit
-          break;
-        }
-        
-        const filePath = path.join(backupDir, backup.fileName);
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-          totalSizeMB -= backup.size / (1024 * 1024);
-          deletedCount++;
-          logger.info(`[Backup] Deleted backup for capacity: ${backup.fileName}`);
-        }
-      }
-
-      return {
-        success: true,
-        action: 'cleanup',
-        deletedCount,
-        totalSizeMB: totalSizeMB.toFixed(2),
-        maxSizeMB
-      };
-    }
-
-    return {
-      success: true,
-      action: 'none',
-      totalSizeMB: totalSizeMB.toFixed(2),
-      maxSizeMB
-    };
-  } catch (e) {
-    logger.error(`[Backup] Failed to check backup capacity: ${e.message}`);
-    return {
-      success: false,
-      error: e.message
-    };
-  }
+/** Kapasitas lokal ketat: maks 100 MB, 3 pasang terbaru. */
+function checkBackupCapacity(maxSizeMB = LOCAL_BACKUP_MAX_MB) {
+  const rotation = rotateLocalBackups({ maxMB: Math.min(LOCAL_BACKUP_MAX_MB, Number(maxSizeMB) || LOCAL_BACKUP_MAX_MB) });
+  if (!rotation.success) return rotation;
+  return {
+    success: true,
+    action: rotation.deletedCount || rotation.staleArchives ? 'cleanup' : 'none',
+    deletedCount: rotation.deletedCount,
+    staleArchives: rotation.staleArchives,
+    totalSizeMB: rotation.totalSizeMB.toFixed(2),
+    maxSizeMB: rotation.maxMB,
+    keepPairs: rotation.keepPairs
+  };
 }
+
 
 /**
  * Jadwal backup otomatis.
@@ -1059,6 +1096,7 @@ function resolveAutoBackupConfig() {
   const enabled = autoBackupEnabledValue(getSetting('auto_backup_enabled', true));
   let schedule = String(getSetting('auto_backup_schedule', DEFAULT_AUTO_BACKUP_SCHEDULE) || '').trim()
     || DEFAULT_AUTO_BACKUP_SCHEDULE;
+  if (schedule === LEGACY_AUTO_BACKUP_SCHEDULE) schedule = DEFAULT_AUTO_BACKUP_SCHEDULE;
   let timezone = String(getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta');
   let error = null;
   if (!isValidCronSchedule(schedule)) {
@@ -1109,7 +1147,7 @@ function getAutoBackupStatus() {
   const nextRun = scheduled ? nextCronRun(config.schedule, config.timezone) : null;
   return {
     enabled: config.enabled,
-    // Setting Imam tidak diubah aplikasi: nonaktif tetap nonaktif.
+    // Kebijakan Imam sekali jalan berflag; sesudah itu pilihan admin dihormati.
     // catchUp = backup lokal SEKALI karena basi >36 jam, terjadwal
     // di proses ini, tanpa mengaktifkan jadwal otomatis/Telegram.
     settingUnchanged: true,
@@ -1131,6 +1169,9 @@ function getAutoBackupStatus() {
     telegramConfigured: telegram.configured,
     telegramState: telegram.state,
     telegramReason: telegram.reason,
+    localKeepPairs: LOCAL_BACKUP_KEEP_PAIRS,
+    localMaxMB: LOCAL_BACKUP_MAX_MB,
+    localPolicy: `Backup utama ke Telegram; lokal hanya ${LOCAL_BACKUP_KEEP_PAIRS} pasang terbaru, maks ${LOCAL_BACKUP_MAX_MB} MB`,
     lastTelegram
   };
 }
@@ -1174,7 +1215,7 @@ async function runScheduledBackupInner(options = {}) {
     return { ...result, telegramState: 'not_attempted' };
   }
   logger.info('[Backup] Scheduled backup completed successfully: ' + result.fileName);
-  checkBackupCapacity(500);
+  checkBackupCapacity(LOCAL_BACKUP_MAX_MB);
 
   const telegram = telegramBackupState();
   if (options.skipTelegram || telegram.state !== 'ready') {
@@ -1234,7 +1275,34 @@ async function runScheduledBackupInner(options = {}) {
   }
 }
 
+let backupPolicyApplied = false;
+function applyBackupPolicyOnce() {
+  // Keputusan Imam 2026-12-25 sekali jalan: backup otomatis aktif
+  // pukul 00.00 ke Telegram, lokal rotasi ketat. Sesudah itu pilihan
+  // admin di Pengaturan dihormati (flag mencegah dipaksa lagi).
+  if (backupPolicyApplied) return;
+  backupPolicyApplied = true;
+  try {
+    const { getAppSetting, saveAppSetting } = require('../config/database');
+    if (getAppSetting('backup_policy_telegram_20261225_v1', null)) return;
+    const { saveSettings } = require('../config/settingsManager');
+    const ok = saveSettings({
+      auto_backup_enabled: true,
+      auto_backup_schedule: DEFAULT_AUTO_BACKUP_SCHEDULE
+    });
+    if (ok) {
+      saveAppSetting('backup_policy_telegram_20261225_v1',
+        { at: new Date().toISOString(), schedule: DEFAULT_AUTO_BACKUP_SCHEDULE,
+          keepPairs: LOCAL_BACKUP_KEEP_PAIRS, maxMB: LOCAL_BACKUP_MAX_MB });
+      logger.info('[Backup] Kebijakan Imam diterapkan sekali: otomatis 00.00 ke Telegram, lokal 3 pasang/100 MB.');
+    }
+  } catch (e) { logger.warn('[Backup] Kebijakan backup sekali jalan gagal: ' + e.message); }
+}
 function scheduleAutoBackup(options = {}) {
+  applyBackupPolicyOnce();
+  // Bersihkan tumpukan lama segera sesudah update/restart, jangan
+  // menunggu backup berikutnya; pasangan terbaru tetap selamat.
+  try { rotateLocalBackups(); } catch (e) { logger.warn('[Backup] Rotasi awal gagal: ' + e.message); }
   const config = resolveAutoBackupConfig();
   if (autoBackupTask) {
     try { autoBackupTask.stop(); } catch (_) {}
@@ -1366,7 +1434,10 @@ module.exports = {
   listBackups,
   classifyBackupFile,
   cleanupOldBackups,
+  rotateLocalBackups,
   checkBackupCapacity,
+  LOCAL_BACKUP_KEEP_PAIRS,
+  LOCAL_BACKUP_MAX_MB,
   scheduleAutoBackup,
   runScheduledBackupOnce,
   getAutoBackupStatus,

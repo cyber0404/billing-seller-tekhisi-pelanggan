@@ -68,11 +68,11 @@
     <% } %>
     <div class="card" style="margin-bottom:16px"><div class="card-hd"><h6><i class="bi bi-shield-check"></i> Status Cadangan Otomatis</h6></div>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;font-size:13px">
-        <div><b>Cadangan otomatis lokal</b><br>
+        <div><b>Cadangan otomatis ke Telegram</b><br>
           <span style="color:<%= _critical ? 'var(--danger)' : _warning ? 'var(--warning)' : 'var(--success)' %>;font-weight:700"><%= _ab ? _ab.healthLabel : 'Status belum terbaca' %></span><br>
           <span class="text-muted"><%= _ab && _ab.enabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.scheduled ? 'Terjadwal' : 'Belum terjadwal' %> • <%= _ab && _ab.scheduleLabel ? _ab.scheduleLabel : 'jadwal belum terbaca' %> (<%= _ab && _ab.schedule ? _ab.schedule : '-' %>, <%= _ab && _ab.timezone ? _ab.timezone : 'zona waktu belum terbaca' %>)</span>
           <% if (_ab && _ab.nextRunAt) { %><br><span class="text-muted">Jadwal berikutnya: <%= _fmtBackupDate(_ab.nextRunAt) %></span><% } %>
-          <% if (_ab && !_ab.enabled) { %><br><span class="text-muted">Pengaturan Imam tidak diubah aplikasi: backup otomatis tetap <b> Nonaktif </b> sampai Imam sendiri mengaktifkannya.</span><% } %>
+          <% if (_ab && !_ab.enabled) { %><br><span class="text-muted">Backup otomatis nonaktif atas pilihan admin; jadwal bawaan pukul 00.00 ke Telegram, lokal hanya 3 pasang terbaru.</span><% } %>
           <% if (_ab && _ab.catchUpScheduled) { %><br><span style="color:var(--warning);font-weight:700">Cadangan lokal sekali kejar ketertinggalan terjadwal<%= _ab.catchUpScheduledAt ? ' ' + _fmtBackupDate(_ab.catchUpScheduledAt) : '' %> (basi &gt;36 jam; bukan mengaktifkan jadwal otomatis, tanpa Telegram).</span><% } %>
           <% if (_ab && _ab.error) { %><br><span style="color:var(--danger)"><%= _ab.error %></span><% } %>
           <% if (_ab && !_ab.enabled) { %><form method="POST" action="/admin/backup/auto-enable" style="margin-top:8px"><button type="submit" class="btn btn-p btn-sm">Aktifkan + Cadangan Lokal Sekarang</button></form><% } %>
@@ -81,7 +81,7 @@
         <div><b>Telegram admin</b><br><%= _ab && _ab.telegramState === 'ready' ? 'Siap kirim' : _ab && _ab.telegramState === 'not_configured' ? 'Aktif, belum terkonfigurasi' : 'Nonaktif' %><br>
           <span class="text-muted"><%= _ab && _ab.telegramReason ? _ab.telegramReason : '' %></span><br>
           <span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
-        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1).replace('.',',') %> MB<br><span class="text-muted">Untuk rollback updater; bukan backup terjadwal dan tidak disentuh retensi/pembersihan backup.</span></div>
+        <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1).replace('.',',') %> MB<br><span class="text-muted">Untuk rollback updater; disimpan 2 folder terbaru saja agar disk tidak penuh.</span></div>
       </div>
     </div>
 
@@ -159,8 +159,8 @@
           <form action="/admin/backup/cleanup" method="POST">
             <div class="fg">
               <label class="fl">Retensi (Hari)</label>
-              <input type="number" class="fc" name="retentionDays" value="30" min="1" max="365">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Cadangan basis data/pengaturan lebih lama dari periode ini akan dihapus. Folder backup update tidak disentuh.</small>
+              <input type="number" class="fc" name="retentionDays" value="3" min="1" max="7">
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Rotasi ketat otomatis: lokal hanya 3 pasang terbaru, maks 100 MB; backup utama tersimpan di Telegram admin. Folder rollback update disimpan 2 terbaru.</small>
             </div>
             <button type="submit" class="btn btn-w w-100">
               <i class="bi bi-stars"></i> Bersihkan Sekarang

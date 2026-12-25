@@ -158,7 +158,7 @@ function getAnomalies(now = new Date()) {
   if (backup.status === 'critical' || backup.status === 'missing') add('critical', 'Backup perlu diperiksa',
     backup.label + (backup.fileName ? ` (${backup.fileName})` : '')
     + (backup.ageHours != null ? `, umur ${fmtJam(backup.ageHours)}` : '')
-    + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis tetap Nonaktif sesuai pengaturan Imam; aplikasi tidak mengubahnya. Ubah hanya bila Imam mau di menu Backup & Pemulihan.')
+    + (autoBackupOn ? '. Backup otomatis aktif di pengaturan.' : '. Backup otomatis Nonaktif di pengaturan; aktifkan di menu Backup & Pemulihan agar terkirim ke Telegram pukul 00.00.')
     + ' File ada saja belum membuktikan pemulihan berhasil.', '/admin/backup');
   else if (backup.status === 'warning') add('warning', 'Backup mulai lama', `${backup.label} (${backup.fileName}, umur ${fmtJam(backup.ageHours)}).`, '/admin/backup');
 

@@ -7606,7 +7606,7 @@ router.get('/backup', requireAdminSession, restrictToAdmin, requireSidebarMenuAc
 router.post('/backup/auto-enable', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const currentSchedule = String(getSetting('auto_backup_schedule', backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE) || '').trim();
-    const schedule = backupSvc.isValidCronSchedule(currentSchedule)
+    const schedule = (backupSvc.isValidCronSchedule(currentSchedule) && currentSchedule !== '0 2 * * *')
       ? currentSchedule : backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE;
     if (!saveSettings({ auto_backup_enabled: true, auto_backup_schedule: schedule })) {
       throw new Error('Gagal menyimpan pengaturan backup otomatis.');
@@ -7668,6 +7668,7 @@ router.post('/backup/create', requireAdminSession, restrictToAdmin, requireSideb
     }
 
     if (result && result.success) {
+      if (type !== 'all') { try { backupSvc.rotateLocalBackups({ protect: [result.fileName] }); } catch (_) {} }
       const fileNames = (type === 'all')
         ? `${result.database?.fileName} & ${result.settings?.fileName}`
         : result.fileName;
@@ -7795,6 +7796,12 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
     }
 
     if (result && result.success) {
+      // Arsip tar unggahan hanya kendaraan restore, jangan menumpuk disk.
+      if (savedFileName.startsWith('uploaded_uploads_') && savedPath) {
+        try { fs.unlinkSync(savedPath); } catch (_) {}
+      } else {
+        try { backupSvc.rotateLocalBackups({ protect: [savedFileName, result.preRestoreBackup].filter(Boolean) }); } catch (_) {}
+      }
       const reloadInfo = result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2.' : '';
       req.session._msg = {
         type: 'success',
@@ -7840,7 +7847,7 @@ router.post('/backup/delete', requireAdminSession, restrictToAdmin, requireSideb
 router.post('/backup/cleanup', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { retentionDays } = req.body;
-    const result = backupSvc.cleanupOldBackups(parseInt(retentionDays) || 30);
+    const result = backupSvc.cleanupOldBackups(parseInt(retentionDays) || 3);
 
     if (result.success) {
       req.session._msg = { type: 'success', text: `Cleanup selesai: ${result.deletedCount} backup lama dihapus` };

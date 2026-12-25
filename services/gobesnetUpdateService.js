@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const DEFAULT_RAW_BASE = 'https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main';
 const MANIFEST_NAME = 'gobesnet-update.json';
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const KEEP_BACKUPS = 5;
+const KEEP_BACKUPS = 2; // disk STB kecil: rollback cukup 2 terbaru
 const LOCK_DIR_NAME = '.gobesnet-update.lockdir';
 // Helper terlama: restart + health 45 dtk + rollback + health 45 dtk.
 // Kunci dianggap basi jauh sesudah itu, jadi klik dobel selama helper
@@ -1722,7 +1722,7 @@ function getLastResult(rootDir, opts = {}) {
   catch (_) { return result; }
 }
 
-// Pangkas backup update: simpan 5 terbaru, jangan hapus yang sedang dipakai.
+// Pangkas backup update: simpan 2 terbaru, jangan hapus yang sedang dipakai.
 function pruneBackups(root, keepDir) {
   try {
     const dir = path.join(root, 'backups');

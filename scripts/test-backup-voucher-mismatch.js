@@ -73,7 +73,7 @@ eq(backup.telegramBackupState({ telegram_enabled: true, telegram_bot_token: 'x',
   'not_configured', 'telegram aktif tanpa admin ID = dilewati');
 eq(backup.telegramBackupState({ telegram_enabled: true, telegram_bot_token: 'x', telegram_admin_id: '1' }).state,
   'ready', 'telegram aktif + lengkap = siap');
-ok(backup.telegramBackupState({ telegram_enabled: false }).reason.includes('backup lokal tetap jalan'),
+ok(backup.telegramBackupState({ telegram_enabled: false }).reason.includes('backup lokal singkat tetap jalan'),
   'alasan telegram nonaktif menegaskan backup lokal jalan');
 
 // ── Layanan backup: gerbang Telegram + status jujur (statis) ──
@@ -101,7 +101,7 @@ ok(backupView.includes('nextRunAt') && backupView.includes('scheduleLabel'),
 ok(backupView.includes('telegramReason'), 'halaman backup menjelaskan keadaan Telegram');
 const settingsView = read('views/admin/settings.ejs');
 ok(settingsView.includes('name="auto_backup_schedule"'), 'pengaturan bisa melihat/mengubah jadwal backup');
-ok(settingsView.includes('Backup Otomatis Lokal'), 'label pengaturan tidak lagi menyamakan backup lokal dengan Telegram');
+ok(settingsView.includes('Cadangan Otomatis ke Telegram (00.00)'), 'label pengaturan backup utama Telegram 00.00');
 ok(!settingsView.includes('Perubahan jadwal berlaku sesudah aplikasi restart'),
   'hint restart usang dihapus');
 const adminRoute = read('routes/adminPortal.js');
@@ -119,7 +119,7 @@ const customerApi = read('routes/customerAPI.js');
 ok(customerApi.includes('nonaktif_basi') && customerApi.includes('nextRunAt'),
   'API dashboard APK membedakan nonaktif+basi dan memuat jadwal berikutnya');
 const example = JSON.parse(read('settings.example.json'));
-eq(example.auto_backup_schedule, '0 2 * * *', 'contoh pengaturan memuat jadwal bawaan');
+eq(example.auto_backup_schedule, '0 0 * * *', 'contoh pengaturan memuat jadwal bawaan');
 
 // ── Paket voucher 7-Hari berdurasi 28 hari ──
 const mismatch = voucher.voucherNameDurationMismatch('7-Hari', '4w');

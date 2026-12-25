@@ -265,17 +265,17 @@
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Bawaan 17.10 WIB. Bila server sempat mati, rekap hari itu tetap dikejar sesudah jam ini dan hanya terkirim sekali.</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Cadangan Otomatis Lokal</label>
+                  <label class="fl">Cadangan Otomatis ke Telegram (00.00)</label>
                   <select class="fs" name="auto_backup_enabled">
                     <option value="true" <%= settings.auto_backup_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.auto_backup_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Cadangan basis data &amp; pengaturan di server ini. Arsip hanya dikirim ke Telegram bila bot Telegram di atas Aktif dan token + Admin ID lengkap; bila Telegram nonaktif, backup lokal tetap jalan tanpa kiriman. Perubahan berlaku langsung sesudah disimpan, tanpa restart.</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Backup utama ke Telegram admin pukul 00.00. Lokal hanya 3 pasang terbaru sebagai cadangan singkat agar disk tidak penuh. Arsip dikirim ke Telegram bila bot Telegram di atas Aktif dan token + Admin ID lengkap; bila Telegram belum siap, lokal tetap jalan dan statusnya ditulis jujur. Perubahan berlaku langsung sesudah disimpan, tanpa restart.</div>
                 </div>
                 <div class="fg">
                   <label class="fl">Jadwal Cadangan Otomatis (Cron)</label>
-                  <input class="fc" name="auto_backup_schedule" value="<%= settings.auto_backup_schedule || '0 2 * * *' %>" placeholder="0 2 * * *">
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Format: menit jam tanggal bulan hari. Bawaan <code>0 2 * * *</code> = setiap hari pukul 02.00 zona waktu server. Jadwal tidak valid ditolak dan jadwal lama tetap dipakai.</div>
+                  <input class="fc" name="auto_backup_schedule" value="<%= settings.auto_backup_schedule || '0 0 * * *' %>" placeholder="0 0 * * *">
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Format: menit jam tanggal bulan hari. Bawaan <code>0 0 * * *</code> = setiap hari pukul 00.00 zona waktu server, arsip dikirim ke Telegram admin. Lokal hanya disimpan 3 pasang terbaru (maks 100 MB) agar disk tidak penuh. Jadwal tidak valid ditolak dan jadwal lama tetap dipakai.</div>
                 </div>
               </div>
             </div>

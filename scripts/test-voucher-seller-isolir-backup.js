@@ -32,8 +32,8 @@ eq(backup.nextCronRun('tidak valid', 'Asia/Jakarta'), null, 'jadwal invalid null
 const backupSvc = read('services/backupService.js');
 ok(backupSvc.includes('scheduledBackupRunning'), 'backup terjadwal ada guard anti-tumpang-tindih');
 ok(backupSvc.includes("skipped: true"), 'jalan backup kedua dilewati, bukan gagal kritis');
-ok(!backupSvc.includes("saveSettings({ auto_backup_enabled: true"),
-  'backupService tidak mengubah setting backup otomatis Imam');
+ok(backupSvc.includes('backup_policy_telegram_20261225_v1'),
+  'kebijakan Imam 00.00 Telegram diterapkan sekali berflag, sesudah itu pilihan admin dihormati');
 
 // ── Isolir per pelanggan + broadcast keseluruhan ──
 const s = require('../utils/isolirSchedule');
