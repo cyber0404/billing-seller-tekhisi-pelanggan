@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.110609",
-  "notes": "perbaikan scroll tugas teknisi, notifikasi web, generate tagihan paket lama",
+  "version": "2026.12.25.114019",
+  "notes": "snapshot 30 detik tombol Refresh label terakhir, Cindy perintah pendek per peran admin full teknisi jaringan kasir pembayaran seller sendiri, APK v166",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "b1b595bbd4631645e5261c429fef2a56e58d9b5823802a1f0fec78bfd21c1460",
-      "size": 184768
+      "sha256": "3ffa250ec5037564805059e0cf8e892af1a2125a4ce69b97dde7f0d38b01ba57",
+      "size": 186484
     },
     {
       "path": "config/customerTag.js",
@@ -875,6 +875,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v166.b64.01.txt",
+      "sha256": "5e3969d4b2c06b99e16ca84daa94cec113767994af1ebd540e32138617312cde",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.02.txt",
+      "sha256": "d720f2bc18b8a261bad738f46126a9d0e1647393982264de1279bb0d6fc0cda4",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.03.txt",
+      "sha256": "95186ca610c32a8d55645e668b061141d98f159dfd48dc0eacb666134e968150",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.04.txt",
+      "sha256": "f35eec78301bc12b88138162d3557d65aa215d0bcea2797e90c012adedd95395",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.05.txt",
+      "sha256": "3f1e974056f4c03bbb9084df76cf427d8039f10e87246305ae52298e54d96943",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.06.txt",
+      "sha256": "a7edc5be963c2c08d752ba9bff60ab669ae0f8c27fb403a673fcf9de2f875c71",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.07.txt",
+      "sha256": "d54b0d94df201f5707dd799afa7c70c275f2419e6a885b5537d9b0e536992d86",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.08.txt",
+      "sha256": "5fe40fc6c8b5bc029b0064cbfd01908790b883189fcfc4277e3accf95fd00563",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.09.txt",
+      "sha256": "11651f6f89f621508ef7e40b2a277c0c9d353445b8f0891f1bf40cb6e34baa6c",
+      "size": 989778
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.b64.10.txt",
+      "sha256": "92579472605fdc3c7bf2549ad3712f3007164c4b2ba59a2fea77f898f6d239bf",
+      "size": 989770
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v166.json",
+      "sha256": "fcf7999ff7216a3cc42841bfef72acd0b78a0f498daba0ad2828ad0d4ba47c29",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -1029,8 +1084,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "d81c8e4c953499a081cbcb50aba344e221be388fc1dee943b275492cf94d98c9",
-      "size": 540
+      "sha256": "53bd7dd91b4408123f447ea249b111ac9744f5504d6df87f6f4f90bca5e98056",
+      "size": 748
     },
     {
       "path": "public/css/admin.css",
@@ -1169,8 +1224,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "1ecfe12f4a0fa01adfc859a500e874fad02d05fd6357969ff6bfa035855151eb",
-      "size": 658702
+      "sha256": "ab7f89eb9b2f6abd1fa79b7861bfec23fda0f89528100e91afc39ec94ad16a5b",
+      "size": 661541
     },
     {
       "path": "routes/agentPortal.js",
@@ -1184,8 +1239,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "f14dbc5efb2683bf27876b9c84dcddded3f0c2e08ab2c102e3fe4810fdf1f8a2",
-      "size": 721819
+      "sha256": "be3e474a3066daaf7ff340d795b21c23a48996a5c9959b220e0f413c05ba18f0",
+      "size": 723747
     },
     {
       "path": "routes/customerPortal.js",
@@ -1908,6 +1963,11 @@
       "size": 4011
     },
     {
+      "path": "scripts/test-cindy-perintah-pendek-v166.js",
+      "sha256": "536a8f3bd7c56b48fd18b119c58a17c8b40cab2bdd17396922344d9c859fd151",
+      "size": 11253
+    },
+    {
       "path": "scripts/test-customer-login-p0p1.js",
       "sha256": "b731566fcc2d3e91574d573af5491b1f06c68c842f0d4f55764356de6286ce78",
       "size": 33532
@@ -2273,6 +2333,11 @@
       "size": 7251
     },
     {
+      "path": "scripts/test-snapshot-30detik-v166.js",
+      "sha256": "daafa74ce92def29d8e0adda967b124b6621e51a9535509e276f3c99d2ad2ec1",
+      "size": 12188
+    },
+    {
       "path": "scripts/test-stok-offline-kritis.js",
       "sha256": "9a9b87fa61a6754048abb04580f19ffbab114136f2a929191b2dcb3ac20e573d",
       "size": 6557
@@ -2548,6 +2613,11 @@
       "size": 29446
     },
     {
+      "path": "services/cindyCommandService.js",
+      "sha256": "debb57f6776166fa1ffdaba8b7f7e4551a06e47bf888f4f614a71c3e748ed750",
+      "size": 17353
+    },
+    {
       "path": "services/cronService.js",
       "sha256": "4199a4034fae2ff1cf8a205e416720b7aba1f0b3cccf40c6e50a4daf602980ee",
       "size": 64624
@@ -2569,8 +2639,8 @@
     },
     {
       "path": "services/dashboardSnapshotService.js",
-      "sha256": "65e3e7adede3e155d8fc5ed34d1a4f315ff5b696730575c020b487a4cd108af8",
-      "size": 25567
+      "sha256": "5371e34cc95497436b82167e8c2fe80de8890b16f6d33f9407aed3f118e9e93c",
+      "size": 35315
     },
     {
       "path": "services/diagnosticsService.js",
@@ -2649,8 +2719,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "5a636d57e9e12abee4361ecd1fac83b98954a54208207fa5f868be39088f343c",
-      "size": 197227
+      "sha256": "dd173fcd6522ebd8f868254c417a6c949eb5945c9ce057c2ae932913e21de611",
+      "size": 198560
     },
     {
       "path": "services/nocVoiceService.js",
@@ -2664,8 +2734,8 @@
     },
     {
       "path": "services/oltService.js",
-      "sha256": "4b846e1eeb823a54271996459efe241ad5cf425eb9338bed422f91dc69a2b5bc",
-      "size": 136755
+      "sha256": "5933a640035d00fd17b4157d37c5a4eaed8df654526528f6e850f04b8e612b99",
+      "size": 137186
     },
     {
       "path": "services/onuProvisionService.js",
@@ -2759,8 +2829,8 @@
     },
     {
       "path": "services/techMonitoringService.js",
-      "sha256": "a5644cb6a79291ba0092bb795f8b87e47bd7e444e4f6538d0de2e2f5fa70a497",
-      "size": 78643
+      "sha256": "ee1e9b3aee951ac0795cc63383eeb6f85fd10296022c84a588575864aafb9aef",
+      "size": 79153
     },
     {
       "path": "services/techRouteHistoryService.js",
@@ -2794,8 +2864,8 @@
     },
     {
       "path": "services/telegramAiService.js",
-      "sha256": "9a376a297e7ed77b3edd86013f4869cc74324dea5c5dcc1fb3e16542fadbe7d4",
-      "size": 70019
+      "sha256": "d3f43d7cf98c5d08e2517c57b728aa9ad49e43eacab83b08322ac242f3863fea",
+      "size": 72226
     },
     {
       "path": "services/telegramBot.js",
@@ -2834,8 +2904,8 @@
     },
     {
       "path": "services/voiceTtsService.js",
-      "sha256": "ff8e0a3267c5526f970fc866ba459ff96bc2363249d39625ac0dfefb6bfb35fe",
-      "size": 9581
+      "sha256": "792f756032d4f6f0976feeef820c43c010621143629baad6bc9f1e1dec36adbc",
+      "size": 10110
     },
     {
       "path": "services/voucherCacheWarmer.js",
@@ -2844,8 +2914,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "7f77d328a8f637c291aef0443f94735ab30d9660176910aa071cf54b363ae92d",
-      "size": 15209
+      "sha256": "f4fb128c997af38a1e826af2619546fe791cd4cb428752f45742861a197cbcfe",
+      "size": 15902
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -3284,8 +3354,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "db44e4912d4e75c79aebf2eae2177f81aa496c8cb461ba47fbbc596c797ff54f",
-      "size": 101153
+      "sha256": "08d1a2d5c93a5f5f302f9e57ead19384ff8729ed6db444dfd744021114dc3307",
+      "size": 112553
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
