@@ -29,7 +29,7 @@ ok(read('views/admin/routers.ejs').includes("live.cpuLoad == null"),'CPU null bu
 ok(!read('app-customer.js').includes('acs: { total: 0'),'ACS fallback bukan 0');
 ok(read('services/nocService.js').includes('lastGoodHotspotByRouter'),'hotspot data terakhir');
 ok(read('views/admin/mikrotik_display.ejs').includes('total RX+TX'),'puncak label total');
-ok(read('views/admin/mikrotik_display.ejs').includes('akun voucher (stok+terpakai)'),'voucher penyebut jujur');
+ok(read('views/admin/mikrotik_display.ejs').includes('voucher aktif (stok+terpakai; total'),'voucher penyebut jujur');
 // ── ACS basi/terputus + RX Dashboard = NOC (satu snapshot) ──
 const snapSvc = require('../services/dashboardSnapshotService');
 const nocI = require('../services/nocService')._internals;

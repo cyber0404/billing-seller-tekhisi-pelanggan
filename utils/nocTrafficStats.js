@@ -9,6 +9,23 @@ const RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
 // Gabungan dua uplink gigabit tidak masuk akal di atas 2,5 Gbps;
 // puncak lama 6.669 Mbps adalah artefak counter, jangan tampil lagi.
 const MAX_PLAUSIBLE_PEAK_BPS = 2500 * 1000 * 1000;
+// Bila kapasitas uplink diisi (mis. 750 Mbps), puncak per arah di
+// atas kapasitas +10% toleransi jitter adalah artefak counter
+// (puncak unduh 1.722 Mbps pernah tampil), bukan puncak nyata.
+const CAPACITY_PEAK_TOLERANCE = 1.10;
+
+function peakPlausible(rxBps, txBps, capacity) {
+  const rx = finiteNonNegative(rxBps);
+  const tx = finiteNonNegative(txBps);
+  if (rx === null || tx === null) return false;
+  if (rx > MAX_PLAUSIBLE_PEAK_BPS || tx > MAX_PLAUSIBLE_PEAK_BPS ||
+      rx + tx > MAX_PLAUSIBLE_PEAK_BPS) return false;
+  const capRx = finiteNonNegative(capacity && capacity.rxMbps);
+  const capTx = finiteNonNegative(capacity && capacity.txMbps);
+  if (capRx > 0 && rx > capRx * 1e6 * CAPACITY_PEAK_TOLERANCE) return false;
+  if (capTx > 0 && tx > capTx * 1e6 * CAPACITY_PEAK_TOLERANCE) return false;
+  return true;
+}
 
 function wibParts(at) {
   const d = new Date(Number(at) + WIB_OFFSET_MS);
@@ -174,7 +191,14 @@ function createTrafficStatsStore(options = {}) {
         const gapMs = at - prevAt;
         const monotonic = rxBytes >= Number(prev.rxBytes || 0) &&
           txBytes >= Number(prev.txBytes || 0);
-        if (gapMs <= MAX_GAP_MS && monotonic) {
+        // Delta naik tetapi menyiratkan >2,5 Gbps = counter berganti
+        // sumber/identitas, bukan pemakaian: jangan masuk total.
+        const deltaPlausible = monotonic &&
+          (rxBytes - Number(prev.rxBytes || 0)) * 8 / (gapMs / 1000) <=
+            MAX_PLAUSIBLE_PEAK_BPS &&
+          (txBytes - Number(prev.txBytes || 0)) * 8 / (gapMs / 1000) <=
+            MAX_PLAUSIBLE_PEAK_BPS;
+        if (gapMs <= MAX_GAP_MS && deltaPlausible) {
           allocateDelta(prevAt, at,
             rxBytes - Number(prev.rxBytes || 0),
             txBytes - Number(prev.txBytes || 0));
@@ -183,7 +207,7 @@ function createTrafficStatsStore(options = {}) {
           // kalender; baseline diganti dan celahnya dicatat sekali
           // (jeda terpanjang antar sumber, lihat longestGapMs).
           if (gapMs > MAX_GAP_MS) longestGapMs = Math.max(longestGapMs, gapMs);
-          if (!monotonic) bucket.resets += 1;
+          if (!deltaPlausible) bucket.resets += 1;
         }
       } else if (prev && Number(prev.at) > at) {
         continue; // sampel lama/tidak urut tidak boleh menggeser baseline
@@ -209,12 +233,18 @@ function createTrafficStatsStore(options = {}) {
     // sebagian (satu MikroTik) tidak boleh jadi "puncak gabungan",
     // dan tiap arah juga dibatasi masuk akal, bukan hanya totalnya.
     if (sample.rateKnown && sample.peakConfirmed && sample.complete !== false &&
-        peakFresh && peakRxBps !== null && peakTxBps !== null &&
-        peakRxBps <= MAX_PLAUSIBLE_PEAK_BPS && peakTxBps <= MAX_PLAUSIBLE_PEAK_BPS &&
-        peakRxBps + peakTxBps <= MAX_PLAUSIBLE_PEAK_BPS) {
+        peakFresh && peakPlausible(peakRxBps, peakTxBps, sample.capacity)) {
       const peakAt = peakAtRaw;
       const peakBucket = bucketFor(Number.isFinite(peakAt) ? peakAt : at);
-      if (!peakBucket.peakConfirmed ||
+      // Peak tersimpan yang mustahil (di atas kapasitas) tidak boleh
+      // menghalangi peak sah yang lebih rendah menggantikannya.
+      const storedImplausible = peakBucket.peakConfirmed &&
+        !peakPlausible(peakBucket.peakRxBps, peakBucket.peakTxBps, sample.capacity);
+      if (storedImplausible) {
+        peakBucket.peakRxMaxBps = 0; peakBucket.peakRxMaxAt = null;
+        peakBucket.peakTxMaxBps = 0; peakBucket.peakTxMaxAt = null;
+      }
+      if (!peakBucket.peakConfirmed || storedImplausible ||
           peakRxBps + peakTxBps > (peakBucket.peakTotalBps || 0)) {
         peakBucket.peakRxBps = peakRxBps;
         peakBucket.peakTxBps = peakTxBps;
@@ -246,9 +276,7 @@ function createTrafficStatsStore(options = {}) {
     const monthRows = rows.filter((r) => r && r.month === parts.month);
     const sum = (list, key) => list.reduce((total, r) => total + (Number(r[key]) || 0), 0);
     const peak = todayRows.filter(r => r && r.peakConfirmed &&
-      Number(r.peakRxBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS &&
-      Number(r.peakTxBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS &&
-      Number(r.peakTotalBps || 0) <= MAX_PLAUSIBLE_PEAK_BPS).reduce((best, row) => {
+      peakPlausible(r.peakRxBps, r.peakTxBps, capacity)).reduce((best, row) => {
       if (!best || Number(row.peakTotalBps || 0) > Number(best.peakTotalBps || 0)) return row;
       return best;
     }, null);
@@ -302,8 +330,16 @@ function createTrafficStatsStore(options = {}) {
       },
       capacity: capacityStatus(current.rxBps, current.txBps, capacity,
         peak ? {
-          rxBps: Math.max(...todayRows.map(r => Number(r.peakRxMaxBps || r.peakRxBps || 0)), 0),
-          txBps: Math.max(...todayRows.map(r => Number(r.peakTxMaxBps || r.peakTxBps || 0)), 0)
+          // Maksimum per arah dari bucket artefak (>kapasitas) tidak
+          // ikut persen puncak; hanya nilai yang masuk akal.
+          rxBps: Math.max(...todayRows.map(r => {
+            const v = Number(r.peakRxMaxBps || r.peakRxBps || 0);
+            return peakPlausible(v, 0, capacity) ? v : 0;
+          }), 0),
+          txBps: Math.max(...todayRows.map(r => {
+            const v = Number(r.peakTxMaxBps || r.peakTxBps || 0);
+            return peakPlausible(0, v, capacity) ? v : 0;
+          }), 0)
         } : null)
     };
   }
@@ -344,6 +380,8 @@ module.exports = {
   formatBytesId,
   formatGapId,
   wibParts,
+  peakPlausible,
   MAX_GAP_MS,
-  MAX_PLAUSIBLE_PEAK_BPS
+  MAX_PLAUSIBLE_PEAK_BPS,
+  CAPACITY_PEAK_TOLERANCE
 };

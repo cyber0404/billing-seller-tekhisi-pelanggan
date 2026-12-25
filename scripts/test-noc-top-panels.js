@@ -86,7 +86,7 @@ ok(!ejs.includes('options: trafficChart.options'), 'options grafik tidak dipakai
 ok(ejs.includes('voucherChart.options.scales.y.suggestedMax'), 'skala sama grafik voucher');
 ok(ejs.includes("'DATA BASI'"), 'poll gagal sesudah data tampil bukan DISCONNECTED');
 const noc = fs.readFileSync(path.join(root, 'services/nocService.js'), 'utf8');
-ok(noc.includes('topPanels') && noc.includes("type = 'voucher_sale'"), 'payload topPanels + seller');
+ok(noc.includes('topPanels') && noc.includes("'voucher_sale'"), 'payload topPanels + seller');
 ok(!/topSellerSales[\s\S]{0,600}amount_sell/.test(noc), 'seller tanpa amount_sell');
 ok(noc.includes('operations: operationsSummary()'), 'operations payload utama ada');
 const mt = fs.readFileSync(path.join(root, 'services/mikrotikService.js'), 'utf8');

@@ -257,9 +257,12 @@ function injectStyle(){
  if(document.getElementById('gobes-pager-style'))return;
  var st=document.createElement('style');st.id='gobes-pager-style';
  st.textContent=[
- '.gobes-pager{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted,#9fb0c3)}',
+ '.gobes-pager{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted,#9fb0c3);max-width:100%;box-sizing:border-box}',
  '.gobes-pager .gp-left{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1 1 280px;min-width:0}',
- '.gobes-pager .gp-right{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;flex:0 1 auto;min-width:0;margin-left:auto}',
+ /* Audit48: kontrol kanan boleh membungkus & menyusut; tombol
+    Berikutnya tidak terpotong kanan di lebar menengah/HP. */
+ '.gobes-pager .gp-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;flex:0 1 auto;min-width:0;max-width:100%;margin-left:auto}',
+ '.gobes-pager .gp-right>*{min-width:0;max-width:100%}',
  '.gobes-pager input[type="search"]{min-height:44px;padding:7px 10px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;flex:1 1 200px;min-width:min(200px,100%);max-width:340px}',
  '.gobes-pager select{min-height:44px;padding:7px 8px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit}',
  '.gobes-pager button{min-height:44px;padding:7px 14px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}',

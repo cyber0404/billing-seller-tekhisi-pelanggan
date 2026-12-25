@@ -157,7 +157,7 @@
       <div class="omzet-card">
         <div class="label"><%= totalLabel %> — <%= periodLabel %></div>
         <div class="value"><%= rp(R.filteredTotal ? R.filteredTotal.amount : null) %></div>
-        <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : null) %> transaksi<%= filterLabel ? ' • ' + filterLabel + ' (bukan total keseluruhan)' : '' %></div>
+        <div class="sub"><%= num(R.filteredTotal ? R.filteredTotal.count : null) %> transaksi bersih<%= filterLabel ? ' • ' + filterLabel + ' (bukan total keseluruhan)' : '' %><% if (R.filteredTotal && R.filteredTotal.reversalCount) { %> • reversal <%= num(R.filteredTotal.reversalCount) %> transaksi − <%= rp(R.filteredTotal.reversalAmount) %> sudah mengurangi sekali<% } %></div>
       </div>
       <% if (!seller && R.filteredTotal) { %>
       <div class="omzet-card">
@@ -198,7 +198,8 @@
           <tr><td><%= C.priceDifference >= 0 ? '+' : '−' %> Selisih harga jual tercatat vs harga profil aktivasi (<%= num(C.priceDifferenceCount) %> pasangan beda harga dari <%= num(C.matchedInPeriodCount) %> pasangan)</td><td class="num"><%= num(C.matchedInPeriodCount) %></td><td class="num"><%= C.priceDifference < 0 ? '− ' : '' %><%= rp(Math.abs(C.priceDifference)) %></td></tr>
           <tr><td>+ Tercatat Billing periode ini, belum teraktivasi di periode ini</td><td class="num"><%= num(C.recordedUnmatchedCount) %></td><td class="num">+ <%= rp(C.recordedUnmatchedAmount) %></td></tr>
           <tr><td>− Aktivasi periode ini, penjualan tercatat di luar periode ini</td><td class="num"><%= num(C.matchedOutsidePeriodCount) %></td><td class="num">− <%= rp(C.matchedOutsidePeriodAmount) %></td></tr>
-          <tr><td class="fw6">Total Billing</td><td class="num fw6"><%= num(C.billingCount) %> transaksi</td><td class="num fw6"><%= rp(C.billingAmount) %></td></tr>
+          <% if (C.reversalCount) { %><tr><td>− Reversal periode ini (seller/refund publik, sekali)</td><td class="num"><%= num(C.reversalCount) %></td><td class="num">− <%= rp(C.reversalAmount) %></td></tr><% } %>
+          <tr><td class="fw6">Total Billing bersih</td><td class="num fw6"><%= num(C.billingCount) %> transaksi</td><td class="num fw6"><%= rp(C.billingAmount) %></td></tr>
           <tr><td>Selisih Billing − Mikhmon</td><td class="num"></td><td class="num fw6"><%= C.difference < 0 ? '− ' : '' %><%= rp(Math.abs(C.difference || 0)) %></td></tr>
           <tr><td>Sisa belum jelas</td><td class="num"></td><td class="num fw6"><%= rp(C.residual) %></td></tr>
           <% if (C.mikhmonUnknownAmount) { %><tr><td colspan="3" class="text-muted"><%= num(C.mikhmonUnknownAmount) %> aktivasi harga belum terbaca, nominalnya tidak dikarang.</td></tr><% } %>
@@ -207,15 +208,36 @@
     </div>
     <% } %>
 
+    <% if (!seller && R.attribution) { const A = R.attribution; %>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h6><i class="bi bi-diagram-3"></i> Dekomposisi Omzet — <%= periodLabel %></h6>
+        <span class="badge bm">periode, sebelum filter sumber/cari</span></div>
+      <div class="tbl-wrap"><table class="dtbl recon-table"><tbody>
+        <tr><td>Tercatat Billing bersih (seller buat sendiri + publik, sesudah reversal)</td><td class="num"><%= num(A.recorded.count) %> transaksi</td><td class="num"><%= rp(A.recorded.amount) %></td></tr>
+        <tr><td>+ Aktivasi Mikhmon belum tercatat (batch fisik/offline)</td><td class="num"><%= num(A.activationUnrecorded.count) %> aktivasi</td><td class="num">+ <%= rp(A.activationUnrecorded.amount) %></td></tr>
+        <tr><td class="fw6">Total omzet</td><td class="num fw6"><%= num(A.total.count) %> transaksi</td><td class="num fw6"><%= rp(A.total.amount) %></td></tr>
+        <tr><td>Omzet seller cocok (termasuk Seller tidak tercatat)</td><td class="num"><%= num(A.seller.count) %></td><td class="num"><%= rp(A.seller.amount) %></td></tr>
+        <tr><td>Omzet bukan seller (publik/admin/belum cocok/belum diketahui)</td><td class="num"><%= num(A.nonSeller.count) %></td><td class="num"><%= rp(A.nonSeller.amount) %></td></tr>
+        <tr><td>Di antaranya belum cocok seller (dirinci di bawah, tidak ditebak)</td><td class="num"><%= num(A.unmatched.count) %> transaksi • <%= num(A.unmatched.groups) %> nama</td><td class="num"><%= rp(A.unmatched.amount) %></td></tr>
+        <tr><td>Sisa dekomposisi (wajib 0)</td><td class="num"><%= num(A.residualCount) %></td><td class="num fw6"><%= rp(A.residual) %></td></tr>
+      </tbody></table></div>
+      <div class="card-bd text-muted" style="font-size:12px">Tercatat kecil bukan berarti omzet hilang: voucher fisik generate Mikhmon baru tercatat sebagai omzet saat aktivasi terbaca dari comment <code>vc-&lt;batch&gt;-&lt;tanggal&gt;-&lt;seller&gt; &lt;durasi&gt;</code>, bukan saat batch dibuat.</div>
+    </div>
+    <% } %>
+
     <% if (R.unmatched && R.unmatched.length) { %>
     <div class="card" style="margin-bottom:16px">
       <div class="card-hd"><h6><i class="bi bi-question-circle"></i> Komentar Belum Cocok / Belum Diketahui — <%= periodLabel %></h6>
         <span class="badge bm"><%= num(R.unmatched.reduce((a,x)=>a+x.count,0)) %> transaksi • <%= rp(R.unmatched.reduce((a,x)=>a+x.amount,0)) %></span></div>
       <div class="tbl-wrap"><table class="dtbl">
-        <thead><tr><th>Nama di Komentar</th><th>Alasan</th><th class="num">Transaksi</th><th class="num">Omzet</th></tr></thead>
+        <thead><tr><th>Nama di Komentar</th><th>Alasan</th><th>Batch</th><th>Profil / Durasi</th><th>Contoh Komentar</th><th class="num">Transaksi</th><th class="num">Omzet</th></tr></thead>
         <tbody>
           <% R.unmatched.slice(0, 50).forEach(x => { %>
-          <tr><td class="fw6"><%= x.name %></td><td class="text-muted"><%= x.reason %></td>
+          <tr><td class="fw6"><%= x.name %><% if (x.ambiguous) { %> <span class="badge bm">ambigu</span><% } %></td>
+            <td class="text-muted"><%= x.reason %><% if (x.firstDate) { %><div style="font-size:11px"><%= x.firstDate %><%= x.lastDate && x.lastDate !== x.firstDate ? ' s.d. ' + x.lastDate : '' %></div><% } %></td>
+            <td><%= (x.batches || []).length ? (x.batches || []).map(b => '#' + b).join(', ') : '-' %></td>
+            <td><%= (x.profiles || []).join(', ') || '-' %><% if ((x.validities || []).length) { %><div class="text-muted" style="font-size:11px"><%= (x.validities || []).join(', ') %></div><% } %></td>
+            <td style="font-size:12px"><code><%= (x.comments || [])[0] || '-' %></code></td>
             <td class="num"><%= num(x.count) %></td><td class="num fw6"><%= rp(x.amount) %></td></tr>
           <% }) %>
         </tbody>
@@ -244,7 +266,7 @@
             <% } %>
             <% (R.bySeller || []).forEach(s => { %>
               <tr>
-                <td><a class="seller-link" href="/admin/agents/reports/seller/<%= s.agentId %>?<%= qs({ source: null, q: null }) %>"><%= s.name %></a></td>
+                <td><% if (s.agentId) { %><a class="seller-link" href="/admin/agents/reports/seller/<%= s.agentId %>?<%= qs({ source: null, q: null }) %>"><%= s.name %></a><% } else { %><span class="fw6"><%= s.name %></span> <span class="badge bm">agents terhapus/tidak ada</span><% } %></td>
                 <td class="num"><%= num(s.count) %></td>
                 <td class="num"><%= num(s.generateCount) %></td>
                 <td class="num"><%= num(s.generateActivationCount) %></td>
@@ -315,7 +337,7 @@
             </div>
             <span class="search-status" id="searchStatus" aria-live="polite"></span>
           </div>
-                <span class="badge bm"><%= num(R.filteredCount) %> transaksi</span>
+                <span class="badge bm"><%= num(R.filteredTotal ? R.filteredTotal.count : R.filteredCount) %> transaksi bersih</span>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -336,7 +358,7 @@
                 <td><code><%= r.username %></code></td>
                 <td><%= r.profile || '-' %></td>
                 <td><%= r.agentName || '-' %></td>
-                <td><span class="badge <%= r.recorded ? 'bp' : 'bm' %>"><%= r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || 'Sumber belum terbaca') %></span></td>
+                <td><span class="badge <%= r.reversal ? 'bd' : (r.recorded ? 'bp' : 'bm') %>"><%= r.reversal ? 'Reversal (mengurangi omzet)' : (r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || 'Sumber belum terbaca')) %></span></td>
                 <td style="font-size:12px"><%= r.comment || '-' %></td>
                 <td class="num fw6"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
               </tr>
@@ -370,6 +392,24 @@
         <span class="badge bm"><%= (txs || []).length %> transaksi sesuai filter<%= (txs || []).length >= 1000 ? ' (1000 pertama)' : '' %></span>
       </div>
       <div class="card-bd text-muted" style="font-size:12px;padding-bottom:0">Mengikuti filter seller, hari/bulan/tahun, sumber, dan Cari Kode di atas. Default bulan berjalan.<% if (typeof sourceFilter !== 'undefined' && sourceFilter) { %> Filter sumber aktif: baris/total riwayat adalah subtotal sesuai filter; ISI SALDO periode tetap eksplisit pada kartu Total Isi Saldo.<% } %></div>
+      <% const BR = (typeof balanceReconciliation !== 'undefined' && balanceReconciliation) ? balanceReconciliation : null; %>
+      <% if (BR && seller && BR.seller) { const B = BR.seller; %>
+      <div class="card-bd" style="padding-bottom:0">
+        <div class="alert <%= B.status === 'cocok' ? 'alert-s' : 'alert-d' %>" style="margin:0">
+          Saldo tercatat <%= rp(B.balance) %> • saldo ledger terakhir <%= B.ledgerBalance === null ? 'belum ada riwayat' : rp(B.ledgerBalance) %>
+          <% if (B.difference) { %>• <b>selisih <%= B.difference < 0 ? '− ' : '' %><%= rp(Math.abs(B.difference)) %></b> (saldo tercatat − ledger; tidak diubah otomatis)<% } else if (B.status === 'cocok') { %>• cocok<% } %>
+          <% if (B.chainBreaks) { %>• <%= num(B.chainBreaks) %> jejak saldo putus di riwayat<% } %>
+        </div>
+      </div>
+      <% } else if (BR && !seller && BR.mismatchedCount) { %>
+      <div class="card-bd" style="padding-bottom:0">
+        <div class="alert alert-d" style="margin:0">
+          <b><%= num(BR.mismatchedCount) %> seller saldo tercatat beda dari ledger terakhir</b> (total selisih mutlak <%= rp(BR.absoluteDifference) %>):
+          <%= BR.mismatched.slice(0, 10).map(x => x.name + ' tercatat ' + rp(x.balance) + ' / ledger ' + (x.ledgerBalance === null ? 'belum ada riwayat' : rp(x.ledgerBalance))).join(' • ') %><%= BR.mismatched.length > 10 ? ' • …' : '' %>
+          Saldo tidak diubah otomatis; periksa riwayat seller tersebut.
+        </div>
+      </div>
+      <% } %>
       <% const TS = (typeof txSummary !== 'undefined' && txSummary) ? txSummary : { count: (txs || []).length, voucherCount: 0, totalBuy: 0, totalSell: 0, totalFee: 0, topupCount: 0, topupAmount: 0, invoiceCount: 0, invoiceBuy: 0, invoiceAmount: 0, invoiceFee: 0, otherCount: 0, otherDelta: 0 }; %>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
         <div class="omzet-card"><div class="label">Total Potong Saldo Voucher — <%= periodLabel %></div><div class="value" style="font-size:21px"><%= rp(TS.totalBuy) %></div><div class="sub"><%= num(TS.voucherCount) %> voucher buat sendiri tercatat</div></div>

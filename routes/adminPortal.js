@@ -18,6 +18,7 @@ const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
 const voucherReportFinance = require('../utils/voucherReportFinance');
 const cashInReport = require('../utils/cashInReport');
+const cashierReportMatch = require('../utils/invoiceDisplay');
 const ewalletLog = require('../utils/ewalletLog');
 const { clearRoleKeys, logoutRoles, stampSessionCredential,
   revokeStaleSessionRoles } = require('../utils/roleSession');
@@ -777,7 +778,18 @@ function safeRouterRedirectPath(req, routerId) {
 // Admin. Masker di server, bukan hanya kartu UI disembunyikan.
 function maskVoucherSourceForCashier(req, source) {
   if (!source || !isCashierOnlySession(req)) return source;
-  return { ...source, omzet: null, omzetMasked: true };
+  // Kasir lihat stok, bukan alokasi seller per comment batch.
+  const stock = source.stock ? {
+    ...source.stock,
+    byComment: (source.stock.byComment || []).map(g => ({
+      ...g, sellerName: null, comment: '' })),
+    routers: (source.stock.routers || []).map(r => ({
+      ...r,
+      byComment: (r.byComment || []).map(g => ({
+        ...g, sellerName: null, comment: '' }))
+    }))
+  } : source.stock;
+  return { ...source, stock, omzet: null, omzetMasked: true };
 }
 
 router.get('/set-active-router', requireAdminSession, (req, res) => {
@@ -2324,8 +2336,19 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     : null;
 
   const paidByExact = selectedCashier
-    ? (`Kasir ${(String(selectedCashier.name || '').trim())}` + (String(selectedCashier.username || '').trim() ? ` (@${String(selectedCashier.username).trim()})` : '')).trim()
+    ? cashierReportMatch.cashierCanonicalActor(selectedCashier)
     : null;
+  /* Definisi penerima kasir sama dengan Tagihan: paid_by_name
+     bentuk "Kasir Nama (@user)" / "Kasir Nama" / nama saja /
+     username saja / huruf-spasi beda / nama-username berubah
+     semua pembayaran kasir yang sama (utils/invoiceDisplay).
+     Dulu hanya cocok persis label akun saat ini sehingga
+     laporan Rp0/0 padahal Tagihan penuh penerima kasir.
+     Kasir terpilih yang tidak ditemukan = kosong, bukan
+     diam-diam melebar jadi Semua Kasir. */
+  const actorMatch = cashierId && !selectedCashier
+    ? { aliases: [], patterns: [] }
+    : cashierReportMatch.cashierReportMatch(allCashiers || [], selectedCashier);
 
   // Filter tanggal server-side (baca saja): format YYYY-MM-DD valid saja yang
   // dipakai; terbalik ditukar agar rentang tetap masuk akal, bukan kosong diam-diam.
@@ -2343,18 +2366,9 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
   const invWhere = [];
   const invParams = [];
   invWhere.push(billingSvc.paidInvoiceSql('i.status'));
-  // Audit32: cocok PERSIS nama kasir (LIKE %/_ bisa mengenai kasir lain).
-  if (paidByExact) {
-    invWhere.push(`i.paid_by_name = ?`);
-    invParams.push(paidByExact);
-  } else {
-    const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
-      (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
-    if (names.length) {
-      invWhere.push(`i.paid_by_name IN (${names.map(() => '?').join(',')})`);
-      invParams.push(...names);
-    } else invWhere.push('1=0');
-  }
+  const invActor = cashierReportMatch.cashierActorMatchSql('i.paid_by_name', actorMatch);
+  invWhere.push(invActor.sql);
+  invParams.push(...invActor.params);
   if (dateFrom) { invWhere.push(`date(i.paid_at) >= date(?)`); invParams.push(dateFrom); }
   if (dateTo) { invWhere.push(`date(i.paid_at) <= date(?)`); invParams.push(dateTo); }
 
@@ -2392,18 +2406,10 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
   const topupWhere = [];
   const topupParams = [];
   topupWhere.push(`LOWER(TRIM(COALESCE(t.type,'')))='topup'`);
-  // Audit32: prefix persis via substr, bukan LIKE wildcard.
-  if (paidByExact) {
-    topupWhere.push(`substr(t.note, 1, ?) = ?`);
-    topupParams.push(paidByExact.length + 1, paidByExact + ':');
-  } else {
-    const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
-      (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
-    if (names.length) {
-      topupWhere.push(`(${names.map(() => 'substr(t.note, 1, ?) = ?').join(' OR ')})`);
-      for (const nm of names) topupParams.push(nm.length + 1, nm + ':');
-    } else topupWhere.push('1=0');
-  }
+  /* Prefix penerima kasir yang sama, ternormalisasi. */
+  const topupActor = cashierReportMatch.cashierNotePrefixMatchSql('t.note', actorMatch);
+  topupWhere.push(topupActor.sql);
+  topupParams.push(...topupActor.params);
   if (dateFrom) { topupWhere.push(`date(t.created_at) >= date(?)`); topupParams.push(dateFrom); }
   if (dateTo) { topupWhere.push(`date(t.created_at) <= date(?)`); topupParams.push(dateTo); }
 
@@ -2443,9 +2449,10 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db);
     const lw = []; const lp = [];
     if (selectedCashier) {
-      lw.push('cashier_key IN (?, ?)');
-      lp.push(String(selectedCashier.id), paidByExact || '');
-    }
+      const ledgerActor = cashierReportMatch.cashierActorMatchSql('cashier_key', actorMatch);
+      lw.push(`(cashier_key = ? OR ${ledgerActor.sql})`);
+      lp.push(String(selectedCashier.id), ...ledgerActor.params);
+    } else if (cashierId) lw.push('1=0');
     if (dateFrom) { lw.push('date(created_at) >= date(?)'); lp.push(dateFrom); }
     if (dateTo) { lw.push('date(created_at) <= date(?)'); lp.push(dateTo); }
     ledgerRows = db.prepare(`SELECT * FROM cashier_money_ledger
@@ -2458,13 +2465,11 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
   let cashInRows = [];
   try {
     const cw = []; const cp = [];
-    if (paidByExact) { cw.push('recorded_by_name = ?'); cp.push(paidByExact); }
-    else {
-      const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
-        (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
-      if (names.length) { cw.push(`recorded_by_name IN (${names.map(() => '?').join(',')})`); cp.push(...names); }
-      else cw.push('1=0');
-    }
+    /* Kas masuk web tercatat "Kasir Nama" tanpa (@username):
+       definisi penerima yang sama, bukan label persis saja. */
+    const cashInActor = cashierReportMatch.cashierActorMatchSql('recorded_by_name', actorMatch);
+    cw.push(cashInActor.sql);
+    cp.push(...cashInActor.params);
     if (dateFrom) { cw.push('date(date) >= date(?)'); cp.push(dateFrom); }
     if (dateTo) { cw.push('date(date) <= date(?)'); cp.push(dateTo); }
     cashInRows = db.prepare(`SELECT * FROM cash_in WHERE ${cw.join(' AND ')}
@@ -2535,13 +2540,19 @@ router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (
   // Tampil PENUH khusus admin (Imam 2026-12-23): password_display
   // hanya ada pada sesi isAdmin (helper di atas); kasir tidak
   // menerima nilainya. Salin tetap lewat endpoint teraudit.
-  const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req);
+  const balanceReconciliation = agentSvc.sellerBalanceReconciliation();
+  const balanceByAgent = new Map((balanceReconciliation.sellers || [])
+    .map(x => [Number(x.agentId), x]));
+  const agents = withAdminPasswordDisplay(agentSvc.getAllAgents(), req)
+    .map(a => ({ ...a,
+      balance_reconciliation: balanceByAgent.get(Number(a.id)) || null }));
   const routers = withoutPassword(mikrotikService.getAllRouters());
   res.render('admin/agents', {
     title: 'Seller Voucher',
     company: company(),
     activePage: 'agents',
     agents,
+    balanceReconciliation,
     routers,
     msg: flashMsg(req)
   });
@@ -2754,7 +2765,8 @@ async function renderVoucherSalesReport(req, res, agentId) {
       reportAvailable: false, partial: true,
       partialLabel: 'laporan omzet voucher belum terbaca',
       reportError: e.message, total: null, filteredTotal: null,
-      reconciliation: null, unmatched: [],
+      reconciliation: null, attribution: null,
+      filteredAttribution: null, unmatched: [],
       bySeller: [], bySource: [], byProfile: [], rows: [],
       page: 1, pageSize: 10, totalPages: 1, filteredCount: 0,
       duplicatesRecorded: 0, sourceLabels: {} };
@@ -2814,6 +2826,8 @@ async function renderVoucherSalesReport(req, res, agentId) {
     monthNames: ['Januari','Februari','Maret','April','Mei','Juni','Juli',
       'Agustus','September','Oktober','November','Desember'],
     txs, txSummary, txPeriodSummary, sourceFilter,
+    balanceReconciliation: agentSvc.sellerBalanceReconciliation(
+      agentId || null),
     msg: flashMsg(req)
   });
 }
@@ -2876,7 +2890,9 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
   let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Komentar,Harga\n';
   (report.allFilteredRows || []).forEach((r, i) => {
     csv += [i + 1, r.date, r.time, r.username, r.profile, r.agentName || '',
-      (report.sourceLabels || {})[r.source] || 'Sumber belum terbaca', r.comment,
+      (r.reversal ? 'Reversal ' : '')
+        + ((report.sourceLabels || {})[r.source] || 'Sumber belum terbaca'),
+      r.comment,
       r.amountKnown ? r.amount : ''].map(csvCell).join(',') + '\n';
   });
   csv += ['', '', '', '', '', '', '', (req.query.source || req.query.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL',
@@ -2894,8 +2910,36 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
     line('Selisih harga jual tercatat vs harga profil', rec.priceDifferenceCount, rec.priceDifference);
     line('Tercatat periode ini belum teraktivasi periode ini', rec.recordedUnmatchedCount, rec.recordedUnmatchedAmount);
     line('Aktivasi tercatat di luar periode', rec.matchedOutsidePeriodCount, -rec.matchedOutsidePeriodAmount);
-    line('Total Billing', rec.billingCount, rec.billingAmount);
+    line('Reversal periode ini (seller/refund publik)', rec.reversalCount || 0, -(rec.reversalAmount || 0));
+    line('Total Billing bersih', rec.billingCount, rec.billingAmount);
     line('Sisa belum jelas (wajib 0)', 0, rec.residual);
+  }
+  const attrCsv = report.attribution;
+  if (attrCsv && !agentId) {
+    csv += '\nDEKOMPOSISI OMZET PERIODE (sebelum filter sumber/cari)\n';
+    const dline = (label, bucket) => {
+      csv += ['', '', '', '', '', '', '', label,
+        bucket ? bucket.amount : ''].map(csvCell).join(',')
+        + ` # ${bucket ? bucket.count : 0} transaksi\n`;
+    };
+    dline('Tercatat Billing bersih', attrCsv.recorded);
+    dline('Aktivasi Mikhmon belum tercatat', attrCsv.activationUnrecorded);
+    dline('Omzet seller cocok (termasuk Seller tidak tercatat)', attrCsv.seller);
+    dline('Omzet bukan seller (publik/admin/belum cocok/belum diketahui)', attrCsv.nonSeller);
+    dline('Di antaranya belum cocok seller', attrCsv.unmatched);
+    dline('Total omzet', attrCsv.total);
+    csv += ['', '', '', '', '', '', '', 'Sisa dekomposisi (wajib 0)',
+      attrCsv.residual].map(csvCell).join(',') + '\n';
+  }
+  if ((report.unmatched || []).length && !agentId) {
+    csv += '\nBELUM COCOK SELLER (rincian nama di comment, tidak ditebak)\n';
+    csv += 'Nama di Comment,Alasan,Batch,Profil,Durasi,Transaksi,Omzet,Contoh Comment\n';
+    for (const g of report.unmatched) {
+      csv += [g.name, g.reason, (g.batches || []).join(' '),
+        (g.profiles || []).join(' '), (g.validities || []).join(' '),
+        g.count, g.amount, (g.comments || [])[0] || '']
+        .map(csvCell).join(',') + '\n';
+    }
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition',
@@ -9650,6 +9694,14 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
     readyFiltered: Number(filtered.ready_filtered || 0),
     unverifiedFiltered: Number(filtered.unverified_filtered || 0),
     voucherSource: maskVoucherSourceForCashier(req, voucherSource),
+    stockReconciliation: voucherSource && voucherSource.stock ? {
+      batch: voucherSource.stock.batchReconciliation || null,
+      comment: voucherSource.stock.commentReconciliation || null,
+      byComment: isCashierOnlySession(req)
+        ? (voucherSource.stock.byComment || []).map(g => ({
+          ...g, sellerName: null, comment: '' }))
+        : (voucherSource.stock.byComment || [])
+    } : null,
     stockRouterId,
     voucherRouters: mikrotikService.voucherRouterInfo().voucherRouters,
     truncated: Number(filtered.batches_filtered || 0) > rows.length,

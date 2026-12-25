@@ -114,8 +114,8 @@ const view = read('views/admin/agent_reports.ejs');
 ok(view.includes('/admin/agents/reports/seller/'), 'dropdown/nama seller ke halaman detail');
 ok(view.includes('Omzet Total Keseluruhan'), 'kartu omzet total keseluruhan');
 ok(view.includes('Omzet Masing-Masing Seller'), 'tabel omzet masing-masing seller');
-ok(view.includes('Report Penjualan'), 'report keseluruhan ala Mikhmon');
-for (const label of ['Tanggal', 'Jam', 'Username', 'Profil', 'Comment', 'Harga']) {
+ok(view.includes('Laporan Penjualan'), 'report keseluruhan ala Mikhmon');
+for (const label of ['Tanggal', 'Jam', 'Nama Pengguna', 'Profil', 'Komentar', 'Harga']) {
   ok(view.includes(`<th${label === 'Harga' ? ' class="num"' : ''}>${label}</th>`),
     `kolom report ${label}`);
 }
@@ -202,7 +202,7 @@ ok(view.includes('},350)'), 'pencarian langsung debounce');
 ok(view.includes('reportResults'), 'hasil pencarian langsung tanpa reload penuh');
 ok(view.includes('/admin/agents/reports/print?'), 'tombol Cetak Semua ke halaman cetak');
 ok(view.includes('Rekonsiliasi Billing vs Mikhmon'), 'kartu rekonsiliasi tampil');
-ok(view.includes('Comment Belum Cocok / Belum Diketahui'), 'rincian comment belum cocok tampil');
+ok(view.includes('Komentar Belum Cocok / Belum Diketahui'), 'rincian comment belum cocok tampil');
 ok(view.includes('TOTAL SESUAI FILTER'), 'footer tabel sesuai filter');
 ok(view.includes('Mengikuti filter seller'), 'riwayat saldo berlabel ikut filter');
 const printView = read('views/admin/agent_reports_print.ejs');
@@ -326,7 +326,7 @@ ok(routes.includes('routerId: txRouterId'),
   'riwayat voucher mengikuti router report omzet');
 
 // Bug audit 090426 + Cari Kode di atas tabel report.
-ok(view.indexOf('id="fQ"') > view.indexOf('Report Penjualan') && view.indexOf('id="fQ"') < view.indexOf('transaksi</span>', view.indexOf('Report Penjualan')),
+ok(view.indexOf('id="fQ"') > view.indexOf('Laporan Penjualan') && view.indexOf('id="fQ"') < view.indexOf('transaksi bersih</span>', view.indexOf('Laporan Penjualan')),
   'Cari Kode di header Report Penjualan kanan atas dekat jumlah transaksi');
 ok(view.includes('form="reportFilterForm"'), 'Cari Kode tetap terikat form filter');
 ok(view.includes('var next=bind()'), 'Cari Kode diikat ulang sesudah hasil langsung, fokus tidak hilang');

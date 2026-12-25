@@ -79,7 +79,8 @@
       <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-search"></i> Cari / Filter</button>
       <a href="/admin/billing" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Atur Ulang') %></a>
     </form>
-    <div style="font-size:11px;color:var(--muted);margin:-8px 0 14px">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari / Filter</b>/Enter untuk mencari ke semua tagihan.</div>
+    <% /* Audit48: teks bantuan tidak lagi rapat/terpotong di HP. */ %>
+    <div style="font-size:12px;color:var(--muted);margin:-6px 0 14px;line-height:1.6;overflow-wrap:break-word;word-break:normal;max-width:100%">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari / Filter</b> / Enter untuk mencari ke semua tagihan.</div>
 
     <!-- Print Header (Only visible on paper print) -->
     <div class="print-only" style="margin-bottom:14px;border-bottom:2px solid #0f172a;padding-bottom:10px">

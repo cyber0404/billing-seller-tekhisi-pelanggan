@@ -28,7 +28,11 @@ ok('kata Indonesia tidak dobel', formatVoucherValidity('7 hari') === '7 hari');
 const admin = read('routes/adminPortal.js');
 ok('paket voucher pakai label server', admin.includes('validity_label: formatVoucherValidity(r.validity)'));
 ok('riwayat voucher label + router jujur', admin.includes("router_name: (r.router_name") && admin.includes("'Router tidak tercatat'"));
-ok('profil hotspot label durasi+uptime', admin.includes('session_timeout_label') && admin.includes('parseMikhmonOnLogin(r.onLogin'));
+ok('profil hotspot label durasi+uptime', admin.includes('session_timeout_label') && admin.includes('resolveVoucherProfileMetadata(r, pkg)') && admin.includes('validity_label: meta && meta.validity ? formatVoucherValidity(meta.validity)'));
+const { resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
+const metaProfil = resolveVoucherProfileMetadata(
+  { name: '7-Hari', onLogin: ':put (",rem,15000,7d,20000,,Disable,");' }, null);
+ok('metadata profil dari on-login terbaca', !!metaProfil && metaProfil.validity === '7d' && metaProfil.price === 20000);
 ok('cetak voucher formatter sama', admin.includes('formatVoucherValidity(v, { withRaw: false })'));
 
 const pkgView = read('views/admin/vouchers_packages.ejs');
@@ -52,13 +56,14 @@ ok('kasir terkunci akun sendiri', kasir.includes('cashierLocked') && admin.inclu
 
 // (3) Angka antar-menu: definisi & label cakupan sama
 const custSvc = read('services/customerService.js');
-ok('aktif = status active saja', custSvc.includes("WHERE status='active'") && !custSvc.includes("IN ('active', 'ditangguhkan')"));
+ok('aktif = status active saja', custSvc.includes("IN ('active','aktif')") && !custSvc.includes("IN ('active', 'ditangguhkan')") && custSvc.includes("IN ('ditangguhkan','deferred','paused')"));
 ok('rekonsiliasi total pelanggan', custSvc.includes('other: Math.max(0, total - active - ditangguhkan - suspended - inactive)'));
 const custView = read('views/admin/customers.ejs');
 ok('total termasuk nonaktif dilabeli', custView.includes('termasuk nonaktif'));
 ok('ditangguhkan terpisah dari aktif', custView.includes('Ditangguhkan: <%= stats.ditangguhkan'));
 ok('daftar tampil dari total', custView.includes('tampil dari <%= stats.total %> total'));
-ok('dashboard cakupan sama', read('views/admin/dashboard.ejs').includes('(termasuk nonaktif) • Ditangguhkan'));
+const dashView = read('views/admin/dashboard.ejs');
+ok('dashboard cakupan sama', dashView.includes('total pelanggan') && dashView.includes('• Ditangguhkan') && dashView.includes('• Nonaktif') && dashView.includes('custStats.other'));
 const reports = read('views/admin/reports.ejs');
 ok('piutang tertagih vs periode depan/terpilih', reports.includes('tagihan tertagih') && reports.includes('Periode depan') && reports.includes('Periode terpilih') && admin.includes('pendingPeriodAmount'));
 ok('label piutang laporan bercakupan', reports.includes('Periode Berjalan') || reports.includes('tertagih'));

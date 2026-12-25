@@ -11,7 +11,7 @@ const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
 const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
-const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
+const { buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
 const { resolveHotspotHost, sanitizeVoucherPrefix, qrPayload, loginUrl, normalizeHost } = require('../utils/hotspotLoginQr');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
@@ -114,12 +114,10 @@ function fillVoucherMetadataFromPackage(routerId, profileName, price, validity) 
 // resolveVoucherCodeOptions) dipakai web + API, total kode tepat
 // codeLength di kedua jalur.
 function sellerNameFromVoucherComment(comment, createdBy) {
-  const c = String(comment || '').trim();
-  // vc-<batch>-MM.DD.YY-<seller> <durasi> (format Mikhmon web).
-  const m = c.match(/^vc-\d+-\d{2}\.\d{2}\.\d{2}-(.+?)(?:\s+\S+)?$/i);
-  if (m && m[1]) return m[1].trim();
-  const legacy = c.match(/^vc-([^-]+)-\d{2}\.\d{2}\.\d{2}/i);
-  if (legacy && legacy[1]) return legacy[1].trim();
+  // Parser bersama vc-<batch>-<tanggal>-<seller> <durasi>: nama
+  // berspasi/durasi majemuk tidak terpotong beda dari Laporan.
+  const src = parseVoucherCommentSource(comment);
+  if (src && src.name) return src.name;
   return String(createdBy || '').trim() || null;
 }
 
@@ -4037,6 +4035,14 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
     const voucherSource = snapshot.voucherSource;
     const mikrotikStock = require('../services/voucherOmzetService')
       .shapeMikrotikStockForApi(voucherSource);
+    if (isCashierApi(req)) {
+      mikrotikStock.byComment = (mikrotikStock.byComment || [])
+        .map(g => ({ ...g, sellerName: null, comment: '' }));
+      mikrotikStock.routers = (mikrotikStock.routers || []).map(r => ({
+        ...r, byComment: (r.byComment || [])
+          .map(g => ({ ...g, sellerName: null, comment: '' }))
+      }));
+    }
     const recordedStock = {
       label: 'Batch tercatat di Billing (database)',
       source: 'database Billing: voucher_batches + vouchers',
@@ -4057,6 +4063,11 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       soldLabel: 'Terpakai batch tercatat di Billing (database)',
       recordedStock, dbStock: recordedStock,
       mikrotikStock,
+      stockReconciliation: {
+        batch: mikrotikStock.batchReconciliation || null,
+        comment: mikrotikStock.commentReconciliation || null,
+        byComment: mikrotikStock.byComment || []
+      },
       stock: mikrotikStock,
       snapshot: snapshotMeta(snapshot),
       voucherSource: {
@@ -6161,11 +6172,21 @@ router.get('/app/admin/collectors', requireAdminApiAuth, requireAdminOnlyApiAuth
 router.get('/app/admin/agents', requireAdminApiAuth, (req, res) => {
   try {
     const rows = db.prepare(`SELECT id, name, username, phone, balance, is_active, created_at FROM agents ORDER BY id DESC`).all() || [];
+    const balanceReconciliation = agentSvc.sellerBalanceReconciliation();
+    const balanceByAgent = new Map((balanceReconciliation.sellers || [])
+      .map(x => [Number(x.agentId), x]));
     // Kasir memakai daftar ini hanya untuk spinner seller voucher:
     // saldo & telepon seller khusus Admin.
     // Kasir tidak lagi memilih seller: daftar seller khusus Admin.
-    const data = req.admin?.role === 'cashier' ? [] : rows;
-    res.json({ success: true, data });
+    const data = req.admin?.role === 'cashier' ? [] : rows.map(r => ({
+      ...r,
+      balance_reconciliation: balanceByAgent.get(Number(r.id)) || null,
+      ledger_balance: balanceByAgent.get(Number(r.id))?.ledgerBalance ?? null,
+      balance_difference: balanceByAgent.get(Number(r.id))?.difference ?? null
+    }));
+    res.json({ success: true, data,
+      balanceReconciliation: req.admin?.role === 'cashier'
+        ? null : balanceReconciliation });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -6951,9 +6972,18 @@ router.get(['/app/admin/reports/voucher-omzet', '/app/admin/voucher-omzet-report
   '/app/admin/agents/reports'],
   requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
     try {
+      const balanceReconciliation = agentSvc.sellerBalanceReconciliation();
+      const balanceByAgent = new Map(
+        (balanceReconciliation.sellers || [])
+          .map(x => [Number(x.agentId), x]));
       const sellers = (agentSvc.getAllAgents() || []).map(a => ({
         id: a.id, name: a.name, username: a.username, phone: a.phone || '',
-        balance: Number(a.balance || 0), is_active: a.is_active,
+        balance: a.balance === null || a.balance === undefined
+          ? null : Number(a.balance),
+        ledger_balance: balanceByAgent.get(Number(a.id))?.ledgerBalance ?? null,
+        balance_difference: balanceByAgent.get(Number(a.id))?.difference ?? null,
+        balance_reconciliation: balanceByAgent.get(Number(a.id)) || null,
+        is_active: a.is_active,
         router_id: a.router_id ?? null, router_name: a.router_name || null
       }));
       const agentId = Number(req.query.agentId || req.query.sellerId
@@ -6980,7 +7010,8 @@ router.get(['/app/admin/reports/voucher-omzet', '/app/admin/voucher-omzet-report
           reportAvailable: false, partial: true,
           partialLabel: 'laporan omzet voucher belum terbaca',
           reportError: e.message, total: null, filteredTotal: null,
-          reconciliation: null, unmatched: [],
+          reconciliation: null, attribution: null,
+          filteredAttribution: null, unmatched: [],
           bySeller: [], bySource: [], byProfile: [], rows: [],
           page: 1, pageSize: 10, totalPages: 1, filteredCount: 0,
           duplicatesRecorded: 0, sourceLabels: {} };
@@ -7038,10 +7069,16 @@ router.get(['/app/admin/reports/voucher-omzet', '/app/admin/voucher-omzet-report
             Number(report.filteredCount ?? reportRows.length), reportRows.length),
           found: foundRow, codeResult: foundRow, voucher: foundRow,
           unmatched: {
-            count: unmatchedItems.length,
+            // count = transaksi (sama badge web), bukan jumlah nama.
+            count: unmatchedItems.reduce(
+              (sum, r) => sum + Number(r.count || 0), 0),
+            groupCount: unmatchedItems.length,
             amount: unmatchedItems.reduce((sum, r) => sum + Number(r.amount || r.price || 0), 0),
             items: unmatchedItems
           },
+          balanceReconciliation: agentId
+            ? agentSvc.sellerBalanceReconciliation(agentId)
+            : balanceReconciliation,
           balanceHistory: txs, saldoHistory: txs, history: txs,
           monthNames: ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
             'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'],

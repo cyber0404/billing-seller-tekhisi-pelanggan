@@ -22,7 +22,7 @@ ok(view.includes('grid-template-columns: repeat(3, minmax(0, 1fr));'), 'ringkasa
 ok(view.includes('grid-template-rows: repeat(4, minmax(0, 1fr));'), 'ringkasan kanan 4 baris');
 ok(view.includes('.ticker-time { display: none; }'), 'ticker tidak jalan di bawah Chat AI');
 ok(view.includes('right: 8px; bottom: 4px; height: 20px;'), 'Chat AI setinggi ticker');
-for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Secret PPPoE','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer','Grafik Trafik Langsung','Ringkasan Hari Ini']) {
+for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','Pengguna Voucher Terhubung','Stok Voucher','RX Terlemah','Modem Terputus Terlama','Tiket Terbuka','Cadangan Terakhir','Akun PPPoE (pelanggan+AP)','Blokir Serangan Login','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer','Grafik Trafik Langsung','Ringkasan Hari Ini']) {
   ok(view.includes(label), 'isi tetap: ' + label);
 }
 console.log(`test-noc-rapi-171554: ${pass} lulus, ${fail} gagal`);

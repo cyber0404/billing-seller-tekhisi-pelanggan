@@ -122,13 +122,6 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL()))
         THEN CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END ELSE 0 END),0) AS month_count
     FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal')`);
-  const voucherReversal = one(db, `
-    SELECT
-      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN amount_sell ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN amount_sell ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
-    FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal'`);
   const publicVoucher = one(db, `
     SELECT
       COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date((NOW_LOCAL())) THEN price ELSE 0 END),0) AS today_amount,
@@ -165,14 +158,18 @@ function getAdminDashboardFinance(db, voucherOmzet) {
   const recordedToday = combine(bucket(agentVoucher, 'today'), netPublic('today'));
   const recordedMonth = combine(bucket(agentVoucher, 'month'), netPublic('month'));
   // Bila layanan sumber voucher tersedia, total voucher = penjualan
-  // tercatat + aktivasi Mikhmon belum tercatat (tanpa dobel kode).
+  // tercatat BERSIH + aktivasi Mikhmon belum tercatat. Reversal
+  // seller/refund publik sudah mengurangi sekali di dalam
+  // mergeVoucherOmzet (recordedVoucherSales); menguranginya lagi di
+  // sini membuat Dashboard lebih kecil dari Laporan Omzet sebesar
+  // reversal yang sama.
   const voucherToday = voucherOmzet && voucherOmzet.today
-    ? { amount: Number(voucherOmzet.today.amount || 0) - Number(voucherReversal.today_amount || 0) - bucket(publicRefund,'today').amount,
-        count: Number(voucherOmzet.today.count || 0) - Number(voucherReversal.today_count || 0) - bucket(publicRefund,'today').count }
+    ? { amount: Number(voucherOmzet.today.amount || 0),
+        count: Number(voucherOmzet.today.count || 0) }
     : recordedToday;
   const voucherMonth = voucherOmzet && voucherOmzet.month
-    ? { amount: Number(voucherOmzet.month.amount || 0) - Number(voucherReversal.month_amount || 0) - bucket(publicRefund,'month').amount,
-        count: Number(voucherOmzet.month.count || 0) - Number(voucherReversal.month_count || 0) - bucket(publicRefund,'month').count }
+    ? { amount: Number(voucherOmzet.month.amount || 0),
+        count: Number(voucherOmzet.month.count || 0) }
     : recordedMonth;
   // Audit32: pisahkan kas riil (bukan lunas saldo seller/saldo
   // pelanggan, kasnya masuk saat topup) dari omzet diterima.
@@ -227,7 +224,8 @@ function getAdminDashboardFinance(db, voucherOmzet) {
     && Array.isArray(voucherOmzet.bySeller.month)
     ? voucherOmzet.bySeller.month
     : all(db, `
-      SELECT t.agent_id AS agentId, a.name AS name, a.username AS username,
+      SELECT CASE WHEN a.id IS NULL THEN NULL ELSE t.agent_id END AS agentId,
+        a.name AS name, a.username AS username,
         COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale_reversal' THEN -t.amount_sell ELSE t.amount_sell END),0) AS amount,
         COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END),0) AS count
       FROM agent_transactions t
@@ -235,28 +233,26 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       WHERE LOWER(TRIM(COALESCE(t.type,''))) IN ('voucher_sale','voucher_sale_reversal')
         AND strftime('%Y-%m',t.created_at)=strftime('%Y-%m',(NOW_LOCAL()))
       GROUP BY t.agent_id, a.name, a.username`);
-  // Ranking dari voucherOmzet eksternal: kurangi reversal bulan ini per seller.
+  // Ranking dari voucherOmzet eksternal sudah bersih: recordedBySeller
+  // mengurangi reversal sekali, sama tabel Laporan Omzet. Salin
+  // baris cache agar mutasi pemanggil tidak menggerus omzet.
   if (voucherOmzet && voucherOmzet.bySeller && Array.isArray(voucherOmzet.bySeller.month)) {
-    const revByAgent = all(db, `
-      SELECT agent_id AS agentId, COALESCE(SUM(amount_sell),0) AS amount, COUNT(*) AS count
-      FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal'
-        AND strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL()))
-      GROUP BY agent_id`);
-    const revMap = new Map(revByAgent.map(r => [Number(r.agentId), r]));
-    // Audit34 T10: SALIN baris cache; mutasi menggerus omzet
-    // berulang tiap dashboard dibuka.
-    sellerRankingRows = sellerRankingRows.map((r) => {
-      const rev = revMap.get(Number(r.agentId || r.agent_id));
-      return rev ? { ...r, amount: Number(r.amount || 0) - Number(rev.amount || 0),
-        count: Number(r.count || 0) - Number(rev.count || 0) } : { ...r };
-    });
+    sellerRankingRows = sellerRankingRows.map((r) => ({ ...r }));
   }
-  const sellerRankingAll = sellerRankingRows.map(r => ({
-    agentId: Number(r.agentId || r.agent_id) || null,
-    name: String(r.name || r.username || 'Seller tidak tercatat'),
-    amount: Number(r.amount || 0),
-    count: Number(r.count || 0)
-  }));
+  const sellerRankingMap = new Map();
+  for (const r of sellerRankingRows) {
+    const agentId = Number(r.agentId || r.agent_id) || null;
+    const key = agentId || 'seller-tidak-tercatat';
+    const cur = sellerRankingMap.get(key) || {
+      agentId,
+      name: String(r.name || r.username || 'Seller tidak tercatat'),
+      unknownSeller: !agentId, amount: 0, count: 0
+    };
+    cur.amount += Number(r.amount || 0);
+    cur.count += Number(r.count || 0);
+    sellerRankingMap.set(key, cur);
+  }
+  const sellerRankingAll = [...sellerRankingMap.values()];
   const sellerRankingMonth = {
     partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
     partialLabel: voucherOmzet && voucherOmzet.reportAvailable
@@ -326,7 +322,9 @@ function getAdminDashboardFinance(db, voucherOmzet) {
       today: voucherOmzet.today || null,
       month: voucherOmzet.month || null,
       bySeller: voucherOmzet.bySeller || null,
-      bySource: voucherOmzet.bySource || null
+      bySource: voucherOmzet.bySource || null,
+      unmatched: voucherOmzet.unmatched || null,
+      attribution: voucherOmzet.attribution || null
     } : {
       partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca',
       reportAvailable: false,

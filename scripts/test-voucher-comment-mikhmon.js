@@ -35,8 +35,11 @@ eq(parsed.validity, '7h', 'comment user durasi terbaca');
 eq(parsed.fisik, true, 'comment user fisik seller');
 parsed = vs.parseVoucherCommentSource('vc-330-11.29.26-Adhar 7-Jam [233]');
 eq(parsed.name, 'Adhar', 'label filter Mikhmon seller Adhar');
-eq(parsed.profile, '7-Jam', 'label filter profil terbaca');
+eq(parsed.validity, '7-Jam', 'label filter durasi terbaca');
 eq(parsed.qty, 233, 'label filter jumlah terbaca');
+parsed = vs.parseVoucherCommentSource('vc-330-11.29.26-Adhar Paket Hemat [10]');
+eq(parsed.profile, 'Paket Hemat', 'label filter profil non-durasi terbaca');
+eq(parsed.qty, 10, 'label filter profil jumlah terbaca');
 parsed = vs.parseVoucherCommentSource('vc-9-12.22.26-Adhar 7h');
 eq(parsed.name, 'Adhar', 'comment baru seller Adhar, bukan Cyber');
 eq(parsed.batchId, 9, 'comment baru nomor batch terbaca');
@@ -67,10 +70,11 @@ eq(om.bySeller.month.find((x) => x.name === 'ADHAR')?.fisikCount, 1,
 
 // Akar bug tidak terulang: worker async mengambil comment tersimpan.
 const admin = read('routes/adminPortal.js');
+const worker = read('utils/voucherBatchWorker.js');
 ok('worker batch mengambil password + comment tersimpan',
-  admin.includes("SELECT id, code, password, profile_name, comment FROM vouchers WHERE batch_id = ?"));
+  worker.includes('SELECT id, code, password, profile_name, comment, status'));
 ok('worker tidak jatuh ke vc-<admin> polos',
-  !admin.includes('`vc-${batch.created_by') && admin.includes('String(current.comment'));
+  !admin.includes('`vc-${batch.created_by') && worker.includes('String(current.comment'));
 ok('web batch comment format Mikhmon dari seller terpilih',
   admin.includes('owner: commentOwner, validity: meta.validity')
   && admin.includes('commentOwner = String(seller.name'));

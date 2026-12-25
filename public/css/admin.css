@@ -1411,3 +1411,32 @@ html[data-theme="dim"] .bn-item.active i{
  #gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts,.gobes-pager,
  .pagination,#pagination-controls{display:none!important}
 }
+
+/* ══ Audit48 tampilan: banner kata terbelah + Berikutnya terpotong ══
+   - .alert lama display:flex: tiap potong teks/<b>/<a> jadi kolom
+     flex sempit sehingga kata terbelah per huruf (banner Kas Masuk,
+     Rekonsiliasi Laporan, bantuan Buat Tagihan). Alert kini block:
+     teks mengalir normal, kata hanya pindah baris utuh; tombol
+     tutup melayang kanan atas. Kode/URL panjang tetap boleh pecah.
+   - Pagination .gobes-pagination (MikroTik/Laporan Seller/Transaksi
+     Voucher) belum ikut aturan HP .pagination: tombol Berikutnya
+     terpotong kanan. Kini info+kontrol membungkus, tombol berbagi
+     lebar, tidak ada yang keluar kartu. */
+@media screen{
+ .alert{display:block;line-height:1.55;overflow-wrap:break-word;
+   word-break:normal;hyphens:none}
+ .alert:has(> .gobes-alert-close){padding-right:64px;min-height:60px}
+ .alert .gobes-alert-close{position:absolute;top:8px;right:8px;margin:0}
+ .alert code,.alert .mono{overflow-wrap:anywhere}
+ .pagination,.gobes-pagination{max-width:100%;box-sizing:border-box}
+ .pagination>*,.gobes-pagination>*{min-width:0;max-width:100%}
+ .gobes-pagination .gp-info{flex:1 1 180px}
+ #pagination-controls{flex:1 1 auto;justify-content:flex-end;min-width:0}
+ @media(max-width:640px){
+  .pagination,.gobes-pagination{justify-content:stretch}
+  .pagination .hint,.gobes-pagination .gp-info{flex:1 1 100%}
+  .pagination .btn,.gobes-pagination .btn,
+  #pagination-controls .btn{flex:1 1 0;justify-content:center;min-width:0}
+  #pagination-controls{flex:1 1 100%;justify-content:stretch}
+ }
+}

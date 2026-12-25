@@ -112,12 +112,12 @@ ok(svc.includes('mergeVoucherOmzet') && svc.includes('summarizeHotspotStock'),
   'layanan sumber voucher gabungan stok+omzet');
 ok(read('routes/adminPortal.js').includes('voucherOmzetService'),
   'web Admin memakai sumber voucher bersama');
-ok(read('routes/customerAPI.js').includes('adminFinanceWithVoucherSource'),
+ok(read('routes/customerAPI.js').includes('reportSnapshot.voucherSource') && read('routes/customerAPI.js').includes('applyVoucherOmzetToMonthlyFinance'),
   'APK memakai sumber voucher bersama');
 ok(read('services/nocService.js').includes('voucherSource'),
   'NOC memakai sumber voucher bersama');
 const briefing = read('services/morningBriefingService.js');
-ok(briefing.includes('voucherOmzetService') && briefing.includes('Transaksi Voucher Hari Ini'),
+ok(briefing.includes('dashboardSnapshotService') && briefing.includes('snapshot.voucherSource') && briefing.includes('Transaksi Voucher Hari Ini'),
   'briefing memakai sumber voucher bersama');
 ok(!briefing.includes("FROM public_voucher_orders \n        WHERE status = 'paid'"),
   'briefing tidak lagi hanya publik paid');
@@ -129,7 +129,8 @@ ok(portal.includes('package_config') && portal.includes('price_conflict'),
 ok(portal.includes('readyFiltered') && portal.includes('batchesLegacy') &&
    portal.includes('totalPages') && portal.includes('req.query.q'),
   'batch cari/pagination/legacy/stok siap');
-ok(portal.includes("pkg && pkg.prefix") && portal.includes("pkg && pkg.charset"),
+ok(portal.includes('resolveVoucherCodeOptions(req.body, pkg)') &&
+   read('utils/voucherBatchCodes.js').includes('has(\'prefix\') ? String(body.prefix).trim() : meta.prefix'),
   'buat batch fallback prefix/charset paket');
 const vch = read('views/admin/vouchers.ejs');
 ok(vch.includes("document.getElementById('price').value = String(Number(meta.price"),

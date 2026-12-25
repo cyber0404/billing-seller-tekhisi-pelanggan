@@ -21,6 +21,9 @@
     .kv .fg { margin:0; min-width: 180px; flex: 1; }
     .kv .fg.w120 { min-width: 120px; flex: 0 0 120px; }
     .kv .fg.w160 { min-width: 160px; flex: 0 0 160px; }
+    /* Audit48: placeholder "Wajib bila harga diubah" + pilihan Mode
+       panjang terpotong di kolom 160px; kolomnya dilebarkan. */
+    .kv .fg.w240 { min-width: min(240px,100%); flex: 1 1 240px; }
     .hint { font-size: 12px; color: var(--muted); }
     .pill { display:inline-flex; align-items:center; gap:6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
     .pill b { color: var(--text); font-weight: 700; }
@@ -32,8 +35,9 @@
     .source-box .label { font-size:12px; color:var(--muted); font-weight:700; }
     .source-box .value { font-size:20px; font-weight:800; margin-top:4px; overflow-wrap:anywhere; }
     .source-box .sub { font-size:12px; color:var(--muted); margin-top:3px; }
-    .batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    .batch-tools input { min-width:220px; }
+    .batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; min-width:0; max-width:100%; }
+    .batch-tools input { flex:1 1 200px; min-width:min(200px,100%); }
+    .batch-tools select, .batch-tools button { min-width:0; max-width:100%; }
     .pagination { display:flex; gap:8px; align-items:center; justify-content:flex-end; padding:10px 4px; flex-wrap:wrap; }
     .sync-btn[disabled] { opacity:1; background:#475569!important; color:#fff!important; cursor:wait; }
     @media (max-width: 900px) {
@@ -41,6 +45,7 @@
       .mtabs { overflow-x:auto; flex-wrap:nowrap; }
       .mtab { white-space:nowrap; }
       .kv .fg, .kv .fg.w120, .kv .fg.w160 { flex:1 1 160px; min-width:0; }
+      .kv .fg.w240 { flex:1 1 220px; min-width:0; }
       .router-selector span { display:none; }
     }
     @media (max-width: 560px) {
@@ -146,15 +151,15 @@
             <label class="fl"><%= t('admin.vouchers.create.price', 'Harga (Rp)') %></label>
             <input class="fc" id="price" type="number" inputmode="numeric" min="0" step="1" placeholder="Opsional">
           </div>
-          <div class="fg w160">
+          <div class="fg w240">
             <label class="fl">Alasan Harga Beda Paket</label>
             <input class="fc" id="price_override_reason" type="text" maxlength="500" placeholder="Wajib bila harga diubah">
           </div>
-          <div class="fg w160">
+          <div class="fg w240">
             <label class="fl"><%= t('admin.vouchers.create.mode', 'Mode') %></label>
             <select class="fc" id="mode" onchange="onModeChanged()">
-              <option value="voucher"><%= t('admin.vouchers.create.mode_voucher', 'Voucher (Nama Pengguna = Kata Sandi)') %></option>
-              <option value="member"><%= t('admin.vouchers.create.mode_member', 'Anggota (Nama Pengguna & Kata Sandi Beda)') %></option>
+              <option value="voucher"><%= t('admin.vouchers.create.mode_voucher', 'Voucher (Nama = Kata Sandi)') %></option>
+              <option value="member"><%= t('admin.vouchers.create.mode_member', 'Anggota (Nama & Sandi Beda)') %></option>
             </select>
           </div>
           <div class="fg w160">
@@ -199,7 +204,7 @@
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <div style="display:flex;gap:6px;align-items:center">
             <span class="muted" style="font-size:12px"><%= t('admin.vouchers.print_style', 'Gaya Cetak') %></span>
-            <select class="fc" id="print_style" style="min-width:220px" onchange="onPrintStyleChanged()">
+            <select class="fc" id="print_style" style="min-width:min(220px,100%);max-width:100%" onchange="onPrintStyleChanged()">
               <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
               <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
               <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
@@ -210,7 +215,7 @@
           <span id="print_a4_badge" class="hint" style="display:none;border:1px solid var(--border,#cbd5e1);border-radius:999px;padding:3px 10px;font-weight:700">A4 • 32 voucher/lembar (4×8)</span>
           <button class="btn btn-g btn-sm" onclick="openVoucherTemplateModal()"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
           <div class="batch-tools">
-            <input class="fc" id="batchSearch" type="search" placeholder="Cari ID, profil, pembuat, router…" oninput="onBatchSearch()">
+            <input class="fc" id="batchSearch" type="search" placeholder="Cari ID / profil / router…" aria-label="Cari batch: ID, profil, pembuat, atau router" oninput="onBatchSearch()">
             <select class="fc" id="batchPageSize" onchange="onBatchPageSize()" aria-label="Jumlah batch per halaman">
               <option value="10">10 / halaman</option>
               <option value="20" selected>20 / halaman</option>
@@ -988,7 +993,13 @@
     // detail per seller, report keseluruhan ala Mikhmon).
     const monthSub = document.getElementById('source-omzet-month-sub');
     if (monthSub && omzet && omzet.month) {
-      monthSub.innerHTML = `${fmtNum(omzet.month.count)} transaksi • tercatat ${fmtRp(omzet.month.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(omzet.month.activationUnrecorded?.amount)}<br><a href="/admin/agents/reports" style="font-weight:700">Lihat laporan omzet per seller →</a>`;
+      const unmatched = omzet.attribution && omzet.attribution.month
+        ? omzet.attribution.month.unmatched : null;
+      monthSub.innerHTML = `${fmtNum(omzet.month.count)} transaksi • tercatat ${fmtRp(omzet.month.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(omzet.month.activationUnrecorded?.amount)}`
+        + (unmatched && unmatched.count
+          ? `<br>Belum cocok seller: ${fmtNum(unmatched.count)} transaksi • ${fmtRp(unmatched.amount)} (${fmtNum(unmatched.groups)} nama, dirinci di laporan)`
+          : '')
+        + `<br><a href="/admin/agents/reports" style="font-weight:700">Lihat laporan omzet per seller →</a>`;
     }
     document.getElementById('sourceHint').innerText = omzet
       ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Belum lengkap: ' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + '.' : ' Laporan aktivasi terbaca lengkap.'}`
@@ -1043,7 +1054,29 @@
           txt += ` Batch lama tanpa router tercatat: ${data.batchesLegacy} batch / ${data.vouchersLegacy} voucher, tidak dihitung ke router mana pun.`;
         }
         if (stock && stock.available) {
-          txt += ` Stok tersedia MikroTik Voucher ${fmtNum(stock.availableStock)} pengguna hotspot, terpisah dari batch tercatat Billing di bawah.`;
+          txt += ` Stok tersedia MikroTik Voucher ${fmtNum(stock.availableStock)} dari ${fmtNum(stock.total)} pengguna hotspot.`;
+          const br = stock.batchReconciliation;
+          if (br) {
+            txt += ` Rekonsiliasi kode persis: ${fmtNum(br.mikrotikUsers)} pengguna MikroTik = ${fmtNum(br.mikrotikInDbBatch)} kode batch tercatat Billing (${fmtNum(br.dbBatches)} batch/${fmtNum(br.dbVouchers)} voucher di router ini) + ${fmtNum(br.mikrotikNotInDbBatch)} pengguna di luar batch Billing (generate langsung Mikhmon/lainnya).`;
+            if (br.dbCodesNotInMikrotik) {
+              txt += ` ${fmtNum(br.dbCodesNotInMikrotik)} kode batch Billing tidak ada di MikroTik (terpakai kedaluwarsa/terhapus/belum sinkron).`;
+            }
+            if (br.legacyBatches) {
+              txt += ` Batch legacy tanpa router: ${fmtNum(br.legacyBatches)} batch/${fmtNum(br.legacyVouchers)} voucher terpisah.`;
+            }
+          }
+          const cr = stock.commentReconciliation;
+          if (cr && Array.isArray(cr.byKind) && cr.byKind.length) {
+            const kindLabel = {
+              'mikhmon-batch': 'comment batch Mikhmon',
+              'seller-generate': 'comment generate satuan',
+              'comment-kedaluwarsa': 'comment kedaluwarsa (terpakai)',
+              'comment-kosong': 'comment kosong',
+              'comment-tidak-dikenal': 'comment tidak dikenal'
+            };
+            txt += ' Per comment: ' + cr.byKind.map(k =>
+              `${kindLabel[k.kind] || k.kind} ${fmtNum(k.total)} (${fmtNum(k.groups)} kelompok)`).join(' • ') + '.';
+          }
         }
         hint.innerHTML = esc(txt) + (routerId !== 'all' && outsideBatches > 0
           ? ' <a href="/admin/vouchers?router_id=all">Lihat Semua Router</a>' : '');

@@ -124,24 +124,26 @@ ok('angka/status hilang bukan 0/aktif/lunas', () => {
 // Voucher admin
 ok('cetak batch hanya kode valid, token URL ditolak', () => {
   const rows = [
-    { code: 'A', status: 'created', used_at: null },
+    { code: 'A', password: 'a1', status: 'created', used_at: null },
     { code: 'B', status: 'used', used_at: '2026-12-24' },
-    { code: 'C', status: 'ready', used_at: null },
-    { code: '', status: 'created', used_at: null },
-    { code: 'D', status: 'missing', used_at: null }
+    { code: 'C', password: 'c1', status: 'ready', used_at: null },
+    { code: '', password: 'x1', status: 'created', used_at: null },
+    { code: 'D', password: 'd1', status: 'missing', used_at: null },
+    { code: 'E', status: 'ready', used_at: null }
   ];
   const filtered = policy.filterPrintableVouchers(rows);
   assert.deepStrictEqual(filtered.printable.map(r => r.code), ['A', 'C']);
-  assert.strictEqual(filtered.skipped, 3);
+  assert.strictEqual(filtered.skipped, 4);
   const api = read('routes/customerAPI.js');
   assert.match(api, /token.*URL|URL.*token/i);
   const apk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminVouchersFragment.kt');
   assert.doesNotMatch(apk, /print\?token=/);
-  assert.match(apk, /loadUrl\(printUrl, printHeaders\)/);
+  assert.match(apk, /addHeader\("Authorization", "Bearer \$\{getToken\(\)\}"\)/);
+  assert.match(apk, /loadDataWithBaseURL/);
 });
 ok('profile voucher mengikuti router, isi tidak hilang, timeout kunci sama', () => {
   const web = read('views/admin/vouchers.ejs');
-  assert.match(web, /Profile gagal dimuat/);
+  assert.match(web, /Profil gagal dimuat/);
   assert.match(web, /Isian lain tidak dihapus|isian tidak dihapus/i);
   assert.match(web, /AbortController/);
   const api = read('routes/customerAPI.js');
@@ -193,7 +195,7 @@ ok('approval kolektor konfirmasi web+APK, anti-dobel server', () => {
   assert.match(read('views/admin/collector_payments.ejs'), /confirm\(/);
   assert.match(read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminCollectorPaymentsFragment.kt'),
     /AlertDialog\.Builder/);
-  assert.match(read('routes/adminPortal.js'), /status='pending'|status = 'pending'|status='pending'/);
+  assert.match(read('routes/adminPortal.js'), /LOWER\(TRIM\(COALESCE\(status, ''\)\)\) = 'pending'/);
 });
 ok('klik dobel form + scroll restore', () => {
   const js = read('public/js/gobes-ui.js');
@@ -238,7 +240,7 @@ ok('printer callback tidak mengklaim sukses sebelum hasil', () => {
     'ui/agent/AgentHomeFragment.kt'
   ]) {
     const s = read('android-app/app/src/main/java/net/gobes/billing/' + f);
-    assert.match(s, /printRawLines\(requireContext\(\), mac, lines\) \{ ok, msg ->/);
+    assert.match(s, /printRawLines\((requireContext\(\)|appCtx), mac, lines\) \{ ok, msg ->/);
   }
 });
 ok('dashboard/menu kasir tanpa omzet/gangguan (web+APK statis)', () => {

@@ -148,6 +148,10 @@ const sandbox = {
     voucher: { download: 0, upload: 0 }
   },
   wibTimeLabel: () => '19.00.00',
+  nocNumberOrNull: (v) => (v === null || v === undefined || v === '' ||
+    !Number.isFinite(Number(v)) ? null : Number(v)),
+  fmtIdPercent: (v) => `${Number(v).toFixed(1).replace('.', ',')}%`,
+  fmtIdTrim: (v) => String(Math.round(Number(v) || 0)),
   setInterval: () => 0
 };
 vm.createContext(sandbox);
@@ -166,9 +170,9 @@ sandbox.renderLiveSpeed({
 }, now,
 { interface: 'ether1-HIMNET + ether1', rxBps: 500e6, txBps: 60e6, rateKnown: true },
 { interface: 'ether1-HIMNET + ether1', rxBps: 500e6, txBps: 60e6, rateKnown: true });
-ok(makeEl('pppoe-download').textContent.includes('400.00'), 'PPPoE angka sendiri, bukan gabungan');
-ok(makeEl('voucher-download').textContent.includes('100.00'), 'Voucher angka sendiri, bukan gabungan');
-eq(makeEl('kpi-rx-val').textContent, '500.00', 'KPI gabungan 500');
+ok(makeEl('pppoe-download').innerHTML.includes('400,0'), 'PPPoE angka sendiri, bukan gabungan');
+ok(makeEl('voucher-download').innerHTML.includes('100,0'), 'Voucher angka sendiri, bukan gabungan');
+eq(makeEl('kpi-rx-val').textContent, '500,00', 'KPI gabungan 500');
 ok(makeEl('speedo-pppoe-peak').textContent.includes('400,0'), 'puncak sesi PPPoE 400');
 ok(makeEl('kpi-rx-peak').textContent.includes('500,0'), 'puncak gabungan sesi 500');
 
@@ -178,9 +182,9 @@ sandbox.renderLiveSpeed({
   rxBps: 500e6, txBps: 60e6, partialRxBps: 0, partialTxBps: 0,
   sources: [src('pppoe', 400e6, 50e6, false), src('voucher', 100e6, 10e6, false)]
 }, now + 1000, null, null);
-ok(makeEl('pppoe-download').textContent.includes('400.00'), 're-baseline PPPoE tidak jatuh 0');
-ok(makeEl('voucher-download').textContent.includes('100.00'), 're-baseline Voucher tidak jatuh 0');
-eq(makeEl('kpi-rx-val').textContent, '500.00', 're-baseline KPI tidak jatuh 0');
+ok(makeEl('pppoe-download').innerHTML.includes('400,0'), 're-baseline PPPoE tidak jatuh 0');
+ok(makeEl('voucher-download').innerHTML.includes('100,0'), 're-baseline Voucher tidak jatuh 0');
+eq(makeEl('kpi-rx-val').textContent, '500,00', 're-baseline KPI tidak jatuh 0');
 
 // Sebagian: KPI jumlah sampel ini, Peak gabungan tidak naik dari sebagian.
 sandbox.renderLiveSpeed({
@@ -188,8 +192,8 @@ sandbox.renderLiveSpeed({
   rxBps: 550e6, txBps: 66e6, partialRxBps: 450e6, partialTxBps: 56e6,
   sources: [src('pppoe', 450e6, 56e6, true), src('voucher', 100e6, 10e6, false)]
 }, now + 2000, null, null);
-eq(makeEl('kpi-rx-val').textContent, '550.00', 'KPI sebagian tetap jumlah sampel, bukan satu router');
-ok(makeEl('voucher-download').textContent.includes('100.00'), 'Voucher sebagian tidak jatuh 0');
+eq(makeEl('kpi-rx-val').textContent, '550,00', 'KPI sebagian tetap jumlah sampel, bukan satu router');
+ok(makeEl('voucher-download').innerHTML.includes('100,0'), 'Voucher sebagian tidak jatuh 0');
 ok(makeEl('kpi-rx-peak').textContent.includes('500,0'), 'Peak gabungan tidak naik dari sampel sebagian');
 ok(makeEl('speedo-pppoe-peak').textContent.includes('450,0'), 'puncak PPPoE naik dari delta sahnya');
 ok(makeEl('speedo-voucher-peak').textContent.includes('100,0'), 'puncak Voucher tidak naik dari nilai basi');

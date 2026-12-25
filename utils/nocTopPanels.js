@@ -11,8 +11,13 @@
  *  - Bandwidth hari ini = delta counter byte interface sesi PPPoE
  *    yang benar-benar teramati sejak pencatatan aktif hari itu.
  *    Pengamatan pertama hanya jadi acuan (byte kumulatif sesi lama
- *    tidak diklaim sebagai pemakaian hari ini). Counter reset
- *    (sesi baru) dihitung dari byte sesi baru yang teramati.
+ *    tidak diklaim sebagai pemakaian hari ini). Counter turun
+ *    (sesi baru / satu dari beberapa sesi berakhir / interface
+ *    sesaat tidak terbaca) HANYA jadi acuan baru, byte kumulatifnya
+ *    tidak ditambahkan: dulu tiap penurunan menambahkan seluruh
+ *    counter sesi yang tersisa, berulang sampai 14,9 TB/hari untuk
+ *    satu pelanggan. Delta yang menyiratkan >1 Gbps per pelanggan
+ *    juga ditolak sebagai artefak counter, bukan pemakaian.
  *  - Offline sejak = pertama teramati offline oleh pelacak ini;
  *    yang sudah offline sebelum pelacak jalan dihitung sejak
  *    pertama teramati, bukan karangan.
@@ -32,6 +37,16 @@ function wibDayKey(now) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(new Date(now));
+}
+
+// Batas fisik satu pelanggan/AP: kapasitas uplink keseluruhan saja
+// di bawah ini, jadi delta/total harian di atasnya pasti artefak.
+const MAX_USER_BPS = 1000 * 1000 * 1000;
+// Toleransi jitter timestamp poll vs counter dibaca router.
+const DELTA_SLACK_BYTES = 16 * 1000 * 1000;
+
+function maxBytesForMs(ms) {
+  return Math.max(0, ms) / 1000 * MAX_USER_BPS / 8 + DELTA_SLACK_BYTES;
 }
 
 function cleanText(raw, fallback) {
@@ -67,7 +82,10 @@ function createTopPanelsTracker(options = {}) {
           downBytes: Number.isFinite(u.downBytes) ? u.downBytes : 0,
           upBytes: Number.isFinite(u.upBytes) ? u.upBytes : 0,
           lastDown: Number.isFinite(u.lastDown) ? u.lastDown : null,
-          lastUp: Number.isFinite(u.lastUp) ? u.lastUp : null
+          lastUp: Number.isFinite(u.lastUp) ? u.lastUp : null,
+          // State lama tanpa waktu counter: delta pertama sesudah
+          // update tidak terverifikasi jedanya, jadi hanya acuan.
+          lastCounterAt: Number.isFinite(u.lastCounterAt) ? u.lastCounterAt : null
         });
       }
       if (Number.isFinite(raw && raw.lastObservedAt)) lastObservedAt = raw.lastObservedAt;
@@ -118,7 +136,9 @@ function createTopPanelsTracker(options = {}) {
           offlineCount: 0, day,
           downBytes: 0, upBytes: 0,
           lastDown: session && Number.isFinite(session.downBytes) ? session.downBytes : null,
-          lastUp: session && Number.isFinite(session.upBytes) ? session.upBytes : null
+          lastUp: session && Number.isFinite(session.upBytes) ? session.upBytes : null,
+          lastCounterAt: session && Number.isFinite(session.downBytes) &&
+            Number.isFinite(session.upBytes) ? now : null
         };
         users.set(username, u);
         dirty = true;
@@ -141,6 +161,8 @@ function createTopPanelsTracker(options = {}) {
         u.offlineSince = null;
         u.lastDown = session && Number.isFinite(session.downBytes) ? session.downBytes : null;
         u.lastUp = session && Number.isFinite(session.upBytes) ? session.upBytes : null;
+        u.lastCounterAt = session && Number.isFinite(session.downBytes) &&
+          Number.isFinite(session.upBytes) ? now : null;
         dirty = true;
       } else if (!isOnline && u.online) {
         u.online = false;
@@ -148,6 +170,7 @@ function createTopPanelsTracker(options = {}) {
         u.offlineCount += 1;
         u.lastDown = null;
         u.lastUp = null;
+        u.lastCounterAt = null;
         dirty = true;
       } else if (!isOnline && u.offlineSince === null) {
         u.offlineSince = now;
@@ -156,16 +179,30 @@ function createTopPanelsTracker(options = {}) {
       if (isOnline && session &&
           Number.isFinite(session.downBytes) && Number.isFinite(session.upBytes)) {
         if (u.lastDown !== null && u.lastUp !== null) {
-          // Counter naik = delta teramati. Counter turun = sesi baru,
-          // byte sesi baru yang teramati ikut terhitung.
-          u.downBytes += session.downBytes >= u.lastDown
-            ? session.downBytes - u.lastDown : session.downBytes;
-          u.upBytes += session.upBytes >= u.lastUp
-            ? session.upBytes - u.lastUp : session.upBytes;
-          dirty = true;
+          // Hanya delta naik yang masuk akal terhadap jeda nyata.
+          // Counter turun = sesi berganti / sebagian sesi hilang dari
+          // jumlah interface: acuan diganti, byte kumulatif TIDAK
+          // ditambahkan (akar 14,9 TB: penurunan berulang menambahkan
+          // seluruh counter tersisa berkali-kali). Delta tanpa jeda
+          // terverifikasi atau menyiratkan >1 Gbps juga artefak.
+          const elapsedMs = Number.isFinite(u.lastCounterAt)
+            ? now - u.lastCounterAt : null;
+          const cap = elapsedMs !== null && elapsedMs > 0
+            ? maxBytesForMs(elapsedMs) : null;
+          const delta = (cur, prev) => {
+            if (cap === null || cur < prev) return 0;
+            const d = cur - prev;
+            return d <= cap ? d : 0;
+          };
+          const addDown = delta(session.downBytes, u.lastDown);
+          const addUp = delta(session.upBytes, u.lastUp);
+          if (addDown || addUp) dirty = true;
+          u.downBytes += addDown;
+          u.upBytes += addUp;
         }
         u.lastDown = session.downBytes;
         u.lastUp = session.upBytes;
+        u.lastCounterAt = now;
       }
     }
     for (const username of [...users.keys()]) {
@@ -175,8 +212,29 @@ function createTopPanelsTracker(options = {}) {
     persist(now, false);
   }
 
+  // Total tersimpan yang mustahil untuk jam berjalan hari ini
+  // (mis. 14,9 TB sebelum perbaikan reset) adalah data artefak:
+  // dibuang dan mulai lagi dari acuan counter terakhir, bukan
+  // ditampilkan/dijepit ke angka karangan.
+  function sanitizeImpossibleTotals(now) {
+    const day = wibDayKey(now);
+    const dayStart = Date.parse(`${day}T00:00:00+07:00`);
+    if (!Number.isFinite(dayStart)) return;
+    const maxTotal = maxBytesForMs(now - dayStart + 120000);
+    let changed = false;
+    for (const u of users.values()) {
+      if (u.day === day && u.downBytes + u.upBytes > maxTotal) {
+        u.downBytes = 0;
+        u.upBytes = 0;
+        changed = true;
+      }
+    }
+    if (changed) { dirty = true; persist(now, true); }
+  }
+
   function panels(now = Date.now(), limit = 5) {
     if (!loaded) load();
+    sanitizeImpossibleTotals(now);
     const day = wibDayKey(now);
     // Daftar PPPoE = pelanggan tagihan saja. AP Voucher memang
     // memakai secret PPPoE, tetapi kategorinya terpisah dan tidak
@@ -257,5 +315,6 @@ function frequentOfflineForTech(snap, now = Date.now()) {
 
 module.exports = {
   createTopPanelsTracker, wibDayKey,
-  frequentOfflineForTech, FREQUENT_OFFLINE_MAX_AGE_MS
+  frequentOfflineForTech, FREQUENT_OFFLINE_MAX_AGE_MS,
+  MAX_USER_BPS
 };

@@ -21,11 +21,14 @@
     .pill b { color: var(--text); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
     .package-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
-    .source-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
-    .source-box { border:1px solid var(--border); border-radius:12px; padding:12px; min-width:0; }
-    .source-box .label { font-size:12px; color:var(--muted); font-weight:700; }
-    .source-box .value { font-size:19px; font-weight:800; margin-top:4px; overflow-wrap:anywhere; }
-    .source-box .sub { font-size:12px; color:var(--muted); margin-top:3px; }
+    /* Audit48: kartu omzet dulu menempel tepi kartu (tanpa padding
+       wadah) sehingga terlihat meluap; kini sejajar isi kartu lain,
+       nominal menyusut mengikuti lebar, sub membungkus per kata. */
+    .source-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; padding:0 18px; box-sizing:border-box; max-width:100%; }
+    .source-box { border:1px solid var(--border); border-radius:12px; padding:12px; min-width:0; overflow:hidden; }
+    .source-box .label { font-size:12px; color:var(--muted); font-weight:700; line-height:1.4; overflow-wrap:break-word; }
+    .source-box .value { font-size:clamp(16px,2.2vw,19px); font-weight:800; margin-top:4px; line-height:1.25; overflow-wrap:break-word; }
+    .source-box .sub { font-size:12px; color:var(--muted); margin-top:3px; line-height:1.5; overflow-wrap:break-word; }
     .conflict-note { color:var(--warning,#f59e0b); font-size:12px; font-weight:700; margin-top:4px; }
     @media (max-width:900px) {
       .source-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -34,7 +37,7 @@
       .package-tools { justify-content:flex-start; }
     }
     @media (max-width:560px) {
-      .source-summary { grid-template-columns:1fr; }
+      .source-summary { grid-template-columns:1fr; padding:0 12px; }
       .package-tools, .package-tools select, .package-tools button { width:100%; }
     }
   </style>
@@ -81,7 +84,7 @@
           <button class="btn btn-p btn-sm" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> Tambah Konfigurasi Paket</button><% } %>
         </div>
       </div>
-      <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite">Memuat profil, stok, dan omzet MikroTik Voucher…</div>
+      <div id="syncStatus" class="hint" style="padding:8px 18px;line-height:1.5;overflow-wrap:break-word" aria-live="polite">Memuat profil, stok, dan omzet MikroTik Voucher…</div>
       <div class="source-summary">
         <div class="source-box"><div class="label">Stok tersedia MikroTik</div><div class="value" id="pkgStock">Memuat…</div><div class="sub" id="pkgStockSub">Pengguna hotspot belum terpakai</div></div>
         <div class="source-box"><div class="label">Terpakai / Terhubung</div><div class="value" id="pkgUsed">Memuat…</div><div class="sub" id="pkgUsedSub">Pengguna hotspot MikroTik</div></div>

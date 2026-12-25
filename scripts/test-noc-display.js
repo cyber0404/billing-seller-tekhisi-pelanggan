@@ -449,8 +449,10 @@ async function main() {
   ok(dataPppoe.traffic.combined.txMbps > dataPppoe.traffic.wan.txMbps,
     'TX gabungan lebih besar dari WAN PPPoE saja');
   const forcedStats = I.recordCombinedTraffic(dataPppoe.traffic.combined, settings, Date.now(), true);
-  ok(forcedStats.peakToday && forcedStats.peakToday.totalMbps > 0,
-    'puncak harian jam tercatat');
+  // Fixture kapasitas 10 Mbps sengaja di bawah traffic gabungan:
+  // peak di atas kapasitas (+10%) adalah artefak, tidak dicatat.
+  eq(forcedStats.peakToday, null,
+    'puncak di atas kapasitas tidak dicatat sebagai puncak harian');
   ok(forcedStats.month.totalBytes >= 3_750_000,
     'total bulan dari delta counter dua MikroTik');
   eq(forcedStats.capacity.status, 'critical',
@@ -578,7 +580,7 @@ async function main() {
   ok(view.includes('hardware-voucher') || view.includes("key: 'voucher'"), 'panel hardware Voucher ada');
   ok(view.includes('renderHardwarePanel') && view.includes('data.hardware'),
     'view merender hardware dua MikroTik dari payload terpisah');
-  ok(view.includes('Perangkat 2 MikroTik'), 'KPI hardware menyebut dua MikroTik');
+  ok(view.includes('Suhu & Voltase 2 MikroTik'), 'KPI hardware menyebut dua MikroTik');
   ok(!view.includes('ont-worst-rx-list') && !view.includes('RX Terburuk'),
     'panel RX Terburuk dihilangkan atas keputusan Imam');
   ok(!view.includes('ont-longest-offline-list') && view.includes('pon-health-list') &&

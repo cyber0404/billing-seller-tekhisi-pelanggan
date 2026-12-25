@@ -34,7 +34,7 @@ const mikrotikService = require('./mikrotikService');
 const settingsManager = require('../config/settingsManager');
 const { getSetting, getSettings } = settingsManager;
 const { logger } = require('../config/logger');
-const { createTrafficStatsStore } = require('../utils/nocTrafficStats');
+const { createTrafficStatsStore, peakPlausible } = require('../utils/nocTrafficStats');
 const { createPresenceTracker } = require('../utils/nocUserPresence');
 const { createTopPanelsTracker } = require('../utils/nocTopPanels');
 const apVoucherService = require('./apVoucherService');
@@ -2170,10 +2170,13 @@ function combinedTraffic(sources) {
   for (const source of Array.isArray(sources) ? sources : []) {
     if (!source || !source.iface) continue;
     // Satu peran hanya sekali: dua interface WAN dari router yang sama
-    // tidak boleh menggelembungkan gabungan/Peak.
+    // tidak boleh menggelembungkan gabungan/Peak. Interface fisik yang
+    // sama (dual-role satu router) juga hanya sekali, bukan dobel.
     const key = source.role ? `role:${source.role}` : `${source.routerId}|${source.iface.name}`;
-    if (seen.has(key)) continue;
+    const ifaceKey = `${source.routerId}|${source.iface.name}`;
+    if (seen.has(key) || seen.has(ifaceKey)) continue;
     seen.add(key);
+    seen.add(ifaceKey);
     clean.push(source);
   }
   if (!clean.length) return null;
@@ -2211,6 +2214,27 @@ function combinedTraffic(sources) {
   });
 }
 
+/**
+ * WAN per peran HANYA dari sumber sampel gabungan yang sama, agar
+ * PPPoE + Voucher selalu persis sama dengan gabungan (dulu wan dari
+ * bundle lama bisa tertinggal saat gabungan diganti sampel live,
+ * tampil 389 padahal speedometer 298 + 117). Peran tidak ada di
+ * sampel gabungan = null, bukan angka snapshot lain.
+ */
+function wanShapeFromCombined(combined, role) {
+  const src = combined && Array.isArray(combined.sources)
+    ? combined.sources.find(x => x && x.role === role) : null;
+  if (!src) return null;
+  return trafficShape(src.interface || null,
+    Number(src.rxBps) || 0, Number(src.txBps) || 0, {
+      rateKnown: toBool(src.rateKnown),
+      wanSource: src.wanSource || null,
+      routerId: src.routerId !== undefined ? src.routerId : null,
+      routerName: src.routerName || null,
+      sampledAt: src.sampledAt || combined.sampledAt || null
+    });
+}
+
 function trafficCapacityFromSettings(settings) {
   const s = settings || {};
   return {
@@ -2231,44 +2255,61 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
   const sourceTimes = (combined.sources || []).map(x => Number(x.sampledAt || 0)).filter(Boolean);
   const sourcesAligned = sourceTimes.length < 2 ||
     Math.max(...sourceTimes) - Math.min(...sourceTimes) <= 2500;
-  // Waktu sampel counter, bukan waktu pemanggil mulai fetch: poll
-  // penuh membawa timestamp awal fetch yang lebih tua dari counter-nya,
-  // dan sampel yang sama bisa tercatat dua kali (SSE + poll).
-  const at = Math.max(Number(now) || 0,
-    Number(combined.sampledAt || 0) || 0,
-    ...(sourceTimes.length ? sourceTimes : [0])) || Date.now();
+  // Identitas sampel = waktu counter dibaca + byte counter sumber.
+  // Dulu at=max(now pemanggil, sampledAt): sampel live yang sama
+  // dikirim SSE lalu poll beberapa detik kemudian tampak sampel
+  // baru dan mengonfirmasi artefaknya sendiri menjadi Peak.
+  const at = Math.max(Number(combined.sampledAt || 0) || 0,
+    ...(sourceTimes.length ? sourceTimes : [0])) ||
+    Number(now) || Date.now();
   now = at;
+  const signature = (combined.sources || []).map(x =>
+    `${x.routerId}|${x.interface}|${x.rxBytes}|${x.txBytes}`).join(';');
   const known = Boolean(toBool(combined.rateKnown) && complete && sourcesAligned); // Audit46 #5
+  // Di atas kapasitas terisi (+10%) bukan puncak nyata, seberapa
+  // pun sering sampel artefak itu berulang.
+  const peakEligible = known &&
+    peakPlausible(combined.rxBps, combined.txBps, capacity);
+  if (known && !peakEligible) suspectTrafficPeak = null;
   let peakForStore = null;
-  // Sampel yang sama/lebih lama tidak boleh mengonfirmasi lonjakan
-  // dirinya sendiri menjadi Peak (dulu SSE + poll mencatat sampel
-  // live yang sama dua kali, artefak langsung terkonfirmasi).
   const duplicateSample = Boolean(lastCombinedKnownSample &&
-    at <= lastCombinedKnownSample.at);
-  if (known && !duplicateSample) {
+    (at <= lastCombinedKnownSample.at ||
+      signature === lastCombinedKnownSample.signature));
+  if (peakEligible && !duplicateSample) {
     const total = combined.rxBps + combined.txBps;
     const prev = lastCombinedKnownSample;
-    const prevFresh = prev && now - prev.at <= 30000 && now >= prev.at;
+    const prevFresh = prev && now - prev.at <= 30000 && now > prev.at;
     const jump = prevFresh && total > Math.max(prev.total * 4, prev.total + 500e6);
     if (!prevFresh) {
       // Sampel pertama sesudah restart/server hidup: angka tampil boleh,
       // tetapi belum boleh menjadi puncak hari. Tunggu sampel berikutnya.
-      suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+      suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total, signature };
     } else if (jump) {
       const suspect = suspectTrafficPeak;
-      if (suspect && now - suspect.at <= 30000 &&
+      if (suspect && now > suspect.at && now - suspect.at <= 30000 &&
+          signature !== suspect.signature &&
           total >= suspect.total * 0.5 && total <= suspect.total * 2) {
         peakForStore = suspect.total >= total ? suspect :
           { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
         suspectTrafficPeak = null;
       } else {
-        suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+        suspectTrafficPeak = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total, signature };
       }
+    } else if (suspectTrafficPeak && now > suspectTrafficPeak.at &&
+        signature !== suspectTrafficPeak.signature &&
+        total >= suspectTrafficPeak.total * 0.5 &&
+        total <= suspectTrafficPeak.total * 2) {
+      // Sampel counter BERBEDA berikutnya mengonfirmasi kandidat
+      // (termasuk sampel pertama sesudah restart).
+      const suspect = suspectTrafficPeak;
+      peakForStore = suspect.total >= total ? suspect :
+        { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
+      suspectTrafficPeak = null;
     } else {
       suspectTrafficPeak = null;
       peakForStore = { rxBps: combined.rxBps, txBps: combined.txBps, at: now, total };
     }
-    lastCombinedKnownSample = { at: now, total };
+    lastCombinedKnownSample = { at: now, total, signature };
     if (peakForStore &&
         (!pendingTrafficPeak || peakForStore.total >
           pendingTrafficPeak.rxBps + pendingTrafficPeak.txBps)) {
@@ -3301,10 +3342,16 @@ async function fetchNocData(effectiveRouterId) {
         Number(liveCombined.sourceCount || 0) >=
           Number((combinedTr && combinedTr.sourceCount) || 0)) {
       combinedTr = liveCombined;
-      if (liveSample.wanPppoe) wanTraffic = liveSample.wanPppoe;
-      if (liveSample.wanVoucher) voucherWanTraffic = liveSample.wanVoucher;
     }
   } catch (_) {}
+  // Satu sumber: WAN per peran selalu diturunkan dari sampel
+  // gabungan final, bukan bundle/live campuran. PPPoE + Voucher
+  // dengan demikian persis gabungan pada payload yang sama.
+  if (combinedTr && Array.isArray(combinedTr.sources) &&
+      combinedTr.sources.length) {
+    wanTraffic = wanShapeFromCombined(combinedTr, 'pppoe');
+    voucherWanTraffic = wanShapeFromCombined(combinedTr, 'voucher');
+  }
   const trafficStats = recordCombinedTraffic(combinedTr, settings, now);
   if (trafficStats.capacity.status === 'critical') {
     warnings.push(`Kapasitas traffic gabungan kritis ${fmtIdPercentText(trafficStats.capacity.percent)}`);
@@ -4402,6 +4449,7 @@ module.exports = {
     settle,
     shapeRouterHardware,
     combinedTraffic,
+    wanShapeFromCombined,
     recordCombinedTraffic,
     trafficStatsStore,
     publicCombinedTraffic,

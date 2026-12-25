@@ -88,4 +88,90 @@ function summarizeAgentTransactions(db, opts = {}) {
   };
 }
 
-module.exports = { agentTransactionFilter, summarizeAgentTransactions };
+/**
+ * Rekonsiliasi saldo seller satu sumber semua halaman:
+ * saldo tercatat (agents.balance, yang dipakai transaksi berikut)
+ * vs saldo ledger terakhir (balance_after transaksi terakhir)
+ * vs jumlah delta ledger. Selisih ditampilkan jujur per seller;
+ * fungsi ini hanya membaca, tidak mengubah saldo/pembayaran.
+ * chainBreaks = transaksi yang balance_before-nya tidak sama
+ * balance_after transaksi sebelumnya (jejak saldo putus).
+ */
+function sellerBalanceReconciliation(db, agentId = null) {
+  const aId = agentId !== null && agentId !== undefined
+    && String(agentId).trim() !== '' ? Number(agentId) : null;
+  let rows = [];
+  try {
+    rows = db.prepare(`
+      SELECT a.id AS agent_id, a.name, a.username, a.balance,
+        COUNT(t.id) AS tx_count,
+        COALESCE(SUM(t.balance_after - t.balance_before), 0) AS ledger_delta,
+        (SELECT t2.balance_after FROM agent_transactions t2
+          WHERE t2.agent_id = a.id ORDER BY t2.id DESC LIMIT 1)
+          AS ledger_balance,
+        (SELECT t2.id FROM agent_transactions t2
+          WHERE t2.agent_id = a.id ORDER BY t2.id DESC LIMIT 1)
+          AS last_tx_id,
+        (SELECT t2.created_at FROM agent_transactions t2
+          WHERE t2.agent_id = a.id ORDER BY t2.id DESC LIMIT 1)
+          AS last_tx_at,
+        COALESCE(SUM(CASE WHEN t.prev_after IS NOT NULL
+            AND t.balance_before <> t.prev_after THEN 1 ELSE 0 END), 0)
+          AS chain_breaks
+      FROM agents a
+      LEFT JOIN (
+        SELECT id, agent_id, balance_before, balance_after,
+          LAG(balance_after) OVER (
+            PARTITION BY agent_id ORDER BY id) AS prev_after
+        FROM agent_transactions
+      ) t ON t.agent_id = a.id
+      WHERE (? IS NULL OR a.id = ?)
+      GROUP BY a.id, a.name, a.username, a.balance
+      ORDER BY a.name ASC, a.id ASC`).all(aId, aId) || [];
+  } catch (_) {
+    rows = [];
+  }
+  const sellers = rows.map(r => {
+    const balance = r.balance === null || r.balance === undefined
+      ? null : Number(r.balance);
+    const ledgerBalance = r.ledger_balance === null
+      || r.ledger_balance === undefined ? null : Number(r.ledger_balance);
+    const difference = balance !== null && ledgerBalance !== null
+      ? balance - ledgerBalance : null;
+    return {
+      agentId: Number(r.agent_id),
+      name: r.name || r.username || 'Seller tidak tercatat',
+      username: r.username || null,
+      balance, ledgerBalance,
+      ledgerDelta: Number(r.ledger_delta || 0),
+      difference,
+      txCount: Number(r.tx_count || 0),
+      lastTxId: r.last_tx_id === null || r.last_tx_id === undefined
+        ? null : Number(r.last_tx_id),
+      lastTxAt: r.last_tx_at || null,
+      chainBreaks: Number(r.chain_breaks || 0),
+      status: ledgerBalance === null
+        ? (balance === 0 ? 'tanpa-riwayat-saldo-nol' : 'tanpa-riwayat')
+        : difference === 0 ? 'cocok' : 'selisih'
+    };
+  });
+  const mismatched = sellers.filter(x => x.status === 'selisih'
+    || x.status === 'tanpa-riwayat');
+  return {
+    sellers,
+    seller: aId ? (sellers[0] || null) : null,
+    totalBalance: sellers.reduce((a, x) => a + (x.balance || 0), 0),
+    totalLedgerBalance: sellers.reduce(
+      (a, x) => a + (x.ledgerBalance || 0), 0),
+    mismatchedCount: mismatched.length,
+    mismatched,
+    difference: sellers.reduce(
+      (a, x) => a + (x.difference || 0), 0),
+    absoluteDifference: mismatched.reduce(
+      (a, x) => a + Math.abs(x.difference !== null
+        ? x.difference : (x.balance || 0)), 0)
+  };
+}
+
+module.exports = { agentTransactionFilter, summarizeAgentTransactions,
+  sellerBalanceReconciliation };

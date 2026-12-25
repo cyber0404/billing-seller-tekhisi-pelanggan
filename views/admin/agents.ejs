@@ -35,6 +35,10 @@
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
+    <% const _br = (typeof balanceReconciliation !== 'undefined' && balanceReconciliation) ? balanceReconciliation : null; %>
+    <% if (_br && _br.mismatchedCount) { %>
+      <div class="alert alert-d"><b><%= _br.mismatchedCount %> seller saldo tercatat beda dari ledger terakhir</b> (total selisih mutlak Rp <%= Number(_br.absoluteDifference || 0).toLocaleString('id-ID') %>). Rincian per seller ada di bawah saldo masing-masing; saldo tidak diubah otomatis.</div>
+    <% } %>
 
     <div class="card">
       <div class="card-hd">
@@ -77,7 +81,12 @@
                   <% } %>
                   <td><%= a.phone || '-' %></td>
                   <td><span class="badge" style="background:var(--card-border,#334155);color:var(--text,#e2e8f0)"><i class="bi bi-hdd-network"></i> <%= a.router_name || '(Semua/Bawaan)' %></span></td>
-                  <td class="num fw6"><%= (a.balance === null || a.balance === undefined || a.balance === '' || !Number.isFinite(Number(a.balance))) ? 'Saldo belum terbaca' : 'Rp ' + Number(a.balance).toLocaleString('id-ID') %></td>
+                  <td class="num fw6"><%= (a.balance === null || a.balance === undefined || a.balance === '' || !Number.isFinite(Number(a.balance))) ? 'Saldo belum terbaca' : 'Rp ' + Number(a.balance).toLocaleString('id-ID') %>
+                    <% const _b = a.balance_reconciliation; %>
+                    <% if (_b && _b.status !== 'cocok' && _b.status !== 'tanpa-riwayat-saldo-nol') { %>
+                      <div style="font-size:11px;font-weight:600;color:var(--danger,#dc2626)">ledger terakhir: <%= _b.ledgerBalance === null ? 'belum ada riwayat' : 'Rp ' + Number(_b.ledgerBalance).toLocaleString('id-ID') %><% if (_b.difference) { %> • selisih <%= _b.difference < 0 ? '−' : '' %>Rp <%= Math.abs(Number(_b.difference)).toLocaleString('id-ID') %><% } %></div>
+                    <% } %>
+                  </td>
                   <td class="num">Rp <%= Number(a.billing_fee || 0).toLocaleString('id-ID') %></td>
                   <td>
                     <span class="badge <%= a.is_active ? 'bs' : 'bd' %>"><%= a.is_active ? t('common.active', 'Aktif') : t('common.inactive', 'Nonaktif') %></span>

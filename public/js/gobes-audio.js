@@ -192,15 +192,30 @@
   function ensureButton() {
     if (button || !document.body) return;
     var style = document.createElement('style');
+    /* Audit48: tombol TIDAK melayang menutupi menu Chat Langsung
+       WA di sidebar, tabel ACS, atau panel NOC. Bila halaman punya
+       topbar/kontrol header, tombol masuk alur header itu (halaman
+       bergeser, tidak ada yang tertutup). Cadangan melayang hanya
+       untuk halaman tanpa header: ringkas di kanan bawah, lebar
+       dibatasi layar. */
     style.textContent =
-      '#gobesEnableSound{position:fixed;left:14px;' +
+      '#gobesEnableSound{position:fixed;right:14px;' +
       'bottom:calc(86px + env(safe-area-inset-bottom));z-index:2147482002;' +
-      'display:flex;flex-direction:column;align-items:flex-start;gap:1px;' +
-      'padding:11px 16px;border-radius:14px;border:1px solid rgba(56,189,248,.65);' +
+      'display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;' +
+      'max-width:calc(100vw - 28px);min-height:44px;box-sizing:border-box;' +
+      'padding:9px 14px;border-radius:12px;border:1px solid rgba(56,189,248,.65);' +
       'background:#0c4a6e;color:#f0f9ff;cursor:pointer;text-align:left;' +
       'box-shadow:0 16px 40px rgba(2,6,23,.55);font-family:inherit}' +
-      '#gobesEnableSound b{font-size:15px;line-height:1.25}' +
+      '#gobesEnableSound.gobes-sound-inflow{position:static;flex:0 1 auto;' +
+      'box-shadow:none}' +
+      '#gobesEnableSound b{font-size:14px;line-height:1.25;white-space:nowrap}' +
       '#gobesEnableSound span{font-size:12px;opacity:.88;line-height:1.35}' +
+      /* Tema terang memaksa <b> gelap; label tombol tetap terang. */
+      '#gobesEnableSound b,#gobesEnableSound span{color:#f0f9ff!important}' +
+      '.controls-section #gobesEnableSound{padding:7px 10px}' +
+      '.controls-section #gobesEnableSound span{display:none}' +
+      '@media(max-width:640px){#gobesEnableSound.gobes-sound-inflow' +
+      '{flex:none}#gobesEnableSound.gobes-sound-inflow span{display:none}}' +
       '#gobesEnableSound:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}' +
       '@media print{#gobesEnableSound{display:none!important}}';
     document.head.appendChild(style);
@@ -215,7 +230,28 @@
     button.appendChild(buttonLabel);
     button.appendChild(buttonSub);
     button.addEventListener('click', function () { unlock(); });
-    document.body.appendChild(button);
+    var host = null;
+    try {
+      /* Berurutan prioritas (querySelector daftar koma memilih
+         urutan dokumen: .topbar mendahului .tb-right di dalamnya). */
+      if (typeof document.querySelector === 'function') {
+        var hosts = ['.tb-right', '.controls-section',
+          '.top-nav-actions', '.topbar .inner', '.topbar'];
+        for (var hi = 0; hi < hosts.length && !host; hi++) {
+          host = document.querySelector(hosts[hi]);
+        }
+      }
+    } catch (e) { host = null; }
+    if (host && typeof host.appendChild === 'function') {
+      button.className = 'gobes-sound-inflow';
+      if (host.firstChild && typeof host.insertBefore === 'function') {
+        host.insertBefore(button, host.firstChild);
+      } else {
+        host.appendChild(button);
+      }
+    } else {
+      document.body.appendChild(button);
+    }
     renderButton();
   }
   function renderButton() {
@@ -226,12 +262,23 @@
     }
     button.style.display = 'flex';
     var fresh = pending.filter(function (p) { return p.expiresAt > nowMs(); });
+    /* Jumlah menunggu ikut di label utama agar tetap terlihat di
+       kontrol NOC yang sempit (sub-teks disembunyikan di sana). */
+    if (buttonLabel.textContent.indexOf('tidak didukung') < 0) {
+      buttonLabel.textContent = fresh.length
+        ? '🔊 Aktifkan Suara (' + fresh.length + ' menunggu)'
+        : '🔊 Aktifkan Suara';
+    }
     buttonSub.textContent = fresh.length
       ? fresh.length + ' bunyi menunggu — ketuk sekali agar terdengar'
-      : 'Ketuk sekali agar bunyi notifikasi & pembayaran terdengar';
+      : 'Ketuk sekali agar bunyi terdengar';
   }
   function mountButton() {
-    if (document.body) ensureButton();
+    /* Tunggu DOM selesai diparse agar topbar/kontrol NOC sudah ada
+       (skrip ini dimuat dari sidebar, sebelum topbar halaman). */
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', ensureButton);
+    } else if (document.body) ensureButton();
     else document.addEventListener('DOMContentLoaded', ensureButton);
   }
 

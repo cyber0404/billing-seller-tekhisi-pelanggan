@@ -154,6 +154,67 @@ async function getVoucherSourceSummary(opts = {}) {
   return startFetch(ownKey, effectiveRouterId, includeStock, routers);
 }
 
+/**
+ * Rekonsiliasi batch tercatat Billing vs pengguna hotspot MikroTik
+ * per router, berdasarkan kode persis (bukan tebakan comment):
+ * pengguna MikroTik = kode batch Billing yang ada di MikroTik +
+ * pengguna di luar batch Billing (generate langsung Mikhmon dll).
+ * Batch legacy tanpa router dihitung terpisah. Hanya hitungan,
+ * kode voucher tidak ikut keluar fungsi ini.
+ */
+function batchStockReconciliation(users, routerId, dbOverride) {
+  if (!Array.isArray(users)) return null;
+  let rows = [];
+  try {
+    rows = (dbOverride || getDb()).prepare(`
+      SELECT v.code, v.batch_id, v.router_id AS voucher_router_id,
+        b.router_id AS batch_router_id
+      FROM vouchers v JOIN voucher_batches b ON b.id = v.batch_id`).all() || [];
+  } catch (_) { rows = []; }
+  const rid = routerId === null || routerId === undefined
+    ? null : Number(routerId);
+  const inScope = (r) => {
+    const vr = r.voucher_router_id === null
+      || r.voucher_router_id === undefined ? null : Number(r.voucher_router_id);
+    const br = r.batch_router_id === null
+      || r.batch_router_id === undefined ? null : Number(r.batch_router_id);
+    if (rid === null) return vr !== null || br !== null;
+    return vr === rid || (vr === null && br === rid);
+  };
+  const scoped = rows.filter(inScope);
+  const legacy = rows.filter(r => (r.voucher_router_id === null
+      || r.voucher_router_id === undefined)
+    && (r.batch_router_id === null || r.batch_router_id === undefined));
+  const codeCounts = new Map();
+  for (const r of scoped) {
+    const code = String(r.code || '').trim().toLowerCase();
+    if (code) codeCounts.set(code, (codeCounts.get(code) || 0) + 1);
+  }
+  const mikrotikNames = users.map(u =>
+    String((u && u.name) || '').trim().toLowerCase()).filter(Boolean);
+  const mikrotikSet = new Set(mikrotikNames);
+  const dbCodesInMikrotik = [...codeCounts.keys()]
+    .filter(code => mikrotikSet.has(code)).length;
+  const mikrotikInDbBatch = mikrotikNames
+    .filter(name => codeCounts.has(name)).length;
+  return {
+    routerId: rid,
+    dbBatches: new Set(scoped.map(r => r.batch_id)).size,
+    dbVouchers: scoped.length,
+    dbUniqueCodes: codeCounts.size,
+    dbDuplicateCodes: [...codeCounts.values()].filter(c => c > 1).length,
+    dbCodesInMikrotik,
+    dbCodesNotInMikrotik: codeCounts.size - dbCodesInMikrotik,
+    mikrotikUsers: users.length,
+    mikrotikInDbBatch,
+    mikrotikNotInDbBatch: users.length - mikrotikInDbBatch,
+    legacyBatches: new Set(legacy.map(r => r.batch_id)).size,
+    legacyVouchers: legacy.length,
+    residual: users.length - mikrotikInDbBatch
+      - (users.length - mikrotikInDbBatch)
+  };
+}
+
 async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
   {
     const parts = jakartaParts(new Date());
@@ -184,7 +245,8 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
           ]);
           stocks.push({
             routerId: router.id, routerName: router.name,
-            ...summarizeHotspotStock(users, active, profiles)
+            ...summarizeHotspotStock(users, active, profiles),
+            batchReconciliation: batchStockReconciliation(users, router.id)
           });
         } catch (e) {
           stocks.push({
@@ -227,6 +289,55 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
         }
       }
     }
+    const byCommentMap = new Map();
+    const commentKinds = new Map();
+    if (stockOk) {
+      for (const stock of stocks) {
+        for (const g of stock.byComment || []) {
+          const key = [g.kind, g.batchId ?? '', g.generatedAt || '',
+            g.sellerName || '', g.validity || '', g.profile || '',
+            g.kind === 'comment-tidak-dikenal' ? g.comment : ''].join('|');
+          const cur = byCommentMap.get(key) || {
+            ...g, total: 0, availableStock: 0, used: 0,
+            disabled: 0, unknown: 0, routerIds: [] };
+          for (const f of ['total', 'availableStock', 'used', 'disabled', 'unknown']) {
+            cur[f] += Number(g[f] || 0);
+          }
+          if (!cur.routerIds.includes(stock.routerId)) {
+            cur.routerIds.push(stock.routerId);
+          }
+          byCommentMap.set(key, cur);
+        }
+        for (const k of (stock.commentReconciliation
+            && stock.commentReconciliation.byKind) || []) {
+          const cur = commentKinds.get(k.kind) || {
+            kind: k.kind, groups: 0, total: 0, availableStock: 0,
+            used: 0, disabled: 0, unknown: 0 };
+          for (const f of ['groups', 'total', 'availableStock', 'used', 'disabled', 'unknown']) {
+            cur[f] += Number(k[f] || 0);
+          }
+          commentKinds.set(k.kind, cur);
+        }
+      }
+    }
+    const byCommentAll = [...byCommentMap.values()]
+      .sort((a, b) => b.total - a.total);
+    const batchRecs = stocks.map(x => x.batchReconciliation).filter(Boolean);
+    const batchReconciliation = stockOk && batchRecs.length ? {
+      dbBatches: batchRecs.reduce((a, r) => a + r.dbBatches, 0),
+      dbVouchers: batchRecs.reduce((a, r) => a + r.dbVouchers, 0),
+      dbUniqueCodes: batchRecs.reduce((a, r) => a + r.dbUniqueCodes, 0),
+      dbDuplicateCodes: batchRecs.reduce((a, r) => a + r.dbDuplicateCodes, 0),
+      dbCodesInMikrotik: batchRecs.reduce((a, r) => a + r.dbCodesInMikrotik, 0),
+      dbCodesNotInMikrotik: batchRecs.reduce((a, r) => a + r.dbCodesNotInMikrotik, 0),
+      mikrotikUsers: batchRecs.reduce((a, r) => a + r.mikrotikUsers, 0),
+      mikrotikInDbBatch: batchRecs.reduce((a, r) => a + r.mikrotikInDbBatch, 0),
+      mikrotikNotInDbBatch: batchRecs.reduce((a, r) => a + r.mikrotikNotInDbBatch, 0),
+      legacyBatches: batchRecs[0].legacyBatches,
+      legacyVouchers: batchRecs[0].legacyVouchers,
+      residual: batchRecs.reduce((a, r) => a + r.residual, 0),
+      routers: batchRecs
+    } : null;
     const data = {
       available: true,
       fetchedAt: new Date().toISOString(),
@@ -244,7 +355,26 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
         disabled: sumStock('disabled'),
         unknown: sumStock('unknown'),
         byProfile: [...byProfile.values()],
-        routers: stocks,
+        byComment: byCommentAll.slice(0, 200),
+        byCommentGroups: byCommentAll.length,
+        byCommentTruncated: Math.max(0, byCommentAll.length - 200),
+        commentReconciliation: stockOk ? {
+          total: sumStock('total'),
+          groupedTotal: byCommentAll.reduce((a, g) => a + g.total, 0),
+          residual: sumStock('total')
+            - byCommentAll.reduce((a, g) => a + g.total, 0),
+          batchGroups: byCommentAll
+            .filter(g => g.kind === 'mikhmon-batch').length,
+          byKind: [...commentKinds.values()]
+            .sort((a, b) => b.total - a.total)
+        } : null,
+        batchReconciliation,
+        routers: stocks.map(x => ({
+          ...x,
+          byComment: (x.byComment || []).slice(0, 200),
+          byCommentGroups: (x.byComment || []).length,
+          byCommentTruncated: Math.max(0, (x.byComment || []).length - 200)
+        })),
         source: stockOk
           ? 'MikroTik Voucher: hotspot user + sesi aktif'
           : 'Stok MikroTik Voucher belum terbaca'
@@ -303,7 +433,8 @@ function shapeMikrotikStockForApi(summary) {
       partialLabel: 'stok MikroTik Voucher belum terbaca',
       total: null, availableStock: null, used: null,
       onlineUsers: null, onlineSessions: null,
-      disabled: null, unknown: null, byProfile: [],
+      disabled: null, unknown: null, byProfile: [], byComment: [],
+      commentReconciliation: null, batchReconciliation: null,
       routers: stock && Array.isArray(stock.routers) ? stock.routers : [],
       source: (stock && stock.source) || 'Stok MikroTik Voucher belum terbaca',
       fetchedAt: (summary && summary.fetchedAt) || null,
@@ -319,6 +450,11 @@ function shapeMikrotikStockForApi(summary) {
     onlineSessions: stock.onlineSessions,
     disabled: stock.disabled, unknown: stock.unknown,
     byProfile: stock.byProfile || [],
+    byComment: stock.byComment || [],
+    byCommentGroups: stock.byCommentGroups ?? null,
+    byCommentTruncated: stock.byCommentTruncated ?? null,
+    commentReconciliation: stock.commentReconciliation || null,
+    batchReconciliation: stock.batchReconciliation || null,
     routers: stock.routers || [],
     source: stock.source || 'MikroTik Voucher: hotspot user + sesi aktif',
     fetchedAt: summary.fetchedAt || null,
@@ -379,6 +515,7 @@ function startVoucherCacheWarmer(opts = {}) {
 
 module.exports = {
   getVoucherSourceSummary, getVoucherSalesReport, voucherRouters,
+  batchStockReconciliation,
   startVoucherCacheWarmer, shapeMikrotikStockForApi,
   WARM_INTERVAL_MS, STALE_MS, FRESH_MS
 };

@@ -102,7 +102,7 @@ if(ejs){
   const handlers={};const store={};
   const docEl=makeEl();docEl.dataset={};
   const world={dockBtn,dockLabel,item,handlers,store,
-   ctx:{console,innerWidth:1366,
+   ctx:{console,setTimeout:(f)=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{},MutationObserver:class{observe(){}disconnect(){}},innerWidth:1366,location:{pathname:'/admin'},sessionStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},
     localStorage:{getItem:k=>(k in store?store[k]:null),setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},
     document:{documentElement:docEl,body:{appendChild(el){world.tip=el}},createElement:()=>makeEl(),
      querySelectorAll(sel){

@@ -13,7 +13,7 @@ ok(view.includes('grid-template-rows: repeat(2, minmax(0, 1fr));'), 'hardware 2 
 ok(view.includes('grid-template-rows: auto auto auto minmax(0, 1fr);'), 'kanan PON+ringkasan sisa');
 ok(view.includes('-webkit-line-clamp: 2;'), 'nilai ringkasan maks 2 baris');
 ok(view.includes('.noc-ticker-bar {\n        height: 20px;'), 'ticker 20px');
-for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Akun PPPoE (pelanggan+AP)','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer','Grafik Trafik Langsung','Ringkasan Hari Ini']) {
+for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','Pengguna Voucher Terhubung','Stok Voucher','RX Terlemah','Modem Terputus Terlama','Tiket Terbuka','Cadangan Terakhir','Akun PPPoE (pelanggan+AP)','Blokir Serangan Login','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer','Grafik Trafik Langsung','Ringkasan Hari Ini']) {
   ok(view.includes(label), 'isi tetap: ' + label);
 }
 console.log(`test-noc-anti-tumpang-tindih-170216: ${pass} lulus, ${fail} gagal`);

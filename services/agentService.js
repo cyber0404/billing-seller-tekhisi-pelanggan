@@ -11,7 +11,7 @@ const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/vou
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const moneyStatus42 = require('../utils/moneyStatus');
 const agentPriceBatch = require('../utils/agentPriceBatch');
-const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx } = require('../utils/agentTransactionSummary');
+const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx, sellerBalanceReconciliation: sellerBalanceRecon } = require('../utils/agentTransactionSummary');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
 const digiflazzApi = axios.create({
@@ -600,6 +600,11 @@ function listAgentTransactions({ agentId = null, limit = 300,
  */
 function summarizeAgentTransactions(opts = {}) {
   return summarizeAgentTx(db, opts);
+}
+
+/** Rekonsiliasi saldo tercatat vs ledger (baca saja). */
+function sellerBalanceReconciliation(agentId = null) {
+  return sellerBalanceRecon(db, agentId);
 }
 
 function getAgentTransactionById(agentId, txId) {
@@ -1469,6 +1474,7 @@ module.exports = {
   deleteAgentHotspotPrice,
   listAgentTransactions,
   summarizeAgentTransactions,
+  sellerBalanceReconciliation,
   getAgentTransactionById,
   payInvoiceAsAgent,
   sellVoucherAsAgent,
