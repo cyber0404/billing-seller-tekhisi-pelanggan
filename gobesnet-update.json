@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.201328",
-  "notes": "BUKA WA append segar LID remoteJidAlt balas JID chat asal",
+  "version": "2026.12.25.202135",
+  "notes": "BUKA WA timestamp Long Buka IP langsung log diagnostik",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1219,8 +1219,8 @@
     },
     {
       "path": "scripts/test-buka-bruteforce-format-asli.js",
-      "sha256": "3b56e87596a391da48246dc7e2dfd4822e1fc4f822b8a3fc9d1b58b786decbcb",
-      "size": 5861
+      "sha256": "d9129539c0e4b212a88822c0c6d59f8f52f1c0a05f126a07d9c848c3373263ce",
+      "size": 7109
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
@@ -1914,8 +1914,8 @@
     },
     {
       "path": "services/bruteUnblockService.js",
-      "sha256": "c92de5388156a340aa17946793fec33745db0b2f7094f4728ae70ecbd056d3b1",
-      "size": 31807
+      "sha256": "0f1a51cb2eb1f0d2c9d166dea2ccbf73b01ef7a575db1f84843ab8fae675b13c",
+      "size": 32287
     },
     {
       "path": "services/cindyCommandService.js",
@@ -2239,8 +2239,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "104cc0817487cb34cd7e491993645c3c0e5eed0d7272a97e55d29ed8efdf9b09",
-      "size": 240601
+      "sha256": "85fa8c7f60668bfd358cfbe17ad468dc17d2a63f46225a8516eace82833ad03d",
+      "size": 241732
     },
     {
       "path": "services/whatsappService.js",
