@@ -98,6 +98,37 @@ const isCustomerInactiveStatus = (status) =>
   CUSTOMER_INACTIVE_STATUSES.includes(normalizeMoneyStatus(status));
 const isCustomerDeferredStatus = (status) =>
   CUSTOMER_DEFERRED_STATUSES.includes(normalizeMoneyStatus(status));
+/* Kelompok pelanggan dashboard SATU definisi (web/APK/NOC/
+ * monitoring): active=active+aktif, suspended=suspended+
+ * isolated+isolir+terisolir (label Suspend/Isolir), deferred=
+ * ditangguhkan+deferred+paused, inactive=inactive+nonaktif,
+ * selain itu other (termasuk kosong/asing, tidak ditebak aktif).
+ * Rekonsiliasi: total = active+suspended+deferred+inactive+other. */
+function customerStatusGroup(status) {
+  if (isCustomerActiveStatus(status)) return 'active';
+  if (isCustomerIsolatedLegacyStatus(status)) return 'suspended';
+  if (isCustomerDeferredStatus(status)) return 'deferred';
+  if (isCustomerInactiveStatus(status)) return 'inactive';
+  return 'other';
+}
+/* Keadaan presence monitoring dari kelompok yang sama: aktif
+ * dinilai dari sesi PPPoE; suspend/isolir DAN ditangguhkan
+ * sama-sama 'isolated' untuk presence (tidak memicu alert
+ * offline), tetapi hitungan dashboard tetap memisahkan
+ * suspended vs deferred lewat customerStatusGroup. Status
+ * kosong/asing/nonaktif = unknown, bukan aktif tebakan. */
+function customerPresenceState(customer, onlineUsernames) {
+  const group = customerStatusGroup(customer && customer.status);
+  if (group === 'suspended' || group === 'deferred') return 'isolated';
+  if (group !== 'active') return 'unknown';
+  const uname = String((customer && customer.pppoe_username) || '')
+    .trim().toLowerCase();
+  if (!uname) return 'unknown';
+  const online = onlineUsernames instanceof Set ? onlineUsernames
+    : new Set((Array.isArray(onlineUsernames) ? onlineUsernames : [])
+      .map((x) => String(x || '').trim().toLowerCase()).filter(Boolean));
+  return online.has(uname) ? 'online' : 'offline';
+}
 
 function safeColumn(column) {
   return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(column || ''))
@@ -341,6 +372,7 @@ module.exports = {
   isCustomerActiveStatus, isCustomerSuspendedStatus,
   isCustomerIsolatedStatus, isCustomerIsolatedLegacyStatus,
   isCustomerInactiveStatus, isCustomerDeferredStatus,
+  customerStatusGroup, customerPresenceState,
   moneyStatusSql, moneyStatusInSql, unpaidSql, pendingSql,
   paidSql, fulfillingSql, fulfilledSql, approvedSql, refundedSql,
   debtOpenSql, debtSettledSql,

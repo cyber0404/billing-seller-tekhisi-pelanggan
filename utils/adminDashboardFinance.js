@@ -251,17 +251,23 @@ function getAdminDashboardFinance(db, voucherOmzet) {
         count: Number(r.count || 0) - Number(rev.count || 0) } : { ...r };
     });
   }
+  const sellerRankingAll = sellerRankingRows.map(r => ({
+    agentId: Number(r.agentId || r.agent_id) || null,
+    name: String(r.name || r.username || 'Seller tidak tercatat'),
+    amount: Number(r.amount || 0),
+    count: Number(r.count || 0)
+  }));
   const sellerRankingMonth = {
     partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
     partialLabel: voucherOmzet && voucherOmzet.reportAvailable
       ? (voucherOmzet.partialLabel || null)
       : 'aktivasi Mikhmon belum terbaca',
-    rows: sellerRankingRows.map(r => ({
-      agentId: Number(r.agentId || r.agent_id) || null,
-      name: String(r.name || r.username || 'Seller tidak tercatat'),
-      amount: Number(r.amount || 0),
-      count: Number(r.count || 0)
-    })).filter(r => r.count > 0 || r.amount > 0)
+    // Total SEMUA seller sesudah reversal, sebelum saring/potong
+    // 5: alias sellerRankTotal snapshot memakai angka ini, bukan
+    // jumlah bySeller mentah pra-reversal.
+    totalAmount: sellerRankingAll.reduce((s, r) => s + r.amount, 0),
+    totalCount: sellerRankingAll.reduce((s, r) => s + r.count, 0),
+    rows: sellerRankingAll.filter(r => r.count > 0 || r.amount > 0)
       .sort((a, b) => b.amount - a.amount || b.count - a.count
         || a.name.localeCompare(b.name))
       .slice(0, 5)
